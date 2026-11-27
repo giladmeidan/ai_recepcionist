@@ -23,7 +23,9 @@
   larger models need the owner's yes per run (`CLAUDE.md` rule 7).
 - Process (merged in pull request #3): one review round per task for `reviewer`,
   `security-reviewer` and `eval-engineer`; the orchestrator checks the builder's fixes against
-  each blocker and major instead of re-running reviewers.
+  each blocker and major instead of re-running reviewers. That round is now a
+  review panel sized to the task (code, security, QA, UI/UX, evals, other specialists): see
+  workflow.md "The review panel"; new agents `qa-reviewer` and `ux-reviewer`.
 
 ## Next
 

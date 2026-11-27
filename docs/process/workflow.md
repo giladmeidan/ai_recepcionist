@@ -11,7 +11,7 @@ Related: [agents.md](agents.md) (who the agents are) · [testing.md](testing.md)
 
 ```
  Board ──► 1 PLAN ──► 2 BUILD ──► 3 REVIEW ──► 4 VERIFY ──► 5 SHIP ──► Board
-            planner     builder     reviewer     verifier     orchestrator
+            planner     builder     panel        verifier     orchestrator
             (brief)     (branch)    (findings)   (evidence)   (merge, update)
                ▲           ▲            │            │
      owner gate│           └── fix ─────┴────────────┘
@@ -24,7 +24,7 @@ Related: [agents.md](agents.md) (who the agents are) · [testing.md](testing.md)
 |---|---|---|---|---|---|
 | 1 | Plan | `planner` | Board row, dev plan, product plan, ADRs | Task brief `tasks/T###-slug.md` | Brief has testable acceptance criteria. Owner approves if the task is tagged `schema`, `security`, `paid`, `owner`, or changes scope |
 | 2 | Build | `builder` | Approved brief | Branch `task/T###-slug`, code + tests, build log in the task file | `make verify` passes; evidence pasted |
-| 3 | Review | `reviewer` (+ `security-reviewer` on `security` tasks, `eval-engineer` on `ai` tasks) | Diff + brief, fresh context | Findings in the task file, each with severity | One review round only. Every blocker and major is fixed by the builder, and the orchestrator confirms each fix against the fix diff; reviewers are not run again |
+| 3 | Review | The task's review panel: `reviewer` always, plus specialists chosen for the task (see [The review panel](#the-review-panel)) | Diff + brief, fresh context | Findings in the task file, each with severity | One review round only, however many agents are on the panel. Every blocker and major is fixed by the builder, and the orchestrator confirms each fix against the fix diff; reviewers are not run again |
 | 4 | Verify | `verifier` | Branch | Evidence in the task file: commands run, output, screenshots for UI | Every acceptance criterion shown working, not just tested |
 | 5 | Ship | orchestrator | Reviewed, verified branch | Pull request merged to `main` with green CI; board and `HANDOFF.md` updated; ADR added if a decision was made | CI green on the merge commit |
 | 6 | Demo | owner | `make demo` + the phase's exit criteria | Accepted, or a list of fixes that become tasks | Owner says the phase is done |
@@ -36,7 +36,35 @@ Until Phase 5 there is no cloud. "Deployed" means `make demo` works on a clean c
 
 - **Owner** — sets priorities, answers product questions, approves gated tasks, runs demos, judges Hebrew quality, pays for things. Not required to review code for a task to ship.
 - **Orchestrator** — the main Claude Code session the owner talks to. Picks the next task, starts the right agent for each stage, checks their output, merges, keeps the board and handoff current. Does not rubber-stamp: it reads the diff summary and the evidence before moving a task forward.
-- **planner, builder, reviewer, verifier, security-reviewer, eval-engineer** — subagents defined in `.claude/agents/`. See [agents.md](agents.md).
+- **planner, builder, reviewer, security-reviewer, qa-reviewer, ux-reviewer, eval-engineer, verifier** — subagents defined in `.claude/agents/`. See [agents.md](agents.md).
+
+## The review panel
+
+Stage 3 is a single round run by a panel of agents, each reviewing the same diff from its own
+angle, in parallel, once. The panel is sized to the task: a docs-only change gets the code
+reviewer alone; a screen with a new tenant table gets four reviewers.
+
+| Agent | Angle | On the panel when |
+|---|---|---|
+| `reviewer` | Code: brief met, correctness, invariants, scope, simplicity | Always |
+| `security-reviewer` | Security: tenant isolation, authorization, model as attack surface, secrets | Tagged `security`, or the diff touches auth, RLS, secrets, crawling, uploads, tool execution, webhooks or a public endpoint |
+| `qa-reviewer` | QA: every criterion and unhappy path has a test that would fail, at the right layer | Tagged `schema`, `security` or `ai`, or the task adds a test layer or a `make verify` stage |
+| `ux-reviewer` | UI/UX: Hebrew RTL, i18n, states, widths, accessibility, consistency with `packages/ui` | Tagged `ui` |
+| `eval-engineer` | AI behaviour: eval cases, grounding, abstention, injection resistance | Tagged `ai` |
+
+Other specialists join when the task calls for it, for example `agent-skills:web-performance-auditor`
+for a performance-sensitive page. They run on Opus or Sonnet at medium or high effort like every
+subagent, write under their own heading in the Review section, and count as part of the same round.
+
+- **Who picks.** The planner proposes the panel in the brief ("Review panel"), with one line of
+  reason per specialist. The orchestrator confirms it before review and may add an agent when the
+  diff turns out to touch more than the brief said; it never drops `reviewer`, or a specialist
+  the table above requires.
+- **One round.** All panel agents start together on the same commit. Nobody on the panel runs
+  again on the task. The builder fixes every blocker and major from every agent in one fix pass,
+  and the orchestrator checks each fix against its finding.
+- **Conflicting findings** between two panel agents are settled by the orchestrator against the
+  brief and the invariants; if that changes scope, the owner decides.
 
 ## Task states
 
@@ -52,9 +80,9 @@ writes its own section and never edits another stage's section:
 
 | Section | Written by | Contains |
 |---|---|---|
-| Brief | planner | Goal, why, in scope, out of scope, acceptance criteria, files likely touched, test plan, risks, links |
+| Brief | planner | Goal, why, in scope, out of scope, acceptance criteria, files likely touched, test plan, review panel, risks, links |
 | Build log | builder | What was built, decisions taken, deviations from the brief and why, `make verify` output, open questions |
-| Review | reviewer(s) | Findings: severity, file:line, what is wrong, how to see it fail |
+| Review | the review panel, one heading per agent | Findings: severity, file:line, what is wrong, how to see it fail |
 | Verification | verifier | For each acceptance criterion: the command or steps, and the actual output |
 | Outcome | orchestrator | Merge commit, follow-up tasks created, anything learned that should change a doc |
 

@@ -23,6 +23,9 @@ Copy `tasks/TEMPLATE.md` to `tasks/T###-slug.md` and fill the Brief section:
   Include the unhappy paths (wrong user, wrong business, provider failure, empty input).
 - Files likely touched (exact paths). This list decides what may run in parallel.
 - Test plan: which layers from `docs/process/testing.md`, and the specific cases.
+- Review panel: `reviewer` plus each specialist the task needs, from the table in
+  `docs/process/workflow.md` ("The review panel"), with one line of reason each. Include every
+  specialist the table requires for the task's tags and files.
 - Risks and the invariants from the architecture overview that this task could break.
 - Links to the docs a builder must read.
 

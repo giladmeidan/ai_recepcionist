@@ -12,13 +12,19 @@ Judgement work gets Opus at high effort; execution work gets Sonnet.
 |---|---|---|---|---|
 | `planner` | 1 Plan | Opus · high | `tasks/`, `docs/` | Writes application code |
 | `builder` | 2 Build | Sonnet · high | Code, tests, migrations on its task branch; Build log | Commits to `main`, edits the board, uses paid services |
-| `reviewer` | 3 Review | Opus · high | Review section of the task file | Fixes code |
-| `security-reviewer` | 3 Review (`security` tasks; full pass before each milestone) | Opus · high | Review section | Fixes code |
-| `eval-engineer` | 3 Review (`ai` tasks); owns eval datasets | Sonnet · high | `packages/eval-datasets`, Review section | Loosens a case to raise a score |
+| `reviewer` | 3 Review panel (always): code | Opus · high | Review section of the task file | Fixes code |
+| `security-reviewer` | 3 Review panel (`security` tasks; full pass before each milestone): security | Opus · high | Review section | Fixes code |
+| `qa-reviewer` | 3 Review panel (`schema`, `security`, `ai` tasks; new test layers): tests | Sonnet · high | Review section | Fixes code, writes the missing tests |
+| `ux-reviewer` | 3 Review panel (`ui` tasks): UI/UX, RTL, accessibility | Sonnet · high | Review section, `tasks/evidence/T###/review/` | Fixes code, decides Hebrew wording |
+| `eval-engineer` | 3 Review panel (`ai` tasks): AI behaviour; owns eval datasets | Sonnet · high | `packages/eval-datasets`, Review section | Loosens a case to raise a score |
 | `verifier` | 4 Verify | Sonnet · medium | Verification section, `tasks/evidence/` | Fixes code, says "should work" |
 
 The **orchestrator** is the main session. It is the only one that talks to the owner, updates
 `tasks/BOARD.md`, merges, and updates `HANDOFF.md`.
+
+Stage 3 is one round by a **review panel**: `reviewer` always, plus the specialists the task
+needs, all in parallel and once. Which agents join for which task is in
+[workflow.md, "The review panel"](workflow.md#the-review-panel).
 
 Why review and verification are separate agents with fresh contexts: an agent that wrote code
 tends to confirm it. The reviewer reads the diff before the build log; the verifier runs the

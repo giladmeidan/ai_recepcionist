@@ -22,10 +22,14 @@ One builder at a time unless the parallel rules in the workflow doc all hold; th
 own worktree.
 
 ## 3. Review
-Start `reviewer` with the task file path. Also start `security-reviewer` if tagged `security`,
-and `eval-engineer` if tagged `ai`. Run them in parallel. Set the row to `review`.
-There is **one review round per task**. Reviewers do not run again on the same task.
-- Blockers or majors → send them back to the same builder to fix. Then check the fix yourself:
+Confirm the review panel the brief proposes against `docs/process/workflow.md` ("The review
+panel"): `reviewer` always; `security-reviewer`, `qa-reviewer`, `ux-reviewer`, `eval-engineer`
+and any other specialist as the task's tags and diff require. Add an agent if the diff touches
+more than the brief said; never drop a required one. Start every panel agent with the task file
+path, all in parallel on the same commit. Set the row to `review`.
+There is **one review round per task**, however many agents are on the panel. No panel agent
+runs again on the same task.
+- Blockers or majors from any panel agent → send them all back to the same builder in one fix pass. Then check the fix yourself:
   read the fix diff against each blocker and major and confirm it is addressed. Record the result
   under each finding in the Review section (`fixed in <commit>` or `not fixed`). Do not restart
   the reviewer.
