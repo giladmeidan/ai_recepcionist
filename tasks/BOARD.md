@@ -35,6 +35,13 @@ Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
 Parallel groups: {T003, T004} · {T010, T011, T012} — only one of T008 and T010 writes a migration at a time.
 
+T003 ∥ T004 split of shared files (workflow "Working in parallel"): T003 owns `pyproject.toml`,
+`uv.lock`, `apps/api/`, and `scripts/verify.sh` (its integration stage). T004 owns `package.json`,
+`pnpm-lock.yaml`, `eslint.config.mjs`, `.prettierignore`, `.pre-commit-config.yaml` (adding `jsx`
+back), `apps/web/` and `packages/ui/`. Both may need `.env.example` and `README.md`: each adds only
+its own clearly separate section, and whichever merges second rebases. Neither touches `Makefile`
+targets the other owns.
+
 ## Phase 1 — Walking skeleton
 
 | ID | Task | Tags | Depends on | Status |
