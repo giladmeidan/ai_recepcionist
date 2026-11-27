@@ -23,8 +23,6 @@ major() {
   printf '%s' "${v%%.*}"
 }
 
-echo "== doctor =="
-
 # 1. Presence: name every missing tool, with an install hint.
 missing=0
 if ! have uv; then
