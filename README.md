@@ -70,16 +70,26 @@ Run `make` to list every target. Configuration lives in one git-ignored `.env` a
 
 ### Local network exposure
 
-The Supabase CLI (3.4.0) publishes every local port (54321 to 54324) on **all network interfaces**,
-not only on this computer. Anyone on the same Wi-Fi or office network can then reach Postgres
-(user `postgres`, password `postgres`), Studio and the database admin API (no login), and the mail
-catcher, and the local JWT secret is a public default. The CLI has no setting to change this.
-`make up` and `make status` print a `WARN exposed` line while it is the case (the exit code does
-not change).
+The Supabase CLI (3.4.0) publishes every local port (54321 to 54324) with no host address, so
+Docker's default decides who can reach them. With Docker Desktop's default ("Open"), that is **every
+network interface**: anyone on the same Wi-Fi or office network can reach Postgres (user `postgres`,
+password `postgres`), Studio and the database admin API (no login), and the mail catcher, and the
+local JWT secret is a public default. The CLI has no setting to change this, and the
+`"ip": "127.0.0.1"` Docker Engine setting does **not** help (it only applies to Docker's default bridge
+network, and the stack runs on its own network).
+`make up` and `make status` print a `WARN exposed` line while any port is published on an address
+other than `127.0.0.1` or `[::1]` (the exit code does not change).
 
-The fix is Docker's own default for published ports. In Docker Desktop: Settings, Docker Engine,
-add `"ip": "127.0.0.1"` to the JSON, then Apply and restart. After the restart run
-`make down && make up`, so the containers are recreated with the new binding. The `WARN exposed`
-line then disappears, and `docker ps --format '{{.Ports}}'` shows `127.0.0.1:54321->...`.
-Other projects that publish ports on all interfaces will bind to loopback too, unless they name an
-address themselves. Until then, use this stack only on a network you trust.
+The fix, verified on Docker Desktop 4.91.0 on 2026-11-28 ([Docker docs, networking](https://docs.docker.com/desktop/features/networking/)):
+
+1. Docker Desktop, Settings, Resources, Network, **Port binding behavior**: choose
+   **Localhost by default** (or **Localhost only**). Apply and restart.
+2. Run `make down && make up`, so the containers are recreated with the new binding.
+3. Check: `docker ps --format '{{.Ports}}'` shows `127.0.0.1:54321->...` and `[::1]:...`, and the
+   `WARN exposed` line is gone from `make status`. From another computer on the network the four
+   ports are refused.
+
+On this machine (owner's laptop) the setting was applied and checked: all four ports answer on
+`127.0.0.1` and are refused on the LAN address. If the setting is not available in your Docker
+Desktop version, turn on the macOS firewall and explicitly block incoming connections for
+`com.docker.backend` (signed apps are allowed by default), and use the stack only on networks you trust.

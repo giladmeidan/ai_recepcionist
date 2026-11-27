@@ -122,23 +122,59 @@ require_cli() {
 
 # One `up` or `down` at a time per project_id (clones and worktrees share one stack). A second
 # caller waits for the first and then sees a healthy stack instead of restarting it.
+# The lock is a directory in a per-user place ($HOME/.cache/aibos, mode 700), not in a shared /tmp.
+
+# True when the process exists. A process we may not signal (EPERM) still exists.
+pid_alive() {
+  _e=$(kill -0 "$1" 2>&1) && return 0
+  case $_e in *ermitted* | *EPERM*) return 0 ;; esac
+  return 1
+}
+
+# Removes a dead owner's lock. Returns 0 when the lock is gone or someone else removed it first.
+# The lock is renamed first (atomic, so only one caller wins) and only deleted if it still holds
+# the dead pid we saw.
+reap_stale_lock() {
+  _l=$1
+  _dead=$2
+  _s="$_l.stale.$$"
+  if ! mv "$_l" "$_s" 2>/dev/null; then
+    [ -d "$_l" ] && return 1 # still there and we could not move it
+    return 0
+  fi
+  if [ "$(cat "$_s/pid" 2>/dev/null)" != "$_dead" ]; then
+    mv "$_s" "$_l" 2>/dev/null # we moved a lock that a live process had just taken; put it back
+    return 0
+  fi
+  rm -rf "$_s" 2>/dev/null || printf 'note: could not delete %s; you can remove it.\n' "$_s"
+  return 0
+}
+
 take_lock() {
-  _lock="${TMPDIR:-/tmp}/aibos-stack-$PROJECT_ID.lock"
+  [ -n "${HOME:-}" ] || fail "HOME is not set, so there is nowhere to keep the lock." "Set HOME and run: make $cmd"
+  _dir="$HOME/.cache/aibos"
+  (umask 077 && mkdir -p "$_dir") 2>/dev/null && chmod 700 "$_dir" 2>/dev/null || fail "could not create the lock folder $_dir." "Check its permissions, then run: make $cmd"
+  _lock="$_dir/stack-$PROJECT_ID.lock"
   _waited=0
-  while ! mkdir "$_lock" 2>/dev/null; do
+  _told=""
+  while ! (umask 077 && mkdir "$_lock") 2>/dev/null; do
+    if [ ! -d "$_lock" ]; then
+      fail "could not create the lock $_lock." "Check the permissions of $_dir, then run: make $cmd"
+    fi
     _pid=$(cat "$_lock/pid" 2>/dev/null)
-    if [ -n "$_pid" ] && ! kill -0 "$_pid" 2>/dev/null; then
-      rm -rf "$_lock" # its owner died without cleaning up
-      continue
+    if [ -n "$_pid" ] && ! pid_alive "$_pid"; then
+      reap_stale_lock "$_lock" "$_pid" || fail "the lock $_lock belongs to a dead process (pid $_pid) and could not be removed." "Remove it by hand (rm -rf $_lock), then run: make $cmd"
+    else
+      if [ -z "$_told" ]; then
+        echo "Another make up or make down for this project is running (lock $_lock); waiting for it to finish."
+        _told=1
+      fi
+      sleep 0.5
     fi
-    if [ "$_waited" -eq 0 ]; then
-      echo "Another make up or make down for this project is running; waiting for it to finish."
-    fi
-    if [ "$_waited" -ge 1800 ]; then
-      fail "waited 15 minutes for another make up or make down to finish." "Check it, or remove $_lock if it is stale, then run: make $cmd"
-    fi
-    sleep 0.5
     _waited=$((_waited + 1))
+    if [ "$_waited" -ge 1800 ]; then
+      fail "waited 15 minutes for the lock $_lock." "If no other make up or make down is running, remove it (rm -rf $_lock), then run: make $cmd"
+    fi
   done
   echo $$ >"$_lock/pid"
   LOCK_DIR=$_lock
@@ -213,18 +249,24 @@ expect_http() {
   esac
 }
 
-# True when a Postgres server answers the protocol handshake on the host port DATABASE_URL uses.
-# Skipped (true) when nc is missing.
+# Postgres handshake on the host port DATABASE_URL uses (an SSLRequest; a live server answers S or N).
+# Returns 0 when it answers, 1 when it does not, 2 when the probe could not run (no nc).
 host_postgres_answers() {
-  command -v nc >/dev/null 2>&1 || return 0
+  command -v nc >/dev/null 2>&1 || return 2
   _a=$(printf '\000\000\000\010\004\322\026\057' | nc -w 2 127.0.0.1 54322 2>/dev/null | head -c 1)
   [ "$_a" = S ] || [ "$_a" = N ]
 }
 
-# Prints the host ports that this project's containers publish on all interfaces (0.0.0.0 or ::).
+# Reads `docker ps --format '{{.Names}} {{.Ports}}'` lines on stdin and prints the host ports that
+# are published on any address other than 127.0.0.1 or [::1] (0.0.0.0, [::], :::, a LAN address).
+exposed_ports_filter() {
+  grep -E "^supabase_.*_${PROJECT_ID} " | sed -E 's/^[^ ]+ //' | tr ',' '\n' |
+    sed -n -E 's/^ *(.*):([0-9]+(-[0-9]+)?)->.*/\1 \2/p' |
+    awk '$1 != "127.0.0.1" && $1 != "[::1]" { print $2 }' | sort -u | tr '\n' ' '
+}
+
 exposed_ports() {
-  docker ps --format '{{.Names}} {{.Ports}}' 2>/dev/null | grep -E " .*(0\.0\.0\.0|\[::\]):[0-9]+->" | grep -E "^supabase_.*_${PROJECT_ID} " |
-    tr ',' '\n' | sed -n -E 's/.*(0\.0\.0\.0|\[::\]):([0-9]+)->.*/\2/p' | sort -u | tr '\n' ' '
+  docker ps --format '{{.Names}} {{.Ports}}' 2>/dev/null | exposed_ports_filter
 }
 
 # Of the containers named (db, kong, auth, ...), prints the ones that are not running.
@@ -260,11 +302,15 @@ health_report() {
   elif run_to 10 "$TMP/pg" docker exec "$DB_CONTAINER" psql -U postgres -d postgres -tAc 'show server_version'; then
     # The query ran inside the container. DATABASE_URL uses the host port, so also speak the
     # Postgres protocol to it (an SSLRequest; a live server answers S or N).
-    if host_postgres_answers; then
-      line_ok postgres "127.0.0.1:54322" "PostgreSQL $(tr -d ' \n' <"$TMP/pg"), host port answers"
-    else
-      line_fail postgres "127.0.0.1:54322" "query works inside the container but host port 54322 does not answer"
-    fi
+    host_postgres_answers
+    case $? in
+      0) line_ok postgres "127.0.0.1:54322" "PostgreSQL $(tr -d ' \n' <"$TMP/pg"), host port answers" ;;
+      2)
+        line_ok postgres "127.0.0.1:54322" "PostgreSQL $(tr -d ' \n' <"$TMP/pg") (query inside the container)"
+        printf '  note  postgres host port 54322 was not checked (nc not found)\n'
+        ;;
+      *) line_fail postgres "127.0.0.1:54322" "query works inside the container but host port 54322 does not answer" ;;
+    esac
   else
     line_fail postgres "127.0.0.1:54322" "query through docker exec failed"
   fi
@@ -318,7 +364,7 @@ health_report() {
   fi
   exposed=$(exposed_ports)
   if [ -n "$exposed" ]; then
-    printf '  WARN  %-9s %-46s %s\n' exposed "ports $exposed" "are open to your whole network (0.0.0.0), not just this computer; see README: Local network exposure"
+    printf '  WARN  %-9s %-46s %s\n' exposed "ports $exposed" "are published beyond this computer (0.0.0.0 or another non-loopback address); see README: Local network exposure"
   fi
   [ -z "$UNHEALTHY" ]
 }
@@ -408,7 +454,11 @@ final_line() {
   # final_line: prints STACK: up, or STACK: unhealthy and exits 1
   if [ -n "$UNHEALTHY" ]; then
     printf 'STACK: unhealthy - %s\n' "$UNHEALTHY"
-    printf '  Try again in a few seconds (a service may still be starting). If it stays unhealthy: make down && make up\n'
+    if [ -n "$(stopped_containers)" ]; then
+      printf '  A container has stopped. Run: make up (it restarts the stack; your data is kept)\n'
+    else
+      printf '  Try again in a few seconds (a service may still be starting). If it stays unhealthy: make down && make up\n'
+    fi
     exit 1
   fi
   echo "STACK: up"
