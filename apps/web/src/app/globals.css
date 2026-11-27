@@ -1,0 +1,5 @@
+@import "tailwindcss";
+@import "@aibos/ui/globals.css";
+
+/* Generate the classes used by the shared components, which live outside this app. */
+@source "../../../../packages/ui/src";

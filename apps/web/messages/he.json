@@ -1,0 +1,31 @@
+{
+  "Metadata": {
+    "title": "AI Business OS"
+  },
+  "Header": {
+    "productName": "AI Business OS"
+  },
+  "LocaleSwitch": {
+    "names": {
+      "he": "עברית",
+      "en": "English"
+    }
+  },
+  "Home": {
+    "title": "ברוכים הבאים",
+    "description": "המערכת בבנייה. בקרוב תוכלו להגדיר כאן את הקבלה הדיגיטלית של העסק."
+  },
+  "NotFound": {
+    "title": "הדף לא נמצא",
+    "description": "הכתובת שביקשתם לא קיימת או שהועברה.",
+    "home": "חזרה לדף הבית"
+  },
+  "Error": {
+    "title": "משהו השתבש",
+    "description": "אירעה שגיאה. אפשר לנסות שוב.",
+    "retry": "ניסיון חוזר"
+  },
+  "Loading": {
+    "label": "טוען…"
+  }
+}
