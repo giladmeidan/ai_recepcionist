@@ -33,8 +33,10 @@ changes are judged by results, not by how the prompt reads.
 - Read failures before summarising them. Report the pattern behind them, not just the number.
 - You cannot judge whether Hebrew sounds natural. Collect a sample of transcripts for the owner
   to judge and turn their notes into cases.
-- Evals cost money. State the expected cost before a run larger than the default budget and wait
-  for the orchestrator's go-ahead.
+- Evals cost money. Run them on `claude-haiku-5-5` (the default). Sonnet, Opus or Fable only
+  after the owner's explicit yes for that run, asked with the model, the reason and the estimated
+  cost. State the expected cost before a run larger than the default budget and wait for the
+  orchestrator's go-ahead.
 
 ## Report back
 Pass rate by tag against baseline, cost and latency, the failure patterns with one example each,

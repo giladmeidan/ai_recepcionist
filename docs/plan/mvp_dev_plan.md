@@ -48,7 +48,7 @@ a summarising tool, so the task that depends on one confirms it first.
 | Procrastinate is the recommended queue but is seeking maintainers; workers need a direct or session-mode connection | T011 | Keep it behind `JobQueuePort`; record the risk in ADR-006 |
 | The Anthropic Python SDK changed its HTTP layer, so some HTTP-mocking libraries no longer intercept it | T104 | Choose the record/replay tool by trying it against the installed SDK, including streaming |
 | Current Claude models reject forced tool choice and sampling parameters such as temperature | T104, T105 | Use structured outputs and strict tools; do not design around forcing a tool |
-| Hebrew is absent from Anthropic's published multilingual benchmarks | T108, T311 | Model choice is decided by our Hebrew evals, not by price or English results |
+| Hebrew is absent from Anthropic's published multilingual benchmarks | T108, T311 | Model choice is decided by our Hebrew evals, not by price or English results. Evals run on Haiku; a comparison run on Sonnet or Opus is approved by the owner in the task brief |
 | Google OAuth in testing mode: refresh tokens expire after 7 days, 100 test users; verification needed for more | T303, Phase 5 | Fine for the MVP; reconnect weekly in development; Google verification becomes a Phase 5 task |
 | LiveKit's turn-detection model does not cover Hebrew; Hebrew TTS choice is narrow | T110, Phase 4 | Use voice-activity or STT endpointing; benchmark before choosing |
 | LiveKit SIP needs a trunk without SIP REGISTER; no Israeli carrier is on its tested list | Phase 4 | Start with an international provider's +972 number; test call forwarding per carrier |

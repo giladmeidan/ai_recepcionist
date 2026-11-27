@@ -36,7 +36,8 @@ Choosing Claude models, structured output, tool use, caching, streaming, limits 
 
 ## Recommended approach for this project
 - Extraction (offline): `claude-opus-5-5` (docs' default pick) or `claude-sonnet-5-5` at half the price; use `messages.parse()` with a Pydantic model, explicit `max_tokens`, handle `stop_reason` in {`refusal`,`max_tokens`}. Run bulk re-extractions through the Batch API (50% off; not documented here beyond the pricing table).
-- Conversation (live): start evals on `claude-sonnet-5-5` vs `claude-haiku-5-5` using real Hebrew transcripts; docs rank Haiku fastest but its multilingual ratios are lowest and Hebrew is unbenchmarked, so decide by a Hebrew eval, not by price.
+- Conversation (live): run evals on `claude-haiku-5-5` (the project's test default, `docs/process/testing.md`) using real Hebrew transcripts; docs rank Haiku fastest but its multilingual ratios are lowest and Hebrew is unbenchmarked, so decide by a Hebrew eval, not by price. A comparison run on `claude-sonnet-5-5` needs the owner's approval for that run.
+- Testing default: all real API calls for testing use `claude-haiku-5-5`; Sonnet/Opus/Fable only with the owner's explicit yes per run (cost).
 - Put the business snapshot first in `system` as one block with an explicit `cache_control` breakpoint (it is far above the 512-token minimum); keep tools + system byte-stable (sort keys, no timestamps) and put volatile data (date, customer message) after the breakpoint. Verify `cache_read_input_tokens > 0` in logs.
 - Use 5m TTL for active chat; consider `ttl:"1h"` only if reads are sparse (write costs 2x vs 1.25x; breaks even after 2 reads vs 1).
 - Tools: define `check_availability` / `create_booking` with detailed descriptions, `strict: true`, `tool_choice: auto` (forced choice 400s on Opus/Sonnet 5.5); return all parallel tool_results in one user message.
