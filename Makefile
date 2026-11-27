@@ -1,0 +1,70 @@
+# AI Business OS - developer entry points. Works with GNU Make 3.81 (macOS default).
+# Run `make` or `make help` to list targets.
+
+.DEFAULT_GOAL := help
+
+UV_RUN := uv run --locked --all-packages
+# pnpm 12 would otherwise install on its own and rewrite pnpm-lock.yaml when a manifest and the
+# lockfile disagree; fail instead, like `uv run --locked` does.
+PNPM := pnpm --config.verify-deps-before-run=error
+PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests
+
+.PHONY: help setup doctor lint format typecheck test secrets verify up down e2e eval demo
+
+help: ## Show this list
+	@echo "Targets:"
+	@grep -E '^[a-z0-9_-]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/^([a-z0-9_-]+):.*## (.*)$$/  \1|\2/' | awk -F'|' '{ printf "  %-11s %s\n", $$1, $$2 }'
+
+setup: ## Install Python and JS dependencies and the git pre-commit hook (idempotent)
+	@sh scripts/doctor.sh
+	uv sync --locked --all-packages
+	pnpm install --frozen-lockfile
+	uv run --locked pre-commit install
+
+doctor: ## Check that uv, Python 3.12, Node 24, pnpm 12, gitleaks and pre-commit are present
+	@sh scripts/doctor.sh
+
+lint: ## ruff check + format check, eslint, prettier check
+	$(UV_RUN) ruff check .
+	$(UV_RUN) ruff format --check .
+	$(PNPM) exec eslint --max-warnings 0 .
+	$(PNPM) exec prettier --check .
+
+format: ## Apply ruff format, ruff --fix and prettier --write
+	$(UV_RUN) ruff check --fix .
+	$(UV_RUN) ruff format .
+	$(PNPM) exec prettier --write .
+
+typecheck: ## mypy (strict) and tsc --noEmit
+	@node scripts/check-workspace-scripts.mjs
+	$(UV_RUN) mypy $(PY_PATHS)
+	$(PNPM) -r run typecheck
+
+test: ## pytest and vitest (unit tests)
+	@node scripts/check-workspace-scripts.mjs
+	$(UV_RUN) pytest
+	$(PNPM) -r run test
+
+secrets: ## gitleaks scan of committed history
+	gitleaks git --redact --no-banner .
+
+verify: ## The gate for every task: doctor, lint, typecheck, test, secrets, then SKIP lines
+	@MAKE="$(MAKE)" sh scripts/verify.sh
+
+up: ## Start the local stack (delivered by T002; nothing to start yet)
+	@echo "nothing to start yet - the local stack arrives in T002"
+
+down: ## Stop the local stack (delivered by T002; nothing to stop yet)
+	@echo "nothing to stop yet - the local stack arrives in T002"
+
+e2e: ## Playwright end-to-end tests (not implemented, delivered by T013)
+	@echo "not implemented yet - delivered by T013"
+	@exit 2
+
+eval: ## Real-model evals, costs money (not implemented, delivered by T108)
+	@echo "not implemented yet - delivered by T108"
+	@exit 2
+
+demo: ## Seed and run the current demo script (not implemented, added by the phase-demo skill)
+	@echo "not implemented yet - delivered by the Phase 0 phase-demo skill"
+	@exit 2

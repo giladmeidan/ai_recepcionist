@@ -4,7 +4,7 @@ A Hebrew-first platform that takes a business owner from zero setup to a tested 
 A setup agent builds a structured, approved **Business Brain**; the receptionist answers customers
 from it and books appointments. First vertical: salons and beauty.
 
-**Status:** planning complete, no application code yet. See [HANDOFF.md](HANDOFF.md).
+**Status:** planning complete; repo tooling is in place, application code starts with T002 to T004. See [HANDOFF.md](HANDOFF.md).
 
 ## Start here
 
@@ -44,4 +44,16 @@ docs/        product · plan · architecture · decisions · process · referenc
 
 ## Running it
 
-Nothing to run yet. Task T001 adds `make up`, `make verify`, `make e2e`, `make eval` and `make demo`.
+Needs `uv`, Node 24 (see `.nvmrc`; `nvm use`), `pnpm` 12 and `gitleaks`. `make doctor` checks them.
+
+| Command | State |
+|---|---|
+| `make setup` | Works. Installs Python and JS dependencies and the git pre-commit hook. Safe to repeat. |
+| `make verify` | Works. Doctor, lint, type checks, unit tests and secret scan. Integration, tenant isolation, contract and LLM replay stages print `SKIP` until T003, T009, T012 and T104 deliver them. |
+| `make lint` · `make typecheck` · `make test` · `make secrets` · `make doctor` | Work. Each is one stage of `make verify`. |
+| `make format` | Works. Applies ruff and prettier fixes; not part of `make verify`. |
+| `make up` · `make down` | Stubs. Exit 0 and say the local stack arrives in T002. |
+| `make e2e` · `make eval` · `make demo` | Not implemented. They print which task delivers them and exit 2. |
+
+Run `make` to list every target. Configuration lives in one git-ignored `.env` at the repo root;
+copy `.env.example` to create it.

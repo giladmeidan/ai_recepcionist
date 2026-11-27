@@ -1,0 +1,43 @@
+[project]
+name = "aibos"
+version = "0.0.0"
+description = "AI Business OS - uv workspace root (virtual; holds shared tool config only)"
+requires-python = ">=3.12,<3.13"
+dependencies = []
+
+[dependency-groups]
+dev = [
+  "mypy>=2.4,<3",
+  "pre-commit>=4.4,<5",
+  "pytest>=8,<10",
+  "ruff>=0.17,<0.18",
+]
+
+[tool.uv]
+package = false
+
+[tool.uv.workspace]
+members = ["apps/api", "apps/workers"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py312"
+
+[tool.ruff.lint]
+extend-select = ["E", "F", "B", "I", "UP"]
+
+[tool.mypy]
+strict = true
+python_version = "3.12"
+# Two apps each have a tests/test_package.py; explicit bases keep module names unique.
+explicit_package_bases = true
+mypy_path = ["apps/api/src", "apps/workers/src"]
+# T003 adds plugins = ["pydantic.mypy"] together with Pydantic.
+
+[tool.pytest.ini_options]
+testpaths = ["apps/api/tests", "apps/workers/tests"]
+addopts = ["--import-mode=importlib"]
+
+[tool.ruff.format]
+# ruff 0.17 also formats Python code blocks inside Markdown; docs are not ours to reformat.
+exclude = ["*.md"]

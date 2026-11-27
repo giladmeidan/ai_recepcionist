@@ -1,0 +1,16 @@
+[project]
+name = "aibos-workers"
+version = "0.0.0"
+description = "AI Business OS job-queue worker. Calls API module services as a library (ADR-001)."
+requires-python = ">=3.12,<3.13"
+dependencies = ["aibos-api"]
+
+[tool.uv.sources]
+aibos-api = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/aibos_workers"]

@@ -1,0 +1,11 @@
+{
+  "name": "@aibos/web",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Placeholder, replaced by T004 (Next.js app)",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  }
+}

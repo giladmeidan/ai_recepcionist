@@ -1,0 +1,13 @@
+*.md
+docs/
+tasks/
+.claude/
+.github/
+infrastructure/
+supabase/
+tests/
+*.lock
+pnpm-lock.yaml
+uv.lock
+.venv/
+node_modules/
