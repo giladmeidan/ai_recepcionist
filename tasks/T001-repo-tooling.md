@@ -518,11 +518,48 @@ RESULT: pass
 
 ## Review — written by `reviewer` (and `security-reviewer`, `eval-engineer` when tagged)
 
+Reviewed `git diff main...task/T001-repo-tooling` (commit `ff120a6`). I re-ran everything myself in a fresh
+clone of the branch in a scratch directory, using Node 24.22.3, `/usr/bin/make` 3.81 and pnpm 12.23.0.
+I did not rely on the build log's output.
+
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| 1 | major | `pnpm-workspace.yaml:4-7` | A supply-chain policy bypass is committed without owner approval, and the brief did not ask for it. pnpm's `minimumReleaseAge` cooldown is switched off for three packages published less than a day before the install: `eslint@10.16.0` (2026-11-27T16:23Z), `eslint-config-prettier@10.1.9` (08:39Z) and `@eslint/config-array@0.23.7` (15:31Z). The cooldown exists to block hours-old releases. `eslint-config-prettier` is a package whose npm token was compromised in July 2025, when malicious 10.1.6 and 10.1.7 were published. Hard rule 2 applies: the brief is silent on this, so ask. The build log raises it only as an open question, but the bypass is already in the merge candidate. | Delete lines 4-7, run `rm -rf node_modules`, then `pnpm install --frozen-lockfile`. Output: `3 lockfile entries failed verification ... within the minimumReleaseAge cutoff`. Fix: pin versions older than the cutoff (for example eslint 10.15.x and eslint-config-prettier 10.1.8), re-lock, and drop the exclusions. Alternatively, record the owner's explicit yes. Once the exclusions are gone, `pnpm-workspace.yaml` no longer needs to be in `.prettierignore`. | open |
+| 2 | minor | `scripts/verify.sh:8` | The stage sub-`make` inherits the parent's `MAKEFLAGS`. Under `-i`, every stage failure is ignored and the gate reports a pass. It also calls `make` from `PATH`, not the make that was invoked. | Add `import os` to `apps/api/src/aibos_api/__init__.py` and run `/usr/bin/make -i verify`. Output: `F401 ...`, `make[1]: [lint] Error 1 (ignored)`, then `RESULT: pass`, exit 0. (`-k` is handled correctly: `RESULT: fail at lint`.) Fix: run stages as `MAKEFLAGS= ${MAKE:-make} ...`, with `MAKE="$(MAKE)"` passed from the Makefile recipe. | open |
+| 3 | minor | `Makefile:27-28,37,41` | pnpm 12 `pnpm exec` and `pnpm -r run` install dependencies on their own when a manifest and the lockfile disagree. So `make lint`, inside `make verify`, rewrites `pnpm-lock.yaml`, reaches the network, and passes. The Python side fails on the same drift because of `--locked`. So AC 5 (lockfiles are current) is not enforced by the gate. | Add `"devDependencies": {"left-pad": "^1.3.0"}` to `apps/web/package.json` and run `make verify`. Output: `RESULT: pass`, and `git status` shows `M pnpm-lock.yaml`. With `pnpm --config.verify-deps-before-run=error exec eslint .` the same drift fails with `a modified manifest is no longer satisfied by the lockfile` and leaves the lockfile alone. Fix: set `verifyDepsBeforeRun: error` in the workspace or npmrc config, or add a frozen-lockfile check to the lint stage. | open |
+| 4 | minor | `Makefile:37,41` | `pnpm -r run typecheck` and `pnpm -r run test` silently skip any workspace package that lacks the script. tsc and vitest never run on it, and the gate stays green. Nothing fails today, but `packages/*` is already in the workspace and T004 and T012 will add packages there. | Create `packages/ui/package.json` with only a `test` script, plus `packages/ui/src/bad.ts` containing `export const n: number = "a";`. `make typecheck` exits 0, and `$ tsc --noEmit` appears once (only for `apps/web`). Fix: add a check that every workspace package defines `typecheck` and `test`, or open a board row before T004. | open |
+| 5 | minor | `Makefile:27`, `.pre-commit-config.yaml:19` | ESLint warnings do not fail lint (no `--max-warnings 0`). Today only unused-disable directives warn. T004's `eslint-config-next` ships warn-level rules such as `react-hooks/exhaustive-deps`, and those would pass both the gate and the hook. | Append `// eslint-disable-next-line no-console` and `export const z = 1;` to `apps/web/src/placeholder.ts`, then run `pnpm exec eslint .`. Output: `0 errors and 1 warning`, exit 0. | open |
+| 6 | nit | `scripts/doctor.sh:78-83` | Doctor checks only that `.venv/bin/pre-commit` exists, not that `.git/hooks/pre-commit` is installed. After `uv sync` without `make setup`, doctor and verify both pass while the commit-time half of the secret scan is absent. Treating a missing pre-commit as a note is acceptable under the brief, whose FAIL list does not include it. | Run `rm .git/hooks/pre-commit`, then `make doctor`. It prints `ok pre-commit` and exits 0. | open |
+| 7 | nit | `.prettierignore:5,8` | `.github/` and `tests/` are excluded. T005 workflow YAML and T013 Playwright TypeScript will not be format-checked, although eslint does lint `tests/`. This matches the brief ("covers only apps/, packages/ and root config"), but T005 and T013 need to know. | n/a. Carry it into the T005 and T013 briefs. | open |
+| 8 | nit | `pyproject.toml:41-43`, build log | The `*.md` ruff-format exclude does nothing today. Without it, `ruff format --check --config 'format.exclude=[]' .` prints `75 files already formatted` and exits 0, so the docs would not fail the gate. Keeping the exclude is harmless, and it stops a future `make format` from rewriting doc snippets. The build log implies it was needed. | Run the command above. | open |
+| 9 | nit | `README.md` "Running it", row 3 | The README says "`make lint` · `make format` · ... Each is one stage of `make verify`". `make format` is not a stage. | Read `scripts/verify.sh`. | open |
+| 10 | nit | outside the builder's allowed edits | The following text is now untrue, for the orchestrator. In `.claude/skills/verify/SKILL.md`, step 2 says `make verify` runs integration, tenant-isolation, contract and replay; those print `SKIP`, and the doctor and secrets stages are missing from the list. The same file still has the "before T001 is merged" paragraph. ADR-002 says "`.env` files" (plural), while the owner decision is a single root `.env`. The builder already flagged the skill text and `python-api-stack.md`. | n/a | open |
+| 11 | nit | `Makefile:44` | `make secrets` scans committed history only, so a secret in an uncommitted or untracked file passes. This is by design (decision 7), and the pre-commit hook covers staged changes. T005 must check out with full history (`fetch-depth: 0`), or the scan sees only the tip commit. | Append a fake `ghp_` token to `README.md` without committing it. `make secrets` exits 0. | open |
 
-Verdict:
+What I checked and found working, run by me:
+- **AC 1-3:** Under Node 20, doctor prints `FAIL Node 24 is required, found v20.19.0` and `pnpm ... found nothing`, then exits 2 from make. With `PATH=/usr/bin:/bin`, all four tools are named with install hints and there is no stack trace.
+- **AC 4:** In a fresh clone, `make setup` and `make verify` both exit 0, and `.git/hooks/pre-commit` exists. A second `make setup` exits 0 with a clean tree.
+- **AC 5:** `uv lock --check` and `pnpm install --frozen-lockfile` both exit 0.
+- **AC 7:** Verify takes 9 s. The stages run in order, the four `SKIP` lines name their tasks, and the final line is `RESULT: pass`.
+- **AC 8-11, every stage can fail:**
+  - Unused import gives `RESULT: fail at lint`.
+  - An eslint `no-unused-vars` error fails lint.
+  - Prettier covers dotfiles and root config (`.prettierrc.json`, `package.json`, `.pre-commit-config.yaml`).
+  - mypy fails on test files; tsc fails on both source and test files.
+  - pytest and vitest failures both make `make test` exit 2.
+- **AC 12-14:**
+  - The hook blocks a runtime-generated `ghp_` token in a `.txt` file, with output `REDACTED` and `leaks found: 1`. The token was never in the real repo.
+  - The ruff hook blocks F401.
+  - The prettier hook blocks a misformatted `.ts` file.
+  - `pre-commit run --all-files` passes.
+  - A `--no-verify` commit gives `RESULT: fail at secrets` with the token redacted in the output.
+- **AC 15:** `up` and `down` exit 0 with the T002 message. `e2e`, `eval` and `demo` exit 2 and name T013, T108 and phase-demo. No stub output contains "pass".
+- **AC 16:** All four checks pass.
+- **AC 17:** Only `docs/process/testing.md` and the task file changed, plus `tasks/BOARD.md` from the orchestrator's commit `49b72c2`.
+- **Portability and scripts:** The Makefile uses only Make 3.81 features (`.DEFAULT_GOAL`, `:=`, `$(MAKEFILE_LIST)`; no `.ONESHELL`, `!=` or `$(file)`). Both scripts are POSIX `sh`, with no bashisms found. `make` (help) lists every target.
+- **Repo history:** The real repo's full-history `gitleaks git` scan is clean (9 commits, all refs).
+
+Verdict: changes needed. Finding 1 (major) must be fixed or explicitly approved by the owner. Findings 2-5 (minor) should be fixed or turned into board rows, as `definition_of_done.md` requires.
 
 ---
 
