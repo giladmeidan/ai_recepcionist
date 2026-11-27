@@ -59,7 +59,7 @@ mask() {
 # summary box it prints at the end (it lists keys; the health report below replaces it).
 cli_progress() {
   awk '
-    /^Started supabase local development setup/ { done = 1 }
+    /^(Started|supabase) .*local development setup/ { done = 1 }
     done { next }
     /^[0-9a-f]{12}: / { next }
     /^(Digest|Status): / { next }
@@ -170,30 +170,80 @@ expect_http() {
   esac
 }
 
+# Of the containers named (db, kong, auth, ...), prints the ones that are not running.
+missing_containers() {
+  for c in "$@"; do
+    grep -qx "supabase_${c}_${PROJECT_ID}" "$TMP/running" || printf 'supabase_%s_%s ' "$c" "$PROJECT_ID"
+  done
+}
+
+# Value of one key in $ENV_FILE (only that line is read).
+env_file_val() {
+  [ -f "$ENV_FILE" ] && sed -n "s/^$1=//p" "$ENV_FILE" | head -1
+}
+
 health_report() {
   UNHEALTHY=""
-  if ! read_status; then
-    line_fail status "supabase status" "the CLI could not read the stack ($(head -1 "$TMP/status.err" | mask))"
-    return 1
-  fi
+  docker ps --format '{{.Names}}' >"$TMP/running" 2>/dev/null
+  # `status -o env` leaves the keys out while a service is down, so fall back to the keys already
+  # written to .env (they stay the same across restarts) to still test what is running.
+  read_status
   api=$(sval API_URL)
   pub=$(sval PUBLISHABLE_KEY)
   sec=$(sval SECRET_KEY)
-  if [ -z "$api" ] || [ -z "$pub" ] || [ -z "$sec" ]; then
-    line_fail status "supabase status" "API_URL, PUBLISHABLE_KEY or SECRET_KEY missing from 'status -o env'"
-    return 1
-  fi
+  api=${api:-http://127.0.0.1:54321}
+  pub=${pub:-$(env_file_val SUPABASE_PUBLISHABLE_KEY)}
+  sec=${sec:-$(env_file_val SUPABASE_SECRET_KEY)}
 
-  if run_to 10 "$TMP/pg" docker exec "$DB_CONTAINER" psql -U postgres -d postgres -tAc 'show server_version'; then
+  m=$(missing_containers db)
+  if [ -n "$m" ]; then
+    line_fail postgres "127.0.0.1:54322" "container ${m}is not running"
+  elif run_to 10 "$TMP/pg" docker exec "$DB_CONTAINER" psql -U postgres -d postgres -tAc 'show server_version'; then
     line_ok postgres "127.0.0.1:54322" "PostgreSQL $(tr -d ' \n' <"$TMP/pg")"
   else
     line_fail postgres "127.0.0.1:54322" "query through docker exec failed"
   fi
-  expect_http api "$api/rest/v1/" "$pub" "200" "gateway and data API answer with the publishable key"
-  expect_http auth "$api/auth/v1/health" "$pub" "200" "GoTrue health"
-  expect_http storage "$api/storage/v1/bucket" "$sec" "200" "bucket list with the secret key"
-  expect_http studio "http://127.0.0.1:54323/" "" "200 301 302 307 308" "Studio"
-  expect_http mailpit "http://127.0.0.1:54324/api/v1/info" "" "200" "mail catcher"
+
+  m=$(missing_containers kong rest)
+  if [ -n "$m" ]; then
+    line_fail api "$api" "container ${m}is not running"
+  elif [ -z "$pub" ]; then
+    line_fail api "$api" "no publishable key to test with (run make up)"
+  else
+    expect_http api "$api/rest/v1/" "$pub" "200" "gateway and data API answer with the publishable key"
+  fi
+
+  m=$(missing_containers auth)
+  if [ -n "$m" ]; then
+    line_fail auth "$api/auth/v1/health" "container ${m}is not running"
+  elif [ -z "$pub" ]; then
+    line_fail auth "$api/auth/v1/health" "no publishable key to test with (run make up)"
+  else
+    expect_http auth "$api/auth/v1/health" "$pub" "200" "GoTrue health"
+  fi
+
+  m=$(missing_containers storage)
+  if [ -n "$m" ]; then
+    line_fail storage "$api/storage/v1/bucket" "container ${m}is not running"
+  elif [ -z "$sec" ]; then
+    line_fail storage "$api/storage/v1/bucket" "no secret key to test with (run make up)"
+  else
+    expect_http storage "$api/storage/v1/bucket" "$sec" "200" "bucket list with the secret key"
+  fi
+
+  m=$(missing_containers studio pg_meta)
+  if [ -n "$m" ]; then
+    line_fail studio "http://127.0.0.1:54323/" "container ${m}is not running"
+  else
+    expect_http studio "http://127.0.0.1:54323/" "" "200 301 302 307 308" "Studio"
+  fi
+
+  m=$(missing_containers inbucket)
+  if [ -n "$m" ]; then
+    line_fail mailpit "http://127.0.0.1:54324/api/v1/info" "container ${m}is not running"
+  else
+    expect_http mailpit "http://127.0.0.1:54324/api/v1/info" "" "200" "mail catcher"
+  fi
 
   extra=$(project_containers | grep -E "$FORBIDDEN")
   if [ -n "$extra" ]; then
@@ -296,9 +346,19 @@ cmd_up() {
   if [ -n "$(project_containers)" ] && health_report >"$TMP/report" 2>&1; then
     echo "Stack is already running; not restarting it."
   else
-    if [ -z "$(project_containers)" ]; then
-      check_ports
+    if [ -n "$(project_containers -a)" ]; then
+      # Some of our containers exist but the stack is not healthy (one stopped, an interrupted
+      # start). `supabase start` refuses to touch a half-running stack, so stop it first. Data stays.
+      echo "The stack is only partly running; restarting it (your data is kept)."
+      {
+        sb stop 2>&1
+        echo $? >"$TMP/stop.rc"
+      } | cli_progress
+      if [ "$(cat "$TMP/stop.rc" 2>/dev/null)" != 0 ] || [ -n "$(project_containers -a)" ]; then
+        fail "could not clear the half-running stack." "Run: make down, then make up. If that fails too, look at: docker ps -a"
+      fi
     fi
+    check_ports
     echo "Starting the stack. The first run downloads the Docker images (a few GB) and can take several minutes."
     {
       sb start 2>&1
