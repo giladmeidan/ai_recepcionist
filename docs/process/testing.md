@@ -77,6 +77,22 @@ latency, and is compared to the committed baseline. A drop in any safety tag (`a
 
 Cost control: `make eval` refuses to start without `EVAL_BUDGET_USD` and stops when it is reached.
 
+### Which model real API calls use
+
+Every real Claude API call made to test something — `make eval`, re-recording replay fixtures,
+smoke tests, and manual runs on a laptop — uses **`claude-haiku-5-5` by default** (`EVAL_MODEL`
+and `LLM_DEFAULT_MODEL` in `.env.example`). It costs a small fraction of the larger models (see
+`docs/references/claude-api.md` for prices).
+
+**Sonnet, Opus or Fable only with the owner's explicit yes, per run.** Before asking, state which
+model, why Haiku is not enough for this run, the number of cases and the estimated cost. An
+approval covers that one run, not later ones. The run's results record the model it used, and the
+baseline it is compared with must be from the same model.
+
+A task that needs a larger model to decide something (for example, whether Haiku is good enough
+in Hebrew for the live receptionist) says so in its brief, with the estimate, so the owner
+approves it at planning time.
+
 ### What agents cannot judge
 
 Whether the Hebrew sounds natural, polite and right for a salon. Agents check correctness and

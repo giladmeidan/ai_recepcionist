@@ -26,4 +26,7 @@ paths:
   (`run-evals` skill) with results in the task file.
 - New behaviour needs new eval cases. Never loosen a case to pass.
 - Tests in `make verify` use the scripted fake or replayed recordings; they never hit the network.
+- Real API calls for testing (evals, re-recording, smoke and manual runs) use `claude-haiku-5-5`.
+  Sonnet, Opus or Fable need the owner's explicit yes per run, for cost
+  (`docs/process/testing.md`). Never hard-code a larger model as a test default.
 - Write Hebrew prompts and examples in natural Israeli Hebrew; the owner reviews tone and wording.

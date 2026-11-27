@@ -29,6 +29,9 @@ Start a session with the `continue-from-handoff` skill; end it with `create-hand
 4. **`main` stays green.** Work on `task/T###-slug`, merge by pull request, one task per pull request.
 5. **Run everything locally.** If a change cannot be verified on a laptop with `make verify`, redesign it or raise it.
 6. **Subagents run on Opus or Sonnet only, at medium or high effort.**
+7. **Real Claude API calls for testing use Haiku (`claude-haiku-5-5`).** Sonnet, Opus or Fable
+   only with the owner's explicit yes for that run, with the cost estimate. (Rule 6 is about the
+   agents building the product; this one is about the API calls our code and tests make.)
 
 ## Invariants (full list in `docs/architecture/overview.md` §6)
 
