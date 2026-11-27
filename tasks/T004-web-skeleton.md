@@ -401,9 +401,340 @@ override them at review. · Given on: —
 ## Build log — written by `builder`
 
 ### What was built
+
+Branch `task/T004-web-skeleton`, commits on top of the brief commit `e31e134`:
+`8738583` deps and lint setup, `1a5c46d` `packages/ui`, `8924040` the web app, `9ec476f` docs,
+`597a795` border/title fix, `1313681` evidence screenshots, and this build log.
+
+- **`packages/ui` (`@aibos/ui`)**: `components.json` (`rtl: true`, style `radix-nova`), `cn`
+  (`clsx` + `tailwind-merge`), the shadcn Button and `buttonVariants`, theme CSS
+  (`src/styles/globals.css`, neutral tokens, no dark mode), `typecheck` and `test` scripts, two test
+  files (5 tests: `cn` merges `px-2 px-4` to `px-4`, drops falsy values; Button renders children,
+  variant class and `data-variant`; `buttonVariants` works for links). The Button was **copied by hand
+  from the shadcn registry** (`https://ui.shadcn.com/r/styles/radix-nova/button.json`), not generated
+  by the CLI, so the CLI added nothing outside the package. Hand adaptation, the same one `rtl: true`
+  does: `pl-*`/`pr-*` became `ps-*`/`pe-*`; I also dropped the `dark:` variants (no dark mode).
+- **`apps/web` (`@aibos/web`)**: Next 16.4.6 App Router, React 19.3.1, Tailwind 4.3.5.
+  - `src/i18n/{routing,request,navigation,direction}.ts`, `src/proxy.ts`, `src/global.d.ts`
+    (`AppConfig` typing `Locale` and `Messages` from `he.json`).
+  - `src/app/[locale]/layout.tsx` (validates locale with `hasLocale`, `<html lang dir>`,
+    `NextIntlClientProvider`, `generateStaticParams`, `generateMetadata` for the title, header with
+    product name and the language switch), `(shell)/page.tsx`, `(shell)/loading.tsx`, `error.tsx`,
+    `not-found.tsx`, `[...rest]/page.tsx`, `src/components/locale-switch.tsx`, `src/app/globals.css`.
+  - `src/config/root-env.ts` (`util.parseEnv`, allowlist `APP_ENV`, never overrides, missing file is
+    fine) called from `next.config.ts`; `next.config.ts` sets `transpilePackages`,
+    `turbopack.root` and `outputFileTracingRoot` to the repo root, and has no `env` key.
+  - Tests (21): direction and routing, catalogue parity, root-env (6 cases), error and loading in
+    `he` and `en`, physical-class scan.
+  - `dev` is `next dev -H 127.0.0.1`, `typecheck` is `next typegen && tsc --noEmit` (so a clean clone
+    needs no committed generated file, AC 3).
+- **Guards**: `eslint.config.mjs` (Next and React-hooks rules scoped to the two packages, `.jsx`
+  object, hard-coded text and attribute rule via core `no-restricted-syntax`);
+  `src/messages.test.ts` (parity, empty values, names key and locale);
+  `src/physical-classes.test.ts` (scan of `apps/web/src` and `packages/ui/src`, with its own tests
+  for the matcher).
+- **Other files**: `.pre-commit-config.yaml` (`jsx` in `types_or`), `.prettierignore`
+  (`next-env.d.ts`), `pnpm-workspace.yaml` (`allowBuilds`, both `false`), root `package.json` and
+  `pnpm-lock.yaml`, `apps/web/.gitignore`, READMEs (root: one "Web app (T004)" section),
+  `tasks/evidence/T004/` (three 1280-wide screenshots).
+- **No empty state.** The shell has no data, so there is no empty state to build (the brief's
+  instruction to say so).
+- **Size.** About 990 added lines in `apps/web`, `packages/ui` and `eslint.config.mjs`, over the
+  brief's rough 400, not counting the lockfile: about 300 lines are tests, 110 config, 70 READMEs
+  and 70 the shadcn Button. I did not cut any acceptance criterion.
+
 ### Decisions and deviations from the brief
+
+1. **`next/root-params`, not `setRequestLocale`.** The brief says the layout calls
+   `setRequestLocale`. The live next-intl docs (routing setup, read 2026-11-28) now call
+   `setRequestLocale` legacy and recommend reading the locale from `next/root-params` (on by default
+   in Next 16.3+) in `request.ts`. I followed the docs. The build still prerenders `/he` and `/en`
+   statically (`● /he`, `● /en` in the build output).
+2. **`skipProxyUrlNormalize: true` in `next.config.ts` (new finding, needed for `-H 127.0.0.1`).**
+   With `next dev -H 127.0.0.1` (and `next start`), `GET /` redirected to itself (307, `location: /`),
+   so the Hebrew home page never loaded. Cause, read in Next's source: `NextURL` rewrites every loopback
+   host to `localhost` (`next/dist/server/web/next-url.js`), so next-intl's rewrite of `/` to `/he`
+   has host `localhost` while the server's own origin is `127.0.0.1`. Next then treats the rewrite as
+   a request to another host and proxies it, and the proxied `/he` redirects to `/`. With
+   `skipProxyUrlNormalize` Next keeps the URL as received. It is a documented, non-experimental
+   config option (`config-shared.d.ts`), the effect is limited to proxy URL handling (it concerns
+   Pages Router i18n and data URLs, which this app does not use), and it is explained in a comment.
+   Tried and rejected: a proxy wrapper that rewrote the `x-middleware-rewrite` header (Next
+   re-normalizes it) and `-H localhost` (binds `[::1]` only on this Mac, so `curl 127.0.0.1` fails;
+   it only worked with `NODE_OPTIONS=--dns-result-order=ipv4first`, a worse hack).
+3. **`agentRules: false` in `next.config.ts` (new finding).** `next dev` wrote an `AGENTS.md` into
+   `apps/web` ("Generated AGENTS.md for AI agents"). That is an uncommitted instruction file written by a
+   dependency; agent instructions here live in `CLAUDE.md` and `.claude/`. Turned off with the
+   config option the message names; the file I got was deleted, not committed.
+4. **`loading.tsx` and the page live in a route group `(shell)`**, and `[...rest]` stays outside it.
+   Reason: a `loading.tsx` at `[locale]` level puts the catch-all page under a Suspense boundary, and
+   Next then answers `notFound()` with HTTP 200 once streaming started (a soft 404; Next documents
+   this). AC 9 needs 404. Measured: with `loading.tsx` at `[locale]`, `/en/does-not-exist` returned
+   200; with the group it returns 404.
+5. **Known limit of Next 16.4.6, not fixable here: the HTML of a 404 is an empty error shell.**
+   For an unknown path the status is 404, but the HTML Next sends is `<html id="__next_error__">`
+   with no visible text, `lang` or `dir`; the browser renders the localized not-found page (Hebrew,
+   `dir="rtl"`, with the header) after the script loads. I reproduced the same result in a fresh
+   Next 16.4.6 app with a plain `app/not-found.tsx`, so it is not caused by this setup. So a `curl`
+   check of the Hebrew text on the 404 page (AC 9, second sentence) cannot pass; a browser check does
+   (`he-not-found-1280.png`, and DOM `lang="he" dir="rtl"` read in the browser). The verifier should
+   use the browser for that sentence. The same note is in `apps/web/README.md`.
+6. **Packages not in the brief's list.** `@radix-ui/react-slot` 1.5.0 for the Button's `asChild`
+   (the shadcn source imports `Slot` from the `radix-ui` umbrella package; I used the single package
+   it re-exports from, to avoid about 30 extra packages). No `lucide-react`, no `shadcn` CLI, no
+   `jsdom`, no `@vitejs/plugin-react` (vitest 5 transforms TSX with `oxc.jsx.runtime = "automatic"`).
+7. **Titles.** `Metadata.title` is a product description in both locales, not "Home", so it is also
+   right on the not-found and error pages.
+8. **The switch's `href` on the English page is `/he`**, not `/`: next-intl's `Link` with a
+   `locale` prop always prefixes the target locale. `/he` redirects (307) to `/`, so pressing Enter
+   on `/en` ends on `/` (checked in the browser). `hrefLang` and `lang` are set on the link.
+9. **Physical-class scan is broader than the brief's list**: it also flags `rounded-tl/tr/bl/br`.
+   `left-`/`right-` are only flagged before a digit, `[`, `(`, `px`, `full` or `auto`, so prose such as
+   "right-to-left" does not trip it. The scan is a vitest test (not an ESLint rule), so it also covers
+   `.css` and `.ts` files.
+10. **`.pre-commit-config.yaml`**: only `types_or` changed (`jsx` added, the "add jsx" comment removed).
+11. **Dependency policy.** No `minimumReleaseAgeExclude`, no `dangerouslyAllowAllBuilds`, no
+    `allowBuilds: true`. `git grep -nE "minimumReleaseAgeExclude|dangerouslyAllowAllBuilds"` prints
+    nothing in code or config; it still matches prose in `tasks/T001*.md`, `tasks/T002*.md` and this
+    brief (`git grep ... -- ':!tasks'` prints nothing). Fresh `pnpm install --frozen-lockfile` after
+    `rm -rf node_modules apps/web/node_modules packages/ui/node_modules` exits 0 with no ignored-build
+    warning.
+12. `git diff --name-only origin/main...HEAD` lists `tasks/BOARD.md`: that is the orchestrator's
+    brief commit `e31e134`, not a change by me. None of the other T003-owned files appear. `README.md`
+    has 13 added lines, one new section.
+13. Evidence limit: headless Chrome will not render below 500 px wide, so there are no 390 px files.
+    I checked 375 px wide in the Browser pane instead (no horizontal scroll, `scrollWidth` 375; header
+    start side on the right; switch visible).
+
+**Dependencies added** (exact pins; publish dates from the npm registry, read 2026-11-28; the install
+passed pnpm's supply-chain check on the lockfile):
+
+| Package | Where | Version | Published |
+|---|---|---|---|
+| `next` | web | 16.4.6 | 2026-11-09 |
+| `react`, `react-dom` | web, ui (dev) | 19.3.1 | 2026-10-14 |
+| `next-intl` | web | 4.16.2 | 2026-11-25 |
+| `tailwindcss`, `@tailwindcss/postcss` | web (dev) | 4.3.5 | 2026-11-06 |
+| `@types/react` | web, ui (dev) | 19.3.3 | 2026-11-25 |
+| `@types/react-dom` | web, ui (dev) | 19.3.0 | 2026-09-09 |
+| `@radix-ui/react-slot` | ui | 1.5.0 | 2026-10-12 |
+| `class-variance-authority` | ui | 0.7.1 | 2024-11-26 |
+| `clsx` | ui | 2.1.1 | 2024-04-23 |
+| `tailwind-merge` | ui | 3.7.1 | 2026-11-19 |
+| `@next/eslint-plugin-next` | root (dev) | 16.4.6 | 2026-11-09 |
+| `eslint-plugin-react-hooks` | root (dev) | 7.1.1 | 2026-04-17 |
+
+Notable transitive packages: next-intl brings `use-intl`, `icu-minify`, `negotiator`,
+`@formatjs/intl-localematcher`, `@swc/core` 1.16.22 and `@parcel/watcher` 2.6.0 (both with install
+scripts, both `allowBuilds: false`; no effect found on build, dev or tests), and the `@eloqnt/*`
+message tooling (`config`, `messages`, `extractor`, `format-json`, `format-po`) plus
+`next-intl-swc-plugin-extractor`. `eslint-plugin-react-hooks` brings `@babel/core`, `@babel/parser`,
+`hermes-parser`, `zod` 4.6.7 and `zod-validation-error` (dev only). Next brings `sharp` (optional)
+and per-platform `@next/swc-*` binaries. I did not find out what `@swc/core` is used for inside
+next-intl; nothing in this app needs it to build or run with its install script off.
+
+**ESLint choices.** `@next/eslint-plugin-next` 16.4.6 exposes flat-compatible configs
+(`recommended`, `core-web-vitals`); I use `core-web-vitals`, and turn off
+`@next/next/no-html-link-for-pages` because it only knows the Pages Router and prints a "Pages
+directory cannot be found" warning. `eslint-plugin-react-hooks` 7.1.1 supports ESLint 10 and
+exposes `configs.flat.recommended`.
+
+**Draft strings (AC 20) — draft, owner to approve.** Hebrew drafted for the owner, kept short and
+neutral (plural "you", no gendered forms). Product name left in Latin ("AI Business OS"); the
+owner decides whether it gets a Hebrew name. Language names are shown in their own language, so
+those two values are the same in both files.
+
+| Key | he | en |
+|---|---|---|
+| `Metadata.title` | AI Business OS – קבלה דיגיטלית לעסק | AI Business OS – digital receptionist |
+| `Header.productName` | AI Business OS | AI Business OS |
+| `LocaleSwitch.names.he` | עברית | עברית |
+| `LocaleSwitch.names.en` | English | English |
+| `Home.title` | ברוכים הבאים | Welcome |
+| `Home.description` | המערכת בבנייה. בקרוב תוכלו להגדיר כאן את הקבלה הדיגיטלית של העסק. | The system is under construction. Soon you will set up your business's digital receptionist here. |
+| `NotFound.title` | הדף לא נמצא | Page not found |
+| `NotFound.description` | הכתובת שביקשתם לא קיימת או שהועברה. | The address you asked for does not exist or has moved. |
+| `NotFound.home` | חזרה לדף הבית | Back to home |
+| `Error.title` | משהו השתבש | Something went wrong |
+| `Error.description` | אירעה שגיאה. אפשר לנסות שוב. | An error occurred. You can try again. |
+| `Error.retry` | ניסיון חוזר | Try again |
+| `Loading.label` | טוען… | Loading… |
+
+**Evidence per acceptance criterion** (all run from the repo root, Node 24, `/usr/bin/make`; the
+scratch changes were reverted each time):
+
+1. `rm -rf node_modules apps/web/node_modules packages/ui/node_modules && pnpm install --frozen-lockfile`
+   exit 0 (`Packages: +257`, `Done in 800ms`). `allowBuilds` has two entries, both `false`. The grep
+   result is in decision 11.
+2. `make verify` ends `RESULT: pass` (below): eslint over the repo, `tsc --noEmit` for `@aibos/ui` and
+   `next typegen && tsc --noEmit` for `@aibos/web`, `vitest run` for both (5 and 21 tests).
+   `git ls-files 'apps/web/src/placeholder*'` prints nothing.
+3. Fresh `git clone --branch task/T004-web-skeleton` of the repo into a scratch folder (no `.next`):
+   `make setup` exit 0, then `make typecheck` exit 0 (`next typegen` then `tsc --noEmit`; mypy also
+   passed). The clone was deleted afterwards.
+4. With no root `.env`: `pnpm --filter @aibos/web dev` prints `Local: http://127.0.0.1:3000`;
+   `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/` prints `200`;
+   `lsof -nP -iTCP:3000 -sTCP:LISTEN` shows `TCP 127.0.0.1:3000 (LISTEN)` only. After `make up`
+   created the root `.env`: the same, `200`, `127.0.0.1:3000` only.
+5. `curl -s http://127.0.0.1:3000/` gives `<html lang="he" dir="rtl">`; with
+   `-H 'Accept-Language: en-US,en'` the same; `<title>AI Business OS – קבלה דיגיטלית לעסק</title>`.
+   Screenshots: `tasks/evidence/T004/he-desktop-1280.png` (name on the right, switch on the left,
+   text right-aligned). 390 px: see decision 13.
+6. `curl -s http://127.0.0.1:3000/en` gives `<html lang="en" dir="ltr">` and
+   `<title>AI Business OS – digital receptionist</title>`. Screenshot: `en-desktop-1280.png`.
+7. `curl -sI http://127.0.0.1:3000/he` gives `307` and `location: /`.
+8. Browser pane: on `/`, one Tab focuses the switch (`:focus-visible` true, computed `box-shadow`
+   has a 3px ring), Enter goes to `/en`; on `/en`, Tab then Enter ends on `/` (`lang="he"`,
+   `dir="rtl"`). The HTML is `<a hrefLang="en" lang="en" ... href="/en">English</a>` on `/` and
+   `<a hrefLang="he" lang="he" ... href="/he">עברית</a>` on `/en` (the `/he` redirect: decision 8).
+9. `curl -w '%{http_code}'` prints `404` for `/does-not-exist` and `/en/does-not-exist` (also
+   `404` for `/foo.txt`, `/xx`, `/en/a/b/c` on `next start`). The page text is only in the browser:
+   decision 5. Screenshot `he-not-found-1280.png` (Hebrew, rtl).
+10. `src/app/[locale]/states.test.tsx` renders `error.tsx` and `loading.tsx` in `he` and `en` and
+    asserts every catalogue string (and `role="status"`). It is in the 21 tests.
+11. `pnpm --filter @aibos/web build` exit 0 (built with the root `.env` present). The output has no
+    warning about lockfiles or a workspace root (`grep -iE "lockfile|workspace root|inferred|warn"`
+    prints nothing). Routes: `● /he`, `● /en`, `ƒ /[locale]/[...rest]`, `ƒ Proxy (Middleware)`.
+12. With a root `.env` (made by `make up`, with the two empty secret keys `ANTHROPIC_API_KEY` and
+    `GOOGLE_OAUTH_CLIENT_SECRET` set to the fake strings `fake-ac12-...` in my worktree's own `.env`,
+    to have a canary): `grep -rlE "ANTHROPIC_API_KEY|SUPABASE_SECRET_KEY|DATABASE_URL|GOOGLE_OAUTH_CLIENT_SECRET" apps/web/.next/static`
+    prints nothing, and neither does `grep -rl fake-ac12 apps/web/.next` (the whole build, server
+    included). `next.config.ts` has no `env` key. `git ls-files 'apps/web/.env*'` prints nothing.
+    I never read values from `.env` (key names only).
+13. `src/config/root-env.test.ts`: six tests against a temp file: allowlisted key loaded; the three
+    secrets in the same file not loaded; the default allowlist excludes them; missing file loads
+    nothing and does not throw; existing value not overridden; comment and quoted value handled.
+14. Scratch `apps/web/src/scratch-bad.tsx`; `eslint --max-warnings 0` reported (shortened):
+    ```
+    5:10  error  Hard-coded text in JSX. Use t(...) ...            no-restricted-syntax   <p>שלום</p>
+    6:10  error  Hard-coded text in JSX. Use t(...) ...            no-restricted-syntax   <p>Hello</p>
+    7:16  error  Hard-coded user-facing attribute. Use t(...)      no-restricted-syntax   <img alt="logo" />
+    8:26  error  Hard-coded user-facing attribute. Use t(...)      no-restricted-syntax   <input placeholder="Name" />
+    9:11  error  Hard-coded text in JSX. Use t(...) ...            no-restricted-syntax   <p>{"Hi there"}</p>
+    ```
+    (plus an unrelated `no-img-element` warning). `{t("key")}`, whitespace-only text, `alt=""` and
+    punctuation-only text were not reported. After removing the file, `eslint --max-warnings 0 .`
+    was clean. Known limit: a string held in a variable and rendered as `{x}` passes the rule.
+15. (a) Deleting `Home.title` from `en.json`: `make test` failed with
+    `key "Home.title" is missing in locale "en"`. (b) `Home.description` set to `""` in `he.json`:
+    `make test` exit 2 with `key "Home.description" is empty in locale "he"`. (c) `t("doesNotExist")`
+    in the page: `make typecheck` exit 2 with `error TS2345: Argument of type '"doesNotExist"' is not
+    assignable to parameter of type 'NamespacedMessageKeys<...>'`. All three reverted.
+16. Scratch `apps/web/src/scratch-dir.tsx` with `className="ml-2 text-left"`: `make verify` exit 2,
+    `RESULT: fail at test`, with `scratch-dir.tsx: "ml-2" (use the logical form)` and
+    `"text-left"`. With `ms-2 text-start`: `make verify` `RESULT: pass`. File removed. The `git grep -nE`
+    from the brief prints nothing (exit 1) on the final branch.
+17. `apps/web` imports `buttonVariants` and `cn` from `@aibos/ui`; `packages/ui/components.json` has
+    `"rtl": true`. In the screenshots the switch has the outline border and rounded shape from the
+    shared Button, so the `@source` path works. (First screenshot had no border: that was the
+    `border-transparent` / `border-border` clash fixed in `597a795`.)
+18. Staged scratch `apps/web/src/c.jsx` with `export const a = 1;`: `uv run --locked pre-commit run eslint`
+    gave `eslint....Passed`, no "File ignored" message. With `const unused = 2;` added, the hook gave
+    `Failed` (`'unused' is assigned a value but never used`) and `make lint` exit 2 with the same error.
+    File removed and unstaged.
+19. See decision 12.
+20. The table above.
+
 ### `make verify` output
+
+Unedited, from the final run on the branch tip (the `== doctor ==` block, which only lists tool
+versions, is left out for length; the full run printed `doctor: all required tools present`):
+
+```
+== lint ==
+uv run --locked --all-packages ruff check .
+All checks passed!
+uv run --locked --all-packages ruff format --check .
+4 files already formatted
+pnpm --config.verify-deps-before-run=error exec eslint --max-warnings 0 .
+pnpm --config.verify-deps-before-run=error exec prettier --check .
+Checking formatting...
+All matched files use Prettier code style!
+
+== typecheck ==
+uv run --locked --all-packages mypy apps/api/src apps/workers/src apps/api/tests apps/workers/tests
+Success: no issues found in 4 source files
+pnpm --config.verify-deps-before-run=error -r run typecheck
+Scope: 2 of 3 workspace projects
+$ tsc --noEmit
+$ next typegen && tsc --noEmit
+Generating route types...
+✓ Types generated successfully
+
+== test ==
+uv run --locked --all-packages pytest
+============================= test session starts ==============================
+platform darwin -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t004-web-skeleton-0a5cf2
+configfile: pyproject.toml
+testpaths: apps/api/tests, apps/workers/tests
+plugins: platformdirs-4.14.9
+collected 3 items
+
+apps/api/tests/test_package.py .                                         [ 33%]
+apps/workers/tests/test_package.py ..                                    [100%]
+
+============================== 3 passed in 0.01s ===============================
+pnpm --config.verify-deps-before-run=error -r run test
+Scope: 2 of 3 workspace projects
+$ vitest run
+
+ RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t004-web-skeleton-0a5cf2/packages/ui
+
+
+ Test Files  2 passed (2)
+      Tests  5 passed (5)
+   Start at  01:52:31
+   Duration  106ms (import 51%, tests 23%, transform 19%, worker 7%)
+
+$ vitest run
+
+ RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t004-web-skeleton-0a5cf2/apps/web
+
+
+ Test Files  5 passed (5)
+      Tests  21 passed (21)
+   Start at  01:52:31
+   Duration  148ms (transform 38%, import 37%, tests 17%, worker 8%)
+
+
+== secrets ==
+gitleaks git --redact --no-banner .
+1:52AM INF 52 commits scanned.
+1:52AM INF scanned ~1413566 bytes (1.41 MB) in 183ms
+1:52AM INF no leaks found
+
+== integration ==
+SKIP integration - not implemented yet, delivered by T003
+
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+
+== contract check ==
+SKIP contract check - not implemented yet, delivered by T012
+
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+
+RESULT: pass
+```
+
 ### Not done / open questions
+
+- **Owner (blocks merge):** approve or rewrite the Hebrew in the table above (open question 1),
+  including whether the product name stays "AI Business OS" in Latin.
+- **Owner (defaults used, not asked):** locale URLs `as-needed` with detection off; Next telemetry
+  left at its default; no web font. Next printed no telemetry notice during dev or build.
+- **Orchestrator:** `next build` is still not in `make verify` (open question 5); I checked it
+  by hand (AC 11). `pnpm-workspace.yaml` was only touched for `allowBuilds`.
+- **Not verified / not possible:** the 404 page text by `curl` (decision 5, Next 16.4.6 behaviour,
+  reproduced in a fresh app); 390 px screenshots as files (decision 13); a Windows or Linux run
+  (macOS only). The Hebrew copy is machine-drafted and unreviewed by a native speaker.
+- **Decision for review:** `skipProxyUrlNormalize` (decision 2) is the only way I found to keep
+  `-H 127.0.0.1` and Hebrew at `/`; if the owner would rather not carry it, the alternative is `-H localhost`
+  with `NODE_OPTIONS=--dns-result-order=ipv4first` in the script.
+- T007 will add Supabase public values to `ROOT_ENV_ALLOWLIST` and the session refresh to
+  `src/proxy.ts` (compose with `handleI18nRouting` first, as the next-intl docs say).
 
 ---
 
