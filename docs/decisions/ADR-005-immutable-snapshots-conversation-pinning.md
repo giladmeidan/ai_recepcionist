@@ -1,0 +1,53 @@
+# ADR-005: Immutable snapshots; every conversation pins one snapshot
+
+## Status
+
+Accepted, 27 November 2026
+
+## Context
+
+The receptionist must answer from approved information only, and the owner must be able to change
+the Brain without altering conversations already in progress. Owners also need a safe way to
+publish, test and roll back. v1.0 already required immutable configuration snapshots and call
+pinning; the review keeps this unchanged ("What v1.0 gets right").
+
+## Decision
+
+- A snapshot is a compiled, self-contained JSON document of approved typed Brain data plus
+  receptionist configuration (preferences, policies, enabled workflows). It carries a
+  `schema_version` and a content hash.
+- Snapshots are immutable. There is no update or delete path in code, and the database enforces
+  it (no UPDATE or DELETE privilege for the application role, plus a guard trigger).
+- Publishing compiles a new snapshot, validates it, runs required checks, and moves a per-business
+  "active snapshot" pointer. The pointer is the only mutable state in this area.
+- Rollback moves the pointer back to an earlier snapshot; it never edits one.
+- A conversation records its `snapshot_id` when it starts and never changes it.
+- The receptionist and `tools` validate against the pinned snapshot, not the live Brain. Live
+  external state (calendar free/busy) is still read live.
+- Simulations run against a specified snapshot, including an unpublished draft snapshot.
+
+## Consequences
+
+Good:
+
+- Any answer can be reproduced from the conversation's snapshot and the recorded model calls.
+- Publish and rollback are cheap and safe; in-flight conversations are unaffected.
+- Evals and regression runs name the exact snapshot they used.
+
+Bad:
+
+- Owner edits do not reach customers until the next publish; the UI must make this obvious.
+- A long conversation can use outdated information (for example a price changed an hour ago).
+- Old snapshot schema versions must stay readable, or be migrated by an explicit process.
+- Storage grows with every publish.
+
+## Alternatives considered
+
+- **Read the live Brain on every turn.** Edits change behaviour mid-conversation; no reproducibility.
+- **Mutable draft/published flags on Brain rows.** Hard to roll back and to reproduce past answers.
+- **Row-level temporal versioning only.** Reconstructing a consistent point-in-time view is complex.
+
+## Revisit when
+
+Snapshot storage or compile time becomes measurable (for example publish takes seconds or storage
+cost is noticeable), or owners need mid-conversation updates for urgent facts (closures, for example).

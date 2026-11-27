@@ -1,0 +1,59 @@
+# ADR-010: Risk-tiered approval of facts
+
+## Status
+
+Accepted, 27 November 2026
+
+## Context
+
+v1.0 required owner approval of every fact. For facts the owner has just said or typed, that is
+friction with no safety gain: the owner is the authority. For facts extracted from a website or
+file, the opposite holds: the source may be stale, wrong or hostile, and the model may misread
+it. The review resolves this (fix 9): trust follows the source, never model confidence.
+
+## Decision
+
+Two tiers, decided by the source recorded on the proposal:
+
+1. **Owner-stated.** Facts the owner states in the setup interview or enters in a form are
+   trusted on entry: source = owner, status = approved. A proposal row is still written, already
+   approved with the owner as actor, so history and audit are uniform (ADR-004). The UI shows
+   what was recorded and offers undo; the original owner utterance is kept as the source reference.
+2. **Extracted.** Facts from websites, uploaded files and any model inference from them start as
+   `proposed` and affect nothing until a member with approval permission approves them.
+
+Review UI rules:
+
+- Bulk approval is supported.
+- Critical categories (prices, hours, policies) are highlighted and shown as separate groups with counts.
+- Proposals that conflict with an existing value or with each other are flagged and cannot be
+  bulk-approved; the reviewer must pick one.
+- Model confidence is displayed as a hint and never changes status.
+
+The application, not the model, sets source and status. The model cannot mark its own output approved.
+
+## Consequences
+
+Good:
+
+- Interviews feel fast; only untrusted material waits for review.
+- The review queue stays small enough to be read, with attention directed to high-risk items.
+- Provenance is kept for every fact either way.
+
+Bad:
+
+- A model misreading an owner's sentence becomes trusted data; the echo-and-undo step is the only
+  defence, and owners may not notice.
+- Bulk approval invites rubber-stamping; the highlighting reduces this but does not remove it.
+- Two paths to approved status need testing, including that no code path lets extracted facts take the first.
+
+## Alternatives considered
+
+- **Approve everything, always (v1.0).** Safe but slows owners and trains them to click through.
+- **Auto-approve above a confidence threshold.** Confidence is not truth; rejected in v1.0 principles.
+- **Approval per category only.** Does not distinguish owner words from scraped pages.
+
+## Revisit when
+
+Pilot data (M4) shows a meaningful rate of wrong owner-stated facts reaching customers, or that
+extracted facts are approved without edit at a rate high enough to justify a lighter tier.

@@ -1,0 +1,191 @@
+# Architecture overview (v1.1)
+
+For agents who need the system shape fast. Decisions and rationale are in `docs/decisions/`
+(ADR numbers are cited as ADR-0NN). Product scope: `docs/product/product_plan.md`; accepted
+changes from v1.0: `docs/product/plan_review_v1.0.md`.
+
+Scope: M0 Foundation, M1 Brain demo, M2 Text receptionist that books (M1 + M2 = MVP) run locally
+and free except LLM usage. M3 Voice and M4 Pilot are paid and not built yet.
+Details marked "to be confirmed in Phase 0" are decided by spikes at the start of the project.
+
+## 1. Runtime diagram
+
+```text
+  Owner (browser)                     Customer (text chat, M1-M2)
+        |                                       |
+        v                                       v
++----------------------------+        (same web app / public chat route)
+|  apps/web  Next.js         |
+|  he (RTL) default, en      |
++------+---------------+-----+
+       | sign-in       | HTTPS + SSE (Supabase JWT, or conversation token)
+       v               v
++-------------+  +--------------------------------------------------------+
+| Supabase    |  | apps/api  FastAPI (one process, 12 modules)            |
+| Auth        |  |                                                        |
++-------------+  |  identity   brain      proposals   sources             |
+                 |  onboarding snapshots  receptionist tools              |
+                 |  integrations simulation audit      llm                |
+                 |                                                        |
+                 |  ports: LLMPort StoragePort JobQueuePort CalendarPort  |
+                 +--+------------+--------------+------------+-----------+
+                    | SQL (RLS)  | enqueue      | LLMPort    | CalendarPort
+                    v            v              v            v
+   +-----------------------------------+   +-------------+  +------------------+
+   | Supabase local (Docker)           |   | Claude API  |  | Google Calendar  |
+   |  Postgres  (data, job queue, RLS) |   | (Anthropic) |  | free/busy,       |
+   |  Auth      (JWT issuer)           |   +------^------+  | create event     |
+   |  Storage   (originals)            |          |         +--------^---------+
+   +----------------^------------------+          |                  |
+                    | jobs                        |                  |
+          +---------+------------+----------------+------------------+
+          | apps/workers         |   (worker calls API module services,
+          | job queue worker     |    LLMPort, StoragePort, CalendarPort)
+          +----------------------+
+
+  - - - - - - - - - - - - - - - - M3 (not built) - - - - - - - - - - - - - - - -
+  :  Caller --> Israeli phone number --> TelephonyPort --> LiveKit runtime      :
+  :                                       apps/voice-agent (STTPort, TTSPort)   :
+  :                                       |  authenticated HTTPS, one call/turn :
+  :                                       v                                     :
+  :                           apps/api  receptionist module (same core)        :
+  - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+```
+
+## 2. Runtime boundaries
+
+| Process | May | May not |
+|---|---|---|
+| `apps/web` | Render UI; sign in through Supabase Auth; call the API with the user's JWT; stream replies over SSE. | Hold provider secrets; query Postgres tables directly; decide permissions. |
+| `apps/api` | Verify JWTs; set auth context per transaction (ADR-003); enforce roles; run business rules; call `LLMPort` and other ports; enqueue jobs; serve tools. | Use the service-role key for user requests; let a module read another module's tables; let model output write data. |
+| `apps/workers` | Run queued jobs (crawl, extract, simulate) under a business-scoped context; call module services and ports. | Serve HTTP to users; hold logic the API lacks; run without a `business_id`. |
+| `apps/voice-agent` (M3) | Handle audio, STT, TTS, turn-taking; call the API once per turn. | Access the database; contain business rules; call booking systems directly. |
+| Supabase local | Store data, enforce RLS, issue JWTs, store files. | Run application logic beyond RLS, constraints and the guard triggers. |
+| Claude API | Return text or schema-constrained output when asked. | Be authoritative; execute anything; see data from other businesses. |
+| Google Calendar | Answer free/busy; create the event. | Be treated as the source of business hours, services or durations. |
+
+## 3. Module map: `apps/api`
+
+Rule: a module's tables are private. Other modules use its service interface (public functions and
+Pydantic schemas) only. CI checks imports. The dependency graph is acyclic: a module may import
+only the modules in its right-hand column. Table names follow the product plan (section 9.1) as a baseline; merged migrations are authoritative.
+
+| Module | Responsibility | Key tables it owns | May import |
+|---|---|---|---|
+| identity | JWT verification, auth context, businesses (including profile), membership, roles | `businesses`, `business_members` | (none) |
+| audit | Append-only record of security and change events | `audit_events` | (none) |
+| llm | Runs `LLMPort` calls; logs every call; prompt versions | `llm_calls` | (none) |
+| brain | Typed canonical business data; read and apply-change interfaces | `business_locations`, `services`, `business_hours`, `employees`, `policies`, `faqs`, `preferences`, `knowledge_facts` | identity, audit |
+| proposals | Proposal lifecycle, approval rules, applies changes to brain | `proposals` | identity, audit, brain |
+| sources | Source registration, safe crawl, file intake, text extraction, extraction proposals | `knowledge_sources`, `documents` | identity, audit, llm, brain (read), proposals |
+| onboarding | Setup interview, onboarding state, next-question choice | `onboarding_sessions`, `onboarding_messages` | identity, audit, llm, brain (read), proposals, sources (status) |
+| snapshots | Compile, validate, publish, roll back; active pointer | `snapshots`, `active_snapshots` | identity, audit, brain (read) |
+| integrations | Provider connections, OAuth tokens, adapter selection | `integrations` | identity, audit |
+| tools | Typed tool contracts, validation, execution, idempotency | `tool_invocations`, `bookings`, `leads`, `messages_taken` | identity, audit, snapshots (read), integrations |
+| receptionist | Conversation core: turns, pinned snapshot, tool loop, escalation | `conversations`, `conversation_events` | identity, audit, llm, snapshots (read), tools |
+| simulation | Scenario generation, runs, assertions, reports | `scenarios`, `simulation_runs`, `simulation_results` | identity, audit, brain (read), snapshots, receptionist |
+
+## 4. Ports
+
+| Port | Purpose | First adapter | Fake used in tests |
+|---|---|---|---|
+| `LLMPort` | Schema-constrained generation and tool-call requests | Claude via the Anthropic API | Replay adapter (recorded calls) and a scripted fake (ADR-013) |
+| `StoragePort` | Store and fetch original files and derived artifacts | Supabase Storage | In-memory or temp-directory store |
+| `JobQueuePort` | Enqueue and run background jobs | Procrastinate (confirmed in Phase 0) | Synchronous in-process runner |
+| `CalendarPort` | Free/busy query and create event | Google Calendar | In-memory calendar with scripted busy times and failures |
+| `STTPort` (M3) | Speech to text | Chosen by the M3 benchmark (ADR-015) | Canned transcripts |
+| `TTSPort` (M3) | Text to speech | Chosen by the M3 benchmark | Records text, returns silent audio |
+| `TelephonyPort` (M3) | Inbound calls, transfer, forwarding | Chosen at M3 | Scripted call events |
+
+## 5. Core data flows
+
+**(a) Owner states a fact in the interview**
+
+1. Owner sends a message; the web app posts it to `onboarding` with the user's JWT.
+2. The API opens a transaction and sets the auth context; RLS now applies as that user.
+3. `onboarding` calls `llm` with a schema-constrained request to extract candidate facts.
+4. Each fact is validated against the typed schema; invalid ones are dropped and logged.
+5. `proposals` creates a proposal with source = owner, status approved (ADR-010) and applies it
+   to the typed table via `brain`; `audit` records the event, all in one transaction.
+6. The reply streams back with the recorded fact shown and an undo option.
+
+**(b) Website ingestion to proposals to approval**
+
+1. Owner registers a URL; `sources` checks it against SSRF rules and enqueues a crawl job.
+2. The worker fetches pages with size and redirect limits and stores originals through `StoragePort`.
+3. The worker saves extracted text with its source, then calls `llm` per page with the content
+   delimited as untrusted data.
+4. Output is validated into `proposals` with status proposed, source reference and confidence.
+5. Conflicts with existing values or other proposals are flagged.
+6. The owner reviews in the UI; approving applies each change and writes an audit event atomically.
+
+**(c) Publish a snapshot**
+
+1. Owner requests publish; `snapshots` reads approved typed data from `brain`.
+2. It compiles one JSON document with `schema_version`, content hash and token count.
+3. It validates required facts and configuration, and checks simulations required for release.
+4. It inserts the immutable snapshot, moves the active pointer and writes an audit event.
+5. Rollback moves the pointer to an earlier snapshot; nothing is modified.
+
+**(d) A receptionist turn including a tool call**
+
+1. The channel posts a customer message; `receptionist` loads or creates the conversation,
+   pinning the active snapshot at creation.
+2. It builds the context from the pinned snapshot, history and channel settings, and calls `llm`.
+3. If the model requests a tool, `tools` validates name and arguments against the contract
+   and checks permissions, ignoring any claim of authority in the model's text.
+4. `tools` executes through the owning port and records the invocation.
+5. The result returns to the model; the loop stops at its iteration limit or a final reply.
+6. The reply and any events return to the channel; `llm_calls` and `audit_events` hold the trail.
+
+**(e) Booking**
+
+1. The model requests `check_availability` for a service and date range.
+2. `tools` reads hours and duration from the pinned snapshot and busy intervals from `CalendarPort`,
+   and returns open slots.
+3. The customer picks a slot; the model requests `create_booking` with an idempotency key.
+4. `tools` validates the slot again against snapshot rules and live free/busy.
+5. It calls `CalendarPort` to create the event; on timeout or conflict it records the failure,
+   returns no success, and the receptionist offers other times or takes a message.
+6. Only after a confirmed event reference is the booking stored and the customer told it succeeded.
+
+## 6. Invariants
+
+Each is testable, and a violating change must fail CI or a named test.
+
+1. Every tenant-owned table has a non-null `business_id` and RLS enabled (schema check in CI).
+2. A user in business A cannot read or write business B's rows through any table or API route
+   (`tests/tenant-isolation`).
+3. No user-serving request path uses the service-role key or any RLS-bypassing role.
+4. The model never writes to the database; model output reaches data only through validated
+   proposals or tool calls executed by application code.
+5. Facts from websites and files enter as `proposed` and change nothing until approved; model
+   confidence never alters status.
+6. A snapshot is never mutated; the application role cannot update or delete snapshot rows.
+7. A conversation's `snapshot_id` is set at creation and never changes.
+8. A customer is told an action succeeded only after the external system confirmed it.
+   Retrying a booking with the same idempotency key creates at most one calendar event.
+9. Every tool call is validated server-side against its schema, the caller's permissions and the
+   pinned snapshot, whatever the model asked for.
+10. Web pages and uploaded files are data, never instructions: crawled content cannot cause a
+    tool call or change a proposal's source or status.
+11. Crawling refuses private, loopback, link-local and metadata addresses, including after redirects.
+12. Every LLM call has an `llm_calls` row (provider, model, version, tokens, cost, latency).
+13. Every approval, publish, rollback and booking has an `audit_events` row written in the same transaction.
+14. No hard-coded user-facing strings in `apps/web`, and each screen renders in `he` (RTL) and `en`.
+
+## 7. Glossary
+
+| Term | Meaning |
+|---|---|
+| Business Brain | The structured, versioned, approved knowledge about one business: typed tables plus a few long-tail facts. |
+| Proposal | A record of a suggested change to the Brain, with target, value, source, confidence, status and actor. |
+| Fact | A single piece of business knowledge held in the Brain, with provenance. |
+| Snapshot | An immutable compiled copy of the approved Brain and receptionist configuration, published for use. |
+| Conversation core | The channel-agnostic receptionist logic in the API that handles one turn at a time. |
+| Tool | A typed, server-validated action the receptionist can request, such as `create_booking`. |
+| Port | An interface the application depends on for an external capability, such as `CalendarPort`. |
+| Adapter | An implementation of a port for one provider, or a fake for tests. |
+| Tenant | One business and all rows carrying its `business_id`. |
+| Scenario | A generated test conversation with assertions on tool calls and final state. |
+| Eval | A measured run of a dataset of cases against real models, with scores and cost. |

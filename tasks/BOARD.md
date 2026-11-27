@@ -1,0 +1,62 @@
+# Task board
+
+Live status of every task. Only the orchestrator edits the Status column.
+Route and exit criteria: [dev plan](../docs/plan/mvp_dev_plan.md) · Rules: [workflow](../docs/process/workflow.md)
+
+States: `todo` → `planned` → `building` → `review` → `verifying` → `done` · `blocked` (say why)
+Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
+
+**Current phase: 0 — Foundation** · **Next up: T001**
+
+## Waiting on the owner
+
+| What | Needed for | Status |
+|---|---|---|
+| Private GitHub repository, push `main` (first commit is made) | T005 (CI), pull requests | open |
+| Anthropic API key and a monthly spend limit | T104 onward (Phase 1) | open |
+
+## Phase 0 — Foundation
+
+| ID | Task | Tags | Depends on | Touches | Status |
+|---|---|---|---|---|---|
+| T001 | Repo tooling: uv + pnpm workspaces, Makefile, linters, type checkers, pre-commit, `.env.example` | — | — | root, `apps/*` config | todo |
+| T002 | Local stack: Supabase CLI project, `make up` with health output | — | T001 | `supabase/`, Makefile | todo |
+| T003 | API skeleton: app factory, settings, health, error envelope, correlation IDs, logs, module convention, DB session | — | T002 | `apps/api` | todo |
+| T004 | Web skeleton: Next.js, Tailwind, shadcn/ui, next-intl, Hebrew RTL shell | `ui` | T001 | `apps/web`, `packages/ui` | todo |
+| T005 | CI: GitHub Actions runs `make verify` on pull requests | `owner` | T002, T003, T004 | `.github/` | todo |
+| T006 | Spike: RLS from FastAPI — auth context per transaction, DB role, pooling; update ADR-003 | `spike` `security` `schema` | T003 | `apps/api/identity`, `supabase/`, `docs/decisions` | todo |
+| T007 | Identity: sign-up, login, JWT verification in the API, user profile | `security` `ui` | T004, T006 | `apps/api/identity`, `apps/web` | todo |
+| T008 | Business workspace: businesses, members and roles, create-business flow with time zone, RLS | `schema` `security` | T007 | `apps/api/identity`, `supabase/`, `apps/web` | todo |
+| T009 | Tenant-isolation harness with schema self-check | `security` | T008 | `tests/tenant-isolation` | todo |
+| T010 | Audit module: append-only `audit_events` | `schema` | T008 | `apps/api/audit`, `supabase/` | todo |
+| T011 | Job queue: confirm library, worker, sample job, fake; update ADR-006 | `spike` | T003 | `apps/workers`, `apps/api` ports | todo |
+| T012 | Contract pipeline: OpenAPI export → generated TypeScript types, drift check | — | T003, T004 | `packages/api-contracts`, Makefile | todo |
+| T013 | E2E harness: Playwright; sign up → create business → Hebrew RTL dashboard | `ui` | T008, T012 | `tests/e2e` | todo |
+
+Parallel groups: {T003, T004} · {T010, T011, T012} — only one of T008 and T010 writes a migration at a time.
+
+## Phase 1 — Walking skeleton
+
+| ID | Task | Tags | Depends on | Status |
+|---|---|---|---|---|
+| T101 | Brain schema v0 + RLS + demo-salon seed | `schema` `security` | T009 | todo |
+| T102 | Brain API and plain edit forms | `ui` | T101, T012 | todo |
+| T103 | Snapshots: compile, publish, roll back | `schema` | T101 | todo |
+| T104 | `LLMPort`: Claude adapter, fake, record/replay, `llm_calls`, cost cap | `ai` `owner` | T003 | todo |
+| T105 | Conversation core v0 | `ai` `schema` | T103, T104 | todo |
+| T106 | Tool framework v0: `take_message`, `handoff_to_human` | `ai` `security` | T105, T010 | todo |
+| T107 | Chat playground | `ui` | T105, T012 | todo |
+| T108 | Eval harness v0 and about 30 Hebrew salon cases | `ai` | T106 | todo |
+| T109 | Skeleton demo and schema retro | `owner` | T107, T108 | todo |
+| T110 | Optional: free-tier voice sanity check | `spike` `owner` | T105 | todo |
+
+## Later phases
+
+Phases 2–5 are sketched in the dev plan and get their rows here when each phase starts
+(`plan-phase` skill).
+
+## Done
+
+| ID | Task | Merged |
+|---|---|---|
+| — | — | — |

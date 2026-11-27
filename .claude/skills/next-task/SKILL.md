@@ -1,0 +1,43 @@
+---
+name: next-task
+description: Run one task from tasks/BOARD.md through the full loop - plan, build, review, verify, ship. Use when the owner says "next task", "continue", "do T###", or asks to keep building.
+argument-hint: "[task-id]"
+---
+Run one task through the loop defined in `docs/process/workflow.md`. You are the orchestrator.
+Task: $ARGUMENTS (if empty, pick the first `todo` row on `tasks/BOARD.md` whose dependencies are `done`).
+
+## 0. Orient
+Read `HANDOFF.md` and `tasks/BOARD.md`. If a task is already `building`, `review` or `verifying`,
+finish that one first. If the chosen task is tagged `paid` or `owner`, ask the owner before anything else.
+
+## 1. Plan
+Start the `planner` agent with the task ID. When it returns, read the brief yourself.
+- Tagged `schema`, `security`, `paid`, `owner`, or it changes scope → show the owner the goal,
+  scope and acceptance criteria and wait for a yes.
+- Otherwise continue. Set the board row to `planned`.
+
+## 2. Build
+Start the `builder` agent with the task file path. Set the row to `building`.
+One builder at a time unless the parallel rules in the workflow doc all hold; then give each its
+own worktree.
+
+## 3. Review
+Start `reviewer` with the task file path. Also start `security-reviewer` if tagged `security`,
+and `eval-engineer` if tagged `ai`. Run them in parallel. Set the row to `review`.
+- Blockers or majors → send them back to the same builder, then review again.
+- The same finding surviving two rounds → stop and bring it to the owner.
+
+## 4. Verify
+Start `verifier`. Set the row to `verifying`. A failed or unverified criterion goes back to step 2.
+
+## 5. Ship
+Only when review is clean and every criterion has evidence:
+1. Read the diff summary and the evidence yourself. Agent reports are claims; check them.
+2. Open a pull request from `task/T###-slug`; the body links the task file and pastes the evidence.
+3. Merge when CI is green. If there is no GitHub remote yet, say so and ask the owner how to proceed.
+4. Write the Outcome section of the task file, set the row to `done`, add follow-up rows.
+5. Update `HANDOFF.md`.
+
+## Report to the owner
+Three or four lines: what now works, how they can see it, what is not done, what is next.
+No file lists unless asked.

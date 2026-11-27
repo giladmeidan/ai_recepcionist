@@ -1,0 +1,27 @@
+# Architecture Decision Records
+
+Decisions that shape the system, written so a coding agent can follow them without asking.
+They implement the accepted review in `docs/product/plan_review_v1.0.md` and the plan in
+`docs/product/product_plan.md`. System shape at a glance: `docs/architecture/overview.md`.
+
+Use `TEMPLATE.md` for new ADRs. An accepted ADR's Decision is never edited; supersede it with a new one.
+
+| # | Title | Status | Decision in one line |
+|---|---|---|---|
+| [001](ADR-001-modular-monolith-worker-voice-runtime.md) | Modular monolith with a separate job worker and a separate voice runtime | Accepted | One FastAPI app of 12 modules with enforced boundaries, plus a worker and (M3) a voice runtime. |
+| [002](ADR-002-local-first-supabase-local.md) | Local-first stack on Supabase local; cloud infrastructure deferred to M4 | Accepted | M0-M2 run locally on Supabase local; only LLM usage costs money. |
+| [003](ADR-003-tenant-isolation-rls-auth-context.md) | Tenant isolation: `business_id`, Row-Level Security and per-transaction auth context | Accepted | Every tenant row has `business_id`; RLS applies because the API sets auth context per transaction; no service-role key for user requests. |
+| [004](ADR-004-brain-typed-tables-proposals-change-records.md) | Business Brain: typed tables are canonical; proposals are change records | Accepted | Typed tables hold truth; every change is a proposal applied in one transaction with an audit event. |
+| [005](ADR-005-immutable-snapshots-conversation-pinning.md) | Immutable snapshots; every conversation pins one snapshot | Accepted | Publish compiles an immutable snapshot; conversations never change snapshot. |
+| [006](ADR-006-postgres-job-queue-instead-of-temporal.md) | Postgres-backed job queue instead of Temporal | Accepted | Jobs run on a Postgres queue behind `JobQueuePort` (Procrastinate candidate). |
+| [007](ADR-007-no-agent-framework-plain-typed-functions.md) | No agent framework: plain typed functions over `LLMPort` (LangGraph deferred) | Accepted | AI capabilities are typed Python functions with bounded loops. |
+| [008](ADR-008-ports-and-adapters-claude-dev-llm.md) | Ports and adapters for every external provider; Claude as the development LLM | Accepted | Business logic uses ports; Claude is the first LLM adapter; every call is logged. |
+| [009](ADR-009-snapshot-in-context-no-semantic-retrieval.md) | Snapshot-in-context instead of semantic retrieval (pgvector deferred) | Accepted | The receptionist loads the pinned snapshot into context; no embeddings. |
+| [010](ADR-010-risk-tiered-approval-of-facts.md) | Risk-tiered approval of facts | Accepted | Owner-stated facts are trusted on entry; extracted facts need review. |
+| [011](ADR-011-channel-agnostic-conversation-core.md) | Channel-agnostic conversation core; voice is a channel adapter | Accepted | The receptionist core lives in the API; voice calls it as a channel. |
+| [012](ADR-012-hebrew-first-rtl-i18n.md) | Hebrew-first: RTL and i18n from the first screen | Accepted | Hebrew RTL default, English second, no hard-coded UI strings. |
+| [013](ADR-013-llm-testing-replay-and-on-demand-evals.md) | LLM testing: replayed recordings in CI, real-model evals on demand | Accepted | CI replays recorded LLM calls; real-model evals run on demand. |
+| [014](ADR-014-booking-scope-google-calendar.md) | Booking scope on Google Calendar: free/busy and create-only | Accepted | One calendar, fixed durations, availability plus create-booking; no cancel or reschedule. |
+| [015](ADR-015-voice-provider-gate-at-m3.md) | Voice provider selection gate at M3; free-tier sanity check earlier | Accepted | Optional free-tier check after the walking skeleton; benchmark gate before any voice vendor at M3. |
+
+All ADRs above: Accepted, 27 November 2026.

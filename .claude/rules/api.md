@@ -1,0 +1,22 @@
+---
+paths:
+  - "apps/api/**"
+  - "apps/workers/**"
+---
+# API and worker rules
+
+- One module per folder under `apps/api`: identity, brain, proposals, sources, onboarding,
+  snapshots, receptionist, tools, integrations, simulation, audit, llm. A module exposes a
+  service interface; other modules call that, never its tables or internals.
+- Every request runs with the caller's auth context set on the database transaction so RLS
+  applies (ADR-003). No user request uses the service-role key or a superuser connection.
+- `business_id` comes from verified membership on the server, never from the request body alone.
+- Validate input with Pydantic at the edge. Return the standard error envelope with a stable code.
+- Mutations that can be retried take an idempotency key. Mutations write an audit event.
+- External systems are reached only through a port (`LLMPort`, `StoragePort`, `JobQueuePort`,
+  `CalendarPort`). Each port has a fake; tests use the fake.
+- Tell a customer an action succeeded only after the external system confirmed it.
+- Anything about time takes an injected clock and an explicit IANA time zone. Never server local time.
+- Long work goes to the job queue; request handlers stay fast. Jobs are idempotent.
+- Changing a route or schema means regenerating `packages/api-contracts` in the same change.
+- Third-party API shapes: read `docs/references/` or the official docs. Do not write them from memory.

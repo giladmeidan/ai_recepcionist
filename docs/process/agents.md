@@ -1,0 +1,69 @@
+# Agents and skills
+
+Who does what, on which model, and which skills they use. Definitions live in `.claude/agents/`
+and `.claude/skills/`; this file is the map.
+
+## Model policy
+
+Subagents run on **Opus or Sonnet only, at medium or high effort** (owner's rule).
+Judgement work gets Opus at high effort; execution work gets Sonnet.
+
+| Agent | Stage | Model · effort | Writes to | Never |
+|---|---|---|---|---|
+| `planner` | 1 Plan | Opus · high | `tasks/`, `docs/` | Writes application code |
+| `builder` | 2 Build | Sonnet · high | Code, tests, migrations on its task branch; Build log | Commits to `main`, edits the board, uses paid services |
+| `reviewer` | 3 Review | Opus · high | Review section of the task file | Fixes code |
+| `security-reviewer` | 3 Review (`security` tasks; full pass before each milestone) | Opus · high | Review section | Fixes code |
+| `eval-engineer` | 3 Review (`ai` tasks); owns eval datasets | Sonnet · high | `packages/eval-datasets`, Review section | Loosens a case to raise a score |
+| `verifier` | 4 Verify | Sonnet · medium | Verification section, `tasks/evidence/` | Fixes code, says "should work" |
+
+The **orchestrator** is the main session. It is the only one that talks to the owner, updates
+`tasks/BOARD.md`, merges, and updates `HANDOFF.md`.
+
+Why review and verification are separate agents with fresh contexts: an agent that wrote code
+tends to confirm it. The reviewer reads the diff before the build log; the verifier runs the
+software instead of reading it.
+
+## Project skills (`.claude/skills/`)
+
+| Skill | Who uses it | What it does |
+|---|---|---|
+| `next-task` | orchestrator | Runs one task through plan → build → review → verify → ship |
+| `plan-phase` | orchestrator + planner | Breaks the next phase into board rows at the start of a phase |
+| `verify` | builder, verifier | Runs `make verify` and reports in the evidence format |
+| `db-migration` | builder | Checklist for a schema change: migration, RLS, isolation test, snapshot schema |
+| `run-evals` | eval-engineer, builder on `ai` tasks | Runs the eval suite within a budget and compares with the baseline |
+| `new-adr` | anyone making a hard-to-reverse decision | Creates the next ADR from the template and indexes it |
+| `phase-demo` | orchestrator | Prepares the end-of-phase demo, checks exit criteria, writes the retro |
+
+## Skills already installed that this process uses
+
+| Need | Skill or agent |
+|---|---|
+| Start and end of a session | `continue-from-handoff`, `create-handoff` |
+| Spec for a fuzzy feature before planning | `agent-skills:spec` |
+| Test-first building, proving a bug before fixing | `agent-skills:test` |
+| A second, independent review of a risky diff | `/code-review`, `agent-skills:code-reviewer` |
+| Deep security pass before a milestone | `security-audit`, `agent-skills:security-auditor` |
+| Pre-launch checklist (from Phase 5) | `agent-skills:ship` |
+| Web performance check before pilot | `agent-skills:webperf` |
+| Anything using the Anthropic API | `claude-api` — load it before writing or changing `LLMPort` code |
+| Looking at the running web app | the built-in browser tools; `/run` |
+| Understanding the codebase once it grows | `graphify` |
+
+## Path-scoped rules (`.claude/rules/`)
+
+Loaded automatically when an agent touches matching files, so the rules arrive exactly when they matter:
+
+| File | Applies to |
+|---|---|
+| `api.md` | `apps/api/**`, `apps/workers/**` |
+| `web.md` | `apps/web/**`, `packages/ui/**` |
+| `database.md` | `supabase/**` |
+| `ai.md` | LLM, receptionist, onboarding and eval code |
+
+## Adding or changing an agent or skill
+
+Change them when a phase retro shows a repeated failure, not speculatively. Keep each agent file
+short enough to read in a minute. Frontmatter keys are case-sensitive and unknown keys are
+silently ignored, so copy the shape of an existing file.

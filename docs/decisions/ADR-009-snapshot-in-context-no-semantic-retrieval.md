@@ -1,0 +1,50 @@
+# ADR-009: Snapshot-in-context instead of semantic retrieval (pgvector deferred)
+
+## Status
+
+Accepted, 27 November 2026
+
+## Context
+
+v1.0 planned semantic retrieval over `document_chunks` with pgvector. A small salon's approved
+Brain (services, prices, hours, policies, FAQs) is a few thousand tokens. Retrieval over so little
+text adds failure modes (a relevant fact is not retrieved), an embedding pipeline, and
+Hebrew-embedding quality questions, in exchange for nothing. The review defers it (fix 8).
+The pgvector extension is available in Supabase local, so deferring does not close the door.
+
+## Decision
+
+- The receptionist loads the whole pinned snapshot (ADR-005) into the model context on each turn,
+  using the provider's prompt caching where `LLMPort` reports it as available.
+- Operational facts (prices, hours, durations) are answered from structured snapshot sections.
+  Availability and appointment state come from live systems through tools, never from text.
+- No `document_chunks` table, embeddings, vector index or pgvector use in M0-M2.
+- Raw extracted document text is still stored with its source, for provenance and for re-extraction.
+- The compiled snapshot has a size measurement (tokens) recorded at publish time and a hard
+  publish-time limit chosen in M1, so an oversized Brain is reported rather than silently truncated.
+
+## Consequences
+
+Good:
+
+- No retrieval pipeline to build, tune or evaluate; answers cannot miss a fact for lack of a retrieved chunk.
+- Simpler grounding: everything the model may say is in one inspectable document.
+- Cost is predictable per turn and reduced by caching, if available (to be confirmed in Phase 0).
+
+Bad:
+
+- Per-turn latency and cost grow with snapshot size; very large businesses will hit the limit.
+- Long, narrative documents (for example full policy PDFs) must be summarised into the Brain,
+  which loses detail.
+- Putting everything in context does not make the model use it correctly; evals still decide that.
+
+## Alternatives considered
+
+- **pgvector retrieval from the start.** Premature for the data size and adds Hebrew-embedding risk.
+- **Keyword search over chunks.** Same pipeline cost, little benefit at this size.
+- **Separate vector database.** Another service with no justification.
+
+## Revisit when
+
+A real business's compiled snapshot exceeds an initial threshold of 30,000 tokens (adjustable
+after M1 measurement), or evals show answer accuracy falling as snapshot size grows.
