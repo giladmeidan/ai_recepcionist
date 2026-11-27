@@ -514,6 +514,48 @@ RESULT: pass
 - The ADR-001 import-boundary check still has no owning task (brief open question).
 - Nothing was pushed and no PR was opened.
 
+### Round 2 (after review round 1)
+
+Findings 7, 8, 10 and 11 are left to the orchestrator. Each fix below was proved by a run in the working
+tree (reverted afterwards); the earlier build log text about `minimumReleaseAgeExclude` and
+`.prettierignore` is superseded by finding 1.
+
+- **1 (major) release-age bypass removed.** eslint pinned to exactly `10.15.0` (published 2026-11-13) and
+  eslint-config-prettier to `10.1.8` (2025-07-18); `@eslint/config-array` resolves to `0.23.6`
+  (2026-11-13). `pnpm-workspace.yaml` is back to the two `packages:` lines, `pnpm-lock.yaml` was
+  regenerated, and `pnpm-workspace.yaml` is no longer in `.prettierignore` (prettier passes on it).
+  Proof: `rm -rf node_modules apps/web/node_modules && pnpm install --frozen-lockfile` exit 0 with no
+  exclusions.
+- **2 `make -i verify`.** `verify.sh` runs `MAKEFLAGS= "${MAKE:-make}" --no-print-directory <stage>`, and the
+  Makefile passes `MAKE="$(MAKE)"`. Proof, with an unused import: `/usr/bin/make -i verify` prints
+  `F401`, `RESULT: fail at lint` (it used to print `RESULT: pass`). Caveat: the outer make with `-i`
+  ignores the failing recipe (`make: [verify] Error 1 (ignored)`), so its exit status is 0 even though
+  the RESULT line says fail; that is how `-i` works and a Makefile cannot override it. `-k verify` exits 2.
+- **3 pnpm drift.** Makefile `PNPM := pnpm --config.verify-deps-before-run=error` is used for eslint,
+  prettier and `-r run`; the pre-commit hooks use the same flag. Proof: `left-pad` added to
+  `apps/web/package.json`, `make verify` exit 2, `ERR_PNPM_VERIFY_DEPS_BEFORE_RUN ... a modified
+  manifest is no longer satisfied by the lockfile`, `RESULT: fail at lint`, `cmp` shows `pnpm-lock.yaml` unchanged.
+- **4 package missing a script.** New `scripts/check-workspace-scripts.mjs`, run first by `make typecheck`
+  and `make test`: every pnpm workspace package except the root must define `typecheck` and `test`
+  (pnpm has no option for this). Proof: `packages/ui/package.json` with only `test` plus a bad `.ts`
+  file: `make typecheck` and `make test` both exit 2 with `@aibos/ui: missing "typecheck" script`.
+- **5 eslint warnings.** `--max-warnings 0` in `make lint` and the eslint hook. Proof: an unused
+  `eslint-disable` directive gives `make lint` exit 2 (`ESLint found too many warnings (maximum: 0)`) and
+  the pre-commit eslint hook `Failed`.
+- **6 doctor and the git hook.** Doctor now prints `WARN pre-commit-hook ... run: make setup` when
+  `.git/hooks/pre-commit` is missing, and `ok pre-commit-hook installed` otherwise. My choice is a
+  warning, not a failure, because CI (T005) and a plain clone legitimately run verify without the hook,
+  and `make setup` runs doctor before it installs the hook. Proof: with the hook moved away, doctor
+  printed the WARN (exit 0); after `make setup` it printed `ok`.
+- **9 README.** The `make format` row is separate: "not part of `make verify`".
+
+Re-run after the changes: AC 1, 2, 3, 4 (fresh clone, setup twice, `make verify` exit 0 in 8.8 s), 5, 7,
+8, 9, 10, 11, 12, 13, 14 (fresh clone, `RESULT: fail at secrets`, token not in output), 15, 16 and 17
+all give the same results as in the first run. The fake token was never committed in this repo, and
+unreachable objects were pruned.
+
+Final `make verify` (Round 2): exit 0, `12 commits scanned`, `no leaks found`, four `SKIP` lines, `RESULT: pass`.
+
 ---
 
 ## Review — written by `reviewer` (and `security-reviewer`, `eval-engineer` when tagged)
