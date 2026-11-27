@@ -1,3 +1,9 @@
 packages:
   - apps/web
   - packages/*
+
+# Install scripts we have reviewed. false = no third-party build code runs; the package still
+# installs and ships its prebuilt binary.
+allowBuilds:
+  "@parcel/watcher": false
+  "@swc/core": false
