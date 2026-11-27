@@ -528,7 +528,7 @@ not shown; I only ever printed status codes, key names and `match`/`differ`.
      "project_id": "ai_recepcionist",
    ```
    (Nothing under `supabase/migrations/`.)
-2. **First start: done.** No Supabase images existed. `time ENV_FILE=<scratch> make up`: exit 0,
+2. **First start: done. (SUPERSEDED by Round 2 below: the output block here is a hand-edited excerpt of the real run, and its `env` line (`.env up to date`) does not match that command, which used a scratch `ENV_FILE`; the time (57.1 s) and image sizes were real. Round 2 has an untouched re-run.)** No Supabase images existed. `time ENV_FILE=<scratch> make up`: exit 0,
    **57.1 s total** (about 5.3 GB of images, fast network). Output (layer lines filtered, as the script
    now does):
    ```
@@ -666,6 +666,94 @@ Other findings worth knowing:
 - Local state left behind: the Docker volumes `supabase_db_ai_recepcionist` and `supabase_storage_ai_recepcionist`.
 - The `.env` writer adds a trailing newline if the file had none (not applicable to the real file's other lines,
   the shasum of which is unchanged).
+
+### Round 2 (review round 1 fixes)
+Each fix was checked by running it; the outputs are real, trimmed only where marked.
+
+- **R1 (restart killed a stack another `make up` was starting).** Two changes. (a) `make up` and
+  `make down` take a lock keyed on `project_id` (`$TMPDIR/aibos-stack-<project_id>.lock`, a directory
+  with the owner's pid; a dead owner's lock is removed). A second caller prints one waiting line and then
+  sees a healthy stack. (b) The restart now happens only when a project container exists but is not
+  running (exited or created). If every container runs but a check fails, `up` prints the report and
+  `STACK: unhealthy`, exits 1, and stops nothing. Repro (`make down`; `make up` as A; `make up` as B 4 s later):
+  ```
+  A: Starting the stack... ok x6, WARN exposed, ok env, STACK: up      A exit=0
+  B: Another make up or make down for this project is running; waiting for it to finish.
+     Stack is already running; not restarting it. ... STACK: up         B exit=0
+  ```
+  No-stop check: `docker pause supabase_studio_ai_recepcionist; make up` printed
+  `FAIL studio ... HTTP 000`, `STACK: unhealthy - studio`, exit 1, and the db container's `StartedAt` was
+  unchanged. Stale lock (pid 999999): `make up` removed it and ran. The auth-stopped recovery (AC 11, container
+  `exited`) still goes through the restart path. Not covered: someone running `supabase start` by hand while
+  `make up` runs; only the make targets take the lock. A stack with only some containers ever created and
+  none stopped (a start cut short by a crash) now reports unhealthy and asks for `make down && make up`.
+- **R2 / S6 (symlinked `.env`).** The writer resolves the link with `readlink -f` and writes the target
+  (temp file in the target's directory, target's mode); the link stays a link. It refuses with a message if
+  `readlink -f` is missing. Scratch proof: `real.env` mode 600 with two non-Supabase lines, `link.env -> real.env`;
+  `ENV_FILE=link.env make up` gave `lrwxr-xr-x link.env -> real.env`, `-rw------- real.env`, the non-Supabase
+  lines' shasum unchanged, 4 keys `match`, no temp file left.
+- **R3 (AC 2 evidence).** I removed only the eight `public.ecr.aws/supabase/*` images (checked first: only this
+  project's containers used them; the other project uses postgis, redis and its own images) and re-ran for real.
+  The raw output is below, untrimmed (the script now filters Docker layer lines itself). Note it ran against the
+  real `.env`, which was already in sync, so the `env` line says `up to date`; the `updated: ...` path is what
+  AC 5's scratch run shows.
+  ```
+  $ time make up        (no Supabase images present)
+  Supabase local stack (project ai_recepcionist)
+  Starting the stack. The first run downloads the Docker images (a few GB) and can take several minutes.
+  2026.11.23-sha-4a73166: Pulling from supabase/studio  (and 7 more "Pulling from" lines)
+  Starting database from backup...
+  Starting containers...
+  Waiting for health checks...
+    ok    postgres  127.0.0.1:54322   PostgreSQL 17.12, host port answers
+    ok    api / auth / storage / studio / mailpit   (same six lines as the final output below)
+    ok    off       supabase/config.jsonc   realtime, edge runtime, analytics, pooler not running
+    WARN  exposed   ports 54321 54322 54323 54324   are open to your whole network (0.0.0.0) ...
+    ok    env       .env   up to date
+  STACK: up
+  /usr/bin/make up  3.32s user 2.11s system 11% cpu 45.815 total
+  ```
+  Elapsed 45.8 s, exit 0, same 8 images, about 5.3 GB. (Round 1's 57.1 s run, with a scratch `ENV_FILE`, was real; only its pasted block was edited by hand.)
+- **AC 10, re-run for real, raw output kept.** With no images present, SIGINT to the process group at 10 s:
+  `STACK: fail - interrupted. Run make up again; ...`, make exit 130, 0 project containers, no images kept
+  (the partial pull is discarded). The next `make up` was the AC 2 run above, exit 0. With images present, SIGINT at 3 s and at 6 s: the
+  same `interrupted` line, 0 containers, and the next `make up` exit 0. SIGINT right after "Waiting for health
+  checks...": make exit 130, 8 containers left running, the next `make up` said
+  `Stack is already running; not restarting it.` and `STACK: up`. Recovery never needed `make down`. In Round 1 I wrote
+  that the 4.5 s case printed the `interrupted` line; that run's stdout was discarded, so only "0 containers" was
+  observed. That claim is withdrawn.
+- **R4.** `HANDOFF.md` now says `make up`/`down`/`status` run the stack (T002, in review); `docs/product/product_plan.md`
+  says `config.jsonc`.
+- **R5.** The writer treats `KEY=`, `  KEY=` and `export KEY=` as the existing definition and keeps the prefix; a
+  replaced CRLF line keeps its `\r`; appended lines end in a plain newline (documented in the script). Scratch proof
+  (`export DATABASE_URL=postgres://old`, `  SUPABASE_URL=http://old`, `WIN=1` CRLF, `SUPABASE_SECRET_KEY=old` CRLF, last line
+  without newline): after `make up`, no `old` value remained, no duplicate keys, line 3 `WIN` still CRLF, line 4
+  (replaced) still CRLF, lines 1 and 2 kept their prefixes, mode 640 kept.
+- **R6.** `supabase status` runs through `run_to` with a 12 s limit. On a timeout the report prints a `note` line and
+  uses the keys from `.env`. I could not make the real CLI block here (a `make status` during a start returned in
+  5 s), so I tested with a stub CLI that sleeps: `note  supabase status did not answer in 12 s ...`, then all checks
+  ran, `STACK: up`, 14 s total, no leftover `sleep` process.
+- **R10.** The "Not verified" bullet is reworded in `docs/references/supabase-local.md`.
+- **R11.** After the in-container query, the postgres check sends a Postgres `SSLRequest` to `127.0.0.1:54322` with
+  `nc` and requires `S` or `N` back (skipped if `nc` is missing). The line now reads `PostgreSQL 17.12, host port answers`.
+  Probe check: the real server answers `N`; a non-Postgres listener and a closed port answer nothing.
+- **R12.** `supabase@3.4.0` adds these non-optional runtime packages to `pnpm-lock.yaml`: `eciesjs@0.5.0`, `jose@6.2.18`,
+  `@ecies/ciphers@0.2.6`, `@noble/ciphers@1.3.0`, `@noble/curves@1.9.7`, `@noble/hashes@1.8.0`; plus eight per-platform
+  `@supabase/cli-*@3.4.0` binary packages (optional; only the matching one is installed). The lockfile diff has no install
+  script or `requiresBuild` entry.
+- **S1 docs / S2.** README line and a new "Local network exposure" section, and `docs/references/supabase-local.md`, now say
+  the CLI publishes the ports on all interfaces (0.0.0.0 and `::`), not loopback only. The fix documented is Docker Desktop,
+  Settings, Docker Engine, `"ip": "127.0.0.1"`, Apply and restart, then `make down && make up`. I did not touch Docker
+  settings or the firewall. `make up` and `make status` now print `WARN exposed   ports 54321 54322 54323 54324 ...`
+  (read from `docker ps` Ports; exit code unchanged; it disappears once the ports show `127.0.0.1:`). The CLI's own notice is
+  still dropped (it sits after the box that lists keys); our line replaces it.
+- **S3.** `supabase/snippets/` is in the root `.gitignore`; `git check-ignore -v supabase/snippets/x.sql` prints the rule.
+- **S4.** `stack.sh` exports `DO_NOT_TRACK=1` for its CLI calls. Confirmed on 3.4.0: the binary reads both `DO_NOT_TRACK`
+  and `SUPABASE_TELEMETRY_DISABLED`, and with `SUPABASE_TELEMETRY_DEBUG=1` the run has no `Analytics.flush` step when either is
+  set, and one when neither is. `supabase telemetry status` ignores them and still says "enabled" (it shows the saved setting).
+- Left as is, as instructed: R7, R8, R9 (coordinator fixes the skill), S5, R13.
+- A note from the coordinator: the owner ran `make down && make up` on this working tree during Round 2; my checks around that
+  time were all re-run afterwards.
 
 ### `make verify` output
 Run with the stack down, after the last code change (docs only after that), Node 24, `/usr/bin/make`:
