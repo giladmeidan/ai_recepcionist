@@ -1,7 +1,7 @@
 "use client";
 
 import { useLocale, useTranslations } from "next-intl";
-import { buttonVariants } from "@aibos/ui";
+import { buttonVariants, cn } from "@aibos/ui";
 import { Link, usePathname } from "../i18n/navigation";
 import { routing } from "../i18n/routing";
 
@@ -19,7 +19,7 @@ export function LocaleSwitch() {
       locale={target}
       hrefLang={target}
       lang={target}
-      className={buttonVariants({ variant: "outline" })}
+      className={cn(buttonVariants({ variant: "outline" }))}
     >
       {t(`names.${target}`)}
     </Link>

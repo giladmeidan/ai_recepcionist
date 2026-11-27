@@ -3,11 +3,11 @@ import { getDirection } from "./direction";
 import { routing } from "./routing";
 
 describe("getDirection", () => {
-  it("is right-to-left for Hebrew", () => {
+  it("is rtl for Hebrew", () => {
     expect(getDirection("he")).toBe("rtl");
   });
 
-  it("is left-to-right for English", () => {
+  it("is ltr for English", () => {
     expect(getDirection("en")).toBe("ltr");
   });
 });
