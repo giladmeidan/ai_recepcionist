@@ -332,9 +332,187 @@ The Node 24 and TypeScript 5.9 pins are tooling choices with reasons given above
 ## Build log — written by `builder`
 
 ### What was built
+- **Python (uv workspace):** root `pyproject.toml` (virtual workspace, shared ruff/mypy/pytest config,
+  dev group: ruff 0.17.6, mypy 2.4.1, pytest 9.2.0, pre-commit 4.7.0), `.python-version`, `uv.lock`.
+  Members `apps/api` (`aibos_api`) and `apps/workers` (`aibos_workers`, depends on `aibos-api` through
+  `[tool.uv.sources] workspace = true`). Each has `py.typed`, `__version__` and one test; the workers
+  test imports `aibos_api`. Build backend is hatchling (needed so `uv sync --all-packages` installs the
+  members editable; it is a build-system requirement, not a runtime dependency).
+- **TypeScript (pnpm workspace):** root `package.json` (Node `>=24 <25`, `packageManager: pnpm@12.23.0`,
+  eslint 10.16, @eslint/js 10.0, typescript-eslint 8.74.0, eslint-config-prettier 10.1, prettier 3.10,
+  typescript 5.9.3, vitest 5.1.2, @types/node 24), `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `.nvmrc`,
+  `tsconfig.base.json`, `eslint.config.mjs`, `.prettierrc.json`, `.prettierignore`, and the `apps/web`
+  placeholder (`placeholder.ts` + test). No `vite` devDependency was needed.
+- **Makefile** (GNU Make 3.81 clean): `help` (default), `setup`, `doctor`, `lint`, `format`, `typecheck`,
+  `test`, `secrets`, `verify`, and the stubs `up`, `down`, `e2e`, `eval`, `demo`.
+- **`scripts/doctor.sh`, `scripts/verify.sh`** (POSIX sh). `verify.sh` runs each stage as a `make`
+  target, stops at the first failure and prints `RESULT: fail at <stage>`; the four `SKIP` lines follow.
+- **`.pre-commit-config.yaml`:** local hooks only (ruff check, ruff format --check, eslint, prettier
+  --check, gitleaks), all `language: unsupported`, calling the locked tools.
+- **Docs:** `README.md` "Running it" and status line, `docs/process/testing.md` (stage list, secrets
+  stage, what exists now), the three app READMEs, header comment in `.env.example`.
+
 ### Decisions and deviations from the brief
+- **No deviation from decisions 1 to 10.** Details the brief left open:
+  - `uv run` in the Makefile is `uv run --locked --all-packages`, so a stale `uv.lock` fails the gate and
+    the workspace members are always installed.
+  - Pre-commit missing in `doctor` is a `note`, not a failure: it only exists after `make setup`, and
+    `make setup` itself runs doctor first. AC 1 passes after setup.
+  - `make doctor` prints no header; `verify.sh` prints the stage header (otherwise it showed twice).
+  - `apps/web` `test` script is plain `vitest run` (no `--passWithNoTests`), so a package that loses its
+    tests fails instead of passing silently.
+- **ruff 0.17 formats Python code blocks inside Markdown** (`ruff format --check .` counted 75 files,
+  including `docs/*.md`). I added `[tool.ruff.format] exclude = ["*.md"]` to the root `pyproject.toml`
+  so docs are not gated or reformatted (brief risk: no churn under `docs/`). Now it checks 4 files.
+- **pnpm 12 wrote `minimumReleaseAgeExclude` into `pnpm-workspace.yaml`** on the first install (it lists
+  `eslint@10.16.0`, `eslint-config-prettier@10.1.9`, `@eslint/config-array@0.23.7`, because they were
+  newer than pnpm's release-age policy). It is pnpm's own supply-chain feature and the install is
+  reproducible with it. The file is in `.prettierignore` because pnpm writes it in its own quote style.
+  Open question for the owner: keep the exclusions, or wait until those versions age out and remove them.
+- `npm i -g pnpm@12` under Node 24 installed 12.23.0 (12.24.0 existed in the registry listing). It
+  printed an npm warning about skipped install scripts for pnpm; pnpm works without them.
+- `.prettierignore` also excludes `.claude/`, `.github/`, `infrastructure/`, `supabase/` and `tests/`
+  (beyond the brief's `docs/`, `tasks/`, `*.md`, lockfiles) so prettier only touches `apps/`,
+  `packages/` and root config, as the brief says. T002/T004/T005 may need to narrow these.
+- The PATH in my shell still had Node 20.19.0 entries after `nvm use 24`; `doctor` checks `node`, which
+  resolved to 24, so it is correct. Not an issue for the repo.
+- Tests-first note: the three Python tests and the vitest test were written before the packages could
+  be installed; I did not capture a separate red run (the failure was a missing environment, not a
+  failing assertion).
+- AC 17 shows `tasks/BOARD.md` in the diff against `main`: that is from the orchestrator's brief commit
+  `49b72c2`, not from this build. My commits touch only `docs/process/testing.md` under those folders,
+  plus this Build log.
+
+### Acceptance criteria run (Node 24.22.3, `/usr/bin/make` 3.81, macOS arm64)
+- **AC1** `make doctor`: exit 0; lines for uv 0.12.16, Python 3.12.14, node v24.22.3, pnpm 12.23.0,
+  gitleaks 8.30.1, pre-commit 4.7.0. Pass.
+- **AC2** `nvm use 20 && make doctor`: exit 2 (make) with
+  `FAIL  Node 24 is required, found v20.19.0. Fix: nvm install 24 && nvm use 24 ...`. Pass.
+- **AC3** `env PATH=/usr/bin:/bin /usr/bin/make doctor`: exit 2; four `FAIL ... not found. Install: ...`
+  lines for uv, node, pnpm, gitleaks, no stack trace. Pass.
+- **AC4** clone to the scratchpad, `make setup && make verify`: both exit 0, `.git/hooks/pre-commit`
+  present, second `make setup` exit 0 with a clean `git status`. Whole sequence about 11 s. Pass.
+- **AC5** `uv lock --check` exit 0; `pnpm install --frozen-lockfile` exit 0; `git ls-files` lists
+  `.nvmrc .python-version pnpm-lock.yaml uv.lock`. Pass.
+- **AC6** `uv run python -c "import aibos_api, aibos_workers"` exit 0; `pnpm -r list --depth -1` shows
+  `@aibos/web@0.0.0`; the workers test imports `aibos_api`. Pass.
+- **AC7** `time make verify`: exit 0 in 2.4 s; stages in order doctor, lint, typecheck, test, secrets, four
+  SKIP lines, `RESULT: pass` (full output below). Pass.
+- **AC8** unused `import os`: `make verify` exit 2, `F401 'os' imported but unused`,
+  `RESULT: fail at lint`, no typecheck stage run. Reverted. Pass.
+- **AC9** extra spaces in `placeholder.ts`: `make lint` exit 2 with `[warn] apps/web/src/placeholder.ts`;
+  `make format` exit 0; `make lint` exit 0; no diff left. Pass.
+- **AC10** Python `x: int = "a"`: `make typecheck` exit 2, mypy `[assignment]` error. TS
+  `const n: number = "a";`: exit 2, `error TS2322`. Both reverted. Pass.
+- **AC11** pytest assertion changed: `make test` exit 2 (`1 failed, 2 passed`). Vitest assertion
+  changed: exit 2 (`AssertionError`). Both reverted. Pass.
+- **AC12** scratch branch, staged `leak.txt` with a runtime-generated `ghp_` token: `git commit` exit 1,
+  hook `gitleaks (staged changes) Failed`, `RuleID: github-pat`, `Secret: REDACTED`, `leaks found: 1`; the
+  token did not appear in the output. File and branch deleted, `git prune` run so the staged blob is gone. Pass.
+- **AC13** scratch branch, staged Python file with an unused import: `git commit` blocked by
+  `ruff check ... Failed` (F401). `uv run pre-commit run --all-files` on the clean tree: all five hooks
+  Passed, exit 0. Pass.
+- **AC14** in the AC 4 clone only, token committed with `--no-verify`: `make verify` exit 2, secrets stage
+  `leaks found: 1`, `RESULT: fail at secrets`. The clone was deleted afterwards; the real repo history
+  contains no token. Pass.
+- **AC15** `make up` / `make down`: message and exit 0. `make e2e` (T013), `make eval` (T108),
+  `make demo` (Phase 0 phase-demo skill): `not implemented yet - delivered by ...`, exit 2. The word
+  "pass" appears in none of the stub output. Pass.
+- **AC16** `git check-ignore .env` prints `.env`, exit 0; the `ANTHROPIC_API_KEY=` grep prints `1`;
+  `git ls-files | grep -E '(^|/)\.env'` prints `.env.example`; `gitleaks dir --no-banner .env.example`
+  exit 0. Pass.
+- **AC17** `git diff --stat main...task/T001-repo-tooling -- docs tasks .claude CLAUDE.md` lists
+  `docs/process/testing.md`, `tasks/T001-repo-tooling.md` and `tasks/BOARD.md` (the last from the
+  orchestrator's brief commit, see above). Pass, with that note.
+
 ### `make verify` output
+```
+$ make verify    # /usr/bin/make 3.81, Node 24.22.3, exit 0, 2.4 s
+== doctor ==
+  ok    uv          uv 0.12.16 (Homebrew 2026-09-17 aarch64-apple-darwin)
+  ok    python      Python 3.12.14 (/Users/giladmeidan/ai_recepcionist/.venv/bin/python)
+  ok    node        v24.22.3
+  ok    pnpm        12.23.0
+  ok    gitleaks    8.30.1
+  ok    pre-commit  pre-commit 4.7.0
+doctor: all required tools present
+
+== lint ==
+uv run --locked --all-packages ruff check .
+All checks passed!
+uv run --locked --all-packages ruff format --check .
+4 files already formatted
+pnpm exec eslint .
+pnpm exec prettier --check .
+Checking formatting...
+All matched files use Prettier code style!
+
+== typecheck ==
+uv run --locked --all-packages mypy apps/api/src apps/workers/src apps/api/tests apps/workers/tests
+Success: no issues found in 4 source files
+pnpm -r run typecheck
+$ tsc --noEmit
+
+== test ==
+uv run --locked --all-packages pytest
+============================= test session starts ==============================
+platform darwin -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/giladmeidan/ai_recepcionist
+configfile: pyproject.toml
+testpaths: apps/api/tests, apps/workers/tests
+plugins: platformdirs-4.14.9
+collected 3 items
+
+apps/api/tests/test_package.py .                                         [ 33%]
+apps/workers/tests/test_package.py ..                                    [100%]
+
+============================== 3 passed in 0.01s ===============================
+pnpm -r run test
+$ vitest run
+
+ RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/apps/web
+
+
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
+   Start at  23:32:08
+   Duration  94ms (import 53%, transform 20%, worker 15%, tests 11%)
+
+
+== secrets ==
+gitleaks git --redact --no-banner .
+11:32PM INF 8 commits scanned.
+11:32PM INF scanned ~527550 bytes (527.55 KB) in 117ms
+11:32PM INF no leaks found
+
+== integration ==
+SKIP integration - not implemented yet, delivered by T003
+
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+
+== contract check ==
+SKIP contract check - not implemented yet, delivered by T012
+
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+
+RESULT: pass
+```
+
 ### Not done / open questions
+- Text that is now untrue, for the orchestrator to fix (not edited by me):
+  - `CLAUDE.md` "Commands": "These are created in task T001; until it is merged, say that they do not
+    exist." After merge, `make up`/`make down` are stubs (T002), `make e2e`/`eval`/`demo` exit 2, the rest work.
+  - `CLAUDE.md` "Working here" and the `verify` skill list the stages without the doctor and secrets
+    stages; `.claude/skills/verify/SKILL.md` says `make up` first, which is now a harmless stub.
+  - `docs/references/python-api-stack.md` recommends one package and "a uv workspace only if you need
+    separately versioned packages"; the brief chose a workspace for ADR-001 (worker imports api).
+- Working in this repo needs Node 24 active; the git pre-commit hook calls `pnpm`, so a git GUI that does
+  not load nvm will fail the hook with a missing-tool error. Run commits from a shell with `nvm use`.
+- CI (T005) must install gitleaks itself; not done here, as the brief says.
+- The ADR-001 import-boundary check still has no owning task (brief open question).
+- Nothing was pushed and no PR was opened.
 
 ---
 
