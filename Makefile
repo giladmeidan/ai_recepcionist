@@ -9,7 +9,7 @@ UV_RUN := uv run --locked --all-packages
 PNPM := pnpm --config.verify-deps-before-run=error
 PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests
 
-.PHONY: help setup doctor lint format typecheck test secrets verify up down e2e eval demo
+.PHONY: help setup doctor lint format typecheck test secrets verify up down status e2e eval demo
 
 help: ## Show this list
 	@echo "Targets:"
@@ -51,11 +51,14 @@ secrets: ## gitleaks scan of committed history
 verify: ## The gate for every task: doctor, lint, typecheck, test, secrets, then SKIP lines
 	@MAKE="$(MAKE)" sh scripts/verify.sh
 
-up: ## Start the local stack (delivered by T002; nothing to start yet)
-	@echo "nothing to start yet - the local stack arrives in T002"
+up: ## Start the local Supabase stack (Docker), sync .env, print health; safe to repeat
+	@sh scripts/stack.sh up
 
-down: ## Stop the local stack (delivered by T002; nothing to stop yet)
-	@echo "nothing to stop yet - the local stack arrives in T002"
+down: ## Stop the local Supabase stack; your local data is kept
+	@sh scripts/stack.sh down
+
+status: ## Check the health of the local stack without starting anything
+	@sh scripts/stack.sh status
 
 e2e: ## Playwright end-to-end tests (not implemented, delivered by T013)
 	@echo "not implemented yet - delivered by T013"

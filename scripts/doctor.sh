@@ -82,6 +82,36 @@ else
   printf '  note  %-11s not installed yet; run: make setup\n' pre-commit
 fi
 
+# 3b. Docker and the pinned Supabase CLI are needed by `make up`, not by `make verify` (yet), so
+#     they never fail the doctor: a missing Docker is a WARN, a missing CLI a note.
+if have docker; then
+  docker_v=$(docker --version 2>/dev/null | sed -E 's/^Docker version ([^,]*),.*/\1/')
+  # Bounded wait: a stuck Docker Desktop must not hang the doctor.
+  docker info >/dev/null 2>&1 &
+  docker_pid=$!
+  waited=0
+  while kill -0 "$docker_pid" 2>/dev/null && [ "$waited" -lt 80 ]; do
+    sleep 0.1
+    waited=$((waited + 1))
+  done
+  if kill -0 "$docker_pid" 2>/dev/null; then
+    kill "$docker_pid" 2>/dev/null
+    printf '  WARN  %-11s %s, but the daemon did not answer in 8 s; start Docker Desktop before make up\n' docker "${docker_v:-installed}"
+  elif wait "$docker_pid"; then
+    ok docker "${docker_v:-installed} (daemon answers)"
+  else
+    printf '  WARN  %-11s %s, but the daemon is not reachable; start Docker Desktop before make up\n' docker "${docker_v:-installed}"
+  fi
+else
+  printf '  WARN  %-11s not found; make up needs Docker Desktop (https://www.docker.com/products/docker-desktop/)\n' docker
+fi
+
+if [ -x node_modules/.bin/supabase ]; then
+  ok supabase "$(node_modules/.bin/supabase --version 2>/dev/null) (pinned in package.json)"
+else
+  printf '  note  %-11s not installed yet; run: make setup\n' supabase
+fi
+
 # 4. The commit-time half of the secret scan lives in .git/hooks/pre-commit. A warning, not a
 #    failure: CI and fresh clones legitimately run verify without it.
 hook=$(git rev-parse --git-path hooks/pre-commit 2>/dev/null)

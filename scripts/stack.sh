@@ -1,0 +1,341 @@
+#!/bin/sh
+# Local Supabase stack: up | down | status.   POSIX sh (macOS default), no host psql or jq.
+#
+#   up      start the stack if it is not healthy, sync the four local values into .env, report health
+#   down    stop this project's containers; the data volumes are kept
+#   status  the health half of `up`: starts nothing, changes nothing
+#
+# Every `supabase` call passes --agent no and explicit output flags, so an AI agent and a person
+# see the same text (the CLI otherwise switches to JSON when it detects an agent).
+# Output words: "ok" and "FAIL" per service, then one final line "STACK: up | down | unhealthy
+# | fail". The word "pass" is reserved for `make verify`.
+
+SUPA=node_modules/.bin/supabase
+CONFIG=supabase/config.jsonc
+ENV_FILE=${ENV_FILE:-.env}
+# Default local ports, as in supabase/config.jsonc (api, db, studio, mailpit web UI).
+PORTS="54321:api 54322:postgres 54323:studio 54324:mailpit"
+# Containers that must not be running: the services switched off in config.jsonc.
+FORBIDDEN='realtime|edge_runtime|edge-runtime|analytics|logflare|vector|pooler|supavisor|imgproxy'
+
+cmd=${1:-}
+TMP=""
+ENV_TMP=""
+cleanup() {
+  [ -n "$ENV_TMP" ] && rm -f "$ENV_TMP"
+  [ -n "$TMP" ] && rm -rf "$TMP"
+}
+trap cleanup EXIT
+trap 'printf "\nSTACK: fail - interrupted. Run make up again; if that fails, run make down and then make up.\n"; exit 130' INT TERM
+
+usage() {
+  echo "usage: sh scripts/stack.sh up|down|status" >&2
+  exit 2
+}
+case "$cmd" in up | down | status) ;; *) usage ;; esac
+
+PROJECT_ID=$(sed -n 's/^[[:space:]]*"project_id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$CONFIG" 2>/dev/null | head -1)
+if [ -z "$PROJECT_ID" ]; then
+  echo "STACK: fail - could not read project_id from $CONFIG (run from the repo root)"
+  exit 1
+fi
+DB_CONTAINER=supabase_db_$PROJECT_ID
+
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/stack.XXXXXX") || exit 1
+
+fail() {
+  # fail "reason" ["what to do"]
+  printf 'STACK: fail - %s\n' "$1"
+  [ -n "${2:-}" ] && printf '  %s\n' "$2"
+  exit 1
+}
+
+# Replace key material in text from the CLI, so logs and evidence never hold a full key.
+mask() {
+  sed -E 's/sb_(secret|publishable)_[A-Za-z0-9_-]+/sb_\1_.../g; s/eyJ[A-Za-z0-9_-]{10,}(\.[A-Za-z0-9_-]+)*/eyJ.../g'
+}
+
+# Progress of `supabase start` / `stop` without Docker's layer-by-layer noise, and without the
+# summary box it prints at the end (it lists keys; the health report below replaces it).
+cli_progress() {
+  awk '
+    /^Started supabase local development setup/ { done = 1 }
+    done { next }
+    /^[0-9a-f]{12}: / { next }
+    /^(Digest|Status): / { next }
+    /^[a-z0-9.\/-]+:[A-Za-z0-9._-]+$/ { next }
+    { print; fflush() }
+  ' | mask
+}
+
+# run_to SECONDS OUTFILE cmd args... : run with a time limit. Returns the command's status, or 124.
+run_to() {
+  _t=$1
+  _o=$2
+  shift 2
+  "$@" >"$_o" 2>&1 &
+  _p=$!
+  _i=0
+  _max=$((_t * 10))
+  while kill -0 "$_p" 2>/dev/null; do
+    if [ "$_i" -ge "$_max" ]; then
+      kill "$_p" 2>/dev/null
+      wait "$_p" 2>/dev/null
+      return 124
+    fi
+    sleep 0.1
+    _i=$((_i + 1))
+  done
+  wait "$_p"
+}
+
+sb() {
+  "$SUPA" --agent no "$@"
+}
+
+# ---------------------------------------------------------------------------------------------
+# Preflight
+
+require_docker() {
+  # $1: what to run once Docker is back
+  if ! command -v docker >/dev/null 2>&1; then
+    fail "docker was not found on PATH." "Install Docker Desktop (https://www.docker.com/products/docker-desktop/), start it, then run: make $1"
+  fi
+  if ! run_to 8 "$TMP/docker-info" docker info; then
+    if [ "$1" = down ]; then
+      fail "could not reach Docker, so I cannot tell whether the stack is running." "Start Docker Desktop, wait until it says it is running, then run: make down"
+    fi
+    fail "Docker is not running or not reachable." "Start Docker Desktop, wait until it says it is running, then run: make $1"
+  fi
+}
+
+require_cli() {
+  if [ ! -x "$SUPA" ]; then
+    fail "the pinned Supabase CLI is not installed." "Run: make setup"
+  fi
+}
+
+# Names of this project's containers. $1 = "-a" to include stopped ones.
+project_containers() {
+  docker ps $1 --format '{{.Names}}' 2>/dev/null | grep -E "^supabase_.*_${PROJECT_ID}\$"
+}
+
+check_ports() {
+  command -v lsof >/dev/null 2>&1 || return 0
+  for entry in $PORTS; do
+    port=${entry%%:*}
+    name=${entry#*:}
+    holder=$(lsof -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | awk 'NR==2 { print $1 " (pid " $2 ")" }')
+    if [ -n "$holder" ]; then
+      pid=$(lsof -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | awk 'NR==2 { print $2 }')
+      fail "port $port ($name) is already in use by $holder." "Free it (for example: kill $pid, or stop that program), then run: make up. Ports used: 54321-54324."
+    fi
+  done
+}
+
+# ---------------------------------------------------------------------------------------------
+# Status values and health checks
+
+# Reads `supabase status -o env` into $TMP/status.env. Returns non-zero when the CLI cannot.
+read_status() {
+  sb status -o env >"$TMP/status.env" 2>"$TMP/status.err"
+}
+
+sval() {
+  sed -n -E 's/^'"$1"'="?(.*[^"])"?$/\1/p' "$TMP/status.env" | head -1
+}
+
+# curl_code URL [apikey] -> prints the HTTP status ("000" when nothing answers)
+curl_code() {
+  if [ -n "${2:-}" ]; then
+    printf 'header = "apikey: %s"\n' "$2" | curl -s -o "$TMP/body" -w '%{http_code}' --max-time 5 -K - "$1" 2>/dev/null
+  else
+    curl -s -o "$TMP/body" -w '%{http_code}' --max-time 5 "$1" 2>/dev/null
+  fi
+}
+
+UNHEALTHY=""
+line_ok() { printf '  ok    %-9s %-46s %s\n' "$1" "$2" "$3"; }
+line_fail() {
+  printf '  FAIL  %-9s %-46s %s\n' "$1" "$2" "$3"
+  UNHEALTHY="${UNHEALTHY:+$UNHEALTHY, }$1"
+}
+
+# expect_http NAME URL APIKEY "ok codes (space separated)" DETAIL
+expect_http() {
+  code=$(curl_code "$2" "$3")
+  case " $4 " in
+    *" $code "*) line_ok "$1" "$2" "$5 (HTTP $code)" ;;
+    *) line_fail "$1" "$2" "HTTP $code, expected $4" ;;
+  esac
+}
+
+health_report() {
+  UNHEALTHY=""
+  if ! read_status; then
+    line_fail status "supabase status" "the CLI could not read the stack ($(head -1 "$TMP/status.err" | mask))"
+    return 1
+  fi
+  api=$(sval API_URL)
+  pub=$(sval PUBLISHABLE_KEY)
+  sec=$(sval SECRET_KEY)
+  if [ -z "$api" ] || [ -z "$pub" ] || [ -z "$sec" ]; then
+    line_fail status "supabase status" "API_URL, PUBLISHABLE_KEY or SECRET_KEY missing from 'status -o env'"
+    return 1
+  fi
+
+  if run_to 10 "$TMP/pg" docker exec "$DB_CONTAINER" psql -U postgres -d postgres -tAc 'show server_version'; then
+    line_ok postgres "127.0.0.1:54322" "PostgreSQL $(tr -d ' \n' <"$TMP/pg")"
+  else
+    line_fail postgres "127.0.0.1:54322" "query through docker exec failed"
+  fi
+  expect_http api "$api/rest/v1/" "$pub" "200" "gateway and data API answer with the publishable key"
+  expect_http auth "$api/auth/v1/health" "$pub" "200" "GoTrue health"
+  expect_http storage "$api/storage/v1/bucket" "$sec" "200" "bucket list with the secret key"
+  expect_http studio "http://127.0.0.1:54323/" "" "200 301 302 307 308" "Studio"
+  expect_http mailpit "http://127.0.0.1:54324/api/v1/info" "" "200" "mail catcher"
+
+  extra=$(project_containers | grep -E "$FORBIDDEN")
+  if [ -n "$extra" ]; then
+    line_fail config "supabase/config.jsonc" "services that should be off are running: $(echo "$extra" | tr '\n' ' ')"
+  else
+    printf '  ok    %-9s %-46s %s\n' off "supabase/config.jsonc" "realtime, edge runtime, analytics, pooler not running"
+  fi
+  [ -z "$UNHEALTHY" ]
+}
+
+# ---------------------------------------------------------------------------------------------
+# .env sync: writes only the four Supabase lines, leaves every other byte alone.
+
+file_mode() {
+  if [ "$(uname)" = Darwin ]; then stat -f %Lp "$1"; else stat -c %a "$1"; fi
+}
+
+SYNC_KEYS="SUPABASE_URL SUPABASE_PUBLISHABLE_KEY SUPABASE_SECRET_KEY DATABASE_URL"
+
+sync_env() {
+  SUPABASE_URL=$(sval API_URL)
+  SUPABASE_PUBLISHABLE_KEY=$(sval PUBLISHABLE_KEY)
+  SUPABASE_SECRET_KEY=$(sval SECRET_KEY)
+  DATABASE_URL=$(sval DB_URL)
+  if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_PUBLISHABLE_KEY" ] || [ -z "$SUPABASE_SECRET_KEY" ] || [ -z "$DATABASE_URL" ]; then
+    fail "'supabase status -o env' did not give API_URL, PUBLISHABLE_KEY, SECRET_KEY and DB_URL." "$ENV_FILE was not changed."
+  fi
+  export SUPABASE_URL SUPABASE_PUBLISHABLE_KEY SUPABASE_SECRET_KEY DATABASE_URL
+
+  created=""
+  if [ ! -f "$ENV_FILE" ]; then
+    [ -f .env.example ] || fail ".env.example is missing, so $ENV_FILE cannot be created."
+    (umask 077 && cp .env.example "$ENV_FILE") || fail "could not create $ENV_FILE."
+    created=1
+  fi
+
+  ENV_TMP=$(mktemp "$(dirname "$ENV_FILE")/.env.sync.XXXXXX") || fail "could not write next to $ENV_FILE."
+  awk '
+    BEGIN { n = split("SUPABASE_URL SUPABASE_PUBLISHABLE_KEY SUPABASE_SECRET_KEY DATABASE_URL", K, " ") }
+    {
+      for (i = 1; i <= n; i++) {
+        k = K[i]
+        if (index($0, k "=") == 1) {
+          if (!seen[k]) { print k "=" ENVIRON[k]; seen[k] = 1 }
+          next
+        }
+      }
+      print
+    }
+    END { for (i = 1; i <= n; i++) if (!seen[K[i]]) print K[i] "=" ENVIRON[K[i]] }
+  ' "$ENV_FILE" >"$ENV_TMP" || fail "could not rewrite $ENV_FILE."
+  chmod "$(file_mode "$ENV_FILE")" "$ENV_TMP"
+
+  if cmp -s "$ENV_FILE" "$ENV_TMP"; then
+    rm -f "$ENV_TMP"
+    ENV_TMP=""
+    printf '  ok    %-9s %-46s %s\n' env "$ENV_FILE" "up to date"
+  else
+    changed=""
+    for k in $SYNC_KEYS; do
+      new=$(sed -n "s/^$k=//p" "$ENV_TMP" | head -1)
+      old=$(sed -n "s/^$k=//p" "$ENV_FILE" | head -1)
+      [ "$new" = "$old" ] || changed="${changed:+$changed, }$k"
+    done
+    mv "$ENV_TMP" "$ENV_FILE" || fail "could not replace $ENV_FILE."
+    ENV_TMP=""
+    printf '  ok    %-9s %-46s %s\n' env "$ENV_FILE" "${created:+created from .env.example; }updated: ${changed:-line order only}"
+  fi
+}
+
+# ---------------------------------------------------------------------------------------------
+
+final_line() {
+  # final_line: prints STACK: up, or STACK: unhealthy and exits 1
+  if [ -n "$UNHEALTHY" ]; then
+    printf 'STACK: unhealthy - %s\n' "$UNHEALTHY"
+    printf '  Try: make up (restarts what is missing). If it stays unhealthy: make down && make up\n'
+    exit 1
+  fi
+  echo "STACK: up"
+}
+
+cmd_status() {
+  require_docker status
+  require_cli
+  if [ -z "$(project_containers)" ]; then
+    echo "STACK: down - run make up"
+    exit 1
+  fi
+  printf 'Supabase local stack (project %s)\n' "$PROJECT_ID"
+  health_report
+  final_line
+}
+
+cmd_up() {
+  require_docker up
+  require_cli
+  printf 'Supabase local stack (project %s)\n' "$PROJECT_ID"
+
+  if [ -n "$(project_containers)" ] && health_report >"$TMP/report" 2>&1; then
+    echo "Stack is already running; not restarting it."
+  else
+    if [ -z "$(project_containers)" ]; then
+      check_ports
+    fi
+    echo "Starting the stack. The first run downloads the Docker images (a few GB) and can take several minutes."
+    {
+      sb start 2>&1
+      echo $? >"$TMP/start.rc"
+    } | cli_progress
+    if [ "$(cat "$TMP/start.rc" 2>/dev/null)" != 0 ]; then
+      fail "supabase start did not finish." "Run: make down, then make up. (Output above, keys masked.)"
+    fi
+  fi
+
+  health_report || true
+  if [ -z "$UNHEALTHY" ]; then
+    sync_env
+  fi
+  final_line
+}
+
+cmd_down() {
+  require_docker down
+  require_cli
+  if [ -z "$(project_containers -a)" ]; then
+    echo "Stack is already stopped."
+    exit 0
+  fi
+  {
+    sb stop 2>&1
+    echo $? >"$TMP/stop.rc"
+  } | cli_progress
+  if [ "$(cat "$TMP/stop.rc" 2>/dev/null)" != 0 ] || [ -n "$(project_containers)" ]; then
+    echo "Stack did NOT stop cleanly. Check: docker ps"
+    exit 1
+  fi
+  echo "Stack stopped. Your data is kept; make up starts it again."
+}
+
+case "$cmd" in
+  up) cmd_up ;;
+  down) cmd_down ;;
+  status) cmd_status ;;
+esac
