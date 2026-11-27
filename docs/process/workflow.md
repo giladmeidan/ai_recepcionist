@@ -24,7 +24,7 @@ Related: [agents.md](agents.md) (who the agents are) · [testing.md](testing.md)
 |---|---|---|---|---|---|
 | 1 | Plan | `planner` | Board row, dev plan, product plan, ADRs | Task brief `tasks/T###-slug.md` | Brief has testable acceptance criteria. Owner approves if the task is tagged `schema`, `security`, `paid`, `owner`, or changes scope |
 | 2 | Build | `builder` | Approved brief | Branch `task/T###-slug`, code + tests, build log in the task file | `make verify` passes; evidence pasted |
-| 3 | Review | `reviewer` (+ `security-reviewer` on `security` tasks, `eval-engineer` on `ai` tasks) | Diff + brief, fresh context | Findings in the task file, each with severity | No open blocker or major finding |
+| 3 | Review | `reviewer` (+ `security-reviewer` on `security` tasks, `eval-engineer` on `ai` tasks) | Diff + brief, fresh context | Findings in the task file, each with severity | One review round only. Every blocker and major is fixed by the builder, and the orchestrator confirms each fix against the fix diff; reviewers are not run again |
 | 4 | Verify | `verifier` | Branch | Evidence in the task file: commands run, output, screenshots for UI | Every acceptance criterion shown working, not just tested |
 | 5 | Ship | orchestrator | Reviewed, verified branch | Pull request merged to `main` with green CI; board and `HANDOFF.md` updated; ADR added if a decision was made | CI green on the merge commit |
 | 6 | Demo | owner | `make demo` + the phase's exit criteria | Accepted, or a list of fixes that become tasks | Owner says the phase is done |
@@ -102,7 +102,8 @@ Agents ask instead of guessing when:
 - The brief and the product plan disagree, or a task would change scope.
 - A change to the Brain schema is needed after the Phase 1 retro.
 - Data would be deleted or a migration is destructive.
-- The same finding survives two fix-and-review rounds.
+- After the single review round, a blocker or major is disputed by the builder, cannot be fixed,
+  or the fix does not address it.
 - A Hebrew wording or tone decision is needed. Agents draft; the owner decides.
 
 Questions go into the task file under "Open questions" and into `HANDOFF.md`, and the task moves

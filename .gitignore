@@ -52,3 +52,6 @@ supabase/.temp/
 playwright-report/
 test-results/
 eval-results/
+
+# Studio writes saved SQL snippets here (mounted read-write); keep them out of git
+supabase/snippets/

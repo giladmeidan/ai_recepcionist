@@ -35,7 +35,7 @@ Agents: read [CLAUDE.md](CLAUDE.md) first.
 ```
 apps/        web (Next.js) · api (FastAPI) · workers (job queue) · voice-agent (Phase 4)
 packages/    api-contracts · domain-schemas · ui · eval-datasets
-supabase/    local stack config, migrations, seed (created in T002)
+supabase/    local stack config (config.jsonc), migrations, seed
 tests/       integration · tenant-isolation · e2e · load
 tasks/       BOARD.md, one file per task
 docs/        product · plan · architecture · decisions · process · references · runbooks · security
@@ -45,15 +45,51 @@ docs/        product · plan · architecture · decisions · process · referenc
 ## Running it
 
 Needs `uv`, Node 24 (see `.nvmrc`; `nvm use`), `pnpm` 12 and `gitleaks`. `make doctor` checks them.
+`make up` also needs Docker Desktop running.
 
 | Command | State |
 |---|---|
-| `make setup` | Works. Installs Python and JS dependencies and the git pre-commit hook. Safe to repeat. |
-| `make verify` | Works. Doctor, lint, type checks, unit tests and secret scan. Integration, tenant isolation, contract and LLM replay stages print `SKIP` until T003, T009, T012 and T104 deliver them. |
+| `make setup` | Works. Installs Python and JS dependencies (including the pinned Supabase CLI) and the git pre-commit hook. Safe to repeat. |
+| `make up` | Works. Starts the local Supabase stack (Postgres, Auth, Storage, Studio, a mail catcher), fills the four Supabase lines of `.env`, and prints one health line per service ending in `STACK: up`. Safe to repeat. The first run downloads a few GB of Docker images. |
+| `make status` | Works. The health report of `make up`, without starting anything. |
+| `make down` | Works. Stops the stack. Your local data is kept; `make up` brings it back. |
+| `make verify` | Works. Doctor, lint, type checks, unit tests and secret scan. Integration, tenant isolation, contract and LLM replay stages print `SKIP` until T003, T009, T012 and T104 deliver them. It does not need the stack. |
 | `make lint` · `make typecheck` · `make test` · `make secrets` · `make doctor` | Work. Each is one stage of `make verify`. |
 | `make format` | Works. Applies ruff and prettier fixes; not part of `make verify`. |
-| `make up` · `make down` | Stubs. Exit 0 and say the local stack arrives in T002. |
 | `make e2e` · `make eval` · `make demo` | Not implemented. They print which task delivers them and exit 2. |
 
+Local stack URLs once `make up` has run: API gateway `http://127.0.0.1:54321`, Postgres
+`127.0.0.1:54322`, Studio `http://127.0.0.1:54323`, mail catcher `http://127.0.0.1:54324`. These are
+the addresses to use, but the ports themselves are open to your whole network by default; see
+[Local network exposure](#local-network-exposure).
+Use `make up` and `make down` (or `pnpm exec supabase`, the version pinned in this repo), not a
+globally installed `supabase`.
+
 Run `make` to list every target. Configuration lives in one git-ignored `.env` at the repo root;
-copy `.env.example` to create it.
+`make up` creates it from `.env.example` when it is missing.
+
+### Local network exposure
+
+The Supabase CLI (3.4.0) publishes every local port (54321 to 54324) with no host address, so
+Docker's default decides who can reach them. With Docker Desktop's default ("Open"), that is **every
+network interface**: anyone on the same Wi-Fi or office network can reach Postgres (user `postgres`,
+password `postgres`), Studio and the database admin API (no login), and the mail catcher, and the
+local JWT secret is a public default. The CLI has no setting to change this, and the
+`"ip": "127.0.0.1"` Docker Engine setting does **not** help (it only applies to Docker's default bridge
+network, and the stack runs on its own network).
+`make up` and `make status` print a `WARN exposed` line while any port is published on an address
+other than `127.0.0.1` or `[::1]` (the exit code does not change).
+
+The fix, verified on Docker Desktop 4.91.0 on 2026-11-28 ([Docker docs, networking](https://docs.docker.com/desktop/features/networking/)):
+
+1. Docker Desktop, Settings, Resources, Network, **Port binding behavior**: choose
+   **Localhost by default** (or **Localhost only**). Apply and restart.
+2. Run `make down && make up`, so the containers are recreated with the new binding.
+3. Check: `docker ps --format '{{.Ports}}'` shows `127.0.0.1:54321->...` and `[::1]:...`, and the
+   `WARN exposed` line is gone from `make status`. From another computer on the network the four
+   ports are refused.
+
+On this machine (owner's laptop) the setting was applied and checked: all four ports answer on
+`127.0.0.1` and are refused on the LAN address. If the setting is not available in your Docker
+Desktop version, turn on the macOS firewall and explicitly block incoming connections for
+`com.docker.backend` (signed apps are allowed by default), and use the stack only on networks you trust.

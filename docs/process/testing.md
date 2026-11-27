@@ -21,15 +21,22 @@ often. It runs, in order, and stops at the first failure:
 It prints a header per stage and ends with `RESULT: pass`, or `RESULT: fail at <stage>`.
 
 Other targets: `make e2e` (Playwright), `make eval` (real model, costs money, capped),
-`make demo` (seed + run the current demo script), `make up` / `make down` (local stack).
+`make demo` (seed + run the current demo script), `make up` / `make down` / `make status`
+(local stack).
 
 What exists now (task T001): stages 0 to 4 run for real, plus `make lint`, `make format`,
 `make typecheck`, `make test`, `make secrets`, `make doctor` and `make setup` (installs
 dependencies and the pre-commit hook). Stages 5 to 8 print a `SKIP` line naming the task that
 delivers them: T003 (integration), T009 (tenant isolation), T012 (contract), T104 (LLM replay);
-each replaces its line with the real stage. `make up` and `make down` are stubs that exit 0 until
-T002. `make e2e` (T013), `make eval` (T108) and `make demo` (added by the `phase-demo` skill) print
-that they are not implemented and exit 2, so they can never read as a pass.
+each replaces its line with the real stage. `make e2e` (T013), `make eval` (T108) and `make demo`
+(added by the `phase-demo` skill) print that they are not implemented and exit 2, so they can never
+read as a pass.
+
+The local stack (task T002): `make up` starts Supabase local in Docker (idempotent), fills the four
+Supabase lines of `.env`, and prints one `ok` / `FAIL` line per service ending in `STACK: up`;
+`make status` prints the same report without starting anything and exits non-zero unless the stack
+is up; `make down` stops it and keeps the data. `make verify` does not need the stack until T003
+adds the integration stage, which then fails with "run make up" rather than skipping.
 
 ## Test layers
 

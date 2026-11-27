@@ -526,7 +526,7 @@ ai_recepcionist/
 │   ├── domain-schemas/   # JSON schemas: snapshot, tool contracts, vertical templates
 │   ├── ui/               # Shared Tailwind + shadcn/ui components
 │   └── eval-datasets/    # Versioned Hebrew eval datasets
-├── supabase/             # Supabase CLI project: config.toml, migrations/ (only way to change the schema), seed.sql
+├── supabase/             # Supabase CLI project: config.jsonc, migrations/ (only way to change the schema), seed.sql
 ├── infrastructure/       # environments/, observability/, terraform/ — empty until M4
 ├── docs/                 # product/, plan/, architecture/, decisions/ (ADRs), process/, security/, runbooks/, references/
 ├── tasks/                # Task board, one brief per task, evidence
