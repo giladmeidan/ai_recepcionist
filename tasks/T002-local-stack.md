@@ -452,7 +452,7 @@ What 3.4.0 does, confirmed against the installed binary:
   `MCP_URL`, `STUDIO_URL`, `STORAGE_S3_URL`, `S3_PROTOCOL_*`. No `--override-name` needed.
   The first line is `Stopped services: [...]`, so the script parses by key name, never by position.
   **While one service (auth) is stopped, the key lines are missing from `status -o env`.**
-- **Telemetry:** `supabase telemetry status` prints `Telemetry is enabled.` Left unchanged.
+- **Telemetry:** `supabase telemetry status` prints `Telemetry is enabled.` (the saved, machine-wide setting; not changed). Since Round 2, `scripts/stack.sh` sets `DO_NOT_TRACK=1` for its own CLI calls, so telemetry is off for them. That was set on the orchestrator's instruction as the privacy-preserving default, and the owner is informed; the owner's answer is recorded in the Outcome.
 - **Postgres:** 17.12 (`supabase/postgres:17.12.0.002`), `major_version` 17 in the template.
 - **Signing:** `ANON_KEY` / `SERVICE_ROLE_KEY` are HS256 with the shared `JWT_SECRET`; user access
   tokens from local Auth are **ES256** with a `kid` (JWT header decoded, nothing else printed),
@@ -755,8 +755,60 @@ Each fix was checked by running it; the outputs are real, trimmed only where mar
 - A note from the coordinator: the owner ran `make down && make up` on this working tree during Round 2; my checks around that
   time were all re-run afterwards.
 
+### Round 3 (review round 2 fixes)
+- **S7 (docs; now verified).** The README section "Local network exposure" and `docs/references/supabase-local.md` no
+  longer recommend `"ip": "127.0.0.1"`; they say why it does not work (default bridge only; Supabase runs on its own
+  network; the per-network option is ignored) and give the Docker Desktop steps: Settings, Resources, Network,
+  Port binding behavior = "Localhost by default" (or "Localhost only"), Apply and restart, `make down && make up`, then check
+  `docker ps --format '{{.Ports}}'` and that `WARN exposed` is gone. Cited: https://docs.docker.com/desktop/features/networking/.
+  The owner applied it and restarted Docker Desktop during this round, so these steps are marked verified on Docker Desktop
+  4.91.0 on 2026-11-28; the fallback (macOS firewall block for `com.docker.backend`, trusted networks only) is kept. My own checks:
+  ```
+  $ docker ps --format '{{.Names}} {{.Ports}}' | grep kong
+  supabase_kong_ai_recepcionist 127.0.0.1:54321->8000/tcp, [::1]:54321->8000/tcp   (same form for db, studio, inbucket)
+  54321..54324: from the LAN address refused, from 127.0.0.1 open        (nc -z, four ports)
+  $ make status      -> ok x6, ok off, no WARN line, STACK: up (exit 0)
+  ```
+  That was a real-world overlap for the lock too: the owner's `make down && make up` ran while my tests were running; their `make up`
+  waited on the lock, then reported already running. Checks that overlapped a Docker restart were re-run.
+- **S8 + R15 (lock).** The lock is now `$HOME/.cache/aibos/stack-<project_id>.lock` (folder created mode 700, lock dir mode 700),
+  not under `$TMPDIR` or `/tmp`. The "waiting" line names the lock path. A pid we cannot signal (EPERM) counts as alive. A stale
+  lock (dead pid) is reaped by renaming it first (atomic, so only one caller wins) and deleting it only if it still holds the dead
+  pid; if it cannot be moved the run fails with the path and an `rm -rf` hint. Every loop pass is counted, and the wait is bounded at
+  15 minutes with a message naming the path; the stale path no longer spins. Proofs (real runs; a copy of the script with a stub CLI
+  that sleeps was used to hold the lock for a while, and a scratch `HOME` for the tests that must not touch the real lock):
+  - SIGKILLed holder: `stack.sh up` took the lock (mode 700), was killed with `kill -9`, the lock dir stayed; the next real `make up`
+    cleared it and ran: "Stack is already running", `STACK: up`, 1 s, lock released afterwards.
+  - EPERM: lock holding pid 1 (live, not ours): the run printed `Another make up or make down ... (lock <path>); waiting` and left the
+    lock alone.
+  - Unremovable stale lock (dead pid; lock dir flagged `chflags uchg`): `STACK: fail - the lock <path> belongs to a dead process (pid N)
+    and could not be removed.` / `Remove it by hand (rm -rf <path>), then run: make up`, exit 1 after 1 s, no spinning.
+  - Two runs on one stale lock: exactly one proceeded (printed its header); the other printed the waiting line with the path.
+    (My first attempt exposed a bug: the waiting line was skipped when the first pass was the stale branch; fixed with a flag.)
+  - Not tested: the 15-minute bound itself (every path that waits also counts and sleeps, but I did not wait 15 minutes).
+- **S9.** `WARN exposed` now fires for any published host address except `127.0.0.1` and `[::1]` (including `:::port`, a LAN address, a
+  global IPv6 address and port ranges). Run against synthetic `docker ps` Ports strings with the real `exposed_ports_filter`:
+  ```
+  [54321]  <- 0.0.0.0:54321->8000/tcp, [::]:54321->8000/tcp
+  [54321]  <- [::]:54321->8000/tcp          [54321]  <- :::54321->8000/tcp
+  []       <- 127.0.0.1:54321->8000/tcp, [::1]:54321->8000/tcp
+  [54322]  <- 127.0.0.1:54321->8000/tcp, [::]:54322->5432/tcp
+  [54321]  <- 10.100.102.3:54321->8000/tcp  [54321]  <- [2001:db8::5]:54321->8000/tcp
+  [54321-54322] <- 0.0.0.0:54321-54322->8000-8001/tcp
+  []       <- 8000/tcp                      []  <- a container of another project (ignored)
+  ```
+- **R16.** The postgres probe has three results. Without `nc` (a PATH without it): `ok postgres ... PostgreSQL 17.12 (query inside the
+  container)` plus `note  postgres host port 54322 was not checked (nc not found)`; it no longer says "host port answers".
+- **R17.** `final_line` says `A container has stopped. Run: make up (it restarts the stack; your data is kept)` when a project
+  container is stopped. Run: `docker stop supabase_auth_ai_recepcionist; make status` gave `STACK: unhealthy - auth` and that line;
+  `make up` then restored `STACK: up`. The "Try again in a few seconds" hint stays for the all-running case.
+- **R14.** The stale verify block is marked as a Round 1 snapshot and a current run is pasted; the stale "Not done" bullet is updated.
+- **R18.** `DO_NOT_TRACK=1` is kept. The "Left unchanged" line now says telemetry is off for the script's CLI calls, set on the
+  orchestrator's instruction as the privacy-preserving default, owner informed (the saved machine-wide setting is untouched).
+- Left as is: R7, R8, R13, S5, S10 (and R9 is the orchestrator's).
+
 ### `make verify` output
-Run with the stack down, after the last code change (docs only after that), Node 24, `/usr/bin/make`:
+Round 1 snapshot (HEAD at the time was 3847d35, so it is outdated; the current run is below this block):
 ```
 == doctor ==  ... ok docker 29.8.0 (daemon answers) / ok supabase 3.4.0 (pinned in package.json) / doctor: all required tools present
 == lint ==    ruff check: All checks passed!; ruff format --check: 4 files already formatted; eslint, prettier: All matched files use Prettier code style!
@@ -771,10 +823,25 @@ Run with the stack down, after the last code change (docs only after that), Node
 RESULT: pass
 ```
 
+Current run (Round 3), on commit f3ca212 (stack up, Node 24, `/usr/bin/make`; only this log changed after it):
+```
+== doctor ==  ok docker 29.8.0 (daemon answers) / ok supabase 3.4.0 (pinned in package.json) / doctor: all required tools present
+== lint ==    ruff check: All checks passed!; ruff format --check: 4 files already formatted; eslint, prettier clean
+== typecheck == mypy: Success: no issues found in 4 source files; tsc --noEmit
+== test ==     pytest: 3 passed; vitest: 1 passed
+== secrets ==  gitleaks: 30 commits scanned, no leaks found
+== integration ==       SKIP integration - not implemented yet, delivered by T003
+== tenant isolation ==  SKIP tenant isolation - not implemented yet, delivered by T009
+== contract check ==    SKIP contract check - not implemented yet, delivered by T012
+== LLM replay ==        SKIP LLM replay - not implemented yet, delivered by T104
+
+RESULT: pass
+```
+
 ### Not done / open questions
-- Text elsewhere that is now untrue and not mine to edit: `CLAUDE.md` (Commands: "created in task T001..."
-  and any "`make up` is a stub" wording; add `make status`), `.claude/skills/verify/SKILL.md` ("`make up` is a
-  stub until T002"), and `HANDOFF.md` if it says so.
+- (Updated in Round 3.) `CLAUDE.md`, `.claude/skills/verify/SKILL.md` and `HANDOFF.md` were fixed by the orchestrator and in
+  Round 2 (f14a7d6, c939324). Open: R9 (the verify skill's step 1 makes `make up` a precondition although `make verify`
+  does not need the stack); the orchestrator owns it.
 - The optional "quit Docker Desktop" step of AC 7 was not run (bogus `DOCKER_HOST` only).
 - Not tested: a start that fails halfway because Docker runs out of disk or memory; a port held by a Docker
   container of another project (lsof then names `com.docker.backend`); Linux (CI) behaviour of `stat -c`,
