@@ -86,6 +86,17 @@ Two builders may run at the same time only when all of these hold:
 Worktrees isolate files, not the database or ports. Parallel builders share one local Supabase,
 so tests must create their own tenants and never assume an empty database.
 
+- **One stack for all worktrees.** Every worktree has the same `project_id`, so `make up` in any of
+  them reaches the same containers. A per-user lock (`~/.cache/aibos/`) makes concurrent `make up`
+  and `make down` wait for each other. Never run `make down` while another builder may be testing.
+- **Each worktree has its own `.env`.** `.env` is git-ignored, so a new worktree has none; its first
+  `make up` creates one from `.env.example` with the four local Supabase values. It does not copy
+  secrets such as `ANTHROPIC_API_KEY`; a task that needs one gets it from the owner, never from
+  another worktree's file.
+- **Shared root files** (`Makefile`, `scripts/`, `.env.example`, `README.md`, `.pre-commit-config.yaml`,
+  `package.json`, `pyproject.toml` and their lockfiles) count as paths for rule 1. Parallel briefs
+  split them explicitly; `tasks/BOARD.md` and `HANDOFF.md` are edited by the orchestrator only.
+
 ## Git rules
 
 - `main` is always green. Nobody commits to `main` directly; everything arrives by pull request.

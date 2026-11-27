@@ -21,14 +21,24 @@
   depends on api). JS: pnpm workspace, `apps/web` is a placeholder T004 replaces.
 - Policy merged in pull request #1: real Claude API calls for testing use `claude-haiku-5-5`;
   larger models need the owner's yes per run (`CLAUDE.md` rule 7).
-- Process (commit 2fbf9e0, in pull request #3): one review round per task; the orchestrator checks
-  the builder's fixes against each blocker and major instead of re-running reviewers.
+- Process (merged in pull request #3): one review round per task for `reviewer`,
+  `security-reviewer` and `eval-engineer`; the orchestrator checks the builder's fixes against
+  each blocker and major instead of re-running reviewers.
 
 ## Next
 
-1. T003 (API skeleton) and T004 (web skeleton) can run in parallel, each in its own worktree.
-   Carried-over notes are in their board rows and the Outcome sections of T001 and T002.
-2. T005 (CI) is tagged `owner`: confirm with the owner before it starts.
+1. **T003 (API skeleton) and T004 (web skeleton), in parallel.** The owner starts each in its own
+   chat: `continue-from-handoff`, then `next-task T003` (or `T004`). Each builder works in its own
+   git worktree on `task/T003-…` / `task/T004-…`.
+   - Which shared root files each task owns is written under the Phase 0 table in `tasks/BOARD.md`.
+     Both orchestrators edit `tasks/BOARD.md` and `HANDOFF.md`; whoever merges second rebases and
+     keeps both rows.
+   - Both share the one local Supabase stack. Never `make down` while the other task may be testing.
+   - A new worktree has no `.env`; its first `make up` creates one with the Supabase values only.
+   - Carried-over notes: the T003 and T004 board rows, and the Outcome sections of T001 and T002
+     (T003: pydantic mypy plugin, import-boundary check, read the root `.env`; T004: replace the
+     `apps/web` placeholder, eslint for Next and `.jsx`, read the root `.env`).
+2. T005 (CI) is tagged `owner`: confirm with the owner before it starts. It depends on T003 and T004.
 
 ## Open questions for the owner
 
