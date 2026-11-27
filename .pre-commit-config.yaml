@@ -18,7 +18,7 @@ repos:
         name: eslint
         entry: pnpm --config.verify-deps-before-run=error exec eslint --max-warnings 0
         language: unsupported
-        types_or: [javascript, jsx, ts, tsx]
+        types_or: [javascript, ts, tsx] # add jsx when an eslint config covers it (T004)
       - id: prettier
         name: prettier --check
         entry: pnpm --config.verify-deps-before-run=error exec prettier --check --ignore-unknown
