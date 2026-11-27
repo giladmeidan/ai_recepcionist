@@ -6,7 +6,7 @@ Route and exit criteria: [dev plan](../docs/plan/mvp_dev_plan.md) · Rules: [wor
 States: `todo` → `planned` → `building` → `review` → `verifying` → `done` · `blocked` (say why)
 Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
-**Current phase: 0 — Foundation** · **Next up: T001**
+**Current phase: 0 — Foundation** · **Next up: T002** (then T003 and T004 can run in parallel)
 
 ## Waiting on the owner
 
@@ -19,11 +19,11 @@ Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
 | ID | Task | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|
-| T001 | Repo tooling: uv + pnpm workspaces, Makefile, linters, type checkers, pre-commit, `.env.example` | — | — | root, `apps/*` config | todo |
+| T001 | Repo tooling: uv + pnpm workspaces, Makefile, linters, type checkers, pre-commit, `.env.example` | — | — | root, `apps/*` config | done |
 | T002 | Local stack: Supabase CLI project, `make up` with health output | — | T001 | `supabase/`, Makefile | todo |
 | T003 | API skeleton: app factory, settings, health, error envelope, correlation IDs, logs, module convention, DB session, import-boundary check (ADR-001) | — | T002 | `apps/api` | todo |
 | T004 | Web skeleton: Next.js, Tailwind, shadcn/ui, next-intl, Hebrew RTL shell | `ui` | T001 | `apps/web`, `packages/ui` | todo |
-| T005 | CI: GitHub Actions runs `make verify` on pull requests | `owner` | T002, T003, T004 | `.github/` | todo |
+| T005 | CI: GitHub Actions runs `make verify` on pull requests; install gitleaks, `fetch-depth: 0`, prettier-check `.github/` (T001 review) | `owner` | T002, T003, T004 | `.github/` | todo |
 | T006 | Spike: RLS from FastAPI — auth context per transaction, DB role, pooling; update ADR-003 | `spike` `security` `schema` | T003 | `apps/api/identity`, `supabase/`, `docs/decisions` | todo |
 | T007 | Identity: sign-up, login, JWT verification in the API, user profile | `security` `ui` | T004, T006 | `apps/api/identity`, `apps/web` | todo |
 | T008 | Business workspace: businesses, members and roles, create-business flow with time zone, RLS | `schema` `security` | T007 | `apps/api/identity`, `supabase/`, `apps/web` | todo |
@@ -31,7 +31,7 @@ Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 | T010 | Audit module: append-only `audit_events` | `schema` | T008 | `apps/api/audit`, `supabase/` | todo |
 | T011 | Job queue: confirm library, worker, sample job, fake; update ADR-006 | `spike` | T003 | `apps/workers`, `apps/api` ports | todo |
 | T012 | Contract pipeline: OpenAPI export → generated TypeScript types, drift check | — | T003, T004 | `packages/api-contracts`, Makefile | todo |
-| T013 | E2E harness: Playwright; sign up → create business → Hebrew RTL dashboard | `ui` | T008, T012 | `tests/e2e` | todo |
+| T013 | E2E harness: Playwright; sign up → create business → Hebrew RTL dashboard; prettier-check `tests/` | `ui` | T008, T012 | `tests/e2e` | todo |
 
 Parallel groups: {T003, T004} · {T010, T011, T012} — only one of T008 and T010 writes a migration at a time.
 
@@ -59,4 +59,4 @@ Phases 2–5 are sketched in the dev plan and get their rows here when each phas
 
 | ID | Task | Merged |
 |---|---|---|
-| — | — | — |
+| T001 | Repo tooling | 2026-11-27, pull request #2 |

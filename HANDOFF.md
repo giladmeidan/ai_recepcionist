@@ -1,31 +1,43 @@
 # Handoff
 
-**Updated:** 27 November 2026 · **Phase:** 0 — Foundation (not started)
+**Updated:** 27 November 2026 · **Phase:** 0 — Foundation (T001 done, T002 next)
 
 ## Where things stand
 
-- The product plan was reviewed; 14 fixes were accepted and v1.1 is the baseline
-  (`docs/product/product_plan.md`; the record is `docs/product/plan_review_v1.0.md`).
-- The agent process, dev plan, ADRs 001–015, architecture overview, reference library, agents,
-  skills and rules are written.
-- **No application code exists.** `apps/*` and `packages/*` hold one-line READMEs only.
-  There is no Makefile, no `supabase/` folder, no dependencies installed.
-- Everything above is in the first commit on `main`. There is no remote yet.
+- Product plan v1.1, agent process, dev plan, ADRs 001–015, architecture, references, agents,
+  skills and rules are on `main`.
+- GitHub: private repository `giladmeidan/ai_recepcionist`, default branch `main`. No CI yet (T005).
+- **T001 (repo tooling) is merged** (pull request #2). After a clean clone, `make setup` then
+  `make verify` passes: doctor, lint (ruff, eslint, prettier), typecheck (mypy strict, tsc),
+  unit tests (pytest, vitest), gitleaks secret scan, then `SKIP` lines for integration (T003),
+  tenant isolation (T009), contract (T012) and LLM replay (T104). `make up`/`make down` are stubs
+  until T002; `make e2e`/`eval`/`demo` exit 2 until their tasks.
+- Python: uv workspace, packages `aibos_api` (`apps/api`) and `aibos_workers` (`apps/workers`,
+  depends on api). JS: pnpm workspace, `apps/web` is a placeholder T004 replaces.
+- Policy merged in pull request #1: real Claude API calls for testing use `claude-haiku-5-5`;
+  larger models need the owner's yes per run (`CLAUDE.md` rule 7).
 
 ## Next
 
-1. Owner: create a private GitHub repository and push `main`.
-2. Run the `next-task` skill → T001 (repo tooling), then follow `tasks/BOARD.md`.
+1. `next-task` → T002 (local Supabase stack, real `make up`/`make down`).
+2. Then T003 and T004 can run in parallel; carried-over notes for them are in the board rows and
+   in the Outcome section of `tasks/T001-repo-tooling.md`.
 
 ## Open questions for the owner
 
-- None blocking T001–T004. T005 (CI) needs the GitHub repository.
-- Phase 1 needs an Anthropic API key with a monthly spend limit.
+- Anthropic API key: goes in `/Users/giladmeidan/ai_recepcionist/.env` as `ANTHROPIC_API_KEY=`
+  (git-ignored), with a monthly spend limit. Needed from T104.
+- T005 (CI) is tagged `owner`: confirm before it starts.
 
 ## Things a new session should know
 
-- `make verify`, `make up` and the other targets do not exist until T001 is merged.
-- The reference library in `docs/references/` was gathered through a summarising tool on
-  27 November 2026. Confirm a load-bearing detail before relying on it; each file lists what
-  could not be verified.
+- Node 24 is required (`.nvmrc`); it is the owner's nvm default. Agent shells may start on Node 20:
+  run `source ~/.nvm/nvm.sh && nvm use 24` first. Commits run the pre-commit hook, which calls
+  pnpm, so commit from a Node 24 shell.
+- Use `/usr/bin/make` (3.81). Never run the gate with `make -i`; trust the `RESULT:` line.
+- Dependencies newer than pnpm's release-age cooldown are pinned back, not excepted, unless the
+  owner says yes (eslint is held at 10.15.0, eslint-config-prettier at 10.1.8 for this reason).
+- Accepted ADRs are never edited; supersede them. One root `.env` is the config file for all apps.
+- The reference library in `docs/references/` came through a summarising tool; confirm a
+  load-bearing detail before relying on it.
 - Spikes T006 (RLS from FastAPI) and T011 (job queue) may change ADR-003 and ADR-006.

@@ -628,14 +628,104 @@ Round-2 verdict: ready for verification once #14 is resolved. #14 is a docs-proc
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Verified at head `a762bc6` on `task/T001-repo-tooling`, 27 Nov 2026, by the verifier. Node v24.22.3, pnpm 12.23.0,
+uv 0.12.16, gitleaks 8.30.1, `/usr/bin/make` 3.81, macOS arm64. AC 1-3, 15-17 and the final gate ran in the real repo
+(read-only). AC 4-14 and the extras ran in a fresh clone (`git clone` of the repo, then `git checkout task/T001-repo-tooling`,
+head `a762bc6`) in the scratchpad. Every change there was reverted, and `git status --short` was empty after each one.
+The fake token was generated at runtime (`ghp_` + 36 random alphanumerics), never written to the real repo, and is
+redacted below. `git status --short` in the real repo is empty after all runs.
 
-Definition-of-done lines not met:
+Result: 17 of 17 acceptance criteria pass, 0 fail, 0 unverified.
+
+| AC | Result | Evidence |
+|---|---|---|
+| 1 | pass | `make doctor` exit 0: `ok uv 0.12.16`, `ok python Python 3.12.14`, `ok node v24.22.3`, `ok pnpm 12.23.0`, `ok gitleaks 8.30.1`, `ok pre-commit 4.7.0`, `ok pre-commit-hook installed`, `doctor: all required tools present`. |
+| 2 | pass | `nvm use 20 && make doctor`: `FAIL  Node 24 is required, found v20.19.0. Fix: nvm install 24 && nvm use 24 ...`, `doctor: problems found`, `make: *** [doctor] Error 1`, exit 2. |
+| 3 | pass | `env PATH=/usr/bin:/bin /usr/bin/make doctor`, exit 2: `FAIL uv not found. Install: brew install uv`, `FAIL node not found. Install: nvm install 24 && nvm use 24`, `FAIL pnpm not found. Install under Node 24: npm i -g pnpm@12`, `FAIL gitleaks not found. Install: brew install gitleaks`. No stack trace. |
+| 4 | pass | Fresh clone: `make setup` exit 0 (2.1 s, `pre-commit installed at .git/hooks/pre-commit`; `ls -l .git/hooks/pre-commit` shows `-rwxr-xr-x` 728 bytes). Second `make setup` exit 0, `git status --short` empty. `make verify` exit 0, `RESULT: pass`, 10.4 s wall. |
+| 5 | pass | `uv lock --check`: `Resolved 26 packages`, exit 0. `pnpm install --frozen-lockfile` exit 0 (`Lockfile is up to date`). `git ls-files uv.lock pnpm-lock.yaml .python-version .nvmrc` lists all four. Extra: adding a dependency to `apps/api/pyproject.toml` makes `make verify` fail with `The lockfile at uv.lock needs to be updated, but --locked was provided`, `RESULT: fail at lint`. |
+| 6 | pass | `uv run python -c "import aibos_api, aibos_workers; print('import ok', aibos_api.__version__)"` prints `import ok 0.0.0`, exit 0. `apps/workers/tests/test_package.py` has `import aibos_api` and `test_workers_can_import_api`. `pnpm -r list --depth -1` lists `aibos@0.0.0 (PRIVATE)` and `@aibos/web@0.0.0 .../apps/web (PRIVATE)`. |
+| 7 | pass | `time make verify` exit 0, 2.5 s (limit 5 min). Stage order in the output: `== doctor ==`, `== lint ==` (`ruff check`, `ruff format --check`, `eslint --max-warnings 0`, `prettier --check`), `== typecheck ==` (`mypy`, `tsc --noEmit`), `== test ==` (`pytest` 3 passed, `vitest run` 1 passed), `== secrets ==` (`gitleaks git --redact`, 16 commits, `no leaks found`), then `SKIP integration ... T003`, `SKIP tenant isolation ... T009`, `SKIP contract check ... T012`, `SKIP LLM replay ... T104`, then `RESULT: pass`. |
+| 8 | pass | Prepended `import os` to `apps/api/src/aibos_api/__init__.py`. `make verify` exit 2: `F401 os imported but unused`, `RESULT: fail at lint`. Only `== doctor ==` and `== lint ==` headers appear, so typecheck did not run. Reverted. |
+| 9 | pass | Appended `export  const   zz  =  {  a : 1  };` to `apps/web/src/placeholder.ts`. `make lint` exit 2: `[warn] apps/web/src/placeholder.ts`. `make format` exit 0 (the file now ends `export const zz = { a: 1 };`). `make lint` exit 0. Reverted. |
+| 10 | pass | Python: appended `x: int = "a"`. `make typecheck` exit 2: `__init__.py:4: error: Incompatible types in assignment (expression has type "str", variable has type "int") [assignment]`, `Found 1 error`. Reverted. TS: appended `const n: number = "a";`. `make typecheck` exit 2: `src/placeholder.ts(5,7): error TS2322: Type 'string' is not assignable to type 'number'`. Reverted. |
+| 11 | pass | Python: changed `assert aibos_api...` to `assert not aibos_api...`. `make test` exit 2: `1 failed, 2 passed`. Reverted. Vitest: `toBe(` changed to `not.toBe(`. `make test` exit 2: `AssertionError: expected 'placeholder' not to be 'placeholder'`, `Tests 1 failed`. Reverted. |
+| 12 | pass | Scratch branch, staged `leak.txt` with the runtime token. `git commit` exit 1: `gitleaks (staged changes)....Failed`, `Finding: token=REDACTED`, `Secret: REDACTED`, `RuleID: github-pat`, `WRN leaks found: 1`. The token does not appear in the output (grep count 0). File removed, branch deleted. |
+| 13 | pass | Scratch branch, staged `apps/api/src/aibos_api/bad.py` containing `import os`. `git commit` exit 1: `ruff check....Failed`, `F401 [*] os imported but unused --> apps/api/src/aibos_api/bad.py:1:8`. Cleaned up. On the clean tree `uv run pre-commit run --all-files` exit 0: ruff check, ruff format --check, eslint, prettier --check, gitleaks all `Passed`. |
+| 14 | pass | In the AC 4 clone, committed the token with `git commit --no-verify` (exit 0). `make verify` exit 2: `== secrets ==`, `INF 16 commits scanned`, `WRN leaks found: 1`, `make[1]: *** [secrets] Error 1`, `RESULT: fail at secrets`. The token is not in the output (grep count 0). The commit was reset in the clone. |
+| 15 | pass | `make up`: `nothing to start yet - the local stack arrives in T002`, exit 0. `make down`: `nothing to stop yet - the local stack arrives in T002`, exit 0. `make e2e`: `not implemented yet - delivered by T013`, exit 2. `make eval`: `... delivered by T108`, exit 2. `make demo`: `... delivered by the Phase 0 phase-demo skill`, exit 2. Case-insensitive count of "pass" in all stub output: 0. |
+| 16 | pass | `git check-ignore .env` prints `.env`, exit 0. `grep -c '^ANTHROPIC_API_KEY=$' .env.example` prints `1`. `git ls-files \| grep -E '(^\|/)\.env'` prints `.env.example` only. `gitleaks dir --no-banner .env.example`: `no leaks found`, exit 0. |
+| 17 | pass, with intended extras | `git diff --stat main...task/T001-repo-tooling -- docs tasks .claude CLAUDE.md` lists 5 files: `.claude/skills/verify/SKILL.md` (10), `CLAUDE.md` (12), `docs/process/testing.md` (20), `tasks/BOARD.md` (6), `tasks/T001-repo-tooling.md` (641). The brief names only `testing.md` and the task file. `BOARD.md` is the orchestrator's brief commit, and `CLAUDE.md` and the verify skill are the orchestrator's doc fixes (`f57488a`). All three are intended. `docs/decisions/` is not in the list, so the ADR-002 revert (`a762bc6`) leaves no net change. |
+
+### Final gate, real repo (`make up` then `make verify`, Node 24, `/usr/bin/make`)
+```
+$ make up
+nothing to start yet - the local stack arrives in T002
+$ make verify     # exit 0, 2.47 s wall
+== doctor ==  ... doctor: all required tools present
+== lint ==  ruff check / ruff format --check / eslint --max-warnings 0 / prettier --check: all passed
+== typecheck ==  mypy: Success: no issues found in 4 source files; tsc --noEmit: clean
+== test ==  pytest: 3 passed; vitest: 1 passed
+== secrets ==
+gitleaks git --redact --no-banner .
+INF 16 commits scanned.
+INF no leaks found
+== integration ==
+SKIP integration - not implemented yet, delivered by T003
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+== contract check ==
+SKIP contract check - not implemented yet, delivered by T012
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+
+RESULT: pass
+```
+The four SKIP stages are skipped, not passed.
+
+### Two things the brief did not list, tried as a user would
+1. **Stage a `.jsx` file** (`apps/web/src/c.jsx`, `export const a = 1;`) and commit. The commit succeeds (exit 0): ruff and eslint are skipped, prettier and gitleaks pass. `make lint` exits 0. The hook and the gate now agree, so review nit #13 is resolved by `a762bc6`.
+2. **Run the gate from another directory.** `cd / && /usr/bin/make -C <clone> verify` ends with `RESULT: pass`.
+   Related check: a stale `uv.lock` (a dependency added to `apps/api/pyproject.toml` without re-locking) fails the gate at lint. See AC 5.
+   Also `make` with no target prints the help list of all 14 targets.
+
+### Observations, not failures
+- `git grep ghp_` over all history matches only `tasks/T001-repo-tooling.md` (the text `ghp_` in the brief and review), not a token. `gitleaks git` over the same 16 commits reports `no leaks found`.
+- In the fresh clone, `make setup` printed `Lockfile passes supply-chain policies (verified 7m ago)`, i.e. a cache of an earlier verification on this machine, so a first-ever install was not exercised here.
+- Not exercised: `make -i verify` (nit #12, accepted) and `make -n verify` (nit #15, accepted).
+
+Definition-of-done lines not met (the "Every task" section):
+- [x] Every acceptance criterion shown working, with evidence in the task file: met (this section).
+- [x] `make verify` passes on the branch, output pasted: met.
+- [x] New behaviour has tests: met (3 pytest tests, 1 vitest test; placeholders, as the brief says).
+- [x] No open blocker or major review finding: met. Open minors and nits are #12, #13 (now resolved by `a762bc6`) and #15, all accepted. Follow-ups #7, #8 and #11 are carried to the T005 and T013 briefs. Nothing is on the board yet for them; this is for the orchestrator to confirm.
+- [x] Nothing outside the brief's scope changed: met. The extra files are in AC 17 and are intended.
+- [x] No secrets, real customer data or commented-out code added: met (`gitleaks git` is clean, `.env` is ignored).
+- [x] Docs the change made untrue are updated: met (`CLAUDE.md` Commands, the verify skill, README, `testing.md`).
+- [ ] Pull request merged with green CI; board row moved to `done`; task file has its Outcome section: NOT MET yet. No PR exists, there is no CI (T005), and the Outcome section is empty. These are steps for the orchestrator after verification.
 
 ---
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
+- Merged as: pull request #2 (`task/T001-repo-tooling`), squash-merged into `main`. No CI yet
+  (T005), so the gate evidence is the local `make verify` runs above: builder, reviewer (fresh
+  clone, two rounds), verifier (17/17 criteria) and orchestrator, all `RESULT: pass`.
+- Follow-up tasks created: none new. Carried into existing rows on the board:
+  - T003: add the pydantic mypy plugin with Pydantic; own the ADR-001 import-boundary check;
+    read config from the root `.env`.
+  - T004: replace the `apps/web` placeholder; extend eslint for Next.js and `.jsx` (then add `jsx`
+    back to the eslint pre-commit hook); read config from the root `.env`.
+  - T005: CI installs gitleaks and checks out with `fetch-depth: 0` (review #11); prettier-check
+    `.github/` workflow YAML (review #7); CI runs without the git hook, so it relies on the exit
+    code of plain `make verify`.
+  - T013: take `tests/` out of `.prettierignore` when Playwright TS lands (review #7).
 - Docs, rules or skills changed because of what we learned:
+  - `CLAUDE.md` Commands lists what works, what is a stub, and that a `SKIP` is not a pass.
+  - `verify` skill names every stage, says never to run the gate with `make -i`, and to trust the
+    `RESULT:` line.
+  - Accepted ADRs are not edited: an ADR-002 rewording was reverted (review #14). The one-root-`.env`
+    decision lives in `README.md`, `.env.example` and this brief.
+  - Supply chain: dependencies younger than pnpm's release-age cooldown are pinned back, never
+    excepted, unless the owner says yes (review #1).
+  - Owner machine: Node 24 is the nvm default; commit from a shell with Node 24 (the hook calls pnpm).
