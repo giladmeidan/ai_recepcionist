@@ -59,9 +59,27 @@ Needs `uv`, Node 24 (see `.nvmrc`; `nvm use`), `pnpm` 12 and `gitleaks`. `make d
 | `make e2e` · `make eval` · `make demo` | Not implemented. They print which task delivers them and exit 2. |
 
 Local stack URLs once `make up` has run: API gateway `http://127.0.0.1:54321`, Postgres
-`127.0.0.1:54322`, Studio `http://127.0.0.1:54323`, mail catcher `http://127.0.0.1:54324`.
+`127.0.0.1:54322`, Studio `http://127.0.0.1:54323`, mail catcher `http://127.0.0.1:54324`. These are
+the addresses to use, but the ports themselves are open to your whole network by default; see
+[Local network exposure](#local-network-exposure).
 Use `make up` and `make down` (or `pnpm exec supabase`, the version pinned in this repo), not a
 globally installed `supabase`.
 
 Run `make` to list every target. Configuration lives in one git-ignored `.env` at the repo root;
 `make up` creates it from `.env.example` when it is missing.
+
+### Local network exposure
+
+The Supabase CLI (3.4.0) publishes every local port (54321 to 54324) on **all network interfaces**,
+not only on this computer. Anyone on the same Wi-Fi or office network can then reach Postgres
+(user `postgres`, password `postgres`), Studio and the database admin API (no login), and the mail
+catcher, and the local JWT secret is a public default. The CLI has no setting to change this.
+`make up` and `make status` print a `WARN exposed` line while it is the case (the exit code does
+not change).
+
+The fix is Docker's own default for published ports. In Docker Desktop: Settings, Docker Engine,
+add `"ip": "127.0.0.1"` to the JSON, then Apply and restart. After the restart run
+`make down && make up`, so the containers are recreated with the new binding. The `WARN exposed`
+line then disappears, and `docker ps --format '{{.Ports}}'` shows `127.0.0.1:54321->...`.
+Other projects that publish ports on all interfaces will bind to loopback too, unless they name an
+address themselves. Until then, use this stack only on a network you trust.

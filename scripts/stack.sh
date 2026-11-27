@@ -11,6 +11,9 @@
 # | fail". The word "pass" is reserved for `make verify`.
 
 SUPA=node_modules/.bin/supabase
+# The CLI reports usage to PostHog by default. DO_NOT_TRACK=1 switches that off for the calls this
+# script makes only (checked on 3.4.0: no "Analytics.flush" step with it set). Nothing machine-wide.
+export DO_NOT_TRACK=1
 CONFIG=supabase/config.jsonc
 ENV_FILE=${ENV_FILE:-.env}
 # Default local ports, as in supabase/config.jsonc (api, db, studio, mailpit web UI).
@@ -21,8 +24,10 @@ FORBIDDEN='realtime|edge_runtime|edge-runtime|analytics|logflare|vector|pooler|s
 cmd=${1:-}
 TMP=""
 ENV_TMP=""
+LOCK_DIR=""
 cleanup() {
   [ -n "$ENV_TMP" ] && rm -f "$ENV_TMP"
+  [ -n "$LOCK_DIR" ] && rm -rf "$LOCK_DIR"
   [ -n "$TMP" ] && rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -115,6 +120,36 @@ require_cli() {
   fi
 }
 
+# One `up` or `down` at a time per project_id (clones and worktrees share one stack). A second
+# caller waits for the first and then sees a healthy stack instead of restarting it.
+take_lock() {
+  _lock="${TMPDIR:-/tmp}/aibos-stack-$PROJECT_ID.lock"
+  _waited=0
+  while ! mkdir "$_lock" 2>/dev/null; do
+    _pid=$(cat "$_lock/pid" 2>/dev/null)
+    if [ -n "$_pid" ] && ! kill -0 "$_pid" 2>/dev/null; then
+      rm -rf "$_lock" # its owner died without cleaning up
+      continue
+    fi
+    if [ "$_waited" -eq 0 ]; then
+      echo "Another make up or make down for this project is running; waiting for it to finish."
+    fi
+    if [ "$_waited" -ge 1800 ]; then
+      fail "waited 15 minutes for another make up or make down to finish." "Check it, or remove $_lock if it is stale, then run: make $cmd"
+    fi
+    sleep 0.5
+    _waited=$((_waited + 1))
+  done
+  echo $$ >"$_lock/pid"
+  LOCK_DIR=$_lock
+}
+
+# Names of this project's containers that exist but are not running (exited or created).
+stopped_containers() {
+  project_containers | sort >"$TMP/running.list"
+  project_containers -a | sort | comm -23 - "$TMP/running.list"
+}
+
 # Names of this project's containers. $1 = "-a" to include stopped ones.
 project_containers() {
   docker ps $1 --format '{{.Names}}' 2>/dev/null | grep -E "^supabase_.*_${PROJECT_ID}\$"
@@ -137,8 +172,15 @@ check_ports() {
 # Status values and health checks
 
 # Reads `supabase status -o env` into $TMP/status.env. Returns non-zero when the CLI cannot.
+# `status` waits on the CLI's project lock while another start is running, so it gets a time
+# limit; on a timeout the report carries on with the keys from .env (see health_report).
 read_status() {
-  sb status -o env >"$TMP/status.env" 2>"$TMP/status.err"
+  run_to 12 "$TMP/status.env" "$SUPA" --agent no status -o env
+  _rc=$?
+  if [ "$_rc" -eq 124 ]; then
+    STATUS_NOTE="supabase status did not answer in 12 s (another CLI command running?); using keys from $ENV_FILE"
+  fi
+  return "$_rc"
 }
 
 sval() {
@@ -155,6 +197,7 @@ curl_code() {
 }
 
 UNHEALTHY=""
+STATUS_NOTE=""
 line_ok() { printf '  ok    %-9s %-46s %s\n' "$1" "$2" "$3"; }
 line_fail() {
   printf '  FAIL  %-9s %-46s %s\n' "$1" "$2" "$3"
@@ -170,6 +213,20 @@ expect_http() {
   esac
 }
 
+# True when a Postgres server answers the protocol handshake on the host port DATABASE_URL uses.
+# Skipped (true) when nc is missing.
+host_postgres_answers() {
+  command -v nc >/dev/null 2>&1 || return 0
+  _a=$(printf '\000\000\000\010\004\322\026\057' | nc -w 2 127.0.0.1 54322 2>/dev/null | head -c 1)
+  [ "$_a" = S ] || [ "$_a" = N ]
+}
+
+# Prints the host ports that this project's containers publish on all interfaces (0.0.0.0 or ::).
+exposed_ports() {
+  docker ps --format '{{.Names}} {{.Ports}}' 2>/dev/null | grep -E " .*(0\.0\.0\.0|\[::\]):[0-9]+->" | grep -E "^supabase_.*_${PROJECT_ID} " |
+    tr ',' '\n' | sed -n -E 's/.*(0\.0\.0\.0|\[::\]):([0-9]+)->.*/\2/p' | sort -u | tr '\n' ' '
+}
+
 # Of the containers named (db, kong, auth, ...), prints the ones that are not running.
 missing_containers() {
   for c in "$@"; do
@@ -179,7 +236,7 @@ missing_containers() {
 
 # Value of one key in $ENV_FILE (only that line is read).
 env_file_val() {
-  [ -f "$ENV_FILE" ] && sed -n "s/^$1=//p" "$ENV_FILE" | head -1
+  [ -f "$ENV_FILE" ] && sed -n -E "s/^[[:space:]]*(export[[:space:]]+)?$1=//p" "$ENV_FILE" | head -1 | tr -d '\r'
 }
 
 health_report() {
@@ -187,7 +244,9 @@ health_report() {
   docker ps --format '{{.Names}}' >"$TMP/running" 2>/dev/null
   # `status -o env` leaves the keys out while a service is down, so fall back to the keys already
   # written to .env (they stay the same across restarts) to still test what is running.
+  STATUS_NOTE=""
   read_status
+  [ -n "$STATUS_NOTE" ] && printf '  note  %s\n' "$STATUS_NOTE"
   api=$(sval API_URL)
   pub=$(sval PUBLISHABLE_KEY)
   sec=$(sval SECRET_KEY)
@@ -199,7 +258,13 @@ health_report() {
   if [ -n "$m" ]; then
     line_fail postgres "127.0.0.1:54322" "container ${m}is not running"
   elif run_to 10 "$TMP/pg" docker exec "$DB_CONTAINER" psql -U postgres -d postgres -tAc 'show server_version'; then
-    line_ok postgres "127.0.0.1:54322" "PostgreSQL $(tr -d ' \n' <"$TMP/pg")"
+    # The query ran inside the container. DATABASE_URL uses the host port, so also speak the
+    # Postgres protocol to it (an SSLRequest; a live server answers S or N).
+    if host_postgres_answers; then
+      line_ok postgres "127.0.0.1:54322" "PostgreSQL $(tr -d ' \n' <"$TMP/pg"), host port answers"
+    else
+      line_fail postgres "127.0.0.1:54322" "query works inside the container but host port 54322 does not answer"
+    fi
   else
     line_fail postgres "127.0.0.1:54322" "query through docker exec failed"
   fi
@@ -251,11 +316,17 @@ health_report() {
   else
     printf '  ok    %-9s %-46s %s\n' off "supabase/config.jsonc" "realtime, edge runtime, analytics, pooler not running"
   fi
+  exposed=$(exposed_ports)
+  if [ -n "$exposed" ]; then
+    printf '  WARN  %-9s %-46s %s\n' exposed "ports $exposed" "are open to your whole network (0.0.0.0), not just this computer; see README: Local network exposure"
+  fi
   [ -z "$UNHEALTHY" ]
 }
 
 # ---------------------------------------------------------------------------------------------
-# .env sync: writes only the four Supabase lines, leaves every other byte alone.
+# .env sync: writes only the four Supabase lines, leaves every other byte alone. A replaced line
+# keeps its "export " prefix and its CRLF ending; a line appended because the key was missing
+# ends in a plain newline.
 
 file_mode() {
   if [ "$(uname)" = Darwin ]; then stat -f %Lp "$1"; else stat -c %a "$1"; fi
@@ -273,6 +344,17 @@ sync_env() {
   fi
   export SUPABASE_URL SUPABASE_PUBLISHABLE_KEY SUPABASE_SECRET_KEY DATABASE_URL
 
+  # A symlinked .env (common in worktrees): write the file it points to and keep the link, so the
+  # link is never replaced by a copy and the target keeps its own mode.
+  ENV_SHOWN=$ENV_FILE
+  if [ -L "$ENV_FILE" ]; then
+    _target=$(readlink -f "$ENV_FILE" 2>/dev/null)
+    if [ -z "$_target" ]; then
+      fail "$ENV_FILE is a symlink and this system cannot resolve it (readlink -f)." "Point ENV_FILE at the real file, for example: ENV_FILE=/path/to/real/.env make up. $ENV_FILE was not changed."
+    fi
+    ENV_FILE=$_target
+  fi
+
   created=""
   if [ ! -f "$ENV_FILE" ]; then
     [ -f .env.example ] || fail ".env.example is missing, so $ENV_FILE cannot be created."
@@ -286,8 +368,14 @@ sync_env() {
     {
       for (i = 1; i <= n; i++) {
         k = K[i]
-        if (index($0, k "=") == 1) {
-          if (!seen[k]) { print k "=" ENVIRON[k]; seen[k] = 1 }
+        # An existing definition: KEY=, with optional leading blanks or "export ". Keep that prefix
+        # and a trailing carriage return (CRLF files); anything else on the line is the old value.
+        if (match($0, "^[ \t]*(export[ \t]+)?" k "=")) {
+          if (!seen[k]) {
+            cr = ($0 ~ /\r$/) ? "\r" : ""
+            print substr($0, 1, RLENGTH - length(k) - 1) k "=" ENVIRON[k] cr
+            seen[k] = 1
+          }
           next
         }
       }
@@ -300,17 +388,17 @@ sync_env() {
   if cmp -s "$ENV_FILE" "$ENV_TMP"; then
     rm -f "$ENV_TMP"
     ENV_TMP=""
-    printf '  ok    %-9s %-46s %s\n' env "$ENV_FILE" "up to date"
+    printf '  ok    %-9s %-46s %s\n' env "$ENV_SHOWN" "up to date"
   else
     changed=""
     for k in $SYNC_KEYS; do
-      new=$(sed -n "s/^$k=//p" "$ENV_TMP" | head -1)
-      old=$(sed -n "s/^$k=//p" "$ENV_FILE" | head -1)
+      new=$(sed -n -E "s/^[[:space:]]*(export[[:space:]]+)?$k=//p" "$ENV_TMP" | head -1)
+      old=$(sed -n -E "s/^[[:space:]]*(export[[:space:]]+)?$k=//p" "$ENV_FILE" | head -1)
       [ "$new" = "$old" ] || changed="${changed:+$changed, }$k"
     done
     mv "$ENV_TMP" "$ENV_FILE" || fail "could not replace $ENV_FILE."
     ENV_TMP=""
-    printf '  ok    %-9s %-46s %s\n' env "$ENV_FILE" "${created:+created from .env.example; }updated: ${changed:-line order only}"
+    printf '  ok    %-9s %-46s %s\n' env "$ENV_SHOWN" "${created:+created from .env.example; }updated: ${changed:-line order only}"
   fi
 }
 
@@ -320,7 +408,7 @@ final_line() {
   # final_line: prints STACK: up, or STACK: unhealthy and exits 1
   if [ -n "$UNHEALTHY" ]; then
     printf 'STACK: unhealthy - %s\n' "$UNHEALTHY"
-    printf '  Try: make up (restarts what is missing). If it stays unhealthy: make down && make up\n'
+    printf '  Try again in a few seconds (a service may still be starting). If it stays unhealthy: make down && make up\n'
     exit 1
   fi
   echo "STACK: up"
@@ -341,14 +429,21 @@ cmd_status() {
 cmd_up() {
   require_docker up
   require_cli
+  take_lock
   printf 'Supabase local stack (project %s)\n' "$PROJECT_ID"
 
   if [ -n "$(project_containers)" ] && health_report >"$TMP/report" 2>&1; then
     echo "Stack is already running; not restarting it."
   else
+    if [ -n "$(project_containers)" ] && [ -z "$(stopped_containers)" ]; then
+      # Every container is running but a check failed (slow service, still starting). Stopping a
+      # stack that may be in use would do more harm than reporting it.
+      cat "$TMP/report"
+      final_line
+    fi
     if [ -n "$(project_containers -a)" ]; then
-      # Some of our containers exist but the stack is not healthy (one stopped, an interrupted
-      # start). `supabase start` refuses to touch a half-running stack, so stop it first. Data stays.
+      # A container of ours is stopped or was never started (one was stopped, a start was cut
+      # short). `supabase start` refuses to touch a half-running stack, so stop it first. Data stays.
       echo "The stack is only partly running; restarting it (your data is kept)."
       {
         sb stop 2>&1
@@ -379,6 +474,7 @@ cmd_up() {
 cmd_down() {
   require_docker down
   require_cli
+  take_lock
   if [ -z "$(project_containers -a)" ]; then
     echo "Stack is already stopped."
     exit 0

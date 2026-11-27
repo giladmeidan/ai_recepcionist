@@ -41,8 +41,8 @@ Setting up, scripting, testing or running the local Supabase stack (Postgres, Au
 - `supabase start` on a half-running stack (one container stopped) prints `supabase start is already running.` and the status box, restarts nothing, and exits 0. Our `make up` therefore runs `supabase stop` (data is kept in the `supabase_db_ai_recepcionist` and `supabase_storage_ai_recepcionist` volumes) and then `start`.
 - `supabase start` and `status` print the S3 access key and secret (hex) in the summary box. `make up` hides that box.
 - `make up`'s first run on a laptop with fast network took about 1 minute and pulled about 5.3 GB of images (sizes as `docker images` reports them); later starts take 8 to 12 seconds.
-- Telemetry is enabled by default (`supabase telemetry status`). It was left unchanged.
-- The CLI printed a notice that all services bind to 0.0.0.0 (Docker publishes the ports on all interfaces) and that Studio, pgMeta and analytics have no authentication.
+- Telemetry is enabled by default (`supabase telemetry status`), and it was left unchanged on this machine. The binary honours `DO_NOT_TRACK=1` and `SUPABASE_TELEMETRY_DISABLED=1` (it reads both as settings); with either set, `SUPABASE_TELEMETRY_DEBUG=1` shows no `Analytics.flush` step, and without it there is one. `telemetry status` only reports the saved setting, so it still says enabled. `scripts/stack.sh` exports `DO_NOT_TRACK=1` for its own CLI calls only.
+- **The CLI publishes every port on all interfaces (0.0.0.0 and `::`), not on loopback only.** Its own start notice says "All services bind to 0.0.0.0" and that Studio, pgMeta and analytics have no authentication. 3.4.0 has no config key or `start` flag for a loopback bind (the docker call is `-p hostPort:containerPort` with no host IP). The way to bind loopback is Docker's own default, `"ip": "127.0.0.1"` in Docker Engine settings (see the README, "Local network exposure"); containers must be recreated afterwards. `make up` and `make status` print a `WARN exposed` line while any project port is published on 0.0.0.0.
 - With a populated root `.env` (our four `SUPABASE_*`-style keys, `DATABASE_URL`, and others) every CLI command still worked: none of our keys collided with a config override.
 - A missing `supabase/seed.sql` makes `start` print a warning (`no files matched pattern`); the repo has a one-line placeholder.
 
@@ -69,7 +69,7 @@ Setting up, scripting, testing or running the local Supabase stack (Postgres, Au
 - Hosted (vendor pricing page, claims): Free $0: 500 MB DB, 1 GB storage, 50k MAU, 2 active projects, paused after 1 week inactivity. Pro from $25/month: 8 GB DB, 100 GB storage, 100k MAU. [Pricing](https://supabase.com/pricing)
 
 ## Not verified
-- Whether a local stack started without the JWKS-signed user tokens (for example with `signing_keys_path` set) behaves the same; T007 should confirm when it verifies tokens.
+- Whether user tokens and the JWKS endpoint behave the same when custom signing keys are configured (`signing_keys_path`); T007 should confirm when it verifies tokens.
 - `auth.signing_keys_path` / `auth.jwt_secret` exact config syntax (absent from fetched config pages).
 - Full list of what changed in CLI v3 (release notes not read in T002); latest setup-cli patch number.
 - A small summarizing model processed fetched pages; details not re-read at source. GitHub raw config template returned 404/503.

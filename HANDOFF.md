@@ -10,8 +10,8 @@
 - **T001 (repo tooling) is merged** (pull request #2). After a clean clone, `make setup` then
   `make verify` passes: doctor, lint (ruff, eslint, prettier), typecheck (mypy strict, tsc),
   unit tests (pytest, vitest), gitleaks secret scan, then `SKIP` lines for integration (T003),
-  tenant isolation (T009), contract (T012) and LLM replay (T104). `make up`/`make down` are stubs
-  until T002; `make e2e`/`eval`/`demo` exit 2 until their tasks.
+  tenant isolation (T009), contract (T012) and LLM replay (T104). `make up`/`down`/`status` run the local
+  Supabase stack (T002, on its branch, in review); `make e2e`/`eval`/`demo` exit 2 until their tasks.
 - Python: uv workspace, packages `aibos_api` (`apps/api`) and `aibos_workers` (`apps/workers`,
   depends on api). JS: pnpm workspace, `apps/web` is a placeholder T004 replaces.
 - Policy merged in pull request #1: real Claude API calls for testing use `claude-haiku-5-5`;
