@@ -1,0 +1,31 @@
+# Local hooks only: each calls the tool already locked in uv.lock / pnpm-lock.yaml, so every
+# tool has one version source. Install with `make setup`. Requires Node 24 on PATH (nvm use).
+# `language: unsupported` is pre-commit >= 4.4's name for `system` (run a command on PATH).
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check
+        entry: uv run --locked ruff check
+        language: unsupported
+        types: [python]
+      - id: ruff-format
+        name: ruff format --check
+        entry: uv run --locked ruff format --check
+        language: unsupported
+        types: [python]
+      - id: eslint
+        name: eslint
+        entry: pnpm exec eslint
+        language: unsupported
+        types_or: [javascript, jsx, ts, tsx]
+      - id: prettier
+        name: prettier --check
+        entry: pnpm exec prettier --check --ignore-unknown
+        language: unsupported
+        types_or: [javascript, jsx, ts, tsx, json, yaml]
+      - id: gitleaks
+        name: gitleaks (staged changes)
+        entry: gitleaks git --pre-commit --redact --staged --verbose
+        language: unsupported
+        pass_filenames: false

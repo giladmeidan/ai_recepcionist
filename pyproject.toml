@@ -37,3 +37,7 @@ mypy_path = ["apps/api/src", "apps/workers/src"]
 [tool.pytest.ini_options]
 testpaths = ["apps/api/tests", "apps/workers/tests"]
 addopts = ["--import-mode=importlib"]
+
+[tool.ruff.format]
+# ruff 0.17 also formats Python code blocks inside Markdown; docs are not ours to reformat.
+exclude = ["*.md"]

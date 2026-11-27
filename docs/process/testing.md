@@ -8,18 +8,28 @@ Everything needed to verify a task must run on a laptop with no paid service.
 `make verify` is the gate for every task. It must stay under about five minutes so agents run it
 often. It runs, in order, and stops at the first failure:
 
+0. Doctor — uv, Python 3.12, Node 24, pnpm 12 and gitleaks are installed at the right versions
 1. Format and lint — ruff (Python), eslint and prettier (web)
 2. Type checks — mypy (Python), `tsc --noEmit` (web)
 3. Unit tests — pytest, vitest
-4. Integration tests against the local Supabase Postgres
-5. Tenant-isolation suite
-6. Contract check — the exported OpenAPI and the generated TypeScript types are up to date
-7. LLM replay tests — recorded model responses, no network
+4. Secret scan — gitleaks over the committed history (staged changes are scanned by the pre-commit hook)
+5. Integration tests against the local Supabase Postgres
+6. Tenant-isolation suite
+7. Contract check — the exported OpenAPI and the generated TypeScript types are up to date
+8. LLM replay tests — recorded model responses, no network
+
+It prints a header per stage and ends with `RESULT: pass`, or `RESULT: fail at <stage>`.
 
 Other targets: `make e2e` (Playwright), `make eval` (real model, costs money, capped),
 `make demo` (seed + run the current demo script), `make up` / `make down` (local stack).
 
-These targets are created in task T001. Until then this file is the specification for them.
+What exists now (task T001): stages 0 to 4 run for real, plus `make lint`, `make format`,
+`make typecheck`, `make test`, `make secrets`, `make doctor` and `make setup` (installs
+dependencies and the pre-commit hook). Stages 5 to 8 print a `SKIP` line naming the task that
+delivers them: T003 (integration), T009 (tenant isolation), T012 (contract), T104 (LLM replay);
+each replaces its line with the real stage. `make up` and `make down` are stubs that exit 0 until
+T002. `make e2e` (T013), `make eval` (T108) and `make demo` (added by the `phase-demo` skill) print
+that they are not implemented and exit 2, so they can never read as a pass.
 
 ## Test layers
 
