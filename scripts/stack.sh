@@ -11,9 +11,8 @@
 # | fail". The word "pass" is reserved for `make verify`.
 
 SUPA=node_modules/.bin/supabase
-# The CLI reports usage to PostHog by default. DO_NOT_TRACK=1 switches that off for the calls this
-# script makes only (checked on 3.4.0: no "Analytics.flush" step with it set). Nothing machine-wide.
-export DO_NOT_TRACK=1
+# The CLI reports usage to PostHog by default. The owner chose to keep that on (T002, 2026-11-28),
+# so this script does not set DO_NOT_TRACK; set it in your own shell to opt out.
 CONFIG=supabase/config.jsonc
 ENV_FILE=${ENV_FILE:-.env}
 # Default local ports, as in supabase/config.jsonc (api, db, studio, mailpit web UI).
