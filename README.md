@@ -81,6 +81,19 @@ It listens on `127.0.0.1` only. `pnpm --filter @aibos/web build` makes the produ
 `make verify` lints, type-checks and unit-tests the web app but does not build it. Next.js telemetry is off by owner decision: every `next` script sets `NEXT_TELEMETRY_DISABLED=1`. More in
 [apps/web/README.md](apps/web/README.md).
 
+### API
+
+The API is a FastAPI app built by a factory. It reads the root `.env` (and real environment
+variables, which win) from any working directory. Run it from the repo root:
+
+```sh
+uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app --host 127.0.0.1 --port 8010
+curl -si http://127.0.0.1:8010/health    # 200 {"status":"ok"} and an x-request-id header
+```
+
+Port 8010, not 8000, because 8000 is often taken. Errors, request IDs, logs and the module
+convention are described in [`apps/api/README.md`](apps/api/README.md).
+
 ### Local network exposure
 
 The Supabase CLI (3.4.0) publishes every local port (54321 to 54324) with no host address, so

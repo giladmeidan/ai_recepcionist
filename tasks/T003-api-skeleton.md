@@ -595,10 +595,103 @@ Splitting the row (Open question 1) is a board change for the orchestrator, not 
 
 ## Build log — written by `builder`
 
+**Phase 1 of 2: only the [A] criteria are built. [B] is not started** (waiting on the split decision).
+
 ### What was built
+- `pyproject.toml`: `httpx` dev dependency; `plugins = ["pydantic.mypy"]` plus `[tool.pydantic-mypy]`
+  (three options true); the "T003 adds plugins" comment is gone.
+- `apps/api/pyproject.toml`: runtime deps `fastapi`, `pydantic`, `pydantic-settings`, `uvicorn`
+  (bounded ranges); description no longer says placeholder. `uv.lock` updated.
+- `apps/api/src/aibos_api/app.py`: `create_app(settings=None)`. Order: settings, `configure_logging`,
+  FastAPI (docs, redoc and openapi routes off), middleware, error handlers, health router.
+- `core/settings.py`: `Settings` (`APP_ENV`, `LOG_LEVEL`), `ENV_FILE` computed from `__file__`,
+  `load_settings(env_file=ENV_FILE)`; `extra="ignore"`; no env_file in `model_config`, so
+  `Settings()` is hermetic and only `load_settings` reads the file.
+- `core/errors.py`: `ErrorCode` StrEnum, `ErrorEnvelope`/`ErrorBody`/`ErrorDetail`, `AppError`,
+  `install_error_handlers` (AppError, Starlette HTTPException with 404/405 mapping, validation with
+  only `loc`/`msg`/`type`, and a catch-all `Exception` giving 500).
+- `core/correlation.py`: pure ASGI `RequestContextMiddleware` (request ID allow-list via
+  `fullmatch`, contextvar, `X-Request-ID` on the response, one access line). `resolve_request_id`,
+  `current_request_id`, `bind_request_id`.
+- `core/logs.py`: `JsonFormatter`, idempotent `configure_logging(level)` that routes uvicorn's
+  loggers to the root JSON handler and disables `uvicorn.access`.
+- `core/health.py`: `GET /health` returning `{"status":"ok"}`.
+- Tests (40 pass, 8 of them pre-existing package tests): `test_settings.py`, `test_errors.py`,
+  `test_correlation_and_logs.py`, `test_health.py`, `conftest.py` (hermetic env, logging restore).
+- Docs: `apps/api/README.md` rewritten for the [A] half; `README.md` gets a new "API" subsection;
+  `.env.example` gets a new `# --- API (T003) ---` section (`LOG_LEVEL=INFO`).
+
+Resolved versions (all published more than 24 h before 2026-11-28): fastapi 0.165.0, pydantic
+2.14.4, pydantic-core 2.50.5, pydantic-settings 2.16.3, uvicorn 0.54.0, starlette 1.10.0, httpx
+0.29.0 (2026-11-26), anyio 4.16.0, python-dotenv 1.2.4.
+
+AC evidence for [A] (real server, started from `apps/api/`, port 8010):
+- AC 1: `HTTP/1.1 200 OK`, `x-request-id: 855d349ad93643cca90d84f7ac44fd7d`, body `{"status":"ok"}`.
+  This worktree has no root `.env`, so the "found from the repo root" part is shown by the unit
+  test on `ENV_FILE`, not by a live `.env`.
+- AC 2: every line of the log is JSON (`all json`); one access line per request with `path`
+  `/health`; `grep -c sentinel-q7` printed 0. uvicorn's startup and shutdown lines are also JSON.
+- AC 3: `x-request-id: verify-abc-123` echoed and logged; `bad id with spaces` replaced by a
+  fresh 32-hex ID; `grep -c 'bad id'` printed 0.
+- AC 4: `/nope` gave 404 `not_found`; `POST /health` gave 405 `method_not_allowed` with `allow: GET`;
+  both `request_id` values equal the header.
+- AC 5, 6: covered by `test_errors.py` and `test_settings.py` (all pass).
+- AC 7 (the [A] grep): `grep -rniE "secret_key|publishable|anthropic|service_role" apps/api/src`
+  printed nothing (exit 1).
+- AC 15: plugin line present, three options present, old comment gone, `make typecheck` passes.
+
 ### Decisions and deviations from the brief
+- **Docs routes off.** `docs_url`, `redoc_url` and `openapi_url` are `None`, so `/health` is the
+  only route (the brief rules out any other route; Swagger loads assets from a CDN). T012 uses
+  `app.openapi()` offline, which still works. Tested in `test_health.py`.
+- **500 handling.** Starlette's `ServerErrorMiddleware` builds the 500 outside our middleware, so
+  (a) the `Exception` handler sets `X-Request-ID` itself from the ID stored on `scope["state"]`,
+  and (b) the middleware logs the traceback at ERROR (ID bound) and records status 500 for the
+  access line, because it never sees the 500 response. The contextvar is reset normally.
+  Starlette re-raises after sending the 500, so under real uvicorn there will also be one
+  `uvicorn.error` "Exception in ASGI application" record without a request ID. Not suppressed.
+- **Access line lives in the correlation middleware** (one middleware, one place that knows the
+  status and duration), not in `logs.py`. Extra log fields travel in `extra={"fields": {...}}`.
+- **Stdout handler** resolves `sys.stdout` at emit time (a small `logging.Handler`), so capture
+  and redirects work; a plain `StreamHandler(sys.stdout)` kept a stale stream in tests.
+- **No `database_unavailable` code and no `DATABASE_URL` field yet**; both are [B].
+- **Docs not touched, because they describe the integration stage ([B])**: `docs/process/testing.md`,
+  `.claude/skills/verify/SKILL.md`, `CLAUDE.md` line 82, `docs/architecture/overview.md` section 3.
+  The `README.md` note that `make verify` now needs `make up` is also left for [B].
+- Starlette 1.10's TestClient prints `StarletteDeprecationWarning: Using httpx with
+  starlette.testclient is deprecated; install httpx2 instead`. The brief names `httpx`, so I did
+  not add `httpx2`. The warning does not fail the gate. Open question for the orchestrator.
+- Ruff here also enforces E501 in docstrings and comments (88 columns); I wrapped them.
+
 ### `make verify` output
+```
+$ /usr/bin/make verify   (Node 24; stack not needed for the [A] half)
+== doctor == ... == lint == ... == typecheck ==
+Success: no issues found in 16 source files
+== test ==
+======================== 40 passed, 1 warning in 0.21s =========================
+ Test Files  1 passed (1)   Tests  1 passed (1)   (vitest)
+== secrets ==
+INF 46 commits scanned. no leaks found
+== integration ==
+SKIP integration - not implemented yet, delivered by T003
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+== contract check ==
+SKIP contract check - not implemented yet, delivered by T012
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+
+RESULT: pass
+```
+Wall time about 10.5 s. The integration `SKIP` is still there: [B] is not built, so it is not a pass.
+
 ### Not done / open questions
+- Everything labelled [B]: `DATABASE_URL`, `core/db.py`, the DB check in `/health`,
+  `database_unavailable`, the integration stage and tests, the 12 module packages, the
+  import-boundary check, the doc lines that describe them (AC 8 to 14, 16 to 18, and the [B] part of 19).
+- Note for T005 (CI): once [B] lands, `make verify` needs `make up` first.
+- `httpx2` deprecation warning (above).
 
 ---
 
