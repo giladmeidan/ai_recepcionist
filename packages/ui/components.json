@@ -1,0 +1,22 @@
+{
+  "$schema": "https://ui.shadcn.com/schema.json",
+  "style": "radix-nova",
+  "rsc": true,
+  "tsx": true,
+  "rtl": true,
+  "tailwind": {
+    "config": "",
+    "css": "src/styles/globals.css",
+    "baseColor": "neutral",
+    "cssVariables": true,
+    "prefix": ""
+  },
+  "iconLibrary": "lucide",
+  "aliases": {
+    "components": "@aibos/ui/components",
+    "utils": "@aibos/ui/lib/utils",
+    "ui": "@aibos/ui/components",
+    "lib": "@aibos/ui/lib",
+    "hooks": "@aibos/ui/hooks"
+  }
+}
