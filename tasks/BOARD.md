@@ -12,8 +12,8 @@ Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
 | What | Needed for | Status |
 |---|---|---|
-| Private GitHub repository, push `main` (first commit is made) | T005 (CI), pull requests | open |
-| Anthropic API key and a monthly spend limit | T104 onward (Phase 1) | open |
+| Private GitHub repository, push `main` (first commit is made) | T005 (CI), pull requests | done 2026-11-27 |
+| Anthropic API key in root `.env` as `ANTHROPIC_API_KEY`, and a monthly spend limit | T104 onward (Phase 1) | open |
 
 ## Phase 0 — Foundation
 
@@ -21,7 +21,7 @@ Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 |---|---|---|---|---|---|
 | T001 | Repo tooling: uv + pnpm workspaces, Makefile, linters, type checkers, pre-commit, `.env.example` | — | — | root, `apps/*` config | todo |
 | T002 | Local stack: Supabase CLI project, `make up` with health output | — | T001 | `supabase/`, Makefile | todo |
-| T003 | API skeleton: app factory, settings, health, error envelope, correlation IDs, logs, module convention, DB session | — | T002 | `apps/api` | todo |
+| T003 | API skeleton: app factory, settings, health, error envelope, correlation IDs, logs, module convention, DB session, import-boundary check (ADR-001) | — | T002 | `apps/api` | todo |
 | T004 | Web skeleton: Next.js, Tailwind, shadcn/ui, next-intl, Hebrew RTL shell | `ui` | T001 | `apps/web`, `packages/ui` | todo |
 | T005 | CI: GitHub Actions runs `make verify` on pull requests | `owner` | T002, T003, T004 | `.github/` | todo |
 | T006 | Spike: RLS from FastAPI — auth context per transaction, DB role, pooling; update ADR-003 | `spike` `security` `schema` | T003 | `apps/api/identity`, `supabase/`, `docs/decisions` | todo |

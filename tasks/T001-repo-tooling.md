@@ -1,0 +1,363 @@
+# T001 — Repo tooling: uv + pnpm workspaces, Makefile, linters, type checkers, pre-commit, `.env.example`
+
+| | |
+|---|---|
+| Phase | 0 — Foundation |
+| Tags | — (none) |
+| Depends on | — |
+| Branch | `task/T001-repo-tooling` |
+| Status | see `tasks/BOARD.md` |
+
+---
+
+## Brief — written by `planner`
+
+### Goal
+A fresh clone of the repo can be set up with `make setup` and checked with `make verify`. That
+command runs lint, format check, type checks, unit tests and a secret scan across the Python (uv)
+and TypeScript (pnpm) workspaces, and it passes on the near-empty repo. Every other `make` target
+named in `CLAUDE.md` and the dev plan either works or prints which task delivers it.
+This serves the Phase 0 goal, "a clean clone can be started, tested and demoed by an agent with
+three commands," and the exit criterion "`make up`, `make verify` and `make e2e` all pass". From
+here on, every later task is gated by `make verify`.
+
+### Machine state found on 27 Nov 2026 (owner's laptop, macOS 26.6.1, arm64)
+
+| Tool | Found | Required by this brief | Builder action |
+|---|---|---|---|
+| uv | 0.12.16 (Homebrew) | >= 0.12 (latest is 0.13.10) | Optional: `brew upgrade uv` |
+| Python 3.12 | 3.12.14, uv-managed | 3.12.x | None |
+| Node | active 20.19.0 (nvm default `20`); 22.23.2 and 18/20.15 also installed | **24.x LTS** (see Risks for the reason) | `nvm install 24 && nvm use 24` |
+| pnpm | 12.18.0, installed as a global under Node 20.15.0 | 12.x | Install for Node 24, for example `npm i -g pnpm@12` after `nvm use 24`. nvm globals are per Node version, so the current pnpm is not visible under Node 24 |
+| GNU Make | 3.81 (`/usr/bin/make`, macOS default) | 3.81 must work | None. Write the Makefile for 3.81 (no `.ONESHELL`, no `!=`, no `$(file ...)`) |
+| pre-commit | 4.6.2 global (4.7.0 latest) | >= 4.4, as a uv dev dependency | Locked through `uv.lock`; the global copy is not used |
+| gitleaks | 8.30.1 (Homebrew) | >= 8.30 | None |
+| Docker 29.8.0, Supabase CLI 2.117.0 | present | not used by T001 | None (T002) |
+| Go | not installed | not needed | None |
+
+All of these are free, open-source tools. No account is needed.
+
+### Decisions this brief makes (simplest option, alternatives named)
+
+1. **Node 24 LTS**, pinned in `.nvmrc` (`24`) and `engines.node` in the root `package.json`.
+   Node 20 reached end of life on 2026-04-30 (nodejs/Release `schedule.json`). Vitest 5.1.2
+   requires `^22.12.0 || ^24.0.0 || >=26.0.0`, and ESLint 10.16.0 requires `^20.19.0 || ^22.13.0 || >=24`.
+   I rejected Node 22, even though it is already installed, because it reaches end of life on
+   2027-04-30, during the pilot. I rejected Node 26 because it only became LTS on 2026-10-28 and
+   has less ecosystem testing behind it. Node 24 is supported until 2028-04-30.
+2. **TypeScript 5.9.3, not 7.x or 6.x.** npm `latest` is 7.0.2. typescript-eslint 8.74.0 has the peer
+   `typescript >=4.8.4 <6.1.0`, and openapi-typescript 7.13.0, which T012 will use, has the peer
+   `typescript ^5.x`. Version 5.9.3 satisfies both. Next 16 needs at least 5.1.
+3. **One Python package per app, in a virtual uv workspace at the root.** The root `pyproject.toml`
+   holds `[tool.uv.workspace] members = ["apps/api", "apps/workers"]`, the shared ruff, mypy and
+   pytest config, and the dev dependency group (ruff, mypy, pytest, pre-commit).
+   `apps/workers` depends on `apps/api` through `[tool.uv.sources] ... { workspace = true }`.
+   ADR-001 says the worker calls API module services as a library, and this dependency is the
+   reason for using a workspace. Import names are `aibos_api` and `aibos_workers` (distributions
+   `aibos-api` and `aibos-workers`), in a `src/` layout. I chose them over bare `api` and `workers`
+   to avoid name clashes. T003 builds on `aibos_api` and does not rename it.
+   `apps/voice-agent` is not a member until Phase 4.
+4. **One placeholder TypeScript package, in `apps/web`.** It holds `package.json`,
+   `tsconfig.json`, and one source file with one test, each marked "placeholder, replaced by T004".
+   This gives eslint, prettier, tsc and vitest real input. T004, which depends on T001, replaces it
+   with the Next.js app. `pnpm-workspace.yaml` lists `apps/web` and `packages/*`. Packages
+   under `packages/` get no `package.json` in this task.
+5. **Shared JS tooling at the root.** The root `package.json` (private) holds the devDependencies
+   eslint 10.x, @eslint/js 10.x, typescript-eslint 8.74.x, eslint-config-prettier 10.x,
+   prettier 3.10.x, typescript 5.9.3, vitest 5.1.x and @types/node 24.x. Configs are
+   `eslint.config.mjs` (flat config), `.prettierrc.json`, `.prettierignore` and `tsconfig.base.json`
+   (strict, `noUncheckedIndexedAccess`, `moduleResolution: "Bundler"`, `noEmit`). Each workspace
+   package's scripts call these tools; if a script cannot resolve a binary from the root, declare
+   that tool in the package too. If pnpm reports a missing `vite` peer for vitest, adding `vite` as a
+   root devDependency is allowed. Pin `packageManager: "pnpm@<the 12.x you installed>"`.
+6. **Pre-commit uses local hooks only.** Every hook calls the tool already locked in `uv.lock` or
+   `pnpm-lock.yaml` (`uv run ruff ...`, `pnpm exec eslint/prettier ...`), so each tool has one
+   version source. The secret-scan hook calls the system `gitleaks` binary with
+   `language: unsupported`, which pre-commit 4.4 introduced as the new name for `system`. Its entry
+   matches upstream's hook: `gitleaks git --pre-commit --redact --staged --verbose`.
+   I rejected upstream's `gitleaks` hook (`language: golang`) because it bootstraps a Go toolchain
+   on the first run and pins a second gitleaks version, separate from the one `make verify` uses.
+   I also rejected the external hygiene hooks, such as end-of-file-fixer and trailing-whitespace,
+   because they would rewrite every existing doc in this pull request.
+7. **Secret scanning also runs in `make verify`** as `gitleaks git --redact --no-banner .`, which
+   scans committed history. `docs/process/testing.md` asks for secret scanning in pre-commit and in
+   CI, and CI (T005) runs `make verify`. Do not use `gitleaks dir .`, because it would also scan
+   `node_modules/` and `.venv/`.
+8. **Exit codes of stub targets.**
+   - `make up` and `make down` print `nothing to start/stop yet - the local stack arrives in T002`
+     and exit 0. There is no stack yet, and the `verify` skill runs `make up` first; T004 may run
+     before T002 is merged.
+   - `make e2e` (T013), `make eval` (T108) and `make demo` (added by the `phase-demo` skill at the
+     end of Phase 0) print `not implemented yet - delivered by <task>` and **exit 2**. Exiting 0
+     would read as a pass.
+9. **`make verify` prints placeholder lines for the later stages.** Stages 4 to 7 of
+   `docs/process/testing.md` do not exist yet, and `make verify` must not try to run them: pytest
+   exits 5 when it collects no tests. It prints one `SKIP` line for each instead:
+   - `integration (T003)`
+   - `tenant isolation (T009)`
+   - `contract check (T012)`
+   - `LLM replay (T104)`
+
+   Each of those tasks replaces its `SKIP` line with the real stage.
+10. **Configuration lives in one root `.env`.** This is the owner's decision, relayed by the
+    orchestrator. Secrets and settings go in a single, git-ignored `.env` at the repo root.
+    `.env.example` at the root is the only template, and it lists `ANTHROPIC_API_KEY=` (empty) with
+    the other variables. Apps read their config from that root file. T001 adds no new variables and
+    no per-app `.env` or `.env.example`. The current `.env.example` already meets this; keep it.
+    The only change allowed is a header comment saying it is the single root file.
+
+### In scope
+- Python workspace: root `pyproject.toml` (virtual workspace with shared tool config and dev
+  group), `.python-version` (`3.12`), `requires-python = ">=3.12,<3.13"`, `apps/api` and
+  `apps/workers` member packages with `py.typed`, a trivial module, one test each, and a committed `uv.lock`.
+- ruff config from `docs/references/python-api-stack.md`: line length 88, `target-version = "py312"`,
+  `extend-select = ["E","F","B","I","UP"]`. Run both `ruff check` and `ruff format --check`.
+- mypy with `strict = true` and `python_version = "3.12"` over `apps/api/src`, `apps/workers/src`
+  and the app test folders. **Do not** add the `pydantic.mypy` plugin. Pydantic is not installed
+  yet, and the plugin would fail to load. T003 adds both.
+- pytest config in the root `pyproject.toml`: `testpaths` set to the app test folders, and
+  `--import-mode=importlib` so that test files with the same name in different apps do not collide.
+- TypeScript workspace: root `package.json`, `pnpm-workspace.yaml`, committed `pnpm-lock.yaml`,
+  `.nvmrc`, shared configs (decision 5), and the `apps/web` placeholder (decision 4).
+- Prettier covers only `apps/`, `packages/` and root JS/TS/JSON/YAML config files.
+  `.prettierignore` excludes `*.md`, `docs/`, `tasks/`, lockfiles, `.venv/` and `node_modules/`.
+- `Makefile` at the root. `help` is the default target and lists every target with a one-line
+  description. Targets:
+  - `setup`: `uv sync --locked --all-packages`, `pnpm install --frozen-lockfile`,
+    `uv run pre-commit install`.
+  - `doctor`: checks tool presence and versions.
+  - `lint`: ruff check, ruff format check, eslint, prettier check.
+  - `format`: applies ruff format, ruff `--fix` and prettier `--write`.
+  - `typecheck`: mypy, then `tsc --noEmit` through `pnpm -r`.
+  - `test`: pytest, then `vitest run` through `pnpm -r`.
+  - `secrets`: the gitleaks scan.
+  - `verify`: runs `doctor`, then `lint`, `typecheck`, `test` and `secrets`, then the `SKIP` lines.
+    Stops at the first failure.
+  - `up`, `down`, `e2e`, `eval`, `demo`: stubs as in decision 8.
+- Small shell helpers in `scripts/` (`doctor.sh`, and `verify.sh` if it keeps the Makefile simpler).
+  They must be POSIX `sh` or bash 3.2, the macOS default.
+- `doctor`:
+  - Fails, naming every missing tool and the install command, if `uv`, `pnpm`, `node` or
+    `gitleaks` is not on `PATH`.
+  - Fails if Node's major version is not 24, if pnpm's major version is not 12, or if uv cannot
+    find Python 3.12.
+  - On success, prints one line per tool with its version.
+- `make verify` output: a header for each stage, the `SKIP` lines, and a final `RESULT: pass`. On a
+  failure it exits non-zero and prints `RESULT: fail at <stage>`.
+- `.pre-commit-config.yaml` with local hooks (decision 6): ruff check, ruff format check, eslint,
+  prettier check, gitleaks.
+- `.env.example`: unchanged apart from the optional header comment (decision 10). `.gitignore`:
+  add entries only if a new tool needs one.
+- Docs made true by this change:
+  - `README.md` "Running it" section: what works now and what is still a stub.
+  - `docs/process/testing.md`: replace "These targets are created in task T001. Until then this
+    file is the specification for them." with what exists, and add the secrets stage to the
+    `make verify` list.
+  - `apps/api/README.md`, `apps/workers/README.md`, `apps/web/README.md`: one line each on what
+    is there now.
+
+### Out of scope
+- Supabase, Docker, a working `make up` or `make down`, and any `supabase/` folder (T002).
+- FastAPI, Pydantic, SQLAlchemy, settings loading, logs, the module folder structure and the
+  pydantic mypy plugin (T003). In this task, `aibos_api` holds only `__init__.py` and `py.typed`.
+- Next.js, React, Tailwind, shadcn/ui, next-intl, `eslint-config-next`, the hard-coded-string lint
+  rule (ADR-012) and anything in `packages/ui` (T004).
+- GitHub Actions or any `.github/` file (T005), including how CI installs gitleaks. Do not use the
+  `gitleaks-action` GitHub Action without checking its licensing first.
+- The import-boundary check between API modules (ADR-001). No row owns it yet; see Open questions.
+- Playwright, eval runner, demo script, OpenAPI export, job worker code.
+- Any package under `packages/` getting a `package.json`; `apps/voice-agent` in any workspace.
+- New environment variables, or a settings loader that reads the root `.env`. The loaders come
+  with T003 (API) and T004 (web).
+- Editing `CLAUDE.md` or anything in `.claude/`. If the builder finds text there that is now
+  untrue, it records this in the build log and the orchestrator edits it.
+- Reformatting existing Markdown, or any other change under `docs/` beyond the edits listed in scope.
+
+### Acceptance criteria
+Run every command from the repo root with Node 24 active, unless the criterion says otherwise.
+Use `/usr/bin/make` (3.81).
+
+1. **Doctor, happy path.** `make doctor` exits 0 and prints one line each for uv, Python 3.12.x,
+   Node 24.x, pnpm 12.x, gitleaks and pre-commit, with versions.
+2. **Doctor, wrong Node.** `nvm use 20 && make doctor` exits non-zero. Its output says Node 24 is
+   required and shows the version found.
+3. **Doctor, missing tools.** `env PATH=/usr/bin:/bin /usr/bin/make doctor` exits non-zero and
+   names each missing tool (uv, pnpm, node, gitleaks) with an install hint. It does not print a
+   stack trace or `command not found` with no context.
+4. **Clean clone.** The following exits 0 for every command:
+
+   ```
+   git clone <repo path> "$SCRATCH/t001-clone" && cd "$SCRATCH/t001-clone" && make setup && make verify
+   ```
+
+   `.git/hooks/pre-commit` exists after `make setup`. `make setup` runs again with no changes,
+   which shows it is idempotent.
+5. **Lockfiles are current.** `uv lock --check` and `pnpm install --frozen-lockfile` both exit 0.
+   `git ls-files uv.lock pnpm-lock.yaml .python-version .nvmrc` lists all four files.
+6. **Workspace wiring.** `uv run python -c "import aibos_api, aibos_workers"` exits 0. The workers
+   test imports `aibos_api`, which proves the workspace dependency. `pnpm -r list --depth -1`
+   shows the `apps/web` placeholder package.
+7. **Verify output shape.** `time make verify` exits 0 in under 5 minutes. Its output shows these
+   stages in order:
+   - doctor, lint, typecheck, test and secrets, each running both the Python and the TS tools
+     (ruff, eslint and prettier; mypy and tsc; pytest and vitest; gitleaks)
+   - the four `SKIP` lines from decision 9, each naming its task
+   - final line `RESULT: pass`
+8. **Lint failure stops verify.** Add `import os` (unused) to `apps/api/src/aibos_api/__init__.py`.
+   `make verify` exits non-zero, shows ruff `F401`, prints `RESULT: fail at lint`, and does not
+   run typecheck. Then revert the change.
+9. **Format failure.** Break the formatting in the `apps/web` placeholder `.ts` file, for example
+   with extra spaces inside braces. `make lint` exits non-zero and prettier names the file. Then
+   `make format` fixes it, and after that `make lint` exits 0.
+10. **Type failure, both languages.** Add `x: int = "a"` to a Python source file. `make typecheck`
+    exits non-zero with a mypy error. Revert. Add `const n: number = "a";` to the TS placeholder.
+    `make typecheck` exits non-zero with a tsc error. Revert.
+11. **Test failure, both languages.** Change a pytest assertion so it fails, and `make test` exits
+    non-zero. Revert. Do the same with the vitest assertion, and `make test` exits non-zero. Revert.
+12. **Pre-commit blocks a secret.** On a scratch branch, stage a file containing a fake GitHub
+    token: `ghp_` followed by 36 random letters and digits. The planner confirmed that gitleaks
+    8.30.1's default rules flag this pattern (`leaks found: 1`, exit 1). `git commit` fails, the
+    gitleaks hook output says leaks were found, and the secret is redacted. Delete the file and the branch.
+13. **Pre-commit blocks a lint error.** Stage a Python file with an unused import. `git commit`
+    fails on the ruff hook. With a clean tree, `uv run pre-commit run --all-files` exits 0.
+14. **Verify catches a committed secret.** In the clean clone from AC 4, never in the real repo,
+    commit the fake token with `git commit --no-verify`. `make verify` exits non-zero and prints
+    `RESULT: fail at secrets`.
+15. **Stubs are honest.**
+    - `make up; echo $?` and `make down; echo $?` print the T002 message and `0`.
+    - `make e2e`, `make eval` and `make demo` each print `not implemented yet - delivered by ...`,
+      naming T013, T108 and the Phase 0 `phase-demo` skill, and exit 2.
+    - No stub output contains the word `pass`.
+16. **Root `.env` only (owner decision).**
+    - `git check-ignore .env` prints `.env` and exits 0.
+    - `grep -c '^ANTHROPIC_API_KEY=$' .env.example` prints `1`.
+    - `git ls-files | grep -E '(^|/)\.env'` prints only `.env.example`.
+    - `gitleaks dir --no-banner .env.example` exits 0.
+17. **No unrelated churn.** `git diff --stat main...task/T001-repo-tooling -- docs tasks .claude CLAUDE.md`
+    lists only `docs/process/testing.md` and `tasks/T001-repo-tooling.md`.
+
+### Files likely touched
+- `Makefile`
+- `scripts/doctor.sh`, `scripts/verify.sh`
+- `pyproject.toml`, `uv.lock`, `.python-version`
+- `apps/api/pyproject.toml`, `apps/api/src/aibos_api/__init__.py`, `apps/api/src/aibos_api/py.typed`,
+  `apps/api/tests/test_package.py`, `apps/api/README.md`
+- `apps/workers/pyproject.toml`, `apps/workers/src/aibos_workers/__init__.py`,
+  `apps/workers/src/aibos_workers/py.typed`, `apps/workers/tests/test_package.py`, `apps/workers/README.md`
+- `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `.nvmrc`, `.npmrc` (only if needed)
+- `tsconfig.base.json`, `eslint.config.mjs`, `.prettierrc.json`, `.prettierignore`
+- `apps/web/package.json`, `apps/web/tsconfig.json`, `apps/web/src/placeholder.ts`,
+  `apps/web/src/placeholder.test.ts`, `apps/web/README.md`
+- `.pre-commit-config.yaml`
+- `.gitignore` (only if a tool needs an entry), `.env.example` (header comment only)
+- `README.md`, `docs/process/testing.md`
+- `tasks/T001-repo-tooling.md` (Build log section only)
+
+The scale is mostly configuration, roughly 350 to 450 lines excluding lockfiles. It fits one session.
+Nothing else can run in parallel with this task: every later task depends on it.
+
+### Test plan
+- **Unit:** one pytest test per Python app. The `aibos_api` test checks that the package imports
+  and exposes `__version__`. The `aibos_workers` test checks that `aibos_api` imports from the
+  workers environment. One vitest test for the `apps/web` placeholder function. These exist so
+  that every tool has real input. They are not behaviour tests.
+- **Tooling tests are the acceptance criteria:** the negative cases (AC 2, 3, 8 to 14) show each
+  gate actually fails. The builder runs each one, pastes the output in the build log, and reverts it.
+- **Not applicable:** integration, tenant isolation, contract, replay, e2e, eval. They have no
+  subject yet and print `SKIP` lines.
+
+### Risks and invariants at stake
+- **"`main` stays green" (hard rule 4):** a `make verify` that passes because it checks nothing is
+  the main risk. AC 8 to 14 exist to prove each stage can fail.
+- **"Evidence, not claims" (hard rule 3):** stub targets must never look like a pass (decision 8, AC 15).
+- **"No real secrets" (hard rule 1) and the `testing.md` rule "secret scanning in pre-commit and CI":**
+  gitleaks runs in both. The fake token in AC 12 and 14 must never reach the real repo's history.
+  Generate it at runtime and do not commit it anywhere, including the build log. Write `ghp_<36 chars>`.
+- **pytest exits 5 when it collects no tests.** Never point pytest at the empty
+  `tests/integration` or `tests/tenant-isolation` folders in this task.
+- **Prettier and Markdown:** a repo-wide prettier run would rewrite every doc. The ignore file
+  must exclude Markdown, `docs/` and `tasks/` (AC 17).
+- **Make 3.81 on macOS:** GNU Make 4 features silently misbehave. Test with `/usr/bin/make`.
+- **nvm and pnpm:** the global pnpm belongs to Node 20.15.0. Under Node 24 it must be installed
+  again, or `make doctor` will report it missing, which is correct behaviour.
+- **Node 20 is the nvm default on this laptop.** Every shell starts on Node 20 until the owner runs
+  `nvm alias default 24` or `nvm use` in the repo. `make doctor` exists to catch this.
+  Do not change the owner's nvm default; tell the owner instead.
+- **Version facts** came from the npm and PyPI registries, nodejs/Release `schedule.json`,
+  pre-commit.com and gitleaks' `.pre-commit-hooks.yaml` on 27 Nov 2026. If the builder sees a
+  conflict at install time, the install output wins; record it in the build log.
+- **Later tasks:**
+  - T003 must add the pydantic mypy plugin when it adds Pydantic.
+  - T004 replaces the `apps/web` placeholder and may need to extend `eslint.config.mjs` with
+    `eslint-config-next`. Version 16.4.6 has the peer `eslint >=9`, so it is compatible with ESLint 10.
+  - T003 and T004 must make their apps read the **root** `.env` (decision 10). Next.js looks for
+    env files in its own app directory by default (to be confirmed in T004), so T004 needs an
+    explicit approach.
+
+### Read first
+- `CLAUDE.md` (stack, commands, hard rules)
+- `docs/plan/mvp_dev_plan.md`: the Phase 0 table and exit criteria
+- `docs/process/testing.md`: the `make verify` stage list, the security checks, and the evidence format
+- `docs/process/definition_of_done.md`: the "Every task" section
+- `docs/process/workflow.md`: Git rules, sizing
+- `docs/decisions/ADR-001-modular-monolith-worker-voice-runtime.md` (why workers depend on api)
+- `docs/decisions/ADR-002-local-first-supabase-local.md` (`.env` files, no secrets service)
+- `docs/references/python-api-stack.md`: the uv workspace facts, and the ruff/mypy snippet
+  (skip the pydantic plugin for now)
+- `docs/references/web-i18n-rtl.md`: the Next 16 minimums (Node 20.9+, TS 5.1+, `next lint` removed)
+- `.claude/skills/verify/SKILL.md` (how agents call `make up` then `make verify`)
+- External: https://docs.astral.sh/uv/concepts/projects/workspaces/ · https://pnpm.io/workspaces ·
+  https://pre-commit.com/ (`unsupported` language, local hooks) ·
+  https://github.com/gitleaks/gitleaks (CLI `git` / `dir` subcommands)
+
+### Open questions
+None block this task; work can start now.
+- **For the orchestrator:** ADR-001 requires a CI import-boundary check between API modules, and
+  no board row owns it. I propose adding it to T003, which creates the module convention. If the
+  orchestrator prefers, it can be a new Phase 0 row. That is a board change for the orchestrator to make.
+- **For the orchestrator:** once T001 merges, the `CLAUDE.md` "Commands" paragraph ("These are
+  created in task T001; until it is merged, say that they do not exist") is out of date. Some targets
+  will work and some will be stubs. The orchestrator should update it; the builder must not.
+- **For the owner, informational:** working in this repo needs Node 24. The laptop's nvm default
+  is 20, so run `nvm install 24 && nvm alias default 24`, or `nvm use` inside the repo.
+- The root-`.env` decision (decision 10, AC 16) reached the planner as an owner decision relayed
+  by the orchestrator. It matches the current `.env.example` and `.gitignore`.
+
+### Owner approval
+Needed? No. The task has no `schema`, `security`, `paid` or `owner` tag, and no scope change.
+The Node 24 and TypeScript 5.9 pins are tooling choices with reasons given above. · Given on: —
+
+---
+
+## Build log — written by `builder`
+
+### What was built
+### Decisions and deviations from the brief
+### `make verify` output
+### Not done / open questions
+
+---
+
+## Review — written by `reviewer` (and `security-reviewer`, `eval-engineer` when tagged)
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier`
+
+Per acceptance criterion: the command or steps, and the actual output.
+
+Definition-of-done lines not met:
+
+---
+
+## Outcome — written by the orchestrator
+
+- Merged as:
+- Follow-up tasks created:
+- Docs, rules or skills changed because of what we learned:
