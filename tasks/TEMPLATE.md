@@ -37,6 +37,12 @@ Which layers (unit, integration, tenant isolation, contract, replay, e2e, eval) 
 
 -
 
+### Review panel
+One round, all in parallel (`docs/process/workflow.md`, "The review panel"). `reviewer` always;
+each specialist with one line of reason.
+
+- `reviewer`
+
 ### Risks and invariants at stake
 -
 
@@ -62,7 +68,12 @@ Needed? (yes for `schema`, `security`, `paid`, `owner`, or a scope change) · Gi
 
 ---
 
-## Review — written by `reviewer` (and `security-reviewer`, `eval-engineer` when tagged)
+## Review — written by the review panel (one round)
+
+One heading per panel agent (Code, Security, QA, UI/UX, Evals, …), each with its own table and
+verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` or `not fixed`).
+
+### Code — `reviewer`
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|

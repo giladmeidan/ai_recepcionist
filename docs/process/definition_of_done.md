@@ -8,7 +8,8 @@ confirms before merging.
 - [ ] Every acceptance criterion in the brief is shown working, with evidence in the task file.
 - [ ] `make verify` passes on the branch, output pasted.
 - [ ] New behaviour has tests; a bug fix has a test that failed before the fix.
-- [ ] No open blocker or major review finding. Minor findings are fixed or turned into board rows.
+- [ ] The review panel the task needed ran its one round. No open blocker or major finding from
+      any panel agent; minor findings are fixed or turned into board rows.
 - [ ] Nothing outside the brief's scope was changed. Deviations are explained in the build log.
 - [ ] No secrets, real customer data, or commented-out code added.
 - [ ] Docs that the change made untrue are updated in the same pull request.
@@ -33,6 +34,7 @@ confirms before merging.
 - [ ] Every model call goes through `LLMPort` and is logged in `llm_calls`.
 
 **`ui`**
+- [ ] `ux-reviewer` has reviewed it and its findings are closed.
 - [ ] Works in Hebrew RTL and English, phone and desktop widths; screenshots in the task file.
 - [ ] No hard-coded user-facing strings; both locale files updated.
 - [ ] Empty, loading and error states exist.
