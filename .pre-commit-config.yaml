@@ -16,12 +16,12 @@ repos:
         types: [python]
       - id: eslint
         name: eslint
-        entry: pnpm exec eslint
+        entry: pnpm --config.verify-deps-before-run=error exec eslint --max-warnings 0
         language: unsupported
         types_or: [javascript, jsx, ts, tsx]
       - id: prettier
         name: prettier --check
-        entry: pnpm exec prettier --check --ignore-unknown
+        entry: pnpm --config.verify-deps-before-run=error exec prettier --check --ignore-unknown
         language: unsupported
         types_or: [javascript, jsx, ts, tsx, json, yaml]
       - id: gitleaks

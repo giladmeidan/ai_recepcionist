@@ -82,6 +82,15 @@ else
   printf '  note  %-11s not installed yet; run: make setup\n' pre-commit
 fi
 
+# 4. The commit-time half of the secret scan lives in .git/hooks/pre-commit. A warning, not a
+#    failure: CI and fresh clones legitimately run verify without it.
+hook=$(git rev-parse --git-path hooks/pre-commit 2>/dev/null)
+if [ -n "$hook" ] && [ ! -x "$hook" ]; then
+  printf '  WARN  %-11s git hook not installed, commits are not checked; run: make setup\n' pre-commit-hook
+elif [ -n "$hook" ]; then
+  ok pre-commit-hook "installed ($hook)"
+fi
+
 if [ "$failed" -ne 0 ]; then
   echo "doctor: problems found (see FAIL lines above)"
   exit 1

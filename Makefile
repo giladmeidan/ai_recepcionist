@@ -4,6 +4,9 @@
 .DEFAULT_GOAL := help
 
 UV_RUN := uv run --locked --all-packages
+# pnpm 12 would otherwise install on its own and rewrite pnpm-lock.yaml when a manifest and the
+# lockfile disagree; fail instead, like `uv run --locked` does.
+PNPM := pnpm --config.verify-deps-before-run=error
 PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests
 
 .PHONY: help setup doctor lint format typecheck test secrets verify up down e2e eval demo
@@ -24,27 +27,29 @@ doctor: ## Check that uv, Python 3.12, Node 24, pnpm 12, gitleaks and pre-commit
 lint: ## ruff check + format check, eslint, prettier check
 	$(UV_RUN) ruff check .
 	$(UV_RUN) ruff format --check .
-	pnpm exec eslint .
-	pnpm exec prettier --check .
+	$(PNPM) exec eslint --max-warnings 0 .
+	$(PNPM) exec prettier --check .
 
 format: ## Apply ruff format, ruff --fix and prettier --write
 	$(UV_RUN) ruff check --fix .
 	$(UV_RUN) ruff format .
-	pnpm exec prettier --write .
+	$(PNPM) exec prettier --write .
 
 typecheck: ## mypy (strict) and tsc --noEmit
+	@node scripts/check-workspace-scripts.mjs
 	$(UV_RUN) mypy $(PY_PATHS)
-	pnpm -r run typecheck
+	$(PNPM) -r run typecheck
 
 test: ## pytest and vitest (unit tests)
+	@node scripts/check-workspace-scripts.mjs
 	$(UV_RUN) pytest
-	pnpm -r run test
+	$(PNPM) -r run test
 
 secrets: ## gitleaks scan of committed history
 	gitleaks git --redact --no-banner .
 
 verify: ## The gate for every task: doctor, lint, typecheck, test, secrets, then SKIP lines
-	@sh scripts/verify.sh
+	@MAKE="$(MAKE)" sh scripts/verify.sh
 
 up: ## Start the local stack (delivered by T002; nothing to start yet)
 	@echo "nothing to start yet - the local stack arrives in T002"

@@ -5,7 +5,9 @@
 run_stage() {
   stage=$1
   printf '\n== %s ==\n' "$stage"
-  if ! make --no-print-directory "$stage"; then
+  # MAKEFLAGS is cleared so flags such as -i or -k on the outer make cannot turn a failing stage
+  # into a pass; ${MAKE} is the make that was invoked.
+  if ! MAKEFLAGS= "${MAKE:-make}" --no-print-directory "$stage"; then
     printf '\nRESULT: fail at %s\n' "$stage"
     exit 1
   fi

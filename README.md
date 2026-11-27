@@ -50,7 +50,8 @@ Needs `uv`, Node 24 (see `.nvmrc`; `nvm use`), `pnpm` 12 and `gitleaks`. `make d
 |---|---|
 | `make setup` | Works. Installs Python and JS dependencies and the git pre-commit hook. Safe to repeat. |
 | `make verify` | Works. Doctor, lint, type checks, unit tests and secret scan. Integration, tenant isolation, contract and LLM replay stages print `SKIP` until T003, T009, T012 and T104 deliver them. |
-| `make lint` · `make format` · `make typecheck` · `make test` · `make secrets` · `make doctor` | Work. Each is one stage of `make verify`. |
+| `make lint` · `make typecheck` · `make test` · `make secrets` · `make doctor` | Work. Each is one stage of `make verify`. |
+| `make format` | Works. Applies ruff and prettier fixes; not part of `make verify`. |
 | `make up` · `make down` | Stubs. Exit 0 and say the local stack arrives in T002. |
 | `make e2e` · `make eval` · `make demo` | Not implemented. They print which task delivers them and exit 2. |
 
