@@ -961,9 +961,207 @@ Verdict (security, round 2): **changes needed**, for S7 only. The fix is a docs 
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Verifier run on 2026-11-28, branch `task/T002-local-stack`, HEAD 5f36bb9, Node 24.22.3, `/usr/bin/make`, Docker Desktop 29.8.0 with
+port binding "Localhost by default". Output below is trimmed where marked. No key value appears here. The root `.env` was never read
+or printed; only key-name checks and the non-Supabase-lines `shasum` (`ce769b6d...` at start and at end). Destructive checks ran in a
+fresh clone under the scratch area. Result: **16 passed, 1 not re-run (AC 2, evidence from build), 0 failed.**
 
-Definition-of-done lines not met:
+**AC1: pass.**
+```
+$ pnpm exec supabase --version            3.4.0
+$ grep '"supabase"' package.json          "supabase": "3.4.0",
+$ git ls-files supabase                   supabase/.gitignore  supabase/config.jsonc  supabase/seed.sql   (nothing under migrations/)
+$ grep '"project_id"' supabase/config.jsonc | head -1      "project_id": "ai_recepcionist",
+```
+Config file name is `config.jsonc` (build log records it).
+
+**AC2: not re-run. Evidence from build, not re-run.** I did not delete images. Build log Round 2 (R3) has the real re-run with no
+images: `time make up` 45.8 s, exit 0, 8 images about 5.3 GB, `STACK: up`. I only confirmed the post-start parts below
+(AC 3, 4, 6 and the clone's `make up`, all ok lines and `STACK: up`).
+
+**AC3: pass.** Containers: `supabase_{auth,db,inbucket,kong,pg_meta,rest,storage,studio}_ai_recepcionist` (8). `docker ps` grep for
+realtime|edge|analytics|logflare|vector|pooler|supavisor|imgproxy: 0. `docker stats --no-stream` (idle): studio 230 MiB, pg_meta 122,
+kong 100, storage 89, db 72, mailpit 17, auth 16, rest 10: about 0.65 GiB.
+
+**AC4: pass.**
+```
+before=2026-11-27T22:47:29.718876127Z
+$ time make up   -> "Stack is already running; not restarting it." ok x6, ok off, ok env up to date, STACK: up   (exit 0, 1.737 s total)
+after=2026-11-27T22:47:29.718876127Z
+```
+
+**AC5: pass.** Scratch file (comments, `ANTHROPIC_API_KEY=sk-test-not-real`, stale `SUPABASE_URL=http://example.invalid`, no `DATABASE_URL`, mode 640):
+```
+non-Supabase shasum before 65156a7b5178cb0a9a88f99313fa39361df0cf1b   after 65156a7b5178cb0a9a88f99313fa39361df0cf1b
+mode 640 before, 640 after
+ENV_FILE=<scratch> make up -> "env <scratch> updated: SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY, DATABASE_URL", STACK: up
+SUPABASE_URL count=1 match / SUPABASE_PUBLISHABLE_KEY count=1 match / SUPABASE_SECRET_KEY count=1 match / DATABASE_URL count=1 match
+second run: whole-file shasum 7b379c68... before and after, "env ... up to date"
+```
+Real `.env`: non-Supabase shasum `ce769b6d1a48d24de2fd1b83740163e94d300afb` before and after `make up`, mode 644, `git status --porcelain` empty.
+(The make exit code was lost to a pipe in my command; each run printed `STACK: up` and the file results are as shown. Later runs of the
+same path exited 0.)
+
+**AC6: pass.** Clean clone of the branch (HEAD 5f36bb9), no `.env`, after `make setup`:
+```
+env  .env  created from .env.example; updated: SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY, DATABASE_URL     (STACK: up, exit 0)
+-rw-------   $ git check-ignore .env -> .env
+diff of non-Supabase lines vs .env.example: empty; 32 lines each; four keys count=1 each, non-empty
+```
+
+**AC7: pass.**
+```
+$ DOCKER_HOST=unix:///nonexistent/docker.sock make up      (0.23 s, make exit 2)
+STACK: fail - Docker is not running or not reachable.
+  Start Docker Desktop, wait until it says it is running, then run: make up
+$ DOCKER_HOST=... make down                                (exit 2)
+STACK: fail - could not reach Docker, so I cannot tell whether the stack is running.
+  Start Docker Desktop, wait until it says it is running, then run: make down
+$ DOCKER_HOST=... make doctor      exit 0
+  WARN  docker      29.8.0, but the daemon is not reachable; start Docker Desktop before make up
+  ok    supabase    3.4.0 (pinned in package.json)
+```
+No trace, no JSON. Docker Desktop was not stopped (the optional step was not run).
+
+**AC8: pass.** Stack down, holder `python3 ... bind 127.0.0.1:54322`:
+```
+STACK: fail - port 54322 (postgres) is already in use by Python (pid 66297).
+  Free it (for example: kill 66297, or stop that program), then run: make up. Ports used: 54321-54324.
+make exit 2 (0.68 s); containers left (docker ps -a): 0
+after killing the holder: make up -> STACK: up
+```
+Test note: the brief's holder snippet failed with `Address already in use` when started right after `make down`, because the health probes
+leave `127.0.0.1:54322` sockets in TIME_WAIT (no SO_REUSEADDR in the snippet). Waiting until `netstat` showed none made it work. Not a
+script fault, but a trap for whoever re-runs AC 8.
+
+**AC9: pass.**
+```
+$ env PATH="$(dirname "$(command -v pnpm)"):/usr/bin:/bin" /usr/bin/make up      (exit 2)
+STACK: fail - docker was not found on PATH.
+  Install Docker Desktop (https://www.docker.com/products/docker-desktop/), start it, then run: make up
+```
+
+**AC10: pass. Recovers without `make down`.** Stack down, SIGINT to the process group of `make up`, images present, so a start takes about 8 s:
+```
+SIGINT at 2 s: make exit 130, "STACK: fail - interrupted. Run make up again; if that fails, run make down and then make up."
+               containers 0; next make up -> STACK: up
+SIGINT at 4 s: same, containers 0; next make up -> STACK: up
+SIGINT at 6 s (after "Waiting for health checks..."): make exit 130, containers 8 left running; next make up -> STACK: up
+~/.cache/aibos is empty after each run (lock released).
+```
+The no-images case at 10 s: build log Round 2 (not re-run, to keep the images).
+
+**AC11: pass.**
+```
+$ docker stop supabase_auth_ai_recepcionist; make status           (exit 2)
+  ok postgres, ok api, FAIL  auth  http://127.0.0.1:54321/auth/v1/health  container supabase_auth_ai_recepcionist is not running, ok storage/studio/mailpit/off
+STACK: unhealthy - auth
+  A container has stopped. Run: make up (it restarts the stack; your data is kept)          <- R17 text
+$ make up   "The stack is only partly running; restarting it (your data is kept)." ... ok x6 ... STACK: up   (10.3 s, exit 0)
+$ make down (exit 0, "Stack stopped...", 0 containers);  make status -> "STACK: down - run make up" (exit 2), 0 project containers after
+```
+
+**AC12: pass.** Values from `.env`, probe user `t002-probe@example.test`:
+```
+signup HTTP 200   user id present: True   access_token present: True
+storage bucket list HTTP 200 (JSON array: True)
+recover HTTP 200  -> Mailpit total 1, to t002-probe@example.test, subject "Reset your password"
+make down: "Stack stopped. Your data is kept..." exit 0, containers left 0
+make down again: "Stack is already stopped." exit 0
+make up -> STACK: up;  password sign-in HTTP 200, access_token present: True
+shasum of status -o env key lines (PUBLISHABLE, SECRET, ANON, SERVICE_ROLE, JWT_SECRET): 55bcebd03a1665f90f36b87b13c8721963ed68e9 before and after
+```
+Probe user deleted (admin API, 200) and Mailpit messages cleared afterwards.
+
+**AC13: pass.** `make down` in the main checkout, then in the scratch area `git clone -b task/T002-local-stack <repo> t002-clone` (HEAD 5f36bb9):
+```
+before make setup:  make up -> "STACK: fail - the pinned Supabase CLI is not installed. Run: make setup"  (exit 2)
+make setup -> exit 0;  make up -> exit 0, STACK: up (.env created);  make verify -> exit 0, RESULT: pass (stack up)
+make down in the clone -> "Stack stopped. Your data is kept; make up starts it again." (exit 0); clone deleted afterwards
+```
+
+**AC14: pass.** `AI_AGENT` and `CLAUDECODE` are set in this shell. `make status` and `make up`, each compared with
+`env -u AI_AGENT -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT make ...`: `diff` empty for both; `grep -c _tag`: 0 for both.
+
+**AC15: pass.** Stack down, `make verify` exit 0. Doctor shows `ok docker 29.8.0 (daemon answers)` and `ok supabase 3.4.0 (pinned in package.json)`;
+the four SKIP lines are `integration (T003)`, `tenant isolation (T009)`, `contract check (T012)`, `LLM replay (T104)`; `RESULT: pass`.
+
+**AC16: pass.** `make help` lists `up` ("Start the local Supabase stack (Docker), sync .env, print health; safe to repeat"), `down` ("Stop the
+local Supabase stack; your local data is kept"), `status` ("Check the health of the local stack without starting anything"); no "stub".
+`make e2e`, `make eval`, `make demo`: exit 2 each.
+
+**AC17: pass, with the known R13 caveat.**
+```
+$ make secrets -> "32 commits scanned ... no leaks found"  exit 0
+$ uv run pre-commit run --all-files -> ruff check, ruff format --check, eslint, prettier --check, gitleaks (staged): Passed  exit 0
+$ git grep -n -E 'sb_secret_|sb_publishable_|eyJ[A-Za-z0-9_-]{20,}' -- . ':!pnpm-lock.yaml'
+  docs/references/supabase-local.md:15  (the prefix as text)
+  tasks/T002-local-stack.md:300, 484, 507, 875, 939  (the pattern or prefix quoted in the brief, build log and reviews)
+$ git log main..HEAD -p | grep -E -c 'sb_(secret|publishable)_[A-Za-z0-9]{8,}|eyJ[A-Za-z0-9_-]{20,}'  -> 0
+```
+No key value is committed. The "prints nothing" wording cannot be met (R13, accepted). `git diff --stat main...HEAD` (19 files) lists files outside
+"Files likely touched": `CLAUDE.md`, `HANDOFF.md`, `.claude/skills/verify/SKILL.md` (orchestrator fixes f14a7d6, c939324 and 5f36bb9, which the brief
+told the builder to leave to the orchestrator), `docs/product/product_plan.md` (R4, `config.toml` to `config.jsonc`), `tasks/BOARD.md` (brief
+commit), and `.gitignore` (the `supabase/snippets/` rule, S3; allowed "only if"). All explained in the log.
+
+### Round 3 changes (not yet re-reviewed), checked independently
+- **Lock, killed holder: pass.** `sh scripts/stack.sh up` was SIGKILLed right after it wrote its pid: the lock dir stayed (`drwx------`, pid file
+  of a dead process, `kill -0` says "no such process"). The next real `make up` cleared it and ran: `STACK: up`, 1.6 s, `~/.cache/aibos` empty after.
+- **Lock, EPERM: pass.** Lock holding pid 1 (live, not ours): `stack.sh up` printed `Another make up or make down for this project is running (lock
+  /Users/giladmeidan/.cache/aibos/stack-ai_recepcionist.lock); waiting for it to finish.` and, when terminated, left the lock in place
+  (pid file still `1`). I removed my fake lock by hand afterwards.
+- **Lock, no busy loop: pass.** After 6 s waiting, the waiter had used `0:00.04` CPU time and was in state `SN` (sleeping).
+- **Lock, two concurrent `make up` (stack down, B started 3 s after A): pass.** A: full start, `STACK: up`, exit 0. B: one waiting line naming
+  the lock path, then `Stack is already running; not restarting it.`, `STACK: up`, exit 0. 8 containers; `~/.cache/aibos` empty afterwards.
+  Lock folder `~/.cache/aibos` mode 700, lock dir mode 700.
+- **`WARN exposed`, synthetic strings, real `exposed_ports_filter` extracted from the script: pass.** `0.0.0.0` + `[::]` gives 54321; `[::]` alone 54321;
+  `:::54321` 54321; loopback pair gives none; `127.0.0.1:54321` + `[::]:54322` gives 54322; `10.100.102.3:54321` 54321; `[2001:db8::5]:54321` 54321;
+  range `0.0.0.0:54321-54322` gives `54321-54322`; `8000/tcp` none; other-project container none. End to end, with a `docker` shim that
+  reports `10.100.102.3:54321` and `[::]:54322`: `WARN  exposed ports 54321 54322 ... see README: Local network exposure`, `STACK: up`, exit 0.
+- **Real stack does not warn: pass.** `docker ps` shows `127.0.0.1:5432x->` and `[::1]:5432x->` for kong, db, studio and mailpit; `make status` has
+  no `WARN` line (also after the restarts in AC 10, 11, 12, 13).
+- **R16, nc missing: pass.** PATH of symlinks to everything in `/usr/bin` and `/bin` except `nc` (plus docker, node, pnpm): `postgres ... PostgreSQL 17.12
+  (query inside the container)` and `note  postgres host port 54322 was not checked (nc not found)`; no "host port answers"; `STACK: up`, exit 0.
+- **R17, stopped-container hint: pass** (AC 11 above): `A container has stopped. Run: make up (it restarts the stack; your data is kept)`.
+- **LAN exposure, Docker Desktop "Localhost by default": pass.** `ipconfig getifaddr en0` = 10.100.102.3. `nc -z`: 54321, 54322, 54323, 54324 refused from
+  the LAN address, open from 127.0.0.1 (all four, both checked after the fresh restarts). `curl` to `http://10.100.102.3:54321/` and `:54323/`: HTTP 000.
+
+### Two things the brief did not list
+1. **Unwritable `.env` target (a user's read-only file or folder).** `ENV_FILE` a mode-444 file in a writable folder: the writer replaced it
+   (rename over a read-only file works; I did not check the resulting mode), and printed `updated: ...`, `STACK: up`. A read-only folder: mktemp's own
+   error (`mktemp: mkstemp failed on .../.env.sync.XXXX: Permission denied`) is printed, then `STACK: fail - could not write next to <path>.`, exit 2,
+   the original file is untouched, no temp file left. Acceptable. The raw `mktemp:` line is noise but harmless.
+2. **Running from the wrong folder and a bad argument.** `sh scripts/stack.sh bogus`: `usage: sh scripts/stack.sh up|down|status`, exit 2. From `/tmp`:
+   `sh <repo>/scripts/stack.sh status` gives `STACK: fail - could not read project_id from supabase/config.jsonc (run from the repo root)`, exit 1. Clear.
+   (A third attempt, `make -f ../Makefile status` from `apps/`, was my own misuse: the Makefile uses repo-relative paths, so it fails with
+   `scripts/stack.sh: No such file`. `make` from a subfolder finds no Makefile at all; not a regression, noting it only.)
+
+One slip of mine: in extra 1 I printed a scratch file that contained local default keys to my own terminal output. They are the local CLI defaults,
+not the root `.env`, and they are not reproduced here, but the evidence rule "never print a full key" was broken in my console log.
+
+### Final state
+```
+$ make status      (exit 0)
+  ok postgres, api, auth, storage, studio, mailpit, off   ->   STACK: up
+$ make verify      (exit 0)
+  ... secrets: 32 commits scanned; SKIP integration (T003), tenant isolation (T009), contract check (T012), LLM replay (T104)
+RESULT: pass
+```
+Root `.env`: non-Supabase shasum `ce769b6d1a48d24de2fd1b83740163e94d300afb`, mode 644, unchanged. `git status --porcelain` showed a clean tree before this
+section was written; `~/.cache/aibos` empty; 8 project containers up.
+
+Definition-of-done lines not met (this run covers "Every task" only):
+- [ ] **No open blocker or major review finding. Minor findings are fixed or turned into board rows.** Not yet met: review R9 (the verify skill) is fixed in
+  5f36bb9, but the Review table still shows R9, R14, R15, R16, R17, R18 and S7 to S9 as `open`, and no reviewer re-check of round 3 is recorded. R14
+  (stale evidence) and R18 (owner's telemetry decision, `DO_NOT_TRACK=1`) were minor and are marked "fixed" only in the build log; the owner's answer is
+  still not recorded in "Owner approval" or the Outcome. The reviewer must close them.
+- [ ] **Nothing outside the brief's scope was changed.** Partly: `CLAUDE.md`, `HANDOFF.md`, `.claude/skills/verify/SKILL.md` and `docs/product/product_plan.md`
+  changed. Each is explained (orchestrator and review fixes), but the brief listed them as out of scope for the builder; the orchestrator should accept it
+  explicitly.
+- [ ] **Pull request merged with green CI; board row moved to `done`; Outcome section filled.** Not done yet (no pull request, Outcome empty); a merge-time step.
+- All other "Every task" lines are met: ACs shown working (AC 2 by build evidence, see above); `make verify` passes; no new behaviour needs unit tests beyond the ACs
+  (the brief's test plan says the ACs are the tests); no secrets or commented-out code added; docs updated (README, testing.md, supabase-local.md, product plan,
+  CLAUDE.md, HANDOFF).
 
 ---
 
