@@ -2,7 +2,9 @@
 name: verify
 description: Run the project's single quality gate (make verify) and report the result as evidence. Use before claiming any task is finished, and whenever asked to check that things pass.
 ---
-1. Make sure the local stack is up: `make up` (idempotent; needs Docker running; ends `STACK: up`).
+1. If Docker is running, bring the local stack up: `make up` (idempotent; ends `STACK: up`).
+   The gate itself needs the stack only from T003's integration stage; until then `make verify`
+   passes without Docker.
 2. Run `make verify` from the repo root, with Node 24 active. It runs doctor (tool versions), lint,
    type checks, unit tests and the secret scan, then integration tests, the tenant-isolation suite,
    the contract check and LLM replay tests, stopping at the first failure. Stages not built yet
