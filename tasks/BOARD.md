@@ -20,7 +20,7 @@ Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 | ID | Task | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|
 | T001 | Repo tooling: uv + pnpm workspaces, Makefile, linters, type checkers, pre-commit, `.env.example` | — | — | root, `apps/*` config | done |
-| T002 | Local stack: Supabase CLI project, `make up` with health output | — | T001 | `supabase/`, Makefile | todo |
+| T002 | Local stack: Supabase CLI project, `make up` with health output | — | T001 | `supabase/`, Makefile | building |
 | T003 | API skeleton: app factory, settings, health, error envelope, correlation IDs, logs, module convention, DB session, import-boundary check (ADR-001) | — | T002 | `apps/api` | todo |
 | T004 | Web skeleton: Next.js, Tailwind, shadcn/ui, next-intl, Hebrew RTL shell | `ui` | T001 | `apps/web`, `packages/ui` | todo |
 | T005 | CI: GitHub Actions runs `make verify` on pull requests; install gitleaks, `fetch-depth: 0`, prettier-check `.github/` (T001 review) | `owner` | T002, T003, T004 | `.github/` | todo |
