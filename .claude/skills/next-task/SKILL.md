@@ -24,11 +24,18 @@ own worktree.
 ## 3. Review
 Start `reviewer` with the task file path. Also start `security-reviewer` if tagged `security`,
 and `eval-engineer` if tagged `ai`. Run them in parallel. Set the row to `review`.
-- Blockers or majors → send them back to the same builder, then review again.
-- The same finding surviving two rounds → stop and bring it to the owner.
+There is **one review round per task**. Reviewers do not run again on the same task.
+- Blockers or majors → send them back to the same builder to fix. Then check the fix yourself:
+  read the fix diff against each blocker and major and confirm it is addressed. Record the result
+  under each finding in the Review section (`fixed in <commit>` or `not fixed`). Do not restart
+  the reviewer.
+- The builder disputes a blocker or major, cannot fix it, or the fix does not address it → stop
+  and bring it to the owner.
+- Minors → fixed in the same fix pass or turned into board rows.
 
 ## 4. Verify
-Start `verifier`. Set the row to `verifying`. A failed or unverified criterion goes back to step 2.
+Start `verifier`. Set the row to `verifying`. A failed or unverified criterion goes back to the
+builder, then to the verifier again. It does not trigger a second review round.
 
 ## 5. Ship
 Only when review is clean and every criterion has evidence:
