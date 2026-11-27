@@ -6,7 +6,7 @@ Route and exit criteria: [dev plan](../docs/plan/mvp_dev_plan.md) · Rules: [wor
 States: `todo` → `planned` → `building` → `review` → `verifying` → `done` · `blocked` (say why)
 Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
-**Current phase: 0 — Foundation** · **Next up: T002** (then T003 and T004 can run in parallel)
+**Current phase: 0 — Foundation** · **Next up: T003 and T004** (can run in parallel)
 
 ## Waiting on the owner
 
@@ -20,11 +20,11 @@ Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 | ID | Task | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|
 | T001 | Repo tooling: uv + pnpm workspaces, Makefile, linters, type checkers, pre-commit, `.env.example` | — | — | root, `apps/*` config | done |
-| T002 | Local stack: Supabase CLI project, `make up` with health output | — | T001 | `supabase/`, Makefile | building |
+| T002 | Local stack: Supabase CLI project, `make up` with health output | — | T001 | `supabase/`, Makefile | done |
 | T003 | API skeleton: app factory, settings, health, error envelope, correlation IDs, logs, module convention, DB session, import-boundary check (ADR-001) | — | T002 | `apps/api` | todo |
 | T004 | Web skeleton: Next.js, Tailwind, shadcn/ui, next-intl, Hebrew RTL shell | `ui` | T001 | `apps/web`, `packages/ui` | todo |
-| T005 | CI: GitHub Actions runs `make verify` on pull requests; install gitleaks, `fetch-depth: 0`, prettier-check `.github/` (T001 review) | `owner` | T002, T003, T004 | `.github/` | todo |
-| T006 | Spike: RLS from FastAPI — auth context per transaction, DB role, pooling; update ADR-003 | `spike` `security` `schema` | T003 | `apps/api/identity`, `supabase/`, `docs/decisions` | todo |
+| T005 | CI: GitHub Actions runs `make verify` on pull requests; install gitleaks, `fetch-depth: 0`, prettier-check `.github/` (T001 review); `make setup` + `make up` is the first Linux run of `scripts/stack.sh` (T002) | `owner` | T002, T003, T004 | `.github/` | todo |
+| T006 | Spike: RLS from FastAPI — auth context per transaction, DB role, pooling; update ADR-003; from T002: Studio/pg_meta off when unused, per-machine JWT secret and keys, PostgREST off + `auto_expose_new_tables = false`, `DATABASE_URL` as the app role | `spike` `security` `schema` | T003 | `apps/api/identity`, `supabase/`, `docs/decisions` | todo |
 | T007 | Identity: sign-up, login, JWT verification in the API, user profile | `security` `ui` | T004, T006 | `apps/api/identity`, `apps/web` | todo |
 | T008 | Business workspace: businesses, members and roles, create-business flow with time zone, RLS | `schema` `security` | T007 | `apps/api/identity`, `supabase/`, `apps/web` | todo |
 | T009 | Tenant-isolation harness with schema self-check | `security` | T008 | `tests/tenant-isolation` | todo |
@@ -60,3 +60,4 @@ Phases 2–5 are sketched in the dev plan and get their rows here when each phas
 | ID | Task | Merged |
 |---|---|---|
 | T001 | Repo tooling | 2026-11-27, pull request #2 |
+| T002 | Local stack | 2026-11-28, pull request #3 |

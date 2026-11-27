@@ -1171,6 +1171,32 @@ Definition-of-done lines not met (this run covers "Every task" only):
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
+- Merged as: pull request #3 (`task/T002-local-stack`), squash-merged into `main`. No CI yet
+  (T005); evidence is local: builder (3 rounds), reviewer and security-reviewer (3 rounds each,
+  no finding open), verifier (16/17 pass; AC 2 cited from the builder's real round-2 re-run,
+  45.8 s with no images), orchestrator `make verify` `RESULT: pass` on the final commit.
+- Owner decisions recorded here:
+  - **Telemetry stays on** (2026-11-28). The Build log and Review rows that say `DO_NOT_TRACK=1`
+    is set describe round 2-3; commit 76a187f removed it. `scripts/stack.sh` leaves the CLI's
+    default; anyone can opt out with `DO_NOT_TRACK=1` in their own shell.
+  - **Docker Desktop → Resources → Network → Port binding behavior: "Localhost by default"**,
+    applied by the owner. Verified: 54321-54324 refused from the LAN address, open on loopback.
+    `"ip": "127.0.0.1"` was also added to `~/.docker/daemon.json` with the owner's yes; it does not
+    affect the Supabase network (default bridge only) and is harmless.
+  - The orchestrator accepts the out-of-brief doc edits (`CLAUDE.md`, `HANDOFF.md`,
+    `.claude/skills/verify/SKILL.md`, `docs/product/product_plan.md`): each makes a doc true.
+- Follow-up tasks created: none new; carried into existing rows:
+  - T006: switch off Studio and pg_meta when unused, per-machine `jwt_secret` and keys, PostgREST
+    off and `auto_expose_new_tables = false`, `DATABASE_URL` to the application role (not
+    `postgres`). The default `postgres` password stays only while ports are loopback-only.
+  - T005: CI runs `make setup` + `make up` (first Linux run of `stack.sh`); Studio can be excluded.
+  - Accepted, not scheduled: S5 (coloured CLI output could defeat the S3-key filter), S10 (a
+    tracked `.env` symlink would be written through), R7/R8 (duplicate timeout helper, ports
+    hard-coded beside the config), the 15-minute lock bound is untested.
 - Docs, rules or skills changed because of what we learned:
+  - README "Local network exposure": the Supabase CLI publishes on all interfaces; the Docker
+    Desktop setting above is the fix, `daemon.json` `ip` is not.
+  - `CLAUDE.md` Commands and the `verify` skill describe the real `make up/status/down`, and the
+    gate does not need Docker until T003.
+  - Evidence must be pasted, never reconstructed: round 1's AC 2 excerpt was hand-edited and was
+    re-run for real (review R3).
