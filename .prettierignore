@@ -11,5 +11,3 @@ pnpm-lock.yaml
 uv.lock
 .venv/
 node_modules/
-# written by pnpm (adds minimumReleaseAgeExclude entries)
-pnpm-workspace.yaml
