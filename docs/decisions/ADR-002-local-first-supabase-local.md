@@ -18,7 +18,8 @@ Milestones M0 to M2 run entirely locally:
 - Postgres, Auth and Storage come from Supabase local, started with the Supabase CLI in Docker.
 - Schema changes are SQL files in `supabase/migrations`. They are the only way the schema changes.
 - Object storage is used only through `StoragePort`; the first adapter is Supabase Storage.
-- Configuration is `.env` files that are not committed; there is no secrets service.
+- Configuration is one `.env` file at the repo root that is not committed (owner decision, T001);
+  `.env.example` is its committed template. There is no secrets service.
 - Observability is structured logs plus the `llm_calls` table (ADR-008).
 - No Redis, no cloud provider account, no Terraform, no hosted observability or analytics.
 

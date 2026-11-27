@@ -71,10 +71,14 @@ docs/               product, plan, architecture, decisions, process, references,
 
 ## Commands
 
-`make up` · `make down` · `make verify` (the gate for every task) · `make e2e` · `make eval`
-(real model, costs money, needs `EVAL_BUDGET_USD`) · `make demo`.
-These are created in task T001; until it is merged, say that they do not exist rather than
-reporting a pass.
+`make setup` (first time, safe to repeat) · `make verify` (the gate for every task) · `make doctor`
+· `make lint` · `make typecheck` · `make test` · `make secrets` · `make format` · `make` lists them all.
+Needs Node 24 (`nvm use`); commits run the pre-commit hook, so commit from a shell with Node 24.
+Not built yet — they say which task delivers them, never report a pass: `make up` / `make down`
+(stubs, exit 0, T002) · `make e2e` (T013) · `make eval` (real model, costs money, needs
+`EVAL_BUDGET_USD`; T108) · `make demo` (phase-demo) — these three exit 2.
+`make verify` prints `SKIP` for stages not built yet (integration T003, tenant isolation T009,
+contract T012, LLM replay T104); a `SKIP` is not a pass for that stage.
 
 ## Working here
 
