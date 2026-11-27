@@ -424,9 +424,278 @@ owner's global install is untouched. · Given on: —
 ## Build log — written by `builder`
 
 ### What was built
+Branch `task/T002-local-stack`, four commits on top of the brief (not pushed).
+
+- **`package.json`, `pnpm-lock.yaml`:** `supabase` 3.4.0, exact, root devDependency. It passed pnpm's
+  release-age cooldown ("Lockfile passes supply-chain policies"), so no pin-back to 3.3.0 and no
+  `minimumReleaseAgeExclude`. `pnpm exec supabase --version` prints `3.4.0`.
+- **`supabase/config.jsonc`, `supabase/.gitignore`, `supabase/seed.sql`:** from `supabase init` on 3.4.0.
+  Only edits: `realtime`, `edge_runtime` and `analytics` set to `"enabled": false`, each with a
+  one-line reason. Everything else is the generated default. `supabase/seed.sql` is one comment
+  line (the CLI warned `no files matched pattern: supabase/seed.sql` without it).
+- **`scripts/stack.sh`** (`up|down|status`, POSIX sh). **`Makefile`:** real `up`, `down`, new `status`.
+- **`scripts/doctor.sh`:** two non-failing lines, `docker` (`ok` or `WARN`) and `supabase` (`ok` or `note`).
+- **`.env.example`:** comments only. **`README.md`**, **`docs/process/testing.md`**,
+  **`docs/references/supabase-local.md`:** updated (see below).
+
+What 3.4.0 does, confirmed against the installed binary:
+
+- **Config file name: `supabase/config.jsonc`**, not `config.toml`. `init --force` rewrites
+  `config.jsonc` and removes `config.json` / `config.toml`. `project_id` came out as
+  `ai_recepcionist` by itself (the folder name), so it is explicit in the file.
+- **Output flags:** global `--agent <auto|yes|no>`, `--output-format <text|json|stream-json>`,
+  and `-o/--output <env|pretty|json|toml|yaml|table|csv>`. Under this agent shell a bare
+  `supabase status` prints `{"linked_project":null,"_tag":"Error",...}`; `--agent no` prints text.
+  `stack.sh` passes `--agent no` on every call (AC 14).
+- **`status -o env` names:** `API_URL`, `DB_URL`, `PUBLISHABLE_KEY`, `SECRET_KEY` (what we use),
+  also `ANON_KEY`, `SERVICE_ROLE_KEY`, `JWT_SECRET`, `REST_URL`, `GRAPHQL_URL`, `MAILPIT_URL`,
+  `MCP_URL`, `STUDIO_URL`, `STORAGE_S3_URL`, `S3_PROTOCOL_*`. No `--override-name` needed.
+  The first line is `Stopped services: [...]`, so the script parses by key name, never by position.
+  **While one service (auth) is stopped, the key lines are missing from `status -o env`.**
+- **Telemetry:** `supabase telemetry status` prints `Telemetry is enabled.` Left unchanged.
+- **Postgres:** 17.12 (`supabase/postgres:17.12.0.002`), `major_version` 17 in the template.
+- **Signing:** `ANON_KEY` / `SERVICE_ROLE_KEY` are HS256 with the shared `JWT_SECRET`; user access
+  tokens from local Auth are **ES256** with a `kid` (JWT header decoded, nothing else printed),
+  and `http://127.0.0.1:54321/auth/v1/.well-known/jwks.json` answers 200 with one ES256 key.
+- **Containers (8):** `supabase_{db,kong,auth,rest,storage,pg_meta,studio,inbucket}_ai_recepcionist`.
+  `inbucket` is Mailpit. imgproxy does not start.
+- **Root `.env` and the CLI:** every CLI command worked with the populated root `.env`; keys stayed
+  identical across restarts. No collision with the `SUPABASE_*` names.
+
+`stack.sh` behaviour (and the endpoints chosen for the health report):
+
+- `up`: Docker CLI present, `docker info` answers within 8 s, pinned CLI installed, then (if not
+  healthy) ports 54321 to 54324 free via `lsof`, then `supabase start` (never `--ignore-health-check`),
+  then the health report, then the `.env` sync (only when everything is healthy), then `STACK: up`.
+- Health checks: postgres = `docker exec supabase_db_ai_recepcionist psql -tAc 'show server_version'`;
+  api = `GET /rest/v1/` with the publishable key in the `apikey` header (200); auth = `GET /auth/v1/health`
+  with the publishable key (200); storage = `GET /storage/v1/bucket` with the secret key (200);
+  studio = `GET http://127.0.0.1:54323/` (200/30x); mailpit = `GET http://127.0.0.1:54324/api/v1/info` (200).
+  Each service line first checks its container(s) are running (`docker ps`), so a stopped container
+  is named. One more line fails if a container of a service that config switches off is running.
+- Keys go to curl through `-K -` on stdin, never on the command line.
+- `.env` writer: an awk filter into a same-directory temp file (mode copied from the original,
+  created `umask 077`), `cmp` against the original, `mv` only when different; nothing is written
+  when the content is the same. Replaces the first occurrence of each of the four keys, drops later
+  duplicates, appends missing ones. Never prints values, makes no backup. `ENV_FILE` overrides the path.
+- `down`: `supabase stop` (no `--all`, no `--no-backup`); checks no project container is left.
+- Output of `supabase start`/`stop` is filtered: Docker layer lines and the final summary box are
+  dropped (the box lists the S3 access key and secret, which the key-masking regex does not match),
+  and `sb_publishable_*`, `sb_secret_*` and JWTs are masked.
+
 ### Decisions and deviations from the brief
+
+1. **`config.jsonc`, not `config.toml`.** The brief expected either; 3.4.0 writes jsonc. The config
+   edits are the same three switches. `supabase/` is already in `.prettierignore`.
+2. **`make up` restarts a half-running stack.** The brief did not say how AC 11's "make up brings
+   auth back" works. Finding: `supabase start` with one container stopped prints
+   `supabase start is already running.`, restarts nothing and exits 0. So when containers exist but
+   the health report fails, `up` runs `supabase stop` (data kept) and then `start`. Added line
+   to the output: `The stack is only partly running; restarting it (your data is kept).`
+3. **Health report does not depend on `status -o env` having keys.** Because of the finding above
+   (keys missing while a service is down), keys fall back to the ones already in `.env` so the
+   running services can still be tested. If neither source has a key, that line is a `FAIL`
+   ("no publishable key to test with"), not a pass.
+4. **AC 2 was run with `ENV_FILE=<scratch>`**, not the real `.env`, because the hard constraint was
+   to prove the writer on a scratch file before the first real run. The start and the images are
+   the same either way. The first real-`.env` run was a later, already-running `make up` (AC 5).
+5. **The first-run sentence is printed on every start**, not only the first (the brief: "Before it
+   starts, print one line"). Not worth an image-presence probe.
+6. **`scripts/stack.sh` is about 400 lines, not about 180.** The partly-running recovery, per-service
+   container checks, key masking, the process-timeout helper and the portable file-mode helper are
+   what grew. It is one file with no dependencies.
+7. **AC 17 grep literally cannot print nothing.** `git grep 'sb_secret_|sb_publishable_|...'` finds
+   `docs/references/supabase-local.md:15` (the prefix as text, from the pre-existing doc), and
+   `tasks/T002-local-stack.md:300` (the command itself). I removed the one extra match I had added.
+   No key value is committed (`make secrets` and pre-commit pass).
+8. `supabase/seed.sql` was added, as the brief allows when the CLI warns.
+
+### AC results
+Node 24.22.3, `/usr/bin/make` 3.81, pnpm 12.23.0, CLI 3.4.0, Docker engine 29.8.0. Keys are masked or
+not shown; I only ever printed status codes, key names and `match`/`differ`.
+
+1. **CLI pinned and project created: done.**
+   ```
+   $ pnpm exec supabase --version
+   3.4.0
+   $ grep '"supabase"' package.json
+       "supabase": "3.4.0",
+   $ git ls-files supabase
+   supabase/.gitignore
+   supabase/config.jsonc
+   supabase/seed.sql
+   $ grep '"project_id"' supabase/config.jsonc | head -1
+     "project_id": "ai_recepcionist",
+   ```
+   (Nothing under `supabase/migrations/`.)
+2. **First start: done.** No Supabase images existed. `time ENV_FILE=<scratch> make up`: exit 0,
+   **57.1 s total** (about 5.3 GB of images, fast network). Output (layer lines filtered, as the script
+   now does):
+   ```
+   Supabase local stack (project ai_recepcionist)
+   Starting the stack. The first run downloads the Docker images (a few GB) and can take several minutes.
+   ...(pulls)... Starting database... Initialising schema... Seeding globals from roles.sql... Starting containers...
+   Waiting for health checks...
+     ok    postgres  127.0.0.1:54322                                PostgreSQL 17.12
+     ok    api       http://127.0.0.1:54321/rest/v1/                gateway and data API answer with the publishable key (HTTP 200)
+     ok    auth      http://127.0.0.1:54321/auth/v1/health          GoTrue health (HTTP 200)
+     ok    storage   http://127.0.0.1:54321/storage/v1/bucket       bucket list with the secret key (HTTP 200)
+     ok    studio    http://127.0.0.1:54323/                        Studio (HTTP 307)
+     ok    mailpit   http://127.0.0.1:54324/api/v1/info             mail catcher (HTTP 200)
+     ok    off       supabase/config.jsonc                          realtime, edge runtime, analytics, pooler not running
+     ok    env       .env                                           up to date
+   STACK: up
+   ```
+   Images (`docker images`): postgres 1.61 GB, storage-api 1.45 GB, studio 1.27 GB, postgres-meta 587 MB,
+   kong 212 MB, gotrue 89.8 MB, mailpit 49.2 MB, postgrest 41 MB: **about 5.3 GB**. (The raw first-run
+   output printed the S3 key pair in the summary box; the script now drops that box.)
+3. **Only the chosen services: done.** Containers: `supabase_auth_`, `_db_`, `_inbucket_` (Mailpit),
+   `_kong_`, `_pg_meta_`, `_rest_`, `_storage_`, `_studio_` + `ai_recepcionist`. A grep for
+   realtime/edge/analytics/logflare/vector/pooler/supavisor/imgproxy matched 0. `docker stats --no-stream`:
+   studio 363 MiB, storage 188, db 172, pg_meta 143, kong 101, auth 17, inbucket 12, rest 10: **about 1.0 GiB**.
+4. **Idempotent up: done.** `StartedAt` of `supabase_db_ai_recepcionist` unchanged
+   (`2026-11-27T22:07:25.494036471Z` before and after the first repeat); repeats take 2.9 s to 3 s,
+   exit 0, `STACK: up`.
+5. **`.env` sync: done.** Scratch: 4 lines of comments/`ANTHROPIC_API_KEY=sk-test-not-real`/stale
+   `SUPABASE_URL=http://example.invalid`/no `DATABASE_URL`, no trailing newline, mode 640.
+   ```
+   before  grep -v -E '^(SUPABASE_URL|...)=' scratch | shasum   6ad2962905460f18e0125c0f755d96733e503ba3
+   after                                                         6ad2962905460f18e0125c0f755d96733e503ba3
+   mode 640 before and after; 4 keys count=1 each, all `match` against `status -o env`
+   second run: whole-file shasum a11385da... before and after (unchanged), "env ... up to date"
+   ```
+   Real root `.env` (before the run it had one line, the Anthropic key, which I never read; mode 644):
+   ```
+   non-Supabase lines shasum before make up   ce769b6d1a48d24de2fd1b83740163e94d300afb
+   non-Supabase lines shasum after            ce769b6d1a48d24de2fd1b83740163e94d300afb  (and again at the very end)
+   mode 644 before and after; key names now the Anthropic key, SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY,
+   SUPABASE_SECRET_KEY, DATABASE_URL, each once, all `match`
+   second make up: whole-file shasum 0cceff1f... before and after
+   git status --porcelain: no .env entry; no .env.sync.* leftover file
+   ```
+   I never printed any value from the real file.
+6. **`.env` created when missing: done** (in the clean clone of AC 13): `created from .env.example;
+   updated: SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY, DATABASE_URL` (`SUPABASE_URL` already equal
+   in the example). Mode 600. The non-Supabase lines equal `.env.example` (diff empty, 28 lines each),
+   four keys `match`, `git check-ignore .env` prints `.env`.
+7. **Docker not reachable: done.**
+   ```
+   $ DOCKER_HOST=unix:///nonexistent/docker.sock make up          (0 s, make exit 2)
+   STACK: fail - Docker is not running or not reachable.
+     Start Docker Desktop, wait until it says it is running, then run: make up
+   $ DOCKER_HOST=... make down                                   (make exit 2)
+   STACK: fail - could not reach Docker, so I cannot tell whether the stack is running.
+     Start Docker Desktop, wait until it says it is running, then run: make down
+   $ DOCKER_HOST=... make doctor                                 (exit 0)
+     WARN  docker      29.8.0, but the daemon is not reachable; start Docker Desktop before make up
+     ok    supabase    3.4.0 (pinned in package.json)
+   ```
+   `make status` with a bogus host says the same as `up`. Owner's Docker Desktop was not stopped, so the
+   optional step was not done.
+8. **Port clash: done.** Holder: python on 127.0.0.1:54322, stack down:
+   ```
+   STACK: fail - port 54322 (postgres) is already in use by Python (pid 96629).
+     Free it (for example: kill 96629, or stop that program), then run: make up. Ports used: 54321-54324.
+   ```
+   Make exit 2 after 2.2 s; 0 project containers (`docker ps -a`). After killing the holder, `make up` exit 0, `STACK: up`.
+9. **Docker CLI missing: done.** `env PATH="<node dir>:/usr/bin:/bin" make up`:
+   `STACK: fail - docker was not found on PATH.` / `Install Docker Desktop (...), start it, then run: make up`; make exit 2.
+10. **Interrupted start: recovers.** SIGINT sent to the process group of `make up` at several points
+    (images were already present, so a start takes only 8 to 12 s, not 10 s plus):
+    at 3 s, 4.5 s and 6 s: `STACK: fail - interrupted. Run make up again...`, make exit 130, **no project
+    container left** (the CLI cleans up what it started); the next `make up` started normally.
+    Right after `Waiting for health checks...`: all 8 containers were left running and healthy; the next
+    `make up` exited 0 with `Stack is already running; not restarting it.` and `STACK: up`.
+    I could not produce a state that needs `make down` first.
+11. **Dead service detected: done.**
+    ```
+    $ docker stop supabase_auth_ai_recepcionist; make status         (make exit 2)
+      ok    postgres ...  ok  api ...
+      FAIL  auth      http://127.0.0.1:54321/auth/v1/health          container supabase_auth_ai_recepcionist is not running
+      ok    storage ... ok studio ... ok mailpit ...
+    STACK: unhealthy - auth
+    $ make up
+    The stack is only partly running; restarting it (your data is kept).
+    ...  STACK: up      (11.9 s, exit 0, env "up to date")
+    $ make down; make status                                          (make exit 2)
+    STACK: down - run make up
+    ```
+    After `make status` with everything down: 0 project containers (`docker ps -a`). (The first version
+    of the health report printed only `FAIL status` here because `status -o env` hides the keys; fixed,
+    decision 3.)
+12. **Auth, Storage, Mailpit and persistence: done.**
+    ```
+    signup HTTP 200            user id present: true, access_token present: true, jwt header alg ES256 + kid
+    storage bucket list HTTP 200   (JSON array)
+    recover HTTP 200           mailpit messages total=1; to probe: ["Reset your password"]
+    make down  -> "Stack stopped. Your data is kept..." exit 0, 0 project containers (docker ps -a)
+    make down again -> "Stack is already stopped." exit 0
+    make up   -> STACK: up ; password sign-in HTTP 200, access_token present: true
+    shasum of status -o env PUBLISHABLE_KEY, SECRET_KEY, ANON_KEY, SERVICE_ROLE_KEY, JWT_SECRET lines:
+      55bcebd03a1665f90f36b87b13c8721963ed68e9 before and after the restart
+    ```
+    I deleted the probe user (admin API, HTTP 200) and the Mailpit message afterwards.
+13. **Clean clone: done.** `make down` in the main checkout, then
+    `git clone -b task/T002-local-stack <local repo> t002-clone` in the scratchpad.
+    Before setup: `STACK: fail - the pinned Supabase CLI is not installed. / Run: make setup` (make exit 2).
+    Then `make setup` exit 0, `make up` exit 0 (`STACK: up`, `.env` created), `make verify` exit 0 `RESULT: pass`
+    (with the stack up). `make down` in the clone exit 0; clone deleted. (The clone was at commit 703e899; the later
+    commits only changed docs.)
+14. **Agents and people see the same output: done.** `make status` and `make up` (agent shell, `AI_AGENT` and
+    `CLAUDECODE` set) vs `env -u AI_AGENT -u CLAUDECODE -u CLAUDE_CODE_ENTRYPOINT make ...`: `diff` empty for both;
+    `grep -c '_tag'` is 0. For reference, a bare `supabase status` with the stack down prints
+    `{"linked_project":null,"_tag":"Error",...}` here, and `--agent no` prints plain text.
+15. **`make verify` independent of the stack: done.** Stack down: `RESULT: pass`; doctor shows
+    `ok docker 29.8.0 (daemon answers)` and `ok supabase 3.4.0 (pinned in package.json)`; the four SKIP
+    lines unchanged (T003, T009, T012, T104). `scripts/verify.sh` untouched.
+16. **Help and stubs: done.** `make help` lists `up`, `down`, `status` with no "stub"; `make e2e`,
+    `make eval`, `make demo` each exit 2.
+17. **No secrets, no churn: done, with the AC 17 caveat above.** `make secrets` exit 0 ("23 commits scanned, no
+    leaks found"), `uv run pre-commit run --all-files` exit 0. `git diff --stat main...HEAD` lists only the brief's
+    files plus `tasks/BOARD.md` and the brief file, which were in the brief commit.
+
+Other findings worth knowing:
+
+- **All the stack's ports are published on all interfaces** (`0.0.0.0:54321`, `*:54322`), and the CLI says
+  so: "Studio, pgMeta (/pg/*), and analytics have no authentication". On a shared network, anyone could reach
+  Studio and Postgres (with the default `postgres` password). Not changed here (it is Docker/CLI behaviour, and
+  not in scope). Worth a look in T006 or a security task.
+- `supabase start` and `status` print the S3 access key and secret in plain text in the summary box; the script
+  hides that box.
+- `make: *** [up] Error 1` lines appear under `STACK: fail` output (GNU make noise; the exit code is 2).
+- Local state left behind: the Docker volumes `supabase_db_ai_recepcionist` and `supabase_storage_ai_recepcionist`.
+- The `.env` writer adds a trailing newline if the file had none (not applicable to the real file's other lines,
+  the shasum of which is unchanged).
+
 ### `make verify` output
+Run with the stack down, after the last code change (docs only after that), Node 24, `/usr/bin/make`:
+```
+== doctor ==  ... ok docker 29.8.0 (daemon answers) / ok supabase 3.4.0 (pinned in package.json) / doctor: all required tools present
+== lint ==    ruff check: All checks passed!; ruff format --check: 4 files already formatted; eslint, prettier: All matched files use Prettier code style!
+== typecheck == mypy: Success: no issues found in 4 source files; tsc --noEmit
+== test ==     pytest: 3 passed; vitest: 1 file, 1 test passed
+== secrets ==  gitleaks: 23 commits scanned, no leaks found
+== integration ==       SKIP integration - not implemented yet, delivered by T003
+== tenant isolation ==  SKIP tenant isolation - not implemented yet, delivered by T009
+== contract check ==    SKIP contract check - not implemented yet, delivered by T012
+== LLM replay ==        SKIP LLM replay - not implemented yet, delivered by T104
+
+RESULT: pass
+```
+
 ### Not done / open questions
+- Text elsewhere that is now untrue and not mine to edit: `CLAUDE.md` (Commands: "created in task T001..."
+  and any "`make up` is a stub" wording; add `make status`), `.claude/skills/verify/SKILL.md` ("`make up` is a
+  stub until T002"), and `HANDOFF.md` if it says so.
+- The optional "quit Docker Desktop" step of AC 7 was not run (bogus `DOCKER_HOST` only).
+- Not tested: a start that fails halfway because Docker runs out of disk or memory; a port held by a Docker
+  container of another project (lsof then names `com.docker.backend`); Linux (CI) behaviour of `stat -c`,
+  `lsof` and `sed`/`awk` (written to be portable; T005 will show).
+- Open questions for the orchestrator: (1) the all-interfaces binding and unauthenticated Studio, above;
+  (2) the T006 carry-overs in the brief still stand (PostgREST off, `auto_expose_new_tables`, application role
+  instead of the superuser `DATABASE_URL`); (3) the `supabase/.temp/cli-latest` file the CLI writes is ignored
+  by both `.gitignore` files, so nothing to do.
+- State at the end: the **stack is running** (`STACK: up`), the root `.env` has the four Supabase lines.
 
 ---
 
