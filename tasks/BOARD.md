@@ -41,7 +41,7 @@ T003 ∥ T004 split of shared files (workflow "Working in parallel"): T003 owns 
 `uv.lock`, `apps/api/`, and `scripts/verify.sh` (its integration stage). T004 owns `package.json`,
 `pnpm-lock.yaml`, `eslint.config.mjs`, `.prettierignore`, `.pre-commit-config.yaml` (adding `jsx`
 back), `apps/web/` and `packages/ui/`. Both may need `.env.example` and `README.md`: each adds only
-its own clearly separate section, and whichever merges second rebases. Neither touches `Makefile`
+its own clearly separate section, and whichever merges second merges `main` in (no rebase). Neither touches `Makefile`
 targets the other owns.
 
 ## Phase 1 — Walking skeleton

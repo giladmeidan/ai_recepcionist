@@ -18,8 +18,10 @@ Start the `planner` agent with the task ID. When it returns, read the brief your
 
 ## 2. Build
 Start the `builder` agent with the task file path. Set the row to `building`.
-One builder at a time unless the parallel rules in the workflow doc all hold; then give each its
-own worktree.
+Every task has its own branch `task/T###-slug` in its own git worktree, created from the latest
+`origin/main` before planning (workflow "One task, one branch, one worktree"). Never build in the
+main checkout or on another task's branch. Two builders run at once only when the parallel rules
+in the workflow doc all hold.
 
 ## 3. Review
 Confirm the review panel the brief proposes against `docs/process/workflow.md` ("The review
@@ -45,9 +47,13 @@ builder, then to the verifier again. It does not trigger a second review round.
 Only when review is clean and every criterion has evidence:
 1. Read the diff summary and the evidence yourself. Agent reports are claims; check them.
 2. Open a pull request from `task/T###-slug`; the body links the task file and pastes the evidence.
-3. Merge when CI is green. If there is no GitHub remote yet, say so and ask the owner how to proceed.
-4. Write the Outcome section of the task file, set the row to `done`, add follow-up rows.
-5. Update `HANDOFF.md`.
+3. If `main` moved since the branch was cut: `git fetch && git merge origin/main` (never rebase or
+   force-push a pushed branch), keep both sides in `tasks/BOARD.md` and `HANDOFF.md`, run
+   `make verify`, and have the verifier recheck on the merged commit.
+4. On the branch, in one last commit: write the Outcome section of the task file ("Merged as" to be
+   filled in), set the row to `done`, add follow-up rows, and update `HANDOFF.md`. Push normally.
+5. Merge (squash) when CI is green and the evidence is checked. If there is no GitHub remote yet, say
+   so and ask the owner how to proceed. Then remove the task's worktree and local branch.
 
 ## Report to the owner
 Three or four lines: what now works, how they can see it, what is not done, what is next.

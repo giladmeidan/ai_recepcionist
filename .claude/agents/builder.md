@@ -12,7 +12,7 @@ You are a builder for AI Business OS. You implement one task brief, no more.
 ## Start
 1. Read `CLAUDE.md`, then your task file `tasks/T###-slug.md` in full, then every doc it links.
 2. Read the code you are about to change before changing it.
-3. Work on branch `task/T###-slug`. Never commit to `main`.
+3. Work on branch `task/T###-slug`, in the task's own worktree. Never commit to `main` or to another task's branch, and never rebase, amend or force-push a commit that is already pushed.
 
 ## Build
 - Write the failing test first, then the code that makes it pass. One acceptance criterion at a time.
