@@ -241,21 +241,8 @@ Definition-of-done lines not met: "New behaviour has tests" (no automated test; 
 
 ## Outcome — written by the orchestrator
 
-**Draft by the T021 task session.** The orchestrator owns the board, the handoff, follow-up
-numbering, the CI run URL and the merge (workflow.md "One orchestrator, several task sessions").
-
-- Merged as: _(orchestrator fills in)_
-- CI `verify` run on the PR head: _(orchestrator fills in)_
-- Follow-up tasks proposed (orchestrator numbers them; not on `tasks/BOARD.md` yet):
-
-  | ID | Task | Tags | Depends on | Files | Status |
-  |---|---|---|---|---|---|
-  | T0xx | Scripted regression check for the `secrets` shallow guard (T021 QA 2, QA 3): a check that makes a `--depth 1` clone and a non-repository directory, asserts `make secrets` exits non-zero, and asserts gitleaks did not run. It replaces the one-time command evidence. Wire it into `make verify` or `make test` | — | T021 | a new script under `scripts/` (or `tests/`) plus one `make verify` stage line | todo |
-
-- Proposed board change: T021 row → `done`.
-- Proposed `HANDOFF.md` line: "T021 merged: `make secrets` now fails closed when the clone is
-  shallow (`git fetch --unshallow`, or keep `fetch-depth: 0` in CI). Outside a repository, or
-  when git fails or is older than 2.15, the scan does not run. So a dropped `fetch-depth: 0` can
-  no longer turn the gitleaks history scan into a one-commit pass (T005 QA Q2 closed)."
-- Docs, rules or skills changed because of what we learned: `docs/process/testing.md` (verify
-  stage 5 says the scan fails on a shallow clone). Nothing else.
+- Merged as: pull request #25, squash-merged by the orchestrator. Before the merge it ran `make verify` itself on cea2c9d (`RESULT: pass`) and checked a green `verify` run on the final head. The first CI run on cea2c9d (https://github.com/giladmeidan/ai_recepcionist/actions/runs/46165313254) failed at `test` on the known T022 flake: the random request ID `5c2110abce…` contained `abc`. That is unrelated to this change.
+- Review: one round (`reviewer`, `qa-reviewer`). No blockers or majors. QA 1 was fixed in fd428ae (one message per cause). QA 2's evidence part was fixed in 02af2ae, and its scripted check became T032.
+- Follow-up tasks created: T032, a scripted regression check for the `secrets` guard (QA 2, QA 3).
+- Not met in the definition of done: "New behaviour has tests". The brief excluded test files; the failure path is proven by the verifier's commands, and T032 automates it.
+- Docs changed: `docs/process/testing.md` (stage 5 fails on a shallow clone).

@@ -22,9 +22,10 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
-Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018.
+Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T021.
 
-In flight: nothing. T007 (identity API) merged on 2026-11-28 as pull request #23.
+In flight (task sessions, each in its own worktree): T028 (identity web, brief with the owner), T019
+and T020 (briefs, owner approves), T022 and T030 (building). T021 merged as pull request #25.
 
 Last updated: 2026-11-28.
 
@@ -102,6 +103,10 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   requires the `verify` check from GitHub Actions on an up-to-date branch, and applies to admins.
   The rule is in workflow.md "Git rules". T005 AC 14, the dispatch run on `main` at 52313e4, is
   green: https://github.com/giladmeidan/ai_recepcionist/actions/runs/46140545484.
+- [x] T021 shallow-clone secret-scan guard, pull request #25. `make secrets` now fails closed on a
+  shallow clone (fix: `git fetch --unshallow`, or keep `fetch-depth: 0` in CI). It also fails when
+  it cannot confirm a full history (not a repository, git failed, or git older than 2.15), so the
+  gitleaks scan can no longer pass on one commit. A scripted check of the guard is T032.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
