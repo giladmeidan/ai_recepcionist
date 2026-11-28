@@ -73,6 +73,8 @@ docs/               product, plan, architecture, decisions, process, references,
 
 `make setup` (first time, safe to repeat) · `make verify` (the gate for every task) · `make doctor`
 · `make lint` · `make typecheck` · `make test` · `make secrets` · `make format` · `make` lists them all.
+`make contracts` regenerates `packages/api-contracts` (OpenAPI + TS types; no stack or `.env` needed);
+`make contract-check` fails if the committed files are stale (a stage of `make verify`).
 Local Supabase stack (needs Docker running): `make up` (start, idempotent, prints health and
 writes the four local Supabase values into the root `.env`) · `make status` (health only, starts
 nothing) · `make down` (stop, data kept).
@@ -80,7 +82,7 @@ Needs Node 24 (`nvm use`); commits run the pre-commit hook, so commit from a she
 Not built yet — they say which task delivers them, exit 2, never report a pass: `make e2e` (T013)
 · `make eval` (real model, costs money, needs `EVAL_BUDGET_USD`; T108) · `make demo` (phase-demo).
 `make verify` prints `SKIP` for stages not built yet (integration T014, tenant isolation T009,
-contract T012, LLM replay T104); a `SKIP` is not a pass for that stage.
+LLM replay T104); a `SKIP` is not a pass for that stage.
 
 ## Working here
 

@@ -25,7 +25,7 @@ run_stage test
 run_stage secrets
 skip_stage "integration" T014
 skip_stage "tenant isolation" T009
-skip_stage "contract check" T012
+run_stage contract-check
 skip_stage "LLM replay" T104
 
 printf '\nRESULT: pass\n'
