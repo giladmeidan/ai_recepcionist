@@ -233,9 +233,28 @@ Verdict: changes needed. The assertions fail on the mutation (ID pass-through) a
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Per acceptance criterion: the command or steps, and the actual output. Verifier re-ran everything
+at commit cd9241a (Node 24, stack up). Scratch plugins are outside the repo (session scratchpad).
+Evidence file 08 was found abbreviated (test ids shortened by hand); replaced with the real,
+unedited FAILED lines from the verifier's run (also covers the pass-through and log-hostile mutations).
 
-Definition-of-done lines not met:
+1. **Forced `abc` ID, every raw value: PASS.**
+   `cd apps/api && uv run --locked pytest tests/test_correlation_and_logs.py -q` -> `52 passed, 1 warning in 0.47s`.
+   `PYTHONPATH=<plugins> uv run --locked pytest -p t022_force_abc tests/test_correlation_and_logs.py -q` -> `52 passed, 1 warning in 0.49s`.
+2. **Mutation and old-test failure: PASS.**
+   - Pass-through (`-p t022_pass_through ... -k hostile`): `14 failed, 38 deselected` (all 7 raws in both tests, empty case included).
+   - Raw header added to access record (`-p t022_log_hostile`): `12 failed, 2 passed` (the 2 passes are the empty header, which has no needle).
+   - Transformed leaks (`T022_LEAK=verbatim|strip|escape|trunc64`, `-p t022_leak`): each `12 failed, 2 passed` (non-empty raws fail; empty passes). Full FAILED lines: evidence 08.
+   - Old test from `git show 4af59f3:...` copied to a temp test file (deleted afterwards, never committed), run with `-p t022_force_abc -k hostile`:
+     `FAILED ...[abc\n]`, `FAILED ...[abc\r]`, `2 failed, 5 passed, 38 deselected`.
+3. **200 runs: PASS.** Shell loop of 200 separate `uv run --locked pytest tests/test_correlation_and_logs.py -k "<both hostile tests>" -q`: `runs=200 passed=200 failed=0`.
+4. **`make verify`: PASS.** `RESULT: pass`. lint clean; mypy 53 files no issues; import contracts 16 kept, 0 broken; unit 422 passed plus vitest 5 + 7 + 125 passed; secrets clean; integration `127 passed, 1 skipped`; contract-check in sync; build ok. `SKIP tenant isolation (T009)` and `SKIP LLM replay (T104)` are skips, not passes.
+5. **Diff scope: PASS.** `git diff --stat 4af59f3 HEAD` (merge-base; origin/main has moved) lists only `apps/api/tests/test_correlation_and_logs.py`, `tasks/T022-flaky-correlation-test.md` and `tasks/evidence/T022/*` (11 files).
+6. **Bare `abc` needle rejected: PASS.** Scratch copy of the test file with `abc` added as a substring needle for raws starting `abc` (deleted afterwards): `AssertionError: needle 'abc' could match a hex ID` at the up-front check; `FAILED ...[abc\n]`, `FAILED ...[abc\r]` (both tests' classes for those raws).
+
+Unlisted checks tried: (a) `git status` after each scratch copy, clean (no temp files left); (b) the old test with a forced `abc` ID, as above, shows the original flake mechanism is real and now closed.
+
+Definition-of-done lines not met: none found for a no-tag test-only task. Note for the orchestrator: `tenant isolation` and `LLM replay` stages are SKIP, not pass (not this task's scope).
 
 ---
 
