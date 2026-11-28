@@ -20,8 +20,12 @@ make contracts
 ```
 
 It needs no database, no local stack and no `.env`: it builds the app in a fixed environment of
-its own, never starts a server, and opens no socket. It rewrites only `openapi.json` and
-`src/schema.ts` in this folder. Its output depends only on the API's routes and models, not on
+its own, never starts a server, and opens no socket. It does need the toolchain: Node 24
+(`nvm use`) and the installed dependencies (`make setup`, which installs the pinned
+`openapi-typescript`). Run `make setup` first after pulling or merging `main`, because a stale
+`node_modules` makes the generator fail. It rewrites only `openapi.json` and `src/schema.ts` in
+this folder, and only when both were generated: if anything fails, it exits non-zero and leaves
+both files as they were. Its output depends only on the API's routes and models, not on
 the machine, the path or the time. A route or model change in `apps/api` is committed together
 with its regenerated output, in the same change.
 
@@ -37,7 +41,8 @@ differ, it prints a unified diff per file (or `missing: <path>`), then
 `Contract drift. Run make contracts and commit the result.`, and exits 1. If generating itself
 fails, it exits non-zero and never prints "in sync".
 
-After merging `main`, regenerate (`make contracts`) and commit only the two generated files.
+After merging `main`: `make setup` (Node 24), then `make contracts`, and commit only the two
+generated files.
 
 ## Use the types
 
