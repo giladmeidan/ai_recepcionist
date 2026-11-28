@@ -978,6 +978,16 @@ Definition-of-done lines not met:
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
+- Merged as: pull request #23, squash-merged by the orchestrator after `origin/main` (#22, docs only) was merged in, with `make verify` on the final head and a green `verify` run (URL below).
+- Split (owner approved 2026-11-28): web sign-up, sign-in, sign-out, session refresh and account page → T028 (draft criteria W1–W12 in "Proposed split"); password recovery → T029. T008 now depends on T007 and T028.
+- Review: one round. 3 majors (C1, Q1, Q2) fixed in the fix pass and checked by the orchestrator against the code; S1 and S2 folded into C1's fix; the minors are mapped to commits in the Build log "Fix pass".
+- Follow-up tasks created or extended:
+  - T030 (new): database outage on a user route → 503; serving known keys past their lifetime while Auth is down; a test for the clock-skew message (Q8).
+  - T019: the worker's queue pool runs the same bypass-role check (S3, C5).
+  - T008: never authorize on the email or phone claim (S6).
+  - T009: assert `FORCE ROW LEVEL SECURITY` and table owners (S7).
+- Not verified in the gate: `test_identity_an_hs256_token_signed_with_the_stacks_real_jwt_secret_is_refused` skips because `make up` does not write `JWT_SECRET`; the verifier ran the same attack by hand (401).
 - Docs, rules or skills changed because of what we learned:
+  - `.claude/rules/api.md`: user routes take `UserSessionDep` and `AUTH_RESPONSES`, never `SessionDep`; `UserContext` only from a verified token.
+  - `docs/plan/mvp_dev_plan.md`: ES256 only, no HS256 fallback; T007 narrowed, T028 and T029 added.
+  - `HANDOFF.md`: `supabase status` fails in a worktree (the CLI derives the project id from the folder name).
