@@ -39,10 +39,12 @@ SPEC_FILE = "openapi.json"
 TYPES_FILE = "src/schema.ts"
 GENERATED_FILES = (SPEC_FILE, TYPES_FILE)
 
-# Only a placeholder, so settings validate without a stack once DATABASE_URL is required
-# (T014). No password, and nothing listens on port 1.
+# Only placeholders, so settings validate without a stack once DATABASE_URL (T014) and
+# SUPABASE_URL (T007) are required. No password, and nothing listens on port 1; the app
+# built here is never started, so neither address is used.
 EXPORT_ENV = {
-    "DATABASE_URL": "postgresql://contract-export@127.0.0.1:1/contract_export"
+    "DATABASE_URL": "postgresql://contract-export@127.0.0.1:1/contract_export",
+    "SUPABASE_URL": "http://127.0.0.1:1",
 }
 
 # The pinned openapi-typescript of this package, run through pnpm. The input and output

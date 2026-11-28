@@ -29,6 +29,7 @@ tests pass their own `Settings`.
 | `APP_ENV` | any text | `local` |
 | `LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING`, `ERROR` | `INFO` |
 | `DATABASE_URL` | `postgresql://` or `postgresql+psycopg://` URL | none: required |
+| `SUPABASE_URL` | `http://` or `https://` origin of Supabase Auth, such as `http://127.0.0.1:54321` | none: required |
 
 `DATABASE_URL` is a secret (`SecretStr`): its password never appears in `repr`, `str`, a dumped
 settings dict, a startup error or a log line. Both URL spellings use the `psycopg` (version 3)
@@ -37,9 +38,17 @@ address (an unencoded `@` in the password would otherwise turn its tail into the
 with a message that names `DATABASE_URL` and (when it is missing) says to run `make up`; the
 message never contains the value. `Settings.engine_url` is the value as a SQLAlchemy `URL`.
 
+`SUPABASE_URL` is where the API finds Supabase Auth's public keys. It must be a bare origin: a
+scheme of `http` or `https`, no user name, no path (other than `/`), no query, no fragment; a missing
+or bad value stops the app at startup with a message that names `SUPABASE_URL` and never contains
+the value. The token issuer (`<SUPABASE_URL>/auth/v1`) and the keys URL
+(`<SUPABASE_URL>/auth/v1/.well-known/jwks.json`) are derived from it (`Settings.supabase_issuer`,
+`Settings.supabase_jwks_url`). `make up` writes it to `.env`.
+
 The one `.env` at the repo root is the only config file. Real environment variables override
-it. Keys that belong to other apps (`ANTHROPIC_API_KEY`, `SUPABASE_*`, `GOOGLE_*`) are ignored
-and never declared here: the API has no use for them yet.
+it. Keys that belong to other apps (`ANTHROPIC_API_KEY`, `GOOGLE_*`) and the other `SUPABASE_*`
+keys (the publishable and secret keys) are ignored and never declared here: the API holds no
+Supabase secret (invariant 3).
 
 ## Database session
 
@@ -82,11 +91,54 @@ that role, after you have applied the migrations (`pnpm exec supabase migration 
 falls back to the `postgres` superuser. Used on its own, `session_scope` has no privilege on a
 tenant table: it fails with "permission denied" instead of bypassing RLS.
 
+**The API refuses to run on a login that can bypass RLS (T007).** Every new physical connection
+runs one query on `pg_roles` (the SQLAlchemy `connect` event, so once per connection, not per
+transaction). The login is refused when it is a superuser, has `BYPASSRLS`, or may switch role
+(`pg_has_role(..., 'SET')`, PostgreSQL 16 and later) to a role that is or has either (Supabase's
+`authenticator` can become the privileged API role this way). At startup the lifespan opens one
+connection so a reachable bad login stops the app (`UnsafeDatabaseRole`; the message names the
+role and says "make up", never the URL or password). If the database cannot be reached at startup
+the app starts anyway, because `/health` reports a down database (T014); each later connection is
+then checked as it is made, and `/health` answers 503 `database_unavailable` for a refused one.
+Code that builds its own engine calls `guard_against_bypass_role(engine)`.
+
 **User data goes through `identity.user_session_scope(factory, UserContext(user_id=...))`.** It
 opens the same one transaction and, as its first statement, switches to `authenticated` and sets
 the caller's JWT claims, all transaction-local, so RLS evaluates as that user and nothing reaches
-the next transaction on the pooled connection. Do not commit or roll back inside it. Verifying the
-JWT and building the `UserContext` is T007's job.
+the next transaction on the pooled connection. Do not commit or roll back inside it.
+
+**A route that serves a signed-in user takes `UserSessionDep`** (`from
+aibos_api.modules.identity.service import UserSessionDep`), never `SessionDep`. It checks the
+bearer token first (`get_current_user`) and only then opens `user_session_scope` for that user,
+so a refused token costs no database connection. `UserContext` is built in one place, from a
+verified token. A unit test walks every route and fails if one other than `GET /health` lacks
+`get_user_session` or takes `get_session`. Give such a route `responses=AUTH_RESPONSES` (from
+`aibos_api.core.openapi`) so its `401` and `503` are in the spec.
+
+### Access tokens
+
+`Authorization: Bearer <access token>` from Supabase Auth, checked by the API itself
+(`modules/identity/_jwt.py`, PyJWT):
+
+- Only `ES256` is accepted; the algorithm list is ours, never the token's, so `alg: none` and HS256
+  tokens (the local anon key is one) are refused on the header.
+- The public key is the one in Supabase Auth's JWKS with the token's `kid`. The key set is cached
+  for 5 minutes; an unknown `kid` refetches it at most once per 30 seconds, and after a failed
+  fetch nothing is fetched for 5 seconds. The fetch runs in a thread, times out after 3 seconds,
+  follows no redirect, and the whole check ends within 4 seconds. Nothing is fetched at startup.
+- Checked: signature, `exp`, `iat` and `nbf` (10 seconds of leeway for clock skew between the
+  Docker VM and the host), `aud` is exactly `authenticated`, `iss` is exactly
+  `<SUPABASE_URL>/auth/v1`, `exp`, `iat`, `sub`, `aud`, `iss` are present, `role` is
+  `authenticated`, `is_anonymous` is not true, `sub` is a UUID. A token over 16 KiB is refused first.
+- The database context carries only `aud`, `exp`, `iat`, `iss`, `role`, `email`, `phone`,
+  `session_id`, `aal`, `amr`, `is_anonymous` and `app_metadata`. `user_metadata` is editable by the
+  user, so it never reaches `auth.jwt()`.
+- Every refusal is the same `401` `unauthenticated` with `WWW-Authenticate: Bearer`; the response
+  never says which check failed. The log gets one line with the exception class name only, never
+  the token or the email. If the keys cannot be fetched the answer is `503` `auth_unavailable`,
+  not 401, so a web app does not sign a user out because Auth is down.
+- A token stays valid until `exp` (at most one hour locally) even after the user signs out: the API
+  does not ask Auth whether the session was revoked.
 
 ## Error envelope
 
@@ -111,7 +163,9 @@ Every error response has one shape:
 | `method_not_allowed` | 405 | Wrong HTTP method |
 | `http_error` | the original | Any other HTTP exception, or an `AppError` using this code |
 | `internal_error` | 500 | An unhandled exception |
-| `database_unavailable` | 503 | `/health` could not reach the database (fixed message, no driver text) |
+| `database_unavailable` | 503 | `/health` could not reach the database or the login was refused (fixed message, no driver text) |
+| `unauthenticated` | 401 | No valid access token (one fixed message, header `WWW-Authenticate: Bearer`) |
+| `auth_unavailable` | 503 | The keys that check access tokens could not be fetched |
 
 Module code raises `AppError(code, status_code, message)` (in `aibos_api.core.errors`) for
 expected failures.
@@ -160,15 +214,20 @@ A duplicate fails `make contracts`; rename the handler or pass `operation_id=`.
 `200 {"status": "ok", "database": "ok"}`. When the database cannot be reached it returns `503` with
 the `database_unavailable` envelope within 5 seconds (see Timeouts above). The message is fixed text: no exception text,
 host, user or password. The log line records only the exception type. It is one unversioned
-endpoint (no live/ready split). There are no other routes; Swagger, ReDoc and `/openapi.json` are
+endpoint (no live/ready split).
+
+`GET /v1/me` returns `{"id": "<uuid>", "email": "<string or null>"}` for the bearer token's user. Both
+values are read from the database inside `user_session_scope` (`auth.uid()`,
+`auth.jwt() ->> 'email'`), which shows that the database sees the caller. It answers `401`
+`unauthenticated` or `503` `auth_unavailable` (see Access tokens). There are no other routes; Swagger, ReDoc and `/openapi.json` are
 switched off; the schema is exported offline by `make contracts` into `packages/api-contracts`.
 
 ## Modules
 
 The twelve modules of ADR-001 are packages under `aibos_api.modules`: `identity`, `audit`,
 `llm`, `brain`, `proposals`, `sources`, `onboarding`, `snapshots`, `integrations`, `tools`,
-`receptionist` and `simulation`. Only `identity` has code so far (`service.py` and
-`_auth_context.py`, T006); the others hold only an `__init__.py`. The may-import table is
+`receptionist` and `simulation`. Only `identity` has code so far (`service.py`, `router.py`, `schemas.py`,
+`_jwt.py` and `_auth_context.py`; T006, T007); the others hold only an `__init__.py`. The may-import table is
 in [`docs/architecture/overview.md`](../../docs/architecture/overview.md) section 3. Files are
 added as a module needs them, by this convention:
 
@@ -208,7 +267,7 @@ the test fails until they match.
 
 `make integration` runs `tests/integration` against the local Postgres. It is the integration
 stage of `make verify`. Run `make up` first. If `DATABASE_URL` is missing or Postgres cannot be
-reached, the run fails with "run make up"; it never skips. The tests write no rows and run no DDL.
+reached, the run fails with "run make up"; it never skips. The identity tests (T007) sign up two throwaway users through local Auth (random `t007-` addresses, deleted at the end of the run; local Auth allows 30 sign-ups and sign-ins per 5 minutes per IP) and create and drop throwaway login roles through `admin_sql`; the older tests write no rows and run no DDL.
 
 ## Job queue
 
