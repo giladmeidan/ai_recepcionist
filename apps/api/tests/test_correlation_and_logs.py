@@ -344,3 +344,30 @@ def test_logs_outbound_http_calls_never_log_their_query_string(
     with httpx.Client(transport=transport) as client:
         client.get("https://maps.example/api?key=APIKEY-SENTINEL")
     assert "APIKEY-SENTINEL" not in json.dumps(logged())
+
+
+def test_logs_fields_cannot_overwrite_the_core_keys(
+    logged: Callable[[], list[dict[str, object]]],
+) -> None:
+    configure_logging("INFO")
+    forged = {
+        "level": "X",
+        "request_id": "forged",
+        "message": "forged",
+        "ts": "x",
+        "logger": "x",
+        "exception": "forged",
+        "kept": "yes",
+    }
+    with bind_request_id("real-id"):
+        logging.getLogger("aibos_api.t").warning(
+            "real message", extra={"fields": forged}
+        )
+    (line,) = logged()
+    assert line["level"] == "WARNING"
+    assert line["logger"] == "aibos_api.t"
+    assert line["message"] == "real message"
+    assert line["request_id"] == "real-id"
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT[\d:.]+(\+00:00|Z)", str(line["ts"]))
+    assert "exception" not in line  # no exception was logged
+    assert line["kept"] == "yes"  # other keys still pass through

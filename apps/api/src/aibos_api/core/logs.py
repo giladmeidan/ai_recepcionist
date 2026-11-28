@@ -8,6 +8,8 @@ from datetime import UTC, datetime
 from aibos_api.core.correlation import current_request_id
 
 _UVICORN = ("uvicorn", "uvicorn.error", "uvicorn.access")
+# `extra={"fields": {...}}` adds keys to the line but can never replace these.
+_CORE_KEYS = frozenset({"ts", "level", "logger", "message", "request_id", "exception"})
 
 
 class JsonFormatter(logging.Formatter):
@@ -25,7 +27,7 @@ class JsonFormatter(logging.Formatter):
             payload["request_id"] = request_id
         fields = getattr(record, "fields", None)
         if isinstance(fields, dict):
-            payload.update(fields)
+            payload.update({k: v for k, v in fields.items() if k not in _CORE_KEYS})
         if record.exc_info:
             payload["exception"] = self.formatException(record.exc_info)
         return json.dumps(payload, default=str, ensure_ascii=False)
