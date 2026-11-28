@@ -9,10 +9,14 @@ identifiers, not content or secrets: the queue library logs a job's arguments.
 
 The two implementations (the fake and the Procrastinate adapter) call `validate_enqueue`
 and `execute_job` and decide retries with `should_retry`, so they cannot drift apart.
+
+A handler reaches the database through `JobContext.session` and nothing else: the
+session the business scope yields, in a transaction that already carries the job's
+business (ADR-018 Decision 9; the real scope is `business.business_scope`).
 """
 
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
-from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from collections.abc import Awaitable, Callable, Iterable, Mapping
+from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, NewType, Protocol
@@ -81,17 +85,31 @@ class JobDefinition[P: BaseModel]:
 
 @dataclass(frozen=True)
 class JobContext:
-    """What a handler is told about the run. `attempt` counts from 1."""
+    """What a handler is told about the run. `attempt` counts from 1.
+
+    `session` is the one door to the database: the session the business scope yielded,
+    inside the one transaction of this attempt. The scope commits it when the handler
+    returns and rolls it back when the handler raises, so a handler must not commit,
+    roll back or close it (a commit inside would split the work from the job's business
+    marker, and the next statement would fail), and must not switch its role (the
+    scope refuses the next job on that connection). A statement whose failure the
+    handler wants to survive goes in a savepoint (`session.begin_nested()`): a database
+    error caught without one leaves the transaction aborted, and the scope then fails
+    the attempt (`business.JobTransactionAborted`) instead of committing a silent
+    rollback. A handler never builds its own engine or session (a static test over
+    `aibos_workers` checks the imports).
+    """
 
     business_id: UUID
     job_id: JobId
     attempt: int
     job_name: str
+    session: AsyncSession
 
 
 type JobHandler[P: BaseModel] = Callable[[JobContext, P], Awaitable[None]]
 
-type BusinessScope = Callable[[UUID], AbstractAsyncContextManager[None]]
+type BusinessScope = Callable[[UUID], AbstractAsyncContextManager[AsyncSession]]
 
 
 @dataclass(frozen=True)
@@ -111,18 +129,6 @@ def bindings_by_name(bindings: Iterable[Binding[Any]]) -> dict[str, Binding[Any]
             raise ValueError(f"two handlers for job {name!r}")
         table[name] = binding
     return table
-
-
-@asynccontextmanager
-async def unscoped(business_id: UUID) -> AsyncIterator[None]:
-    """PLACEHOLDER business scope: it sets nothing in the database.
-
-    ADR-003 section 6 wants a worker job to run with business-scoped claims under a
-    narrow role. That scope is delivered by T006, or by the first task whose job touches
-    a tenant table. Until then a handler must not touch tenant data, and nothing here
-    means Row-Level Security applies to a job.
-    """
-    yield
 
 
 class JobQueuePort(Protocol):
@@ -182,8 +188,10 @@ async def execute_job(
 ) -> None:
     """Run one attempt: re-validate the stored arguments, enter the scope, call.
 
-    A row that does not hold a valid `business_id` and payload never reaches the handler
-    (`JobRejected`), however it got into the queue.
+    A row that does not hold a valid `business_id` and payload never reaches the scope
+    or the handler (`JobRejected`), however it got into the queue. The handler runs with
+    the session the scope yielded; leaving the scope commits it or, on an error, rolls
+    it back.
     """
     definition = binding.definition
     business_id = _stored_business_id(definition, stored.get(BUSINESS_ID_KEY))
@@ -193,13 +201,14 @@ async def execute_job(
         raise JobRejected(
             f"job {definition.name!r}: stored payload is invalid"
         ) from None
-    context = JobContext(
-        business_id=business_id,
-        job_id=job_id,
-        attempt=attempt,
-        job_name=definition.name,
-    )
-    async with scope(business_id):
+    async with scope(business_id) as session:
+        context = JobContext(
+            business_id=business_id,
+            job_id=job_id,
+            attempt=attempt,
+            job_name=definition.name,
+            session=session,
+        )
         await binding.handler(context, payload)
 
 

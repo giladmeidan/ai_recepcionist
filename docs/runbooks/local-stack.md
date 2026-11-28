@@ -1,6 +1,6 @@
 # Runbook: the local Supabase stack
 
-Last verified: 2026-11-28 (T020, CLI 3.4.0, on a probe stack). Reference for the CLI itself:
+Last verified: 2026-11-28 (T020 and T039, CLI 3.4.0, on probe stacks). Reference for the CLI itself:
 `docs/references/supabase-local.md`.
 
 ## What runs, and what does not
@@ -14,6 +14,11 @@ Last verified: 2026-11-28 (T020, CLI 3.4.0, on a probe stack). Reference for the
 - **Closed (T020):** the HTTP paths. The JWT secret, the publishable and secret keys, the signing key and
   the `aibos_api` password are per machine, not the CLI's public defaults. Studio, the Data API and the
   S3 endpoint are off.
+- **Closed (T039):** the database cannot hand out the JWT secret to sessions opened after `make up` has
+  hardened it. `app.settings.jwt_secret` is removed and `supabase_admin`'s default grants in `public` to
+  `anon`, `authenticated` and `service_role` are revoked, so SQL as `aibos_api` in a new session does not
+  read a signing key. The `db` line of `make status` checks both. Sessions opened earlier keep the old value
+  (see "The `db` line").
 - **Not closed: local-process access, and a LAN host when Docker binds all interfaces.** The `postgres`
   password is **not** per machine. `postgres`, `supabase_admin` (a superuser) and the service roles
   (`supabase_auth_admin`, `supabase_storage_admin`, `authenticator`) all accept the password `postgres`
@@ -21,6 +26,57 @@ Last verified: 2026-11-28 (T020, CLI 3.4.0, on a probe stack). Reference for the
   can become superuser and read the per-machine JWT secret from the database container's environment
   (`/proc/1/environ`). Docker's ports must stay bound to localhost (README, "Local network exposure");
   `make status` prints `WARN exposed` otherwise. Treat anything that runs as you on this computer as trusted.
+
+## The `db` line (T039)
+
+`make status` prints `ok db` when the database holds no `app.settings.jwt_secret` setting (the CLI writes the
+per-machine JWT secret there when it creates a volume) and `supabase_admin`'s default privileges in `public`
+grant nothing to `anon`, `authenticated` or `service_role`. It reads counts and never prints a value.
+`FAIL db` names which part is still there.
+
+- **Fix: `make up`. No restart.** When `db` is the only failing line, `make up` does not restart anything: it
+  opens one `supabase_admin` session over the db container's socket, runs four fixed statements, prints
+  `note  hardened the database: ...` and checks again. On any other failing line it changes nothing and
+  ends unhealthy: on a first start, if another service is still starting, hardening waits for the next
+  `make up` (CI and a new machine usually harden in the first run).
+- **Open sessions keep the old value until they reconnect.** The setting is a database default for new
+  sessions, so a pooled API or worker connection opened before `make up` still reads it. On a volume
+  created after T020 (a new machine, CI) that value is this machine's own JWT secret, a signing key:
+  restart the API and the worker after the first `make up` that prints the hardening note. On an older
+  volume (the shared stack) the value is the CLI's old public default and nothing trusts it.
+- **`make up` ends `STACK: fail - could not harden ...`:** the `supabase_admin` session failed. Its first
+  lines are printed above the message (no value in them). Check that the db container runs
+  (`docker ps`) and that `psql -U supabase_admin -d postgres` works inside it (the same `docker exec -i`
+  as below), then run `make up` again.
+- **`make up` printed the hardening note and `FAIL db` stays** (`make up cannot remove it`): a copy of the
+  setting is outside database `postgres`, or set for one role, or the default grants are not the ones in
+  `public`. List them by name, never by value:
+
+  ```sh
+  docker exec -i supabase_db_<project_id> psql -U supabase_admin -d postgres -X <<'SQL'
+  select coalesce(d.datname, '<all databases>') as database, coalesce(r.rolname, '<all roles>') as role,
+         split_part(c, '=', 1) as setting
+  from pg_db_role_setting s
+  left join pg_database d on d.oid = s.setdatabase
+  left join pg_roles r on r.oid = s.setrole, unnest(s.setconfig) c
+  where c like 'app.settings.jwt_secret=%';
+  SQL
+  ```
+
+  Remove each row you find, as `supabase_admin` through the same `docker exec`:
+  `alter role <role> reset "app.settings.jwt_secret";` (all databases),
+  `alter role <role> in database <db> reset "app.settings.jwt_secret";` (one database),
+  `alter database <db> reset "app.settings.jwt_secret";` (all roles of a database other than `postgres`).
+  `make up` does not do this: it is meant to run only fixed statements for database `postgres`. Then
+  `make status`. A leftover grant is read from `pg_default_acl` (`pg_get_userbyid(defaclrole)`,
+  `defaclnamespace::regnamespace`, `defaclobjtype`, `defaclacl::text`: grants only, no value).
+- A pre-T039 checkout's `make up` does not undo it. Only a new volume (or, most likely, `supabase db reset`:
+  not verified) brings the setting back, and the next T039 `make up` removes it again.
+- Not covered by `make up` (residuals, `docs/references/supabase-local.md`): PUBLIC's EXECUTE on functions
+  `supabase_admin` creates, and its default grants to `anon`, `authenticated` and `service_role` in
+  `graphql`, `graphql_public` and `supabase_functions`. These are reachable by any SQL as `aibos_api` that
+  runs `SET ROLE authenticated` (ADR-017), not only through PostgREST. The owner re-confirmed the residual
+  on 2026-11-28 (T041 is widened to cover them).
 
 ## Per-machine secrets
 

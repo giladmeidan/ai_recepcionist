@@ -301,3 +301,41 @@ def test_the_config_keeps_the_access_surface_closed() -> None:
     assert auth["minimum_password_length"] == 8
     for key in ("jwt_secret", "publishable_key", "secret_key", "signing_keys_path"):
         assert re.fullmatch(r"env\(AIBOS_STACK_[A-Z_]+\)", str(auth[key])), key
+
+
+def test_status_prints_one_db_line_and_never_hardens(tmp_path: Path) -> None:
+    # The `db` line is the T039 check. `status` only reports it: harden_db is not called
+    # from cmd_status, and nothing it prints holds a value.
+    s = SecretSet(tmp_path)
+    result, _ = run_status(tmp_path, s.dir)
+    db_lines = [
+        line
+        for line in result.stdout.splitlines()
+        if re.match(r"\s*(ok|FAIL)\s+db\s", line)
+    ]
+    assert len(db_lines) == 1, result.stdout
+    assert "hardened the database" not in result.stdout
+    assert "harden_db" not in function_source("cmd_status")
+    assert not any(v in result.stdout + result.stderr for v in s.every_value())
+
+
+def test_harden_db_sends_only_the_fixed_statements(tmp_path: Path) -> None:
+    # `run_to` is replaced by a copy of what harden_db would send to psql on stdin.
+    stubs = (
+        'run_to() { cp "$RUN_IN" "$TMP/sent"; }\n'
+        'fail() { echo "fail: $1"; exit 1; }\nDB_CONTAINER=x\nENV_FILE=.env\n'
+    )
+    out = run_shell(tmp_path, stubs + function_source("harden_db"), "harden_db", "")
+    sent = (tmp_path / "sent").read_text().splitlines()
+    revoke = (
+        "alter default privileges for role supabase_admin in schema public "
+        "revoke all on {} from anon, authenticated, service_role;"
+    )
+    assert sent == [
+        "begin;",
+        'alter database postgres reset "app.settings.jwt_secret";',
+        *(revoke.format(kind) for kind in ("tables", "sequences", "functions")),
+        "commit;",
+    ]
+    assert out.startswith("  note  hardened the database"), out
+    assert "=" not in out

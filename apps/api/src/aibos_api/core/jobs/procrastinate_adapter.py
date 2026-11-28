@@ -63,7 +63,6 @@ from aibos_api.core.jobs.port import (
     bindings_by_name,
     execute_job,
     should_retry,
-    unscoped,
     validate_enqueue,
 )
 from aibos_api.core.settings import Settings
@@ -322,11 +321,14 @@ class ProcrastinateJobQueue:
     async def run_worker(
         self,
         handlers: Iterable[Binding[Any]],
-        scope: BusinessScope = unscoped,
+        scope: BusinessScope,
         *,
         wait: bool,
     ) -> None:
         """Run jobs for the given handlers; `wait=False` returns once drained.
+
+        `scope` has no default: a worker that runs without a business scope would hand a
+        handler no session. The process builds `business.business_scope` on its engine.
 
         Opens the pool if it is not open, and closes it again in that case.
         LISTEN/NOTIFY is used only when the worker stays alive (`wait=True`). Signal
