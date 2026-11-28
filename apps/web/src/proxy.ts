@@ -19,7 +19,10 @@ function withLocaleHeader(request: NextRequest, locale: string): Headers {
 //    gets the not-found page, in English when the URL has the `/en` prefix.
 // 3. Everything else goes to next-intl.
 // T007 adds the session refresh after the early returns, so a request for an image does not
-// refresh the session.
+// refresh the session. The proxy runs twice per request for a one-segment static-file path
+// (`/robots.txt`), also under `next start`, so anything added here must be safe to run twice. The
+// refresh is a convenience, not the auth gate: protected pages and route handlers must check the
+// session on the server.
 export default function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
@@ -36,10 +39,11 @@ export default function proxy(request: NextRequest) {
   }
 
   if (isStaticFilePath(pathname)) {
-    const locale = localeFromPathname(pathname);
-    // Without the header global-not-found shows Hebrew, so only an `/en` path needs it.
-    if (locale === routing.defaultLocale) return NextResponse.next();
-    return NextResponse.next({ request: { headers: withLocaleHeader(request, locale) } });
+    // Always set the header, Hebrew too: it overwrites one the client sent, so the URL alone picks
+    // the language of the not-found page.
+    return NextResponse.next({
+      request: { headers: withLocaleHeader(request, localeFromPathname(pathname)) },
+    });
   }
 
   return intlProxy(request);

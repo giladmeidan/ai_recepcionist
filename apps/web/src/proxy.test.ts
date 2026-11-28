@@ -69,11 +69,19 @@ describe("proxy function", () => {
     expect(intl).not.toHaveBeenCalled();
   });
 
-  it("lets an unprefixed static-file path through with no locale header, so it is Hebrew", () => {
+  it("lets an unprefixed static-file path through with the Hebrew locale header", () => {
     const response = proxy(request("/robots.txt"));
     expect(response.headers.get("x-middleware-next")).toBe("1");
-    expect(response.headers.get("x-middleware-request-x-next-intl-locale")).toBeNull();
+    expect(response.headers.get("x-middleware-request-x-next-intl-locale")).toBe("he");
     expect(intl).not.toHaveBeenCalled();
+  });
+
+  it("overwrites a locale header the client sent, so the URL picks the language", () => {
+    const req = new NextRequest("http://127.0.0.1:3000/robots.txt", {
+      headers: { "x-next-intl-locale": "en" },
+    });
+    const response = proxy(req);
+    expect(response.headers.get("x-middleware-request-x-next-intl-locale")).toBe("he");
   });
 
   it("hands every other path to next-intl", () => {
