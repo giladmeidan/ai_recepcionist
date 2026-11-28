@@ -184,11 +184,12 @@ def test_businesses_input_errors_echo_no_input() -> None:
 @pytest.fixture
 def tz_state() -> Iterator[None]:
     """`reset_tzpath` and the `@cache` are process-wide: always put both back."""
+    saved = zoneinfo.TZPATH
     known_time_zones.cache_clear()
     try:
         yield
     finally:
-        zoneinfo.reset_tzpath()
+        zoneinfo.reset_tzpath(to=saved)
         known_time_zones.cache_clear()
 
 
@@ -199,7 +200,9 @@ def test_businesses_zones_aibos_api_declares_tzdata() -> None:
         r for r in metadata.requires("aibos-api") or [] if r.startswith("tzdata")
     ]
     assert declared, "aibos-api must list tzdata in [project].dependencies"
-    assert declared[0].removeprefix("tzdata")[:1] in "<>=!~", declared
+    rest = declared[0].removeprefix("tzdata")
+    assert rest, "tzdata is declared without a version operator"
+    assert rest[0] in "<>=!~", declared
 
 
 @pytest.mark.usefixtures("tz_state")

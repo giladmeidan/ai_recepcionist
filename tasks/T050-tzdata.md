@@ -283,6 +283,8 @@ Decisions sent with the approval:
 - `_known_zone`'s comment left untouched (the brief allowed at most one changed line; rewrapping it would have touched two, and the docstring already names the source).
 - The AC 2 test also checks the character after `tzdata` is a version-operator character, per the brief ("followed by a version operator").
 - A fresh worktree had no `node_modules`; the first `make verify` failed at lint on `pnpm`'s deps check. I ran `pnpm install --frozen-lockfile` (what `make setup` does); no lockfile changed. The CPython source link in the docs is the 3.12 `_tzpath.py` on GitHub; I read the source locally with `inspect.getsource`, I did not open the GitHub page.
+- `docs/references/README.md`: the brief allowed the date only; I also extended the row's topic text with ", time-zone names (tzdata)" (review R3). Harmless, but a deviation.
+- Review fixes (one pass): R1 the AC 2 test now requires a non-empty version-operator character after `tzdata` (a bare `tzdata` fails); R2 the `tz_state` fixture saves `zoneinfo.TZPATH` and restores it with `reset_tzpath(to=saved)`.
 - Nothing outside the file area was changed. No stack restart, no grants.
 
 ### Show it fails
@@ -305,14 +307,15 @@ FAILED apps/api/tests/test_businesses.py::test_businesses_zones_aibos_api_declar
 Restored and re-synced: 87 passed, `uv lock --check` clean.
 
 ### `make verify` output
+Re-run after the review fixes (R1-R3); same result as the first run.
 ```
 == doctor ==  (all required tools present)
 == lint ==  ruff check: All checks passed! / ruff format: 69 files already formatted / eslint, prettier ok
 == typecheck ==  mypy and tsc ok
 == imports ==  Contracts: 16 kept, 0 broken.
-== test ==  647 passed, 1 warning in 56.31s (pytest); vitest: api-contracts 5, ui 12, web 372 passed
+== test ==  647 passed, 1 warning in 55.67s (pytest); vitest: api-contracts 5, ui 12, web 372 passed
 == secrets ==
-== integration ==  405 passed, 1 skipped, 1 warning in 58.74s
+== integration ==  405 passed, 1 skipped, 1 warning in 56.88s
 == tenant isolation ==
 SKIP tenant isolation - not implemented yet, delivered by T009
 == contract-check ==
@@ -338,9 +341,22 @@ verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` o
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| R1 | minor | `apps/api/tests/test_businesses.py:202` | The "followed by a version operator" check (AC 2) passes when the requirement has no operator at all. With a bare `tzdata`, `removeprefix("tzdata")` is `""`, `""[:1]` is `""`, and `"" in "<>=!~"` is `True` (the empty string is a substring of every string). So the second assert proves nothing beyond the first: it catches only a different name that starts with `tzdata`, such as `tzdata-x>=1`. Fix: check `declared[0][len("tzdata"):][:1]` is non-empty, or use `any(r.startswith(op, 6) for op in ("<", ">", "=", "!", "~"))`. | Change the line in `apps/api/pyproject.toml` to `"tzdata"`, run `uv sync --all-packages`, and `metadata.requires("aibos-api")` contains `'tzdata'`. The test stays green. Measured directly: `'tzdata'.removeprefix('tzdata')[:1] in '<>=!~'` gives `True`. | |
+| R2 | nit | `apps/api/tests/test_businesses.py:191` | The fixture restores with `zoneinfo.reset_tzpath()`, which recomputes the default from `PYTHONTZPATH` or the build-time path. It does not put back the value that was set when the test started. Today they are the same, because nothing else in the repo calls `reset_tzpath` (checked with grep, and `TZPATH` after `reset_tzpath()` equals the value at start). If some later code or fixture sets a non-default path, this fixture would quietly undo it. Saving `zoneinfo.TZPATH` before the test and calling `reset_tzpath(to=saved)` would be exact. This follows the brief's wording, so it is not a defect now. | There is no failure today. It would show up only once another fixture calls `reset_tzpath(to=X)` before these tests: afterwards `zoneinfo.TZPATH` would be the default, not `X`. | |
+| R3 | nit | `docs/references/README.md:9` | The brief allows this file to change only in its date. The row also gains the topic text ", time-zone names (tzdata)". The change is harmless and accurate, and the build log mentions it under "What was built", but it is not listed as a deviation. | n/a | |
 
-Verdict:
+Checked and found nothing wrong:
+- **System `TZPATH` no longer counts.** `known_time_zones()` reads only `files("tzdata").joinpath("zones")`. I re-ran AC 3 against the old body (`frozenset(available_timezones())`) in a scratch script, with the zone file at `Mars/Olympus_Mons` in a temporary directory set by `reset_tzpath`. The old function contains it (`True`) and the new one does not (`False`). So the AC 3 test does fail against the old function. With the default path, both sources give 598 names here and their symmetric difference is empty.
+- **Policy unchanged.** `_known_zone` has no lines in the diff, comment included.
+- **Global state is restored.** The `finally` block resets `TZPATH` and clears the cache even when an assert fails. The AC 3 and AC 4 tests call `reset_tzpath` only after the fixture is set up. Nothing builds a `ZoneInfo` for the temporary name, so the `ZoneInfo` class cache does not leak it. `@cache` does not store exceptions, so the AC 7 test cannot leave a poisoned cache, whatever order the fixtures are torn down in. `pytest -q apps/api/tests apps/workers/tests` in one process: 606 passed.
+- **AC 2 test is meaningful**, apart from R1. `metadata.requires("aibos-api")` contains `tzdata>=2026.6`. tzdata reaches the venv transitively anyway, through `procrastinate` and `python-dateutil` (and `psycopg` on win32 only), so only this metadata test notices a missing declaration, as the brief says.
+- **Lock is minimal.** The `uv.lock` diff is two `+` lines and changes no `version =` line. `uv lock --check` exits 0. `tzdata.__version__` is `2026.6` and `IANA_VERSION` is `2026f`.
+- **Static checks.** `mypy` (strict config) passes on `businesses.py` and the test file with no `type: ignore`. `make imports`: 16 contracts kept, 0 broken. `ruff check` and `ruff format --check` pass on `apps/api`. `test_businesses.py`: 87 passed.
+- **Scope.** Only the listed files changed. There is no new import of `tzdata` as a module and no edit to `core/`, `apps/workers` or `supabase/`.
+- **Docs.** The quotes match the brief's sources, 2026.6 is `2026f`, and the upload date 2026-10-28 matches `uv.lock`. The "names deterministic, rules not" caveat and the follow-up are stated.
+- **Not re-run by me:** `make verify` as a whole. My shell has Node 20, so the `packages/api-contracts` pytest cases fail on a pnpm signature-key error. That is an environment problem unrelated to this diff. I also did not use the stack. I relied on the builder's stage list, which the verifier should confirm.
+
+Verdict: ready for verification. There are no blockers or majors. R1 is a small test-strength fix that the builder can make in passing.
 
 ---
 
