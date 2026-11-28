@@ -341,7 +341,11 @@ For the **orchestrator**:
 ### Owner approval
 
 Needed: yes (tagged `security`). No scope change beyond the board row; Q1 is a confirmation of
-what the row already implies. Nothing paid, no account, no secret. · Given on: —
+what the row already implies. Nothing paid, no account, no secret. · Given on: 2026-11-28, typed by
+the owner in the orchestrator session: brief "Approve (Recommended)"; Q1 "Accept + follow-up
+(Recommended)" (a job fails closed on tenant tables; the follow-up is T047 "Job tenant principal",
+`schema` `security`, depends on T008 and T033, before the first job that reads tenant data). O1,
+O2, O4 accepted by the orchestrator.
 
 ---
 
