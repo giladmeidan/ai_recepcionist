@@ -535,9 +535,188 @@ The orchestrator's answers to the open questions (2026-11-28):
 ## Build log — written by `builder`
 
 ### What was built
+
+Commit 20632b9 (175 changed lines outside this file).
+- `scripts/stack.sh`: `DB_CHECK_SQL` and the `db` health line (two counts, never a value: settings
+  holding `app.settings.jwt_secret`, and `aclexplode` entries of `supabase_admin`'s `public` default ACL rows
+  for the three roles); `harden_db` (one `psql -U supabase_admin` session over the container's socket, SQL on
+  stdin, `begin; reset; 3 x revoke; commit;`, `ON_ERROR_STOP=1`); `cmd_up` treats "only `db` fails" as
+  already running, runs `harden_db` then reports again, and runs it on no other failure; `final_line` has a
+  `db` case ("Run: make up (no restart needed)" in `status`, a runbook pointer after a fix that did not
+  take). `status` never fixes anything.
+- `tests/integration/test_stack_surface.py`: `test_the_jwt_secret_is_not_readable_from_sql` and
+  `test_supabase_admin_defaults_grant_nothing_to_the_data_api_roles`. Both connect through the `engine`
+  fixture as `aibos_api` (asserted), read only, booleans and counts only. Docstring updated.
+- Docs: `supabase-local.md` (F5, F6 corrected, a dated T039 block with E1-E4 and residuals),
+  `local-stack.md` (the `db` line section, one "Closed (T039)" bullet), and the two allowed one-liners:
+  a separate paragraph after ADR-017's Status paragraph, and a separate bullet after the line in
+  `rls-from-fastapi.md`.
+
 ### Decisions and deviations from the brief
+
+1. **E4 corrects the brief's rationale.** `supabase_admin` has the role setting `log_statement=none`, so
+   `harden_db`'s statements are not in the Postgres log at all (and `pg_stat_statements` holds them,
+   each calls=1, no value). The brief's "it would remove a superuser change from the Postgres log" does not
+   hold. No guard is needed either way (no statement holds a value). Consequence for criterion 3: the
+   "count of `alter database` lines in the db log" cannot show whether `harden_db` ran. I used the
+   `pg_stat_statements` calls of the four statements instead (below).
+2. **E2 is negative.** The CLI's init leaves no copy of the secret (or any `app.settings` statement) in the
+   fresh container's log or in `pg_stat_statements`. No new residual, no owner question 4.
+3. T020 removed the `postgres` password, so there are four per-machine values (not five) in `$VALS`.
+4. `make` returns 2 when the script exits 1; the script's own exit is 1 (`sh scripts/stack.sh status`).
+5. `harden_db` also prints (masked, 5 lines) psql's error output on failure, before `STACK: fail`.
+6. A symlink `.env` -> the main checkout's `.env` (git-ignored, the convention of the other worktrees) exists in
+   this worktree so the [now] tests could run. `make up` here writes the same values through it
+   ("up to date").
+7. Probe: `git archive origin/main` (8d1ef69, includes the T019 migrations, which the CLI applied at the
+   first start), a scratch `git init` in the copy so `make setup` could install the hook, project_id
+   `aibos_t039_probe`, ports 55320-55329, `AIBOS_SECRETS_DIR` in the scratchpad. The shared stack was only
+   read (SELECTs, `make status`); its `ACL`, settings and `IDS` hashes were identical before and after.
+
+### Evidence
+
+Notation: hashes are the first 12 hex characters of `shasum`. All "leaks" are `grep -cFf <mode-600 file of
+the four per-machine values>`. `make`'s exit is the script's exit plus one level (2 for a script exit 1).
+
+- **1 [now] (shared stack, read-only).** `make status`: `FAIL db ... the JWT secret setting (app.settings.jwt_secret)
+  is readable by every role; supabase_admin's default grants to anon, authenticated, service_role are there;
+  make up fixes this, no restart`, `STACK: unhealthy - db`, `Run: make up (no restart needed)`, script exit 1.
+  The two new tests fail on it with their own messages ("A session reads app.settings.jwt_secret. The
+  database is not hardened: run make up (no restart needed)." and "supabase_admin's defaults in public
+  still grant to the Data API roles for object types ['S', 'f', 'r'] ..."); leaks in that output 0.
+  Before/after: `ACL 0d1b26467e17  SET aafbdd62370f  IDS 75365beba58c`, identical.
+- **E1.** Fresh probe volume, main's code: setting vs `AIBOS_STACK_JWT_SECRET`: `match`; as `aibos_api`
+  `readable=True`, 1 `pg_db_role_setting` row.
+- **E2.** Container log: 0 lines mention `app.settings`, 0 value hits; `pg_stat_statements`: 0 rows mention
+  it, 0 value hits (564 rows).
+- **2 [pre].** One `make up` (this branch's `stack.sh`): "Stack is already running; not restarting it",
+  `ok db`, `STACK: up`, exit 0; `IDS 2093c0f07450` before and after; as `aibos_api` the setting is empty
+  and the D1(a) count is 0; `supabase_admin|public|S/f/r` rows now `{postgres=...}` only; the diff of all
+  other `pg_default_acl` rows: identical; `app.settings.jwt_exp` count 1; `.env` and `supabase/.env.local`
+  `cmp` identical; leaks in the output 0.
+- **E3.** A session open before the run: `open_before_reset=True`, `same_session_after_reset=True`; a new
+  session: `False`. The statements re-run by hand as `supabase_admin` (same `begin; ...; commit;`): no
+  error. `begin/commit` is accepted (`harden_db` ran in it).
+- **3 [pre].** Second `make up`: `ok db`, exit 0, `ACL 47b8ff3a722f` and `IDS` unchanged. The log counts are
+  uninformative (46 before and after; decision 1). `pg_stat_statements` calls of the four statements
+  stayed 4 across the second and every later no-op `make up`, and went 4 -> 8 -> 13 only on the runs
+  that fixed a re-introduced setting or grant (13 includes my own test `alter default privileges ... grant`).
+- **4 [pre].** Setting put back (`alter database postgres set "app.settings.jwt_secret" to 'x'` as
+  `supabase_admin`): `make status` -> `FAIL db` (setting), `STACK: unhealthy - db`, exit 1, setting still
+  there (count 1); `make up` -> `ok db`, exit 0, setting count 0, `IDS` unchanged, `.env` files identical.
+  Same with `alter default privileges for role supabase_admin in schema public grant select on tables to
+  anon`: `FAIL db` naming the grants, `make up` fixes it, `ACL` byte-identical to the post-fix state.
+- **5 [pre].** (a) setting back, `AIBOS_SECRETS_DIR` = a copy with a different valid `AIBOS_STACK_SECRET_KEY`:
+  `FAIL storage` (HTTP 400) and `FAIL db`, `STACK: unhealthy - storage, db`, exit 1, setting still there,
+  `pg_stat_statements` calls unchanged (13), `IDS` unchanged, both env files identical. (b) scratch copy
+  with `psql -U t039_nosuchrole`: `psql: error ... Peer authentication failed`, `STACK: fail - could not
+  harden the database ...`, exit 1, env files identical. (c) scratch copy with `pg_db_role_settingX`:
+  `FAIL db ... the check query failed` in `status` and `up` (exit 1); in `up` the fix still ran (setting 0)
+  and the last line says `make up ran the hardening and the check still fails; see docs/runbooks/...`.
+- **6 [pre].** `crit6.sh` below, on the probe: table and sequence `anon`/`authenticated`/`service_role` all
+  `f`, `postgres` `t`; function: `proacl` entries naming the three roles 0, `has_function_privilege`
+  `t` for all (PUBLIC's built-in EXECUTE, the residual); left behind in `pg_class` and `pg_proc`: 0.
+- **7 [pre].** Leaks: every `make up`/`status`/`verify` output 0; probe db log since before the first T039
+  `make up` 0 (whole log 0); `pg_stat_statements` 0 (E4). Code reading: SQL reaches psql only on stdin; no
+  statement holds a value.
+- **8 [pre].** On the hardened probe the two tests pass (5 passed in the file). They use `engine`
+  (`aibos_api`, `current_user` asserted), no `admin_sql`, no DDL, no role created, messages hold booleans,
+  counts and object-type letters only.
+- **9 [pre].** `make verify` on the probe, below. CI (fresh volume): not yet run (needs the pull request).
+- **12.** Docs done: E1-E4 dated, F5 and F6 corrected, runbook section.
+- **11.** Scope: `scripts/stack.sh`, `tests/integration/test_stack_surface.py`, `docs/references/supabase-local.md`,
+  `docs/runbooks/local-stack.md`, the two allowed one-line doc edits, and this file. No migration, config,
+  `conftest.py`, `apps/`, `Makefile`, `.github/`.
+
 ### `make verify` output
+
+On the probe (project `aibos_t039_probe`, this branch's files; the probe's tree is `origin/main` plus them):
+```
+$ make verify
+== doctor ==  == lint ==  All checks passed!  == typecheck ==  == imports ==
+== test ==  500 passed, 1 warning (python); web 372 passed, ui 12 passed, api-contracts 5 passed
+== secrets ==
+== integration ==  324 passed, 1 skipped, 1 warning
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+== build ==
+RESULT: pass
+```
+Two SKIP lines (T009, T104) are not passes for those stages, and the integration stage has one skipped test
+(the HS256 test, T042). Not run in this worktree against the shared stack (it would need the Apply plan
+first). The 324 integration tests include this task's two.
+
+### Apply plan and [post] commands for the orchestrator (not run by the builder)
+
+Run from `/Users/giladmeidan/ai_recepcionist/.claude/worktrees/agitated-torvalds-82dccd` with Node 24, in a
+window that does not overlap T008's or T033's test runs. Nothing restarts.
+
+```sh
+cd /Users/giladmeidan/ai_recepcionist/.claude/worktrees/agitated-torvalds-82dccd
+source ~/.nvm/nvm.sh && nvm use 24
+grep -m1 '"project_id"' supabase/config.jsonc            # must print ai_recepcionist
+git rev-parse --abbrev-ref HEAD                           # task/T039-stack-hardening (or the merged tip)
+unset AIBOS_SECRETS_DIR
+SCRATCH=<a scratch dir>; P=ai_recepcionist
+( umask 077; sed -n 's/^[A-Z_]*=//p' ~/.config/aibos/stack-$P.env > $SCRATCH/vals-shared )   # never print it
+snap() { q() { docker exec -i supabase_db_$P psql -U postgres -d postgres -X -tA; }
+  echo "ACL $(echo 'select pg_get_userbyid(defaclrole), defaclnamespace::regnamespace, defaclobjtype, defaclacl::text from pg_default_acl order by 1, 2, 3' | q | shasum | cut -c1-12)  SET $(echo 'select setconfig from pg_db_role_setting order by 1::text' | q | shasum | cut -c1-12)  IDS $(docker ps -q --filter name=_$P | sort | shasum | cut -c1-12)"; }
+echo before; snap
+echo "select pg_get_userbyid(defaclrole), defaclnamespace::regnamespace, defaclobjtype, defaclacl::text from pg_default_acl order by 1, 2, 3" | docker exec -i supabase_db_$P psql -U postgres -d postgres -X -tA > $SCRATCH/acl-before.txt
+
+# Apply plan: the one change to the shared stack (no restart)
+make up > $SCRATCH/up-shared.out 2>&1; echo "up exit $?"
+grep -E "ok    db|STACK|already" $SCRATCH/up-shared.out        # expect: already running, ok db, STACK: up
+echo "leaks in make up output: $(grep -cFf $SCRATCH/vals-shared $SCRATCH/up-shared.out)"   # expect 0
+echo after; snap                                        # IDS must equal "before"; ACL and SET change
+```
+
+[post] criterion 10 (and the database half of 2):
+```sh
+q() { docker exec -i supabase_db_$P psql -U postgres -d postgres -X -tA; }
+echo "select pg_get_userbyid(defaclrole), defaclnamespace::regnamespace, defaclobjtype, defaclacl::text from pg_default_acl order by 1, 2, 3" | q > $SCRATCH/acl-after.txt
+grep -E '^supabase_admin\|public\|' $SCRATCH/acl-after.txt                  # only {postgres=...} on S, f, r
+diff <(grep -vE '^supabase_admin\|public\|' $SCRATCH/acl-before.txt) <(grep -vE '^supabase_admin\|public\|' $SCRATCH/acl-after.txt) && echo other rows identical
+echo "select count(*) from pg_db_role_setting, unnest(setconfig) c where c like 'app.settings.jwt_secret=%'" | q   # 0
+echo "select count(*) from pg_db_role_setting, unnest(setconfig) c where c like 'app.settings.jwt_exp=%'" | q      # 1
+make status; echo "exit $?"                                                        # STACK: up
+uv run --locked --all-packages pytest tests/integration/test_stack_surface.py     # 5 passed
+make verify 2>&1 | tail -15                                                       # RESULT: pass (2 SKIP lines)
+curl -s http://127.0.0.1:8010/health                                              # only if the API is running; database ok
+( cd /Users/giladmeidan/ai_recepcionist && make status )                        # pre-T039 code: STACK: up
+```
+
+[post] criterion 6 (rolled back, as `supabase_admin`; one `begin; ... rollback;` block, the only DDL allowed):
+```sh
+H=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n'); T=t039_$H
+docker exec -i supabase_db_$P psql -U supabase_admin -d postgres -X -q -tA -v ON_ERROR_STOP=1 <<SQL
+begin;
+create table public.$T (id int);
+create sequence public.${T}_seq;
+create function public.${T}_fn() returns int language sql as 'select 1';
+select 'table  ', r, has_table_privilege(r, 'public.$T', 'select,insert,update,delete,truncate,references,trigger') from unnest(array['anon','authenticated','service_role','postgres']) r;
+select 'seq    ', r, has_sequence_privilege(r, 'public.${T}_seq', 'usage,select,update') from unnest(array['anon','authenticated','service_role','postgres']) r;
+select 'func   ', r, has_function_privilege(r, 'public.${T}_fn()', 'execute') from unnest(array['anon','authenticated','service_role','postgres']) r;
+select 'proacl entries naming the three roles', count(*) from pg_proc p, aclexplode(p.proacl) a where p.proname = '${T}_fn' and a.grantee in (select oid from pg_roles where rolname in ('anon','authenticated','service_role'));
+rollback;
+select 'left behind in pg_class', count(*) from pg_class where relname like 't039_%';
+select 'left behind in pg_proc', count(*) from pg_proc where proname like 't039_%';
+SQL
+```
+Expected: table and sequence `f f f t`, function `t t t t` (the PUBLIC residual), proacl count 0, both left-behind counts 0.
+
+Rollback of the change: see the brief (Apply plan, Rollback). Not needed in practice.
+
 ### Not done / open questions
+
+- Criteria 1 [post] side, 6 [post] and 10: the orchestrator's Apply plan above. The CI run of the pull request
+  (second fresh-volume proof, criterion 9) cannot happen before the push.
+- The probe was removed after the last check (see the final report).
+- Residuals recorded in `supabase-local.md`: PUBLIC EXECUTE; `graphql`, `graphql_public` defaults; no E2 residual.
+- Not covered by a test: criterion 6 and the `cmd_up` gate (by design; proved by hand on the probe).
 
 ---
 
