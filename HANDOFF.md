@@ -22,11 +22,11 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
-Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T020, T021, T022, T028, T030.
+Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T019, T020, T021, T022, T028, T030.
 
-In flight: T019 (draft PR #30), waiting for its migration window on the restarted stack, then merge.
+In flight: nothing. T019 merged as #30, after its window on the restarted stack.
 **Every checkout must contain T020 (merged as #29) before its next `make up`, `make down` or `make verify`**,
-then run `make up` and restart any API, worker or web server. T021 merged as pull request #25, T022 as #26, T030 as #27, T028 as #28, T020 as #29.
+then run `make up` and restart any API, worker or web server. T021 merged as pull request #25, T022 as #26, T030 as #27, T028 as #28, T020 as #29, T019 as #30.
 
 Last updated: 2026-11-28.
 
@@ -138,6 +138,20 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
     `postgres` from the host. T020 closes the HTTP paths, not local processes. Docker's ports are
     localhost-only (T040).
   - S10 is still open (T039, high priority).
+- [x] T019 job queue in the dev database, pull request #30. Procrastinate 3.12 is in schema
+  `procrastinate`, applied to the shared DB.
+  - The NOLOGIN `aibos_queue` role runs jobs. `aibos_api` can only call
+    `procrastinate.aibos_enqueue_v1`, and `aibos_api` is now a member of `aibos_queue` (ADR-018).
+  - The job's business is in the transaction-local `aibos.job_business_id`, trusted only with this
+    transaction's marker.
+  - The worker pool checks for a bypass role on every connection, then switches to `SET ROLE
+    aibos_queue`. That is the one guard-test exemption, which the owner approved.
+  - There is no runnable worker yet: T034, after T033.
+  - Tests that need the real queue schema skip locally when it is absent, and fail in CI and under
+    `REQUIRE_QUEUE_SCHEMA=1`.
+  - A test never grants anything to `aibos_api` on the shared stack, because roles are
+    cluster-wide. Use throwaway, uniquely named roles.
+  - See ADR-018 and `docs/runbooks/job-queue.md`.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps

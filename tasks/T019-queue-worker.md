@@ -1753,8 +1753,29 @@ halves of ACs 3, 4, 6, 7, 8, 10, 11, 12, 13 and all of AC 22 wait for the window
 *The task session drafts this section (proposed rows, handoff line, rule text for O5); the
 orchestrator owns the board, `HANDOFF.md` and the merge.*
 
-- Merged as: (the orchestrator fills this in at merge)
-- Follow-up tasks created: (the orchestrator numbers them)
+- Merged as: pull request #30, squash-merged by the orchestrator. Before the merge it brought in `origin/main` (T020 #29, T028 #28 and the rest), resolving one conflict in `docs/runbooks/README.md` by keeping both lines. It ran the window and checked a green `verify` run on the final head.
+- Guard exemption: the owner approved it directly in the orchestrator session on 2026-11-28. T019's permission check had refused a relayed approval. The orchestrator applied the Build log's revised diff verbatim as 3d21805.
+- Window (2026-11-28, on the T020-restarted shared stack, with nobody else on it):
+  - `make up`: STACK: up.
+  - `migration up`: applied 20261128164213 and 20261128164214. A second run printed "Local database is up to date." (AC 22).
+  - `aibos_api` memberships: `authenticated` and `aibos_queue` (AC 7).
+  - `REQUIRE_QUEUE_SCHEMA=1 make verify`: RESULT: pass. Unit tests 500 passed. Integration 322 passed and 1 skipped, the existing HS256 skip, so there were 0 window skips. Tenant isolation (T009) and LLM replay (T104) are SKIP.
+  - Integration time: 33.1 s against 26.5 s on `main` at 6d7aa60, so +6.6 s (AC 25: at most +10 s).
+- Owner decisions:
+  - Q1: fits §9.1.
+  - Q2: the worker logs in as `aibos_api` for Phase 0. The owner was later told the residual is read, write and forge jobs for any business, and a follow-up row closes it.
+  - Q3: the split.
+  - The job's business is in its own transaction-local setting, trusted only with this transaction's marker.
+  - The narrow SET ROLE guard exemption.
+- Review: one round. 1 blocker (C1, a `pg_temp` type hijack in the definer function), fixed in abd85ef and checked. 3 majors: Q1 and Q2 fixed, and Q3 is the guard, applied with the owner's word.
+- Follow-up tasks created:
+  - T033: the job business scope.
+  - T034: the runnable worker.
+  - T043: the worker's own login.
+  - T044: the API engine checks `session_user`.
+  - T045 (optional): refuse a `procrastinate.` task-name prefix.
+- Rows extended: T025 (make `_ROLE_QUERY` public) and T009 (`procrastinate` ACLs match the allowlist).
+- Rules and skills changed: `.claude/rules/database.md` (qualify every name in a definer body under `search_path = ''`, and the Procrastinate upgrade rule) and the `db-migration` skill (the upgrade step). The orchestrator applied both in this PR.
 
 ### Outcome draft — task session (for the orchestrator)
 
