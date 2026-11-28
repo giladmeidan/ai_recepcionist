@@ -34,8 +34,13 @@ import procrastinate
 import pytest
 from aibos_api.core import db
 from aibos_api.core.db import CONNECT_TIMEOUT_SECONDS
+from aibos_api.core.jobs import procrastinate_adapter
 from aibos_api.core.jobs.business import business_scope
-from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
+from aibos_api.core.jobs.procrastinate_adapter import (
+    JobQueueNotInstalled,
+    JobQueueUnavailable,
+    ProcrastinateJobQueue,
+)
 from aibos_api.core.settings import Settings, load_settings
 from aibos_workers.sample import PING, PingPayload
 from aibos_workers.worker import DEV_SAMPLE_BUSINESS_ID, HANDLERS
@@ -69,7 +74,6 @@ raise SystemExit(
     )
 )
 """
-REAL_WORKERS = "select count(*) from procrastinate.procrastinate_workers"
 
 
 # --- fixtures ------------------------------------------------------------------------
@@ -136,8 +140,13 @@ def logins(admin_sql: AdminSql) -> Iterator[Logins]:
     try:
         yield made
     finally:
+        failed: list[str] = []
         for name in reversed(made.made):  # logins first, then the roles they could use
-            admin_sql(f"drop role if exists {name}")
+            try:
+                admin_sql(f"drop role if exists {name}")
+            except Exception:  # noqa: BLE001 - keep dropping: a leftover role is worse
+                failed.append(name)
+        assert not failed, f"could not drop {failed}"
 
 
 # --- processes -----------------------------------------------------------------------
@@ -152,6 +161,8 @@ class Child:
     stdout: list[str] = field(default_factory=list)
     stderr: list[str] = field(default_factory=list)
     started_at: float = field(default_factory=time.monotonic)
+    readers: list[threading.Thread] = field(default_factory=list)
+    changed: threading.Condition = field(default_factory=threading.Condition)
 
     def __post_init__(self) -> None:
         assert self.process.stdout is not None and self.process.stderr is not None
@@ -159,23 +170,34 @@ class Child:
             (self.process.stdout, self.stdout),
             (self.process.stderr, self.stderr),
         ):
-            threading.Thread(
+            reader = threading.Thread(
                 target=self._pump, args=(stream, sink), daemon=True
-            ).start()
+            )
+            reader.start()
+            self.readers.append(reader)
 
-    @staticmethod
-    def _pump(stream: Any, sink: list[str]) -> None:
+    def _pump(self, stream: Any, sink: list[str]) -> None:
         for line in stream:
-            sink.append(line.rstrip("\n"))
+            with self.changed:
+                sink.append(line.rstrip("\n"))
+                self.changed.notify_all()
+        with self.changed:  # EOF: wake a waiter whose process has exited
+            self.changed.notify_all()
 
     def wait_for_line(self, text_: str, timeout: float = 20) -> None:
-        deadline = time.monotonic() + timeout
-        while time.monotonic() < deadline:
-            if any(text_ in line for line in self.stdout):
-                return
-            assert self.process.poll() is None, f"exited early: {self.stdout}"
-            time.sleep(0.02)
-        raise AssertionError(f"no {text_!r} line in {timeout} s: {self.stdout}")
+        """Block until a stdout line holds `text_`; woken by the reader, not polling,
+        so a signal can follow the line within microseconds."""
+
+        def seen() -> bool:
+            return any(text_ in line for line in self.stdout) or (
+                self.process.poll() is not None
+            )
+
+        with self.changed:
+            self.changed.wait_for(seen, timeout=timeout)
+        assert any(text_ in line for line in self.stdout), (
+            f"no {text_!r} line in {timeout} s: {self.stdout}"
+        )
 
     def finish(self, timeout: float) -> int:
         """Wait for the exit (failing the test on overrun) and let the readers drain."""
@@ -185,7 +207,8 @@ class Child:
             raise AssertionError(
                 f"still running after {timeout} s: {self.stdout}"
             ) from None
-        time.sleep(0.2)  # the reader threads read the last lines
+        for reader in self.readers:  # they end at EOF: every line has been read
+            reader.join(timeout=10)
         return code
 
     def assert_clean_output(self) -> None:
@@ -228,6 +251,7 @@ def spawn(settings: Settings) -> Iterator[Callable[..., Child]]:
             "DATABASE_URL": url,
             "SUPABASE_URL": settings.supabase_url,
             "APP_ENV": "local",
+            "LOG_LEVEL": "INFO",  # pinned: the root .env may set another
             **(env or {}),
         }
         process = subprocess.Popen(
@@ -322,7 +346,7 @@ def test_drain_on_an_empty_queue_exits_zero(
     assert child.finish(30) == 0
     child.assert_clean_output()
     assert child.stderr == []
-    assert child.json_lines()[0]["message"] == "worker started"
+    assert "worker started" in [line["message"] for line in child.json_lines()]
     assert jobs_in(admin_sql, queue_schema) == []
 
 
@@ -339,8 +363,8 @@ async def test_drain_runs_three_queued_jobs_and_exits_zero(
     assert child.stderr == []
     child.assert_clean_output()
     lines = child.json_lines()
-    started = lines[0]
-    assert started["message"] == "worker started"
+    # The library logs its own start-up lines first; ours comes with the handlers in.
+    (started,) = [line for line in lines if line["message"] == "worker started"]
     assert started["schema"] == str(queue_schema)
     assert started["jobs"] == ["sample.ping"]
     assert started["concurrency"] == 1
@@ -366,13 +390,7 @@ def test_one_signal_stops_an_idle_worker_with_exit_zero(
 ) -> None:
     child = spawn(child_argv(queue_schema, queue_schema.queue_role, drain=False))
     child.wait_for_line("worker started")
-    child.wait_for_line("Starting worker")  # Procrastinate's handlers are in by now
-    time.sleep(0.3)
-    deadline = time.monotonic() + 10
-    while workers_in(admin_sql, queue_schema) != 1:  # registered, so it is serving
-        assert time.monotonic() < deadline, child.stdout
-        time.sleep(0.1)
-
+    # No settling time: the line is logged only once the handlers are installed.
     child.process.send_signal(sig)
     sent_at = time.monotonic()
     assert child.finish(STOP_WITHIN_SECONDS) == 0
@@ -448,10 +466,9 @@ def bypass_logins(logins: Logins) -> dict[str, str]:
 
 @pytest.mark.parametrize("kind", ["bypassrls", "set_role_to_bypassrls"])
 def test_the_real_entry_refuses_a_login_that_can_bypass_rls(
-    kind: str, spawn: Callable[..., Child], logins: Logins, admin_sql: AdminSql
+    kind: str, spawn: Callable[..., Child], logins: Logins
 ) -> None:
     login = bypass_logins(logins)[kind]
-    before = admin_sql(REAL_WORKERS)
     child = spawn(REAL_ENTRY, database_url=logins.url_for(login))
     assert child.finish(15) == 1
     entry = child.one_error_line()
@@ -461,7 +478,7 @@ def test_the_real_entry_refuses_a_login_that_can_bypass_rls(
         )
     )
     assert entry["message"] == expected
-    assert admin_sql(REAL_WORKERS) == before  # no worker registered on the real queue
+    assert "worker started" not in [line["message"] for line in child.json_lines()]
 
 
 # --- AC 10 (W3): the refusal comes before any fetch ----------------------------------
@@ -545,3 +562,48 @@ def test_enqueue_sample_with_drain_enqueues_one_ping_for_the_dev_business_and_ru
     assert jobs_in(admin_sql, queue_schema) == ["succeeded|1"]
     (ran,) = [r for r in child.json_lines() if r["message"] == "sample job ran"]
     assert ran["business_id"] == str(DEV_SAMPLE_BUSINESS_ID)
+
+
+# --- the command the owner runs: serve, run the sample, then stop on a signal --------
+
+
+def test_serve_with_the_sample_runs_it_then_stops_on_one_sigint(
+    spawn: Callable[..., Child], queue_schema: QueueSchema, admin_sql: AdminSql
+) -> None:
+    child = spawn(
+        child_argv(queue_schema, queue_schema.queue_role, drain=False, sample=True)
+    )
+    child.wait_for_line("sample job ran")
+    child.process.send_signal(signal.SIGINT)
+    assert child.finish(STOP_WITHIN_SECONDS) == 0
+    child.assert_clean_output()
+    assert child.json_lines()[-1]["message"] == "worker stopped"
+    assert jobs_in(admin_sql, queue_schema) == ["succeeded|1"]
+    assert workers_in(admin_sql, queue_schema) == 0
+
+
+# --- preflight branches the process cannot reach cheaply -----------------------------
+
+
+async def test_preflight_names_a_missing_queue_role(
+    settings: Settings, queue_schema: QueueSchema
+) -> None:
+    queue = ProcrastinateJobQueue(
+        settings, [PING], schema=queue_schema, queue_role="t034_absent_role"
+    )
+    with pytest.raises(JobQueueNotInstalled, match="'t034_absent_role' does not exist"):
+        await queue.preflight()
+
+
+@pytest.mark.parametrize(
+    "query", ["select 1 / 0", "select false, false, false where false"]
+)
+async def test_preflight_says_the_queue_could_not_be_checked_not_that_it_is_down(
+    query: str,
+    queue: ProcrastinateJobQueue,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(procrastinate_adapter, "_INSTALL_QUERY", query)
+    with pytest.raises(JobQueueUnavailable, match="could not be checked") as raised:
+        await queue.preflight()
+    assert "cannot reach" not in str(raised.value)

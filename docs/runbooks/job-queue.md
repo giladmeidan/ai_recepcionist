@@ -103,8 +103,9 @@ left.
 
 A signal that arrives before `worker started` (the startup checks, up to 8 s for the preflight and up
 to 3 s for the pool, then Procrastinate's own registration of the worker, before its handlers are
-installed) is not a graceful stop. SIGINT reaches Python's own handler: the process ends with exit
-130 and the line `interrupted (SIGINT)`. SIGTERM terminates it (exit -15 from a shell). Nothing is
+installed) is not a graceful stop. SIGINT reaches Python's own handler: the process ends, usually with exit
+130 and the line `interrupted (SIGINT)` (if it lands in the middle of a connection attempt it can
+instead end with exit 1 and one of the startup lines below; one such run was seen). SIGTERM terminates it (exit -15 from a shell). Nothing is
 held and no job has been fetched at that point, but a SIGTERM in the last instant can leave a row
 in `procrastinate_workers` that the next worker prunes after 30 s. A second Ctrl-C while the worker
 is already stopping also reaches Python's own handler: the worker still finishes stopping, then the
