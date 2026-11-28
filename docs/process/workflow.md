@@ -26,7 +26,7 @@ Related: [agents.md](agents.md) (who the agents are) · [testing.md](testing.md)
 | 2 | Build | `builder` | Approved brief | Branch `task/T###-slug`, code + tests, build log in the task file | `make verify` passes; evidence pasted |
 | 3 | Review | The task's review panel: `reviewer` always, plus specialists chosen for the task (see [The review panel](#the-review-panel)) | Diff + brief, fresh context | Findings in the task file, each with severity | One review round only, however many agents are on the panel. Every blocker and major is fixed by the builder, and the orchestrator confirms each fix against the fix diff; reviewers are not run again |
 | 4 | Verify | `verifier` | Branch | Evidence in the task file: commands run, output, screenshots for UI | Every acceptance criterion shown working, not just tested |
-| 5 | Ship | orchestrator | Reviewed, verified branch | Pull request merged to `main` with green CI; board and `HANDOFF.md` updated; ADR added if a decision was made | CI green on the merge commit |
+| 5 | Ship | orchestrator | Reviewed, verified branch | Pull request merged to `main` with green CI; board and `HANDOFF.md` updated; ADR added if a decision was made. The orchestrator merges without the owner's approval once the evidence meets the brief and the definition of done | CI green on the merge commit. Until CI exists (T005), the orchestrator's own `make verify` run on the pull request head stands in for it |
 | 6 | Demo | owner | `make demo` + the phase's exit criteria | Accepted, or a list of fixes that become tasks | Owner says the phase is done |
 | 7 | Deploy | orchestrator, owner approves | From Phase 5 only: staging → smoke tests → production | Release note, rollback point | Owner approves each production release |
 
@@ -141,8 +141,28 @@ the main checkout. The main checkout stays on `main`; the orchestrator uses it o
   before the first commit.
 - A task's agents work only in its worktree. A task never commits to another task's branch, even
   for a one-line fix; it asks that task's orchestrator.
-- After the merge, the worktree and the local branch are removed. The remote branch is deleted with
-  the merge.
+- After the merge, the orchestrator deletes the task's remote branch, archives the task's session
+  (if it ran in one) and removes the worktree and the local branch.
+
+## One orchestrator, several task sessions
+
+When the owner asks for tasks to run in parallel, each task runs as its own linked Claude Code
+session, started by the orchestrator, in its own worktree on its own `task/T###-slug` branch,
+running `next-task` for that task. The orchestrator stays with the owner and:
+
+- **Relays.** The owner talks only to the orchestrator. It passes the owner's decisions to the task
+  sessions, and a task session sends the orchestrator anything it may not decide itself.
+- **Escalates only what is the owner's.** Scope changes, anything paid, secrets or new accounts,
+  a disputed blocker or major, Hebrew wording, and anything a permission check blocks. Everything
+  else the orchestrator settles against the brief, the invariants and this file.
+- **Checks the evidence itself.** A task session stops at an open pull request and does not merge.
+  The orchestrator reads the diff summary and the evidence, and runs `make verify` itself on the
+  pull request head, in that task's worktree.
+- **Merges without asking the owner** once every acceptance criterion and the
+  [definition of done](definition_of_done.md) are met. The second to merge follows "The second to
+  merge" above and the orchestrator re-runs `make verify` on the merged commit before merging.
+- **Cleans up after each merge** as in the last bullet of the section above.
+- **Never starts a task tagged `owner`** (for example T005, CI) without the owner's yes.
 
 ## Git rules
 
