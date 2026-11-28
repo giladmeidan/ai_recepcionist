@@ -362,9 +362,74 @@ Verdict: ready for verification. There are no blockers or majors. R1 is a small 
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Run on branch `task/T050-tzdata`, head 5facc34, Node 24, stack up (`make status` ended `STACK: up`; not restarted). No real model calls.
+
+**AC 1 — PASS.**
+```
+$ grep -n -B1 tzdata apps/api/pyproject.toml
+15-  # CalVer IANA data: no upper bound, so rule updates arrive by a relock; uv.lock pins the exact version.
+16:  "tzdata>=2026.6",
+$ uv lock --check ; echo $?
+Resolved 64 packages in 4ms
+0
+$ git diff origin/main -- uv.lock
+@@ -49,6 +49,7 @@ dependencies = [
++    { name = "tzdata" },
+@@ -62,6 +63,7 @@ requires-dist = [
++    { name = "tzdata", specifier = ">=2026.6" },
+$ uv run --locked python -c "import tzdata; print(tzdata.__version__, tzdata.IANA_VERSION)"
+2026.6 2026f
+```
+Only the two `tzdata` lines changed; no `version =` line touched.
+
+**AC 2, 4, 5, 7 — PASS.** `uv run --locked pytest apps/api/tests/test_businesses.py -q` gave `87 passed, 1 warning`. The zone-related run (`-v -k zones`), all PASSED:
+```
+test_businesses_input_known_time_zones_are_accepted[UTC | Etc/UTC | Europe/London | Asia/Jerusalem | America/Argentina/Buenos_Aires]
+test_businesses_zones_aibos_api_declares_tzdata
+test_businesses_zones_a_zone_file_on_the_machine_does_not_widen_the_set
+test_businesses_zones_the_set_is_tzdatas_own_list
+test_businesses_zones_a_missing_tzdata_raises_and_never_falls_back
+9 passed, 78 deselected
+```
+The existing BAD_BODIES cases, the membership-monkeypatch test and `errors_echo_no_input` are part of the 87 passed. I did not re-run the AC 2 "remove the dependency line and re-sync" check; the build log has it, and I did not touch the venv.
+
+**AC 3 — PASS, show-it-fails reproduced.** I replaced only the body of `known_time_zones()` with `frozenset(available_timezones())` and ran `-k zones`:
+```
+E  AssertionError: assert 'Mars/Olympus_Mons' not in frozenset({'Africa/Abidjan', 'Africa/Accra', ...})
+E  Failed: DID NOT RAISE ModuleNotFoundError
+FAILED ...::test_businesses_zones_a_zone_file_on_the_machine_does_not_widen_the_set
+FAILED ...::test_businesses_zones_a_missing_tzdata_raises_and_never_falls_back
+2 failed, 7 passed, 78 deselected
+```
+Restored from a byte copy: `git status --short` and `git diff --stat` were empty, and the file ran `87 passed`.
+
+**AC 6 — PASS.** One full `/usr/bin/make verify` (exit 0):
+```
+== doctor == / == lint == (All checks passed!) / == typecheck == / == imports == (Contracts: 16 kept, 0 broken.)
+== test ==  647 passed, 1 warning (pytest); vitest: api-contracts 5, ui 12, web 372 passed
+== secrets ==
+== integration ==  405 passed, 1 skipped, 1 warning in 56.40s
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+== build ==
+RESULT: pass
+```
+The two SKIP stages are not passes; they belong to T009 and T104. The integration stage's one skip is not from this task. mypy strict passes with no `type: ignore`.
+
+**AC 8 — PASS.** `docs/references/python-api-stack.md` lines 34-36 carry the three facts. Their links are docs.python.org/3.12/library/zoneinfo.html, github.com/python/cpython/blob/3.12/Lib/zoneinfo/_tzpath.py and tzdata.python.org/en/latest/. Line 61 holds the recommended approach. "Last verified" there reads 2026-11-28, and the `docs/references/README.md` row reads 2026-11-28. I did not open the links in a browser; I checked only that they are present.
+
+**Two checks the brief did not list:**
+1. With `zoneinfo.reset_tzpath(to=[])`, which models a container with no system zone files, `known_time_zones()` has 598 names and includes `Asia/Jerusalem`.
+2. I looked at odd names in the set. `US/Pacific`, `Asia/Tel_Aviv`, `Etc/GMT+2` and `Etc/UTC` are members of the tzdata list. `posixrules`, `right/UTC` and `Mars/Olympus_Mons` are not. The longest name is 32 characters and `""` is not a member. `Etc/GMT+2` is refused by the existing `_known_zone` policy, which `BAD_BODIES` covers. The policy is unchanged.
+
+**Scope:** `git diff --stat origin/main...HEAD` shows only the brief's files plus this task file.
 
 Definition-of-done lines not met:
+- "Pull request merged with green CI ... board row moved to done ... Outcome section": not yet. This is the orchestrator's step and no PR exists.
+- All other lines that apply are met: criteria shown with evidence, `make verify` passes, new tests with show-it-fails, review round done (R1-R3 fixed in 1f0dfba), scope held, no secrets, docs updated.
 
 ---
 
