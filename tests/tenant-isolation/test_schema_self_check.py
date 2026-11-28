@@ -231,7 +231,7 @@ select jsonb_build_object(
 
 # T019's own ACL query (imported, never copied), with its bind parameter filled in.
 QUEUE_ACL_BODY = re.sub(r"(?<!:):s\b", sql_literal("procrastinate"), ACL_SQL)
-QUEUE_ACL_SQL = (
+QUEUE_ACL_QUERY = (
     "select coalesce(jsonb_agg(jsonb_build_array("
     "kind, object, grantee, privilege_type)), '[]'::jsonb)::text "
     f"from ({QUEUE_ACL_BODY}) q;"
@@ -242,7 +242,7 @@ def load_facts(database: str, plant: str = "") -> Facts:
     """The inventory of `database`. With `plant`, the SQL runs first in a transaction
     that is rolled back after the inventory was read, so the planted violation is seen
     and never kept."""
-    script = f"begin;\n{plant}\n{FACTS_SQL}\n{QUEUE_ACL_SQL}\nrollback;\n"
+    script = f"begin;\n{plant}\n{FACTS_SQL}\n{QUEUE_ACL_QUERY}\nrollback;\n"
     result = run_psql(database, script)
     assert result.returncode == 0, result.stderr
     lines = result.stdout.splitlines()

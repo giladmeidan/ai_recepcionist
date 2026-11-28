@@ -672,9 +672,181 @@ Decisions sent by the orchestrator:
 ## Build log — written by `builder`
 
 ### What was built
+
+Part A only, no migration, no `Makefile`/`apps/**` edit.
+
+- `tests/tenant-isolation/conftest.py`: re-exports `admin_sql`, `anyio_backend`, `auth_users`,
+  `settings`, `stack_is_up` (from `tests.integration.conftest`) and `factory`, `http`, `target`,
+  `throwaway_db` (from `tests.integration.test_businesses`); holds `REGISTRY` (`public.businesses`,
+  `public.business_members`), a `pytest_generate_tests` hook that parametrizes any test with an
+  `entry` argument over it, and the `registry_names` fixture for the self-check. Importing the
+  fixtures from the integration files works under `--import-mode=importlib` (no copy needed).
+- `tests/tenant-isolation/test_schema_self_check.py`: one catalog query (`FACTS_SQL`, run as
+  `postgres` through `run_psql`) returns JSON facts; the rules are pure functions over those facts
+  (classification, T1-T6, T7, F1-F3, Q, `rls_probe` exemption, schema list, real-target tolerance).
+  `load_facts(database, plant)` runs `begin; <plant>; <facts>; rollback;` so a mutation case plants a
+  violation, reads the inventory in the same transaction and keeps nothing. 30 planted cases, a
+  persistent-role-setting case, the tolerance case on `real`, the `throwaway` no-tolerance case, and
+  two rules tried on doctored facts (owner membership, root primary key).
+- `tests/tenant-isolation/test_isolation_matrix.py`: select, insert, update/delete refusal and the
+  no-context case per registered table (both targets), the granted-branch guard (pure function +
+  per-table), the route walk (`ROUTE_CASES`, `iter_route_contexts`) and the identical-404 case.
+- `scripts/verify.sh`: `run_command_stage` helper and a `tenant_isolation` function (mypy, then
+  pytest `-rs`, both `uv run --locked --all-packages`); the `skip_stage "tenant isolation" T009` line is
+  now `run_command_stage tenant-isolation tenant_isolation`. The only `SKIP` left is LLM replay.
+- `docs/process/testing.md`: stage 7 runs; "Tenant-isolation harness" section.
+- `.gitkeep` deleted.
+
+Criterion to test map (names as in the brief unless noted):
+
+| AC | Test |
+|---|---|
+| 1 | `test_the_schema_self_check_finds_nothing` (prints the classification; tolerated count on `real`) |
+| 2 | `test_every_relation_in_our_schemas_is_classified`; plants `an unlisted table`, `view in public` |
+| 3 | `test_every_tenant_table_follows_the_tenant_rules` |
+| 4 | `test_every_tenant_table_has_an_isolation_case` (real registry) and `test_the_registry_check_reports_a_missing_and_a_stale_entry` (fake registries) |
+| 5 | `test_the_definer_functions_are_exactly_the_two_expected`, `test_public_and_private_hold_no_other_function` |
+| 6 | `test_the_queue_schema_is_not_tenant_data_and_its_acls_match_t019` (`ACL_SQL`, `acl_violation` imported; `grep "def acl_violation\|ACL_SQL =" tests/tenant-isolation` prints nothing) |
+| 7 | `test_no_role_setting_for_aibos_api_or_aibos_queue`; mutation `test_a_persistent_role_setting_is_reported` (`t009s_<hex>`, dropped in `finally`) |
+| 8 | plant `unknown schema` (`t009_unknown`); `SUPABASE_MANAGED` is one constant |
+| 9 | `test_real_target_tolerates_only_the_named_throwaway_schemas` (planted in a rolled-back transaction, not created for real) and `test_the_throwaway_target_tolerates_nothing` |
+| 10 | `test_each_planted_violation_is_found[...]` (30 ids: every plant of the brief, plus extras below) |
+| 11 | `test_the_plants_left_nothing_behind` (runs after the plants; catalog clean, no `t009[os]_*` role, no `t009*` schema); the plants are rolled back, so nothing can remain |
+| 13 | `test_b_cannot_select_a_s_rows[<target>-<table>]` |
+| 14 | `test_b_cannot_insert_into_a_s_business[...]` |
+| 15 | `test_update_and_delete_are_refused_while_not_granted[...]` |
+| 16 | `test_the_granted_branch_guard_names_the_table_and_the_missing_case` and `test_a_table_that_grants_update_or_delete_needs_its_granted_case[...]` |
+| 17 | `test_without_a_context_every_operation_is_refused[...]` (asserts `current_user = aibos_api`, no bypass, not superuser) |
+| 18 | `test_every_matrix_case_is_parametrized_from_the_registry` + collected ids below |
+| 19 | `test_every_route_with_a_path_parameter_has_a_wrong_business_case` |
+| 20 | `test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one[<target>-GET /v1/businesses/{business_id}]` |
+
+AC 18, collected ids (5 cases x 2 tables x 2 targets; excerpt):
+
+```
+test_b_cannot_select_a_s_rows[throwaway-public.businesses]
+test_b_cannot_select_a_s_rows[throwaway-public.business_members]
+test_b_cannot_select_a_s_rows[real-public.businesses]
+test_b_cannot_select_a_s_rows[real-public.business_members]
+(the same four ids for: test_b_cannot_insert_into_a_s_business, test_update_and_delete_are_refused_while_not_granted,
+ test_without_a_context_every_operation_is_refused, test_a_table_that_grants_update_or_delete_needs_its_granted_case)
+```
+
 ### Decisions and deviations from the brief
+
+- **Q2 fallback.** `run_command_stage` in `verify.sh`; the header is `== tenant-isolation ==` and a failure
+  prints `RESULT: fail at tenant-isolation`. Proposed follow-up row: add `make tenant-isolation` and switch
+  `verify.sh` to `run_stage` (after T034).
+- **Q3 and "not owned by a login role".** Cannot hold literally: `postgres` is `LOGIN` + `BYPASSRLS` and
+  owns every table (`select rolcanlogin, rolbypassrls from pg_roles where rolname = 'postgres'` gives `t|t`; it
+  is not a superuser). T2 is therefore an allowlist: owner exactly `postgres`, and none of `aibos_api`,
+  `authenticated`, `anon`, `service_role`, `authenticator`, `aibos_queue` is a member of it. FORCE does not
+  bind `postgres`; it matters for any other owner, which T2 rules out. The membership half has no SQL plant
+  (`postgres` cannot grant itself membership, and granting anything to the shared `aibos_api` is forbidden), so
+  it is tried on doctored facts (`test_an_api_role_that_can_act_as_the_owner_is_found`).
+- **Tightening beyond the brief (T4).** `authenticated` may hold only SELECT, INSERT, UPDATE, DELETE on a
+  tenant table. TRUNCATE (ignores RLS), REFERENCES (key checks bypass RLS) and TRIGGER/MAINTAIN are findings.
+  Extra plants: `grant to public`, `authenticated truncate`, `business_id in a managed schema`, a definer
+  function in a managed schema (F1 covers every definer owned by `postgres` in any schema), `queue table with
+  business_id`, `grant on a queue table`, `rls_probe loses force`, `rls_probe granted to anon`.
+- **Q5.** AC 16 fails loudly; no test-only tenant table. The matrix's `forged_insert` for `businesses` claims A
+  as `created_by` (a fresh id with the attacker as creator would simply be allowed, and an insert that names
+  A's own id with B as creator gives 23505, not 42501; that existence oracle is not in the brief's scope).
+- **Q7.** On `real` only, exact `aibos_jobs_test_<32hex>`, printed, a finding when `CI` is set. The test plants
+  such a schema (with a `t033_writes`-like `business_id` table) inside a rolled-back transaction instead of
+  creating and dropping it for real, so no other worktree's run can see it. Count seen on the shared DB:
+  **0** at the start of the work, between runs, and at the end (checked with `select count(*) from pg_namespace
+  where nspname ~ '^aibos_jobs_test_'`). For the follow-up row: "find why `aibos_jobs_test_*` schemas (one holding
+  `t033_writes`) can be left on the shared DB" - I could not observe one, so the evidence is only the brief's.
+- `rls_probe` is exempted by name (`TEST_ONLY`, "test-only, dropped by T052"); it must still have RLS+FORCE and
+  nothing for `anon`, `service_role`, PUBLIC.
+- **Files.** The registry and the facts code live in `conftest.py` and one test file, as the brief says; the
+  hyphenated directory means test files cannot import each other, so the matrix uses a small `Protocol` for a
+  registry entry instead of importing conftest. No file outside the area was touched. `ruff format` makes the
+  planted-case table long: the three files are about 1,400 lines in total, well over the brief's ~520
+  estimate (the brief's own estimate did not count the SQL inventory and the 30 plants). If the reviewer wants
+  it smaller, the cheapest cut is the route walk and the doctored-facts cases.
+- No new dependency, no `pyproject.toml` change (`pytest tests/tenant-isolation` runs by path; `testpaths`
+  unchanged). `make typecheck` still does not cover `tests/`; the stage runs `mypy tests/tenant-isolation`.
+
 ### `make verify` output
+
+Clean run (Node 24, stack up, `/usr/bin/make verify`, 2m36s wall):
+
+```
+== integration ==
+================== 405 passed, 1 skipped, 1 warning in 59.62s ==================
+== tenant-isolation ==
+Success: no issues found in 3 source files
+collected 77 items
+======================== 77 passed, 1 warning in 12.22s ========================
+== contract-check ==
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+== build ==
+RESULT: pass
+```
+
+(The one integration skip is the existing HS256 skip in `test_identity.py`, T042.)
+
+AC 24, zero skips:
+`REQUIRE_BUSINESS_SCHEMA=1 REQUIRE_QUEUE_SCHEMA=1 uv run --locked --all-packages pytest tests/tenant-isolation -rs`
+ends `77 passed, 1 warning in 12.40s` (no `SKIPPED` line). CI's run is not available from this worktree (not pushed).
+
+AC 25: the stage takes about 14 s wall (`real 14.06`).
+
+AC 22 (closed port, stack untouched):
+`DATABASE_URL=postgresql://aibos_api:x@127.0.0.1:1/postgres uv run --locked --all-packages pytest tests/tenant-isolation -rs`
+prints `! _pytest.outcomes.Exit: integration: cannot reach Postgres at 127.0.0.1:1 (OperationalError). Run make up
+(the stack must be running). !` and exits 1.
+
+AC 23 (planted failure: `public.business_members` deleted from `REGISTRY`, then reverted with `git checkout`):
+
+```
+== tenant-isolation ==
+collected 67 items
+FAILED (5): test_the_schema_self_check_finds_nothing[throwaway], [real],
+ test_every_tenant_table_has_an_isolation_case[throwaway], [real], test_the_plants_left_nothing_behind
+ ("public.business_members: no isolation case in the registry [T7]")
+5 failed, 62 passed, 1 warning in 9.22s
+
+RESULT: fail at tenant-isolation
+make: *** [verify] Error 1
+```
+
+AC 12 (rules' checks removed: `if False and not rel["rls"]` for T1 and `if False and len(AUTH_UID...)` for the
+`auth.uid()` rule; reverted):
+
+```
+$ pytest tests/tenant-isolation/test_schema_self_check.py -q -k each_planted
+FAILED ...::test_each_planted_violation_is_found[bare auth.uid()]
+FAILED ...::test_each_planted_violation_is_found[rls off]
+2 failed, 28 passed, 22 deselected
+```
+
+AC 26 hygiene, after the runs: no `t008_*`/`t009_*` database (`pg_database`), no `t009o_*`/`t009s_*` role,
+`select count(*) from public.businesses` is 0, no `t007-*` user left, 0 `aibos_jobs_test_*` schemas;
+`supabase migration list` shows the six existing migrations, all applied, nothing new (no migration, no
+`db reset`, no grant to `aibos_api`, no `make down` from this task). Two runs of the stage in two shells at
+the same time: both `77 passed`.
+
 ### Not done / open questions
+
+- CI's tenant-isolation run (0 skipped) and the PR's run URL: not pushed, as instructed.
+- AC 11 as worded ("the database's inventory equals its inventory before") is shown by the plants being
+  rolled-back transactions plus the clean-catalog and no-leftover-role checks; there is no byte-for-byte
+  before/after snapshot.
+- Proposed lines for files this task does not own:
+  - `.claude/skills/db-migration/SKILL.md`, step 4: "register the table in the isolation registry
+    (`REGISTRY` in `tests/tenant-isolation/conftest.py`); `make verify` fails without it".
+  - `.claude/rules/database.md`: "views, materialized views and partitioned tables need the tenant-isolation
+    harness taught first; they are findings until then".
+  - Board rows: T010 and T047 and T101 "register the table in the tenant-isolation registry"; T047 "widen the
+    policy-role rule T5 explicitly for the job principal"; T101 "add the matrix's granted UPDATE/DELETE branch
+    with the first table that grants them"; follow-up "add `make tenant-isolation` and switch `verify.sh` to it
+    (after T034)"; follow-up "find why `aibos_jobs_test_*` schemas are left on the shared DB (count seen: 0)".
+- The real-target self-check ran with `CI` unset; with `CI=true` the tolerance test shows the finding, but the
+  full suite was not run with `CI=true` here (it would also turn the integration-style requirement flags on).
 
 ---
 
