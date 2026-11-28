@@ -9,6 +9,7 @@ the shared database. T009 moves them onto real tenant tables and drops `rls_prob
 
 import asyncio
 import datetime
+import os
 import re
 import socket
 import uuid
@@ -219,6 +220,15 @@ async def test_the_app_role_has_the_attributes_and_the_one_membership_adr_017_sa
     # NOLOGIN queue role `aibos_queue`, never inherited, never administered. That role
     # exists once T019's `queue_role` migration is applied to this database: without
     # it only `authenticated` is expected, with it both, exactly.
+    # Where the migration must have been applied (CI sets CI=true; the merge window sets
+    # REQUIRE_QUEUE_SCHEMA=1) a missing queue role is a failure, not a pass.
+    required = (
+        os.environ.get("CI", "").strip().lower() not in ("", "0", "false")
+        or os.environ.get("REQUIRE_QUEUE_SCHEMA") == "1"
+    )
+    assert queue_role or not required, (
+        "the aibos_queue role is missing: apply T019's migration"
+    )
     expected = [("authenticated", True, False, False)]
     if queue_role:
         expected.insert(0, ("aibos_queue", True, False, False))
