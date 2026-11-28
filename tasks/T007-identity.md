@@ -854,9 +854,125 @@ optional.
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Head `8ff3d3b`, branch `task/T007-identity`, worktree `.claude/worktrees/T007-identity`, verified
+2026-11-28 on the local stack (`make up` already run; not restarted). Node 24 via `nvm use`
+(a shell on Node 20 fails `make doctor`, so run the gate under Node 24).
+
+### 1. `make verify`
+
+```
+$ make verify
+== doctor == (ok)
+== lint ==        All checks passed!
+== typecheck ==   Success: no issues found in 53 source files
+== imports ==     (import-boundary contracts kept)
+== test ==        415 passed, 1 warning in 37.85s   (api/workers); packages/api-contracts 5 passed; packages/ui 7 passed; apps/web 125 passed
+== secrets ==     no leaks found (51 commits scanned)
+== integration == mypy: Success: no issues found in 5 source files
+                  127 passed, 1 skipped, 1 warning in 12.73s
+== tenant isolation ==  SKIP tenant isolation - not implemented yet, delivered by T009   (SKIP, not a pass)
+== contract-check ==     contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==         SKIP LLM replay - not implemented yet, delivered by T104        (SKIP, not a pass)
+== build ==       next build ok
+RESULT: pass
+```
+
+The one integration skip is `test_identity_an_hs256_token_signed_with_the_stacks_real_jwt_secret_is_refused`
+("JWT_SECRET is not in the environment or .env"). I ran that check by hand instead (section 3), so
+it is covered, but the automated test never runs in `make verify`.
+
+`git status` and `git diff` were empty after the gate and after the show-it-fails runs below.
+
+### 2. Criteria
+
+| # | Verdict | Evidence |
+|---|---|---|
+| 1 | PASS | `test_settings.py::test_settings_supabase_url_*` (missing, empty with "make up", 14 bad-value cases never printed, issuer/JWKS derivation with and without trailing slash x4). In the 415-pass unit run. |
+| 2 | PASS | `grep -rnE "SUPABASE_SECRET_KEY|secret_key|SERVICE_ROLE" apps/api/src` prints nothing (exit 1). Also `test_user_routes_the_api_source_names_no_supabase_secret`, `test_settings_source_declares_no_secret_key_fields`. |
+| 3 | PASS | `test_token_a_valid_token_gives_the_user_id_and_only_allowlisted_claims`, `test_token_the_database_context_never_carries_user_metadata`, `test_token_claims_the_allowlist_has_no_user_editable_claim`. |
+| 4 | PASS | `test_token_a_bad_header_shape_is_refused_with_the_fixed_401` (12 cases), `test_token_a_too_long_token_is_refused_before_any_key_lookup`, `test_token_two_authorization_headers_are_refused`, `test_token_the_bearer_scheme_is_case_insensitive_and_a_stray_space_is_trimmed`. Live: no header and `Bearer ` with an empty token gave 401 `unauthenticated` + `www-authenticate: Bearer`. |
+| 5 | PASS | `test_token_a_refused_token_is_the_fixed_401_with_its_reason_logged` (38 parametrized cases: none, HS256, ES384/RS256, other key with the known `kid`, unknown/absent `kid`), `test_token_a_hs256_token_is_refused_even_when_signed_with_the_verifying_key_bytes`. Live (section 3): HS256 signed with the stack's real JWT secret, two variants, both 401 `WrongAlgorithm`. |
+| 6 | PASS | Same 38-case test (exp/nbf/iat, missing claims, aud, iss variants, role, is_anonymous, sub, edited payload) and `test_token_the_leeway_boundary_on_exp_iat_and_nbf` (inside leeway accepted, beyond refused). Live: payload with `sub` swapped, signature kept, gave 401 `InvalidSignatureError`. Note: leeway is 10 s (brief said small, builder documented it). |
+| 7 | PASS | `test_token_every_refusal_is_a_401_while_the_database_is_unreachable`: every case in 4-6 is 401 on an unreachable database. |
+| 8 | PASS | `test_token_a_slow_key_fetch_does_not_hold_up_another_request`, `test_token_a_key_check_that_outlasts_the_deadline_is_a_503`, `test_keys_a_server_that_never_answers_gives_503_within_the_timeout_and_is_dropped`. Live: with the JWKS server sleeping 12 s, a forged `kid` got 503 after 2.0 s while three known-`kid` requests in the same window got 200 in 4-6 ms. |
+| 9 | PASS | Show-it-fails done by me: `REFETCH_COOLDOWN_SECONDS = 30.0` set to `0.0` in `_jwt.py` gave `3 failed, 24 passed`: `test_keys_unknown_kids_make_no_refetch_inside_the_cooldown` (`assert 51 <= 2 ... .calls`), `test_keys_the_cooldown_is_at_least_30_seconds` (`assert 0.0 >= 30`), `test_keys_a_rotated_key_is_found_after_the_cooldown_with_one_more_fetch` (`DID NOT RAISE TokenInvalid`). File restored with `git checkout`, `git diff` empty. Cooldown is the code's own (PyJWT client was replaced in the fix pass). |
+| 10 | PASS | `test_token_keys_that_cannot_be_fetched_give_503_within_5_seconds`, `test_keys_a_bad_fetch_gives_503_at_the_route_never_401_or_500` (3), `test_keys_after_their_lifetime_with_auth_down_nothing_can_be_said`. Live: API started against a JWKS URL that answers HTML: app started, `/health` 200, `/v1/me` 503 `auth_unavailable`. |
+| 11 | PASS | `test_token_logs_hold_nothing_of_the_token_on_each_kind_of_failure`, `test_token_logs_hold_nothing_of_the_token_or_the_email_on_success`. Live: the API log of the real run holds 0 matches for the token, its header/payload/signature segments, `eyJ`, `Bearer`, the email or `example.test`; failures log `InvalidSignatureError`, `MalformedToken`, `WrongAlgorithm` only. |
+| 12 | PASS | `tests/integration/test_identity.py::test_identity_me_returns_the_database_view_of_a_real_user` (passed), plus `test_token_me_returns_what_the_database_says_not_what_the_token_says` (Q2). Live: real sign-up token, `GET /v1/me` gave `200 {"id":"c7586b3f-...-9d02b1122f8f","email":"t007-verifier-1795881638@example.test"}` and the id equalled the `user.id` from the sign-up response. |
+| 13 | PASS | `test_identity_each_user_gets_their_own_id`, `test_identity_a_token_with_another_users_id_put_in_the_payload_is_refused`, `test_identity_concurrent_users_on_a_pool_of_one_each_get_their_own_id` (all passed). |
+| 14 | PASS | `test_identity_other_bearer_values_are_refused[publishable-key]` and `[random-string]` passed. Live: the publishable key as bearer gave 401 `MalformedToken`. A forged HS256 "anon-style" token signed with the real stack secret gave 401 `WrongAlgorithm`. The legacy `ANON_KEY` itself could not be read (`supabase status` fails from this worktree because the CLI derives another project id), so the HS256 anon token I minted with the same secret stands in. |
+| 15 | PASS | Show-it-fails done by me: `get_me` switched to `SessionDep` (import alias in `router.py`) gave `1 failed, 8 passed`: `test_user_routes_every_route_but_health_is_served_through_the_user_scope` with `Left contains 2 more items, first extra item: 'GET /v1/me: no get_user_session'`. Restored, `git diff` empty. The probe-route tests (`..._walk_fails_on_a_route_with_no_user_dependency`, `..._using_the_plain_session`, `..._two_levels_down`) pass. |
+| 16 | PASS | `grep -rn "UserContext(" apps/api/src` shows the class definition (`service.py:60`) and one construction (`service.py:146`). `test_user_routes_user_context_is_built_in_one_place_in_the_source`. |
+| 17 | PASS (with a deviation) | After the full gate, after two integration runs started at the same time (both `13 passed, 1 skipped`), and after my live run, `select count(*) from auth.users where email like 't007-%'` is 0 and `pg_roles like 't007\_%'` is 0. Deviation from the brief's wording: the fixture (Q1 fix) deletes only addresses with this run's random tag, and sweeps `t007-%` users only when older than an hour, so two runs do not delete each other's users. Two sign-ups per run. |
+| 18 | PASS | `test_identity_the_app_as_aibos_api_starts_and_serves_health` and criterion 12 (`/v1/me` 200). Live: `/health` `{"status":"ok","database":"ok"}`. |
+| 19 | PASS | `test_identity_the_app_refuses_to_start_on_a_bypassrls_login`, `test_identity_the_app_refuses_a_login_that_can_set_role_to_a_bypass_role` (throwaway roles via `admin_sql`), `test_role_guard_each_way_to_bypass_rls_is_refused` (4 fixed rows), `test_role_guard_the_app_refuses_to_start_when_the_check_refuses`. Messages checked by those tests for URL/password absence and "make up". |
+| 20 | PASS | Show-it-fails done by me: `guard_against_bypass_role(engine)` in `create_engine` replaced by `pass` gave `4 failed, 40 passed, 1 skipped`: `test_role_guard_every_engine_the_app_creates_has_the_connect_check`, `test_identity_the_app_refuses_to_start_on_a_bypassrls_login`, `test_identity_the_app_refuses_a_login_that_can_set_role_to_a_bypass_role`, `test_identity_database_down_at_startup_the_app_starts_then_refuses` (`assert 200 == 503`). Restored, `git diff` empty. Once-per-connection: `test_identity_the_role_check_runs_once_per_connection_not_per_transaction` passed. |
+| 21 | PASS | `test_identity_the_role_query_runs_as_aibos_api_and_says_no_bypass` passed (builder's log pastes `('aibos_api', False, False, False)` on Postgres 17.12, which shows `pg_has_role(..., 'SET')` is accepted). I did not re-print the row myself. |
+| 22 | PASS | `make contracts` left `git status` empty; `make contract-check`: `in sync`. `openapi.json`: `/v1/me` operationId `get_me`, responses `200, 401, 503, default`, the last three `$ref ErrorEnvelope`, `securitySchemes.HTTPBearer {type http, scheme bearer, bearerFormat JWT}`. `test_openapi.py::test_the_identity_route_declares_its_errors_and_a_bearer_scheme` passed. |
+| 23 | PASS (gate) / NOT VERIFIED (CI pending) | `make verify` ends `RESULT: pass` and integration lists the new tests (`test_identity.py`: 13 passed, 1 skipped). CI on the pull request cannot be checked: no PR exists yet. Orchestrator to fill `gh pr checks <N>`. |
+| 24 | PASS | README: `SUPABASE_URL` row and paragraph, `/v1/me`, `unauthenticated`, `auth_unavailable`, `UserSessionDep`, startup guard (and its limit: the worker's queue pool is not checked, T019). `docs/references/supabase-local.md:41` records `iss` `http://127.0.0.1:54321/auth/v1`, `alg` ES256, `kid` UUID matching the JWKS, claim names, no `nbf`, 0.25 s skew. `.env.example` line 11-12: "The API reads SUPABASE_URL ...". |
+
+Totals: 23 PASS, 0 FAIL, 1 NOT VERIFIED (23, CI part only).
+
+### 3. Real API run (uvicorn on 127.0.0.1:8010, real local Auth and Postgres as `aibos_api`)
+
+```
+sign-up (POST $SUPABASE_URL/auth/v1/signup, publishable key) -> user c7586b3f-5c99-4b17-8942-9d02b1122f8f
+GET /v1/me, real token       -> 200 {"id":"c7586b3f-5c99-4b17-8942-9d02b1122f8f","email":"t007-verifier-1795881638@example.test"}
+GET /v1/me, payload sub swapped, signature kept
+                             -> 401 www-authenticate: Bearer
+                                {"error":{"code":"unauthenticated","message":"Authentication is required.","request_id":"..."}}
+GET /v1/me, no header                                  -> 401 same body, www-authenticate: Bearer
+GET /v1/me, publishable key as bearer                  -> 401 same body, www-authenticate: Bearer
+GET /v1/me, HS256 "anon" token signed with the stack's real JWT secret    -> 401 same, www-authenticate: Bearer
+GET /v1/me, HS256 copy of the user's claims signed with the real secret   -> 401 same, www-authenticate: Bearer
+```
+
+Server log reasons (class names only): `InvalidSignatureError`, `MalformedToken`, `WrongAlgorithm` x3.
+The legacy ANON_KEY value could not be read (see criterion 14), so "ANON key" is the HS256 stand-in above.
+Cleanup: `delete from auth.users where email like 't007-verifier-%'` removed 1 row; afterwards 0 `t007-%`
+users and 0 `t007_%` roles. API process stopped. The API was started against the repo `.env`; the token and
+email do not appear anywhere in the log file (counts above, criterion 11).
+
+### 4. Review majors and S1, behaviour as fixed
+
+A scratch JWKS server (outside the repo, scratchpad) on 127.0.0.1:9911, the API started with `SUPABASE_URL` pointed at it:
+
+- C1: the server answers `200 text/html` `<html>oops</html>`. Six requests with an ES256 token: `503 503 503 503 503 503`
+  (first 21 ms, the rest about 1 ms), server hit count = 1 (not 6). Body `auth_unavailable`. `/health` stays 200.
+- S1: server switched to good keys, known-`kid` token -> 200 (hits 2). After 32 s (cooldown) the server was made to
+  sleep 12 s; one forged-`kid` request -> 503 after 2.0 s; three known-`kid` requests started 0.3 s into it -> 200 in
+  6 ms, 4 ms, 4 ms (not held up). A second forged `kid` right afterwards -> 503 in 2 ms with no new fetch
+  (hits 3 total: html, good, one slow).
+- Q1: two `tests/integration/test_identity.py` runs started together: both `13 passed, 1 skipped`, 0 `t007-` users left.
+- Q2: `test_token_me_returns_what_the_database_says_not_what_the_token_says` is in the passing unit run.
+- Scratch servers stopped; ports 8010, 8011, 9911 free.
+
+### 5. Things the brief did not list
+
+1. An HS256 token signed with the stack's real `JWT_SECRET` (read from the local Auth container env), both an anon-style
+   token and a copy of a real user's claims: both 401 `WrongAlgorithm`. This is the check the skipped integration test
+   would do.
+2. `Authorization: Bearer ` with an empty token and the JWKS endpoint serving HTML then slow (section 4): fixed 401 and
+   fixed 503, no 500, no extra fetches.
+
+### Findings for the orchestrator (none block the criteria)
+
+- `make verify` needs Node 24 and pnpm; run it after `nvm use` (a plain shell on Node 20 fails `doctor`).
+- The automated HS256-with-real-secret test skips in the gate because `JWT_SECRET` is not in `.env`. Covered by hand here.
+- Review section Status column is filled only for C1, Q1, Q2, S1, S2; the build log's fix map shows C2-C6, Q3-Q9, S4, S5 as
+  fixed in `b5b0c25`, `85d32bb`, `ca66425`; S3, S6, S7 are for T019, T008, T009 briefs. I did not re-test each minor beyond the gate.
+- Criterion 17's literal SQL (`like 't007-%'` delete) differs from what the fixture now does (tag-scoped, see row 17). The
+  after-run count is 0 either way.
 
 Definition-of-done lines not met:
+- "Pull request merged with green CI ... board row moved to `done`; task file has its Outcome section": not yet, no PR (orchestrator).
+- "No open blocker or major finding": no open major in the section (C1, Q1, Q2 fixed and re-checked above). Minor findings
+  S3, S6, S7 still need to become board rows or brief lines (orchestrator).
+- `security` tag: "wrong business" case has no table until T008/T009 (brief says so). Wrong-user case is verified.
+- All other applicable lines (tests for new behaviour, docs updated, nothing outside scope: diff touches only the brief's files plus
+  `core/health.py`, `core/openapi.py`, `contracts.py`, `test_openapi.py`, `docs/plan/mvp_dev_plan.md`, `apps/web/README.md`,
+  all explained in the build log; no secrets; gitleaks clean) are met.
 
 ---
 
