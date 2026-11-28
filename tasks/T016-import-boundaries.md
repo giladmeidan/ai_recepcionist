@@ -633,7 +633,44 @@ uv.lock
   list (line 33), beyond the listed edits.
 
 ### `make verify` output
-Final run on the final commit: see below (filled after the run).
+Run on `fb17d97` (the code of the final commit; the final commit adds only this output). Trimmed
+to each stage's summary lines; the `imports` stage printed all 15 contract lines, each `KEPT`.
+```
+$ make verify
+== doctor ==
+== lint ==
+All checks passed!
+49 files already formatted
+== typecheck ==
+Success: no issues found in 45 source files
+== imports ==
+Analyzed 28 files, 18 dependencies.
+Contracts: 15 kept, 0 broken.
+== test ==
+238 passed, 1 warning in 23.08s
+packages/api-contracts: Tests 2 passed (2) · packages/ui: Tests 7 passed (7) · apps/web: Tests 125 passed (125)
+== secrets ==
+INF no leaks found
+== integration ==
+Success: no issues found in 4 source files
+114 passed, 1 warning in 10.56s
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==
+contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+== build ==
+✓ Compiled successfully
+RESULT: pass
+```
+The warning is the existing `StarletteDeprecationWarning` from `fastapi.testclient`, not new.
+Tenant isolation and LLM replay are SKIP, not pass.
+
+The first run after the merge ended `RESULT: fail at integration`: this worktree's `.env` predated
+T006, whose integration stage refuses a `DATABASE_URL` that connects as `postgres`. `make status`
+showed the stack healthy; `make up` printed "Stack is already running; not restarting it." and
+`updated: DATABASE_URL` (it applies no migration). The run above followed.
 
 ### Not done / open questions
 - **AC 2's "with Docker stopped" was not run literally.** The stack is shared with other sessions
