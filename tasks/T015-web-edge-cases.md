@@ -1,0 +1,470 @@
+# T015 — Web edge cases: malformed URLs, 404 on proxy-skipped paths, locale switch keeps the query, vitest timeZone warning
+
+| | |
+|---|---|
+| Phase | 0 — Foundation (M0) |
+| Tags | `ui` |
+| Depends on | T004 |
+| Branch | `task/T015-web-edge-cases` |
+| Status | see `tasks/BOARD.md` |
+
+---
+
+## Brief — written by `planner`
+
+### Goal
+Four rough edges the T004 review and verification found in `apps/web` are gone. A garbled URL
+such as `/%ZZ` now gets the localized not-found page, not a 500. A path the proxy skips, such as
+`/robots.txt`, gets the same server-rendered Hebrew RTL not-found page as any other unknown URL,
+not Next's empty `__next_error__` shell. The language switch keeps the query string. The web unit
+tests run without next-intl's `ENVIRONMENT_FALLBACK` stack trace.
+
+This hardens the Hebrew RTL shell behind the Phase 0 exit criterion ("the owner … sees the
+dashboard in Hebrew, right-to-left"). It also leaves T007 a predictable proxy: T007 adds the
+session refresh there.
+
+### What the planner found (reproduced on this branch, Next 16.4.6, next-intl 4.16.2)
+
+Run on 2026-11-28 with `next dev -H 127.0.0.1` and with `next build && next start -H 127.0.0.1`.
+The probe script printed status, the `<html>` tag and the `h1`.
+
+| Path | `next start` today | `next dev` today |
+|---|---|---|
+| `/%ZZ`, `/a%ZZ`, `/%E0%A4%A`, `/%`, `/en%ZZ`, `/api%ZZ`, `/%ZZ.txt` | **500**, plain text `Internal Server Error` | 400, Next's English pages-router `_error` page ("400 Bad Request"), no `lang` or `dir` |
+| `/en/%ZZ` | 404, but **Hebrew** (`lang="he" dir="rtl"`) | same |
+| `/he/%ZZ`, `/x/%ZZ`, `/api/%ZZ`, `/_next/%ZZ` | 404 Hebrew global-not-found (fine) | same |
+| `/robots.txt`, `/foo.txt`, `/x.png` | 404, **`<html id="__next_error__">`**, no text | same |
+| `/en/x.json` | 404 global-not-found, but **Hebrew** | same |
+| `/api/x`, `/trpc/a`, `/_vercel/x` | 404 Hebrew global-not-found (fine) | same |
+
+**Root cause, item 1 (`/%ZZ`).** In `next-intl/dist/esm/development/middleware/middleware.js`
+(lines 13–20), the middleware runs `decodeURI` on the path. When that throws, it returns
+`NextResponse.next()` without setting the `x-next-intl-locale` header, so that Next will answer
+400. Next then fails to decode the `[locale]` dynamic segment
+(`next/dist/server/lib/router-utils/decode-path-params.js:32` throws `DecodeError`).
+`next/dist/server/lib/router-server.js` (about lines 635–660) catches it and tries to render
+`/400` through the pages-router `_error`. In dev that page renders (English, no `dir`). In
+`next start` the `_error` render fails in this App-Router-only build, and the code falls back to
+a plain-text 500. The last step is a hypothesis that fits what we saw; it was not traced line by
+line.
+
+`/en/%ZZ` does not decode a dynamic param, because `en` is the param and `%ZZ` is an unmatched
+tail. So it reaches global-not-found, but next-intl never set the locale header, and the page
+falls back to Hebrew. `/%ZZ.txt` is skipped by the matcher, so the proxy never runs on it. Next
+still decodes `[locale]` and fails. **A proxy-only fix therefore leaves `/%ZZ.txt` at 500.**
+
+**Root cause, item 2 (empty 404).** A single-segment path the proxy skips (`/robots.txt`) is not
+"unmatched": it matches `app/[locale]/(shell)/page.tsx` with `locale = "robots.txt"`. The
+layout's `hasLocale` check then calls `notFound()`. A thrown `notFound()` in Next 16.4.6 gives
+the empty `__next_error__` shell (documented in `apps/web/README.md`). Multi-segment skipped
+paths (`/en/x.json`) are unmatched and get global-not-found, always in Hebrew, because the
+proxy did not run and no locale header was set.
+
+**Root cause, item 3.** `src/components/locale-switch.tsx` builds the href from `usePathname()`
+only, so the query string is dropped.
+
+**Root cause, item 4.** `src/app/[locale]/states.test.tsx` renders `ErrorPage` (which calls
+`useTranslations`) inside a bare `NextIntlClientProvider` with no `timeZone`. use-intl
+(`use-intl/dist/esm/development/react.js:83-86`) reports `ENVIRONMENT_FALLBACK` once per process
+when it renders on the server without a time zone. **The running app does not hit this**:
+next-intl's server `NextIntlClientProvider` passes `timeZone: await getTimeZone()`, which falls
+back to the server's zone (`next-intl/.../NextIntlClientProviderServer.js`,
+`server/react-server/getConfig.js:11`). It is a test-fixture problem only. The default vitest
+reporter in v5 hides the stderr of passing tests. `--reporter=verbose` shows it, and so does the
+T004 verifier's run.
+
+**Planner experiment (reverted; `git status` clean afterwards).** I applied the three changes
+below temporarily and ran `next build && next start` and `next dev`: `dynamicParams = false`,
+the malformed-path rewrite in the proxy, and the static-file check moved from the matcher into
+the proxy. Every row in the table above became a 404 with the right `lang`, `dir`, title and
+`h1`. `/en/%ZZ`, `/en/%ZZ.txt` and `/en/does-not-exist` were English; the rest were Hebrew.
+`/`, `/en` and `/he` (307 to `/`) were unchanged. A temporary `public/robots.txt` was still
+served with 200 `text/plain`. `dynamicParams = false` alone already fixed item 2 under
+`next start`.
+
+### Decisions (planner)
+
+1. **`/%ZZ` gets the localized not-found page (404), not a 400.** The reasons:
+   - It reuses the existing `NotFound.*` keys, so there is no new Hebrew.
+   - It is Hebrew RTL by default, with a way home.
+   - It matches what `/he/%ZZ`, `/x/%ZZ` and `/api/%ZZ` already return.
+   - To someone who followed a garbled link, the page simply does not exist.
+
+   Rejected: a 400. It is the protocol-pure answer (RFC 3986), and it is what next-intl intends.
+   But Next 16.4.6's 400 is the English pages-router `_error` page, which is the thing that
+   turns into the 500 in production. A localized 400 page would need new Hebrew copy ("the
+   address is malformed") and a second page mechanism, because global-not-found always answers
+   404. If the owner prefers 400 semantics, that is a new task with new strings for the owner
+   to approve.
+2. **Malformed paths are handled in the proxy, before next-intl.** If `decodeURI(pathname)`
+   throws, the proxy does three things:
+   - It **rewrites** (no redirect) to the locale-prefixed path with every `%` escaped as `%25`.
+     `/%ZZ` becomes `/he/%25ZZ`, `/en/%ZZ` becomes `/en/%25ZZ`, and `/en%ZZ` becomes
+     `/he/en%25ZZ`.
+   - It sets `x-next-intl-locale` to the locale read from the raw first segment
+     (`localeFromPathname`, default `he`).
+   - It does not call next-intl for that request.
+
+   Next then decodes `%25ZZ` to the literal `%ZZ`, finds no route, and renders global-not-found
+   in the right language. Rejected: passing a re-encoded `NextRequest` to next-intl. Tried in
+   the experiment, next-intl answers that with a 307 redirect to `/%25ZZ`. That changes the
+   address bar and adds a round trip, and it emits hreflang `link` headers for a garbage URL.
+3. **The static-file exclusion moves from the matcher into the proxy code.** The matcher keeps
+   only the prefix exclusions, `"/((?!api/|trpc/|_next/|_vercel/).*)"`. In the proxy:
+   - The malformed-path check runs first.
+   - Then a path that ends in one of today's static-file extensions returns
+     `NextResponse.next()`, with `x-next-intl-locale` set from the path. A file in `public/` is
+     served as before. A missing one gets the not-found page in the URL's language, so
+     `/en/x.json` is English.
+   - Everything else goes to next-intl as today.
+
+   This is what makes `/%ZZ.txt` a 404, because the proxy must run to see it. Rejected,
+   simpler: keep the matcher as it is and accept that `/%ZZ.txt`-style URLs (malformed plus a
+   static extension) stay 500 and `/en/x.json` stays Hebrew. I rejected it because the board
+   item is "no 500 on a malformed URL", and the cost is about five lines. The price is that the
+   proxy now runs, and returns at once, for every public-file request (not for `/_next/`).
+4. **Proxy-skipped single-segment paths get global-not-found through
+   `export const dynamicParams = false` in `src/app/[locale]/layout.tsx`.** Only `he` and `en`
+   (from `generateStaticParams`) are valid `[locale]` values. Any other value is unmatched, so
+   Next renders `global-not-found.tsx` on the server: status 404, `lang`, `dir`, title and text
+   in the HTML. The `hasLocale` check and its `notFound()` stay as a defence. Rejected: a root
+   `app/not-found.tsx`. There is no root layout (the `<html>` lives in `[locale]/layout.tsx`),
+   and a thrown `notFound()` still gives the empty shell in 16.4.6. Also rejected: a `[...rest]`
+   catch-all; the reference doc already says to use global-not-found instead.
+5. **The locale switch keeps the query string.** A small pure helper builds the href:
+   `getPathname({ href: pathname, locale: target })`, plus `?` and the search string when it is
+   not empty. It does not keep the `#hash` (that is out of scope). The component reads
+   `useSearchParams()` from `next/navigation`. `/he` and `/en` are prerendered (SSG), and
+   `useSearchParams` in a prerendered route must sit under a `<Suspense>` boundary, or
+   `next build` fails ("Missing Suspense boundary with useSearchParams"; Next docs
+   `01-app/03-api-reference/04-functions/use-search-params.md`, "Prerendering"). So
+   `LocaleSwitch` renders `<Suspense fallback={<the same link without the query>}>`.
+
+   As a result, **under `next start` the server HTML has the query-less href and the browser
+   fills in the query after hydration.** In `next dev` the server HTML already has it, because
+   dev does not suspend (same doc). The fallback must look identical, so there is no layout
+   shift. Rejected: making the pages dynamic to read `searchParams` on the server. It gives up
+   the static `/he` and `/en` for a link.
+6. **The vitest warning is fixed in the test, not in the app.** `states.test.tsx`'s `render`
+   helper passes a fixed IANA `timeZone` to `NextIntlClientProvider`, for example
+   `"Asia/Jerusalem"`. That value is a test fixture, not a product default. The helper also
+   passes an `onError` that records errors, and each test asserts that nothing was recorded,
+   so a future next-intl warning fails the test instead of scrolling past. Rejected: a global
+   `timeZone` in `src/i18n/request.ts`. The app does not warn today, and
+   `.claude/rules/web.md` says dates show in the business's time zone. Choosing a global
+   default is a product decision for when dates first appear (T008 adds the business time
+   zone). No date is rendered yet.
+
+### In scope
+- `src/proxy.ts`. A default-exported proxy function wraps `createMiddleware(routing)` and does
+  three things, in this order:
+  1. The malformed-path rewrite (decision 2).
+  2. The static-file early return with the locale header (decision 3).
+  3. next-intl.
+
+  The new matcher is `"/((?!api/|trpc/|_next/|_vercel/).*)"`. The function keeps a comment
+  saying that T007's session refresh goes after the early returns.
+- A pure, unit-tested module for the path logic, for example `src/proxy-paths.ts`:
+  - `isStaticFilePath(pathname)`: today's extension list, unchanged.
+  - `malformedPathRewrite(pathname)`: returns `{ locale, pathname }` or `null`.
+
+  Build the rewrite URL from `request.nextUrl.clone()` and set only its `pathname`, which is
+  the same way next-intl builds its own rewrites. Never build it from a string that could start
+  with `//`.
+- `export const dynamicParams = false` in `src/app/[locale]/layout.tsx`, with a one-line comment
+  that it routes unknown first segments to global-not-found and is not available if
+  `cacheComponents` is ever enabled.
+- `src/components/locale-switch.tsx` plus a pure href helper (for example
+  `src/i18n/switch-href.ts`) with a Suspense fallback (decision 5).
+- `src/app/[locale]/states.test.tsx`: `timeZone` and the `onError` collector (decision 6).
+- Tests: the helper and proxy tests listed under Test plan. Update `src/proxy.test.ts` for the
+  new matcher.
+- Docs:
+  - `apps/web/README.md`, "Routing details worth knowing": what the proxy skips now, what a
+    malformed URL shows, that `/foo.txt` no longer gets a bare shell, what `dynamicParams = false`
+    is for, and the Suspense note for the switch.
+  - `docs/references/web-i18n-rtl.md`, two Gotchas lines only: the "Paths the proxy matcher
+    skips" line, plus one new line on next-intl's malformed-path bail-out and Next 16.4.6's
+    400/500. See Open questions.
+
+### Out of scope
+- A page that calls `notFound()` itself, which still gets the empty `__next_error__` shell, and
+  the `(shell)` soft-200. That is a separate, documented Next 16.4.6 limit, and no page does it.
+- Locale for `/api/*`, `/trpc/*`, `/_vercel/*`. The proxy still does not run there, so those
+  404s stay Hebrew.
+- Adding a real `robots.txt`, `favicon.ico` or any file to `public/`.
+- Keeping the `#hash` in the switch. The link in `global-not-found.tsx`, which goes to the other
+  language's home page, does not change.
+- A global next-intl `timeZone` or `now`, and any date formatting.
+- Any new or changed message key or Hebrew text.
+- Upgrading Next or next-intl, removing `experimental.globalNotFound` or `skipProxyUrlNormalize`.
+- T007's session logic in the proxy. `next build` in `make verify` (T005). Playwright (T013).
+- `apps/api`, `packages/api-contracts`, `scripts/verify.sh`, the `Makefile`, `tasks/BOARD.md`,
+  `HANDOFF.md`.
+
+### Acceptance criteria
+How to check:
+- **dev:** `pnpm --filter @aibos/web dev`, at `http://127.0.0.1:3000`.
+- **start:** `pnpm --filter @aibos/web build && pnpm --filter @aibos/web start`, also at
+  `http://127.0.0.1:3000`.
+- **Check every HTTP criterion on both servers.** The 500 appears only under `start`.
+- **Probe:** `curl -s -o body -w '%{http_code}' URL`, then `grep -oE '<html[^>]*>'`, `<title>`
+  and `<h1>` on the body.
+- **Text check:** where a criterion says "Hebrew not-found", status is 404, the HTML has
+  `<html lang="he" dir="rtl">`, `<title>` is `he.json` `NotFound.pageTitle` and the `h1` is
+  `NotFound.title`. "English not-found" means the same with `lang="en" dir="ltr"` and `en.json`.
+
+1. Malformed encoding, unprefixed. `/%ZZ`, `/a%ZZ`, `/%E0%A4%A`, `/%`, `/en%ZZ`, `/api%ZZ` and
+   `/_vercel%ZZ` each give the **Hebrew not-found** on dev and start. None of them gives a 500
+   or a 400.
+2. Malformed encoding, with a locale prefix. `/en/%ZZ` and `/en/a/%ZZ` give the
+   **English not-found**. `/he/%ZZ` gives the **Hebrew not-found**.
+3. Malformed encoding with a static-file extension. `/%ZZ.txt` gives the **Hebrew not-found**,
+   and `/en/%ZZ.png` gives the **English not-found**.
+4. No redirect for a malformed URL. `curl -si 'http://127.0.0.1:3000/%ZZ'` shows status 404,
+   no `location` header and no `link: …hreflang` header.
+5. The rewrite cannot leave the origin.
+   - Start a canary: `python3 -m http.server 3457 --bind 127.0.0.1`.
+   - Send `curl -si -H 'Host: 127.0.0.1:3457' 'http://127.0.0.1:3000/%ZZ'` and
+     `curl -si -H 'X-Forwarded-Host: 127.0.0.1:3457' 'http://127.0.0.1:3000/%ZZ'`, on start.
+   - The canary logs no request. Both answers are 404.
+   - `curl -si 'http://127.0.0.1:3000//evil.example/%ZZ'` and
+     `curl -si 'http://127.0.0.1:3000/%5Cevil.example/%ZZ'` give 404 with no `location`
+     header.
+6. Proxy-skipped single-segment paths. `/robots.txt`, `/foo.txt`, `/x.png`, `/favicon.ico` and
+   `/site.webmanifest` each give the **Hebrew not-found**, rendered on the server, on dev and
+   start. `grep -c '__next_error__'` on each body prints 0.
+7. Proxy-skipped paths with a locale prefix. `/en/x.json` and `/en/a/b.png` give the
+   **English not-found**. `/api/x`, `/trpc/a` and `/_vercel/x` are unchanged: they give the
+   **Hebrew not-found**.
+8. A real public file is still served. The verifier writes a temporary
+   `apps/web/public/t015-check.txt` containing `ok`, then restarts the start server to be safe.
+   `curl -si http://127.0.0.1:3000/t015-check.txt` gives 200, `content-type: text/plain…` and
+   body `ok`. The verifier deletes the file afterwards, and `git status` is clean.
+9. No regressions, on dev and start:
+   - `/` gives 200 Hebrew with `h1` `Home.title`; `/en` gives 200 English.
+   - `/he` gives 307 with `location: /`.
+   - `/?x=1` gives 200 Hebrew.
+   - `/does-not-exist` gives the Hebrew not-found; `/en/does-not-exist` gives the English one.
+   - `/users/jane.doe` and `/apiary` give the Hebrew not-found.
+   - `curl -sI /` and `curl -sI /en` each print 0 `set-cookie` lines.
+   - The page loads its CSS: the screenshot under AC 13 is styled.
+10. The build keeps static pages. `pnpm --filter @aibos/web build` exits 0, prints no
+    "Missing Suspense boundary" error, and its route list still shows `● /he` and `● /en`.
+11. The switch keeps the query in the server HTML in dev. Each check pulls out the switch link
+    with `grep -oE '<a [^>]*hrefLang="[a-z]+"[^>]*>'`:
+    - `/en?x=1&y=2` gives `href="/?x=1&amp;y=2"`.
+    - `/?q=%D7%90` gives `href="/en?q=%D7%90"`, the same encoded value.
+    - `/en` gives `href="/"`, and `/` gives `href="/en"`: no `?` when there is no query.
+12. The switch keeps the query in a real browser under start.
+    - The server HTML of `/en?x=1` (curl) shows `href="/"`. That is the prerendered fallback,
+      and it is expected.
+    - After hydration the link is `/?x=1`. Check with
+      `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless --virtual-time-budget=5000 --dump-dom 'http://127.0.0.1:3000/en?x=1' | grep -oE '<a [^>]*hreflang="he"[^>]*>'`,
+      which shows `href="/?x=1"`.
+    - Clicking the switch in a browser lands on `/?x=1`, in Hebrew, `dir="rtl"`.
+13. The switch looks the same before and after hydration. Take screenshots of `/en?x=1` and
+    `/?x=1` under start, at 1280 px and at the narrowest width headless Chrome allows (T004
+    found it would not go below about 500 px; use CDP device emulation for 390 px as T004's
+    verifier did). The header has the switch at the inline end, the same text as on `/en` and
+    `/`, and no shift. Also take one screenshot each of `/robots.txt` (Hebrew RTL not-found) and
+    `/en/%ZZ` (English LTR not-found). Save them in `tasks/evidence/T015/`.
+14. The unit tests are clean.
+    - `pnpm --filter @aibos/web exec vitest run --reporter=verbose 2>&1 | grep -c ENVIRONMENT_FALLBACK`
+      prints `0`.
+    - The same run piped to `grep -c '^stderr |'` prints `0`.
+    - All tests pass.
+    - Removing the `timeZone` from the test helper (scratch, reverted) makes a states test
+      fail. The builder shows this once in the build log.
+15. No new user-facing strings. `git diff main -- apps/web/messages` is empty, and
+    `pnpm --filter @aibos/web exec eslint .` is clean (the hard-coded-text rule).
+16. The docs match the code. `apps/web/README.md` no longer says that `/foo.txt` gets "a bare
+    404 shell". It describes the decisions on malformed URLs, skipped paths, `dynamicParams`
+    and the switch's Suspense fallback.
+17. `make verify` prints `RESULT: pass`. The known `SKIP` stages are listed as `SKIP`, not
+    counted as passes.
+
+### Files likely touched
+- `apps/web/src/proxy.ts`
+- `apps/web/src/proxy.test.ts`
+- `apps/web/src/proxy-paths.ts` (new)
+- `apps/web/src/proxy-paths.test.ts` (new)
+- `apps/web/src/app/[locale]/layout.tsx` (one export plus a comment)
+- `apps/web/src/components/locale-switch.tsx`
+- `apps/web/src/i18n/switch-href.ts` (new)
+- `apps/web/src/i18n/switch-href.test.ts` (new)
+- `apps/web/src/app/[locale]/states.test.tsx`
+- `apps/web/README.md`
+- `docs/references/web-i18n-rtl.md` (Gotchas, two lines; see Open questions)
+- `tasks/evidence/T015/` (verifier screenshots)
+
+Not touched: `apps/web/messages/*`, `apps/web/next.config.ts`, `apps/web/src/app/global-not-found.tsx`,
+`packages/ui`, anything outside `apps/web` except the reference doc and the task file.
+
+### Test plan
+Layers: **unit (vitest)**, plus manual HTTP and browser checks by the verifier (the `ui` rule in
+`docs/process/testing.md`). There is no integration, e2e or eval layer: Playwright arrives with
+T013.
+
+- `proxy-paths.test.ts`:
+  - `malformedPathRewrite`:
+    - `/%ZZ` → `{ locale: "he", pathname: "/he/%25ZZ" }`.
+    - `/en/%ZZ` → `en`, `/en/%25ZZ`.
+    - `/he/%ZZ` → `he`, `/he/%25ZZ`.
+    - `/en%ZZ` → `he`, `/he/en%25ZZ`.
+    - `/%E0%A4%A` → `/he/%25E0%25A4%25A`.
+    - `/%` → `/he/%25`.
+    - `/%ZZ.txt` → `/he/%25ZZ.txt`.
+    - `//evil.example/%ZZ` and `/%5Cevil/%ZZ`: the result starts with `/he/`, and
+      `new URL(result, "http://127.0.0.1:3000").host` is `127.0.0.1:3000`.
+    - Well-formed paths return `null`: `/`, `/en`, `/%D7%90`, `/a%25b`, `/users/jane.doe`.
+  - `isStaticFilePath`:
+    - True for `/robots.txt`, `/favicon.ico`, `/en/a/b.png` and `/site.webmanifest`.
+    - Case: today's regex is case-sensitive. Keep it that way, and pin it with a test that
+      `/x.png` is true and `/x.PNG` is false.
+    - False for `/users/jane.doe`, `/`, `/en`, `/apiary`.
+- `proxy.test.ts`:
+  - Update the matcher table. `/robots.txt` and `/favicon.ico` are now matched.
+    `/api/health`, `/trpc/a`, `/_next/static/x.js` and `/_vercel/insights` are still skipped.
+    `/api-keys` and `/apiary` are still matched.
+  - If `next/server`'s `NextRequest` loads under vitest, also test the proxy function with
+    next-intl mocked:
+    - A malformed path returns a rewrite (the `x-middleware-rewrite` header ends with
+      `/he/%25ZZ`, and the request-header override carries `x-next-intl-locale: he`). The
+      next-intl mock is not called.
+    - `/en/x.json` returns `next()` with the `en` header, and the mock is not called.
+    - `/en/orders` calls the mock.
+
+    If `next/server` does not load, say so in the build log and rely on the helper tests plus
+    AC 1–8.
+- `switch-href.test.ts`:
+  - `("/", "", "en")` → `/en`.
+  - `("/", "", "he")` → `/`.
+  - `("/orders", "a=1&b=2", "en")` → `/en/orders?a=1&b=2`.
+  - `("/", "q=%D7%90", "en")` → `/en?q=%D7%90`.
+  - Repeated keys `a=1&a=2` are kept in order.
+  - An empty search gives no trailing `?`.
+- `states.test.tsx`: the render helper passes `timeZone` and `onError`. Every existing case
+  also asserts that no next-intl error was recorded.
+- Verifier: AC 1–13 as written, on both servers, with screenshots in `tasks/evidence/T015/`.
+
+### Review panel
+One round, all in parallel (`docs/process/workflow.md`, "The review panel"). `reviewer` always;
+each specialist with one line of reason.
+
+- `reviewer`: code, the brief met, scope kept to the four items, the simplest design, and the
+  README and reference doc matching the code.
+- `ux-reviewer` (required by the `ui` tag): Hebrew RTL and English LTR on the not-found pages
+  for every new path class, the switch's look before and after hydration (no shift), no new
+  strings.
+- `security-reviewer`: the diff changes the proxy, which is the public request edge, and builds
+  a rewrite URL from the raw, undecodable request path. That is an SSRF and open-redirect
+  surface (an external rewrite target is proxied by Next). Also `skipProxyUrlNormalize` is on,
+  so the proxy sees the raw URL (T004 review Code #10). The table requires this agent for "a
+  public endpoint". The task is not tagged `security`, so no owner approval follows from it.
+- Not proposed: `qa-reviewer`. No `schema`, `security` or `ai` tag, and no new test layer or
+  `make verify` stage.
+
+### Risks and invariants at stake
+- **Invariant 14** (no hard-coded user-facing strings; each screen renders in `he` RTL and
+  `en`). The fix must reuse the `NotFound.*` keys, and every new not-found path class must be
+  checked in both languages (AC 1–7, 13).
+- **Hebrew RTL is the default.** Any path with no locale prefix must resolve to `he`, `rtl`.
+- **Rewrite target.** It must always be same-origin and start with `/he/` or `/en/`. A
+  protocol-relative or absolute target would make Next fetch from another host. Use
+  `request.nextUrl.clone()` and set only `pathname` (AC 5).
+- **The proxy now runs on static-file paths.** T007 must put the session refresh after the
+  early returns, or every image request refreshes the session. Leave a comment in `proxy.ts`
+  saying so; the orchestrator should carry it into T007's brief.
+- **`dynamicParams = false`** is not available with `cacheComponents` (Next docs, route segment
+  config). Turning that on later would silently bring back the empty shell for `/robots.txt`.
+  The comment in `layout.tsx` and the README note cover it.
+- **`useSearchParams` without `<Suspense>`** breaks `next build`, and `make verify` does not run
+  `next build` until T005. The builder must run `pnpm --filter @aibos/web build` and paste the
+  output (AC 10). The fallback must render the same markup as the hydrated link, apart from the
+  href, to avoid a layout shift and a hydration mismatch.
+- **`x-next-intl-locale`** is next-intl's internal header (`HEADER_LOCALE_NAME` in
+  `next-intl/dist/esm/development/shared/constants.js`). `global-not-found.tsx` already relies
+  on it, and now the proxy writes it too. If next-intl renames it, both break together. Keep
+  the name in one constant.
+- **Dev-server noise.** In the planner's experiment, the dev log showed
+  `MaxListenersExceededWarning: … 11 close listeners added to [ServerResponse]` after about 11
+  requests. Unchanged `main` showed none after 30. The cause is unknown: it could be the
+  rewrite path or the proxy running on more paths. The builder and verifier count it in the dev
+  log after the AC sequence and report it. If it comes from this change, find out why before
+  shipping.
+- `experimental.globalNotFound` stays load-bearing, and more paths now depend on it.
+
+### Read first
+- `CLAUDE.md`, `.claude/rules/web.md`
+- `apps/web/README.md` (all, especially "Routing details worth knowing")
+- `tasks/T004-web-skeleton.md`:
+  - Review, Code #4, #7 and #10.
+  - Verification, "Other findings" (the `/%ZZ` 500, `/robots.txt`, the vitest warning).
+  - Outcome, follow-ups.
+- `docs/references/web-i18n-rtl.md`, Gotchas (`skipProxyUrlNormalize`, the empty 404 shell,
+  global-not-found).
+- The Next docs shipped in the installed package, under
+  `node_modules/.pnpm/next@16.4.6*/node_modules/next/dist/docs/01-app/03-api-reference/`:
+  - `03-file-conventions/02-route-segment-config/dynamicParams.md`
+  - `03-file-conventions/not-found.md` (the `global-not-found.js` section)
+  - `04-functions/use-search-params.md` ("Prerendering", the Suspense note)
+- next-intl middleware source:
+  `node_modules/.pnpm/next-intl@4.16.2*/node_modules/next-intl/dist/esm/development/middleware/middleware.js`
+  (the decode bail-out, lines 13–20) and `middleware/utils.js` (`decodePathname`).
+- `docs/process/testing.md` ("Verifying user-facing work"), `docs/process/definition_of_done.md`
+
+### Open questions
+- **Orchestrator:** may T015 edit `docs/references/web-i18n-rtl.md`, the two Gotchas lines? It
+  is outside `apps/web`, but CLAUDE.md says to fix a doc when it disagrees with the code, and
+  the "Paths the proxy matcher skips" line becomes wrong. If not, record a follow-up. **Work can
+  start either way.**
+  *Answer (task-session orchestrator, 2026-11-28): yes. CLAUDE.md says to fix the doc as part of
+  the task; only the two Gotchas lines; no other session owns that file.*
+- **Owner:** none. No new Hebrew text is needed; every page reuses the `NotFound.*` keys. If the
+  owner wants a 400 page for malformed URLs instead of the not-found page (decision 1), that
+  would need new Hebrew copy for the owner to write or approve, and is a separate task.
+
+### Owner approval
+Needed? No. The tag is `ui` only: no `schema`, `security`, `paid` or `owner` tag, no scope
+change, and no new strings. · Given on: —
+
+---
+
+## Build log — written by `builder`
+
+### What was built
+### Decisions and deviations from the brief
+### `make verify` output
+### Not done / open questions
+
+---
+
+## Review — written by the review panel (one round)
+
+One heading per panel agent (Code, Security, QA, UI/UX, Evals, …), each with its own table and
+verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` or `not fixed`).
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier`
+
+Per acceptance criterion: the command or steps, and the actual output.
+
+Definition-of-done lines not met:
+
+---
+
+## Outcome — written by the orchestrator
+
+- Merged as:
+- Follow-up tasks created:
+- Docs, rules or skills changed because of what we learned:
