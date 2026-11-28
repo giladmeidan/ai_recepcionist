@@ -1,0 +1,158 @@
+# GitHub Actions (CI for this repo)
+
+Last verified: 2026-11-28 (task T005; sources read through `gh api` on the `github/docs` source,
+the action repositories and this repo's own runs)
+
+## Use this when
+Changing `.github/workflows/ci.yml`, adding a job or step (T013 adds `make e2e`), re-pinning an
+action, or reasoning about what CI costs and what it can enforce on this plan.
+
+## This account and repository
+- **The repository is public** (since 2026-11-28; `gh repo view --json visibility` prints
+  `PUBLIC`). Standard GitHub-hosted runners are **free and unlimited on public repositories**, so
+  CI minutes are no longer a budget question for this repo.
+- **There is no payment method on the GitHub account** (owner, 2026-11-28). Nothing can be
+  billed. Do not add a payment method, a budget or a paid runner (larger runners are billed even
+  on public repos) without the owner's explicit yes.
+- **History:** while the repo was private, the first runs (2026-11-28, PR #13) were refused before
+  a runner was assigned: "The job was not started because recent account payments have failed or
+  your spending limit needs to be increased". Each lasted 2-3 s with no steps. A later attempt of
+  the `workflow_dispatch` run 46137161058 ran and passed.
+- **Fork pull requests can now run this workflow** (`pull_request` from a fork). It is safe for
+  them because: the token is `permissions: contents: read` and checkout uses
+  `persist-credentials: false`; the workflow uses no secrets (and "with the exception of
+  `GITHUB_TOKEN`, secrets are not passed to the runner when a workflow is triggered from a forked
+  repository"); there is no `pull_request_target` or `workflow_run`, so fork code never runs in
+  the base repository's privileged context; there are no caches to poison and no artifacts. The
+  repo's fork approval policy is `first_time_contributors` (`GET
+  /repos/<owner>/<repo>/actions/permissions/fork-pr-contributor-approval`, 2026-11-28). Run logs
+  are public now, which is one more reason never to print `.env` or `supabase status`.
+  Note that a pull request runs its **own** `ci.yml`, `Makefile` and scripts, so a green check on a
+  pull request that edits them proves nothing by itself: read those diffs before merging.
+- **Branch protection and rulesets are now available** (Free, public repo). None is configured;
+  setting them up is an owner decision. While none exists, the merge gate is a process gate (the
+  orchestrator checks `gh pr checks <N>`).
+- Repository Actions settings (read by the T005 planner from the API, 2026-11-28, while private):
+  Actions enabled, all actions allowed, default `GITHUB_TOKEN` permissions `read`, workflows cannot
+  approve pull requests. `sha_pinning_required` is `false`; the workflow pins by SHA anyway.
+
+## Verified facts
+- **Public repositories:** "Use of the standard GitHub-hosted runners is free and unlimited on
+  public repositories." The standard Linux x64 runner there is 4 CPU, 16 GB RAM, 14 GB SSD.
+  [`supported-github-runners.md`](https://github.com/github/docs/blob/main/data/reusables/actions/supported-github-runners.md),
+  [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
+  ("The use of standard GitHub-hosted runners is free: In public repositories …")
+- **Private repositories, for reference:** Free includes $12 of compute a month (Linux 2-core x64
+  at $0.006 per minute, each job rounded up to a whole minute); "if your account does not have a
+  valid payment method on file, usage is blocked once you consume the included compute usage";
+  the private-repo Linux runner is 2 CPU, 8 GB RAM, 14 GB SSD.
+  [`actions-included-quotas.md`](https://github.com/github/docs/blob/main/data/reusables/billing/actions-included-quotas.md),
+  [Runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing)
+- **`ubuntu-latest` is moving to 26.04.** The runner-images README lists `ubuntu-latest` next to
+  Ubuntu 26.04, while the docs' runner table still links it to the 24.04 image. The two disagree,
+  so this repo pins `ubuntu-24.04`. [runner-images README](https://github.com/actions/runner-images#available-images)
+- **Protected branches and rulesets** are "available in public repositories with GitHub Free …
+  and in public and private repositories with GitHub Pro, Team …".
+  [`gated-features/protected-branches.md`, `gated-features/repo-rules.md`](https://github.com/github/docs/tree/main/data/reusables/gated-features)
+- **`pull_request` runs on the merge commit**, `GITHUB_REF=refs/pull/<N>/merge`, `GITHUB_SHA` =
+  that merge commit (PR head merged into the current base). So a pull request's CI already tests
+  it together with what is on `main` now. **Workflows do not run on `pull_request` while the pull
+  request has a merge conflict.**
+  [Events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)
+- **`workflow_dispatch`:** the "Run workflow" button shows only when the workflow file is on the
+  default branch; "once a workflow has run at least once, you can dispatch it against any branch
+  or tag via the API or GitHub CLI" (`gh workflow run ci.yml --ref <branch>`).
+  Seen here: `gh workflow run ci.yml --ref task/T005-ci` was accepted while the workflow existed
+  only on that branch (after one `pull_request` run), and run 46137161058 passed.
+  [Events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch)
+- **`actions/checkout`:** `fetch-depth: 0` fetches all history for all branches and tags (the
+  default `1` is a shallow clone, and gitleaks would see one commit). `persist-credentials`
+  defaults to `true` (the token stays in `.git/config`); this repo sets `false`. Runs on `node24`.
+- **`actions/setup-node`:** `node-version-file` accepts `.nvmrc`. `package-manager-cache`
+  defaults to `true`; this repo sets `false` (no caches, see Cost). Runs on `node24`.
+- **`astral-sh/setup-uv`:** `enable-cache` defaults to `auto`, which caches on GitHub-hosted
+  runners for `pull_request`; this repo sets `false`. `require-checksums: true` fails unless a
+  SHA-256 is bundled with the action or passed as `checksum`. **v10.4.0 bundles
+  `x86_64-unknown-linux-gnu-0.12.16` =
+  `8e5c6e5523dffc2dcf615bd995554c84c9feb4e577808a3fb8698a639d3f8d9c`** (in
+  `src/download/checksum/known-checksums.json`), the same value as uv's own
+  `uv-x86_64-unknown-linux-gnu.tar.gz.sha256` for 0.12.16. So the workflow sets
+  `require-checksums: true`. The repo has no uv `required-version`, so the version is set in the
+  workflow.
+- **gitleaks:** the binary is MIT. `gitleaks/gitleaks-action` is not: "Since v2.0.0 of
+  Gitleaks-Action, the license has changed from MIT to a license" that needs a key for
+  organisations ([README, License Change](https://github.com/gitleaks/gitleaks-action#license-change)).
+  The workflow downloads `gitleaks_8.30.1_linux_x64.tar.gz` and checks it with `sha256sum -c`
+  against `551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb`, the value in
+  `gitleaks_8.30.1_checksums.txt` (re-read 2026-11-28).
+- **pnpm:** the CI page says "Do not use Corepack" ([pnpm CI](https://pnpm.io/continuous-integration)).
+  `npm install -g pnpm@<version>` is a documented install. The workflow takes the version from
+  `package.json` `packageManager` (`pnpm@12.23.0`).
+- **Supabase CLI telemetry:** CLI 3.4.0 reads `DO_NOT_TRACK` and returns consent `denied` when it
+  is exactly `"1"` ([`apps/cli/src/shared/telemetry/consent.ts`, lines 162-163, tag v3.4.0](https://github.com/supabase/cli/blob/v3.4.0/apps/cli/src/shared/telemetry/consent.ts#L162-L163);
+  read from `apps/cli/src/shared/config/cli-settings.layer.ts` line 49). Its
+  `apps/cli/docs/analytics.md` says "The CLI also honors `DO_NOT_TRACK=1` as a broader
+  system-level opt-out signal". T002 saw the same on the installed binary (no `Analytics.flush`
+  with it set). The workflow sets `DO_NOT_TRACK: "1"` (owner decision: CI only).
+
+## Pinned actions and how to re-pin
+| Action | Tag | Commit SHA |
+|---|---|---|
+| `actions/checkout` | v7.0.1 | `3d3c42e5aac5ba805825da76410c181273ba90b1` |
+| `actions/setup-node` | v7.1.0 | `949feb2413d6458794dcd2491c4babbbce0c15c1` |
+| `astral-sh/setup-uv` | v10.4.0 | `1db35dd8eee11c5894872e0b383ae6c406cf738d` |
+
+Resolved with `git ls-remote` on 2026-11-28 (all three are lightweight tags: no `^{}` line).
+To re-pin, read the new tag's release notes, then:
+
+```sh
+git ls-remote https://github.com/<owner>/<repo>.git "refs/tags/<tag>" "refs/tags/<tag>^{}"
+```
+
+Use the `^{}` line's SHA when there is one (annotated tag), and write `@<sha> # <tag>` in the
+workflow. For a new gitleaks, take the SHA-256 from the release's `checksums.txt` and compare it
+with the release API's asset `digest` before writing it in.
+
+## Recommended approach for this project
+- One job; it installs tools and calls `make` only, so CI adds no logic the laptop does not run.
+- Every `uses:` pinned by full SHA with a `# vX.Y.Z` comment; no third-party action that is not
+  needed (pnpm and gitleaks are installed without one).
+- `permissions: contents: read` at the top; no secrets; no artifacts; no `github.event.*` inside
+  `run:` (titles, bodies and branch names are attacker-controllable data).
+- No caches until measured minutes say otherwise.
+
+## Gotchas
+- The scan with `fetch-depth: 0` covers every branch on GitHub, not only the pull request. A leak
+  pushed on any branch turns every pull request red until it is removed.
+- On the Linux runner Docker publishes the stack's ports on `0.0.0.0`, so `make up` prints a
+  `WARN exposed` line (seen in run 46137161058). The VM is ephemeral and holds only the fixed
+  local demo keys; whether it accepts inbound connections is not verified (see below).
+- A job refused before start (billing) fails in about 2 s with no steps. `gh run view <id>
+  --log-failed` then says "log not found"; the reason is in the run's annotations.
+- `gh run view --log` needs the run to be finished.
+
+## Cost
+Measured on run 46137161058 (`workflow_dispatch`, commit 77601ad, no caches, 2026-11-28): job
+about 1.5 min wall time. Set up job, checkout, Node, pnpm, uv and gitleaks about 14 s;
+`make setup` 6 s; `make up` 39 s (image pulls included); `make verify` 26 s. Free on this public
+repo. That run was on the branch head, before T014, so its integration stage printed `SKIP`.
+The first green `pull_request` run with T014's integration stage (run 46138132225, merge ref of
+1962a80) took 137 s: `make setup` 7 s, `make up` 77 s, `make verify` 44 s. Disk after `make up`
+(run 46138196024's diagnostics): `/` 145G, 83G available.
+
+## Not verified
+- Whether the runner VM accepts inbound connections on the ports Docker publishes on `0.0.0.0`.
+- The repository Actions settings were read by the planner while the repo was private, not
+  re-read here.
+
+## Links
+- https://docs.github.com/en/billing/concepts/product-billing/github-actions
+- https://docs.github.com/en/billing/reference/actions-runner-pricing
+- https://docs.github.com/en/actions/reference/runners/github-hosted-runners
+- https://github.com/actions/runner-images
+- https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows
+- https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches
+- https://github.com/actions/checkout · https://github.com/actions/setup-node · https://github.com/astral-sh/setup-uv
+- https://github.com/gitleaks/gitleaks/releases/tag/v8.30.1 · https://github.com/gitleaks/gitleaks-action
+- https://pnpm.io/continuous-integration · https://pnpm.io/installation
+- https://github.com/supabase/cli/blob/v3.4.0/apps/cli/src/shared/telemetry/consent.ts

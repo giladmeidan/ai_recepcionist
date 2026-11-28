@@ -53,7 +53,9 @@ Only when review is clean and every criterion has evidence:
 4. On the branch, in one last commit: write the Outcome section of the task file ("Merged as" to be
    filled in), set the row to `done`, add follow-up rows, and update `HANDOFF.md`. Push normally.
 5. Merge (squash) when CI is green and the evidence is checked; do not ask the owner for approval
-   to merge. Until CI exists (T005), run `make verify` yourself on the pull request head instead.
+   to merge. Check CI with `gh pr checks <N>`: the `verify` job must pass on the latest push, and
+   its run URL goes into the task file. A run that did not start is not green, and a `SKIP`
+   stage is not a pass for that stage. Also run `make verify` yourself on the head you merge.
    If there is no GitHub remote yet, say so and ask the owner how to proceed. Then delete the
    remote branch, archive the task's session if it ran in its own, and remove the worktree and
    local branch.
