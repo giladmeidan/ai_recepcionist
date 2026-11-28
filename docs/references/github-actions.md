@@ -29,9 +29,14 @@ action, or reasoning about what CI costs and what it can enforce on this plan.
   are public now, which is one more reason never to print `.env` or `supabase status`.
   Note that a pull request runs its **own** `ci.yml`, `Makefile` and scripts, so a green check on a
   pull request that edits them proves nothing by itself: read those diffs before merging.
-- **Branch protection and rulesets are now available** (Free, public repo). None is configured;
-  setting them up is an owner decision. While none exists, the merge gate is a process gate (the
-  orchestrator checks `gh pr checks <N>`).
+- **Branch protection on `main` is on** (Free, public repo; owner decision, 2026-11-28).
+  - It requires the `verify` check from the GitHub Actions app (`app_id` 15368) and an
+    up-to-date branch (`strict: true`), and sets `enforce_admins: true`.
+  - No required reviews, no rulesets. Force pushes and deletion are blocked by default.
+  - It was set with `gh api -X PUT repos/<owner>/<repo>/branches/main/protection`. Read it back
+    with a GET on the same path.
+  - A pull request still runs its own `ci.yml`, so the check alone does not prove a change to
+    `.github/`, `Makefile` or `scripts/` is safe; read those diffs.
 - Repository Actions settings (read by the T005 planner from the API, 2026-11-28, while private):
   Actions enabled, all actions allowed, default `GITHUB_TOKEN` permissions `read`, workflows cannot
   approve pull requests. `sha_pinning_required` is `false`; the workflow pins by SHA anyway.
