@@ -84,8 +84,8 @@ needs the local stack (`make up`) and the root `.env`.
   `procrastinate.procrastinate_jobs` (Procrastinate keeps finished jobs; read it as in section 3).
   Two worktrees running `make worker` at once may run each other's sample job, which is harmless.
 - Concurrency is 1: the worker runs one job at a time (`WORKER_CONCURRENCY`).
-- GNU make prints its own `Interrupt` line after Ctrl-C whatever the worker's exit code was. To
-  see the exit code, run `uv run --locked --all-packages python -m aibos_workers --drain; echo $?`.
+- After Ctrl-C, `make` reports the interrupt, not the worker's exit code (it may print nothing
+  after `worker stopped`). To see the exit code, run `uv run --locked --all-packages python -m aibos_workers --drain; echo $?`.
 
 **Stop**
 
