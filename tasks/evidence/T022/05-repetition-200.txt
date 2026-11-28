@@ -1,2 +1,2 @@
-$ for i in 1..200: uv run --locked pytest tests/test_correlation_and_logs.py -k hostile -q   (both hostile tests, 7 raws each, real random IDs)
+$ for i in 1..200: uv run --locked pytest tests/test_correlation_and_logs.py -k hostile -q   (both hostile tests, 7 raws each, real random IDs; after fix pass)
 runs=200 passed=200 failed=0

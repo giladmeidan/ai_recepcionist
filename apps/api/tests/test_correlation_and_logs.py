@@ -122,24 +122,32 @@ def _log_strings(value: object) -> Iterator[str]:
             yield from _log_strings(item)
 
 
-def _needles(raw: bytes) -> list[str]:
-    """What must not appear in any log record: the value as the middleware decodes it
-    (latin-1), and for a multi-line value the part after the newline."""
-    decoded = raw.decode("latin-1")
-    needles = [decoded] if decoded else []
-    if "second-line" in decoded:
-        needles.append("second-line")
-    return needles
+def _needles(raw: bytes) -> tuple[list[str], list[str]]:
+    """Forms of a hostile value that must not be logged: (substring, exact) needles.
+
+    A form with a non-hex character cannot appear in a random hex ID, so it is searched
+    as a substring. A hex-only piece (such as `abc`) could sit inside a random ID, so
+    it is matched only as a whole log string, which a 32-character ID never equals.
+    """
+    decoded = raw.decode("latin-1")  # as the middleware decodes it
+    forms = [decoded, decoded.encode("unicode_escape").decode("ascii")]
+    forms += re.split(r"[\s\x00-\x1f\x7f-\x9f]+", decoded)  # control chars, spaces
+    if len(decoded) > 64:
+        forms.append(decoded[:64])  # a leak cut to the longest valid ID
+    forms = list(dict.fromkeys(f for f in forms if f))
+    substring = [f for f in forms if set(f) - HEX_CHARS]
+    return substring, [f for f in forms if f not in substring]
 
 
 async def assert_hostile_header_is_replaced_and_never_logged(
     app: FastAPI, logged: Callable[[], list[dict[str, object]]], raw: bytes
 ) -> None:
-    needles = _needles(raw)
-    for needle in needles:
-        # A random 32-hex ID can contain a needle made only of hex characters (such
-        # as a bare `abc`), which would make this test fail at random.
+    substring, exact = _needles(raw)
+    # A random 32-hex ID must never match a needle, or this test would fail at random.
+    for needle in substring:
         assert set(needle) - HEX_CHARS, f"needle {needle!r} could match a hex ID"
+    for needle in exact:
+        assert not HEX32.fullmatch(needle), f"needle {needle!r} could be an ID"
 
     sent = await call_asgi(app, [(b"x-request-id", raw)])
     assert sent[0]["status"] == 200
@@ -150,9 +158,11 @@ async def assert_hostile_header_is_replaced_and_never_logged(
     records = logged()
     (access,) = [r for r in records if r["logger"] == "aibos_api.access"]
     assert access["request_id"] == header_id
-    for needle in needles:
-        for text in (t for record in records for t in _log_strings(record)):
-            assert needle not in text
+    texts = [text for record in records for text in _log_strings(record)]
+    for needle in substring:
+        assert not any(needle in text for text in texts), needle
+    for needle in exact:
+        assert needle not in texts
 
 
 @pytest.mark.anyio

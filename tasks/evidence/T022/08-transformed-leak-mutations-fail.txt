@@ -1,0 +1,61 @@
+# Transformed-leak mutations (fix pass). Scratch plugin t022_leak.py adds a transformed copy of the raw header to the access record. The ID is correct in every run.
+
+## T022_LEAK=verbatim   uv run --locked pytest -p t022_leak tests/test_correlation_and_logs.py -k hostile -q
+FAILED tests/test_correlation_and_logs.py::test_hostile[evil\nsecond-line]
+FAILED tests/test_correlation_and_logs.py::test_hostile[abc\n]
+FAILED tests/test_correlation_and_logs.py::test_hostile[abc\r]
+FAILED tests/test_correlation_and_logs.py::test_hostile[\xc3\xa9]
+FAILED tests/test_correlation_and_logs.py::test_hostile[\xe9]
+FAILED tests/test_correlation_and_logs.py::test_hostile[x*65]
+FAILED tests/test_correlation_and_logs.py::test_hostile_forced_abc[evil\nsecond-line]
+FAILED tests/test_correlation_and_logs.py::test_hostile_forced_abc[abc\n]
+FAILED tests/test_correlation_and_logs.py::test_hostile_forced_abc[abc\r]
+FAILED tests/test_correlation_and_logs.py::test_hostile_forced_abc[\xc3\xa9]
+FAILED tests/test_correlation_and_logs.py::test_hostile_forced_abc[\xe9]
+FAILED tests/test_correlation_and_logs.py::test_hostile_forced_abc[x*65]
+12 failed, 2 passed, 38 deselected, 1 warning in 0.30s
+
+## T022_LEAK=strip   uv run --locked pytest -p t022_leak tests/test_correlation_and_logs.py -k hostile -q
+FAILED tests/test_correlation_and_logs.py::test_hostile[evil\nsecond-line]
+FAILED tests/test_correlation_and_logs.py::test_hostile[abc\n]
+FAILED tests/test_correlation_and_logs.py::test_hostile[abc\r]
+FAILED tests/test_correlation_and_logs.py::test_hostile[\xc3\xa9]
+FAILED tests/test_correlation_and_logs.py::test_hostile[\xe9]
+FAILED tests/test_correlation_and_logs.py::test_hostile[x*65]
+FAILED tests/test_correlation_and_logs.py::test_hostile_forced_abc[evil\nsecond-line]
+FAILED tests/test_correlation_and_logs.py::test_hostile_forced_abc[abc\n]
+FAILED tests/test_correlation_and_logs.py::test_hostile_forced_abc[abc\r]
+FAILED tests/test_correlation_and_logs.py::test_hostile_forced_abc[\xc3\xa9]
+FAILED tests/test_correlation_and_logs.py::test_hostile_forced_abc[\xe9]
+FAILED tests/test_correlation_and_logs.py::test_hostile_forced_abc[x*65]
+12 failed, 2 passed, 38 deselected, 1 warning in 0.25s
+
+## T022_LEAK=escape   uv run --locked pytest -p t022_leak tests/test_correlation_and_logs.py -k hostile -q
+FAILED tests/test_correlation_and_logs.py::test_hostile[evil\nsecond-line]
+FAILED tests/test_correlation_and_logs.py::test_hostile[abc\n]
+FAILED tests/test_correlation_and_logs.py::test_hostile[abc\r]
+FAILED tests/test_correlation_and_logs.py::test_hostile[\xc3\xa9]
+FAILED tests/test_correlation_and_logs.py::test_hostile[\xe9]
+FAILED tests/test_correlation_and_logs.py::test_hostile[x*65]
+FAILED tests/test_correlation_and_logs.py::test_hostile_forced_abc[evil\nsecond-line]
+FAILED tests/test_correlation_and_logs.py::test_hostile_forced_abc[abc\n]
+FAILED tests/test_correlation_and_logs.py::test_hostile_forced_abc[abc\r]
+FAILED tests/test_correlation_and_logs.py::test_hostile_forced_abc[\xc3\xa9]
+FAILED tests/test_correlation_and_logs.py::test_hostile_forced_abc[\xe9]
+FAILED tests/test_correlation_and_logs.py::test_hostile_forced_abc[x*65]
+12 failed, 2 passed, 38 deselected, 1 warning in 0.25s
+
+## T022_LEAK=trunc64   uv run --locked pytest -p t022_leak tests/test_correlation_and_logs.py -k hostile -q
+FAILED tests/test_correlation_and_logs.py::test_hostile[evil\nsecond-line]
+FAILED tests/test_correlation_and_logs.py::test_hostile[abc\n]
+FAILED tests/test_correlation_and_logs.py::test_hostile[abc\r]
+FAILED tests/test_correlation_and_logs.py::test_hostile[\xc3\xa9]
+FAILED tests/test_correlation_and_logs.py::test_hostile[\xe9]
+FAILED tests/test_correlation_and_logs.py::test_hostile[x*65]
+FAILED tests/test_correlation_and_logs.py::test_hostile_forced_abc[evil\nsecond-line]
+FAILED tests/test_correlation_and_logs.py::test_hostile_forced_abc[abc\n]
+FAILED tests/test_correlation_and_logs.py::test_hostile_forced_abc[abc\r]
+FAILED tests/test_correlation_and_logs.py::test_hostile_forced_abc[\xc3\xa9]
+FAILED tests/test_correlation_and_logs.py::test_hostile_forced_abc[\xe9]
+FAILED tests/test_correlation_and_logs.py::test_hostile_forced_abc[x*65]
+12 failed, 2 passed, 38 deselected, 1 warning in 0.25s

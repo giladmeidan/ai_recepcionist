@@ -165,6 +165,30 @@ Evidence, all in `tasks/evidence/T022/`:
 The scratch plugins are outside the repo (the session scratchpad: `t022_force_abc.py`,
 `t022_pass_through.py`, `t022_log_hostile.py`) and are not committed.
 
+### Fix pass (review findings; commits 1d8f9df and e82cec8 kept)
+`_needles(raw)` now returns `(substring, exact)` needles, both derived from the value by code:
+the latin-1-decoded value; its `unicode_escape` form; every piece split on control characters and
+whitespace; and, for a value over 64 chars, its first 64 chars. A form with a non-hex character is a
+substring needle (up-front assert kept). A hex-only piece (`abc`) is an exact needle: no log string
+may EQUAL it, and up front `not HEX32.fullmatch(needle)` proves a generated ID can never equal it.
+The log strings are built once as a flat list. The hard-coded `second-line` case is gone (the split
+yields `evil` and `second-line`).
+
+| Finding | Change | Evidence |
+|---|---|---|
+| QA 1 (major): stripped or escaped leak of `abc\n`, `abc\r`, `é` passes | Stripped `abc` is an exact needle; `abc\n`-escaped and `\xe9` forms are substring needles | 08: strip and escape mutations fail every non-empty case |
+| QA 2 (minor): leak cut to 64 chars passes | First-64-chars needle for values over 64 chars | 08: trunc64 fails `x*65` (and the other cases, as the plugin still leaks them whole) |
+| Code 1 (minor): bare `abc` leak elsewhere not caught | Same as QA 1 (exact needle `abc`) | 08 |
+| Code 2 (note): per-needle generator | `texts` list built once | n/a |
+
+Note on 08: each plugin mode applies its transform to every case. For a value the transform leaves
+unchanged (for example `strip` on `é`) the run is a verbatim leak. The cases that need the new needles
+are `abc\n` and `abc\r` under `strip` (the logged `abc` is caught only by the exact needle),
+`abc\n`, `abc\r` and both `é` under `escape` (the escaped forms), and `x*65` under `trunc64` (the logged
+`x*64` is caught only by the 64-char needle). Evidence 04 was redone for the new shape: moving `abc`
+into the substring needles, and adding a 32-hex exact needle, are both rejected by the up-front
+asserts. Evidence 02, 03, 03b, 05, 06 and 07 were rerun after the fix pass.
+
 ### `make verify` output
 `RESULT: pass` (Node 24, stack up). Summary: lint clean; mypy "no issues found in 53 source files";
 import contracts pass; unit tests 422 passed (Python) plus vitest 5 + 7 + 125 passed; secret scan

@@ -1,28 +1,14 @@
-$ make verify   (Node 24, stack up)
+$ make verify   (Node 24, stack up; after fix pass)
 == doctor ==
 == lint ==
 All checks passed!
 == typecheck ==
-uv run --locked --all-packages mypy apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests
 Success: no issues found in 53 source files
-packages/api-contracts typecheck$ tsc --noEmit
-packages/api-contracts typecheck: Done
 == imports ==
 == test ==
-testpaths: apps/api/tests, apps/workers/tests, packages/api-contracts/tests
-packages/api-contracts/tests/test_contracts.py ......................... [ 96%]
-======================= 422 passed, 1 warning in 39.18s ========================
-packages/api-contracts test$ vitest run
-packages/api-contracts test: 
-packages/api-contracts test:  RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t022-flaky-correlation-test-607b3d/packages/api-contracts
-packages/api-contracts test: 
-packages/api-contracts test: 
+======================= 422 passed, 1 warning in 40.39s ========================
 packages/api-contracts test:  Test Files  1 passed (1)
 packages/api-contracts test:       Tests  5 passed (5)
-packages/api-contracts test:    Start at  18:28:31
-packages/api-contracts test:    Duration  143ms (transform 52%, import 29%, worker 10%, tests 9%)
-packages/api-contracts test: 
-packages/api-contracts test: Done
 packages/ui test:  Test Files  2 passed (2)
 packages/ui test:       Tests  7 passed (7)
 apps/web test:  Test Files  11 passed (11)
@@ -30,11 +16,10 @@ apps/web test:       Tests  125 passed (125)
 == secrets ==
 == integration ==
 Success: no issues found in 5 source files
-================== 127 passed, 1 skipped, 1 warning in 12.03s ==================
+================== 127 passed, 1 skipped, 1 warning in 12.87s ==================
 == tenant isolation ==
 SKIP tenant isolation - not implemented yet, delivered by T009
 == contract-check ==
-uv run --locked --all-packages python packages/api-contracts/scripts/contracts.py check
 contract-check: in sync (openapi.json, src/schema.ts)
 == LLM replay ==
 SKIP LLM replay - not implemented yet, delivered by T104

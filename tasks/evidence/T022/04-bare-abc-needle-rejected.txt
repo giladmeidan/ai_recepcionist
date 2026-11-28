@@ -1,10 +1,4 @@
-$ uv run --locked pytest tests/test_t022_scratch.py -k "hostile and abc" -q   (scratch copy of the test file, never committed; _needles returns the bare "abc" for the abc-newline and abc-CR cases)
-E           AssertionError: needle 'abc' could match a hex ID
-E           AssertionError: needle 'abc' could match a hex ID
-E           AssertionError: needle 'abc' could match a hex ID
-E           AssertionError: needle 'abc' could match a hex ID
-FAILED tests/test_t022_scratch.py::test_correlation_hostile_header_is_replaced_and_never_logged[abc\n]
-FAILED tests/test_t022_scratch.py::test_correlation_hostile_header_is_replaced_and_never_logged[abc\r]
-FAILED tests/test_t022_scratch.py::test_correlation_hostile_header_check_holds_when_the_generated_id_has_abc[abc\n]
-FAILED tests/test_t022_scratch.py::test_correlation_hostile_header_check_holds_when_the_generated_id_has_abc[abc\r]
-4 failed, 5 passed, 43 deselected, 1 warning in 0.20s
+$ uv run --locked pytest tests/test_t022_scratch.py -k "hostile" -q   (scratch copy, never committed: hex-only pieces such as bare abc moved into the substring needles, and an ID-shaped 32-hex exact needle added)
+   1 14 failed, 38 deselected, 1 warning in 0.26s
+  10 E           AssertionError: needle 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' could be an ID
+   4 E           AssertionError: needle 'abc' could match a hex ID
