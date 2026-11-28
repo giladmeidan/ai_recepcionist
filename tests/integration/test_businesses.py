@@ -23,11 +23,14 @@ same admin path as `conftest.py` (`conftest.py` cannot be imported from a test f
 the few lines are repeated here). Users are the two real users of `auth_users`.
 """
 
+import contextlib
+import fcntl
 import os
 import re
 import secrets
 import statistics
 import subprocess
+import tempfile
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
@@ -199,23 +202,51 @@ def sweep_stale_databases() -> None:
             psql("postgres", f'drop database if exists "{name}" with (force)')
 
 
+@contextlib.contextmanager
+def cluster_lock() -> Iterator[None]:
+    """One run at a time applies the migrations. Two runs on the same machine would
+    otherwise update the same role rows together ("tuple concurrently updated"), because
+    the earlier migrations hold cluster-wide statements (roles, memberships)."""
+    path = Path(tempfile.gettempdir()) / "aibos-t008-migrations.lock"
+    with path.open("w") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
+def apply_migration(database: str, sql: str) -> None:
+    """One file in one transaction. A migration is re-runnable, so a clash with another
+    process that changes the same role row (another worktree's tests make and drop
+    roles) is retried instead of failing the run."""
+    for attempt in range(5):
+        result = run_psql(database, sql, single_transaction=True)
+        if result.returncode == 0:
+            return
+        if "tuple concurrently updated" not in result.stderr or attempt == 4:
+            raise AssertionError(result.stderr)
+        time.sleep(0.5)
+
+
 @pytest.fixture(scope="session")
 def throwaway_db(auth_users: AuthUsers) -> Iterator[str]:
     """A fresh database with every migration applied; dropped at the end."""
     sweep_stale_databases()
-    before = cluster_roles_catalog()
     name = f"{DB_PREFIX}{int(time.time())}_{secrets.token_hex(4)}"
     assert DB_NAME.match(name)
-    psql("postgres", f'create database "{name}"')
     try:
-        psql(name, stub_auth_sql(), single_transaction=True)
-        for path in sorted(MIGRATIONS.glob("*.sql")):
-            psql(name, path.read_text(encoding="utf-8"), single_transaction=True)
-        users = ", ".join(f"('{u.id}')" for u in auth_users)
-        psql(name, f"insert into auth.users (id) values {users}")
-        # Roles and memberships are cluster-wide: applying the earlier migrations to a
-        # second database must have changed none of them.
-        assert cluster_roles_catalog() == before
+        with cluster_lock():
+            before = cluster_roles_catalog()
+            psql("postgres", f'create database "{name}"')
+            psql(name, stub_auth_sql(), single_transaction=True)
+            for path in sorted(MIGRATIONS.glob("*.sql")):
+                apply_migration(name, path.read_text(encoding="utf-8"))
+            users = ", ".join(f"('{u.id}')" for u in auth_users)
+            psql(name, f"insert into auth.users (id) values {users}")
+            # Roles and memberships are cluster-wide: applying the earlier migrations to
+            # a second database must have changed none of them.
+            assert cluster_roles_catalog() == before
         yield name
     finally:
         psql("postgres", f'drop database if exists "{name}" with (force)')
