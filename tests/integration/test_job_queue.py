@@ -48,7 +48,7 @@ from typing import Any, Self
 import procrastinate
 import psycopg
 import pytest
-from aibos_api.core.db import create_session_factory, session_scope
+from aibos_api.core.db import create_engine, create_session_factory, session_scope
 from aibos_api.core.jobs.business import apply_job_business
 from aibos_api.core.jobs.port import (
     Binding,
@@ -61,6 +61,7 @@ from aibos_api.core.jobs.port import (
     PermanentJobError,
 )
 from aibos_api.core.jobs.procrastinate_adapter import (
+    JobQueueUnavailable,
     ProcrastinateJobQueue,
     build_connect_kwargs,
 )
@@ -484,9 +485,11 @@ async def test_enqueue_leaves_the_search_path_as_it_found_it(
     assert before == after
 
 
-async def test_a_failed_enqueue_leaves_the_transaction_usable_and_the_path_intact(
+async def test_an_enqueue_to_a_queue_that_is_not_there_is_the_queue_unavailable(
     engine: AsyncEngine, settings: Settings
 ) -> None:
+    """A missing queue schema is the deployment's fault, not a refusal of the job: the
+    caller sees `JobQueueUnavailable` (it may retry), and its transaction carries on."""
     missing = ProcrastinateJobQueue(
         settings, ALL_JOBS, schema=f"{PREFIX}missing_{uuid.uuid4().hex}"
     )
@@ -494,12 +497,37 @@ async def test_a_failed_enqueue_leaves_the_transaction_usable_and_the_path_intac
     async with session_scope(create_session_factory(engine)) as session:
         before = (await session.execute(read)).one()
         await apply_job_business(session, BUSINESS)
-        with pytest.raises(JobRejected):  # the function is not there: the db refused
+        with pytest.raises(JobQueueUnavailable) as raised:
             await missing.enqueue(
-                session, NOTE_JOB, business_id=BUSINESS, payload=Note(note="a")
+                session, NOTE_JOB, business_id=BUSINESS, payload=Note(note="secret-d")
             )
+        assert "secret-d" not in str(raised.value) and str(BUSINESS) not in str(
+            raised.value
+        )
         assert (await session.execute(read)).one() == before
         assert (await session.execute(text("select 1"))).scalar_one() == 1
+
+
+async def test_an_enqueue_on_a_dropped_connection_is_the_queue_unavailable(
+    proxy: Any,
+    settings_via: Callable[[int], Settings],
+    queue_schema: QueueSchema,
+    make_queue: Callable[..., Any],
+) -> None:
+    """The proxy kills the connection mid-transaction: that is not a refused job."""
+    enqueue_only = make_queue(ALL_JOBS)
+    engine = create_engine(settings_via(proxy.start()))
+    try:
+        with pytest.raises(JobQueueUnavailable) as raised:
+            async with session_scope(create_session_factory(engine)) as session:
+                await apply_job_business(session, BUSINESS)
+                proxy.kill_connections()
+                await enqueue_only.enqueue(
+                    session, NOTE_JOB, business_id=BUSINESS, payload=Note(note="a")
+                )
+        assert "secret" not in str(raised.value)
+    finally:
+        await engine.dispose()
 
 
 # AC 14 and 15: enqueue goes through the function, and refuses what it must -----------

@@ -94,6 +94,9 @@ _RESERVED_SCHEMAS = frozenset(
 # The role that holds the queue's table rights (migration `queue_role`). The pool's
 # connections log in as `DATABASE_URL` and switch to it once, after the bypass check.
 QUEUE_ROLE = "aibos_queue"
+# The function's fixed error (invalid_parameter_value) and `permission denied`
+# (insufficient_privilege): the only database errors that mean "refused".
+_REFUSAL_SQLSTATES = frozenset({"22023", "42501"})
 _READ_BUSINESS = text(f"select current_setting('{BUSINESS_SETTING}', true)")
 _CANNOT_CHECK_LOGIN = (
     "The database login could not be checked for Row-Level Security bypass. "
@@ -222,10 +225,10 @@ class ProcrastinateJobQueue:
         payload: P,
     ) -> JobId:
         stored = validate_enqueue(self._known, job, business_id, payload)
-        await _check_business_name(session, job, business_id)
-        refused = False
+        failure: DBAPIError | None = None
         job_id = 0
         try:
+            await _check_business_name(session, job, business_id)
             # A savepoint, so a refusal leaves the caller's transaction usable.
             async with session.begin_nested():
                 result = await session.execute(
@@ -236,13 +239,23 @@ class ProcrastinateJobQueue:
                     },
                 )
                 job_id = result.scalar_one()
-        except DBAPIError:
-            # The function's fixed error, or `permission denied` for a role that may
-            # not call it. Said outside this block so no driver text (statement,
-            # parameters) is chained to the error.
-            refused = True
-        if refused:
-            raise JobRejected(f"job {job.name!r}: the database refused the job")
+        except DBAPIError as error:
+            failure = error
+        if failure is not None:
+            # Said outside the `except` block so no driver text (statement, parameters)
+            # is chained to what the caller sees.
+            sqlstate = getattr(failure.orig, "sqlstate", None)
+            if sqlstate in _REFUSAL_SQLSTATES:
+                # The function's fixed error, or `permission denied` for a role that
+                # may not call it: the caller's fault, never retried.
+                raise JobRejected(f"job {job.name!r}: the database refused the job")
+            # Anything else is the database's or the deployment's: a dropped
+            # connection, a timeout, a queue schema that is not there. A caller may
+            # retry it, and an operator needs to see it.
+            raise JobQueueUnavailable(
+                f"job {job.name!r}: the job queue could not take the job "
+                f"({type(failure.orig).__name__})"
+            )
         return JobId(job_id)
 
     # Worker side --------------------------------------------------------------
@@ -427,13 +440,7 @@ class _QueueConnectionGuard:
         self.refused = asyncio.Event()
 
     async def __call__(self, connection: psycopg.AsyncConnection[Any]) -> None:
-        cursor = await connection.execute(db._ROLE_QUERY)
-        row = await cursor.fetchone()
-        reason = (
-            _CANNOT_CHECK_LOGIN
-            if row is None
-            else db.bypass_refusal(db.RoleFacts(*row))
-        )
+        reason = await self._refusal(connection)
         if reason is not None:
             self.refusal = reason
             self.refused.set()
@@ -445,6 +452,31 @@ class _QueueConnectionGuard:
         # and a rolled-back SET ROLE would be undone. On a LISTEN connection
         # (autocommit) this is a no-op.
         await connection.commit()
+
+    @staticmethod
+    async def _refusal(connection: psycopg.AsyncConnection[Any]) -> str | None:
+        """Why this login must not be used, or None.
+
+        The shared role query tests `current_user`, so a superuser login whose URL
+        carries `options=-c role=aibos_api` would pass it, and `SET ROLE NONE` would
+        hand the superuser back. A login that is already running as another role is
+        therefore refused first, here, before the shared decision.
+        """
+        who = await (
+            await connection.execute("select session_user::text, current_user::text")
+        ).fetchone()
+        if who is None:
+            return _CANNOT_CHECK_LOGIN
+        if who[0] != who[1]:
+            return (
+                f"The database login '{who[0]}' is running as the role '{who[1]}' "
+                "(a role option in DATABASE_URL?). The job queue refuses it: the "
+                "check would test that role, not the login. Run make up."
+            )
+        row = await (await connection.execute(db._ROLE_QUERY)).fetchone()
+        if row is None:
+            return _CANNOT_CHECK_LOGIN
+        return db.bypass_refusal(db.RoleFacts(*row))
 
 
 async def _discard(connector: procrastinate.PsycopgConnector) -> None:
