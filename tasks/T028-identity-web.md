@@ -1624,6 +1624,19 @@ The Hebrew copy is the builder's draft marked for the owner (agents cannot judge
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
+- Merged as: pull request (number in the board's Done table), squash-merged by the orchestrator. Before the merge it brought in `origin/main` (T021 #25, T022 #26, T030 #27), ran `make verify` itself on the merged head, and checked a green `verify` run on the final head (AC17).
+- What works now:
+  - An owner signs in with email and password in Hebrew (`/sign-in`) or English (`/en/sign-in`), lands on the account page with the id and email `GET /v1/me` returns, and signs out.
+  - The session lives in an `HttpOnly`, `SameSite=Lax` cookie handled on the server only.
+  - The proxy refreshes it after its early returns and makes no auth decision. Pages check the session on the server with `getClaims()` plus the API's ES256-with-`kid` rule.
+  - Every Auth call has a 3 s timeout and every session check a 4 s deadline.
+- Split (owner approved 2026-11-28): sign-up → T031, with draft criteria U1–U6 in the brief. The minimum password length of 8 → T020. T013 now also depends on T031.
+- Review: one round (`reviewer`, `security-reviewer`, `qa-reviewer`, `ux-reviewer`). 1 blocker, an open redirect through `next` in Hebrew (`/.//evil.example`), and 4 majors: cookie read and write untested, the real `getClaims` untested, no Auth timeout (25 to 51 s waits), and screenshots. All were fixed in the one fix pass and checked by the orchestrator against the code. The minors were fixed or answered, as recorded in the Review tables.
+- Verification: 16 of 17 criteria passed on the real stack with throwaway users made through SQL and deleted afterwards, and AC17 is the CI run. An observation about Auth, not a defect: gotrue v2.198.0 accepts an immediately superseded refresh token beyond the 10 s reuse interval.
 - Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+  - T031 (sign-up).
+  - T038: app-wide `frame-ancestors` / `X-Frame-Options` (security note: the sign-in page can be framed).
+- Known and accepted:
+  - A cookie copied before sign-out still opens the account page until its access token expires (`scope: "local"`, T007 Q5).
+  - The web's own ES256 rule is proven by unit tests only, because local Auth already refuses the forged HS256 token with `bad_jwt`.
+- Docs changed: `apps/web/README.md`, the root `README.md` "Web app" section, `.env.example` (`API_BASE_URL`), `docs/references/web-i18n-rtl.md` (the Supabase SSR facts), `packages/ui/README.md`, `packages/api-contracts/README.md`, and `docs/plan/mvp_dev_plan.md` (T028 narrowed, T031 added).
