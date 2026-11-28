@@ -7,6 +7,7 @@ dependencies = []
 
 [dependency-groups]
 dev = [
+  "httpx>=0.29,<0.30",
   "mypy>=2.4,<3",
   "pre-commit>=4.4,<5",
   "pytest>=8,<10",
@@ -32,7 +33,12 @@ python_version = "3.12"
 # Two apps each have a tests/test_package.py; explicit bases keep module names unique.
 explicit_package_bases = true
 mypy_path = ["apps/api/src", "apps/workers/src"]
-# T003 adds plugins = ["pydantic.mypy"] together with Pydantic.
+plugins = ["pydantic.mypy"]
+
+[tool.pydantic-mypy]
+init_forbid_extra = true
+init_typed = true
+warn_required_dynamic_aliases = true
 
 [tool.pytest.ini_options]
 testpaths = ["apps/api/tests", "apps/workers/tests"]
