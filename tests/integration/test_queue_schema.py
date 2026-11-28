@@ -20,6 +20,7 @@ They are protected by having no grants: `test_the_acl_allowlist` is the isolatio
 """
 
 import ast
+import hashlib
 import importlib.metadata
 import json
 import re
@@ -165,20 +166,47 @@ async def rows(session: AsyncSession, sql: str, **params: Any) -> list[Any]:
 # AC 2: verbatim and pinned to 3.12 --------------------------------------------------
 
 
-def test_the_migration_holds_the_installed_library_schema_byte_for_byte() -> None:
+# The first queue migration holds Procrastinate 3.12.0's schema.sql for good: a merged
+# migration is never edited. This is its SHA-256 (C7). After a library upgrade the
+# new version's scripts go into a NEW migration (`docs/runbooks/job-queue.md`) and
+# this pin stays.
+VERBATIM_3_12_0_SHA256 = (
+    "224a8d0fcaf5ff862aa7d9149169a1733687cf90a3b2494c630ae6d7a500e98b"
+)
+
+
+def test_the_migration_holds_the_pinned_3_12_0_library_schema_byte_for_byte() -> None:
     copied = between(queue_migration_text(), VERBATIM_BEGIN, VERBATIM_END)
-    assert copied == SchemaManager.get_schema()
+    assert hashlib.sha256(copied.encode()).hexdigest() == VERBATIM_3_12_0_SHA256
+    installed = importlib.metadata.version("procrastinate")
+    if installed.startswith("3.12."):
+        # While the installed library is 3.12, the pin is also its own file.
+        assert copied == SchemaManager.get_schema()
 
 
 def test_the_library_is_pinned_to_3_12_and_the_migration_names_it() -> None:
     version = importlib.metadata.version("procrastinate")
     assert version.startswith("3.12."), (
         f"procrastinate is {version}: a minor upgrade is a schema task "
-        "(docs/runbooks/job-queue.md), not a version bump"
+        "(docs/runbooks/job-queue.md), not a version bump. The upgrade adds a new "
+        "migration, keeps the 3.12.0 pin above, and changes this test to the new minor."
     )
     header = queue_migration_text().split(VERBATIM_BEGIN)[0]
     assert "3.12.0" in header
-    assert "3.12.0" in VERBATIM_BEGIN
+
+
+# AC 1: two new migrations, in the order the SQL needs -------------------------------
+
+
+def test_the_two_queue_migrations_are_new_and_in_order() -> None:
+    names = sorted(path.name for path in MIGRATIONS.glob("*.sql"))
+    role = [n for n in names if n.endswith("_queue_role.sql")]
+    schema_ = [n for n in names if n.endswith("_procrastinate_schema.sql")]
+    assert len(role) == 1 and len(schema_) == 1
+    for name in role + schema_:
+        assert re.fullmatch(r"\d{14}_[a-z_]+\.sql", name), name  # CLI-style names
+        assert name.split("_", 1)[0] > "20261128115733"  # after the T006 migrations
+    assert role[0] < schema_[0]  # the grants in the schema file need the role
 
 
 # AC 5: no CONCURRENTLY in any migration ---------------------------------------------
@@ -469,31 +497,59 @@ def test_the_migrations_are_recorded_once_in_the_real_database(
     assert recorded == sorted(versions)
 
 
-# AC 8: the ACL allowlist, the queue's isolation proof -------------------------------
+# AC 8: the ACL allowlist, the queue's isolation proof ----------------------------
 
+# Every ACL in the schema, with the defaults of a NULL ACL spelled out (`acldefault`),
+# so an object nobody has granted anything is read as what Postgres really allows
+# (PUBLIC EXECUTE on a function, PUBLIC USAGE on a type); column grants (`attacl`);
+# and the schema's own default privileges (`pg_default_acl`).
 ACL_SQL = """
 select 'schema' as kind, n.nspname as object,
-  case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end as grantee,
+  case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end as grantee,
   a.privilege_type
-from pg_namespace n cross join lateral aclexplode(n.nspacl) a where n.nspname = :s
+from pg_namespace n
+  cross join lateral aclexplode(
+    coalesce(n.nspacl, acldefault('n'::"char", n.nspowner))) a
+where n.nspname = :s
 union all
 select case c.relkind when 'S' then 'sequence' else 'table' end, c.relname,
-  case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end,
+  case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end,
   a.privilege_type
 from pg_class c join pg_namespace n on n.oid = c.relnamespace
-  cross join lateral aclexplode(c.relacl) a where n.nspname = :s
+  cross join lateral aclexplode(coalesce(c.relacl, acldefault(
+    (case c.relkind when 'S' then 's' else 'r' end)::"char", c.relowner))) a
+where n.nspname = :s and c.relkind in ('r', 'S', 'v', 'm', 'p', 'f')
+union all
+select 'column', c.relname || '.' || t.attname,
+  case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end,
+  a.privilege_type
+from pg_attribute t join pg_class c on c.oid = t.attrelid
+  join pg_namespace n on n.oid = c.relnamespace
+  cross join lateral aclexplode(t.attacl) a
+where n.nspname = :s
 union all
 select 'function', p.proname,
-  case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end,
+  case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end,
   a.privilege_type
 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-  cross join lateral aclexplode(p.proacl) a where n.nspname = :s
+  cross join lateral aclexplode(
+    coalesce(p.proacl, acldefault('f'::"char", p.proowner))) a
+where n.nspname = :s
 union all
 select 'type', t.typname,
-  case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end,
+  case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end,
   a.privilege_type
 from pg_type t join pg_namespace n on n.oid = t.typnamespace
-  cross join lateral aclexplode(t.typacl) a where n.nspname = :s
+  cross join lateral aclexplode(
+    coalesce(t.typacl, acldefault('T'::"char", t.typowner))) a
+where n.nspname = :s and t.typtype in ('e', 'c', 'b', 'd', 'r', 'm')
+union all
+select 'default acl ' || d.defaclobjtype::text, n.nspname,
+  case when a.grantee = 0 then 'PUBLIC' else a.grantee::regrole::text end,
+  a.privilege_type
+from pg_default_acl d join pg_namespace n on n.oid = d.defaclnamespace
+  cross join lateral aclexplode(d.defaclacl) a
+where n.nspname = :s
 """
 TABLE_PRIVILEGES = {"SELECT", "INSERT", "UPDATE", "DELETE"}
 SEQUENCE_PRIVILEGES = {"USAGE", "SELECT"}
@@ -504,6 +560,11 @@ def acl_violation(
 ) -> str | None:
     """Why this ACL entry is not allowed, or None."""
     if grantee == "postgres":
+        return None
+    if grantee == "PUBLIC" and kind == "type" and privilege == "USAGE":
+        # The library's enums and its composite type keep Postgres's implicit USAGE for
+        # PUBLIC (a NULL ACL; `grant ... on all types` does not exist). It names nothing
+        # without USAGE on the schema, which only the two roles below hold.
         return None
     if grantee == target.queue_role:
         allowed = (
@@ -548,7 +609,11 @@ async def test_the_acl_allowlist(engine: AsyncEngine, target: Target) -> None:
         )
     violations = [v for e in entries if (v := acl_violation(target, *e)) is not None]
     assert violations == []
-    assert not [e for e in entries if e[2] in ("PUBLIC", *FORBIDDEN_GRANTEES)]
+    assert not [
+        e
+        for e in entries
+        if e[2] in FORBIDDEN_GRANTEES or (e[2] == "PUBLIC" and e[0] != "type")
+    ]
     assert [tuple(u) for u in usage] == [(r, False) for r in FORBIDDEN_GRANTEES]
     # The queue role can run every library function.
     executable = {
@@ -716,17 +781,51 @@ async def test_the_function_queues_one_job_with_the_envelope_the_worker_checks(
         await session.execute(as_queue_role(target))
         (row,) = await rows(
             session,
-            f'select status::text, queue_name, task_name, args from "{schema}"'
-            ".procrastinate_jobs where id = :id",
+            "select status::text, queue_name, task_name, args, priority, lock,"
+            " queueing_lock, scheduled_at is null, lock_mode::text, attempts"
+            f' from "{schema}".procrastinate_jobs where id = :id',
             id=job_id,
         )
-    # The transaction was rolled back: no worker anywhere can see the row.
+    # The transaction was rolled back: no worker anywhere can see the row. Nothing but
+    # the envelope is set: no priority, no lock, no queueing lock, no schedule (Q6).
     assert tuple(row) == (
         "todo",
         "default",
         "sample.ping",
         {"business_id": str(BUSINESS), "payload": payload},
+        0,
+        None,
+        None,
+        True,
+        "ordered",
+        0,
     )
+
+
+async def test_the_same_job_enqueued_twice_is_two_jobs(
+    engine: AsyncEngine, target: Target
+) -> None:
+    """No queueing lock and no de-duplication: a retried request is a second job, so a
+    handler must be idempotent (delivery is at-least-once anyway)."""
+    schema = target.schema
+    payload = json.dumps({"note": f"t019-{uuid.uuid4().hex}"})
+    async with business_scope(engine) as session:
+        ids = [
+            (
+                await session.execute(
+                    text(ENQUEUE.format(s=schema)),
+                    {"task": "sample.ping", "payload": payload},
+                )
+            ).scalar_one()
+            for _ in range(2)
+        ]
+        await session.execute(as_queue_role(target))
+        count = await rows(
+            session,
+            f'select count(*) from "{schema}".procrastinate_jobs where id = any(:ids)',
+            ids=ids,
+        )
+    assert len(set(ids)) == 2 and count[0][0] == 2
 
 
 def exact_size_payload(size: int, tag: str = "") -> str:
@@ -879,22 +978,37 @@ async def test_the_function_refuses_a_user_inside_a_user_session(
     assert "permission denied" in str(raised.value.orig)
 
 
-@pytest.mark.parametrize("role", ["anon", "service_role", "authenticator"])
-async def test_the_function_is_closed_to_the_other_data_api_roles(
-    admin_sql: AdminSql, schema: str, role: str
+@pytest.mark.parametrize("with_schema_usage", [False, True], ids=["bare", "usage"])
+@pytest.mark.parametrize(
+    "role", ["anon", "authenticated", "service_role", "authenticator"]
+)
+async def test_the_function_is_closed_to_the_data_api_roles(
+    admin_sql: AdminSql, schema: str, role: str, with_schema_usage: bool
 ) -> None:
-    claim = (
+    """Each role is refused at the schema, and, with USAGE granted on it (in a
+    transaction that is rolled back), at the function itself: the second case is the
+    one that goes red if EXECUTE is ever granted to the role (Q5)."""
+    setting = (
         "select set_config('aibos.job_business_id', '%s', true),"
         " set_config('aibos.job_xact', pg_current_xact_id()::text, true);"
     )
-    with pytest.raises(AssertionError, match="permission denied"):
+    grant = (
+        f'grant usage on schema "{schema}" to {role};\n' if with_schema_usage else ""
+    )
+    expected = (
+        "permission denied for function" if with_schema_usage else "permission denied"
+    )
+    with pytest.raises(AssertionError, match=expected) as raised:
         admin_sql(
             "begin;\n"
-            + claim % BUSINESS
+            + grant
+            + setting % BUSINESS
             + f"\nset local role {role};\n"
             + f"select \"{schema}\".aibos_enqueue_v1('sample.ping', '{{}}');\n"
             "rollback;\n"
         )
+    if with_schema_usage:
+        assert "aibos_enqueue_v1" in str(raised.value)
 
 
 # AC 13: the job-business helper ------------------------------------------------------
