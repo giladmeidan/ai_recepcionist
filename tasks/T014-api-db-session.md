@@ -819,13 +819,57 @@ RESULT: pass
 One heading per panel agent (Code, Security, QA, UI/UX, Evals, …), each with its own table and
 verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` or `not fixed`).
 
+Panel: `reviewer`, `security-reviewer`, `qa-reviewer`, all on commit 3cb8f58, run in parallel.
+The panel agents returned their findings to the orchestrator, who recorded them here verbatim in
+substance (three agents writing one file at once would race).
+
 ### Code — `reviewer`
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| C1 | major | `core/health.py:31-33`, `core/db.py:27,33-38`, `apps/api/README.md:57` | `/health` is bounded only while opening a new connection. On a pooled connection that stops answering, `SELECT 1` waits with no limit; under pool exhaustion it waits the default 30 s `pool_timeout`. The README's "answers within 5 seconds even when the database … never replies" is untrue. | Freezable TCP proxy in front of local Postgres: first `/health` 200 in 0.02 s, then freeze; the second is still waiting after 15 s. Fix: `asyncio.timeout(4)` around the whole check; unit test that freezes after one good check; correct the README. | |
+| C2 | major | `core/db.py:52-56` | With FastAPI 0.165 the code after `yield` in a dependency runs after the response is sent, so `get_session` commits after the client has its 200; a failed commit shows as success (sets up invariant 8 to fail from T006 on). `get_session` has no test. | A yield dependency that raises after `yield` gives `200`; with `Depends(dep, scope="function")` it gives `500`. Fix: one sanctioned dependency that commits before the response (e.g. `SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]`), README note, unit test where the commit fails and the response is not 2xx. | |
+| C3 | minor | `apps/api/README.md:55-56` | "SQLAlchemy's error text never carries bound values" overclaims: `hide_parameters` drops only the `[parameters: …]` suffix; Postgres's own messages (`invalid input syntax … "<value>"`, unique-violation `DETAIL`) repeat values. | `select cast(:p as integer)` with `p="secret"` → `str(exc)` contains `secret`. Fix: reword; driver text must never reach an envelope or log message. | |
+| C4 | minor | `tests/integration/test_database.py:63-73` | The rollback test does not prove the next scope used the same connection, so it would pass even if `session_scope` committed on an exception. | Fix: capture `pg_backend_pid()` inside and after, assert equal (as the other two tests do). | |
+| C5 | minor | `core/db.py:33-38` | No `pool_pre_ping`: after Postgres drops connections (restart), the first `/health` is 503 though the DB is up. | Proxy closes sockets after first request: `200`, `503`, `200`. Fix: `pool_pre_ping=True`, or accept and note. | |
+| C6 | note | `tests/integration/conftest.py:21` | `pytest_sessionstart` in a non-root conftest does not run for `pytest tests`; the run still fails (5 failed, no skip) but loses the "run make up" message. | Same as QA4. | |
+| C7 | note | AC 8 | `make verify` exits 2 (make), `verify.sh` exits 1; the `RESULT:` line is the contract. | Amend AC 8 wording. | |
+| C8 | note | `docs/architecture/overview.md:70` | "CI checks imports" is untrue until T016 and T005. | Optional reword, or leave for T016. | |
+| C9 | note | build log | About 1,000 inserted lines vs 580 estimated, mostly tests and README. | For the orchestrator. | |
 
-Verdict:
+Verdict: changes needed (C1, C2).
+
+### Security — `security-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| S1 | major | `core/health.py:31`, `core/db.py:34-37` | Public `/health` has no overall bound and uses the shared pool: a stalled pooled connection hangs (61.6 s measured); concurrent calls exhaust the pool then wait 30 s; `localhost` costs 2 × 3 s (v6 + v4). Unauthenticated callers can starve every future route during a DB stall. | Proxy on 15433, freeze after first 200: access line `"status": 200, "duration_ms": 61605`. Silent listener on `localhost`: one call 503 in 6.0 s; 40 concurrent: 15 at 6 s, 10 at 30 s, 15 at 36 s. Fix: `asyncio.timeout(~4)` around checkout+connect+`SELECT 1`+commit; prove a cancelled connection is invalidated (next `/health` after unfreeze is 200); consider `pool_pre_ping`, small `pool_timeout`, keepalives / `tcp_user_timeout`; unit test with a stalled established connection. | |
+| S2 | minor | `core/settings.py:52-55`, `tests/integration/conftest.py:43` | A password with an unencoded `@` is split; its tail becomes the host and is printed by the integration conftest and in psycopg's error text. | `DATABASE_URL='postgresql://u:pwhead@pw-tail-sentinel@127.0.0.1:1/db' uvr pytest tests/integration` prints `cannot reach Postgres at pw-tail-sentinel@127.0.0.1:1`. Fix: refuse a host containing `@` (or not a valid hostname/IP) with the fixed malformed message; test. | |
+| S3 | note | `core/settings.py:52-62` | The URL query string passes unchecked as connect kwargs: `?password=` is shown by `repr(engine_url)` (docstring at :62 overclaims); `?host=` redirects; `?async_creator_fn=x` reaches SQLAlchemy internals (500). Operator-set, not exploitable today. | Allow-list query keys or refuse a query string; can wait for T006 / pre-deploy. | |
+| S4 | note | `core/db.py:34-37` | No TLS policy (libpq `sslmode=prefer`); libpq also reads `PG*` env and `~/.pgpass`. | Pre-deploy: `sslmode=verify-full` outside `APP_ENV=local`. | |
+| S5 | note | `core/health.py:44-48` | Public, unthrottled `/health` costs a DB transaction per call and reveals DB state. Acceptable for Phase 0. | Pre-deploy: rate limit or keep the DB check off the public edge. | |
+
+Secret handling found sound (14 URL shapes fuzzed through `repr`/`str`/`model_dump`/`ValidationError`/engine; startup errors; 503 and 500 envelopes and logs; one engine; log-field precedence; hermetic unit tests; lockfile adds only greenlet 3.5.6, psycopg/psycopg-binary 3.3.9, sqlalchemy 2.1.9, tzdata 2026.6, all hashed and older than 24 h).
+
+Verdict: changes needed (S1).
+
+### QA — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| QA1 | major | `apps/api/tests/test_health.py:99`, `core/db.py:37` | "503 within 5 s" is tested with one request only; under concurrency it is false (brief lists concurrent requests as an unhappy path). `connect_timeout` covers only connect; a stall after auth has no bound. | 40 concurrent `/health` against a silent listener: all 503, slowest `duration_ms` 33003. Fix: bound the check (`pool_timeout`, `asyncio.timeout(4)` or `statement_timeout`) and a test with ~20 parallel requests, each under 5 s. | |
+| QA2 | minor | `apps/api/tests/test_health.py:48-58` | The no-leak-in-logs assertion checks only the password, which libpq text never contains; host, port and user are not checked in logs. | Adding `"detail": str(exc)` to the health warning leaves all 4 health tests green. Fix: assert `127.0.0.1`, `:1` and the user are absent from captured logs; the `aibos_api.health` record has no keys beyond `error`. | |
+| QA3 | minor | `apps/api/tests/test_health.py:99` | Removing the connect timeout makes the silent-listener test hang forever instead of failing (no `pytest-timeout`). | Fix: run the request in a thread and `join(8)`, fail if alive; or add `pytest-timeout`. | |
+| QA4 | minor | `tests/integration/conftest.py:24` | The fail-not-skip guard (`pytest_sessionstart`) does not run for `pytest tests`; it still fails but without the "run make up" message. | Port-1 URL, `pytest tests`: exit 1, "5 failed". Fix: session-scoped autouse fixture calling `pytest.exit`, or document. | |
+| QA5 | minor | `tests/integration/test_database.py:36` | No test shows recovery (503 then 200 on the same app); no `pool_pre_ping`. | Suggest `pool_pre_ping=True` and a unit test with a listener that starts after the first 503. | |
+| QA6 | note | `core/health.py:30` | The `OSError` branch is never exercised (mutating it to `except SQLAlchemyError` stays green). | Test it or drop it. | |
+| QA7 | note | `tests/integration/test_database.py` | `session_scope` is never shown to return its connection (`engine.pool.checkedout() == 0` after normal exit and after an exception). | Add the assertion. | |
+| QA8 | note | `tests/integration/conftest.py:33-42` | Any `psycopg.Error` (wrong password, unknown DB) prints "cannot reach Postgres", misleading when reachable. | Optional: print the exception class name only. | |
+| QA9 | note | AC 8 | `make verify` exits 2, not 1. | Same as C7. | |
+
+Mutations that went red: `hide_parameters=False`, always-commit, never-commit, check removed, host in the 503 message. The builder's `cast(:p as text) from "<missing table>"` swap still proves `hide_parameters`.
+
+Verdict: changes needed (QA1; QA2, QA3 fix or accept).
 
 ---
 
