@@ -21,6 +21,7 @@ skip_stage() {
 run_stage doctor
 run_stage lint
 run_stage typecheck
+run_stage imports
 run_stage test
 run_stage secrets
 run_stage integration

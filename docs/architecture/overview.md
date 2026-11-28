@@ -67,7 +67,10 @@ Details marked "to be confirmed in Phase 0" are decided by spikes at the start o
 ## 3. Module map: `apps/api`
 
 Rule: a module's tables are private. Other modules use its service interface (public functions and
-Pydantic schemas) only. CI checks imports. The dependency graph is acyclic: a module may import
+Pydantic schemas) only. Imports are checked by `make imports` (import-linter contracts in the root
+`pyproject.toml`, a stage of `make verify`, so CI runs it too; its tests keep this table and the
+contracts equal and the table acyclic); the "(read)" and "(status)" qualifiers are reviewed by
+hand, not checked. The dependency graph is acyclic: a module may import
 only the modules in its right-hand column. Modules live in `aibos_api.modules`; `aibos_api.core` is shared platform code that imports no module. Table names follow the product plan (section 9.1) as a baseline; merged migrations are authoritative.
 
 | Module | Responsibility | Key tables it owns | May import |

@@ -8,6 +8,7 @@ dependencies = []
 [dependency-groups]
 dev = [
   "httpx>=0.29,<0.30",
+  "import-linter>=2.17,<2.18",
   "mypy>=2.4,<3",
   "pre-commit>=4.4,<5",
   "pytest>=8,<10",
@@ -47,3 +48,265 @@ addopts = ["--import-mode=importlib"]
 [tool.ruff.format]
 # ruff 0.17 also formats Python code blocks inside Markdown; docs are not ours to reformat.
 exclude = ["*.md"]
+
+# T016: the import-boundary check of ADR-001 (`make imports`, a stage of `make verify`).
+# The contracts mirror the may-import table of docs/architecture/overview.md section 3;
+# apps/api/tests/test_import_boundaries.py fails if the two drift apart. Adding a module or
+# changing the table means changing these contracts in the same pull request.
+# Not checked here: the "(read)" and "(status)" qualifiers, router.py being imported only by
+# app.py, dynamic imports, and tests (only aibos_api is analysed). Imports under TYPE_CHECKING
+# count.
+[tool.importlinter]
+root_package = "aibos_api"
+
+[[tool.importlinter.contracts]]
+id = "core"
+name = "core imports no module and not aibos_api.app"
+type = "forbidden"
+source_modules = ["aibos_api.core"]
+forbidden_modules = ["aibos_api.modules", "aibos_api.app"]
+
+[[tool.importlinter.contracts]]
+id = "modules-not-app"
+name = "modules do not import aibos_api.app"
+type = "forbidden"
+source_modules = ["aibos_api.modules"]
+forbidden_modules = ["aibos_api.app"]
+
+# aibos_api/__init__.py and modules/__init__.py belong to no module, so without this a module
+# could reach a forbidden one through them (identity -> aibos_api.modules -> brain).
+# as_packages = false limits the sources to the two __init__ files; the ** pattern covers every
+# module and all of its files. The test also allows no other top-level code in aibos_api.
+[[tool.importlinter.contracts]]
+id = "init-files"
+name = "aibos_api and aibos_api.modules __init__ files import no module"
+type = "forbidden"
+source_modules = ["aibos_api", "aibos_api.modules"]
+forbidden_modules = ["aibos_api.modules.**"]
+as_packages = false
+
+# One contract per module: every other module that its "May import" cell does not list is
+# forbidden. Indirect imports are allowed so that legal chains pass (tools -> snapshots ->
+# brain); each direct edge between modules is still checked by its own module's contract, and
+# init-files plus the test's layout check leave no non-module code for a chain to pass through.
+[[tool.importlinter.contracts]]
+id = "module-identity"
+name = "identity imports no other module (overview §3)"
+type = "forbidden"
+source_modules = ["aibos_api.modules.identity"]
+forbidden_modules = [
+  "aibos_api.modules.audit",
+  "aibos_api.modules.llm",
+  "aibos_api.modules.brain",
+  "aibos_api.modules.proposals",
+  "aibos_api.modules.sources",
+  "aibos_api.modules.onboarding",
+  "aibos_api.modules.snapshots",
+  "aibos_api.modules.integrations",
+  "aibos_api.modules.tools",
+  "aibos_api.modules.receptionist",
+  "aibos_api.modules.simulation",
+]
+allow_indirect_imports = true
+broken_contract_guidance = "Allowed imports: the may-import table, docs/architecture/overview.md section 3."
+
+[[tool.importlinter.contracts]]
+id = "module-audit"
+name = "audit imports no other module (overview §3)"
+type = "forbidden"
+source_modules = ["aibos_api.modules.audit"]
+forbidden_modules = [
+  "aibos_api.modules.identity",
+  "aibos_api.modules.llm",
+  "aibos_api.modules.brain",
+  "aibos_api.modules.proposals",
+  "aibos_api.modules.sources",
+  "aibos_api.modules.onboarding",
+  "aibos_api.modules.snapshots",
+  "aibos_api.modules.integrations",
+  "aibos_api.modules.tools",
+  "aibos_api.modules.receptionist",
+  "aibos_api.modules.simulation",
+]
+allow_indirect_imports = true
+broken_contract_guidance = "Allowed imports: the may-import table, docs/architecture/overview.md section 3."
+
+[[tool.importlinter.contracts]]
+id = "module-llm"
+name = "llm imports no other module (overview §3)"
+type = "forbidden"
+source_modules = ["aibos_api.modules.llm"]
+forbidden_modules = [
+  "aibos_api.modules.identity",
+  "aibos_api.modules.audit",
+  "aibos_api.modules.brain",
+  "aibos_api.modules.proposals",
+  "aibos_api.modules.sources",
+  "aibos_api.modules.onboarding",
+  "aibos_api.modules.snapshots",
+  "aibos_api.modules.integrations",
+  "aibos_api.modules.tools",
+  "aibos_api.modules.receptionist",
+  "aibos_api.modules.simulation",
+]
+allow_indirect_imports = true
+broken_contract_guidance = "Allowed imports: the may-import table, docs/architecture/overview.md section 3."
+
+[[tool.importlinter.contracts]]
+id = "module-brain"
+name = "brain may import only identity, audit (overview §3)"
+type = "forbidden"
+source_modules = ["aibos_api.modules.brain"]
+forbidden_modules = [
+  "aibos_api.modules.llm",
+  "aibos_api.modules.proposals",
+  "aibos_api.modules.sources",
+  "aibos_api.modules.onboarding",
+  "aibos_api.modules.snapshots",
+  "aibos_api.modules.integrations",
+  "aibos_api.modules.tools",
+  "aibos_api.modules.receptionist",
+  "aibos_api.modules.simulation",
+]
+allow_indirect_imports = true
+broken_contract_guidance = "Allowed imports: the may-import table, docs/architecture/overview.md section 3."
+
+[[tool.importlinter.contracts]]
+id = "module-proposals"
+name = "proposals may import only identity, audit, brain (overview §3)"
+type = "forbidden"
+source_modules = ["aibos_api.modules.proposals"]
+forbidden_modules = [
+  "aibos_api.modules.llm",
+  "aibos_api.modules.sources",
+  "aibos_api.modules.onboarding",
+  "aibos_api.modules.snapshots",
+  "aibos_api.modules.integrations",
+  "aibos_api.modules.tools",
+  "aibos_api.modules.receptionist",
+  "aibos_api.modules.simulation",
+]
+allow_indirect_imports = true
+broken_contract_guidance = "Allowed imports: the may-import table, docs/architecture/overview.md section 3."
+
+[[tool.importlinter.contracts]]
+id = "module-sources"
+name = "sources may import only identity, audit, llm, brain, proposals (overview §3)"
+type = "forbidden"
+source_modules = ["aibos_api.modules.sources"]
+forbidden_modules = [
+  "aibos_api.modules.onboarding",
+  "aibos_api.modules.snapshots",
+  "aibos_api.modules.integrations",
+  "aibos_api.modules.tools",
+  "aibos_api.modules.receptionist",
+  "aibos_api.modules.simulation",
+]
+allow_indirect_imports = true
+broken_contract_guidance = "Allowed imports: the may-import table, docs/architecture/overview.md section 3."
+
+[[tool.importlinter.contracts]]
+id = "module-onboarding"
+name = "onboarding may import only identity, audit, llm, brain, proposals, sources (overview §3)"
+type = "forbidden"
+source_modules = ["aibos_api.modules.onboarding"]
+forbidden_modules = [
+  "aibos_api.modules.snapshots",
+  "aibos_api.modules.integrations",
+  "aibos_api.modules.tools",
+  "aibos_api.modules.receptionist",
+  "aibos_api.modules.simulation",
+]
+allow_indirect_imports = true
+broken_contract_guidance = "Allowed imports: the may-import table, docs/architecture/overview.md section 3."
+
+[[tool.importlinter.contracts]]
+id = "module-snapshots"
+name = "snapshots may import only identity, audit, brain (overview §3)"
+type = "forbidden"
+source_modules = ["aibos_api.modules.snapshots"]
+forbidden_modules = [
+  "aibos_api.modules.llm",
+  "aibos_api.modules.proposals",
+  "aibos_api.modules.sources",
+  "aibos_api.modules.onboarding",
+  "aibos_api.modules.integrations",
+  "aibos_api.modules.tools",
+  "aibos_api.modules.receptionist",
+  "aibos_api.modules.simulation",
+]
+allow_indirect_imports = true
+broken_contract_guidance = "Allowed imports: the may-import table, docs/architecture/overview.md section 3."
+
+[[tool.importlinter.contracts]]
+id = "module-integrations"
+name = "integrations may import only identity, audit (overview §3)"
+type = "forbidden"
+source_modules = ["aibos_api.modules.integrations"]
+forbidden_modules = [
+  "aibos_api.modules.llm",
+  "aibos_api.modules.brain",
+  "aibos_api.modules.proposals",
+  "aibos_api.modules.sources",
+  "aibos_api.modules.onboarding",
+  "aibos_api.modules.snapshots",
+  "aibos_api.modules.tools",
+  "aibos_api.modules.receptionist",
+  "aibos_api.modules.simulation",
+]
+allow_indirect_imports = true
+broken_contract_guidance = "Allowed imports: the may-import table, docs/architecture/overview.md section 3."
+
+[[tool.importlinter.contracts]]
+id = "module-tools"
+name = "tools may import only identity, audit, snapshots, integrations (overview §3)"
+type = "forbidden"
+source_modules = ["aibos_api.modules.tools"]
+forbidden_modules = [
+  "aibos_api.modules.llm",
+  "aibos_api.modules.brain",
+  "aibos_api.modules.proposals",
+  "aibos_api.modules.sources",
+  "aibos_api.modules.onboarding",
+  "aibos_api.modules.receptionist",
+  "aibos_api.modules.simulation",
+]
+allow_indirect_imports = true
+broken_contract_guidance = "Allowed imports: the may-import table, docs/architecture/overview.md section 3."
+
+[[tool.importlinter.contracts]]
+id = "module-receptionist"
+name = "receptionist may import only identity, audit, llm, snapshots, tools (overview §3)"
+type = "forbidden"
+source_modules = ["aibos_api.modules.receptionist"]
+forbidden_modules = [
+  "aibos_api.modules.brain",
+  "aibos_api.modules.proposals",
+  "aibos_api.modules.sources",
+  "aibos_api.modules.onboarding",
+  "aibos_api.modules.integrations",
+  "aibos_api.modules.simulation",
+]
+allow_indirect_imports = true
+broken_contract_guidance = "Allowed imports: the may-import table, docs/architecture/overview.md section 3."
+
+[[tool.importlinter.contracts]]
+id = "module-simulation"
+name = "simulation may import only identity, audit, brain, snapshots, receptionist (overview §3)"
+type = "forbidden"
+source_modules = ["aibos_api.modules.simulation"]
+forbidden_modules = [
+  "aibos_api.modules.llm",
+  "aibos_api.modules.proposals",
+  "aibos_api.modules.sources",
+  "aibos_api.modules.onboarding",
+  "aibos_api.modules.integrations",
+  "aibos_api.modules.tools",
+]
+allow_indirect_imports = true
+broken_contract_guidance = "Allowed imports: the may-import table, docs/architecture/overview.md section 3."
+
+[[tool.importlinter.contracts]]
+id = "private-modules"
+name = "a module whose name starts with _ is imported only from inside its parent package"
+type = "private_modules"

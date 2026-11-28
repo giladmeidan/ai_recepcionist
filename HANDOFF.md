@@ -22,10 +22,10 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
-Done: T001, T002, T003, T004, T005, T006, T011, T012, T014, T015, T018.
+Done: T001, T002, T003, T004, T005, T006, T011, T012, T014, T015, T016, T018.
 
 In flight, each in its own linked session and worktree, run by the orchestrator session:
-T016 (import-boundary check) and T017 (truthful error contract, planning; builds after T016).
+T017 (truthful error contract), building now that T016 has merged.
 
 Last updated: 2026-11-28.
 
@@ -34,10 +34,9 @@ Last updated: 2026-11-28.
 The orchestrator runs task sessions under workflow.md "One orchestrator, several task sessions".
 Each session stops at an open pull request; the orchestrator verifies, merges and cleans up.
 
-- **T016: API import-boundary check** (`task/T016-import-boundaries`). It owns the import-linter
-  config, `pyproject.toml`, `uv.lock` and `scripts/verify.sh`.
-- **T017: truthful error contract** (`task/T017-error-contract`). It is planning only, and builds
-  after T016 merges, when the orchestrator says go. Both touch `apps/api`.
+- **T017: truthful error contract** (`task/T017-error-contract`). Its brief is accepted (panel:
+  reviewer and qa-reviewer). It merges `origin/main` once at the orchestrator's go after T016,
+  then builds.
 - **After T006: every other worktree and the main checkout must run `make up` after pulling
   `main`.** `DATABASE_URL` is now the `aibos_api` app role (ADR-017). Until a checkout runs it,
   `tests/integration/test_auth_context.py` stops the run with "run make up".
@@ -74,6 +73,11 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   - Three migrations; ADR-017 supersedes ADR-003.
   - The stack-config items split to T020. The worker and anonymous principals are deferred, with
     their shape recorded in the ADR.
+- [x] T016 import-boundary check, pull request #20. `make imports`, a `make verify` stage between
+  typecheck and test, runs 16 import-linter contracts derived from the overview §3 table. A
+  cross-module import the table doesn't allow ends the gate with `RESULT: fail at imports`.
+  `test_import_boundaries.py` fails if the contracts, the table and the module folders drift
+  apart.
 - [x] T011 job queue spike, pull request #18. Procrastinate 3.12 is confirmed behind
   `JobQueuePort` (ADR-016 supersedes ADR-006). The port, the in-memory fake and the adapter are
   in `aibos_api.core.jobs`, and `sample.ping` is in `apps/workers`.
@@ -101,13 +105,12 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
 
 ## Next Steps
 
-1. Verify and merge T016 when its session reports. Then tell T017 to build: it merges
-   `origin/main` once, at the orchestrator's go.
-2. Verify and merge T017.
-3. Open follow-ups:
+1. Verify and merge T017 when its session reports. Close T012 Open question 1 then.
+2. Open follow-ups:
    - T019, the queue migration and worker; the owner approves its brief (`schema` `security`).
    - T020, the stack access surface; it needs a restart the orchestrator schedules.
-   - T021 to T025.
+   - T021 to T025, plus T026 (worker import boundary) and T027 (the "(read)" and "(status)"
+     qualifiers and `router.py`, Phase 1).
 
 ## Architecture
 
@@ -115,7 +118,7 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   `uvicorn --factory aibos_api.app:create_app`.
   - `core/` has settings from the root `.env`, the error envelope, logs, the DB session and health.
   - Modules live under `modules/<name>`, and other modules call only their service interface
-    (ADR-001; T016 adds the enforced check).
+    (ADR-001; enforced by `make imports` since T016).
   - `/docs` and `/openapi.json` are switched off; the contract comes from `app.openapi()`.
 - **Web:** `apps/web`. The proxy is `src/proxy.ts`, with next-intl plus early returns for
   malformed and static-file paths. Strings are in `apps/web/messages/{he,en}.json`.
@@ -199,6 +202,9 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
 
 ## Known Issues
 
+- Adding a module, or changing the overview §3 may-import table, means changing the contracts in
+  the root `pyproject.toml` in the same pull request; the parity test fails otherwise.
+  `importlib` dynamic imports are not seen.
 - Pre-deployment items (M4), no board row yet:
   - `HEAD /health` returns 405.
   - Trust a client `X-Request-ID` only from the web app or a proxy.
@@ -225,10 +231,12 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   - `make up`: start the stack and write `.env`. A new worktree needs it before `make verify`.
   - `make status`: health of the stack, starts nothing.
   - `make down`: stop the stack, data kept. Never run it while another task may be testing.
-  - `make verify`: the gate. Stages: doctor, lint, typecheck, test, secrets, integration, then
+  - `make verify`: the gate. Stages: doctor, lint, typecheck, imports, test, secrets, integration, then
     tenant isolation (SKIP until T009), contract-check, LLM replay (SKIP until T104), and build
     (`next build`). CI runs the same gate on every pull request.
   - `make contracts`: regenerate the API types.
+  - `make imports`: the import-boundary contracts (ADR-001, overview §3). It needs no stack or
+    `.env`.
   - `make integration`: run the integration tests on their own.
 - Run the API: `uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app --host
   127.0.0.1 --port 8010`.
@@ -251,7 +259,7 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   - Wrote the owner's orchestration rules into the process docs (#9, #11).
   - The repository went public to unblock Actions billing.
   - The owner approved T005's brief and branch protection after T005.
-- **2026-11-28 (orchestrator session 2).** Took over T005 and merged it (#13), then T018 (#16), T011 (#18) and T006 (#19); started T016 and T017 at the owner's word. Started T018, T011
+- **2026-11-28 (orchestrator session 2).** Took over T005 and merged it (#13), then T018 (#16), T011 (#18) T006 (#19) and T016 (#20); started T016 and T017 at the owner's word. Started T018, T011
   and T006 as linked sessions. The owner approved T006's brief and its T020 split. T011 split off
   T019 and T006 took the migration slot. T016 and T017 stay held.
 - **2026-11-27/28.** T001–T004 merged, along with the process docs on the review panel and
