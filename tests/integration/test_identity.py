@@ -10,10 +10,12 @@ Throwaway database roles are made and dropped through `admin_sql`.
 import asyncio
 import base64
 import json
+import os
 import secrets
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
+from pathlib import Path
 from typing import Any, Protocol
 
 import httpx
@@ -23,6 +25,7 @@ from aibos_api.app import create_app
 from aibos_api.core import db
 from aibos_api.core.db import UnsafeDatabaseRole, create_session_factory, session_scope
 from aibos_api.core.settings import Settings
+from dotenv import dotenv_values
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import text
@@ -42,6 +45,7 @@ class AuthUser(Protocol):
 
 
 AuthUsers = tuple[AuthUser, AuthUser]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 def bearer(token: str) -> dict[str, str]:
@@ -83,24 +87,47 @@ def test_identity_other_bearer_values_are_refused(
     assert response.json()["error"]["code"] == "unauthenticated"
 
 
-def test_identity_an_hs256_token_signed_with_a_shared_secret_is_refused(
-    client: TestClient,
-) -> None:
-    # The local anon key is such a token: HS256, signed with a secret the stack shares.
+def _hs256_token(secret: str, settings: Settings) -> str:
     now = int(time.time())
-    token = jwt.encode(
+    return jwt.encode(
         {
             "role": "authenticated",
             "aud": "authenticated",
             "sub": str(uuid.uuid4()),
             "iat": now,
             "exp": now + 600,
-            "iss": "http://127.0.0.1:54321/auth/v1",
+            "iss": settings.supabase_issuer,
         },
-        "a-shared-secret-of-at-least-32-bytes!!",
+        secret,
         algorithm="HS256",
     )
+
+
+def test_identity_an_hs256_token_signed_with_a_shared_secret_is_refused(
+    client: TestClient, settings: Settings
+) -> None:
+    # The local anon key is such a token: HS256, signed with a secret the stack shares.
+    token = _hs256_token("a-shared-secret-of-at-least-32-bytes!!", settings)
     assert client.get("/v1/me", headers=bearer(token)).status_code == 401
+
+
+def test_identity_an_hs256_token_signed_with_the_stacks_real_jwt_secret_is_refused(
+    client: TestClient, settings: Settings
+) -> None:
+    secret = os.environ.get("JWT_SECRET") or dotenv_values(REPO_ROOT / ".env").get(
+        "JWT_SECRET"
+    )
+    if not secret:
+        pytest.skip(
+            "JWT_SECRET is not in the environment or .env (make up does not write it; "
+            "`supabase status -o env` prints it), so the stack's real secret is unknown"
+        )
+    # With the real shared secret the token is perfectly signed, and still refused:
+    # the API only accepts ES256 from the published keys.
+    assert (
+        client.get("/v1/me", headers=bearer(_hs256_token(secret, settings))).status_code
+        == 401
+    )
 
 
 # --- criterion 13: the right user, and only that one ---------------------------------
@@ -229,8 +256,16 @@ def test_identity_the_app_refuses_to_start_on_a_bypassrls_login(
     message = str(excinfo.value)
     assert "Row-Level Security" in message
     assert "make up" in message
-    assert logins.passwords[role] not in message
-    assert "postgresql://" not in message
+    # Nothing in the whole exception chain (cause, context) holds the URL or password.
+    chain: list[BaseException] = []
+    link: BaseException | None = excinfo.value
+    while link is not None and link not in chain:
+        chain.append(link)
+        link = link.__cause__ or link.__context__
+    for part in chain:
+        for text_ in (str(part), repr(part)):
+            assert logins.passwords[role] not in text_
+            assert "postgresql://" not in text_
 
 
 def test_identity_the_app_refuses_a_login_that_can_set_role_to_a_bypass_role(
@@ -252,23 +287,42 @@ def test_identity_the_app_refuses_a_login_that_can_set_role_to_a_bypass_role(
 
 @pytest.mark.anyio
 async def test_identity_database_down_at_startup_the_app_starts_then_refuses(
-    logins: Logins, proxy: Any, auth_users: AuthUsers
+    logins: Logins, proxy: Any, auth_users: AuthUsers, settings: Settings
 ) -> None:
     role = logins.create("bypassrls")
     port = proxy.free_port()  # nothing listens here yet: the database is "down"
     app = create_app(logins.settings_for(role, port))
+    control = create_app(
+        settings.model_copy(
+            update={
+                "database_url": SecretStr(
+                    settings.engine_url.set(port=port).render_as_string(
+                        hide_password=False
+                    )
+                )
+            }
+        )
+    )  # the normal `aibos_api` login, through the same proxy
     transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    control_transport = httpx.ASGITransport(app=control, raise_app_exceptions=False)
     async with (
         app.router.lifespan_context(app),  # starts: nothing can be reached
         httpx.AsyncClient(transport=transport, base_url="http://t") as http,
     ):
         assert (await http.get("/health")).status_code == 503
         proxy.start(port)  # the database "comes back"
+        # Control: the proxy does forward, so the 503 below is the guard and not a
+        # broken proxy.
+        async with (
+            control.router.lifespan_context(control),
+            httpx.AsyncClient(transport=control_transport, base_url="http://t") as ok,
+        ):
+            assert (await ok.get("/health")).status_code == 200
         health = await http.get("/health")
         assert health.status_code == 503
         assert health.json()["error"]["code"] == "database_unavailable"
         me = await http.get("/v1/me", headers=bearer(auth_users[0].token))
-        assert me.status_code != 200
+        assert me.status_code in (500, 503)
         assert str(auth_users[0].id) not in me.text
 
 

@@ -129,3 +129,43 @@ def test_user_routes_user_context_is_built_in_one_place_in_the_source() -> None:
     ]
     assert len(sites) == 1, sites
     assert sites[0].startswith("aibos_api/modules/identity/service.py:")
+
+
+# --- the dependency walk cannot see a session opened inside a route body -------------
+
+# Only these files may open a session or reach the engine directly, and why:
+# core/db.py defines the scopes and the factory; core/health.py is the one open route
+# (`/health`); app.py builds the engine in its lifespan; identity/service.py holds
+# `user_session_scope`, the only way user data is read.
+SESSION_OWNERS = {
+    "aibos_api/core/db.py",
+    "aibos_api/core/health.py",
+    "aibos_api/app.py",
+    "aibos_api/modules/identity/service.py",
+}
+_DIRECT_SESSION = re.compile(r"session_scope\(|session_factory|state\.engine")
+
+
+def direct_session_users(root: Path) -> list[str]:
+    """Files under `root` that open a session or touch the engine, owners excepted."""
+    return sorted(
+        rel
+        for path in root.rglob("*.py")
+        if (rel := path.relative_to(root).as_posix()) not in SESSION_OWNERS
+        and _DIRECT_SESSION.search(path.read_text())
+    )
+
+
+def test_user_routes_only_the_owner_files_open_a_session_or_reach_the_engine() -> None:
+    assert (SRC / "aibos_api/core/db.py").is_file()  # the root is right
+    assert direct_session_users(SRC) == []
+
+
+def test_user_routes_the_session_scan_fails_on_a_planted_file(tmp_path: Path) -> None:
+    probe = tmp_path / "aibos_api/modules/brain/router.py"
+    probe.parent.mkdir(parents=True)
+    probe.write_text(
+        "async def route(request):\n"
+        "    async with session_scope(request.app.state.session_factory) as s: ...\n"
+    )
+    assert direct_session_users(tmp_path) == ["aibos_api/modules/brain/router.py"]

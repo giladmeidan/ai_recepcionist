@@ -20,10 +20,12 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import httpx
+import jwt
 import psycopg
 import pytest
 from aibos_api.core.db import create_engine
 from aibos_api.core.settings import Settings, load_settings
+from aibos_api.modules.identity._jwt import LEEWAY_SECONDS
 from dotenv import dotenv_values
 from pydantic import SecretStr, ValidationError
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -266,28 +268,37 @@ def sign_up(settings: Settings, email: str) -> AuthUser:
     )
     assert response.status_code == 200, f"sign-up gave HTTP {response.status_code}"
     body = response.json()
-    return AuthUser(
-        id=uuid.UUID(body["user"]["id"]), email=email, token=body["access_token"]
+    token = str(body["access_token"])
+    # The API allows a few seconds of clock difference. A Docker Desktop VM clock that
+    # drifted (after the laptop slept) would make every real token fail with a bare 401.
+    issued = jwt.decode(token, options={"verify_signature": False})["iat"]
+    skew = float(issued) - time.time()
+    assert abs(skew) <= LEEWAY_SECONDS, (
+        f"clock skew: the token was issued {skew:+.0f} s from this machine's clock, "
+        f"more than the API's {LEEWAY_SECONDS} s leeway. The Docker VM clock is off: "
+        "restart Docker Desktop (make down, make up)."
     )
+    return AuthUser(id=uuid.UUID(body["user"]["id"]), email=email, token=token)
 
 
 @pytest.fixture(scope="session")
 def auth_users(admin_sql: AdminSql) -> Iterator[tuple[AuthUser, AuthUser]]:
     """Two real users, A and B: two sign-ups per run, made on first use and deleted when
-    the run ends (also any left behind by a run that was killed). After the run
-    `select count(*) from auth.users where email like 't007-%'` is 0."""
+    the run ends. Only this run's users are touched (their addresses carry a random run
+    tag), so two runs on the shared stack do not delete each other's users. Users older
+    than an hour, left by a run that was killed, are swept at the start."""
     settings = load_settings()
-    delete = f"delete from auth.users where email like '{THROWAWAY_PREFIX}%'"
-    admin_sql(delete)
     run = uuid.uuid4().hex[:10]
+    mine = f"email like '{THROWAWAY_PREFIX}%-{run}@example.com'"
+    admin_sql(
+        f"delete from auth.users where email like '{THROWAWAY_PREFIX}%' "
+        "and created_at < now() - interval '1 hour'"
+    )
     try:
         yield (
             sign_up(settings, f"{THROWAWAY_PREFIX}a-{run}@example.com"),
             sign_up(settings, f"{THROWAWAY_PREFIX}b-{run}@example.com"),
         )
     finally:
-        admin_sql(delete)
-        left = admin_sql(
-            f"select count(*) from auth.users where email like '{THROWAWAY_PREFIX}%'"
-        )
-        assert left == ["0"]
+        admin_sql(f"delete from auth.users where {mine}")
+        assert admin_sql(f"select count(*) from auth.users where {mine}") == ["0"]
