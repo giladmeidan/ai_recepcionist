@@ -106,11 +106,28 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
 
 ## Next Steps
 
-1. Start nothing until the owner says so. Open follow-ups:
-   - T019, the queue migration and worker; the owner approves its brief (`schema` `security`).
-   - T020, the stack access surface; it needs a restart the orchestrator schedules.
-   - T021 to T025, plus T026 (worker import boundary) and T027 (the "(read)" and "(status)"
-     qualifiers and `router.py`, Phase 1).
+1. Start nothing until the owner says so. Every Phase 0 row left is unblocked except T008 to
+   T010 and T013, which wait for T007, and T027, which waits for Phase 1.
+2. The proposed next batch, each task in its own linked session and worktree:
+   - **Owner-gated briefs.** These plan first, then bring the brief to the owner:
+     - T007 identity (`security` `ui`; `apps/api/identity`, `apps/web`; Hebrew wording);
+     - T019 queue migration and worker (`schema` `security`);
+     - T020 stack access surface (`security`).
+   - **Small, building straight away:**
+     - T021, the shallow-clone secret-scan guard (the Makefile `secrets` line);
+     - T022, the flaky correlation-ID test (`apps/api/tests`).
+3. File split for that batch:
+   - Only one of T007 and T019 writes a migration at a time; settle the order when their briefs
+     arrive. T020 changes no migrations.
+   - T020 owns `supabase/config.jsonc` and `scripts/stack.sh`. T019 and T007 touch neither.
+   - Its restart is scheduled by the orchestrator, when no other session is running
+     `make verify`.
+   - T019 owns `apps/workers`, `core/jobs` and the Makefile `worker` target. T021 owns only the
+     Makefile `secrets` line. T007 owns `apps/web` and `modules/identity`.
+4. Hold these until their file overlap clears:
+   - T024 (`apps/web`) until after T007;
+   - T025 (`core/jobs`, `core/db.py`) until after T019;
+   - T023 and T026, which both edit the root `pyproject.toml`, one after the other.
 
 ## Architecture
 
@@ -202,6 +219,11 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
 
 ## Known Issues
 
+- **GitGuardian** (a third-party check, not required by branch protection) fails on every pull
+  request whose diff carries T006's two local test values: `scripts/stack.sh`'s fixed
+  `aibos_api` password, and the `postgres:postgres` URL in `test_auth_context.py`. The owner
+  will mark them as test credentials in the GitGuardian dashboard (2026-11-28). Until then,
+  ignore those two hits and read any other hit.
 - Adding a module, or changing the overview §3 may-import table, means changing the contracts in
   the root `pyproject.toml` in the same pull request; the parity test fails otherwise.
   `importlib` dynamic imports are not seen.

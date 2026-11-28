@@ -6,7 +6,7 @@ Route and exit criteria: [dev plan](../docs/plan/mvp_dev_plan.md) · Rules: [wor
 States: `todo` → `planned` → `building` → `review` → `verifying` → `done` · `blocked` (say why)
 Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
-**Current phase: 0 — Foundation** · **In progress:** T007 · **Next up:** T019 (queue migration and worker, owner approves the brief), T020 (stack access surface)
+**Current phase: 0 — Foundation** · **In progress:** T007 · **Next up (owner picks):** T028 (identity web, owner approves the brief), T019 (queue migration and worker, owner approves the brief), T020 (stack access surface, needs a restart), small follow-ups T021, T022
 
 ## Waiting on the owner
 
@@ -90,3 +90,9 @@ Phases 2–5 are sketched in the dev plan and get their rows here when each phas
 | T012 | Contract pipeline | 2026-11-28, pull request #10 |
 | T014 | API database session | 2026-11-28, pull request #12 |
 | T015 | Web edge cases | 2026-11-28, pull request #14 |
+| T005 | CI | 2026-11-28, pull request #13 |
+| T018 | Web follow-ups from T015 | 2026-11-28, pull request #16 |
+| T011 | Job queue spike | 2026-11-28, pull request #18 |
+| T006 | Spike: RLS from FastAPI | 2026-11-28, pull request #19 |
+| T016 | API import-boundary check | 2026-11-28, pull request #20 |
+| T017 | Truthful error contract | 2026-11-28, pull request #21 |
