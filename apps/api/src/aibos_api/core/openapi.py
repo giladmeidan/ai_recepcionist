@@ -1,0 +1,35 @@
+"""What the OpenAPI spec says about errors and operation IDs, for every route.
+
+Passed to `FastAPI(...)` in `create_app`; it reaches routes declared on the app and
+routes in included routers alike. Two rules for module authors:
+
+- Never override `default` in a route's `responses`. A route's own `default` replaces
+  this one, and a route with parameters but no `default`, `4XX` or `422` gets FastAPI's
+  `HTTPValidationError`, a body this API never returns.
+- An explicit error status (`404`, `409`, `503`) uses `{"model": ErrorEnvelope}`.
+
+A non-JSON route (SSE, `EventSourceResponse`) is not covered yet: FastAPI puts the app
+`default` under that route's own media type. The first streaming task decides its error
+declaration and updates the checker.
+
+The operation ID is the handler function's name. It must be unique across the API, so
+name a handler for what it does (`create_proposal`), declare one method per route, and
+pass `operation_id=` to resolve a collision. `make contracts` fails on a duplicate.
+"""
+
+from typing import Any
+
+from fastapi.routing import APIRoute
+
+from aibos_api.core.errors import ErrorEnvelope
+
+ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
+    "default": {
+        "model": ErrorEnvelope,
+        "description": "Error. The body is the error envelope; error.code says which.",
+    }
+}
+
+
+def operation_id(route: APIRoute) -> str:
+    return route.name

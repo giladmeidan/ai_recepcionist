@@ -6,7 +6,7 @@ Route and exit criteria: [dev plan](../docs/plan/mvp_dev_plan.md) · Rules: [wor
 States: `todo` → `planned` → `building` → `review` → `verifying` → `done` · `blocked` (say why)
 Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
-**Current phase: 0 — Foundation** · **In progress:** T017 (truthful error contract) · **Next up:** T019 (queue migration and worker, owner approves the brief), T020 (stack access surface)
+**Current phase: 0 — Foundation** · **In progress:** none · **Next up:** T019 (queue migration and worker, owner approves the brief), T020 (stack access surface)
 
 ## Waiting on the owner
 
@@ -36,7 +36,7 @@ Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 | T014 | API database session, `/health` DB check, `make verify` integration stage, module packages (split: import-boundary check → T016; from T003, its [B] criteria are in `tasks/T003-api-skeleton.md` "Split to T014") | — | T003 | `apps/api`, `scripts/verify.sh` | done |
 | T015 | Web edge cases: `/%ZZ` → 500, Next's empty 404 page on proxy-skipped paths, locale switch keeps the query string, vitest timeZone warning | `ui` | T004 | `apps/web` | done |
 | T016 | API import-boundary check: import-linter contracts (ADR-001) and their verify wiring; split from T014, criteria in `tasks/T014-api-db-session.md` "Split to T016" | — | T014 | `apps/api` config, `pyproject.toml`, `uv.lock`, `scripts/verify.sh` | done |
-| T017 | Truthful error contract: declare `ErrorEnvelope` as every route's error response (drop FastAPI's default 422 `HTTPValidationError`), `generate_unique_id_function` for readable operation IDs, then `make contracts` (T012 Open question 1) | — | T012, T014 | `apps/api`, `packages/api-contracts` | todo |
+| T017 | Truthful error contract: declare `ErrorEnvelope` as every route's error response (drop FastAPI's default 422 `HTTPValidationError`), `generate_unique_id_function` for readable operation IDs, then `make contracts` (T012 Open question 1) | — | T012, T014 | `apps/api`, `packages/api-contracts` | done |
 | T018 | Web follow-ups from T015: `/%00` (NUL) serves the Hebrew home with 200, decide 404; `global-not-found.tsx` imports `LOCALE_HEADER` from `proxy-paths.ts` instead of the literal | `ui` | T015 | `apps/web` | done |
 | T019 | Job queue in the dev database and a runnable worker (split from T011): a migration that installs the pinned Procrastinate 3.12 `schema.sql` into schema `procrastinate`, with no grants to `anon`, `authenticated` or `PUBLIC`; **never grant the queue tables to `authenticated`** (no RLS, so any user context could reach every business's jobs). Enqueue under the app role goes outside the user transaction, through a narrow `SECURITY DEFINER` function (outside `public`, `search_path = ''` per `.claude/rules/database.md`, `business_id` from the claims, not an argument), or through a separate worker role; the API login role gets at most EXECUTE on that function. Explicit `GRANT EXECUTE` and schema `USAGE` for the role that runs jobs (T006 revokes PUBLIC EXECUTE). A narrow worker queue role per ADR-017. How pending migrations reach the shared local database without a reset (`CREATE INDEX CONCURRENTLY` cannot run in a transaction). `python -m aibos_workers` with startup checks, signal handling and graceful shutdown; `make worker` runs `sample.ping`; runbook line. `job_status()` stays ops-only. `BusinessScope` yields the scoped session handlers receive (T011 Code #11 / S5). Concurrency tests: two workers on one job, a hung handler (T011 QA #11). The brief restates product plan §9.1 for the owner | `schema` `security` | T011, T006 | `supabase/migrations`, `apps/workers`, `Makefile`, docs | todo |
 | T020 | Stack access surface: PostgREST off and `auto_expose_new_tables = false`, Studio and pg_meta off unless asked for, per-machine `auth.jwt_secret` and API keys generated locally (never committed), the `aibos_api` local password per-machine (owner Q5), `supabase_admin`'s default privileges in `public` (S3), `app.settings.jwt_secret` readable by every role (S10), `ALTER ROLE ... PASSWORD` written to the Postgres log by `log_statement=ddl` (S8); `stack.sh` health lines follow; needs an orchestrator-scheduled restart (from T002 via T006) | `security` | T006 | `supabase/config.jsonc`, `scripts/stack.sh`, `docs/references` | todo |
@@ -65,7 +65,7 @@ targets the other owns.
 | T102 | Brain API and plain edit forms | `ui` | T101, T012 | todo |
 | T103 | Snapshots: compile, publish, roll back | `schema` | T101 | todo |
 | T104 | `LLMPort`: Claude adapter, fake, record/replay, `llm_calls`, cost cap | `ai` `owner` | T003 | todo |
-| T105 | Conversation core v0 | `ai` `schema` | T103, T104 | todo |
+| T105 | Conversation core v0; from T017: if it adds the first streaming (SSE) route, decide that route's error declaration. FastAPI puts the app-level `default` `ErrorEnvelope` under the route's own media type, so `apps/api/tests/test_openapi.py` fails it: declare the JSON error body explicitly and update the checker and `.claude/rules/api.md` (T017 Code #2) | `ai` `schema` | T103, T104 | todo |
 | T106 | Tool framework v0: `take_message`, `handoff_to_human` | `ai` `security` | T105, T010 | todo |
 | T107 | Chat playground | `ui` | T105, T012 | todo |
 | T108 | Eval harness v0 and about 30 Hebrew salon cases | `ai` | T106 | todo |

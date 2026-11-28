@@ -508,7 +508,7 @@ One round, all in parallel (`docs/process/workflow.md`, "The review panel").
 None for the owner: nothing is paid, and no account or secret is needed. Work can start now.
 These are for the orchestrator.
 
-1. **Follow-up for `apps/api`: make the spec tell the truth about errors.** The API should
+1. **Closed: done in T017, pull request #21 (2026-11-28).** **Follow-up for `apps/api`: make the spec tell the truth about errors.** The API should
    declare `ErrorEnvelope` as the error response for every route, replacing FastAPI's default
    422 `HTTPValidationError`, which the API never returns. It should also set
    `generate_unique_id_function` for readable operation IDs

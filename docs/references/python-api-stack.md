@@ -1,6 +1,6 @@
 # Python API stack: FastAPI + Pydantic v2 + SQLAlchemy 2 async + psycopg 3 + uv
 
-Last verified: 2026-11-28 (the openapi-typescript lines, by running it in T012)
+Last verified: 2026-11-28 (the openapi-typescript lines, by running it in T012; the FastAPI OpenAPI lines, by reading the 0.165.0 source in T017)
 
 ## Use this when
 Scaffolding or changing the Python backend (API, DB layer, SSE, TS client generation, lint/type-check tooling).
@@ -37,7 +37,7 @@ Scaffolding or changing the Python backend (API, DB layer, SSE, TS client genera
 - SQLAlchemy: choose 2.1.x (current stable) with `sqlalchemy[asyncio,postgresql]` and `psycopg[binary]` (or `psycopg[pool]`); URL `postgresql+psycopg://...`; `create_async_engine` + `async_sessionmaker(expire_on_commit=False)`; one session per request via a FastAPI dependency.
 - Layout: single deployable with one `src/` package, per-module folders (`modules/<name>/{router,service,repository,schemas,models}.py`); each module exposes one `APIRouter`; `main.py` only calls `include_router`. Modules talk via service interfaces, not each other's repositories. Use a uv workspace only if you need separately versioned packages (single lockfile, single requires-python); otherwise one package is simpler.
 - SSE: use built-in `fastapi.sse.EventSourceResponse` (no sse-starlette dependency); yield `ServerSentEvent` with `id`; take `Request` and check `is_disconnected()` (or wrap in try/finally for cleanup); set `event` names and a final `done` event.
-- TS client: write `scripts/export_openapi.py` calling `app.openapi()` (no server), then `openapi-typescript openapi.json -o src/schema.ts` (`.ts`, not `.d.ts`; see the openapi-typescript line above) and `openapi-fetch` for calls; set `generate_unique_id_function` for clean operationIds; commit the schema and generate again in the gate to detect drift (done: `packages/api-contracts/scripts/contracts.py`, `make contract-check`).
+- TS client: write `scripts/export_openapi.py` calling `app.openapi()` (no server), then `openapi-typescript openapi.json -o src/schema.ts` (`.ts`, not `.d.ts`; see the openapi-typescript line above) and `openapi-fetch` for calls; set `generate_unique_id_function` for clean operationIds (done: `core/openapi.py`, T017); commit the schema and generate again in the gate to detect drift (done: `packages/api-contracts/scripts/contracts.py`, `make contract-check`).
 - Type SSE payloads by hand on the client (shared TS type matching the Pydantic model); streaming endpoints are not usefully typed by openapi-fetch.
 - Lint/type: ruff (lint + format) and mypy with the pydantic plugin in strict mode (pyproject snippet below); pyright is an alternative (not verified for Pydantic behavior). Treat `ty` as beta, optional, non-blocking in CI.
   ```toml
@@ -62,7 +62,8 @@ Scaffolding or changing the Python backend (API, DB layer, SSE, TS client genera
 - Any lazy-loaded relationship in async code raises; use `selectinload` or `lazy="raise"`.
 - FastAPI >= 0.160 extra-field behavior on parameter models changed; FastAPI >= 0.162.6 needs Python 3.11+.
 - Proxies: SSE through nginx/Cloudflare may buffer; built-in sets `X-Accel-Buffering: no`, verify behind your real proxy.
-- Default operationIds are ugly (`createItemItemsPost`); fix before generating the client.
+- Default operationIds are ugly (`createItemItemsPost`). Done in T017: `generate_unique_id_function` returns the handler's name (`core/openapi.py`), and `contracts.py` fails on a duplicate, because FastAPI only warns.
+- FastAPI 0.165.0 (`openapi/utils.py`, read in T017) adds the default `422` `HTTPValidationError` only to a route with parameters or a body and none of `"422"`, `"4XX"` or `"default"` in its responses. `FastAPI(responses=...)` reaches included routers, but the merge is per status key and shallow: a route's own `"default"` replaces the app's entirely.
 - Docs hosts moved: `docs.pydantic.dev/latest/...` now 301-redirects to `pydantic.dev/docs/validation/latest/...`.
 
 ## Cost

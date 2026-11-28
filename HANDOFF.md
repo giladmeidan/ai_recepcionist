@@ -22,10 +22,9 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
-Done: T001, T002, T003, T004, T005, T006, T011, T012, T014, T015, T016, T018.
+Done: T001, T002, T003, T004, T005, T006, T011, T012, T014, T015, T016, T017, T018.
 
-In flight, each in its own linked session and worktree, run by the orchestrator session:
-T017 (truthful error contract), building now that T016 has merged.
+In flight: nothing. Every task the owner started on 2026-11-28 is merged.
 
 Last updated: 2026-11-28.
 
@@ -34,9 +33,6 @@ Last updated: 2026-11-28.
 The orchestrator runs task sessions under workflow.md "One orchestrator, several task sessions".
 Each session stops at an open pull request; the orchestrator verifies, merges and cleans up.
 
-- **T017: truthful error contract** (`task/T017-error-contract`). Its brief is accepted (panel:
-  reviewer and qa-reviewer). It merges `origin/main` once at the orchestrator's go after T016,
-  then builds.
 - **After T006: every other worktree and the main checkout must run `make up` after pulling
   `main`.** `DATABASE_URL` is now the `aibos_api` app role (ADR-017). Until a checkout runs it,
   `tests/integration/test_auth_context.py` stops the run with "run make up".
@@ -73,6 +69,11 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   - Three migrations; ADR-017 supersedes ADR-003.
   - The stack-config items split to T020. The worker and anonymous principals are deferred, with
     their shape recorded in the ADR.
+- [x] T017 truthful error contract, pull request #21. The spec declares `ErrorEnvelope` as every
+  route's `default` response, so FastAPI's 422 `HTTPValidationError` can't appear. Operation IDs
+  are handler names (`operations["health"]`). A duplicate ID fails `make contracts`.
+  `test_openapi.py` checks every operation. SSE routes still need an error declaration; that is
+  a note on T105.
 - [x] T016 import-boundary check, pull request #20. `make imports`, a `make verify` stage between
   typecheck and test, runs 16 import-linter contracts derived from the overview §3 table. A
   cross-module import the table doesn't allow ends the gate with `RESULT: fail at imports`.
@@ -105,8 +106,7 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
 
 ## Next Steps
 
-1. Verify and merge T017 when its session reports. Close T012 Open question 1 then.
-2. Open follow-ups:
+1. Start nothing until the owner says so. Open follow-ups:
    - T019, the queue migration and worker; the owner approves its brief (`schema` `security`).
    - T020, the stack access surface; it needs a restart the orchestrator schedules.
    - T021 to T025, plus T026 (worker import boundary) and T027 (the "(read)" and "(status)"
@@ -259,7 +259,7 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   - Wrote the owner's orchestration rules into the process docs (#9, #11).
   - The repository went public to unblock Actions billing.
   - The owner approved T005's brief and branch protection after T005.
-- **2026-11-28 (orchestrator session 2).** Took over T005 and merged it (#13), then T018 (#16), T011 (#18) T006 (#19) and T016 (#20); started T016 and T017 at the owner's word. Started T018, T011
+- **2026-11-28 (orchestrator session 2).** Took over T005 and merged it (#13), then T018 (#16), T011 (#18) T006 (#19), T016 (#20) and T017 (#21); started T016 and T017 at the owner's word. Started T018, T011
   and T006 as linked sessions. The owner approved T006's brief and its T020 split. T011 split off
   T019 and T006 took the migration slot. T016 and T017 stay held.
 - **2026-11-27/28.** T001–T004 merged, along with the process docs on the review panel and

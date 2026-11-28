@@ -47,9 +47,10 @@ generated files.
 ## Use the types
 
 ```ts
-import type { paths } from "@aibos/api-contracts";
+import type { operations, paths } from "@aibos/api-contracts";
 
 type Health = paths["/health"]["get"]["responses"]["200"]["content"]["application/json"];
+type HealthError = operations["health"]["responses"]["default"]["content"]["application/json"];
 ```
 
 `apps/web` does not depend on this package yet; the first screen that calls the API adds the
@@ -60,12 +61,22 @@ dependency and a client.
 Only what `app.openapi()` returns: `GET /health` and its `HealthResponse`. The docs routes and
 `/openapi.json` itself are switched off in the API, so they are not in it.
 
-`ErrorEnvelope` (the error body every error response actually uses) is **not** in the spec,
-because no route declares it in `responses` yet. FastAPI's default `422 HTTPValidationError`
-will appear as soon as a route has parameters, even though the API never returns it. The
-exporter adds and patches nothing; the fix is in `apps/api` (declare `ErrorEnvelope` on routes,
-replace the default 422, set readable operation IDs) and is a follow-up to T012. The pipeline
-already carries a declared envelope through; `tests/test_contracts.py` (case P6) proves it.
+- **Every operation has a `default` response whose body is `ErrorEnvelope`**, the one error body
+  the API returns (`error.code` says which error). It comes from `core/openapi.py`, passed to
+  `FastAPI(...)`, so it reaches every route. A route may also list a specific error status
+  (`/health` lists `503`); that status uses `ErrorEnvelope` too.
+- **`HTTPValidationError` never appears.** FastAPI's default `422` is added only to a route with
+  input and no `default`, `4XX` or `422` response, so the `default` suppresses it. A 422 from
+  this API is an `ErrorEnvelope` with `error.code = "validation_error"`.
+- **An operation ID is the handler function's name** (`/health` is `health`, so
+  `operations["health"]` in TypeScript). It must be unique across the API: a duplicate (two
+  handlers with one name, or one route with two methods) fails `make contracts` and
+  `make contract-check`, naming the ID and each `METHOD path`, and writes nothing. Rename a
+  handler, give a route one method, or pass `operation_id=`.
+
+The exporter adds and patches nothing except that duplicate-ID refusal. The tests that keep this
+true are `apps/api/tests/test_openapi.py` (every operation of the real app) and
+`tests/test_contracts.py` (the pipeline).
 
 ## Tests
 
