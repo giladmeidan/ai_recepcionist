@@ -731,7 +731,7 @@ Size: about 1,570 added lines excluding `uv.lock` and this task file (source abo
 ### Decisions and deviations from the brief
 
 Decisions:
-- **`listen_notify = wait`.** LISTEN/NOTIFY is on only for a worker that stays alive (`wait=True`). Tests use `wait=False`, so no connection listens and database-wide notifications cannot wake a test from another shell. Procrastinate's `install_signal_handlers` is off by default and a keyword on `run_worker` (T019's process turns it on).
+- **`listen_notify = wait`.** LISTEN/NOTIFY is on only for a worker that stays alive (`wait=True`). Tests use `wait=False`, so no connection listens and database-wide notifications cannot wake a test from another shell. `run_worker` installs no signal handlers (the fix pass dropped the keyword; T019's process owns signals).
 - **Pool.** `min_size=1`, `max_size=3`, `timeout`/connect timeout/keepalives from `core.db` (3 s). Measured on the shared local database (approximate, other sessions add noise): pool open +1 connection; a `wait=True` worker +2 (pool plus the LISTEN connection).
 - **Retry policy** is our own `BaseRetryStrategy` (`should_retry`), because `RetryStrategy(max_attempts=N)` allows N+1 runs (`job.attempts` counts finished runs). The running attempt is `job.attempts + 1`. `JobRejected`, `UnknownJob` and `PermanentJobError` are never retried.
 - **Savepoint around the defer** (`session.begin_nested()`): a failed defer, and the `search_path` change, are undone without poisoning the caller's transaction (test `test_a_failed_enqueue_leaves_the_transaction_usable_and_the_path_intact`).
@@ -739,8 +739,8 @@ Decisions:
 - Extra public names the brief did not list: `Binding`, `JobStatus`, `JobSnapshot`, `JobQueueUnavailable`. The handler table is `Mapping[str, Binding]` keyed by job name.
 
 Deviations (each one is small; none leaves the file list):
-1. **Retries are stamped one second in the past when there is no wait** (`CLOCK_SKEW_SECONDS`). Found by the tests: Procrastinate stamps `retry_at` with the worker host's clock and the database compares it with its own `now()`; the two differ by about 1 ms, so a "retry now" could be in the database's future and a draining worker (`wait=False`) exited with the job still `todo`. It failed in 3 of 6 runs of the integration file before the fix and in 0 of 12 after it (and 2 more green full runs). A non-zero `retry_wait_seconds` is used as is.
-2. **The adapter builds its own `psycopg_pool.AsyncConnectionPool`** and hands it to `PsycopgConnector.open_async(pool)`, because `open_async()` waits 30 s for a refused connection and AC 12 needs failure within 5 s (it takes about 3 s). `psycopg_pool` is a transitive dependency (through Procrastinate), imported directly in the adapter; I did not add it to `pyproject.toml` (the brief allows exactly one line). If you prefer it declared, that is a one-line follow-up. `open()` catches any failure, closes the pool, and raises `JobQueueUnavailable` naming only the exception type, `from None`.
+1. **Retries are stamped in the past when there is no wait** (`CLOCK_SKEW_SECONDS`, one second at first, five after the fix pass). Found by the tests: Procrastinate stamps `retry_at` with the worker host's clock and the database compares it with its own `now()`; the two differ by about 1 ms, so a "retry now" could be in the database's future and a draining worker (`wait=False`) exited with the job still `todo`. It failed in 3 of 6 runs of the integration file before the fix and in 0 of 12 after it (and 2 more green full runs). A non-zero `retry_wait_seconds` is used as is.
+2. (Superseded by fix A.) The first pass built its own `psycopg_pool` pool and imported `psycopg_pool` directly. The fix pass removed that: a fresh `PsycopgConnector` owns the pool on every open, bounded with `asyncio.timeout`. No undeclared import remains.
 3. **`_KEEPALIVE_ARGS` is imported from `core.db`**, a name with a leading underscore (the brief says import, not copy, and forbids editing `core/db.py`). If T014's owner wants it public, that is a rename in `core/db.py`.
 4. **AC 6 test engine**: the integration tests use the existing `engine` fixture (`create_engine` from `core.db`), not an engine with `pool_size=1, max_overflow=0`, since `create_engine` takes no pool arguments and I may not edit it. The "no pool-based defer" evidence is the never-opened enqueue adapter plus the rollback test (mutation M10 below turns both red).
 5. **`JobContext` is a frozen dataclass, not Pydantic; `JobDefinition` and `Binding` use PEP 695 generics** (Python 3.12).
@@ -813,12 +813,75 @@ M2, M6, M8 and M10 also showed the clock-skew race above as extra red tests, bef
 ### Not done / open questions
 
 - Not done, by scope: the persistent queue schema and the runnable worker process (T019); any RLS, role or grant work (T006); a real tenant-scoped `BusinessScope` (`unscoped` is a documented placeholder that does not apply RLS).
-- `psycopg-pool` is imported directly but only declared through Procrastinate (deviation 2).
+- (Fixed in the fix pass: no direct `psycopg_pool` import remains.)
 - Unverified, and named as such in ADR-016: `queueing_lock`, `lock`, periodic jobs, `schedule_at`, cancellation, retention, and Procrastinate behind a transaction-mode pooler with `listen_notify=False` (Phase 5).
 - For T019 (the ADR names them as open, not solved): how enqueue works under the application role. The options are enqueue outside the user transaction, a narrow `SECURITY DEFINER` function, or a separate worker role. In every case the queue schema is never granted to `authenticated` (no RLS: any user context could read every business's jobs), and the role needs `USAGE` on the schema plus `EXECUTE` on `procrastinate_defer_jobs_v2` and the table rights it needs.
 - For T009: the `procrastinate` schema has tables without `business_id` (the id is in the JSON `args`); the self-check must neither mistake it for tenant data nor ignore it.
 - For T006 / whoever merges second: the fixture's `create schema` and `apply_schema` will fail under the `aibos_api` role; see "How the maintenance seam runs after T006".
 - Procrastinate logs job arguments at INFO, so the ADR limits payloads to identifiers.
+
+
+### Fix pass (after the review panel, commits 5a30ec4 to 8958634)
+
+Finding to commit. `Not fixed` lines are the follow-ups the orchestrator listed.
+
+| Finding | Commit | Where |
+|---|---|---|
+| Code #1 (reopen after close) | 5a30ec4 (A) | adapter builds a fresh connector per `open`; integration cases `run` twice on a never-opened adapter, and open, close, open, `job_status` |
+| Code #3 (undeclared `psycopg_pool`) | 5a30ec4 (A) | connector-owned pool, `asyncio.timeout(POOL_TIMEOUT_SECONDS)`, `_discard` stops a half-open pool; no new dependency |
+| Code #5, QA #6 (weak AC 12 tests) | 5a30ec4 (A) | `pytest.raises(JobQueueUnavailable)`, `__cause__` and `__context__`, `caplog`, limit `POOL_TIMEOUT_SECONDS + 3`; the integration duplicate is deleted |
+| Code #6 (clock-skew margin) | 5a30ec4 (A) | `CLOCK_SKEW_SECONDS = 5`, comment kept |
+| Code #10 (`install_signal_handlers`) | 5a30ec4 (A) | parameter dropped; the call passes `False`, T019 adds it |
+| QA #8 (pool left open) | 5a30ec4 (A) | `is_open`; `run_worker` on an unopened adapter leaves it closed; a failed open leaves no pool task running |
+| Code #2, S1 (URL query dropped) | 8c1460a (B) | `build_connect_kwargs(url, schema=)` keeps the query and merges `options`; the integration copy is replaced by this function |
+| S4, QA #3 (schema name) | 8c1460a (B) | reserved schemas and `pg_*` refused; parametrized refusal and acceptance tests |
+| Code #4 (table key vs name) | b17da6a (C) | `run_pending` and `run_worker` take `Iterable[Binding]`; `bindings_by_name` refuses a duplicate name in both |
+| QA #1 (handler inside the scope) | b17da6a (C) | one shared event list, `enter, handler, exit`, fake and integration |
+| QA #2 (backoff) | b17da6a (C) | integration: `retry_wait_seconds=3600` leaves 1 call, `todo`, attempts 1, `scheduled_at` over 50 minutes ahead; fake: ignores waits on purpose, documented and tested |
+| S2 (builtin tasks) | d0dc1cd (D) | worker app clears `app.tasks`; integration case with a raw `remove_old_jobs` row: `failed`, the finished job's row survives |
+| S3 (logged arguments) | d0dc1cd (D), ADR in 8958634 (F) | option one: the sample payload is a short label (`^[A-Za-z0-9_.-]{1,100}$`) and the docstring and ADR say Procrastinate logs arguments, with no redaction |
+| Code #8 (unwritable payload) | 5c517b6 (E) | `except ValueError` (covers `PydanticSerializationError`); unit case |
+| Code #9 (`job_status` on a missing id) | 5c517b6 (E) | `JobNotFound`; integration case |
+| QA #4 (definition errors) | 5c517b6 (E) | parametrized `ValueError` cases |
+| QA #5 (same name, other definition) | 5c517b6 (E) | `UnknownJob` for a changed `max_attempts` or payload model |
+| QA #7 (raw rows) | 5c517b6 (E) | JSON null, a number and a missing payload key added |
+| QA #10 (parity header, public) | 5c517b6 (E) | header rewritten; an autouse fixture asserts no `procrastinate` relation or type in `public` before and after each test |
+| Code #11, S5, S6 (ADR wording) | 8958634 (F) | ADR-016: scope yields nothing today and T006 must change it; handlers must not open sessions; the T019 items (a) to (c) |
+| Code #12 | none | accepted by the reviewer, no change |
+| Code #7 (`_KEEPALIVE_ARGS` public) | not fixed | the orchestrator forbids edits to `core/db.py`; follow-up |
+| S7 (callable pool kwargs, keep the `SecretStr`) | not fixed | did not fall out of the connector rewrite (the password is still in the kwargs dict); follow-up |
+| QA #9, QA #11 | not fixed | follow-ups |
+
+Mutations re-run (red, then restored and green):
+
+| Mutation | Red tests |
+|---|---|
+| QA A: handler called after the scope exits | unit and integration `handler_runs_inside_the_scope` and `scope_wraps_every_handler_call` (4 red) |
+| QA B: backoff ignored | integration `retry_wait_defers_the_next_attempt_without_sleeping` |
+| QA I: known name checked, not the definition | unit `known_name_with_a_different_definition` |
+| QA V: schema-name regex off | 6 red in the schema-name cases |
+| QA W: `max_attempts < 1` check off | 2 red in the retry-policy cases |
+| Reopen: `close()` keeps the closed connector | integration `run_twice_on_an_adapter_that_was_never_opened` and `opened_again_after_it_was_closed` |
+| `run_worker` never closes what it opened | integration `run_twice_...` |
+| failed `open` does not stop its pool | unit `failed_open_leaves_no_pool_running` |
+| S1: URL query dropped; `options` overwritten | 4 red; 1 red |
+| S2: builtin tasks kept | integration `queued_builtin_task_name_does_not_run` |
+| S3: free text allowed in the sample note | 3 red in workers |
+| Code #8: catch only `ValidationError` | unit `cannot_be_written_as_json` |
+| raw-row `business_id` of a non-string type let through | 3 red (missing, null, number) |
+| duplicate handler names allowed | unit `two_handlers_for_one_job_name` |
+| QA #10 public assertion | shown red by pointing its query at `pg_catalog` (not by creating objects in `public`, which this task must never do) |
+
+`make verify` after the fix pass: `RESULT: pass` (head 8958634).
+- test: 217 passed (vitest unchanged); integration: 34 passed, 0 skipped; tenant isolation and LLM replay are still SKIP (T009, T104).
+- Whole run 37.2 s, the same as the 37.2 s main baseline. Integration pytest 6.5 s against 4.5 s on main, so **+2.0 s** (limit 30 s). The two-shell run: 26 passed and 26 passed; afterwards the three AC 11 counts were 0, 0, 0.
+
+New deviations from the first pass:
+1. `app.tasks.clear()` uses a public attribute that Procrastinate's documentation does not describe. It is the smallest way to leave only our handlers in the worker app (S2). A later minor could change it; the integration case would catch that.
+2. Names the brief did not list: `JobNotFound`, `bindings_by_name`, `build_connect_kwargs`, `JobSnapshot.scheduled_at`, `ProcrastinateJobQueue.is_open`. `HANDLERS` in `aibos_workers.worker` is now a tuple of bindings, not a mapping (Code #4).
+3. S3 option one was chosen (a label-shaped sample payload), not a logging filter: ADR-016 says nothing redacts Procrastinate's INFO log of arguments.
+4. A reference-doc finding: each `procrastinate.App()` re-prefixes the shared builtin tasks' names, so deferring a builtin through the library fails after enough Apps; the S2 test inserts the row with SQL. Recorded in `docs/references/job-queue.md`.
+5. The integration `connect_args` now calls the adapter's `build_connect_kwargs`, so the tests also use the engine's timeouts and keepalives.
 
 ---
 
