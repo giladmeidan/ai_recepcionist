@@ -937,9 +937,182 @@ Verdict: changes needed. One major (Q1: the process-level shutdown bound is not 
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Branch `task/T034-runnable-worker`, HEAD `5c346ff`, shared stack up (`make status` ends `STACK: up`),
+Node 24. Other sessions were running their own `make verify` and tests on the same stack during
+this run; none of their objects appeared in my snapshots.
 
-Definition-of-done lines not met:
+### The gate
+
+`/usr/bin/make verify`:
+
+```
+== doctor ==  ok    == lint ==  All checks passed!    == typecheck ==  ok    == imports ==  ok
+== test ==         716 passed, 1 warning in 60.30s   (+ web: 372 passed, ui 12, api-contracts 5)
+== secrets ==      no leaks found
+== integration ==  422 passed, 1 skipped, 1 warning in 69.70s   (the skip is the existing test_identity.py JWT_SECRET one)
+== tenant isolation ==  SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==     contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==         SKIP LLM replay - not implemented yet, delivered by T104
+== build ==       next build ok
+RESULT: pass
+```
+
+Two stages SKIP (tenant isolation T009, LLM replay T104). A SKIP is not a pass for those stages.
+`REQUIRE_QUEUE_SCHEMA=1 uv run pytest tests/integration/test_worker_process.py -rs -v`: 17 passed,
+no skip.
+
+### Per acceptance criterion
+
+How to read this: "gate" means the committed test ran and passed inside the gate run above (unit 716,
+integration 422) and in the targeted run. I re-ran by hand, with output, the items marked "by hand". I
+re-applied only the mutations named under "Mutations I re-ran"; every other mutation in the brief is
+recorded in the build log and I did not repeat it.
+
+| AC | Result | Evidence |
+|---|---|---|
+| 1 entry point | PASS (gate) | `__main__.py` read: docstring, `from aibos_workers.worker import main`, `if __name__ == "__main__": raise SystemExit(main())`. `EXEMPT` still `frozenset({"worker.py"})` (diff of `test_handler_imports.py` shows only added names/planted cases). `test_user_routes.py` not in `git diff --name-only main...HEAD`. Mutation not re-run. |
+| 2 `open_business_scope` | PASS (gate) | unit cases in `apps/api/tests/test_jobs.py` green in the 716. Mutation not re-run. |
+| 3 call-site test, walker names | PASS (gate) | `apps/workers/tests/test_entrypoint.py`, `test_handler_imports.py` green; `open_business_scope`, `ProcrastinateJobQueue`, `PsycopgConnector`, `load_settings` are in `FORBIDDEN_NAMES`. Mutation not re-run. |
+| 4 `--help`, unknown flag | PASS (by hand) | `python -m aibos_workers --help`: exit 0, lists `--drain` and `--enqueue-sample`. `--bogus`: exit 2, `error: unrecognized arguments: --bogus`. |
+| 5 drain, empty and three jobs | PASS (gate) | `test_drain_on_an_empty_queue_exits_zero`, `test_drain_runs_three_queued_jobs_and_exits_zero` pass. By hand, `--drain` on the real stack: `worker started` line has `schema`, `jobs`, `mode: drain`, `concurrency: 1`, `shutdown_timeout_seconds: 20.0`, no URL; `No job found. Stopping worker`, `worker stopped`. Note: Procrastinate's `Adding tasks from blueprint` and `Starting worker on all queues` come before `worker started` (the documented consequence of the fix). Every line parsed as JSON in the by-hand runs. |
+| 6 signals, idle (the fixed major) | PASS | `test_one_signal_stops_an_idle_worker_with_exit_zero[SIGTERM]` and `[SIGINT]`: 17 of 17 pass in the targeted run. Repeat, 5 runs of `-k "one_signal_stops or serve_with_the_sample"` (SIGTERM, SIGINT, serve-with-sample): `3 passed` x 5 = 15 of 15, about 1.9 s each. By hand: SIGTERM sent to the python child of `uv run` after `worker started`: exit 0, stderr 0 bytes, lines `Stop requested`, `worker stopped`; `procrastinate_workers` count 0 afterwards. `shutdown_timeout=None` / `0` raising `ValueError` and the spy on `run_worker_async` (`test_the_adapter_passes_the_signal_handlers_the_bound_and_concurrency_one`): pass. |
+| 7 refused port | PASS (by hand) | Free port 55908, sentinel password: exit 1, 0 s, stdout one ERROR line `cannot reach the database at 127.0.0.1:55908 (OperationalError). Run make up.`, stderr 0 bytes, 0 matches for the sentinel or `postgresql://`. Mutation not re-run. |
+| 8 stalled database | PASS (gate) | `test_a_database_that_never_answers_is_one_line_within_the_bound`. |
+| 9 bypass login, real entry | PASS (gate and by hand) | `test_the_real_entry_refuses_a_login_that_can_bypass_rls[bypassrls]` and `[set_role_to_bypassrls]` pass. By hand with `DATABASE_URL` as the `postgres` login (local default credentials): exit 1, one line `The database login 'postgres' can bypass Row-Level Security (...) Run make up: it points DATABASE_URL at the aibos_api role.`; `procrastinate_workers` 0. |
+| 10 W3 two layers | PASS for the test, with one gap | `test_a_bypass_login_with_a_job_waiting_fetches_nothing[...]` (both params) pass. The three mutations were not re-run. Gap (Q3 in the build log, accepted there): layer 2 (`open()`'s refusal) has no T034 test of its own; T019's `test_queue_role_guard.py` (10 passed in the gate) covers it. |
+| 11 queue not installed | PASS (gate) | `test_a_login_outside_the_queue_role_gets_one_line_naming_it_and_the_runbook`, `test_a_schema_that_does_not_exist_gets_one_line_naming_it`, plus the two preflight unit cases. Mutation not re-run. |
+| 12 settings error | PASS (by hand) | `DATABASE_URL="" python -m aibos_workers`: exit 1, one line `DATABASE_URL is required. Run make up to start the local database.`, stderr 0 bytes. |
+| 13 unexpected error | PASS (gate) | in the 716 unit tests (`main([])` returns 1, class name only). Not re-run by hand. |
+| 14 `make help` / `.PHONY` | PASS (by hand) | `make help` prints `worker          Run the job worker with one sample job (needs make up; Ctrl-C stops it)`. The `.PHONY: help ...` line contains `status worker e2e`. `git diff main...HEAD -- Makefile` shows only the `.PHONY` line, one comment and the `worker` target (`$(UV_RUN) python -m aibos_workers --enqueue-sample`). |
+| 15 `--enqueue-sample --drain` | PASS (gate) | `test_enqueue_sample_with_drain_enqueues_one_ping_for_the_dev_business_and_runs_it`; `test_serve_with_the_sample_runs_it_then_stops_on_one_sigint`. Mutation not re-run. |
+| 16 sample refused outside local | PASS (by hand) | `APP_ENV=production ... --enqueue-sample` with a refused-port URL: exit 1, `--enqueue-sample is for the local stack only: it needs APP_ENV=local set explicitly.`, not the "cannot reach" line, stderr 0, no leak. Also `APP_ENV=staging ... --enqueue-sample --drain` on the live stack: same line, exit 1. |
+| 17 `make worker` by hand | PASS, with the make-line caveat below | see "AC 17 in detail". |
+| 18 runbook section 4 | PASS | each quoted startup line compared with the code (see "AC 18 and 19"). |
+| 19 README and docstrings | PASS | see below. |
+| 20 tests and gate | PASS | gate above. `uv run pytest apps/api/tests apps/workers/tests` is inside `make test` (716 passed). Integration: 422 passed, 1 skipped (existing). AC 4, 7, 12, 16 shown above with a closed port; AC 13 is a unit test. I did not stop Docker. |
+| 21 shared DB clean | PASS | see "AC 21". |
+| 22 file area | PASS | see "AC 22". |
+
+### Mutations I re-ran
+
+Q1 (the fixed major): deleted the line `shutdown_timeout=shutdown_timeout,` from the `run_worker(...)` call in
+`_serve` (`worker.py`), ran `uv run pytest apps/workers/tests -k passes_the_bound -q`:
+
+```
+E       KeyError: 'shutdown_timeout'     apps/workers/tests/test_worker_process.py:267
+FAILED ...::test_serve_passes_the_bound_the_handlers_and_the_mode_to_run_worker[True]
+FAILED ...::test_serve_passes_the_bound_the_handlers_and_the_mode_to_run_worker[False]
+2 failed, 115 deselected
+```
+
+Reverted with `git checkout apps/workers/src/aibos_workers/worker.py`; same command then `2 passed`.
+`git status --short` empty before my commit of this section.
+
+### AC 17 in detail
+
+Counts in the real `procrastinate` schema before: jobs 1 (1 succeeded), workers 0.
+
+1. `make worker` as a process group, SIGINT to the group (what Ctrl-C does), output:
+```
+uv run --locked --all-packages python -m aibos_workers --enqueue-sample
+{... "message": "worker started", "schema": "procrastinate", "jobs": ["sample.ping"], "mode": "serve", "concurrency": 1, "shutdown_timeout_seconds": 20.0}
+{... "message": "sample job ran", "business_id": "34343434-3434-4343-8343-343434343434", "job_id": 475, "attempt": 1}
+>>> SIGINT to process group
+{... "message": "Stop requested"}  {... "message": "Stopped worker on all queues"}  {... "message": "worker stopped"}
+make exit: killed by SIGINT (status -2)
+```
+2. `make worker` on a pseudo-terminal, a real `^C` byte written to the tty: the same lines (job 476), `^C`,
+   `Stop requested`, `worker stopped`, then make ended signalled by SIGINT (status 2).
+3. In neither run did make print its own `Interrupt` line or any line after `worker stopped`: the
+   worker had already exited 0 when make saw the signal, and make then ended by the signal itself. The
+   runbook's sentence that "GNU make prints its own `Interrupt` line" is therefore not what I saw; its
+   advice (read the exit code with the `--drain; echo $?` command) still holds. I report this as a
+   small doc inaccuracy (see below), not a fail.
+4. `uv run --locked --all-packages python -m aibos_workers --drain; echo $?` printed the drain lines and `exit=0`.
+5. After: workers 0. Jobs 1 -> 4 (4 succeeded). The three new rows (ids 475, 476, 477) are the two
+   `make worker` runs plus one `--enqueue-sample` run of mine (the SIGTERM check above): exactly the
+   number of runs, as AC 17 requires.
+
+### AC 18 and 19
+
+Runbook section 4 against the code: `DATABASE_URL is required. Run make up to start the local database.`
+(`settings.py:28`), `SUPABASE_URL is required...` (`settings.py:35`), `DATABASE_URL is not a valid
+postgresql:// URL.` (`settings.py:29`), the `--enqueue-sample` line (`worker.py` `_SAMPLE_ONLY_LOCAL`),
+`cannot reach the database at host:port (<Class>). Run make up.` and `the job queue could not be checked at
+host:port (<Class>). Run make up.` (`preflight`), the bypass line (`db.py:91`, text identical), the three
+`JobQueueNotInstalled` lines (`preflight`; schema and role names are the code's), `interrupted (SIGINT)`
+(`run_process`, exit 130), `the worker failed (<ClassName>)` (`run_process`). All match. Times: preflight
+bound 8 s = `2 * CONNECT_TIMEOUT_SECONDS (3) + 2`; pool 3 s = `POOL_TIMEOUT_SECONDS`; shutdown 20 s;
+concurrency 1; `DEV_SAMPLE_BUSINESS_ID` `34343434-3434-4343-8343-343434343434` matches `worker.py`. The
+brief's items (start, stop, signal during startup, each startup line, sample id, concurrency 1) are all
+covered. I did not try the "SIGINT during startup" claims against a live run.
+AC 19: README "What exists" describes the process, `make worker` and concurrency 1, and "Not here yet" no
+longer lists them. `grep -rn "T019" apps/workers/src/aibos_workers/worker.py sample.py` prints nothing;
+`grep -rn "T019's" apps/workers/src` prints nothing. The `run_worker` docstring describes
+`install_signal_handlers`, `shutdown_timeout`, `on_ready` and concurrency.
+
+### AC 21 (snapshot before and after, `docker exec ... psql`)
+
+Taken before my first test and after all of them (after `make verify` alone, the snapshot was byte-identical to
+"before"):
+
+```
+                         BEFORE                          AFTER (all my runs)
+roles t019l_/t019q_/t034 none                            none
+schemas aibos_jobs_test_ none                            none
+aibos_api memberships    aibos_api<-postgres,            same three rows
+                         aibos_queue<-aibos_api,
+                         authenticated<-aibos_api
+role_table_grants aibos_api    empty (0 rows)            empty (0 rows)
+role_table_grants aibos_queue  md5 135c67a6...e7b012058f, 16 rows    same md5, 16 rows
+procrastinate_jobs       1 rows, 1 succeeded, max id 331  4 rows, 4 succeeded, max id 477
+procrastinate_workers    0                               0
+```
+
+The only change is the three `succeeded` `sample.ping` rows from the `make worker` runs (accepted, O7).
+`diff` of the two snapshots shows that one line and nothing else. No other session's leftovers were
+present at either time, so nothing needed separating. The builder's note that the "before" snapshot was
+taken late does not apply to mine.
+
+### AC 22
+
+`git diff --name-only main...HEAD` (17 files): `Makefile`; `apps/api/src/aibos_api/core/jobs/{__init__,business,procrastinate_adapter}.py`;
+`apps/api/tests/test_jobs.py`; `apps/workers/README.md`; `apps/workers/src/aibos_workers/{__init__,__main__,sample,worker}.py`;
+`apps/workers/tests/{test_entrypoint,test_handler_imports,test_worker_process}.py`; `docs/references/job-queue.md`;
+`docs/runbooks/job-queue.md`; `tasks/T034-runnable-worker.md`; `tests/integration/test_worker_process.py` (the one new
+integration file). All inside the approved area. No `pyproject.toml` or `uv.lock`. `apps/api/README.md` not touched (O6).
+In `procrastinate_adapter.py` the diff touches the module docstring, new constants, `preflight`, `run_worker`'s signature,
+`_CallOnStart`, and adds `JobQueueNotInstalled`; `open()` and `_QueueConnectionGuard` have no changed lines (the diff has no
+hunk inside either). `EXEMPT` is still `{"worker.py"}`. The only `SESSION_OWNERS` mentions in the diff are in this task file;
+`test_user_routes.py` is untouched.
+
+### Two things the brief did not list
+
+1. SIGTERM (not SIGINT) sent to the real `--enqueue-sample` serve process: exit 0, no stderr, `Stop requested`, `worker stopped`,
+   no worker row left. Works as the runbook says.
+2. `--enqueue-sample` with `APP_ENV=staging` against the live stack, and the worker pointed at the `postgres` superuser login:
+   both give one named line and exit 1 with no job fetched. Both as designed.
+
+### Not met, not verified, caveats
+
+- Unverified by me: the brief's mutations other than Q1 (AC 1, 2, 3, 7, 10, 11, 15, and the AC 6 spy mutation). Their tests pass; I did
+  not re-prove that they go red.
+- Not tested live: a signal during startup, a second signal, a hung handler, SIGKILL, a runtime connection loss. These are the
+  split row's (O2); the runbook says so.
+- Small doc inaccuracy: runbook section 4 says GNU make "prints its own `Interrupt` line" after Ctrl-C. In my two runs make printed
+  nothing after `worker stopped` (it ends by SIGINT). Not a criterion failure (AC 17 asks to quote make's last line: it prints none),
+  but the sentence should say that make may print `Interrupt` or nothing.
+- Layer 2 of W3 (`open()`'s refusal) has no T034 test (Q3, known).
+
+### Result
+
+Criteria: 22 of 22 pass; none failed; none fully unverified (mutation re-proofs and live startup-signal cases above are listed as not
+re-run). `make verify`: `RESULT: pass`, SKIP for tenant isolation (T009) and LLM replay (T104).
+
+Definition-of-done lines not met: the process lines (review round with no open major, merged PR with green CI, board row,
+Outcome section) belong to the orchestrator and are not yet true; "docs the change made untrue are updated" has the one make
+`Interrupt` sentence above. All other lines that apply (evidence for every criterion, `make verify` pasted, tests for new behaviour,
+scope kept, no secrets, no commented-out code) are met.
 
 ---
 
