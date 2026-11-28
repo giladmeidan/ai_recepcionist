@@ -819,6 +819,70 @@ failure and are not passes.
   submit, and on the account page the sign-out button.
 - Hebrew copy: shipped exactly as the owner approved it (no changes).
 
+### Fix pass
+
+One round, after the review panel (commits `6801704` QA, `a41588f` Code, `e4c0b21` Security,
+`606fb49` UX). Tests first. No user-facing string was added: the 23 approved strings are unchanged
+(the pending status line reuses `SignIn.submitting`; the load-error sign-out reuses `Account.signOut`).
+
+| Finding | What changed | Commit |
+|---|---|---|
+| Security #1 (blocker): open redirect through `next` in Hebrew | `safeNextPath` accepts `/` or a path whose every segment is a real name (`[A-Za-z0-9_~-][A-Za-z0-9._~-]*`): no empty segment, no `.`, no `..`. Tests for `/.//evil.example`, `/./`, `/a/./b`, `/a//b`, `/a/.`, `/a/`, and four Hebrew sign-in action cases that end on `/account`. Real stack, Hebrew and English, real user: `next=/.//evil.example` and `//evil.example` give `Location: /account` and `/en/account`. | `7c50cb3` |
+| Security #2: HS256 token accepted by `getClaims` through `getUser()` | `requireUser` requires `header.alg === "ES256"` and a `kid` after `getClaims()` passes. Stub tests (HS256, none, RS256, no kid, empty header) and a real-library test where Auth accepts the HS256 token. Real stack: the forged HS256 cookie with the CLI's public secret, which gave `200` in the review, now gives `307` on `/en/account` and `/account` (log: `token refused (alg=HS256)`). | `8661b8a` (rule), `9fc9787` (real-library case) |
+| UX #1 + Code #1: no timeout on Auth calls | `src/auth/auth-timeout.ts`: every Auth call aborts after 3 s (`global.fetch` of the client, `createTimeoutFetch`), `getClaims()` gives up after 4 s (`withDeadline`; auth-js's own retry loop cannot be cancelled, but each of its calls is bounded). The proxy sets `x-aibos-auth-down` on the request when Auth did not answer (after deleting any value the client sent, at the top of `proxy()`), so the page, the account layout and the sign-in action say "unavailable" at once instead of waiting again. Unit tests for the fetch wrapper, the deadline, the header (set, never trusted from a client, also on a path that returns early), the proxy and `requireUser`. | `8661b8a` |
+| QA #1: the server client's cookie read and write | `auth/real-library.test.ts` runs the real `@supabase/ssr` through `supabase-server.ts` with a fake `next/headers` store: a cookie in the store signs the user in, an empty one does not; sign-in writes `sb-127-auth-token*` with `httpOnly`, `sameSite: "lax"`, `path: "/"`; sign-out clears with `maxAge: 0` while Auth is unreachable. Each of `store.set` removed, `options` dropped and `getAll: () => []` turns it red (tried). | `9fc9787` |
+| QA #2: the real `getClaims` | Same file: a generated ES256 key, its JWKS served by a stubbed `fetch`, no stack and no `.env`. Cases: valid, another key with the real kid, `alg` none (plain `Error`), HS256 accepted by Auth, HS256 refused, HS256 with Auth unreachable (error state, not a redirect), garbage cookie and no cookie (no Auth call). | `9fc9787` |
+| QA #8 / Code #6: the "no cookie on error" test could not fail | The claim is gone from the stub test (renamed to what it checks). The real-library test checks it: a 400 `invalid_credentials` from a stubbed Auth gives the message and no `store.set`. | `8661b8a`, `9fc9787` |
+| QA #3 / criterion 15: screenshots | Chrome over CDP with device emulation (no clipping at 390 px). `tasks/evidence/T028/{he,en}-{sign-in-empty,sign-in-error,sign-in-pending,account-load-error}-{390,1280}.png`: sign-in empty, a wrong password (real Auth, no such user), pending (Auth pointed at a local socket that never answers, captured 0.9 s after the click: fields and button disabled, "Signing in…"), and the account load-error state with `SUPABASE_URL` empty (heading, message, retry and sign-out). The signed-in ones (account with data, no email, loading) go to the verifier. | `d8da899` |
+| Security #8: `server-only` | `import "server-only"` in `supabase-client`, `supabase-server`, `session`, `api/me`, `server-env` (not `root-env`, which `next.config.ts` loads). Next resolves the package itself; the vitest config aliases it to the empty file that ships with Next. A client component importing `supabase-client` now fails `next build` (tried, then reverted). | `d544874` |
+| Code #2 + UX #3: `<main role="alert">` | `<main>` kept; `role="alert"` on the message. Test asserts no `role` on `main`. | `701dd35` |
+| UX #4 + Code #3: no sign-out in the load-error state | The load-error state has a sign-out button. **This answers Code #3**: the "Supabase not configured" sign-out branch (clear `sb-*-auth-token*` by name) is reachable from a screen now, so it is kept and tested from that view (`auth-screens.test.tsx`, `actions.test.ts`). Real stack, `SUPABASE_URL` empty: the account page shows the form, and posting it clears `sb-127-auth-token` and `.1`, keeps another cookie, and redirects to `/en/sign-in`. | `701dd35` |
+| Code #4: `packages/api-contracts/README.md` | Says `apps/web` depends on the package with `import type` only (`src/api/me.ts`), and that the spec has `/health` and `/v1/me`. Doc only; approved by the coordinator. | `7e90ad5` |
+| Code #5: README sign-in instructions | The block runs in a subshell that loads `.env` for the one command and prints only the status code. | `7e90ad5` |
+| UX #2: no `noValidate` | `noValidate` on the form (the fields keep `required` and `type="email"`; the server still checks). Test asserts it. | `701dd35` |
+| UX #5: pending state | While the action runs: both fields disabled, a `role="status"` line (`sr-only`) with the existing `submitting` text, and a button that holds both labels in an `inline-grid` (the hidden one `invisible`) so its width does not change. Focus returns to the field to fix after an error (disabled fields lose focus). | `701dd35` |
+| UX #6: error shifts the layout | The `role="alert"` region is always in the page, between the password and the button, with `min-h-5` reserved. | `701dd35` |
+| QA #4: vacuous `disabled` assertion | The tests match the attribute (`\sdisabled=""`), not the class. Removing `disabled={pending}` fails them (tried). | `701dd35` |
+| QA #5: glue untested | `pending-and-wiring.test.tsx` (form wired to `signInAction` and to the sign-out action, pending labels of both forms, fields disabled) and `sign-in/page.test.tsx` (hidden `locale` and `next`, hostile, list and empty `next`, unknown locale). `action="/x"` on the form, a missing `noValidate` and an enabled field each fail a test (tried). | `701dd35` |
+| QA #6: `notFound` guards | Tests for `locale: "xx"` in the account page, the account layout and the sign-in page (404 digest, no session check). | `701dd35` |
+| QA #7: the 429 branch | `new AuthApiError("x", 429, undefined)` gives the rate-limit message. | `8661b8a` |
+| QA #9: wrong-user fixture | Token claims and the API answer have different ids; the page test asserts the claims id is absent. | `701dd35` |
+| QA #10: "logged once" | The test loads two copies of `server-env` (`vi.resetModules`) and expects one log line; a module-level `Set` makes it fail (tried). | `d544874` |
+| QA #11: empty (deleting) cookies in the proxy | `proxy-session.test.ts`: a stub that calls `setAll` with two empty `maxAge: 0` cookies gives two `Max-Age=0` `set-cookie` lines, the cache headers, no `=old` in the forwarded request and no redirect from the proxy. | `8661b8a` |
+
+**Measured again** (`next start`, production build; Auth refused or silent; a hand-made cookie with an
+expired access token and a made-up refresh token, as UX's steps). Before: 25 s for `/en/sign-in`, 51 s
+for `/account`.
+
+| Auth | `/en/sign-in` no cookie | `/en/sign-in` | `/en` | `/en/account` |
+|---|---|---|---|---|
+| `SUPABASE_URL=http://127.0.0.1:1` (refused) | 0.10 s | 4.01 s | 4.03 s | 4.04 s, error state with `role="alert"` |
+| `SUPABASE_URL=http://127.0.0.1:9328` (accepts, never answers) | 0.12 s | 4.01 s | 4.01 s | 4.04 s, error state |
+
+The proxy waits once (4 s: the deadline) and the account layout and page add 0.03 s. The log has
+`session refresh threw: AuthTimeoutError`, no token or cookie text (`grep -c 'made-up\|eyJ\|base64-'`: 0).
+
+**Real stack with one throwaway user** (made with SQL as `t028-fix-a@example.com` through
+`psql -U postgres` in `supabase_db_ai_recepcionist`, deleted afterwards: `select count(*) ... like
+'t028-%'` gives 0): the sign-in action answers `303` with `Set-Cookie: sb-127-auth-token=...; HttpOnly;
+SameSite=lax; Path=/`; the account page shows the user's email and id; sign-out answers `Set-Cookie:
+sb-127-auth-token=; Max-Age=0; HttpOnly; SameSite=lax; Path=/` and `Location: /en/sign-in`, and the
+cleared jar gives `307` on `/en/account`. This is one pass by the builder, not the verifier's run: criteria
+2, 9 (real email), 12 stay with the verifier.
+
+**Other notes.** Code #7 (the proxy sets `name=""` for a removal) and the QA notes 12, 13 need no
+change, as the coordinator said. `make verify`: `RESULT: pass` (below). The first-round line "the two
+390 px screenshots were removed" no longer applies: all sixteen are in `tasks/evidence/T028/`.
+
+`make verify` after the fix pass: doctor, lint, typecheck, imports pass; tests: pytest 415, api-contracts
+5, ui 12, web 372 (24 files); secrets: no leaks; integration: 127 passed, 1 skipped (T019's migration is
+gone from the shared database, so the earlier failure is gone); tenant isolation and LLM replay `SKIP`
+(T009, T104: not passes); contract-check in sync; build passes.
+
+```
+RESULT: pass
+```
+
 ---
 
 ## Review — written by the review panel (one round)
