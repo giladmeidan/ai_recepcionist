@@ -10,10 +10,12 @@ migrations' own SQL text with the names switched (`switch_names` in
 
 WINDOW TESTS. Cases parametrized `real` run the same checks against the real objects
 (the migrations as applied by `supabase migration up`). They skip, with a reason,
-while the real `procrastinate` schema is absent. A skip is not a pass: they are
-cleared in the window the orchestrator grants right before merge. Those are AC 7 (the
-real membership), AC 22 (the migrations are recorded once) and the real halves of
-ACs 3, 4, 6, 8 and 10-12.
+while the real `procrastinate` schema is absent, unless `CI` or
+`REQUIRE_QUEUE_SCHEMA=1` is set: then they FAIL, so a migration that did not apply
+cannot hide behind a skip. A skip is not a pass: they are cleared in the window the
+orchestrator grants right before merge, run with `REQUIRE_QUEUE_SCHEMA=1`. Those are
+AC 7 (the real membership), AC 22 (the migrations are recorded once) and the real
+halves of ACs 3, 4, 6, 8 and 10-12.
 
 The queue tables hold every business's jobs, with no `business_id` column and no RLS.
 They are protected by having no grants: `test_the_acl_allowlist` is the isolation proof.
@@ -23,6 +25,7 @@ import ast
 import hashlib
 import importlib.metadata
 import json
+import os
 import re
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
@@ -76,6 +79,47 @@ REAL_ABSENT = (
 )
 
 
+def real_schema_is_required() -> bool:
+    """True where a missing real queue schema is a failure, not a skip: CI (GitHub sets
+    `CI=true`; its `make up` is a fresh `supabase start`, so the migrations were applied
+    there) and the merge window (`REQUIRE_QUEUE_SCHEMA=1`). Otherwise the `real` cases
+    skip with an explicit reason, so a skip can never hide a migration that did not
+    apply where it must have (Q1)."""
+    ci = os.environ.get("CI", "").strip().lower() not in ("", "0", "false")
+    return ci or os.environ.get("REQUIRE_QUEUE_SCHEMA") == "1"
+
+
+def skip_or_fail_for_missing_real_schema() -> None:
+    if real_schema_is_required():
+        pytest.fail(REAL_ABSENT.split(":")[0] + " (CI or REQUIRE_QUEUE_SCHEMA is set)")
+    pytest.skip(REAL_ABSENT)
+
+
+@pytest.mark.parametrize(
+    ("env", "required"),
+    [
+        ({}, False),
+        ({"CI": "true"}, True),
+        ({"CI": "1"}, True),
+        ({"CI": "false"}, False),
+        ({"CI": ""}, False),
+        ({"REQUIRE_QUEUE_SCHEMA": "1"}, True),
+        ({"REQUIRE_QUEUE_SCHEMA": "0"}, False),
+    ],
+)
+def test_a_missing_real_schema_fails_in_ci_and_in_the_window_only(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], required: bool
+) -> None:
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("REQUIRE_QUEUE_SCHEMA", raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    assert real_schema_is_required() is required
+    outcome = pytest.fail.Exception if required else pytest.skip.Exception
+    with pytest.raises(outcome):
+        skip_or_fail_for_missing_real_schema()
+
+
 @pytest.fixture(scope="module")
 def queue_roles(admin_sql: AdminSql) -> Iterator[QueueRoles]:
     """The module's throwaway queue role and API login, dropped when it ends."""
@@ -117,7 +161,7 @@ def real_target(admin_sql: AdminSql) -> Target:
     if admin_sql(
         "select count(*) from pg_namespace where nspname = 'procrastinate'"
     ) == ["0"]:
-        pytest.skip(REAL_ABSENT)
+        skip_or_fail_for_missing_real_schema()
     return Target("real", REAL, "aibos_queue", "aibos_api", load_settings())
 
 
