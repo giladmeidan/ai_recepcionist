@@ -57,12 +57,28 @@ def test_businesses_input_a_trimmed_hebrew_name_is_accepted() -> None:
     assert data.category is Category.HAIR_SALON
 
 
+@pytest.mark.parametrize(
+    "name", ["סלון 2", "L'Oréal – Salon", "Dana's  Hair", "ש" * 120]
+)
+def test_businesses_input_ordinary_names_are_accepted(name: str) -> None:
+    assert CreateBusinessRequest.model_validate(good(name=name)).name == name
+
+
 def test_businesses_input_a_120_character_hebrew_name_is_accepted() -> None:
     name = "ש" * 120
     assert CreateBusinessRequest.model_validate(good(name=name)).name == name
 
 
-@pytest.mark.parametrize("zone", ["UTC", "Europe/London", "Asia/Jerusalem"])
+@pytest.mark.parametrize(
+    "zone",
+    [
+        "UTC",
+        "Etc/UTC",
+        "Europe/London",
+        "Asia/Jerusalem",
+        "America/Argentina/Buenos_Aires",
+    ],
+)
 def test_businesses_input_known_time_zones_are_accepted(zone: str) -> None:
     assert CreateBusinessRequest.model_validate(good(time_zone=zone)).time_zone == zone
 
@@ -86,6 +102,16 @@ BAD_BODIES: list[tuple[str, dict[str, Any]]] = [
     ("lone surrogate", good(name="a\ud800b")),
     ("name is a number", good(name=3)),
     ("name is null", good(name=None)),
+    # Invisible and bidi characters, and a name with nothing to read (review C3, S6).
+    ("zero-width space", good(name="\u200b")),
+    ("byte order mark", good(name="\ufeff")),
+    ("left-to-right mark", good(name="\u200ea")),
+    ("bidi override", good(name="\u202eevil")),
+    ("bidi isolate", good(name="a\u2066b")),
+    ("line separator", good(name="a\u2028b")),
+    ("paragraph separator", good(name="a\u2029b")),
+    ("no letter or digit", good(name="!!!")),
+    ("dashes and dots", good(name=" - . ")),
     ("name is a list", good(name=["x"])),
     ("missing time zone", good(time_zone=...)),
     ("empty zone", good(time_zone="")),
@@ -98,6 +124,13 @@ BAD_BODIES: list[tuple[str, dict[str, Any]]] = [
     ("path", good(time_zone="../../etc/passwd")),
     ("200 characters", good(time_zone="x" * 200)),
     ("zone is null", good(time_zone=None)),
+    # The zone policy (T008 review C4, Q8): UTC or Area/Location, no placeholder, no
+    # region-less names, no offset zones.
+    ("placeholder zone", good(time_zone="Factory")),
+    ("EST", good(time_zone="EST")),
+    ("GMT", good(time_zone="GMT")),
+    ("Israel without area", good(time_zone="Israel")),
+    ("Etc offset", good(time_zone="Etc/GMT+2")),
     ("zone is a number", good(time_zone=3)),
     ("missing category", good(category=...)),
     ("empty category", good(category="")),
@@ -192,6 +225,19 @@ async def test_businesses_create_inserts_the_business_then_the_owner_membership(
     }
     assert session.statements[2][1]["id"] == business_id
     assert view.role is Role.OWNER
+
+
+@pytest.mark.anyio
+async def test_businesses_create_never_answers_when_the_read_back_is_hidden() -> None:
+    # The policy hid the row that was just written: an error, never a guessed answer.
+    session = FakeSession([], [], [])
+    data = CreateBusinessRequest.model_validate(good())
+    with pytest.raises(RuntimeError):
+        await businesses.create_business(
+            session,  # type: ignore[arg-type]
+            UserContext(user_id=USER_ID),
+            data,
+        )
 
 
 def test_businesses_view_never_carries_created_by() -> None:
@@ -322,6 +368,16 @@ def test_businesses_routes_without_a_token_are_401(
     response = TestClient(app).request(method, path, **body)
     assert response.status_code == 401
     assert response.headers["www-authenticate"] == "Bearer"
+    assert response.json()["error"]["code"] == "unauthenticated"
+
+
+@pytest.mark.parametrize("body", [{}, {"name": 3}, {"name": "x", "time_zone": "Mars"}])
+def test_businesses_create_with_no_token_and_a_bad_body_is_still_401(
+    app: FastAPI, body: dict[str, object]
+) -> None:
+    # Authentication comes first: an anonymous caller is not told the input rules.
+    response = TestClient(app).post("/v1/businesses", json=body)
+    assert response.status_code == 401
     assert response.json()["error"]["code"] == "unauthenticated"
 
 

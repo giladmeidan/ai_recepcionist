@@ -89,11 +89,11 @@ async def test_timed_out_statement_is_57014_and_is_database_unavailable(
     started = time.perf_counter()
     with pytest.raises(OperationalError) as excinfo:
         async with user_session_scope(factory, USER) as session:
-            await session.execute(text("select pg_sleep(1)"))
+            await session.execute(text("select pg_sleep(10)"))
     elapsed = time.perf_counter() - started
     assert getattr(excinfo.value.orig, "sqlstate", None) == "57014"
     assert is_database_unavailable(excinfo.value)
-    assert elapsed < 1
+    assert elapsed < 5  # not a timing test: the 57014 already shows the sleep was cut
     # The next transaction on the same pool works, and has the normal timeout again.
     monkeypatch.undo()
     async with user_session_scope(factory, USER) as session:
@@ -111,7 +111,7 @@ async def test_a_route_whose_statement_times_out_answers_503_and_logs_no_sql(
 
     @app.get("/v1/probe-slow-statement")
     async def probe_slow_statement(session: UserSessionDep) -> dict[str, int]:
-        await session.execute(text("select pg_sleep(1), 't008-sentinel-statement'"))
+        await session.execute(text("select pg_sleep(10), 't008-sentinel-statement'"))
         return {"ok": 1}
 
     engine = create_engine(settings)
@@ -131,7 +131,7 @@ async def test_a_route_whose_statement_times_out_answers_503_and_logs_no_sql(
     out = capsys.readouterr().out
     assert slow.status_code == 503, slow.text
     assert slow.json()["error"]["code"] == "database_unavailable"
-    assert elapsed < 1
+    assert elapsed < 5  # the 503 above already shows the sleep was cut short
     assert "driver_error" in out
     assert "QueryCanceled" in out
     assert "t008-sentinel-statement" not in out  # no SQL text in the log

@@ -57,22 +57,37 @@ def known_time_zones() -> frozenset[str]:
     return frozenset(available_timezones())
 
 
+# Unicode categories a name must not contain: `Cc` (control characters, newline and tab
+# included), `Cs` (a lone surrogate cannot be stored as UTF-8), `Cf` (format characters:
+# bidi overrides and isolates, zero-width characters, the byte order mark, so a name
+# cannot read like another business's), `Zl` and `Zp` (line and paragraph separators).
+_REFUSED_NAME_CATEGORIES = frozenset({"Cc", "Cs", "Cf", "Zl", "Zp"})
+
+
 def _clean_name(value: str) -> str:
-    # Control characters are refused before trimming: a newline at the end is one too,
-    # not something to quietly strip. `Cs` (a lone surrogate) cannot be stored as UTF-8.
-    for char in value:
-        if unicodedata.category(char) in ("Cc", "Cs"):
-            raise ValueError("must not contain control characters")
+    # Refused before trimming: a newline at the end is a control character too, not
+    # something to quietly strip.
+    if any(unicodedata.category(char) in _REFUSED_NAME_CATEGORIES for char in value):
+        raise ValueError("must not contain control or invisible characters")
     trimmed = value.strip()
     if not 1 <= len(trimmed) <= _NAME_MAX:
         raise ValueError(f"must be 1 to {_NAME_MAX} characters after trimming")
+    if not any(char.isalnum() for char in trimmed):
+        raise ValueError("must contain at least one letter or digit")
     return trimmed
 
 
 def _known_zone(value: str) -> str:
     # An exact, case-sensitive membership test. `ZoneInfo(name)` is not used: on a
-    # case-insensitive disk (macOS) it accepts `asia/jerusalem`.
-    if value not in known_time_zones():
+    # case-insensitive disk (macOS) it accepts `asia/jerusalem`. The policy (T008 review
+    # C4): `UTC`, or an `Area/Location` name. That refuses the tz database's placeholder
+    # `Factory`, names without a region (`EST`, `GMT`, `Israel`) and the offset zones
+    # `Etc/*` (other than `Etc/UTC`), none of which a business means by its time zone.
+    if (
+        value not in known_time_zones()
+        or not (value == "UTC" or "/" in value)
+        or (value.startswith("Etc/") and value != "Etc/UTC")
+    ):
         raise ValueError("must be an IANA time zone name such as Asia/Jerusalem")
     return value
 

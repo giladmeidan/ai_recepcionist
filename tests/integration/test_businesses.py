@@ -52,6 +52,7 @@ from aibos_api.core.db import (
 from aibos_api.core.errors import AppError
 from aibos_api.core.settings import Settings
 from aibos_api.modules.identity import businesses
+from aibos_api.modules.identity._auth_context import apply_user_context
 from aibos_api.modules.identity.businesses import Role, require_role
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from fastapi.testclient import TestClient
@@ -169,7 +170,14 @@ def cluster_roles_catalog() -> str:
         f"and r.rolname !~ {other_tests} and m.rolname !~ {other_tests} "
         f"and g.rolname !~ {other_tests} order by 1, 2, 3",
     )
-    return "\n".join([*roles, "--", *members])
+    settings = psql(
+        "postgres",
+        "select r.rolname, coalesce(d.datname, '*'), s.setconfig "
+        "from pg_db_role_setting s join pg_roles r on r.oid = s.setrole "
+        "left join pg_database d on d.oid = s.setdatabase "
+        f"where r.rolname in ({names}) order by 1, 2",
+    )
+    return "\n".join([*roles, "--", *members, "--", *settings])
 
 
 def stub_auth_sql() -> str:
@@ -259,11 +267,15 @@ def throwaway_db(auth_users: AuthUsers) -> Iterator[str]:
 # --- the two targets --------------------------------------------------------------
 
 
+def flag_is_on(name: str) -> bool:
+    """Any non-empty value other than `0` and `false` turns a flag on."""
+    return os.environ.get(name, "").strip().lower() not in ("", "0", "false")
+
+
 def schema_is_required() -> bool:
     """True where an unapplied real schema is a failure, not a skip: CI, and the merge
     window (`REQUIRE_BUSINESS_SCHEMA=1`)."""
-    ci = os.environ.get("CI", "").strip().lower() not in ("", "0", "false")
-    return ci or os.environ.get("REQUIRE_BUSINESS_SCHEMA") == "1"
+    return flag_is_on("CI") or flag_is_on("REQUIRE_BUSINESS_SCHEMA")
 
 
 @dataclass(frozen=True)
@@ -377,12 +389,14 @@ def seed(target: Target, *seeds: Seed) -> list[uuid.UUID]:
     return ids
 
 
-def state(target: Target) -> list[str]:
-    """Every business and membership row, as `postgres` sees it."""
+def state(target: Target, business_ids: list[uuid.UUID]) -> list[str]:
+    """The rows of these businesses and their memberships, as `postgres` sees them.
+    Only the given ids: on the shared database other processes make businesses too."""
+    ids = ", ".join(f"'{i}'" for i in business_ids)
     return target.sql(
         "select b.id, b.name, b.time_zone, b.category, b.created_by, m.user_id, m.role "
         "from public.businesses b left join public.business_members m "
-        "on m.business_id = b.id order by b.id, m.user_id"
+        f"on m.business_id = b.id where b.id in ({ids}) order by b.id, m.user_id"
     )
 
 
@@ -419,6 +433,31 @@ def test_fresh_database_every_migration_applied_and_no_cluster_change(
         throwaway_db, "select to_regclass('public.business_members') is not null"
     ) == ["t"]
     assert DB_NAME.match(throwaway_db)
+
+
+@pytest.mark.parametrize(
+    ("env", "required"),
+    [
+        ({"REQUIRE_BUSINESS_SCHEMA": "1"}, True),
+        ({"REQUIRE_BUSINESS_SCHEMA": "true"}, True),
+        ({"REQUIRE_BUSINESS_SCHEMA": "yes"}, True),
+        ({"REQUIRE_BUSINESS_SCHEMA": "0"}, False),
+        ({"REQUIRE_BUSINESS_SCHEMA": "false"}, False),
+        ({"REQUIRE_BUSINESS_SCHEMA": ""}, False),
+        ({"CI": "true"}, True),
+        ({"CI": "1"}, True),
+        ({"CI": "false"}, False),
+        ({}, False),
+    ],
+)
+def test_a_missing_real_schema_fails_where_it_is_required_and_only_there(
+    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], required: bool
+) -> None:
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("REQUIRE_BUSINESS_SCHEMA", raising=False)
+    for key, value in env.items():
+        monkeypatch.setenv(key, value)
+    assert schema_is_required() is required
 
 
 def test_fresh_database_a_stale_throwaway_is_swept_and_a_recent_one_is_kept(
@@ -464,6 +503,14 @@ COLUMNS = {
 }
 
 
+# Only T008's two tables: a later migration's tables, keys and policies in `public` must
+# not turn these tests red (the whole-schema view is the tenant-isolation suite's).
+OURS = (
+    "conrelid in ('public.businesses'::regclass, 'public.business_members'::regclass)"
+)
+OUR_TABLES = "('businesses', 'business_members')"
+
+
 def compact(definition: str) -> str:
     return re.sub(r"[\s()\[\],]+", " ", definition).strip()
 
@@ -495,7 +542,7 @@ def test_shape_checks_keys_indexes_and_foreign_keys(target: Target) -> None:
     checks = target.sql(
         "select conrelid::regclass, conname, pg_get_constraintdef(oid) "
         "from pg_constraint "
-        "where contype = 'c' and connamespace = 'public'::regnamespace order by 2"
+        f"where contype = 'c' and {OURS} order by 2"
     )
     assert sorted(compact(line) for line in checks) == sorted(
         compact(line)
@@ -523,7 +570,7 @@ def test_shape_checks_keys_indexes_and_foreign_keys(target: Target) -> None:
     keys = target.sql(
         "select conrelid::regclass, conname, pg_get_constraintdef(oid) "
         "from pg_constraint "
-        "where contype = 'p' and connamespace = 'public'::regnamespace order by 1, 2"
+        f"where contype = 'p' and {OURS} order by 1, 2"
     )
     assert sorted(keys) == sorted(
         [
@@ -546,8 +593,8 @@ def test_shape_checks_keys_indexes_and_foreign_keys(target: Target) -> None:
     ]
     foreign = target.sql(
         "select conrelid::regclass, confrelid::regclass, confdeltype, "
-        "pg_get_constraintdef(oid) from pg_constraint where contype = 'f' "
-        "and connamespace = 'public'::regnamespace order by 1, 2"
+        f"pg_get_constraintdef(oid) from pg_constraint where contype = 'f' and {OURS} "
+        "order by 1, 2"
     )
     assert sorted(foreign) == sorted(
         [
@@ -572,7 +619,7 @@ def test_shape_row_security_owner_and_the_five_policies(target: Target) -> None:
     assert flags == ["business_members|t|t|postgres", "businesses|t|t|postgres"]
     policies = target.sql(
         "select tablename, policyname, cmd, roles::text, permissive from pg_policies "
-        "where schemaname = 'public' order by 1, 2"
+        f"where schemaname = 'public' and tablename in {OUR_TABLES} order by 1, 2"
     )
     assert sorted(policies) == [
         "business_members|business_members_insert|INSERT|{authenticated}|PERMISSIVE",
@@ -590,7 +637,9 @@ def test_shape_row_security_owner_and_the_five_policies(target: Target) -> None:
                 f"and tablename = '{table}'"
             )
         )
+        # Every use is the once-per-statement form `(select auth.uid())`.
         assert clauses.count("auth.uid()") >= 2
+        assert clauses.count("auth.uid()") == clauses.count("SELECT auth.uid()")
         assert "email" not in clauses.lower()
         assert "phone" not in clauses.lower()
 
@@ -621,26 +670,26 @@ def test_grants_exactly_postgres_and_authenticated_select_insert(
 
 
 def test_grants_nobody_else_has_any_privilege(target: Target) -> None:
+    roles = ("anon", "service_role", "authenticator", "aibos_api", "aibos_queue")
+
+    # One query for every role, table and privilege: the ones that are granted.
+    def values(items: tuple[str, ...]) -> str:
+        return ", ".join(f"({sql_literal(item)})" for item in items)
+
+    granted = target.sql(
+        "select r.role, t.tbl, p.priv from "
+        f"(values {values((*roles, 'authenticated'))}) as r(role) "
+        f"cross join (values {values(TABLES)}) as t(tbl) "
+        f"cross join (values {values(PRIVILEGES)}) as p(priv) "
+        "where has_table_privilege(r.role, 'public.' || t.tbl, p.priv) "
+        "order by 1, 2, 3"
+    )
+    assert granted == [
+        f"authenticated|{table}|{privilege}"
+        for table in sorted(TABLES)
+        for privilege in ("INSERT", "SELECT")
+    ]
     for table in TABLES:
-        for role in (
-            "anon",
-            "service_role",
-            "authenticator",
-            "aibos_api",
-            "aibos_queue",
-        ):
-            for privilege in PRIVILEGES:
-                got = target.sql(
-                    f"select has_table_privilege('{role}', "
-                    f"'public.{table}', '{privilege}')"
-                )
-                assert got == ["f"], f"{role} has {privilege} on {table}"
-        for privilege in ("UPDATE", "DELETE", "TRUNCATE", "REFERENCES", "TRIGGER"):
-            got = target.sql(
-                "select has_table_privilege('authenticated', "
-                f"'public.{table}', '{privilege}')"
-            )
-            assert got == ["f"], f"authenticated has {privilege} on {table}"
         # PUBLIC is grantee 0 in the ACL.
         assert target.sql(
             "select count(*) from pg_class c, aclexplode(c.relacl) a "
@@ -671,19 +720,30 @@ def test_grants_no_role_no_membership_and_one_narrow_function() -> None:
     assert grants == ["authenticated"]
 
 
-def test_the_function_acl_search_path_and_owner(throwaway: Target) -> None:
-    found = throwaway.sql(
+def test_the_function_acl_search_path_and_owner(target: Target) -> None:
+    found = target.sql(
         "select p.prosecdef, p.proowner::regrole, "
-        "p.proconfig = array['search_path=\"\"'], p.proacl::text "
-        "from pg_proc p where p.oid = 'private.is_business_member(uuid)'::regprocedure"
+        "p.proconfig = array['search_path=\"\"'], p.proacl::text, "
+        "p.prosrc ~ 'auth\\.', o.rolbypassrls "
+        "from pg_proc p join pg_roles o on o.oid = p.proowner "
+        "where p.oid = 'private.is_business_member(uuid)'::regprocedure"
     )
-    assert found == ["t|postgres|t|{postgres=X/postgres,authenticated=X/postgres}"]
-    for role in ("anon", "service_role", "authenticator", "aibos_api", "aibos_queue"):
-        assert throwaway.sql(
-            f"select has_function_privilege('{role}', "
-            "'private.is_business_member(uuid)', 'EXECUTE')"
-        ) == ["f"], role
-    assert throwaway.sql(
+    # Definer, owned by `postgres`, empty search path, executable by `authenticated`
+    # only, and the body calls nothing of Supabase's (S1: `auth.uid()` is not fully
+    # qualified inside). The owner must bypass RLS, or the function would always say no
+    # (S3: it fails closed, but members would not see their business).
+    assert found == ["t|postgres|t|{postgres=X/postgres,authenticated=X/postgres}|f|t"]
+    probes = ("anon", "service_role", "authenticator", "aibos_api", "aibos_queue")
+    assert (
+        target.sql(
+            "select r.role from (values "
+            + ", ".join(f"({sql_literal(r)})" for r in probes)
+            + ") as r(role) where has_function_privilege("
+            "r.role, 'private.is_business_member(uuid)', 'EXECUTE')"
+        )
+        == []
+    )
+    assert target.sql(
         "select has_schema_privilege('aibos_api', 'private', 'USAGE'), "
         "has_schema_privilege('authenticated', 'private', 'USAGE')"
     ) == ["f|t"]
@@ -797,7 +857,7 @@ async def test_isolation_b_cannot_write_into_a_s_business_or_as_anyone_else(
 ) -> None:
     user_a, user_b = auth_users
     business_a, business_b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
-    before = state(target)
+    before = state(target, [business_a, business_b])
     member = (
         "insert into public.business_members (business_id, user_id, role) "
         "values (:business, :user, :role)"
@@ -855,7 +915,7 @@ async def test_isolation_b_cannot_write_into_a_s_business_or_as_anyone_else(
                 f"delete from public.{table} where {victim} = :id",
             ):
                 assert await refusal(factory, who, sql, id=business) == "42501", sql
-    assert state(target) == before  # nothing of A's or B's changed
+    assert state(target, [business_a, business_b]) == before  # nothing changed
 
 
 async def test_isolation_the_creator_inserts_a_business_and_their_own_membership(
@@ -1016,6 +1076,20 @@ BAD_CREATE: list[tuple[str, Any]] = [
     ("tab", {"name": "a\tb", "time_zone": "UTC", "category": "other"}),
     ("NUL", {"name": "a\u0000b", "time_zone": "UTC", "category": "other"}),
     ("name number", {"name": 3, "time_zone": "UTC", "category": "other"}),
+    *[
+        (f"name {name!r}", {"name": name, "time_zone": "UTC", "category": "other"})
+        for name in (
+            "\u200b",  # zero-width space: nothing visible
+            "\ufeff",  # byte order mark
+            "\u200ea",  # left-to-right mark (Cf)
+            "\u202eevil",  # bidi override
+            "a\u2066b",  # bidi isolate
+            "a\u2028b",  # line separator
+            "a\u2029b",  # paragraph separator
+            "!!!",  # no letter or digit
+            " - . ",
+        )
+    ],
     ("missing zone", {"name": "x", "category": "other"}),
     *[
         (f"zone {zone!r}", {"name": "x", "time_zone": zone, "category": "other"})
@@ -1030,6 +1104,11 @@ BAD_CREATE: list[tuple[str, Any]] = [
             "z" * 200,
             None,
             3,
+            "Factory",  # the tz database's placeholder zone
+            "EST",  # no Area/Location form
+            "GMT",
+            "Israel",
+            "Etc/GMT+2",  # an offset zone
         )
     ],
     ("missing category", {"name": "x", "time_zone": "UTC"}),
@@ -1052,8 +1131,20 @@ async def test_create_bad_input_is_422_and_writes_nothing(
 ) -> None:
     user_a, _ = auth_users
     before = counts(target, user_a)
-    for label, body in BAD_CREATE:
-        response = await http.post("/v1/businesses", json=body, headers=bearer(user_a))
+    # A lone surrogate cannot be encoded by the client library: send the JSON escape as
+    # raw bytes. The model refuses it (422); it would otherwise be a 500.
+    raw = b'{"name": "a\\ud800b", "time_zone": "UTC", "category": "other"}'
+    for label, body in [*BAD_CREATE, ("lone surrogate", raw)]:
+        if isinstance(body, bytes):
+            response = await http.post(
+                "/v1/businesses",
+                content=body,
+                headers={**bearer(user_a), "Content-Type": "application/json"},
+            )
+        else:
+            response = await http.post(
+                "/v1/businesses", json=body, headers=bearer(user_a)
+            )
         assert response.status_code == 422, (label, response.text)
         error = response.json()["error"]
         assert error["code"] == "validation_error", label
@@ -1066,6 +1157,11 @@ async def test_create_bad_input_is_422_and_writes_nothing(
     good = {"name": "ש" * 120, "time_zone": "UTC", "category": "other"}
     ok = await http.post("/v1/businesses", json=good, headers=bearer(user_a))
     assert ok.status_code == 201, ok.text
+    # The pinned zone policy: `UTC`, `Etc/UTC` and `Area/Location` names are accepted.
+    for zone in ("Etc/UTC", "America/Argentina/Buenos_Aires"):
+        body = {"name": "סלון 2", "time_zone": zone, "category": "other"}
+        again = await http.post("/v1/businesses", json=body, headers=bearer(user_a))
+        assert again.status_code == 201, (zone, again.text)
 
 
 async def test_create_is_atomic_when_the_membership_insert_fails(
@@ -1073,10 +1169,12 @@ async def test_create_is_atomic_when_the_membership_insert_fails(
     http: httpx.AsyncClient,
     auth_users: AuthUsers,
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
     user_a, _ = auth_users
     name = f"atomic-{uuid.uuid4().hex}"
-    # A role the check constraint refuses: the second insert fails after the first one.
+    # A role the policy refuses (it runs before the check constraint): the second
+    # insert fails after the first one went in.
     monkeypatch.setattr(
         businesses, "_CREATOR_ROLE", type("R", (), {"value": "bogus"})()
     )
@@ -1087,6 +1185,11 @@ async def test_create_is_atomic_when_the_membership_insert_fails(
     )
     assert response.status_code == 500, response.text
     assert response.json()["error"]["code"] == "internal_error"
+    # It failed at the SECOND statement (the membership), not before the first one.
+    logged = capsys.readouterr().out
+    assert "[SQL: insert into public.business_members" in logged
+    assert "violates row-level security policy for table" in logged
+    assert "business_members" in logged
     assert target.sql(
         f"select count(*) from public.businesses where name = '{name}'"
     ) == ["0"]
@@ -1101,17 +1204,22 @@ async def test_list_is_the_callers_businesses_in_order_and_empty_for_a_new_user(
     assert empty.json() == {"businesses": []}
     start = datetime(2026, 1, 1, tzinfo=UTC)
     same = start + timedelta(days=2)
+    # Equal `created_at`, and the row inserted first has the LARGER id: without `, b.id`
+    # in the ORDER BY the rows would come back in insertion order and this would fail.
+    high = uuid.UUID("ffffffff-0000-4000-8000-000000000001")
+    low = uuid.UUID("00000000-0000-4000-8000-000000000002")
     ids = seed(
         target,
         Seed(user_a.id, "late", created_at=start + timedelta(days=5)),
-        Seed(user_a.id, "tie-1", created_at=same),
-        Seed(user_a.id, "tie-2", created_at=same),
+        Seed(user_a.id, "tie-high", created_at=same, id=high),
+        Seed(user_a.id, "tie-low", created_at=same, id=low),
         Seed(user_a.id, "early", created_at=start),
         Seed(user_b.id, "bs"),
     )
     expected = [
         (start, ids[3]),
-        *sorted([(same, ids[1]), (same, ids[2])]),
+        (same, low),
+        (same, high),
         (start + timedelta(days=5), ids[0]),
     ]
     a = await http.get("/v1/businesses", headers=bearer(user_a))
@@ -1205,36 +1313,101 @@ async def test_require_role_against_the_database(
     assert (other.status_code, str(other.code)) == (404, "not_found")
 
 
-async def test_the_definer_function_cannot_be_fooled_by_a_planted_temp_table(
+# T008 review S1: under `search_path = ''` Postgres searches the session's temporary
+# schema FIRST for type names. A definer body that calls a function with unqualified
+# types (Supabase's `auth.uid()` casts `::jsonb` and `::uuid`) would run a type planted
+# there as the function's owner, `postgres` (BYPASSRLS). The body of
+# `private.is_business_member` names only `pg_catalog` types and calls no such function;
+# this plants `pg_temp.uuid` and `pg_temp.jsonb` as domains whose check calls a function
+# that records `current_user`, and expects the function never to run it. (The T019
+# pattern, `test_queue_schema.py`.)
+PLANTED = "t008.planted"
+PLANT_SQL = [
+    *[
+        f"create function pg_temp.t008_plant_{name}(v pg_catalog.{name}) "
+        "returns pg_catalog.bool language plpgsql as $$ begin "
+        f"perform pg_catalog.set_config('{PLANTED}', "
+        "current_user::pg_catalog.text, true); return true; end $$"
+        for name in ("uuid", "jsonb")
+    ],
+    *[
+        f"create domain pg_temp.{name} as pg_catalog.{name} "
+        f"check (pg_temp.t008_plant_{name}(value))"
+        for name in ("uuid", "jsonb")
+    ],
+]
+
+
+async def test_a_type_planted_in_pg_temp_never_runs_inside_the_definer_function(
     target: Target, factory: SessionFactory, auth_users: AuthUsers
 ) -> None:
-    # `private.is_business_member` runs as its owner with an empty search path. A table
-    # planted in the caller's own `pg_temp` under the same name must not be read.
-    user_a, user_b = auth_users
+    user_a, _ = auth_users
     (business_a,) = seed(target, Seed(user_a.id, "planted"))
-    async with user_session_scope(factory, UserContext(user_id=user_b.id)) as session:
-        await session.execute(
-            text(
-                "create temp table business_members "
-                "(business_id uuid, user_id uuid, role text) on commit drop"
+    read = text(f"select pg_catalog.current_setting('{PLANTED}', true)")
+    reset = text(f"select pg_catalog.set_config('{PLANTED}', '', true)")
+    async with factory() as session:
+        try:
+            await apply_user_context(session, UserContext(user_id=user_a.id))
+            for statement in PLANT_SQL:
+                await session.execute(text(statement))
+            # Control: the plant works. `auth.uid()` reached from this session resolves
+            # its casts in `pg_temp` first, so the plant runs, as the caller.
+            await session.execute(text("select auth.uid()"))
+            assert (await session.execute(read)).scalar_one() == "authenticated"
+            await session.execute(reset)
+            # Through the definer function: right answer, and the plant never runs.
+            member = await session.execute(
+                text("select private.is_business_member(:id)"), {"id": business_a}
             )
-        )
-        await session.execute(
-            text(
-                "insert into pg_temp.business_members "
-                "values (:business, :user, 'owner')"
-            ),
-            {"business": business_a, "user": user_b.id},
-        )
-        member = await session.execute(
-            text("select private.is_business_member(:id)"), {"id": business_a}
-        )
-        assert member.scalar_one() is False
-        seen = await session.execute(
-            text("select count(*) from public.businesses where id = :id"),
-            {"id": business_a},
-        )
-        assert seen.scalar_one() == 0
+            assert member.scalar_one() is True
+            assert (await session.execute(read)).scalar_one() in (None, "")
+            # Through the policy: its own `(select auth.uid())` runs as the caller, so
+            # the plant may run here, but never as `postgres`.
+            await session.execute(text("select count(*) from public.businesses"))
+            assert (await session.execute(read)).scalar_one() != "postgres"
+        finally:
+            await session.rollback()  # the planted objects go with the transaction
+
+
+CLAIM_CASES = [
+    # (name, legacy `claim.sub`, `claims` JSON, whose id `auth.uid()` returns)
+    ("legacy sub only", "A", "", "A"),
+    ("claims only", "", '{"sub": "A"}', "A"),
+    ("legacy sub wins over claims", "B", '{"sub": "A"}', "B"),
+    ("claims win over nothing", "", '{"sub": "B"}', "B"),
+    ("both empty", "", "", None),
+    ("claims without sub", "", "{}", None),
+]
+
+
+async def test_the_function_and_auth_uid_agree_on_who_the_caller_is(
+    target: Target, factory: SessionFactory, auth_users: AuthUsers
+) -> None:
+    user_a, user_b = auth_users
+    ids = {"A": str(user_a.id), "B": str(user_b.id)}
+    (business_a,) = seed(target, Seed(user_a.id, "agree"))
+    async with user_session_scope(factory, UserContext(user_id=user_a.id)) as session:
+        for name, legacy, claims, who in CLAIM_CASES:
+            for setting, value in (
+                ("request.jwt.claim.sub", ids.get(legacy, legacy)),
+                (
+                    "request.jwt.claims",
+                    claims.replace("A", ids["A"]).replace("B", ids["B"]),
+                ),
+            ):
+                await session.execute(
+                    text("select set_config(:name, :value, true)"),
+                    {"name": setting, "value": value},
+                )
+            asked = (
+                await session.execute(
+                    text("select auth.uid(), private.is_business_member(:id)"),
+                    {"id": business_a},
+                )
+            ).one()
+            expected = None if who is None else uuid.UUID(ids[who])
+            assert asked[0] == expected, name
+            assert asked[1] is (who == "A"), name
 
 
 # --- criterion 16: the database is unreachable ------------------------------------
@@ -1302,6 +1475,7 @@ async def test_policy_cost_stays_under_five_milliseconds(
         f"select count(*) from public.business_members where user_id = '{user_a.id}'"
     )
     print("policy cost seed (businesses|members):", total, "member of:", mine)
+    assert total == ["1000|2000"]  # a broken seed must not "pass"
     assert mine == ["20"]
     engine = create_async_engine(
         throwaway.settings.engine_url, hide_parameters=True, pool_size=1, max_overflow=0

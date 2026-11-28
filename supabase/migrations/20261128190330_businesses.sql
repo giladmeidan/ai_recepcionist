@@ -68,8 +68,18 @@ alter table public.business_members force row level security;
 --    the two policies are for different commands. The cycle is cut at one place:
 --    `private.is_business_member` reads `business_members` as its owner, so the `businesses`
 --    policy never expands the `business_members` policies. It answers one question, for the
---    caller only (`auth.uid()`), and is executable by `authenticated` alone. Every later
---    tenant table still uses a plain membership subquery (ADR-019).
+--    caller only, and is executable by `authenticated` alone. Every later tenant table
+--    still uses a plain membership subquery (ADR-019).
+--
+--    The body is fully qualified and calls no function that is not (T008 review S1). It does
+--    NOT call `auth.uid()`: that is Supabase's own `language sql` function with no search path
+--    of its own and the unqualified casts `::jsonb` and `::uuid`, so inside a definer with an
+--    empty path those type names would resolve in the caller's `pg_temp` first, and a type the
+--    caller planted there would run as `postgres` (BYPASSRLS). The body reads the caller's id
+--    exactly as `auth.uid()` does, claim and precedence (the legacy `request.jwt.claim.sub`
+--    setting first, then `sub` in `request.jwt.claims`), through `pg_catalog` names only, so
+--    the policies and this function always agree on who the caller is. A test compares the
+--    two across the claim settings.
 create schema private;
 grant usage on schema private to authenticated;
 
@@ -84,7 +94,13 @@ as $$
     select 1
     from public.business_members m
     where m.business_id = p_business_id
-      and m.user_id = (select auth.uid())
+      and m.user_id = coalesce(
+        nullif(pg_catalog.current_setting('request.jwt.claim.sub', true), ''),
+        (
+          nullif(pg_catalog.current_setting('request.jwt.claims', true), '')
+            ::pg_catalog.jsonb ->> 'sub'
+        )
+      )::pg_catalog.uuid
   )
 $$;
 
