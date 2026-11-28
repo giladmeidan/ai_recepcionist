@@ -6,7 +6,7 @@ Route and exit criteria: [dev plan](../docs/plan/mvp_dev_plan.md) · Rules: [wor
 States: `todo` → `planned` → `building` → `review` → `verifying` → `done` · `blocked` (say why)
 Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
-**Current phase: 0 — Foundation** · **In progress:** T006 (RLS spike, brief approved 2026-11-28), T011 (job queue spike) · **Next up:** T016 (import-boundary check, after T005), T017 after T016 · Numbers reserved by in-flight Outcome drafts: T019 (from T011), T020 (from T006)
+**Current phase: 0 — Foundation** · **In progress:** T006 (RLS spike, brief approved 2026-11-28) · **Next up:** T016 (import-boundary check, after T005), T017 after T016 · Number reserved by an in-flight Outcome draft: T020 (from T006)
 
 ## Waiting on the owner
 
@@ -14,6 +14,7 @@ Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 |---|---|---|
 | GitHub repository, push `main` (first commit is made); made public 2026-11-28 so Actions runners are free | T005 (CI), pull requests | done 2026-11-27 |
 | Anthropic API key in root `.env` as `ANTHROPIC_API_KEY`, and a monthly spend limit | T104 onward (Phase 1) | open |
+| Product plan line 221 says "confirmed in ADR-006"; it is now ADR-016 (T011). Edit at the next product plan revision | product plan accuracy | open |
 
 ## Phase 0 — Foundation
 
@@ -27,9 +28,9 @@ Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 | T006 | Spike: RLS from FastAPI — auth context per transaction, DB role, pooling; update ADR-003; from T002: Studio/pg_meta off when unused, per-machine JWT secret and keys, PostgREST off + `auto_expose_new_tables = false`, `DATABASE_URL` as the app role | `spike` `security` `schema` | T014 | `apps/api/identity`, `supabase/`, `docs/decisions` | building |
 | T007 | Identity: sign-up, login, JWT verification in the API, user profile; from T015: session refresh goes after the proxy's early returns, is safe to run twice, and is not the auth gate (pages and route handlers check the session on the server); from T018: any path-based decision in the proxy uses next-intl's decoded and sanitized form (or the rewrite target), never the raw `request.nextUrl.pathname` (`/%65n/orders` is served as `/en/orders`) | `security` `ui` | T004, T006 | `apps/api/identity`, `apps/web` | todo |
 | T008 | Business workspace: businesses, members and roles, create-business flow with time zone, RLS | `schema` `security` | T007 | `apps/api/identity`, `supabase/`, `apps/web` | todo |
-| T009 | Tenant-isolation harness with schema self-check | `security` | T008 | `tests/tenant-isolation` | todo |
+| T009 | Tenant-isolation harness with schema self-check; from T011: the `procrastinate` schema holds tables with no `business_id` column (the id is in the JSON `args`), so the self-check must neither mistake it for tenant data nor ignore it | `security` | T008 | `tests/tenant-isolation` | todo |
 | T010 | Audit module: append-only `audit_events` | `schema` | T008 | `apps/api/audit`, `supabase/` | todo |
-| T011 | Job queue: confirm library, worker, sample job, fake; update ADR-006 | `spike` | T014 | `apps/workers`, `apps/api` ports | building |
+| T011 | Job queue: confirm library, worker, sample job, fake; update ADR-006 | `spike` | T014 | `apps/workers`, `apps/api` ports | done |
 | T012 | Contract pipeline: OpenAPI export → generated TypeScript types, drift check | — | T003, T004 | `packages/api-contracts`, Makefile | done |
 | T013 | E2E harness: Playwright; sign up → create business → Hebrew RTL dashboard; prettier-check `tests/`; from T015: language switch shows a visible focus ring on Tab; from T018: decide whether the Hebrew not-found page's Tab order (language switch, visually left, before Home, visually right) is acceptable in RTL | `ui` | T008, T012 | `tests/e2e` | todo |
 | T014 | API database session, `/health` DB check, `make verify` integration stage, module packages (split: import-boundary check → T016; from T003, its [B] criteria are in `tasks/T003-api-skeleton.md` "Split to T014") | — | T003 | `apps/api`, `scripts/verify.sh` | done |
@@ -37,10 +38,12 @@ Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 | T016 | API import-boundary check: import-linter contracts (ADR-001) and their verify wiring; split from T014, criteria in `tasks/T014-api-db-session.md` "Split to T016" | — | T014 | `apps/api` config, `pyproject.toml`, `uv.lock`, `scripts/verify.sh` | todo |
 | T017 | Truthful error contract: declare `ErrorEnvelope` as every route's error response (drop FastAPI's default 422 `HTTPValidationError`), `generate_unique_id_function` for readable operation IDs, then `make contracts` (T012 Open question 1) | — | T012, T014 | `apps/api`, `packages/api-contracts` | todo |
 | T018 | Web follow-ups from T015: `/%00` (NUL) serves the Hebrew home with 200, decide 404; `global-not-found.tsx` imports `LOCALE_HEADER` from `proxy-paths.ts` instead of the literal | `ui` | T015 | `apps/web` | done |
+| T019 | Job queue in the dev database and a runnable worker (split from T011): a migration that installs the pinned Procrastinate 3.12 `schema.sql` into schema `procrastinate`, with no grants to `anon`, `authenticated` or `PUBLIC`; **never grant the queue tables to `authenticated`** (no RLS, so any user context could reach every business's jobs). Enqueue under the app role goes outside the user transaction, through a narrow `SECURITY DEFINER` function (unexposed schema, `SET search_path = procrastinate, pg_temp`, `business_id` from the claims, not an argument), or through a separate worker role; the API login role gets at most EXECUTE on that function. Explicit `GRANT EXECUTE` and schema `USAGE` for the role that runs jobs (T006 revokes PUBLIC EXECUTE). A narrow worker queue role per ADR-017. How pending migrations reach the shared local database without a reset (`CREATE INDEX CONCURRENTLY` cannot run in a transaction). `python -m aibos_workers` with startup checks, signal handling and graceful shutdown; `make worker` runs `sample.ping`; runbook line. `job_status()` stays ops-only. `BusinessScope` yields the scoped session handlers receive (T011 Code #11 / S5). Concurrency tests: two workers on one job, a hung handler (T011 QA #11). The brief restates product plan §9.1 for the owner | `schema` `security` | T011, T006 | `supabase/migrations`, `apps/workers`, `Makefile`, docs | todo |
 | T021 | Secret scan fails on a shallow clone: the `secrets` stage (or a CI step) fails when `git rev-parse --is-shallow-repository` prints `true`, so a dropped `fetch-depth: 0` cannot turn the scan into a one-commit pass (T005 QA Q2) | — | T005 | Makefile `secrets` line or `.github/workflows/ci.yml` | todo |
 | T022 | Fix flaky `test_correlation_hostile_header_is_replaced_and_never_logged[abc\n]`: the random 32-hex request ID can contain `abc` (T005, run 46138544654 attempt 1) | — | T014 | `apps/api/tests` | todo |
 | T023 | Pin uv for laptops: `required-version` in `pyproject.toml` and a doctor version check, so laptop and CI cannot drift (T005 open question 1) | — | T005 | `pyproject.toml`, `scripts/doctor.sh` | todo |
 | T024 | Web: one URL, one page — a decoded path that ends in a space (`/en/%20` serves the English home, `/en/%20?x=1` is 404) and repeated slashes collapsed by next-intl (`/en//a` → `/en/a`; check first whether Next's own 308 already covers it) get the localized 404 like control characters (T018 Security #1) | `ui` | T018 | `apps/web` | todo |
+| T025 | Job queue cleanups from T011 review: rename `aibos_api.core.db._KEEPALIVE_ARGS` to a public name (Code #7); keep the worker pool password as `SecretStr` via callable kwargs (S7); port-conformity and `unscoped` tests check behaviour, not only types and docstrings (QA #9) | — | T011 | `apps/api/src/aibos_api/core`, `apps/api/tests` | todo |
 
 Parallel groups: {T003, T004} · {T010, T011, T012} — only one of T008 and T010 writes a migration at a time.
 
