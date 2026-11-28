@@ -221,6 +221,9 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
 
 ## Known Issues
 
+- GitHub auto-merge is turned off for this repository ("Auto merge is not allowed"), so "merge
+  when green" needs a second look at CI after it finishes. Turning it on is the owner's call
+  (Settings → General → Pull Requests → Allow auto-merge).
 - `supabase status` fails inside a `.claude/worktrees/` checkout: the CLI derives the project id
   from the folder name. Use `make status`, or run it from the main checkout.
 - The API reads `SUPABASE_URL` and matches the token issuer exactly, so it must be the value

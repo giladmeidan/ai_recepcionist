@@ -978,7 +978,7 @@ Definition-of-done lines not met:
 
 ## Outcome — written by the orchestrator
 
-- Merged as: pull request #23, squash-merged by the orchestrator after `origin/main` (#22, docs only) was merged in, with `make verify` on the final head and a green `verify` run (URL below).
+- Merged as: pull request #23, squash-merged by the orchestrator after `origin/main` (#22, docs only) was merged in, with `make verify` on the final head and a green `verify` run on that head (5e64990): https://github.com/giladmeidan/ai_recepcionist/actions/runs/46163297099. Merge commit 24c912a. Branch, worktree and local branch removed.
 - Split (owner approved 2026-11-28): web sign-up, sign-in, sign-out, session refresh and account page → T028 (draft criteria W1–W12 in "Proposed split"); password recovery → T029. T008 now depends on T007 and T028.
 - Review: one round. 3 majors (C1, Q1, Q2) fixed in the fix pass and checked by the orchestrator against the code; S1 and S2 folded into C1's fix; the minors are mapped to commits in the Build log "Fix pass".
 - Follow-up tasks created or extended:
