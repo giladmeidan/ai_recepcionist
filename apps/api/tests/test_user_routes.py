@@ -17,6 +17,7 @@ from fastapi.routing import APIRoute, iter_route_contexts
 # The one route that may take no user: it checks the database itself, for anyone.
 OPEN_ROUTES = {("GET", "/health")}
 SRC = Path(__file__).resolve().parents[1] / "src"
+WORKERS_SRC = Path(__file__).resolve().parents[2] / "workers" / "src"
 
 
 def _calls(dependant: Dependant) -> set[object]:
@@ -120,10 +121,13 @@ def test_user_routes_the_api_source_names_no_supabase_secret() -> None:
 
 def test_user_routes_user_context_is_built_in_one_place_in_the_source() -> None:
     # `class UserContext(` is the definition; anything else that matches is a build.
+    # The worker's handler modules are source too: a job must not build a user.
     build = re.compile(r"(?<!class )\bUserContext\(")
+    assert WORKERS_SRC.is_dir()
     sites = [
-        f"{path.relative_to(SRC)}:{number}"
-        for path in SRC.rglob("*.py")
+        f"{path.relative_to(root)}:{number}"
+        for root in (SRC, WORKERS_SRC)
+        for path in root.rglob("*.py")
         for number, line in enumerate(path.read_text().splitlines(), start=1)
         if build.search(line) and not line.lstrip().startswith(("#", '"""'))
     ]
@@ -146,7 +150,9 @@ SESSION_OWNERS = {
     "aibos_api/modules/identity/service.py",
     "aibos_api/core/jobs/business.py",
 }
-_DIRECT_SESSION = re.compile(r"session_scope\(|session_factory|state\.engine")
+_DIRECT_SESSION = re.compile(
+    r"session_scope\(|session_factory|state\.engine|business_scope\("
+)
 
 
 def direct_session_users(root: Path) -> list[str]:
@@ -170,5 +176,19 @@ def test_user_routes_the_session_scan_fails_on_a_planted_file(tmp_path: Path) ->
     probe.write_text(
         "async def route(request):\n"
         "    async with session_scope(request.app.state.session_factory) as s: ...\n"
+    )
+    assert direct_session_users(tmp_path) == ["aibos_api/modules/brain/router.py"]
+
+
+def test_user_routes_the_session_scan_fails_on_a_planted_business_scope(
+    tmp_path: Path,
+) -> None:
+    """A module could open the worker's scope in a request path: that is a side door."""
+    probe = tmp_path / "aibos_api/modules/brain/router.py"
+    probe.parent.mkdir(parents=True)
+    probe.write_text(
+        "async def route(engine, business_id):\n"
+        "    scope = business_scope(engine)\n"
+        "    async with scope(business_id) as s: ...\n"
     )
     assert direct_session_users(tmp_path) == ["aibos_api/modules/brain/router.py"]
