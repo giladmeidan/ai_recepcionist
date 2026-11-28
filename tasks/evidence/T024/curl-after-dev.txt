@@ -1,0 +1,129 @@
+# after the fix, next dev :3324
+## trailing space, Hebrew, expect 404 he
+/%20 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/%20?x=1 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/he/%20 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/he/%20?x=1 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/sign-in%20 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/he/sign-in%20 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/sign-in%20?x=1 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/robots.txt%20 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+## trailing space, English, expect 404 en
+/en/%20 | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/en/%20?x=1 | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/en/sign-in%20 | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/en/sign-in%20%20 | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/en/sign-in%20?x=1 | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/en/x.png%20 | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+## trailing slash after space: expect 308 then 404
+/en/sign-in%20/ | 308 |  | h1=[] | loc=[location: /en/sign-in%20] | next_error=0
+/sign-in%20/ | 308 |  | h1=[] | loc=[location: /sign-in%20] | next_error=0
+/en/sign-in%20 | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/sign-in%20 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+## U+2028/U+2029 spellings, expect 404 with the right lang
+/en/sign-in%E2%80%A8 | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/en/sign-in%E2%80%A9 | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/en/sign-in%E2%80%A8%E2%80%A8 | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/en/%E2%80%A8sign-in | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/en/%E2%80%A8 | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/en/sign%E2%80%A8-in | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/he/sign-in%E2%80%A8 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/sign-in%E2%80%A8 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/%E2%80%A8 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/%E2%80%A9 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/he/%E2%80%A8 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/sign-in%E2%80%A8?x=1 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/en/sign-in%E2%80%A8?x=1 | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/en/%E2%80%A9sign-in?x=1 | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/he/sign-in%E2%80%A9?x=1 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/en/sign-in%C2%85 | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/en/sign-in%E2%80%8B | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+## //en
+first: HTTP/1.1 308 Permanent Redirect location: /en 
+final: 200 http://127.0.0.1:3324/en | <html lang="en" dir="ltr"> | h1=[Welcome]
+## /en//sign-in
+first: HTTP/1.1 308 Permanent Redirect location: /en/sign-in 
+final: 200 http://127.0.0.1:3324/en/sign-in | <html lang="en" dir="ltr"> | h1=[Sign in to your account]
+## /en/sign-in//
+first: HTTP/1.1 308 Permanent Redirect location: /en/sign-in/ 
+final: 200 http://127.0.0.1:3324/en/sign-in | <html lang="en" dir="ltr"> | h1=[Sign in to your account]
+## /en//
+first: HTTP/1.1 308 Permanent Redirect location: /en/ 
+final: 200 http://127.0.0.1:3324/en | <html lang="en" dir="ltr"> | h1=[Welcome]
+## //
+first: HTTP/1.1 308 Permanent Redirect Location: / 
+final: 200 http://127.0.0.1:3324/ | <html lang="he" dir="rtl"> | h1=[ברוכים הבאים]
+## ///
+first: HTTP/1.1 308 Permanent Redirect Location: / 
+final: 200 http://127.0.0.1:3324/ | <html lang="he" dir="rtl"> | h1=[ברוכים הבאים]
+## //sign-in
+first: HTTP/1.1 308 Permanent Redirect location: /sign-in 
+final: 200 http://127.0.0.1:3324/sign-in | <html lang="he" dir="rtl"> | h1=[התחברות לחשבון]
+## /he//sign-in
+first: HTTP/1.1 308 Permanent Redirect location: /he/sign-in 
+final: 200 http://127.0.0.1:3324/sign-in | <html lang="he" dir="rtl"> | h1=[התחברות לחשבון]
+## //evil.example
+first: HTTP/1.1 308 Permanent Redirect location: /evil.example 
+final: 404 http://127.0.0.1:3324/evil.example | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא]
+## //%20
+first: HTTP/1.1 308 Permanent Redirect Location: /%20 
+final: 404 http://127.0.0.1:3324/%20 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא]
+## /en//%20
+first: HTTP/1.1 308 Permanent Redirect location: /en/%20 
+final: 404 http://127.0.0.1:3324/en/%20 | <html lang="en" dir="ltr"> | h1=[Page not found]
+## raw backslash
+## /\evil.example
+first: HTTP/1.1 308 Permanent Redirect location: /evil.example 
+final: 404 http://127.0.0.1:3324/evil.example | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא]
+## /en/\sign-in
+first: HTTP/1.1 308 Permanent Redirect location: /en/sign-in 
+final: 200 http://127.0.0.1:3324/en/sign-in | <html lang="en" dir="ltr"> | h1=[Sign in to your account]
+## encoded slash/backslash en
+/en/%2Fsign-in | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/en/sign-in%2F | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/en/sign-in%5C | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+## encoded slash/backslash he
+/en%2Fsign-in | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/%5C%5Cevil.example | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+## well-formed
+/ | 200 | <html lang="he" dir="rtl"> | h1=[ברוכים הבאים] | loc=[] | next_error=0
+/en | 200 | <html lang="en" dir="ltr"> | h1=[Welcome] | loc=[] | next_error=0
+/he | 307 |  | h1=[] | loc=[location: /] | next_error=0
+/sign-in | 200 | <html lang="he" dir="rtl"> | h1=[התחברות לחשבון] | loc=[] | next_error=0
+/en/sign-in | 200 | <html lang="en" dir="ltr"> | h1=[Sign in to your account] | loc=[] | next_error=0
+## T018 control + undecodable
+/%00 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/he/%00 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/a%00b | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/%0A | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/%0D | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/%09 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/a%09b | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/%1F | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/%7F | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/%C2%80 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/%ZZ | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/en/%ZZ | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/en/%00 | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/en/%0A | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/en/a%09b | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+## space not at the end / not stripped, routes to nothing
+/en/sign-in%20/x | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/en/%20sign-in | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/en/sign-in%C2%A0 | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/a%20b | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/en/sign-in%E2%80%A8 | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/en/sign-in%E3%80%80 | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/en/sign-in%EF%BB%BF | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/en/sign-in%2520 | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/%D7%90%20%D7%91 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+## out of scope equivalents (recorded, unchanged)
+/%65n/sign-in | 200 | <html lang="en" dir="ltr"> | h1=[Sign in to your account] | loc=[] | next_error=0
+/EN/sign-in | 307 |  | h1=[] | loc=[location: /en/sign-in] | next_error=0
+/en/x/../sign-in | 200 | <html lang="en" dir="ltr"> | h1=[Sign in to your account] | loc=[] | next_error=0
+/en/%2e%2e/sign-in | 200 | <html lang="he" dir="rtl"> | h1=[התחברות לחשבון] | loc=[] | next_error=0
+/he/%2e%2e/sign-in | 200 | <html lang="he" dir="rtl"> | h1=[התחברות לחשבון] | loc=[] | next_error=0
+/%2e%2e/sign-in | 200 | <html lang="he" dir="rtl"> | h1=[התחברות לחשבון] | loc=[] | next_error=0
+## header
+/robots.txt -> <html lang="he" dir="rtl">
+/en/x.json -> <html lang="en" dir="ltr">

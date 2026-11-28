@@ -425,9 +425,95 @@ U+2028/U+2029 anywhere (measured truncation in next-intl 4.16.2 getNormalizedPat
 ## Build log — written by `builder`
 
 ### What was built
+- `apps/web/src/proxy-paths.ts`: `isMalformed` decodes once and also returns true for U+2028/U+2029
+  anywhere (`/[\u2028\u2029]/`, written with escapes) and for a decoded path that ends in a space,
+  with or without slashes after it (`/ \/*$/`). Same `malformedPathRewrite`, so the same localized
+  404 rewrite with every `%` escaped. The comment now lists the four kinds and says repeated slashes
+  are Next's 308.
+- `apps/web/src/proxy.ts`: step-1 comment only.
+- `apps/web/README.md`: step 1 names the trailing space and U+2028/U+2029 with the cause for each,
+  and says repeated slashes and backslashes get Next's 308 before the proxy.
+- `apps/web/src/proxy-paths.test.ts`: trailing-space table (AC 1, 13 rows), line-terminator table
+  (amendment, 12 rows: trailing, leading, mid-segment, U+2029, doubled, `/he/`, unprefixed), URL-parser
+  survival for both tables, "the rewrite target is not malformed" for both new tables plus the
+  existing `%ZZ` and control tables (AC 2), AC 3 null rows (`/en/` added; no U+2028 row; `/%20` moved
+  out). The `%ZZ` table became a named const so AC 2 can reuse it.
+- `apps/web/src/proxy.test.ts`: AC 4 (`/%20`, `/en/sign-in%20`, `/he/%20` with no `location`), four
+  line-terminator paths, and `/%20`, `/en/sign-in%20`, `/en/sign-in%E2%80%A8` added to "does not touch
+  Auth".
+- `tasks/evidence/T024/`: `unit-before-fix.txt`, `unit-after-fix.txt`, `curl-before-start.txt`,
+  `curl-after-start.txt`, `curl-after-dev.txt`, `he-sign-in-trailing-space-390.png`,
+  `en-sign-in-trailing-space-1280.png`, `make-verify.txt`.
+- Commits: `688f2e0` (failing tests, before evidence), `474896d` (fix, comments, README); the
+  evidence from the after runs and this log are in the commit that follows.
+- No change to `messages/`, `next.config.ts`, the matcher, `global-not-found.tsx`.
+
 ### Decisions and deviations from the brief
+- Amendment 1 (U+2028/U+2029) applied as written. The first before run found the contradiction and
+  the build stopped; the orchestrator widened the rule.
+- Test failing before the fix: `Test Files  2 failed (2)` / `Tests  85 failed | 133 passed (218)`
+  (75 in `proxy-paths.test.ts`, 10 in `proxy.test.ts`). After: `Test Files  2 passed (2)` /
+  `Tests  218 passed (218)`; whole web suite `24 passed`, `493 passed`.
+- AC 5 (before, `next start`, unchanged code): every prediction in the planner's table is
+  **confirmed** (`/%20` 200 he home; `/%20?x=1` 404; `/he/%20` 307 to `/`; `/en/%20` 200;
+  `/sign-in%20` 200 he; `/en/sign-in%20` 200; `/he/sign-in%20` 307 to `/sign-in`). Extra rows:
+  `/he/%20?x=1` is 307 to `/%20?x=1`; `/en/sign-in%20%20` is 200. **Corrected:** U+2028 is not
+  harmless (see amendment); NBSP, U+3000, BOM, U+0085 and U+200B are 404, so they are not aliases.
+  Slash and encoded-slash rows: all confirmed, no stop. `evil.example` is never a host in a
+  `location`; raw `/\evil.example` gives 308 to `/evil.example` (404 he at the end).
+- AC 6 after, both servers: every listed trailing-space spelling is 404 with the right `lang`/`dir`,
+  no `location`, `__next_error__` 0; `/en/sign-in%20/` and `/sign-in%20/` are 308 to
+  `/en/sign-in%20` and `/sign-in%20`, which give 404 (`curl-after-*.txt`). The U+2028/U+2029 rows,
+  with and without `?x=1`, `/he/`, unprefixed and English, are all 404 with the right language.
+- AC 7 after: all first responses 308 with a one-slash path location; final stops are exactly the
+  brief's table (`//%20` and `/en//%20` now end at 404). AC 8: all five encoded spellings 404, no
+  `location`. AC 9: unchanged, including T018's list. The dev and start outputs differ only in the
+  header name case (`Location` vs `location`).
+- `/en/sign-in%E2%80%A8` also sits in the "unchanged" section of the curl files (an old label:
+  "space not at the end / not stripped"); it is now 404, which is intended.
+- AC 10: screenshots taken with headless Chrome and CDP `Emulation.setDeviceMetricsOverride`
+  against `next start` (script not in the repo). `/sign-in%20` at 390 px: `lang` he, `dir` rtl,
+  h1 `הדף לא נמצא`, `innerWidth` 390, `scrollWidth` 390. `/en/sign-in%20` at 1280 px: lang en, dir
+  ltr, h1 `Page not found`. I viewed both: same layout as T018's control-character pages.
+- AC 11: `git diff main --stat -- apps/web/messages` is empty.
+- My first screenshot attempt left a headless Chrome running (profile in the scratchpad); I killed
+  those processes by PID. Both servers (3324, 3325) are stopped.
+- No literal U+2028/U+2029 in any source file (checked with `grep -P`).
+
 ### `make verify` output
+Stages: doctor, lint, typecheck, imports, test (643 passed Python; web 24 files / 493 tests),
+secrets, integration (405 passed, 1 skipped), contract-check, build. Two stages print SKIP and are
+not passes: `SKIP tenant isolation - not implemented yet, delivered by T009` and
+`SKIP LLM replay - not implemented yet, delivered by T104`. Full output:
+`tasks/evidence/T024/make-verify.txt`.
+
+```
+RESULT: pass
+```
+
 ### Not done / open questions
+- No pull request opened and nothing pushed (orchestrator's job). The review panel has not run.
+- **Proposed, not edited (outside my area):**
+  - `docs/references/web-i18n-rtl.md` Gotchas line: "next-intl 4.16.2 gives one page for several
+    spellings: its `new URL(...)` strips a trailing space (`/en/sign-in%20` is served as
+    `/en/sign-in`), and its `getNormalizedPathname` matches the path with `(.*)`, which stops at
+    U+2028 and U+2029 (`/en/sign-in%E2%80%A8` is served as `/en/sign-in`, `/en/%E2%80%A8sign-in` as
+    `/en`). The proxy sends these paths to the 404 (T024). Other whitespace (NBSP, U+3000, BOM) is
+    kept and is a distinct URL."
+  - `HANDOFF.md` Known Issues, next to the globalNotFound/skipProxyUrlNormalize line: "The proxy
+    relies on Next 16.4.6's 308 for `//` and `\` (it runs before the proxy, in `resolve-routes.js`
+    and `base-server.js`); recheck with `curl --path-as-is` on any Next upgrade (T024 evidence)."
+  - T013 Playwright cases: `/en//sign-in` redirects to `/en/sign-in`; `/en/sign-in%20` is the 404
+    (`lang` en); `/en/sign-in%E2%80%A8` is the 404.
+- **Proposed follow-up row (dot segments).** `/en/%2e%2e/sign-in`, `/he/%2e%2e/sign-in` and
+  `/%2e%2e/sign-in` all give 200 **Hebrew** sign-in (no redirect), while `/en/x/../sign-in` gives
+  200 **English** sign-in. So one page is served under several spellings, and the same-language
+  rule differs: the raw `/en/%2e%2e/...` path is not treated as an `/en` URL. Evidence: the last
+  rows of `curl-after-start.txt` and `curl-after-dev.txt`, section "out of scope equivalents" (the
+  `/en/%2e%2e/` and `/en/x/../` rows are the same on unchanged code in `curl-before-start.txt`). Suggested fix: a redirect or the 404
+  for a decoded path that has a `.`/`..` segment, decided with the owner; it touches the proxy
+  and T028's "path checks use the decoded form" rule. Not changed here (Amendment 1 keeps it out
+  of scope). Also recorded unchanged: `/%65n/sign-in` is 200 English (same URL under RFC 3986).
 
 ---
 

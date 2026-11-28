@@ -1,0 +1,238 @@
+
+== doctor ==
+  ok    uv          uv 0.12.16 (Homebrew 2026-09-17 aarch64-apple-darwin)
+  ok    python      Python 3.12.14 (/Users/giladmeidan/ai_recepcionist/.claude/worktrees/t024-one-url-one-page-9be53c/.venv/bin/python)
+  ok    node        v24.22.3
+  ok    pnpm        12.23.0
+  ok    gitleaks    8.30.1
+  ok    pre-commit  pre-commit 4.7.0
+  ok    docker      29.8.0 (daemon answers)
+  ok    supabase    3.4.0 (pinned in package.json)
+  ok    pre-commit-hook installed (/Users/giladmeidan/ai_recepcionist/.git/hooks/pre-commit)
+doctor: all required tools present
+
+== lint ==
+uv run --locked --all-packages ruff check .
+All checks passed!
+uv run --locked --all-packages ruff format --check .
+69 files already formatted
+pnpm --config.verify-deps-before-run=error exec eslint --max-warnings 0 .
+pnpm --config.verify-deps-before-run=error exec prettier --check .
+Checking formatting...
+All matched files use Prettier code style!
+
+== typecheck ==
+uv run --locked --all-packages mypy apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests
+Success: no issues found in 58 source files
+pnpm --config.verify-deps-before-run=error -r run typecheck
+Scope: 3 of 4 workspace projects
+packages/ui typecheck$ tsc --noEmit
+packages/api-contracts typecheck$ tsc --noEmit
+packages/api-contracts typecheck: Done
+packages/ui typecheck: Done
+apps/web typecheck$ NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit
+apps/web typecheck: Generating route types...
+apps/web typecheck: ✓ Types generated successfully
+apps/web typecheck: Done
+
+== imports ==
+COLUMNS=120 uv run --locked --all-packages lint-imports pyproject.toml --no-cache --no-logo
+
+---------
+Contracts
+---------
+
+Analyzed 34 files, 36 dependencies.
+-----------------------------------
+
+core imports no module and not aibos_api.app KEPT
+modules do not import aibos_api.app KEPT
+aibos_api and aibos_api.modules __init__ files import no module KEPT
+identity imports no other module (overview §3) KEPT
+audit imports no other module (overview §3) KEPT
+llm imports no other module (overview §3) KEPT
+brain may import only identity, audit (overview §3) KEPT
+proposals may import only identity, audit, brain (overview §3) KEPT
+sources may import only identity, audit, llm, brain, proposals (overview §3) KEPT
+onboarding may import only identity, audit, llm, brain, proposals, sources (overview §3) KEPT
+snapshots may import only identity, audit, brain (overview §3) KEPT
+integrations may import only identity, audit (overview §3) KEPT
+tools may import only identity, audit, snapshots, integrations (overview §3) KEPT
+receptionist may import only identity, audit, llm, snapshots, tools (overview §3) KEPT
+simulation may import only identity, audit, brain, snapshots, receptionist (overview §3) KEPT
+a module whose name starts with _ is imported only from inside its parent package KEPT
+
+Contracts: 16 kept, 0 broken.
+
+== test ==
+uv run --locked --all-packages pytest
+============================= test session starts ==============================
+platform darwin -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t024-one-url-one-page-9be53c
+configfile: pyproject.toml
+testpaths: apps/api/tests, apps/workers/tests, packages/api-contracts/tests
+plugins: platformdirs-4.14.9, anyio-4.16.0
+collected 643 items
+
+apps/api/tests/test_businesses.py ...................................... [  5%]
+.............................................                            [ 12%]
+apps/api/tests/test_correlation_and_logs.py ............................ [ 17%]
+........................                                                 [ 20%]
+apps/api/tests/test_db.py .............................................. [ 28%]
+........                                                                 [ 29%]
+apps/api/tests/test_errors.py ............                               [ 31%]
+apps/api/tests/test_health.py .....                                      [ 32%]
+apps/api/tests/test_identity_database_outage.py ................         [ 34%]
+apps/api/tests/test_identity_keys.py ................................... [ 39%]
+...........                                                              [ 41%]
+apps/api/tests/test_identity_tokens.py ................................. [ 46%]
+...................................                                      [ 52%]
+apps/api/tests/test_import_boundaries.py ............................... [ 57%]
+............                                                             [ 58%]
+apps/api/tests/test_jobs.py ............................................ [ 65%]
+........................................                                 [ 72%]
+apps/api/tests/test_openapi.py ................                          [ 74%]
+apps/api/tests/test_package.py .                                         [ 74%]
+apps/api/tests/test_settings.py ........................................ [ 80%]
+................                                                         [ 83%]
+apps/api/tests/test_user_routes.py ..........                            [ 84%]
+apps/workers/tests/test_handler_imports.py ............................. [ 89%]
+.................                                                        [ 92%]
+apps/workers/tests/test_package.py ..                                    [ 92%]
+apps/workers/tests/test_sample_job.py ........                           [ 93%]
+packages/api-contracts/tests/test_contracts.py ......................... [ 97%]
+................                                                         [100%]
+
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t024-one-url-one-page-9be53c/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================= 643 passed, 1 warning in 59.23s ========================
+pnpm --config.verify-deps-before-run=error -r run test
+Scope: 3 of 4 workspace projects
+packages/ui test$ vitest run
+packages/api-contracts test$ vitest run
+packages/api-contracts test: 
+packages/api-contracts test:  RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t024-one-url-one-page-9be53c/packages/api-contracts
+packages/api-contracts test: 
+packages/ui test: 
+packages/ui test:  RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t024-one-url-one-page-9be53c/packages/ui
+packages/ui test: 
+packages/api-contracts test: 
+packages/api-contracts test:  Test Files  1 passed (1)
+packages/api-contracts test:       Tests  5 passed (5)
+packages/api-contracts test:    Start at  00:05:52
+packages/api-contracts test:    Duration  152ms (transform 69%, import 19%, worker 7%, tests 5%)
+packages/api-contracts test: 
+packages/api-contracts test: Done
+packages/ui test: 
+packages/ui test:  Test Files  3 passed (3)
+packages/ui test:       Tests  12 passed (12)
+packages/ui test:    Start at  00:05:52
+packages/ui test:    Duration  178ms (transform 54%, import 31%, tests 12%, worker 4%)
+packages/ui test: 
+packages/ui test: Done
+apps/web test$ vitest run
+apps/web test: 
+apps/web test:  RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t024-one-url-one-page-9be53c/apps/web
+apps/web test: 
+apps/web test: 
+apps/web test:  Test Files  24 passed (24)
+apps/web test:       Tests  493 passed (493)
+apps/web test:    Start at  00:05:52
+apps/web test:    Duration  1.09s (import 55%, tests 30%, transform 13%, worker 2%)
+apps/web test: 
+apps/web test:     Isolate  24 workers spawned · ~115ms startup each (spawn + environment, per file)
+apps/web test:              at least ~279ms faster with isolate: false — reuses workers across files instead of one per file
+apps/web test: 
+apps/web test: Done
+
+== secrets ==
+gitleaks git --redact --no-banner .
+[90m12:05AM[0m [32mINF[0m [1m61 commits scanned.[0m
+[90m12:05AM[0m [32mINF[0m [1mscanned ~4536962 bytes (4.54 MB) in 971ms[0m
+[90m12:05AM[0m [32mINF[0m [1mno leaks found[0m
+
+== integration ==
+uv run --locked --all-packages mypy tests/integration
+Success: no issues found in 11 source files
+uv run --locked --all-packages pytest tests/integration
+============================= test session starts ==============================
+platform darwin -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t024-one-url-one-page-9be53c
+configfile: pyproject.toml
+plugins: platformdirs-4.14.9, anyio-4.16.0
+collected 406 items
+
+tests/integration/test_auth_context.py ................................. [  8%]
+.......................................................................  [ 25%]
+tests/integration/test_businesses.py ................................... [ 34%]
+..........................                                               [ 40%]
+tests/integration/test_database.py ........                              [ 42%]
+tests/integration/test_identity.py .....s..................              [ 48%]
+tests/integration/test_job_queue.py .................................... [ 57%]
+............                                                             [ 60%]
+tests/integration/test_queue_role_guard.py ..........                    [ 62%]
+tests/integration/test_queue_schema.py ................................. [ 70%]
+........................................................................ [ 88%]
+.......................                                                  [ 94%]
+tests/integration/test_stack_script.py ...............                   [ 98%]
+tests/integration/test_stack_surface.py .....                            [ 99%]
+tests/integration/test_user_statement_timeout.py ...                     [100%]
+
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t024-one-url-one-page-9be53c/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+================== 405 passed, 1 skipped, 1 warning in 56.37s ==================
+
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+
+== contract-check ==
+uv run --locked --all-packages python packages/api-contracts/scripts/contracts.py check
+contract-check: in sync (openapi.json, src/schema.ts)
+
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+
+== build ==
+pnpm --config.verify-deps-before-run=error --filter @aibos/web --fail-if-no-match run build
+$ NEXT_TELEMETRY_DISABLED=1 next build
+▲ Next.js 16.4.6 (Turbopack)
+✓ Running next.config.ts took 88ms
+- Experiments (use with caution):
+  ✓ globalNotFound
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 285ms
+  Running TypeScript ...
+  Finished TypeScript in 1856ms ...
+  Collecting page data using 6 workers ...
+  Generating static pages using 6 workers (0/8) ...
+  Generating static pages using 6 workers (2/8) 
+  Generating static pages using 6 workers (4/8) 
+  Generating static pages using 6 workers (6/8) 
+✓ Generating static pages using 6 workers (8/8) in 361ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ƒ /_not-found
+├   /[locale]
+│ ├ ● /he
+│ └ ● /en
+├ ƒ /[locale]/account
+└ ƒ /[locale]/sign-in
+
+
+ƒ Proxy (Middleware)
+
+●  (SSG)      prerendered as static HTML (uses generateStaticParams)
+ƒ  (Dynamic)  server-rendered on demand
+
+
+RESULT: pass
