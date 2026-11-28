@@ -21,7 +21,8 @@ and fails closed with `permission denied` (ADR-017 Decision 3). A principal for 
 ADR-017 Decision 8, designed by the first job that reads tenant data.
 
 `business_scope` is the business scope a real worker runs every handler in
-(ADR-018 Decision 9).
+(ADR-018 Decision 9). `open_business_scope` builds it on an engine of its own and
+disposes that engine: the one call the worker process makes (T034).
 """
 
 from collections.abc import AsyncIterator
@@ -34,6 +35,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from aibos_api.core import db
 from aibos_api.core.jobs.port import BusinessScope, JobError
+from aibos_api.core.settings import Settings
 
 _IN_FAILED_TRANSACTION = "25P02"  # SQLSTATE in_failed_sql_transaction
 
@@ -163,3 +165,24 @@ def business_scope(engine: AsyncEngine) -> BusinessScope:
             await _refuse_an_aborted_transaction(session)
 
     return scope
+
+
+@asynccontextmanager
+async def open_business_scope(settings: Settings) -> AsyncIterator[BusinessScope]:
+    """The business scope on an engine this function makes and disposes (T034).
+
+    The worker process's one door to the database: `db.create_engine(settings)` (the
+    engine that refuses a login which can bypass RLS), `business_scope` on that very
+    engine, and `engine.dispose()` on the way out, after a normal exit or an exception.
+    Both properties hold by construction: the engine is never an `execution_options`
+    copy (that would drop the bypass guard, T033 O4), and it is never left undisposed.
+    Raises `ValueError`, after disposing the engine, if the engine has no bypass guard.
+
+    Only the worker process calls this (`aibos_workers.worker`); a test fails on any
+    other caller, so a handler or a route cannot open a scope of its own.
+    """
+    engine = db.create_engine(settings)
+    try:
+        yield business_scope(engine)
+    finally:
+        await engine.dispose()

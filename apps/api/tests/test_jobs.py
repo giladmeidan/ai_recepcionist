@@ -19,11 +19,18 @@ from pathlib import Path
 from typing import Self, cast
 
 import pytest
+from aibos_api.core import db as db_module
 from aibos_api.core.db import POOL_TIMEOUT_SECONDS, create_engine
-from aibos_api.core.jobs.business import apply_job_business, business_scope
+from aibos_api.core.jobs import business as business_module
+from aibos_api.core.jobs.business import (
+    apply_job_business,
+    business_scope,
+    open_business_scope,
+)
 from aibos_api.core.jobs.fake import InMemoryJobQueue, unscoped
 from aibos_api.core.jobs.port import (
     Binding,
+    BusinessScope,
     JobContext,
     JobDefinition,
     JobId,
@@ -35,6 +42,7 @@ from aibos_api.core.jobs.port import (
     execute_job,
 )
 from aibos_api.core.jobs.procrastinate_adapter import (
+    SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS,
     JobQueueUnavailable,
     ProcrastinateJobQueue,
     build_connect_kwargs,
@@ -44,7 +52,7 @@ from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError, UnboundExecutionError
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 
 pytestmark = pytest.mark.anyio
 
@@ -431,6 +439,146 @@ def test_the_business_scope_accepts_the_engine_the_api_builds(
     make_settings: Callable[..., Settings],
 ) -> None:
     assert callable(business_scope(create_engine(make_settings())))
+
+
+# T034 AC 2: `open_business_scope` builds the scope on its own engine, disposes it ---
+
+
+class _EngineSpy:
+    """Records the engine `db.create_engine` made, the engines `dispose` was awaited on,
+    and the engine `business_scope` was built on."""
+
+    def __init__(self) -> None:
+        self.engine: AsyncEngine | None = None
+        self.scoped_on: list[AsyncEngine] = []
+        self.disposed: list[AsyncEngine] = []
+
+
+@pytest.fixture
+def engine_spy(monkeypatch: pytest.MonkeyPatch) -> _EngineSpy:
+    spy = _EngineSpy()
+    real_create = db_module.create_engine
+    real_scope = business_module.business_scope
+    real_dispose = AsyncEngine.dispose
+
+    def create(settings: Settings) -> AsyncEngine:
+        spy.engine = real_create(settings)
+        return spy.engine
+
+    def scoped(engine: AsyncEngine) -> BusinessScope:
+        spy.scoped_on.append(engine)
+        return real_scope(engine)
+
+    async def dispose(self: AsyncEngine, close: bool = True) -> None:
+        spy.disposed.append(self)
+        await real_dispose(self, close)
+
+    monkeypatch.setattr(db_module, "create_engine", create)
+    monkeypatch.setattr(business_module, "business_scope", scoped)
+    monkeypatch.setattr(AsyncEngine, "dispose", dispose)
+    return spy
+
+
+async def test_open_business_scope_builds_the_scope_on_the_base_engine(
+    make_settings: Callable[..., Settings], engine_spy: _EngineSpy
+) -> None:
+    async with open_business_scope(make_settings()) as scope:
+        assert callable(scope)
+        assert engine_spy.engine is not None
+        # The engine itself, never an `execution_options` copy (T033 O4).
+        assert [e is engine_spy.engine for e in engine_spy.scoped_on] == [True]
+        assert engine_spy.disposed == []  # still open while the scope is in use
+
+
+async def test_open_business_scope_disposes_the_engine_on_a_normal_exit(
+    make_settings: Callable[..., Settings], engine_spy: _EngineSpy
+) -> None:
+    async with open_business_scope(make_settings()):
+        pass
+    assert engine_spy.engine is not None
+    assert [e is engine_spy.engine for e in engine_spy.disposed] == [True]
+
+
+async def test_open_business_scope_disposes_the_engine_when_the_body_raises(
+    make_settings: Callable[..., Settings], engine_spy: _EngineSpy
+) -> None:
+    with pytest.raises(RuntimeError, match="inside"):
+        async with open_business_scope(make_settings()):
+            raise RuntimeError("inside")
+    assert engine_spy.engine is not None
+    assert [e is engine_spy.engine for e in engine_spy.disposed] == [True]
+
+
+async def test_open_business_scope_refuses_an_unguarded_engine_and_still_disposes_it(
+    make_settings: Callable[..., Settings],
+    engine_spy: _EngineSpy,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    made: list[AsyncEngine] = []
+
+    def unguarded(settings: Settings) -> AsyncEngine:
+        engine = create_async_engine(UNGUARDED_URL)  # lazy: no connection is made
+        made.append(engine)
+        return engine
+
+    monkeypatch.setattr(db_module, "create_engine", unguarded)
+    entered = False
+    with pytest.raises(ValueError, match="bypass") as raised:
+        async with open_business_scope(make_settings()):
+            entered = True
+    assert not entered  # it raised before yielding
+    assert len(made) == 1
+    assert [e is made[0] for e in engine_spy.disposed] == [True]
+    assert "pw-sentinel" not in str(raised.value)
+
+
+# T034 AC 6 (unit half): the shutdown bound is checked before any connection -------
+
+
+@pytest.mark.parametrize("bad", [None, 0, 0.0, -1, float("nan"), float("inf")])
+async def test_a_worker_needs_a_finite_positive_shutdown_timeout_before_any_connection(
+    make_settings: Callable[..., Settings], bad: float | None
+) -> None:
+    queue = ProcrastinateJobQueue(make_settings(), [NOTE_JOB])
+    with pytest.raises(ValueError, match="shutdown_timeout"):
+        await queue.run_worker(
+            [Binding(NOTE_JOB, Calls())],
+            ScopeLog(),
+            wait=False,
+            shutdown_timeout=bad,  # type: ignore[arg-type]
+        )
+    assert not queue.is_open  # nothing was opened, so nothing was tried
+
+
+def test_the_default_shutdown_timeout_is_the_documented_bound() -> None:
+    parameter = inspect.signature(ProcrastinateJobQueue.run_worker).parameters[
+        "shutdown_timeout"
+    ]
+    assert parameter.default == SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS == 20.0
+    handlers = inspect.signature(ProcrastinateJobQueue.run_worker).parameters[
+        "install_signal_handlers"
+    ]
+    assert handlers.default is False  # in-process workers keep the old behaviour
+
+
+# T034 AC 7 (unit half): `preflight` names the host and port, never the secret ------
+
+
+async def test_preflight_on_an_unreachable_database_names_only_host_and_port(
+    make_settings: Callable[..., Settings],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    queue = ProcrastinateJobQueue(make_settings(), [NOTE_JOB])
+    with caplog.at_level(logging.DEBUG), pytest.raises(JobQueueUnavailable) as raised:
+        await queue.preflight()
+    message = str(raised.value)
+    assert "127.0.0.1:1" in message and "make up" in message
+    texts = [message, repr(raised.value), *caplog.messages]
+    for chained in (raised.value.__cause__, raised.value.__context__):
+        texts += [str(chained), repr(chained)]
+    assert all("pw-sentinel" not in t and "postgresql://" not in t for t in texts)
+    assert raised.value.__cause__ is None and raised.value.__context__ is None
+    assert not queue.is_open
 
 
 # S6 AC 15 and 16: no scope default; `unscoped` belongs to the fake -----------------

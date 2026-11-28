@@ -1,0 +1,8 @@
+ RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t024-one-url-one-page-9be53c/apps/web
+
+
+ Test Files  2 passed (2)
+      Tests  218 passed (218)
+   Start at  00:04:32
+   Duration  173ms (import 67%, tests 16%, transform 14%, worker 4%)
+

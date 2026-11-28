@@ -73,6 +73,7 @@ Building or reviewing the Hebrew-first (`he`, RTL) Next.js web UI, its locale ro
 - Playwright screenshots differ across OS; do not compare macOS baselines in Linux CI.
 - `Noto Sans Hebrew` with `next/font` loads more subsets (cyrillic-ext, greek-ext); specify `subsets` explicitly. Secular One has only weight 400.
 - Phone numbers, English names, and emails inside Hebrew text need `dir="ltr"`/`<bdi>` isolation (general bidi practice, not verified against a source here).
+- **next-intl 4.16.2 gives one page for several spellings (verified in T024).** Its `new URL(...)` strips a trailing space, and its `getNormalizedPathname` matches the path with `(.*)`, which stops at U+2028 and U+2029. The proxy sends these paths to the 404 (T024). Other whitespace (NBSP, U+3000, BOM) is kept and is a distinct URL. Repeated slashes and backslashes get Next's own 308 before the proxy runs.
 
 ## Cost
 - All packages above are free and open source (MIT-style licenses not re-verified). Google Fonts are self-hosted by `next/font` (no runtime cost). Supabase and hosting costs are outside this file.
