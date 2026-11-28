@@ -51,8 +51,8 @@ shutdown. Creating the engine opens no connection, so the app starts when the da
 - **One transaction per unit of work.** `session_scope(factory)` opens one transaction, commits on
   a normal exit and rolls back on an exception. Code never commits or rolls back by hand, uses
   autocommit, holds a connection between units of work or sets session-level state (use
-  `set_config(..., true)` / `SET LOCAL`, which end with the transaction). T006 builds its
-  per-transaction auth context on this shape.
+  `set_config(..., true)` / `SET LOCAL`, which end with the transaction). The per-transaction
+  auth context is built on this shape (see below).
 - **In a route, take the session with `SessionDep`** (`from aibos_api.core.db import SessionDep`),
   never `Depends(get_session)`. With FastAPI 0.165 the code after `yield` in a plain dependency
   runs after the response has been sent, so the commit would happen after the client already got
@@ -76,10 +76,17 @@ shutdown. Creating the engine opens no connection, so the app starts when the da
   failing the next check.
 - **One engine.** There is no admin or service-role engine.
 
-**The database role is still the local `postgres` superuser until T006** adds the application role
-and the RLS auth context. That is acceptable only because there is no tenant table and no
-authenticated route yet. Nothing here is protected by Row-Level Security, and the integration tests
-prove connectivity and transaction behaviour, not tenant isolation.
+**The database role is `aibos_api`** (ADR-017): a login role that cannot bypass Row-Level
+Security, owns nothing and can only `SET ROLE authenticated`. `make up` writes `DATABASE_URL` as
+that role, after you have applied the migrations (`pnpm exec supabase migration up`); it never
+falls back to the `postgres` superuser. Used on its own, `session_scope` has no privilege on a
+tenant table: it fails with "permission denied" instead of bypassing RLS.
+
+**User data goes through `identity.user_session_scope(factory, UserContext(user_id=...))`.** It
+opens the same one transaction and, as its first statement, switches to `authenticated` and sets
+the caller's JWT claims, all transaction-local, so RLS evaluates as that user and nothing reaches
+the next transaction on the pooled connection. Do not commit or roll back inside it. Verifying the
+JWT and building the `UserContext` is T007's job.
 
 ## Error envelope
 
@@ -142,9 +149,10 @@ switched off (the schema will be exported offline).
 
 ## Modules
 
-The twelve modules of ADR-001 are empty packages under `aibos_api.modules`: `identity`, `audit`,
+The twelve modules of ADR-001 are packages under `aibos_api.modules`: `identity`, `audit`,
 `llm`, `brain`, `proposals`, `sources`, `onboarding`, `snapshots`, `integrations`, `tools`,
-`receptionist` and `simulation`. Each holds only an `__init__.py` for now. The may-import table is
+`receptionist` and `simulation`. Only `identity` has code so far (`service.py` and
+`_auth_context.py`, T006); the others hold only an `__init__.py`. The may-import table is
 in [`docs/architecture/overview.md`](../../docs/architecture/overview.md) section 3. Files are
 added as a module needs them, by this convention:
 
@@ -155,8 +163,27 @@ added as a module needs them, by this convention:
 - A port adapter lives in the module that owns the integration (ADR-008).
 - `aibos_api.core` is shared platform code. It imports no module and not `aibos_api.app`.
 
-Nothing enforces these rules yet: the import-boundary check arrives with T016. Until then reviewers
-check them by hand.
+`make imports` enforces the boundaries with import-linter (16 contracts under
+`[tool.importlinter]` in the root `pyproject.toml`; a stage of `make verify`, no stack or `.env`
+needed):
+
+- the may-import table: a module imports only the modules in its "May import" column (one
+  `module-<name>` contract each). A chain through modules it may import is fine
+  (tools -> snapshots -> brain): each step is checked by its own module's contract;
+- `aibos_api.core` imports no module and not `aibos_api.app`; no module imports `aibos_api.app`;
+- `aibos_api/__init__.py` and `modules/__init__.py` import no module, so they cannot relay one;
+- a file whose name starts with `_` is imported only from inside its own package.
+
+Imports under `TYPE_CHECKING`, relative imports and imports inside functions all count.
+`apps/api/tests/test_import_boundaries.py` also keeps the layout closed: the top of `aibos_api`
+holds only `__init__.py`, `app.py`, `core/` and `modules/`, and `modules/` holds only module
+packages, so no code sits outside every contract. It also requires the table to stay acyclic.
+Run one contract by id with
+`uv run --locked --all-packages lint-imports pyproject.toml --no-cache --no-logo --contract module-identity`.
+It does not check the "(read)" and "(status)" qualifiers, that only `app.py` imports
+`router.py`, dynamic imports (`importlib.import_module`), or the tests (they are not analysed).
+Adding a module or changing the table means changing the contracts in the same pull request;
+the test fails until they match.
 
 ## Tests
 

@@ -1,8 +1,8 @@
 """The database session against real Postgres.
 
 These tests write no rows and run no DDL, and they assume nothing about what is in the
-database. They connect as the local `postgres` superuser, so they prove connectivity
-and transaction behaviour, not tenant isolation (T009's suite, with T006's role).
+database. They connect as the `aibos_api` application role, so they prove connectivity
+and transaction behaviour, not tenant isolation (see `test_auth_context.py`).
 """
 
 import threading

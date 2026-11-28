@@ -1,6 +1,6 @@
 # Postgres RLS from a FastAPI backend that connects directly to Supabase Postgres
 
-Last verified: 2026-11-27
+Last verified: 2026-11-27 (web docs); the "Verified on the local stack" section is from task T006, 2026-11-28
 
 ## Use this when
 Writing DB session/auth code, RLS policies, or isolation tests where FastAPI (SQLAlchemy 2 async + psycopg 3) talks to Postgres directly, not through PostgREST.
@@ -30,11 +30,24 @@ Writing DB session/auth code, RLS policies, or isolation tests where FastAPI (SQ
 - Testing: `supabase test new <name>` creates `supabase/tests/<name>_test.sql`; `supabase test db` runs pgTAP files, each in a rolled-back transaction. Test cross-user read/update/delete; RLS filters silently so assert data unchanged; prove the test can fail (temporarily add `using (true)`). [Supabase: testing RLS](https://supabase.com/docs/guides/database/postgres/testing-row-level-security)
 - `app_metadata` is not user-editable (ok for authz); `user_metadata` is editable (never for authz); JWT claims go stale until refresh. [Supabase: RLS](https://supabase.com/docs/guides/database/postgres/row-level-security)
 
+## Verified on the local stack (PG 17.12, task T006, 2026-11-28; ADR-017)
+- Roles: `postgres` is not a superuser but has BYPASSRLS and CREATEROLE; `service_role` and `supabase_admin` have BYPASSRLS; `anon`, `authenticated`, `authenticator` do not. `authenticator` is a member of `anon`, `authenticated` and `service_role` with SET true, so a login as it can `SET ROLE service_role`: never use it for the API.
+- `auth.uid()` is `coalesce(nullif(current_setting('request.jwt.claim.sub', true), ''), (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'))::uuid`: the legacy setting wins, so set both to the same value. It is not `SECURITY DEFINER`. A role without USAGE on schema `auth` (the app login role) gets "permission denied for schema auth" when it calls `auth.uid()`.
+- A new login role connects over TCP on 54322 with a password (SCRAM) on the local stack; `pg_hba` needed no change.
+- `postgres` cannot `ALTER ROLE ... NOSUPERUSER` (or NOBYPASSRLS, NOREPLICATION): Postgres demands SUPERUSER for any ALTER that names those attributes, even to turn them off. `CREATE ROLE` defaults leave them off.
+- `GRANT role TO member WITH INHERIT FALSE` (one option per `WITH`, repeatable on an existing membership) updates the options; `SET` defaults to true.
+- A transaction-local `set_config('role', 'authenticated', true)` from a login role with SET on `authenticated` switches `current_user`; RLS then follows `authenticated`. Setting it to a role the session user cannot SET raises "permission denied to set role" (checked against the session user, so it also fails after the switch). `SET LOCAL row_security = off` makes a query that policies would filter an error ("query would be affected by row-level security policy"), not a bypass.
+- `GRANT` by a role that holds a privilege without grant option only warns ("no privileges were granted"); it raises only when the role holds nothing.
+- A `FORCE ROW LEVEL SECURITY` table with `to authenticated` policies and no privileges for the login role is unreadable without the context ("permission denied for schema" / table).
+- `ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON TABLES, SEQUENCES FROM anon, authenticated, service_role` stops the auto-grant for new tables and sequences. For functions it removes only explicit entries, and a per-schema revoke cannot remove PUBLIC's built-in EXECUTE (a per-schema default is added to the global default): a new `public` function stayed executable by `anon`, `authenticated` and the login role. Only the global form `ALTER DEFAULT PRIVILEGES FOR ROLE postgres REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC` (no `IN SCHEMA`) closes it (migration 3, applied 2026-11-28): a function `postgres` creates afterwards is executable by nobody until an explicit `GRANT EXECUTE`, and existing functions are unchanged (`pg_proc.proacl` identical before and after). Defaults owned by `supabase_admin` are separate rows and unchanged.
+- SQLAlchemy 2 `session.commit()` inside `async with session.begin()` is allowed, but the next statement raises "Can't operate on closed transaction", so a context cannot survive a mid-scope commit. A statement cancelled by `asyncio.timeout` makes the pool drop that connection (next transaction: new backend pid).
+- Cost of one `select set_config('role',..., true), set_config(...), set_config(...)` statement per transaction on a pool of one: about 0.3 to 0.6 ms median over a bare `select 1` (about 1.2 ms), macOS arm64, Docker Desktop.
+
 ## Recommended approach for this project
 - Verify the Supabase JWT in a FastAPI dependency with PyJWT + `PyJWKClient` (ES256/RS256 only, `audience="authenticated"`, require `exp`/`sub`); never accept `alg` from the token; avoid local HS256 verification.
-- Per request, open ONE transaction and run first: `SET LOCAL ROLE authenticated` and `select set_config('request.jwt.claims', :claims_json, true)`; also set `request.jwt.claim.sub` (local) as a belt-and-braces until `\sf auth.uid` confirms the current body. Use bind params for the JSON, never string-format.
+- Per request, open ONE transaction and run first (one statement, as built in `identity.user_session_scope`, ADR-017): `set_config('role','authenticated',true)`, `set_config('request.jwt.claims', :claims_json, true)`, `set_config('request.jwt.claim.sub', :sub, true)`, and blank `request.jwt.claim`, `.role` and `.email`. `auth.uid()` reads the legacy settings first (confirmed above), so set or blank all of them. Use bind params for the JSON, never string-format.
 - Shape (SQLAlchemy async): `async with session.begin(): await session.execute(text("select set_config('request.jwt.claims', :c, true), set_config('role','authenticated',true)"), {"c": json.dumps(claims)})` (or `SET LOCAL ROLE authenticated` as a literal statement; `SET` cannot take bind params). Run all queries inside that same `begin()` block.
-- Connect as a dedicated login role (NOLOGIN-free, NOBYPASSRLS, not table owner) that is a member of `authenticated` with SET allowed; use `postgres`/owner only for migrations. Keep a separate privileged engine for background jobs, never reachable from request handlers.
+- Connect as a dedicated login role (NOLOGIN-free, NOBYPASSRLS, not table owner) that is a member of `authenticated` with SET allowed; use `postgres`/owner only for migrations. Background jobs get their own NOLOGIN role through the same transaction-local pattern (ADR-017 Decision 8, proposed), not a privileged engine; there is no admin or service-role engine in the API.
 - Prefer direct 5432 or session-mode pooler for a long-lived API (prepared statements OK); if using transaction mode (6543), set `prepare_threshold=None` and keep all state transaction-local.
 - Policies: `to authenticated using (business_id in (select private.user_business_ids()))` where the helper is `security definer`, `set search_path = ''`, `stable`, and uses `(select auth.uid())`; index `(user_id, business_id)` and `business_id` on every tenant table. Add `FORCE ROW LEVEL SECURITY` if the app role could ever own tables.
 - Tests: pgTAP via `supabase test db` for policies; plus pytest hitting the real app role: seed two businesses/users as owner, then per user run the set_config/role pattern and assert zero cross-tenant SELECT/UPDATE/DELETE and failing INSERT (WITH CHECK).
@@ -53,9 +66,8 @@ Writing DB session/auth code, RLS policies, or isolation tests where FastAPI (SQ
 No extra Supabase cost. Per-request overhead: 1-2 extra statements inside the transaction (can be one `select`); dedicated pooler needs Pro+; IPv4 for direct connection needs a paid add-on.
 
 ## Not verified
-- The CURRENT body of `auth.uid()`/`auth.jwt()` (whether it reads `request.jwt.claims` JSON, falls back to legacy `request.jwt.claim.sub`, or both). Only an old init script and indirect docs evidence were fetched; run `\sf auth.uid` on the project and test.
-- `BYPASSRLS` attribute of `authenticator`, `authenticated`, `anon` (roles page does not state it).
-- That RLS uses current role (not session user) after SET ROLE: standard Postgres behaviour, but not confirmed on a page fetched today.
+- On a hosted Supabase project: the body of `auth.uid()`, the attributes of the roles and `pg_hba` for a custom login role (checked on the local stack only, see above).
+- A transaction-mode pooler with this context (all state is transaction-local, so it should work with `prepare_threshold=None`; not tested).
 - Supavisor connection details for custom login roles (username format `role.[REF]`), session-mode pool limits; the supavisor doc page fetched covered only error troubleshooting.
 - SQLAlchemy psycopg async dialect-specific notes (page truncated), `supabase_test_helpers` (basejump) usage.
 - Exact `aud` for service/anon API-key tokens; docs table is inconsistent.

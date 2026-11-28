@@ -7,7 +7,7 @@ task tagged `schema` before you start.
 
 ## Steps
 1. Read `docs/references/supabase-local.md`, `docs/references/rls-from-fastapi.md` and
-   `docs/decisions/ADR-003-*.md`.
+   `docs/decisions/ADR-017-*.md` (it supersedes ADR-003), and `.claude/rules/database.md`.
 2. Create the migration with the Supabase CLI so it gets a timestamped name in
    `supabase/migrations/`. Plain SQL. One purpose per migration.
 3. For every table that holds a business's data:
@@ -15,11 +15,19 @@ task tagged `schema` before you start.
    - `enable row level security`, plus policies for select, insert, update and delete that check
      membership through `business_members`
    - `created_at`, `updated_at`; who-did-it columns where the product plan asks for provenance
+   - `force row level security`; policies `to authenticated` using `(select auth.uid())`
+   - explicit grants in the same migration: nothing is granted by default (ADR-017), so grant
+     the table, its sequences and any function to the role that needs it (normally
+     `authenticated`), never to `anon`. A function is executable by nobody until
+     `GRANT EXECUTE`. A `SECURITY DEFINER` function sets `search_path = ''`, lives outside
+     `public`, and is granted only to the role that needs it
 4. Add an isolation test in `tests/tenant-isolation` for the new table: user B cannot select,
    insert into, update or delete business A's rows. The suite fails the build if you forget.
 5. If the change alters what the receptionist can know or do, update the snapshot schema in
    `packages/domain-schemas` and the snapshot compiler in the same task.
-6. Apply on a fresh database (reset) and on top of the current one. Both must work.
+6. Apply on top of the current shared database with `supabase migration up` (never a reset;
+   other worktrees share it). The fresh-database proof is the pull request's CI run, whose
+   `make up` is a new `supabase start`. Both must work.
 7. Update the seed data so `make demo` still works.
 
 ## Never
