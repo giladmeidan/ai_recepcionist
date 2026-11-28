@@ -637,9 +637,146 @@ Verdict: changes needed (2 major: Q1, Q2; 4 minor; 4 notes).
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Verifier run on `task/T033-business-scope` at aeb6d4f, Node v24.22.3, local stack up
+(`STACK: up`), `/usr/bin/make`. Result: **20 of 20 criteria pass, 0 fail, 0 unverified.** The
+fix-pass behaviour (switched role, aborted transaction, two businesses, walker hardening) is
+covered below. No code was changed; every mutation was reverted (`git status --short` empty after
+each batch).
 
-Definition-of-done lines not met:
+### Gate and suites (AC 18)
+
+```
+$ uv run pytest apps/api/tests apps/workers/tests
+======================= 519 passed, 1 warning in 48.08s ========================
+
+$ REQUIRE_QUEUE_SCHEMA=1 uv run pytest tests/integration/test_job_queue.py tests/integration/test_queue_role_guard.py -rs
+collected 58 items
+tests/integration/test_job_queue.py .................................... [ 62%]
+............                                                             [ 82%]
+tests/integration/test_queue_role_guard.py ..........                    [100%]
+============================= 58 passed in 12.71s ==============================      (no SKIPPED lines)
+
+$ REQUIRE_QUEUE_SCHEMA=1 uv run pytest tests/integration -rs -q
+SKIPPED [1] tests/integration/test_identity.py:125: JWT_SECRET is not in the environment or .env ...
+337 passed, 1 skipped, 1 warning in 41.40s
+```
+The one skip is `test_identity.py` (a JWT secret `make up` does not write): not a queue test, so
+zero queue skips.
+
+```
+$ /usr/bin/make verify        (stage lines, from the log)
+== doctor ==  all ok (uv, python 3.12.14, node v24.22.3, pnpm, gitleaks, pre-commit, docker, supabase)
+== lint ==  All checks passed!
+== typecheck ==  Success: no issues found in 56 source files   (+ tsc for ui, api-contracts, web: Done)
+== imports ==  (lint-imports ran)
+== test ==  560 passed, 1 warning in 55.09s ; vitest: api-contracts 5, ui 12, web 372 passed
+== secrets ==  ran
+== integration ==  337 passed, 1 skipped, 1 warning in 42.09s
+== tenant isolation ==  SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==  contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==  SKIP LLM replay - not implemented yet, delivered by T104
+== build ==  next build ran
+RESULT: pass
+```
+The two `SKIP` stages (tenant isolation, T009; LLM replay, T104) are **not passes**: they are
+stages that do not exist yet. `make verify` is green for what exists.
+
+### Per criterion
+
+All test names below passed in the runs above (`-v` listing for the integration file; the unit
+files in the 519). "M:" is a mutation I ran: the change, the test, the red line, then reverted.
+
+- **AC1 pass.** `make typecheck` stage: `Success: no issues found in 56 source files`.
+  `grep -rn "type: ignore" apps/api/src/aibos_api/core/jobs apps/workers/src` finds 0; the diff
+  against 2ebc1ed adds 0.
+- **AC2 pass.** `test_the_handler_gets_the_scope_s_session_on_every_attempt`,
+  `test_the_scope_wraps_every_handler_call_and_exits_when_it_raises` (integration) and the
+  same-named cases in `apps/api/tests/test_jobs.py` passed.
+- **AC3 pass.** `test_a_queued_job_without_a_valid_envelope_never_reaches_its_handler` (6 params)
+  passed. M: validate the envelope inside `async with scope(...)` in `execute_job` -> red:
+  `AssertionError: assert ([UUID('000000...00000000000')] == [] ... FAILED ...[missing business_id]`.
+- **AC4 pass.** `test_the_business_scope_refuses_an_engine_without_the_bypass_guard` passed.
+  M: replace the `event.contains(...)` guard with `if False:` -> red:
+  `Failed: DID NOT RAISE ValueError`.
+- **AC5 pass.** `test_the_handler_runs_inside_the_scope` / the marker test passed (setting equals
+  the business, `aibos.job_xact = pg_current_xact_id()::text`).
+- **AC6 pass.** `test_the_handler_session_is_the_api_login_and_cannot_read_the_queue` passed
+  (`current_user = session_user` = throwaway `t019l_` login; `permission denied` on the queue
+  table).
+- **AC7 pass.** `test_the_job_business_does_not_reach_the_next_transaction` and
+  `test_each_job_gets_its_own_business_when_the_backend_is_reused[A,B]` / `[B,A]` passed (same
+  backend pid, settings empty). M: `true` -> `false` in `_SET_JOB_BUSINESS` -> red:
+  `AssertionError: assert '33333333-3333-4333-8333-333333333333' in ('', None)`.
+- **AC8 pass.** `test_a_handler_that_returns_has_its_row_committed_with_the_job_business`.
+- **AC9 pass.** `test_a_retried_job_keeps_only_the_row_of_the_attempt_that_returned`. M: commit in
+  a `finally` around `yield session` -> red: `At index 0 diff: '3333...|1' != '3333...|2' / Left
+  contains one more item` (two rows).
+- **AC10 pass.** `test_a_permanent_error_rolls_the_handler_s_work_back` (no row, failed, 1 attempt).
+- **AC11 pass.** `test_a_scope_that_cannot_open_retries_the_job_and_leaks_no_secret` (handler never
+  called, 2 attempts, `assert_no_secret`).
+- **AC12 pass.** `test_a_handler_enqueues_a_follow_up_for_its_own_business`.
+- **AC13 pass.** `test_a_handler_cannot_enqueue_a_follow_up_for_another_business` and
+  `test_an_enqueue_for_another_business_than_the_one_set_is_refused`. M: `if raw != str(business_id)`
+  -> `if False` -> both red: `Failed: DID NOT RAISE JobRejected` and
+  `AssertionError: assert ['1'] == ['rejected', '1']`.
+- **AC14 pass.** `test_a_follow_up_is_discarded_when_the_handler_then_fails`.
+- **AC15 pass.** `test_the_worker_run_has_no_default_scope`,
+  `test_run_without_a_scope_fails_before_any_connection` (apps/workers) and the adapter signature
+  case passed.
+- **AC16 pass.** `unscoped` outside `core/jobs/fake.py`: the only hit in `apps/*/src` is a
+  docstring line in `core/jobs/__init__.py` (the AST/text check passes with it). M: give
+  `worker.run` `scope=unscoped` -> red: `assert <function unscoped at 0x...> is <class
+  'inspect._empty'>  FAILED ...test_the_worker_run_has_no_default_scope`.
+- **AC17 pass.** `test_handler_imports.py`: 46 `test_the_walker_catches_every_import_form[...]`
+  cases, `..._passes_a_clean_module_and_skips_the_exempt_one`, `..._reaches_modules_in_subpackages`,
+  `test_no_handler_module_of_aibos_workers_reaches_the_database_itself`: all PASSED (56 in
+  `apps/workers/tests`). The forms include `star_*`, `bare_name`, `identity_*`, `dynamic_importlib*`,
+  `dynamic_dunder`, `driver_*`, `sub/worker.py`, `sub/deeper/worker.py`.
+- **AC18 pass.** See "Gate and suites". Zero queue skips; `make verify` `RESULT: pass`.
+- **AC19 pass.** Before and after the runs, queried with `docker exec -i supabase_db_ai_recepcionist
+  psql -U postgres` (identical, `diff` printed `IDENTICAL`):
+  ```
+  aibos_api|rolsuper f|inherit f|createrole f|createdb f|login t|bypassrls f      (\du: "aibos_api | No inheritance")
+  memberships: aibos_api member of aibos_queue; aibos_api member of authenticated; postgres member of aibos_api
+  information_schema.role_table_grants where grantee='aibos_api': count 0
+  roles like 't019%' or 't033%': (none)      schemas like 'aibos_jobs_test_%': (none)
+  ```
+  The leftover check was taken after the full integration suite, `make verify` and all mutation runs
+  (and my probes). I granted nothing to `aibos_api` and made no role of my own except what the
+  tests create.
+- **AC20 pass.** `apps/api/README.md:304` and `apps/workers/README.md:18` describe the scope, no
+  default `scope`, and point T034 at building `business_scope(create_engine(settings))`.
+
+### Fix-pass behaviour (beyond the 20)
+
+- **Switched role (`UnsafeJobConnection`).** `test_a_role_switch_in_one_job_is_refused_for_the_next_one`
+  passed (first job succeeds; next job's attempt 1 refused before its handler, attempt 2 ran as
+  the login on a new backend pid). M: delete `await _refuse_a_switched_role(session)` -> red:
+  `assert (<JobStatus.S...'succeeded'>, 1) == (..., 2)`.
+- **Aborted transaction (`JobTransactionAborted`).**
+  `test_a_handler_that_swallows_a_database_error_does_not_succeed` passed (job failed after 2
+  attempts, no row, error message has no secret). M: delete `await _refuse_an_aborted_transaction(session)`
+  -> red: `assert <JobStatus.SU...'succeeded'> == <JobStatus.FAILED: 'failed'>`.
+- **Two businesses.** `test_each_job_gets_its_own_business_when_the_backend_is_reused[A,B]` and
+  `[B,A]` passed (each handler reads its own business on one shared backend).
+- **Walker hardening.** See AC17.
+
+### Two things the brief did not list (throwaway probe test, deleted; tree clean)
+
+1. A handler that does `session.commit()` after an insert and then raises `PermanentJobError`: the
+   job is `failed` but the row **stays** (`['3333...|1']`). That is the documented misuse ("must not
+   commit"); the scope does not stop it. Observation, not a criterion.
+2. A handler for business A that rewrites `aibos.job_business_id` to business B in its own
+   transaction and then enqueues for B: the enqueue **succeeds** and a job for B exists
+   (`['9999...']`). `_check_business_name` and the database function trust the setting, and the
+   handler's session may set it. Handlers are trusted in-process code (and the walker keeps them
+   off the database modules, not off `session.execute`), so this is a known limit, not a failing
+   criterion, but the orchestrator should know that the scope's tenant tie holds against
+   mistakes, not against a handler that sets the setting itself.
+
+Definition-of-done lines not met: none that apply (tests, gate, docs and evidence present).
+The shared gate stages T009 and T104 are not built, so they are skipped, not passed; that is
+outside this task.
 
 ---
 
