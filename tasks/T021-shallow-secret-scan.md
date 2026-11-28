@@ -122,9 +122,26 @@ None. The Makefile diff is one added line inside the secrets recipe.
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| 1 | note | `Makefile:57` | Guard is correct: fails closed on anything but `false` (shallow, non-repo, old git, empty); `$$` quoting right; `exit 1` propagates (make exits 2); message is one line on stderr. Worktree returns `false` and `make secrets` passes (44 commits, no leaks). Diff touches only the secrets recipe plus testing.md line 16. | `make secrets` in this worktree: exit 0. | |
+| 2 | note | `Makefile:57` | If `git` is missing from PATH the message says "not a full git clone", slightly misleading but still fails closed. Not worth changing. | n/a | |
+| 3 | note | `.github/workflows/ci.yml` | Not changed, as the brief requires. CI relies on `fetch-depth: 0`; the guard now catches a regression there. | n/a | |
 
-Verdict:
+No blockers or majors. Checked: brief criteria 1 to 6 against the diff, make quoting and exit status, worktree behaviour, scope, doc wording (README line 58 left as is, still true).
+
+Verdict: ready for verification.
+
+### QA — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | minor | `Makefile:57` | The message says "(shallow or not a repository)" and always advises `git fetch --unshallow`, which is the wrong fix when the directory is not a repository (a tarball export, for example). The line is also long (about 190 characters). | `cd <empty dir with the Makefile copied in> && make secrets`: it prints the unshallow advice, which cannot work there. | |
+| 2 | minor | build log, AC1/AC4 | No assertion that gitleaks did not run. The log says "no gitleaks output", but the pasted failure output is trimmed with "(same line)" and "...". The check is manual and only proves the guard today. If `exit 1` were removed, the next line would run gitleaks and print an error, but nothing automated would catch that. | Delete `exit 1` from the guard. A shallow clone then prints the message and runs gitleaks. The evidence would not be re-run. | |
+| 3 | note | build log | The evidence is a one-time paste. Given the brief's file limits (no test directory may be touched), the choice is acceptable. A follow-up task should add a scripted check, for example a test in `scripts/` or `tests/` that clones with `--depth 1` and asserts a non-zero exit. | | |
+| 4 | note | not covered | Cases not in the log. I ran them and they behave correctly (fail closed): a worktree of a shallow clone prints `true` and exits 2; `GIT_DIR` pointing at a shallow repo from a full tree exits 2. Old git (before 2.15) lacks `--is-shallow-repository`, prints the option back, and fails closed. Not covered by the log, but the `!= "false"` test handles it. | | |
+
+What I checked: the guard is the only Makefile change, the gitleaks line is unchanged, `fetch-depth: 0` is still in `.github/workflows/ci.yml:37`, and `testing.md` is updated. In scratch clones, a shallow clone fails with exit 2, and a worktree of a shallow clone also fails with exit 2. The message goes to stderr and is a single line. The pass cases (the worktree and a full clone) are in the build log. I did not re-run `make verify`.
+
+Verdict: ready (no blockers or majors; 2 minor, 2 note).
 
 ---
 
