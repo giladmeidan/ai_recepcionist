@@ -1,6 +1,6 @@
 # Web i18n + Hebrew RTL: Next.js App Router, next-intl, Tailwind, shadcn/ui, Playwright, Supabase SSR
 
-Last verified: 2026-11-27
+Last verified: 2026-11-28 (T004 fix pass: routing, 404 and dev-server findings below were run on Next 16.4.6 and next-intl 4.16.2)
 
 ## Use this when
 Building or reviewing the Hebrew-first (`he`, RTL) Next.js web UI, its locale routing, fonts, component library, E2E tests, and Supabase session handling.
@@ -14,8 +14,8 @@ Building or reviewing the Hebrew-first (`he`, RTL) Next.js web UI, its locale ro
 - Current npm `next-intl` = 4.16.2; peer deps allow next `^12 ... ^16` and react up to `^19`. [registry next-intl](https://registry.npmjs.org/next-intl/latest)
 - next-intl setup: `defineRouting({locales, defaultLocale})` in `src/i18n/routing.ts`; `createMiddleware(routing)` exported from `src/proxy.ts` (Next 16+) or `middleware.ts` (older); matcher `'/((?!api|trpc|_next|_vercel|.*\\..*).*)'`. [next-intl setup](https://next-intl.dev/docs/routing/setup)
 - next-intl navigation: `createNavigation(routing)` returns `Link, redirect, usePathname, useRouter, getPathname`. [next-intl setup](https://next-intl.dev/docs/routing/setup)
-- next-intl layouts live under `app/[locale]/`; validate with `hasLocale(routing.locales, locale)` then `notFound()`; call `setRequestLocale(locale)` before any next-intl function; add `generateStaticParams` returning `routing.locales.map(locale => ({locale}))` for static rendering. [next-intl setup](https://next-intl.dev/docs/routing/setup)
-- `src/i18n/request.ts` (`getRequestConfig`) on the docs page reads the locale via `next/root-params` (documented as on by default in Next 16.3+), with `hasLocale` fallback to `notFound()`. [next-intl setup](https://next-intl.dev/docs/routing/setup)
+- next-intl layouts live under `app/[locale]/`; validate with `hasLocale(routing.locales, locale)` then `notFound()`; with `next/root-params` (below) `setRequestLocale` is not needed; add `generateStaticParams` returning `routing.locales.map(locale => ({locale}))` for static rendering. [next-intl setup](https://next-intl.dev/docs/routing/setup)
+- `src/i18n/request.ts` (`getRequestConfig`) on the docs page reads the locale via `next/root-params` (documented as on by default in Next 16.3+), with `hasLocale` fallback to `notFound()`. The same page now calls `setRequestLocale` legacy (still supported). T004 uses root-params and prerenders `/he` and `/en` statically. [next-intl setup](https://next-intl.dev/docs/routing/setup)
 - `localePrefix`: `'always'` (default, `/he/about`), `'as-needed'` (default locale unprefixed, `/about`; `/he/about` redirects to `/about`), `'never'` (no prefix; alternate links disabled). Per-locale `prefixes` allowed. [next-intl routing config](https://next-intl.dev/docs/routing/configuration)
 - Detection: by default locale comes from `accept-language` plus a `NEXT_LOCALE` cookie; `localeDetection: false` makes URL the only source; `localeCookie` can be renamed, given `maxAge`, or disabled; `alternateLinks: false` removes hreflang Link header. [next-intl routing config](https://next-intl.dev/docs/routing/configuration)
 - `NextIntlClientProvider` sends all messages to client components by default; `messages={null}` sends none; nested providers can send a subset. Docs layout example sets only `<html lang={locale}>`. [next-intl server/client](https://next-intl.dev/docs/environments/server-client-components)
@@ -41,7 +41,7 @@ Building or reviewing the Hebrew-first (`he`, RTL) Next.js web UI, its locale ro
 ## Recommended approach for this project
 - Pin Next 16.x + React 19.x, Node 20.9+; use `proxy.ts` (not `middleware.ts`) and run the codemod only if migrating.
 - next-intl: `locales: ['he', 'en']`, `defaultLocale: 'he'`, `localePrefix: 'as-needed'` (clean Hebrew URLs) or `'always'` if SEO/hreflang symmetry is preferred; decide once, since it changes every link.
-- In `app/[locale]/layout.tsx`: validate with `hasLocale`, `setRequestLocale`, set `<html lang={locale} dir={locale === 'he' ? 'rtl' : 'ltr'}>`, wrap in `NextIntlClientProvider`.
+- In `app/[locale]/layout.tsx`: validate with `hasLocale`, set `<html lang={locale} dir={locale === 'he' ? 'rtl' : 'ltr'}>`, wrap in `NextIntlClientProvider`.
 - Chain a single `proxy.ts`: next-intl first, then Supabase `getClaims()` refresh, copying Supabase cookies onto the next-intl response (and vice versa for redirects). Match auth paths after stripping the locale prefix.
 - Tailwind: use only logical utilities (`ms/me/ps/pe/text-start/inset-s/inset-e`); avoid `ml/mr/left/right`; use `rtl:` only for icons/transforms that cannot be logical.
 - shadcn: initialize with `rtl: true` (`init --rtl`), and manually fix Calendar, Pagination, Sidebar; pass `dir` to portal-based components.
@@ -50,6 +50,11 @@ Building or reviewing the Hebrew-first (`he`, RTL) Next.js web UI, its locale ro
 - Auth checks on the server use `getClaims()`; use `getUser()` only where a fresh record is required.
 
 ## Gotchas
+- **`next dev -H 127.0.0.1` with `localePrefix: 'as-needed'` loops (verified in T004).** Next rewrites every loopback host to `localhost` (`next/dist/server/web/next-url.js`), so next-intl's rewrite of `/` to `/he` is seen as a request to another host and `/` redirects to itself. Fix: `skipProxyUrlNormalize: true` in `next.config.ts`. `-H localhost` also works but binds only `[::1]` on macOS. With the flag, the proxy sees the raw incoming URL, and next-intl's `link` hreflang header echoes the request `Host` / `X-Forwarded-Host`; a deployment behind a shared cache needs a trusted host.
+- **A thrown `notFound()` in a page renders an empty HTML shell in Next 16.4.6 (verified in T004, also in a fresh app).** The response is 404 but the body is `<html id="__next_error__">` and the browser renders the not-found UI after hydration. With a `loading.tsx` above the page the status is 200 instead (a soft 404). What does render on the server, with status 404, lang, dir and text: `app/global-not-found.tsx` (needs `experimental.globalNotFound: true`) for URLs no route matches. It is dynamic, so it can read the locale the next-intl proxy sets in the `x-next-intl-locale` request header. Use it, not a `[...rest]` catch-all, for unknown paths.
+- Paths the proxy matcher skips (`/api/`, static-file extensions) never get a locale. A dotted path outside the skipped extensions, such as `/users/jane.doe`, is matched.
+- `next dev` writes an `AGENTS.md` into the app folder unless `agentRules: false` is set in `next.config.ts`.
+- A route-level `error.tsx` does not catch an error in the layout of its own segment; add `app/global-error.tsx` (it replaces the whole document, so it has no next-intl provider: import the catalogue directly).
 - Docs fetched do not show `getMessages` usage; in server components `getMessages`/`useMessages` exist but verify in installed version (see Not verified).
 - `localePrefix: 'never'` disables alternate links; combining it with cookie detection hurts SEO.
 - Redirect responses from next-intl lose Supabase cookies unless copied; returning the wrong response signs users out.
