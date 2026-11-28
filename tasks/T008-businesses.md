@@ -606,9 +606,84 @@ server actions, wrong-business page), `qa-reviewer`.
 ## Build log — written by `builder`
 
 ### What was built
+
+Branch `task/T008-businesses`, commits `8637049`, `c52dcb7`, `0b11ae5`, `d4e461c`, `31b0a91` after the brief (`01c562c`). Nothing pushed, nothing applied to the shared database.
+
+- `supabase/migrations/20261128190330_businesses.sql`: `businesses` and `business_members` as scoped (columns, checks incl. `category`, primary key, `(user_id, business_id)` index, cascade foreign keys), enable and force RLS, four policies `to authenticated`, `select, insert` granted to `authenticated` only, comments. **Plus one function and one schema the brief did not have** (see Deviation 1): `private.is_business_member(uuid)`.
+- `modules/identity/businesses.py` (new): `Role`, `Category`, `CreateBusinessRequest` (extra forbidden; name trimmed, 1 to 120, no `Cc`/`Cs` character; time zone an exact member of `zoneinfo.available_timezones()`; category one of five), `BusinessView`, `Membership`, `create_business`, `list_businesses`, `get_business`, `require_role`.
+- `router.py`, `schemas.py` (`BusinessList`): `POST /v1/businesses` (201), `GET /v1/businesses`, `GET /v1/businesses/{business_id}`; operation IDs `create_business`, `list_businesses`, `get_business`; `core/errors.py`: `ErrorCode.FORBIDDEN`.
+- `_auth_context.py`: `USER_STATEMENT_TIMEOUT = "8s"` and an eighth bound value in the one context statement (`set_config(` appears 7 times). No change to `core/db.py` was needed: SQLSTATE 57014 already answers 503.
+- Tests: `apps/api/tests/test_businesses.py` (unit, 59 cases), `tests/integration/test_businesses.py` (28 functions, 48 cases with the two targets: 28 pass, 20 `real` cases skip), `tests/integration/test_user_statement_timeout.py` (3).
+- Docs: ADR-019, the ADR-017 Status sentence, `docs/decisions/README.md` row, `docs/references/rls-from-fastapi.md` (new "Verified on the local stack (T008)" section, S6 rule, statement timeout, policy cost, the recommended-policies bullet now points at ADR-019), `apps/api/README.md` (routes, role check, timeout, module list). `make contracts` regenerated `packages/api-contracts`.
+
 ### Decisions and deviations from the brief
+
+1. **A `SECURITY DEFINER` function was needed; the brief said none.** The first integration run on the throwaway database failed with SQLSTATE 42P17 "infinite recursion detected in policy for relation business_members": the `business_members` INSERT policy reads `businesses`, whose SELECT policy reads `business_members`. The brief's claim "the members SELECT policy does not refer to `businesses`, so there is no recursion" is true of the SELECT policy but the cycle goes through the INSERT policy's subquery, and Postgres refuses any policy cycle on a relation regardless of command. The smallest fix that keeps every other behaviour in the brief (all refusals stay 42501, shape unchanged): `private.is_business_member(p_business_id pg_catalog.uuid) returns pg_catalog.bool`, `language sql stable security definer set search_path = ''`, in a new schema `private` (USAGE for `authenticated`), `revoke all ... from public`, `grant execute ... to authenticated` only, used in the `businesses` SELECT policy only. Consequences for the brief's criteria: AC 3's grep "create function" now prints one match (the test asserts exactly that one function, definer, pinned path, one grant to `authenticated`); ADR-019 says "one definer function for the bootstrap only" instead of "no helper", and says plain subqueries remain the rule for every later tenant table (they read only `business_members`, whose SELECT policy reads only `user_id`, so no cycle). A test plants a `pg_temp.business_members` and shows the function does not read it. **The orchestrator should confirm this reading; the alternative I considered is in ADR-019 (a composite foreign key `(business_id, creator)` to `businesses(id, created_by)` on the members table: no function, but a duplicate column and a 23503 instead of 42501 for a business that is not the caller's).** Nothing is cluster-wide in the function; it does not change the throwaway fixture's role assertions.
+2. **Policy count.** AC 2 says "exactly the five policies named in scope"; scope names four (members SELECT, businesses SELECT, businesses INSERT, members INSERT). The test asserts those four.
+3. **`Cs` characters** (a lone surrogate) are refused in the name along with `Cc`: a JSON string can carry one, and psycopg cannot store it as UTF-8 (it would be a 500).
+4. **The statement-count test** (AC 17) counts `set_config(` occurrences (7) and one `execute`; "every value bound" is checked for the timeout and claims (the role value and the blanked legacy settings stay literal, as in ADR-017).
+5. **AC 11 (atomic create)** forces the failure by replacing the module constant `businesses._CREATOR_ROLE` with an object whose value the role check refuses; the response is 500 `internal_error` and no row with that name exists.
+6. **Throwaway fixture additions the brief did not list.** (a) The cluster catalog assertion ignores roles named `t0NN...` (other tests' throwaway roles, e.g. `t019l_...` from another worktree changed the membership list during my run and failed the assertion). (b) Applying the migrations takes a per-machine lock file (`aibos-t008-migrations.lock` in the temp dir) and retries a file on "tuple concurrently updated": two runs at once failed that way because the earlier migrations' cluster-wide `GRANT`s update the same role rows. After the fix two runs at once pass, twice in a row. (c) The tests also assert a stale (over an hour old) `t008_*` database is swept and a recent one is not.
+7. **Per-case "unchanged afterwards" (AC 7)** is checked once after the whole write matrix (a full dump of both tables as `postgres` before and after), not after each case; every case also asserts its own SQLSTATE, so a case that wrote something would fail on its own.
+8. **`real` target cleanup** deletes businesses `where created_by in (the run's two users)`, not by individual id (the HTTP creates make ids the test cannot know); the users are this run's throwaways.
+9. **Speed (AC 21).** The two new integration files alone: 12.5 to 15 s wall time on this machine (two sign-ups, one database create and every migration applied, about 100 `docker exec psql` calls). That is more than the brief's "about 10 s"; the cost is the `docker exec` round trips.
+10. Test sizes are above the brief's estimate (about 340 unit lines and 1,350 integration lines against about 610 for both): `ruff format` puts every case of the bad-input tables on its own line.
+11. The worktree had no `.env`; I symlinked it to the main checkout's file (git-ignored, never read). `make setup` also re-ran `pre-commit install`, which writes to the shared `.git/hooks`.
+
+**Mutation checks** (each red, then restored; `git status` clean after):
+
+| Mutation | Red |
+|---|---|
+| drop the `created_by` subquery from the `business_members` insert policy | `test_isolation_b_cannot_write_into_a_s_business_or_as_anyone_else[throwaway]` |
+| `grant select, insert, update` on `businesses` | `test_grants_exactly_postgres_and_authenticated_select_insert`, `test_grants_nobody_else_has_any_privilege`, the write matrix |
+| remove `force row level security` from `business_members` | `test_shape_row_security_owner_and_the_five_policies[throwaway]` |
+| remove `statement_timeout` from the context statement | unit `test_businesses_context_is_one_statement_with_a_bound_timeout` and all three `test_user_statement_timeout` tests |
+| time-zone check by `ZoneInfo(name)` instead of membership | unit `lower-case zone` and `..._is_a_membership_not_a_lookup`, integration `test_create_bad_input_is_422_and_writes_nothing[throwaway]` (`asia/jerusalem` is accepted on macOS) |
+
+**Policy cost (AC 19)** on macOS arm64, Docker Desktop (Docker 29.8.0), PG 17.12, 1,000 businesses and 2,000 memberships, the user a member of 20, pool of one, 200 runs each, three runs. Medians: `select 1` 1.41 to 1.48 ms; `list_businesses` +0.27 to +0.30 ms over it; `get_business` (two statements) +0.50 to +0.54 ms. Under the 5 ms limit. Command: `uv run --locked --all-packages pytest tests/integration/test_businesses.py -s -k policy_cost`. The numbers are in ADR-019 and `rls-from-fastapi.md`.
+
+**Shared-stack hygiene (AC 22)**, after the full runs: `select count(*) from pg_database where datname like 't008\_%'` gave 0; `to_regclass('public.businesses')` on the shared database is null (`f`); `pg_auth_members` rows with member `aibos_api` are 2 (`authenticated` and `aibos_queue`), unchanged; the fixture asserts the four roles' catalog rows and memberships identical before and after, every run. I never ran `supabase migration up`, `db reset`, `make down`, or any grant on the shared stack. Two runs of the T008 files at once: 31 passed, 20 skipped in each, twice in a row.
+
+**The merge window** (the orchestrator's; nobody else on the stack), from this worktree with Node 24, the migration file is `supabase/migrations/20261128190330_businesses.sql`:
+
+1. `pnpm exec supabase --agent no migration up`
+2. `REQUIRE_BUSINESS_SCHEMA=1 uv run --locked --all-packages pytest tests/integration -rs`: zero T008 skips (the 20 `real` cases run; they were never run against the real database, only the throwaway).
+3. `pnpm exec supabase --agent no migration up` again: "Local database is up to date".
+4. `make verify`, then merge straight after.
+
 ### `make verify` output
+
+Run from this worktree with Node 24 and the stack up, at commit `31b0a91`, before the window (the 20 `real` cases skip):
+
+```
+$ make verify
+== doctor ==
+== lint ==                All checks passed! (ruff, eslint, prettier)
+== typecheck ==           Success: no issues found in 57 source files (+ tsc)
+== imports ==             (import-linter, contracts kept)
+== test ==                559 passed (pytest); api-contracts 5, ui 12, web 372 passed (vitest)
+== secrets ==             (gitleaks)
+== integration ==         Success: no issues found in 11 source files (mypy tests/integration)
+                          353 passed, 21 skipped, 1 warning in 45.97s
+== tenant isolation ==    SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==      contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==          SKIP LLM replay - not implemented yet, delivered by T104
+== build ==               Compiled successfully (next build)
+
+RESULT: pass
+```
+
+The 21 skips in the integration stage are the 20 T008 `real` cases (the migration is not on the shared database) and one older skip (the stack's JWT secret is not in `.env`). A skip is not a pass for those cases.
+
 ### Not done / open questions
+
+- **Open question for the orchestrator (Deviation 1):** accept the one `SECURITY DEFINER` function, or have the migration reworked (composite foreign key). Either way the policy tests stand; only the shape and AC 3 test change. The `real` cases (20) are unproven until the window.
+- Not done by design: any web change (T046); idempotency key; audit event (T010); UPDATE/DELETE paths; applying the migration.
+- Proposed lines for the orchestrator (`.claude/rules/database.md`, not edited by me):
+  - "Never authorize on `auth.jwt() ->> 'email'` or `'phone'`: local email confirmation is off, so anyone can sign up as any address. Authorize by `auth.uid()` only (T007 S6, ADR-019)."
+  - "A tenant table's policies follow ADR-019: membership by a plain subquery on `business_members`; a policy that reads another table whose policy reads this one fails with 42P17, so cut a cycle with one narrow definer function, as `private.is_business_member` does."
+- Proposed board and handoff lines (not edited by me): T008 status `review` with the commit list above; T046 added as the brief proposes (web half), T013 gains T046 in Depends on; HANDOFF: "T008 migration `20261128190330_businesses` waits for the window; run it with `REQUIRE_BUSINESS_SCHEMA=1`."
+- Notes for T009: `businesses` has `id`, not `business_id`, so its self-check must treat it as tenant data by name; `private` is a new schema with one definer function (the self-check's function inventory will see it); the isolation cases live in `tests/integration/test_businesses.py` and may be moved. For T010: `create_business` is where the audit call goes; the members table has no audit yet.
 
 ---
 
