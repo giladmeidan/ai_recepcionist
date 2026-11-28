@@ -355,12 +355,21 @@ async def test_the_api_login_may_set_role_to_the_queue_role_and_nothing_more(
             " join pg_roles r on r.oid = m.member where r.rolname = :r",
             r=target.api_role,
         )
+        members = await rows(
+            session,
+            "select r.rolname from pg_auth_members m join pg_roles r on r.oid ="
+            " m.member join pg_roles g on g.oid = m.roleid where g.rolname = :q",
+            q=target.queue_role,
+        )
     assert sorted(tuple(g) for g in grants) == sorted(
         [
             (target.queue_role, True, False, False),
             ("authenticated", True, False, False),
         ]
     )
+    # Exactly the API login (S3), plus the migration role that Postgres makes a member
+    # of a role it creates; nobody else can become the queue role.
+    assert {m[0] for m in members} - {"postgres"} == {target.api_role}
 
 
 async def test_the_role_migration_can_run_twice(
@@ -390,6 +399,57 @@ def test_the_role_migration_refuses_a_pre_existing_role_that_can_bypass_rls(
             admin_sql(aimed)
     finally:
         admin_sql(f"drop role if exists {throwaway}")
+
+
+def aimed_role_migration(queue_role: str, api_role: str) -> str:
+    return switch_names(role_migration_text(), queue_role=queue_role, api_role=api_role)
+
+
+def test_the_role_migration_enforces_the_attributes_on_a_pre_existing_role(
+    admin_sql: AdminSql, queue_roles: QueueRoles
+) -> None:
+    """Roles outlive a reset: a role that exists with the wrong attributes is fixed."""
+    throwaway = f"t019q_{uuid.uuid4().hex[:8]}"
+    admin_sql(f"create role {throwaway} login createdb createrole inherit")
+    try:
+        admin_sql(aimed_role_migration(throwaway, queue_roles.login))
+        flags = admin_sql(
+            "select rolcanlogin, rolcreatedb, rolcreaterole, rolinherit, rolsuper, "
+            f"rolbypassrls, rolreplication from pg_roles where rolname = '{throwaway}'"
+        )
+    finally:
+        admin_sql(f"drop role if exists {throwaway}")
+    assert flags == ["f|f|f|f|f|f|f"]
+
+
+def test_the_role_migration_refuses_a_pre_existing_role_with_replication(
+    admin_sql: AdminSql, queue_roles: QueueRoles
+) -> None:
+    throwaway = f"t019q_{uuid.uuid4().hex[:8]}"
+    admin_sql(f"create role {throwaway} nologin replication")
+    try:
+        with pytest.raises(AssertionError, match="must not be superuser"):
+            admin_sql(aimed_role_migration(throwaway, queue_roles.login))
+    finally:
+        admin_sql(f"drop role if exists {throwaway}")
+
+
+def test_the_role_migration_refuses_a_queue_role_with_another_member(
+    admin_sql: AdminSql, queue_roles: QueueRoles
+) -> None:
+    """A leftover SET-only member passes every ACL check yet can read every job (S3)."""
+    stranger = f"t019q_{uuid.uuid4().hex[:8]}"
+    admin_sql(f"create role {stranger} nologin")
+    try:
+        admin_sql(
+            f"grant {queue_roles.queue_role} to {stranger} with inherit false, set true"
+        )
+        with pytest.raises(AssertionError, match="has a member other than"):
+            admin_sql(aimed_role_migration(queue_roles.queue_role, queue_roles.login))
+    finally:
+        admin_sql(f"drop role if exists {stranger}")
+    # And with the stranger gone the migration runs again.
+    admin_sql(aimed_role_migration(queue_roles.queue_role, queue_roles.login))
 
 
 def test_the_migrations_are_recorded_once_in_the_real_database(

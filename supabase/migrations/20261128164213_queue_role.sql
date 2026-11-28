@@ -43,3 +43,23 @@ $$;
 grant aibos_queue to aibos_api with inherit false;
 grant aibos_queue to aibos_api with set true;
 grant aibos_queue to aibos_api with admin false;
+
+-- 3. Nobody else may become the queue role. Roles are cluster-wide and outlive a reset, so a
+--    leftover or added member (a SET-only grant is enough: it needs no table right of its
+--    own) could `SET ROLE aibos_queue` and read every business's jobs, while passing every
+--    ACL check. The members are exactly `aibos_api` and the migration role itself, which
+--    Postgres makes a member of a role it creates.
+do $$
+begin
+  if exists (
+    select from pg_auth_members m
+    where m.roleid = 'aibos_queue'::regrole
+      and m.member not in (
+        'aibos_api'::regrole,
+        (select r.oid from pg_roles r where r.rolname = current_user)
+      )
+  ) then
+    raise exception 'role aibos_queue has a member other than aibos_api';
+  end if;
+end
+$$;
