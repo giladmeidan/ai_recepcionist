@@ -1,0 +1,400 @@
+# T033 — Job business scope: handlers receive one session whose transaction starts with `apply_job_business`
+
+| | |
+|---|---|
+| Phase | 0 — Foundation (M0) |
+| Tags | `security` |
+| Depends on | T019 (queue schema, `aibos_queue`, `aibos_enqueue_v1`, `apply_job_business`; merged as #30) |
+| Branch | `task/T033-business-scope` |
+| Status | see `tasks/BOARD.md` |
+
+---
+
+## Brief — written by `planner`
+
+### Process rules for every agent on this task
+
+This task runs as a task session under an orchestrator (workflow.md "One orchestrator, several
+task sessions"). T008 and T039 run in parallel on the same shared local stack.
+
+- Never merge. Never bring `main` into this branch. Never edit `tasks/BOARD.md` or `HANDOFF.md`:
+  proposed rows and handoff lines go in this file's Outcome draft.
+- Edit only the paths in "Files likely touched". **Never edit `apps/api/src/aibos_api/core/db.py`,
+  `supabase/migrations`, `apps/web` or `scripts/stack.sh`** (T008 and T039 own them now). If the
+  design seems to need one, stop and raise it with the orchestrator.
+- Shared stack: never run `make down`, `supabase stop`, `db reset`, `migration repair` or a
+  restart. **Never grant anything to `aibos_api`** (or any real role) on the shared database.
+  Tests use the throwaway roles and schemas that `tests/integration/test_job_queue.py` already
+  makes (`t019l_<hex>` plays `aibos_api`, `t019q_<hex>` plays `aibos_queue`,
+  `aibos_jobs_test_<hex>` is the schema), with unique names, dropped at the end.
+- A new worktree needs `make setup`, then `make up`, before `make verify`. Use Node 24 (`nvm use`).
+- No paid service, no new account, no real secret. No real model call is involved.
+
+### Goal
+
+A job handler gets its database access from the business scope and nowhere else: the scope
+yields one `AsyncSession`, on a bypass-guarded engine, whose single transaction begins with
+`apply_job_business(session, business_id)`, commits when the handler returns and rolls back when
+it raises; a real worker cannot run without such a scope. This closes T011 Code #11 / S5 (the
+scope was decorative: it yielded nothing, so a handler could only open its own unscoped session),
+implements ADR-018 Decision 9, and is the base T034's runnable worker (Phase 0 exit: the worker
+runs a sample job) and every later job (crawl, extract, simulate; product plan line 230: "each job
+carries `business_id` and runs under that tenant context") build on.
+
+What it does not do, stated for the owner: it does not make Row-Level Security apply to jobs. The
+handler's session runs as `aibos_api` (ADR-018 Decision 5: "the role is not changed"), which has no
+privilege on any tenant table, so a handler that touched one today would get `permission denied`
+(fail closed, ADR-017 Decision 3). Giving jobs a tenant principal is ADR-017 Decision 8, deferred to
+the first job that reads tenant data (Q1 below).
+
+### How the code stands (checked against `main` at 2ebc1ed)
+
+- `core/jobs/port.py`: `BusinessScope = Callable[[UUID], AbstractAsyncContextManager[None]]`;
+  `JobContext(business_id, job_id, attempt, job_name)`, frozen, no session; `execute_job` builds
+  the context, then `async with scope(business_id): await binding.handler(context, payload)`;
+  `unscoped` (yields `None`, sets nothing, docstring says PLACEHOLDER) lives here.
+- `core/jobs/business.py`: `apply_job_business(session, business_id)`, `BUSINESS_SETTING =
+  "aibos.job_business_id"`, `XACT_SETTING = "aibos.job_xact"`. The names in the draft are right.
+- `core/jobs/fake.py`: `InMemoryJobQueue.run_pending(handlers, scope=unscoped)`.
+- `core/jobs/procrastinate_adapter.py`: `run_worker(handlers, scope=unscoped, *, wait)`;
+  `enqueue` checks the setting names `business_id` (`_check_business_name`) before calling
+  `<schema>.aibos_enqueue_v1` in a savepoint.
+- `apps/workers/src/aibos_workers/worker.py`: **`run(queue, *, scope=unscoped, wait=True)` exists**
+  (T011), so S6 applies to it in this task. `python -m aibos_workers` does not exist (T034).
+- `core/db.py`: `create_engine(settings)` (registers `refuse_bypass_role` on `connect`),
+  `create_session_factory(engine)`, `session_scope(factory)`, `SessionFactory`. No pool-size
+  parameter, and this task may not add one.
+- Tests that call the worker without a scope today: about 18 calls in
+  `tests/integration/test_job_queue.py`, 2 in `tests/integration/test_queue_role_guard.py`, 2 in
+  `apps/api/tests/test_jobs.py`. They all change (mechanically) when the default goes.
+
+### Design (and what was rejected)
+
+- **The scope.** `business_scope(engine: AsyncEngine) -> BusinessScope` in
+  `aibos_api.core.jobs.business`, next to `apply_job_business`. Per call it opens
+  `session_scope(create_session_factory(engine))`, runs `apply_job_business(session, business_id)`
+  as the first statement, yields the session, commits on normal exit, rolls back on an exception
+  (`session_scope` already does both). It refuses, at construction and before any connection, an
+  engine without the bypass guard (`sqlalchemy.event.contains(engine.sync_engine, "connect",
+  db.refuse_bypass_role)`; `event.contains` exists in SQLAlchemy 2.1.9, checked).
+  - Rejected: `aibos_workers.scope.business_scope(factory)` (the draft). A factory cannot be checked
+    for the guard, and it would put database imports into `aibos_workers`, which S6's static test
+    wants free of them. Keeping it in `core.jobs` also keeps it under import-linter's `core`
+    contract.
+  - Rejected: `business_scope(settings)` building its own engine. The scope would then own an
+    engine's lifecycle (dispose); T034's process owns that.
+- **The handler's session.** `JobContext` gains `session: AsyncSession`. `execute_job` builds the
+  context inside `async with scope(business_id) as session:`. Rejected: a third handler argument
+  (changes every handler signature for no gain; ADR-018 Decision 9 only says the handler receives
+  the session).
+- **`unscoped`** moves to `fake.py` and yields an unbound `AsyncSession()` (every statement raises
+  `sqlalchemy.exc.UnboundExecutionError`, checked), closed on exit. It stays the fake's default
+  only. Rejected: a runtime check in the adapter that refuses `unscoped`; with no default and an
+  unbound session, a worker given `unscoped` by hand fails closed on the first statement anyway.
+
+### In scope
+
+- `BusinessScope` yields `AsyncSession`; `JobContext.session`; `execute_job` passes it; the fake
+  and the adapter both pass it (S1).
+- `business_scope(engine)` in `core/jobs/business.py` (S2).
+- `unscoped` moved to `fake.py`, yielding an unbound session; no scope default on
+  `ProcrastinateJobQueue.run_worker` or `aibos_workers.worker.run` (S6).
+- A static test over `aibos_workers` handler modules (S6).
+- Updating every existing caller and test helper (`ScopeLog` in both test files) to the new shape.
+- Docstrings in `core/jobs` (`__init__`, `port`, `business`, `fake`, adapter) and the two README
+  lines that name T033 (`apps/api/README.md` line 304, `apps/workers/README.md` "What exists" and
+  "Not here yet").
+
+### Out of scope
+
+- Everything in T034: `python -m aibos_workers`, startup checks, signals, graceful shutdown, `make
+  worker`, the runbook, concurrency tests (two workers, a hung handler), building the scope's engine
+  in a process and disposing it.
+- A tenant principal for jobs (a NOLOGIN job role, `SET LOCAL ROLE`, RLS policies that read the job
+  business): ADR-017 Decision 8, the first job on tenant data (Q1).
+- The worker's own login (T043). Enqueue from a user transaction (ADR-018 Decision 8).
+- Any change to `core/db.py` (no pool-size parameter, no public `_ROLE_QUERY`/`_KEEPALIVE_ARGS`:
+  T025, T044), to migrations, to `scripts/stack.sh` or to `apps/web`.
+- Stopping a handler from calling `apply_job_business` itself (ADR-018 Decision 5 residual: code
+  that can run SQL in the transaction can set both settings); S6's static test makes it visible,
+  nothing more.
+- Handler-side `should_abort` / NOTIFY handling (ADR-018 Decision 10). Payload or retry policy
+  changes. ADR edits (ADR-018 Decision 9 already records this shape; see "Read first").
+
+### Acceptance criteria
+
+Commands: unit `uv run pytest apps/api/tests/test_jobs.py apps/workers/tests`; integration
+`uv run pytest tests/integration/test_job_queue.py tests/integration/test_queue_role_guard.py -rs`
+(stack up); types `make typecheck`; the gate `make verify`. "Mutation" means: make the named change
+locally, run the named test, see it fail, revert; the build log records each one with the failing
+output line.
+
+**S1 — The shape (unit and integration).**
+1. `BusinessScope` is `Callable[[UUID], AbstractAsyncContextManager[AsyncSession]]` and `JobContext`
+   has a `session: AsyncSession` field; `make typecheck` passes with no new `type: ignore` in
+   `core/jobs` or `apps/workers/src`.
+2. In the fake (`run_pending`) and the adapter (`run_worker`), the handler's `context.session` is
+   the very object the scope yielded (`is`), on every attempt, and each attempt enters and exits
+   the scope once. Same-named cases in `apps/api/tests/test_jobs.py` and
+   `tests/integration/test_job_queue.py` (the parity rule in the integration file's docstring).
+3. A stored row with an invalid envelope (bad `business_id` or payload) never enters the scope: the
+   existing `test_a_queued_job_without_a_valid_envelope_never_reaches_its_handler` (integration)
+   and a fake case also assert the scope recorded no entry. Mutation: move the envelope validation in
+   `execute_job` to inside the `async with scope(...)` block → red.
+
+**S2 — The real scope (unit, then integration).**
+4. `business_scope(engine)` on an engine made by `create_async_engine(...)` directly (no bypass
+   guard) raises `ValueError` at construction, before any connection; on `create_engine(settings)`
+   it is accepted. Unit, no database. Mutation: drop the guard check → red.
+5. Inside a handler run by the real worker with `business_scope(engine)`:
+   `current_setting('aibos.job_business_id')` is the job's business, and
+   `current_setting('aibos.job_xact') = pg_current_xact_id()::text` (the marker is this
+   transaction's). Mutation: in `business_scope`, run `apply_job_business` in its own
+   `session_scope` and yield a fresh session → red.
+6. Inside that handler, `current_user = session_user` = the throwaway login (`t019l_<hex>`, playing
+   `aibos_api`), not the queue role, and `select count(*) from "<schema>".procrastinate_jobs` raises
+   `permission denied` (42501): the handler's session is not the queue pool's connection.
+7. After the job, the next transaction on the same engine runs on the same backend
+   (`pg_backend_pid()` equal to the one recorded in the handler; the engine made one connection,
+   since `create_engine` has no pool-size knob and `core/db.py` is off limits) and reads both
+   settings as empty (`current_setting(..., true)` is `''` or `NULL`; the build log records which).
+   Mutation: `true` → `false` in `apply_job_business`'s statement → red.
+
+**S3 — Commit and rollback (integration).** The table: `create table "<queue schema>".t033_writes
+(id bigint generated always as identity primary key, business_id uuid not null, attempt int not
+null)` made through `admin_sql` in the test's own throwaway queue schema, with `grant select, insert`
+to **the throwaway login `queue_roles.login`, never `aibos_api`**. The schema is dropped with cascade
+by the module's `SchemaPool`, so the table goes with it. (The T019 draft said "granted to
+`aibos_api`": that would change a real role on the shared stack, so it is redesigned here.)
+8. A handler that inserts a row and returns: the row exists after the run, with the job's business.
+9. `TWICE_JOB` (`max_attempts=2`), a handler that inserts then raises on attempt 1 and inserts then
+   returns on attempt 2: exactly one row, `attempt = 2`, job `succeeded` with 2 attempts. Mutation:
+   make `business_scope` commit in a `finally` around the `yield` → red (two rows).
+10. A handler that inserts then raises `PermanentJobError`: no row, job `failed`, 1 attempt.
+
+**S4 — A scope that cannot open (integration).**
+11. The scope's engine goes through the `proxy` fixture (`settings_via(proxy.start())`), the queue
+    pool goes direct; the proxy is frozen before the run. With `TWICE_JOB`: the handler is never
+    called, the job ends `failed` with 2 attempts (retried per its policy, not failed on the first),
+    and the throwaway login's password and `postgresql://` appear nowhere in `caplog` text, the
+    records' `exc_text` or the error chain (reuse `assert_no_secret` from
+    `test_queue_role_guard.py`). Run time stays under about 15 s (two connect timeouts).
+
+**S5 — Follow-up jobs through the handler's session (integration).**
+12. A handler for business A enqueues a follow-up job for A through `context.session` and the
+    adapter, without calling `apply_job_business` itself: it gets a `JobId`, and after the run the
+    follow-up row exists with `args->>'business_id'` = A (read as the queue role).
+13. The same handler asking for a follow-up for business B gets `JobRejected`, its transaction stays
+    usable (a later statement in the handler succeeds), and no job for B exists after the run.
+    Mutation: remove `_check_business_name`'s other-business branch → red (the function would store
+    A silently; the test checks for "no new job at all" as well as "none for B").
+14. A handler that enqueues a follow-up for A and then raises (`PermanentJobError`): no follow-up
+    row exists after the run.
+
+**S6 — A real worker cannot run unscoped.**
+15. `ProcrastinateJobQueue.run_worker(handlers, scope, *, wait)` and
+    `aibos_workers.worker.run(queue, *, scope, wait=True)` have no default for `scope`: a unit test
+    asserts `inspect.signature(...).parameters["scope"].default is inspect.Parameter.empty` for both,
+    and calling either without it is a `TypeError` before any connection (`is_open` stays false).
+16. `unscoped` is defined in `core/jobs/fake.py` only. Inside it, `await session.execute(text("select
+    1"))` raises `UnboundExecutionError`. No module outside `core/jobs/fake.py` and the tests names
+    `unscoped` (AST or text check over `apps/api/src` and `apps/workers/src`). Mutation: give
+    `worker.run` `scope=unscoped` again → red.
+17. A static test (`apps/workers/tests/`) walks every module of `aibos_workers` except `worker.py`
+    and fails if one imports `aibos_api.core.db`, `aibos_api.core.jobs.business`,
+    `aibos_api.core.jobs.procrastinate_adapter`, `procrastinate`, `psycopg`, or the names
+    `session_scope`, `create_engine`, `create_session_factory`, `get_session`, `business_scope`,
+    `apply_job_business`, `create_async_engine`, `async_sessionmaker` (any import form, including
+    `import x as y` and `from x import *`). The walker takes a directory, and a case runs it on a
+    `tmp_path` holding planted modules (one per form) and expects each caught, plus a clean module
+    that passes. Today's `sample.py` passes.
+
+**General.**
+18. `uv run pytest apps/api/tests apps/workers/tests` and `REQUIRE_QUEUE_SCHEMA=1 uv run pytest
+    tests/integration -rs` pass with zero skips from the queue tests; `make verify` passes (its
+    `SKIP` lines for T009 and T104 are expected and are not passes).
+19. After the runs, the shared database holds nothing of this task's: `admin_sql` (or the `docker
+    exec ... psql -U postgres` line from the runbook) shows no `t019l_`/`t019q_` role and no
+    `aibos_jobs_test_` schema left, and `aibos_api`'s grants and memberships are unchanged
+    (`\du aibos_api` and `select * from information_schema.role_table_grants where grantee =
+    'aibos_api'` before and after, identical). The build log quotes both.
+20. The two README lines that say "T033" describe what now exists (the scope, no default) and
+    point T034 at building `business_scope(create_engine(settings))` in the process.
+
+### Files likely touched
+
+- `apps/api/src/aibos_api/core/jobs/__init__.py` (docstring)
+- `apps/api/src/aibos_api/core/jobs/port.py`
+- `apps/api/src/aibos_api/core/jobs/business.py`
+- `apps/api/src/aibos_api/core/jobs/fake.py`
+- `apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py` (signature and import only)
+- `apps/workers/src/aibos_workers/worker.py`
+- `apps/workers/src/aibos_workers/sample.py` (only if its docstring or handler needs it)
+- `apps/api/tests/test_jobs.py`
+- `apps/workers/tests/test_sample_job.py`, `apps/workers/tests/test_handler_imports.py` (new)
+- `tests/integration/test_job_queue.py`, `tests/integration/test_queue_role_guard.py`
+- `apps/api/README.md` (one line in "Job queue"), `apps/workers/README.md`
+
+Not touched: `core/db.py`, `supabase/migrations`, `apps/web`, `scripts/stack.sh`, `Makefile`,
+`docs/decisions`. Conflict risk: T008 or T039 may also edit `apps/api/README.md` (one line here;
+O1). T025 edits `core/jobs/procrastinate_adapter.py` and `apps/api/tests/test_jobs.py`: not in
+parallel with this task (O2).
+
+Size estimate: about 110 source lines, 280 test lines (about 60 of them the mechanical scope
+argument on existing calls), 15 doc lines: about 400, at the limit of one session. If it runs over,
+the natural cut is S5 (follow-ups) into its own task; say so in the build log rather than trimming
+tests.
+
+### Test plan
+
+- **Unit** (`apps/api/tests/test_jobs.py`, no Docker): S1 shape and identity of the yielded session
+  in the fake (AC 1–3); the guard check on `business_scope` (AC 4); signatures and `unscoped`'s
+  unbound session (AC 15–16). Update `ScopeLog` to yield a sentinel (an unbound `AsyncSession`) and
+  record it.
+- **Unit** (`apps/workers/tests`): the static import walker with planted modules (AC 17); the sample
+  job test passes a scope.
+- **Integration** (`tests/integration/test_job_queue.py`, real Postgres, throwaway login, schema
+  and queue role): AC 2, 3, 5–14. Add a `job_scope` fixture, `business_scope(engine)` on the
+  module's `engine` (which logs in as the throwaway login), and pass it to every existing
+  `run_worker`/`run` call that has none; keep `ScopeLog` where a test checks enter/exit.
+  `test_queue_role_guard.py`: pass a scope to its two calls (the guard refuses before the handler,
+  so the scope's kind does not matter there).
+- **Tenant isolation, contract, replay, e2e, evals:** none. No tenant table, no route, no model call.
+- **Mutations:** each one named in the criteria (AC 3, 4, 5, 7, 9, 13, 16), recorded in the build
+  log with the red line.
+
+### Review panel
+
+- `reviewer` — always: the brief met, the shape matches ADR-018 Decision 9, scope kept tight.
+- `security-reviewer` — tagged `security`: the handler's session must not be the cross-tenant queue
+  connection, the job business must not leak to the next transaction, and no unguarded or unscoped
+  path to the database may remain for a real worker.
+- `qa-reviewer` — tagged `security`: every criterion has a test that fails under its mutation, at the
+  right layer (rollback and settings against real Postgres, not the fake), and the shared-stack
+  cleanup is evidenced.
+
+### Risks and invariants at stake
+
+- **Tenant isolation (overview §6.2, ADR-003).** The danger is a handler session that is the queue
+  pool's connection (`aibos_queue` reads every business's jobs) or an unguarded engine (a BYPASSRLS
+  login would later read every business's tenant rows). AC 4 and 6 cover both.
+- **Context leakage on a pooled connection (ADR-017 Decision 5).** The job business must not reach
+  the next transaction. AC 7.
+- **The scope as a seam, not decoration (T011 S5).** A handler that opens its own session would run
+  outside the scope. AC 17 catches the imports; it cannot catch arbitrary SQL in a handler (the
+  ADR-018 Decision 5 residual).
+- **Mid-scope commit.** ADR-017 records that a commit inside a scope succeeds and the next statement
+  raises. A handler that commits would split its work across transactions and lose the marker for
+  the rest (a later enqueue would be refused, fail closed). Handlers must not commit or roll back:
+  the `JobContext.session` and `business_scope` docstrings say so. Not tested here.
+- **"Model proposes, code decides" and "external system confirmed"** are not touched: no model call,
+  no external action.
+- **Retry semantics.** A scope that cannot open is an ordinary error, so it is retried; AC 11 checks
+  that a transient database failure is not turned into a permanent one (or the reverse).
+- **Shared stack.** The integration tests already make throwaway roles and schemas; AC 3's table
+  must go to the throwaway login only. AC 19 evidences that nothing persists.
+
+### Read first
+
+- `tasks/T019-queue-worker.md`: "Proposed split" (draft S1–S7), the Build log's "THE SHARED-DATABASE
+  RULE", the review sections (S4, S6).
+- `docs/decisions/ADR-018-queue-role-and-enqueue-function.md` (Decisions 2, 3, 5, 9),
+  `ADR-017-rls-app-role-and-transaction-auth-context.md` (Decisions 3, 5, 8 and Consequences on
+  mid-scope commit), `ADR-016-job-queue-procrastinate-dedicated-schema.md` ("Business scope" bullet,
+  now implemented as ADR-018 Decision 9 says; Decision text is not edited).
+- `docs/runbooks/job-queue.md` §1 (the shared database, the window run with
+  `REQUIRE_QUEUE_SCHEMA=1`).
+- `docs/references/job-queue.md`; `apps/api/README.md` "Job queue"; `apps/workers/README.md`.
+- Code: everything in `apps/api/src/aibos_api/core/jobs/`, `apps/api/src/aibos_api/core/db.py`
+  (read only), `apps/workers/src/aibos_workers/`, `tests/integration/test_job_queue.py` (module
+  docstring: the maintenance seam and the parity rule), `tests/integration/conftest.py` (`admin_sql`,
+  `proxy`, `settings_via`).
+- `.claude/rules/api.md`, `docs/process/testing.md`.
+
+### Open questions
+
+Work can start on the recommended answers; none blocks the build.
+
+For the **owner**:
+- **Q1 (what "runs under its tenant context" means now).** Product plan line 425 says "Workers run
+  each job under its `business_id` tenant context". After T033 a job runs in a transaction that
+  carries its business (`aibos.job_business_id`), as `aibos_api`, with no RLS principal: it cannot
+  touch any tenant table at all (permission denied). The principal (a NOLOGIN job role and policies
+  that read the job's business, ADR-017 Decision 8) is designed by the first job on tenant data.
+  *Recommended:* accept; add a follow-up row (below) so it is not forgotten.
+
+For the **orchestrator**:
+- **O1.** `apps/api/README.md` gets a one-line edit; T008 or T039 may edit the same file. Expect a
+  trivial conflict at merge, or tell the builder to leave that line and fix it at merge.
+- **O2.** T025 touches `procrastinate_adapter.py` and `apps/api/tests/test_jobs.py`, and its row's
+  "`unscoped` tests check behaviour" clause is partly done by AC 16. Do not run T025 in parallel;
+  narrow its row after this merges.
+- **O3.** Proposed follow-up row (for the Outcome draft, not decided here): "Job tenant principal
+  (ADR-017 Decision 8, from T033 Q1): a NOLOGIN job role reached with `set_config('role', ..., true)`
+  inside `business_scope`, tenant policies `to <job role>` that read the job's business with its
+  marker, tenant-isolation cases for a job of business A against B's rows; before the first job
+  that reads tenant data" | `schema` `security` | T008, T033.
+- **O4.** T034's draft W7 and the T034 brief should build `business_scope(create_engine(settings))`
+  in the process (the scope lives in `aibos_api.core.jobs.business`, not `aibos_workers.scope` as
+  the T019 draft said), and extend AC 17's allow-list with `__main__`.
+
+### Owner approval
+
+Needed: yes (tagged `security`). No scope change beyond the board row; Q1 is a confirmation of
+what the row already implies. Nothing paid, no account, no secret. · Given on: —
+
+---
+
+## Build log — written by `builder`
+
+### What was built
+### Decisions and deviations from the brief
+### `make verify` output
+### Not done / open questions
+
+---
+
+## Review — written by the review panel (one round)
+
+One heading per panel agent (Code, Security, QA, UI/UX, Evals, …), each with its own table and
+verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` or `not fixed`).
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+### Security — `security-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+### QA — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier`
+
+Per acceptance criterion: the command or steps, and the actual output.
+
+Definition-of-done lines not met:
+
+---
+
+## Outcome — written by the orchestrator
+
+- Merged as:
+- Follow-up tasks created:
+- Docs, rules or skills changed because of what we learned:
