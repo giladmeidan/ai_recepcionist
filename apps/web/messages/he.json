@@ -13,7 +13,36 @@
   },
   "Home": {
     "title": "ברוכים הבאים",
-    "description": "המערכת בבנייה. בקרוב תוכלו להגדיר כאן את פקידת הקבלה הדיגיטלית של העסק."
+    "description": "המערכת בבנייה. בקרוב תוכלו להגדיר כאן את פקידת הקבלה הדיגיטלית של העסק.",
+    "signIn": "התחברות"
+  },
+  "SignIn": {
+    "pageTitle": "התחברות – AI Business OS",
+    "title": "התחברות לחשבון",
+    "email": "אימייל",
+    "password": "סיסמה",
+    "submit": "התחברות",
+    "submitting": "מתחברים…"
+  },
+  "AuthErrors": {
+    "invalidCredentials": "האימייל או הסיסמה לא נכונים.",
+    "emailRequired": "צריך להזין אימייל.",
+    "emailInvalid": "האימייל הזה לא תקין.",
+    "passwordRequired": "צריך להזין סיסמה.",
+    "rateLimited": "יותר מדי ניסיונות. נסו שוב בעוד כמה דקות.",
+    "unavailable": "ההתחברות לא זמינה כרגע. נסו שוב בעוד רגע.",
+    "generic": "לא הצלחנו להתחבר. נסו שוב."
+  },
+  "Account": {
+    "pageTitle": "החשבון שלי – AI Business OS",
+    "title": "החשבון שלי",
+    "email": "אימייל",
+    "noEmail": "אין אימייל בחשבון",
+    "userId": "מזהה משתמש",
+    "signOut": "התנתקות",
+    "signingOut": "מתנתקים…",
+    "loadError": "לא הצלחנו לטעון את פרטי החשבון.",
+    "retry": "נסו שוב"
   },
   "NotFound": {
     "pageTitle": "הדף לא נמצא – AI Business OS",

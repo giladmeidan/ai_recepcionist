@@ -1,6 +1,6 @@
 # Web i18n + Hebrew RTL: Next.js App Router, next-intl, Tailwind, shadcn/ui, Playwright, Supabase SSR
 
-Last verified: 2026-11-28 (T004 fix pass: routing, 404 and dev-server findings below were run on Next 16.4.6 and next-intl 4.16.2)
+Last verified: 2026-11-28 (T004 fix pass: routing, 404 and dev-server findings below were run on Next 16.4.6 and next-intl 4.16.2; the Supabase SSR lines marked T028 were checked in that task against `@supabase/ssr` 0.12.7 and `@supabase/auth-js` 2.119.2)
 
 ## Use this when
 Building or reviewing the Hebrew-first (`he`, RTL) Next.js web UI, its locale routing, fonts, component library, E2E tests, and Supabase session handling.
@@ -38,11 +38,19 @@ Building or reviewing the Hebrew-first (`he`, RTL) Next.js web UI, its locale ro
 - Supabase guidance: `getClaims()` to verify identity and protect pages/data (verifies JWT signature, refreshes near expiry); `getUser()` for a fresh user record (network call); `getSession()` only for the raw token, never trusted in server code or proxy. [Supabase SSR Next.js](https://supabase.com/docs/guides/auth/server-side/nextjs)
 - Supabase session refresh happens in `proxy.ts` (Next 16) calling `getClaims()`; on Next 15 and earlier a `proxy.ts` is never called, use `middleware.ts`. Return the `supabaseResponse` that `setAll` last built; if returning a different response, copy cookies and `cache-control`/`expires`/`pragma` onto it first. [Supabase creating a client](https://supabase.com/docs/guides/auth/server-side/creating-a-client?framework=nextjs)
 
+- **T028, checked against the installed packages and a real local stack (2026-11-28).**
+  - `@supabase/ssr` 0.12.7: `createServerClient` takes `getAll` and `setAll(cookies, headers)`; the `get`/`set`/`remove` form is deprecated. `headers` carries `Cache-Control`, `Expires` and `Pragma` and only arrives with the first cookie write of a client, so make one client per request. Cookie defaults are `httpOnly: false`, `sameSite: "lax"`, `path: "/"`, `maxAge` 400 days; `cookieOptions` is merged over them. The cookie is `sb-<first label of the host>-auth-token` (`sb-127-auth-token` for `127.0.0.1`), the value is `base64-` plus the base64url of the session JSON, chunked as `.0`, `.1` past about 3180 characters.
+  - `getClaims()` returns `{ data: null, error: null }` when there is no session, and `{ error }` for a token it rejects. For a token with a `kid` that matches a real key but an `alg` other than RS256 or ES256 (for example `none`), `getAlgorithm` throws a plain `Error` and `getClaims()` rethrows it, so a caller must treat a throw as "not signed in". A token with no `kid`, an HS algorithm, or an unknown `kid` is checked by `getUser()` (a network call to Auth). Seen on the stack: a re-signed ES256 token gives `bad_jwt` (403), `alg` `none` gives a plain `Error`, an HS256 token gives `invalid_jwt` (400), an expired token with a made-up refresh token gives `validation_failed` (400); none gives a 500 when the caller fails closed.
+  - `signOut({ scope: "local" })` removes this browser's session before calling Auth, so it works with Auth down; the default `global` returns an error and keeps the user signed in when offline.
+  - The proxy order "refresh, then next-intl" works: next-intl copies the request headers into its rewrite and `next` responses, and `request.cookies.set` rewrites the `cookie` header, so the page rendered in the same request sees the refreshed cookie (`x-middleware-request-cookie`). A next-intl redirect carries no request headers, so only the cookies and the cache headers need copying onto it.
+  - A redirect thrown by a page that sits under a `loading.tsx` arrives after the loading shell, as a 200 with `<meta http-equiv="refresh">`. A redirect thrown by a layout above it is a real 307. This task puts the session check in the layout of `/account` (and in the page).
+  - A Next server action refuses a request whose `Origin` host differs from `x-forwarded-host` or `host`: "Invalid Server Actions request", status 500, the action does not run. A form with a server action also works without JavaScript (a multipart POST with `$ACTION_*` fields).
+
 ## Recommended approach for this project
 - Pin Next 16.x + React 19.x, Node 20.9+; use `proxy.ts` (not `middleware.ts`) and run the codemod only if migrating.
 - next-intl: `locales: ['he', 'en']`, `defaultLocale: 'he'`, `localePrefix: 'as-needed'` (clean Hebrew URLs) or `'always'` if SEO/hreflang symmetry is preferred; decide once, since it changes every link.
 - In `app/[locale]/layout.tsx`: validate with `hasLocale`, set `<html lang={locale} dir={locale === 'he' ? 'rtl' : 'ltr'}>`, wrap in `NextIntlClientProvider`.
-- Chain a single `proxy.ts`: next-intl first, then Supabase `getClaims()` refresh, copying Supabase cookies onto the next-intl response (and vice versa for redirects). Match auth paths after stripping the locale prefix.
+- Chain a single `proxy.ts`. T028 refreshes first (after the early returns), then runs next-intl, then copies the Supabase cookies and cache headers onto whatever next-intl returned (a rewrite, a `next` or a redirect); refreshing first lets the page in the same request see the new cookie. The proxy never redirects on the session: pages and actions check it themselves. Supabase's stock order (next-intl first) also works but the page then sees the old cookie.
 - Tailwind: use only logical utilities (`ms/me/ps/pe/text-start/inset-s/inset-e`); avoid `ml/mr/left/right`; use `rtl:` only for icons/transforms that cannot be logical.
 - shadcn: initialize with `rtl: true` (`init --rtl`), and manually fix Calendar, Pagination, Sidebar; pass `dir` to portal-based components.
 - Font: Heebo or Assistant (variable, hebrew + latin subsets) via `next/font/google` with `subsets: ['hebrew','latin']` and `variable`, mapped in `@theme inline`.
@@ -75,7 +83,7 @@ Building or reviewing the Hebrew-first (`he`, RTL) Next.js web UI, its locale ro
 - Whether `fonts.google.com/specimen/*` pages list Hebrew (page text came back empty); Hebrew subset was confirmed only via Next's font-data.json.
 - Tailwind `start-*`/`end-*` removal timeline beyond release-note mentions; I did not open the Tailwind upgrade guide.
 - A Playwright-specific RTL testing guide does not exist in what I fetched; the RTL test pattern above is composed from verified API pieces, not from an official RTL guide.
-- Exact current `createServerClient` proxy code sample (the page fetch returned a summary, not the full snippet).
+- Exact current `createServerClient` proxy code sample (the page fetch returned a summary, not the full snippet). T028 did not copy it: it follows the facts above, and its proxy tests show the cookies and cache headers survive next-intl's three kinds of response.
 - shadcn behavior on this project's chosen style (`new-york` vs `base-nova`/`radix-nova`).
 - Licenses, pricing of Supabase, and whether Next 16.4.6 and next-intl 4.16.2 are mutually tested.
 

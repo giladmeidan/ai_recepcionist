@@ -1,0 +1,2 @@
+$ PYTHONPATH=<scratch plugins> uv run --locked pytest -p t022_log_hostile tests/test_correlation_and_logs.py -k hostile -q   (re-run after fix pass)
+12 failed, 2 passed, 38 deselected, 1 warning in 0.25s

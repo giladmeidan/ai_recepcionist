@@ -53,13 +53,16 @@ type Health = paths["/health"]["get"]["responses"]["200"]["content"]["applicatio
 type HealthError = operations["health"]["responses"]["default"]["content"]["application/json"];
 ```
 
-`apps/web` does not depend on this package yet; the first screen that calls the API adds the
-dependency and a client.
+`apps/web` depends on this package (`"@aibos/api-contracts": "workspace:*"`) and imports the types
+with `import type` only, so nothing from it reaches the browser bundle: see `apps/web/src/api/me.ts`
+(T028), which types `GET /v1/me` with `paths["/v1/me"]["get"]`. There is no generated client; a
+`fetch` call with these types is enough until there are more routes.
 
 ## What the spec contains today
 
-Only what `app.openapi()` returns: `GET /health` and its `HealthResponse`. The docs routes and
-`/openapi.json` itself are switched off in the API, so they are not in it.
+Only what `app.openapi()` returns: `GET /health` and its `HealthResponse`, and `GET /v1/me` and its
+`MeResponse` (T007). The docs routes and `/openapi.json` itself are switched off in the API, so they
+are not in it.
 
 - **Every operation has a `default` response whose body is `ErrorEnvelope`**, the one error body
   the API returns (`error.code` says which error). It comes from `core/openapi.py`, passed to

@@ -50,7 +50,7 @@ Needs `uv`, Node 24 (see `.nvmrc`; `nvm use`), `pnpm` 12 and `gitleaks`. `make d
 | Command | State |
 |---|---|
 | `make setup` | Works. Installs Python and JS dependencies (including the pinned Supabase CLI) and the git pre-commit hook. Safe to repeat. |
-| `make up` | Works. Starts the local Supabase stack (Postgres, Auth, Storage, Studio, a mail catcher), fills the four Supabase lines of `.env`, and prints one health line per service ending in `STACK: up`. Safe to repeat. The first run downloads a few GB of Docker images. |
+| `make up` | Works. Starts the local Supabase stack (Postgres, Auth, Storage, a mail catcher; no Studio, no Data API), makes this machine's own secrets in `~/.config/aibos` on the first run, fills the four Supabase lines of `.env`, and prints one health line per service ending in `STACK: up`. Safe to repeat. The first run downloads a few GB of Docker images. |
 | `make status` | Works. The health report of `make up`, without starting anything. |
 | `make down` | Works. Stops the stack. Your local data is kept; `make up` brings it back. |
 | `make verify` | Works. Doctor, lint, type checks, the import-boundary check, unit tests, secret scan, the integration tests, the contract check and the production build of the web app. Tenant isolation and LLM replay stages print `SKIP` until T009 and T104 deliver them. It needs the stack: run `make up` first, or it fails at integration. |
@@ -61,7 +61,8 @@ Needs `uv`, Node 24 (see `.nvmrc`; `nvm use`), `pnpm` 12 and `gitleaks`. `make d
 | `make e2e` · `make eval` · `make demo` | Not implemented. They print which task delivers them and exit 2. |
 
 Local stack URLs once `make up` has run: API gateway `http://127.0.0.1:54321`, Postgres
-`127.0.0.1:54322`, Studio `http://127.0.0.1:54323`, mail catcher `http://127.0.0.1:54324`. These are
+`127.0.0.1:54322`, mail catcher `http://127.0.0.1:54324`. Studio and the Data API are off (how to turn Studio on:
+[`docs/runbooks/local-stack.md`](docs/runbooks/local-stack.md)). These are
 the addresses to use, but the ports themselves are open to your whole network by default; see
 [Local network exposure](#local-network-exposure).
 Use `make up` and `make down` (or `pnpm exec supabase`, the version pinned in this repo), not a
@@ -70,14 +71,27 @@ globally installed `supabase`.
 Run `make` to list every target. Configuration lives in one git-ignored `.env` at the repo root;
 `make up` creates it from `.env.example` when it is missing.
 
-### Web app (T004)
+### Web app (T004, T028)
 
 `apps/web` is a Next.js app: Hebrew (right-to-left) at `/`, English at `/en`, a header with a
-language switch, and not-found, error and loading states. Start it from the repo root with Node 24:
+language switch, and not-found, error and loading states. Since T028 it also has sign-in
+(`/sign-in`, `/en/sign-in`), sign-out and an account page that shows who the API says you are.
+Start it from the repo root with Node 24:
 
 ```sh
 pnpm --filter @aibos/web dev      # http://127.0.0.1:3000 and http://127.0.0.1:3000/en
 ```
+
+To try sign-in, run the stack (`make up`), the API on the port the web app expects, and the web app
+(there is no sign-up page until T031; the account is made with one request to local Auth, see
+[apps/web/README.md](apps/web/README.md)):
+
+```sh
+uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app --host 127.0.0.1 --port 8010
+pnpm --filter @aibos/web dev      # then open http://127.0.0.1:3000/sign-in
+```
+
+The web app finds the API at `API_BASE_URL` (default `http://127.0.0.1:8010`).
 
 It listens on `127.0.0.1` only. `pnpm --filter @aibos/web build` makes the production build;
 `make verify` lints, type-checks and unit-tests the web app, and its last stage builds it (`make build`). Next.js telemetry is off by owner decision: every `next` script sets `NEXT_TELEMETRY_DISABLED=1`. More in
@@ -105,13 +119,25 @@ the module layout are described in [`apps/api/README.md`](apps/api/README.md).
 
 The Supabase CLI (3.4.0) publishes every local port (54321 to 54324) with no host address, so
 Docker's default decides who can reach them. With Docker Desktop's default ("Open"), that is **every
-network interface**: anyone on the same Wi-Fi or office network can reach Postgres (user `postgres`,
-password `postgres`), Studio and the database admin API (no login), and the mail catcher, and the
-local JWT secret is a public default. The CLI has no setting to change this, and the
-`"ip": "127.0.0.1"` Docker Engine setting does **not** help (it only applies to Docker's default bridge
-network, and the stack runs on its own network).
-`make up` and `make status` print a `WARN exposed` line while any port is published on an address
-other than `127.0.0.1` or `[::1]` (the exit code does not change).
+network interface**: anyone on the same Wi-Fi or office network can reach Postgres, Auth, Storage and
+the mail catcher. The CLI has no setting to change this, and the `"ip": "127.0.0.1"` Docker Engine
+setting does **not** help (it only applies to Docker's default bridge network, and the stack runs on
+its own network). `make up` and `make status` print a `WARN exposed` line while any port is published
+on an address other than `127.0.0.1` or `[::1]` (the exit code does not change).
+
+What T020 changed and what it did not:
+
+- **Closed:** the HTTP paths. The JWT secret, the publishable and secret keys, the signing key and
+  the `aibos_api` password are per machine (made by `make up`, kept in `~/.config/aibos`), not the CLI's
+  public defaults, so nobody can forge a token or a `service_role` key. Studio, the Data API and the S3
+  endpoint of Storage are off.
+- **Not closed: local-process access, and any LAN host when Docker binds all interfaces.** `postgres`
+  is **not** per machine: CLI 3.4.0 cannot change it. `postgres`, `supabase_admin` (a superuser) and
+  the service roles (`supabase_auth_admin`, `supabase_storage_admin`, `authenticator`) all accept the
+  password `postgres` on the Postgres port, from the host. A process on this computer can therefore become
+  superuser and read the per-machine JWT secret (for example from the database container's environment)
+  and the other secrets. T020 does not stop that. Keep Docker's port binding on localhost (below) and
+  treat anything that runs as you on this computer as trusted.
 
 The fix, verified on Docker Desktop 4.91.0 on 2026-11-28 ([Docker docs, networking](https://docs.docker.com/desktop/features/networking/)):
 

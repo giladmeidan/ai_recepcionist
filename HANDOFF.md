@@ -22,9 +22,11 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
-Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018.
+Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T020, T021, T022, T028, T030.
 
-In flight: nothing. T007 (identity API) merged on 2026-11-28 as pull request #23.
+In flight: T019 (draft PR #30), waiting for its migration window on the restarted stack, then merge.
+**Every checkout must contain T020 (merged as #29) before its next `make up`, `make down` or `make verify`**,
+then run `make up` and restart any API, worker or web server. T021 merged as pull request #25, T022 as #26, T030 as #27, T028 as #28, T020 as #29.
 
 Last updated: 2026-11-28.
 
@@ -102,6 +104,40 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   requires the `verify` check from GitHub Actions on an up-to-date branch, and applies to admins.
   The rule is in workflow.md "Git rules". T005 AC 14, the dispatch run on `main` at 52313e4, is
   green: https://github.com/giladmeidan/ai_recepcionist/actions/runs/46140545484.
+- [x] T021 shallow-clone secret-scan guard, pull request #25. `make secrets` now fails closed on a
+  shallow clone (fix: `git fetch --unshallow`, or keep `fetch-depth: 0` in CI). It also fails when
+  it cannot confirm a full history (not a repository, git failed, or git older than 2.15), so the
+  gitleaks scan can no longer pass on one commit. A scripted check of the guard is T032.
+- [x] T022 flaky correlation-ID test, pull request #26. The hostile-header test no longer searches
+  for a needle that a random 32-hex ID could contain. Hex-only pieces must not equal a whole log
+  string. A forced-`abc` test guards the old flake. Pattern for log-leak tests: assert up front that
+  every substring needle has a non-hex character.
+- [x] T030 identity API resilience, pull request #27. A database outage on a user route answers
+  503 `database_unavailable` (`core.db.is_database_unavailable`; 42501 stays 500). While Auth is down,
+  a known signing key is served stale for up to 1 hour, never an unknown `kid`, so a revocation can
+  take up to 60 minutes to reach the API during that outage. That is re-decided before hosted Auth
+  (T037). A `statement_timeout` on a user route is also a 503 (note for T008).
+- [x] T028 identity web, pull request #28. Sign-in and sign-out with email and password (Supabase
+  Auth through `@supabase/ssr`, server only, `HttpOnly` cookie) in `he` and `en`, and an account page
+  from `GET /v1/me`. The proxy refreshes the session after its early returns. Pages decide on the
+  server with `getClaims()` plus ES256-with-`kid`. Auth calls have a 3 s timeout and a 4 s deadline.
+  `next` accepts only plain local paths: an open redirect through `/.//evil.example` in Hebrew was the
+  review's blocker. Sign-up is T031. Make test users with SQL as `psql -U postgres` in the db
+  container, with a unique prefix, and delete them afterwards.
+- [x] T020 stack access surface, pull request #29. The shared stack runs the T020 config since
+  2026-11-28. The restart was `make down`, then `make up` from the T020 worktree, with no wipe.
+  - Per-machine JWT secret, signing key, API keys and `aibos_api` password live in
+    `~/.config/aibos/stack-ai_recepcionist.env` and `-signing-keys.json`. Only `make up` makes them,
+    never overwriting.
+  - PostgREST, Studio, pg_meta and Storage's S3 protocol are off. The minimum password length is 8.
+  - Never start the stack with a bare `supabase start`. Use `make up`, because `env()` needs the
+    per-machine values.
+  - A pre-T020 checkout's `make up` with a container stopped puts the old config back (the demo
+    key trusted, PostgREST on).
+  - Residual (owner accepted): `postgres`, `supabase_admin` and the service roles still accept
+    `postgres` from the host. T020 closes the HTTP paths, not local processes. Docker's ports are
+    localhost-only (T040).
+  - S10 is still open (T039, high priority).
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
@@ -221,15 +257,18 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
 
 ## Known Issues
 
+- GitHub auto-merge is turned off for this repository ("Auto merge is not allowed"), so "merge
+  when green" needs a second look at CI after it finishes. Turning it on is the owner's call
+  (Settings → General → Pull Requests → Allow auto-merge).
 - `supabase status` fails inside a `.claude/worktrees/` checkout: the CLI derives the project id
   from the folder name. Use `make status`, or run it from the main checkout.
 - The API reads `SUPABASE_URL` and matches the token issuer exactly, so it must be the value
   `make up` writes (`http://127.0.0.1:54321`), not `localhost`.
 - **GitGuardian** (a third-party check, not required by branch protection) fails on every pull
-  request whose diff carries T006's two local test values: `scripts/stack.sh`'s fixed
-  `aibos_api` password, and the `postgres:postgres` URL in `test_auth_context.py`. The owner
-  will mark them as test credentials in the GitGuardian dashboard (2026-11-28). Until then,
-  ignore those two hits and read any other hit.
+  request whose diff touches T006's local test value, the `postgres:postgres` URL in
+  `test_auth_context.py`. The `scripts/stack.sh` password hit is gone since T020, because that
+  password is now per machine. The owner will mark the remaining hit as a test credential in the
+  GitGuardian dashboard (2026-11-28). Until then, ignore that hit and read any other.
 - Adding a module, or changing the overview §3 may-import table, means changing the contracts in
   the root `pyproject.toml` in the same pull request; the parity test fails otherwise.
   `importlib` dynamic imports are not seen.

@@ -13,7 +13,7 @@ describe("proxy rewrite host with skipProxyUrlNormalize", () => {
 
   it("rewrites a malformed path on the host of the request, not localhost", async () => {
     const { default: proxy } = await import("./proxy");
-    const response = proxy(new NextRequest("http://127.0.0.1:3000/%ZZ"));
+    const response = await proxy(new NextRequest("http://127.0.0.1:3000/%ZZ"));
     const target = new URL(response.headers.get("x-middleware-rewrite") ?? "");
     expect(target.host).toBe("127.0.0.1:3000");
     expect(target.pathname).toBe("/he/%25ZZ");
