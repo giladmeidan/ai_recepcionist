@@ -134,7 +134,18 @@ verified token. A unit test walks every route and fails if one other than `GET /
   not an object, no usable ES256 key, over 64 KiB) is a 503 and stops all fetching for 5 seconds. A
   fetch runs in a thread, with a 2 second timeout per socket operation and a 3 second total, follows
   no redirect, and the whole check ends within 4 seconds. Nothing is fetched at startup. After the 5
-  minutes, with Auth down, even a known `kid` gets 503 until Auth is back.
+  minutes, with Auth down (a failed or timed-out fetch, a garbled or oversized body), a known `kid`
+  is still served from the copy (one warning per serve in the log) until the copy is 1 hour old, one
+  token lifetime, counted by the larger of the monotonic and the wall clock so a sleeping host cannot
+  stretch it; after that it gets 503 until Auth is back. An unknown `kid` is never served from an old
+  copy. A fetch that works replaces the copy whole, so a key Auth no longer publishes stops working
+  on the next lookup (a lookup that arrives while that fetch is still running may still get the old
+  copy). If Auth answers with a key set that holds no usable ES256 key, that is Auth's answer, not an
+  outage: the old copy is dropped, and every lookup is a 503 until Auth publishes a key. The cost: a
+  signing key that is revoked while the API cannot reach Auth keeps working for up to an hour, and
+  whoever holds a stolen key has a reason to cause that outage; the cap must be re-checked when the
+  hosted JWKS arrives. To stop trusting the copy now, restart the API: with no copy, every key lookup
+  is a 503 until Auth is reachable again.
 - Checked: signature, `exp`, `iat` and `nbf` (10 seconds of leeway for clock skew between the
   Docker VM and the host), `aud` is exactly `authenticated`, `iss` is exactly
   `<SUPABASE_URL>/auth/v1`, `exp`, `iat`, `sub`, `aud`, `iss` are present, `role` is
@@ -174,7 +185,7 @@ Every error response has one shape:
 | `method_not_allowed` | 405 | Wrong HTTP method |
 | `http_error` | the original | Any other HTTP exception, or an `AppError` using this code |
 | `internal_error` | 500 | An unhandled exception |
-| `database_unavailable` | 503 | `/health` could not reach the database or the login was refused (fixed message, no driver text) |
+| `database_unavailable` | 503 | `/health`, or a route that serves a signed-in user, could not use the database: it was unreachable, the connection broke, the pool was full, the server cancelled the work, or the login was refused (fixed message, no driver text) |
 | `unauthenticated` | 401 | No valid access token (one fixed message, header `WWW-Authenticate: Bearer`) |
 | `auth_unavailable` | 503 | The keys that check access tokens could not be fetched |
 
@@ -230,7 +241,8 @@ endpoint (no live/ready split).
 `GET /v1/me` returns `{"id": "<uuid>", "email": "<string or null>"}` for the bearer token's user. Both
 values are read from the database inside `user_session_scope` (`auth.uid()`,
 `auth.jwt() ->> 'email'`), which shows that the database sees the caller. It answers `401`
-`unauthenticated` or `503` `auth_unavailable` (see Access tokens). There are no other routes; Swagger, ReDoc and `/openapi.json` are
+`unauthenticated`, or `503` `auth_unavailable` (see Access tokens), or `503` `database_unavailable` when the
+database cannot be used (a `permission denied` or any other bug stays `500` `internal_error`). There are no other routes; Swagger, ReDoc and `/openapi.json` are
 switched off; the schema is exported offline by `make contracts` into `packages/api-contracts`.
 
 ## Modules

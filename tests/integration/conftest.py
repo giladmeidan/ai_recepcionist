@@ -256,6 +256,32 @@ def publishable_key() -> str:
     return stack_value("SUPABASE_PUBLISHABLE_KEY")
 
 
+def token_skew_seconds(token: str, now: float) -> float:
+    """How far the token's `iat` is ahead of `now` (negative: behind). The claim is read
+    without checking the signature: this is about clocks, not trust."""
+    issued = jwt.decode(token, options={"verify_signature": False})["iat"]
+    return float(issued) - now
+
+
+def token_clock_skew(token: str, now: float) -> str | None:
+    """The message to fail with when the token's `iat` differs from `now` by more than
+    the API's leeway, or None. The API allows a few seconds of difference."""
+    skew = token_skew_seconds(token, now)
+    if abs(skew) <= LEEWAY_SECONDS:
+        return None
+    return (
+        f"clock skew: the token was issued {skew:+.0f} s from this machine's clock, "
+        f"more than the API's {LEEWAY_SECONDS} s leeway. The Docker VM clock is off: "
+        "restart Docker Desktop (make down, make up)."
+    )
+
+
+@pytest.fixture(scope="session")
+def clock_skew() -> Callable[[str, float], str | None]:
+    """`token_clock_skew` for test files, which cannot import this module."""
+    return token_clock_skew
+
+
 def sign_up(settings: Settings, email: str) -> AuthUser:
     """One sign-up through local Auth (confirmations are off locally). Local Auth allows
     30 sign-ups and sign-ins per 5 minutes per IP, so callers make as few as they
@@ -269,15 +295,12 @@ def sign_up(settings: Settings, email: str) -> AuthUser:
     assert response.status_code == 200, f"sign-up gave HTTP {response.status_code}"
     body = response.json()
     token = str(body["access_token"])
-    # The API allows a few seconds of clock difference. A Docker Desktop VM clock that
-    # drifted (after the laptop slept) would make every real token fail with a bare 401.
-    issued = jwt.decode(token, options={"verify_signature": False})["iat"]
-    skew = float(issued) - time.time()
-    assert abs(skew) <= LEEWAY_SECONDS, (
-        f"clock skew: the token was issued {skew:+.0f} s from this machine's clock, "
-        f"more than the API's {LEEWAY_SECONDS} s leeway. The Docker VM clock is off: "
-        "restart Docker Desktop (make down, make up)."
-    )
+    # A Docker Desktop VM clock that drifted (after the laptop slept) would make every
+    # real token fail with a bare 401.
+    now = time.time()
+    print(f"token clock skew: {token_skew_seconds(token, now):+.1f} s")
+    message = token_clock_skew(token, now)
+    assert message is None, message
     return AuthUser(id=uuid.UUID(body["user"]["id"]), email=email, token=token)
 
 

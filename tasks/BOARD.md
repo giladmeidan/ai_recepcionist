@@ -6,7 +6,7 @@ Route and exit criteria: [dev plan](../docs/plan/mvp_dev_plan.md) · Rules: [wor
 States: `todo` → `planned` → `building` → `review` → `verifying` → `done` · `blocked` (say why)
 Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
-**Current phase: 0 — Foundation** · **In progress:** T019, T020, T028 and T030 (building; briefs approved by the owner where needed). Reserved for rows added when their parent merges: T031 (sign-up, from T028), T033 and T034 (from T019)
+**Current phase: 0 — Foundation** · **In progress:** T019, T020 and T028 (building; briefs approved by the owner where needed). Reserved for rows added when their parent merges: T031 (sign-up, from T028), T033 and T034 (from T019)
 
 ## Waiting on the owner
 
@@ -49,9 +49,11 @@ Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 | T027 | Enforce the overview §3 "(read)" and "(status)" qualifiers and `router.py` imported only by `app.py`: forbidden contracts with `as_packages = false` on the named files and a `protected` contract (T016 Outcome; needs brain, sources and snapshots to have real files, Phase 1) | — | T016 | root `pyproject.toml`, `apps/api/tests/test_import_boundaries.py` | todo |
 | T028 | Identity web: sign-up, sign-in and sign-out with email and password through Supabase Auth (`@supabase/ssr`), session refresh in the proxy, account page from `GET /v1/me`; from T015: the session refresh goes after the proxy's early returns, is safe to run twice, and is not the auth gate (pages and route handlers check the session on the server); from T018: any path-based decision in the proxy uses next-intl's decoded and sanitized form (or the rewrite target), never the raw `request.nextUrl.pathname` (`/%65n/orders` is served as `/en/orders`); draft criteria W1–W12 in `tasks/T007-identity.md` "Proposed split" | `security` `ui` | T007, T004 | `apps/web` | todo |
 | T029 | Password recovery (WS-1): forgot-password form, emailed link (local Mailpit), callback route handler, set-new-password page; the same answer whether or not the email exists; fix `auth.additional_redirect_urls` (`https://127.0.0.1:3000`); needs an orchestrator-scheduled stack restart | `security` `ui` | T028 | `apps/web`, `supabase/config.jsonc` | todo |
-| T030 | Identity API resilience (T007 Build log): a database outage on a user route answers 503 `database_unavailable`, not 500 `internal_error`; decide whether known keys may be served past `KEY_LIFETIME_SECONDS` while Auth is down (today a key copy older than 5 minutes gives 503 for everyone until Auth is back); a test for the Q8 clock-skew message | `security` | T007 | `apps/api/src/aibos_api/modules/identity`, `core`, `apps/api/tests` | todo |
+| T030 | Identity API resilience (T007 Build log): a database outage on a user route answers 503 `database_unavailable`, not 500 `internal_error`; decide whether known keys may be served past `KEY_LIFETIME_SECONDS` while Auth is down (today a key copy older than 5 minutes gives 503 for everyone until Auth is back); a test for the Q8 clock-skew message | `security` | T007 | `apps/api/src/aibos_api/modules/identity`, `core`, `apps/api/tests` | done |
 | T032 | Scripted regression check for the `secrets` shallow guard (T021 QA 2, QA 3): make a `--depth 1` clone and a non-repository directory, assert `make secrets` exits non-zero and gitleaks did not run; wire it into `make verify` or `make test`, replacing T021's one-time command evidence | — | T021 | a new script under `scripts/` or `tests/`, one `make verify` stage line | todo |
 | T035 | Evidence files are unedited command output: `docs/process/testing.md` and `definition_of_done.md` say evidence is trimmed by whole lines or `grep`, never rewritten (T022: test IDs in an evidence file were shortened by hand; the verifier caught it) | — | — | `docs/process` | todo |
+| T036 | User-transaction deadline (T030 open question 2): a wall-clock bound on a user transaction, so a connection that goes silent mid-statement answers 503 `database_unavailable` within about 5 s, like `/health`'s 4 s check (today only TCP keepalive, about a minute, notices it; T008's `statement_timeout` is server-side and does not help on a silent network) | `security` | T030 | `apps/api/src/aibos_api/modules/identity`, `core/db.py`, `apps/api/tests` | todo |
+| T037 | Re-decide the stale-key cap before hosted Auth (T030 Security S3): `KEY_MAX_STALE_SECONDS = 3600` was accepted only because Auth is on loopback before Phase 5; whoever holds a stolen key has a reason to cause the outage. Decide the hosted value, or turn stale-serving off, before the hosted JWKS goes live (M4 / Phase 5) | `security` | T030 | `apps/api/src/aibos_api/modules/identity/_jwt.py`, `apps/api/README.md` | todo |
 
 Parallel groups: {T003, T004} · {T010, T011, T012} — only one of T008 and T010 writes a migration at a time.
 
@@ -102,3 +104,4 @@ Phases 2–5 are sketched in the dev plan and get their rows here when each phas
 | T007 | Identity API | 2026-11-28, pull request #23 |
 | T021 | Secret scan fails on a shallow clone | 2026-11-28, pull request #25 |
 | T022 | Flaky correlation-ID test | 2026-11-28, pull request #26 |
+| T030 | Identity API resilience | 2026-11-28, pull request #27 |
