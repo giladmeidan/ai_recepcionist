@@ -496,9 +496,49 @@ Verdict: ready. No blockers, no majors; 4 minors (Q1 to Q4) that tighten the tes
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Verified at commit 10b75f4 (code a5fa226), Node 24, shared local stack up (`make up` ended `STACK: up`).
+All commands run from the worktree with `uv run` / `/usr/bin/make`.
 
-Definition-of-done lines not met:
+`make verify` (full log read, not just the tail):
+
+```
+All checks passed!
+======================= 652 passed, 1 warning in 57.54s ========================   (unit)
+apps/web test:       Tests  372 passed (372)
+============= 411 passed, 1 skipped, 1 warning in 67.46s (0:01:07) =============   (integration)
+SKIP tenant isolation - not implemented yet, delivered by T009
+SKIP LLM replay - not implemented yet, delivered by T104
+... next build compiled, 8 static pages ...
+RESULT: pass
+```
+
+The two `SKIP` lines are NOT passes: tenant isolation (T009) and LLM replay (T104) did not run. No
+cross-worktree interference was seen (no failure in `test_job_queue.py` or elsewhere).
+
+| AC | Evidence | Result |
+|---|---|---|
+| 1 Decision | `uv run pytest -v apps/api/tests/test_db_session_user.py`: `test_session_user_the_same_role_is_accepted` PASSED, `test_session_user_a_different_role_is_refused_with_the_reason` PASSED (asserts login/role names, "running as the role", "make up"). | pass |
+| 2 Order, closing, connect event | Same file, 9 PASSED: `a_mismatch_is_refused_even_when_the_role_row_is_fine`, `a_match_passes_with_no_transaction_left_open`, `a_missing_login_row_is_refused`, and `every_existing_refusal_still_refuses[superuser / bypassrls / can-set-bypass-role / missing-role-row]`. | pass |
+| 3 Startup refuses disguised login | `tests/integration/test_engine_bypass_session_user.py::test_startup_refuses_a_disguised_login` PASSED. | pass |
+| 4 Real hazard closed | `::test_a_bypassrls_login_disguised_as_a_plain_role_is_refused` PASSED (includes the raw-psycopg control showing `_ROLE_QUERY` alone says fine). | pass |
+| 5 Every new connection refused | `::test_every_new_connection_is_refused_and_the_pool_is_left_empty` PASSED. | pass |
+| 6 Unavailable mapping | `::test_health_answers_503_database_unavailable_on_a_refused_engine` PASSED (log shows `database check failed ... UnsafeDatabaseRole`); `test_db.py::test_db_database_unavailable_classifier[unsafe-database-role]` and `[42501-insufficient-privilege]` PASSED. | pass |
+| 7 Normal login works, suites unchanged | `::test_the_real_login_runs_as_itself` PASSED. `uv run pytest apps/api/tests/test_db.py apps/api/tests/test_jobs.py tests/integration/test_identity.py tests/integration/test_queue_role_guard.py tests/integration/test_database.py`: `179 passed, 1 skipped`, incl. `test_identity_the_role_check_runs_once_per_connection_not_per_transaction`. | pass |
+| 8 No secret in refusal | The no-secret assertions run inside the AC 3 and AC 5 tests above (PASSED). Not independently mutated by me; the builder's fix-pass mutation claim is not re-run here. | pass |
+| 9 Mutation check | Scratch edit `if session_user == current_user:` to `if True:` in `core/db.py`, then `uv run pytest apps/api/tests/test_db_session_user.py tests/integration/test_engine_bypass_session_user.py`: `7 failed, 8 passed` (FAILED: unit `a_different_role_is_refused_with_the_reason`, `a_mismatch_is_refused_even_when_the_role_row_is_fine`; integration `startup_refuses_a_disguised_login`, `a_bypassrls_login_disguised...`, `every_new_connection_is_refused...`, `health_answers_503...`, `a_role_setting_stored_on_the_login...`). Restored with `git checkout -- apps/api/src/aibos_api/core/db.py` (tree clean), re-run: `15 passed`. | pass |
+| 10 Contract kept | `git diff 229c976 -U0 -- core/db.py` hunks: lines 15, 62-64 (UnsafeDatabaseRole docstring), 96-101 (new code inserted after `bypass_refusal`), 100-124 (`refuse_bypass_role` body), 124-130 (docstrings). Extracting the `_ROLE_QUERY`, `class RoleFacts` and `def bypass_refusal` blocks from 229c976 and from HEAD gives identical md5 for all three. `git diff main --stat` equals the 229c976 diff (58+/17-). `test_role_guard_every_engine_the_app_creates_has_the_connect_check` PASSED; `event.listen(engine.sync_engine, "connect", refuse_bypass_role)` at db.py:166. Removed lines are docstrings and the old inline body of `refuse_bypass_role`, none inside the three definitions. | pass |
+| 11 Clean shared DB | Test module output (`pytest -s`): `roles made here, still present: ['0'] (of 10 made)` and `aibos_api memberships before: [...] \| after: [...]` identical. Independent check by me after all runs via `docker exec supabase_db_ai_recepcionist psql`: `select count(*) from pg_roles where rolname like 't044%'` = `0`; `aibos_api` memberships `aibos_api<-postgres, authenticated<-aibos_api, aibos_queue<-aibos_api` (same three edges as the builder's before/after, different notation; no `t044` role, nothing added). My own runs created no extra roles. | pass |
+| 12 `make verify` | RESULT: pass (above), with the T009/T104 SKIPs stated as not passes. | pass |
+
+Criteria: 12 passed, 0 failed, 0 unverified.
+
+Unlisted things tried: (a) ran the new integration module twice in a row and once with the mutation
+restored: no leftover `t044%` roles either time (count 0); (b) a run of the module with `-s` to read
+the leftover-role and membership prints. No UI in this task, so no browser/RTL checks apply.
+
+Definition-of-done lines not met: none that apply (security task, no UI, no migration). The
+tenant-isolation stage (T009) and LLM replay stage (T104) are SKIPs, not passes, and are outside this
+task's scope.
 
 ---
 
