@@ -434,9 +434,56 @@ change, and no new strings. · Given on: —
 ## Build log — written by `builder`
 
 ### What was built
+- `apps/web/src/proxy-paths.ts` (new): `LOCALE_HEADER` constant, `isStaticFilePath` (today's extension list, case-sensitive) and `malformedPathRewrite` (null for a decodable path; otherwise the locale from the raw first segment and the `/he/` or `/en/` path with every `%` escaped as `%25`).
+- `apps/web/src/proxy.ts`: the default export is now a function: malformed rewrite, then static-file early return, then next-intl. The matcher keeps only the four prefix exclusions. A comment says T007's session refresh goes after the early returns.
+- `apps/web/src/app/[locale]/layout.tsx`: `export const dynamicParams = false` with a comment.
+- `apps/web/src/i18n/switch-href.ts` (new) and `components/locale-switch.tsx`: the switch keeps the query string; the `useSearchParams` part sits in a `<Suspense>` whose fallback is the same link without the query.
+- `apps/web/src/app/[locale]/states.test.tsx`: the `render` helper passes `timeZone="Asia/Jerusalem"` and an `onError` collector; every case asserts nothing was collected.
+- Tests: `proxy-paths.test.ts`, `switch-href.test.ts` (new); `proxy.test.ts` rewritten (new matcher table plus the proxy function with next-intl mocked; `next/server` loads under vitest).
+- Docs: `apps/web/README.md` (routing details, file table) and two Gotchas lines of `docs/references/web-i18n-rtl.md`.
+- Evidence: `tasks/evidence/T015/` (eight screenshots: `/en?x=1` and `/?x=1` at 1280 and 390 px, `/en` and `/` at 1280, `/robots.txt` Hebrew not-found, `/en/%ZZ` English not-found).
+
 ### Decisions and deviations from the brief
+1. **The rewrite URL is `new URL(request.url)` with `pathname` set, not `request.nextUrl.clone()`.** The brief said to clone `nextUrl`. Under `next start -H 127.0.0.1` that URL names `localhost`; Next took the rewrite for another host, fetched it from `http://localhost:3000/he/%25ZZ`, and next-intl answered that with a 307 to `/%25ZZ`. `new URL(request.url)` is what next-intl itself uses. Found by running it (AC 1 failed first); noted in `proxy.ts`, the README and the reference doc. The unit test cannot pin this because `NextRequest` normalises the host under vitest; AC 1 to 5 on the real server do.
+2. **The static-file early return sets `x-next-intl-locale` only for an `/en/...` path.** For a Hebrew path the header is left out, because global-not-found shows Hebrew without it. The brief set it always. This was my first attempt at avoiding a `MaxListenersExceededWarning` in `next dev`; I then found the header is not the cause (see Open questions), so the change is harmless but not needed. I kept it: one fewer header override on every image request.
+3. **AC 5, `//evil.example/%ZZ`:** the answer is a 308 with `location: /evil.example/%ZZ`, not a 404 with no `location`. It is Next's own duplicate-slash redirect, before the proxy, and it does the same for a well-formed `//evil.example/x` (308 to `/evil.example/x`). The location is relative, so it stays on the origin; following it gives a 404 Hebrew page. `/%5Cevil.example/%ZZ` gives 404 with no `location`. The Host and X-Forwarded-Host canary requests both gave 404, and the canary log had no request from them.
+4. **AC 6, `/favicon.ico` on `next dev`:** a 404 with an empty body, not the Hebrew page. `next/dist/server/lib/router-server.js:618-619` short-circuits `/favicon.ico` in dev when no file matches. `next start` gives the Hebrew not-found. Not changed by this task.
+5. Comments in `proxy-paths.ts` say the `LOCALE_HEADER` name is also read by `global-not-found.tsx`, which I was told not to touch, so the literal still lives in two places. A one-line follow-up could make `global-not-found.tsx` import the constant.
+6. AC 14 scratch check: with `timeZone` removed, the first states test fails with `ENVIRONMENT_FALLBACK: There is no timeZone configured...` (only the first one, because use-intl reports once per process). Reverted; `git diff` of the test shows the `timeZone` back.
+
 ### `make verify` output
+```
+== doctor ==  ... == lint ==  (ruff: All checks passed!, prettier: All matched files use Prettier code style!)
+== typecheck ==  (apps/web: Types generated successfully, mypy and tsc clean)
+== test ==  112 passed (api); api-contracts 2, ui 7, web 91 passed (10 files)
+== secrets ==  no leaks found
+== integration ==  SKIP integration - not implemented yet, delivered by T014
+== tenant isolation ==  SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==  in sync (openapi.json, src/schema.ts)
+== LLM replay ==  SKIP LLM replay - not implemented yet, delivered by T104
+RESULT: pass
+```
+Build (AC 10): `pnpm --filter @aibos/web build` exit 0, no "Missing Suspense boundary", route list `ƒ /_not-found`, `/[locale]` with `● /he` and `● /en`, `ƒ Proxy (Middleware)`.
+AC 14: `vitest run --reporter=verbose | grep -c ENVIRONMENT_FALLBACK` prints 0; `grep -c '^stderr |'` prints 0.
+AC 15: `git diff main -- apps/web/messages` is empty; `eslint .` clean (part of `make lint`).
+
+HTTP probes (status, `<html>`, h1), on `next start` and `next dev` unless noted:
+- `/%ZZ`, `/a%ZZ`, `/%E0%A4%A`, `/%`, `/en%ZZ`, `/api%ZZ`, `/_vercel%ZZ`, `/he/%ZZ`, `/%ZZ.txt`: 404, `lang="he" dir="rtl"`, Hebrew title and h1.
+- `/en/%ZZ`, `/en/a/%ZZ`, `/en/%ZZ.png`: 404, `lang="en" dir="ltr"`, English title and h1.
+- `/robots.txt`, `/foo.txt`, `/x.png`, `/site.webmanifest`: 404 Hebrew, `__next_error__` count 0. `/favicon.ico`: Hebrew on start, empty 404 on dev (decision 4).
+- `/en/x.json`, `/en/a/b.png`: 404 English. `/api/x`, `/trpc/a`, `/_vercel/x`: 404 Hebrew.
+- `/` 200 Hebrew, `/en` 200 English, `/?x=1` 200, `/he` 307 `location: /`, `/does-not-exist` and `/users/jane.doe` and `/apiary` Hebrew 404, `/en/does-not-exist` English 404; 0 `set-cookie` lines on `/` and `/en`.
+- AC 4: `curl -si /%ZZ` on both servers: 404, no `location`, no `link` hreflang header (dev has a `Link: <css>; rel=preload` header, not hreflang).
+- AC 8 (start): temporary `public/t015-check.txt`, server restarted: `200`, `Content-Type: text/plain; charset=UTF-8`, body `ok`; file and the `public/` folder removed.
+- AC 11 (dev): `/en?x=1&y=2` gives `href="/?x=1&amp;y=2"`, `/?q=%D7%90` gives `href="/en?q=%D7%90"`, `/en` gives `href="/"`, `/` gives `href="/en"`.
+- AC 12 (start): curl of `/en?x=1` shows `href="/"`; headless Chrome `--dump-dom` shows `href="/?x=1"` (and `/en?q=%D7%90` for the Hebrew page, `/?x=1&amp;y=2` for two keys). Clicking the switch in the browser pane on `/en?x=1` landed on `http://127.0.0.1:3000/?x=1` with `lang="he" dir="rtl"`.
+- AC 13: the switch's bounding box is identical on `/en?x=1` and `/en` (x 943.4, y 12, 56.6 by 32 at 1280 px) and on `/?x=1` and `/` (x 280, 69.8 by 32); at 390 px (CDP device emulation) it sits at the inline end with the same size on both URLs.
+
 ### Not done / open questions
+- **`MaxListenersExceededWarning` in `next dev`: caused by this change, explained, dev only.** In a fresh dev server, each request for `/robots.txt`, `/foo.txt`, `/x.png` or `/site.webmanifest` logs one warning ("11 close listeners added to [ServerResponse]"), and these requests are logged twice. `next start` logs none (0 after the same requests). Isolation, each on a fresh dev server: original proxy and layout 0; original proxy with `dynamicParams = false` 0; new proxy without `dynamicParams = false` 0; new proxy with `dynamicParams = false` 9 for 9 requests (also with the locale header removed). So it needs both: the proxy running on a one-segment path and `dynamicParams = false` making `[locale]` unmatched. The `--trace-warnings` stack ends in Next's `DevServer.renderErrorToResponseImpl` and `pipeToNodeResponse`, repeated through about eleven nested `invokeRender` and `handleRequest` frames: it is Next's dev error render re-entering itself for that one response, not a listener leak across requests. Counted after the AC probes: 4 warnings in the first run through all AC paths (one per such path), 0 for every other path. I did not find a way to keep AC 6 without it. Documented in the README. The reviewer may want to judge whether the dev noise is acceptable.
+- AC 5 and AC 6 differ from the brief as in decisions 3 and 4. AC 1 to 4, 7 to 17 are met as written.
+- The sanity check of the unit test for the rewrite host cannot assert `127.0.0.1` (decision 1).
+- Nothing pushed. All servers I started (dev, start, the canary on 3457, headless Chrome) are stopped.
 
 ---
 
