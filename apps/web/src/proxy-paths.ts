@@ -22,16 +22,26 @@ function hasLocalePrefix(pathname: string): boolean {
 
 // Unicode category Cc: U+0000-U+001F, U+007F-U+009F.
 const CONTROL_CHARACTER = /\p{Cc}/u;
+// The line separator U+2028 and the paragraph separator U+2029, written as escapes on purpose.
+const LINE_TERMINATOR = /[\u2028\u2029]/;
+// A space at the end of the path, with or without slashes after it. next-intl removes one trailing
+// slash before it builds its target, so `/en/a%20/` has to be caught here too.
+const TRAILING_SPACE = / \/*$/;
 
 function isMalformed(pathname: string): boolean {
   try {
-    return CONTROL_CHARACTER.test(decodeURI(pathname));
+    const decoded = decodeURI(pathname);
+    return (
+      CONTROL_CHARACTER.test(decoded) ||
+      LINE_TERMINATOR.test(decoded) ||
+      TRAILING_SPACE.test(decoded)
+    );
   } catch {
     return true;
   }
 }
 
-// Two kinds of path are "malformed" here. Both get the not-found page, in the language the URL
+// Four kinds of path are "malformed" here. All get the not-found page, in the language the URL
 // asks for, by a rewrite to a path no route matches, with every `%` escaped:
 // - A path that cannot be decoded (`/%ZZ`). next-intl hands it to Next, which answers 400 in dev and
 //   a plain-text 500 under `next start`.
@@ -40,6 +50,16 @@ function isMalformed(pathname: string): boolean {
 //   served as `/ab`: two URLs, one page), and the WHATWG URL parser in its `new URL(...)` strips
 //   C0 controls and spaces at the ends (`/%00` would become the home page). No path in this app has
 //   a reason to contain a control character.
+// - A path that decodes to a space at its end, with or without slashes after it (`/en/sign-in%20`,
+//   `/en/sign-in%20/`). The same URL parser strips that space from next-intl's rewrite target, so
+//   `/en/sign-in%20` would be served as `/en/sign-in`. A space anywhere else is kept by the parser,
+//   so it is a different URL and is left alone, and so is other whitespace (NBSP, U+3000, BOM).
+// - A path that decodes to U+2028 or U+2029 anywhere. next-intl's `getNormalizedPathname` matches
+//   `^(prefixes)/(.*)`, and `.` stops at a line terminator, so everything from the first one on is
+//   dropped (`/en/sign-in%E2%80%A8` would be served as `/en/sign-in`, `/en/%E2%80%A8sign-in` as the
+//   home page).
+// Repeated slashes and backslashes are not handled here: Next answers them with a 308 to the
+// collapsed path before the proxy runs (T024 measured this on 16.4.6; re-measure on an upgrade).
 // Returns null for any other path. The result always starts with `/he/` or `/en/`: a rewrite target
 // that began with `//` or a scheme would make Next fetch from another host.
 export function malformedPathRewrite(

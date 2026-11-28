@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { isStaticFilePath, malformedPathRewrite } from "./proxy-paths";
 
 describe("malformedPathRewrite", () => {
-  it.each([
+  const undecodableCases: [string, string, string][] = [
     ["/%ZZ", "he", "/he/%25ZZ"],
     ["/en/%ZZ", "en", "/en/%25ZZ"],
     ["/he/%ZZ", "he", "/he/%25ZZ"],
@@ -13,7 +13,9 @@ describe("malformedPathRewrite", () => {
     ["/en/a/%ZZ", "en", "/en/a/%25ZZ"],
     ["/en/%ZZ.png", "en", "/en/%25ZZ.png"],
     ["/api%ZZ", "he", "/he/api%25ZZ"],
-  ])("rewrites %s to the %s locale at %s", (pathname, locale, rewritten) => {
+  ];
+
+  it.each(undecodableCases)("rewrites %s to the %s locale at %s", (pathname, locale, rewritten) => {
     expect(malformedPathRewrite(pathname)).toEqual({ locale, pathname: rewritten });
   });
 
@@ -49,6 +51,76 @@ describe("malformedPathRewrite", () => {
     expect(target.pathname).toBe(result!.pathname);
   });
 
+  // T024: a decoded path that ends in a space (optionally followed by slashes). The WHATWG URL
+  // parser in next-intl's `new URL(...)` strips a trailing space, so `/en/sign-in%20` would be
+  // served as `/en/sign-in`: two URLs, one page.
+  const trailingSpaceCases: [string, string, string][] = [
+    ["/%20", "he", "/he/%2520"],
+    ["/he/%20", "he", "/he/%2520"],
+    ["/en/%20", "en", "/en/%2520"],
+    ["/en/a%20", "en", "/en/a%2520"],
+    ["/sign-in%20", "he", "/he/sign-in%2520"],
+    ["/he/sign-in%20", "he", "/he/sign-in%2520"],
+    ["/en/sign-in%20", "en", "/en/sign-in%2520"],
+    ["/en/sign-in%20%20", "en", "/en/sign-in%2520%2520"],
+    ["/en/sign-in%20/", "en", "/en/sign-in%2520/"],
+    ["/%20/", "he", "/he/%2520/"],
+    ["/en%20", "he", "/he/en%2520"],
+    ["/robots.txt%20", "he", "/he/robots.txt%2520"],
+    ["/en/x.png%20", "en", "/en/x.png%2520"],
+  ];
+
+  it.each(trailingSpaceCases)(
+    "rewrites the trailing-space path %s to the %s locale at %s",
+    (pathname, locale, rewritten) => {
+      expect(malformedPathRewrite(pathname)).toEqual({ locale, pathname: rewritten });
+    },
+  );
+
+  // T024 amendment 1: U+2028 and U+2029 anywhere. next-intl's `getNormalizedPathname` matches
+  // `^(prefixes)/(.*)` and `.` stops at a line terminator, so the rest of the path is dropped
+  // (`/en/sign-in%E2%80%A8` was served as `/en/sign-in`, `/en/%E2%80%A8sign-in` as `/en`).
+  const lineTerminatorCases: [string, string, string][] = [
+    ["/en/sign-in%E2%80%A8", "en", "/en/sign-in%25E2%2580%25A8"],
+    ["/en/sign-in%E2%80%A9", "en", "/en/sign-in%25E2%2580%25A9"],
+    ["/en/sign-in%E2%80%A8%E2%80%A8", "en", "/en/sign-in%25E2%2580%25A8%25E2%2580%25A8"],
+    ["/en/%E2%80%A8sign-in", "en", "/en/%25E2%2580%25A8sign-in"],
+    ["/en/%E2%80%A8", "en", "/en/%25E2%2580%25A8"],
+    ["/en/sign%E2%80%A8-in", "en", "/en/sign%25E2%2580%25A8-in"],
+    ["/en/sign%E2%80%A9-in", "en", "/en/sign%25E2%2580%25A9-in"],
+    ["/he/sign-in%E2%80%A8", "he", "/he/sign-in%25E2%2580%25A8"],
+    ["/sign-in%E2%80%A8", "he", "/he/sign-in%25E2%2580%25A8"],
+    ["/%E2%80%A8", "he", "/he/%25E2%2580%25A8"],
+    ["/%E2%80%A9", "he", "/he/%25E2%2580%25A9"],
+    ["/a%E2%80%A8/b", "he", "/he/a%25E2%2580%25A8/b"],
+  ];
+
+  it.each(lineTerminatorCases)(
+    "rewrites the line-terminator path %s to the %s locale at %s",
+    (pathname, locale, rewritten) => {
+      expect(malformedPathRewrite(pathname)).toEqual({ locale, pathname: rewritten });
+    },
+  );
+
+  const ownTables = [...trailingSpaceCases, ...lineTerminatorCases];
+
+  it.each(ownTables)("keeps the rewrite of %s intact through the URL parser", (pathname) => {
+    const result = malformedPathRewrite(pathname);
+    const target = new URL(result!.pathname, "http://127.0.0.1:3000");
+    expect(target.host).toBe("127.0.0.1:3000");
+    expect(target.pathname).toBe(result!.pathname);
+  });
+
+  // The proxy may run twice on one request: the rewrite target is not malformed itself.
+  it.each([...ownTables, ...controlCases, ...undecodableCases])(
+    "does not rewrite the rewrite target of %s again",
+    (pathname) => {
+      const result = malformedPathRewrite(pathname);
+      expect(result).not.toBeNull();
+      expect(malformedPathRewrite(result!.pathname)).toBeNull();
+    },
+  );
+
   it.each(["//evil.example/%ZZ", "/%5Cevil/%ZZ", "/\\evil.example/%ZZ", "///%ZZ"])(
     "keeps the rewrite of %s on the same origin",
     (pathname) => {
@@ -66,8 +138,22 @@ describe("malformedPathRewrite", () => {
     "/users/jane.doe",
     "/en/orders",
     "/%2500",
-    "/%20",
     "/%E2%80%8F",
+    "/en/",
+    // A space that is not at the end of the path, and whitespace nothing strips (T024).
+    "/a%20b",
+    "/%20en",
+    "/en/%20sign-in",
+    "/en/sign-in%20/x",
+    "/en/sign-in%C2%A0",
+    "/en/sign-in%E3%80%80",
+    "/en/sign-in%EF%BB%BF",
+    "/en/sign-in%2520",
+    "/en/%2Fsign-in",
+    "/en%2Fsign-in",
+    "/en/sign-in%2F",
+    "/en/sign-in%5C",
+    "/%D7%90%20%D7%91",
   ])("returns null for the well-formed path %s", (pathname) => {
     expect(malformedPathRewrite(pathname)).toBeNull();
   });
