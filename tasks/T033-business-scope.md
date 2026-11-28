@@ -391,9 +391,10 @@ wants a smaller task.
 - `assert_no_secret` was moved into `test_job_queue.py` (the brief said "reuse from
   `test_queue_role_guard.py`", which would be a circular import). S4 test is in
   `test_job_queue.py` as the brief says.
-- S3 table: besides `grant select, insert` on `t033_writes` to the throwaway login
-  (`t019l_*`, never `aibos_api`), the fixture also grants `usage on schema` to that login, so
-  the insert can resolve the table. Both vanish with the schema (`drop ... cascade`).
+- S3 table: `grant select, insert` on `t033_writes` to the throwaway login (`t019l_*`, never
+  `aibos_api`); it vanishes with the schema (`drop ... cascade`). (The first pass also
+  granted `usage on schema` with a wrong reason; the migration's setup block already grants
+  it. Removed in the fix pass, review C3.)
 - AC 7: after the job the next transaction on the same backend reads both settings as `''`
   (empty string, not NULL); recorded from a run printing `repr`.
 - AC 11 wraps the scope in a recorder to capture the real exception chain (the worker
@@ -464,6 +465,82 @@ RESULT: pass
   itself (ADR-018 Decision 5 residual).
 - Size is about 1.7x the estimate; S5 is the split point if wanted.
 - Outcome draft items (O3, O4) are unchanged and not edited here.
+
+### Fix pass
+
+Commits (none pushed): `797efb0` walker and scan tests, `6108d12` scope behaviour and
+integration tests, `eb39fa8` a docstring reworded so the existing `SET ROLE` source scan in
+`test_auth_context.py` stays green (my new docstring contained the words "set role"; found
+by the first `make verify` of this pass).
+
+| Finding | Result | Commit |
+|---|---|---|
+| C1 star import / bare name | Fixed. The walker refuses every absolute `import *`, and flags a bare `ast.Name` in the forbidden names. Planted: `from sqlalchemy.ext.asyncio import *` + `create_async_engine(...)`, `from sqlalchemy import *` + `create_engine(...)`, `from anywhere import *`, a bare `create_engine(...)`. The old walker returned `[]` for the star and nested-worker plants (run against the previous file). | `797efb0` |
+| C2 / Q5 exempt by name | Fixed. Exempt only `worker.py` at the package root, by relative path. Planted `sub/worker.py` and `sub/deeper/worker.py`. | `797efb0` |
+| Security 2 / Q5 walker gaps | Fixed. Forbidden modules now include `aibos_api.modules.identity`, `psycopg_pool`, `psycopg2`, `asyncpg`, `importlib`; names include `apply_user_context`, `user_session_scope`, `UserContext`, `sessionmaker`, `async_sessionmaker`, `AsyncSession`, `Session`, `__import__`. A handler types its helpers with `JobContext`, not `AsyncSession`. The `UserContext`-built-in-one-place check now also scans `apps/workers/src`. | `797efb0` |
+| C8 | Fixed: the walker docstring names `getattr`, strings assembled into names, `context.session.bind` and SQL as the residual. | `797efb0` |
+| C4 / Security 4 | Fixed: `business_scope\(` is in `_DIRECT_SESSION`, with a planted-file test. Two docstrings that quoted `business_scope(` were reworded. I did not add `apply_job_business` (not asked). | `797efb0`, `6108d12` |
+| Q1 two businesses | Fixed: `test_each_job_gets_its_own_business_when_the_backend_is_reused` (orders A,B and B,A), one scope, one engine, both handlers on one backend pid, each reads its own `aibos.job_business_id`. | `6108d12` |
+| Q2 swallowed DB error | Fixed: after the handler returns and before the commit, `business_scope` runs `select 1`; SQLSTATE 25P02 raises `JobTransactionAborted` (a `JobError`, no URL, no driver text chained), the scope rolls back and the job is retried then failed. Any other database error from the probe is re-raised as it is. Documented in the `business_scope` and `JobContext` docstrings. Test: handler inserts, swallows `select 1/0`, returns: job `failed` after 3 attempts, no rows, no secret in the errors or logs. | `6108d12` |
+| Security 1 role carry-over | Fixed: the scope's first statement checks `current_user = session_user`; if not, the connection is invalidated and `UnsafeJobConnection` is raised. Test (a throwaway `t033r_<hex>` NOLOGIN role granted to the throwaway login only, dropped by the fixture): job A runs `set role`, job B is refused on attempt 1, attempt 2 runs on a new backend as the login. | `6108d12` |
+| C3 | Fixed: the extra usage grant is gone and the bullet above is corrected; the S3 tests pass without it (the 58-test queue run and the whole integration stage). | `6108d12` |
+| Q3 | Fixed: the secret is asserted to be the throwaway login's password; every error is an `OperationalError` and `is_database_unavailable`; time bound `CONNECT_TIMEOUT_SECONDS <= elapsed < 12` (measured 6.1 s). | `6108d12` |
+| Q4 | Fixed: the handler appends the follow-up's `JobId` before raising and the test asserts one was returned. | `6108d12` |
+| C5 / Q7 | Fixed: `scope.events == ["enter", "exit", "enter", "exit"]` in the unit and integration AC 2 cases. | `6108d12` |
+| Q6 | Fixed: see the AC 19 block below. | this log |
+| Left as they are | C9, Q8 (README `permission denied` claim, untested by rule), Q9, Q10, Security 3 and 5. The S4 wall-clock note is covered by Q3. | |
+
+Nothing disputed, nothing left unfixed.
+
+**New mutations** (each made locally, test run, reverted with `git checkout`; tree clean after):
+
+| Finding | Mutation | Red |
+|---|---|---|
+| Q1 | scope pins the first business it sees | `FAILED tests/integration/test_job_queue.py::test_each_job_gets_its_own_business_when_the_backend_is_reused[A,B]` and `[B,A]` |
+| Q1 | scope ignores its `business_id` argument | the same two cases |
+| Q2 | remove the call to `_refuse_an_aborted_transaction` | `FAILED tests/integration/test_job_queue.py::test_a_handler_that_swallows_a_database_error_does_not_succeed` |
+| Security 1 | remove the call to `_refuse_a_switched_role` | `FAILED tests/integration/test_job_queue.py::test_a_role_switch_in_one_job_is_refused_for_the_next_one` |
+| Q3 | the scope raises `RuntimeError('bug in the scope')` on entry | `FAILED tests/integration/test_job_queue.py::test_a_scope_that_cannot_open_retries_the_job_and_leaks_no_secret` |
+| Q4 | remove `apply_job_business` from the scope | `FAILED tests/integration/test_job_queue.py::test_a_follow_up_is_discarded_when_the_handler_then_fails` |
+| C1 | drop the bare-name check | `FAILED apps/workers/tests/test_handler_imports.py::test_the_walker_catches_every_import_form[bare_name.py]` and `[dynamic_dunder.py]` |
+| C1 | drop the star-import refusal | `FAILED ...[star_any_module.py]` |
+| C2 | exempt by file name again | `FAILED ...[sub/worker.py]` and `[sub/deeper/worker.py]` |
+| Security 2 | drop `aibos_api.modules.identity` from the forbidden modules | `FAILED ...[identity_module.py]`, `[identity_service.py]`, `[identity_import_as.py]` |
+| C4 | drop `business_scope\(` from `_DIRECT_SESSION` | `FAILED apps/api/tests/test_user_routes.py::test_user_routes_the_session_scan_fails_on_a_planted_business_scope` |
+
+**Runs after the fix pass**
+
+- Unit: `uv run pytest apps/api/tests apps/workers/tests`: `519 passed`.
+- Integration, `REQUIRE_QUEUE_SCHEMA=1 pytest tests/integration/test_job_queue.py tests/integration/test_queue_role_guard.py -rs`: `58 passed`, no skips. Whole stage, `-rs`: `337 passed, 1 skipped` (the skip is `test_identity.py:125`, JWT_SECRET; not a queue test).
+- `make verify` (`REQUIRE_QUEUE_SCHEMA=1`, Node 24): lint `All checks passed!`; typecheck `no issues found in 56 source files`; imports `16 kept, 0 broken`; test `560 passed` (+ vitest 5, 12, 372); integration `337 passed, 1 skipped`; tenant isolation and LLM replay `SKIP` (T009, T104; not passes); contract-check in sync; build ok; `RESULT: pass`. The first run of this pass failed at integration (`test_source_sets_no_session_level_auth_state`: the words "set role" in my new docstring); fixed in `eb39fa8` and the gate re-run.
+
+**AC 19, separate before and after** (run through `run_admin_sql`, i.e. `docker exec -i supabase_db_<project> psql -U postgres -d postgres -At`, by `scratchpad/snap2.py`; "before" was taken after the mutation runs and before the final unit, integration and `make verify` runs, "after" at the end):
+
+```
+queries:  \du aibos_api
+          select r.rolname, m.rolname, a.admin_option, a.inherit_option, a.set_option
+            from pg_auth_members a join pg_roles r on r.oid=a.roleid
+            join pg_roles m on m.oid=a.member
+            where m.rolname='aibos_api' or r.rolname='aibos_api' order by 1,2;
+          select grantee, table_schema, table_name, privilege_type
+            from information_schema.role_table_grants where grantee='aibos_api';
+          select rolname from pg_roles where rolname ~ '^(t019|t033)';
+          select nspname from pg_namespace where nspname like 'aibos_jobs_test_%';
+
+BEFORE                                   AFTER
+-- \du aibos_api                        -- \du aibos_api
+aibos_api|No inheritance                 aibos_api|No inheritance
+-- memberships                           -- memberships
+aibos_api|postgres|t|f|f                 aibos_api|postgres|t|f|f
+aibos_queue|aibos_api|f|f|t              aibos_queue|aibos_api|f|f|t
+authenticated|aibos_api|f|f|t            authenticated|aibos_api|f|f|t
+-- role_table_grants  (no rows)          -- role_table_grants  (no rows)
+-- leftover roles     (no rows)          -- leftover roles     (no rows)
+-- leftover schemas   (no rows)          -- leftover schemas   (no rows)
+```
+`diff` of the two outputs: empty. The first pass's snapshot (start of the whole task) is the
+same. Nothing was ever granted to `aibos_api`; the new `t033r_*` role is made and dropped by
+a fixture and is part of the leftover-roles query.
 
 ---
 
