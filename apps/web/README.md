@@ -61,10 +61,12 @@ The server listens on the loopback address only, so nobody else on the network c
 - The proxy skips only `/api/`, `/trpc/`, `/_next/` and `/_vercel/` (the matcher in `src/proxy.ts`).
   Those paths get no locale: an unknown `/api/x` is answered by `global-not-found` in Hebrew. For
   everything else the proxy function runs, in this order:
-  1. A path that cannot be decoded (`/%ZZ`, `/en/%ZZ`, `/%ZZ.txt`) is rewritten to a path no route
-     matches (`/he/%25ZZ`, `/en/%25ZZ`), so it shows the not-found page with status 404, in English
-     under `/en` and in Hebrew otherwise. Without this next-intl hands it to Next, which answers 400
-     in dev and a plain-text 500 under `next start`. The rewrite is not a redirect, and its target
+  1. A path that cannot be decoded (`/%ZZ`, `/en/%ZZ`, `/%ZZ.txt`), or that decodes to a control
+     character (`/%00`, `/%0A`, `/a%09b`), is rewritten to a path no route matches (`/he/%25ZZ`,
+     `/en/%25ZZ`, `/he/%2500`), so it shows the not-found page with status 404, in English under
+     `/en` and in Hebrew otherwise. Without this next-intl hands an undecodable path to Next, which
+     answers 400 in dev and a plain-text 500 under `next start`, and its URL parser silently strips
+     tab, LF and CR from a decoded path (`/a%09b` would be served as `/ab`). The rewrite is not a redirect, and its target
      always starts with `/he/` or `/en/` on the same origin. It is built from the raw request URL, not
      from `request.nextUrl`, which names `localhost` under `-H 127.0.0.1` and would make Next fetch
      the target from "another host".
