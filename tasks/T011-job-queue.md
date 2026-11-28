@@ -756,15 +756,15 @@ Not a deviation but worth knowing: `make test` takes about 3 s longer, because t
 == doctor ==  ... ok
 == lint ==  All checks passed!
 == typecheck ==  ok
-== test ==  178 passed, 1 warning in 18.04s   (+ vitest: api-contracts 2, ui 7, web 93 passed)
+== test ==  179 passed, 1 warning in 18.66s   (+ vitest: api-contracts 2, ui 7, web 93 passed)
 == secrets ==  ok
-== integration ==  26 passed, 1 warning in 8.65s
+== integration ==  26 passed, 1 warning in 8.69s
 == tenant isolation ==  SKIP tenant isolation - not implemented yet, delivered by T009
 == contract-check ==  in sync (openapi.json, src/schema.ts)
 == LLM replay ==  SKIP LLM replay - not implemented yet, delivered by T104
 RESULT: pass
 ```
-(Run on the commit before the last test-only commit; a final run is quoted in the report. Skips: T009, T104, not passes.)
+(Final run on commit 620a7dc. Skips: T009 and T104, which are not passes.)
 
 Timings (this laptop, shared stack):
 - Whole `make verify`: 37.2 s on the unchanged tree before I started; 38.7 s and 39.0 s with this change.
