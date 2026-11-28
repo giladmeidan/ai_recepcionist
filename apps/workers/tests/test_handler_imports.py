@@ -37,6 +37,7 @@ FORBIDDEN_NAMES = frozenset(
         "create_session_factory",
         "get_session",
         "business_scope",
+        "open_business_scope",  # T034: only worker.py builds the database door
         "apply_job_business",
         "create_async_engine",
         "async_sessionmaker",
@@ -47,10 +48,25 @@ FORBIDDEN_NAMES = frozenset(
         "user_session_scope",
         "UserContext",
         "__import__",
+        # T034: the queue, its connector and the settings loader belong to worker.py.
+        "ProcrastinateJobQueue",
+        "PsycopgConnector",
+        "load_settings",
     }
 )
 # By path relative to the package root: only the top-level `worker.py` wires the queue.
 EXEMPT = frozenset({"worker.py"})
+
+
+def _dotted(node: ast.AST) -> str | None:
+    """`a.b.c` for an attribute chain that starts at a plain name, else None."""
+    parts: list[str] = []
+    while isinstance(node, ast.Attribute):
+        parts.append(node.attr)
+        node = node.value
+    if isinstance(node, ast.Name):
+        return ".".join([node.id, *reversed(parts)])
+    return None
 
 
 def _is_forbidden_module(name: str) -> bool:
@@ -86,8 +102,17 @@ def _violations(node: ast.AST) -> list[str]:
             elif _is_forbidden_module(f"{base}.{alias.name}"):
                 found.append(f"{base}.{alias.name}")  # `from aibos_api.core import db`
         return found
-    if isinstance(node, ast.Attribute) and node.attr in FORBIDDEN_NAMES:
-        return [node.attr]  # `sa.create_async_engine(...)` after `import ... as sa`
+    if isinstance(node, ast.Attribute):
+        found = [node.attr] if node.attr in FORBIDDEN_NAMES else []
+        # `sa.create_async_engine(...)` after `import ... as sa`; and a chain that names
+        # a forbidden module or the worker module without an import of its own:
+        # `aibos_api.core.jobs.procrastinate_adapter.psycopg` after
+        # `import aibos_api.core.jobs`, or `aibos_workers.worker` after
+        # `import aibos_workers`.
+        chain = _dotted(node)
+        if chain in FORBIDDEN_MODULES or chain == "aibos_workers.worker":
+            found.append(chain)
+        return found
     if isinstance(node, ast.Name) and node.id in FORBIDDEN_NAMES:
         return [node.id]  # a name that arrived by any route, `import *` included
     return []
@@ -113,6 +138,12 @@ PLANTED = {
     "name_get_session.py": "from anywhere import get_session\n",
     "name_business_scope.py": "from anywhere import business_scope\n",
     "name_apply.py": "from anywhere import apply_job_business\n",
+    "name_open_business_scope.py": (
+        "from aibos_workers.worker import open_business_scope\n"
+    ),
+    "name_open_business_scope_attribute.py": (
+        "import aibos_workers.worker as w\n\nSCOPE = w.open_business_scope\n"
+    ),
     "name_async_engine.py": "from sqlalchemy.ext.asyncio import create_async_engine\n",
     "name_sessionmaker.py": "from sqlalchemy.orm import async_sessionmaker as m\n",
     "star_unlisted_module.py": (
@@ -140,6 +171,19 @@ PLANTED = {
     "session_attribute.py": (
         "import sqlalchemy.orm as orm\n\nSESSION = orm.Session(None)\n"
     ),
+    "chain_to_the_adapter.py": (
+        "import aibos_api.core.jobs\n\n"
+        "DRIVER = aibos_api.core.jobs.procrastinate_adapter.psycopg\n"
+    ),
+    "chain_to_the_worker_module.py": (
+        "import aibos_workers\n\nRUN = aibos_workers.worker.run\n"
+    ),
+    "chain_to_the_queue_class.py": (
+        "import aibos_workers\n\nQ = aibos_workers.worker.ProcrastinateJobQueue\n"
+    ),
+    "name_queue_class.py": "from anywhere import ProcrastinateJobQueue\n",
+    "name_connector.py": "from anywhere import PsycopgConnector\n",
+    "name_load_settings.py": "from anywhere import load_settings\n",
     "attribute_use.py": (
         "import sqlalchemy.ext.asyncio as sa\n\nENGINE = sa.create_async_engine('x')\n"
     ),

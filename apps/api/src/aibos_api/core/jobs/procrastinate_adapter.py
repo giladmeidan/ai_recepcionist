@@ -17,7 +17,9 @@ Two sides, and an API process uses only the first:
   schema on their `search_path`. Every new connection (the pool's and Procrastinate's
   LISTEN connection) is checked with the API's bypass-role decision, then narrowed with
   a switch to `aibos_queue`, the one role with rights on the queue tables. `run_worker`
-  runs one Procrastinate task per handler.
+  runs one Procrastinate task per handler. `preflight()` is the worker process's startup
+  check (T034): it reaches the database, refuses a login that can bypass RLS and checks
+  that the queue is installed, each with one plain message, before the pool opens.
 
 The queue connection is cross-tenant by nature (it fetches every business's jobs), so
 only a worker may open it. It logs in with `DATABASE_URL` (`aibos_api`) and switches
@@ -27,8 +29,10 @@ role; code running as `aibos_api` could switch the same way (ADR-018, residual).
 import asyncio
 import contextlib
 import json
+import logging
+import math
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -90,6 +94,16 @@ _RESERVED_SCHEMAS = frozenset(
         "vault",
     }
 )
+# One Procrastinate worker task at a time (W10). Concurrency above 1 needs a design of
+# its own (pool size, handler isolation), so it is a constant, not an option.
+WORKER_CONCURRENCY = 1
+# How long a stopping worker waits for a running job before it cancels it (the library
+# default waits forever). Under the common 30 s termination grace of container hosts,
+# so the worker records its jobs itself before a SIGKILL arrives (T034 O5).
+SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS = 20.0
+# The whole `preflight` (connect, two queries) is bounded: two connect timeouts and a
+# little more, for a host name that resolves twice.
+PREFLIGHT_TIMEOUT_SECONDS = 2 * CONNECT_TIMEOUT_SECONDS + 2
 # The role that holds the queue's table rights (migration `queue_role`). The pool's
 # connections log in as `DATABASE_URL` and switch to it once, after the bypass check.
 QUEUE_ROLE = "aibos_queue"
@@ -101,6 +115,19 @@ _CANNOT_CHECK_LOGIN = (
     "The database login could not be checked for Row-Level Security bypass. "
     "Run make up."
 )
+
+
+# What the worker needs before it opens its pool: the queue role, the login's right to
+# switch to it, and the queue's table. The catalogs are readable by every role.
+_INSTALL_QUERY = (
+    "select r.rolname is not null, "
+    "coalesce(pg_has_role(current_user, r.oid, 'SET'), false), "
+    "exists (select 1 from pg_namespace n join pg_class c on c.relnamespace = n.oid "
+    "where n.nspname = %(schema)s and c.relname = 'procrastinate_jobs' "
+    "and c.relkind = 'r') "
+    "from (select 1) as one left join pg_roles r on r.rolname = %(role)s"
+)
+_RUNBOOK = "docs/runbooks/job-queue.md section 1"
 
 
 def _check_schema(schema: str) -> None:
@@ -149,6 +176,12 @@ def build_connect_kwargs(url: URL, *, schema: str | None = None) -> dict[str, An
 
 class JobQueueUnavailable(JobError):
     """The worker's connection pool could not be opened. The message names no secret."""
+
+
+class JobQueueNotInstalled(JobError):
+    """The database is reachable, but the queue is not there: the schema, the role, or
+    the login's right to switch to the role. The message names the schema or the role
+    (our own constants), never the login, the URL or the password."""
 
 
 @dataclass(frozen=True)
@@ -313,6 +346,83 @@ class ProcrastinateJobQueue:
             f"cannot open the job queue connection pool ({type(failure).__name__})"
         )
 
+    async def preflight(self) -> None:
+        """The worker's startup check, on one short connection of its own (T034).
+
+        In order, each failure one plain message with no secret:
+
+        1. the database cannot be reached: `JobQueueUnavailable`, naming `host:port`;
+        2. the login can bypass Row-Level Security (or is running as another role):
+           `db.UnsafeDatabaseRole`, the same refusal `open()` gives every pool
+           connection, here before anything else is read;
+        3. the queue role, the login's right to switch to it, or the queue's table is
+           missing: `JobQueueNotInstalled`, naming the schema or the role and the
+           runbook.
+
+        `open()` still refuses a bypass login on every connection (the second layer);
+        this makes the cause plain instead of a timeout. It leaves nothing open.
+        """
+        refusal: str | None = None
+        facts: tuple[bool, bool, bool] | None = None
+        failure: BaseException | None = None
+        connected = False
+        try:
+            async with asyncio.timeout(PREFLIGHT_TIMEOUT_SECONDS):
+                async with await psycopg.AsyncConnection.connect(
+                    **self._connect_args, autocommit=True
+                ) as connection:
+                    connected = True
+                    refusal = await _QueueConnectionGuard._refusal(connection)
+                    if refusal is None:
+                        row = await (
+                            await connection.execute(
+                                _INSTALL_QUERY,
+                                {"schema": self._schema, "role": self._queue_role},
+                            )
+                        ).fetchone()
+                        facts = None if row is None else (row[0], row[1], row[2])
+        except (psycopg.Error, TimeoutError, OSError) as error:
+            failure = error
+        if failure is not None:
+            # Said outside the `except` block, with the class name only: libpq's text
+            # can hold the user and the database name.
+            doing = (
+                "the job queue could not be checked"
+                if connected
+                else "cannot reach the database"
+            )
+            raise JobQueueUnavailable(
+                f"{doing} at {self._where()} ({type(failure).__name__}). Run make up."
+            )
+        if refusal is not None:
+            raise db.UnsafeDatabaseRole(refusal)
+        if facts is None:
+            raise JobQueueUnavailable(
+                f"the job queue could not be checked at {self._where()}. Run make up."
+            )
+        role_exists, may_switch, installed = facts
+        if not role_exists:
+            raise JobQueueNotInstalled(
+                f"the job queue role '{self._queue_role}' does not exist. "
+                f"Apply the queue migrations ({_RUNBOOK})."
+            )
+        if not may_switch:
+            raise JobQueueNotInstalled(
+                f"the database login cannot switch to the job queue role "
+                f"'{self._queue_role}'. Apply the queue migrations ({_RUNBOOK})."
+            )
+        if not installed:
+            raise JobQueueNotInstalled(
+                f"the job queue is not installed: the schema '{self._schema}' has no "
+                f"procrastinate_jobs table. Apply the queue migrations ({_RUNBOOK})."
+            )
+
+    def _where(self) -> str:
+        """`host:port` of the database, never the user or the password."""
+        host = self._connect_args.get("host") or "localhost"
+        port = self._connect_args.get("port") or 5432
+        return f"{host}:{port}"
+
     async def close(self) -> None:
         connector, self._connector = self._connector, None
         if connector is not None:
@@ -324,16 +434,39 @@ class ProcrastinateJobQueue:
         scope: BusinessScope,
         *,
         wait: bool,
+        install_signal_handlers: bool = False,
+        shutdown_timeout: float = SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS,
+        on_ready: Callable[[], None] | None = None,
     ) -> None:
         """Run jobs for the given handlers; `wait=False` returns once drained.
 
         `scope` has no default: a worker that runs without a business scope would hand a
-        handler no session. The process builds `business.business_scope` on its engine.
+        handler no session. The process builds it with `business.open_business_scope`.
 
         Opens the pool if it is not open, and closes it again in that case.
-        LISTEN/NOTIFY is used only when the worker stays alive (`wait=True`). Signal
-        handlers are not installed: the process that runs the worker (T034) owns those.
+        LISTEN/NOTIFY is used only when the worker stays alive (`wait=True`).
+
+        - `install_signal_handlers`: Procrastinate's own SIGINT and SIGTERM handlers.
+          The first signal stops fetching, waits for the running job up to
+          `shutdown_timeout`, cancels it if it is still running (the job is retried or
+          `aborted`, by its retry policy), unregisters the worker and returns. The
+          process (T034) passes True; in-process tests keep False.
+        - `shutdown_timeout`: that wait, in seconds. Procrastinate's default is
+          "forever", so a value that is `None`, zero, negative or not finite raises
+          `ValueError` before any connection.
+        - `on_ready`: called once, on the event loop, when the worker runs with its
+          signal handlers installed (a signal from then on is a graceful stop). The
+          library registers the worker and prunes stalled ones first, two database
+          round trips before that point. It fires on the library's `Starting worker`
+          record (pinned 3.12), through `call_soon`, so it runs after the handlers are
+          in; if that text ever changed, the process would never log `worker started`.
+        - Concurrency is 1 (`WORKER_CONCURRENCY`).
         """
+        if not (
+            isinstance(shutdown_timeout, int | float)
+            and 0 < shutdown_timeout < math.inf
+        ):
+            raise ValueError("shutdown_timeout must be a finite number of seconds > 0")
         table = bindings_by_name(handlers)  # before any connection is made
         owns_pool = not self.is_open
         if owns_pool:
@@ -346,9 +479,20 @@ class ProcrastinateJobQueue:
             app.tasks.clear()
             for binding in table.values():
                 self._register(app, binding, scope)
-            await app.run_worker_async(
-                wait=wait, listen_notify=wait, install_signal_handlers=False
-            )
+            ready = _CallOnStart(on_ready) if on_ready is not None else None
+            if ready is not None:
+                _WORKER_LOGGER.addFilter(ready)
+            try:
+                await app.run_worker_async(
+                    wait=wait,
+                    listen_notify=wait,
+                    concurrency=WORKER_CONCURRENCY,
+                    shutdown_graceful_timeout=float(shutdown_timeout),
+                    install_signal_handlers=install_signal_handlers,
+                )
+            finally:
+                if ready is not None:
+                    _WORKER_LOGGER.removeFilter(ready)
         finally:
             if owns_pool:
                 await self.close()
@@ -425,6 +569,27 @@ async def _check_business_name(
         raise JobRejected(
             f"job {job.name!r}: the transaction's job business is another business"
         )
+
+
+_WORKER_LOGGER = logging.getLogger("procrastinate.worker.worker")
+
+
+class _CallOnStart(logging.Filter):
+    """Calls `callback` once, on the next loop iteration after the library logs that its
+    worker is starting. That record is written in the same synchronous stretch that
+    installs the signal handlers, so a `call_soon` runs after they are in."""
+
+    def __init__(self, callback: Callable[[], None]) -> None:
+        super().__init__()
+        self._callback: Callable[[], None] | None = callback
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if self._callback is not None and record.getMessage().startswith(
+            "Starting worker"
+        ):
+            callback, self._callback = self._callback, None
+            asyncio.get_running_loop().call_soon(callback)
+        return True
 
 
 class _QueueConnectionGuard:
