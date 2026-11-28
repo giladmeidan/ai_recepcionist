@@ -1097,7 +1097,237 @@ by reading the fix diff `80cfd19..1a75fbb`:
 
 Per acceptance criterion: the command or steps, and the actual output.
 
+Run on commit `c3b1c36`, branch `task/T006-rls-spike`, 2026-11-28 14:05 to 14:20 IST, Node 24, against
+the shared local stack. `ADMIN` = `docker exec -i supabase_db_ai_recepcionist psql -U postgres -d postgres -X -v ON_ERROR_STOP=1`.
+Never printed: any `.env` value (only the username one-liner). Not run: `make down`, `stop`, `db reset`,
+`migration repair`, `migration up`, any restart. Scratch files only in the session scratchpad.
+
+**Result: 19 passed, 0 failed, 1 not verified (AC 19). `make verify` RESULT: pass.**
+
+```
+$ make verify          # exit 0
+== doctor == ... == lint == All checks passed! == typecheck ==
+== test ==    158 passed, 1 warning in 14.12s ; vitest: api-contracts 2, ui 7, web 93 passed
+== secrets == (gitleaks) no leaks found
+== integration ==    88 passed, 1 warning in 6.51s
+== tenant isolation ==  SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==  in sync (openapi.json, src/schema.ts)
+== LLM replay ==  SKIP LLM replay - not implemented yet, delivered by T104
+RESULT: pass
+```
+The two SKIP stages are not passes (T009, T104). `scripts/verify.sh` has no `build` stage; none ran.
+
+AC1: applied without disturbing the stack: PASS
+```
+$ docker ps --format '{{.Names}} {{.Status}}' | grep _ai_recepcionist     # 14:05:42, before anything
+supabase_{studio,pg_meta,storage,rest,inbucket,auth,kong,db}_ai_recepcionist  Up 13 hours (healthy)  (rest has no healthcheck)
+$ (same command, 14:08:43, after make up x3, scratch stack.sh runs, make verify, tests, bench)
+diff before after -> no diff (same 8 names, same "Up 13 hours" lines)
+$ docker inspect -f '{{.RestartCount}} {{.State.StartedAt}}' <each of the 8>      # before and after, identical
+0 2026-11-27T22:56:49.786946512Z   (db; the other seven 0 and 22:56:50 to 22:56:51 the same day)
+$ pnpm exec supabase migration list
+{"migrations":[{"local":"20261128113044","remote":"20261128113044",...},{"local":"20261128113045","remote":"20261128113045",...},
+ {"local":"20261128115733","remote":"20261128115733","time":"2026-11-28 11:57:33"}]}
+```
+All 8 RestartCount 0, StartedAt unchanged, so no container restarted. All three T006 migrations show a
+local and a remote timestamp: applied, none pending. I did not run `migration up` (forbidden), so "a second
+run reports nothing pending" is shown by the list, not by a second `migration up`. The build log states no
+reset, stop, `make down` or restart was run (that is a claim, not something I can observe; the container
+start times agree).
+
+AC2: the role is what Decision 1 says: PASS
+```
+$ ADMIN -c "select rolname,rolsuper,rolbypassrls,rolcreaterole,rolcreatedb,rolreplication,rolinherit,rolcanlogin from pg_roles where rolname='aibos_api'"
+ aibos_api | f | f | f | f | f | f | t
+$ ADMIN -c "select m.rolname member, r.rolname role, set_option, inherit_option, admin_option from pg_auth_members ..."
+ aibos_api | authenticated | t | f | f     (1 row)
+$ ADMIN -c "select count(*) ... relowner / nspowner / proowner / datdba = 'aibos_api'::regrole"
+ cls 0 | ns 0 | proc 0 | db 0
+```
+Also `test_the_app_role_has_the_attributes_and_the_one_membership_adr_017_says` PASSED.
+
+AC3: migration 1 can be re-run: PASS, with a defect in the brief's command
+```
+$ (echo begin; cat supabase/migrations/*_app_role_and_default_privileges.sql; echo rollback) | ADMIN
+ERROR:  syntax error at or near "do"  LINE 13: do $$
+```
+That literal command fails because `begin` and `rollback` have no `;`, so `begin` swallows the first
+statement. It is the brief's one-liner, not the migration. With semicolons:
+```
+$ (echo 'begin;'; cat supabase/migrations/*_app_role_and_default_privileges.sql; echo; echo 'rollback;') | ADMIN
+NOTICE:  role "aibos_api" has already been granted membership in role "authenticated" by role "postgres"
+GRANT ROLE ... ALTER DEFAULT PRIVILEGES x3 ... REVOKE x2 ... ROLLBACK        exit 0, no "already exists"
+$ the same with migration 3 (revoke_public_function_execute) appended                     exit 0
+```
+
+AC4: `DATABASE_URL` is the app role via `make up`, no restart: PASS (one step shown differently)
+```
+$ ENV_FILE=$SCRATCH/env.t006 sh scripts/stack.sh up        # scratch copy of .env without the DATABASE_URL line
+Stack is already running; not restarting it. ... ok env  env.t006 updated: DATABASE_URL        STACK: up
+$ sed -n 's#^DATABASE_URL=[a-z+]*://\([^:@]*\).*#\1#p' $SCRATCH/env.t006      -> aibos_api
+$ make up      (worktree)     ... Stack is already running; not restarting it. ... ok env  .env  up to date   STACK: up
+$ make up      (second)       ... ok env  .env  up to date   STACK: up
+$ sed -n '...' .env                                                                -> aibos_api
+$ shasum $SCRATCH/env.t006 | cut -c1-12   -> e39e28202a72
+$ STACK_APP_ROLE=aibos_api_nosuchrole ENV_FILE=$SCRATCH/env.t006 sh scripts/stack.sh up
+STACK: fail - the application role aibos_api_nosuchrole does not exist yet, so <scratch>/env.t006 was not changed.
+  Apply the migrations, then run make up. Run: pnpm exec supabase migration up                          exit 1
+$ shasum ...   -> e39e28202a72   (unchanged)
+```
+Deviation from the AC text: the worktree `.env` already held the `aibos_api` URL from the builder's earlier
+`make up`, so my first `make up` printed `up to date`, not `updated: DATABASE_URL`. The `updated: DATABASE_URL`
+line was seen on the scratch file only. The failure line says "does not exist yet ... Run: pnpm exec supabase
+migration up" and the AC's `fail …migration up` is matched. I did not run `STACK_APP_ROLE` with any existing
+non-aibos role (per instruction); the build log's fake-docker evidence for that was not re-run.
+
+AC5: the gate passes as the app role: PASS
+`make verify` -> `RESULT: pass` (above). Integration: `88 passed` (80 in `test_auth_context.py`, 8 in
+`test_database.py`) with `.env` user `aibos_api`; `test_the_suite_refuses_a_superuser_connection` PASSED.
+
+AC6: the suite refuses a bypass connection: PASS
+```
+$ DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:54322/postgres uv run --locked --all-packages pytest tests/integration/test_auth_context.py
+collected 80 items ... no tests ran in 0.18s
+! _pytest.outcomes.Exit: integration: DATABASE_URL connects as 'postgres', which can bypass Row-Level Security,
+  so these tests would prove nothing. Run make up: it points DATABASE_URL at the aibos_api role. !
+```
+Names the role, says "Run make up", no password in the message (the URL was typed by me on the command line, the
+message does not repeat it).
+
+AC7: claims reach Postgres as the caller: PASS
+`test_claims_reach_postgres_as_the_caller`, `test_extra_claims_cannot_change_the_user_or_the_role`,
+`test_a_stale_legacy_claim_on_the_connection_cannot_win_over_the_context` PASSED. The test uses the extra
+claim `שלום ' ; -- "q" \ <U+200F> end` (line 238). Extra by me, run through the real code on `pool_size=1`:
+```
+forged-claims scope: ('authenticated', True, 'authenticated', 'x')   # claims {"role":"service_role","sub":<other uuid>,"business_id":"x"}
+```
+(current_user authenticated; `auth.uid()` equals A; `auth.role()` authenticated; the extra claim passes through.)
+
+AC8: bad input refused before any SQL: PASS
+`test_a_user_context_needs_a_uuid_user_id[not-a-uuid | "" | None | 7]`, `test_a_user_context_needs_a_user_id`,
+`test_bad_input_is_refused_before_any_sql` PASSED (88 passed run, verbose list in `$SCRATCH/integ.out`). I did
+not independently inspect the unreachable-port engine in the test body beyond its name and pass.
+
+AC9: RLS applies through the API's path (wrong user): PASS
+`test_a_user_sees_and_changes_only_their_own_rows`, `test_a_user_can_change_and_delete_their_own_row_but_not_hand_it_over`
+PASSED. After the run: `ADMIN -tc "select count(*) from rls_probe.notes"` -> `0` (no leftover rows).
+
+AC10: no context fails closed: PASS
+`test_without_a_context_the_probe_is_denied`, `test_a_role_without_claims_sees_nothing_and_cannot_write` PASSED.
+Extra, by me: plain `session_scope` then `select 1 from rls_probe.notes` -> `InsufficientPrivilege`.
+
+AC11: no leak across pooled connections: PASS
+`test_nothing_leaks_after_a_committed_scope`, `..._rolled_back_scope`, `..._cancelled_by_a_timeout`,
+`test_the_next_scope_sees_only_its_own_user`, `test_many_users_at_once_each_see_only_their_own_context` PASSED.
+Extra, by me, pool of one, two users at once: `concurrent on pool of 1: True True` (each saw its own `auth.uid()`).
+
+AC12: a mid-scope commit or rollback does not keep or widen the context: PASS
+`test_a_commit_inside_a_scope_does_not_keep_the_context`, `test_a_rollback_inside_a_scope_...`,
+`test_a_statement_after_a_mid_scope_commit_runs_as_the_app_role` PASSED.
+
+AC13: no escalation: PASS
+`test_the_connection_cannot_become_a_bypass_or_admin_role[plain|with_context x postgres, service_role, anon,
+authenticator, supabase_admin]` (10), `..._change_its_session_authorization[plain|with_context]`,
+`test_turning_row_security_off_does_not_expose_the_probe`, `test_reset_role_inside_a_user_scope_goes_back_to_the_app_role`
+all PASSED.
+
+AC14: no DDL, no policy changes: PASS
+`test_the_connection_cannot_run_ddl_or_change_policies[plain|with_context x 8 statements]` (16),
+`test_a_grant_to_anon_gives_anon_nothing`, `test_no_role_the_api_can_become_may_create_in_any_schema[aibos_api|authenticated]`
+PASSED. After: no `t006%` object in `pg_class` (count 0).
+
+AC15: nothing exposed to the Data API roles: PASS
+```
+$ ADMIN -c "select has_schema_privilege('anon','rls_probe','USAGE'), has_table_privilege('anon',...), ('service_role',...), ('authenticated',...), owner"
+ anon_usage f | anon_tbl f | svc_tbl f | auth_tbl t | owner postgres
+$ ADMIN -c "select defaclrole::regrole, defaclnamespace::regnamespace, defaclobjtype, defaclacl from pg_default_acl"
+ postgres | - | f | {postgres=X/postgres}      postgres | public | S | {postgres=rwU/postgres}
+ postgres | public | f | {postgres=X/postgres}  postgres | public | r | {postgres=arwdDxtm/postgres}
+$ ADMIN  begin; create table public.t006_tmp ... ; create sequence ...; create function ... ; select has_*_privilege ... ; rollback;
+ anon f f f | authenticated f f f | service_role f f f        (table, sequence, function), leftover 0
+```
+`authenticated` is true on the probe table only (the AC says anon and service_role false; authenticated is
+granted by design). Not part of this AC but seen: `supabase_admin`'s default ACLs in `public` still grant
+`anon`, `authenticated`, `service_role` (tables, sequences, functions); the build log and ADR-017 record this
+as left for T020. `test_the_probe_and_default_privileges_expose_nothing_to_the_data_api_roles`, `test_a_new_function_is_executable_by_nobody_until_it_is_granted`
+and `test_the_function_probe_would_notice_an_open_default` PASSED.
+
+AC16: no session-level auth state in source: PASS
+`test_source_sets_no_session_level_auth_state` PASSED; `test_the_source_scan_catches_a_planted_line[9 cases]` and
+`test_the_source_scan_accepts_the_local_forms` PASSED (the planted lines are in the test, not in the repo;
+`git status` clean after the run).
+
+AC17: overhead measured: PASS
+```
+$ uv run --locked --all-packages python $SCRATCH/bench_context.py     # 3 rounds x 2,500 per variant, pool_size=1, 300 warm-up, macOS arm64, Docker Desktop
+a: select 1                              median 1.560 ms  p95 2.019 ms  (n=7500)
+b: one set_config statement + select 1   median 2.180 ms  p95 2.754 ms  (n=7500)  +0.620 ms
+c: SET LOCAL ROLE + set_config + select 1 median 2.388 ms  p95 3.128 ms  (n=7500)  +0.828 ms
+```
+Re-run fresh: one statement (b) is cheaper than two (c) again, N well over 2,000. The absolute numbers differ
+from the build log's run (b +0.285 ms there) as the log itself says ("the machine drifts"); this run's +0.62 ms
+is at the top of the ADR's "0.3 to 0.6 ms" range. ADR-017 Decision 6 states that range and keeps the one-statement
+form. The script lives only in the scratchpad, not the repo, as the brief says.
+
+AC18: ADR: PASS
+```
+$ git diff main -- docs/decisions/ADR-003-*       -Accepted, 27 November 2026 / +Superseded by ADR-017, 28 November 2026   (only line changed)
+$ grep -n '^## ' docs/decisions/ADR-017-*.md      Status, Context, Decision, Consequences, Alternatives considered, Revisit when
+$ git diff main -- docs/decisions/README.md       ADR-003 row "Superseded by ADR-017", new ADR-017 row, footer line
+```
+
+AC19: fresh database: NOT VERIFIED
+Needs a green `pull_request` CI run on this PR after T005 merges (fresh `supabase start`). Not available now; no
+local reset was run (forbidden). Local evidence only: the migration list above (applied in order on the shared
+database) and AC3 (migration 1 re-runnable). This is not a pass.
+
+AC20: no secrets, no stray scope: PASS (with the known non-literal grep, deviation 8)
+```
+$ make secrets      gitleaks git --redact ... 66 commits scanned ... no leaks found      exit 0
+$ grep -in password supabase/migrations
+..113044_app_role...sql:2:-- Roles and grants only: no table, no password.
+..113044_app_role...sql:12:--    No PASSWORD here: migrations reach hosted Postgres at M4. `make up` sets the local one.
+..113044_app_role...sql:18:      password null;
+..113044_app_role...sql:24:-- (No PASSWORD clause: a re-run must not wipe a password that `make up` has set. No
+$ git diff --stat origin/main...HEAD       (origin/main = main = 078e565)     17 files changed, 2588 insertions(+), 23 deletions(-)
+.env.example, apps/api/README.md, core/db.py, identity/_auth_context.py, identity/service.py, ADR-003, ADR-017,
+docs/decisions/README.md, docs/references/{rls-from-fastapi,supabase-local}.md, scripts/stack.sh, 3 migrations,
+tasks/T006-rls-spike.md, tests/integration/{test_auth_context,test_database}.py
+```
+The only non-comment match is `password null;` (the CREATE ROLE clause); the other three are comments that
+contain the word, so the literal "only `PASSWORD NULL`" is not true, as deviation 8 says; no password value is
+present. Every file is in "Files likely touched" except `20261128115733_revoke_public_function_execute.sql`,
+the third migration added in the fix pass with the orchestrator's yes (build log, Fix pass). `core/db.py` and
+`test_database.py` diffs are docstrings only; no `.github/`, `verify.sh`, `Makefile`, `pyproject.toml`, `.claude/`
+or `supabase/config.jsonc` change.
+
+Two things the brief did not list, tried by me
+1. A scratch env file holding the superuser URL (`postgres`): `ENV_FILE=$SCRATCH/env.super sh scripts/stack.sh up`
+   -> `updated: DATABASE_URL`, `STACK: up`; username before `postgres`, after `aibos_api`, still one `DATABASE_URL`
+   line. Works.
+2. A forged user context (extra claims `role: service_role`, a different `sub`) plus two concurrent user scopes on
+   a pool of one, run through the real `user_session_scope`: results under AC7 and AC11. Works.
+   (A third attempt, `ADMIN` with `set local role aibos_api`, failed with "permission denied to set role" because
+   `postgres` is not a member of `aibos_api`; that is not a product defect and proves nothing either way.)
+
+Observations that are not failures
+- AC3's one-liner needs semicolons (brief defect, shown above).
+- `make verify` printed the `RESULT` with two SKIP stages; the integration stage is the only one that touched
+  the database.
+- `supabase_admin`'s default privileges in `public` are untouched and still open to `anon`, `authenticated` and
+  `service_role` (T020); `postgres`'s are closed. Tables created by `postgres` migrations are therefore safe, and
+  anything created by `supabase_admin` is not.
+
 Definition-of-done lines not met:
+- Every acceptance criterion shown working: not met for AC 19 (not verified until the CI run after T005 merges).
+- Tagged `schema`: "applies on a fresh database" is the same open point as AC 19.
+- Pull request merged with green CI, board row `done`, Outcome section: not yet (orchestrator's step).
+- The review panel's open items that are "not fixed" in the Fix pass table (S2 startup refusal, S7, S8, S10,
+  C5, C10, QA 6, QA 13) are recorded as notes or follow-ups, not blockers; whether they count as closed is the
+  orchestrator's call.
+- Met: `make verify` passes with output pasted; new behaviour has tests; no secrets (gitleaks clean); nothing
+  outside the brief changed except the approved migration 3; docs (ADR-017, `rls-from-fastapi.md`, `.env.example`,
+  `apps/api/README.md`, `core/db.py` docstring) updated in the same branch.
 
 ---
 
