@@ -70,9 +70,49 @@ Needed? No (no tags, no scope change). Given on: owner approved building it stra
 ## Build log — written by `builder`
 
 ### What was built
+`Makefile` `secrets` recipe: one new first line, `@s=$$(git rev-parse --is-shallow-repository 2>/dev/null); if [ "$$s" != "false" ]; then echo "secrets: not a full git clone (shallow or not a repository), so the history scan would be incomplete; run: git fetch --unshallow (in CI keep fetch-depth: 0 on actions/checkout)" >&2; exit 1; fi`. The gitleaks line and the `secrets: ## ...` line are unchanged. `docs/process/testing.md` line 16 gained "fails on a shallow clone;". README line 58 left as is (still true). Commit 8858bfe.
+
 ### Decisions and deviations from the brief
+- Anything other than exactly `false` fails closed (shallow, not a repo, old git, empty output). The message goes to stderr as one line; make adds its own `make: *** [secrets] Error 1` line and exits 2 (non-zero).
+- No deviations.
+
+Evidence (scratch clones of commit 8858bfe under the session scratchpad; `git -C <clone> log --oneline -1` printed `8858bfe T021: ...` for both):
+```
+--- AC1  make -C <scratch>/c/shallow secrets   (clone --depth 1)
+secrets: not a full git clone (shallow or not a repository), so the history scan would be incomplete; run: git fetch --unshallow (in CI keep fetch-depth: 0 on actions/checkout)
+make: *** [secrets] Error 1
+exit=2        (no gitleaks output)
+--- AC2  make secrets   (this worktree)
+gitleaks git --redact --no-banner .
+INF 43 commits scanned.
+INF no leaks found
+exit=0
+--- AC3  make -C <scratch>/c/full secrets   (full clone)
+INF 27 commits scanned.
+INF no leaks found
+exit=0
+--- AC4  GIT_DIR=<scratch>/c/empty/nope make secrets
+secrets: not a full git clone (shallow or not a repository), ... (same line)
+make: *** [secrets] Error 1
+exit=2
+--- AC4b Makefile copied into an empty dir, make secrets
+same message, exit=2   (no gitleaks output)
+```
+
 ### `make verify` output
+Exit 0. Stage headings and key lines:
+```
+== secrets ==
+INF no leaks found
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+RESULT: pass
+```
+
 ### Not done / open questions
+None. The Makefile diff is one added line inside the secrets recipe.
 
 ---
 
