@@ -1,6 +1,6 @@
 # Postgres RLS from a FastAPI backend that connects directly to Supabase Postgres
 
-Last verified: 2026-11-27 (web docs); the "Verified on the local stack" section is from task T006, 2026-11-28
+Last verified: 2026-11-27 (web docs); the "Verified on the local stack" sections are from tasks T006 and T008, 2026-11-28
 
 ## Use this when
 Writing DB session/auth code, RLS policies, or isolation tests where FastAPI (SQLAlchemy 2 async + psycopg 3) talks to Postgres directly, not through PostgREST.
@@ -44,13 +44,23 @@ Writing DB session/auth code, RLS policies, or isolation tests where FastAPI (SQ
 - SQLAlchemy 2 `session.commit()` inside `async with session.begin()` is allowed, but the next statement raises "Can't operate on closed transaction", so a context cannot survive a mid-scope commit. A statement cancelled by `asyncio.timeout` makes the pool drop that connection (next transaction: new backend pid).
 - Cost of one `select set_config('role',..., true), set_config(...), set_config(...)` statement per transaction on a pool of one: about 0.3 to 0.6 ms median over a bare `select 1` (about 1.2 ms), macOS arm64, Docker Desktop.
 
+## Verified on the local stack (T008, 2026-11-28; ADR-019)
+- Two policies that read each other's tables fail at run time with 42P17 "infinite recursion detected in policy for relation", even for different commands: `business_members` INSERT reads `businesses`, whose SELECT policy reads `business_members`. A `SECURITY DEFINER` function owned by `postgres` (BYPASSRLS) breaks the cycle; tables whose policies read only `business_members` (whose own SELECT policy reads only `user_id`) need no function.
+- A `SECURITY DEFINER` body with `search_path = ''` that calls Supabase's `auth.uid()` is exploitable: `auth.uid()` is `language sql` with no `SET search_path` and unqualified `::jsonb` and `::uuid`, which resolve in the caller's `pg_temp` first, so a `pg_temp.uuid` domain whose check calls a `pg_temp` function runs as the definer's owner (`postgres`, BYPASSRLS). Read the claims with `pg_catalog.current_setting` and `pg_catalog` types instead (T008 review S1, ADR-019).
+- RLS `WITH CHECK` runs before foreign-key checks and before check constraints (a membership with a role the policy refuses is a 42501 RLS violation, not a 23514): an insert into `business_members` for a business the caller did not create fails with 42501 whether or not the business exists, so the error does not tell. A unique violation (23505) still shows when the policy passes.
+- An INSERT with no RETURNING needs only the `WITH CHECK` of the INSERT policy, not a SELECT policy; a client-chosen `id` (a server-side `uuid4`) avoids RETURNING.
+- `UPDATE` and `DELETE` with no grant fail with 42501 "permission denied for table" before any row is read (the executor's permission check), not as 0 rows.
+- Policy cost (ADR-019, macOS arm64, Docker Desktop, PG 17.12): 1,000 businesses, 2,000 memberships, a member of 20, pool of one, 200 runs each. Over a bare `select 1` (median about 1.4 ms): the list of the user's 20 businesses +0.26 to +0.31 ms, one business by id +0.44 to +0.55 ms (three runs). Command: `uv run --locked --all-packages pytest tests/integration/test_businesses.py -s -k policy_cost`.
+- `statement_timeout`: `authenticated` has the role setting `statement_timeout=8s`, which does not apply after `set_config('role', ...)`. The context statement sets `set_config('statement_timeout', '8s', true)`; a statement that hits it raises SQLSTATE 57014 (`QueryCanceled`), the next transaction on the same connection is back to the login role's `0`.
+- Never authorize on `auth.jwt() ->> 'email'` or `'phone'`: local email confirmation is off, so anyone can sign up as any address. Authorize by `auth.uid()` only, and match a future invitation by a server-issued token (T007 S6).
+
 ## Recommended approach for this project
 - Verify the Supabase JWT in a FastAPI dependency with PyJWT + `PyJWKClient` (ES256/RS256 only, `audience="authenticated"`, require `exp`/`sub`); never accept `alg` from the token; avoid local HS256 verification.
 - Per request, open ONE transaction and run first (one statement, as built in `identity.user_session_scope`, ADR-017): `set_config('role','authenticated',true)`, `set_config('request.jwt.claims', :claims_json, true)`, `set_config('request.jwt.claim.sub', :sub, true)`, and blank `request.jwt.claim`, `.role` and `.email`. `auth.uid()` reads the legacy settings first (confirmed above), so set or blank all of them. Use bind params for the JSON, never string-format.
 - Shape (SQLAlchemy async): `async with session.begin(): await session.execute(text("select set_config('request.jwt.claims', :c, true), set_config('role','authenticated',true)"), {"c": json.dumps(claims)})` (or `SET LOCAL ROLE authenticated` as a literal statement; `SET` cannot take bind params). Run all queries inside that same `begin()` block.
 - Connect as a dedicated login role (NOLOGIN-free, NOBYPASSRLS, not table owner) that is a member of `authenticated` with SET allowed; use `postgres`/owner only for migrations. Background jobs get their own NOLOGIN role through the same transaction-local pattern (ADR-017 Decision 8, proposed), not a privileged engine; there is no admin or service-role engine in the API.
 - Prefer direct 5432 or session-mode pooler for a long-lived API (prepared statements OK); if using transaction mode (6543), set `prepare_threshold=None` and keep all state transaction-local.
-- Policies: `to authenticated using (business_id in (select private.user_business_ids()))` where the helper is `security definer`, `set search_path = ''`, `stable`, and uses `(select auth.uid())`; index `(user_id, business_id)` and `business_id` on every tenant table. Add `FORCE ROW LEVEL SECURITY` if the app role could ever own tables.
+- Policies: replaced by ADR-019. `to authenticated`, `(select auth.uid())`, and membership as a plain subquery on `business_members` (no helper function); index `(user_id, business_id)` and `business_id` on every tenant table; `FORCE ROW LEVEL SECURITY`. The one definer function, `private.is_business_member`, exists only to cut the `businesses` / `business_members` cycle.
 - Tests: pgTAP via `supabase test db` for policies; plus pytest hitting the real app role: seed two businesses/users as owner, then per user run the set_config/role pattern and assert zero cross-tenant SELECT/UPDATE/DELETE and failing INSERT (WITH CHECK).
 
 ## Gotchas

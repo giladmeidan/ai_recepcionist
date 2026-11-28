@@ -1,0 +1,237 @@
+"""Business workspaces: create, list, read, and the role check later modules call.
+
+Every function takes the user's session (`UserSessionDep`) and never opens one, so
+Row-Level Security decides what is visible (ADR-017, ADR-019). The SQL is bound
+parameters only; the caller is `auth.uid()` in the database, never an argument that
+could be forged. Logs carry business ids and error class names, never a business name.
+"""
+
+import unicodedata
+import uuid
+from datetime import datetime
+from enum import StrEnum
+from functools import cache
+from typing import Annotated, Any
+from zoneinfo import available_timezones
+
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    StrictStr,
+)
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from aibos_api.core.errors import AppError, ErrorCode
+from aibos_api.modules.identity.service import UserContext
+
+
+class Role(StrEnum):
+    """The same four strings as the `business_members.role` check constraint."""
+
+    OWNER = "owner"
+    ADMINISTRATOR = "administrator"
+    OPERATOR = "operator"
+    VIEWER = "viewer"
+
+
+class Category(StrEnum):
+    """The same five strings as the `businesses.category` check constraint."""
+
+    HAIR_SALON = "hair_salon"
+    BARBERSHOP = "barbershop"
+    NAIL_STUDIO = "nail_studio"
+    BEAUTY_SALON = "beauty_salon"
+    OTHER = "other"
+
+
+# The role of the one membership `create_business` writes.
+_CREATOR_ROLE = Role.OWNER
+_NAME_MAX = 120
+
+
+@cache
+def known_time_zones() -> frozenset[str]:
+    """The IANA names this machine's `zoneinfo` knows (scanned once; it reads disk)."""
+    return frozenset(available_timezones())
+
+
+# Unicode categories a name must not contain: `Cc` (control characters, newline and tab
+# included), `Cs` (a lone surrogate cannot be stored as UTF-8), `Cf` (format characters:
+# bidi overrides and isolates, zero-width characters, the byte order mark, so a name
+# cannot read like another business's), `Zl` and `Zp` (line and paragraph separators).
+_REFUSED_NAME_CATEGORIES = frozenset({"Cc", "Cs", "Cf", "Zl", "Zp"})
+
+
+def _clean_name(value: str) -> str:
+    # Refused before trimming: a newline at the end is a control character too, not
+    # something to quietly strip.
+    if any(unicodedata.category(char) in _REFUSED_NAME_CATEGORIES for char in value):
+        raise ValueError("must not contain control or invisible characters")
+    trimmed = value.strip()
+    if not 1 <= len(trimmed) <= _NAME_MAX:
+        raise ValueError(f"must be 1 to {_NAME_MAX} characters after trimming")
+    if not any(char.isalnum() for char in trimmed):
+        raise ValueError("must contain at least one letter or digit")
+    return trimmed
+
+
+def _known_zone(value: str) -> str:
+    # An exact, case-sensitive membership test. `ZoneInfo(name)` is not used: on a
+    # case-insensitive disk (macOS) it accepts `asia/jerusalem`. The policy (T008 review
+    # C4): `UTC`, or an `Area/Location` name. That refuses the tz database's placeholder
+    # `Factory`, names without a region (`EST`, `GMT`, `Israel`) and the offset zones
+    # `Etc/*` (other than `Etc/UTC`), none of which a business means by its time zone.
+    if (
+        value not in known_time_zones()
+        or not (value == "UTC" or "/" in value)
+        or (value.startswith("Etc/") and value != "Etc/UTC")
+    ):
+        raise ValueError("must be an IANA time zone name such as Asia/Jerusalem")
+    return value
+
+
+class CreateBusinessRequest(BaseModel):
+    """The body of `POST /v1/businesses`. Extra fields are refused, so a client cannot
+    send `id`, `created_by` or `role`."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: Annotated[StrictStr, AfterValidator(_clean_name)]
+    time_zone: Annotated[StrictStr, AfterValidator(_known_zone)]
+    category: Category
+
+
+class BusinessView(BaseModel):
+    """What the API returns about a business. Never `created_by`."""
+
+    id: uuid.UUID
+    name: str
+    time_zone: str
+    category: Category
+    role: Role
+    created_at: datetime
+
+
+class Membership(BaseModel):
+    """The caller's membership of one business."""
+
+    business_id: uuid.UUID
+    user_id: uuid.UUID
+    role: Role
+
+
+_NOT_FOUND = "Business not found."
+
+# The caller's membership (the join) gives the role. RLS already limits both tables to
+# the caller; the join keeps the answer to one row per business.
+_VIEW_COLUMNS = (
+    "select b.id, b.name, b.time_zone, b.category, m.role, b.created_at "
+    "from public.businesses b "
+    "join public.business_members m "
+    "on m.business_id = b.id and m.user_id = (select auth.uid()) "
+)
+
+
+def _not_found() -> AppError:
+    return AppError(ErrorCode.NOT_FOUND, 404, _NOT_FOUND)
+
+
+def _view(row: Any) -> BusinessView:
+    return BusinessView(
+        id=row[0],
+        name=row[1],
+        time_zone=row[2],
+        category=row[3],
+        role=row[4],
+        created_at=row[5],
+    )
+
+
+async def create_business(
+    session: AsyncSession, user: UserContext, data: CreateBusinessRequest
+) -> BusinessView:
+    """Insert the business and its `owner` membership in the caller's one transaction,
+    then read it back through the SELECT policy. The id is chosen here, so the insert
+    needs no RETURNING (which would have to pass the SELECT policy first)."""
+    business_id = uuid.uuid4()
+    await session.execute(
+        text(
+            "insert into public.businesses (id, name, time_zone, category) "
+            "values (:id, :name, :time_zone, :category)"
+        ),
+        {
+            "id": business_id,
+            "name": data.name,
+            "time_zone": data.time_zone,
+            "category": data.category.value,
+        },
+    )
+    await session.execute(
+        text(
+            "insert into public.business_members (business_id, user_id, role) "
+            "values (:business_id, :user_id, :role)"
+        ),
+        {
+            "business_id": business_id,
+            "user_id": user.user_id,
+            "role": _CREATOR_ROLE.value,
+        },
+    )
+    row = (
+        await session.execute(
+            text(_VIEW_COLUMNS + "where b.id = :id"), {"id": business_id}
+        )
+    ).one_or_none()
+    if row is None:  # the policy hid what was just written: never answer with a guess
+        raise RuntimeError("created business is not visible to its creator")
+    return _view(row)
+
+
+async def list_businesses(session: AsyncSession) -> list[BusinessView]:
+    """The businesses the caller belongs to, oldest first."""
+    result = await session.execute(text(_VIEW_COLUMNS + "order by b.created_at, b.id"))
+    return [_view(row) for row in result.all()]
+
+
+async def require_role(
+    session: AsyncSession, business_id: uuid.UUID, allowed: frozenset[Role]
+) -> Membership:
+    """The caller's membership of `business_id`, if their role is in `allowed`.
+
+    Not a member (or no such business): 404, so the answer never says the business
+    exists. A member with another role: 403 `forbidden`. There is no role hierarchy:
+    the caller lists every role it allows.
+    """
+    row = (
+        await session.execute(
+            text(
+                "select m.business_id, m.user_id, m.role "
+                "from public.business_members m "
+                "where m.business_id = :id and m.user_id = (select auth.uid())"
+            ),
+            {"id": business_id},
+        )
+    ).one_or_none()
+    if row is None:
+        raise _not_found()
+    membership = Membership(business_id=row[0], user_id=row[1], role=row[2])
+    if membership.role not in allowed:
+        raise AppError(
+            ErrorCode.FORBIDDEN, 403, "Your role does not allow this action."
+        )
+    return membership
+
+
+async def get_business(session: AsyncSession, business_id: uuid.UUID) -> BusinessView:
+    """One business the caller belongs to; 404 for any other id."""
+    await require_role(session, business_id, frozenset(Role))
+    row = (
+        await session.execute(
+            text(_VIEW_COLUMNS + "where b.id = :id"), {"id": business_id}
+        )
+    ).one_or_none()
+    if row is None:
+        raise _not_found()
+    return _view(row)

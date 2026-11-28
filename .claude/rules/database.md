@@ -27,6 +27,15 @@ Follow the `db-migration` skill for every change here.
     temporary schema is searched first for relation and type names, so an unqualified type can be
     a type a caller planted in `pg_temp`, and its cast would run as the function's owner (T019
     review C1). Test it by planting one.
+  - A definer body calls no function that is not itself fully qualified inside, such as
+    Supabase's `auth.uid()` and `auth.jwt()` (no `SET search_path`, unqualified `::jsonb` and
+    `::uuid`). Read the caller's claims with `pg_catalog.current_setting` and `pg_catalog` types,
+    matching `auth.uid()`'s precedence, and test it with a planted `pg_temp` type (T008 review S1).
+- Never authorize on `auth.jwt() ->> 'email'` or `phone`: local email confirmation is off, so anyone
+  can sign up as any address. Authorize by `auth.uid()` only; match a future invitation by a
+  server-issued token (T007 S6).
+- Tenant membership policies follow ADR-019: membership through `business_members` by plain
+  subquery, and a `SECURITY DEFINER` helper only where a policy cycle (42P17) forces one.
 - A Procrastinate upgrade is a schema task: no `CONCURRENTLY`, re-pin the `procrastinate_*`
   functions, and grant EXECUTE on new ones to `aibos_queue`. See `docs/runbooks/job-queue.md`.
 - Policies are `to authenticated` and use `(select auth.uid())`. `FORCE ROW LEVEL SECURITY` is

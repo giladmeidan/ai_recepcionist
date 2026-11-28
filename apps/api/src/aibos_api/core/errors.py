@@ -30,6 +30,8 @@ class ErrorCode(StrEnum):
     # The keys that check tokens could not be fetched. Not a 401: a web app must not
     # sign a user out because Auth is down.
     AUTH_UNAVAILABLE = "auth_unavailable"
+    # Signed in and a member, but the role does not allow this action (`require_role`).
+    FORBIDDEN = "forbidden"
 
 
 class ErrorDetail(BaseModel):

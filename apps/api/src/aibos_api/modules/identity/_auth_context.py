@@ -13,6 +13,8 @@ transaction and cannot reach the next one on the same pooled connection:
 - The other legacy settings that the helpers read first (`request.jwt.claim`, `.role`,
   `.email`) are blanked, so a stale session-level value on a pooled connection can never
   win over the context: this statement alone decides what every `auth.*` helper returns.
+- `statement_timeout` is `USER_STATEMENT_TIMEOUT`: a statement that runs longer is
+  cancelled (SQLSTATE 57014), so no user request can hold a connection indefinitely.
 """
 
 import json
@@ -25,13 +27,20 @@ from sqlalchemy.ext.asyncio import AsyncSession
 if TYPE_CHECKING:
     from aibos_api.modules.identity.service import UserContext
 
+# The statement timeout of a user transaction: the value Supabase gives `authenticated`
+# as a role setting, which does not apply after the switch to that role (T006). A
+# statement that hits it is a 57014 `QueryCanceled`, which `is_database_unavailable`
+# answers with a 503.
+USER_STATEMENT_TIMEOUT = "8s"
+
 _SET_CONTEXT = text(
     "select set_config('role', 'authenticated', true), "
     "set_config('request.jwt.claims', :claims, true), "
     "set_config('request.jwt.claim.sub', :sub, true), "
     "set_config('request.jwt.claim', '', true), "
     "set_config('request.jwt.claim.role', '', true), "
-    "set_config('request.jwt.claim.email', '', true)"
+    "set_config('request.jwt.claim.email', '', true), "
+    "set_config('statement_timeout', :timeout, true)"
 )
 
 
@@ -53,5 +62,5 @@ async def apply_user_context(session: AsyncSession, context: "UserContext") -> N
     claims = {**context.claims, "sub": sub, "role": "authenticated"}
     await session.execute(
         _SET_CONTEXT,
-        {"claims": to_json(claims), "sub": sub},
+        {"claims": to_json(claims), "sub": sub, "timeout": USER_STATEMENT_TIMEOUT},
     )

@@ -119,6 +119,20 @@ verified token. A unit test walks every route and fails if one other than `GET /
 `get_user_session` or takes `get_session`. Give such a route `responses=AUTH_RESPONSES` (from
 `aibos_api.core.openapi`) so its `401` and `503` are in the spec.
 
+**Every user transaction has a statement timeout (T008).** The one context statement also runs
+`set_config('statement_timeout', :timeout, true)` with `USER_STATEMENT_TIMEOUT = "8s"`
+(`modules/identity/_auth_context.py`): the value Supabase gives `authenticated` as a role setting,
+which does not apply after `set_config('role', ...)`. It is transaction-local, so the next
+transaction on the pooled connection is back to the login role's own value. A statement that hits it
+raises SQLSTATE 57014, which `is_database_unavailable` already treats as class 57, so a user route
+answers `503` `database_unavailable` and the log holds the driver error class and no SQL text.
+
+**The role check (T008).** `identity.businesses.require_role(session, business_id, allowed)` is what
+a later module's route calls to authorize by role (`owner`, `administrator`, `operator`, `viewer`).
+`allowed` is a frozenset the caller lists; there is no hierarchy. Not a member (or no such business):
+`404` `not_found`, so the answer never says the business exists. A member with another role: `403`
+`forbidden`. It decides by `auth.uid()` in the database, never by an email or phone claim.
+
 ### Access tokens
 
 `Authorization: Bearer <access token>` from Supabase Auth, checked by the API itself
@@ -241,15 +255,27 @@ endpoint (no live/ready split).
 values are read from the database inside `user_session_scope` (`auth.uid()`,
 `auth.jwt() ->> 'email'`), which shows that the database sees the caller. It answers `401`
 `unauthenticated`, or `503` `auth_unavailable` (see Access tokens), or `503` `database_unavailable` when the
-database cannot be used (a `permission denied` or any other bug stays `500` `internal_error`). There are no other routes; Swagger, ReDoc and `/openapi.json` are
+database cannot be used (a `permission denied` or any other bug stays `500` `internal_error`). `POST /v1/businesses` (operation `create_business`) takes `{"name", "time_zone", "category"}`, all
+required, and answers `201` with the business view: `id`, `name`, `time_zone`, `category`, `role` (the
+caller's, `owner` here) and `created_at`; never `created_by`. The name is trimmed, 1 to 120
+characters, with no control character. The time zone must be an exact, case-sensitive IANA name known
+to Python's `zoneinfo` (`Asia/Jerusalem`, `UTC`); an offset, a padded or a lower-case name is `422`
+`validation_error`. The category is one of `hair_salon`, `barbershop`, `nail_studio`,
+`beauty_salon`, `other`. Any other field (`id`, `created_by`, `role`) is `422`. The business and the
+`owner` membership are written in the caller's one transaction. `GET /v1/businesses`
+(`list_businesses`) answers `{"businesses": [view, ...]}`, the caller's, oldest first.
+`GET /v1/businesses/{business_id}` (`get_business`) answers the view, or `404` `not_found` for an id
+that does not exist or is not the caller's (the same answer), or `422` for a malformed id. All three
+answer `401`, and `503` when the database cannot be used. There is no update or delete route yet.
+There are no other routes; Swagger, ReDoc and `/openapi.json` are
 switched off; the schema is exported offline by `make contracts` into `packages/api-contracts`.
 
 ## Modules
 
 The twelve modules of ADR-001 are packages under `aibos_api.modules`: `identity`, `audit`,
 `llm`, `brain`, `proposals`, `sources`, `onboarding`, `snapshots`, `integrations`, `tools`,
-`receptionist` and `simulation`. Only `identity` has code so far (`service.py`, `router.py`, `schemas.py`,
-`_jwt.py` and `_auth_context.py`; T006, T007); the others hold only an `__init__.py`. The may-import table is
+`receptionist` and `simulation`. Only `identity` has code so far (`service.py`, `businesses.py`, `router.py`, `schemas.py`,
+`_jwt.py` and `_auth_context.py`; T006, T007, T008); the others hold only an `__init__.py`. The may-import table is
 in [`docs/architecture/overview.md`](../../docs/architecture/overview.md) section 3. Files are
 added as a module needs them, by this convention:
 

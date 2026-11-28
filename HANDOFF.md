@@ -22,9 +22,11 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
-Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T019, T020, T021, T022, T028, T030, T033, T039.
+Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T019, T020, T021, T022, T028, T030, T033, T039, T008.
 
-In flight: T008 (businesses, migration; in this orchestrator session). T033 merged as #33, T039 as #32.
+In flight: nothing. T033 merged as #33, T039 as #32, T008 as #34.
+**The shared DB now carries T008's migration `20261128190330_businesses`** (applied in its window, 2026-11-28),
+and T039's hardening (applied live). Every checkout must contain T008 before its next `make verify`.
 **Every checkout must contain T020 (merged as #29) before its next `make up`, `make down` or `make verify`**,
 then run `make up` and restart any API, worker or web server. T021 merged as pull request #25, T022 as #26, T030 as #27, T028 as #28, T020 as #29, T019 as #30.
 
@@ -175,29 +177,50 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   - Residuals (`docs/references/supabase-local.md`): PUBLIC EXECUTE on functions that
     `supabase_admin` creates. `supabase_admin`'s defaults in `graphql`, `graphql_public` and
     `supabase_functions` are reachable through `SET ROLE authenticated`; they are T041 (widened).
+- [x] T008 business workspace, migration and API, pull request #34 (web split to T046). Tables
+  `public.businesses` (name, IANA `time_zone`, `category` in `hair_salon`, `barbershop`,
+  `nail_studio`, `beauty_salon`, `other`; owner decision) and `public.business_members` (roles
+  owner, administrator, operator, viewer), with RLS forced and SELECT and INSERT for
+  `authenticated` only.
+  - Routes: `POST /v1/businesses`, `GET /v1/businesses` and `GET /v1/businesses/{id}`.
+    `require_role` gives 404 to a non-member and 403 `forbidden` to a member without an allowed
+    role.
+  - One `SECURITY DEFINER` function, `private.is_business_member`, cuts a 42P17 policy cycle. It
+    reads claims through `pg_catalog` only, because calling `auth.uid()` inside a definer let a
+    planted `pg_temp` type run as `postgres` (the review blocker). See ADR-019 and the rule in
+    `.claude/rules/database.md`.
+  - User transactions have an 8 s `statement_timeout` again; 57014 answers 503.
+  - Migration tests run on a throwaway database (`t008_*`); `real` cases need
+    `REQUIRE_BUSINESS_SCHEMA=1` or CI to fail instead of skip.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
 
-1. Start nothing until the owner says so. The batch (T019, T020, T021, T022, T028, T030) is merged,
-   and `main` at 2ebc1ed passes `make verify`.
-2. Every checkout must contain T020 and T019 before its next `make up`, `make down` or `make
-   verify`. The shared DB carries T019's queue migrations, and `aibos_api` is a member of
-   `aibos_queue`. After pulling `main`: `make setup`, then `make up`, then restart any dev server.
-3. Candidates for the next batch (the board's "Next up"):
-   - T031 sign-up (`security` `ui`). Its Hebrew copy goes to the owner. It owns `apps/web`.
-   - T008 businesses (`schema` `security`, migration). It is the next Phase 0 exit step and is
-     unblocked now that T028 is done. T009, T010 and T013 follow it.
-   - T034, the runnable worker (`apps/workers`; T033 is done). T047, the job tenant principal,
-     after T008 and before the first job that reads tenant data.
-   - Small ones: T024 (`apps/web`, so not in parallel with T031), T025 (`core/jobs`, `core/db.py`:
-     not with T033 or T044), T032, T035, T036, T042, T044.
+1. The owner picks the next batch. T008, T033 and T039 are merged, and `main` passes `make verify`.
+2. After pulling `main`: `make setup`, `make up` (it also writes `supabase/.env.local`, which a
+   manual `supabase migration up` in a worktree needs), then restart any dev server.
+3. Candidates (the board's "Next up"):
+   - T009, the tenant-isolation harness (`security`). It is the next Phase 0 exit step, now that
+     T008 gave the first tenant tables. Its row carries T008's notes: `businesses` has `id`, not
+     `business_id`; there is a `private` definer function.
+   - T010, audit (`schema`, migration). Its first call is in `create_business`.
+   - T046, the business web screens (`ui` `security`, `apps/web`). It needs the owner's Hebrew
+     wording, including the five category labels, and answers to W-Q1 to W-Q3. T013 waits for it
+     and for T031.
+   - T031, sign-up (`security` `ui`, `apps/web`). Its Hebrew copy goes to the owner. It is not in
+     parallel with T046.
+   - T034, the runnable worker (`apps/workers`). T047, the job tenant principal (migration), after
+     T008 and before the first job that reads tenant data.
+   - Small ones: T024, T025, T032, T035, T036, T042, T044, T048, T049, T050, T051.
 4. File rules for parallel work:
-   - Migrations go one at a time (T008, T041, T043 and T045 all write one).
-   - `apps/web` is one owner at a time (T031, T024, T038).
+   - Migrations go one at a time (T010, T041, T043, T045 and T047 all write one), and no
+     unmerged migration goes on the shared DB: test it on a throwaway database (T008's fixture in
+     `tests/integration/test_businesses.py`) and apply it in a window right before the merge.
+   - `apps/web` is one owner at a time (T031, T046, T024, T038).
    - `core/db.py` is one owner at a time (T025, T036, T044).
-   - `scripts/stack.sh` is one owner at a time (T039, T040, T041).
-   - T023 and T026 both edit the root `pyproject.toml`.
+   - `core/jobs` is one owner at a time (T034, T047, T048, T025).
+   - `scripts/stack.sh` is one owner at a time (T040, T041).
+   - T023, T026 and T050 edit `pyproject.toml` or `uv.lock`.
 
 ## Architecture
 
