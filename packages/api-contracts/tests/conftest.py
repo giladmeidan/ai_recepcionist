@@ -7,6 +7,7 @@ as `apps/api/tests`, so every test here leaves the logging state as it found it.
 import importlib.util
 import logging
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from types import ModuleType
 
@@ -16,18 +17,26 @@ PACKAGE_DIR = Path(__file__).resolve().parents[1]
 _LOGGERS = ("", "uvicorn", "uvicorn.error", "uvicorn.access", "httpx", "httpcore")
 
 
-@pytest.fixture(autouse=True)
-def restore_logging() -> Iterator[None]:
+@contextmanager
+def preserved_logging() -> Iterator[None]:
     saved = [
         (log, log.level, list(log.handlers), log.propagate, log.disabled)
         for log in map(logging.getLogger, _LOGGERS)
     ]
-    yield
-    for log, level, handlers, propagate, disabled in saved:
-        log.setLevel(level)
-        log.handlers[:] = handlers
-        log.propagate = propagate
-        log.disabled = disabled
+    try:
+        yield
+    finally:
+        for log, level, handlers, propagate, disabled in saved:
+            log.setLevel(level)
+            log.handlers[:] = handlers
+            log.propagate = propagate
+            log.disabled = disabled
+
+
+@pytest.fixture(autouse=True)
+def restore_logging() -> Iterator[None]:
+    with preserved_logging():
+        yield
 
 
 @pytest.fixture(scope="session")
@@ -50,7 +59,10 @@ def baseline(contracts: ModuleType, tmp_path_factory: pytest.TempPathFactory) ->
     there, with the diff.
     """
     folder = tmp_path_factory.mktemp("baseline")
-    contracts.generate(folder)
+    # Session fixtures are set up before the function-scoped `restore_logging` saves
+    # anything, so the app this builds must not leak its logging changes.
+    with preserved_logging():
+        contracts.generate(folder)
     return folder
 
 
