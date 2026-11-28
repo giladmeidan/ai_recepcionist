@@ -29,7 +29,7 @@ import json
 import re
 import secrets
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
@@ -72,6 +72,44 @@ QUEUE_TABLES = frozenset(
     for name in ("jobs", "events", "periodic_defers", "workers")
 )
 TEST_ONLY = {"rls_probe.notes": "test-only, dropped by T052"}
+# The exact shape the `rls_probe.notes` exemption covers (S6). Drift is a finding.
+PROBE_COLUMNS = ["id", "owner_sub", "body", "created_at"]
+PROBE_POLICIES = {
+    "notes_select": ["authenticated"],
+    "notes_insert": ["authenticated"],
+    "notes_update": ["authenticated"],
+    "notes_delete": ["authenticated"],
+}
+PROBE_GRANTS = {("authenticated", p) for p in ("SELECT", "INSERT", "UPDATE", "DELETE")}
+# Objects owned by `postgres` or an API-reachable role that may exist in a
+# Supabase-managed schema (S1), checked read-only on the shared database: the CLI's
+# migration table, and the stub of Supabase's `auth` schema that T008's fixture makes in
+# the throwaway database (on `real` those three belong to supabase_auth_admin).
+MANAGED_ALLOWED = frozenset(
+    {
+        "supabase_migrations.schema_migrations",
+        "auth.users",
+        "auth.uid()",
+        "auth.jwt()",
+    }
+)
+# The one publication Supabase creates. It must publish none of our tables (S5).
+PUBLICATIONS_ALLOWED = frozenset({"supabase_realtime"})
+# Role memberships among the API-reachable roles (S9): (role, member). Read on the
+# shared database; anything else, such as `grant authenticated to anon`, is a finding.
+MEMBERSHIPS_ALLOWED = frozenset(
+    {
+        ("aibos_queue", "aibos_api"),
+        ("anon", "authenticator"),
+        ("authenticated", "aibos_api"),
+        ("authenticated", "authenticator"),
+        ("service_role", "authenticator"),
+    }
+)
+# Schema ACLs (S4): the grantees allowed besides the owner, USAGE only, for `public`.
+PUBLIC_SCHEMA_GRANTEES = frozenset(
+    {"PUBLIC", "postgres", "anon", "authenticated", "service_role"}
+)
 API_REACHABLE = (
     "aibos_api",
     "authenticated",
@@ -92,6 +130,9 @@ DEFINERS = {
 }
 TOLERATED_SCHEMA = re.compile(r"^aibos_jobs_test_[0-9a-f]{32}$")
 SETTING_ROLES = ("aibos_api", "aibos_queue")
+# This run's throwaway role names carry a token, so a run that overlaps another one
+# (two shells) never sees the other's roles in its leftovers check.
+RUN = secrets.token_hex(4)
 
 
 def schema_filter(alias: str) -> str:
@@ -99,6 +140,10 @@ def schema_filter(alias: str) -> str:
         f"{alias}.nspname !~ '{SYSTEM_SCHEMA}' "
         f"and {alias}.nspname <> 'information_schema'"
     )
+
+
+def char_sql(letter: str) -> str:
+    return f"'{letter}'::\"char\""
 
 
 def managed_sql() -> str:
@@ -110,19 +155,25 @@ def grantee_sql(column: str) -> str:
 
 
 def acl_sql(acl: str, kind: str, owner: str) -> str:
-    """The ACL entries as [[grantee, privilege]], with a NULL ACL read as Postgres's
-    default (`acldefault`): PUBLIC may execute a function nobody has granted on."""
+    """The ACL entries as [[grantee, privilege, grantable]], with a NULL ACL read as
+    Postgres's default (`acldefault`): PUBLIC may execute a function nobody has granted
+    on. `kind` is a SQL expression for the object type letter."""
     return (
         "(select coalesce(jsonb_agg(jsonb_build_array("
-        f"{grantee_sql('a.grantee')}, a.privilege_type) "
+        f"{grantee_sql('a.grantee')}, a.privilege_type, a.is_grantable) "
         "order by a.grantee, a.privilege_type), '[]'::jsonb) "
-        f"from aclexplode(coalesce({acl}, acldefault('{kind}'::\"char\", {owner}))) a)"
+        f"from aclexplode(coalesce({acl}, acldefault({kind}, {owner}))) a)"
     )
 
 
 API_ROLES_ARRAY = "array[" + ", ".join(sql_literal(r) for r in API_REACHABLE) + "]"
 QUEUE_FORBIDDEN_ARRAY = (
     "array[" + ", ".join(sql_literal(r) for r in QUEUE_FORBIDDEN_ROLES) + "]"
+)
+RELKIND_ACL = "(case c.relkind when 'S' then 's' else 'r' end)::\"char\""
+# Owners whose objects in a Supabase-managed schema we do not expect (S1).
+OWNED_BY_US = (
+    "array['postgres', " + ", ".join(sql_literal(r) for r in API_REACHABLE) + "]"
 )
 BUSINESS_ID_ATTNUM = (
     "(select attnum from pg_attribute where attrelid = c.oid "
@@ -134,7 +185,7 @@ select jsonb_build_object(
   'schemas', (
     select coalesce(jsonb_agg(jsonb_build_object(
       'name', n.nspname, 'owner', n.nspowner::regrole::text,
-      'acl', {acl_sql("n.nspacl", "n", "n.nspowner")}
+      'acl', {acl_sql("n.nspacl", char_sql("n"), "n.nspowner")}
     ) order by n.nspname), '[]'::jsonb)
     from pg_namespace n where {schema_filter("n")}
   ),
@@ -177,7 +228,16 @@ select jsonb_build_object(
           where i.indrelid = c.oid and i.indisvalid and i.indpred is null
             and i.indkey[0] = {BUSINESS_ID_ATTNUM}
         ),
-        'acl', {acl_sql("c.relacl", "r", "c.relowner")},
+        'columns', (
+          select coalesce(jsonb_agg(t.attname order by t.attnum), '[]'::jsonb)
+          from pg_attribute t
+          where t.attrelid = c.oid and t.attnum > 0 and not t.attisdropped
+        ),
+        'rules', (
+          select coalesce(jsonb_agg(w.rulename order by w.rulename), '[]'::jsonb)
+          from pg_rewrite w where w.ev_class = c.oid and w.rulename <> '_RETURN'
+        ),
+        'acl', {acl_sql("c.relacl", RELKIND_ACL, "c.relowner")},
         'column_acl', (
           select coalesce(jsonb_agg(t.attname order by t.attname), '[]'::jsonb)
           from pg_attribute t where t.attrelid = c.oid and t.attacl is not null
@@ -208,8 +268,9 @@ select jsonb_build_object(
         )
       ) as r
       from pg_class c join pg_namespace n on n.oid = c.relnamespace
-      where c.relkind in ('r', 'p', 'v', 'm', 'f') and {schema_filter("n")}
-        and (n.nspname <> all({managed_sql()}) or {BUSINESS_ID_ATTNUM} is not null)
+      where c.relkind in ('r', 'p', 'v', 'm', 'f', 'S') and {schema_filter("n")}
+        and (n.nspname <> all({managed_sql()}) or {BUSINESS_ID_ATTNUM} is not null
+             or c.relowner::regrole::text = any({OWNED_BY_US}))
     ) q
   ),
   'functions', (
@@ -219,12 +280,37 @@ select jsonb_build_object(
         || '(' || oidvectortypes(p.proargtypes) || ')',
       'owner', p.proowner::regrole::text, 'definer', p.prosecdef,
       'config', coalesce(to_jsonb(p.proconfig), '[]'::jsonb),
-      'acl', {acl_sql("p.proacl", "f", "p.proowner")}
+      'acl', {acl_sql("p.proacl", char_sql("f"), "p.proowner")}
     ) order by n.nspname, p.proname, oidvectortypes(p.proargtypes)), '[]'::jsonb)
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
     where {schema_filter("n")}
       and (n.nspname <> all({managed_sql()})
-           or (p.prosecdef and p.proowner = 'postgres'::regrole))
+           or p.proowner::regrole::text = any({OWNED_BY_US}))
+  ),
+  'publications', (
+    select coalesce(jsonb_agg(jsonb_build_object(
+      'name', b.pubname, 'all_tables', b.puballtables,
+      'tables', (
+        select coalesce(jsonb_agg(n.nspname || '.' || c.relname
+          order by n.nspname, c.relname), '[]'::jsonb)
+        from pg_publication_rel r join pg_class c on c.oid = r.prrelid
+          join pg_namespace n on n.oid = c.relnamespace
+        where r.prpubid = b.oid
+      ),
+      'schemas', (
+        select coalesce(jsonb_agg(n.nspname order by n.nspname), '[]'::jsonb)
+        from pg_publication_namespace r join pg_namespace n on n.oid = r.pnnspid
+        where r.pnpubid = b.oid
+      )
+    ) order by b.pubname), '[]'::jsonb)
+    from pg_publication b
+  ),
+  'memberships', (
+    select coalesce(jsonb_agg(jsonb_build_array(g.rolname, m.rolname)
+      order by g.rolname, m.rolname), '[]'::jsonb)
+    from (select distinct a.roleid, a.member from pg_auth_members a) a
+      join pg_roles g on g.oid = a.roleid join pg_roles m on m.oid = a.member
+    where g.rolname = any({API_ROLES_ARRAY}) and m.rolname = any({API_ROLES_ARRAY})
   )
 )::text;
 """
@@ -276,6 +362,7 @@ class Classified:
     tenant: list[dict[str, Any]]
     queue: list[dict[str, Any]]
     test_only: list[dict[str, Any]]
+    sequences: list[dict[str, Any]]
     findings: list[str]
 
 
@@ -312,17 +399,47 @@ def schema_findings(facts: Facts) -> list[str]:
     ]
 
 
+def managed_findings(facts: Facts) -> list[str]:
+    """S1. A Supabase-managed schema is ours to police where `postgres` (BYPASSRLS) or
+    an API-reachable role owns something in it: a view there runs as its owner and can
+    read every business's rows, and `authenticated` can reach `extensions`. Such an
+    object is a finding unless it is on the pinned list."""
+    found: list[str] = []
+    for rel in facts["relations"]:
+        if rel["schema"] not in SUPABASE_MANAGED:
+            continue
+        name = qualified(rel)
+        if rel["business_id"] is not None:
+            found.append(
+                f"{name}: has a business_id column in a schema that is not ours"
+            )
+        if name not in MANAGED_ALLOWED and rel["owner"] in (OWNER, *API_REACHABLE):
+            found.append(
+                f"{name}: owned by {rel['owner']} in a Supabase-managed schema [S1]"
+            )
+    for function in facts["functions"]:
+        if function["schema"] not in SUPABASE_MANAGED:
+            continue
+        if function["sig"] not in MANAGED_ALLOWED:
+            found.append(
+                f"{function['sig']}: owned by {function['owner']} in a "
+                "Supabase-managed schema [S1]"
+            )
+    return found
+
+
 def classify(facts: Facts) -> Classified:
     tenant: list[dict[str, Any]] = []
     queue: list[dict[str, Any]] = []
     test_only: list[dict[str, Any]] = []
+    sequences: list[dict[str, Any]] = []
     findings: list[str] = []
     for rel in facts["relations"]:
         name = qualified(rel)
         if rel["schema"] in SUPABASE_MANAGED:
-            findings.append(
-                f"{name}: has a business_id column in a schema that is not ours"
-            )
+            continue  # managed_findings
+        if rel["kind"] == "S":
+            sequences.append(rel)
         elif rel["kind"] != "r":
             findings.append(
                 f"{name}: relation kind {rel['kind']!r} (view, materialized view, "
@@ -339,7 +456,7 @@ def classify(facts: Facts) -> Classified:
                 f"{name}: unclassified relation (no business_id, and not listed as "
                 "queue or test-only)"
             )
-    return Classified(tenant, queue, test_only, findings)
+    return Classified(tenant, queue, test_only, sequences, findings)
 
 
 # --- tenant rules T1 to T6 ----------------------------------------------------------
@@ -383,7 +500,7 @@ def tenant_findings(rel: Mapping[str, Any]) -> list[str]:
         if not rel["index_first"]:
             found.append(f"{name}: no key or index starts with business_id [T3]")
     # T4
-    for grantee, privilege in rel["acl"]:
+    for grantee, privilege, grantable in rel["acl"]:
         if grantee == rel["owner"] or grantee == OWNER:
             continue
         if grantee != "authenticated":
@@ -392,6 +509,8 @@ def tenant_findings(rel: Mapping[str, Any]) -> list[str]:
             found.append(
                 f"{name}: authenticated holds {privilege}, which skips RLS [T4]"
             )
+        if grantable:
+            found.append(f"{name}: {grantee} holds {privilege} WITH GRANT OPTION [T4]")
     if rel["column_acl"]:
         found.append(
             f"{name}: column-level grants on {', '.join(rel['column_acl'])} [T4]"
@@ -415,6 +534,28 @@ def tenant_findings(rel: Mapping[str, Any]) -> list[str]:
     if rel["triggers"]:
         found.append(f"{name}: has user trigger(s) {', '.join(rel['triggers'])} [T6]")
     return found
+
+
+def rule_findings(facts: Facts) -> list[str]:
+    """T6 for every relation we police, tenant or not: a rewrite rule's actions run with
+    the table owner's rights (`postgres`, BYPASSRLS), the same hazard as a trigger."""
+    return [
+        f"{qualified(rel)}: has rewrite rule(s) {', '.join(rel['rules'])} [T6]"
+        for rel in facts["relations"]
+        if rel["rules"]
+    ]
+
+
+def sequence_findings(classified: Classified) -> list[str]:
+    """S5. A sequence leaks counters (so row counts) to whoever can read it. Those of
+    `procrastinate` are covered by rule Q's ACL query."""
+    return [
+        f"{qualified(rel)}: {grantee} holds {privilege} on a sequence [S5]"
+        for rel in classified.sequences
+        if rel["schema"] != "procrastinate"
+        for grantee, privilege, _ in rel["acl"]
+        if grantee not in (rel["owner"], OWNER)
+    ]
 
 
 # --- T7: the registry ---------------------------------------------------------------
@@ -441,7 +582,7 @@ def registry_findings(
 def function_findings(facts: Facts) -> list[str]:
     functions = facts["functions"]
     found: list[str] = []
-    # F1
+    # F1: every definer we can see (our schemas, and any owned by postgres elsewhere)
     definers = {f["sig"] for f in functions if f["definer"]}
     found += [
         f"{sig}: SECURITY DEFINER function that is not on the allowed list [F1]"
@@ -451,23 +592,26 @@ def function_findings(facts: Facts) -> list[str]:
         f"{sig}: the expected SECURITY DEFINER function is missing [F1]"
         for sig in sorted(set(DEFINERS) - definers)
     ]
-    # F2
+    # F2 (the two are outside `public` by F3, which covers every function in it)
     for function in functions:
         sig = function["sig"]
         if sig not in DEFINERS:
             continue
-        if function["schema"] == "public":
-            found.append(f"{sig}: is in public [F2]")
         if function["config"] != ['search_path=""']:
             found.append(f'{sig}: search_path is {function["config"]}, not "" [F2]')
         if function["owner"] != OWNER:
             found.append(f"{sig}: owner is {function['owner']} [F2]")
         expected = {(OWNER, "EXECUTE"), (DEFINERS[sig], "EXECUTE")}
-        entries = {tuple(e) for e in function["acl"]}
+        entries = {(e[0], e[1]) for e in function["acl"]}
         if entries != expected:
             found.append(
                 f"{sig}: ACL is {sorted(entries)}, expected {sorted(expected)} [F2]"
             )
+        found += [
+            f"{sig}: {grantee} holds {privilege} WITH GRANT OPTION [F2]"
+            for grantee, privilege, grantable in function["acl"]
+            if grantable and grantee != function["owner"]
+        ]
     # F3
     for function in functions:
         schema, sig = function["schema"], function["sig"]
@@ -480,18 +624,76 @@ def function_findings(facts: Facts) -> list[str]:
     for rel in facts["relations"]:
         if rel["schema"] == "private":
             found.append(f"{qualified(rel)}: private holds no relation [F3]")
-    private = [s for s in facts["schemas"] if s["name"] == "private"]
-    if private:
-        entries = {tuple(e) for e in private[0]["acl"]}
-        expected = {
-            (OWNER, "USAGE"),
-            (OWNER, "CREATE"),
-            ("authenticated", "USAGE"),
-        }
-        if entries != expected:
-            found.append(f"schema private: ACL is {sorted(entries)} [F3]")
     # functions elsewhere in procrastinate are covered by rule Q
     return found
+
+
+def schema_acl_findings(facts: Facts) -> list[str]:
+    """F3 for `private`, S4 for `public` and `rls_probe`: nobody but the owner may
+    create in them (a role that can create in `public` can shadow what a definer or a
+    policy resolves), and nobody holds more than USAGE. `procrastinate` is Q's."""
+    found: list[str] = []
+    for schema in facts["schemas"]:
+        name, entries = schema["name"], schema["acl"]
+        if name not in OUR_SCHEMAS:
+            continue  # Supabase's own schemas keep their own grants (T041)
+        owned = {(e[0], e[1]) for e in entries}
+        found += [
+            f"schema {name}: {grantee} holds {privilege} WITH GRANT OPTION [S4]"
+            for grantee, privilege, grantable in entries
+            if grantable and grantee != schema["owner"]
+        ]
+        if name == "private":
+            expected = {
+                (OWNER, "USAGE"),
+                (OWNER, "CREATE"),
+                ("authenticated", "USAGE"),
+            }
+            if owned != expected:
+                found.append(f"schema private: ACL is {sorted(owned)} [F3]")
+        elif name == "rls_probe":
+            expected = {(OWNER, "USAGE"), (OWNER, "CREATE"), ("authenticated", "USAGE")}
+            if owned != expected:
+                found.append(f"schema rls_probe: ACL is {sorted(owned)} [S4]")
+        elif name == "public":
+            for grantee, privilege in sorted(owned):
+                if grantee in (schema["owner"], "pg_database_owner"):
+                    continue
+                if grantee not in PUBLIC_SCHEMA_GRANTEES or privilege != "USAGE":
+                    found.append(f"schema public: {grantee} holds {privilege} [S4]")
+    return found
+
+
+def publication_findings(facts: Facts) -> list[str]:
+    """S5. A table in a publication is streamed to Realtime, which then has its own
+    authorization: a second tenant boundary the harness would not see."""
+    found: list[str] = []
+    for publication in facts["publications"]:
+        name = publication["name"]
+        if name not in PUBLICATIONS_ALLOWED:
+            found.append(f"publication {name}: not on the allowed list [S5]")
+        if publication["all_tables"]:
+            found.append(f"publication {name}: publishes all tables [S5]")
+        found += [
+            f"publication {name}: publishes {table} [S5]"
+            for table in publication["tables"]
+            if table.split(".")[0] in OUR_SCHEMAS
+        ]
+        found += [
+            f"publication {name}: publishes schema {schema} [S5]"
+            for schema in publication["schemas"]
+            if schema in OUR_SCHEMAS
+        ]
+    return found
+
+
+def membership_findings(facts: Facts) -> list[str]:
+    """S9. `grant authenticated to anon` gives `anon` everything `authenticated` has."""
+    return [
+        f"{member} is a member of {role}: not on the pinned list [S9]"
+        for role, member in sorted(map(tuple, facts["memberships"]))
+        if (role, member) not in MEMBERSHIPS_ALLOWED
+    ]
 
 
 # --- queue rule Q -------------------------------------------------------------------
@@ -500,7 +702,9 @@ def function_findings(facts: Facts) -> list[str]:
 def queue_findings(facts: Facts, queue_target: QueueTarget) -> list[str]:
     found: list[str] = []
     tables = {
-        qualified(r) for r in facts["relations"] if r["schema"] == "procrastinate"
+        qualified(r)
+        for r in facts["relations"]
+        if r["schema"] == "procrastinate" and r["kind"] != "S"
     }
     if tables != QUEUE_TABLES:
         found.append(
@@ -523,20 +727,37 @@ def queue_findings(facts: Facts, queue_target: QueueTarget) -> list[str]:
 
 
 def probe_findings(facts: Facts) -> list[str]:
-    """`rls_probe.notes` is exempt from the tenant rules until T052 drops it, but it
-    must still have RLS and FORCE on and nothing for anon, service_role or PUBLIC."""
+    """`rls_probe.notes` is exempt from the tenant rules until T052 drops it, but only
+    in its exact current shape: columns, grants and policies. Drift is a finding."""
     found: list[str] = []
     for rel in facts["relations"]:
         name = qualified(rel)
         if name not in TEST_ONLY:
             continue
+        label = f"{name}: {TEST_ONLY[name]}"
         if not (rel["rls"] and rel["force"]):
-            found.append(f"{name}: {TEST_ONLY[name]}, but RLS and FORCE must be on [X]")
+            found.append(f"{label}, but RLS and FORCE must be on [X]")
+        if rel["columns"] != PROBE_COLUMNS:
+            found.append(f"{label}, but its columns are {rel['columns']} [X]")
+        if rel["column_acl"]:
+            found.append(f"{label}, but it has column-level grants [X]")
+        held = {(g, p) for g, p, _ in rel["acl"] if g not in (rel["owner"], OWNER)}
         found += [
             f"{name}: {grantee} holds {privilege} [X]"
-            for grantee, privilege in rel["acl"]
-            if grantee in ("anon", "service_role", "PUBLIC")
+            for grantee, privilege in sorted(held - PROBE_GRANTS)
         ]
+        found += [
+            f"{label}, but the grant {grantee}/{privilege} is gone or changed [X]"
+            for grantee, privilege in sorted(PROBE_GRANTS - held)
+        ]
+        found += [
+            f"{name}: {grantee} holds {privilege} WITH GRANT OPTION [X]"
+            for grantee, privilege, grantable in rel["acl"]
+            if grantable and grantee != rel["owner"]
+        ]
+        policies = {p["name"]: p["roles"] for p in rel["policies"]}
+        if policies != PROBE_POLICIES:
+            found.append(f"{label}, but its policies are {policies} [X]")
     return found
 
 
@@ -559,17 +780,31 @@ class Inventory:
             *function_findings(self.facts),
             *self.queue_rule_findings(),
             *probe_findings(self.facts),
+            *self.environment_findings(),
         ]
 
     def classification_findings(self) -> list[str]:
         return [
             *self.tolerance_findings,
             *schema_findings(self.facts),
+            *managed_findings(self.facts),
             *self.classified.findings,
         ]
 
     def tenant_rule_findings(self) -> list[str]:
-        return [f for rel in self.classified.tenant for f in tenant_findings(rel)]
+        return [
+            *[f for rel in self.classified.tenant for f in tenant_findings(rel)],
+            *rule_findings(self.facts),
+            *sequence_findings(self.classified),
+        ]
+
+    def environment_findings(self) -> list[str]:
+        """Schema ACLs, publications and role memberships: not about one table."""
+        return [
+            *schema_acl_findings(self.facts),
+            *publication_findings(self.facts),
+            *membership_findings(self.facts),
+        ]
 
     def registry_findings(self, registry: Mapping[str, frozenset[str]]) -> list[str]:
         names = {qualified(r) for r in self.classified.tenant}
@@ -625,10 +860,13 @@ def test_the_schema_self_check_finds_nothing(
     inventory = take_inventory(target)
     print(inventory.report())
     assert inventory.findings(registry_names) == []
-    assert {qualified(r) for r in inventory.classified.tenant} == {
-        "public.businesses",
-        "public.business_members",
+    # The tenant tables are whatever the registry says (a new tenant table needs only
+    # its registry entry). The queue and test-only sets are literals: T052 empties the
+    # second, and a new queue table is a change to rule Q.
+    registered = {
+        t for t, absent in registry_names.items() if target.name not in absent
     }
+    assert {qualified(r) for r in inventory.classified.tenant} == registered
     assert {qualified(r) for r in inventory.classified.queue} == QUEUE_TABLES
     assert {qualified(r) for r in inventory.classified.test_only} == {"rls_probe.notes"}
 
@@ -703,7 +941,7 @@ def test_no_role_setting_for_aibos_api_or_aibos_queue() -> None:
 
 
 def test_a_persistent_role_setting_is_reported() -> None:
-    name = f"t009s_{secrets.token_hex(6)}"
+    name = f"t009s_{RUN}_{secrets.token_hex(3)}"
     try:
         psql("postgres", f"create role {name} nologin")
         psql("postgres", f"alter role {name} set statement_timeout = '1s'")
@@ -765,7 +1003,6 @@ BASE_TABLE = (
     "alter table public.t009_t enable row level security;"
     "alter table public.t009_t force row level security;"
 )
-OWNER_ROLE = "t009o_{hex}"
 POLICY_SELECT = (
     "create policy t009_p on public.business_members "
     "for select to {to} using ({using});"
@@ -918,18 +1155,153 @@ PLANTS: dict[str, tuple[str, str]] = {
         "grant select on rls_probe.notes to anon;",
         "rls_probe.notes: anon holds SELECT [X]",
     ),
+    # --- the fix pass: one case for every rule that had none, and the new rules ---
+    "owner of the definer changed": (
+        (
+            "create role {owner} nologin; grant {owner} to postgres; "
+            "grant create on schema private to {owner}; "
+            "alter function private.is_business_member(uuid) owner to {owner};"
+        ),
+        "private.is_business_member(uuid): owner is {owner} [F2]",
+    ),
+    "definer made invoker": (
+        "alter function private.is_business_member(uuid) security invoker;",
+        (
+            "private.is_business_member(uuid): the expected SECURITY DEFINER "
+            "function is missing [F1]"
+        ),
+    ),
+    "usage on private to anon": (
+        "grant usage on schema private to anon;",
+        "schema private: ACL is",
+    ),
+    "relation in private": (
+        "create table private.t009_r (x int);",
+        "private.t009_r: private holds no relation [F3]",
+    ),
+    "invoker function in private": (
+        "create function private.t009_f() returns int language sql as 'select 1';",
+        "private.t009_f(): private holds only is_business_member [F3]",
+    ),
+    "function in rls_probe": (
+        "create function rls_probe.t009_f() returns int language sql as 'select 1';",
+        "rls_probe.t009_f(): rls_probe holds no function [F3]",
+    ),
+    "business_id of the wrong type": (
+        (
+            "create table public.t009_t (business_id text not null); "
+            "create index on public.t009_t (business_id); "
+            "alter table public.t009_t enable row level security; "
+            "alter table public.t009_t force row level security;"
+        ),
+        "public.t009_t: business_id is not `uuid not null` [T3]",
+    ),
+    "authenticated can act as the owner": (
+        (
+            "grant create on schema public to authenticated; "
+            "alter table public.business_members owner to authenticated;"
+        ),
+        (
+            "public.business_members: aibos_api, authenticated, authenticator can "
+            "act as its owner [T2]"
+        ),
+    ),
+    "root primary key moved off id": (
+        (
+            "alter table public.businesses drop constraint businesses_pkey cascade; "
+            "alter table public.businesses add primary key (name);"
+        ),
+        "public.businesses: `id uuid` is not its primary key [T3]",
+    ),
+    "grant option on a table": (
+        ("grant select on public.business_members to authenticated with grant option;"),
+        "public.business_members: authenticated holds SELECT WITH GRANT OPTION [T4]",
+    ),
+    "grant option on the definer": (
+        (
+            "grant execute on function private.is_business_member(uuid) "
+            "to authenticated with grant option;"
+        ),
+        (
+            "private.is_business_member(uuid): authenticated holds EXECUTE "
+            "WITH GRANT OPTION [F2]"
+        ),
+    ),
+    "rewrite rule on a tenant table": (
+        (
+            "create rule t009_r as on insert to public.business_members "
+            "do also notify t009;"
+        ),
+        "public.business_members: has rewrite rule(s) t009_r [T6]",
+    ),
+    "create on public to authenticated": (
+        "grant create on schema public to authenticated;",
+        "schema public: authenticated holds CREATE [S4]",
+    ),
+    "view in a managed schema": (
+        (
+            "create schema extensions; "
+            "create view extensions.t009_v as select id from auth.users;"
+        ),
+        "extensions.t009_v: owned by postgres in a Supabase-managed schema [S1]",
+    ),
+    "table in a managed schema": (
+        "create table auth.t009_x (tenant uuid);",
+        "auth.t009_x: owned by postgres in a Supabase-managed schema [S1]",
+    ),
+    "function in a managed schema": (
+        "create function auth.t009_f() returns int language sql as 'select 1';",
+        "auth.t009_f(): owned by postgres in a Supabase-managed schema [S1]",
+    ),
+    "sequence granted to anon": (
+        "create sequence public.t009_s; grant usage on sequence public.t009_s to anon;",
+        "public.t009_s: anon holds USAGE on a sequence [S5]",
+    ),
+    "publication of a tenant table": (
+        "create publication supabase_realtime for table public.business_members;",
+        "publication supabase_realtime: publishes public.business_members [S5]",
+    ),
+    "publication that is not allowed": (
+        "create publication t009_pub;",
+        "publication t009_pub: not on the allowed list [S5]",
+    ),
+    "rls_probe column grant": (
+        "grant select (id) on rls_probe.notes to anon;",
+        (
+            "rls_probe.notes: test-only, dropped by T052, but it has column-level "
+            "grants [X]"
+        ),
+    ),
+    "rls_probe grows a business_id": (
+        "alter table rls_probe.notes add column business_id uuid;",
+        "rls_probe.notes: test-only, dropped by T052, but its columns are",
+    ),
+    "rls_probe granted to authenticator": (
+        "grant select on rls_probe.notes to authenticator;",
+        "rls_probe.notes: authenticator holds SELECT [X]",
+    ),
+    "membership between api roles": (
+        "grant authenticated to anon;",
+        "anon is a member of authenticated: not on the pinned list [S9]",
+    ),
 }
+
+
+@pytest.fixture(scope="module")
+def baseline_facts(throwaway_db: str) -> Facts:
+    return load_facts(throwaway_db)
 
 
 @pytest.mark.parametrize("plant", sorted(PLANTS))
 def test_each_planted_violation_is_found(
     plant: str,
     throwaway_db: str,
+    baseline_facts: Facts,
     registry_names: dict[str, frozenset[str]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("CI", raising=False)
-    owner = f"t009o_{secrets.token_hex(6)}"
+    owner = f"t009o_{RUN}_{secrets.token_hex(3)}"
     sql, expected = (text.replace("{owner}", owner) for text in PLANTS[plant])
     inventory = inventory_from("throwaway", load_facts(throwaway_db, sql))
     found = inventory.findings(registry_names)
@@ -937,47 +1309,25 @@ def test_each_planted_violation_is_found(
 
 
 def test_the_plants_left_nothing_behind(
-    throwaway_db: str, registry_names: dict[str, frozenset[str]]
+    throwaway_db: str,
+    baseline_facts: Facts,
+    registry_names: dict[str, frozenset[str]],
 ) -> None:
-    # Runs after the parametrized plants (file order): the catalog is clean again.
-    after = inventory_from("throwaway", load_facts(throwaway_db))
-    assert after.findings(registry_names) == []
+    # The plants are rolled-back transactions: the inventory is what it was before the
+    # first one ran (`baseline_facts` is read before any plant of this module), and
+    # nothing this run created is left. Vacuous when run alone, exact after the plants.
+    after = load_facts(throwaway_db)
+    assert after == baseline_facts
+    assert inventory_from("throwaway", after).findings(registry_names) == []
     roles = psql(
-        "postgres", "select rolname from pg_roles where rolname ~ '^t009[os]_'"
+        "postgres", f"select rolname from pg_roles where rolname ~ '^t009[os]_{RUN}_'"
     )
     assert roles == []
     schemas = psql(
         throwaway_db, "select nspname from pg_namespace where nspname ~ '^t009'"
     )
     assert schemas == []
-
-
-# --- rules on doctored facts (what a SQL plant cannot reach) --------------------------
-
-
-def doctored(throwaway_db: str, change: Callable[[Facts], None]) -> list[str]:
-    facts = copy.deepcopy(load_facts(throwaway_db))
-    change(facts)
-    inventory = inventory_from("throwaway", facts)
-    return inventory.tenant_rule_findings()
-
-
-def test_an_api_role_that_can_act_as_the_owner_is_found(throwaway_db: str) -> None:
-    def change(facts: Facts) -> None:
-        for rel in facts["relations"]:
-            if qualified(rel) == "public.business_members":
-                rel["owner_members"] = ["aibos_api"]
-
-    found = doctored(throwaway_db, change)
-    assert "public.business_members: aibos_api can act as its owner [T2]" in found
-
-
-def test_the_root_without_a_uuid_primary_key_is_found(throwaway_db: str) -> None:
-    def change(facts: Facts) -> None:
-        for rel in facts["relations"]:
-            if qualified(rel) == TENANT_ROOT:
-                rel["id_is_uuid_pk"] = False
-
-    assert "public.businesses: `id uuid` is not its primary key [T3]" in doctored(
-        throwaway_db, change
+    assert (
+        psql("postgres", "select datname from pg_database where datname ~ '^t009'")
+        == []
     )

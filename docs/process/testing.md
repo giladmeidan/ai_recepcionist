@@ -66,30 +66,43 @@ migration applied) and `real` (the shared database). It has three parts.
 
 - **The schema self-check** reads the catalog as `postgres` and fails closed. A schema is ours, Supabase's
   (a pinned list in the test; a CLI upgrade that adds one fails the stage until someone classifies it on
-  purpose) or a finding. Every relation is exactly one of: *tenant* (it has a `business_id` column, or it is the
-  root `public.businesses`), *queue* (the four `procrastinate` tables, guarded by the queue allowlist of T019,
-  imported from `tests/integration/test_queue_schema.py`), *test-only* (`rls_probe.notes`, dropped by T052), or a
-  finding. Views, materialized views, partitioned and foreign tables are always a finding until the harness is
-  taught how to check them. Every tenant table must have RLS and `FORCE`, owner exactly `postgres` (no
-  API-reachable role a member of it), `business_id uuid not null` with a foreign key to `businesses(id)` and an
-  index that starts with it, grants only for `postgres` and `authenticated` (only SELECT, INSERT, UPDATE, DELETE;
-  no column grants), policies only `to authenticated` that are not `true`, use `(select auth.uid())` and mention
-  no email or phone, and no triggers. The `SECURITY DEFINER` functions are exactly two. Each rule has a mutation
-  case that plants one violation in a rolled-back transaction and shows it is found. A persistent role setting
-  for `aibos_api` or `aibos_queue` is a finding.
+  purpose) or a finding. In a Supabase-managed schema, any relation or function owned by `postgres` or an
+  API-reachable role is a finding unless it is on a pinned list (today the CLI's `schema_migrations` table), and
+  so is any `business_id` column: a view there would run as `postgres` and read every business. Every relation
+  in our schemas is exactly one of: *tenant* (it has a `business_id` column, or it is the root
+  `public.businesses`), *queue* (the four `procrastinate` tables, guarded by the queue allowlist of T019,
+  imported from `tests/integration/test_queue_schema.py`), *test-only* (`rls_probe.notes`, dropped by T052, in
+  its exact current shape: columns, grants, policies), a sequence (no grant beyond the owner), or a finding.
+  Views, materialized views, partitioned and foreign tables are always a finding until the harness is taught how
+  to check them. Every tenant table must have RLS and `FORCE`, owner exactly `postgres` (no API-reachable role a
+  member of it), `business_id uuid not null` with a foreign key to `businesses(id)` and an index that starts
+  with it, grants only for `postgres` and `authenticated` (only SELECT, INSERT, UPDATE, DELETE; no column
+  grants; nothing `WITH GRANT OPTION`), policies only `to authenticated` that are not `true`, use
+  `(select auth.uid())` and mention no email or phone, and no triggers or rewrite rules. The `SECURITY DEFINER`
+  functions are exactly two. The ACLs of the `public`, `private` and `rls_probe` schemas allow no CREATE but the
+  owner's. No publication may publish a table of ours, and the role memberships among the API roles are
+  pinned. Each rule has a mutation case that plants one violation in a rolled-back transaction and shows it is
+  found. A persistent role setting for `aibos_api` or `aibos_queue` is a finding.
 - **The registry and the matrix.** Each tenant table has an entry in `REGISTRY` in
   `tests/tenant-isolation/conftest.py`. A tenant table without an entry, or an entry without a table, fails the
-  build, so the task that adds a tenant table adds its entry in the same change. Every registered table runs the
-  matrix as user B against business A's rows, through the API's own engine and `user_session_scope` as
-  `aibos_api`: select, insert (always 42501, also for a business that does not exist), update and delete, and
-  every operation with no user context. A table that grants UPDATE or DELETE to `authenticated` fails the
-  matrix until it adds the granted-branch case (B's update or delete matches 0 rows; handing a row to A's business
-  is refused by `with check`).
+  build, so the task that adds a tenant table adds its entry in the same change, and nothing else in the
+  harness: the entry says how to seed one row per business (`seed_row`, unless `seed` already does), which
+  column the update case touches, how a user inserts their own row (the positive control) and how an attacker
+  forges a row that names another business. Every registered table runs the matrix as user B against business
+  A's rows, through the API's own engine and `user_session_scope` as `aibos_api`: select, insert (42501, also
+  for a business that does not exist), update and delete, and every operation with no user context. A table that
+  grants UPDATE or DELETE to `authenticated` fails the matrix until it adds the granted-branch case (B's update or
+  delete matches 0 rows; handing a row to A's business is refused by `with check`). One residual is pinned on
+  purpose: B inserting a `businesses` row that names A's business id gets 23505, not 42501, because `id` has no
+  default and a key check cannot be stopped by RLS; that test goes red when the oracle is closed. A skip in this
+  directory fails the run, unless the entry declared the table absent from that target.
 - **The route walk.** Every route whose path has a parameter must be in `ROUTE_CASES`, and the case checks that
   B gets the same 404 for A's business as for a missing one.
 
 On the `real` target only, schemas named exactly `aibos_jobs_test_<32 hex>` (left by other tests' queue seams)
-are left out of the self-check; their names are printed, and with `CI` set they are a finding. A policy role
+are left out of the self-check; their names are printed, and with `CI` set they are a finding. So `CI=true` on
+the shared laptop stack flakes while another worktree runs the queue tests; the tolerance is for the laptop, and
+CI's own stack is private. A policy role
 other than `authenticated` (T047's job role) is an explicit one-line change to rule T5, not an exception.
 
 ### Rules that keep the layers honest

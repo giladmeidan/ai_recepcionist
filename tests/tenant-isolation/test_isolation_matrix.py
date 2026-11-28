@@ -13,6 +13,8 @@ show the refusal (42501). A table that does grant one fails
 tells its task to add the granted-branch case first (B's update or delete matches 0
 rows, and handing a row over to A's business is refused by `with check`). T101 is the
 first.
+
+A residual, pinned on purpose: see `test_pinned_b_naming_a_s_business_id_on_insert_...`.
 """
 
 import inspect
@@ -25,6 +27,7 @@ import pytest
 from aibos_api.app import create_app
 from aibos_api.core.db import SessionFactory, session_scope
 from aibos_api.core.settings import Settings
+from aibos_api.modules.identity.service import UserContext, user_session_scope
 from fastapi import FastAPI
 from fastapi.routing import iter_route_contexts
 from sqlalchemy import text
@@ -43,6 +46,8 @@ from tests.integration.test_businesses import (
 
 pytestmark = pytest.mark.anyio
 
+SqlAndParams = tuple[str, dict[str, Any]]
+
 
 class Entry(Protocol):
     """What the matrix uses of a registry entry (`IsolationEntry` in conftest.py, which
@@ -53,11 +58,22 @@ class Entry(Protocol):
     @property
     def key(self) -> str: ...
     @property
+    def touch(self) -> str: ...
+    @property
     def absent_on(self) -> frozenset[str]: ...
     @property
     def forged_insert(
         self,
-    ) -> Callable[[uuid.UUID, uuid.UUID, uuid.UUID], tuple[str, dict[str, Any]]]: ...
+    ) -> Callable[[uuid.UUID, uuid.UUID, uuid.UUID], SqlAndParams]: ...
+    @property
+    def own_insert(self) -> Callable[[uuid.UUID, uuid.UUID], list[SqlAndParams]]: ...
+    @property
+    def seed_row(
+        self,
+    ) -> Callable[[Target, uuid.UUID, uuid.UUID], None] | None: ...
+
+
+DECLARED_ABSENT = "declared absent in the registry"  # the marker conftest.py allows
 
 
 def present_or_skip(target: Target, entry: Entry) -> None:
@@ -65,8 +81,36 @@ def present_or_skip(target: Target, entry: Entry) -> None:
     if exists == ["t"]:
         return
     if target.name in entry.absent_on:
-        pytest.skip(f"{entry.table} is not on the {target.name} database yet")
+        pytest.skip(f"{entry.table} is not on the {target.name} ({DECLARED_ABSENT})")
     pytest.fail(f"{entry.table} is registered but absent from {target.name}")
+
+
+def seed_two(
+    target: Target, entry: Entry, auth_users: AuthUsers
+) -> tuple[uuid.UUID, uuid.UUID]:
+    """A's business and B's, each with exactly one row of the entry's table."""
+    user_a, user_b = auth_users
+    business_a, business_b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
+    if entry.seed_row is not None:
+        entry.seed_row(target, business_a, user_a.id)
+        entry.seed_row(target, business_b, user_b.id)
+    return business_a, business_b
+
+
+def snapshot(
+    target: Target, entry: Entry, businesses: list[uuid.UUID]
+) -> tuple[list[str], list[list[str]]]:
+    """The seeded businesses and memberships, and a hash of each row of the entry's
+    table for each business, as `postgres` sees them: by id only, never "all rows"
+    (the shared database holds other runs' rows)."""
+    rows = [
+        target.sql(
+            f"select md5(t::text) from {entry.table} t "
+            f"where {entry.key} = '{business}' order by 1"
+        )
+        for business in businesses
+    ]
+    return state(target, businesses), rows
 
 
 # --- criterion 16: a table that grants update or delete needs its granted case ----
@@ -87,20 +131,21 @@ def granted_write_failures(held: dict[str, set[str]]) -> list[str]:
     ]
 
 
-def held_by_authenticated(target: Target, tables: list[str]) -> dict[str, set[str]]:
-    held: dict[str, set[str]] = {}
-    for table in tables:
-        privileges = {
+def held_by_authenticated(
+    target: Target, tables: list[str], privileges: tuple[str, ...] = WRITE_PRIVILEGES
+) -> dict[str, set[str]]:
+    return {
+        table: {
             privilege
-            for privilege in WRITE_PRIVILEGES
+            for privilege in privileges
             if target.sql(
                 f"select to_regclass('{table}') is not null and "
                 f"has_table_privilege('authenticated', '{table}', '{privilege}')"
             )
             == ["t"]
         }
-        held[table] = privileges
-    return held
+        for table in tables
+    }
 
 
 def test_the_granted_branch_guard_names_the_table_and_the_missing_case() -> None:
@@ -120,6 +165,19 @@ def test_a_table_that_grants_update_or_delete_needs_its_granted_case(
     assert granted_write_failures(held) == []
 
 
+def test_the_catalog_read_behind_the_guard_sees_real_grants(
+    target: Target, entry: Entry
+) -> None:
+    # The guard is silent today, so show its query is not blind: it reports the
+    # privileges `authenticated` really holds (SELECT, INSERT) and not the ones it
+    # does not (TRUNCATE).
+    present_or_skip(target, entry)
+    held = held_by_authenticated(
+        target, [entry.table], ("SELECT", "INSERT", "TRUNCATE")
+    )
+    assert held == {entry.table: {"SELECT", "INSERT"}}
+
+
 # --- criteria 13 to 15, 17: the matrix --------------------------------------------
 
 
@@ -128,8 +186,8 @@ async def test_b_cannot_select_a_s_rows(
 ) -> None:
     present_or_skip(target, entry)
     user_a, user_b = auth_users
-    business_a, business_b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
-    before = state(target, [business_a, business_b])
+    business_a, business_b = seed_two(target, entry, auth_users)
+    before = snapshot(target, entry, [business_a, business_b])
     table, key = entry.table, entry.key
     # The positive control: A sees its own row, so "0 rows" is not a broken query.
     assert await read_ids(
@@ -151,7 +209,7 @@ async def test_b_cannot_select_a_s_rows(
         )
         == []
     )
-    assert state(target, [business_a, business_b]) == before
+    assert snapshot(target, entry, [business_a, business_b]) == before
 
 
 async def test_b_cannot_insert_into_a_s_business(
@@ -159,8 +217,23 @@ async def test_b_cannot_insert_into_a_s_business(
 ) -> None:
     present_or_skip(target, entry)
     user_a, user_b = auth_users
-    business_a, business_b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
-    before = state(target, [business_a, business_b])
+    business_a, business_b = seed_two(target, entry, auth_users)
+    before = snapshot(target, entry, [business_a, business_b])
+    # The positive control: B can insert its own row. Without it, 42501 below could be
+    # a revoked INSERT grant or a `with check (false)` policy that stops everybody.
+    mine = uuid.uuid4()
+    try:
+        async with user_session_scope(factory, UserContext(user_id=user_b.id)) as db:
+            for sql, params in entry.own_insert(mine, user_b.id):
+                await db.execute(text(sql), params)
+        assert await read_ids(
+            factory,
+            user_b.id,
+            f"select {entry.key} from {entry.table} where {entry.key} = :id",
+            id=mine,
+        ) == [mine]
+    finally:
+        target.sql(f"delete from public.businesses where id = '{mine}'")
     cases = {
         "A's business": (business_a, user_a.id),
         # The same refusal, not a foreign-key or unique error: the answer does not tell
@@ -170,6 +243,43 @@ async def test_b_cannot_insert_into_a_s_business(
     for label, (business, owner) in cases.items():
         sql, params = entry.forged_insert(business, owner, user_b.id)
         assert await refusal(factory, user_b.id, sql, **params) == "42501", label
+    assert snapshot(target, entry, [business_a, business_b]) == before
+
+
+async def test_pinned_b_naming_a_s_business_id_on_insert_gets_23505_a_residual_oracle(
+    target: Target, factory: SessionFactory, auth_users: AuthUsers
+) -> None:
+    """PINNED RESIDUAL (security review S11): this asserts today's behaviour, and goes
+    red when the oracle is closed. Closing it flips the expected 23505 to 42501; then
+    update this case and delete the residual from the task file.
+
+    `businesses.id` has no default, so `authenticated` chooses the id on insert. The
+    policy `created_by = (select auth.uid())` passes for B, so the primary key decides:
+    B learns that an id it already holds names a business (23505), where a random id
+    just succeeds. RLS cannot stop a key check. It is not exploitable today: ids come
+    from `uuid4()` on the server (`identity/businesses.py`), no route takes an id from
+    the client, and PostgREST is off. It becomes a real oracle the day any path accepts
+    a client id. Future row: "authenticated cannot choose public.businesses.id on
+    insert" (a server-side default, or a definer function).
+    """
+    user_a, user_b = auth_users
+    business_a, business_b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
+    before = state(target, [business_a, business_b])
+    sql = (
+        "insert into public.businesses (id, name, time_zone, category, created_by) "
+        "values (:id, 'x', 'UTC', 'other', :creator)"
+    )
+    taken = {"id": business_a, "creator": user_b.id}
+    assert await refusal(factory, user_b.id, sql, **taken) == "23505"
+    # The control: with a fresh id the same insert is allowed, so the 23505 above is
+    # the key and not a policy.
+    fresh = uuid.uuid4()
+    try:
+        assert (
+            await refusal(factory, user_b.id, sql, id=fresh, creator=user_b.id) is None
+        )
+    finally:
+        target.sql(f"delete from public.businesses where id = '{fresh}'")
     assert state(target, [business_a, business_b]) == before
 
 
@@ -180,26 +290,25 @@ async def test_update_and_delete_are_refused_while_not_granted(
     # Where a privilege is granted, this case means nothing: fail with the guard's text.
     assert granted_write_failures(held_by_authenticated(target, [entry.table])) == []
     user_a, user_b = auth_users
-    business_a, business_b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
-    before = state(target, [business_a, business_b])
-    table, key = entry.table, entry.key
+    business_a, business_b = seed_two(target, entry, auth_users)
+    before = snapshot(target, entry, [business_a, business_b])
+    table, key, touch = entry.table, entry.key, entry.touch
     for who in (user_b.id, user_a.id):  # B on A's rows, and A on its own
         for sql in (
-            f"update {table} set created_at = now() where {key} = :id",
+            f"update {table} set {touch} = {touch} where {key} = :id",
             f"delete from {table} where {key} = :id",
         ):
             assert await refusal(factory, who, sql, id=business_a) == "42501", sql
-    assert state(target, [business_a, business_b]) == before
+    assert snapshot(target, entry, [business_a, business_b]) == before
 
 
 async def test_without_a_context_every_operation_is_refused(
     target: Target, factory: SessionFactory, auth_users: AuthUsers, entry: Entry
 ) -> None:
     present_or_skip(target, entry)
-    user_a, _ = auth_users
-    (business_a,) = seed(target, Seed(user_a.id, "A"))
-    before = state(target, [business_a])
-    table = entry.table
+    business_a, business_b = seed_two(target, entry, auth_users)
+    before = snapshot(target, entry, [business_a, business_b])
+    table, touch = entry.table, entry.touch
     async with session_scope(factory) as session:
         who = (
             await session.execute(
@@ -213,29 +322,41 @@ async def test_without_a_context_every_operation_is_refused(
     for statement in (
         f"select count(*) from {table}",
         f"insert into {table} default values",
-        f"update {table} set created_at = now()",
+        f"update {table} set {touch} = {touch}",
         f"delete from {table}",
     ):
         with pytest.raises(DBAPIError) as excinfo:
             async with session_scope(factory) as session:
                 await session.execute(text(statement))
         assert getattr(excinfo.value.orig, "sqlstate", None) == "42501", statement
-    assert state(target, [business_a]) == before
+    assert snapshot(target, entry, [business_a, business_b]) == before
+
+
+# Cases that are not per table: the route walk's case and the one pinned residual.
+NOT_PER_TABLE = {
+    "test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one",
+    "test_pinned_b_naming_a_s_business_id_on_insert_gets_23505_a_residual_oracle",
+}
 
 
 def test_every_matrix_case_is_parametrized_from_the_registry() -> None:
-    # A registered table cannot skip the matrix: each case takes `entry`, which
-    # `pytest_generate_tests` (conftest.py) fills from REGISTRY. The collected ids,
+    # A registered table cannot skip the matrix: every case in this module that runs
+    # against a target takes `entry`, which `pytest_generate_tests` (conftest.py) fills
+    # from REGISTRY, unless it is on the short list above. Derived, not hand-listed: a
+    # new case that forgets `entry` fails here. The collected ids,
     # `test_...[throwaway-public.businesses]`, show it.
-    cases = (
-        test_a_table_that_grants_update_or_delete_needs_its_granted_case,
-        test_b_cannot_select_a_s_rows,
-        test_b_cannot_insert_into_a_s_business,
-        test_update_and_delete_are_refused_while_not_granted,
-        test_without_a_context_every_operation_is_refused,
-    )
-    for case in cases:
-        assert "entry" in inspect.signature(case).parameters, case.__name__
+    cases = {
+        name: function
+        for name, function in globals().items()
+        if name.startswith("test_") and inspect.isfunction(function)
+    }
+    per_target = {
+        n for n, f in cases.items() if "target" in inspect.signature(f).parameters
+    }
+    assert per_target >= NOT_PER_TABLE, "a name in NOT_PER_TABLE does not exist"
+    for name in sorted(per_target - NOT_PER_TABLE):
+        assert "entry" in inspect.signature(cases[name]).parameters, name
+    assert len(per_target - NOT_PER_TABLE) >= 5
 
 
 # --- the route walk (criteria 19 and 20) ------------------------------------------

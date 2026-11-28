@@ -15,7 +15,7 @@ run_stage() {
 }
 
 # A stage that is not a make target. `tenant-isolation` runs its commands here because the
-# Makefile belongs to another task (T009); a later task adds `make tenant-isolation` and
+# Makefile belongs to another task (T034); a later task adds `make tenant-isolation` and
 # switches this stage to run_stage. Same header and same `RESULT: fail at <stage>` line.
 run_command_stage() {
   stage=$1
