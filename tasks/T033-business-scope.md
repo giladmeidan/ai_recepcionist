@@ -352,9 +352,118 @@ O2, O4 accepted by the orchestrator.
 ## Build log — written by `builder`
 
 ### What was built
+
+Commits on `task/T033-business-scope` (none pushed): `43d3425` code and unit tests, `5cb9e23`
+integration tests, `5d2c184` README and docstrings, `7ffff3e` allow-list line (see deviations).
+
+- `core/jobs/port.py`: `BusinessScope` yields `AsyncSession`; `JobContext.session`;
+  `execute_job` validates the envelope first, then `async with scope(business_id) as session`
+  and builds the context from it. `unscoped` removed from here.
+- `core/jobs/business.py`: `business_scope(engine)`. Refuses an engine without
+  `db.refuse_bypass_role` on `connect` (`ValueError`, before any connection, no URL in the
+  message). Per call: `db.session_scope(factory)`, `apply_job_business` first, yield the
+  session (commit on return, rollback on raise).
+- `core/jobs/fake.py`: `unscoped` lives here, yields an unbound `AsyncSession` (closed on exit).
+- `core/jobs/procrastinate_adapter.py`: `run_worker(handlers, scope, *, wait)` has no default.
+- `aibos_workers/worker.py`: `run(queue, *, scope, wait=True)` has no default.
+- Tests: `apps/api/tests/test_jobs.py` (AC 1-4, 15, 16), new
+  `apps/workers/tests/test_handler_imports.py` (AC 17, 25 cases incl. 22 planted forms),
+  `apps/workers/tests/test_sample_job.py` (AC 15), `tests/integration/test_job_queue.py`
+  (AC 2, 3, 5-14; `job_scope` fixture, `assert_no_secret` moved here from
+  `test_queue_role_guard.py` to avoid a circular import, which now imports it),
+  `tests/integration/test_queue_role_guard.py` (scope passed to its two calls).
+- Docs: `core/jobs/__init__.py` docstring, `apps/api/README.md` line 304,
+  `apps/workers/README.md` "What exists" and "Not here yet" (T034 builds
+  `business_scope(create_engine(settings))`).
+
+Size: about 140 source lines (with docstrings), about 700 test lines (a third are the
+mechanical scope argument and the planted-module table). Over the ~400 estimate; I did not
+trim tests. S5 (3 integration tests, about 90 lines) is the natural split if the reviewer
+wants a smaller task.
+
 ### Decisions and deviations from the brief
+
+- **Deviation, one file outside "Files likely touched":** `apps/api/tests/test_user_routes.py`
+  (inside `apps/api/tests`, which is mine, but not named). Its `SESSION_OWNERS` allow-list
+  failed `make test` because `business.py` now calls `session_scope(` and
+  `create_session_factory`. I added `aibos_api/core/jobs/business.py` to the list with a
+  comment, rather than rename imports to dodge the regex. The reviewer should judge this.
+- `assert_no_secret` was moved into `test_job_queue.py` (the brief said "reuse from
+  `test_queue_role_guard.py`", which would be a circular import). S4 test is in
+  `test_job_queue.py` as the brief says.
+- S3 table: besides `grant select, insert` on `t033_writes` to the throwaway login
+  (`t019l_*`, never `aibos_api`), the fixture also grants `usage on schema` to that login, so
+  the insert can resolve the table. Both vanish with the schema (`drop ... cascade`).
+- AC 7: after the job the next transaction on the same backend reads both settings as `''`
+  (empty string, not NULL); recorded from a run printing `repr`.
+- AC 11 wraps the scope in a recorder to capture the real exception chain (the worker
+  swallows it), then runs `assert_no_secret` on both attempts' errors and `caplog`. Took
+  about 6 s.
+- AC 16 "no module names `unscoped`": AST walk over `apps/api/src` and `apps/workers/src`
+  excluding `fake.py`.
+- AC 17 also flags attribute use of a forbidden name (`sa.create_async_engine(...)`), beyond
+  the import forms the brief lists.
+- No change to `core/db.py`, migrations, `scripts/stack.sh`, `Makefile`, `apps/web`, the
+  board or the handoff. A git-ignored `.env` symlink to the main checkout's `.env` was made
+  in this worktree so tests can read the stack settings.
+
+**Mutations** (each made locally, test run, red line recorded, reverted with `git checkout`;
+`git status` clean afterwards):
+
+| AC | Mutation | Red |
+|---|---|---|
+| 3 | `execute_job`: envelope validation moved inside `async with scope(...)` | `FAILED apps/api/tests/test_jobs.py::test_a_stored_row_with_an_invalid_envelope_never_enters_the_scope[stored0]`; integration `FAILED tests/integration/test_job_queue.py::test_a_queued_job_without_a_valid_envelope_never_reaches_its_handler[missing business_id]` |
+| 4 | drop the `event.contains` guard check | `FAILED apps/api/tests/test_jobs.py::test_the_business_scope_refuses_an_engine_without_the_bypass_guard` |
+| 5 | `apply_job_business` in its own `session_scope`, yield a fresh session | `FAILED tests/integration/test_job_queue.py::test_the_handler_runs_in_a_transaction_that_carries_the_job_business` |
+| 7 | `true` to `false` in `_SET_JOB_BUSINESS` | `FAILED tests/integration/test_job_queue.py::test_the_job_business_does_not_reach_the_next_transaction` |
+| 9 | `await session.commit()` in a `finally` around the `yield` | `FAILED tests/integration/test_job_queue.py::test_a_retried_job_keeps_only_the_row_of_the_attempt_that_returned` |
+| 13 | remove the other-business branch in `_check_business_name` | `FAILED tests/integration/test_job_queue.py::test_a_handler_cannot_enqueue_a_follow_up_for_another_business` (the existing `test_an_enqueue_for_another_business_than_the_one_set_is_refused` also goes red) |
+| 16 | `worker.run` given `scope=unscoped` again | `FAILED apps/workers/tests/test_sample_job.py::test_the_worker_run_has_no_default_scope` and `FAILED apps/api/tests/test_jobs.py::test_only_the_fake_names_unscoped` |
+
+**AC 18:** `REQUIRE_QUEUE_SCHEMA=1 pytest tests/integration/test_job_queue.py
+tests/integration/test_queue_role_guard.py -rs` gave `54 passed`, no skips. The whole
+integration stage: `333 passed, 1 skipped` (the skip is `test_identity.py:125`, JWT_SECRET
+not in `.env`; not a queue test, and it was skipped before this task).
+
+**AC 19, `aibos_api` before and after the runs** (via `run_admin_sql`; the queries select
+`pg_roles` rows for `aibos_api`, `t019*`, `t033*`, `pg_auth_members` for `aibos_api`,
+`information_schema.role_table_grants` for `aibos_api`, and `aibos_jobs_test_%` schemas):
+
+```
+before and after (identical, diff empty):
+role|aibos_api|f|f|t
+member|aibos_api|postgres|t|f|f
+member|aibos_queue|aibos_api|f|f|t
+member|authenticated|aibos_api|f|f|t
+```
+No `grant|` rows (aibos_api holds no table privilege), no `t019*`/`t033*` role and no
+`aibos_jobs_test_*` schema left.
+
 ### `make verify` output
+
+Run with `REQUIRE_QUEUE_SCHEMA=1` (Node 24); the last stage lines:
+
+```
+== lint ==       All checks passed!
+== typecheck ==  Success: no issues found in 56 source files
+== imports ==    Contracts: 16 kept, 0 broken.
+== test ==       538 passed, 1 warning in 55.27s  (+ vitest: api-contracts 5, ui 12, web 372 passed)
+== secrets ==    (gitleaks clean)
+== integration == Success: no issues found in 9 source files; 333 passed, 1 skipped in 44.06s
+== tenant isolation ==  SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==     in sync (openapi.json, src/schema.ts)
+== LLM replay ==         SKIP LLM replay - not implemented yet, delivered by T104
+== build ==      next build ok
+RESULT: pass
+```
+
 ### Not done / open questions
+
+- Nothing from the brief is left undone. The two `SKIP` stages are not passes.
+- Not tested, as the brief says: a handler that commits mid-scope; SQL a handler runs
+  itself (ADR-018 Decision 5 residual).
+- Size is about 1.7x the estimate; S5 is the split point if wanted.
+- Outcome draft items (O3, O4) are unchanged and not edited here.
 
 ---
 
