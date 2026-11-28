@@ -1118,9 +1118,9 @@ scope kept, no secrets, no commented-out code) are met.
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+- Merged as: pull request #38 (squash), by the orchestrator, 2026-11-29, after bringing in `main` at ad75065 (T024, T044).
+- Follow-up tasks created: T053 (worker shutdown and concurrency, with the four items from this task). The size overrun (~1,880 against ~580, mostly tests) was accepted without a further split.
+- Docs, rules or skills changed because of what we learned: `apps/api/README.md` worker line replaced by the orchestrator (T044 owned the file during the build), `docs/runbooks/job-queue.md` §4, `docs/references/job-queue.md`, a HANDOFF correction (the session scan covers `apps/api/src` only).
 
 ### Outcome draft — task session (for the orchestrator)
 
