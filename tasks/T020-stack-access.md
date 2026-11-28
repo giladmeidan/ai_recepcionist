@@ -748,6 +748,22 @@ Q1 "Fold it in (Recommended)"; Q2 "OK to wipe (Recommended)".
   fallback split: move S3 and S10 (D6's two statements, criteria 10 and 11) to a follow-up row,
   and say so in the Build log.
 
+**Decisions after the build (2026-11-28, relayed by the orchestrator):**
+- **Q1, revisited.** The owner's words: "Accept + follow-up row (Recommended)". `postgres` stays
+  `postgres`/`postgres`, and Docker's ports stay bound to localhost only, as today. Criterion 23 is
+  dropped: on the probe, CLI 3.4.0 failed its own health check after the password change (see the
+  Build log). A follow-up row goes in the Outcome draft.
+- **F5.** The restart is a plain `make down && make up` from the T020 worktree, with no wipe.
+- **Size split accepted.** S3, S10, the `db` health line and criteria 10 and 11 move to a follow-up
+  row, which builds on commit c00e169. S10 needs `supabase_admin`, not `postgres` as D6 assumed:
+  `postgres` gets "permission denied".
+- **Criterion 9.** The half about the default publishable key is a recorded deviation, not a fail.
+  The publishable key is public by design, and Kong does not check `apikey` on Auth routes
+  (`/auth/v1/settings` answers 200 with any key or none). The half that holds stays: the default
+  secret key and an HS256 `service_role` token signed with the default secret are refused.
+  Criterion 8: the demo-key token gets 403 `bad_jwt` at Auth and 401 at the API, which counts as a
+  pass.
+
 ---
 
 ## Build log — written by `builder`
@@ -986,3 +1002,21 @@ Definition-of-done lines not met:
 - Restart done on / by / result:
 - Follow-up tasks created:
 - Docs, rules or skills changed because of what we learned:
+
+### Outcome draft (task session; the orchestrator moves these onto the board and into the handoff)
+
+Proposed follow-up rows:
+- **stack.sh hardening as `supabase_admin`.** S3 (`supabase_admin` default privileges in `public`),
+  S10 (`app.settings.jwt_secret`, reset as `supabase_admin`), the `db` health line, and
+  criteria 10 and 11 with 2 tests. Starting point: commit c00e169, where the statements work. Also
+  check whether a new volume stores the per-machine secret in `app.settings.jwt_secret`
+  (review R8 and S8). `security`.
+- **Per-machine `postgres` password.** Re-check it on the next Supabase CLI upgrade, or try a
+  `pg_hba` route. Cover `supabase_admin` and the other service roles that accept `postgres` from
+  the host (review S2). `security`.
+- **`supabase_functions.hooks` and `.migrations` writable by `authenticated`** (Q5, from a T006
+  note). `security`.
+- **`test_identity.py` HS256 test** reads the per-machine JWT secret instead of skipping (brief,
+  Out of scope).
+
+Proposed handoff lines: (filled in after the restart)
