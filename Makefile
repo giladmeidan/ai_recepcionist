@@ -57,6 +57,12 @@ contract-check: ## Fail if the committed OpenAPI or TS types are stale
 verify: ## The gate for every task: doctor, lint, typecheck, test, secrets, contract check, SKIP lines
 	@MAKE="$(MAKE)" sh scripts/verify.sh
 
+# T005: the last stage of `make verify`. `next build` catches what lint, tsc and the unit tests
+# do not (CSS and module resolution, server/client boundaries, prerendering).
+.PHONY: build
+build: ## Production build of the web app (next build); a stage of make verify
+	$(PNPM) --filter @aibos/web run build
+
 up: ## Start the local Supabase stack (Docker), sync .env, print health; safe to repeat
 	@sh scripts/stack.sh up
 
