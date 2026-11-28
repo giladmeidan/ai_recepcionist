@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AUTH_DOWN_HEADER } from "./auth/auth-timeout";
 import { resetSsr, ssr, TEST_SUPABASE_ENV } from "./auth/test-support";
 
 vi.mock("@supabase/ssr", async () => (await import("./auth/test-support")).ssrModule);
@@ -137,5 +138,104 @@ describe("a refresh that fails is harmless (criterion 7)", () => {
     const logged = JSON.stringify(log.mock.calls);
     expect(logged).not.toContain("SECRET-COOKIE");
     expect(logged).not.toContain("SECRET-TOKEN");
+  });
+});
+
+describe("an Auth that does not answer", () => {
+  const down = (path: string, headers: Record<string, string> = {}) =>
+    new NextRequest(`http://127.0.0.1:3000${path}`, {
+      headers: { cookie: "sb-127-auth-token.0=old", ...headers },
+    });
+
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+
+  it("stops waiting after the deadline, with next-intl's own response", async () => {
+    ssr.getClaims.mockReturnValue(new Promise(() => {}));
+    vi.useFakeTimers();
+    try {
+      const pending = proxy(down("/en/account"));
+      await vi.advanceTimersByTimeAsync(10_000);
+      const response = await pending;
+      expect(response.headers.get("x-middleware-next")).toBe("1");
+      expect(response.headers.getSetCookie()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    [
+      "a retryable error",
+      () =>
+        ssr.getClaims.mockRejectedValue(
+          Object.assign(new Error("x"), {
+            name: "AuthRetryableFetchError",
+            __isAuthError: true,
+            status: 0,
+          }),
+        ),
+    ],
+    [
+      "a 5xx answer",
+      () =>
+        ssr.getClaims.mockResolvedValue({
+          data: null,
+          error: Object.assign(new Error("x"), {
+            name: "AuthApiError",
+            __isAuthError: true,
+            status: 503,
+          }),
+        }),
+    ],
+  ])(
+    "tells the page Auth is down after %s, so the page does not wait again",
+    async (_name, arrange) => {
+      arrange();
+      const response = await proxy(down("/en/account"));
+      expect(response.headers.get(`x-middleware-request-${AUTH_DOWN_HEADER}`)).toBe("1");
+    },
+  );
+
+  it("does not tell the page anything when Auth answered", async () => {
+    refreshingStub();
+    const response = await proxy(down("/en/account"));
+    expect(response.headers.get(`x-middleware-request-${AUTH_DOWN_HEADER}`)).toBeNull();
+  });
+
+  it("does not trust the flag from a client", async () => {
+    refreshingStub();
+    const response = await proxy(down("/en/account", { [AUTH_DOWN_HEADER]: "1" }));
+    expect(response.headers.get(`x-middleware-request-${AUTH_DOWN_HEADER}`)).toBeNull();
+    // ... also on a path that returns before the refresh.
+    const file = await proxy(down("/en/x.json", { [AUTH_DOWN_HEADER]: "1" }));
+    expect(file.headers.get(`x-middleware-request-${AUTH_DOWN_HEADER}`)).toBeNull();
+  });
+});
+
+describe("cookies the library deletes (an unusable refresh token)", () => {
+  it("passes the deletions to the response and to the page, and the layout can then redirect once", async () => {
+    ssr.getClaims.mockImplementation(async () => {
+      await ssr.options?.cookies.setAll?.(
+        [
+          { name: "sb-127-auth-token.0", value: "", options: { ...OPTIONS, maxAge: 0 } },
+          { name: "sb-127-auth-token.1", value: "", options: { ...OPTIONS, maxAge: 0 } },
+        ],
+        CACHE,
+      );
+      return { data: null, error: null };
+    });
+    const response = await proxy(request("/en/account"));
+    const cookies = response.headers.getSetCookie();
+    expect(cookies).toHaveLength(2);
+    for (const cookie of cookies) {
+      expect(cookie).toMatch(/^sb-127-auth-token\.[01]=;/);
+      expect(cookie).toMatch(/Max-Age=0/i);
+    }
+    expect(response.headers.get("cache-control")).toBe(CACHE["Cache-Control"]);
+    const seen = response.headers.get("x-middleware-request-cookie") ?? "";
+    expect(seen).not.toContain("=old");
+    expect(response.headers.get("location")).toBeNull();
   });
 });

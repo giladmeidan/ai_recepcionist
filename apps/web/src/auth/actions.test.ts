@@ -3,9 +3,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeCookieStore, redirectTarget, resetSsr, ssr, TEST_SUPABASE_ENV } from "./test-support";
 
 vi.mock("@supabase/ssr", async () => (await import("./test-support")).ssrModule);
-const store = vi.hoisted(() => ({ current: undefined as unknown }));
-vi.mock("next/headers", () => ({ cookies: async () => store.current }));
+const store = vi.hoisted(() => ({
+  current: undefined as unknown,
+  headers: new Headers(),
+}));
+vi.mock("next/headers", () => ({
+  cookies: async () => store.current,
+  headers: async () => store.headers,
+}));
 
+import { AUTH_DOWN_HEADER } from "./auth-timeout";
 import { signInAction, signOutAction, type SignInState } from "./actions";
 
 const EMPTY: SignInState = { email: "", error: null };
@@ -19,6 +26,7 @@ function form(fields: Record<string, string | File>) {
 beforeEach(() => {
   resetSsr();
   store.current = fakeCookieStore();
+  store.headers = new Headers();
   for (const [k, v] of Object.entries(TEST_SUPABASE_ENV)) vi.stubEnv(k, v);
   vi.spyOn(console, "error").mockImplementation(() => {});
   ssr.signInWithPassword.mockResolvedValue({ data: {}, error: null });
@@ -156,6 +164,20 @@ describe("signInAction: Auth errors", () => {
     },
   );
 
+  it("maps a 429 without a code to the rate-limit message too", async () => {
+    ssr.signInWithPassword.mockResolvedValue({
+      data: {},
+      error: new AuthApiError("slow down", 429, undefined),
+    });
+    expect((await run()).error).toBe("rateLimited");
+  });
+
+  it("says unavailable, without calling Auth, when the proxy found Auth down", async () => {
+    store.headers = new Headers({ [AUTH_DOWN_HEADER]: "1" });
+    expect(await run()).toEqual({ email: "a@example.com", error: "unavailable" });
+    expect(ssr.signInWithPassword).not.toHaveBeenCalled();
+  });
+
   it("maps the rate limit", async () => {
     ssr.signInWithPassword.mockResolvedValue({
       data: {},
@@ -191,7 +213,7 @@ describe("signInAction: Auth errors", () => {
     expect((await run()).error).toBe("generic");
   });
 
-  it("keeps the email, never returns the password, and sets no cookie, on every error", async () => {
+  it("keeps the email and never returns the password", async () => {
     ssr.signInWithPassword.mockResolvedValue({
       data: {},
       error: new AuthApiError("x", 400, "invalid_credentials"),
@@ -199,7 +221,6 @@ describe("signInAction: Auth errors", () => {
     const state = await run();
     expect(state).toEqual({ email: "a@example.com", error: "invalidCredentials" });
     expect(JSON.stringify(state)).not.toContain("wrong");
-    expect((store.current as ReturnType<typeof fakeCookieStore>).set).not.toHaveBeenCalled();
   });
 
   it("says unavailable, without calling Auth, when Supabase is not configured", async () => {

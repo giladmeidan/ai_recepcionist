@@ -3,7 +3,11 @@
 import type { CookieMethodsServer } from "@supabase/ssr";
 import { vi } from "vitest";
 
-type ClientOptions = { cookies: CookieMethodsServer; cookieOptions?: Record<string, unknown> };
+type ClientOptions = {
+  cookies: CookieMethodsServer;
+  cookieOptions?: Record<string, unknown>;
+  global?: { fetch?: unknown };
+};
 
 export const ssr = {
   getClaims: vi.fn(),

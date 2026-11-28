@@ -7,7 +7,7 @@ import { redirect } from "../i18n/navigation";
 import { routing } from "../i18n/routing";
 import { safeNextPath } from "./next-path";
 import { describeAuthError } from "./supabase-client";
-import { createSupabaseServerClient } from "./supabase-server";
+import { authKnownDown, createSupabaseServerClient } from "./supabase-server";
 
 // A key of the `AuthErrors` message group. The mapping holds keys, never text (the lint rule does
 // not read `.ts` files), and the form looks the text up in the page's locale.
@@ -86,7 +86,7 @@ export async function signInAction(
   if (problem) return { email, error: problem };
 
   const supabase = await createSupabaseServerClient();
-  if (!supabase) return { email, error: "unavailable" };
+  if (!supabase || (await authKnownDown())) return { email, error: "unavailable" };
 
   let failure: unknown;
   try {

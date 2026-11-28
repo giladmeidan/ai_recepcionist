@@ -3,6 +3,7 @@ import createMiddleware from "next-intl/middleware";
 import { routing } from "./i18n/routing";
 import { localeFromPathname } from "./i18n/locale";
 import { isStaticFilePath, LOCALE_HEADER, malformedPathRewrite } from "./proxy-paths";
+import { AUTH_DOWN_HEADER } from "./auth/auth-timeout";
 import { refreshSession } from "./proxy-session";
 
 const intlProxy = createMiddleware(routing);
@@ -30,6 +31,8 @@ function withLocaleHeader(request: NextRequest, locale: string): Headers {
 // steps 1 and 2; a later branch on the path must use next-intl's decoded path or the rewrite
 // target, or `/%65n/account` and `/en/account` would be treated differently.
 export default async function proxy(request: NextRequest) {
+  // Only the refresh below may set this header: a value from the client is never passed on.
+  request.headers.delete(AUTH_DOWN_HEADER);
   const { pathname } = request.nextUrl;
 
   const malformed = malformedPathRewrite(pathname);

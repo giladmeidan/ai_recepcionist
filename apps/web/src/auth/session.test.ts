@@ -7,17 +7,26 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeCookieStore, redirectTarget, resetSsr, ssr, TEST_SUPABASE_ENV } from "./test-support";
 
 vi.mock("@supabase/ssr", async () => (await import("./test-support")).ssrModule);
-const store = vi.hoisted(() => ({ current: undefined as unknown }));
-vi.mock("next/headers", () => ({ cookies: async () => store.current }));
+const store = vi.hoisted(() => ({
+  current: undefined as unknown,
+  headers: new Headers(),
+}));
+vi.mock("next/headers", () => ({
+  cookies: async () => store.current,
+  headers: async () => store.headers,
+}));
 
+import { AUTH_DOWN_HEADER, AuthTimeoutError } from "./auth-timeout";
 import { AuthUnavailableError, requireUser } from "./session";
 
 const CLAIMS = { sub: "11111111-1111-1111-1111-111111111111", email: "a@example.com" };
 const TOKEN = "header.payload.signature";
+const GOOD = { claims: CLAIMS, header: { alg: "ES256", kid: "k1" }, signature: [] };
 
 beforeEach(() => {
   resetSsr();
   store.current = fakeCookieStore([{ name: "sb-127-auth-token", value: "base64-x" }]);
+  store.headers = new Headers();
   for (const [k, v] of Object.entries(TEST_SUPABASE_ENV)) vi.stubEnv(k, v);
   ssr.getSession.mockResolvedValue({ data: { session: { access_token: TOKEN } }, error: null });
 });
@@ -68,7 +77,7 @@ describe.each([
 
   it("returns the claims and the access token for a valid session", async () => {
     ssr.getClaims.mockResolvedValue({
-      data: { claims: CLAIMS, header: {}, signature: [] },
+      data: GOOD,
       error: null,
     });
     await expect(call()).resolves.toEqual({ claims: CLAIMS, accessToken: TOKEN });
@@ -78,9 +87,47 @@ describe.each([
     );
   });
 
+  // The API accepts ES256 with a key id only, so the page must not treat anything else as signed
+  // in (local Auth still accepts HS256 tokens signed with the CLI's public secret).
+  it.each([
+    ["HS256", { alg: "HS256", kid: "k1" }],
+    ["none", { alg: "none", kid: "k1" }],
+    ["RS256", { alg: "RS256", kid: "k1" }],
+    ["ES256 with no kid", { alg: "ES256" }],
+    ["an empty header", {}],
+  ])("redirects when the token is %s, although getClaims accepted it", async (_name, header) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    ssr.getClaims.mockResolvedValue({ data: { ...GOOD, header }, error: null });
+    expect(await redirectTarget(call)).toBe(signIn);
+    expect(ssr.getSession).not.toHaveBeenCalled();
+  });
+
+  it("shows the error state when Auth does not answer in time", async () => {
+    ssr.getClaims.mockReturnValue(new Promise(() => {}));
+    vi.useFakeTimers();
+    try {
+      const outcome = expect(call()).rejects.toBeInstanceOf(AuthUnavailableError);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await outcome;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("shows the error state when a timeout error comes out of getClaims", async () => {
+    ssr.getClaims.mockRejectedValue(new AuthTimeoutError("slow"));
+    await expect(call()).rejects.toBeInstanceOf(AuthUnavailableError);
+  });
+
+  it("does not ask Auth again when the proxy already found it down", async () => {
+    store.headers = new Headers({ [AUTH_DOWN_HEADER]: "1" });
+    await expect(call()).rejects.toBeInstanceOf(AuthUnavailableError);
+    expect(ssr.getClaims).not.toHaveBeenCalled();
+  });
+
   it("redirects when the session has no access token after getClaims passed", async () => {
     ssr.getClaims.mockResolvedValue({
-      data: { claims: CLAIMS, header: {}, signature: [] },
+      data: GOOD,
       error: null,
     });
     ssr.getSession.mockResolvedValue({ data: { session: null }, error: null });
@@ -98,6 +145,13 @@ describe("requireUser without configuration", () => {
 });
 
 describe("the server client", () => {
+  it("gives every Auth call a timeout", async () => {
+    ssr.getClaims.mockResolvedValue({ data: null, error: null });
+    await redirectTarget(() => requireUser("en", "/account"));
+    const options = ssr.options as unknown as { global?: { fetch?: unknown } };
+    expect(typeof options.global?.fetch).toBe("function");
+  });
+
   it("builds the session cookie as HttpOnly, SameSite=Lax, Path=/ and keeps a failed write quiet", async () => {
     ssr.getClaims.mockResolvedValue({ data: null, error: null });
     await redirectTarget(() => requireUser("en", "/account"));

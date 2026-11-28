@@ -1,6 +1,7 @@
 import { createServerClient, type CookieMethodsServer } from "@supabase/ssr";
-import { isAuthError } from "@supabase/supabase-js";
+import { isAuthError, isAuthRetryableFetchError, type AuthError } from "@supabase/supabase-js";
 import { getSupabaseConfig } from "../config/server-env";
+import { AuthTimeoutError, createTimeoutFetch } from "./auth-timeout";
 
 // The session cookie is `HttpOnly` so a script in the page cannot read it. There is no browser
 // Supabase client in this app on purpose: sign-in, sign-out and the session check all run on the
@@ -16,6 +17,8 @@ export function createSessionClient(cookies: CookieMethodsServer) {
   return createServerClient(config.url, config.publishableKey, {
     cookieOptions: SESSION_COOKIE_OPTIONS,
     cookies,
+    // Every call to Auth has a deadline: see auth-timeout.ts.
+    global: { fetch: createTimeoutFetch() },
   });
 }
 
@@ -26,4 +29,14 @@ export function describeAuthError(error: unknown): string {
     return `${error.name} code=${error.code ?? "-"} status=${error.status ?? "-"}`;
   }
   return error instanceof Error ? error.name : "unknown";
+}
+
+// Auth is down or too slow, not "this token is bad": a failed fetch, a 5xx, or no answer in time.
+export function isAuthOutage(error: unknown): boolean {
+  if (error instanceof AuthTimeoutError) return true;
+  if (!isAuthError(error)) return false;
+  return (
+    isAuthRetryableFetchError(error) ||
+    ((error as AuthError).status !== undefined && (error as AuthError).status! >= 500)
+  );
 }

@@ -1,5 +1,6 @@
 import type { NextRequest, NextResponse } from "next/server";
-import { createSessionClient, describeAuthError } from "./auth/supabase-client";
+import { AUTH_DOWN_HEADER, withDeadline } from "./auth/auth-timeout";
+import { createSessionClient, describeAuthError, isAuthOutage } from "./auth/supabase-client";
 
 // The cache headers `@supabase/ssr` passes with the cookies it sets: a response that sets a
 // session cookie must not be cached, or one user's session could be served to another.
@@ -34,10 +35,15 @@ export async function refreshSession(request: NextRequest): Promise<CarryCookies
     });
     if (!supabase) return nothingToCarry;
 
-    const { error } = await supabase.auth.getClaims();
-    if (error) console.error(`[web] session refresh: ${describeAuthError(error)}`);
+    const { error } = await withDeadline(supabase.auth.getClaims());
+    if (error) {
+      console.error(`[web] session refresh: ${describeAuthError(error)}`);
+      if (isAuthOutage(error)) request.headers.set(AUTH_DOWN_HEADER, "1");
+    }
   } catch (error) {
     console.error(`[web] session refresh threw: ${describeAuthError(error)}`);
+    // Tell the page, which would otherwise wait for the same answer again.
+    if (isAuthOutage(error)) request.headers.set(AUTH_DOWN_HEADER, "1");
   }
 
   if (pending.length === 0 && Object.keys(cacheHeaders).length === 0) return nothingToCarry;
