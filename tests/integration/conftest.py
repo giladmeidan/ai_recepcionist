@@ -79,7 +79,7 @@ async def engine(settings: Settings) -> AsyncIterator[AsyncEngine]:
 
 
 class FreezableProxy:
-    """A TCP proxy in front of the real Postgres that can stall or drop connections.
+    """A TCP proxy in front of the real Postgres that can stall or close connections.
 
     `freeze()` makes it stop forwarding, so an established connection goes silent (a
     half-open or paused server); `kill_connections()` closes every connection (a
