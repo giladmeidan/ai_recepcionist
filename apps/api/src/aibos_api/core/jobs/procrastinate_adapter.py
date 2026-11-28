@@ -10,8 +10,8 @@ Two sides, and an API process uses only the first:
   session, inside a savepoint. The job joins the caller's transaction and no pool is
   opened. The login role (`aibos_api`) has EXECUTE on that one `SECURITY DEFINER`
   function and nothing else in the queue schema; the function takes the business from
-  the transaction's job claims (`claims.apply_job_claims`), so the caller sets those
-  first. The adapter checks that the claims name the same business as `business_id`
+  the transaction's job business setting (`business.apply_job_business`), so the caller
+  sets it first. The adapter checks that it names the same business as `business_id`
   before it calls the function.
 - Worker: `open`/`close` own a small psycopg pool whose connections have the queue
   schema on their `search_path`. Every new connection (the pool's and Procrastinate's
@@ -49,7 +49,7 @@ from aibos_api.core.db import (
     CONNECT_TIMEOUT_SECONDS,
     POOL_TIMEOUT_SECONDS,
 )
-from aibos_api.core.jobs.claims import BUSINESS_ID_CLAIM, CLAIMS_SETTING
+from aibos_api.core.jobs.business import BUSINESS_SETTING
 from aibos_api.core.jobs.port import (
     PAYLOAD_KEY,
     Binding,
@@ -94,7 +94,7 @@ _RESERVED_SCHEMAS = frozenset(
 # The role that holds the queue's table rights (migration `queue_role`). The pool's
 # connections log in as `DATABASE_URL` and switch to it once, after the bypass check.
 QUEUE_ROLE = "aibos_queue"
-_READ_CLAIMS = text(f"select current_setting('{CLAIMS_SETTING}', true)")
+_READ_BUSINESS = text(f"select current_setting('{BUSINESS_SETTING}', true)")
 _CANNOT_CHECK_LOGIN = (
     "The database login could not be checked for Row-Level Security bypass. "
     "Run make up."
@@ -222,7 +222,7 @@ class ProcrastinateJobQueue:
         payload: P,
     ) -> JobId:
         stored = validate_enqueue(self._known, job, business_id, payload)
-        await _check_claims_name(session, job, business_id)
+        await _check_business_name(session, job, business_id)
         refused = False
         job_id = 0
         try:
@@ -390,30 +390,25 @@ class ProcrastinateJobQueue:
         )
 
 
-async def _check_claims_name(
+async def _check_business_name(
     session: AsyncSession, job: JobDefinition[Any], business_id: UUID
 ) -> None:
-    """Refuse an enqueue whose transaction does not carry `business_id` as its claims.
+    """Refuse an enqueue whose transaction does not carry `business_id` as its job
+    business.
 
-    The function reads the business from the claims; this says so early and plainly,
-    and catches a caller that set the claims for one business and enqueued for another.
-    No message holds the claims or an id.
+    The function reads the business from that setting and trusts it only with this
+    transaction's marker; this says so early and plainly, and catches a caller that set
+    the business for one id and enqueued for another. No message holds an id.
     """
-    raw = (await session.execute(_READ_CLAIMS)).scalar_one()
-    claimed: object = None
-    if raw:
-        with contextlib.suppress(ValueError):
-            parsed = json.loads(raw)
-            if isinstance(parsed, dict):
-                claimed = parsed.get(BUSINESS_ID_CLAIM)
-    if claimed is None:
+    raw = (await session.execute(_READ_BUSINESS)).scalar_one()
+    if not raw:
         raise JobRejected(
-            f"job {job.name!r}: no job claims in this transaction "
-            "(call apply_job_claims first)"
+            f"job {job.name!r}: no job business in this transaction "
+            "(call apply_job_business first)"
         )
-    if claimed != str(business_id):
+    if raw != str(business_id):
         raise JobRejected(
-            f"job {job.name!r}: the transaction's job claims are for another business"
+            f"job {job.name!r}: the transaction's job business is another business"
         )
 
 

@@ -32,9 +32,8 @@ from typing import Any, cast
 import pytest
 from aibos_api.core import db
 from aibos_api.core.db import create_engine, create_session_factory, session_scope
-from aibos_api.core.jobs.claims import apply_job_claims
+from aibos_api.core.jobs.business import apply_job_business
 from aibos_api.core.settings import Settings, load_settings
-from aibos_api.modules.identity._jwt import CLAIM_ALLOWLIST
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from procrastinate.schema import SchemaManager
 from sqlalchemy import text
@@ -550,17 +549,21 @@ async def test_the_enqueue_function_has_the_shape_the_design_says(
     assert returns == "bigint"
     body = source.lower()
     assert "execute" not in body and "format(" not in body  # no dynamic SQL
-    assert "request.jwt.claims" in body
+    # The job's own settings, not a request.jwt one (owner decision 2026-11-28).
+    assert "aibos.job_business_id" in body and "aibos.job_xact" in body
+    assert "pg_current_xact_id()" in body
+    assert "request.jwt" not in body
 
 
 @asynccontextmanager
-async def claims_scope(
+async def business_scope(
     engine: AsyncEngine, business_id: uuid.UUID = BUSINESS
 ) -> AsyncIterator[AsyncSession]:
-    """One transaction as the API login with the job claims set; always rolled back."""
+    """One transaction as the API login with the job's business set; always rolled
+    back."""
     async with create_session_factory(engine)() as session:
         try:
-            await apply_job_claims(session, business_id)
+            await apply_job_business(session, business_id)
             yield session
         finally:
             await session.rollback()
@@ -571,7 +574,7 @@ async def test_the_function_queues_one_job_with_the_envelope_the_worker_checks(
 ) -> None:
     schema = target.schema
     payload = {"note": f"t019-{uuid.uuid4().hex}"}
-    async with claims_scope(engine) as session:
+    async with business_scope(engine) as session:
         job_id = (
             await session.execute(
                 text(ENQUEUE.format(s=schema)),
@@ -619,7 +622,7 @@ async def test_the_function_accepts_what_it_should_at_the_limits(
     engine: AsyncEngine, schema: str, task: str, payload: str
 ) -> None:
     assert len(task) <= 128
-    async with claims_scope(engine) as session:
+    async with business_scope(engine) as session:
         job_id = (
             await session.execute(
                 text(ENQUEUE.format(s=schema)), {"task": task, "payload": payload}
@@ -633,59 +636,78 @@ GOOD_TASK = "sample.ping"
 # for the payload echoed in an error.
 MARKER = f"t019-{uuid.uuid4().hex}"
 GOOD_PAYLOAD = json.dumps({"note": MARKER})
-VALID_CLAIMS = json.dumps({"business_id": str(BUSINESS)})
+# How a refused case sets the job's business and its marker, in the transaction. The
+# marker is the transaction's own id when it is right, and anything else when it is not.
+NOW = "pg_current_xact_id()::text"
+VALID = (str(BUSINESS), NOW)
 REFUSALS = [
-    # (a) no claims at all (or an empty setting left on the pooled connection)
-    ("no claims setting", None, GOOD_TASK, GOOD_PAYLOAD),
-    # (b) claims without a business_id
-    ("empty claims", "{}", GOOD_TASK, GOOD_PAYLOAD),
-    ("claims of a user", '{"sub": "x", "role": "authenticated"}', GOOD_TASK, "{}"),
-    ("claims that are not JSON", "not json", GOOD_TASK, GOOD_PAYLOAD),
-    ("claims that are an array", "[1]", GOOD_TASK, GOOD_PAYLOAD),
-    ("business_id null", '{"business_id": null}', GOOD_TASK, GOOD_PAYLOAD),
+    # (a) the setting is not there at all (or is the empty value a finished transaction
+    # leaves on a pooled connection)
+    ("no setting at all", None, GOOD_TASK, GOOD_PAYLOAD),
+    # (b) the business without the marker, or with a marker of another transaction: the
+    # shape of a value that was set earlier, at session level (threat 2)
+    ("business without its marker", (str(BUSINESS), None), GOOD_TASK, GOOD_PAYLOAD),
+    ("business with an old marker", (str(BUSINESS), "'1'"), GOOD_TASK, GOOD_PAYLOAD),
+    ("business with an empty marker", (str(BUSINESS), "''"), GOOD_TASK, GOOD_PAYLOAD),
+    (
+        "business with a marker of the next id",
+        (str(BUSINESS), "(pg_current_xact_id()::text::bigint + 1)::text"),
+        GOOD_TASK,
+        GOOD_PAYLOAD,
+    ),
+    ("marker without a business", (None, NOW), GOOD_TASK, GOOD_PAYLOAD),
+    ("empty business", ("", NOW), GOOD_TASK, GOOD_PAYLOAD),
     # (c) business_id not a UUID
-    ("business_id text", '{"business_id": "nope"}', GOOD_TASK, GOOD_PAYLOAD),
-    ("business_id number", '{"business_id": 5}', GOOD_TASK, GOOD_PAYLOAD),
-    ("business_id object", '{"business_id": {"a": 1}}', GOOD_TASK, GOOD_PAYLOAD),
+    ("business text", ("nope", NOW), GOOD_TASK, GOOD_PAYLOAD),
+    ("business number", ("5", NOW), GOOD_TASK, GOOD_PAYLOAD),
+    ("business json", ('{"business_id": "x"}', NOW), GOOD_TASK, GOOD_PAYLOAD),
     # (d) the task name
-    ("name in capitals", VALID_CLAIMS, "SAMPLE.PING", GOOD_PAYLOAD),
-    ("name without a dot", VALID_CLAIMS, "sample", GOOD_PAYLOAD),
-    ("name with a dash", VALID_CLAIMS, "sample.ping-it", GOOD_PAYLOAD),
-    ("name with an empty part", VALID_CLAIMS, "sample..ping", GOOD_PAYLOAD),
-    ("name starting with a digit", VALID_CLAIMS, "1sample.ping", GOOD_PAYLOAD),
-    ("name with a trailing newline", VALID_CLAIMS, "sample.ping\n", GOOD_PAYLOAD),
-    ("name too long", VALID_CLAIMS, "a." + "b" * 127, GOOD_PAYLOAD),
-    ("name empty", VALID_CLAIMS, "", GOOD_PAYLOAD),
-    ("name null", VALID_CLAIMS, None, GOOD_PAYLOAD),
+    ("name in capitals", VALID, "SAMPLE.PING", GOOD_PAYLOAD),
+    ("name without a dot", VALID, "sample", GOOD_PAYLOAD),
+    ("name with a dash", VALID, "sample.ping-it", GOOD_PAYLOAD),
+    ("name with an empty part", VALID, "sample..ping", GOOD_PAYLOAD),
+    ("name starting with a digit", VALID, "1sample.ping", GOOD_PAYLOAD),
+    ("name with a trailing newline", VALID, "sample.ping\n", GOOD_PAYLOAD),
+    ("name too long", VALID, "a." + "b" * 127, GOOD_PAYLOAD),
+    ("name empty", VALID, "", GOOD_PAYLOAD),
+    ("name null", VALID, None, GOOD_PAYLOAD),
     # (e) the payload is not a JSON object
-    ("payload an array", VALID_CLAIMS, GOOD_TASK, json.dumps([MARKER])),
-    ("payload a string", VALID_CLAIMS, GOOD_TASK, json.dumps(MARKER)),
-    ("payload JSON null", VALID_CLAIMS, GOOD_TASK, "null"),
-    ("payload SQL null", VALID_CLAIMS, GOOD_TASK, None),
+    ("payload an array", VALID, GOOD_TASK, json.dumps([MARKER])),
+    ("payload a string", VALID, GOOD_TASK, json.dumps(MARKER)),
+    ("payload JSON null", VALID, GOOD_TASK, "null"),
+    ("payload SQL null", VALID, GOOD_TASK, None),
     # (f) the payload is over 8,192 bytes as text
-    ("payload too large", VALID_CLAIMS, GOOD_TASK, exact_size_payload(8193, MARKER)),
+    ("payload too large", VALID, GOOD_TASK, exact_size_payload(8193, MARKER)),
 ]
 
 
+def set_job_business_sql(business: str | None, marker: str | None) -> str:
+    """The SQL that sets the job's business and marker for this transaction only."""
+    parts = []
+    if business is not None:
+        quoted = business.replace("'", "''")
+        parts.append(f"set_config('aibos.job_business_id', '{quoted}', true)")
+    if marker is not None:
+        parts.append(f"set_config('aibos.job_xact', {marker}, true)")
+    return "select " + ", ".join(parts) if parts else ""
+
+
 @pytest.mark.parametrize(
-    ("claims", "task", "payload"),
+    ("setting", "task", "payload"),
     [pytest.param(c, t, p, id=name) for name, c, t, p in REFUSALS],
 )
 async def test_the_function_refuses_with_one_fixed_error_and_queues_nothing(
     engine: AsyncEngine,
     target: Target,
-    claims: str | None,
+    setting: tuple[str | None, str | None] | None,
     task: str | None,
     payload: str | None,
 ) -> None:
     schema = target.schema
     with pytest.raises(DBAPIError) as raised:
         async with create_session_factory(engine)() as session, session.begin():
-            if claims is not None:
-                await session.execute(
-                    text("select set_config('request.jwt.claims', :c, true)"),
-                    {"c": claims},
-                )
+            if setting is not None and (statement := set_job_business_sql(*setting)):
+                await session.execute(text(statement))
             await session.execute(
                 text(ENQUEUE.format(s=schema)), {"task": task, "payload": payload}
             )
@@ -694,7 +716,7 @@ async def test_the_function_refuses_with_one_fixed_error_and_queues_nothing(
     diag = getattr(error, "diag", None)
     assert diag is not None and diag.message_primary == FIXED_ERROR
     assert diag.message_detail is None and diag.message_hint is None
-    # Neither the payload nor the claims are echoed, even in the context line.
+    # Neither the payload nor the setting are echoed, even in the context line.
     for secret in (MARKER, str(BUSINESS), "nope"):
         assert secret not in str(error)
     async with session_scope(create_session_factory(engine)) as session:
@@ -717,6 +739,10 @@ async def test_the_function_refuses_a_user_inside_a_user_session(
             assert (await s.execute(text("select current_user"))).scalar_one() == (
                 "authenticated"
             )
+            # Threat 1 (owner decision 2026-11-28): any role can set a custom setting,
+            # so set the job's business and its right marker as that user. The function
+            # still refuses: `authenticated` has no EXECUTE on it.
+            await apply_job_business(s, BUSINESS)
             await s.execute(
                 text(ENQUEUE.format(s=schema)), {"task": GOOD_TASK, "payload": "{}"}
             )
@@ -729,7 +755,8 @@ async def test_the_function_is_closed_to_the_other_data_api_roles(
     admin_sql: AdminSql, schema: str, role: str
 ) -> None:
     claim = (
-        "select set_config('request.jwt.claims', '{\"business_id\": \"%s\"}', true);"
+        "select set_config('aibos.job_business_id', '%s', true),"
+        " set_config('aibos.job_xact', pg_current_xact_id()::text, true);"
     )
     with pytest.raises(AssertionError, match="permission denied"):
         admin_sql(
@@ -741,7 +768,7 @@ async def test_the_function_is_closed_to_the_other_data_api_roles(
         )
 
 
-# AC 13: the claims helper -----------------------------------------------------------
+# AC 13: the job-business helper ------------------------------------------------------
 
 
 @contextmanager
@@ -754,51 +781,120 @@ def one_connection_engine(settings: Settings) -> Iterator[AsyncEngine]:
     yield engine
 
 
-CLAIM_SETTINGS = text(
-    "select current_setting('request.jwt.claims', true),"
-    " current_setting('request.jwt.claim.sub', true),"
-    " current_setting('request.jwt.claim', true),"
-    " current_setting('request.jwt.claim.role', true),"
-    " current_setting('request.jwt.claim.email', true), current_user"
+BUSINESS_SETTINGS = text(
+    "select current_setting('aibos.job_business_id', true),"
+    " current_setting('aibos.job_xact', true),"
+    " current_setting('aibos.job_xact', true) = pg_current_xact_id()::text,"
+    " current_setting('request.jwt.claims', true), current_user"
 )
 
 
 @pytest.mark.parametrize("outcome", ["commit", "rollback"])
-async def test_job_claims_end_with_the_transaction_that_set_them(
+async def test_the_job_business_ends_with_the_transaction_that_set_it(
     queue_roles: QueueRoles, outcome: str
 ) -> None:
     settings = login_settings(load_settings(), queue_roles)
-    stale = "select set_config('request.jwt.claim.sub', :v, false)"
+    stale = "select set_config('aibos.job_business_id', :v, false)"
     with one_connection_engine(settings) as engine:
         factory = create_session_factory(engine)
         try:
             async with factory() as session:
-                # A stale session-level value, which the helper must blank in its
-                # transaction (the Supabase helpers read this setting first).
+                # A stale session-level value, which the helper overrides in its own
+                # transaction and which is back, as it was, afterwards.
                 await session.execute(text(stale), {"v": "stale"})
-                await apply_job_claims(session, BUSINESS)
-                inside = tuple((await session.execute(CLAIM_SETTINGS)).one())
+                await apply_job_business(session, BUSINESS)
+                inside = tuple((await session.execute(BUSINESS_SETTINGS)).one())
                 if outcome == "commit":
                     await session.commit()
                 else:
                     await session.rollback()
             async with factory() as session:
-                after = tuple((await session.execute(CLAIM_SETTINGS)).one())
+                after = tuple((await session.execute(BUSINESS_SETTINGS)).one())
                 await session.execute(text(stale), {"v": ""})
                 await session.commit()
         finally:
             await engine.dispose()
-    assert json.loads(inside[0]) == {"business_id": str(BUSINESS)}
-    assert inside[1:5] == ("", "", "", "")  # blanked, though a stale value was set
-    assert inside[5] == queue_roles.login  # the role is not changed
-    # The next transaction on the same connection has no claims.
-    assert after[0] in (None, "")
-    assert after[1] in (None, "", "stale")  # our own session-level value, not a claim
-    assert after[5] == queue_roles.login
+    assert inside[0] == str(BUSINESS)
+    assert inside[2] is True  # the marker is this transaction's own id
+    assert inside[3] in (None, "")  # no request.jwt setting is touched
+    assert inside[4] == queue_roles.login  # the role is not changed
+    # The next transaction on the same connection has no business and no marker.
+    assert after[0] in (None, "", "stale")  # our own session-level value
+    assert after[1] in (None, "")
+    assert after[2] is not True and after[3] in (None, "")
+    assert after[4] == queue_roles.login
 
 
-def test_a_token_can_never_put_a_business_into_the_claims() -> None:
-    assert "business_id" not in CLAIM_ALLOWLIST
+# Threat 2 (owner decision 2026-11-28): a stale SESSION-LEVEL value on a pooled
+# connection. Someone sets the setting at session level; a later transaction forgets the
+# helper and enqueues. The function must refuse it by itself, not by convention.
+STALE_SETS = {
+    "the business only": "",
+    "the business and a copy of an old transaction's marker": (
+        ", set_config('aibos.job_xact', pg_current_xact_id()::text, false)"
+    ),
+    "the business and a made-up marker": ", set_config('aibos.job_xact', '1', false)",
+}
+
+
+@pytest.mark.parametrize("variant", STALE_SETS)
+async def test_a_stale_session_level_value_is_refused_by_the_function(
+    target: Target, variant: str
+) -> None:
+    schema = target.schema
+    payload = json.dumps({"note": MARKER})
+    reset = (
+        "select set_config('aibos.job_business_id', '', false),"
+        " set_config('aibos.job_xact', '', false)"
+    )
+    with one_connection_engine(target.settings) as engine:
+        factory = create_session_factory(engine)
+        try:
+            async with factory() as session:  # someone sets it at session level
+                await session.execute(
+                    text(
+                        "select set_config('aibos.job_business_id', :b, false)"
+                        + STALE_SETS[variant]
+                    ),
+                    {"b": str(BUSINESS)},
+                )
+                await session.commit()
+            with pytest.raises(DBAPIError) as raised:
+                async with factory() as session, session.begin():  # forgets the helper
+                    assert (
+                        await session.execute(
+                            text("select current_setting('aibos.job_business_id')")
+                        )
+                    ).scalar_one() == str(BUSINESS)  # the stale value is really there
+                    await session.execute(
+                        text(ENQUEUE.format(s=schema)),
+                        {"task": GOOD_TASK, "payload": payload},
+                    )
+            assert getattr(raised.value.orig, "sqlstate", None) == "22023"
+            async with factory() as session:  # control: with the helper it works
+                await apply_job_business(session, BUSINESS)
+                job_id = (
+                    await session.execute(
+                        text(ENQUEUE.format(s=schema)),
+                        {"task": GOOD_TASK, "payload": payload},
+                    )
+                ).scalar_one()
+                assert isinstance(job_id, int)
+                await session.rollback()
+            async with factory() as session:  # and nothing was queued
+                await session.execute(as_queue_role(target))
+                queued = await rows(
+                    session,
+                    f'select count(*) from "{schema}".procrastinate_jobs'
+                    " where args::text like :marker",
+                    marker=f"%{MARKER}%",
+                )
+                assert queued[0][0] == 0
+        finally:
+            async with factory() as session:
+                await session.execute(text(reset))
+                await session.commit()
+            await engine.dispose()
 
 
 # AC 19: the adapter, and job_status, stay out of the API ----------------------------

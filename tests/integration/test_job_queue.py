@@ -49,7 +49,7 @@ import procrastinate
 import psycopg
 import pytest
 from aibos_api.core.db import create_session_factory, session_scope
-from aibos_api.core.jobs.claims import apply_job_claims
+from aibos_api.core.jobs.business import apply_job_business
 from aibos_api.core.jobs.port import (
     Binding,
     JobContext,
@@ -402,9 +402,9 @@ async def enqueue(
     payload: BaseModel | None = None,
     business_id: uuid.UUID = BUSINESS,
 ) -> JobId:
-    """What a caller does: claims first, then enqueue, in one transaction."""
+    """What a caller does: the job's business, then enqueue, in one transaction."""
     async with session_scope(create_session_factory(engine)) as session:
-        await apply_job_claims(session, business_id)
+        await apply_job_business(session, business_id)
         return await queue.enqueue(
             session, job, business_id=business_id, payload=payload or Note(note="a")
         )
@@ -461,7 +461,7 @@ async def test_a_job_enqueued_in_a_scope_that_raises_leaves_no_row(
     enqueue_only = make_queue(ALL_JOBS)
     with pytest.raises(RuntimeError, match="boom"):
         async with session_scope(create_session_factory(engine)) as session:
-            await apply_job_claims(session, BUSINESS)
+            await apply_job_business(session, BUSINESS)
             await enqueue_only.enqueue(
                 session, NOTE_JOB, business_id=BUSINESS, payload=Note(note="a")
             )
@@ -476,7 +476,7 @@ async def test_enqueue_leaves_the_search_path_as_it_found_it(
     read = text("select current_setting('search_path')")
     async with session_scope(create_session_factory(engine)) as session:
         before = (await session.execute(read)).scalar_one()
-        await apply_job_claims(session, BUSINESS)
+        await apply_job_business(session, BUSINESS)
         await enqueue_only.enqueue(
             session, NOTE_JOB, business_id=BUSINESS, payload=Note(note="a")
         )
@@ -493,7 +493,7 @@ async def test_a_failed_enqueue_leaves_the_transaction_usable_and_the_path_intac
     read = text("select current_setting('search_path'), current_user")
     async with session_scope(create_session_factory(engine)) as session:
         before = (await session.execute(read)).one()
-        await apply_job_claims(session, BUSINESS)
+        await apply_job_business(session, BUSINESS)
         with pytest.raises(JobRejected):  # the function is not there: the db refused
             await missing.enqueue(
                 session, NOTE_JOB, business_id=BUSINESS, payload=Note(note="a")
@@ -530,7 +530,7 @@ async def assert_refused_and_usable(
     assert tuple((await session.execute(READ_STATE)).one()) == tuple(before)
 
 
-async def test_an_enqueue_with_no_claims_is_refused_and_queues_nothing(
+async def test_an_enqueue_with_no_job_business_is_refused_and_queues_nothing(
     engine: AsyncEngine, queue_schema: QueueSchema, make_queue: Callable[..., Any]
 ) -> None:
     enqueue_only = make_queue(ALL_JOBS)
@@ -544,14 +544,14 @@ async def test_an_enqueue_with_no_claims_is_refused_and_queues_nothing(
     assert await count_jobs(engine, queue_schema) == 0
 
 
-async def test_an_enqueue_for_another_business_than_the_claims_is_refused(
+async def test_an_enqueue_for_another_business_than_the_one_set_is_refused(
     engine: AsyncEngine, queue_schema: QueueSchema, make_queue: Callable[..., Any]
 ) -> None:
     enqueue_only = make_queue(ALL_JOBS)
     other = uuid.uuid4()
     async with session_scope(create_session_factory(engine)) as session:
         before = (await session.execute(READ_STATE)).one()
-        await apply_job_claims(session, BUSINESS)
+        await apply_job_business(session, BUSINESS)
         before = (await session.execute(READ_STATE)).one()
         with pytest.raises(JobRejected) as refused:
             await enqueue_only.enqueue(
@@ -563,12 +563,16 @@ async def test_an_enqueue_for_another_business_than_the_claims_is_refused(
     assert await count_jobs(engine, queue_schema) == 0
 
 
-async def test_an_enqueue_inside_a_user_session_is_refused_and_stays_that_user(
+async def test_an_enqueue_inside_a_user_session_is_refused_even_with_the_setting_set(
     engine: AsyncEngine, queue_schema: QueueSchema, make_queue: Callable[..., Any]
 ) -> None:
     enqueue_only = make_queue(ALL_JOBS)
     context = UserContext(user_id=uuid.uuid4())
     async with user_session_scope(create_session_factory(engine), context) as session:
+        # Any role can set a custom setting: even with the job's business set and its
+        # marker right, `authenticated` cannot execute the function (owner decision
+        # 2026-11-28, threat 1).
+        await apply_job_business(session, BUSINESS)
         before = (await session.execute(READ_STATE)).one()
         assert before[0] == "authenticated"
         with pytest.raises(JobRejected) as refused:
@@ -588,7 +592,7 @@ async def test_the_database_refusing_the_job_is_a_job_rejected_and_nothing_more(
     text, with its statement, is not chained to what the caller sees."""
     enqueue_only = make_queue(ALL_JOBS)
     async with session_scope(create_session_factory(engine)) as session:
-        await apply_job_claims(session, BUSINESS)
+        await apply_job_business(session, BUSINESS)
         before = (await session.execute(READ_STATE)).one()
         with pytest.raises(JobRejected) as refused:
             await enqueue_only.enqueue(

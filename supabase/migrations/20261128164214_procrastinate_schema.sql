@@ -706,11 +706,16 @@ grant execute on all functions in schema procrastinate to aibos_queue;
 --    - search_path is empty and every relation, type and function below is schema-qualified
 --      (pg_catalog is always searched, so built-ins need no prefix);
 --    - no dynamic SQL;
---    - the business comes from the transaction's claims (request.jwt.claims), which only
---      server code sets (aibos_api.core.jobs.claims.apply_job_claims), never from an
---      argument;
+--    - the business comes from the transaction's own setting `aibos.job_business_id`, which
+--      server code sets with aibos_api.core.jobs.business.apply_job_business, never from an
+--      argument and never from request.jwt (owner decision 2026-11-28);
+--    - any role can set a custom setting, so the value is trusted only with its marker:
+--      `aibos.job_xact` must equal this transaction's own id. A value left on a pooled
+--      connection by an earlier transaction (set at session level) carries another id, or
+--      none, and is refused. A user transaction runs as `authenticated`, which cannot
+--      execute this function at all;
 --    - the task name and the payload are validated, and every refusal is the same fixed
---      error that echoes neither the payload nor the claims.
+--      error that echoes neither the payload nor the setting.
 create function procrastinate.aibos_enqueue_v1(task_name text, payload jsonb)
   returns bigint
   language plpgsql
@@ -718,12 +723,13 @@ create function procrastinate.aibos_enqueue_v1(task_name text, payload jsonb)
   set search_path = ''
 as $$
 declare
-  claims jsonb;
   business uuid;
 begin
   begin
-    claims := current_setting('request.jwt.claims', true)::jsonb;
-    business := (claims ->> 'business_id')::uuid;
+    if current_setting('aibos.job_xact', true) is not distinct from
+       pg_current_xact_id()::text then
+      business := current_setting('aibos.job_business_id', true)::uuid;
+    end if;
   exception when others then
     business := null;
   end;
