@@ -44,6 +44,13 @@
   - Split: the DB session, `/health` DB check, `make verify` integration stage, the 12 module
     packages and the import-boundary check are T014 (criteria in `tasks/T003-api-skeleton.md`,
     "Split to T014").
+- **T012 (contract pipeline).** `packages/api-contracts` (`@aibos/api-contracts`) holds the
+  committed `openapi.json` and `src/schema.ts`, generated from `create_app()` + `app.openapi()`
+  by `openapi-typescript` 7.13.0. `make contracts` regenerates both (all or nothing; needs Node 24
+  and `make setup`, no stack, no `.env`, no network); the `contract-check` stage of `make verify`
+  fails with a diff on any drift. A route or model change commits its regenerated output in the
+  same change. If `apps/api` adds a required setting, extend `EXPORT_ENV` in
+  `packages/api-contracts/scripts/contracts.py`. Details in `packages/api-contracts/README.md`.
 - Python: uv workspace, packages `aibos_api` (`apps/api`) and `aibos_workers` (`apps/workers`,
   depends on api). JS: pnpm workspace, `apps/web` (Next.js) and `packages/ui`.
 - Policy merged in pull request #1: real Claude API calls for testing use `claude-haiku-5-5`;
@@ -68,7 +75,9 @@
      carries T003's review items for it (S6, S1 follow-through, QA 10).
    - From T014, `make verify` needs `make up` first (the integration stage uses the local stack).
    - Both share the one local Supabase stack. Never `make down` while another task may be testing.
-2. T005 (CI) after T014. It is tagged `owner`: confirm with the owner before it starts.
+2. T016 (truthful error contract and operation IDs in `apps/api`) after T012 and T014, before
+   T102/T107 consume error types.
+3. T005 (CI) after T014. It is tagged `owner`: confirm with the owner before it starts.
 
 ## Open questions for the owner
 

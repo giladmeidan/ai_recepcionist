@@ -1506,6 +1506,14 @@ ahead of the orchestrator.
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+- Merged as: (filled in on merge)
+- Follow-up tasks created: T016 (truthful error contract and operation IDs in `apps/api`, Open
+  question 1). Q3 (the P4 socket guard cannot see a libpq connection) goes to whoever reviews
+  T014's merge: the port-1 placeholder `DATABASE_URL` is the real protection.
+- Docs, rules or skills changed because of what we learned: none beyond the docs this task made
+  untrue. Note for future briefs: `make` exits 2 when a recipe fails, so a gate AC should say
+  `RESULT: fail at <stage>` and a non-zero exit, not `exit=1` (R5).
+- Orchestrator checks: read each fix commit against R1–R5 and Q1–Q8; ran `make verify`
+  (`RESULT: pass`, `contract-check: in sync`) on `7115187` and again after merging `origin/main`
+  (`5366a4f`, docs-only on main's side); a scratch `"ok"`→`"okay"` edit in `openapi.json` made
+  `make contract-check` print the diff and fail, then reverted.
