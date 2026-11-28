@@ -22,10 +22,10 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
-Done: T001, T002, T003, T004, T005, T012, T014, T015.
+Done: T001, T002, T003, T004, T005, T012, T014, T015, T018.
 
 In flight, each in its own linked session and worktree, run by the orchestrator session:
-T006 (RLS spike), T011 (job queue spike), T018 (web follow-ups).
+T006 (RLS spike), T011 (job queue spike).
 
 Last updated: 2026-11-28.
 
@@ -52,7 +52,6 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
     (`schema` `security`, depends on T011 and T006).
   - Whichever of T006 and T011 merges second adapts T011's integration fixture: the `aibos_api`
     role cannot CREATE SCHEMA.
-- **T018: web follow-ups** (`task/T018-web-followups`, `apps/web` only). It is in review.
 - **Held until the owner says so:** T016 starts after T005 (it is now unblocked), and T017 starts
   after T016.
 
@@ -72,6 +71,11 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   - The repository is public, so standard runners are free, and the account has no payment
     method. A run takes about 2 to 2.5 minutes.
   - The Ship gate is now "CI green on the pull request".
+- [x] T018 web follow-ups, pull request #16. A URL whose path decodes to a control character
+  (`/%00`, `/%0A`, `/a%09b`, DEL, C1) gets the localized not-found page (404, right `lang` and
+  `dir`) instead of the home page with 200 or a different page. `global-not-found.tsx` reads the
+  locale header through `LOCALE_HEADER`. Still open: trailing-space and repeated-slash aliasing
+  (T024).
 - [x] T012 contract pipeline, pull request #10. `packages/api-contracts` holds `openapi.json` and
   `src/schema.ts` generated from the API. `make contracts` regenerates them, and the
   `contract-check` stage fails on drift.
@@ -91,12 +95,12 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
 
 ## Next Steps
 
-1. Verify and merge T018, T011 and T006 as their sessions report.
+1. Verify and merge T011 and T006 as their sessions report.
    - Whoever merges later gets `origin/main` merged in, and `make verify` and CI are run again on
      that commit.
    - Add rows T019 and T020 from their Outcome drafts.
 2. Start T016 only when the owner asks, then T017 after it. The other open follow-ups are T021,
-   T022 and T023.
+   T022, T023 and T024.
 
 ## Architecture
 
@@ -228,7 +232,7 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   - Wrote the owner's orchestration rules into the process docs (#9, #11).
   - The repository went public to unblock Actions billing.
   - The owner approved T005's brief and branch protection after T005.
-- **2026-11-28 (orchestrator session 2).** Took over T005 and merged it (#13). Started T018, T011
+- **2026-11-28 (orchestrator session 2).** Took over T005 and merged it (#13), then T018 (#16). Started T018, T011
   and T006 as linked sessions. The owner approved T006's brief and its T020 split. T011 split off
   T019 and T006 took the migration slot. T016 and T017 stay held.
 - **2026-11-27/28.** T001–T004 merged, along with the process docs on the review panel and

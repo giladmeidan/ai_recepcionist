@@ -61,6 +61,29 @@ describe("proxy function", () => {
     expect(response.headers.get("x-middleware-request-x-next-intl-locale")).toBe("en");
   });
 
+  it("rewrites a control-character path and does not call next-intl", () => {
+    const response = proxy(request("/%00"));
+    expect(response.headers.get("x-middleware-rewrite")).toMatch(/\/he\/%2500$/);
+    expect(response.headers.get("x-middleware-request-x-next-intl-locale")).toBe("he");
+    expect(intl).not.toHaveBeenCalled();
+  });
+
+  it("answers a control-character English path in English", () => {
+    const response = proxy(request("/en/%00"));
+    expect(response.headers.get("x-middleware-rewrite")).toMatch(/\/en\/%2500$/);
+    expect(response.headers.get("x-middleware-request-x-next-intl-locale")).toBe("en");
+    expect(intl).not.toHaveBeenCalled();
+  });
+
+  it("overwrites a locale header the client sent on a control-character path", () => {
+    const req = new NextRequest("http://127.0.0.1:3000/%00", {
+      headers: { "x-next-intl-locale": "en" },
+    });
+    const response = proxy(req);
+    expect(response.headers.get("x-middleware-request-x-next-intl-locale")).toBe("he");
+    expect(response.headers.get("x-middleware-rewrite")).toMatch(/\/he\/%2500$/);
+  });
+
   it("lets a static-file path through with the locale of its prefix", () => {
     const response = proxy(request("/en/x.json"));
     expect(response.headers.get("x-middleware-next")).toBe("1");
