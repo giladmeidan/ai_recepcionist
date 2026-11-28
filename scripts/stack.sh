@@ -269,7 +269,10 @@ load_stack_env() {
   else
     SECRETS_PROBLEM=$_p
     echo '[]' >"$TMP/no-keys.json"
-    export AIBOS_STACK_JWT_SECRET=placeholder AIBOS_STACK_PUBLISHABLE_KEY=placeholder AIBOS_STACK_SECRET_KEY=placeholder
+    # Valid in shape (the CLI checks length), worth nothing: they are never used for a check.
+    export AIBOS_STACK_JWT_SECRET=placeholder-placeholder-placeholder
+    export AIBOS_STACK_PUBLISHABLE_KEY=sb_publishable_placeholderplaceholde_placehol
+    export AIBOS_STACK_SECRET_KEY=sb_secret_placeholderplaceholde_placehol
     export AIBOS_STACK_SIGNING_KEYS_PATH=$TMP/no-keys.json
   fi
 }
