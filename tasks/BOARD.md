@@ -6,7 +6,7 @@ Route and exit criteria: [dev plan](../docs/plan/mvp_dev_plan.md) · Rules: [wor
 States: `todo` → `planned` → `building` → `review` → `verifying` → `done` · `blocked` (say why)
 Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
-**Current phase: 0 — Foundation** · **In progress:** T015 (web edge cases, `apps/web`) and T005 (CI, `.github/`, owner said yes 2026-11-28) · **Next up:** T016 (import-boundary check), T006 and T011 (unblocked by T014), T017 after T014
+**Current phase: 0 — Foundation** · **In progress:** T005 (CI, `.github/`, owner said yes 2026-11-28) · **Next up:** T016 (import-boundary check), T006 and T011 (unblocked by T014), T017 after T014
 
 ## Waiting on the owner
 
@@ -25,17 +25,18 @@ Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 | T004 | Web skeleton: Next.js, Tailwind, shadcn/ui, next-intl, Hebrew RTL shell | `ui` | T001 | `apps/web`, `packages/ui` | done |
 | T005 | CI: GitHub Actions runs `make verify` on pull requests; install gitleaks, `fetch-depth: 0`, prettier-check `.github/` (T001 review); `make setup` + `make up` is the first Linux run of `scripts/stack.sh` (T002); add `next build` to `make verify` (T004) | `owner` | T002, T003, T004 | `.github/` | todo |
 | T006 | Spike: RLS from FastAPI — auth context per transaction, DB role, pooling; update ADR-003; from T002: Studio/pg_meta off when unused, per-machine JWT secret and keys, PostgREST off + `auto_expose_new_tables = false`, `DATABASE_URL` as the app role | `spike` `security` `schema` | T014 | `apps/api/identity`, `supabase/`, `docs/decisions` | todo |
-| T007 | Identity: sign-up, login, JWT verification in the API, user profile | `security` `ui` | T004, T006 | `apps/api/identity`, `apps/web` | todo |
+| T007 | Identity: sign-up, login, JWT verification in the API, user profile; from T015: session refresh goes after the proxy's early returns, is safe to run twice, and is not the auth gate (pages and route handlers check the session on the server) | `security` `ui` | T004, T006 | `apps/api/identity`, `apps/web` | todo |
 | T008 | Business workspace: businesses, members and roles, create-business flow with time zone, RLS | `schema` `security` | T007 | `apps/api/identity`, `supabase/`, `apps/web` | todo |
 | T009 | Tenant-isolation harness with schema self-check | `security` | T008 | `tests/tenant-isolation` | todo |
 | T010 | Audit module: append-only `audit_events` | `schema` | T008 | `apps/api/audit`, `supabase/` | todo |
 | T011 | Job queue: confirm library, worker, sample job, fake; update ADR-006 | `spike` | T014 | `apps/workers`, `apps/api` ports | todo |
 | T012 | Contract pipeline: OpenAPI export → generated TypeScript types, drift check | — | T003, T004 | `packages/api-contracts`, Makefile | done |
-| T013 | E2E harness: Playwright; sign up → create business → Hebrew RTL dashboard; prettier-check `tests/` | `ui` | T008, T012 | `tests/e2e` | todo |
+| T013 | E2E harness: Playwright; sign up → create business → Hebrew RTL dashboard; prettier-check `tests/`; from T015: language switch shows a visible focus ring on Tab | `ui` | T008, T012 | `tests/e2e` | todo |
 | T014 | API database session, `/health` DB check, `make verify` integration stage, module packages (split: import-boundary check → T016; from T003, its [B] criteria are in `tasks/T003-api-skeleton.md` "Split to T014") | — | T003 | `apps/api`, `scripts/verify.sh` | done |
-| T015 | Web edge cases: `/%ZZ` → 500, Next's empty 404 page on proxy-skipped paths, locale switch keeps the query string, vitest timeZone warning | `ui` | T004 | `apps/web` | todo |
+| T015 | Web edge cases: `/%ZZ` → 500, Next's empty 404 page on proxy-skipped paths, locale switch keeps the query string, vitest timeZone warning | `ui` | T004 | `apps/web` | done |
 | T016 | API import-boundary check: import-linter contracts (ADR-001) and their verify wiring; split from T014, criteria in `tasks/T014-api-db-session.md` "Split to T016" | — | T014 | `apps/api` config, `pyproject.toml`, `uv.lock`, `scripts/verify.sh` | todo |
 | T017 | Truthful error contract: declare `ErrorEnvelope` as every route's error response (drop FastAPI's default 422 `HTTPValidationError`), `generate_unique_id_function` for readable operation IDs, then `make contracts` (T012 Open question 1) | — | T012, T014 | `apps/api`, `packages/api-contracts` | todo |
+| T018 | Web follow-ups from T015: `/%00` (NUL) serves the Hebrew home with 200, decide 404; `global-not-found.tsx` imports `LOCALE_HEADER` from `proxy-paths.ts` instead of the literal | `ui` | T015 | `apps/web` | todo |
 
 Parallel groups: {T003, T004} · {T010, T011, T012} — only one of T008 and T010 writes a migration at a time.
 
@@ -76,3 +77,4 @@ Phases 2–5 are sketched in the dev plan and get their rows here when each phas
 | T003 | API skeleton | 2026-11-28, pull request #7 |
 | T012 | Contract pipeline | 2026-11-28, pull request #10 |
 | T014 | API database session | 2026-11-28, pull request #12 |
+| T015 | Web edge cases | 2026-11-28, pull request #14 |
