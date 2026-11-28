@@ -712,9 +712,113 @@ migration.
 ## Build log — written by `builder`
 
 ### What was built
+
+Fallback criterion: **not triggered.** Procrastinate 3.12.0 meets ACs 6 to 11 with public API only (no patching, no private attributes, no second connection for enqueue); `uv lock` resolved it with psycopg 3.3 on Python 3.12; the integration stage grew by about 4 s. ADR-016 therefore accepts it.
+
+Files (all inside the brief's list):
+- `apps/api/pyproject.toml`, `uv.lock`: `procrastinate>=3.12,<3.13`, nothing else.
+- `apps/api/src/aibos_api/core/jobs/` (new files only; nothing else under `core/` or `modules/` touched):
+  - `port.py`: `JobQueuePort`, `JobDefinition`, `JobContext`, `Binding` (definition plus handler), `JobStatus`, the errors `JobRejected`, `UnknownJob`, `PermanentJobError`, `BusinessScope`, `unscoped` (documented placeholder), and the shared steps `validate_enqueue`, `execute_job`, `should_retry` that both implementations call.
+  - `fake.py`: `InMemoryJobQueue` (`enqueue`, `run_pending`, `jobs` records with name, `business_id`, status, attempts, last error type).
+  - `procrastinate_adapter.py`: `ProcrastinateJobQueue` (the only importer of the library under `apps` and `src`), `JobQueueUnavailable`, `JobSnapshot`.
+  - `__init__.py`: docstring only, no re-exports (so importing the port never loads the library).
+- `apps/workers/src/aibos_workers/{sample,worker,__init__}.py`, `apps/workers/README.md`: `sample.ping`, `HANDLERS`, `DEFINITIONS`, `run`.
+- Tests: `apps/api/tests/test_jobs.py` (18), `apps/workers/tests/test_sample_job.py` (3), `tests/integration/test_job_queue.py` (18).
+- Docs: ADR-016 (52 lines), ADR-006 Status line only, `docs/decisions/README.md`, `docs/references/job-queue.md`, `docs/architecture/overview.md` (the one row), `apps/api/README.md` (new "Job queue" section appended).
+
+Size: about 1,570 added lines excluding `uv.lock` and this task file (source about 630, tests about 850, docs about 100), not the planner's 700. Most of the overshoot is tests (the parity suite doubles the behaviour cases) and long docstrings.
+
 ### Decisions and deviations from the brief
+
+Decisions:
+- **`listen_notify = wait`.** LISTEN/NOTIFY is on only for a worker that stays alive (`wait=True`). Tests use `wait=False`, so no connection listens and database-wide notifications cannot wake a test from another shell. Procrastinate's `install_signal_handlers` is off by default and a keyword on `run_worker` (T019's process turns it on).
+- **Pool.** `min_size=1`, `max_size=3`, `timeout`/connect timeout/keepalives from `core.db` (3 s). Measured on the shared local database (approximate, other sessions add noise): pool open +1 connection; a `wait=True` worker +2 (pool plus the LISTEN connection).
+- **Retry policy** is our own `BaseRetryStrategy` (`should_retry`), because `RetryStrategy(max_attempts=N)` allows N+1 runs (`job.attempts` counts finished runs). The running attempt is `job.attempts + 1`. `JobRejected`, `UnknownJob` and `PermanentJobError` are never retried.
+- **Savepoint around the defer** (`session.begin_nested()`): a failed defer, and the `search_path` change, are undone without poisoning the caller's transaction (test `test_a_failed_enqueue_leaves_the_transaction_usable_and_the_path_intact`).
+- **The maintenance seam** is one async context manager in the integration file, `maintenance_queue_schema(settings)`: create schema, install Procrastinate's schema through a short-lived adapter, yield the name, drop that generated name in a `finally`. Its only `drop schema` is the one grep hit in `tests apps`.
+- Extra public names the brief did not list: `Binding`, `JobStatus`, `JobSnapshot`, `JobQueueUnavailable`. The handler table is `Mapping[str, Binding]` keyed by job name.
+
+Deviations (each one is small; none leaves the file list):
+1. **Retries are stamped one second in the past when there is no wait** (`CLOCK_SKEW_SECONDS`). Found by the tests: Procrastinate stamps `retry_at` with the worker host's clock and the database compares it with its own `now()`; the two differ by about 1 ms, so a "retry now" could be in the database's future and a draining worker (`wait=False`) exited with the job still `todo`. It failed in 3 of 6 runs of the integration file before the fix and in 0 of 12 after it (and 2 more green full runs). A non-zero `retry_wait_seconds` is used as is.
+2. **The adapter builds its own `psycopg_pool.AsyncConnectionPool`** and hands it to `PsycopgConnector.open_async(pool)`, because `open_async()` waits 30 s for a refused connection and AC 12 needs failure within 5 s (it takes about 3 s). `psycopg_pool` is a transitive dependency (through Procrastinate), imported directly in the adapter; I did not add it to `pyproject.toml` (the brief allows exactly one line). If you prefer it declared, that is a one-line follow-up. `open()` catches any failure, closes the pool, and raises `JobQueueUnavailable` naming only the exception type, `from None`.
+3. **`_KEEPALIVE_ARGS` is imported from `core.db`**, a name with a leading underscore (the brief says import, not copy, and forbids editing `core/db.py`). If T014's owner wants it public, that is a rename in `core/db.py`.
+4. **AC 6 test engine**: the integration tests use the existing `engine` fixture (`create_engine` from `core.db`), not an engine with `pool_size=1, max_overflow=0`, since `create_engine` takes no pool arguments and I may not edit it. The "no pool-based defer" evidence is the never-opened enqueue adapter plus the rollback test (mutation M10 below turns both red).
+5. **`JobContext` is a frozen dataclass, not Pydantic; `JobDefinition` and `Binding` use PEP 695 generics** (Python 3.12).
+6. `apps/workers/tests/test_sample_job.py` defines its own `anyio_backend` fixture (the workers tests have no conftest); no conftest was added.
+
+Not a deviation but worth knowing: `make test` takes about 3 s longer, because the AC 12 case waits for a real connection timeout on port 1.
+
+**How the maintenance seam runs after T006** (`DATABASE_URL` becomes `aibos_api`: NOSUPERUSER, no CREATE, owns nothing, member of `authenticated`): `maintenance_queue_schema` then has to use the privileged maintenance path of ADR-003 section 7, not `DATABASE_URL`. Two things change inside that one function and nothing else: (1) `connect_args(settings)` for the `create schema` and `drop schema` connection comes from the maintenance credentials; (2) the installer adapter (`ProcrastinateJobQueue(settings, [], schema=name)`, which runs `apply_schema`) is built from the same maintenance settings, so the schema's tables are owned by the maintenance role. The tests' own adapters and engine keep using `DATABASE_URL`, so they would then also need `USAGE` on the schema and the table and `EXECUTE` rights granted to `aibos_api` by that function (a `grant` after the install): that grant is exactly the enqueue-under-the-application-role question left open for T019. No new env variable and no admin credential were added here.
+
 ### `make verify` output
+
+```
+== doctor ==  ... ok
+== lint ==  All checks passed!
+== typecheck ==  ok
+== test ==  178 passed, 1 warning in 18.04s   (+ vitest: api-contracts 2, ui 7, web 93 passed)
+== secrets ==  ok
+== integration ==  26 passed, 1 warning in 8.65s
+== tenant isolation ==  SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==  in sync (openapi.json, src/schema.ts)
+== LLM replay ==  SKIP LLM replay - not implemented yet, delivered by T104
+RESULT: pass
+```
+(Run on the commit before the last test-only commit; a final run is quoted in the report. Skips: T009, T104, not passes.)
+
+Timings (this laptop, shared stack):
+- Whole `make verify`: 37.2 s on the unchanged tree before I started; 38.7 s and 39.0 s with this change.
+- Integration stage: pytest 4.5 s before, 8.6 s after, so **+4.1 s** (limit 30 s). `make integration` wall time, which includes mypy: 17.3 s before (cold cache), 10.1 s after.
+- `make test`: no Docker needed (hermetic; the adapter cases use port 1).
+
+Evidence for the other ACs:
+- AC 2: the pyproject diff is the single line `+  "procrastinate>=3.12,<3.13",`; no diff in root or workers `pyproject.toml`; `uv lock --check` exits 0.
+- AC 3: `grep -rnE "^\s*(import|from) procrastinate" apps tests` prints `procrastinate_adapter.py` (two lines: `import procrastinate`, `from procrastinate import retry as ...`) and `tests/integration/test_job_queue.py:32` (the one allowed bypass, AC 10).
+- AC 11 after the run, plus two shells at once (18 passed in 4.51 s and 18 passed in 4.49 s):
+  - `select count(*) from pg_namespace where nspname like 'aibos_jobs_test_%'` -> 0
+  - `... c.relname like 'procrastinate%'` in `public` -> 0
+  - `... t.typname like 'procrastinate%'` in `public` -> 0
+- AC 14: the three greps print nothing; `git diff --name-only` outside the allowed list prints nothing.
+- AC 15: ADR-006 diff is the Status line only; overview diff is the `JobQueuePort` row only; the `apps/api/README.md` diff has no removed lines.
+
+New packages in `uv.lock` (all uploaded well over 24 hours before the lock on 2026-11-28):
+
+| Package | Version | Uploaded |
+|---|---|---|
+| procrastinate | 3.12.0 | 2026-11-19 |
+| psycopg-pool | 3.3.3 | 2026-09-22 |
+| asgiref | 3.13.0 | 2026-10-23 |
+| attrs | 26.1.0 | 2026-03-19 |
+| croniter | 7.0.0 | 2026-11-09 |
+| python-dateutil | 4.0.0 | 2026-11-01 |
+
+Each test seen to fail (red) once. The unit file was first run with no code (`ModuleNotFoundError`, collection error), then went green. The workers tests and integration file were written together with the code they cover, so their red record is by mutation of the code under test:
+
+| Mutation | Tests that turned red |
+|---|---|
+| M1 drop the `business_id` type check in `validate_enqueue` | unit: missing business_id, business_id string, adapter validates before session |
+| M2 `should_retry` off by one (`<=`) | unit and integration: max_attempts total calls, scope around every call |
+| M3 skip the scope in `execute_job` | unit and integration: scope wraps, scope cannot be entered; integration sample job end to end |
+| M4 leave `search_path` changed (drop the restore) | integration: enqueue leaves the search path as it found it |
+| M5 stop dropping the schema in the seam | integration: the seam drops its schema even when the test body fails (and a leftover schema appeared; I dropped that one generated name by hand) |
+| M6 adapter retry strategy counts `job.attempts` instead of `+ 1` | integration: max_attempts, scope wraps |
+| M7 stored `business_id` not validated | integration: raw row "not a uuid", success, sample job end to end, scope wraps |
+| M8 no savepoint around the defer | integration: failed enqueue leaves the transaction usable; the retry cases (cascade, see M10) |
+| M9 sample job logs the note | workers: logs ids but not the note |
+| M10 defer on the pool (no session connection) | integration: committed scope, rolled-back scope, search path, plus the retry cases |
+| M11 grant `USAGE` on the schema to `anon` in the seam | integration: the queue schema is closed to the API roles |
+
+M2, M6, M8 and M10 also showed the clock-skew race above as extra red tests, before the fix. The unit `test_both_queues_satisfy_the_port` is checked by mypy (assigning each implementation to `JobQueuePort`), not by running.
+
 ### Not done / open questions
+
+- Not done, by scope: the persistent queue schema and the runnable worker process (T019); any RLS, role or grant work (T006); a real tenant-scoped `BusinessScope` (`unscoped` is a documented placeholder that does not apply RLS).
+- `psycopg-pool` is imported directly but only declared through Procrastinate (deviation 2).
+- Unverified, and named as such in ADR-016: `queueing_lock`, `lock`, periodic jobs, `schedule_at`, cancellation, retention, and Procrastinate behind a transaction-mode pooler with `listen_notify=False` (Phase 5).
+- For T019 (the ADR names them as open, not solved): how enqueue works under the application role. The options are enqueue outside the user transaction, a narrow `SECURITY DEFINER` function, or a separate worker role. In every case the queue schema is never granted to `authenticated` (no RLS: any user context could read every business's jobs), and the role needs `USAGE` on the schema plus `EXECUTE` on `procrastinate_defer_jobs_v2` and the table rights it needs.
+- For T009: the `procrastinate` schema has tables without `business_id` (the id is in the JSON `args`); the self-check must neither mistake it for tenant data nor ignore it.
+- For T006 / whoever merges second: the fixture's `create schema` and `apply_schema` will fail under the `aibos_api` role; see "How the maintenance seam runs after T006".
+- Procrastinate logs job arguments at INFO, so the ADR limits payloads to identifiers.
 
 ---
 

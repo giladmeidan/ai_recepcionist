@@ -20,6 +20,7 @@ from aibos_api.core.jobs.port import (
     JobContext,
     JobDefinition,
     JobId,
+    JobQueuePort,
     JobRejected,
     JobStatus,
     PermanentJobError,
@@ -67,6 +68,15 @@ class Calls:
 
 def table(*bindings: Binding[Any]) -> dict[str, Binding[Any]]:
     return {b.definition.name: b for b in bindings}
+
+
+def test_both_queues_satisfy_the_port(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """Checked by mypy: each implementation is assignable to `JobQueuePort`."""
+    fake: JobQueuePort = InMemoryJobQueue([NOTE_JOB])
+    real: JobQueuePort = ProcrastinateJobQueue(make_settings(), [NOTE_JOB])
+    assert fake is not real
 
 
 def make_queue() -> InMemoryJobQueue:
