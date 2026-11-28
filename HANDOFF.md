@@ -22,10 +22,10 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
-Done: T001, T002, T003, T004, T005, T011, T012, T014, T015, T018.
+Done: T001, T002, T003, T004, T005, T006, T011, T012, T014, T015, T018.
 
 In flight, each in its own linked session and worktree, run by the orchestrator session:
-T006 (RLS spike).
+T016 (import-boundary check) and T017 (truthful error contract, planning; builds after T016).
 
 Last updated: 2026-11-28.
 
@@ -34,22 +34,16 @@ Last updated: 2026-11-28.
 The orchestrator runs task sessions under workflow.md "One orchestrator, several task sessions".
 Each session stops at an open pull request; the orchestrator verifies, merges and cleans up.
 
-- **T006: RLS spike** (`task/T006-rls-spike`). The owner approved the brief on 2026-11-28:
-  - build as planned;
-  - the stack-config items (PostgREST off, `auto_expose_new_tables`, Studio and pg_meta, per-machine
-    JWT secret and keys) split to **T020**;
-  - worker and anonymous principals deferred, with their shape recorded in the ADR;
-  - a fixed local test password for the new `aibos_api` role.
-
-  T006 writes the first two migrations: the app role with default-privilege revokes, and a
-  test-only `rls_probe` schema. It records ADR-017, which supersedes ADR-003. After it merges,
-  `make up` points `DATABASE_URL` at `aibos_api`, and every worktree must run `make up` again.
-- **T006 must adapt T011's integration fixture when `main` is merged in.** Under `aibos_api`,
-  `maintenance_queue_schema` in `tests/integration/test_job_queue.py` can't CREATE SCHEMA and
-  must use T006's `docker exec … psql -U postgres` admin helper. Procrastinate's functions in the
-  throwaway schema need an explicit GRANT EXECUTE.
-- **Held until the owner says so:** T016 starts after T005 (it is now unblocked), and T017 starts
-  after T016.
+- **T016: API import-boundary check** (`task/T016-import-boundaries`). It owns the import-linter
+  config, `pyproject.toml`, `uv.lock` and `scripts/verify.sh`.
+- **T017: truthful error contract** (`task/T017-error-contract`). It is planning only, and builds
+  after T016 merges, when the orchestrator says go. Both touch `apps/api`.
+- **After T006: every other worktree and the main checkout must run `make up` after pulling
+  `main`.** `DATABASE_URL` is now the `aibos_api` app role (ADR-017). Until a checkout runs it,
+  `tests/integration/test_auth_context.py` stops the run with "run make up".
+- **The shared stack already has T006's three migrations**, applied 2026-11-28 with
+  `migration up`. A new migration from another branch, with an older timestamp, needs
+  `supabase migration up --include-all`.
 
 ## Completed
 
@@ -72,6 +66,14 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   `dir`) instead of the home page with 200 or a different page. `global-not-found.tsx` reads the
   locale header through `LOCALE_HEADER`. Still open: trailing-space and repeated-slash aliasing
   (T024).
+- [x] T006 RLS spike, pull request #19. The API logs in as `aibos_api`, which has no bypass.
+  `identity.user_session_scope` runs each transaction as the caller, about +0.6 ms per
+  transaction.
+  - A path without the context gets "permission denied", and nothing leaks across a pooled
+    connection.
+  - Three migrations; ADR-017 supersedes ADR-003.
+  - The stack-config items split to T020. The worker and anonymous principals are deferred, with
+    their shape recorded in the ADR.
 - [x] T011 job queue spike, pull request #18. Procrastinate 3.12 is confirmed behind
   `JobQueuePort` (ADR-016 supersedes ADR-006). The port, the in-memory fake and the adapter are
   in `aibos_api.core.jobs`, and `sample.ping` is in `apps/workers`.
@@ -99,12 +101,13 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
 
 ## Next Steps
 
-1. Verify and merge T006 as its session reports, adapting T011's fixture (above).
-   - Whoever merges later gets `origin/main` merged in, and `make verify` and CI are run again on
-     that commit.
-   - Add row T020 from its Outcome draft. T019 (queue migration and worker) waits for T006.
-2. Start T016 only when the owner asks, then T017 after it. The other open follow-ups are T019 (after
-   T006), T021, T022, T023, T024 and T025.
+1. Verify and merge T016 when its session reports. Then tell T017 to build: it merges
+   `origin/main` once, at the orchestrator's go.
+2. Verify and merge T017.
+3. Open follow-ups:
+   - T019, the queue migration and worker; the owner approves its brief (`schema` `security`).
+   - T020, the stack access surface; it needs a restart the orchestrator schedules.
+   - T021 to T025.
 
 ## Architecture
 
@@ -118,8 +121,20 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   malformed and static-file paths. Strings are in `apps/web/messages/{he,en}.json`.
 - **Contracts:** a route or model change runs `make contracts` and commits the output in the
   same pull request.
-- **DB:** `DATABASE_URL` is still the local `postgres` superuser until T006 adds the app role and
-  RLS context per transaction (ADR-003). No migrations exist yet.
+- **DB:** `DATABASE_URL` is the `aibos_api` login role (ADR-017). It cannot bypass RLS, owns
+  nothing and cannot create anything; its only membership is `authenticated` (SET, no inherit).
+  - User data goes through `identity.user_session_scope`. Its first statement sets
+    `role = authenticated` and the claims, all transaction-local. `session_scope` alone has no
+    privilege on tenant tables.
+  - Three migrations are in place:
+    - the role, with default-privilege revokes in `public`;
+    - the test-only `rls_probe` schema, which T009 drops;
+    - the global revoke of PUBLIC EXECUTE on functions that `postgres` creates.
+  - Every new table and function grants explicitly (`.claude/rules/database.md`).
+  - Integration tests reach owner-level setup only through the `admin_sql` fixture (`psql -U
+    postgres` in the db container).
+- **Jobs** (from T011): `aibos_api.core.jobs` has `JobQueuePort`, the fake and the Procrastinate
+  adapter (ADR-016). There is no persistent queue schema yet (T019).
 - **CI** (from T005): `.github/workflows/ci.yml`, one job on `ubuntu-24.04` with
   `contents: read`, no secrets, and actions pinned by SHA.
 
@@ -236,7 +251,7 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   - Wrote the owner's orchestration rules into the process docs (#9, #11).
   - The repository went public to unblock Actions billing.
   - The owner approved T005's brief and branch protection after T005.
-- **2026-11-28 (orchestrator session 2).** Took over T005 and merged it (#13), then T018 (#16) and T011 (#18). Started T018, T011
+- **2026-11-28 (orchestrator session 2).** Took over T005 and merged it (#13), then T018 (#16), T011 (#18) and T006 (#19); started T016 and T017 at the owner's word. Started T018, T011
   and T006 as linked sessions. The owner approved T006's brief and its T020 split. T011 split off
   T019 and T006 took the migration slot. T016 and T017 stay held.
 - **2026-11-27/28.** T001–T004 merged, along with the process docs on the review panel and

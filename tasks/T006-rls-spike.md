@@ -1336,7 +1336,16 @@ Definition-of-done lines not met:
 Draft by the T006 task session. The orchestrator owns `tasks/BOARD.md`, `HANDOFF.md` and `.claude/`
 (workflow.md "One orchestrator, several task sessions"). The changes proposed for them are below; none is applied.
 
-- Merged as: (orchestrator fills in)
+- Merged as: pull request #19, squash-merged by the orchestrator after `origin/main` (T005, #17,
+  T018, T011) was merged in, with `make verify` and a green `pull_request` run on the final head.
+  AC 19 was proved by that CI run, whose `make up` is a fresh `supabase start`; C10 did not bite.
+  At the merge of `main` the orchestrator:
+  - moved the admin path into `tests/integration/conftest.py` as the `admin_sql` fixture;
+  - routed T011's `maintenance_queue_schema` through it, with explicit grants to the login role
+    in the throwaway schema only (114 integration tests pass as `aibos_api`);
+  - applied the board rows (T006 done, T020, and the additions to T007, T008, T009 and T019),
+    the rule text in `.claude/rules/database.md` and the `db-migration` skill, and the HANDOFF
+    lines.
 - What now works: the API logs in to Postgres as `aibos_api`, a role that cannot bypass RLS.
   `identity.user_session_scope` runs one transaction as the caller (`authenticated` plus their claims,
   all transaction-local). A path that forgets the context gets "permission denied". Nothing leaks to the

@@ -11,7 +11,6 @@ import asyncio
 import datetime
 import re
 import socket
-import subprocess
 import uuid
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
@@ -1031,30 +1030,14 @@ def test_the_source_scan_accepts_the_local_forms() -> None:
 
 
 # --- AC 15 (functions): a new function is executable by nobody until granted --------
-# `aibos_api` cannot create a function in `public`, so this is the one place the suite
-# uses the admin path: one `psql -U postgres` inside the db container, in a transaction
-# that is always rolled back. It is never used by API code.
+# `aibos_api` cannot create a function in `public`, so these tests use the admin path
+# (`admin_sql` in conftest.py: one `psql -U postgres` inside the db container), in a
+# transaction that is always rolled back. It is never used by API code.
 
 
-def admin_script(sql: str) -> list[str]:
-    config = (REPO_ROOT / "supabase/config.jsonc").read_text(encoding="utf-8")
-    project = re.search(r'"project_id"\s*:\s*"([^"]+)"', config)
-    assert project is not None
-    result = subprocess.run(
-        ["docker", "exec", "-i", f"supabase_db_{project.group(1)}"]
-        + ["psql", "-U", "postgres", "-d", "postgres", "-X", "-q", "-At"]
-        + ["-v", "ON_ERROR_STOP=1"],
-        input=sql,
-        capture_output=True,
-        text=True,
-        timeout=30,
-        check=False,
-    )
-    assert result.returncode == 0, result.stderr
-    return result.stdout.splitlines()
-
-
-def function_privileges(prelude: str = "") -> dict[str, list[str]]:
+def function_privileges(
+    admin_sql: Callable[[str], list[str]], prelude: str = ""
+) -> dict[str, list[str]]:
     """Create a function as `postgres` and report who can execute it, before and after
     an explicit grant to `authenticated`, then roll everything back."""
     name = f"public.t006_fn_{uuid.uuid4().hex[:12]}"
@@ -1066,7 +1049,7 @@ def function_privileges(prelude: str = "") -> dict[str, list[str]]:
         )
         return f"select '{label}', {checks};"
 
-    lines = admin_script(
+    lines = admin_sql(
         "begin;\n"
         f"{prelude}\n"
         f"create function {name}() returns int language sql as 'select 1';\n"
@@ -1078,24 +1061,29 @@ def function_privileges(prelude: str = "") -> dict[str, list[str]]:
     return {line.split("|")[0]: line.split("|")[1:] for line in lines}
 
 
-def test_a_new_function_is_executable_by_nobody_until_it_is_granted() -> None:
+def test_a_new_function_is_executable_by_nobody_until_it_is_granted(
+    admin_sql: Callable[[str], list[str]],
+) -> None:
     # order: anon, authenticated, service_role, aibos_api
-    seen = function_privileges()
+    seen = function_privileges(admin_sql)
     assert seen["new"] == ["false"] * 4
     # An explicit grant reaches the granted role only (aibos_api does not inherit it).
     assert seen["granted"] == ["false", "true", "false", "false"]
 
 
-def test_the_function_probe_would_notice_an_open_default() -> None:
+def test_the_function_probe_would_notice_an_open_default(
+    admin_sql: Callable[[str], list[str]],
+) -> None:
     """The probe above can fail: with the old default (PUBLIC gets EXECUTE) restored
     inside the rolled-back transaction, a new function is open to everyone."""
     reopened = function_privileges(
+        admin_sql,
         "alter default privileges for role postgres "
-        "grant execute on functions to public;"
+        "grant execute on functions to public;",
     )
     assert reopened["new"] == ["true"] * 4
     # The default itself was rolled back: still no PUBLIC entry, and nothing left over.
-    after = admin_script(
+    after = admin_sql(
         "select count(*) from pg_default_acl d, aclexplode(d.defaclacl) a "
         "where d.defaclrole = 'postgres'::regrole and d.defaclnamespace = 0 "
         "and d.defaclobjtype = 'f' and a.grantee = 0;"
