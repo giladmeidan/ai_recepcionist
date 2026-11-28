@@ -1,0 +1,7 @@
+/%00 | 200 | <html lang="he" dir="rtl"> | h1=[ברוכים הבאים] | loc=[] | next_error=0
+/en/%00 | 200 | <html lang="en" dir="ltr"> | h1=[Welcome] | loc=[] | next_error=0
+/a%00b | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/%0A | 200 | <html lang="he" dir="rtl"> | h1=[ברוכים הבאים] | loc=[] | next_error=0
+/a%09b | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/%7F | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/%20 | 200 | <html lang="he" dir="rtl"> | h1=[ברוכים הבאים] | loc=[] | next_error=0

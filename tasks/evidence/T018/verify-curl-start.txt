@@ -1,0 +1,28 @@
+/%00 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/he/%00 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/a%00b | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/%0A | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/%0D | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/%09 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/a%09b | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/%1F | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/%7F | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/%C2%80 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/en/%00 | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/en/%0A | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/en/a%09b | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/ | 200 | <html lang="he" dir="rtl"> | h1=[ברוכים הבאים] | loc=[] | next_error=0
+/en | 200 | <html lang="en" dir="ltr"> | h1=[Welcome] | loc=[] | next_error=0
+/he | 307 |  | h1=[] | loc=[location: /] | next_error=0
+/%D7%90 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/a%25b | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/users/jane.doe | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/robots.txt | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/%ZZ | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/en/%ZZ | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
+/%20 | 200 | <html lang="he" dir="rtl"> | h1=[ברוכים הבאים] | loc=[] | next_error=0
+/%2500 | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+/%E2%80%8F | 404 | <html lang="he" dir="rtl"> | h1=[הדף לא נמצא] | loc=[] | next_error=0
+--- header override
+<html lang="he" dir="rtl">
+<html lang="en" dir="ltr">

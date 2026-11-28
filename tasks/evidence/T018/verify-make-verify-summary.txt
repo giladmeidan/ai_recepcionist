@@ -1,0 +1,12 @@
+== doctor ==
+== lint ==
+== typecheck ==
+== test ==
+== secrets ==
+== integration ==
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+RESULT: pass

@@ -8,13 +8,14 @@ import { localeFromHeader } from "../i18n/locale";
 import { catalogues } from "../i18n/messages";
 import { getPathname } from "../i18n/navigation";
 import { routing } from "../i18n/routing";
+import { LOCALE_HEADER } from "../proxy-paths";
 import "./globals.css";
 
 // Rendered, on the server and with status 404, for a URL no route matches (`/anything`,
 // `/en/anything`). It sits outside the `[locale]` layout, so it builds its own document and reads
 // the locale the proxy chose from a request header. Needs `experimental.globalNotFound`.
 export default async function GlobalNotFound() {
-  const locale = localeFromHeader((await headers()).get("x-next-intl-locale"));
+  const locale = localeFromHeader((await headers()).get(LOCALE_HEADER));
   const messages = catalogues[locale];
   const other = routing.locales.find((candidate) => candidate !== locale) ?? locale;
 
