@@ -1185,7 +1185,8 @@ Definition-of-done lines not met (those that depend on later steps, not on the c
 *Draft by the T009 task session (workflow.md "One orchestrator, several task sessions"). The
 orchestrator fills "Merged as", the CI run URL, and writes the board rows and handoff lines.*
 
-- Merged as: — (PR and CI run URL: in the task session's report to the orchestrator)
+- Merged as: pull request #39 (squash), by the orchestrator, 2026-11-29, after bringing in `main` at 09a5929 (T024, T044, T034).
+- Follow-up tasks created (orchestrator): T052 (Part B), T057 (`businesses.id` on insert), T058 (`make tenant-isolation`), T059 (`aibos_jobs_test_*` schemas), T060 (route walk, S7); notes added to T010, T047 and T101 (registry; T5 roles; granted branch and S10). The proposed `db-migration` skill step and `database.md` line were applied, and the skill's step 6 now matches the throwaway-database rule.
 - What works now: `make verify` runs a real `tenant-isolation` stage (no SKIP; the only SKIP left is
   LLM replay, T104). It fails the build when a business-data table breaks the tenant rules (RLS +
   FORCE, owner exactly `postgres` with no API role a member of it, `business_id` NOT NULL + FK +
