@@ -1066,9 +1066,117 @@ broken; the gaps are QA1 to QA3 above.
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Verified at head `cf6b4fd` on 2026-11-29, Node 24, shared stack up and used by other worktrees at the
+same time (a `t034` pytest run was live). Part A only (AC 1 to 27). Nothing was fixed, pushed or
+merged. Raw logs: `/private/tmp/claude-501/v1.log` (green gate), `v2.log` (planted failure).
 
-Definition-of-done lines not met:
+**Gate**
+```
+$ /usr/bin/make verify        (2:27 wall)
+== test ==            643 passed, 1 warning in 54.81s   (web: 372 passed, ui: 12, api-contracts: 5)
+== secrets ==         no leaks found
+== integration ==     405 passed, 1 skipped, 1 warning in 55.66s
+== tenant-isolation == Success: no issues found in 3 source files
+                       105 passed, 1 warning in 17.56s
+== contract-check ==  in sync
+== LLM replay ==      SKIP LLM replay - not implemented yet, delivered by T104
+== build ==           (next build ok)
+RESULT: pass
+```
+The one integration skip is the existing HS256 skip (T042, as the Build log says), not this task's.
+The only `SKIP` stage line is LLM replay (T104). `make verify` was run twice; run 2 was the planted
+failure (AC 23); no `test_job_queue.py` flake appeared in either.
+
+```
+$ REQUIRE_BUSINESS_SCHEMA=1 REQUIRE_QUEUE_SCHEMA=1 uv run --locked --all-packages pytest tests/tenant-isolation -rs -v
+======================= 105 passed, 1 warning in 17.49s ========================    (0 skipped, no SKIP lines; 19.0 s wall)
+```
+
+**Per criterion** (collected IDs are in `tests/tenant-isolation/test_schema_self_check.py` and `test_isolation_matrix.py`)
+
+- AC1 pass: `test_the_schema_self_check_finds_nothing[throwaway]` and `[real]` pass; the printed classification is
+  tenant `public.businesses (root, id)` and `public.business_members (business_id)`, queue x4 (`procrastinate_events`,
+  `_jobs`, `_periodic_defers`, `_workers`), test-only `rls_probe.notes (test-only, dropped by T052)`, and on real
+  `tolerated aibos_jobs_test_* schemas: 0`.
+- AC2 pass: `test_every_relation_in_our_schemas_is_classified[throwaway|real]`; plant `an unlisted table` is found.
+- AC3 pass: `test_every_tenant_table_follows_the_tenant_rules[throwaway|real]`.
+- AC4 pass: `test_every_tenant_table_has_an_isolation_case[throwaway|real]` and
+  `test_the_registry_check_reports_a_missing_and_a_stale_entry`. Re-shown by AC23 below: a registry without
+  `public.business_members` gives `public.business_members: no isolation case in the registry [T7]`.
+- AC5 pass: `test_the_definer_functions_are_exactly_the_two_expected[x2]`, `test_public_and_private_hold_no_other_function[x2]`.
+- AC6 pass: `test_the_queue_schema_is_not_tenant_data_and_its_acls_match_t019[x2]`.
+  `grep -n "def acl_violation\|ACL_SQL =" tests/tenant-isolation` prints nothing (exit 1); line 46 of
+  the self-check file imports `ACL_SQL, acl_violation` from `tests.integration.test_queue_schema`.
+- AC7 pass: `test_no_role_setting_for_aibos_api_or_aibos_queue` and `test_a_persistent_role_setting_is_reported`.
+  After all runs `pg_roles` has no `t009*` role.
+- AC8 pass: plant `unknown schema` found; `test_the_throwaway_target_tolerates_nothing`.
+- AC9 pass: `test_real_target_tolerates_only_the_named_throwaway_schemas`.
+- AC10 pass: `test_each_planted_violation_is_found` has 53 plants, all pass, a superset of the brief's 21
+  (for example `rls off`, `force off`, `business_id nullable`, `no foreign key`, `no index`, `owner changed`,
+  `grant to anon`, `column grant`, `policy to public`, `bare auth.uid()`, `email policy`, `using true`, `trigger`,
+  `view in public`, `second definer in private`, `search_path reset`, `execute to anon`, `function in public`,
+  `fifth queue table`, `usage on procrastinate`, `unknown schema`).
+- AC11 pass: `test_the_plants_left_nothing_behind` passes; after the runs no `t009*` role, no `t009*` or `t008*`
+  database of ours, no `t009_unknown` schema (queries under AC26). Not a byte-for-byte snapshot, as the Build log says.
+- AC12 pass, reproduced by me. Check removed at `test_schema_self_check.py:528` (`if False and len(AUTH_UID...`):
+  `FAILED ...test_each_planted_violation_is_found[bare auth.uid()]`. Check removed at line 737
+  (`if False and not (rel["rls"] and rel["force"])`): `FAILED ...[rls_probe loses force]`. That is the rls_probe
+  copy of the rule, not T1 on tenant tables; T1 itself was shown red by the AC23 run's different mutation
+  and by the Build log's own T1 paste, which I did not re-run. Result `2 failed, 72 passed`; reverted, `git status` clean.
+- AC13 pass: `test_b_cannot_select_a_s_rows[throwaway|real-public.businesses|public.business_members]` (4).
+- AC14 pass: `test_b_cannot_insert_into_a_s_business[...]` (4). Also `test_pinned_b_naming_a_s_business_id_on_insert_gets_23505_a_residual_oracle` (2) pins a known residual.
+- AC15 pass: `test_update_and_delete_are_refused_while_not_granted[...]` (4).
+- AC16 pass: `test_a_table_that_grants_update_or_delete_needs_its_granted_case` (4) and
+  `test_the_granted_branch_guard_names_the_table_and_the_missing_case`.
+- AC17 pass: `test_without_a_context_every_operation_is_refused[...]` (4).
+- AC18 pass: the 4 matrix cases above are each collected as 2 targets x 2 tables, from the registry
+  (`test_every_matrix_case_is_parametrized_from_the_registry`).
+- AC19 pass: `test_every_route_with_a_path_parameter_has_a_wrong_business_case`.
+- AC20 pass: `test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one[throwaway|real]`.
+- AC21 pass: `scripts/verify.sh:49` is `run_command_stage tenant-isolation tenant_isolation`; the only `skip_stage` is
+  `"LLM replay" T104`. The gate printed `== tenant-isolation ==` then the mypy line and the pytest summary.
+- AC22 pass:
+  ```
+  $ DATABASE_URL=postgresql://aibos_api:x@127.0.0.1:1/postgres uv run --locked --all-packages pytest tests/tenant-isolation -rs -q
+  ! _pytest.outcomes.Exit: integration: cannot reach Postgres at 127.0.0.1:1 (OperationalError). Run make up (the stack must be running). !
+  exit=1
+  ```
+  Stack was not touched. Extra: a wrong password on the live port (`...:wrong@127.0.0.1:54322/postgres`) gives the same
+  "cannot reach Postgres ... Run make up" line, which is misleading for an auth failure (minor, not a criterion).
+- AC23 pass: deleted the `IsolationEntry("public.business_members", ...)` line from `conftest.py`, ran `/usr/bin/make verify`:
+  ```
+  == tenant-isolation ==
+  E  Left contains one more item: 'public.business_members: no isolation case in the registry [T7]'
+  =================== 5 failed, 88 passed, 1 warning in 13.23s ===================
+  RESULT: fail at tenant-isolation
+  ```
+  Reverted with `git checkout`; `git diff` is 0 lines.
+- AC24 pass: 105 passed, 0 skipped (above). CI's run of the stage: not verified, nothing was pushed.
+- AC25 pass: stage alone 19.0 s wall (`time`), 23.1 s and 22.6 s with two at once; whole `make verify` 2:27.
+- AC26 pass, with one note:
+  - Databases: no `t009*` database. One `t008_1795909952_ab9c06cb` database existed right after my runs; its name timestamp is 01:52:32, 33 s before
+    I looked, with a `t034` worktree pytest running, and it was gone on the later check. It is another worktree's, not a leftover of this run.
+  - Roles: `select rolname from pg_roles where rolname ~ '^t009|^t008'` returned no rows (twice).
+  - Businesses: `select count(*) from public.businesses` is 0 (and `auth.users` 0) on the real database after the runs.
+  - Migrations: `pnpm exec supabase migration list` shows six migrations, local equal to remote, newest `20261128190330`; the branch diff has no `supabase/` file.
+  - Two runs at once: both `105 passed` (`rc1=0`, `rc2=0`).
+  - Observation: while other worktrees ran queue tests, 41 live `aibos_jobs_test_*` schemas were on the shared database
+    (the Q7 tolerance case); my tenant-isolation runs still passed and later the count was back to 0 and 1.
+- AC27 pass: `docs/process/testing.md` has a "Tenant-isolation harness (T009)" section (self-check, stage wiring, tolerance); the Build log "Not done" list carries the proposed lines for the skill, the rule and the board rows.
+
+**Two things the brief did not list**
+1. Two stage runs at once on the shared stack (above): both green, 21 s each.
+2. A wrong database password on the live port (above): it fails, never skips, but the message blames the stack being down.
+
+**Totals:** 27 criteria: 27 pass, 0 fail. Unverified pieces inside them: CI's own 0-skip run (AC24, nothing pushed) and
+the Build log's T1 mutation paste (AC12, I reproduced a different pair of mutations instead).
+
+Definition-of-done lines not met (those that depend on later steps, not on the code):
+- Pull request merged with green CI, board row `done`, Outcome section: not yet, by design.
+- `security-reviewer` findings closed: the Review section records the fixes in `30bea47`; I did not re-review them.
+- Every other line that applies (criteria shown with evidence, `make verify` pass pasted, tests added, nothing outside
+  scope: the branch touches only `docs/process/testing.md`, `scripts/verify.sh`, `tests/tenant-isolation/*` and this
+  file; no secrets: `make secrets` found no leaks; docs updated): met.
 
 ---
 
