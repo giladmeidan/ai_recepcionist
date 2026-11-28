@@ -276,11 +276,101 @@ verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` o
 
 ### Code — `reviewer`
 
+Checked at `5a46191` against `origin/main`: every AC against the diff, tests and evidence; re-ran
+`npx vitest run` in `apps/web` (11 files, 125 passed) and `prettier --check` on the touched files
+(clean); grep for `x-next-intl-locale` (AC 5: only `proxy-paths.ts:6` and the `i18n/locale.ts:10`
+comment); read next-intl 4.16.2 `middleware.js` and `utils.js` (`decodePathname`, `sanitizePathname`)
+to check the stated mechanism. The tests come before the fix (`bc7de11` then `aaced0c`); the
+AC 1/2 table would fail if the class were narrowed to C0 (`/%7F`, `/%C2%80`, `/%C2%9F` rows) or the
+decode check dropped. Our `decodeURI` and next-intl's `decodeURI(p.replace(/%25/g,'%2525'))` agree on
+both "undecodable" and "contains Cc", so no path slips between the two. `/%2500` stays text `%00`
+(no double decode). Scope held: no `%20`, no `Cf`, no messages, no new dependency or env var.
+
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| 1 | minor | `apps/web/src/proxy.ts:16-17` | The proxy's order-of-steps comment still says step 1 is only "A path that cannot be decoded (`/%ZZ`)". The code now also rewrites control-character paths there. The README and `proxy-paths.ts` were updated, this comment was not. It is the comment T007 will read before adding a path check to this function. CLAUDE.md: "If a doc and the code disagree, fix the doc." | Read `proxy.ts:15-17`, then `curl -s -o /dev/null -w '%{http_code}' 127.0.0.1:3000/%00` gives 404 by step 1, which the comment does not mention | |
+| 2 | minor | `apps/web/src/proxy-paths.ts:38-41`; `apps/web/README.md:68-69`; proposed Gotchas line in the build log | The comment puts the removal of tab/LF/CR "anywhere" on the WHATWG URL parser inside `new URL(...)`. On this next-intl version, `sanitizePathname` (`node_modules/next-intl/dist/esm/development/middleware/utils.js:212`) removes them itself with `.replace(/[\t\n\r]/g, '')` before `new URL` runs. The URL parser only accounts for the C0/space stripping at the ends (`/%00` → `/he/`). The fix is right either way, but the Gotchas line is meant for `docs/references/`, which agents read in place of memory, so it should name both mechanisms. `sanitizePathname` also collapses `//` → `/` (see note 4). The README sentence "Next, which answers 400 … and its URL parser silently strips" also reads as if Next does the stripping. | `node -e` with next-intl's `sanitizePathname(decodeURI("/a%09b"))` gives `"/ab"` before any `new URL` call | |
+| 3 | nit | `apps/web/src/proxy.test.ts:71-75` | The `/en/%00` test does not assert `expect(intl).not.toHaveBeenCalled()`, though the `/%00` test does. AC 4 requires it only for `/%00`, so this is a gap in symmetry only. | If the `/en` branch fell through to next-intl after setting headers, this test would not catch it | |
+| 4 | note | next-intl `sanitizePathname` (not in this diff) | The same normalization differential that motivated this task still exists for repeated slashes: next-intl collapses `/+` → `/`, so `/en//orders` would be served as `/en/orders` once that route exists. Out of scope here. Raise it for the board alongside Open question 1 (trailing space) if T007's proxy path check is to be spelling-proof. | `node -e` with `sanitizePathname(decodeURI("/en//a"))` gives `"/en/a"` | |
 
-Verdict:
+Verdict: ready for verification. 0 blocker, 0 major, 2 minor, 1 nit, 1 note. The minors are
+comment/doc accuracy; worth fixing in the fix pass but not merge-blocking.
+
+### Security — `security-reviewer`
+
+Checked at `5a46191` (diff `origin/main..5a46191`). I read next-intl 4.16.2 `middleware.js` and
+`utils.js` (`decodePathname`, `sanitizePathname`). I ran a throw-away vitest probe of
+`malformedPathRewrite` (deleted afterwards, tree unchanged) and curl against a `next dev` I started
+on 127.0.0.1:3418 (stopped by PID 11110 afterwards; its child is gone and the port is free).
+
+- **The rewrite target stays on this origin.** I probed 24 paths, among them `/%00%2F%2Fevil.example`,
+  `/%5C%00`, `/%2e%2e/%00`, `/en/%00/..%2F..%2Fx`, `/en%00` and `/he%00/x`. Each returns a pathname
+  that starts with `/he/` or `/en/` and contains no `%XX` other than `%25XX`.
+  `new URL(target, "http://127.0.0.1:3000")` keeps the host, and its pathname equals the target.
+  The proxy sets only `pathname` on `new URL(request.url)`, so the host cannot change.
+  `/%00` sent with `Host: evil.example`, `X-Forwarded-Host: evil.example` or
+  `Forwarded: host=evil.example` is still a local Hebrew 404, and `evil` never appears in the server log.
+- **No control character reaches next-intl or the URL parser.** Our `decodeURI` and next-intl's
+  `decodeURI(p.replace(/%25/g,'%2525'))` throw on the same inputs and produce a `Cc` character on the
+  same inputs. A `%25` only changes the literal text after it and never forms a new escape. Raw
+  control characters, DEL, C1 (`\xc2\x85`) and a raw space in the request line get
+  `HTTP/1.1 400 Bad Request` from Node before the proxy runs (tested with `nc`).
+- **Double and mixed encodings.** `/%2500`, `/%252500` and `/%25%30%30` give null from the rewrite and
+  a 404 from the server. next-intl keeps `%25`, so Next decodes them once to the text `%00` and no
+  NUL comes out. Lower-case hex (`/%0a`, `/%c2%85`) is caught. Overlong and invalid UTF-8
+  (`/%C0%80`, `/%C1%BF`, `/%E0%80%80`), surrogates (`/%ED%A0%80`), code points above U+10FFFF
+  (`/%F4%90%80%80`) and IIS-style `%u0000` all make `decodeURI` throw. They are treated as malformed
+  and get a 404.
+- **The class `\p{Cc}` with the `u` flag is exactly U+0000–U+001F and U+007F–U+009F.** It is a
+  single-character class, so there is no ReDoS risk. It does not over-match: Hebrew (`/%D7%90`), RLM
+  and `%25` are untouched. It catches NEL (U+0085), the C1 newline.
+- **No reflection.** The request path appears in the 404 HTML only inside Next's own RSC payload. It
+  stays percent-encoded there (`"c":["","zzMARK%00%3Cb%3E"]`), so no raw control character, `<` or
+  bidi character is written into the page.
+- **Things left out on purpose.**
+  - *Query string:* no risk. `request.nextUrl.search` is already serialized, so next-intl's
+    `new URL` has nothing to strip. `/?x=%00` gives the home page with no aliasing.
+  - *`Cf` characters (U+202E, U+FEFF) and U+2028:* the parser percent-encodes them and does not strip
+    them, so they cause no aliasing. They get a 404 because no route matches. From a security point of
+    view no board row is needed. Rejecting them stays a product call.
+  - *Repeated slashes (Code note 4):* `/en//` and `/a//b` get Next's own 308 redirect to
+    `/en/` and `/a/b` before the proxy runs. A raw `//` therefore never reaches `sanitizePathname`, and
+    `decodeURI` does not decode `%2F` into a slash. I found no way to reach this differential today.
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | minor | `apps/web/src/proxy-paths.ts:24` (the rule); brief Open question 1 | A trailing space is the last thing the URL parser strips, and it gives the same aliasing this task closes for tab. The parser strips spaces only at the end of the whole input. So the result depends on whether a query string follows: `/%20` serves the Hebrew home and `/%20?x=1` is a 404; `/en/%20` serves the English home and `/en/%20?x=1` is a 404. Once a route such as `/en/orders` exists, `/en/orders%20` would serve it, but `/en/orders%20?a=1` would not. A spelling-based check in the proxy would see two different paths for one page. Nothing is exploitable today because the proxy checks no paths. My answer to Open question 1 is yes, open a row: add "decoded path ends in U+0020" to `isMalformed` (for example `/\p{Cc}\| $/u`). No route has a reason to end in a space. | On `next dev`: `curl -s -o /dev/null -w '%{http_code}' 127.0.0.1:3418/en/%20` gives 200 with h1 `Welcome`, and `.../en/%20?x=1` gives 404 | |
+| 2 | minor | `apps/web/src/proxy.ts:27` (`request.nextUrl.pathname`), with the T007 comment at `:20-24` | The brief's reason for this task is that a later path check in the proxy could be passed with another spelling. T018 closes only the control-character spellings. Percent-encoded unreserved characters still alias, and that is a much larger class. `request.nextUrl.pathname` stays `/%65n/orders`, while next-intl decodes it and rewrites to `/en/orders`. A check such as `pathname.startsWith("/en/orders")` on the raw pathname is therefore still bypassable after this change. Dot segments (`/x/%2e%2e/en`) are already resolved in `nextUrl`. Encoded letters are not, and should not be rejected, because RFC 3986 treats them as equivalent. No code change is needed here. Carry this into T007's brief next to T015 Security #2: any path-based decision in the proxy must use the same decoded and sanitized form next-intl uses, or the rewrite target, never the raw `request.nextUrl.pathname`. The real gate stays the server-side session check. | `curl -s 127.0.0.1:3418/%65n` gives 200 `<html lang="en" dir="ltr">` with h1 `Welcome`. `new NextRequest("http://127.0.0.1:3418/%65n/orders").nextUrl.pathname` gives `"/%65n/orders"` | |
+
+Verdict: ready. 0 blocker, 0 major, 2 minor, 0 nit. The change does what it claims. The rewrite
+target always stays on this origin, and no control character reaches next-intl or the URL parser,
+whatever the encoding. Neither minor needs a code change in T018. #1 is a new board row (answers Open
+question 1). #2 is a line for T007's brief.
+
+### UI/UX — `ux-reviewer`
+
+Checked at `5a46191` on a dev server I started (`next dev`, 127.0.0.1:3318, stopped by PID after): `/%00`,
+`/%0A`, `/%C2%80`, `/a%09b` (Hebrew) and `/en/%00`, `/en/a%09b` (English) all answer 404 with the
+not-found page; `<html lang dir>` is `he`/`rtl` and `en`/`ltr` as the URL asks. In the browser pane at
+390 px: `/en/a%09b` has `innerWidth` 390 and `scrollWidth` 390 (no horizontal scroll); `/%0A` Tab
+reaches the language switch with a visible focus ring. Both links on the page are 44 px tall (tap size
+fine). Language switch points to `/en` (from Hebrew) and the Home button to `/`; neither carries the
+control character. The builder's four screenshots in `tasks/evidence/T018/` match what I saw, and look
+the same as T015's `/en/%ZZ` page (Hebrew: brand and text start at the right, switch at the left;
+English: mirrored). `git diff origin/main..5a46191 -- apps/web/messages` is empty: no string added or
+changed; the page reuses `NotFound.*`, `Header.productName` and `LocaleSwitch.names`. Well-formed
+pages (`/`, `/en`, `/he` 307, `/%ZZ`, `/en/%ZZ`, `/%D7%90`) are unchanged per `curl-after-start.txt`;
+I re-ran the control-character and `/%20` paths on dev myself.
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | note | `apps/web/src/proxy-paths.ts:23` (rule); brief Open question 1 | `/%20` (and `/a%20`) still show the Hebrew home page with 200, so one URL spelling shows a real page while its neighbours show the 404 page. Out of scope by the brief and recorded by the builder; noted here only because it is the same class of "odd URL, valid-looking page" a visitor or a pasted-link user can hit. No change needed in this task. | `curl -s -o /dev/null -w '%{http_code}' --path-as-is http://127.0.0.1:3318/%20` gives 200 | |
+| 2 | nit | `apps/web/src/app/global-not-found.tsx:25-45` (unchanged by this diff, from T015) | Keyboard order on the not-found page in Hebrew: the first Tab stop is the language switch (visually at the left, DOM first), the second is the Home button (visually at the right), so focus jumps across the page against the RTL reading order. Not caused by T018. | Open `/%00` at 1280 px, press Tab twice | |
+
+Hebrew wording: no text changed in this task, so nothing to approve. The existing Hebrew not-found
+copy is the owner's call from T015.
+
+Verdict: ready. 0 blocker, 0 major, 0 minor, 1 note, 1 nit. Nothing needs a fix before merge.
 
 ---
 
