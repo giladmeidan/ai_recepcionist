@@ -141,6 +141,9 @@ worktree has no `node_modules` until `make setup`).
 - A proxy-level rule for `//`, `%2F` or `%5C` (decision 3).
 
 ### Acceptance criteria
+> **Amended 2026-11-29.** See "Amendment 1" under Owner approval: U+2028/U+2029 anywhere are
+> malformed. AC 1–4 and AC 6 gain rows for them, and AC 3 loses its `%E2%80%A8` null row.
+
 1. **Unit, trailing-space rewrites (fail on `main` today).** In `proxy-paths.test.ts`, a new
    `it.each` table. `malformedPathRewrite` returns these `{ locale, pathname }`:
    - `/%20` → `he`, `/he/%2520`
@@ -389,6 +392,33 @@ orchestrator. Decisions it sent:
 - The behaviour change `/he/%20` (307 → 404) is accepted.
 - Ports 3324 (dev) / 3325 (`next start`) are fine. Stop every dev or `next start` server before
   reporting.
+
+**Amendment 1:** 2026-11-29 — orchestrator decision under the owner's standing approval: widen to
+U+2028/U+2029 anywhere (measured truncation in next-intl 4.16.2 getNormalizedPathname).
+- **Measured:** the before run on `main` under `next start` is in
+  `tasks/evidence/T024/curl-before-start.txt`.
+  - `/en/sign-in%E2%80%A8` and `/en/sign-in%E2%80%A9` are 200 English sign-in.
+  - `/en/%E2%80%A8sign-in` and `/en/%E2%80%A8` are 200 English home.
+  - `/he/sign-in%E2%80%A8` is 307 to `/sign-in`.
+  - `/en/sign%E2%80%A8-in` is 404.
+- **Cause:** next-intl's `getNormalizedPathname` (`dist/.../middleware/utils.js:64`) matches
+  `^(prefixes)/(.*)` with the `i` flag only. `.` does not match the line terminators U+2028 and
+  U+2029, so everything from the first one onward is dropped.
+- **Rule:** a decoded path that contains U+2028 or U+2029 **anywhere** is malformed. It gets the
+  same localized 404 rewrite as `\p{Cc}`. Write the regex with escapes (`  ` or
+  `\p{Zl}\p{Zp}`), never literal characters. The comments above `malformedPathRewrite`, in
+  `proxy.ts` step 1 and README step 1 say why: next-intl's `(.*)` stops at line terminators.
+- **AC changes:**
+  - **AC 3:** drop the `/en/sign-in%E2%80%A8` null row. NBSP, U+3000 and BOM stay null.
+  - **AC 1 and AC 4:** add U+2028 and U+2029 rows, at least these: trailing (`/en/sign-in%E2%80%A8`,
+    `/en/sign-in%E2%80%A9`), leading (`/en/%E2%80%A8sign-in`), mid-segment (`/en/sign%E2%80%A8-in`),
+    `/he/`-prefixed (`/he/sign-in%E2%80%A8`) and unprefixed (`/sign-in%E2%80%A8`, `/%E2%80%A8`).
+  - **AC 2:** covers the new targets.
+  - **AC 6:** after-fix curl covers the same spellings on dev and start, in both locales, with
+    and without `?x=1`. Each gives 404 with the right `lang`/`dir`.
+- **Dot segments** (`/en/%2e%2e/sign-in` is 200 **Hebrew** sign-in; `/en/x/../sign-in` is 200
+  English) stay out of scope. They go in the Outcome draft as a proposed follow-up row, with the
+  curl evidence. The orchestrator numbers it.
 
 ---
 
