@@ -384,9 +384,50 @@ Verdict: ready. 0 blocker, 0 major, 0 minor, 1 note, 1 nit. Nothing needs a fix 
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Run at `e7b9401`, Node 24.22.3, by the verifier from scratch (own servers: `next dev` :3518, fresh
+`rm -rf .next && next build` + `next start` :3618; both stopped by PID, ports confirmed free).
+Evidence files: `tasks/evidence/T018/verify-curl-dev.txt`, `verify-curl-start.txt`,
+`verify-make-verify-summary.txt`.
 
-Definition-of-done lines not met:
+| AC | Result | What I ran and saw |
+|---|---|---|
+| 1 | pass | `cd apps/web && pnpm exec vitest run`: `Test Files 11 passed (11)`, `Tests 125 passed (125)`. Fail-before: I swapped in `git show main:apps/web/src/proxy-paths.ts`, ran `vitest run src/proxy-paths.test.ts src/proxy.test.ts`: `Test Files 2 failed (2)`, `Tests 29 failed \| 55 passed (84)`; restored with `git checkout` (tree clean). |
+| 2 | pass | Same run; the AC 2 `new URL(...)` table is part of the 125 passing tests (and part of the 29 that fail on `main`). |
+| 3 | pass | Same run (unchanged-path rows pass). Live: `/%2500`, `/%20`, `/%E2%80%8F` not rewritten (see AC 8). |
+| 4 | pass | Same run; `proxy.test.ts` rows pass. Live: `curl -D - /%00` on dev gives `HTTP/1.1 404`, `x-middleware-rewrite: /he/%2500`. |
+| 5 | pass | `grep -rn 'x-next-intl-locale' apps/web/src --include='*.ts' --include='*.tsx' \| grep -v '\.test\.'`: only `proxy-paths.ts:6` (constant) and `i18n/locale.ts:10` (comment). `global-not-found.tsx` imports `LOCALE_HEADER`. `curl -H 'x-next-intl-locale: en' /robots.txt` gives `<html lang="he" dir="rtl">`, `/en/x.json` gives `<html lang="en" dir="ltr">`, on both dev and start. |
+| 6 | pass (from committed evidence) | `tasks/evidence/T018/curl-before-start.txt`: `/%00` 200 Hebrew home, `/en/%00` 200 English home, `/a%00b` 404, `/%0A` 200 home, `/a%09b` 404, `/%7F` 404, `/%20` 200 home. I did not rebuild `origin/main`; the fail-before unit run above independently confirms the old code does not handle the new cases. |
+| 7 | pass | `chk.sh` (curl `--path-as-is`, status, `<html>`, h1, `location`, `__next_error__` count) on dev and start: `/%00 /he/%00 /a%00b /%0A /%0D /%09 /a%09b /%1F /%7F /%C2%80` all `404 \| <html lang="he" dir="rtl"> \| h1=[הדף לא נמצא] \| loc=[] \| next_error=0`; `/en/%00 /en/%0A /en/a%09b` all `404 \| <html lang="en" dir="ltr"> \| h1=[Page not found] \| loc=[] \| next_error=0`. `diff` of dev and start outputs: identical. |
+| 8 | pass | Both servers: `/` 200 he, `/en` 200 en, `/he` 307 `location: /`; `/%D7%90 /a%25b /users/jane.doe /robots.txt /%ZZ` 404 he; `/en/%ZZ` 404 en; `/%20` 200 Hebrew home (matches AC 6 on `main`); `/%2500 /%E2%80%8F` 404 he (no such route, not rewritten). |
+| 9 | pass | Committed 1280 px screenshots `he-/en-control-not-found-1280.png` viewed: Hebrew RTL (switch left, content right) and English LTR, same layout as T015's page. Fresh check in the browser pane at 390 px on dev: `/%00` gives lang `he`, dir `rtl`, h1 `הדף לא נמצא`, status 404, innerWidth 390 = scrollWidth 390 (no horizontal scroll), screenshot seen; `/en/%00` gives lang `en`, dir `ltr`, h1 `Page not found`, 390 = 390, links `/` (עברית) and `/en` (Back to home). The 390 px committed PNGs were not re-viewed. |
+| 10 | pass | `git diff main -- apps/web/messages \| wc -l` gives `0`. |
+| 11 | pass | `apps/web/README.md` lines 64-70 name control characters beside `/%ZZ` and the two mechanisms; the Gotchas line is written out in the build log (line ~273) with the review-fixed wording. `docs/references/web-i18n-rtl.md` is intentionally not edited here (orchestrator pastes it). |
+| 12 | pass | `make verify`, summary below. |
+
+**`make verify`** (full output in the run; stage summary):
+```
+== doctor ==        doctor: all required tools present
+== lint ==          All checks passed!
+== typecheck ==     (clean, no errors)
+== test ==          api 158 passed; api-contracts 2 passed; ui 7 passed; web 11 files / 125 tests passed
+== secrets ==       gitleaks: 47 commits scanned, no leaks found
+== integration ==   8 passed
+== tenant isolation ==  SKIP - not implemented yet, delivered by T009
+== contract-check == in sync (openapi.json, src/schema.ts)
+== LLM replay ==    SKIP - not implemented yet, delivered by T104
+RESULT: pass
+```
+The two SKIPs are skips, not passes. The stack was already up; I did not run `make up/down` or touch the DB.
+
+**Two things the brief did not list** (dev server, curl `--path-as-is`):
+1. Odd combinations: `/%0a%0d`, `/%00?x=1`, `/%2F%00`, `/%2e%2e/%00`, `/en/%C2%9F`, overlong UTF-8 `/%C0%80`: all 404, none redirect, none reach the home page.
+2. `/en/%E2%80%8F` (RLM): 404 (no such route, as designed: `Cf` is not rewritten). Also the language switch on `/en/%00` links to `/` and "Back to home" to `/en`, both valid.
+
+Scope note: `git diff main --stat` also shows `apps/web/src/proxy.ts` (a 5-line comment-only edit for step 1). It is not in the brief's "Files likely touched" list but is the doc comment for the same behaviour; not a code change.
+
+**Unverified:** AC 6 was not re-run on a fresh `main` build (relied on the committed curl output plus the fail-before unit run). The 390 px committed screenshots were replaced by a live browser check rather than re-viewed.
+
+Definition-of-done lines not met: none from the verifier's side. Still open by design (not the verifier's lines): the review-panel and PR/merge/board/Outcome lines, and the `docs/references/web-i18n-rtl.md` Gotchas edit, which the orchestrator makes. `ui` lines: RTL/English, phone/desktop, screenshots, no new strings, no new empty/loading/error state needed (reused 404 page) are met; `ux-reviewer` ran in the review panel (see Review section).
 
 ---
 
