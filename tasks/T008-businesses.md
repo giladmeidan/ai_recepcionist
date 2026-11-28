@@ -275,9 +275,11 @@ before the window only the throwaway half can pass.
 3. **Grants (both).** The table ACLs are exactly `postgres` (owner) and `authenticated=ar` (SELECT,
    INSERT). `has_table_privilege` is false for `anon`, `service_role`, `authenticator`,
    `aibos_api`, `aibos_queue` and PUBLIC for every privilege; and false for `authenticated` for
-   UPDATE, DELETE, TRUNCATE, REFERENCES and TRIGGER. The migration creates no function, role or
-   membership (`grep -niE "create (or replace )?function|create role|alter role|grant [a-z_]+ to aibos" <migration>`
-   prints nothing).
+   UPDATE, DELETE, TRUNCATE, REFERENCES and TRIGGER. The migration creates exactly one function,
+   `private.is_business_member`, with its ACL, owner and `search_path` asserted, and no role or
+   membership (`grep -niE "create role|alter role|grant [a-z_]+ to aibos" <migration>` prints
+   nothing; `grep -niE "create (or replace )?function"` prints that one function). (Restated in
+   the T008 fix pass, per the orchestrator's decision on review finding C2.)
 4. **Fail closed without a context (both).** As `aibos_api` with no context (`session_scope`),
    `select`, `insert`, `update` and `delete` on each table raise `permission denied`
    (`insufficient_privilege`, 42501). As `authenticated` with no claims, both tables show zero
