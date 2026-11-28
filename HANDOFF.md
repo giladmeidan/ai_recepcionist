@@ -265,9 +265,10 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
 - The API reads `SUPABASE_URL` and matches the token issuer exactly, so it must be the value
   `make up` writes (`http://127.0.0.1:54321`), not `localhost`.
 - **GitGuardian** (a third-party check, not required by branch protection) fails on every pull
-  request whose diff carries T006's two local test values: `(the `scripts/stack.sh` hit is gone since T020) and the `postgres:postgres` URL in `test_auth_context.py`. The owner
-  will mark them as test credentials in the GitGuardian dashboard (2026-11-28). Until then,
-  ignore those two hits and read any other hit.
+  request whose diff touches T006's local test value, the `postgres:postgres` URL in
+  `test_auth_context.py`. The `scripts/stack.sh` password hit is gone since T020, because that
+  password is now per machine. The owner will mark the remaining hit as a test credential in the
+  GitGuardian dashboard (2026-11-28). Until then, ignore that hit and read any other.
 - Adding a module, or changing the overview §3 may-import table, means changing the contracts in
   the root `pyproject.toml` in the same pull request; the parity test fails otherwise.
   `importlib` dynamic imports are not seen.
