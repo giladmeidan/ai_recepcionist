@@ -37,6 +37,7 @@ FORBIDDEN_NAMES = frozenset(
         "create_session_factory",
         "get_session",
         "business_scope",
+        "open_business_scope",  # T034: only worker.py builds the database door
         "apply_job_business",
         "create_async_engine",
         "async_sessionmaker",
@@ -113,6 +114,12 @@ PLANTED = {
     "name_get_session.py": "from anywhere import get_session\n",
     "name_business_scope.py": "from anywhere import business_scope\n",
     "name_apply.py": "from anywhere import apply_job_business\n",
+    "name_open_business_scope.py": (
+        "from aibos_workers.worker import open_business_scope\n"
+    ),
+    "name_open_business_scope_attribute.py": (
+        "import aibos_workers.worker as w\n\nSCOPE = w.open_business_scope\n"
+    ),
     "name_async_engine.py": "from sqlalchemy.ext.asyncio import create_async_engine\n",
     "name_sessionmaker.py": "from sqlalchemy.orm import async_sessionmaker as m\n",
     "star_unlisted_module.py": (
