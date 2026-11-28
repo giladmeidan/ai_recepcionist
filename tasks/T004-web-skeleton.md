@@ -982,9 +982,631 @@ nits and wording notes for the owner.
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Verified at commit `59324fd` on branch `task/T004-web-skeleton`, by running everything myself on
+macOS with Node v24.22.3, pnpm 12.23.0, `/usr/bin/make`, Chrome headless for the files and the
+Browser pane for the keyboard checks. Servers used: dev on 127.0.0.1:3000 (once with no root `.env`,
+once with it), `next start` on 127.0.0.1:3100. All of them are stopped; ports 3000 and 3100 are free
+(`lsof` prints nothing). The root `.env` was moved aside for the no-`.env` run and put back
+(`git check-ignore .env` prints `.env`); I printed key names and counts only, never values. Scratch
+files and edits were reverted each time, and `git status --short` showed only the evidence PNGs
+afterwards.
 
-Definition-of-done lines not met:
+**Result: 20 of 20 acceptance criteria pass.** Nothing unverified except the notes below. Findings
+that are not criteria are in "Other findings". One thing still blocks merge and is not mine to
+clear: the owner has not approved the Hebrew wording (open question 1, owner approval line says
+"Given on: —").
+
+### AC 1: clean install under the default supply-chain policy
+
+```
+$ rm -rf node_modules apps/web/node_modules packages/ui/node_modules && pnpm install --frozen-lockfile; echo "exit=$?"
+Scope: all 3 workspace projects
+✓ Lockfile passes supply-chain policies (verified 1h ago)
+Lockfile is up to date, resolution step is skipped
+...
+Packages: +257
+Progress: resolved 257, reused 257, downloaded 0, added 257, done
+Done in 1s using pnpm v12.23.0
+exit=0
+
+$ git grep -nE "minimumReleaseAgeExclude|dangerouslyAllowAllBuilds"
+tasks/T001-repo-tooling.md:367 ... tasks/T001-repo-tooling.md:520 ... tasks/T002-local-stack.md:61 ...
+tasks/T002-local-stack.md:431 ... tasks/T004-web-skeleton.md:102 ... :130 ... :305 ... :496 ... :497 ...
+$ git grep -nE "minimumReleaseAgeExclude|dangerouslyAllowAllBuilds" -- ':!tasks'; echo "exit=$?"
+exit=1
+
+$ cat pnpm-workspace.yaml
+packages:
+  - apps/web
+  - packages/*
+allowBuilds:
+  "@parcel/watcher": false
+  "@swc/core": false
+```
+
+PASS with a note. The brief's literal grep is not empty: every hit is prose in `tasks/*.md` (the
+brief itself, T001, T002, and now this section). Outside `tasks/` it prints nothing (exit 1), so no
+code or config uses either setting. Both `allowBuilds` entries are `false`.
+
+### AC 2: the gate passes and covers the web
+
+Full output is under "Final `make verify`" below. `RESULT: pass`; eslint over the repo
+(`eslint --max-warnings 0 .`), `tsc --noEmit` for `@aibos/ui`, `next typegen && tsc --noEmit` for
+`@aibos/web`; `vitest run` for `packages/ui` (2 files, 7 tests) and `apps/web` (7 files, 43 tests).
+
+```
+$ git ls-files 'apps/web/src/placeholder*'; echo "exit=$?"
+exit=0   (prints nothing)
+```
+
+PASS.
+
+### AC 3: clean-clone typecheck
+
+```
+$ git clone -q <worktree> $SCRATCH/clone && git -C $SCRATCH/clone checkout -q task/T004-web-skeleton
+$ git -C $SCRATCH/clone log --oneline -1
+59324fd T004: record fix status per review finding; board row to verifying
+$ cd $SCRATCH/clone && /usr/bin/make setup      (ends with)
+Packages: +257
+Done in 611ms using pnpm v12.23.0
+uv run --locked pre-commit install
+pre-commit installed at .git/hooks/pre-commit        setup-exit=0
+$ ls -d apps/web/.next apps/web/next-env.d.ts
+ls: apps/web/.next: No such file or directory
+ls: apps/web/next-env.d.ts: No such file or directory
+$ /usr/bin/make typecheck
+uv run --locked --all-packages mypy apps/api/src apps/workers/src apps/api/tests apps/workers/tests
+Success: no issues found in 4 source files
+pnpm --config.verify-deps-before-run=error -r run typecheck
+Scope: 2 of 3 workspace projects
+$ tsc --noEmit
+$ next typegen && tsc --noEmit
+Generating route types...
+✓ Types generated successfully
+exit=0
+```
+
+The clone was deleted afterwards. PASS.
+
+### AC 4: dev server, loopback only, with and without a root `.env`
+
+Without a root `.env` (file moved aside):
+
+```
+$ ls .env
+ls: .env: No such file or directory
+$ pnpm --filter @aibos/web dev
+$ next dev -H 127.0.0.1
+▲ Next.js 16.4.6 (Turbopack)
+- Local:         http://127.0.0.1:3000
+- Network:       http://127.0.0.1:3000
+✓ Ready in 194ms
+$ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/
+200
+$ lsof -nP -iTCP:3000 -sTCP:LISTEN
+node    50542 giladmeidan   13u  IPv4 ...  TCP 127.0.0.1:3000 (LISTEN)
+```
+
+With the root `.env` back in place (it holds the Supabase values from `make up` and the two canaries):
+
+```
+$ pnpm --filter @aibos/web dev
+- Local:         http://127.0.0.1:3000
+✓ Ready in 183ms
+$ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3000/
+200
+$ lsof -nP -iTCP:3000 -sTCP:LISTEN
+node    52171 giladmeidan   13u  IPv4 ...  TCP 127.0.0.1:3000 (LISTEN)
+```
+
+PASS. Only `127.0.0.1` is listed, never `*`. `next start` (`start` script is `next start -H 127.0.0.1`)
+also listens on `TCP 127.0.0.1:3100` only.
+
+### AC 5: Hebrew is the default, and RTL
+
+Dev server and `next start` gave the same output; this is `next start` (port 3100):
+
+```
+$ curl -s http://127.0.0.1:3100/ | grep -oE '<html[^>]*>'
+<html lang="he" dir="rtl">
+$ curl -s -H 'Accept-Language: en-US,en' http://127.0.0.1:3100/ | grep -oE '<html[^>]*>'
+<html lang="he" dir="rtl">
+$ curl -s http://127.0.0.1:3100/ | grep -oE '<title>[^<]*</title>'
+<title>AI Business OS – קבלה דיגיטלית לעסק</title>
+```
+
+The title equals `Metadata.title` in `he.json`. Screenshots (headless Chrome, real 390 px emulation, from
+`next start`): `tasks/evidence/T004/he-desktop-1280.png` and `tasks/evidence/T004/he-phone-390.png`. I looked
+at both: the heading and text are right-aligned; the product name is on the right (start) and the
+language switch on the left. At 1280 the content sits in a centred column about 720 px wide. At 390
+`scrollWidth` equals `innerWidth` (390), so there is no horizontal scroll. PASS.
+
+### AC 6: English is LTR
+
+```
+$ curl -s http://127.0.0.1:3100/en | grep -oE '<html[^>]*>'
+<html lang="en" dir="ltr">
+$ curl -s http://127.0.0.1:3100/en | grep -oE '<title>[^<]*</title>'
+<title>AI Business OS – digital receptionist</title>
+```
+
+Screenshots: `tasks/evidence/T004/en-desktop-1280.png`, `tasks/evidence/T004/en-phone-390.png`. The product name is on the
+left and the switch on the right, text left-aligned, no horizontal scroll at 390. PASS.
+
+### AC 7: prefix handling
+
+```
+$ curl -sI http://127.0.0.1:3100/he | head -3
+HTTP/1.1 307 Temporary Redirect
+location: /
+```
+
+The same on the dev server (port 3000). PASS.
+
+### AC 8: language switch
+
+Browser pane (1024 px wide), dev server. The keyboard presses were real key events.
+
+```
+/  : Tab  -> {"tag":"A","text":"English","href":"/en","hrefLang":"en","focusVisible":true,
+              "boxShadow":"... lab(42 0 0) 0px 0px 0px 3px ...","border":"lab(42 0 0)"}
+/  : Enter -> {"path":"/en","lang":"en","dir":"ltr","title":"AI Business OS – digital receptionist"}
+/en: Tab  -> {"tag":"A","text":"עברית","href":"/","hrefLang":"he","fv":true}
+/en: Enter -> {"path":"/","lang":"he","dir":"rtl","title":"AI Business OS – קבלה דיגיטלית לעסק"}
+```
+
+The switch's server HTML (class list cut for length):
+
+```
+$ curl -s http://127.0.0.1:3000/   | grep -oE '<a [^>]*hrefLang[^>]*>[^<]*</a>'
+<a hrefLang="en" lang="en" class="group/button inline-flex ... h-11 gap-1.5 px-3 sm:h-8 sm:px-2.5 ..." href="/en">English</a>
+$ curl -s http://127.0.0.1:3000/en | grep -oE '<a [^>]*hrefLang[^>]*>[^<]*</a>'
+<a hrefLang="he" lang="he" class="group/button inline-flex ... h-11 gap-1.5 px-3 sm:h-8 sm:px-2.5 ..." href="/">עברית</a>
+```
+
+Focus ring screenshots (headless Chrome, one Tab press, active element is `A:English`):
+`tasks/evidence/T004/he-switch-focus-1280.png` and `tasks/evidence/T004/he-switch-focus-390.png`. A dark 3 px ring with a dark border
+is clearly visible in both. `lab(42 0 0)` is about rgb(99,99,99), which is about 6:1 against white.
+On `/en` the link is `href="/"` (no 307 hop; this is the fix-pass change). PASS.
+
+### AC 9: not found, in both locales
+
+```
+$ for p in /does-not-exist /en/does-not-exist /en/a/b /fr/x    (next start, port 3100)
+/does-not-exist    HTTP 404  <html lang="he" dir="rtl"> <title>הדף לא נמצא – AI Business OS</title> <h1 class="text-2xl font-semibold">הדף לא נמצא</h1>
+/en/does-not-exist HTTP 404  <html lang="en" dir="ltr"> <title>Page not found – AI Business OS</title> <h1 class="text-2xl font-semibold">Page not found</h1>
+/en/a/b            HTTP 404  <html lang="en" dir="ltr"> <title>Page not found – AI Business OS</title> <h1 class="text-2xl font-semibold">Page not found</h1>
+/fr/x              HTTP 404  <html lang="he" dir="rtl"> <title>הדף לא נמצא – AI Business OS</title> <h1 class="text-2xl font-semibold">הדף לא נמצא</h1>
+```
+
+The dev server, with and without a root `.env`, printed the same for `/does-not-exist` and
+`/en/does-not-exist` (404, `lang`/`dir`, title, `h1`). So the fix pass did cure the empty
+`__next_error__` shell for unmatched URLs: the status, `lang`, `dir` and the localized text are all
+in the server HTML now. Screenshots: `tasks/evidence/T004/he-not-found-1280.png`, `tasks/evidence/T004/he-not-found-390.png` and
+`tasks/evidence/T004/en-not-found-1280.png` (Hebrew right-to-left with the header and a back-to-home button, English
+left-to-right). PASS. The remaining limit (a path the proxy skips gets the empty shell) is under
+"Other findings".
+
+### AC 10: error and loading states
+
+```
+$ cd apps/web && pnpm exec vitest run --reporter=verbose      (states.test.tsx lines)
+ ✓ src/app/[locale]/states.test.tsx > error, not-found and loading states in he > renders the error boundary with the catalogue text, an alert role and a way home
+ ✓ ... in he > renders the loading state with the catalogue text
+ ✓ ... in he > renders the not-found view with the text it is given and a link home
+ ✓ ... in en > renders the error boundary with the catalogue text, an alert role and a way home
+ ✓ ... in en > renders the loading state with the catalogue text
+ ✓ ... in en > renders the not-found view with the text it is given and a link home
+ ✓ ... global error > renders its own document in Hebrew when it cannot tell the locale
+ Test Files  7 passed (7)
+      Tests  43 passed (43)
+```
+
+I also saw the error boundary live: a scratch page `(shell)/boom/page.tsx` that throws, on the dev
+server, then deleted.
+
+```
+/en/boom -> {"alert":true,"alertText":"Something went wrong An error occurred. You can try again. Try again Back to home",
+             "active":"H1:Something went wrong","links":["/en|Back to home"],"btns":["Try again"],"lang":"en","dir":"ltr"}
+/boom    -> {"alert":true,"alertText":"משהו השתבש ... ניסיון חוזר חזרה לדף הבית",
+             "active":"H1:משהו השתבש","lang":"he","dir":"rtl"}
+```
+
+Screenshot `tasks/evidence/T004/he-error-390-dev.png` (dev server, so it carries Next's red dev "1 Issue" badge). The loading
+state was not seen live (it only flashes); it is covered by the unit test only. PASS.
+
+### AC 11: production build
+
+```
+$ pnpm --filter @aibos/web build      (root .env present, .next removed first)
+$ next build
+▲ Next.js 16.4.6 (Turbopack)
+✓ Running next.config.ts took 20ms
+- Experiments (use with caution):
+  ✓ globalNotFound
+  Creating an optimized production build ...
+✓ Compiled successfully in 1362ms
+  Running TypeScript ...
+  Finished TypeScript in 1116ms ...
+✓ Generating static pages using 4 workers (4/4) in 216ms
+Route (app)
+┌ ƒ /_not-found
+└   /[locale]
+  ├ ● /he
+  └ ● /en
+ƒ Proxy (Middleware)
+build-exit=0
+$ grep -iE "lockfile|workspace root|inferred|warn" build.txt; echo "exit=$?"
+exit=1
+```
+
+PASS: exit 0, no lockfile or workspace-root warning.
+
+### AC 12: no secrets reach the client bundle
+
+```
+# the two canaries and the Supabase values are non-empty in the root .env (counts only, values never printed)
+ANTHROPIC_API_KEY non-empty in .env
+GOOGLE_OAUTH_CLIENT_SECRET non-empty in .env
+$ grep -rlE "ANTHROPIC_API_KEY|SUPABASE_SECRET_KEY|DATABASE_URL|GOOGLE_OAUTH_CLIENT_SECRET" apps/web/.next/static; echo "exit=$?"
+exit=1
+files in .next containing the value of ANTHROPIC_API_KEY: 0
+files in .next containing the value of GOOGLE_OAUTH_CLIENT_SECRET: 0
+files in .next containing the value of SUPABASE_SECRET_KEY: 0
+files in .next containing the value of DATABASE_URL: 0
+$ grep -nE "^\s*env\s*:" apps/web/next.config.ts; echo "exit=$?"
+exit=1
+$ git ls-files 'apps/web/.env*'; ls apps/web/.env*
+(prints nothing)   ls: no matches found
+```
+
+The value counts are over the whole `apps/web/.next` (server output included), not just `static`.
+PASS.
+
+### AC 13: the root `.env` loader has an allowlist
+
+```
+$ cd apps/web && pnpm exec vitest run --reporter=verbose      (root-env lines)
+ ✓ src/config/root-env.test.ts > loadRootEnv > loads an allowlisted key
+ ✓ ... > does not load secrets that sit in the same file
+ ✓ ... > keeps secrets out of the default allowlist
+ ✓ ... > is not an error when the file is missing, and loads nothing
+ ✓ ... > does not override a value that is already set
+ ✓ ... > handles comments and quoted values
+```
+
+PASS: the four required cases plus two more.
+
+### AC 14: hard-coded text fails lint
+
+Scratch `apps/web/src/scratch-bad.tsx` with `<p>שלום</p>` (line 5), `<p>Hello</p>` (6), `<img alt="logo" />` (7),
+`<input placeholder="Name" />` (8), `<p>{t("key")}</p>` (9) and a whitespace-only `<p>{" "}</p>` (10 to 12):
+
+```
+$ /usr/bin/make lint
+pnpm --config.verify-deps-before-run=error exec eslint --max-warnings 0 .
+.../apps/web/src/scratch-bad.tsx
+  5:10  error    Hard-coded text in JSX. Use t(...) from next-intl and add the key to both message files   no-restricted-syntax
+  6:10  error    Hard-coded text in JSX. Use t(...) from next-intl and add the key to both message files   no-restricted-syntax
+  7:7   warning  Using `<img>` could result in slower LCP ...                                               @next/next/no-img-element
+  7:16  error    Hard-coded user-facing attribute. Use t(...) from next-intl                                no-restricted-syntax
+  8:26  error    Hard-coded user-facing attribute. Use t(...) from next-intl                                no-restricted-syntax
+✖ 5 problems (4 errors, 1 warning)
+make: *** [lint] Error 1                                     make lint exit=2
+$ rm apps/web/src/scratch-bad.tsx; git status --short   (only evidence PNGs)
+$ /usr/bin/make lint
+Checking formatting...
+All matched files use Prettier code style!                   make lint exit=0
+```
+
+All four lines are reported; line 9 (`t("key")`) and the whitespace line are not. The fix-pass patterns
+also fire, from a second scratch file (reverted): `{on ? "Open" : "Closed"}` (two errors),
+`{on && "Visible"}`, `<input type="submit" value="Send" />`, and
+`aria-label={on ? "Yes" : "No"}` (two errors). A string held in a variable (`const x = "Hello there"; <p>{x}</p>`) and
+punctuation-only text (`<p>—</p>`) pass, which is the documented limit. PASS.
+
+### AC 15: missing or empty keys fail tests, unknown keys fail tsc
+
+Three separate scratch changes, each reverted with `git checkout --`:
+
+```
+(a) delete Home.title from en.json
+$ /usr/bin/make test
+ FAIL  src/messages.test.ts > message catalogues > have the same keys in he and en, and no empty values
++   "key \"Home.title\" is missing in locale \"en\"",
+      Tests  1 failed | 42 passed (43)
+make: *** [test] Error 1                                     exit=2
+
+(b) set Home.description to "" in he.json
+ FAIL  src/messages.test.ts > message catalogues > have the same keys in he and en, and no empty values
++   "key \"Home.description\" is empty in locale \"he\"",
+      Tests  1 failed | 42 passed (43)
+make: *** [test] Error 1                                     exit=2
+
+(c) t("title") -> t("doesNotExist") in (shell)/page.tsx
+$ /usr/bin/make typecheck
+src/app/[locale]/(shell)/page.tsx(8,49): error TS2345: Argument of type '"doesNotExist"' is not assignable to parameter of type 'NamespacedMessageKeys<{ Metadata: { title: string; }; Header: ...
+make: *** [typecheck] Error 1                                exit=2
+(after revert) $ /usr/bin/make typecheck   -> "✓ Types generated successfully"   exit=0
+```
+
+PASS.
+
+### AC 16: physical direction classes fail
+
+```
+$ echo 'export function Dir() { return <div className="ml-2 text-left" />; }' > apps/web/src/scratch-dir.tsx
+$ /usr/bin/make verify
++   "apps/web/src/scratch-dir.tsx: \"ml-2\" (use the logical form)",
++   "apps/web/src/scratch-dir.tsx: \"text-left\" (use the logical form)",
+ ❯ src/physical-classes.test.ts:132:19
+      Tests  1 failed | 42 passed (43)
+RESULT: fail at test                                         exit=2
+
+$ (same file with className="ms-2 text-start")  /usr/bin/make verify
+      Tests  43 passed (43)
+RESULT: pass
+$ rm apps/web/src/scratch-dir.tsx; git status --short        (only evidence PNGs)
+$ git grep -nE '(^|[ "\x27])-?(ml|mr|pl|pr|left|right)-[0-9a-z\[]|text-(left|right)\b' -- apps/web/src packages/ui/src; echo "exit=$?"
+exit=1
+```
+
+PASS.
+
+### AC 17: the shared UI package is used
+
+```
+$ grep -rn "@aibos/ui" apps/web/src apps/web/package.json apps/web/next.config.ts
+apps/web/src/app/global-not-found.tsx:3:import { buttonVariants, cn } from "@aibos/ui";
+apps/web/src/app/globals.css:2:@import "@aibos/ui/globals.css";
+apps/web/src/components/locale-switch.tsx:5:import { buttonVariants, cn } from "@aibos/ui";
+apps/web/src/components/error-view.tsx:4:import { Button, buttonVariants, cn } from "@aibos/ui";
+apps/web/src/components/not-found-view.tsx:2:import { buttonVariants, cn } from "@aibos/ui";
+apps/web/package.json:15:    "@aibos/ui": "workspace:*",
+apps/web/next.config.ts:14:  transpilePackages: ["@aibos/ui"],
+$ grep -n '"rtl"' packages/ui/components.json
+6:  "rtl": true,
+$ grep -n "@source" apps/web/src/app/globals.css
+5:@source "../../../../packages/ui/src";
+```
+
+In the AC 5 and 6 screenshots the switch has the rounded outline from the shared Button, so the
+`@source` path generates the package's classes. PASS.
+
+### AC 18: `.jsx` is linted by the hook and the gate
+
+```
+$ grep -n types_or .pre-commit-config.yaml
+21:        types_or: [javascript, jsx, ts, tsx]
+26:        types_or: [javascript, jsx, ts, tsx, json, yaml]
+$ echo 'export const a = 1;' > apps/web/src/c.jsx && git add apps/web/src/c.jsx
+$ uv run --locked pre-commit run eslint
+eslint...................................................................Passed          exit=0
+$ printf 'export const a = 1;\nconst unused = 2;\n' > apps/web/src/c.jsx && git add apps/web/src/c.jsx
+$ uv run --locked pre-commit run eslint
+eslint...................................................................Failed
+- hook id: eslint
+  2:7  error  'unused' is assigned a value but never used  @typescript-eslint/no-unused-vars     hook exit=1
+$ /usr/bin/make lint
+  2:7  error  'unused' is assigned a value but never used  @typescript-eslint/no-unused-vars
+make: *** [lint] Error 1                                     make lint exit=2
+$ git rm -q --cached apps/web/src/c.jsx; rm apps/web/src/c.jsx; /usr/bin/make lint   -> exit=0
+```
+
+No "File ignored because no matching configuration" message appeared. PASS.
+
+### AC 19: the shared-file split is respected
+
+```
+$ git diff --name-only origin/main...HEAD | grep -E '^(pyproject.toml|uv.lock|apps/api/|apps/workers/|scripts/|Makefile|tsconfig.base.json|\.gitignore|\.env.example|tasks/BOARD.md|HANDOFF.md)'
+tasks/BOARD.md
+$ git log --oneline origin/main..HEAD -- tasks/BOARD.md
+59324fd T004: record fix status per review finding; board row to verifying
+2efeabf T004: board row to review
+e31e134 T004: task brief; board row to building
+$ git diff origin/main...HEAD --stat -- README.md
+ README.md | 13 +++++++++++++
+```
+
+PASS. The only forbidden-list file is `tasks/BOARD.md`, from three board-row commits that the
+brief allows as the orchestrator's. The `README.md` diff is 13 added lines, one "### Web app (T004)"
+section and nothing else. The rest of the diff is T004-owned files plus `docs/references/web-i18n-rtl.md`
+(review finding Code #6, allowed). `apps/web/src/placeholder.ts` and its test appear because they are
+deleted.
+
+### AC 20: draft strings for the owner
+
+The build log has two tables (the second, after the fix pass, is the complete one) of every catalogue
+key, marked "draft, owner to approve". I compared it with the files:
+
+```
+$ python3 (flatten he.json and en.json)
+15 15 True                                  (same 15 keys in both files)
+Metadata.title | AI Business OS – קבלה דיגיטלית לעסק | AI Business OS – digital receptionist
+Header.productName | AI Business OS | AI Business OS
+LocaleSwitch.names.he | עברית | עברית
+LocaleSwitch.names.en | English | English
+Home.title | ברוכים הבאים | Welcome
+Home.description | המערכת בבנייה. ... | The system is under construction. ...
+NotFound.pageTitle | הדף לא נמצא – AI Business OS | Page not found – AI Business OS
+NotFound.title | הדף לא נמצא | Page not found
+NotFound.description | הכתובת שביקשתם לא קיימת או שהועברה. | The address you asked for does not exist or has moved.
+NotFound.home | חזרה לדף הבית | Back to home
+Error.title | משהו השתבש | Something went wrong
+Error.description | אירעה שגיאה. אפשר לנסות שוב. | An error occurred. You can try again.
+Error.retry | ניסיון חוזר | Try again
+Error.home | חזרה לדף הבית | Back to home
+Loading.label | טוען… | Loading…
+```
+
+PASS: all 15 keys are in the second table with matching text. The owner still has to approve the
+Hebrew.
+
+### Review fixes, seen working
+
+- 44 px tap target on phones: Browser pane at 375 wide (mobile emulation),
+  `{"iw":375,"scrollW":375,"switchH":44,"switchW":73.84}`. At 1024 wide the same link is 32 px tall
+  (compact from `sm`, as designed).
+- Focus ring: see AC 8. It is visible and dark in the screenshots.
+- Max-width container: the 1280 screenshots show the header items and the content aligned to one
+  centred column of about 720 px.
+- 404 title: `<title>הדף לא נמצא – AI Business OS</title>` and `Page not found – AI Business OS` (AC 9).
+- Error view: `role="alert"`, focus moved to the `h1`, "Back to home" link next to "Try again"
+  (AC 10, live).
+- No `NEXT_LOCALE` cookie: `curl -sI /` and `curl -sI /en` on `next start` each print 0 `set-cookie`
+  lines (`grep -ci set-cookie`); the same on the dev server.
+
+### Other findings (not acceptance criteria)
+
+Two things a real user would do that the brief did not list, plus what they showed:
+
+1. Malformed percent-encoding in a root-level path. `GET /%ZZ`, `/%E0%A4%A` and `/a%ZZ` return
+   **HTTP 500** with a plain-text "Internal Server Error" body (`next start`). `/en/%ZZ`, `/he/%ZZ`,
+   `/api/%ZZ` and `/_next/%ZZ` return 404. So it happens only where the proxy rewrites an unprefixed
+   path. I did not find out whether Next or next-intl is at fault, and I did not test a fresh Next app.
+   It is a 500 where a 404 is expected, on a public URL anyone can type. Minor; for the builder or a
+   follow-up row.
+2. Odd URLs and methods, all fine: `/EN` gives 307 to `/en`; `/en/` gives 308 to `/en`; `/he/` gives 308 to
+   `/he`; `/?x=1` gives 200 in Hebrew; `/en/does-not-exist/` gives 308 to the slash-less URL; `/.env`
+   gives 404 in Hebrew; `POST /` gives 200; `Accept-Language: he` on `/en` still gives `lang="en"`.
+
+Smaller notes:
+
+- `/robots.txt` (a path the proxy skips) answers 404 with the empty `<html id="__next_error__">` shell.
+  This is the documented remaining limit in the build log ("Limits that remain").
+- `vitest` prints an `IntlError: ENVIRONMENT_FALLBACK: There is no timeZone configured` stack trace to
+  stderr during `states.test.tsx` (the error boundary test). It does not fail anything, but it is noise
+  in `make verify` output that will hide a real warning later.
+- In dev mode on `/en`, pressing Enter on the switch and then Tab again lands on Next's dev-tools
+  portal (`NEXTJS-PORTAL`), not the page's switch. After the client navigation focus sits on the body.
+  It is a dev overlay effect; I did not check `next start` by keyboard.
+- The 390 px screenshots are CDP device emulation in headless Chrome (a script in my scratch folder),
+  not a physical phone. They come from `next start`, so there is no dev badge. The error screenshot is
+  from the dev server.
+- Hebrew wording notes from the UX review ("קבלה דיגיטלית" may read as "digital receipt", "נסו שוב" for
+  retry) are still the owner's call; not checked by me.
+
+### Final `make verify`
+
+Run on the branch tip after all scratch changes were reverted (code identical to `59324fd`; the only
+working-tree changes were the evidence PNGs). Unedited apart from the `== doctor ==` block being left
+out and ANSI colour codes removed. The doctor block printed `doctor: all required tools present`.
+
+```
+$ /usr/bin/make verify
+== lint ==
+uv run --locked --all-packages ruff check .
+All checks passed!
+uv run --locked --all-packages ruff format --check .
+4 files already formatted
+pnpm --config.verify-deps-before-run=error exec eslint --max-warnings 0 .
+pnpm --config.verify-deps-before-run=error exec prettier --check .
+Checking formatting...
+All matched files use Prettier code style!
+
+== typecheck ==
+uv run --locked --all-packages mypy apps/api/src apps/workers/src apps/api/tests apps/workers/tests
+Success: no issues found in 4 source files
+pnpm --config.verify-deps-before-run=error -r run typecheck
+Scope: 2 of 3 workspace projects
+$ tsc --noEmit
+$ next typegen && tsc --noEmit
+Generating route types...
+✓ Types generated successfully
+
+== test ==
+uv run --locked --all-packages pytest
+============================= test session starts ==============================
+platform darwin -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t004-web-skeleton-0a5cf2
+configfile: pyproject.toml
+testpaths: apps/api/tests, apps/workers/tests
+plugins: platformdirs-4.14.9
+collected 3 items
+
+apps/api/tests/test_package.py .                                         [ 33%]
+apps/workers/tests/test_package.py ..                                    [100%]
+
+============================== 3 passed in 0.01s ===============================
+pnpm --config.verify-deps-before-run=error -r run test
+Scope: 2 of 3 workspace projects
+$ vitest run
+ RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t004-web-skeleton-0a5cf2/packages/ui
+ Test Files  2 passed (2)
+      Tests  7 passed (7)
+   Start at  03:14:34
+   Duration  106ms (import 50%, tests 24%, transform 18%, worker 7%)
+
+$ vitest run
+ RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t004-web-skeleton-0a5cf2/apps/web
+ Test Files  7 passed (7)
+      Tests  43 passed (43)
+   Start at  03:14:34
+   Duration  205ms (import 45%, transform 30%, tests 16%, worker 8%)
+
+== secrets ==
+gitleaks git --redact --no-banner .
+3:14AM INF 60 commits scanned.
+3:14AM INF scanned ~1510061 bytes (1.51 MB) in 189ms
+3:14AM INF no leaks found
+
+== integration ==
+SKIP integration - not implemented yet, delivered by T003
+
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+
+== contract check ==
+SKIP contract check - not implemented yet, delivered by T012
+
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+
+RESULT: pass
+```
+
+The four SKIP lines are stages that are not built yet. They are not passes.
+
+### Evidence files (`tasks/evidence/T004/`)
+
+- `he-desktop-1280.png`, `he-phone-390.png`, `en-desktop-1280.png`, `en-phone-390.png` (AC 5, 6, 17)
+- `he-switch-focus-1280.png`, `he-switch-focus-390.png` (AC 8, focus ring)
+- `he-not-found-1280.png`, `he-not-found-390.png`, `en-not-found-1280.png` (AC 9)
+- `he-error-390-dev.png` (AC 10, error boundary, dev server)
+
+The first four of the old files were replaced (they were taken before the fix pass).
+
+### Definition of done
+
+Every task:
+
+- [x] Every acceptance criterion shown working, with evidence above (20 of 20).
+- [x] `make verify` passes, output pasted.
+- [x] New behaviour has tests (43 + 7 vitest tests; the three guards were shown to fail on purpose).
+- [x] Review panel ran one round; no open blocker or major. Code #1 (major) is fixed and I saw it
+      fixed. Code #7 and UI/UX #9 are "not fixed: out of scope" nits, recorded by the orchestrator.
+- [x] Nothing outside the brief's scope changed (AC 19). The size is about 1000 authored lines
+      against about 400 in the brief; the review accepted it.
+- [x] No secrets (gitleaks clean, AC 12). I did not search the diff for commented-out code
+      line by line; I saw none in the files I opened.
+- [x] Docs made untrue are updated (`docs/references/web-i18n-rtl.md`, both READMEs).
+- [ ] Pull request merged with green CI, board row `done`, Outcome section: not met yet. That is the
+      orchestrator's step after this one.
+
+Tagged `ui`:
+
+- [x] `ux-reviewer` reviewed, findings closed (all six minors and the nits are "fixed"; I re-checked the
+      tap target, focus ring, container, 404 title and error view above).
+- [x] Hebrew RTL and English, phone (390) and desktop (1280), screenshots in the folder above.
+- [x] No hard-coded user-facing strings; both locale files updated (AC 14, 15, 20).
+- [ ] Empty, loading and error states exist: error and not-found were seen live. The loading state has
+      a unit test only and was not seen in a browser. There is no empty state because the shell has no
+      data, as the brief allows. I count this line as met with that caveat; say so if you disagree.
+- [x] Keyboard reachable (AC 8). There are no form fields yet.
+
+Not met, outside my control: the owner's approval of the Hebrew wording (open question 1), which
+blocks merge per the brief.
 
 ---
 
