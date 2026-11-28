@@ -13,7 +13,7 @@ PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests pack
 
 help: ## Show this list
 	@echo "Targets:"
-	@grep -E '^[a-z0-9_-]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/^([a-z0-9_-]+):.*## (.*)$$/  \1|\2/' | awk -F'|' '{ printf "  %-14s %s\n", $$1, $$2 }'
+	@grep -E '^[a-z0-9_-]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/^([a-z0-9_-]+):.*## (.*)$$/  \1|\2/' | awk -F'|' '{ printf "  %-17s %s\n", $$1, $$2 }'
 
 setup: ## Install Python and JS dependencies and the git pre-commit hook (idempotent)
 	@sh scripts/doctor.sh
