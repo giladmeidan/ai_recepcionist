@@ -83,16 +83,12 @@ PROBE_POLICIES = {
 PROBE_GRANTS = {("authenticated", p) for p in ("SELECT", "INSERT", "UPDATE", "DELETE")}
 # Objects owned by `postgres` or an API-reachable role that may exist in a
 # Supabase-managed schema (S1), checked read-only on the shared database: the CLI's
-# migration table, and the stub of Supabase's `auth` schema that T008's fixture makes in
-# the throwaway database (on `real` those three belong to supabase_auth_admin).
-MANAGED_ALLOWED = frozenset(
-    {
-        "supabase_migrations.schema_migrations",
-        "auth.users",
-        "auth.uid()",
-        "auth.jwt()",
-    }
-)
+# migration table, on both targets.
+MANAGED_ALLOWED = frozenset({"supabase_migrations.schema_migrations"})
+# The stub of Supabase's `auth` schema that T008's fixture makes in the throwaway
+# database, owned by `postgres` there only. On `real` those three belong to
+# supabase_auth_admin, so a `postgres`-owned one is a finding.
+MANAGED_ALLOWED_THROWAWAY = frozenset({"auth.users", "auth.uid()", "auth.jwt()"})
 # The one publication Supabase creates. It must publish none of our tables (S5).
 PUBLICATIONS_ALLOWED = frozenset({"supabase_realtime"})
 # Role memberships among the API-reachable roles (S9): (role, member). Read on the
@@ -399,11 +395,14 @@ def schema_findings(facts: Facts) -> list[str]:
     ]
 
 
-def managed_findings(facts: Facts) -> list[str]:
+def managed_findings(facts: Facts, target_name: str) -> list[str]:
     """S1. A Supabase-managed schema is ours to police where `postgres` (BYPASSRLS) or
     an API-reachable role owns something in it: a view there runs as its owner and can
     read every business's rows, and `authenticated` can reach `extensions`. Such an
     object is a finding unless it is on the pinned list."""
+    allowed = MANAGED_ALLOWED | (
+        MANAGED_ALLOWED_THROWAWAY if target_name == "throwaway" else frozenset()
+    )
     found: list[str] = []
     for rel in facts["relations"]:
         if rel["schema"] not in SUPABASE_MANAGED:
@@ -413,14 +412,14 @@ def managed_findings(facts: Facts) -> list[str]:
             found.append(
                 f"{name}: has a business_id column in a schema that is not ours"
             )
-        if name not in MANAGED_ALLOWED and rel["owner"] in (OWNER, *API_REACHABLE):
+        if name not in allowed and rel["owner"] in (OWNER, *API_REACHABLE):
             found.append(
                 f"{name}: owned by {rel['owner']} in a Supabase-managed schema [S1]"
             )
     for function in facts["functions"]:
         if function["schema"] not in SUPABASE_MANAGED:
             continue
-        if function["sig"] not in MANAGED_ALLOWED:
+        if function["sig"] not in allowed:
             found.append(
                 f"{function['sig']}: owned by {function['owner']} in a "
                 "Supabase-managed schema [S1]"
@@ -787,7 +786,7 @@ class Inventory:
         return [
             *self.tolerance_findings,
             *schema_findings(self.facts),
-            *managed_findings(self.facts),
+            *managed_findings(self.facts, self.target_name),
             *self.classified.findings,
         ]
 
@@ -981,6 +980,38 @@ def test_real_target_tolerates_only_the_named_throwaway_schemas(
     monkeypatch.setenv("CI", "true")
     in_ci = real_inventory(loose)
     assert [f for f in in_ci.classification_findings() if good in f]
+
+
+def test_a_postgres_owned_auth_object_is_a_finding_on_real_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # The stub objects of the throwaway `auth` schema are allowed there. On `real`
+    # they belong to supabase_auth_admin, so a postgres-owned one (`auth.uid()`
+    # replaced, say) is a finding. `postgres` cannot create in the real `auth` schema,
+    # so that half uses doctored facts; the SQL half plants a postgres-owned function
+    # in `extensions` (rolled back). The real `auth.users` owner is never altered.
+    monkeypatch.delenv("CI", raising=False)
+    plant = (
+        "create function extensions.t009_f() returns int language sql as 'select 1';"
+    )
+    found = real_inventory(plant).classification_findings()
+    assert [f for f in found if "extensions.t009_f(): owned by postgres" in f]
+    facts = load_facts("postgres")
+    facts["functions"].append(
+        {
+            "schema": "auth",
+            "name": "uid",
+            "sig": "auth.uid()",
+            "owner": "postgres",
+            "definer": False,
+            "config": [],
+            "acl": [],
+        }
+    )
+    on_real = inventory_from("real", facts).classification_findings()
+    on_throwaway = inventory_from("throwaway", facts).classification_findings()
+    assert [f for f in on_real if "auth.uid(): owned by postgres" in f]
+    assert not [f for f in on_throwaway if "auth.uid()" in f]
 
 
 def test_the_throwaway_target_tolerates_nothing(
