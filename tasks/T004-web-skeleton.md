@@ -736,6 +736,167 @@ RESULT: pass
 - T007 will add Supabase public values to `ROOT_ENV_ALLOWLIST` and the session refresh to
   `src/proxy.ts` (compose with `handleI18nRouting` first, as the next-intl docs say).
 
+### Fix pass
+
+Commits: `518687e` (ui), `189690d` (guards), `d270031` (web), `320680c` (docs), `be14df2`
+(screenshots), plus this log. Where this section and the decisions above disagree, this section
+wins: it replaces decision 4's `[...rest]` catch-all, decision 5, decision 8 and decision 9's
+"covers `.css`" claim.
+
+| Finding | Status | Commit | What changed |
+|---|---|---|---|
+| Code #1 / UI/UX #5 (404 HTML, AC 9) | **fixed** | `d270031` | `src/app/global-not-found.tsx` with `experimental.globalNotFound: true`. It renders on the server with status 404, its own `<html lang dir>`, the title and the text, and reads the locale from the `x-next-intl-locale` request header that the next-intl proxy sets. The `[...rest]` catch-all is deleted: an unmatched URL now reaches `global-not-found`. Evidence below. |
+| Code #2 (text rule) | fixed | `189690d` | Selectors added for ternary, `&&`, `??` and `+` branches (children and text attributes, one nested ternary level), `value` on `input`/`button`, 12 more text props (`heading`, `subtitle`, `description`, `message`, `text`, `caption`, `tooltip`, `hint`, `emptyText`, `errorMessage`, `legend`, `helperText`), `title` and `description` in `export const metadata` and a `generateMetadata` return. Both READMEs list what is caught and what is not. |
+| Code #3 (direction scan) | fixed | `189690d` | Also `ml-(--x)`, `pr-(length:--x)`, `scroll-m/p[lr]-*`, `float-left/right`, `clear-left/right`. The scan really reads `.css` files for `margin-left`, `padding-right`, `border-left`, `left:`, `text-align: left`, `float: left` and the corner radii, and code files for `marginLeft`, `paddingRight` and friends (7 new matcher tests). |
+| Code #4 (matcher) | fixed | `d270031` | `api/`, `trpc/`, `_next/`, `_vercel/` with the slash, plus static-file extensions only (not every dotted path). `src/proxy.test.ts` (13 cases) runs the matcher: `/api-keys`, `/apiary` and `/users/jane.doe` are matched; `/api/x`, `/favicon.ico`, `/robots.txt` are not. README states what dotted paths get. |
+| Code #5 (global-error) | fixed | `d270031` | `src/app/global-error.tsx`: own `<html lang dir>`, catalogue imported directly, locale from the URL (`/en` gives English, anything else Hebrew), same view as `error.tsx`. Checked in the browser with a temporary `throw` in the layout (reverted): English text, `lang="en"`, link to `/en`. |
+| Code #6 (reference doc) | fixed | `320680c` | `docs/references/web-i18n-rtl.md`: the two `setRequestLocale` lines now say root-params, and Gotchas record the `-H 127.0.0.1` loop and `skipProxyUrlNormalize`, the empty `notFound()` shell and `global-not-found`, the matcher, `agentRules`, and `global-error`. |
+| UI/UX #1 (tap targets) | fixed | `518687e` | Default, `lg` and `icon` sizes are `h-11` (44 px) below `sm`, compact from `sm`. Measured in the browser at 375 wide: the switch is 44 px tall. |
+| UI/UX #2 (focus ring) | fixed | `518687e` | Ring is the full colour, `--ring` is `oklch(0.5 0 0)`. Measured after the 150 ms transition in the browser: ring and border `rgb(99,99,99)`, 6.0:1 against white (the first read, taken mid-transition, was wrong). |
+| UI/UX #3 (container) | fixed | `d270031` | `AppShell`: header content and page content in `mx-auto w-full max-w-3xl`. See the 1280 screenshots. |
+| UI/UX #4 (not-found title) | fixed | `d270031` | New key `NotFound.pageTitle`; used by `global-not-found` (`<title>`) and `[locale]/not-found.tsx` (`generateMetadata`). The 404 HTML has `<title>הדף לא נמצא – AI Business OS</title>`. |
+| UI/UX #6 (error boundary) | fixed | `d270031` | `ErrorView`: `role="alert"`, focus moves to the `h1` (`tabIndex=-1`), a "back to home" link next to "try again" (new key `Error.home`). Checked live with a temporary throwing page (reverted): the active element is the `h1`, the link is `/en`. |
+| Code #8 (cookie) | fixed | `d270031` | `localeCookie: false`; `curl -sI /` shows no `set-cookie`. |
+| Code #9 (exports) | fixed | `d270031` | `navigation.ts` exports `Link`, `usePathname`, `getPathname` only (all used). |
+| Code #11 (comment) | fixed | `d270031` | Comment in `(shell)/loading.tsx` about `notFound()` answering 200 inside the group. |
+| UI/UX nit: `lang="en"` on the name | fixed | `d270031` | In `AppShell`, with a comment to drop it if the product gets a Hebrew name. |
+| UI/UX nit: switch to `/` | fixed | `d270031` | `LocaleSwitch` uses `next/link` with `getPathname({ href, locale })`, so on `/en` the link is `href="/"` (no 307). This replaces the next-intl `Link`, which always prefixes the locale. |
+| Code #7, product-name link | skipped | | As instructed. |
+
+Additions that were not asked for: `global-not-found` also has a switch to the other language's
+home page (a missing page has no counterpart in the other language), and `src/i18n/locale.ts`
+(`localeFromHeader`, `localeFromPathname`, 6 tests) holds the locale logic for the two files that
+render without a provider. `vitest.config.ts` inlines `next-intl` so tests can import the navigation
+helpers.
+
+**Evidence for AC 9 (dev server and `next start` give the same):**
+
+```
+/does-not-exist     HTTP/1.1 404  <html lang="he" dir="rtl">  <title>הדף לא נמצא – AI Business OS</title>  <h1>הדף לא נמצא</h1>
+/en/does-not-exist  HTTP/1.1 404  <html lang="en" dir="ltr">  <title>Page not found – AI Business OS</title> <h1>Page not found</h1>
+/en/a/b             HTTP/1.1 404  (English, same)
+/api/x              HTTP/1.1 404  (Hebrew: the proxy skips /api/, so no locale header)
+/he                 HTTP/1.1 307  location: /
+```
+
+Screenshots: `tasks/evidence/T004/he-not-found-1280.png` and `en-not-found-1280.png` (server-rendered
+page; centred column) plus the refreshed `he-desktop-1280.png` and `en-desktop-1280.png`.
+
+**Limits that remain** (also in `apps/web/README.md` and the reference doc):
+- A page that calls `notFound()` itself (not an unmatched URL) still gets the empty
+  `__next_error__` shell from Next 16.4.6, and a page under `(shell)/` answers 200 because of
+  `loading.tsx`. No page does that yet.
+- `/foo.txt` (a static-file extension the proxy skips) reaches the layout's `hasLocale` check and
+  gets the same bare 404 shell. Nothing real links to such a path.
+- `global-not-found` needs `experimental.globalNotFound`, which Next marks experimental.
+- 390 px screenshots are still not saved as files (headless Chrome minimum width).
+
+**Draft strings, updated (draft, owner to approve).** Two new keys, marked **new**; everything else
+is unchanged from the table above.
+
+| Key | he | en |
+|---|---|---|
+| `Metadata.title` | AI Business OS – קבלה דיגיטלית לעסק | AI Business OS – digital receptionist |
+| `Header.productName` | AI Business OS | AI Business OS |
+| `LocaleSwitch.names.he` | עברית | עברית |
+| `LocaleSwitch.names.en` | English | English |
+| `Home.title` | ברוכים הבאים | Welcome |
+| `Home.description` | המערכת בבנייה. בקרוב תוכלו להגדיר כאן את הקבלה הדיגיטלית של העסק. | The system is under construction. Soon you will set up your business's digital receptionist here. |
+| `NotFound.pageTitle` **new** | הדף לא נמצא – AI Business OS | Page not found – AI Business OS |
+| `NotFound.title` | הדף לא נמצא | Page not found |
+| `NotFound.description` | הכתובת שביקשתם לא קיימת או שהועברה. | The address you asked for does not exist or has moved. |
+| `NotFound.home` | חזרה לדף הבית | Back to home |
+| `Error.title` | משהו השתבש | Something went wrong |
+| `Error.description` | אירעה שגיאה. אפשר לנסות שוב. | An error occurred. You can try again. |
+| `Error.retry` | ניסיון חוזר | Try again |
+| `Error.home` **new** | חזרה לדף הבית | Back to home |
+| `Loading.label` | טוען… | Loading… |
+
+Owner notes from the UI/UX review, for the table above: "קבלה דיגיטלית" can read as "digital
+receipt"; "נסו שוב" is the more usual retry wording than "ניסיון חוזר"; "המערכת בבנייה" on a welcome
+page. These are the owner's call; I did not change the wording.
+
+**`make verify` after the fix pass** (unedited; the doctor block is left out for length):
+
+```
+== lint ==
+uv run --locked --all-packages ruff check .
+All checks passed!
+uv run --locked --all-packages ruff format --check .
+4 files already formatted
+pnpm --config.verify-deps-before-run=error exec eslint --max-warnings 0 .
+pnpm --config.verify-deps-before-run=error exec prettier --check .
+Checking formatting...
+All matched files use Prettier code style!
+
+== typecheck ==
+uv run --locked --all-packages mypy apps/api/src apps/workers/src apps/api/tests apps/workers/tests
+Success: no issues found in 4 source files
+pnpm --config.verify-deps-before-run=error -r run typecheck
+Scope: 2 of 3 workspace projects
+$ tsc --noEmit
+$ next typegen && tsc --noEmit
+Generating route types...
+✓ Types generated successfully
+
+== test ==
+uv run --locked --all-packages pytest
+============================= test session starts ==============================
+platform darwin -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t004-web-skeleton-0a5cf2
+configfile: pyproject.toml
+testpaths: apps/api/tests, apps/workers/tests
+plugins: platformdirs-4.14.9
+collected 3 items
+
+apps/api/tests/test_package.py .                                         [ 33%]
+apps/workers/tests/test_package.py ..                                    [100%]
+
+============================== 3 passed in 0.01s ===============================
+pnpm --config.verify-deps-before-run=error -r run test
+Scope: 2 of 3 workspace projects
+$ vitest run
+
+ RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t004-web-skeleton-0a5cf2/packages/ui
+
+
+ Test Files  2 passed (2)
+      Tests  7 passed (7)
+   Start at  03:06:56
+   Duration  118ms (import 51%, tests 22%, transform 18%, worker 8%)
+
+$ vitest run
+
+ RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t004-web-skeleton-0a5cf2/apps/web
+
+
+ Test Files  7 passed (7)
+      Tests  43 passed (43)
+   Start at  03:06:56
+   Duration  228ms (import 45%, transform 33%, tests 14%, worker 8%)
+
+
+== secrets ==
+gitleaks git --redact --no-banner .
+3:06AM INF 54 commits scanned.
+3:06AM INF scanned ~1436239 bytes (1.44 MB) in 190ms
+3:06AM INF no leaks found
+
+== integration ==
+SKIP integration - not implemented yet, delivered by T003
+
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+
+== contract check ==
+SKIP contract check - not implemented yet, delivered by T012
+
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+
+RESULT: pass
+```
+
 ---
 
 ## Review — written by the review panel (one round)
@@ -745,19 +906,77 @@ verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` o
 
 ### Code — `reviewer`
 
+Reviewed at commit 2efeabf (`git diff origin/main...2efeabf`). I ran everything myself: `make verify` in the
+worktree (`RESULT: pass`, 5 + 21 vitest tests); a fresh `git clone` of the branch in a scratch folder with
+`pnpm install --frozen-lockfile` (exit 0, no ignored-build or peer warnings), `pnpm -r typecheck` with no
+`.next/` (exit 0, AC 3) and `pnpm --filter @aibos/web build` (exit 0, no lockfile or workspace-root warning,
+AC 11); `next start` and `next dev` from that clone on 127.0.0.1:3456 (port 3000 left to the ux-reviewer; both
+stopped afterwards). I also ran scratch probes of the lint rule, the AppConfig typing and the physical-class
+regex, and deleted them afterwards (worktree `git status` is clean).
+
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| 1 | major | AC 9; `apps/web/src/app/[locale]/[...rest]/page.tsx:5`, `not-found.tsx` | The 404 meets its status code but not the rest of AC 9 as written. The server HTML is `<html id="__next_error__">`, with no `lang`, no `dir` and no visible text. The localized text appears only after hydration, from the RSC payload. The builder disclosed this (decision 5) and says it reproduces in a fresh Next 16.4.6 app; I did not re-check that claim. The criterion as written cannot pass, so the orchestrator has to choose: amend AC 9 to a browser check and record the no-JS blank page as accepted (UI/UX #5 covers the user-facing side), or have it fixed. It should not merge with the criterion silently unmet. | `next start`, then `curl -s http://127.0.0.1:3456/does-not-exist \| grep -oE '<html[^>]*>'` prints `<html id="__next_error__">`. `grep 'dir="rtl"'` on the same output prints nothing. | |
+| 2 | minor | `eslint.config.mjs:21-49` (the `hardCodedText` selectors) | The invariant-14 guard misses common patterns besides the one documented limit (a string held in a variable). It only matches a `Literal` that is a direct child of the `JSXExpressionContainer`, and only on the listed attribute names. Missed, each confirmed with a scratch file and `pnpm exec eslint`: `{on ? "Open" : "Closed"}`, `{on && "Visible"}`, `{"a" + "b"}`, `aria-label={on ? "Yes" : "No"}`, `<input type="submit" value="Send" />`, custom-component text props (`<Foo heading="…" message="…" />`), and metadata object literals (`{ title: "Hard-coded title" }` in a `.tsx`). The README and the build log state only the variable limit, so they overstate the guard. Suggested fix: add the same `HAS_LETTER` check for `JSXExpressionContainer > :matches(ConditionalExpression, LogicalExpression, BinaryExpression) > Literal`, for both children and the text attributes; add `value`. Then list the limits that remain (custom props, metadata objects) in the README. | Scratch `.tsx` with the seven lines above: eslint reports none of them. The brief's four AC 14 lines are reported. | |
+| 3 | minor | `apps/web/src/physical-classes.test.ts:10` (margin/padding alternative), `:11` | The scan misses the Tailwind 4 CSS-variable form of classes the brief lists: `ml-(--gap)` and `pr-(length:--x)` pass, because `[0-9a-z\[]` has no `(`. (`border-l-(--c)` and `rounded-l-(--r)` are caught.) It also misses `scroll-ml-*`, `scroll-pr-*`, `float-left/right` and `clear-left/right`. Build log decision 9 says the scan "also covers `.css`", but it matches only class syntax: `margin-left: 4px`, `padding-right: 0` and `left: 0` in a `.css` file pass. Fix: add `\(` to the margin/padding character class. Either extend the scan to those utilities and properties, or correct the claim. | Running the test's regex in node: `ml-(--gap)`, `scroll-ml-2`, `float-left` and `margin-left: 4px` all miss. | |
+| 4 | minor | `apps/web/src/proxy.ts:9` (matcher); no `app/not-found.tsx` or `app/layout.tsx` | Paths the proxy does not run on get Next's built-in English 404 ("This page could not be found"), with no `lang`/`dir` and no catalogue text. That covers any path with a dot, `/api/*`, `/trpc/*`, and any path that only starts with `api`, `trpc` or `_vercel`, because the lookahead has no trailing `/`. The last case is a latent routing bug: a future page such as `/api-keys` never gets the locale rewrite, reaches `[locale]=api-keys`, and the layout's `hasLocale` check sends it to 404. Fix: the matcher with `api/`, `trpc/`, `_vercel/`; a root `app/not-found.tsx` (the next-intl docs give one for unmatched requests), or accept and record it. | `next start`: `/x.txt`, `/api/x`, `/trpc/a` and `/apiary` return 404 with only "This page could not be found" in the HTML. No Hebrew text, no `dir`. | |
+| 5 | minor | `apps/web/src/app/[locale]/error.tsx` | `error.tsx` does not catch errors thrown by the layout of its own segment, `[locale]/layout.tsx`, and there is no `global-error.tsx`. A failure in the layout (for example `getTranslations` or the catalogue import throwing) shows Next's default English error page with no localized text or `dir`. The brief asked only for `error.tsx`, so this is not a missing criterion. But T007 adds session logic around this layout. | By Next's documented boundary rules: a throw in `[locale]/layout.tsx` (scratch) bypasses `error.tsx`. Not run. | |
+| 6 | minor | `docs/references/web-i18n-rtl.md:17`, `:44` | The code and the reference doc now disagree, and the CLAUDE.md rule is to fix the doc in the same task. The doc says "call `setRequestLocale(locale)` before any next-intl function" in the layout, but the code uses `next/root-params` (decision 1, which I accept). Two findings later tasks will hit are recorded only in `apps/web/README.md`, not in the reference: `skipProxyUrlNormalize` for `-H 127.0.0.1`, and the empty 404 HTML. | `grep -n setRequestLocale docs/references/web-i18n-rtl.md` gives lines 17 and 44; `git grep setRequestLocale apps/web` prints nothing. | |
+| 7 | nit | `apps/web/src/components/locale-switch.tsx:18` | The switch drops the query string: `usePathname()` has no search params. Nothing uses a query yet, but later list or filter screens will. | `curl -s 'http://127.0.0.1:3456/en?x=1'`: the switch is `href="/he"`. | |
+| 8 | nit | `apps/web/src/i18n/routing.ts:9` | With `localeDetection: false` the `NEXT_LOCALE` cookie is never read, but next-intl still sets it on every response. `localeCookie: false` removes a cookie that does nothing. | `curl -si http://127.0.0.1:3456/` shows `set-cookie: NEXT_LOCALE=he; Path=/; SameSite=lax`. | |
+| 9 | nit | `apps/web/src/i18n/navigation.ts:5` | `redirect`, `useRouter` and `getPathname` are exported but nothing uses them. | `git grep -nE 'useRouter\|getPathname\|redirect\(' apps/web/src` gives only the export line. | |
+| 10 | note | `apps/web/next.config.ts:20` (`skipProxyUrlNormalize`) | Verified necessary and accepted. In the scratch clone, with the flag removed, `next dev -H 127.0.0.1`: `/` → 307 to `/` (loop), and `/does-not-exist` → 307 to itself. `-H localhost` works without the flag but binds `[::1]` only, so AC 4's `curl 127.0.0.1` fails. With the flag I checked for an open proxy: a forged `Host: 127.0.0.1:3457` or `X-Forwarded-Host: 127.0.0.1:3457` did not make the server fetch from a canary server on 3457 (its log stayed empty). Two things for later: the proxy now sees the raw incoming URL (T007's auth logic must not rely on Next's normalization), and next-intl's `link` hreflang header echoes the request `Host`/`X-Forwarded-Host` on a response with `Cache-Control: s-maxage=31536000`. A deployment behind a shared cache (M4) needs a trusted host. | `curl -si -H 'X-Forwarded-Host: 127.0.0.1:3457' http://127.0.0.1:3456/` gives `link: <http://127.0.0.1:3457/>; rel="alternate"; hreflang="he", …`. | |
+| 11 | note | `apps/web/src/app/[locale]/(shell)/loading.tsx` | The `(shell)` group is right for AC 9 (a `loading.tsx` at `[locale]` turns `notFound()` into a soft 200). It sets a trap, though: any future page under `(shell)` that calls `notFound()` (say `/bookings/[id]`) will answer 200. Nothing in the file or the README says so. Worth one comment line. | — | |
+| 12 | note | deviations | Accepted after checking: `agentRules: false` (the option exists in Next 16.4.6 config; it stops a dependency writing an `AGENTS.md`). `next/root-params` (build output prerenders `● /he`, `● /en`). `@radix-ui/react-slot` 1.5.0, published 2026-10-12, so past the cooldown. The hand-copied Button (source and adaptations commented). The vitest physical-class scan (the brief allowed it; it runs in `make verify`). `allowBuilds` has two `false` entries and nothing else. ESLint 10: `eslint-plugin-react-hooks` 7.1.1 peer includes `^10`, `@next/eslint-plugin-next` has no eslint peer, the install prints no peer warnings, and lint runs clean with `--max-warnings 0`. AppConfig typing: `t("doesNotExist")` and `getTranslations({ locale: "fr" })` are both `tsc` errors (scratch, reverted). | — | |
+| 13 | note | root `.env` loader, `apps/web/src/config/root-env.ts` | Correct and allowlisted; the tests cover the four AC 13 cases against injected objects. I built the clone with a fake root `.env` (fake values for the four secret names). `grep` for the key names and the fake values in `apps/web/.next/static` and `apps/web/.next/server` found nothing. `next.config.ts` has no `env` key, and no `apps/web/.env*` is tracked. | — | |
+| 14 | note | scope, AC 19 | No T003-owned file is touched (`pyproject.toml`, `uv.lock`, `apps/api/`, `apps/workers/`, `scripts/`, `Makefile`, `tsconfig.base.json`, root `.gitignore`, `.env.example`, `HANDOFF.md`). The root README change is one section. AC 19's literal command still lists `tasks/BOARD.md`, through two commits: `e31e134` and `2efeabf` ("board row to review"). The build log (decision 12) names only `e31e134`. Both are board moves, which are the orchestrator's; the orchestrator should confirm both are its own. | `git diff --name-only origin/main...2efeabf \| grep BOARD` | |
+| 15 | note | size | 1016 added authored lines (excluding the lockfile and `tasks/`) against the brief's ~400. About 300 are tests, about 120 docs, about 120 the shadcn Button and theme. The brief said to stop and report if it grew well past 400; the builder reported after the fact instead. I found little to cut beyond nit #9 and the unused Button variants that come with the shadcn source. Not merge-blocking. | — | |
 
-Verdict:
+Verdict: changes needed. No blocker. One major (#1): AC 9 cannot pass as written, so the orchestrator must either amend
+the criterion or have it fixed. The minors (#2 to #6) are cheap. #2 and #4 matter most, because later screens rely on these
+guards and on this routing.
 
 ### UI/UX — `ux-reviewer`
 
+Reviewed at commit 2efeabf on the dev server (127.0.0.1:3000, stopped afterwards), in the Browser pane at
+375, 320 and 1280 wide, in `he` and `en`. Screenshots (outside the repo):
+`/private/tmp/claude-501/-Users-giladmeidan-ai-recepcionist--claude-worktrees-t004-web-skeleton-0a5cf2/3cecb914-c292-473b-9925-c7c9366618ef/scratchpad/ux/`
+(`he-home-375.jpg`, `en-home-375.jpg`, `he-404-375.jpg`, `en-404-375.jpg`, `he-switch-focus-375.png`,
+`he-home-1280.jpg`).
+
+What checked out: `/` is `lang="he" dir="rtl"`, `/en` is `lang="en" dir="ltr"`; product name sits on the start
+side (right in Hebrew, left in English) and the switch on the end side; no horizontal scroll at 320, 375 or
+1280 (`scrollWidth` equals `innerWidth`); 404 returns HTTP 404 for `/does-not-exist`, `/en/does-not-exist`
+and `/fr/x`, and in the browser shows the right locale text, direction and header; the switch is the first
+and only tab stop, shows a focus ring, Enter on `/` lands on `/en` with English title/text and the reverse
+works; the switch keeps the path on the 404 pages (`/en/does-not-exist`); one `h1` per page; muted text
+contrast is about 7:1; no physical direction classes in the diff; catalogues have the same keys; the 404
+Back-to-home button goes to the same locale's home.
+
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| 1 | minor | `packages/ui/src/components/button.tsx:25` (`size.default` is `h-8`), used by `apps/web/src/components/locale-switch.tsx:22`, `not-found.tsx:12`, `error.tsx:13` | Every interactive control in the shell is 32 px tall (the switch is 70x32, the 404 link 109x32). That passes WCAG 2.2 AA (24 px) but is under the usual 44 px phone guideline, for a product whose users are mostly on phones. The only controls are the language switch, "back to home" and "try again". | Open `/` at 375 wide; measure the "English" link (`getBoundingClientRect().height` is 32). | open |
+| 2 | minor | `packages/ui/src/styles/globals.css:14` (`--ring: oklch(0.708 0 0)`) and `button.tsx:15` (`focus-visible:ring-3 focus-visible:ring-ring/50`, `focus-visible:border-ring`) | The keyboard focus indicator is faint. The 3 px ring is the ring colour at 50% opacity on white (about 1.6:1), and the border that turns to full ring colour is about 2.6:1. WCAG 1.4.11 asks for 3:1 for a focus indicator. It is visible (AC 8 passes) but light grey on white is easy to miss. This is the shadcn default; fixing it means a darker `--ring` or a solid ring. | `/` at 375 or 1280, press Tab once, look at the "English" link (`he-switch-focus-375.png`). Computed border is `lab(66 0 0)` on a white page. | open |
+| 3 | minor | `apps/web/src/app/[locale]/layout.tsx:35-38`, `(shell)/page.tsx:7`, `not-found.tsx:9`, `error.tsx:10`, `loading.tsx:7` | There is no max-width container. At 1280 the header and the content span the full 1232 px: the product name is at the far right edge and the switch at the far left, and the Hebrew sentence runs about 1200 px wide. Nothing breaks, but every screen built on this shell inherits very long lines and a header whose two items are a whole screen apart. A wide-screen shell normally gets a centred `max-w-*` wrapper. | `/` at 1280 wide (`he-home-1280.jpg`); the `h1` and `p` are 1232 px wide. | open |
+| 4 | minor | `apps/web/src/app/[locale]/layout.tsx:23`, `not-found.tsx`, `error.tsx` | The `<title>` is the same marketing line on the home, 404 and error pages ("AI Business OS – ..."). A tab, history entry or screen reader announcing the page gives no hint it is the "page not found" or error page (WCAG 2.4.2 wants a title that describes the page). The builder chose this on purpose (decision 7); flagging because it costs little to give not-found its own `generateMetadata` using the existing `NotFound.title`. | Open `/does-not-exist`; the tab title is the same as on `/`. | open |
+| 5 | minor | HTML of any 404 (known limit, decision 5) | The server HTML for a 404 is an empty `<html id="__next_error__">` shell: no `lang`, no `dir`, no text. Until JavaScript runs (slow phone, JS blocked, crawler) the owner sees a blank white page, and a screen reader or translation tool reads a page without a language. The browser result after hydration is right. I could not change this from the UI side; recording it so the owner knows a customer on a slow connection sees a blank page first on a bad link. | `curl -s http://127.0.0.1:3000/does-not-exist` shows no visible text; in the browser, throttle the network or disable JS. | open (known; accept or track) |
+| 6 | minor | `apps/web/src/app/[locale]/error.tsx:6-17` | The error boundary was only checked by a static-markup test, not in a browser; I could not trigger it without editing code. Reading it: no `role="alert"`, so a screen reader is not told the page failed; focus is not moved to it; the only action is "try again" (no way back to the home page if retry keeps failing); and the thrown `error` is ignored (no log, no digest shown for the owner to quote). Fine for a skeleton, but T007 and later screens copy this pattern. | Throw in a page under `[locale]` (scratch) and open it with a screen reader. | open |
+| 7 | nit | `apps/web/src/app/[locale]/layout.tsx:36` | The product name "AI Business OS" is Latin text inside a Hebrew page without `lang="en"`/`dir="ltr"`, so a Hebrew screen reader pronounces it with the Hebrew voice. It is the same string in both catalogues. It renders in the right visual order today because it stands alone. | Hebrew page with a screen reader. | open |
+| 8 | nit | `apps/web/src/components/locale-switch.tsx:19` | On `/en` the switch's `href` is `/he`, which answers 307 to `/` (builder decision 8). It works, but the status bar on hover and "copy link" show `/he`, and there is one extra redirect hop. After the switch, keyboard focus goes to `<body>` (normal for a client navigation, so a keyboard user starts again from the top). | Hover the switch on `/en`. | open (accepted by builder) |
+| 9 | nit | `layout.tsx:36`, `Header` | The product name is plain text, not a link to the home page. Out of scope for the skeleton; listing it for the first real screen. | `/does-not-exist`: the only way back is the button. | open |
+| 10 | note (owner) | Hebrew catalogue, `Metadata.title` (`he.json:3`) | "קבלה דיגיטלית" can read as "digital receipt", since "קבלה" is also the word for a receipt. The English title says "digital receptionist". The two locales do not say the same thing. Wording is the owner's call. | `/` tab title. | owner |
+| 11 | note (owner) | Hebrew catalogue, all keys | Draft wording reads natural to me. Owner to approve: "ברוכים הבאים" (masculine plural, used as the default), "המערכת בבנייה" (the product is "under construction" on an owner-facing welcome; maybe "בקרוב"), "הכתובת שביקשתם לא קיימת או שהועברה" and "ניסיון חוזר" for the retry button (the usual UI wording is "נסו שוב"). English "Soon you will set up your business's digital receptionist here" is fine. | `he.json`, `en.json`. | owner |
 
-Verdict:
+Not found / not a problem: no hard-coded user-facing strings in the changed `.tsx` files; every key is used in
+both catalogues; the locale names are shown in their own language and tagged with `lang` and `hrefLang`;
+Latin and Hebrew do not mix in one string anywhere yet, so no number or phone-number ordering case came up;
+empty state is rightly absent (no data). The loading state was not seen live (it only flashes on a slow
+route); by reading, it is a plain `role="status"` line with no spinner and no heading.
+
+Verdict: ready. No blocker and no major finding. Six minor items (tap target height, faint focus ring,
+no max-width on desktop, same page title on 404/error, blank pre-hydration 404 page, error boundary
+accessibility) are worth fixing or consciously accepting before T007 builds on this shell; the rest are
+nits and wording notes for the owner.
 
 ---
 
