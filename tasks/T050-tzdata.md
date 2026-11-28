@@ -435,6 +435,26 @@ Definition-of-done lines not met:
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+**Draft by the T050 task session.** The orchestrator owns the merge, the board and the handoff.
+
+- Merged as: (to be filled in by the orchestrator)
+- Result: the names `POST /v1/businesses` accepts come from the declared `tzdata` package (2026.6,
+  IANA 2026f, 598 names), not the machine's zone files. Review: 0 blockers, 0 majors, 1 minor and
+  2 nits, all fixed in 1f0dfba. Verification: 8 of 8 criteria pass. `make verify`: `RESULT: pass`,
+  with two SKIP stages that are not passes (tenant isolation T009, LLM replay T104).
+- Proposed board rows (the orchestrator numbers them):
+  - "tzdata-backed ZoneInfo loader for scheduling code (rules from tzdata, not system TZPATH),
+    with a test like T050 AC 3; before the first scheduling code". Tags: —. Depends on: T050.
+    Files: `core/` and `apps/workers` (decided Q1).
+  - "Postgres zone consistency: the first task whose SQL uses a business's zone adds an
+    integration test that every `known_time_zones()` name is in `pg_timezone_names`". This can
+    be a note on that task instead of a row (decided Q2).
+- Proposed `tasks/BOARD.md` change: T050 → `done`, linking this file.
+- Proposed `HANDOFF.md` line: "T050 merged: business time-zone names are checked against the
+  declared `tzdata` package's own `zones` list (`known_time_zones()` in
+  `modules/identity/businesses.py`), never `zoneinfo.available_timezones()`. `ZoneInfo()` rules
+  still come from system TZPATH first; a tzdata-backed loader is a follow-up before scheduling code."
+- Docs, rules or skills changed because of what we learned: `docs/references/python-api-stack.md`
+  has a time-zone entry: `available_timezones()` is a union with the system TZPATH, so validate
+  against tzdata's `zones`; `ZoneInfo` searches TZPATH first. Its date is updated in
+  `docs/references/README.md`.
