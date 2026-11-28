@@ -1753,6 +1753,73 @@ halves of ACs 3, 4, 6, 7, 8, 10, 11, 12, 13 and all of AC 22 wait for the window
 *The task session drafts this section (proposed rows, handoff line, rule text for O5); the
 orchestrator owns the board, `HANDOFF.md` and the merge.*
 
-- Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+- Merged as: (the orchestrator fills this in at merge)
+- Follow-up tasks created: (the orchestrator numbers them)
+
+### Outcome draft — task session (for the orchestrator)
+
+**Before merge** (the orchestrator's steps):
+1. **Guard exemption (owner's word needed in the T019 session).** The permission check refused
+   the narrow exemption in `test_source_sets_no_session_level_auth_state`. The exact diff to
+   apply is in the Build log under "Not done": one statement, exact path, once. Until it is
+   applied, `make verify` and CI fail on that test alone.
+2. **The window.** Nobody else runs `make verify`. If T020's restart has happened, run `make up`
+   first, then:
+   - `pnpm exec supabase --agent no migration up` from this worktree;
+   - run it a second time, which must apply nothing (AC 22);
+   - `REQUIRE_QUEUE_SCHEMA=1 make verify`, which must show zero window skips;
+   - re-measure the integration time (AC 25, at most +10 s over `main`).
+   Merge right after, so `main` carries the updated ADR-017 membership test before anyone else
+   sees the state.
+3. CI sets `CI=true`, so on a fresh `make up` the real-schema tests run there and must show as
+   passed, not skipped (review C10).
+
+**Proposed board rows:**
+- **T019** (narrowed, as in "Proposed split" in the brief).
+- **T033**: the job business scope. `BusinessScope` yields the `AsyncSession` handlers receive,
+  in one transaction that begins with `apply_job_business` (owner decision 2026-11-28). Draft
+  criteria S1–S7 are in the brief.
+- **T034**: the runnable worker. `python -m aibos_workers`, startup checks, signals, a bounded
+  graceful shutdown, `make worker` running `sample.ping`, the runbook, and the concurrency tests.
+  Draft criteria W1–W10 are in the brief. Depends on T019 and T033.
+- **Worker login** (owner Q2 follow-up): the worker gets its own login role after T020 merges,
+  before M4. That removes the `aibos_api` to `aibos_queue` membership, and with it the residual
+  in ADR-018 Decision 3: read, write and forge jobs for any business. `security`, depends on
+  T020 and T034.
+- **API engine guard** (review S4): `refuse_bypass_role` in `core/db.py` tests `current_user`, so
+  a superuser login with `?options=-c role=aibos_api` passes it. Refuse `session_user <>
+  current_user` there too, as the queue pool now does. Belongs with T030 or T025, the owners of
+  that file. `security`.
+- **T025** (O1): make `_ROLE_QUERY` public in `core/db.py`, then switch the queue pool's import
+  to the public name. T025 is held until after T019 (O3).
+- **T009**: append "and assert that the `procrastinate` schema's ACLs match T019's allowlist (AC
+  8)".
+- Optional, `security`, small (review S6): the enqueue function refuses a task name with a
+  `procrastinate.` prefix. Defence in depth; not exploitable today.
+- At the first Procrastinate upgrade: follow `docs/runbooks/job-queue.md` section 2, including
+  the version-pin test.
+
+**Rules and skills to change after merge** (tasks may not edit `.claude/`):
+- `.claude/rules/database.md`, under the `SECURITY DEFINER` bullet (review C1): "Under
+  `search_path = ''`, qualify every relation, type, cast target and function the body names,
+  built-in types included (`pg_catalog.uuid`, `::pg_catalog.text`). The session's temporary
+  schema is searched first for relation and type names, so an unqualified type can be a type a
+  caller planted in `pg_temp`, and its cast would run as the function's owner. Test it by
+  planting one."
+- `.claude/rules/database.md` and the `db-migration` skill (O5): "A Procrastinate upgrade is a
+  schema task: no `CONCURRENTLY`; re-pin `procrastinate_*` functions; grant EXECUTE on new ones
+  to `aibos_queue`; see `docs/runbooks/job-queue.md`".
+
+**Handoff lines:**
+- T019: the job queue is in the dev database. Procrastinate 3.12 is in schema `procrastinate`;
+  the NOLOGIN `aibos_queue` role runs jobs; `aibos_api` can only call
+  `procrastinate.aibos_enqueue_v1`. The job's business is in `aibos.job_business_id`, trusted
+  only with this transaction's marker. The worker pool checks for a bypass role on every
+  connection, then switches to `SET ROLE aibos_queue`. See ADR-018 and
+  `docs/runbooks/job-queue.md`.
+- There is no runnable worker yet: T034 (after T033).
+- Tests that need the real queue schema skip locally when it is absent. They fail in CI and
+  under `REQUIRE_QUEUE_SCHEMA=1`.
+- A test or probe never grants anything to `aibos_api` on the shared stack: roles are
+  cluster-wide, and other branches' ADR-017 membership test sees the change. Use throwaway,
+  uniquely named roles.
