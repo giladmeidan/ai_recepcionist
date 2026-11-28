@@ -7,7 +7,8 @@ description: Run the project's single quality gate (make verify) and report the 
    unreachable, so `make verify` does not pass without Docker.
 2. Run `make verify` from the repo root, with Node 24 active. It runs doctor (tool versions), lint,
    type checks, unit tests and the secret scan, then integration tests, the tenant-isolation suite,
-   the contract check and LLM replay tests, stopping at the first failure. Stages not built yet
+   the contract check, LLM replay tests and the production build, stopping at the first failure.
+   The last stage is `build` (`make build`, the production `next build` of the web app). Stages not built yet
    print `SKIP ... delivered by T###`; report them as skipped, never as passed.
 3. On failure: read the first error, fix the cause, run again. Do not skip, delete or loosen a
    test, and do not add ignore comments to silence a linter, without saying so explicitly.

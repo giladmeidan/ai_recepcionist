@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 27 November 2026
+Superseded by ADR-016, 28 November 2026
 
 ## Context
 

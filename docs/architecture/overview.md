@@ -91,7 +91,7 @@ only the modules in its right-hand column. Modules live in `aibos_api.modules`; 
 |---|---|---|---|
 | `LLMPort` | Schema-constrained generation and tool-call requests | Claude via the Anthropic API | Replay adapter (recorded calls) and a scripted fake (ADR-013) |
 | `StoragePort` | Store and fetch original files and derived artifacts | Supabase Storage | In-memory or temp-directory store |
-| `JobQueuePort` | Enqueue and run background jobs | Procrastinate (confirmed in Phase 0) | Synchronous in-process runner |
+| `JobQueuePort` | Enqueue and run background jobs | Procrastinate 3.12 (ADR-016), in `aibos_api.core.jobs` | Synchronous in-process runner |
 | `CalendarPort` | Free/busy query and create event | Google Calendar | In-memory calendar with scripted busy times and failures |
 | `STTPort` (M3) | Speech to text | Chosen by the M3 benchmark (ADR-015) | Canned transcripts |
 | `TTSPort` (M3) | Text to speech | Chosen by the M3 benchmark | Records text, returns silent audio |

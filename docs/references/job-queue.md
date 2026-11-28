@@ -1,12 +1,22 @@
 # Postgres-backed Python job queues (Procrastinate vs PgQueuer vs alternatives)
 
-Last verified: 2026-11-27
+Last verified: 2026-11-28 (Procrastinate facts below marked "T011" were run against the installed 3.12.0, psycopg 3.3.9, psycopg-pool 3.3.3, SQLAlchemy 2.1, Postgres 17.12)
 
 ## Use this when
 Choosing or wiring background jobs (LLM pipelines, calendar sync, reminders, cron) in Python 3.12 + FastAPI + psycopg 3 on Supabase Postgres with no extra infra.
 
 ## Verified facts
 - Procrastinate: latest 3.12.0 (PyPI), released 2026-11-19; prior 3.11.0 on 2026-11-10, 3.10.0 on 2026-09-23; requires Python >=3.11; core dep `psycopg[pool]`; extras `sqlalchemy~=2.0`, `alembic`, `django`. [PyPI JSON](https://pypi.org/pypi/procrastinate/json), [GH releases API](https://api.github.com/repos/procrastinate-org/procrastinate/releases?per_page=4)
+- T011, confirmed on the installed 3.12.0 (tests in `tests/integration/test_job_queue.py`, adapter in `apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py`):
+  - A non-`public` schema works: Procrastinate's `schema.sql` is unqualified, so `options=-c search_path=<schema>` on the pool's connections installs and runs it there; with the schema installed in `aibos_jobs_test_<hex>`, `has_schema_privilege('anon'|'authenticated', schema, 'USAGE')` and `has_table_privilege(..., 'SELECT')` were all false (nothing is granted by default outside `public`).
+  - Defer with an external connection: `app.configure_task(name, allow_unknown=True, connection=<psycopg AsyncConnection>)` then `.defer_async(**kwargs)` runs the INSERT on that connection, with no pool open and no commit. With SQLAlchemy 2.1 the connection is `(await (await session.connection()).get_raw_connection()).driver_connection`. A job enqueued in a scope that raised left no row; one in a committed scope was there. The functions do not pin `search_path`, so the adapter sets it with `set_config(..., true)` inside a savepoint and restores it.
+  - An unknown task name is not a retry: the worker marks the job `failed` with `attempts` = 1 and goes on to the next job (`TaskNotFound` in `worker.py`; run in the unknown-task test).
+  - `attempts` counts runs that ended: it is 0 while the first run executes, so `job.attempts + 1` is the running attempt. A custom `BaseRetryStrategy` that returns `None` ends the job `failed`; `RetryStrategy(max_attempts=N)` allows N+1 runs for that reason (read from `retry.py`, not run), so we use our own strategy so that `max_attempts` is the total number of handler calls.
+  - A retry is stamped with the worker host's clock (`retry_at`) and compared with the database's `now()`; a retry "now" was about 1 ms in the database's future and a draining worker (`wait=False`) exited with the job still `todo` in 3 of 6 runs of the integration file. A retry stamped in the past is picked up every time (one second: 12 of 12 runs; the adapter now uses five seconds for more margin).
+  - Connections: a pool with `min_size=1` showed +1 connection after open; a worker with `wait=True` (LISTEN on) showed +2 against the baseline, a `wait=False` run no extra one. Measured on a shared local database with other sessions, so counts are approximate (`pg_stat_activity` deltas).
+  - `PsycopgConnector.open_async()` creates its pool and waits 30 s for a first connection, so a refused connection hangs for 30 s. The adapter builds a fresh `PsycopgConnector(conninfo=..., kwargs=..., min_size=..., max_size=..., timeout=...)` on every open and bounds `open_async()` with `asyncio.timeout`; on a timeout `close_async()` stops the half-open pool. A pool handed in with `open_async(pool)` is not closed by `close_async()` and makes a second open silently reuse the closed pool, so do not do that. The LISTEN connection is made from the pool's own conninfo and kwargs.
+  - Every `procrastinate.App()` registers the shared builtin tasks again and re-prefixes their names (`builtin:builtin:...`), and the app also holds `procrastinate.builtin_tasks.remove_old_jobs` (alias). A queue row naming it runs it, with no envelope check, and with `max_hours=0` deletes finished job rows. The worker app therefore clears `app.tasks` before registering our handlers (integration case with a raw INSERT, since deferring a builtin through the library fails on the long name).
+  - Procrastinate logs a job's call string, arguments included, at INFO (`Starting job test.note[1](payload=..., business_id=...)`): job payloads carry identifiers only.
 - Procrastinate repo: pushed 2026-11-25, not archived, 70 open issues+PRs (API count), ~1.5k stars; docs say the project is "looking for additional maintainers". [GH API](https://api.github.com/repos/procrastinate-org/procrastinate), [docs index](https://procrastinate.readthedocs.io/en/stable/)
 - Procrastinate needs PostgreSQL 13+; supports periodic tasks, retries, custom locks; worker needs an async connector. `PsycopgConnector` (psycopg 3, accepts `psycopg_pool.AsyncConnectionPool` args) is the async option; `SyncPsycopgConnector` can defer only; the SQLAlchemy connector is psycopg2 and defer-only. [docs index](https://procrastinate.readthedocs.io/en/stable/), [connector](https://procrastinate.readthedocs.io/en/stable/howto/basics/connector.html)
 - Procrastinate retries: `RetryStrategy(max_attempts, wait / linear_wait / exponential_wait, retry_exceptions)`; `retry=5` means 6 attempts; waiting retries persist in DB. [retry](https://procrastinate.readthedocs.io/en/stable/howto/advanced/retry.html)
@@ -50,11 +60,12 @@ Choosing or wiring background jobs (LLM pipelines, calendar sync, reminders, cro
 - Supabase compute connection limits apply; keep worker pool small (`max_size` 2-4).
 
 ## Not verified
-- Whether Procrastinate's worker functions correctly behind transaction-mode Supavisor with `listen_notify=False` (docs fetched are silent; no source found).
+- Whether Procrastinate's worker functions correctly behind transaction-mode Supavisor with `listen_notify=False` (docs fetched are silent; no source found). ADR-016 leaves it to Phase 5.
 - Whether PgQueuer works through Supavisor in either mode; its docs do not mention pooler/Supavisor/PgBouncer.
 - Procrastinate behaviours not opened: `schedule_at` API, `procrastinate schema` full-install dump flags for Supabase migrations, 3.x changelog/breaking changes (changelog pages did not render), CLI usage, Python 3.12 test matrix.
 - PgQueuer dedupe key semantics and enqueue-in-transaction details (guide pages did not document them); retry/backoff defaults.
-- Fidelity of Procrastinate's InMemoryConnector vs real Postgres (locks, `queueing_lock`, periodic).
+- Fidelity of Procrastinate's InMemoryConnector vs real Postgres (locks, `queueing_lock`, periodic). We do not use it: T011's fake is our own.
+- Procrastinate `queueing_lock`, `lock`, periodic jobs, `schedule_at`, cancellation and job retention: not exercised in T011.
 - Supabase Queues local dev (Supabase CLI) support and GA/beta status; pgmq Python client behaviour with Supavisor.
 - DBOS compatibility with Supavisor/Supabase; Hatchet/Temporal pricing and architecture details; SAQ/arq status; Oban-py retry defaults and pooler support.
 

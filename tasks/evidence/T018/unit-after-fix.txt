@@ -1,0 +1,8 @@
+ RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t018-web-followups-693328/apps/web
+
+
+ Test Files  11 passed (11)
+      Tests  125 passed (125)
+   Start at  13:19:24
+   Duration  421ms (transform 47%, import 40%, tests 9%, worker 4%)
+

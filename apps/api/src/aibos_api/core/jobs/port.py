@@ -1,0 +1,220 @@
+"""`JobQueuePort`: how application code enqueues background work (ADR-016).
+
+Enqueue always takes the caller's `AsyncSession`, so the job is written in the caller's
+transaction: it exists if the transaction commits and does not if it rolls back. Callers
+pass a `business_id` from verified membership, never one taken from a request body.
+
+Delivery is at-least-once, so a handler must be idempotent. A payload carries
+identifiers, not content or secrets: the queue library logs a job's arguments.
+
+The two implementations (the fake and the Procrastinate adapter) call `validate_enqueue`
+and `execute_job` and decide retries with `should_retry`, so they cannot drift apart.
+"""
+
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any, NewType, Protocol
+from uuid import UUID
+
+from pydantic import BaseModel, ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+JobId = NewType("JobId", int)
+
+BUSINESS_ID_KEY = "business_id"
+PAYLOAD_KEY = "payload"
+
+
+class JobError(Exception):
+    """Base of the errors the queue raises on purpose."""
+
+
+class JobRejected(JobError):
+    """The job was not accepted: a bad or missing `business_id`, or an invalid payload.
+
+    The message never contains the payload.
+    """
+
+
+class UnknownJob(JobError):
+    """A job definition this queue was not built with (or has no handler for)."""
+
+
+class PermanentJobError(JobError):
+    """A handler raises this to fail the job without retries."""
+
+
+class JobNotFound(JobError):
+    """No job has this id (in this queue's schema)."""
+
+
+class JobStatus(StrEnum):
+    TODO = "todo"
+    DOING = "doing"
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    CANCELLED = "cancelled"
+    ABORTED = "aborted"
+
+
+@dataclass(frozen=True)
+class JobDefinition[P: BaseModel]:
+    """A kind of job: its name, its payload model and its retry policy.
+
+    `max_attempts` is the total number of handler calls (first run included).
+    `retry_wait_seconds` is a constant wait between attempts.
+    """
+
+    name: str
+    payload_model: type[P]
+    max_attempts: int = 3
+    retry_wait_seconds: int = 0
+
+    def __post_init__(self) -> None:
+        if self.max_attempts < 1:
+            raise ValueError("max_attempts must be at least 1")
+        if self.retry_wait_seconds < 0:
+            raise ValueError("retry_wait_seconds must not be negative")
+
+
+@dataclass(frozen=True)
+class JobContext:
+    """What a handler is told about the run. `attempt` counts from 1."""
+
+    business_id: UUID
+    job_id: JobId
+    attempt: int
+    job_name: str
+
+
+type JobHandler[P: BaseModel] = Callable[[JobContext, P], Awaitable[None]]
+
+type BusinessScope = Callable[[UUID], AbstractAsyncContextManager[None]]
+
+
+@dataclass(frozen=True)
+class Binding[P: BaseModel]:
+    """A definition and the handler that runs it."""
+
+    definition: JobDefinition[P]
+    handler: JobHandler[P]
+
+
+def bindings_by_name(bindings: Iterable[Binding[Any]]) -> dict[str, Binding[Any]]:
+    """The handler table both queues use, keyed by the definition's own name."""
+    table: dict[str, Binding[Any]] = {}
+    for binding in bindings:
+        name = binding.definition.name
+        if name in table:
+            raise ValueError(f"two handlers for job {name!r}")
+        table[name] = binding
+    return table
+
+
+@asynccontextmanager
+async def unscoped(business_id: UUID) -> AsyncIterator[None]:
+    """PLACEHOLDER business scope: it sets nothing in the database.
+
+    ADR-003 section 6 wants a worker job to run with business-scoped claims under a
+    narrow role. That scope is delivered by T006, or by the first task whose job touches
+    a tenant table. Until then a handler must not touch tenant data, and nothing here
+    means Row-Level Security applies to a job.
+    """
+    yield
+
+
+class JobQueuePort(Protocol):
+    async def enqueue[P: BaseModel](
+        self,
+        session: AsyncSession,
+        job: JobDefinition[P],
+        *,
+        business_id: UUID,
+        payload: P,
+    ) -> JobId:
+        """Queue `job` for `business_id` in `session`'s transaction.
+
+        Raises `JobRejected` (bad `business_id` or payload) or `UnknownJob`.
+        """
+        ...
+
+
+def validate_enqueue[P: BaseModel](
+    known: Mapping[str, JobDefinition[Any]],
+    job: JobDefinition[P],
+    business_id: object,
+    payload: object,
+) -> dict[str, Any]:
+    """Check an enqueue and return the JSON-able arguments to store.
+
+    Nothing is stored or opened before this passes.
+    """
+    if known.get(job.name) != job:
+        raise UnknownJob(f"job {job.name!r} is not known to this queue")
+    if not isinstance(business_id, UUID):
+        raise JobRejected(f"job {job.name!r}: business_id must be a UUID")
+    if not isinstance(payload, job.payload_model):
+        raise JobRejected(
+            f"job {job.name!r}: payload is not a {job.payload_model.__name__}"
+        )
+    try:
+        # Re-validate: an instance built with `model_construct` skips validation.
+        checked = job.payload_model.model_validate(payload.model_dump(mode="json"))
+    except ValueError:
+        # `ValidationError` and `PydanticSerializationError` (a value that cannot be
+        # written as JSON) are both `ValueError`s. The message never carries the value.
+        raise JobRejected(f"job {job.name!r}: payload failed validation") from None
+    return {
+        BUSINESS_ID_KEY: str(business_id),
+        PAYLOAD_KEY: checked.model_dump(mode="json"),
+    }
+
+
+async def execute_job(
+    binding: Binding[Any],
+    scope: BusinessScope,
+    stored: Mapping[str, Any],
+    *,
+    job_id: JobId,
+    attempt: int,
+) -> None:
+    """Run one attempt: re-validate the stored arguments, enter the scope, call.
+
+    A row that does not hold a valid `business_id` and payload never reaches the handler
+    (`JobRejected`), however it got into the queue.
+    """
+    definition = binding.definition
+    business_id = _stored_business_id(definition, stored.get(BUSINESS_ID_KEY))
+    try:
+        payload = definition.payload_model.model_validate(stored.get(PAYLOAD_KEY))
+    except ValidationError:
+        raise JobRejected(
+            f"job {definition.name!r}: stored payload is invalid"
+        ) from None
+    context = JobContext(
+        business_id=business_id,
+        job_id=job_id,
+        attempt=attempt,
+        job_name=definition.name,
+    )
+    async with scope(business_id):
+        await binding.handler(context, payload)
+
+
+def _stored_business_id(definition: JobDefinition[Any], raw: object) -> UUID:
+    failure = JobRejected(f"job {definition.name!r}: stored business_id is not a UUID")
+    if not isinstance(raw, str):
+        raise failure
+    try:
+        return UUID(raw)
+    except ValueError:
+        raise failure from None
+
+
+def should_retry(error: BaseException, *, attempt: int, max_attempts: int) -> bool:
+    """Whether the failed `attempt` is followed by another one."""
+    if isinstance(error, JobRejected | UnknownJob | PermanentJobError):
+        return False
+    return attempt < max_attempts

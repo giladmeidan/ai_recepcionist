@@ -1,0 +1,2 @@
+src/proxy-paths.ts:6:export const LOCALE_HEADER = "x-next-intl-locale";
+src/i18n/locale.ts:10:// proxy puts the locale it chose in the `x-next-intl-locale` request header. Anything else is Hebrew.

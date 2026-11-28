@@ -26,7 +26,7 @@ Related: [agents.md](agents.md) (who the agents are) · [testing.md](testing.md)
 | 2 | Build | `builder` | Approved brief | Branch `task/T###-slug`, code + tests, build log in the task file | `make verify` passes; evidence pasted |
 | 3 | Review | The task's review panel: `reviewer` always, plus specialists chosen for the task (see [The review panel](#the-review-panel)) | Diff + brief, fresh context | Findings in the task file, each with severity | One review round only, however many agents are on the panel. Every blocker and major is fixed by the builder, and the orchestrator confirms each fix against the fix diff; reviewers are not run again |
 | 4 | Verify | `verifier` | Branch | Evidence in the task file: commands run, output, screenshots for UI | Every acceptance criterion shown working, not just tested |
-| 5 | Ship | orchestrator | Reviewed, verified branch | Pull request merged to `main` with green CI; board and `HANDOFF.md` updated; ADR added if a decision was made. The orchestrator merges without the owner's approval once the evidence meets the brief and the definition of done | CI green on the merge commit. Until CI exists (T005), the orchestrator's own `make verify` run on the pull request head stands in for it |
+| 5 | Ship | orchestrator | Reviewed, verified branch | Pull request merged to `main` with green CI; board and `HANDOFF.md` updated; ADR added if a decision was made. The orchestrator merges without the owner's approval once the evidence meets the brief and the definition of done | CI green on the pull request: `gh pr checks <N>` shows the `verify` job passing on the latest push (a `pull_request` run tests the merge with current `main`), and the run URL is in the task file. Read the run's stage list: a `SKIP` line is not a pass for that stage. A run that did not start (merge conflict, billing) is not green. A pull request runs its own `ci.yml`, `Makefile` and scripts, so read every diff to `.github/`, `Makefile`, `scripts/` and `.gitleaks*` before merging on green |
 | 6 | Demo | owner | `make demo` + the phase's exit criteria | Accepted, or a list of fixes that become tasks | Owner says the phase is done |
 | 7 | Deploy | orchestrator, owner approves | From Phase 5 only: staging → smoke tests → production | Release note, rollback point | Owner approves each production release |
 
@@ -179,6 +179,14 @@ stays with the owner and:
 ## Git rules
 
 - `main` is always green. Nobody commits to `main` directly; everything arrives by pull request.
+- **Branch protection on `main`** (owner decision, 2026-11-28; turned on right after T005 merged).
+  It requires the `verify` check, from GitHub Actions only (`app_id` 15368), to pass on the latest
+  commit. It also requires the branch to be up to date with `main` (`strict`), applies to admins
+  (`enforce_admins`), and blocks force pushes and deletion of `main`. So nothing reaches `main`
+  without a green `pull_request` run. After one pull request merges, every other open branch
+  must first get `git merge origin/main` and a new green run.
+  - Changing or lifting the rule is the owner's decision.
+  - Evidence and the exact settings: `gh api repos/<owner>/<repo>/branches/main/protection`.
 - Branch per task: `task/T###-slug`, in its own worktree (above). Small commits with messages that say why.
 - **Never rewrite a pushed branch.** No `git rebase` of a branch that is on GitHub, no `--amend` of
   a pushed commit, no `git push --force`. To bring in new `main`, run `git fetch` and

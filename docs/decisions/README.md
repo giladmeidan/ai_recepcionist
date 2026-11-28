@@ -13,7 +13,7 @@ Use `TEMPLATE.md` for new ADRs. An accepted ADR's Decision is never edited; supe
 | [003](ADR-003-tenant-isolation-rls-auth-context.md) | Tenant isolation: `business_id`, Row-Level Security and per-transaction auth context | Superseded by ADR-017 | Every tenant row has `business_id`; RLS applies because the API sets auth context per transaction; no service-role key for user requests. |
 | [004](ADR-004-brain-typed-tables-proposals-change-records.md) | Business Brain: typed tables are canonical; proposals are change records | Accepted | Typed tables hold truth; every change is a proposal applied in one transaction with an audit event. |
 | [005](ADR-005-immutable-snapshots-conversation-pinning.md) | Immutable snapshots; every conversation pins one snapshot | Accepted | Publish compiles an immutable snapshot; conversations never change snapshot. |
-| [006](ADR-006-postgres-job-queue-instead-of-temporal.md) | Postgres-backed job queue instead of Temporal | Accepted | Jobs run on a Postgres queue behind `JobQueuePort` (Procrastinate candidate). |
+| [006](ADR-006-postgres-job-queue-instead-of-temporal.md) | Postgres-backed job queue instead of Temporal | Superseded by ADR-016 | Jobs run on a Postgres queue behind `JobQueuePort` (Procrastinate candidate). |
 | [007](ADR-007-no-agent-framework-plain-typed-functions.md) | No agent framework: plain typed functions over `LLMPort` (LangGraph deferred) | Accepted | AI capabilities are typed Python functions with bounded loops. |
 | [008](ADR-008-ports-and-adapters-claude-dev-llm.md) | Ports and adapters for every external provider; Claude as the development LLM | Accepted | Business logic uses ports; Claude is the first LLM adapter; every call is logged. |
 | [009](ADR-009-snapshot-in-context-no-semantic-retrieval.md) | Snapshot-in-context instead of semantic retrieval (pgvector deferred) | Accepted | The receptionist loads the pinned snapshot into context; no embeddings. |
@@ -23,6 +23,7 @@ Use `TEMPLATE.md` for new ADRs. An accepted ADR's Decision is never edited; supe
 | [013](ADR-013-llm-testing-replay-and-on-demand-evals.md) | LLM testing: replayed recordings in CI, real-model evals on demand | Accepted | CI replays recorded LLM calls; real-model evals run on demand. |
 | [014](ADR-014-booking-scope-google-calendar.md) | Booking scope on Google Calendar: free/busy and create-only | Accepted | One calendar, fixed durations, availability plus create-booking; no cancel or reschedule. |
 | [015](ADR-015-voice-provider-gate-at-m3.md) | Voice provider selection gate at M3; free-tier sanity check earlier | Accepted | Optional free-tier check after the walking skeleton; benchmark gate before any voice vendor at M3. |
+| [016](ADR-016-job-queue-procrastinate-dedicated-schema.md) | Job queue on Procrastinate, in its own schema, behind `JobQueuePort` | Accepted | Procrastinate 3.12 in the `procrastinate` schema; enqueue joins the caller's transaction; every job carries a `business_id`. |
 | [017](ADR-017-rls-app-role-and-transaction-auth-context.md) | The API's database role and the per-transaction auth context | Accepted | The API logs in as `aibos_api` (no bypass); each user transaction starts with one `set_config` that switches to `authenticated` and sets the claims, all transaction-local. |
 
-All ADRs above are Accepted, 27 November 2026, except ADR-003 (superseded) and ADR-017 (28 November 2026).
+ADRs 001 to 015: Accepted, 27 November 2026, except 003 (superseded by ADR-017) and 006 (superseded by ADR-016). ADR-016 and ADR-017: Accepted, 28 November 2026.

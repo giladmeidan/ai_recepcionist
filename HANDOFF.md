@@ -22,38 +22,34 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
-Done: T001, T002, T003, T004, T012, T014, T015.
+Done: T001, T002, T003, T004, T005, T011, T012, T014, T015, T018.
 
-In flight: T005 (CI).
+In flight, each in its own linked session and worktree, run by the orchestrator session:
+T006 (RLS spike).
 
 Last updated: 2026-11-28.
 
 ## Current Work
 
-**T005: CI.** GitHub Actions runs `make setup`, then `make up`, then `make verify` on every pull
-request to `main` and on manual dispatch. It also adds a `build` stage (`next build`) to `make verify`.
-- **Where it is:** [pull request #13](https://github.com/giladmeidan/ai_recepcionist/pull/13),
-  branch `task/T005-ci`, still a draft at head `1962a80`. The `verify` check is green and the PR
-  can merge cleanly. The task session is doing the fix pass after its review round and proving
-  that a broken branch turns CI red. It made a temporary remote branch `t005-ci-failcheck` and a
-  local worktree under the T005 session's scratchpad for those runs; both should be deleted when
-  the task is done.
-- **The owner approved the brief on 2026-11-28 with four answers:**
-  1. Build it.
-  2. The GitHub account has no payment method.
-  3. No push-to-`main` runs, to save minutes.
-  4. `DO_NOT_TRACK=1` in CI only.
-- **The repository is now public** (the owner's decision, 2026-11-28), so standard runners are free.
-  The first green run took about 1.5 minutes. While the repository was private, a billing block on
-  the account stopped every run.
-- **Merging it is the orchestrator's job:**
-  1. Bring `origin/main` into the branch (it has moved since: T015).
-  2. Apply the proposed process-doc text from T005's Outcome draft (Ship gate becomes "CI green";
-     drop "until T005" in workflow.md, definition_of_done.md, the next-task and verify skills).
-  3. Do the board and handoff bookkeeping.
-  4. Confirm a green `pull_request` run at the final head.
-  5. Squash-merge, then clean up: the remote branch, the failcheck branch, the session and the
-     worktree.
+The orchestrator runs task sessions under workflow.md "One orchestrator, several task sessions".
+Each session stops at an open pull request; the orchestrator verifies, merges and cleans up.
+
+- **T006: RLS spike** (`task/T006-rls-spike`). The owner approved the brief on 2026-11-28:
+  - build as planned;
+  - the stack-config items (PostgREST off, `auto_expose_new_tables`, Studio and pg_meta, per-machine
+    JWT secret and keys) split to **T020**;
+  - worker and anonymous principals deferred, with their shape recorded in the ADR;
+  - a fixed local test password for the new `aibos_api` role.
+
+  T006 writes the first two migrations: the app role with default-privilege revokes, and a
+  test-only `rls_probe` schema. It records ADR-017, which supersedes ADR-003. After it merges,
+  `make up` points `DATABASE_URL` at `aibos_api`, and every worktree must run `make up` again.
+- **T006 must adapt T011's integration fixture when `main` is merged in.** Under `aibos_api`,
+  `maintenance_queue_schema` in `tests/integration/test_job_queue.py` can't CREATE SCHEMA and
+  must use T006's `docker exec … psql -U postgres` admin helper. Procrastinate's functions in the
+  throwaway schema need an explicit GRANT EXECUTE.
+- **Held until the owner says so:** T016 starts after T005 (it is now unblocked), and T017 starts
+  after T016.
 
 ## Completed
 
@@ -65,6 +61,25 @@ request to `main` and on manual dispatch. It also adds a `build` stage (`next bu
   states, with Hebrew wording approved by the owner.
 - [x] T003 API skeleton, pull request #7: app factory, settings, `/health`, the error envelope,
   request IDs and JSON logs.
+- [x] T005 CI, pull request #13. `.github/workflows/ci.yml` runs `make setup`, `make up` and
+  `make verify` on every pull request to `main` and on `workflow_dispatch` (no push runs).
+  - `make verify` ends with a `build` stage (`next build`).
+  - The repository is public, so standard runners are free, and the account has no payment
+    method. A run takes about 2 to 2.5 minutes.
+  - The Ship gate is now "CI green on the pull request".
+- [x] T018 web follow-ups, pull request #16. A URL whose path decodes to a control character
+  (`/%00`, `/%0A`, `/a%09b`, DEL, C1) gets the localized not-found page (404, right `lang` and
+  `dir`) instead of the home page with 200 or a different page. `global-not-found.tsx` reads the
+  locale header through `LOCALE_HEADER`. Still open: trailing-space and repeated-slash aliasing
+  (T024).
+- [x] T011 job queue spike, pull request #18. Procrastinate 3.12 is confirmed behind
+  `JobQueuePort` (ADR-016 supersedes ADR-006). The port, the in-memory fake and the adapter are
+  in `aibos_api.core.jobs`, and `sample.ping` is in `apps/workers`.
+  - Every job carries a required `business_id`. It is checked when the job is enqueued and again
+    before it runs, inside a `BusinessScope` seam that is a no-op until T019.
+  - Integration tests install the library schema into a throwaway `aibos_jobs_test_<hex>` schema
+    and drop it afterwards.
+  - There is no persistent queue schema and no runnable worker yet (T019, after T006).
 - [x] T012 contract pipeline, pull request #10. `packages/api-contracts` holds `openapi.json` and
   `src/schema.ts` generated from the API. `make contracts` regenerates them, and the
   `contract-check` stage fails on drift.
@@ -76,26 +91,20 @@ request to `main` and on manual dispatch. It also adds a `build` stage (`next bu
   - Malformed and proxy-skipped paths get the localized 404.
   - The language switch keeps the query string.
   - Web tests fail on any next-intl warning.
+- [x] Branch protection on `main`, turned on right after T005 merged (owner yes, 2026-11-28). It
+  requires the `verify` check from GitHub Actions on an up-to-date branch, and applies to admins.
+  The rule is in workflow.md "Git rules". T005 AC 14, the dispatch run on `main` at 52313e4, is
+  green: https://github.com/giladmeidan/ai_recepcionist/actions/runs/46140545484.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
 
-1. Finish T005 as described under Current Work.
-2. After T005 merges, turn on branch protection on `main`. The owner said yes on 2026-11-28; it
-   is possible now that the repository is public.
-   - Require the `verify` status check and an up-to-date branch, and apply the rule to admins too.
-     Use `gh api` and paste the resulting protection JSON as evidence.
-   - Then add it to workflow.md "Git rules" in a docs pull request.
-3. Start the next tasks only when the owner asks. They are unblocked on the board:
-   - T016: import-boundary check, split from T014.
-   - T006: RLS spike, tagged `security` and `schema`, so the owner approves its brief.
-   - T011: job queue spike.
-   - T017: truthful error contract, which depends on T012 and T014.
-   - T018: two web leftovers from T015.
-
-   T016 and T017 both touch `apps/api`, so run them one after the other or split their files. T006
-   and T011 can run in parallel (`apps/api/identity` and `supabase/` against `apps/workers`), but
-   only one of them may write a migration.
+1. Verify and merge T006 as its session reports, adapting T011's fixture (above).
+   - Whoever merges later gets `origin/main` merged in, and `make verify` and CI are run again on
+     that commit.
+   - Add row T020 from its Outcome draft. T019 (queue migration and worker) waits for T006.
+2. Start T016 only when the owner asks, then T017 after it. The other open follow-ups are T019 (after
+   T006), T021, T022, T023, T024 and T025.
 
 ## Architecture
 
@@ -137,6 +146,9 @@ request to `main` and on manual dispatch. It also adds a `build` stage (`next bu
     a task branch, resolves shared lines, regenerates contracts, and does the bookkeeping.
 - **After a merge,** delete the remote branch, archive the task session, and remove the worktree
   and the local branch.
+- **`main` is protected** (2026-11-28). Every merge needs a green `verify` run on a branch that
+  is up to date with `main`, admins included. After each merge, the orchestrator merges
+  `origin/main` into the next branch and waits for its new run.
 - **One task, one `task/T###-slug` branch, one worktree** under `.claude/worktrees/`. Never
   rebase or force-push a pushed branch; bring in `main` with `git merge origin/main`.
 - **One review round per task,** by a panel sized to the task. The orchestrator checks each
@@ -200,7 +212,7 @@ request to `main` and on manual dispatch. It also adds a `build` stage (`next bu
   - `make down`: stop the stack, data kept. Never run it while another task may be testing.
   - `make verify`: the gate. Stages: doctor, lint, typecheck, test, secrets, integration, then
     tenant isolation (SKIP until T009), contract-check, LLM replay (SKIP until T104), and build
-    (once T005 merges).
+    (`next build`). CI runs the same gate on every pull request.
   - `make contracts`: regenerate the API types.
   - `make integration`: run the integration tests on their own.
 - Run the API: `uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app --host
@@ -224,5 +236,8 @@ request to `main` and on manual dispatch. It also adds a `build` stage (`next bu
   - Wrote the owner's orchestration rules into the process docs (#9, #11).
   - The repository went public to unblock Actions billing.
   - The owner approved T005's brief and branch protection after T005.
+- **2026-11-28 (orchestrator session 2).** Took over T005 and merged it (#13), then T018 (#16) and T011 (#18). Started T018, T011
+  and T006 as linked sessions. The owner approved T006's brief and its T020 split. T011 split off
+  T019 and T006 took the migration slot. T016 and T017 stay held.
 - **2026-11-27/28.** T001–T004 merged, along with the process docs on the review panel and
   worktrees.

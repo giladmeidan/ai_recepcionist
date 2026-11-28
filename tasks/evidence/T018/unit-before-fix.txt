@@ -1,0 +1,8 @@
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[16/16]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  29 failed | 55 passed (84)
+   Start at  13:18:44
+   Duration  209ms (import 56%, tests 22%, transform 17%, worker 5%)
+
