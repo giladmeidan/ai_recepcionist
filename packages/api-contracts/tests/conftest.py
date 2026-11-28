@@ -41,12 +41,25 @@ def contracts() -> ModuleType:
     return module
 
 
+@pytest.fixture(scope="session")
+def baseline(contracts: ModuleType, tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """Both files, freshly generated from the real app.
+
+    The tests start from this, not from the committed files: they must pass when a
+    committed file has drifted, so that `make verify` reaches `contract-check` and fails
+    there, with the diff.
+    """
+    folder = tmp_path_factory.mktemp("baseline")
+    contracts.generate(folder)
+    return folder
+
+
 @pytest.fixture
-def committed_copy(tmp_path: Path) -> Path:
-    """A temporary copy of the committed `openapi.json` and `src/schema.ts`."""
+def committed_copy(baseline: Path, tmp_path: Path) -> Path:
+    """A temporary copy of `openapi.json` and `src/schema.ts` that a test may damage."""
     copy = tmp_path / "package"
     for name in ("openapi.json", "src/schema.ts"):
         target = copy / name
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes((PACKAGE_DIR / name).read_bytes())
+        target.write_bytes((baseline / name).read_bytes())
     return copy

@@ -78,13 +78,6 @@ def test_p2_generate_embeds_no_output_path_or_time(
         assert str(tmp_path).encode() not in content
 
 
-def test_generated_files_match_the_committed_ones(
-    contracts: ModuleType, tmp_path: Path, committed_copy: Path
-) -> None:
-    contracts.generate(tmp_path / "fresh")
-    assert bytes_of(tmp_path / "fresh") == bytes_of(committed_copy)
-
-
 def test_p3_export_ignores_env_file_and_environment(
     contracts: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
