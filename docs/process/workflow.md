@@ -117,6 +117,16 @@ so tests must create their own tenants and never assume an empty database.
 - **One stack for all worktrees.** Every worktree has the same `project_id`, so `make up` in any of
   them reaches the same containers. A per-user lock (`~/.cache/aibos/`) makes concurrent `make up`
   and `make down` wait for each other. Never run `make down` while another builder may be testing.
+- **An unmerged migration never stays on the shared database** (T019, 2026-11-28). Roles and
+  schemas are cluster-wide, so one branch's applied migration breaks every other branch's tests,
+  for example the exact-membership test of ADR-017. Build and test with throwaway, uniquely named
+  objects that the tests drop again, and never grant anything to `aibos_api`. The real `migration
+  up` runs only in a window the orchestrator opens right before the merge, with nobody else on
+  the stack, and the branch merges straight after.
+- **A stack restart happens only in an orchestrator window.** Every other session pauses its stack
+  use first. A checkout without the stack change must not run `make up`, `make down` or `make
+  verify` afterwards until `main` is brought in, because an old `make up` can put the old config
+  back.
 - **Each worktree has its own `.env`.** `.env` is git-ignored, so a new worktree has none; its first
   `make up` creates one from `.env.example` with the four local Supabase values. It does not copy
   secrets such as `ANTHROPIC_API_KEY`; a task that needs one gets it from the owner, never from
@@ -164,6 +174,12 @@ stays with the owner and:
 - **Escalates only what is the owner's.** Scope changes, anything paid, secrets or new accounts,
   a disputed blocker or major, Hebrew wording, and anything a permission check blocks. Everything
   else the orchestrator settles against the brief, the invariants and this file.
+  - **An owner approval counts in the session where the owner typed it.** A task session's
+    permission check does not accept an approval relayed by the orchestrator for a guarded
+    change, such as an edit to a security-guard test. When the owner cannot reach that session,
+    the orchestrator may make that one change itself on the owner's typed word in its own
+    session, and records it in the commit and the task file (T019). Never work around a refusal
+    any other way.
 - **Checks the evidence itself.** A task session stops at an open pull request and does not merge.
   The orchestrator reads the diff summary and the evidence, and runs `make verify` itself on the
   pull request head, in that task's worktree.
