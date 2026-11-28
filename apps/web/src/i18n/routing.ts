@@ -7,4 +7,6 @@ export const routing = defineRouting({
   defaultLocale: "he",
   localePrefix: "as-needed",
   localeDetection: false,
+  // Nothing reads NEXT_LOCALE while detection is off, so do not set it.
+  localeCookie: false,
 });

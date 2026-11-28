@@ -1,12 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import { useLocale, useTranslations } from "next-intl";
 import { buttonVariants, cn } from "@aibos/ui";
-import { Link, usePathname } from "../i18n/navigation";
+import { getPathname, usePathname } from "../i18n/navigation";
 import { routing } from "../i18n/routing";
 
 // A link to the same page in the other locale. It names the target language in that language
-// (`lang`), so a screen reader pronounces it correctly.
+// (`lang`), so a screen reader pronounces it correctly. The href is built with getPathname, so
+// the link to Hebrew is `/`, not `/he`.
 export function LocaleSwitch() {
   const locale = useLocale();
   const pathname = usePathname();
@@ -15,8 +17,7 @@ export function LocaleSwitch() {
 
   return (
     <Link
-      href={pathname}
-      locale={target}
+      href={getPathname({ href: pathname, locale: target })}
       hrefLang={target}
       lang={target}
       className={cn(buttonVariants({ variant: "outline" }))}

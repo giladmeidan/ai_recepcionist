@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { hasLocale, NextIntlClientProvider } from "next-intl";
 import { getTranslations } from "next-intl/server";
+import { AppShell } from "../../components/app-shell";
 import { LocaleSwitch } from "../../components/locale-switch";
 import { getDirection } from "../../i18n/direction";
 import { routing } from "../../i18n/routing";
@@ -32,11 +33,9 @@ export default async function LocaleLayout({ children, params }: Props) {
     <html lang={locale} dir={getDirection(locale)}>
       <body className="flex min-h-dvh flex-col">
         <NextIntlClientProvider>
-          <header className="flex items-center justify-between gap-4 border-b px-4 py-3 sm:px-6">
-            <span className="text-base font-semibold">{t("productName")}</span>
-            <LocaleSwitch />
-          </header>
-          {children}
+          <AppShell productName={t("productName")} headerEnd={<LocaleSwitch />}>
+            {children}
+          </AppShell>
         </NextIntlClientProvider>
       </body>
     </html>

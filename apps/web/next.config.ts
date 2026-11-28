@@ -17,7 +17,11 @@ const nextConfig: NextConfig = {
   // `next dev` would otherwise write an AGENTS.md into apps/web. Agent instructions live in the
   // repo's own CLAUDE.md and .claude/ rules.
   agentRules: false,
+  // With `-H 127.0.0.1` Next otherwise sees next-intl's rewrite of `/` to `/he` as a request to
+  // another host (it rewrites loopback hosts to `localhost`) and redirects `/` to itself.
   skipProxyUrlNormalize: true,
+  // Lets src/app/global-not-found.tsx render the 404 for URLs no route matches, on the server.
+  experimental: { globalNotFound: true },
 };
 
 export default createNextIntlPlugin()(nextConfig);

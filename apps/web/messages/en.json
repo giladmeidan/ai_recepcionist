@@ -16,6 +16,7 @@
     "description": "The system is under construction. Soon you will set up your business's digital receptionist here."
   },
   "NotFound": {
+    "pageTitle": "Page not found – AI Business OS",
     "title": "Page not found",
     "description": "The address you asked for does not exist or has moved.",
     "home": "Back to home"
@@ -23,7 +24,8 @@
   "Error": {
     "title": "Something went wrong",
     "description": "An error occurred. You can try again.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "home": "Back to home"
   },
   "Loading": {
     "label": "Loading…"
