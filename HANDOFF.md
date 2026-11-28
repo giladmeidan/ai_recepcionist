@@ -22,10 +22,10 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
-Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T021.
+Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T021, T022.
 
-In flight (task sessions, each in its own worktree): T028 (identity web, brief with the owner), T019
-and T020 (briefs, owner approves), T022 and T030 (building). T021 merged as pull request #25.
+In flight (task sessions, each in its own worktree): T019, T020, T028 and T030, all building, with
+the owner-approved briefs. T020 restarts the shared stack before it merges (orchestrator schedules). T021 merged as pull request #25, T022 as #26.
 
 Last updated: 2026-11-28.
 
@@ -107,6 +107,10 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   shallow clone (fix: `git fetch --unshallow`, or keep `fetch-depth: 0` in CI). It also fails when
   it cannot confirm a full history (not a repository, git failed, or git older than 2.15), so the
   gitleaks scan can no longer pass on one commit. A scripted check of the guard is T032.
+- [x] T022 flaky correlation-ID test, pull request #26. The hostile-header test no longer searches
+  for a needle that a random 32-hex ID could contain. Hex-only pieces must not equal a whole log
+  string. A forced-`abc` test guards the old flake. Pattern for log-leak tests: assert up front that
+  every substring needle has a non-hex character.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
