@@ -53,6 +53,9 @@
   each blocker and major instead of re-running reviewers. That round is now a
   review panel sized to the task (code, security, QA, UI/UX, evals, other specialists): see
   workflow.md "The review panel"; new agents `qa-reviewer` and `ux-reviewer`.
+- Git process (owner rule): every task is built on its own `task/T###-slug` branch in its own
+  worktree, never in the main checkout. A pushed branch is never rebased or force-pushed; bring
+  in `main` with `git merge origin/main`. See workflow.md "One task, one branch, one worktree".
 
 ## Next
 
@@ -60,7 +63,7 @@
    (contract pipeline)** can run in parallel, each in its own worktree on `task/T0xx-…`.
    - Files: T014 owns `apps/api` and the `integration` line of `scripts/verify.sh`; T012 owns
      `packages/api-contracts`, its Makefile target and the `contract check` line of
-     `scripts/verify.sh`. Whoever merges second rebases `tasks/BOARD.md` and `HANDOFF.md`.
+     `scripts/verify.sh`. Whoever merges second brings `main` in with `git merge origin/main` (never rebase or force-push) and keeps both sides of `tasks/BOARD.md` and `HANDOFF.md`.
    - T014 starts from the "Split to T014" section of `tasks/T003-api-skeleton.md`, which also
      carries T003's review items for it (S6, S1 follow-through, QA 10).
    - From T014, `make verify` needs `make up` first (the integration stage uses the local stack).
