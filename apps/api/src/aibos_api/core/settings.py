@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 from types import EllipsisType
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -30,6 +31,16 @@ _WRONG_SCHEME = (
     "DATABASE_URL must be a postgresql:// URL; only postgresql:// and "
     "postgresql+psycopg:// are accepted."
 )
+_SUPABASE_MISSING = (
+    "SUPABASE_URL is required. Run make up to write the local stack's URL to .env."
+)
+_SUPABASE_INVALID = (
+    "SUPABASE_URL must be a bare http:// or https:// address such as "
+    "http://127.0.0.1:54321: no user name, path, query or fragment."
+)
+# Where Supabase Auth serves tokens and keys, under the stack's address.
+_AUTH_PATH = "/auth/v1"
+_JWKS_PATH = f"{_AUTH_PATH}/.well-known/jwks.json"
 
 
 class Settings(BaseSettings):
@@ -44,6 +55,9 @@ class Settings(BaseSettings):
     # Required. The empty default exists only so a missing value reaches the validator
     # below and gets our message ("run make up") instead of "Field required".
     database_url: SecretStr = Field(default=SecretStr(""), validate_default=True)
+    # Required, for the same reason. The address of Supabase Auth, which the API uses to
+    # check access tokens. It is not a secret and holds no key (invariant 3).
+    supabase_url: str = Field(default="", validate_default=True)
 
     @field_validator("database_url")
     @classmethod
@@ -62,6 +76,39 @@ class Settings(BaseSettings):
             raise ValueError(_MALFORMED)
         normalised = url.set(drivername=ENGINE_DRIVER)
         return SecretStr(normalised.render_as_string(hide_password=False))
+
+    @field_validator("supabase_url")
+    @classmethod
+    def _check_supabase_url(cls, value: str) -> str:
+        raw = value.strip()
+        if not raw:
+            raise ValueError(_SUPABASE_MISSING)
+        # `urlsplit` drops an empty "?" or "#", so those are looked for in the text.
+        if "?" in raw or "#" in raw:
+            raise ValueError(_SUPABASE_INVALID)
+        try:
+            parts = urlsplit(raw)
+            parts.port  # noqa: B018 - raises ValueError for a port that is not a number
+        except ValueError:
+            raise ValueError(_SUPABASE_INVALID) from None
+        if (
+            parts.scheme not in ("http", "https")
+            or not parts.hostname
+            or "@" in parts.netloc
+            or parts.path not in ("", "/")
+        ):
+            raise ValueError(_SUPABASE_INVALID)
+        return f"{parts.scheme}://{parts.netloc}"
+
+    @property
+    def supabase_issuer(self) -> str:
+        """The `iss` of every access token Supabase Auth issues."""
+        return f"{self.supabase_url}{_AUTH_PATH}"
+
+    @property
+    def supabase_jwks_url(self) -> str:
+        """Where the public keys that sign those tokens are published."""
+        return f"{self.supabase_url}{_JWKS_PATH}"
 
     @property
     def engine_url(self) -> URL:

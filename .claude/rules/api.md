@@ -11,6 +11,7 @@ paths:
   tables or internals.
 - Every request runs with the caller's auth context set on the database transaction so RLS
   applies (ADR-003). No user request uses the service-role key or a superuser connection.
+- A route that serves a signed-in user takes `UserSessionDep` (identity) and declares `responses=AUTH_RESPONSES`. It never takes `SessionDep`, and `UserContext` is built only from a verified token. `apps/api/tests/test_user_routes.py` fails a route that breaks this.
 - `business_id` comes from verified membership on the server, never from the request body alone.
 - Validate input with Pydantic at the edge. Return the standard error envelope with a stable code; do not override the `default` error response, and give an explicit error status `ErrorEnvelope`. Operation IDs are handler names and must be unique. Non-JSON routes (SSE) are not covered yet: the first streaming task decides their error declaration.
 - Mutations that can be retried take an idempotency key. Mutations write an audit event.

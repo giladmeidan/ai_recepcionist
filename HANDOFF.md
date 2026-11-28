@@ -22,9 +22,9 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
-Done: T001, T002, T003, T004, T005, T006, T011, T012, T014, T015, T016, T017, T018.
+Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018.
 
-In flight: nothing. Every task the owner started on 2026-11-28 is merged.
+In flight: nothing. T007 (identity API) merged on 2026-11-28 as pull request #23.
 
 Last updated: 2026-11-28.
 
@@ -106,27 +106,29 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
 
 ## Next Steps
 
-1. Start nothing until the owner says so. Every Phase 0 row left is unblocked except T008 to
-   T010 and T013, which wait for T007, and T027, which waits for Phase 1.
-2. The proposed next batch, each task in its own linked session and worktree:
+1. Start nothing until the owner says so. T007 was split: the API half is merged; the web half is
+   T028 and password recovery is T029. T008 to T010 and T013 now wait for T028 (T008 needs
+   sign-in), and T027 waits for Phase 1.
+2. The proposed next batch, each task in its own worktree:
    - **Owner-gated briefs.** These plan first, then bring the brief to the owner:
-     - T007 identity (`security` `ui`; `apps/api/identity`, `apps/web`; Hebrew wording);
-     - T019 queue migration and worker (`schema` `security`);
+     - T028 identity web (`security` `ui`; `apps/web`; Hebrew wording). Its draft criteria
+       W1–W12 are in `tasks/T007-identity.md` "Proposed split". It calls `GET /v1/me`.
+     - T019 queue migration and worker (`schema` `security`), now also the worker pool's
+       bypass-role check (T007 S3).
      - T020 stack access surface (`security`).
-   - **Small, building straight away:**
-     - T021, the shallow-clone secret-scan guard (the Makefile `secrets` line);
-     - T022, the flaky correlation-ID test (`apps/api/tests`).
+   - **Small, building straight away:** T021 (shallow-clone secret-scan guard), T022 (flaky
+     correlation-ID test), T030 (identity API resilience).
 3. File split for that batch:
-   - Only one of T007 and T019 writes a migration at a time; settle the order when their briefs
-     arrive. T020 changes no migrations.
-   - T020 owns `supabase/config.jsonc` and `scripts/stack.sh`. T019 and T007 touch neither.
-   - Its restart is scheduled by the orchestrator, when no other session is running
-     `make verify`.
+   - T020 owns `supabase/config.jsonc` and `scripts/stack.sh`; its restart is scheduled by the
+     orchestrator when no other session is running `make verify`. T029 also edits
+     `supabase/config.jsonc`, so it goes after T020.
    - T019 owns `apps/workers`, `core/jobs` and the Makefile `worker` target. T021 owns only the
-     Makefile `secrets` line. T007 owns `apps/web` and `modules/identity`.
+     Makefile `secrets` line. T028 owns `apps/web`. T030 owns `modules/identity` and
+     `core/health.py`.
 4. Hold these until their file overlap clears:
-   - T024 (`apps/web`) until after T007;
-   - T025 (`core/jobs`, `core/db.py`) until after T019;
+   - T024 (`apps/web`) until after T028;
+   - T025 (`core/jobs`, `core/db.py`) until after T019; T030 also touches `core/db.py`, so
+     one after the other;
    - T023 and T026, which both edit the root `pyproject.toml`, one after the other.
 
 ## Architecture
@@ -219,6 +221,10 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
 
 ## Known Issues
 
+- `supabase status` fails inside a `.claude/worktrees/` checkout: the CLI derives the project id
+  from the folder name. Use `make status`, or run it from the main checkout.
+- The API reads `SUPABASE_URL` and matches the token issuer exactly, so it must be the value
+  `make up` writes (`http://127.0.0.1:54321`), not `localhost`.
 - **GitGuardian** (a third-party check, not required by branch protection) fails on every pull
   request whose diff carries T006's two local test values: `scripts/stack.sh`'s fixed
   `aibos_api` password, and the `postgres:postgres` URL in `test_auth_context.py`. The owner

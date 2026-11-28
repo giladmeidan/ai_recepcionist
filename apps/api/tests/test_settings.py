@@ -12,7 +12,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
 
-DB_LINE = "DATABASE_URL=postgresql://u:pw-sentinel@127.0.0.1:1/db\n"
+SUPABASE = "http://127.0.0.1:54321"
+DB_LINE = (
+    "DATABASE_URL=postgresql://u:pw-sentinel@127.0.0.1:1/db\n"
+    "SUPABASE_URL=http://127.0.0.1:54321\n"
+)
 
 
 async def _database_is_fine() -> None:
@@ -29,6 +33,7 @@ def test_settings_defaults_without_any_file(
     monkeypatch: pytest.MonkeyPatch, database_url: str
 ) -> None:
     monkeypatch.setenv("DATABASE_URL", database_url)
+    monkeypatch.setenv("SUPABASE_URL", "http://127.0.0.1:54321")
     settings = load_settings(env_file=None)
     assert settings.app_env == "local"
     assert settings.log_level == "INFO"
@@ -61,7 +66,12 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
     )
     settings = load_settings(env_file=env_file)
     assert settings.log_level == "WARNING"
-    assert set(settings.model_dump()) == {"app_env", "log_level", "database_url"}
+    assert set(settings.model_dump()) == {
+        "app_env",
+        "log_level",
+        "database_url",
+        "supabase_url",
+    }
     assert "sentinel" not in repr(settings)
 
 
@@ -115,6 +125,7 @@ def test_settings_log_level_env_var_reaches_the_access_log_filter(
 ) -> None:
     monkeypatch.setattr(settings_module, "ENV_FILE", tmp_path / "missing.env")
     monkeypatch.setenv("DATABASE_URL", database_url)
+    monkeypatch.setenv("SUPABASE_URL", "http://127.0.0.1:54321")
     monkeypatch.setenv("LOG_LEVEL", "WARNING")
     quiet = create_app()
     quiet.dependency_overrides[check_database] = _database_is_fine
@@ -223,7 +234,10 @@ def test_settings_database_url_malformed_does_not_print_the_value(
 def test_settings_database_url_both_schemes_use_the_psycopg_driver(
     scheme: str,
 ) -> None:
-    settings = Settings(database_url=SecretStr(f"{scheme}u:pw%40x@db.local:5432/app"))
+    settings = Settings(
+        database_url=SecretStr(f"{scheme}u:pw%40x@db.local:5432/app"),
+        supabase_url=SUPABASE,
+    )
     url = settings.engine_url
     assert url.drivername == "postgresql+psycopg"
     assert (url.username, url.password) == ("u", "pw@x")
@@ -231,7 +245,10 @@ def test_settings_database_url_both_schemes_use_the_psycopg_driver(
 
 
 def test_settings_database_url_password_is_absent_from_every_text_form() -> None:
-    settings = Settings(database_url=SecretStr("postgresql://u:pw-sentinel@h:5/db"))
+    settings = Settings(
+        database_url=SecretStr("postgresql://u:pw-sentinel@h:5/db"),
+        supabase_url=SUPABASE,
+    )
     forms = [
         repr(settings),
         str(settings),
@@ -249,6 +266,7 @@ def test_settings_database_url_is_read_from_the_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("DATABASE_URL", "postgresql://u:pw-sentinel@h:5/db")
+    monkeypatch.setenv("SUPABASE_URL", SUPABASE)
     settings = load_settings(env_file=None)
     assert settings.engine_url.host == "h"
 
@@ -285,5 +303,85 @@ def test_settings_database_url_a_password_tail_in_the_host_is_refused_unprinted(
     "host", ["127.0.0.1", "[::1]", "localhost", "db", "my_db-1", "host.docker.internal"]
 )
 def test_settings_database_url_ordinary_hosts_are_accepted(host: str) -> None:
-    settings = Settings(database_url=SecretStr(f"postgresql://u:pw@{host}:5432/db"))
+    settings = Settings(
+        database_url=SecretStr(f"postgresql://u:pw@{host}:5432/db"),
+        supabase_url=SUPABASE,
+    )
     assert settings.engine_url.host == host.strip("[]")
+
+
+# --- SUPABASE_URL: required, a bare http(s) origin, the issuer and JWKS URL derive --
+
+
+def _load_with_supabase_url(monkeypatch: pytest.MonkeyPatch, value: str) -> Settings:
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:pw-sentinel@h:5/db")
+    monkeypatch.setenv("SUPABASE_URL", value)
+    return load_settings(env_file=None)
+
+
+def test_settings_supabase_url_missing_names_the_variable_and_make_up(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:pw-sentinel@h:5/db")
+    with pytest.raises(ValidationError) as excinfo:
+        load_settings(env_file=None)
+    text = str(excinfo.value)
+    assert "SUPABASE_URL" in text
+    assert "make up" in text
+
+
+@pytest.mark.parametrize("value", ["", "   "])
+def test_settings_supabase_url_empty_names_the_variable_and_make_up(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    with pytest.raises(ValidationError) as excinfo:
+        _load_with_supabase_url(monkeypatch, value)
+    text = str(excinfo.value)
+    assert "SUPABASE_URL" in text
+    assert "make up" in text
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "ftp://host-sentinel:21",  # a scheme that is not http or https
+        "file:///host-sentinel/etc",
+        "host-sentinel:54321",  # no scheme
+        "http://user-sentinel:pw-sentinel@host-sentinel:54321",  # userinfo
+        "http://user-sentinel@host-sentinel:54321",
+        "http://host-sentinel:54321?k=q-sentinel",  # a query
+        "http://host-sentinel:54321/?k=q-sentinel",
+        "http://host-sentinel:54321?",
+        "http://host-sentinel:54321#f-sentinel",  # a fragment
+        "http://host-sentinel:54321/#",
+        "http://host-sentinel:54321/auth/v1",  # a path
+        "http://host-sentinel:54321//",
+        "http://host-sentinel:notaport",
+        "http:///path-sentinel",  # no host
+    ],
+)
+def test_settings_supabase_url_bad_values_are_refused_and_never_printed(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    with pytest.raises(ValidationError) as excinfo:
+        _load_with_supabase_url(monkeypatch, value)
+    for text in (str(excinfo.value), repr(excinfo.value)):
+        assert "SUPABASE_URL" in text
+        assert "sentinel" not in text
+
+
+@pytest.mark.parametrize(
+    ("value", "origin"),
+    [
+        ("http://127.0.0.1:54321", "http://127.0.0.1:54321"),
+        ("http://127.0.0.1:54321/", "http://127.0.0.1:54321"),
+        ("https://abc.supabase.co", "https://abc.supabase.co"),
+        ("  http://localhost:54321/  ", "http://localhost:54321"),
+    ],
+)
+def test_settings_supabase_url_derives_the_issuer_and_jwks_url_without_a_doubled_slash(
+    monkeypatch: pytest.MonkeyPatch, value: str, origin: str
+) -> None:
+    settings = _load_with_supabase_url(monkeypatch, value)
+    assert settings.supabase_issuer == f"{origin}/auth/v1"
+    assert settings.supabase_jwks_url == f"{origin}/auth/v1/.well-known/jwks.json"

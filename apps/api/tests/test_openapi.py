@@ -324,3 +324,18 @@ def test_runtime_error_bodies_match_the_declared_schema(
     if status == 500:
         assert "boom-sentinel" not in response.text
     assert declared(probe_app.openapi(), path, method, status) == ENVELOPE_REF
+
+
+def test_the_identity_route_declares_its_errors_and_a_bearer_scheme(
+    app: FastAPI,
+) -> None:
+    spec = app.openapi()
+    me = operation(spec, "/v1/me", "get")
+    assert me["operationId"] == "get_me"
+    for status in ("401", "503", "default"):
+        assert _ref_of(me["responses"][status]) == ENVELOPE_REF
+    schemes = spec["components"]["securitySchemes"]
+    assert any(
+        s["type"] == "http" and s["scheme"] == "bearer" for s in schemes.values()
+    )
+    assert me["security"]  # the route says it needs the scheme

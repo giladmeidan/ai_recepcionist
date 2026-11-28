@@ -11,6 +11,7 @@ from aibos_api.core.db import SessionDep, get_session
 from aibos_api.core.settings import Settings
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -177,3 +178,131 @@ def test_db_a_plain_get_session_dependency_commits_after_the_response_is_sent() 
         _app_with_fake_session(log, True), raise_server_exceptions=False
     )
     assert client.get("/via-plain-depends").status_code == 200
+
+
+# --- T007: the role guard (criteria 19 to 21), the decision and its wiring ----------
+
+
+def facts(**changes: Any) -> db.RoleFacts:
+    base: dict[str, Any] = {
+        "name": "aibos_api",
+        "is_superuser": False,
+        "bypasses_rls": False,
+        "can_set_bypass_role": False,
+    }
+    return db.RoleFacts(**{**base, **changes})
+
+
+def test_role_guard_a_plain_login_is_accepted() -> None:
+    assert db.bypass_refusal(facts()) is None
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"is_superuser": True},
+        {"bypasses_rls": True},
+        {"can_set_bypass_role": True},  # e.g. `authenticator`, which can switch role
+        {"is_superuser": True, "bypasses_rls": True, "can_set_bypass_role": True},
+    ],
+)
+def test_role_guard_each_way_to_bypass_rls_is_refused(changes: dict[str, bool]) -> None:
+    message = db.bypass_refusal(facts(name="some_login", **changes))
+    assert message is not None
+    assert "Row-Level Security" in message
+    assert "make up" in message
+    assert "some_login" in message  # the role may be named
+
+
+class _FakeCursor:
+    def __init__(self, row: tuple[Any, ...] | None, log: list[str]) -> None:
+        self.row, self.log = row, log
+
+    def execute(self, sql: str) -> None:
+        self.log.append("execute")
+
+    def fetchone(self) -> tuple[Any, ...] | None:
+        return self.row
+
+    def close(self) -> None:
+        self.log.append("cursor-close")
+
+
+class _FakeDbapiConnection:
+    def __init__(self, row: tuple[Any, ...] | None) -> None:
+        self.row = row
+        self.log: list[str] = []
+
+    def cursor(self) -> _FakeCursor:
+        return _FakeCursor(self.row, self.log)
+
+    def rollback(self) -> None:
+        self.log.append("rollback")
+
+    def close(self) -> None:
+        self.log.append("close")
+
+
+def test_role_guard_the_connect_check_leaves_no_transaction_open() -> None:
+    connection = _FakeDbapiConnection(("aibos_api", False, False, False))
+    db.refuse_bypass_role(connection, None)
+    assert connection.log == ["execute", "cursor-close", "rollback"]
+
+
+def test_role_guard_the_connect_check_raises_and_closes_a_bypass_connection() -> None:
+    connection = _FakeDbapiConnection(("postgres", True, False, False))
+    with pytest.raises(db.UnsafeDatabaseRole, match="postgres") as excinfo:
+        db.refuse_bypass_role(connection, None)
+    assert "close" in connection.log
+    assert "make up" in str(excinfo.value)
+
+
+def test_role_guard_a_missing_role_row_is_refused() -> None:
+    # No row for `current_user` means the check cannot tell: do not guess "fine".
+    with pytest.raises(db.UnsafeDatabaseRole):
+        db.refuse_bypass_role(_FakeDbapiConnection(None), None)
+
+
+def test_role_guard_every_engine_the_app_creates_has_the_connect_check(
+    make_settings: Callable[..., Settings],
+) -> None:
+    engine = db.create_engine(make_settings())
+    assert event.contains(engine.sync_engine, "connect", db.refuse_bypass_role)
+
+
+def test_role_guard_the_app_refuses_to_start_when_the_check_refuses(
+    make_settings: Callable[..., Settings], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def refuse(engine: AsyncEngine) -> None:
+        raise db.UnsafeDatabaseRole("the role can bypass Row-Level Security")
+
+    monkeypatch.setattr("aibos_api.app.check_role_at_startup", refuse)
+    app = create_app(make_settings())
+    with pytest.raises(db.UnsafeDatabaseRole), TestClient(app):
+        pass
+
+
+def test_role_guard_the_app_starts_when_the_database_is_unreachable(
+    make_settings: Callable[..., Settings],
+) -> None:
+    # T014's promise: `/health` reports a down database, so the app must start.
+    app = create_app(make_settings())
+    with TestClient(app) as client:
+        response = client.get("/health")
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "database_unavailable"
+
+
+def test_role_guard_health_reports_a_refused_connection_as_503(
+    make_settings: Callable[..., Settings], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from aibos_api.core import health
+
+    async def refuse(factory: Any) -> None:
+        raise db.UnsafeDatabaseRole("the role can bypass Row-Level Security")
+
+    monkeypatch.setattr(health, "_select_one", refuse)
+    with TestClient(create_app(make_settings())) as client:
+        response = client.get("/health")
+    assert response.status_code == 503
+    assert response.json()["error"]["code"] == "database_unavailable"

@@ -7,11 +7,17 @@ from fastapi import FastAPI
 
 from aibos_api.core import health
 from aibos_api.core.correlation import RequestContextMiddleware
-from aibos_api.core.db import create_engine, create_session_factory
+from aibos_api.core.db import (
+    check_role_at_startup,
+    create_engine,
+    create_session_factory,
+)
 from aibos_api.core.errors import install_error_handlers
 from aibos_api.core.logs import configure_logging
 from aibos_api.core.openapi import ERROR_RESPONSES, operation_id
 from aibos_api.core.settings import Settings, load_settings
+from aibos_api.modules.identity.router import router as identity_router
+from aibos_api.modules.identity.service import create_token_verifier
 
 
 @asynccontextmanager
@@ -22,6 +28,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.engine = engine
     app.state.session_factory = create_session_factory(engine)
     try:
+        # A reachable database whose login can bypass RLS stops the app here. An
+        # unreachable one does not: every later connection is checked as it is made.
+        await check_role_at_startup(engine)
         yield
     finally:
         await engine.dispose()
@@ -42,7 +51,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         generate_unique_id_function=operation_id,
     )
     app.state.settings = settings
+    # Fetches nothing until the first token, so the app starts while Auth is down.
+    app.state.token_verifier = create_token_verifier(settings)
     app.add_middleware(RequestContextMiddleware)
     install_error_handlers(app)
     app.include_router(health.router)
+    app.include_router(identity_router)
     return app

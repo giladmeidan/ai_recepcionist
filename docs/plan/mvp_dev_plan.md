@@ -43,7 +43,7 @@ a summarising tool, so the task that depends on one confirms it first.
 
 | Finding | Affects | What we do |
 |---|---|---|
-| Supabase is moving to asymmetric JWT signing keys; local behaviour is unconfirmed | T006, T007 | Verify tokens via JWKS with an HS256 fallback behind a setting; test against a real `supabase start` |
+| Supabase is moving to asymmetric JWT signing keys; local behaviour is unconfirmed | T006, T007 | Verify tokens via the JWKS with ES256 only: no HS256 path and no setting (T007); tested against a real `supabase start` |
 | With a direct Postgres connection, a forgotten `SET LOCAL ROLE` means RLS silently does not apply | T006, T009 | Connect as a dedicated role without `BYPASSRLS`; the isolation suite connects exactly as the API does |
 | Procrastinate is the recommended queue but is seeking maintainers; workers need a direct or session-mode connection | T011 | Keep it behind `JobQueuePort`; record the risk in ADR-006 |
 | The Anthropic Python SDK changed its HTTP layer, so some HTTP-mocking libraries no longer intercept it | T104 | Choose the record/replay tool by trying it against the installed SDK, including streaming |
@@ -70,7 +70,9 @@ Task tags used below: `schema` (database change), `security`, `ai` (prompt or mo
 | T004 | Web skeleton: Next.js App Router, Tailwind, shadcn/ui, next-intl with Hebrew (RTL) default and English, app shell | `ui` | T001 |
 | T005 | CI: GitHub Actions runs `make verify` against Supabase local on every pull request | `owner` | T002, T003, T004 |
 | T006 | Spike: RLS from FastAPI. Prove the per-transaction auth-context pattern, pick the database role and pooling mode, update ADR-003 | `spike` `security` `schema` | T003 |
-| T007 | Identity: sign-up and login in web with Supabase Auth; API verifies the JWT; user profile | `security` `ui` | T004, T006 |
+| T007 | Identity API: the API verifies the Supabase JWT (ES256, JWKS), `UserContext`, user routes only through the user session, `GET /v1/me`, startup refusal of a bypass-RLS database login (the web half is T028, password recovery T029) | `security` | T006 |
+| T028 | Identity web: sign-up, sign-in and sign-out with Supabase Auth, session refresh, account page from `GET /v1/me` | `security` `ui` | T007, T004 |
+| T029 | Password recovery (product plan WS-1) | `security` `ui` | T028 |
 | T008 | Business workspace: `businesses`, `business_members` with roles, create-business flow with an explicit time zone, RLS policies | `schema` `security` | T007 |
 | T009 | Tenant-isolation harness: two-tenant fixture; a test that fails if any table with `business_id` lacks RLS or lacks an isolation test | `security` | T008 |
 | T010 | Audit module: append-only `audit_events` and a helper every mutating service calls | `schema` | T008 |
