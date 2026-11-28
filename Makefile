@@ -42,9 +42,10 @@ typecheck: ## mypy (strict) and tsc --noEmit
 
 # T016: the import-boundary check of ADR-001. The contracts in pyproject.toml mirror the
 # may-import table of docs/architecture/overview.md section 3. No stack or .env needed;
-# --no-cache keeps .import_linter_cache out of the tree.
+# --no-cache keeps .import_linter_cache out of the tree; COLUMNS stops rich wrapping the
+# contract names at 80 columns when the output is not a terminal.
 imports: ## Import-boundary contracts (import-linter, overview section 3); a stage of make verify
-	$(UV_RUN) lint-imports --no-cache --no-logo
+	COLUMNS=120 $(UV_RUN) lint-imports --no-cache --no-logo
 
 test: ## pytest and vitest (unit tests)
 	@node scripts/check-workspace-scripts.mjs
