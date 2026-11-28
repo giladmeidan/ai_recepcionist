@@ -703,8 +703,12 @@ grant execute on all functions in schema procrastinate to aibos_queue;
 
 -- 3. The API login's one way in. SECURITY DEFINER (it runs as its owner, postgres, which
 --    can write the queue table), so it is deliberately small:
---    - search_path is empty and every relation, type and function below is schema-qualified
---      (pg_catalog is always searched, so built-ins need no prefix);
+--    - search_path is empty and every relation, type, cast target and function below is
+--      schema-qualified, built-in TYPES included (pg_catalog.uuid, pg_catalog.text, ...):
+--      with an empty path Postgres searches the session's temporary schema first for type
+--      names, so an unqualified `uuid` or `text` could be a type a caller planted in
+--      pg_temp, with a cast that would then run here as the owner. (Functions and operators
+--      are never looked up in pg_temp, but are qualified too where they are called by name.);
 --    - no dynamic SQL;
 --    - the business comes from the transaction's own setting `aibos.job_business_id`, which
 --      server code sets with aibos_api.core.jobs.business.apply_job_business, never from an
@@ -723,23 +727,24 @@ create function procrastinate.aibos_enqueue_v1(task_name text, payload jsonb)
   set search_path = ''
 as $$
 declare
-  business uuid;
+  business pg_catalog.uuid;
 begin
   begin
-    if current_setting('aibos.job_xact', true) is not distinct from
-       pg_current_xact_id()::text then
-      business := current_setting('aibos.job_business_id', true)::uuid;
+    if pg_catalog.current_setting('aibos.job_xact', true) is not distinct from
+       pg_catalog.pg_current_xact_id()::pg_catalog.text then
+      business := pg_catalog.current_setting('aibos.job_business_id', true)
+        ::pg_catalog.uuid;
     end if;
   exception when others then
     business := null;
   end;
   if business is null
      or task_name is null
-     or length(task_name) > 128
+     or pg_catalog.length(task_name) > 128
      or task_name !~ '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$'
      or payload is null
-     or jsonb_typeof(payload) <> 'object'
-     or octet_length(payload::text) > 8192
+     or pg_catalog.jsonb_typeof(payload) <> 'object'
+     or pg_catalog.octet_length(payload::pg_catalog.text) > 8192
   then
     raise exception 'job rejected' using errcode = '22023';
   end if;
@@ -748,7 +753,9 @@ begin
       array[
         row(
           'default', task_name, 0, null, null,
-          jsonb_build_object('business_id', business::text, 'payload', payload),
+          pg_catalog.jsonb_build_object(
+            'business_id', business::pg_catalog.text, 'payload', payload
+          ),
           null, 'ordered'
         )::procrastinate.procrastinate_job_to_defer_v2
       ]

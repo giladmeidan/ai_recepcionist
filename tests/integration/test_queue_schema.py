@@ -22,6 +22,7 @@ They are protected by having no grants: `test_the_acl_allowlist` is the isolatio
 import ast
 import importlib.metadata
 import json
+import re
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
@@ -549,6 +550,11 @@ async def test_the_enqueue_function_has_the_shape_the_design_says(
     assert returns == "bigint"
     body = source.lower()
     assert "execute" not in body and "format(" not in body  # no dynamic SQL
+    # Every cast and declared type in the body is schema-qualified (C1): the temporary
+    # schema is searched first for type names under `search_path = ''`.
+    assert re.findall(r"::(?!pg_catalog\.|[a-z0-9_]+\.)\w+", body) == []
+    declared = r"^\s*\w+ (?!pg_catalog\.)(uuid|text|jsonb|bigint)\s*;"
+    assert re.search(declared, body, re.MULTILINE) is None
     # The job's own settings, not a request.jwt one (owner decision 2026-11-28).
     assert "aibos.job_business_id" in body and "aibos.job_xact" in body
     assert "pg_current_xact_id()" in body
@@ -565,6 +571,69 @@ async def business_scope(
         try:
             await apply_job_business(session, business_id)
             yield session
+        finally:
+            await session.rollback()
+
+
+# C1 (review): under `search_path = ''` Postgres searches the session's temporary schema
+# FIRST for type names. A caller with EXECUTE and TEMP could plant `pg_temp.uuid` and a
+# cast whose function then runs inside the definer function, as its owner. Every type in
+# the body is qualified (`pg_catalog.uuid`, `::pg_catalog.text`); this plants the types
+# and the casts the body could name, and expects none of them to run.
+PLANTED = "t019.planted"
+PLANT_SQL = [
+    "create type pg_temp.uuid as enum ('x')",
+    "create type pg_temp.text as enum ('x')",
+    *[
+        f"create function pg_temp.t019_{name}({source}) returns pg_temp.{target}"
+        " language plpgsql as $$ begin"
+        f" perform pg_catalog.set_config('{PLANTED}',"
+        " current_user::pg_catalog.text, true);"
+        f" return 'x'::pg_temp.{target}; end $$"
+        for name, source, target in [
+            ("a", "pg_catalog.text", "uuid"),
+            ("b", "pg_catalog.jsonb", "text"),
+            ("c", "pg_catalog.uuid", "text"),
+            ("d", "pg_catalog.xid8", "text"),
+        ]
+    ],
+    *[
+        f"create cast ({source} as pg_temp.{target}) with function pg_temp.t019_{name}"
+        f"({source})"
+        for name, source, target in [
+            ("a", "pg_catalog.text", "uuid"),
+            ("b", "pg_catalog.jsonb", "text"),
+            ("c", "pg_catalog.uuid", "text"),
+            ("d", "pg_catalog.xid8", "text"),
+        ]
+    ],
+]
+
+
+async def test_a_type_or_cast_planted_in_pg_temp_never_runs_inside_the_function(
+    engine: AsyncEngine, target: Target
+) -> None:
+    async with create_session_factory(engine)() as session:
+        try:
+            await apply_job_business(session, BUSINESS)  # before the types are planted
+            for statement in PLANT_SQL:
+                await session.execute(text(statement))
+            # Control: the plant works. A cast that runs in this session runs as us.
+            await session.execute(text("select 'x'::pg_catalog.text::pg_temp.uuid"))
+            read = text(f"select pg_catalog.current_setting('{PLANTED}', true)")
+            assert (await session.execute(read)).scalar_one() == target.api_role
+            await session.execute(
+                text(f"select pg_catalog.set_config('{PLANTED}', '', true)")
+            )
+            job_id = (
+                await session.execute(
+                    text(ENQUEUE.format(s=target.schema)),
+                    {"task": GOOD_TASK, "payload": GOOD_PAYLOAD},
+                )
+            ).scalar_one()
+            assert isinstance(job_id, int)  # it worked, with the real types
+            # None of the planted casts ran in the function (as `postgres`, or at all).
+            assert (await session.execute(read)).scalar_one() in (None, "")
         finally:
             await session.rollback()
 
