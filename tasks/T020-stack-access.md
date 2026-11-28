@@ -800,7 +800,9 @@ printed below: compared with `match`/`differ` or `grep -cFf`. Probe secrets dir 
    I first built it (commit c00e169 and the next one), found this on the probe's second restart, and removed
    it. Back to the brief's default (out of scope). `AIBOS_STACK_DB_PASSWORD`, `db.password` and the change to
    `test_auth_context.py` are gone (that file is unchanged from main). **Needs the owner's decision**: leave
-   `postgres:postgres` (keep Docker on localhost-only binding) or look for another way.
+   `postgres:postgres` (keep Docker on localhost-only binding) or look for another way. **Corrected in the fix pass (R2, S2):**
+   what stays open is not only `postgres`: `supabase_admin` (a superuser) and the service roles also accept `postgres` from the host, so a local
+   process can read the per-machine JWT secret. T020 closes the HTTP paths, not local-process access (README, runbook, references).
 2. **Size split applied (about 400 changed lines).** S3 (`supabase_admin` default grants) and S10
    (`app.settings.jwt_secret`), criteria 10 and 11, the `db` health line and their two tests are out. A fully
    working version is commit c00e169 (do not restore its `harden_db` postgres-password part, see 1). Both
@@ -885,6 +887,57 @@ RESULT: pass
 - Owner: `postgres:postgres` stays (decision 1). Orchestrator: follow-up row for S3 + S10 (decision 2), and the restart plan loses its wipe step (decision 3); `make down` then `make up` from the T020 worktree is enough. Every worktree needs `make up` before its next `make verify`.
 - `test_identity.py`'s HS256 test still skips (out of scope). CI run, [post] criteria, and the T019 migrations on the shared DB were not touched.
 - The probe's Docker volumes and network are removed at the end of this session (probe copy only).
+
+### Fix pass
+
+One round, after the review panel (HEAD 5aec0eb). Probe `aibos_t020_probe`, ports 55320–55329; values never printed.
+Code lines now: `stack.sh` +299/−57, config +22/−7, `test_stack_surface.py` +55 = 440 against `3dc2fe8` (395 before the fix
+pass; the fixes cost about 45). The new `test_stack_script.py` (303 lines) is excluded from the budget as asked.
+
+**R1 = S3 (major), fixed.** `DATABASE_URL` is built with `awk` and `ENVIRON` (`APP_ROLE=… API_PW=… awk`), no external command
+gets a value. Proof with a shim: wrappers for `awk cat chmod cmp comm cp curl cut dirname docker grep head lsof mkdir mktemp mv nc node od
+readlink rm sed sort stat tr uname base64 touch sleep date ps psql python3` on `PATH` log their argv to a mode-600 file, then
+`PATH=$SHIM:$PATH sh scripts/stack.sh up` on the healthy probe: exit 0, `STACK: up`, 235 logged commands (9 `awk`, 1 `docker exec -i`),
+`grep -cFf <the four values and the JWK d> shim.log` = **0**. Control, the script from 5aec0eb under the same shim: **1** hit (the `sed`).
+This settles Q7 (not `ps` sampling). Not shimmed: the `supabase` CLI, called by path; its arguments are fixed words and it gets values only in its environment.
+**S1 (major, scope addition from review (S1), approved by the orchestrator 2026-11-28), fixed.** `storage.s3_protocol.enabled: false`; the `off`
+line also FAILs when the storage container has `S3_PROTOCOL_ENABLED=true` (checked with `docker inspect … | grep -q`, nothing printed). The built-in S3 keys
+are not written anywhere: the probe signer reads them from a mode-600 scratch file made from the old probe's `status -o env`.
+Before (old config on the probe): SigV4 ListBuckets, region `local`: **HTTP 200** `ListAllMyBucketsResult`. After (hardened probe, restart and fresh volume): **HTTP 404**,
+container env has no `S3_PROTOCOL_ENABLED=true`. On a stack still running the old config the new check shows `FAIL config … S3-protocol` and the restart message.
+Pinned by `test_the_config_keeps_the_access_surface_closed`. Documented as F12 in `supabase-local.md`.
+**R2 = S2 (major), fixed (docs).** README ("Local network exposure": what T020 closed and what it did not), `.env.example`, the runbook (new section
+"What is protected, and what is not"), `supabase-local.md` F5 and decision 1 above now say the `postgres` password is NOT per machine. Stated plainly: `postgres`, `supabase_admin`
+(a superuser) and the service roles accept the password `postgres` from the host, so a local process can become superuser and read the per-machine JWT secret
+(for example from `/proc/1/environ` of the db container). T020 closes the HTTP paths, not local-process access. Docker's ports stay bound to localhost.
+**Q1 (major), fixed.** `tests/integration/test_stack_script.py` (13 tests), collected by `make integration`, which `make verify` runs, no `Makefile` or `conftest.py` change.
+The module replaces the conftest stack-is-up gate with a no-op, so it needs no reachable database (`status` itself needs Docker and a running project, which `make verify` has).
+It runs `sh scripts/stack.sh status` with a scratch `HOME`, `AIBOS_SECRETS_DIR` and `ENV_FILE` against: a missing key, an empty value, a malformed key, a symlinked env
+file, a bad JSON signing key, a signing key without `d`, a symlinked secrets directory (each: `FAIL secrets`, exit 1, no file created or removed in the directory, `ENV_FILE` byte-identical, no value in the output);
+a good set (`ok secrets`) and loose modes (still `ok`, with `WARN modes too loose`, modes unchanged); an empty directory (`FAIL secrets`, `FAIL keys` saying `make up first`, nothing created).
+It also runs `cli_progress` on an ANSI-coloured marker with values after it (only the line before is printed), `mask` on the four values, the JWK `d`, an `eyJ…` token and an `sb_secret_…` (all replaced), `cfg_port` on a config with a shifted port, and parses `config.jsonc`
+(Q5, below). Mutation check: removing the symlink test from `secrets_problem` turns the symlink case red; removing `mask.sed` from `mask()` turns the mask test red. Values are generated at run time (the secret scanner flags key-shaped literals).
+**Q2 (major), done and recorded.** Old checkout = `git archive origin/main` with the probe project id and ports, run against the hardened probe (`.env` = a copy, to see changes):
+(a) all containers running: old `status` and `up` print `FAIL api`, `FAIL storage` (HTTP 400), `FAIL studio`, `STACK: unhealthy`, exit 1, containers unchanged, its `.env` byte-identical, `aibos_api` per-machine password still works, `aibos_api_local` refused. No password ping-pong.
+(b) **one container stopped** (`docker stop supabase_auth_…`): old `up` says "partly running; restarting", runs `supabase stop` then `start` **on the old config**, all its checks pass, and it: brings back the CLI's public demo key in the JWKS, PostgREST and Studio; resets `aibos_api` to `aibos_api_local` (the per-machine password is then refused, so every T020 worktree's `DATABASE_URL` breaks); rewrites its `.env` with the old keys (the shared file when `.env` is a symlink). Also its unhealthy hint tells you to run `make down && make up`.
+**Nothing on this branch can stop that** (it is the old script). Operational rule, now in the runbook: until a worktree has T020, do not run `make up`, `make down` or `make verify` in it. Recovery, tested: from a T020 checkout `make status` shows `FAIL data api, keys, storage, config`; `make down && make up` gives `STACK: up`, the per-machine password works again; then `make up` in every worktree.
+R9 is the same family: a T020 `make up` on an old stack with a stopped container restarts it on the new config (documented in the runbook as the scheduled restart; do not run it early).
+**R3, fixed.** The wrapped JWK is validated (`jwk_kid`) in the temp file before `mv`; messages reworded for a file that was just generated. Harness with a fake CLI printing junk: `STACK: fail - supabase gen signing-key did not print one ES256 private key, so no signing key file was made`, no JWK file, no leftover temp.
+**R4, fixed (left out).** On the probe `supabase/.env.local` holds only `AIBOS_STACK_SIGNING_KEYS_PATH`: `migration list` exit 0, `migration up` "Local database is up to date.", with no `AIBOS_STACK_*` in the shell, so the JWT secret and keys are not needed there.
+**R5 + S5, fixed.** `write_cli_env` manages only its one line (awk upsert); a `S3_HOST=x` line and a stale path line: other line kept, one path line; a symlinked `supabase/.env.local` gives `STACK: fail - … is a symlink or not a regular file`, `.env` unchanged, the target not created; written with `mktemp` then `mv`.
+**S4, fixed.** `sync_env` writes `.env` as mode 600 and tightens an existing loose file with `note  tightened the mode of … to 600` (probe: 644 → 600); the same for `supabase/.env.local`.
+**R6, fixed (docs and a note).** The runbook now says that a missing file is created, not refused, what then fails (`FAIL storage`, `FAIL keys`) and what to do. `up` also prints a note when it creates the env file while a stack is running ("started with other values: restart it…").
+**Q4, fixed.** `test_postgrest_is_off` is parametrised over `/rest/v1/` and `/graphql/v1` and asserts **503** (F3). [now] on the shared stack (read-only): `/rest/v1/` HTTP 200 and `/graphql/v1` HTTP 404, both fail; the JWKS test fails too; on the probe all pass.
+**Q5, fixed.** `test_the_config_keeps_the_access_surface_closed` parses `config.jsonc` and pins `api.enabled`, `auto_expose_new_tables`, `studio.enabled`, `s3_protocol.enabled` false, `minimum_password_length` 8 and the four `env(AIBOS_STACK_…)` names.
+**Q6, fixed.** The `keys` line without secrets says "run make up first; if the stack still runs the old config, restart it…" (shared stack, scratch dir without files, shown above).
+**Q10 = S7, fixed.** `mask.sed` also holds the JWK `d` (tested). The ANSI marker regex lost its `^` anchor.
+**S6, fixed.** `cmd_up` fails if `SECRETS_OK` is empty right after `load_stack_env`.
+**S9, fixed.** `secrets_problem` refuses a symlinked secrets directory and one not owned by you (`[ -O ]`); tested for the symlink.
+**R10, fixed.** Comments corrected (four values, `jwks_kids`). D4's "running stack uses different keys" comparison is not implemented, by design: F2 says `status` prints config values, so `keys` (the JWKS) and `storage` (the secret key) are the real checks.
+**R11, not fixed.** Checking whether the password already works needs a connection that is not trusted: inside the container `127.0.0.1` is `trust` (`pg_hba`), so it would need the container's own address and a stdin-fed `PGPASSWORD`. Not simple enough for the budget. `make up` still logs a new SCRAM verifier each run (no clear text; S10 accepts it).
+**Q3, no code.** The verifier uses QA's [post] list. **Q7**: settled by the shim run (R1). **Q8, Q9**: notes, unchanged. **R7, R8, S8**: R8 is now answered: on a **fresh volume** (probe, new secrets) `app.settings.jwt_secret` **equals the per-machine JWT secret**, readable by every role; that raises the priority of the S10 follow-up row (and the JWT secret is a `service_role` HS256 key). R7 stays the owner's call (done: Q1 accepted).
+
+Re-run on the probe with the final code: criteria 1 (dir 700, files 600, four keys 64/46/41/64, JWK EC P-256 ES256 with `d`), 2 (two concurrent `make up` on a new dir and a new volume, both exit 0, JWKS kid = file kid; a second `make up` leaves the files identical), 3 (`make up` with a JWK without `d`, a missing key, a symlink: `STACK: fail - <file> …`, exit 1, `.env`, `supabase/.env.local` and the files unchanged; the rest in the new tests), 5, 6 (above), 12 (shim; `make up` output, `docker logs` and `pg_stat_statements`: 0 hits for the aibos_api password; old password refused), 14 (containers `auth db inbucket kong storage`; `/rest/v1/`, `/graphql/v1`, `/pg/` 503, Studio port 000, Auth 200, Storage 200 with the secret key, mail 200), 15 (Studio on: `WARN studio`, `STACK: up`, exit 0, port 307; off: 0 WARN), 17 (`ok` for secrets, postgres, data api, auth, keys, storage, mailpit, off; `STACK: up`), 19 (the mask test), 20, 22 (7 chars: 422 `weak_password` on sign-up and on `PUT`; 8 chars: 200 and 200). Final `make verify` on the probe with the committed code: `RESULT: pass` (415 unit tests; integration 143 passed, 1 skipped; `SKIP tenant isolation … T009`, `SKIP LLM replay … T104`).
 
 ---
 
