@@ -680,6 +680,88 @@ showed the stack healthy; `make up` printed "Stack is already running; not resta
 - The worker contract (Open question 2) is not built, per the orchestrator.
 - `HANDOFF.md` line about the stage list is now stale (out of scope; the orchestrator updates it).
 
+### Fix pass
+One pass for every finding in both review tables. Commits: `d502459` (config, Makefile,
+tests), `c9aba01` (docs), and this build log. No change under `apps/api/src`; no merge of
+`main`; the stack was not touched.
+
+| Finding | What fixed it | Commit |
+|---|---|---|
+| Code #1 (major) | A 16th contract, `init-files` (forbidden): `source_modules = ["aibos_api", "aibos_api.modules"]`, `as_packages = false`, `forbidden_modules = ["aibos_api.modules.**"]`. The parity test now rejects any top-level entry of `aibos_api` other than `__init__.py`, `app.py`, `py.typed`, `core/` and `modules/` (case b), and any plain file in `modules/` (the same hole one level down: `modules/helpers.py`). There are runtime cases for (a) a `modules/__init__.py` re-export and (c) `aibos_api/__init__.py` importing `brain` or `brain.probe`; each breaks only `init-files`. Real tree: `Contracts: 16 kept, 0 broken.`, with T006's identity code included. | `d502459` |
+| Code #2 / QA #1 (major) | `expected_contracts()` lists every option each contract may set; the parity check reports any other option (`as_packages`, `ignore_imports`, ...) and any wrong value. `[tool.importlinter]` may hold only `root_package` and `contracts`, so `exclude_type_checking_imports` fails. `test_each_module_contract_is_checked` is parametrized over the 12 modules: each imports the first module its row does not allow, and only its contract may break (about 2 s). | `d502459` |
+| QA #2 | `find_cycle()`: the parity check names a cycle (drift case: proposals added to brain's cell gives `brain -> proposals -> brain`). | `d502459` |
+| QA #3 | The parser raises `module 'brain' has two rows in section 3`. | `d502459` |
+| QA #4 | The recipe is `lint-imports pyproject.toml --no-cache --no-logo`. | `d502459` |
+| QA #5 | `test_gate_runs_imports_between_typecheck_and_test` reads `verify.sh` (`typecheck` < `imports` < `test`) and the `Makefile` recipe (`lint-imports pyproject.toml --no-cache`). | `d502459` |
+| QA #6 | Covered by the Code #1 runtime cases. | `d502459` |
+| QA #7 | A `modules/<dir>/` without `__init__.py` is reported: `modules/billing has no __init__.py, so it is not analysed`. | `d502459` |
+| QA #8 | Dynamic imports are listed as unseen in the reference, the API README and the `pyproject.toml` comment. | `c9aba01` |
+| Code #3 | Removed: the duplicate `ignore_imports` check, the overlapping id, count and name checks (now one comparison against `expected_contracts()`), the duplicate-id check, the duplicated baseline copy code (`Tree.copy_to`), `test_parser_reads_qualifiers_and_none`, and the drift lambdas and helpers (the drift cases are now anchor/replacement data). | `d502459` |
+| Code #4 | The reference now says workers are not analysed because `root_package = "aibos_api"`, and that `include_external_packages` only adds third-party packages. | `c9aba01` |
+| Code #5 | The README bullet now says that a chain through modules a module may import is fine and why. It adds the `init-files` rule and the closed layout, and lists dynamic imports under "does not check". | `c9aba01` |
+
+**Deviation from the requested fix.** The fix the reviewer checked forbade the 12 modules by name.
+On 2.17, `as_packages = false` also applies to the forbidden side, so a forbidden
+`aibos_api.modules.brain` then means the `__init__` alone. I ran it on a scratch copy with a
+contract of each form. With `aibos_api/__init__.py` holding
+`from aibos_api.modules.brain import service`:
+```
+A12 KEPT        # the 12 names
+STAR BROKEN     # aibos_api.modules.**
+```
+Both broke on the `modules/__init__.py` re-export, and both kept the real tree. So `init-files`
+uses `aibos_api.modules.**`, which also covers modules added later. The parity check pins that
+exact value.
+
+**Size.** The test file is 617 lines (was 553), with 43 tests (was 21): 10 drift cases, 12
+per-module cases, 3 `init-files` cases, the duplicate-row check and the gate-wiring test. The
+removed duplication paid for part of it, but the file still grew by 64 lines.
+
+**Mutation check, by hand on a scratch copy.** `as_packages = false` added to `module-tools`,
+with `tools/probe.py` importing `llm` (the per-module case for tools): the mutated config prints
+`tools ... KEPT`, `Contracts: 16 kept, 0 broken.`, and the real config prints `tools ... BROKEN`.
+So `test_each_module_contract_is_checked[tools]` fails on that mutation, as does the parity
+drift case.
+
+**Tests.**
+```
+$ uv run --locked --all-packages pytest apps/api/tests/test_import_boundaries.py -q
+43 passed in 5.64s     (slowest single test 0.20 s)
+$ env -u DATABASE_URL make imports
+COLUMNS=120 uv run --locked --all-packages lint-imports pyproject.toml --no-cache --no-logo
+Analyzed 28 files, 18 dependencies.
+...
+aibos_api and aibos_api.modules __init__ files import no module KEPT
+...
+Contracts: 16 kept, 0 broken.
+```
+
+**AC 12 again**, on `c9aba01`, with the same `identity/probe.py`:
+```
+$ make verify
+== doctor ==
+== lint ==
+All checks passed!
+== typecheck ==
+Success: no issues found in 46 source files
+== imports ==
+COLUMNS=120 uv run --locked --all-packages lint-imports pyproject.toml --no-cache --no-logo
+identity imports no other module (overview §3) BROKEN
+Contracts: 15 kept, 1 broken.
+aibos_api.modules.identity is not allowed to import aibos_api.modules.brain:
+-   aibos_api.modules.identity.probe -> aibos_api.modules.brain (l.1)
+RESULT: fail at imports
+$ rm apps/api/src/aibos_api/modules/identity/probe.py
+$ git status --porcelain
+$
+```
+
+**Counts that changed.** The brief and the first build log say 15 contracts; there are now 16.
+The tests read 16 (`test_config_matches_the_overview_table`, the real-tree and legal cases).
+The API README says 16. No other doc stated a count.
+
+**`make verify` on the final commit:** see the next paragraph.
+
 ---
 
 ## Review — written by the review panel (one round)
