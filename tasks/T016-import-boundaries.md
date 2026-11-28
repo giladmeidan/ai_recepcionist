@@ -1,0 +1,457 @@
+# T016 — API import-boundary check: import-linter contracts (ADR-001) and their `make verify` stage
+
+| | |
+|---|---|
+| Phase | 0 — Foundation |
+| Tags | — (none) |
+| Depends on | T014 (merged, pull request #12) |
+| Branch | `task/T016-import-boundaries` |
+| Status | see `tasks/BOARD.md` |
+
+---
+
+## Brief — written by `planner`
+
+### Goal
+ADR-001 says module boundaries are "enforced in CI by an import-boundary check, not by convention
+alone". Today nothing enforces them (`apps/api/README.md`: "Nothing enforces these rules yet").
+When this task is done, import-linter checks the may-import table of
+`docs/architecture/overview.md` §3 as its own `make verify` stage, `imports`. A test fails if the
+contracts and the table drift apart. A cross-module import that the table does not allow makes
+`make verify` end in `RESULT: fail at imports`, both locally and in CI.
+
+This serves the Phase 0 exit criterion "`make verify` passes on a clean clone, locally and in CI",
+and it makes one of the ADR-001 consequences true ("Discipline depends on the CI boundary check")
+before Phase 1 puts code into the modules. T006, in flight, already adds `identity/service.py` and
+`identity/_auth_context.py`.
+
+Source: the board row, and `tasks/T014-api-db-session.md` "Split to T016" (design, criteria, risks,
+links and panel). This brief renumbers those criteria and makes the changes listed under
+"Decisions taken in this brief".
+
+Conventions in this brief:
+- Commands run from the worktree root.
+- `uvr` is short for `uv run --locked --all-packages`.
+- `$SCRATCH` is any folder outside the repo (use the session scratchpad).
+
+### Decisions taken in this brief
+1. **Gate wiring: a named stage, with tests in pytest as well.**
+   - A new target `make imports` runs `uvr lint-imports --no-cache --no-logo`.
+   - `scripts/verify.sh` gets `run_stage imports` after `typecheck` and before `test`.
+   - The tests that guard the check itself (config against the overview table, violation cases,
+     legal cases) live in `apps/api/tests/test_import_boundaries.py` and run in `make test`.
+   - Why not T014's plan (pytest only): with a stage, a failure reads `RESULT: fail at imports`
+     followed by import-linter's own report. Under pytest it would read `fail at test`, with the
+     report buried in an assertion message. A stage is also runnable alone in about a second
+     without the stack, and it matches "each stage is a make target" in `verify.sh`.
+   - Why before `test`: the manual proof (AC 12) then fails at `imports`, not at a pytest test
+     that also sees the probe.
+   - CI runs `make verify`, so CI enforces the check with no change to `.github/`.
+2. **Version: `import-linter` 2.17, not 2.16.** The provenance question is resolved (checked
+   2026-11-28):
+   - The GitHub API returns the same repository for `seddonym/import-linter` and
+     `import-linter/import-linter`: id 167795381, created 2019-01-27. The old name redirects to
+     the new one. This is a repository transfer, not a fork or a new project.
+   - The 2.17 release notes (`docs/release_notes.md` at tag `v2.17`) say "Migrate to import-linter
+     Github organization."
+   - The release commit `2ec9c2b` and the workflow change `a07f6b7` ("Publish to PyPI from a
+     dedicated environment") are both by `seddonym`, the maintainer since 2019. PyPI's author is
+     David Seddon.
+   - PyPI attestations:
+
+     | Version | Publisher repository | Workflow | Environment |
+     |---|---|---|---|
+     | 2.16 | `seddonym/import-linter` | `release.yml` | none |
+     | 2.17 | `import-linter/import-linter` | `release.yml` | `pypi` |
+
+     Trusted Publishing was turned on for 2.16 (commit `816cf47`, 2026-11-06).
+   - Decisive: the `private_modules` contract type **first ships in 2.17**. Pinning 2.16 would
+     drop contract 4.
+   - 2.17 also deprecates `--config`. Pass config files as positional arguments.
+3. **The contracts are derived from the overview §3 table, not from today's code.** Today's code
+   has no cross-module import at all; only `core` and `app` contain code. The test in AC 4 parses
+   the table, so the config cannot drift from the doc without failing.
+4. **`private_modules` without `packages_with_private_modules`.** The default applies the
+   contract to every module of the root package. That has the same effect as the non-private
+   ancestor `aibos_api` that T014 proposed, but takes one line less. It also avoids the wildcard
+   trap that the docs warn about.
+5. **Contracts have `id`s** (for example `module-identity`), so one contract can be run with
+   `lint-imports --contract module-identity`. 2.17 errors on duplicate ids, which guards against
+   copy-paste mistakes.
+
+### In scope
+- **Dependency.** Add `import-linter>=2.17,<2.18` to the root `[dependency-groups] dev` in
+  `pyproject.toml`, then run `uv lock`.
+  - Expected new lock entries: `import-linter` 2.17 (uploaded 2026-11-18), `grimp` 3.20
+    (2026-11-13, compiled wheels for cp312 on macOS arm64/x86_64 and manylinux), `rich` 15.0.0
+    (2026-04-12), `markdown-it-py` 4.3.0 (2026-11-10) and `mdurl` 0.1.2 (2022-08-14).
+  - `click` 8.5.1 and `pygments` 2.21.0 are already locked.
+  - All of these are older than 24 hours on 2026-11-28. Record the resolved versions and upload
+    dates from `uv.lock` in the build log.
+- **Config**: `[tool.importlinter]` in the root `pyproject.toml`, with `root_package = "aibos_api"`
+  and 15 contracts:
+  1. `core` (forbidden): `aibos_api.core` must not import `aibos_api.modules` or `aibos_api.app`.
+     Keep the default and forbid indirect imports as well: core must reach no module at all.
+  2. `modules-not-app` (forbidden): `aibos_api.modules` must not import `aibos_api.app`.
+  3. Twelve `module-<name>` contracts (forbidden), one per module:
+     - `source_modules = ["aibos_api.modules.<name>"]`.
+     - `forbidden_modules` is every **other** module that is **not** in its "May import" column,
+       written out as full names. No wildcards: `aibos_api.modules.*` would overlap the source and
+       cannot express the allowed ones.
+     - `allow_indirect_imports = true`, so legal chains pass (tools → snapshots → brain,
+       receptionist → tools → integrations).
+     - `name` starts with the module name and states the rule, for example
+       `"identity imports no other module (overview §3)"`.
+     - Optional: a one-line `broken_contract_guidance` that points to overview §3.
+  4. `private-modules` (`private_modules`): a module whose name starts with `_` may be imported
+     only from inside its parent package. Siblings may import it; dunder modules are not private.
+  - Keep the default: imports under `TYPE_CHECKING` count.
+  - `include_external_packages` stays off.
+- **Make target** `imports` (with `##` help text and listed in `.PHONY`), and its line in
+  `scripts/verify.sh` (Decision 1). The `verify:` help text in the `Makefile` gains "imports".
+- **Tests**: `apps/api/tests/test_import_boundaries.py` (see Test plan). They run in `make test`
+  and are hermetic: no stack, no `.env`, no network.
+- **Docs that this task makes untrue.** Exact lines on `main` at f727a41:
+  - `apps/api/README.md` lines 158–159, "Nothing enforces these rules yet: the import-boundary
+    check arrives with T016. Until then reviewers check them by hand." Replace them with:
+    - what `make imports` enforces: the may-import table, core and app, and `_` files being
+      private;
+    - how to run it, including one contract by id;
+    - what it does not enforce: the "(read)" and "(status)" qualifiers, `router.py` being imported
+      only by `app.py`, and tests (they are not analysed);
+    - that adding a module or changing the table means changing the contracts in the same pull
+      request.
+
+    Line 151 ("Only `app.py` imports it (by convention)") stays true.
+  - `docs/architecture/overview.md` line 70, "CI checks imports." Name the check
+    (`make imports`, import-linter, a stage of `make verify`) and add one sentence saying the
+    "(read)" and "(status)" qualifiers are reviewed by hand, not checked.
+  - `docs/process/testing.md`:
+    - Lines 11–20, the stage list: insert "3. Import boundaries — import-linter contracts from the
+      §3 may-import table (`make imports`)" and renumber the old 3–9 as 4–10.
+    - Lines 31–36: add T016 to the task list, change "stages 0 to 5" to "stages 0 to 6", "the
+      build (stage 9)" to "(stage 10)", and "Stage 5 (integration" to "Stage 6 (integration".
+  - `CLAUDE.md` lines 74–75, the Commands list: add `make imports` (import-boundary contracts, a
+    stage of `make verify`; no stack needed).
+  - `README.md`:
+    - Line 56, the `make verify` stage list: add "the import-boundary check" after type checks.
+    - Line 58: add `make imports` to "Each is one stage of `make verify`".
+  - `.claude/skills/verify/SKILL.md` lines 8–10, the stage list: add "the import-boundary check"
+    after type checks.
+  - Under T014 Decision 2, each task edits only its own stage's words on these shared lines. If a
+    parallel task changed the same line, keep both changes.
+- **New reference** `docs/references/import-linter.md`, about 30 lines, plus its index line in
+  `docs/references/README.md`. It holds the facts this brief confirmed: version and provenance,
+  the contract types used, the `private_modules` rules, positional config files, `--no-cache`,
+  the summary line format, and the known limitations. CLAUDE.md asks that third-party facts live
+  in `docs/references/`. This is outside the orchestrator's file list; see Open question 1.
+
+### Out of scope
+- **Any change to `apps/api/src`.** If `make imports` finds a real violation on the branch (none
+  exists at f727a41), the builder reports it in the build log with the import line and stops for
+  the orchestrator. The builder does not fix it and does not add `ignore_imports`.
+- **`apps/workers` (`aibos_workers`).** It imports only `aibos_api.core.jobs` today. A worker
+  contract is a follow-up; see Open question 2. The root package stays `aibos_api`, so worker
+  imports are not analysed.
+- **Enforcing "(read)" and "(status)".** At package level import-linter cannot tell a read
+  interface from an apply-change one. When brain, sources and snapshots have files, a follow-up
+  can add forbidden contracts with `as_packages = false` on named files (for example brain's
+  apply-change module), or a `protected` contract. This is recorded as a known limitation, not
+  built.
+- **Enforcing "router.py is imported only by app.py"** (`protected` contract type). Today that
+  is a convention, and the README says so.
+- **The `acyclic_siblings` contract.** The per-module contracts already forbid every edge not
+  in an acyclic table.
+- **Analysing tests.** Tests import private modules legitimately: T006's integration test imports
+  `identity._auth_context`.
+- Running `lint-imports` in pre-commit.
+- Changes to `.github/`, `scripts/stack.sh`, `supabase/`, `.gitignore`, `tasks/BOARD.md` and
+  `HANDOFF.md`. `HANDOFF.md` line 213 lists the stages and becomes stale; the orchestrator
+  updates it.
+- No ADR. ADR-001 already decides the check; adding a dev tool is easy to reverse.
+
+### Acceptance criteria
+`uvr` = `uv run --locked --all-packages`.
+
+**The dependency**
+1. `pyproject.toml` lists `import-linter>=2.17,<2.18` in `[dependency-groups] dev`.
+   - `uv lock --check` passes.
+   - `git diff origin/main -- uv.lock` shows only the new packages (In scope, "Dependency") and the
+     root dev-group line. No version of an existing package changes.
+   - The build log records each new package's version and upload date, and none was uploaded in
+     the 24 hours before the build.
+   - `uvr lint-imports --version` prints 2.17.
+
+**The check passes on `main`'s code and is a stage of the gate**
+2. `make imports` exits 0, and its output ends with `Contracts: 15 kept, 0 broken.`
+   - It passes with Docker stopped and with no `.env`, run as `env -u DATABASE_URL make imports`.
+   - Afterwards `git status --porcelain` prints nothing: no `.import_linter_cache`.
+3. `make verify` prints `== imports ==` between `== typecheck ==` and `== test ==`, with the 15
+   kept contracts, and ends with `RESULT: pass`. `make help` lists `imports`.
+
+**The contracts match the overview table**
+4. `uvr pytest apps/api/tests/test_import_boundaries.py -v` passes. It includes a test that reads
+   `docs/architecture/overview.md` §3 and the `[tool.importlinter]` section of `pyproject.toml`,
+   and asserts all of the following:
+   - (a) The modules in the table, the packages under `apps/api/src/aibos_api/modules/`, and the
+     `module-*` contracts are the same 12 names.
+   - (b) Each `module-<name>` contract has exactly the forbidden set "all modules − itself − its
+     May import column", with `(read)`/`(status)` qualifiers stripped, and has
+     `allow_indirect_imports = true`.
+   - (c) The `core`, `modules-not-app` and `private-modules` contracts exist with the sources,
+     targets and types above.
+   - (d) There are 15 contracts in total.
+5. Unhappy paths of AC 4, shown in the build log by editing scratch copies, never the real
+   files. Each makes the AC 4 test fail with a message that names the problem:
+   - a contract removed from the config;
+   - `brain` removed from proposals' May-import cell in the overview;
+   - a 13th package `aibos_api/modules/billing/` with no contract.
+
+   A test may run these on copies, or the builder may show them once by hand. The build log says
+   which.
+
+**Violations fail, and each breaks only the contract it should**
+Each case runs on a temporary copy of `apps/api/src/aibos_api` placed first on `PYTHONPATH`, with
+`lint-imports <copy of the config> --no-cache`.
+6. identity → brain breaks exactly one contract. Output: `14 kept, 1 broken`, and `module-identity`
+   BROKEN. Exit code non-zero. Each import form below is its own case, so `TYPE_CHECKING`,
+   relative and lazy imports are proven to count:
+   - `import aibos_api.modules.brain`;
+   - `from aibos_api.modules import brain`;
+   - `from .. import brain` (relative);
+   - an import inside a function body;
+   - an import under `if TYPE_CHECKING:`.
+7. A file in `aibos_api/core` that imports `aibos_api.modules.identity` breaks `core`, and only
+   `core`.
+8. A module that imports `aibos_api.app` breaks `modules-not-app`, and only it.
+9. `proposals` imports `aibos_api.modules.brain._private` (proposals may import brain). Only
+   `private-modules` breaks: proposals → brain is legal, and the private import is the only
+   violation.
+10. A config whose contract names a module that does not exist exits non-zero. The case: in the
+    copy, the `llm` package is deleted. It must not report "kept". (Since 2.16, a missing
+    `forbidden_modules` entry is an error. Confirm what a missing `source_modules` entry does and
+    record it in the build log.)
+
+**Legal imports pass**
+11. On the same kind of copy, each case below gives `15 kept, 0 broken` and exit 0:
+    - proposals imports `aibos_api.modules.brain.service`;
+    - the chain tools → snapshots → brain;
+    - a sibling inside brain imports `brain._private`;
+    - identity imports `aibos_api.core.db`. Module → core is allowed; this is T006's shape.
+
+**Manual proof through the real gate**
+12. Create `apps/api/src/aibos_api/modules/identity/probe.py` with two lines:
+    `import aibos_api.modules.brain` and `PROBE = aibos_api.modules.brain`. The second line keeps
+    ruff and mypy passing, so the gate reaches `imports`.
+    - `make verify` ends with `RESULT: fail at imports`. The output shows the identity contract
+      BROKEN and the line `aibos_api.modules.identity.probe -> aibos_api.modules.brain`.
+    - Delete the file. `git status --porcelain` prints nothing.
+    - Paste the trimmed output into the build log.
+
+**Docs and scope**
+13. Every line listed under "Docs that this task makes untrue" is updated.
+    `grep -rn "Nothing enforces these rules yet\|arrives with T016" --exclude-dir=tasks .` prints
+    nothing.
+14. `git diff --name-only origin/main` lists only paths from "Files likely touched". Nothing
+    under `apps/api/src`, `.github/`, `scripts/stack.sh`, `supabase/`, `tasks/BOARD.md` or
+    `HANDOFF.md` is in the diff.
+
+### Files likely touched
+- `pyproject.toml`: the dev group and `[tool.importlinter]`, about 120 lines.
+- `uv.lock`: generated.
+- `Makefile`: the `imports` target, `.PHONY` and the `verify:` help text.
+- `scripts/verify.sh`: one `run_stage imports` line.
+- `apps/api/tests/test_import_boundaries.py` (new), about 180 lines.
+- `apps/api/README.md`: the Modules section, lines 158–159. T006 edits the "Database session"
+  paragraph of the same file; different hunks.
+- `docs/architecture/overview.md`: §3, lines 69–71.
+- `docs/process/testing.md`: lines 9–36.
+- `CLAUDE.md`: Commands, lines 74–75.
+- `README.md`: lines 56 and 58.
+- `.claude/skills/verify/SKILL.md`: lines 8–10.
+- `docs/references/import-linter.md` (new) and `docs/references/README.md` (one index line).
+  Subject to Open question 1.
+- `tasks/T016-import-boundaries.md`: the build log and later sections, each by its owner.
+
+Estimate: about 360 hand-written lines (config 120, tests 180, Makefile and `verify.sh` 6,
+docs 55), plus the generated `uv.lock`.
+
+Parallel work:
+- T006 shares only `apps/api/README.md`, in a different section.
+- T017 is planned for `apps/api` and `packages/api-contracts`. If its brief touches the
+  `Makefile`, `verify.sh` or `testing.md`, the second to merge keeps both changes.
+
+### Test plan
+Layer: unit (pytest in `make test`), plus the new `imports` stage. There is no integration,
+tenant-isolation, contract, replay, e2e or eval impact.
+
+`apps/api/tests/test_import_boundaries.py`:
+- **Paths and the helper.**
+  - The repo root is `Path(__file__).resolve().parents[3]`.
+  - The binary is `Path(sys.executable).parent / "lint-imports"`, so the test needs no `uv` on
+    PATH.
+  - Run it in a subprocess with `cwd` set to the copy, `--no-cache`, `--no-logo`, the copy's
+    config as a positional argument (`--config` is deprecated in 2.17), and
+    `PYTHONPATH=<copy>/src`. Keep the rest of `os.environ`.
+  - The helper returns the exit code and the text. Assertions parse the
+    `Contracts: N kept, M broken.` line and the per-contract `KEPT`/`BROKEN` lines. Contract names
+    come from the config read with `tomllib`, not from hardcoded strings.
+- **The copy.**
+  - `shutil.copytree` of `apps/api/src/aibos_api` into `tmp_path/src/aibos_api`, ignoring
+    `__pycache__`.
+  - The config copy is the root `pyproject.toml` copied into `tmp_path`.
+  - The case writes its extra files, for example `modules/brain/_private.py`,
+    `modules/brain/service.py`, `modules/snapshots/service.py`, `modules/tools/service.py`, or
+    deletes a package.
+- **Config against the overview (AC 4).** This test needs no subprocess.
+  - Parse the §3 table: the rows between the header and the next `##`, the first and last
+    columns.
+  - Strip the `(…)` qualifiers. `(none)` means an empty set.
+  - Compare the table with `tomllib.load(pyproject)["tool"]["importlinter"]["contracts"]` and
+    with the package directories.
+- **The real tree (AC 2).** One test runs the helper against the real repo root, not a copy, and
+  asserts exit 0 and `15 kept, 0 broken`. This catches a contract that silently stops being
+  checked.
+- **Violations (AC 6–10)**, parametrized. Each case asserts the exit code, the kept/broken
+  counts, and exactly which contract is BROKEN. AC 9 also asserts that the line for proposals'
+  module contract says KEPT.
+- **Legal cases (AC 11)**, parametrized. The violation cases share the same copy helper, and they
+  prove that the copy (not the installed package) is what gets analysed. Without that proof the
+  legal cases could pass vacuously.
+- **Run time.** About 14 subprocess runs at under a second each on a 30-file tree. Record the
+  test file's duration in the build log; it must stay under 20 s.
+- **mypy and ruff.** `make typecheck` covers `apps/api/tests` (strict). The test imports nothing
+  from `importlinter`, so the tool's typing does not matter.
+
+Manual: AC 5 (if not automated) and AC 12, with the output in the build log.
+
+### Review panel
+One round, all in parallel (`docs/process/workflow.md`, "The review panel").
+- `reviewer`: whether the brief is met, the contracts are correct against §3, the scope is
+  respected, and the docs are true.
+- `qa-reviewer`: required by the table, because the task adds a `make verify` stage. It checks
+  that every violation and legal case would fail if the contract were wrong, and that the
+  overview-parity test cannot pass vacuously.
+
+`security-reviewer` is not required: there is no auth, RLS, secrets, crawling, upload, tool
+execution, webhook or public endpoint. The orchestrator reads the `Makefile` and `scripts/` diff
+before merging (`docs/process/workflow.md`, stage 5).
+
+### Risks and invariants at stake
+- **Invariant**: "a module's tables are private; other modules use its service interface"
+  (overview §3, ADR-001). A wrong contract either blocks a legal import later (a false fail) or,
+  worse, passes an illegal one. The AC 4 parity test and the AC 6/11 cases are the guard.
+- **`allow_indirect_imports`.** Without it, legal chains break. With it, an illegal edge still
+  fails, because every direct edge is checked by its own module's contract.
+- **Vacuous passes.** Three ways:
+  - the copy is not the package being analysed (installed editable vs `PYTHONPATH`);
+  - a contract is deleted;
+  - a new module is added without a contract.
+
+  They are covered by the violation cases, AC 4(d) and AC 4(a).
+- **Facts to confirm against the installed 2.17**, recording each in the build log and the
+  reference file:
+  - the exit code for broken contracts and for config errors;
+  - what happens when `source_modules` names a missing module;
+  - that `from aibos_api.modules import brain` is recorded as an import of
+    `aibos_api.modules.brain`;
+  - that `PYTHONPATH` shadows the editable install;
+  - the exact `Contracts: N kept, M broken.` line;
+  - whether the logo prints without `--no-logo`.
+- **The cache folder** `.import_linter_cache` is not git-ignored, and `.gitignore` is out of
+  scope. Every run uses `--no-cache`.
+- **The overview parser is coupled to the markdown table's shape.** A reformat of §3 fails the
+  test loudly; that is intended. The failure message says to update the parser or the table.
+- **Merges with parallel tasks.**
+  - Renumbering `testing.md` conflicts with any task that edits the same lines (T009 later).
+  - T006 changes `apps/api/README.md`.
+  - The second to merge rebases its doc lines. Merge `origin/main` in, do not rebase, per T014
+    Decision 4's practice.
+- **T006's identity code**, once merged, must pass:
+  - `identity/service.py` imports `identity._auth_context` (sibling, legal);
+  - `_auth_context` imports `identity.service` under `TYPE_CHECKING` (sibling, legal);
+  - both import `aibos_api.core.db` (legal).
+
+  If T006 merges first, re-run `make imports` after merging `origin/main` in.
+
+### Read first
+- `tasks/T014-api-db-session.md`, "Split to T016" (the design this brief starts from).
+- `docs/architecture/overview.md` §3 (the module map and the may-import table).
+- `docs/decisions/ADR-001-modular-monolith-worker-voice-runtime.md`.
+- `scripts/verify.sh`, `Makefile`, the root `pyproject.toml`, `apps/api/README.md` "Modules".
+- `docs/process/testing.md`, `docs/process/definition_of_done.md`.
+- import-linter 2.17 docs (opened 2026-11-28 from the tag `v2.17` of
+  `github.com/import-linter/import-linter`):
+  - https://import-linter.readthedocs.io/en/stable/contract_types/forbidden/
+  - https://import-linter.readthedocs.io/en/stable/contract_types/private_modules/
+  - https://import-linter.readthedocs.io/en/stable/get_started/configure/
+  - https://import-linter.readthedocs.io/en/stable/get_started/run/
+  - The 2.17 release notes: `docs/release_notes.md` at `v2.17`.
+- PyPI metadata: https://pypi.org/pypi/import-linter/json, https://pypi.org/pypi/grimp/3.20/json.
+
+### Open questions
+For the orchestrator. Work can start around both; the default applies if there is no answer.
+1. **The new reference file** (`docs/references/import-linter.md` plus its index line) is outside
+   the file list the orchestrator gave. It is about 30 lines.
+   - Default: include it, because CLAUDE.md wants third-party facts in `docs/references/`.
+   - If struck, the confirmed facts stay in this task file only.
+2. **A worker contract**, as a follow-up row rather than part of T016.
+   - The design: `root_packages = ["aibos_api", "aibos_workers"]`, plus one forbidden contract,
+     "`aibos_api` must not import `aibos_workers`".
+   - The existing `private-modules` contract would then also stop the worker from reaching module
+     internals (`brain._repository`). ADR-001 says the worker calls module services.
+   - About 10 config lines and 2 test cases; the kept count becomes 16.
+   - Default: out of T016. Propose it as a new board row tagged none, depending on T016.
+
+### Owner approval
+Needed? No. The task has no `schema`, `security`, `paid` or `owner` tag. Adding a dev-only
+dependency is within the board row and Hard rule 1 (it is free, needs no account, and runs
+offline). There is no scope change. · Given on: —
+
+---
+
+## Build log — written by `builder`
+
+### What was built
+### Decisions and deviations from the brief
+### `make verify` output
+### Not done / open questions
+
+---
+
+## Review — written by the review panel (one round)
+
+One heading per panel agent (Code, Security, QA, UI/UX, Evals, …), each with its own table and
+verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` or `not fixed`).
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+### QA — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier`
+
+Per acceptance criterion: the command or steps, and the actual output.
+
+Definition-of-done lines not met:
+
+---
+
+## Outcome — written by the orchestrator
+
+- Merged as:
+- Follow-up tasks created:
+- Docs, rules or skills changed because of what we learned:
