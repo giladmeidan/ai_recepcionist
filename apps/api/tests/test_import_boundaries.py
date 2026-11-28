@@ -368,9 +368,18 @@ class Tree:
         return self.root / "src" / "aibos_api"
 
     def write(self, relative: str, text: str) -> None:
+        """Add a new file. Overwriting real code would change the baseline counts."""
         path = self.package / relative
+        assert not path.exists(), f"{relative} exists in the real tree; rename the case"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
+
+    def ensure(self, relative: str) -> None:
+        """Make an import target exist: keep the real file, or add an empty one."""
+        path = self.package / relative
+        if not path.exists():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("")
 
     def python_files(self) -> int:
         return sum(1 for _ in self.package.rglob("*.py"))
@@ -474,7 +483,7 @@ def test_private_module_of_another_module_breaks_only_private_modules(
     tree: Tree,
 ) -> None:
     """AC 9: proposals may import brain, but not brain's private files."""
-    tree.write("modules/brain/_private.py", "")
+    tree.ensure("modules/brain/_private.py")
     tree.write(
         "modules/proposals/probe.py", "import aibos_api.modules.brain._private\n"
     )
@@ -496,34 +505,30 @@ def test_contract_naming_a_missing_module_is_an_error(tree: Tree) -> None:
     assert "Module 'aibos_api.modules.llm' does not exist." in result.output
 
 
-LEGAL: dict[str, tuple[dict[str, str], int]] = {
-    # case: (files to write, internal imports they add)
+# case: (import targets to ensure, new files to write, internal imports they add).
+# The new files are probes, so a case never replaces real code in the copy.
+LEGAL: dict[str, tuple[list[str], dict[str, str], int]] = {
     "proposals imports brain.service": (
-        {
-            "modules/brain/service.py": "",
-            "modules/proposals/service.py": "import aibos_api.modules.brain.service\n",
-        },
+        ["modules/brain/service.py"],
+        {"modules/proposals/probe.py": "import aibos_api.modules.brain.service\n"},
         1,
     ),
     "tools -> snapshots -> brain": (
+        ["modules/brain/service.py"],
         {
-            "modules/brain/service.py": "",
-            "modules/snapshots/service.py": "import aibos_api.modules.brain.service\n",
-            "modules/tools/service.py": "import aibos_api.modules.snapshots.service\n",
+            "modules/snapshots/probe.py": "import aibos_api.modules.brain.service\n",
+            "modules/tools/probe.py": "import aibos_api.modules.snapshots.probe\n",
         },
         2,
     ),
     "brain sibling imports brain._private": (
-        {
-            "modules/brain/_private.py": "",
-            "modules/brain/service.py": (
-                "from aibos_api.modules.brain import _private\n"
-            ),
-        },
+        ["modules/brain/_private.py"],
+        {"modules/brain/probe.py": "from aibos_api.modules.brain import _private\n"},
         1,
     ),
     "identity imports core.db": (
-        {"modules/identity/service.py": "import aibos_api.core.db\n"},
+        [],
+        {"modules/identity/probe.py": "import aibos_api.core.db\n"},
         1,
     ),
 }
@@ -534,7 +539,9 @@ def test_legal_imports_keep_every_contract(
     tree: Tree, baseline: LintResult, case: str
 ) -> None:
     """AC 11. File and import counts prove the copy and its imports were analysed."""
-    files, new_imports = LEGAL[case]
+    targets, files, new_imports = LEGAL[case]
+    for relative in targets:
+        tree.ensure(relative)
     for relative, text in files.items():
         tree.write(relative, text)
     result = tree.run()
