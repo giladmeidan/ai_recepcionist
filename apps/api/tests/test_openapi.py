@@ -339,3 +339,7 @@ def test_the_identity_route_declares_its_errors_and_a_bearer_scheme(
         s["type"] == "http" and s["scheme"] == "bearer" for s in schemes.values()
     )
     assert me["security"]  # the route says it needs the scheme
+    # The 503 says which two things can be down, so a client can tell them apart.
+    unavailable = me["responses"]["503"]["description"]
+    assert "auth_unavailable" in unavailable
+    assert "database_unavailable" in unavailable

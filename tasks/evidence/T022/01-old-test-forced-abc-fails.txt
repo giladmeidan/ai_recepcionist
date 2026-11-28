@@ -1,0 +1,41 @@
+$ cd apps/api && PYTHONPATH=<scratch plugins> uv run --locked pytest -p t022_force_abc tests/test_correlation_and_logs.py -k hostile -q   (OLD test, unedited, generated ID forced to contain abc)
+        "raw",
+        [
+            b"evil\nsecond-line",
+            b"abc\n",  # a `$`-anchored pattern would accept this trailing newline
+            b"abc\r",
+            b"",
+            "\u00e9".encode(),
+            "\u00e9".encode("latin-1"),
+            b"x" * 65,
+        ],
+    )
+    async def test_correlation_hostile_header_is_replaced_and_never_logged(
+        app: FastAPI, capsys: pytest.CaptureFixture[str], raw: bytes
+    ) -> None:
+        sent = await call_asgi(app, [(b"x-request-id", raw)])
+        assert sent[0]["status"] == 200
+        assert HEX32.fullmatch(_id_header(sent))
+        out = capsys.readouterr().out
+        for fragment in ("second-line", "abc"):
+            if fragment.encode() in raw:
+>               assert fragment not in out
+E               assert 'abc' not in '{"ts": "202...ms": 0.55}\n'
+E                 
+E                 'abc' is contained here:
+E                   "abcabcabcabc4abc8bcabcabcabcabca", "method": "GET", "path": "/health", "status": 200, "duration_ms": 0.55}
+E                 ?  +++
+
+tests/test_correlation_and_logs.py:119: AssertionError
+------------------------------ Captured log call -------------------------------
+INFO     aibos_api.access:correlation.py:96 request
+=============================== warnings summary ===============================
+../../.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t022-flaky-correlation-test-607b3d/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+FAILED tests/test_correlation_and_logs.py::test_correlation_hostile_header_is_replaced_and_never_logged[abc\n]
+FAILED tests/test_correlation_and_logs.py::test_correlation_hostile_header_is_replaced_and_never_logged[abc\r]
+2 failed, 5 passed, 38 deselected, 1 warning in 0.22s

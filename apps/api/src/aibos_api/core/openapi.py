@@ -35,7 +35,10 @@ AUTH_RESPONSES: dict[int | str, dict[str, Any]] = {
     401: {"model": ErrorEnvelope, "description": "No valid access token."},
     503: {
         "model": ErrorEnvelope,
-        "description": "The keys that check access tokens are unavailable.",
+        "description": (
+            "Sign-in or the database is temporarily unavailable; error.code is "
+            "auth_unavailable or database_unavailable."
+        ),
     },
 }
 

@@ -2,11 +2,14 @@ import asyncio
 import json
 import logging
 import re
-from collections.abc import Callable
+import uuid
+from collections.abc import Callable, Iterator
+from types import SimpleNamespace
 from typing import Any
 
 import httpx
 import pytest
+from aibos_api.core import correlation
 from aibos_api.core.correlation import (
     RequestContextMiddleware,
     bind_request_id,
@@ -18,6 +21,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 HEX32 = re.compile(r"[0-9a-f]{32}")
+HEX_CHARS = frozenset("0123456789abcdef")
 INVALID_IDS = [
     "bad id with spaces",
     "x" * 65,
@@ -94,29 +98,94 @@ def _id_header(sent: list[dict[str, Any]]) -> str:
     return str(headers[b"x-request-id"].decode())
 
 
-@pytest.mark.anyio
-@pytest.mark.parametrize(
-    "raw",
-    [
-        b"evil\nsecond-line",
-        b"abc\n",  # a `$`-anchored pattern would accept this trailing newline
-        b"abc\r",
-        b"",
-        "\u00e9".encode(),
-        "\u00e9".encode("latin-1"),
-        b"x" * 65,
-    ],
-)
-async def test_correlation_hostile_header_is_replaced_and_never_logged(
-    app: FastAPI, capsys: pytest.CaptureFixture[str], raw: bytes
+HOSTILE_RAW_HEADERS = [
+    b"evil\nsecond-line",
+    b"abc\n",  # a `$`-anchored pattern would accept this trailing newline
+    b"abc\r",
+    b"",
+    "\u00e9".encode(),
+    "\u00e9".encode("latin-1"),
+    b"x" * 65,
+]
+
+
+def _log_strings(value: object) -> Iterator[str]:
+    """Every string in a parsed log record: keys and values, nested."""
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            yield from _log_strings(key)
+            yield from _log_strings(item)
+    elif isinstance(value, list | tuple):
+        for item in value:
+            yield from _log_strings(item)
+
+
+def _needles(raw: bytes) -> tuple[list[str], list[str]]:
+    """Forms of a hostile value that must not be logged: (substring, exact) needles.
+
+    A form with a non-hex character cannot appear in a random hex ID, so it is searched
+    as a substring. A hex-only piece (such as `abc`) could sit inside a random ID, so
+    it is matched only as a whole log string, which a 32-character ID never equals.
+    """
+    decoded = raw.decode("latin-1")  # as the middleware decodes it
+    forms = [decoded, decoded.encode("unicode_escape").decode("ascii")]
+    forms += re.split(r"[\s\x00-\x1f\x7f-\x9f]+", decoded)  # control chars, spaces
+    if len(decoded) > 64:
+        forms.append(decoded[:64])  # a leak cut to the longest valid ID
+    forms = list(dict.fromkeys(f for f in forms if f))
+    substring = [f for f in forms if set(f) - HEX_CHARS]
+    return substring, [f for f in forms if f not in substring]
+
+
+async def assert_hostile_header_is_replaced_and_never_logged(
+    app: FastAPI, logged: Callable[[], list[dict[str, object]]], raw: bytes
 ) -> None:
+    substring, exact = _needles(raw)
+    # A random 32-hex ID must never match a needle, or this test would fail at random.
+    for needle in substring:
+        assert set(needle) - HEX_CHARS, f"needle {needle!r} could match a hex ID"
+    for needle in exact:
+        assert not HEX32.fullmatch(needle), f"needle {needle!r} could be an ID"
+
     sent = await call_asgi(app, [(b"x-request-id", raw)])
     assert sent[0]["status"] == 200
-    assert HEX32.fullmatch(_id_header(sent))
-    out = capsys.readouterr().out
-    for fragment in ("second-line", "abc"):
-        if fragment.encode() in raw:
-            assert fragment not in out
+    header_id = _id_header(sent)
+    assert HEX32.fullmatch(header_id)
+    assert header_id != raw.decode("latin-1")
+
+    records = logged()
+    (access,) = [r for r in records if r["logger"] == "aibos_api.access"]
+    assert access["request_id"] == header_id
+    texts = [text for record in records for text in _log_strings(record)]
+    for needle in substring:
+        assert not any(needle in text for text in texts), needle
+    for needle in exact:
+        assert needle not in texts
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("raw", HOSTILE_RAW_HEADERS)
+async def test_correlation_hostile_header_is_replaced_and_never_logged(
+    app: FastAPI, logged: Callable[[], list[dict[str, object]]], raw: bytes
+) -> None:
+    await assert_hostile_header_is_replaced_and_never_logged(app, logged, raw)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("raw", HOSTILE_RAW_HEADERS)
+async def test_correlation_hostile_header_check_holds_when_the_generated_id_has_abc(
+    app: FastAPI,
+    logged: Callable[[], list[dict[str, object]]],
+    monkeypatch: pytest.MonkeyPatch,
+    raw: bytes,
+) -> None:
+    # Only the correlation module's view of `uuid` is replaced, not the global module.
+    forced = uuid.UUID(hex="abc" * 10 + "ab")
+    monkeypatch.setattr(correlation, "uuid", SimpleNamespace(uuid4=lambda: forced))
+    assert "abc" in correlation.resolve_request_id(None)
+    await assert_hostile_header_is_replaced_and_never_logged(app, logged, raw)
 
 
 @pytest.mark.anyio

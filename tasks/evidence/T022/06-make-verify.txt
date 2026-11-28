@@ -1,0 +1,27 @@
+$ make verify   (Node 24, stack up; after fix pass)
+== doctor ==
+== lint ==
+All checks passed!
+== typecheck ==
+Success: no issues found in 53 source files
+== imports ==
+== test ==
+======================= 422 passed, 1 warning in 40.39s ========================
+packages/api-contracts test:  Test Files  1 passed (1)
+packages/api-contracts test:       Tests  5 passed (5)
+packages/ui test:  Test Files  2 passed (2)
+packages/ui test:       Tests  7 passed (7)
+apps/web test:  Test Files  11 passed (11)
+apps/web test:       Tests  125 passed (125)
+== secrets ==
+== integration ==
+Success: no issues found in 5 source files
+================== 127 passed, 1 skipped, 1 warning in 12.87s ==================
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==
+contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+== build ==
+RESULT: pass

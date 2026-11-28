@@ -22,9 +22,10 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
-Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018.
+Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T021, T022, T030.
 
-In flight: nothing. T007 (identity API) merged on 2026-11-28 as pull request #23.
+In flight (task sessions, each in its own worktree): T019, T020 and T028, all building, with
+the owner-approved briefs. T020 restarts the shared stack before it merges (orchestrator schedules). T021 merged as pull request #25, T022 as #26, T030 as #27.
 
 Last updated: 2026-11-28.
 
@@ -102,6 +103,19 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   requires the `verify` check from GitHub Actions on an up-to-date branch, and applies to admins.
   The rule is in workflow.md "Git rules". T005 AC 14, the dispatch run on `main` at 52313e4, is
   green: https://github.com/giladmeidan/ai_recepcionist/actions/runs/46140545484.
+- [x] T021 shallow-clone secret-scan guard, pull request #25. `make secrets` now fails closed on a
+  shallow clone (fix: `git fetch --unshallow`, or keep `fetch-depth: 0` in CI). It also fails when
+  it cannot confirm a full history (not a repository, git failed, or git older than 2.15), so the
+  gitleaks scan can no longer pass on one commit. A scripted check of the guard is T032.
+- [x] T022 flaky correlation-ID test, pull request #26. The hostile-header test no longer searches
+  for a needle that a random 32-hex ID could contain. Hex-only pieces must not equal a whole log
+  string. A forced-`abc` test guards the old flake. Pattern for log-leak tests: assert up front that
+  every substring needle has a non-hex character.
+- [x] T030 identity API resilience, pull request #27. A database outage on a user route answers
+  503 `database_unavailable` (`core.db.is_database_unavailable`; 42501 stays 500). While Auth is down,
+  a known signing key is served stale for up to 1 hour, never an unknown `kid`, so a revocation can
+  take up to 60 minutes to reach the API during that outage. That is re-decided before hosted Auth
+  (T037). A `statement_timeout` on a user route is also a 503 (note for T008).
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps

@@ -22,7 +22,12 @@ from typing import Annotated, Any
 
 from fastapi import Depends, Request
 from sqlalchemy import event
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import (
+    DBAPIError,
+    OperationalError,
+    SQLAlchemyError,
+)
+from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -169,3 +174,37 @@ async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
 # `scope="function"` ends the dependency (and so commits) when the route function
 # returns, before the response is sent. A failed commit is then an error, never a 200.
 SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]
+
+
+# SQLSTATE classes that mean the server cannot serve us now: 08 connection exception,
+# 53 insufficient resources (`too_many_connections`), 57 operator intervention
+# (`query_canceled` from a `statement_timeout`, `admin_shutdown`, `cannot_connect_now`).
+_UNAVAILABLE_SQLSTATE_CLASSES = ("08", "53", "57")
+
+
+def is_database_unavailable(exc: BaseException) -> bool:
+    """True when `exc` says the database cannot be used right now: it cannot be reached,
+    the connection broke, the pool is full, or the server is refusing or cancelling
+    work.
+
+    Deliberately narrow, so a bug does not read as "try again later":
+    - a failed connect, a lost connection and a full pool are unavailable;
+    - an `OperationalError` is unavailable only with no SQLSTATE (a client-side failure)
+      or a SQLSTATE of class 08, 53 or 57. psycopg also files `serialization_failure`,
+      `deadlock_detected` and `lock_not_available` under `OperationalError`: those are
+      not an outage;
+    - `ProgrammingError` (including `insufficient_privilege`, ADR-017's fail-closed
+      signal), `IntegrityError`, `DataError`, an `InterfaceError` that SQLAlchemy did
+      not invalidate, and anything that is not from the database (a bare `OSError`, a
+      `ConnectionError` from some provider) are not.
+    """
+    if isinstance(exc, UnsafeDatabaseRole | PoolTimeoutError):
+        return True
+    if not isinstance(exc, DBAPIError):
+        return False
+    if exc.connection_invalidated:
+        return True
+    if not isinstance(exc, OperationalError):
+        return False
+    sqlstate = getattr(exc.orig, "sqlstate", None)
+    return sqlstate is None or sqlstate.startswith(_UNAVAILABLE_SQLSTATE_CLASSES)
