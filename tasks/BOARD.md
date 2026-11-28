@@ -6,7 +6,7 @@ Route and exit criteria: [dev plan](../docs/plan/mvp_dev_plan.md) · Rules: [wor
 States: `todo` → `planned` → `building` → `review` → `verifying` → `done` · `blocked` (say why)
 Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
-**Current phase: 0 — Foundation** · **In progress:** T019 (window before merge; briefs approved by the owner where needed). Reserved for rows added when T019 merges: T033 and T034
+**Current phase: 0 — Foundation** · **In progress:** none · **Next up (owner picks):** T039 (S10, the JWT secret readable by every role — high priority), T031 (sign-up, Hebrew copy to the owner), T008 (businesses; needs T028, done), T033 → T034 (worker), T024, T025
 
 ## Waiting on the owner
 
