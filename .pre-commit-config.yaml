@@ -16,7 +16,7 @@ repos:
         types: [python]
       - id: eslint
         name: eslint
-        entry: pnpm --config.verify-deps-before-run=error exec eslint --max-warnings 0
+        entry: pnpm --config.verify-deps-before-run=error exec eslint --max-warnings 0 --no-warn-ignored
         language: unsupported
         types_or: [javascript, jsx, ts, tsx]
       - id: prettier

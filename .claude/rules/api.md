@@ -19,5 +19,5 @@ paths:
 - Tell a customer an action succeeded only after the external system confirmed it.
 - Anything about time takes an injected clock and an explicit IANA time zone. Never server local time.
 - Long work goes to the job queue; request handlers stay fast. Jobs are idempotent.
-- Changing a route or schema means regenerating `packages/api-contracts` in the same change.
+- Changing a route or schema means regenerating `packages/api-contracts` (`make contracts`) in the same change.
 - Third-party API shapes: read `docs/references/` or the official docs. Do not write them from memory.

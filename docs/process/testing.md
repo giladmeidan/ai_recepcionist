@@ -24,11 +24,11 @@ Other targets: `make e2e` (Playwright), `make eval` (real model, costs money, ca
 `make demo` (seed + run the current demo script), `make up` / `make down` / `make status`
 (local stack).
 
-What exists now (task T001): stages 0 to 4 run for real, plus `make lint`, `make format`,
+What exists now (tasks T001, T012, T014): stages 0 to 5 and the contract check run for real, plus `make lint`, `make format`,
 `make typecheck`, `make test`, `make secrets`, `make doctor` and `make setup` (installs
 dependencies and the pre-commit hook). Stage 5 (integration, task T014) runs `make integration`:
-the tests in `tests/integration` against the local Postgres. Stages 6 to 8 print a `SKIP` line
-naming the task that delivers them: T009 (tenant isolation), T012 (contract), T104 (LLM replay);
+the tests in `tests/integration` against the local Postgres. The other stages print a `SKIP` line
+naming the task that delivers them: T009 (tenant isolation), T104 (LLM replay);
 each replaces its line with the real stage. `make e2e` (T013), `make eval` (T108) and `make demo`
 (added by the `phase-demo` skill) print that they are not implemented and exit 2, so they can never
 read as a pass.

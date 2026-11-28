@@ -30,10 +30,11 @@ Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 | T009 | Tenant-isolation harness with schema self-check | `security` | T008 | `tests/tenant-isolation` | todo |
 | T010 | Audit module: append-only `audit_events` | `schema` | T008 | `apps/api/audit`, `supabase/` | todo |
 | T011 | Job queue: confirm library, worker, sample job, fake; update ADR-006 | `spike` | T014 | `apps/workers`, `apps/api` ports | todo |
-| T012 | Contract pipeline: OpenAPI export → generated TypeScript types, drift check | — | T003, T004 | `packages/api-contracts`, Makefile | todo |
+| T012 | Contract pipeline: OpenAPI export → generated TypeScript types, drift check | — | T003, T004 | `packages/api-contracts`, Makefile | done |
 | T013 | E2E harness: Playwright; sign up → create business → Hebrew RTL dashboard; prettier-check `tests/` | `ui` | T008, T012 | `tests/e2e` | todo |
 | T014 | API database session, `/health` DB check, `make verify` integration stage, module packages and import-boundary check (ADR-001); split from T003, its [B] criteria are in `tasks/T003-api-skeleton.md` "Split to T014" | — | T003 | `apps/api`, `scripts/verify.sh` | todo |
 | T015 | Web edge cases: `/%ZZ` → 500, Next's empty 404 page on proxy-skipped paths, locale switch keeps the query string, vitest timeZone warning | `ui` | T004 | `apps/web` | todo |
+| T017 | Truthful error contract: declare `ErrorEnvelope` as every route's error response (drop FastAPI's default 422 `HTTPValidationError`), `generate_unique_id_function` for readable operation IDs, then `make contracts` (T012 Open question 1) | — | T012, T014 | `apps/api`, `packages/api-contracts` | todo |
 
 Parallel groups: {T003, T004} · {T010, T011, T012} — only one of T008 and T010 writes a migration at a time.
 
@@ -72,3 +73,4 @@ Phases 2–5 are sketched in the dev plan and get their rows here when each phas
 | T002 | Local stack | 2026-11-28, pull request #3 |
 | T004 | Web skeleton | 2026-11-28, pull request #6 |
 | T003 | API skeleton | 2026-11-28, pull request #7 |
+| T012 | Contract pipeline | 2026-11-28, pull request (number on merge) |

@@ -53,7 +53,8 @@ Needs `uv`, Node 24 (see `.nvmrc`; `nvm use`), `pnpm` 12 and `gitleaks`. `make d
 | `make up` | Works. Starts the local Supabase stack (Postgres, Auth, Storage, Studio, a mail catcher), fills the four Supabase lines of `.env`, and prints one health line per service ending in `STACK: up`. Safe to repeat. The first run downloads a few GB of Docker images. |
 | `make status` | Works. The health report of `make up`, without starting anything. |
 | `make down` | Works. Stops the stack. Your local data is kept; `make up` brings it back. |
-| `make verify` | Works. Doctor, lint, type checks, unit tests, secret scan and the integration tests. Tenant isolation, contract and LLM replay stages print `SKIP` until T009, T012 and T104 deliver them. It needs the stack: run `make up` first, or it fails at integration. |
+| `make verify` | Works. Doctor, lint, type checks, unit tests, secret scan, the integration tests and the contract check. Tenant isolation and LLM replay stages print `SKIP` until T009 and T104 deliver them. It needs the stack: run `make up` first, or it fails at integration. |
+| `make contracts` · `make contract-check` | Work. `make contracts` regenerates `packages/api-contracts` (the OpenAPI document and the TypeScript types) from the API; it needs no stack or `.env`. `make contract-check` fails when the committed files are stale and is a stage of `make verify`. |
 | `make lint` · `make typecheck` · `make test` · `make secrets` · `make doctor` | Work. Each is one stage of `make verify`. |
 | `make format` | Works. Applies ruff and prettier fixes; not part of `make verify`. |
 | `make e2e` · `make eval` · `make demo` | Not implemented. They print which task delivers them and exit 2. |

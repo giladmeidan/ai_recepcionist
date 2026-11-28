@@ -52,8 +52,14 @@ Only when review is clean and every criterion has evidence:
    `make verify`, and have the verifier recheck on the merged commit.
 4. On the branch, in one last commit: write the Outcome section of the task file ("Merged as" to be
    filled in), set the row to `done`, add follow-up rows, and update `HANDOFF.md`. Push normally.
-5. Merge (squash) when CI is green and the evidence is checked. If there is no GitHub remote yet, say
-   so and ask the owner how to proceed. Then remove the task's worktree and local branch.
+5. Merge (squash) when CI is green and the evidence is checked; do not ask the owner for approval
+   to merge. Until CI exists (T005), run `make verify` yourself on the pull request head instead.
+   If there is no GitHub remote yet, say so and ask the owner how to proceed. Then delete the
+   remote branch, archive the task's session if it ran in its own, and remove the worktree and
+   local branch.
+   - When this task runs as a session started by an orchestrator session (workflow.md "One
+     orchestrator, several task sessions"), stop at the open pull request and report its URL and
+     evidence to the orchestrator instead: it verifies, merges and cleans up.
 
 ## Report to the owner
 Three or four lines: what now works, how they can see it, what is not done, what is next.
