@@ -689,19 +689,57 @@ verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` o
 
 ### Code — `reviewer`
 
+Checked: the 12 forbidden sets against the §3 May-import column, by hand, row by row (all exact;
+core has no module, module → core allowed); `make imports` (exit 0, `Contracts: 15 kept, 0
+broken.`, `git status --porcelain` empty afterwards); `uvr pytest apps/api/tests/test_import_boundaries.py -q`
+(21 passed in 2.90 s); `verify.sh` order and `run_stage` convention; `make help`; `.PHONY`;
+`uv.lock` diff (no removed lines); scope (no path under `apps/api/src`, `.github/`,
+`scripts/stack.sh`, `supabase/`, `.gitignore`, `tasks/BOARD.md` or `HANDOFF.md`); the docs grep
+for AC 13 and for other stale stage lists (only `HANDOFF.md`, out of scope). I did not run
+`make verify` (shared stack); the verifier does.
+
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| 1 | major | `pyproject.toml:75-79` (the per-module contracts, `allow_indirect_imports = true`); `apps/api/tests/test_import_boundaries.py:91` | `allow_indirect_imports = true` lets an illegal module → module dependency pass when the chain runs through code that is neither a module, `core` nor `app`. No contract checks `aibos_api/__init__.py`, `aibos_api/modules/__init__.py` or a new top-level file such as `aibos_api/shared.py`. A module can import one of these, and the file then imports any module. The Risks section's claim that "an illegal edge still fails, because every direct edge is checked by its own module's contract" holds only when both ends are modules. Cycles the table forbids pass the same way (brain → `aibos_api.shared` → proposals → brain). | On a scratch copy run with `PYTHONPATH=<copy>/src lint-imports pyproject.toml --no-cache`. (a) Append `from . import brain` to `modules/__init__.py`, and add `identity/probe.py` with `from aibos_api import modules` / `X = modules.brain`: `Contracts: 15 kept, 0 broken.`, exit 0. (b) Add `aibos_api/shared.py` with `import aibos_api.modules.brain`, and `identity/probe.py` with `import aibos_api.shared`: 15 kept, exit 0. (c) Append `from aibos_api.modules import brain` to `aibos_api/__init__.py`, and have identity do `import aibos_api`: 15 kept, exit 0. Fix I checked: a 16th forbidden contract with `source_modules = ["aibos_api", "aibos_api.modules"]`, `as_packages = false`, and the 12 modules as `forbidden_modules`. It breaks (a) and (c) (`15 kept, 1 broken`), and the real tree stays at 16 kept. For (b), the parity test can assert that the top level of `aibos_api` is exactly `__init__.py`, `app.py`, `core/` and `modules/`. Or document the gap in the README, the reference file and overview §3 as a known limitation. | |
+| 2 | minor | `apps/api/tests/test_import_boundaries.py:129-150, 164-180` | The parity check does not reject `as_packages` (or any other unexpected key) on the `module-*`, `core` and `modules-not-app` contracts, though it does for `private-modules` (line 188). With `as_packages = false`, a contract checks only the two `__init__` files, so almost every real violation passes, and both the parity test and `make imports` stay green. | Add `as_packages = false` under `source_modules` in `module-identity`, then add `identity/probe.py` with `import aibos_api.modules.brain`. `parity_problems(...)` returns `[]` and lint-imports prints `Contracts: 15 kept, 0 broken.` The same holds for `core`: `parity_problems` returns `[]`. Fix: an allow-list of keys per contract, as for `private-modules`. | |
+| 3 | minor | `apps/api/tests/test_import_boundaries.py` (553 lines; the brief estimated about 180) | The task is about 900 hand-written lines (tests 553, config 249, docs and Makefile about 95) against the ~400-line budget and the brief's own estimate of 360. The config's size is mostly forced, because the brief asks for 15 contracts written out in full. The test file has removable bulk: `ignore_imports` is checked twice, at 179-180 and again at 192-194, so `core` and `modules-not-app` report it twice. Unknown ids (195-201), the contract count (202-205) and the table/contract name diffs (119-124) overlap. The duplicate-id check (103-104) repeats an error that import-linter 2.17 raises itself. The `baseline` fixture (404-416) repeats the `tree` fixture's copy code. `test_parser_reads_qualifiers_and_none` mostly repeats what parity already proves. Roughly 80-100 lines could go without losing a guard. | `git diff --numstat origin/main...HEAD`. To see the duplicate: add `ignore_imports = ["x -> y"]` to `core`; `parity_problems` lists `core: ignore_imports is not allowed` twice. | |
+| 4 | note | `docs/references/import-linter.md:48-49` | "not `apps/workers` (`include_external_packages` is off)" gives the wrong reason. Workers are not analysed because `root_package = "aibos_api"`. `include_external_packages` only adds third-party packages as graph nodes. | Read against the 2.17 docs for `include_external_packages`. | |
+| 5 | note | `apps/api/README.md:170` | "indirect chains through allowed modules are fine" is true, but readers will take it to mean that no other chain passes. Update this line with whatever finding 1 decides: fix the gap, or list it under "does not check". | See finding 1. | |
 
-Verdict:
+Verdict: changes needed (finding 1)
 
 ### QA — `qa-reviewer`
 
+Checked: `uvr pytest apps/api/tests/test_import_boundaries.py -q --durations=5` (21 passed in
+2.87 s, slowest 0.18 s); `make test`'s pytest collects all 21 (`testpaths` includes
+`apps/api/tests`); `env -u DATABASE_URL make imports` (exit 0, `Contracts: 15 kept, 0 broken.`).
+I mutated scratch copies of `pyproject.toml`, overview.md, `aibos_api` and the test file and ran
+the copied test file against each. These went red: a forbidden entry dropped from `module-brain`;
+`allow_indirect_imports` flipped on `module-snapshots`, on `module-tools` (parity and the chain
+case) and on `core`; `private-modules` deleted (7 tests); root `exclude_type_checking_imports =
+true` (the TYPE_CHECKING case); `as_packages = false` on `module-identity` (5 AC 6 cases) and on
+`core` (2 cases); `snapshots` removed from tools' May-import cell. The copy is really analysed:
+violation cases need the copy's probe to reach BROKEN, and legal cases assert the file count and
+the dependency count. The parser cannot pass on zero rows (fewer than 3 rows raises, and the real
+test asserts 12). Config errors cannot pass the stage. I gave lint-imports each of these: no
+`[tool.importlinter]`, no contracts, an unknown type, an unknown root package, bad TOML, a
+duplicate id and a missing config file. Every one exits 1 and prints no summary, and the
+`imports` recipe and `run_stage` pass the exit code on. The tests are hermetic: no stack, no
+`.env`, no network. They use `tmp_path` and `--no-cache`. `git status` was clean apart from this
+section.
+
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| 1 | major | `apps/api/tests/test_import_boundaries.py:129-150` (module-contract checks), `:452-463` (the only runtime per-module case) | 11 of the 12 `module-*` contracts can be switched off without any test failing. Parity has no allow-list of keys for `module-*` contracts, only for `private-modules` at :188. The only runtime violation case is identity's (empty allowed set). So `as_packages = false` on `module-audit` … `module-simulation` makes the contract check only the package `__init__`, and every submodule import goes through. The brief says the real-tree test "catches a contract that silently stops being checked", but it does not here. (Code-review #2 found the same gap. It is major here because the gate passes all tests with a contract switched off.) | Scratch copy: add `as_packages = false` to `module-tools` → `21 passed`. Then add `modules/tools/probe.py` with `import aibos_api.modules.brain` → `tools may import only … KEPT`, `Contracts: 15 kept, 0 broken.`, exit 0 (the real config gives `14 kept, 1 broken`). Fix: an allow-list of keys for every contract in `parity_problems`. A parametrized runtime case per module, each importing one module it may not (12 × ~0.17 s), would also catch any future option that weakens a contract. | |
+| 2 | minor | `apps/api/tests/test_import_boundaries.py:91-206` | Nothing checks that the §3 table is acyclic. The overview states "The dependency graph is acyclic", and the brief leaves `acyclic_siblings` out on that premise. A table edit plus a matching contract edit that creates a cycle passes. | Scratch copy: add `proposals` to brain's May-import cell, drop `aibos_api.modules.proposals` from `module-brain`'s forbidden list and rename the contract → `21 passed`, and brain ↔ proposals is now allowed. Fix: a topological-sort check on the parsed table in `parity_problems`. | |
+| 3 | minor | `apps/api/tests/test_import_boundaries.py:66-74` | `parse_may_import_table` silently overwrites duplicate module rows, so the doc can hold two contradictory rows for one module and the test passes on the last one. | Scratch copy: insert `\| brain \| dup \| x \| identity, audit, llm, tools \|` above the real brain row → `21 passed`. Fix: raise on a repeated module name. | |
+| 4 | minor | `Makefile:48` | `make imports` passes no config file. import-linter reads `setup.cfg` / `.importlinter` (INI reader) before `pyproject.toml`, but the tests pass `pyproject.toml` explicitly, so nothing checks that the stage runs the contracts the tests checked. Real violations would still fail at `test` (real-tree test), but the `imports` stage would print a pass. | Scratch: a root `.importlinter` with one trivial contract next to the real `pyproject.toml`, then `lint-imports --no-cache --no-logo` → `Contracts: 1 kept, 0 broken.`, exit 0; the test file still passes. Fix: pass `pyproject.toml` as the positional argument in the recipe (2.17 style), or have a test assert the stage's `15 kept`. | |
+| 5 | minor | `scripts/verify.sh:24`, AC 3 | AC 3's wiring is proven only by a manual `make verify` run. Deleting `run_stage imports` or moving it after `test` fails no test, and violations would then read `fail at test`, which defeats Decision 1. | Delete line 24 → `make test` and the test file stay green. Fix (cheap): a unit test that reads `verify.sh` and asserts `typecheck` < `imports` < `test`, plus that the `imports` target exists in the `Makefile`. | |
+| 6 | note | code-review #1 | No test covers the indirect path through non-module code: `aibos_api/__init__.py`, `modules/__init__.py` or a new top-level file. If that finding is fixed by a contract, add a runtime case for it: identity → `aibos_api.shared` → brain must break. | See code-review #1. | |
+| 7 | note | `apps/api/tests/test_import_boundaries.py:83-88` | `module_packages` sees only directories that have `__init__.py`, and grimp does not analyse a namespace directory either. A `modules/billing/` without `__init__.py` is invisible to parity and to lint-imports. The legal cases' file-count assertion (`result.files == tree.python_files()`) catches it, but only as a bare count mismatch. | Scratch: `modules/billing/x.py` (no `__init__`) importing brain → the 4 legal cases fail with `assert 28 == 29`-style messages; parity and the real-tree test pass. A clearer message would help; no change needed. | |
+| 8 | note | `docs/references/import-linter.md:44-49` | The known limitations leave out dynamic imports (`importlib.import_module("aibos_api.modules.brain")`, `__import__`), which import-linter cannot see. | Add a probe with `importlib.import_module("aibos_api.modules.brain")` under identity → `15 kept`. | |
 
-Verdict:
+Verdict: changes needed (finding 1)
 
 ---
 
