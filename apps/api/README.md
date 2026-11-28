@@ -149,9 +149,10 @@ switched off (the schema will be exported offline).
 
 ## Modules
 
-The twelve modules of ADR-001 are empty packages under `aibos_api.modules`: `identity`, `audit`,
+The twelve modules of ADR-001 are packages under `aibos_api.modules`: `identity`, `audit`,
 `llm`, `brain`, `proposals`, `sources`, `onboarding`, `snapshots`, `integrations`, `tools`,
-`receptionist` and `simulation`. Each holds only an `__init__.py` for now. The may-import table is
+`receptionist` and `simulation`. Only `identity` has code so far (`service.py` and
+`_auth_context.py`, T006); the others hold only an `__init__.py`. The may-import table is
 in [`docs/architecture/overview.md`](../../docs/architecture/overview.md) section 3. Files are
 added as a module needs them, by this convention:
 
