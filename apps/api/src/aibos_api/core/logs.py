@@ -1,0 +1,68 @@
+"""One JSON object per line on stdout, using only the standard library."""
+
+import json
+import logging
+import sys
+from datetime import UTC, datetime
+
+from aibos_api.core.correlation import current_request_id
+
+_UVICORN = ("uvicorn", "uvicorn.error", "uvicorn.access")
+
+
+class JsonFormatter(logging.Formatter):
+    def format(self, record: logging.LogRecord) -> str:
+        payload: dict[str, object] = {
+            "ts": datetime.fromtimestamp(record.created, tz=UTC).isoformat(
+                timespec="milliseconds"
+            ),
+            "level": record.levelname,
+            "logger": record.name,
+            "message": record.getMessage(),
+        }
+        request_id = current_request_id()
+        if request_id is not None:
+            payload["request_id"] = request_id
+        fields = getattr(record, "fields", None)
+        if isinstance(fields, dict):
+            payload.update(fields)
+        if record.exc_info:
+            payload["exception"] = self.formatException(record.exc_info)
+        return json.dumps(payload, default=str, ensure_ascii=False)
+
+
+class _StdoutHandler(logging.Handler):
+    """Writes to whatever `sys.stdout` is at emit time (redirects, capture)."""
+
+    _aibos_json = True
+
+    def emit(self, record: logging.LogRecord) -> None:
+        try:
+            print(self.format(record), file=sys.stdout, flush=True)
+        except (OSError, ValueError):
+            self.handleError(record)
+
+
+def configure_logging(level: str) -> None:
+    """Route every log record, uvicorn's included, through the JSON formatter.
+
+    Idempotent: calling it again replaces our handler instead of adding another.
+    """
+    root = logging.getLogger()
+    for handler in [h for h in root.handlers if getattr(h, "_aibos_json", False)]:
+        root.removeHandler(handler)
+    handler = _StdoutHandler()
+    handler.setFormatter(JsonFormatter())
+    root.addHandler(handler)
+    root.setLevel(level)
+    # Outbound HTTP clients log the full URL, query string included, at INFO.
+    for noisy in ("httpx", "httpcore"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
+    for name in _UVICORN:
+        uvicorn_logger = logging.getLogger(name)
+        uvicorn_logger.handlers.clear()
+        uvicorn_logger.setLevel(logging.NOTSET)  # so LOG_LEVEL decides, not uvicorn's
+        uvicorn_logger.propagate = True
+    # Our access line replaces uvicorn's, which would also log the query string.
+    logging.getLogger("uvicorn.access").disabled = True

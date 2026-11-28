@@ -1933,7 +1933,7 @@ Other notes from this round:
 
 ## Outcome — written by the orchestrator
 
-- Merged as: PR #6 (squash), filled in after merge. No CI yet (T005); the evidence is local:
+- Merged as: cda1611 (PR #6, squash). No CI yet (T005); the evidence is local:
   - review panel, one round: `reviewer` and `ux-reviewer`. 1 major and 11 minors, all fixed in one
     pass; the orchestrator checked each fix against its finding.
   - verifier: 21 of 21 criteria pass, including AC 21 added for the owner's telemetry decision.

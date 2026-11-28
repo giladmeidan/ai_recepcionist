@@ -27,7 +27,7 @@ Other targets: `make e2e` (Playwright), `make eval` (real model, costs money, ca
 What exists now (task T001): stages 0 to 4 run for real, plus `make lint`, `make format`,
 `make typecheck`, `make test`, `make secrets`, `make doctor` and `make setup` (installs
 dependencies and the pre-commit hook). Stages 5 to 8 print a `SKIP` line naming the task that
-delivers them: T003 (integration), T009 (tenant isolation), T012 (contract), T104 (LLM replay);
+delivers them: T014 (integration), T009 (tenant isolation), T012 (contract), T104 (LLM replay);
 each replaces its line with the real stage. `make e2e` (T013), `make eval` (T108) and `make demo`
 (added by the `phase-demo` skill) print that they are not implemented and exit 2, so they can never
 read as a pass.
@@ -35,7 +35,7 @@ read as a pass.
 The local stack (task T002): `make up` starts Supabase local in Docker (idempotent), fills the four
 Supabase lines of `.env`, and prints one `ok` / `FAIL` line per service ending in `STACK: up`;
 `make status` prints the same report without starting anything and exits non-zero unless the stack
-is up; `make down` stops it and keeps the data. `make verify` does not need the stack until T003
+is up; `make down` stops it and keeps the data. `make verify` does not need the stack until T014
 adds the integration stage, which then fails with "run make up" rather than skipping.
 
 ## Test layers

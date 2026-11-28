@@ -1,9 +1,15 @@
 [project]
 name = "aibos-api"
 version = "0.0.0"
-description = "AI Business OS API (FastAPI modular monolith). Placeholder until T003."
+description = "AI Business OS API (FastAPI modular monolith)"
 requires-python = ">=3.12,<3.13"
-dependencies = []
+dependencies = [
+  "fastapi>=0.165,<0.166",
+  "pydantic>=2.14,<3",
+  "pydantic-settings>=2.16,<3",
+  "starlette>=1.10,<2",
+  "uvicorn>=0.54,<0.55",
+]
 
 [build-system]
 requires = ["hatchling"]

@@ -1,0 +1,127 @@
+"""The one error envelope: `{"error": {"code", "message", "request_id", "details"?}}`.
+
+`code` is stable and is what the web app translates; `message` is English text for
+developers and logs. Responses never carry exception text, tracebacks or request input.
+"""
+
+from enum import StrEnum
+from http import HTTPStatus
+from typing import Any
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from aibos_api.core.correlation import HEADER, request_id_of
+
+
+class ErrorCode(StrEnum):
+    VALIDATION_ERROR = "validation_error"
+    NOT_FOUND = "not_found"
+    METHOD_NOT_ALLOWED = "method_not_allowed"
+    HTTP_ERROR = "http_error"
+    INTERNAL_ERROR = "internal_error"
+
+
+class ErrorDetail(BaseModel):
+    loc: list[str | int]
+    msg: str
+    type: str
+
+
+class ErrorBody(BaseModel):
+    code: ErrorCode
+    message: str
+    request_id: str
+    details: list[ErrorDetail] | None = None
+
+
+class ErrorEnvelope(BaseModel):
+    error: ErrorBody
+
+
+class AppError(Exception):
+    """What module code raises for an expected failure."""
+
+    def __init__(self, code: ErrorCode, status_code: int, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+        self.status_code = status_code
+        self.message = message
+
+
+def _response(
+    request: Request,
+    status_code: int,
+    code: ErrorCode,
+    message: str,
+    *,
+    details: list[ErrorDetail] | None = None,
+    headers: dict[str, str] | None = None,
+) -> JSONResponse:
+    request_id = request_id_of(request.scope)
+    envelope = ErrorEnvelope(
+        error=ErrorBody(
+            code=code, message=message, request_id=request_id, details=details
+        )
+    )
+    # Set the header here too: a 500 is built outside the request middleware.
+    return JSONResponse(
+        envelope.model_dump(mode="json", exclude_none=True),
+        status_code=status_code,
+        headers={**(headers or {}), HEADER: request_id},
+    )
+
+
+async def _app_error(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, AppError)
+    return _response(request, exc.status_code, exc.code, exc.message)
+
+
+def _phrase(status_code: int) -> str:
+    try:
+        return HTTPStatus(status_code).phrase
+    except ValueError:
+        return "HTTP error"
+
+
+async def _http_error(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, StarletteHTTPException)
+    code = {404: ErrorCode.NOT_FOUND, 405: ErrorCode.METHOD_NOT_ALLOWED}.get(
+        exc.status_code, ErrorCode.HTTP_ERROR
+    )
+    # Only a plain string detail is used as the message. Anything else (a dict, a list)
+    # could carry request data, so it gets the generic phrase for the status instead.
+    message = exc.detail if isinstance(exc.detail, str) else _phrase(exc.status_code)
+    return _response(
+        request, exc.status_code, code, message, headers=dict(exc.headers or {})
+    )
+
+
+async def _validation_error(request: Request, exc: Exception) -> JSONResponse:
+    assert isinstance(exc, RequestValidationError)
+    # Copy only loc/msg/type: Pydantic's `input` and `ctx` would echo the request body.
+    errors: list[Any] = list(exc.errors())
+    details = [
+        ErrorDetail(loc=list(e["loc"]), msg=e["msg"], type=e["type"]) for e in errors
+    ]
+    return _response(
+        request,
+        422,
+        ErrorCode.VALIDATION_ERROR,
+        "Request validation failed.",
+        details=details,
+    )
+
+
+async def _internal_error(request: Request, exc: Exception) -> JSONResponse:
+    return _response(request, 500, ErrorCode.INTERNAL_ERROR, "Internal server error.")
+
+
+def install_error_handlers(app: FastAPI) -> None:
+    app.add_exception_handler(AppError, _app_error)
+    app.add_exception_handler(StarletteHTTPException, _http_error)
+    app.add_exception_handler(RequestValidationError, _validation_error)
+    app.add_exception_handler(Exception, _internal_error)
