@@ -10,6 +10,8 @@ modules do not import each other).
 
 import logging
 import secrets
+import subprocess
+import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -32,6 +34,9 @@ AdminSql = Callable[[str], list[str]]
 class MakeDisguised(Protocol):
     def __call__(self, login_options: str = "") -> "Disguised": ...
 
+
+# Every role name this module made, so the leftover check ignores other runs' roles.
+MADE_ROLES: list[str] = []
 
 MEMBERSHIPS = (
     "select string_agg(m.rolname || '<-' || g.rolname, ',' "
@@ -76,10 +81,10 @@ def make_disguised(admin_sql: AdminSql, settings: Settings) -> Iterator[MakeDisg
         target = f"t044_{secrets.token_hex(4)}"
         login = f"t044_{secrets.token_hex(4)}"
         password = secrets.token_hex(16)
+        MADE_ROLES.extend([target, login])  # tracked before it exists: dropped anyway
+        made.extend([target, login])
         admin_sql(f"create role {target} nologin")
-        made.append(target)
         admin_sql(f"create role {login} login {login_options} password '{password}'")
-        made.append(login)
         admin_sql(f"grant {target} to {login} with set true")
         plain_url = settings.engine_url.set(username=login, password=password)
         url = plain_url.update_query_dict({"options": f"-c role={target}"})
@@ -94,13 +99,33 @@ def make_disguised(admin_sql: AdminSql, settings: Settings) -> Iterator[MakeDisg
     try:
         yield make
     finally:
+        errors: list[Exception | AssertionError] = []
         for name in reversed(made):  # logins first, then their targets
-            admin_sql(f"drop role if exists {name}")
+            try:
+                admin_sql(f"drop role if exists {name}")
+            except (
+                AssertionError,
+                OSError,
+                subprocess.SubprocessError,
+            ) as exc:  # keep dropping the rest, raise at the end
+                errors.append(exc)
+        if errors:
+            raise ExceptionGroup("throwaway roles were not all dropped", errors)
 
 
 def assert_no_secret(
-    secret: str, error: BaseException, caplog: pytest.LogCaptureFixture
+    d: "Disguised", error: BaseException, caplog: pytest.LogCaptureFixture
 ) -> None:
+    """Nothing in the error chain or the captured logs holds the password or any part
+    of the URL: the scheme (the engine's is `postgresql+psycopg://`), the masked
+    `login:***@` form, or the host and port."""
+    url = d.settings.engine_url
+    forbidden = [
+        d.password,
+        "://",
+        f"{d.login}:***",
+        f"{url.host}:{url.port}",
+    ]
     texts = list(caplog.messages) + [r.exc_text or "" for r in caplog.records]
     link: BaseException | None = error
     seen: list[BaseException] = []
@@ -108,8 +133,9 @@ def assert_no_secret(
         seen.append(link)
         texts += [str(link), repr(link)]
         link = link.__cause__ or link.__context__
-    assert all(secret not in part for part in texts)
-    assert all("postgresql://" not in part for part in texts)
+    for part in texts:
+        for secret in forbidden:
+            assert secret not in part, f"{secret[:3]}... found in: {part[:80]}"
 
 
 # AC 3 and AC 8: startup refuses a disguised login ---
@@ -119,17 +145,19 @@ def test_startup_refuses_a_disguised_login(
     make_disguised: MakeDisguised, caplog: pytest.LogCaptureFixture
 ) -> None:
     d = make_disguised()
-    with (
-        caplog.at_level(logging.DEBUG),
-        pytest.raises(UnsafeDatabaseRole) as raised,
-        TestClient(create_app(d.settings)),
-    ):
-        pytest.fail("the app started")  # pragma: no cover
+    # `create_app` sets the root log level (INFO), so build it first and only then
+    # capture at DEBUG, where SQLAlchemy's pool and engine would show a URL.
+    app = create_app(d.settings)
+    with caplog.at_level(logging.DEBUG), caplog.at_level(logging.DEBUG, "sqlalchemy"):
+        # SQLAlchemy keeps its own logger at WARNING, so it is raised explicitly too.
+        assert logging.getLogger("sqlalchemy.pool").isEnabledFor(logging.DEBUG)
+        with pytest.raises(UnsafeDatabaseRole) as raised, TestClient(app):
+            pytest.fail("the app started")  # pragma: no cover
     message = str(raised.value)
-    assert f"'{d.login}'" in message and f"'{d.target}'" in message
-    assert "running as the role" in message
+    assert f"login '{d.login}' is running as the role '{d.target}'" in message
     assert "make up" in message
-    assert_no_secret(d.password, raised.value, caplog)
+    assert any(r.levelno == logging.DEBUG for r in caplog.records), "no DEBUG captured"
+    assert_no_secret(d, raised.value, caplog)
 
 
 # AC 4: the real hazard ---
@@ -160,23 +188,47 @@ def test_a_bypassrls_login_disguised_as_a_plain_role_is_refused(
 # AC 5, AC 8: every new pooled connection is refused ---
 
 
+def backends_of(admin_sql: AdminSql, login: str, seconds: float = 5) -> str:
+    """How many server backends the login has, polled until it is 0 or time is up."""
+    deadline = time.monotonic() + seconds
+    while True:
+        count = admin_sql(
+            f"select count(*) from pg_stat_activity where usename = '{login}'"
+        )[0]
+        if count == "0" or time.monotonic() > deadline:
+            return count
+        time.sleep(0.05)
+
+
 @pytest.mark.anyio
 async def test_every_new_connection_is_refused_and_the_pool_is_left_empty(
-    make_disguised: MakeDisguised, caplog: pytest.LogCaptureFixture
+    make_disguised: MakeDisguised,
+    admin_sql: AdminSql,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     d = make_disguised()
     engine = create_engine(d.settings)
     try:
-        with caplog.at_level(logging.DEBUG):
+        with (
+            caplog.at_level(logging.DEBUG),
+            caplog.at_level(logging.DEBUG, "sqlalchemy"),
+        ):
             errors: list[UnsafeDatabaseRole] = []
             for _ in range(2):
-                with pytest.raises(UnsafeDatabaseRole) as raised:
+                with pytest.raises(
+                    UnsafeDatabaseRole, match="running as the role"
+                ) as r:
                     async with engine.connect():
                         pytest.fail("connected")  # pragma: no cover
-                errors.append(raised.value)
+                errors.append(r.value)
         assert engine.pool.checkedout() == 0  # type: ignore[attr-defined]
         for error in errors:
-            assert_no_secret(d.password, error, caplog)
+            assert f"login '{d.login}' is running as the role '{d.target}'" in str(
+                error
+            )
+            assert_no_secret(d, error, caplog)
+        # Each refused physical connection was closed at the server, not left idle.
+        assert backends_of(admin_sql, d.login) == "0"
     finally:
         await engine.dispose()
 
@@ -236,13 +288,15 @@ def test_a_role_setting_stored_on_the_login_is_refused_too(
 
 @pytest.fixture(scope="module", autouse=True)
 def leaves_no_trace(admin_sql: AdminSql) -> Iterator[None]:
-    """After the module: no `t044%` role is left, and the roles `aibos_api` belongs to
-    and the members it has are the same as before."""
+    """After the module: none of the roles this module made is left (other runs' roles
+    are not counted), and the roles `aibos_api` belongs to and the members it has are
+    the same as before."""
     before = admin_sql(MEMBERSHIPS)
     yield
-    leftovers = admin_sql("select count(*) from pg_roles where rolname like 't044%'")
+    names = ", ".join(f"'{name}'" for name in MADE_ROLES) or "''"
+    leftovers = admin_sql(f"select count(*) from pg_roles where rolname in ({names})")
     after = admin_sql(MEMBERSHIPS)
-    print("t044 roles left:", leftovers, "| aibos_api memberships before:", before)
-    print("aibos_api memberships after:", after)
+    print("roles made here, still present:", leftovers, f"(of {len(MADE_ROLES)} made)")
+    print("aibos_api memberships before:", before, "| after:", after)
     assert leftovers == ["0"]
     assert before == after

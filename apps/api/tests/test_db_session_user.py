@@ -55,10 +55,10 @@ def test_session_user_the_same_role_is_accepted() -> None:
 def test_session_user_a_different_role_is_refused_with_the_reason() -> None:
     message = db.role_switch_refusal("login_x", "role_y")
     assert message is not None
-    assert "'login_x'" in message and "'role_y'" in message
-    assert "running as the role" in message
+    # The login is named as the login and the target as the role, not the other way.
+    assert "login 'login_x' is running as the role 'role_y'" in message
     assert "make up" in message
-    assert "postgresql://" not in message
+    assert "://" not in message
 
 
 # AC 2: the connect event -----------------------------------------------------------
@@ -68,7 +68,9 @@ def test_session_user_a_mismatch_is_refused_even_when_the_role_row_is_fine() -> 
     connection = _Connection(("supabase_admin", "aibos_api"), ROLE_FINE)
     with pytest.raises(db.UnsafeDatabaseRole, match="running as the role") as raised:
         db.refuse_bypass_role(connection, None)
-    assert "'supabase_admin'" in str(raised.value)
+    assert "login 'supabase_admin' is running as the role 'aibos_api'" in str(
+        raised.value
+    )
     assert "close" in connection.log
     assert "rollback" not in connection.log  # never accepted
     assert connection.log[0] == "login"  # the login query runs first

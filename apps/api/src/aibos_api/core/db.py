@@ -61,8 +61,10 @@ _log = logging.getLogger("aibos_api.db")
 
 
 class UnsafeDatabaseRole(RuntimeError):
-    """The database login can bypass Row-Level Security. The message names the role and
-    says what to do; it never holds the URL or the password."""
+    """The database login must not be used: it can bypass Row-Level Security, or it
+    runs as another role than it logged in as (`session_user` differs from
+    `current_user`). The message names the role and says what to do; it never holds the
+    URL or the password."""
 
 
 @dataclass(frozen=True)
@@ -98,7 +100,8 @@ def bypass_refusal(facts: RoleFacts) -> str | None:
 
 # The login the connection was opened as, and the role it runs as now. A role option
 # in the URL, `PGOPTIONS` or a role setting on the login makes them differ.
-_LOGIN_QUERY = "select session_user::text, current_user::text"
+# `session_user` and `current_user` are keywords, so only the cast needs a schema.
+_LOGIN_QUERY = "select session_user::pg_catalog.text, current_user::pg_catalog.text"
 
 
 def role_switch_refusal(session_user: str, current_user: str) -> str | None:
@@ -158,7 +161,8 @@ def refuse_bypass_role(dbapi_connection: Any, connection_record: Any) -> None:
 
 
 def guard_against_bypass_role(engine: AsyncEngine) -> None:
-    """Refuse each new connection of `engine` whose login can bypass RLS."""
+    """Refuse each new connection of `engine` whose login can bypass RLS or runs as
+    another role than it logged in as."""
     event.listen(engine.sync_engine, "connect", refuse_bypass_role)
 
 
