@@ -1,0 +1,410 @@
+# T017 — Truthful error contract and readable operation IDs
+
+| | |
+|---|---|
+| Phase | 0 — Foundation |
+| Tags | — (none; see "Owner approval") |
+| Depends on | T012 (merged, pull request #10), T014 (merged, pull request #12) |
+| Branch | `task/T017-error-contract` |
+| Status | see `tasks/BOARD.md` |
+
+---
+
+## Brief — written by `planner`
+
+### Goal
+The exported OpenAPI spec tells the truth about errors. Every operation declares the one
+`ErrorEnvelope` the API actually returns. FastAPI's default `422 HTTPValidationError`, which the
+API never returns, can no longer appear in the spec. Operation IDs become readable (the handler
+function's name, so `/health` is `health`) and are guaranteed unique. Then `make contracts`
+regenerates `packages/api-contracts`.
+
+Why now: T102 and T107 are the first routes with parameters and bodies, and the first consumers
+of the generated types. Without this task, the spec those types come from would describe a 422
+body that does not exist, would give no type for any other error, and would key `operations` by
+names like `health_health_get`. This is T012's Open question 1. It serves the Phase 0 exit
+criterion "`make verify` passes": the contract check must check a contract that is true.
+
+Conventions: commands run from the worktree root. `uvr` is short for
+`uv run --locked --all-packages`. `make contracts` and the TypeScript commands need Node 24
+(`nvm use`).
+
+**What I confirmed in the installed source (FastAPI 0.165.0, `.venv/.../fastapi/`) on
+2026-11-28, by reading it and running probes:**
+- `openapi/utils.py` (about line 509) adds the default `"422": HTTPValidationError` response, and
+  the `ValidationError` and `HTTPValidationError` component schemas, only when the route has
+  parameters or a body **and** none of `"422"`, `"4XX"` or `"default"` is already in the
+  operation's responses.
+- `FastAPI(responses=...)` reaches every route. Routes declared straight on the app get it through
+  `APIRouter.add_api_route` (`{**self.responses, **responses}`, about line 3173). Routes in an
+  included router get it through `_RouterIncludeContext` / `_EffectiveRouteContext`
+  (`{**include_context.responses, **route.responses}`, about lines 1435 and 1560). The merge is
+  **per status key and shallow**: a route that declares its own `"default"` replaces the app's
+  `default` entirely. That is why AC 3 checks every operation of the real app.
+- `FastAPI(generate_unique_id_function=f)` reaches included routers the same way: the route's
+  own value, then the included router's, then the include context's (the app's), about line 1581.
+- A duplicate operation ID only produces `warnings.warn("Duplicate Operation ID ...")` (about
+  line 291). The spec is still built, with two operations sharing one ID. A route with two
+  methods (`api_route(methods=["GET", "POST"])`) under a name-based scheme gives the same ID twice.
+- Probe result: with `responses={"default": {"model": ErrorEnvelope, ...}}` on the app and
+  `generate_unique_id_function=lambda r: r.name`, a query route, a path route, a body route in an
+  included router, and a route on a prefixed router all got `default` → `ErrorEnvelope`. None had
+  a `422` key, components had no `ValidationError` or `HTTPValidationError`, and the IDs were the
+  function names. A runtime 422 from the query route had the envelope body. `openapi-typescript`
+  7.13.0 renders `default` as
+  `default: { content: { "application/json": components["schemas"]["ErrorEnvelope"] } }`
+  and keys `operations` by the new ID (`operations["health"]`).
+
+**Design decisions (settled here):**
+
+1. **Mechanism: an app-level `responses` default plus `generate_unique_id_function`, both passed
+   to `FastAPI(...)` in `create_app`.** Both values live in a new `aibos_api/core/openapi.py`.
+   This is the simplest option FastAPI supports, and it reaches every route, direct or included.
+   - Rejected: an `openapi()` post-processor. It patches the output after FastAPI builds it, so
+     the spec and the routes' `responses` disagree. It also has to know FastAPI's internal
+     component names to delete them.
+   - Rejected: a custom `APIRoute` class. In 0.165 the effective route state is rebuilt per
+     include context from the original route's `responses`, so mutating them in `__init__` is
+     fragile. It is also more code than one keyword argument.
+2. **What is truthful: one `default` response, `ErrorEnvelope`, on every operation. Routes keep
+   their explicit statuses (`/health` keeps `503`), and an explicit error status must also be
+   `ErrorEnvelope`.**
+   - `default` is true for every route. Any route can return a 500 `internal_error`, and an
+     `AppError` can carry any status. A route with input can also return a 422
+     `validation_error`. All of them use the envelope.
+   - `default` also stops FastAPI from adding `HTTPValidationError` (it checks for `"default"`).
+     So it can never appear while the default is in place.
+   - Pinned text: `{"default": {"model": ErrorEnvelope, "description": "Error. The body is the
+     error envelope; error.code says which."}}`.
+   - Rejected: an explicit `422: ErrorEnvelope` on the routes that take input. Telling those
+     routes apart needs option 1's rejected post-processor or route class. `default` already
+     describes the 422 body correctly, and `ErrorBody.details` is in the type either way.
+   - Rejected: 422 on every route. That would claim a 422 on routes that cannot return one.
+   - Module routes may still list a specific status (`404`, `409`, `503`) with
+     `{"model": ErrorEnvelope}` to document it. They must never override `default`.
+3. **Operation ID: the route's `name` (the handler function's name, snake_case), unique across
+   the API, enforced by the contract pipeline.** `/health` becomes `health`, so the TypeScript
+   side reads `operations["health"]`, not `operations["health_health_get"]`.
+   - The scheme is readable and stable while the function keeps its name. Renaming a handler
+     changes the ID, and `make contract-check` shows that as drift.
+   - Names like `create_proposal` and `get_brain` are naturally unique, and a collision fails
+     loudly (below). It is fixed by renaming or by an explicit `operation_id=`.
+   - Rejected: tag-prefixed IDs (`<tag>-<name>`), as in the FastAPI client-generation docs. No
+     route has tags today, so `/health` would need one invented, and every ID gets longer
+     (`health-health`) to guard against a collision the check already catches.
+   - Uniqueness is enforced in `packages/api-contracts/scripts/contracts.py`. After
+     `app.openapi()`, it collects every `operationId`. If one repeats, it raises `ContractError`,
+     naming the ID and each `METHOD path` that uses it. So `make contracts` fails and leaves the
+     files untouched, and `make contract-check` fails with "could not generate" and never prints
+     "in sync".
+     - This adds nothing to the output and patches nothing; it refuses output that
+       `openapi-typescript` cannot key correctly, so it belongs to the pipeline.
+     - Rejected: turning FastAPI's warning into an error. That depends on FastAPI's warning text,
+       and a filter would also catch unrelated warnings.
+4. **No ADR.** The ID scheme and the `default` response are easy to reverse: one argument and
+   one regeneration. Nothing consumes `operations` yet.
+
+### In scope
+- New `apps/api/src/aibos_api/core/openapi.py`, about 25 lines:
+  - `ERROR_RESPONSES`, the `default` entry above, typed `dict[int | str, dict[str, Any]]`.
+  - `operation_id(route: APIRoute) -> str`, which returns `route.name`.
+  - A docstring that states the two rules for module authors: never override `default`, and an
+    explicit error status uses `ErrorEnvelope`.
+- `apps/api/src/aibos_api/app.py`: pass `responses=ERROR_RESPONSES` and
+  `generate_unique_id_function=operation_id` to `FastAPI(...)`. Correct the stale comment
+  ("/health is the only route for now" can stay; the export is T012's and exists).
+- `packages/api-contracts/scripts/contracts.py`: the duplicate operation ID check (decision 3),
+  in `render_spec` or a helper it calls, so `generate` and `check` both go through it.
+- `make contracts`, and commit the regenerated `openapi.json` and `src/schema.ts`. Expected
+  diff: `/health` gets `operationId: "health"` and a `default` response; `schema.ts` gets
+  `operations["health"]` and its `default`. No other change.
+- Tests (Test plan): new `apps/api/tests/test_openapi.py`, plus changes to
+  `packages/api-contracts/tests/test_contracts.py` and `packages/api-contracts/src/index.test.ts`.
+- Docs this makes untrue (one line or short paragraph each):
+  - `packages/api-contracts/README.md`, "What the spec contains today". Rewrite it: every
+    operation has a `default` `ErrorEnvelope`, `HTTPValidationError` never appears, IDs are
+    handler names and must be unique (a duplicate fails `make contracts`). Update the "Use the
+    types" example if it shows an operation.
+  - `apps/api/README.md`:
+    - Add a short "OpenAPI" note under "Error envelope" with the two author rules from
+      `core/openapi.py`, and "operation ID = handler name, unique; one method per route".
+    - In "Routes", change "(the schema will be exported offline)" to say it is exported by
+      `make contracts` into `packages/api-contracts`.
+  - `docs/references/python-api-stack.md`:
+    - Line 65 ("Default operationIds are ugly"): say what we did and where.
+    - Add one verified fact: the 422 suppression rule (`"422"`, `"4XX"` or `"default"`) and the
+      shallow per-key merge, both seen in FastAPI 0.165.0 source.
+    - Line 40: mark `generate_unique_id_function` as done.
+    - Update "Last verified".
+  - `.claude/rules/api.md`, the line "Return the standard error envelope with a stable code".
+    Add: "do not override the `default` error response; operation IDs are handler names and
+    must be unique".
+
+### Out of scope
+- Any change to runtime error behaviour. `core/errors.py` and `core/health.py` stay
+  byte-for-byte. The handlers already return the envelope for `AppError`, 404, 405, other
+  `HTTPException`, 422 and 500, and `test_errors.py` proves it.
+- Serving the spec: `openapi_url`, `docs_url` and `redoc_url` stay `None`.
+- Adding tags, summaries or descriptions to routes. Renaming `health()`.
+- A typed `ErrorCode` per route (which codes a route can return). That is a later refinement,
+  for when modules have their own codes.
+- Runtime conformance testing against the spec (Schemathesis or similar), as in T012.
+- `apps/web`, an API client, and a dependency on `@aibos/api-contracts`. The first consumer
+  (T013, T102 or T107) adds those.
+- **Owned by tasks in flight. Do not touch:**
+  - `apps/api/src/aibos_api/modules/identity/**` and `apps/api/src/aibos_api/core/db.py` (T006)
+  - `apps/api/src/aibos_api/core/jobs/**`
+  - `pyproject.toml`, `apps/api/pyproject.toml`, `uv.lock` and `scripts/verify.sh` (T016)
+  - `.github/`, `Makefile`
+  - `tasks/BOARD.md`, `HANDOFF.md`, and other tasks' files, including T012's Open question 1
+    and Outcome (the orchestrator records that this closes it)
+- No new dependency, Python or npm. In particular, no `jsonschema`: Pydantic round-trips are
+  enough (Test plan).
+
+### Acceptance criteria
+Run after `make setup`, with Node 24. Only AC 9 needs the stack (`make up`). Scratch edits
+(mutations) are reverted, and each such AC ends with `git status --porcelain` showing only the
+branch's intended changes.
+
+1. **The committed spec declares the envelope on `/health` and has readable IDs.**
+   ```sh
+   uvr python -c 'import json;d=json.load(open("packages/api-contracts/openapi.json"));op=d["paths"]["/health"]["get"];print(op["operationId"]);print(sorted(op["responses"]));print({k:v["content"]["application/json"]["schema"]["$ref"] for k,v in op["responses"].items() if k!="200"});print(sorted(d["components"]["schemas"]))'
+   ```
+   It prints `health`, then `['200', '503', 'default']`, then both `503` and `default` →
+   `#/components/schemas/ErrorEnvelope`, then
+   `['ErrorBody', 'ErrorCode', 'ErrorDetail', 'ErrorEnvelope', 'HealthResponse']`.
+   `git grep -n "HTTPValidationError\|ValidationError\|health_health_get" -- packages/api-contracts/openapi.json packages/api-contracts/src/schema.ts`
+   prints nothing.
+2. **The committed files are fresh.** On a clean tree, `make contracts && git status --porcelain`
+   prints nothing, and `make contract-check` prints
+   `contract-check: in sync (openapi.json, src/schema.ts)`.
+3. **Every operation of the real app satisfies the error contract.**
+   `uvr pytest apps/api/tests/test_openapi.py -v` passes. A test builds `create_app(...)` and runs
+   a checker over `app.openapi()`. For every operation, the checker requires:
+   - `default` references `#/components/schemas/ErrorEnvelope`;
+   - every explicit status ≥ 400 references `ErrorEnvelope`;
+   - no operation has an `HTTPValidationError` response;
+   - components have neither `ValidationError` nor `HTTPValidationError`;
+   - operation IDs are unique.
+4. **Routes with input get the envelope, not `HTTPValidationError` (the probe).** In
+   `test_openapi.py`, a probe app is `create_app(...)` plus:
+   - an `APIRouter(prefix="/v1/_probe")`, included with `app.include_router`, holding
+     `GET /items/{item_id}` (path `int` and query `limit: int`) and `POST /items` (a Pydantic
+     body);
+   - one route added straight on the app with a query parameter.
+
+   The checker from AC 3 reports no problems for all three. None of them has a `"422"` key. Each
+   ID equals its function name (for example `probe_get_item`).
+   **Unhappy paths, which prove the checker can fail:**
+   - a plain `FastAPI()` (no `ERROR_RESPONSES`) with the same probe router: the checker reports
+     `HTTPValidationError` and the missing `default`;
+   - the real app plus a route that declares `responses={"default": {"description": "x"}}`: the
+     checker names that route;
+   - the real app plus a route that declares `responses={404: {"description": "x"}}` with no
+     model: the checker names that route and status.
+
+   Mutation, recorded in the build log: removing `responses=ERROR_RESPONSES` from `create_app`
+   makes AC 3's and AC 4's main tests fail. Revert it.
+5. **What the API returns at runtime matches what the spec declares.** In `test_openapi.py`,
+   using the probe app with `TestClient(app, raise_server_exceptions=False)` and the `app`
+   fixture's database override. Each request:
+   - a bad query value (`limit=abc`) gives 422;
+   - a body missing a field gives 422;
+   - a route raising `AppError(ErrorCode.HTTP_ERROR, 409, ...)` gives 409;
+   - a route raising `RuntimeError` gives 500.
+
+   For each, the response body satisfies
+   `ErrorEnvelope.model_validate(body).model_dump(mode="json", exclude_none=True) == body` (no
+   extra keys, right types). The spec's entry for that operation, the explicit status if
+   present, otherwise `default`, references `ErrorEnvelope`. The 422 bodies have
+   `error.code == "validation_error"` and a non-empty `details`.
+6. **A duplicate operation ID fails the pipeline and changes nothing.** In `test_contracts.py`:
+   - **Two routers:** a factory adds two functions named the same in two included routers
+     (different paths).
+     - `contracts.check(committed_copy, dup_app)` returns 1. Its output contains
+       `Duplicate operation ID`, the ID, and both `GET <path>` entries. It never prints
+       `in sync`.
+     - `contracts.generate(committed_copy, dup_app)` raises `ContractError`, and
+       `committed_copy`'s bytes are unchanged.
+   - **Two methods:** a `methods=["GET", "POST"]` route fails the same way.
+   - Mutation: deleting the check makes these tests fail. Revert it.
+7. **The TypeScript types follow.** `pnpm --filter @aibos/api-contracts typecheck` and
+   `pnpm --filter @aibos/api-contracts test` pass. `src/index.test.ts` asserts:
+   - `operations["health"]["responses"]["default"]["content"]["application/json"]` and the
+     same path for `"503"` equal `components["schemas"]["ErrorEnvelope"]`;
+   - `ErrorEnvelope["error"]["code"]` equals `components["schemas"]["ErrorCode"]`;
+   - `// @ts-expect-error` on `operations["health_health_get"]`.
+
+   The pipeline test P6 in `test_contracts.py` is rewritten to use an input probe (query plus
+   body) instead of the explicit `422` probe. It asserts that the generated `openapi.json` and
+   `schema.ts` contain `ErrorEnvelope` and no `HTTPValidationError` anywhere, and that `schema.ts`
+   has the probe's function name as an `operations` key.
+8. **No runtime change and no scope creep.**
+   - `git diff --stat origin/main -- apps/api/src/aibos_api/core/errors.py apps/api/src/aibos_api/core/health.py apps/api/tests/test_errors.py apps/api/tests/test_health.py`
+     prints nothing, and those tests pass unchanged.
+   - `git diff --name-only origin/main` lists only paths from "Files likely touched", plus this
+     task file.
+9. **The gate.** `make up` then `make verify` ends with `RESULT: pass` and exit 0. The output
+   includes `contract-check: in sync (openapi.json, src/schema.ts)`. `make typecheck` (mypy
+   strict) covers the new module.
+10. **Docs.**
+    - `git grep -n "follow-up to T012\|will appear as soon as a route has parameters" -- packages/api-contracts/README.md`
+      prints nothing.
+    - `git grep -n "Default operationIds are ugly" -- docs/references/python-api-stack.md` prints
+      nothing, or prints a line that now says what was done.
+    - `git grep -n "default" -- .claude/rules/api.md` shows the new rule.
+
+### Files likely touched
+- `apps/api/src/aibos_api/core/openapi.py` (new)
+- `apps/api/src/aibos_api/app.py`
+- `apps/api/tests/test_openapi.py` (new)
+- `packages/api-contracts/scripts/contracts.py`
+- `packages/api-contracts/tests/test_contracts.py`
+- `packages/api-contracts/src/index.test.ts`
+- `packages/api-contracts/openapi.json` (generated by `make contracts`, never by hand)
+- `packages/api-contracts/src/schema.ts` (generated by `make contracts`, never by hand)
+- `packages/api-contracts/README.md`
+- `apps/api/README.md`
+- `docs/references/python-api-stack.md`
+- `.claude/rules/api.md`
+- `tasks/T017-error-contract.md` (Build log only)
+
+Not touched: `pyproject.toml`, `apps/api/pyproject.toml`, `uv.lock` and `scripts/verify.sh`
+(T016's), `Makefile`, `.github/`, `core/db.py`, `core/jobs/`, `modules/identity/`.
+
+Estimated size: about 30 lines of source, 20 in `contracts.py`, 200 of tests and 40 of docs,
+plus about 30 generated lines. Well under 400.
+
+### Test plan
+- **Unit (`apps/api/tests/test_openapi.py`).** Layer: unit (no database, hermetic; use the
+  existing `make_app` / `app` fixtures). Cases:
+  - the real app's spec passes the checker (AC 3);
+  - the probe routes, direct and included, pass, with no `422` and IDs equal to function names
+    (AC 4);
+  - the three checker-fails cases (AC 4);
+  - the runtime 422 (query), 422 (body), 409 and 500 round-trips against the declared schema
+    (AC 5).
+
+  Write the checker as a plain function in the test module that returns a list of problems, so
+  the unhappy cases can assert on its output.
+- **Contract (`packages/api-contracts/tests/test_contracts.py`).** Layer: contract. Cases:
+  - P6 rewritten with an input probe (AC 7);
+  - the new duplicate-ID cases for `check` and `generate`, all or nothing (AC 6).
+
+  P1 to P5 and P7 to P9 stay as they are. The `probe_app` drift test still works: its
+  `/contract-probe` path appears in both files.
+- **Types (`packages/api-contracts/src/index.test.ts`).** vitest `expectTypeOf`, checked by
+  `tsc` (AC 7).
+- No integration, tenant-isolation, replay, e2e or eval cases: nothing here touches the
+  database, RLS, the model or the web app.
+
+### Review panel
+One round, all in parallel (`docs/process/workflow.md`, "The review panel").
+
+- `reviewer`: the brief is met, the design stays as small as decided, runtime error behaviour
+  does not change, and the generated diff is only what decision 3 predicts.
+- No specialist is required by the table:
+  - no `security`, `schema`, `ai` or `ui` tag;
+  - the diff touches no auth, RLS, secret, crawling, upload, tool execution, webhook or public
+    endpoint (the spec is not served; `openapi_url` stays `None`);
+  - no new test layer or `make verify` stage.
+
+  If the orchestrator wants a second pair of eyes on the probe tests' power, `qa-reviewer` is the
+  one to add, but it is not required.
+
+### Risks and invariants at stake
+- **Invariant "Validate input with Pydantic at the edge. Return the standard error envelope"
+  (`.claude/rules/api.md`).** This task makes the contract say what the handlers already do. The
+  risk is the reverse: a later route overrides `default`, or declares an error status with
+  another model. AC 3's checker runs over every operation of the real app, so a future route
+  that breaks the rule fails `make test`.
+- **FastAPI upgrades.** The 422 suppression depends on FastAPI checking for `"default"`, and the
+  propagation on the shallow merge. Both are pinned by AC 3 and AC 4, not by memory. A FastAPI
+  upgrade that changes either fails those tests.
+- **Operation ID churn.** Renaming a handler renames its ID and its `operations` key. That is
+  visible drift (`make contract-check`) and intended. A collision between two modules' handler
+  names fails `make contracts` with both routes named. Fix it by renaming one, or with
+  `operation_id=` on one route.
+- **Merge order with T006.** If T006 adds a route before this merges (it is a spike in
+  `identity`), whoever merges second runs `make setup`, then `make contracts`, and commits the
+  two generated files (README "After merging `main`"). If a T006 route's name collides, AC 6's
+  check says so.
+- **"Hebrew first, no hard-coded user-facing strings."** The `default` description is
+  developer-facing spec text, never shown to a user. The web app still translates by
+  `error.code`.
+- **"Every external provider sits behind a port."** Not affected.
+
+### Read first
+- `CLAUDE.md`; `.claude/rules/api.md`
+- `tasks/T012-contract-pipeline.md`: Out of scope (about line 160), Open question 1 (about
+  line 507), Build log fix pass, Outcome (about line 1507)
+- `tasks/T003-api-skeleton.md`, the error envelope spec (about line 94)
+- `apps/api/src/aibos_api/app.py`, `core/errors.py`, `core/health.py`; `apps/api/README.md`
+  ("Error envelope", "Routes")
+- `apps/api/tests/conftest.py` (the `make_app` / `app` fixtures and the database override),
+  `apps/api/tests/test_errors.py` (the existing envelope tests; do not duplicate them)
+- `packages/api-contracts/README.md`, `scripts/contracts.py`, `tests/test_contracts.py`,
+  `tests/conftest.py`, `src/index.test.ts`
+- The installed FastAPI source, not memory:
+  - `.venv/lib/python3.12/site-packages/fastapi/openapi/utils.py`: about line 509 (the default
+    422) and about line 280 (operation IDs and the duplicate warning);
+  - `fastapi/routing.py`: about lines 1405 to 1600 (how include contexts merge `responses` and
+    `generate_unique_id_function`).
+- `docs/references/python-api-stack.md` (lines 40 and 65)
+- `docs/process/testing.md` (layers), `docs/process/definition_of_done.md`
+
+### Open questions
+None for the owner. Nothing is paid, and no scope, account, secret or dependency is involved.
+Work can start now. For the orchestrator:
+
+1. **T012's Open question 1 and the T012 Outcome line naming T017** are not mine to edit
+   (another stage's section). When this merges, record there, or in this task's Outcome, that
+   it is closed.
+2. **None of `pyproject.toml`, `uv.lock` or `scripts/verify.sh` is needed.** The duplicate check
+   lives in `contracts.py`, which `make contract-check` already runs. The new tests sit under
+   paths pytest already collects (`apps/api/tests`, `packages/api-contracts/tests`).
+
+### Owner approval
+Needed? No. No `schema`, `security`, `paid` or `owner` tag, no scope change, and no account,
+money, secret or dependency. `schema` means database migrations and the Brain shape; this
+changes only OpenAPI metadata. · Given on: —
+
+---
+
+## Build log — written by `builder`
+
+### What was built
+### Decisions and deviations from the brief
+### `make verify` output
+### Not done / open questions
+
+---
+
+## Review — written by the review panel (one round)
+
+One heading per panel agent (Code, Security, QA, UI/UX, Evals, …), each with its own table and
+verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` or `not fixed`).
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier`
+
+Per acceptance criterion: the command or steps, and the actual output.
+
+Definition-of-done lines not met:
+
+---
+
+## Outcome — written by the orchestrator
+
+- Merged as:
+- Follow-up tasks created:
+- Docs, rules or skills changed because of what we learned:
