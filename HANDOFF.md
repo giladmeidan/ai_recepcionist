@@ -22,10 +22,11 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
-Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T021, T022, T028, T030.
+Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T020, T021, T022, T028, T030.
 
-In flight (task sessions, each in its own worktree): T019 and T020, both building, with
-the owner-approved briefs. T020 restarts the shared stack before it merges (orchestrator schedules). T021 merged as pull request #25, T022 as #26, T030 as #27, T028 as #28.
+In flight: T019 (draft PR #30), waiting for its migration window on the restarted stack, then merge.
+**Every checkout must contain T020 (merged as #29) before its next `make up`, `make down` or `make verify`**,
+then run `make up` and restart any API, worker or web server. T021 merged as pull request #25, T022 as #26, T030 as #27, T028 as #28, T020 as #29.
 
 Last updated: 2026-11-28.
 
@@ -123,6 +124,20 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   `next` accepts only plain local paths: an open redirect through `/.//evil.example` in Hebrew was the
   review's blocker. Sign-up is T031. Make test users with SQL as `psql -U postgres` in the db
   container, with a unique prefix, and delete them afterwards.
+- [x] T020 stack access surface, pull request #29. The shared stack runs the T020 config since
+  2026-11-28. The restart was `make down`, then `make up` from the T020 worktree, with no wipe.
+  - Per-machine JWT secret, signing key, API keys and `aibos_api` password live in
+    `~/.config/aibos/stack-ai_recepcionist.env` and `-signing-keys.json`. Only `make up` makes them,
+    never overwriting.
+  - PostgREST, Studio, pg_meta and Storage's S3 protocol are off. The minimum password length is 8.
+  - Never start the stack with a bare `supabase start`. Use `make up`, because `env()` needs the
+    per-machine values.
+  - A pre-T020 checkout's `make up` with a container stopped puts the old config back (the demo
+    key trusted, PostgREST on).
+  - Residual (owner accepted): `postgres`, `supabase_admin` and the service roles still accept
+    `postgres` from the host. T020 closes the HTTP paths, not local processes. Docker's ports are
+    localhost-only (T040).
+  - S10 is still open (T039, high priority).
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
@@ -250,10 +265,10 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
 - The API reads `SUPABASE_URL` and matches the token issuer exactly, so it must be the value
   `make up` writes (`http://127.0.0.1:54321`), not `localhost`.
 - **GitGuardian** (a third-party check, not required by branch protection) fails on every pull
-  request whose diff carries T006's two local test values: `scripts/stack.sh`'s fixed
-  `aibos_api` password, and the `postgres:postgres` URL in `test_auth_context.py`. The owner
-  will mark them as test credentials in the GitGuardian dashboard (2026-11-28). Until then,
-  ignore those two hits and read any other hit.
+  request whose diff touches T006's local test value, the `postgres:postgres` URL in
+  `test_auth_context.py`. The `scripts/stack.sh` password hit is gone since T020, because that
+  password is now per machine. The owner will mark the remaining hit as a test credential in the
+  GitGuardian dashboard (2026-11-28). Until then, ignore that hit and read any other.
 - Adding a module, or changing the overview §3 may-import table, means changing the contracts in
   the root `pyproject.toml` in the same pull request; the parity test fails otherwise.
   `importlib` dynamic imports are not seen.
