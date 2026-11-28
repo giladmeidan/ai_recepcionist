@@ -29,12 +29,13 @@ Other targets: `make e2e` (Playwright), `make eval` (real model, costs money, ca
 CI (`.github/workflows/ci.yml`, task T005) runs `make setup`, `make up` and `make verify` on
 every pull request to `main`, and on demand (`workflow_dispatch`); it adds no checks of its own.
 
-What exists now (tasks T001, T012, T014, T005, T016): stages 0 to 6, the contract check and the build (stage 10) run for real, plus `make lint`, `make format`,
+What exists now (tasks T001, T012, T014, T005, T016, T009): stages 0 to 8 and the build (stage 10) run for real, plus `make lint`, `make format`,
 `make typecheck`, `make imports`, `make test`, `make secrets`, `make doctor` and `make setup` (installs
 dependencies and the pre-commit hook). Stage 6 (integration, task T014) runs `make integration`:
-the tests in `tests/integration` against the local Postgres. The other stages print a `SKIP` line
-naming the task that delivers them: T009 (tenant isolation), T104 (LLM replay);
-each replaces its line with the real stage. `make e2e` (T013), `make eval` (T108) and `make demo`
+the tests in `tests/integration` against the local Postgres. Stage 7 (tenant isolation, task T009) runs `mypy tests/tenant-isolation` and then pytest on that directory; it is a
+command stage inside `scripts/verify.sh` for now (there is no `make tenant-isolation` yet), and prints
+`== tenant-isolation ==` and `RESULT: fail at tenant-isolation` like the others. The one other stage prints a
+`SKIP` line naming the task that delivers it: T104 (LLM replay); it replaces its line with the real stage. `make e2e` (T013), `make eval` (T108) and `make demo`
 (added by the `phase-demo` skill) print that they are not implemented and exit 2, so they can never
 read as a pass.
 
@@ -57,6 +58,39 @@ A fresh clone or worktree runs `make up` first; CI must do the same.
 | End-to-end | Owner journeys work in a real browser, in Hebrew RTL | Playwright | `tests/e2e` |
 | Evals | Model behaviour: grounded answers, abstention, tool choice, injection resistance | eval runner + datasets | `packages/eval-datasets` |
 | Demo script | The phase's exit criteria, end to end, as the owner will see them | `make demo` | `docs/runbooks` |
+
+### Tenant-isolation harness (T009)
+
+`tests/tenant-isolation` runs on two targets, like the T008 tests: `throwaway` (a fresh database with every
+migration applied) and `real` (the shared database). It has three parts.
+
+- **The schema self-check** reads the catalog as `postgres` and fails closed. A schema is ours, Supabase's
+  (a pinned list in the test; a CLI upgrade that adds one fails the stage until someone classifies it on
+  purpose) or a finding. Every relation is exactly one of: *tenant* (it has a `business_id` column, or it is the
+  root `public.businesses`), *queue* (the four `procrastinate` tables, guarded by the queue allowlist of T019,
+  imported from `tests/integration/test_queue_schema.py`), *test-only* (`rls_probe.notes`, dropped by T052), or a
+  finding. Views, materialized views, partitioned and foreign tables are always a finding until the harness is
+  taught how to check them. Every tenant table must have RLS and `FORCE`, owner exactly `postgres` (no
+  API-reachable role a member of it), `business_id uuid not null` with a foreign key to `businesses(id)` and an
+  index that starts with it, grants only for `postgres` and `authenticated` (only SELECT, INSERT, UPDATE, DELETE;
+  no column grants), policies only `to authenticated` that are not `true`, use `(select auth.uid())` and mention
+  no email or phone, and no triggers. The `SECURITY DEFINER` functions are exactly two. Each rule has a mutation
+  case that plants one violation in a rolled-back transaction and shows it is found. A persistent role setting
+  for `aibos_api` or `aibos_queue` is a finding.
+- **The registry and the matrix.** Each tenant table has an entry in `REGISTRY` in
+  `tests/tenant-isolation/conftest.py`. A tenant table without an entry, or an entry without a table, fails the
+  build, so the task that adds a tenant table adds its entry in the same change. Every registered table runs the
+  matrix as user B against business A's rows, through the API's own engine and `user_session_scope` as
+  `aibos_api`: select, insert (always 42501, also for a business that does not exist), update and delete, and
+  every operation with no user context. A table that grants UPDATE or DELETE to `authenticated` fails the
+  matrix until it adds the granted-branch case (B's update or delete matches 0 rows; handing a row to A's business
+  is refused by `with check`).
+- **The route walk.** Every route whose path has a parameter must be in `ROUTE_CASES`, and the case checks that
+  B gets the same 404 for A's business as for a missing one.
+
+On the `real` target only, schemas named exactly `aibos_jobs_test_<32 hex>` (left by other tests' queue seams)
+are left out of the self-check; their names are printed, and with `CI` set they are a finding. A policy role
+other than `authenticated` (T047's job role) is an explicit one-line change to rule T5, not an exception.
 
 ### Rules that keep the layers honest
 
