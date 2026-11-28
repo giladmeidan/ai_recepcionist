@@ -1091,9 +1091,534 @@ Verdict: `changes needed` (one major, finding 1). Findings 2 to 6 are minor and 
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Branch `task/T028-identity-web`, head `c00d1f3`, worktree `.claude/worktrees/T028-identity-web`, Node 24.22.3.
+Verifier's run, 2026-11-28. Real stack: shared local Supabase (not restarted), API `uvicorn` on
+`127.0.0.1:8028`, web `next start` of the production build on `127.0.0.1:3028` (and, for the three
+runs that needed another environment, on `3128`). Every server I started is stopped (`lsof` on 3028,
+8028, 3128, 8128 shows no listener). No value from `.env` was read or printed; the web and the API
+load it themselves. No model call.
 
-Definition-of-done lines not met:
+**Test users.** Two users, `t028-verify-a-<run>@example.com` and `t028-verify-b-<run>@example.com`,
+made with SQL through `psql -U postgres` in `supabase_db_ai_recepcionist`, with generated passwords
+(kept in a scratch file, not in the repo). Deleted at the end:
+
+```
+$ delete from auth.users where email like 't028-verify-%'; select count(*) from auth.users where email like 't028-verify-%'; select count(*) from auth.users where email like 't028-%';
+0
+0
+```
+
+**Method.** A small Python driver (scratchpad, not committed) posts the real sign-in and sign-out
+forms as multipart with the real `$ACTION_*` fields read from the page HTML, keeps a cookie jar from
+the `set-cookie` lines (last line per name wins; `Max-Age=0` or an empty value deletes), and reads the
+account page's `<main>`. Cookie values are redacted below as `<redacted>`; the lines are otherwise as
+printed. The account page streams (the loading fallback comes first in the HTML), so "page text" is
+the last `<main>`.
+
+### `make verify`
+
+```
+$ source ~/.nvm/nvm.sh && nvm use 24 && /usr/bin/make verify
+== doctor ==
+== lint ==
+== typecheck ==
+== imports ==
+== test ==
+== secrets ==
+== integration ==
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+== build ==
+RESULT: pass
+```
+
+Stage details from the same run: web `Test Files  24 passed (24)`, `Tests  372 passed (372)`; ui
+`Tests  12 passed (12)`; secrets `no leaks found`; integration `127 passed, 1 skipped, 1 warning in
+11.68s`; `contract-check: in sync (openapi.json, src/schema.ts)`; the build route table lists
+`ƒ /[locale]/account`, `ƒ /[locale]/sign-in`, `● /he`, `● /en`, `ƒ Proxy (Middleware)`. **The two
+`SKIP` stages (T009, T104) are not passes.** `make verify` does not run browser tests.
+
+### Result per criterion
+
+| AC | Result | How |
+|---|---|---|
+| 1 | pass (unit) | `proxy.test.ts` 37 passed, in the `make verify` run above. Not re-mutated by me. |
+| 2 | **pass, with one observation** | Real stack, below. |
+| 3 a, b | pass (unit) | `proxy.test.ts`, `session.test.ts` 31, `account/page.test.tsx` 10, `account/layout.test.tsx` 4 passed. Grep below. |
+| 3 c | pass | Real stack, below. No 500. |
+| 3 d | pass | `find apps/web/src/app -name route.ts` prints nothing. Sign-out with no cookie redirects (11). |
+| 4 | pass (real stack, grep); unit `proxy.test.ts` | Below. |
+| 5, 7 | pass (unit) | `proxy-session.test.ts` 13 passed. Not re-mutated by me. |
+| 6 | pass | Below. |
+| 8 | pass | Below, he and en, all six hostile values plus `/a/../b`, by two routes. |
+| 9 | pass (real stack for the message, field errors and wrong password); "no Auth call" and rate limit unit only | Below. |
+| 10 | pass | Below. |
+| 11 | pass | Below, including expired session and Auth down. |
+| 12 | pass | Below. The forged-HS256 check included. |
+| 13 | pass, with the first grep recorded as **replaced, not passed** | Below. |
+| 14 | pass | Below. |
+| 15 | pass, with two parts not re-done by me | Below. |
+| 16 | pass | Below. |
+| 17 | **unverified** | `make verify` is `RESULT: pass`. There is no pull request yet, so `gh pr checks` and the CI run URL do not exist. |
+
+**Totals: 16 pass, 0 fail, 1 unverified (17).**
+
+### AC2 Refresh race (real stack)
+
+Sign in, decode the `sb-127-auth-token` cookie (base64url JSON, one cookie, no chunks), set
+`expires_at` to 60 s in the past, keep the real `refresh_token`. Auth's `refresh_token_reuse_interval`
+is 10 (`supabase/config.jsonc` line 205, and `GOTRUE_SECURITY_REFRESH_TOKEN_REUSE_INTERVAL=10` in the
+auth container); rotation is on.
+
+```
+### 2a: two PARALLEL requests, expires_at 60 s in the past, same cookie
+  request 1: status=200 location=[] cache-control=['private, no-cache, no-store, must-revalidate, max-age=0']
+     set-cookie: ['sb-127-auth-token=<redacted>; Path=/; Max-Age=34560000; HttpOnly; SameSite=lax']
+     has email: True  main-text: My account Email t028-verify-a-142a72e3@example.com User ID ddd40fe8-503a-4706-8
+  request 2: status=200 location=[] cache-control=['private, no-cache, no-store, must-revalidate, max-age=0']
+     set-cookie: ['sb-127-auth-token=<redacted>; Path=/; Max-Age=34560000; HttpOnly; SameSite=lax']
+     has email: True  main-text: My account Email t028-verify-a-142a72e3@example.com User ID ddd40fe8-503a-4706-8
+  replay each response's cookies:
+   jar from response 1 -> status 200 location [] has email: True
+   jar from response 2 -> status 200 location [] has email: True
+  same token in both jars: False
+```
+
+Both answer 200 with the account page, each sets a new auth cookie, each new cookie opens the page
+again. (The two cookies differ: each request got its own refreshed session from the reuse window.)
+
+**Observation, not a failure, and different from what QA's runbook expected.** The runbook said that
+a second request more than 10 s after the first would be signed out. It was not. I ran it with 12 s
+and with 35 s between the requests (the old, expired cookie sent again; the new cookie from request 1
+still worked afterwards):
+
+```
+### gap 12 s
+  request 1: status=200 ... has email: True
+  request 2 (t=12.0s): status=200 location=[] ... set-cookie: ['sb-127-auth-token=<redacted>; Path=/; Max-Age=34560000; HttpOnly; SameSite=lax']  has email: True
+### gap 35 s
+  request 1: status=200 ... has email: True
+  request 2 (t=35.1s): status=200 location=[] ... set-cookie: ['sb-127-auth-token=<redacted>; Path=/; Max-Age=34560000; HttpOnly; SameSite=lax']  has email: True
+```
+
+Auth (gotrue v2.198.0 here) still answers a refresh with the immediately superseded token while its
+child has not itself been refreshed, whatever the age. The sign-out the runbook describes shows up one
+step later, when the original token is used after its child was refreshed again:
+
+```
+### 2c: original cookie used twice more after its child was itself refreshed, 12 s later
+  request 1 (original, expired): status=200 ... has email: True
+  request 2 (child of 1, expired): status=200 ... has email: True
+  request 3 (original again, t+12s): status=307 location=['/en/sign-in?next=%2Faccount']
+     set-cookie: ['sb-127-auth-token=; Path=/; Max-Age=0; HttpOnly; SameSite=lax', 'sb-127-auth-token=; Path=/; HttpOnly; SameSite=lax']
+  request 4 (newest cookie from request 2, not expired): status=200 ... has email: True
+```
+
+That is the documented degraded path (a stale token is refused and the cookie cleared), with no 500
+and no loop, and the newest session stays valid. The web log for that run has one
+`[web] session refresh: AuthApiError code=refresh_token_already_used status=400` line.
+
+### AC3 c, AC4 forged and missing sessions (real stack)
+
+```
+$ curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' http://127.0.0.1:3028<path>
+/en/account        no cookie: 307 http://127.0.0.1:3028/en/sign-in?next=%2Faccount
+/account           no cookie: 307 http://127.0.0.1:3028/sign-in?next=%2Faccount
+/%65n/account      no cookie: 307 http://127.0.0.1:3028/en/sign-in?next=%2Faccount
+/en/account        garbage:   307 http://127.0.0.1:3028/en/sign-in?next=%2Faccount
+/account           garbage:   307 http://127.0.0.1:3028/sign-in?next=%2Faccount
+$ curl -sI http://127.0.0.1:3028/%65n/account | grep -i '^location\|^HTTP'
+HTTP/1.1 307 Temporary Redirect
+location: /en/sign-in?next=%2Faccount
+ES256 own key + real kid   /en/account  -> 307 ['/en/sign-in?next=%2Faccount']
+ES256 own key + real kid   /account     -> 307 ['/sign-in?next=%2Faccount']
+alg none                   /en/account  -> 307 ['/en/sign-in?next=%2Faccount']
+alg none                   /account     -> 307 ['/sign-in?next=%2Faccount']
+expired + made-up refresh  /en/account  -> 307 ['/en/sign-in?next=%2Faccount'] set-cookie=['sb-127-auth-token=; Path=/; Max-Age=0; HttpOnly; SameSite=lax', 'sb-127-auth-token=; Path=/; HttpOnly; SameSite=lax']
+expired + made-up refresh  /account     -> 307 ['/sign-in?next=%2Faccount'] set-cookie=[same two deletion lines]
+HS256 (see AC12)           /en/account and /account -> 307
+```
+
+The "expired plus made-up refresh token" request answers only deletions of `sb-127-auth-token`
+(QA finding 11's question): no second valid-looking cookie.
+
+```
+$ grep -rn "createBrowserClient\|NEXT_PUBLIC_" apps/web/src          (no output, exit 1)
+$ find apps/web/src/app -name route.ts                               (no output)
+$ grep -n "nextUrl.pathname" apps/web/src/proxy.ts
+30:// themselves (`requireUser`). `request.nextUrl.pathname` is the raw path, so it is used only for
+```
+
+`grep -nE "redirect|sign-in" apps/web/src/proxy*.ts` matches only test files (`proxy.test.ts:186`,
+`proxy-session.test.ts:55,62,86,218`) and comments in the proxy sources; no auth redirect in `proxy.ts`
+or `proxy-session.ts`.
+
+### AC6 Cookie attributes
+
+```
+$ sign-in action response (POST /en/sign-in), every set-cookie, values redacted
+status 303 location ['/en/account']
+set-cookie: sb-127-auth-token=<redacted>; Path=/; Max-Age=34560000; HttpOnly; SameSite=lax
+cookie names in jar: ['sb-127-auth-token']
+GET /en/account: 200 cache-control: ['private, no-cache, no-store, max-age=0, must-revalidate']
+set-cookie on that GET: []
+```
+
+`HttpOnly`, `SameSite=lax` (case is not significant), `Path=/`; one cookie, no `.0` or `.1` chunk
+(the session fits in one). `cache-control` has `no-store`. The two greps are in AC3 above (no output).
+In the real browser (AC15 below) the account page shows after a UI sign-in in both locales.
+
+### AC8 Sign-in and the `next` check (real stack)
+
+```
+POST /sign-in?next=/account    -> 303 Location: ['/account']
+  GET /account    -> 200, page: החשבון שלי אימייל t028-verify-a-142a72e3@example.com מזהה משתמש ddd40fe8-503a-4706-8a47-17535a63d590 התנתקות
+POST /en/sign-in?next=/account -> 303 Location: ['/en/account']
+  GET /en/account -> 200, page: My account Email t028-verify-a-142a72e3@example.com User ID ddd40fe8-503a-4706-8a47-17535a63d590 Sign out
+```
+
+The id matches `select id from auth.users where email=...` (AC12). Hostile values, each posted two
+ways: as the page's own `?next=` (percent-encoded in the URL, so the page writes it into the hidden
+field), and with the hidden field's value replaced directly:
+
+```
+(he)  next='//evil.example'             via query: 303 Location=['/account']   via field: 303 Location=['/account']
+(he)  next='https://evil.example'       via query: 303 Location=['/account']   via field: 303 Location=['/account']
+(he)  next='/%2F%2Fevil.example'        via query: 303 Location=['/account']   via field: 303 Location=['/account']
+(he)  next='/\\evil.example'            via query: 303 Location=['/account']   via field: 303 Location=['/account']
+(he)  next='javascript:alert(1)'        via query: 303 Location=['/account']   via field: 303 Location=['/account']
+(he)  next='/.//evil.example'           via query: 303 Location=['/account']   via field: 303 Location=['/account']
+(he)  next='/a/../b'                    via query: 303 Location=['/account']   via field: 303 Location=['/account']
+/en   next='//evil.example'             via query: 303 Location=['/en/account']   via field: 303 Location=['/en/account']
+/en   next='https://evil.example'       via query: 303 Location=['/en/account']   via field: 303 Location=['/en/account']
+/en   next='/%2F%2Fevil.example'        via query: 303 Location=['/en/account']   via field: 303 Location=['/en/account']
+/en   next='/\\evil.example'            via query: 303 Location=['/en/account']   via field: 303 Location=['/en/account']
+/en   next='javascript:alert(1)'        via query: 303 Location=['/en/account']   via field: 303 Location=['/en/account']
+/en   next='/.//evil.example'           via query: 303 Location=['/en/account']   via field: 303 Location=['/en/account']
+/en   next='/a/../b'                    via query: 303 Location=['/en/account']   via field: 303 Location=['/en/account']
+```
+
+The security reviewer's blocker (`/.//evil.example` in Hebrew) is closed: `Location: /account`. A
+real Chrome sign-in, typed into the fields and submitted with the button, lands on `/account` (he)
+and `/en/account` (en) with the user's email (AC15 run). `next-path.test.ts` 32 passed (unit: empty,
+`..`, control characters).
+
+### AC9 Sign-in errors (real stack)
+
+```
+### he
+ wrong pw, real email: status 200 set-cookie=[] alerts=['האימייל או הסיסמה לא נכונים.'] email_kept=True password_has_value=False
+ no such account: status 200 set-cookie=[] alerts=['האימייל או הסיסמה לא נכונים.'] email_kept=True password_has_value=False
+ visible text identical after masking the email: True
+ text: התחברות לחשבון אימייל סיסמה האימייל או הסיסמה לא נכונים. התחברות מתחברים…
+ empty email+password: 200 alerts=['צריך להזין אימייל.'] set-cookie=[]
+ empty password: 200 alerts=['צריך להזין סיסמה.'] set-cookie=[]
+ malformed email: 200 alerts=['האימייל הזה לא תקין.'] set-cookie=[]
+ two @: 200 alerts=['האימייל הזה לא תקין.'] set-cookie=[]
+ 6-char wrong pw: 200 alerts=['האימייל או הסיסמה לא נכונים.'] set-cookie=[]
+ File in email field: 200 alerts=['צריך להזין אימייל.'] set-cookie=[]
+### /en
+ wrong pw, real email: status 200 set-cookie=[] alerts=['The email or password is not correct.'] email_kept=True password_has_value=False
+ no such account: status 200 set-cookie=[] alerts=['The email or password is not correct.'] email_kept=True password_has_value=False
+ visible text identical after masking the email: True
+ text: Sign in to your account Email Password The email or password is not correct. Sign in Signing in…
+ empty email+password: 200 alerts=['Enter your email.'] set-cookie=[]
+ empty password: 200 alerts=['Enter your password.'] set-cookie=[]
+ malformed email: 200 alerts=['This email address is not valid.'] set-cookie=[]
+ two @: 200 alerts=['This email address is not valid.'] set-cookie=[]
+ 6-char wrong pw: 200 alerts=['The email or password is not correct.'] email_kept=...
+ File in email field: 200 alerts=['Enter your email.'] set-cookie=[]
+```
+
+The alert is one `role="alert"` region; no `set-cookie` in any error. A 6-character password reached
+Auth (it got the credentials message, not a field message). **Auth unreachable:** I ran it with
+`SUPABASE_URL=` (empty, AC14), which gave "Sign-in is unavailable right now. Try again in a moment."
+and the Hebrew text, no `set-cookie`; the `127.0.0.1:1` variant I used for sign-out (AC11), not for
+sign-in (the builder ran that one). **Not shown on the real stack, unit only:** "no Auth call" for the
+field errors (`actions.test.ts` 48 passed) and `over_request_rate_limit` (30 per 5 minutes is shared).
+
+### AC10 Another origin
+
+```
+Origin: http://evil.example: status=500 location=[] auth-cookie-set=False
+Origin: http://127.0.0.1:3028 (own): status=303 location=['/en/account'] auth-cookie-set=True
+no Origin header (curl-style): status=303 location=['/en/account'] auth-cookie-set=True
+$ grep -n 'Invalid Server Actions' web.log
+106:⨯ Error: Invalid Server Actions request.
+111:⨯ Error: Invalid Server Actions request.
+```
+
+The no-`Origin` request signs in, as the brief's Risks section says (browsers always send `Origin`
+on a cross-site POST, and `SameSite=Lax` keeps cookies off it).
+
+### AC11 Sign-out (real stack)
+
+```
+### 11a normal sign-out, locale /en
+  POST sign-out: status=303 location=['/en/sign-in']
+     set-cookie: sb-127-auth-token=; Path=/; Max-Age=0; HttpOnly; SameSite=lax
+     action fields: ['$ACTION_ID_40050c04e47340a4c5a4cc88df7501f1065ba0fbf7', 'locale']
+     jar after applying set-cookie lines: {}
+  GET account with CLEARED jar: status=307 location=['/en/sign-in?next=%2Faccount']
+### 11a normal sign-out, locale he
+  POST sign-out: status=303 location=['/sign-in']
+     set-cookie: sb-127-auth-token=; Path=/; Max-Age=0; HttpOnly; SameSite=lax
+  GET account with CLEARED jar: status=307 location=['/sign-in?next=%2Faccount']
+### 11b sign-out with an EXPIRED session (proxy refreshes, action clears)
+  POST sign-out (expired cookie): status=303 location=['/en/sign-in']
+     set-cookie: sb-127-auth-token=<redacted>; Path=/; Max-Age=34560000; HttpOnly; SameSite=lax
+     set-cookie: sb-127-auth-token=; Path=/; Max-Age=0; HttpOnly; SameSite=lax
+     jar after applying set-cookie lines in order: {}
+  GET /en/account with that jar: status=307 location=['/en/sign-in?next=%2Faccount']
+### 11c sign-out with NO cookie
+  POST sign-out, no cookie: status=303 location=['/en/sign-in']
+### 11d GET with a valid cookie never clears it
+  GET /en/account: 200 set-cookie=[]
+  GET /en/sign-in: 200 set-cookie=[]
+  GET /sign-in: 200 set-cookie=[]
+  GET /account: 200 set-cookie=[]
+  GET /en: 200 set-cookie=[]
+### 11e Auth DOWN (web on port 3128, SUPABASE_URL=http://127.0.0.1:1), cookie from a real sign-in
+  GET /en/account (Auth down): 200 My account We could not load your account details. Try again Sign out Signing out…
+  POST sign-out, Auth down: status=303 location=['/en/sign-in']
+     set-cookie: sb-127-auth-token=; Path=/; Max-Age=0; HttpOnly; SameSite=lax
+     jar after set-cookie: {}
+  GET /en/account with cleared jar (Auth down): status=307 location=['/en/sign-in?next=%2Faccount']
+  POST sign-out he, Auth down: status=303 location=['/sign-in']
+     set-cookie: sb-127-auth-token=; Path=/; Max-Age=0; HttpOnly; SameSite=lax
+### 11f Auth DOWN, no cookie
+  POST sign-out no cookie, Auth down: status=303 location=['/sign-in']
+```
+
+The expired-session case (Code reviewer 10b): the proxy's refreshed cookie comes first and the
+action's clearing cookie second in the same response; the last one wins and `/en/account` redirects
+afterwards. In 11f the redirect is to `/sign-in` because the form fields I reused came from the Hebrew
+jar's page (`locale=he`); that is my script, not a defect. I did not replay the old cookie as proof.
+**Known and accepted (T007 Q5):** `scope: "local"` does not revoke the old access token or refresh
+token at Auth, so a copy of the pre-sign-out cookie keeps working until it expires. `scope: "local"` is
+asserted by `actions.test.ts` (unit). No `route.ts` and no sign-out page exist.
+
+### AC12 Wrong user, API down, forged HS256
+
+```
+ids from DB (admin SQL): A = ddd40fe8-503a-4706-8a47-17535a63d590  B = 0336807f-5230-4ed8-8c62-d97383698c70
+--- /en
+  A page: My account Email t028-verify-a-142a72e3@example.com User ID ddd40fe8-503a-4706-8a47-17535a63d590 Sign out Signing out…
+  B page: My account Email t028-verify-b-142a72e3@example.com User ID 0336807f-5230-4ed8-8c62-d97383698c70 Sign out Signing out…
+  A page has A email/id: True True | has B email/id: False False (whole raw HTML incl. RSC payload)
+  B page has B email/id: True True | has A email/id: False False (whole raw HTML incl. RSC payload)
+--- he
+  A page: החשבון שלי אימייל t028-verify-a-142a72e3@example.com מזהה משתמש ddd40fe8-503a-4706-8a47-17535a63d590 התנתקות מתנתקים…
+  B page: החשבון שלי אימייל t028-verify-b-142a72e3@example.com מזהה משתמש 0336807f-5230-4ed8-8c62-d97383698c70 התנתקות מתנתקים…
+  (same four True/False lines as /en)
+```
+
+**Forged HS256 cookie.** The access token is HS256 (`alg` `HS256`, user A's claims, the real `kid`
+taken from A's own token header, signed with the Supabase CLI's published default JWT secret, which is
+not from `.env`), in a session JSON that otherwise belongs to A:
+
+```
+real token header alg/kid: ES256 True
+  GET /en/account forged HS256: 307 location=['/en/sign-in?next=%2Faccount'] set-cookie=[]
+  GET /account forged HS256: 307 location=['/sign-in?next=%2Faccount'] set-cookie=[]
+  new API log lines during forged requests: 0
+  new web log lines:
+     [web] session refresh: AuthApiError code=bad_jwt status=403
+     [web] session check failed: AuthApiError code=bad_jwt status=403
+     [web] session refresh: AuthApiError code=bad_jwt status=403
+     [web] session check failed: AuthApiError code=bad_jwt status=403
+```
+
+The web refuses it before the API is called (0 new API access-log lines). On this stack Auth itself
+answers `bad_jwt` 403 to the HS256 token, so the web's own `alg === "ES256"` rule (Security #2 fix)
+is not what stopped it here; that rule is covered by the real-library unit test, not by this run.
+
+**API down** (web on 3128 with `API_BASE_URL=http://127.0.0.1:8128`, nothing listening; a real sign-in
+on that server):
+
+```
+GET /en/account with API down: 200 in 0.02s -> My account We could not load your account details. Try again Sign out Signing out…
+  reload link: [('/account', 'עברית'), ('/en/account', 'Try again')]
+  stack trace words in HTML: []
+GET /account with API down: 200 in 0.01s -> החשבון שלי לא הצלחנו לטעון את פרטי החשבון. נסו שוב התנתקות מתנתקים…
+  reload link: [('/en/account', 'English'), ('/account', 'נסו שוב')]
+  stack trace words in HTML: []
+--- server log (after the two requests):
+[web] GET /v1/me did not answer: TypeError
+[web] GET /v1/me did not answer: TypeError
+$ grep -c 'eyJ\|base64-' web-apidown.log
+0
+```
+
+The log names the failure and holds no token. The brief says "names the failure"; for a refused
+connection the line has the error class, no status (there is none).
+API 401, 503, 500, a body missing `id`, a timeout, `email: null`: unit (`api/me.test.ts` 17 passed,
+`account/page.test.tsx` 10 passed). `email: null` was also seen live, with a stub API (AC15).
+
+**Log leak check, all four server logs of this run** (`web.log`, `api.log`, `web-apidown.log`,
+`web-nourl.log`): `eyJ` or `base64-`: 0; user A's password: 0; user B's password: 0; the made-up
+refresh token: 0.
+
+### AC13 Allowlist and secrets
+
+```
+$ grep -n "ROOT_ENV_ALLOWLIST" -A6 apps/web/src/config/root-env.ts
+8:export const ROOT_ENV_ALLOWLIST: readonly string[] = [
+9-  "APP_ENV",
+10-  "SUPABASE_URL",
+11-  "SUPABASE_PUBLISHABLE_KEY",
+12-  "API_BASE_URL",
+13-];
+```
+
+`root-env.test.ts` 7 passed (the four excluded names). Build output grep, after `make build`:
+
+```
+$ grep -rl sb_secret_ apps/web/.next
+apps/web/.next/server/chunks/[root-of-the-server]__13a0k_utf4grx._.js
+apps/web/.next/server/chunks/ssr/_04t263o0-o2ns._.js
+... (5 files, all server chunks and source maps)
+$ grep -rl sb_publishable_ apps/web/.next/static        (no output, exit 1)
+$ grep -rhoE "sb_(secret|publishable)_[A-Za-z0-9_-]{6,}" apps/web/.next      (no output, exit 1)
+```
+
+**The brief's first grep (`grep -rl sb_secret_ apps/web/.next` prints nothing) does not hold and is
+not passed.** It lists server chunks, because supabase-js contains a `startsWith("sb_secret_")` check
+(build log, Decision 4). It is replaced by the key-value grep, which prints nothing: no key value is in
+the build. This is a deviation the brief has to accept or reword.
+
+### AC14 Missing configuration
+
+```
+$ (web on 3128, SUPABASE_URL= empty)
+GET /en         200
+GET /           200
+GET /en/account (no cookie) 200            (the error state, not a redirect: no client, nothing to check)
+sign-in post: 200 ['Sign-in is unavailable right now. Try again in a moment.'] set-cookie []
+sign-in post he: 200 ['ההתחברות לא זמינה כרגע. נסו שוב בעוד רגע.']
+GET /en/account with a cookie: 200 My account We could not load your account details. Try again Sign out Signing out…
+--- log:
+[web] SUPABASE_URL is missing; features that need it are unavailable.
+$ grep -c 'SUPABASE_URL' web-nourl.log
+1
+```
+
+`next build` with no `.env` (moved aside for the run, put back; same size and time stamp):
+
+```
+$ mv .env .env.aside && make build ; mv .env.aside .env
+✓ Compiled successfully in 391ms
+  Finished TypeScript in 1500ms ...
+✓ Generating static pages using 6 workers (8/8) in 288ms
+Route (app)
+┌ ƒ /_not-found
+├   /[locale]
+│ ├ ● /he
+│ └ ● /en
+├ ƒ /[locale]/account
+└ ƒ /[locale]/sign-in
+ƒ Proxy (Middleware)
+```
+
+(My `echo` of the exit code printed an empty value, because of a subshell; the build finished and
+printed the full route table.) With `.env` present it is the `build` stage of `make verify`, `RESULT:
+pass`. `server-env.test.ts` 14 passed.
+
+### AC15 Pages, states and accessibility (screenshots in `tasks/evidence/T028/`)
+
+Chrome headless over CDP, `Emulation.setDeviceMetricsOverride` at 390x844 (`mobile: true`) and
+1280x900; the user types into the real fields and clicks the real button (no cookie injection). DOM
+facts printed by the script: `dir="rtl"` `lang="he"` on `/account`, `dir="ltr"` `lang="en"` on
+`/en/account`; `documentElement.scrollWidth` equals the viewport width in all 12 runs (no horizontal
+scroll); email and id are each in a `<bdi dir="ltr">`.
+
+| State | he 390 | he 1280 | en 390 | en 1280 |
+|---|---|---|---|---|
+| Account with data (user A) | `he-account-data-390.png` | `he-account-data-1280.png` | `en-account-data-390.png` | `en-account-data-1280.png` |
+| No email (stub API, `email: null`) | `he-account-no-email-390.png` | `he-account-no-email-1280.png` | `en-account-no-email-390.png` | `en-account-no-email-1280.png` |
+| Loading (stub API held 6 s, shot at 1.5 s) | `he-account-loading-390.png` | `he-account-loading-1280.png` | `en-account-loading-390.png` | `en-account-loading-1280.png` |
+
+Already in the folder from the fix pass (the builder's, not re-shot by me): sign-in empty, error and
+pending, and the account load error, each in `he` and `en` at 390 and 1280. Plus
+`en-account-focus-sign-out-1280.png` (focus ring on the sign-out button). I looked at
+`he-account-data-390`, `he-account-no-email-390`, `he-account-loading-390` and the focus shot: the
+Hebrew page is right-to-left with the button at the start edge; the email and the id read left to
+right and sit at the start edge. The no-email state reads "אין אימייל בחשבון" / "No email on this
+account". The stub API was a small Python server on 8128 returning `{"id":"00000000-0000-4000-8000-0000000028aa","email":null}`.
+
+Account page tab order (real key events), `en`: the header language link first, then the Sign out
+button, then focus leaves the page. Both show a 3 px ring (`:focus-visible` true; computed box-shadow
+`... lab(42 0 0) 0px 0px 0px 3px`). **Not re-done by me:** the tab order and ring on the sign-in
+form (email, password, submit); `pending-and-wiring.test.tsx` and `auth-screens.test.tsx` cover the
+form, the UX review looked at it. Hard-coded-string rule, physical-class test and message-catalogue
+test are in the `make verify` run (lint passed; `physical-classes.test.ts` 5, `messages.test.ts` 6).
+
+### AC16 Dependencies
+
+```
+$ grep -n '"@supabase\|api-contracts' apps/web/package.json
+15:    "@aibos/api-contracts": "workspace:*",
+17:    "@supabase/ssr": "0.12.7",
+18:    "@supabase/supabase-js": "2.119.2",
+$ pnpm why cookie
+cookie@1.1.1
+└─┬ @supabase/ssr@0.12.7
+  └── @aibos/web@0.0.0 (dependencies)
+Found 1 version of cookie
+$ grep -n minimumReleaseAge pnpm-workspace.yaml .npmrc package.json      (no match, exit 2)
+```
+
+`pnpm install --frozen-lockfile` is part of `make setup`, which I did not run (the worktree was already
+installed); `make verify` ran its `pnpm --config.verify-deps-before-run=error` stages without a complaint.
+
+### Two things a user would do that the brief did not list
+
+1. **Whitespace and capitals in the email, and a signed-in user opening sign-in again.** `"  <EMAIL>  "`
+   (upper-cased, padded): `303 /en/account` (it signs in). A signed-in user (A's cookie) signs in as B
+   on the same jar: `303 /en/account`; `GET /en/sign-in` with A's cookie shows the form (`200`, as the
+   brief says); the new jar's account page shows B's email and id.
+2. **Oversized input.** A 300-character email: `This email address is not valid.`. A 10 000-character
+   wrong password: `The email or password is not correct.`, status 200, no error page.
+
+### Not verified, and why
+
+- AC17: no pull request, so no CI run to read.
+- AC1, 5, 7, 3 a/b: run only as part of `make verify` (unit). I did not repeat the builder's mutation table.
+- AC9 "no Auth call" for field errors and the rate-limit message: unit only.
+- Sign-in form's keyboard order and focus ring (AC15): not re-checked.
+- The sign-in screenshots are the builder's; I did not re-capture them.
+- AC2 real stack ran against Auth gotrue v2.198.0; the runbook's "second request signed out after 10 s"
+  did not happen (above); I report that as an observation of Auth, not a T028 defect.
+
+### Definition of done (`docs/process/definition_of_done.md`)
+
+Every task
+- [x] Every acceptance criterion shown working, with evidence in this file: 16 of 17. AC17 (CI on a pull request) is not yet.
+- [x] `make verify` passes on the branch, output pasted (`RESULT: pass`; two `SKIP` stages are not passes).
+- [x] New behaviour has tests (web 372 passed, 24 files; ui 12). A "would it fail" table is in the Build log; I did not redo it.
+- [x] The review panel ran its one round (Code, Security, QA, UX); the orchestrator's Status column shows each finding fixed or noted. I did not re-review the code.
+- [x] Nothing outside the brief's scope was changed, with the deviations in the Build log (`account/layout.tsx`, four extra files, `packages/api-contracts/README.md`, approved by the coordinator). I did not diff the whole branch.
+- [x] No secrets, real customer data or commented-out code seen in what I ran and read (`gitleaks`: no leaks found, 82 commits). Test users are `example.com` and deleted.
+- [x] Docs the change made untrue are updated (README sign-in block, api-contracts README, web-i18n-rtl). I did not re-read every doc.
+- [ ] **Pull request merged with green CI, run URL in the task file, board row `done`, Outcome section.** Not met: no pull request yet, Outcome is empty.
+
+`security`
+- [x] `security-reviewer` reviewed it and its findings are closed (blocker #1 and #2 shown fixed in this run: `/.//evil.example` and forged HS256).
+- [x] Authorization is server-side, "wrong user" tested (AC12, two jars, no cross-leak). "Wrong business": no table until T008, as the brief says.
+- [x] Untrusted input handled as data: hostile `next`, forged cookies, oversized fields, a `File` in a text field, a foreign `Origin`.
+
+`ui`
+- [x] `ux-reviewer` reviewed it and its findings are closed (the sign-in form's tab order is the one thing I did not re-check).
+- [x] Hebrew RTL and English, phone and desktop widths, screenshots in `tasks/evidence/T028/` (account data, no email, loading by me; sign-in states and load error by the builder).
+- [x] No hard-coded user-facing strings; both locale files updated (lint stage and `messages.test.ts` pass).
+- [x] Empty, loading and error states exist and were seen.
+- [~] Keyboard reachable, fields have labels: labels and the account page's tab order and focus ring were seen; the sign-in form's keyboard order was not re-checked by me.
+
+**Lines not yet met:** the merged-PR, green-CI, board-row and Outcome line (AC17). Nothing else fails.
+The Hebrew copy is the builder's draft marked for the owner (agents cannot judge it).
 
 ---
 
