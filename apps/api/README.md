@@ -100,7 +100,7 @@ of the API's SQLAlchemy engine (`create_engine`) runs one query on `pg_roles` (t
 superuser, has `BYPASSRLS`, or may switch role (`pg_has_role(..., 'SET')`, PostgreSQL 16 and later)
 to a role that is or has either (Supabase's `authenticator` can become the privileged API role this
 way). At startup the lifespan opens one connection so a reachable bad login stops the app
-(`UnsafeDatabaseRole`; the message names the role and says "make up", never the URL or password).
+(`UnsafeDatabaseRole`; the message names the role and says "make up", never the URL or password). A login whose `session_user` differs from its `current_user` (a `role` option in `DATABASE_URL`, `PGOPTIONS` or a role setting on the login) is refused first, because the role query would test the role it runs as and not the login (T044).
 If the database cannot be reached at startup the app starts anyway, because `/health` reports a
 down database (T014); each later connection is then checked as it is made, and `/health` answers
 503 `database_unavailable` for a refused one. Code that builds its own engine calls

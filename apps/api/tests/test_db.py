@@ -219,26 +219,39 @@ def test_role_guard_each_way_to_bypass_rls_is_refused(changes: dict[str, bool]) 
 
 
 class _FakeCursor:
-    def __init__(self, row: tuple[Any, ...] | None, log: list[str]) -> None:
-        self.row, self.log = row, log
+    """Answers each query with its own row, as the real database does (T044)."""
+
+    def __init__(
+        self,
+        login_row: tuple[Any, ...] | None,
+        role_row: tuple[Any, ...] | None,
+        log: list[str],
+    ) -> None:
+        self.login_row, self.role_row, self.log = login_row, role_row, log
+        self._last = ""
 
     def execute(self, sql: str) -> None:
+        self._last = sql
         self.log.append("execute")
 
     def fetchone(self) -> tuple[Any, ...] | None:
-        return self.row
+        return self.login_row if self._last == db._LOGIN_QUERY else self.role_row
 
     def close(self) -> None:
         self.log.append("cursor-close")
 
 
 class _FakeDbapiConnection:
-    def __init__(self, row: tuple[Any, ...] | None) -> None:
-        self.row = row
+    def __init__(
+        self,
+        row: tuple[Any, ...] | None,
+        login_row: tuple[Any, ...] | None = ("aibos_api", "aibos_api"),
+    ) -> None:
+        self.row, self.login_row = row, login_row
         self.log: list[str] = []
 
     def cursor(self) -> _FakeCursor:
-        return _FakeCursor(self.row, self.log)
+        return _FakeCursor(self.login_row, self.row, self.log)
 
     def rollback(self) -> None:
         self.log.append("rollback")
@@ -250,7 +263,8 @@ class _FakeDbapiConnection:
 def test_role_guard_the_connect_check_leaves_no_transaction_open() -> None:
     connection = _FakeDbapiConnection(("aibos_api", False, False, False))
     db.refuse_bypass_role(connection, None)
-    assert connection.log == ["execute", "cursor-close", "rollback"]
+    # the login query, then the role query, on one cursor
+    assert connection.log == ["execute", "execute", "cursor-close", "rollback"]
 
 
 def test_role_guard_the_connect_check_raises_and_closes_a_bypass_connection() -> None:
