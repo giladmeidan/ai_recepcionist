@@ -3,8 +3,8 @@ name: verify
 description: Run the project's single quality gate (make verify) and report the result as evidence. Use before claiming any task is finished, and whenever asked to check that things pass.
 ---
 1. If Docker is running, bring the local stack up: `make up` (idempotent; ends `STACK: up`).
-   The gate itself needs the stack only from T014's integration stage; until then `make verify`
-   passes without Docker.
+   The gate needs the stack: its integration stage fails (it never skips) when Postgres is
+   unreachable, so `make verify` does not pass without Docker.
 2. Run `make verify` from the repo root, with Node 24 active. It runs doctor (tool versions), lint,
    type checks, unit tests and the secret scan, then integration tests, the tenant-isolation suite,
    the contract check and LLM replay tests, stopping at the first failure. Stages not built yet
@@ -19,7 +19,7 @@ $ make verify
 RESULT: pass | fail at <stage>
 ```
 
-No `make verify` stage needs the stack until T014's integration stage. Under `make -i` the outer exit code is
+The integration stage needs the stack (`make up`); no other stage does. Under `make -i` the outer exit code is
 always 0; trust the `RESULT:` line, and never run the gate with `-i`.
 
 `make verify` does not run browser tests or real-model evals. Use `make e2e` for a `ui` task and

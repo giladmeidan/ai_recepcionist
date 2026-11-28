@@ -1,12 +1,29 @@
 """Application factory. Run with `uvicorn --factory aibos_api.app:create_app`."""
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from aibos_api.core import health
 from aibos_api.core.correlation import RequestContextMiddleware
+from aibos_api.core.db import create_engine, create_session_factory
 from aibos_api.core.errors import install_error_handlers
 from aibos_api.core.logs import configure_logging
 from aibos_api.core.settings import Settings, load_settings
+
+
+@asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    # Creating the engine opens no connection, so the app starts with the database down
+    # and `/health` reports it. The one engine is disposed of at shutdown.
+    engine = create_engine(app.state.settings)
+    app.state.engine = engine
+    app.state.session_factory = create_session_factory(engine)
+    try:
+        yield
+    finally:
+        await engine.dispose()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -19,6 +36,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
+        lifespan=_lifespan,
     )
     app.state.settings = settings
     app.add_middleware(RequestContextMiddleware)
