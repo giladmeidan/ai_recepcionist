@@ -56,6 +56,7 @@ Needs `uv`, Node 24 (see `.nvmrc`; `nvm use`), `pnpm` 12 and `gitleaks`. `make d
 | `make verify` | Works. Doctor, lint, type checks, unit tests, secret scan and the contract check. Integration, tenant isolation and LLM replay stages print `SKIP` until T014, T009 and T104 deliver them. It does not need the stack. |
 | `make contracts` · `make contract-check` | Work. `make contracts` regenerates `packages/api-contracts` (the OpenAPI document and the TypeScript types) from the API; it needs no stack or `.env`. `make contract-check` fails when the committed files are stale and is a stage of `make verify`. |
 | `make lint` · `make typecheck` · `make test` · `make secrets` · `make doctor` | Work. Each is one stage of `make verify`. |
+| `make build` | Works. The production build of the web app (`next build`); the last stage of `make verify`. CI runs `make setup`, `make up` and `make verify` on every pull request to `main` (`.github/workflows/ci.yml`). |
 | `make format` | Works. Applies ruff and prettier fixes; not part of `make verify`. |
 | `make e2e` · `make eval` · `make demo` | Not implemented. They print which task delivers them and exit 2. |
 
@@ -79,7 +80,7 @@ pnpm --filter @aibos/web dev      # http://127.0.0.1:3000 and http://127.0.0.1:3
 ```
 
 It listens on `127.0.0.1` only. `pnpm --filter @aibos/web build` makes the production build;
-`make verify` lints, type-checks and unit-tests the web app but does not build it. Next.js telemetry is off by owner decision: every `next` script sets `NEXT_TELEMETRY_DISABLED=1`. More in
+`make verify` lints, type-checks and unit-tests the web app, and its last stage builds it (`make build`). Next.js telemetry is off by owner decision: every `next` script sets `NEXT_TELEMETRY_DISABLED=1`. More in
 [apps/web/README.md](apps/web/README.md).
 
 ### API

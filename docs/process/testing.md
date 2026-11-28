@@ -17,12 +17,16 @@ often. It runs, in order, and stops at the first failure:
 6. Tenant-isolation suite
 7. Contract check — the exported OpenAPI and the generated TypeScript types are up to date
 8. LLM replay tests — recorded model responses, no network
+9. Production build — `next build` of the web app (`make build`)
 
 It prints a header per stage and ends with `RESULT: pass`, or `RESULT: fail at <stage>`.
 
 Other targets: `make e2e` (Playwright), `make eval` (real model, costs money, capped),
 `make demo` (seed + run the current demo script), `make up` / `make down` / `make status`
 (local stack).
+
+CI (`.github/workflows/ci.yml`, task T005) runs `make setup`, `make up` and `make verify` on
+every pull request to `main`, and on demand (`workflow_dispatch`); it adds no checks of its own.
 
 What exists now (tasks T001, T012): stages 0 to 4 and the contract check run for real, plus `make lint`, `make format`,
 `make typecheck`, `make test`, `make secrets`, `make doctor` and `make setup` (installs

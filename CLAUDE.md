@@ -75,6 +75,8 @@ docs/               product, plan, architecture, decisions, process, references,
 · `make lint` · `make typecheck` · `make test` · `make secrets` · `make format` · `make` lists them all.
 `make contracts` regenerates `packages/api-contracts` (OpenAPI + TS types; no stack or `.env` needed);
 `make contract-check` fails if the committed files are stale (a stage of `make verify`).
+`make build` is `next build` of the web app, the last stage of `make verify`. CI runs
+`make setup`, `make up` and `make verify` on every pull request to `main` (`.github/workflows/ci.yml`).
 Local Supabase stack (needs Docker running): `make up` (start, idempotent, prints health and
 writes the four local Supabase values into the root `.env`) · `make status` (health only, starts
 nothing) · `make down` (stop, data kept).
