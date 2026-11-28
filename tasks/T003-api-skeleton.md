@@ -482,6 +482,10 @@ One round, all in parallel (`docs/process/workflow.md`, "The review panel").
   and prints no secret. `security` is not proposed as a tag for the same reason. If the
   orchestrator disagrees, adding the reviewer does not change scope.
 
+**Confirmed by the orchestrator (2026-11-28):** `reviewer` + `qa-reviewer` + `security-reviewer`,
+one round on the final [A]+[B] commit. `security-reviewer` is required because the diff handles a
+secret: the `DATABASE_URL` password must stay out of logs, error envelopes and the settings repr.
+
 ### Risks and invariants at stake
 - **Invariant 3 (no RLS-bypassing role on user requests).** `DATABASE_URL` is still the local
   `postgres` superuser that T002 writes. That is acceptable only because no user data, tenant
@@ -585,6 +589,18 @@ None blocks the start. Work can begin with the [A] criteria whatever the answers
 3. None for the owner. Nothing here is paid, needs an account, or needs a secret. The new
    dependencies are free open-source packages, and `import-linter` is the only tool not already
    named in the stack.
+
+### Decisions
+Recorded by the orchestrator, 2026-11-28, answering Open questions 1 and 2.
+
+- Over the 400-line budget (~700 incl. ~300 tests); kept as one task per the orchestrator, built
+  in two builder runs, reviewed once. Run 1 builds [A]; run 2 (a fresh builder) builds [B] on the
+  same branch. Each run writes its own part of the Build log. Measured after run 1: [A] alone is
+  +882/−6 lines excluding `uv.lock` and `tasks/` (about 470 non-test, 410 test).
+- `README.md` line 56 (the `make verify` row of the shared "Running it" table) is T003's to
+  change, because it describes T003's integration stage. Change that one line only, plus T003's
+  own section. T004 rebases if it merges second.
+- `CLAUDE.md` line 82 stays on the builder's list.
 
 ### Owner approval
 Needed? No. The task has no `schema`, `security`, `paid` or `owner` tag and no scope change.
@@ -709,6 +725,14 @@ verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` o
 Verdict:
 
 ### QA — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+### Security — `security-reviewer`
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
