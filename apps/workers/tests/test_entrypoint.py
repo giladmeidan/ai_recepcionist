@@ -78,6 +78,14 @@ def _imports_worker(node: ast.AST, package: tuple[str, ...]) -> bool:
         return any(
             a.name == target or a.name.startswith(f"{target}.") for a in node.names
         )
+    if isinstance(node, ast.Attribute):
+        # `import aibos_workers` (or `.sample`), then `aibos_workers.worker.X`: the
+        # attribute exists once the process has loaded the worker module.
+        return (
+            isinstance(node.value, ast.Name)
+            and node.value.id == "aibos_workers"
+            and node.attr == "worker"
+        )
     if isinstance(node, ast.ImportFrom):
         if node.level:
             keep = len(package) - (node.level - 1)
@@ -161,6 +169,12 @@ PLANTED_WORKER_IMPORTS = {
     "aibos_workers/g.py": "from . import worker\n",
     "aibos_workers/h.py": "from .worker import run\n",
     "aibos_workers/__init__.py": "from aibos_workers import worker\n",
+    "aibos_workers/jobs/i.py": (
+        "import aibos_workers\n\nQ = aibos_workers.worker.ProcrastinateJobQueue\n"
+    ),
+    "aibos_workers/jobs/j.py": (
+        "import aibos_workers.sample\n\nRUN = aibos_workers.worker.run\n"
+    ),
 }
 
 

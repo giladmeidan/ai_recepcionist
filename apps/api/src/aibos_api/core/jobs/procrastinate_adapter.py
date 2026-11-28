@@ -29,9 +29,10 @@ role; code running as `aibos_api` could switch the same way (ADR-018, residual).
 import asyncio
 import contextlib
 import json
+import logging
 import math
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -364,11 +365,13 @@ class ProcrastinateJobQueue:
         refusal: str | None = None
         facts: tuple[bool, bool, bool] | None = None
         failure: BaseException | None = None
+        connected = False
         try:
             async with asyncio.timeout(PREFLIGHT_TIMEOUT_SECONDS):
                 async with await psycopg.AsyncConnection.connect(
                     **self._connect_args, autocommit=True
                 ) as connection:
+                    connected = True
                     refusal = await _QueueConnectionGuard._refusal(connection)
                     if refusal is None:
                         row = await (
@@ -383,9 +386,13 @@ class ProcrastinateJobQueue:
         if failure is not None:
             # Said outside the `except` block, with the class name only: libpq's text
             # can hold the user and the database name.
+            doing = (
+                "the job queue could not be checked"
+                if connected
+                else "cannot reach the database"
+            )
             raise JobQueueUnavailable(
-                f"cannot reach the database at {self._where()} "
-                f"({type(failure).__name__}). Run make up."
+                f"{doing} at {self._where()} ({type(failure).__name__}). Run make up."
             )
         if refusal is not None:
             raise db.UnsafeDatabaseRole(refusal)
@@ -429,6 +436,7 @@ class ProcrastinateJobQueue:
         wait: bool,
         install_signal_handlers: bool = False,
         shutdown_timeout: float = SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS,
+        on_ready: Callable[[], None] | None = None,
     ) -> None:
         """Run jobs for the given handlers; `wait=False` returns once drained.
 
@@ -446,6 +454,12 @@ class ProcrastinateJobQueue:
         - `shutdown_timeout`: that wait, in seconds. Procrastinate's default is
           "forever", so a value that is `None`, zero, negative or not finite raises
           `ValueError` before any connection.
+        - `on_ready`: called once, on the event loop, when the worker runs with its
+          signal handlers installed (a signal from then on is a graceful stop). The
+          library registers the worker and prunes stalled ones first, two database
+          round trips before that point. It fires on the library's `Starting worker`
+          record (pinned 3.12), through `call_soon`, so it runs after the handlers are
+          in; if that text ever changed, the process would never log `worker started`.
         - Concurrency is 1 (`WORKER_CONCURRENCY`).
         """
         if not (
@@ -465,13 +479,20 @@ class ProcrastinateJobQueue:
             app.tasks.clear()
             for binding in table.values():
                 self._register(app, binding, scope)
-            await app.run_worker_async(
-                wait=wait,
-                listen_notify=wait,
-                concurrency=WORKER_CONCURRENCY,
-                shutdown_graceful_timeout=float(shutdown_timeout),
-                install_signal_handlers=install_signal_handlers,
-            )
+            ready = _CallOnStart(on_ready) if on_ready is not None else None
+            if ready is not None:
+                _WORKER_LOGGER.addFilter(ready)
+            try:
+                await app.run_worker_async(
+                    wait=wait,
+                    listen_notify=wait,
+                    concurrency=WORKER_CONCURRENCY,
+                    shutdown_graceful_timeout=float(shutdown_timeout),
+                    install_signal_handlers=install_signal_handlers,
+                )
+            finally:
+                if ready is not None:
+                    _WORKER_LOGGER.removeFilter(ready)
         finally:
             if owns_pool:
                 await self.close()
@@ -548,6 +569,27 @@ async def _check_business_name(
         raise JobRejected(
             f"job {job.name!r}: the transaction's job business is another business"
         )
+
+
+_WORKER_LOGGER = logging.getLogger("procrastinate.worker.worker")
+
+
+class _CallOnStart(logging.Filter):
+    """Calls `callback` once, on the next loop iteration after the library logs that its
+    worker is starting. That record is written in the same synchronous stretch that
+    installs the signal handlers, so a `call_soon` runs after they are in."""
+
+    def __init__(self, callback: Callable[[], None]) -> None:
+        super().__init__()
+        self._callback: Callable[[], None] | None = callback
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if self._callback is not None and record.getMessage().startswith(
+            "Starting worker"
+        ):
+            callback, self._callback = self._callback, None
+            asyncio.get_running_loop().call_soon(callback)
+        return True
 
 
 class _QueueConnectionGuard:

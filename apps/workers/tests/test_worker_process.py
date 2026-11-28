@@ -10,6 +10,7 @@ traceback. "No secret" means the sentinel password and `postgresql://` appear no
 stdout or stderr.
 """
 
+import asyncio
 import json
 import logging
 import os
@@ -18,9 +19,13 @@ import subprocess
 import sys
 from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
+from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
+from aibos_api.core.settings import Settings
 from aibos_workers import worker
+from pydantic import SecretStr
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SENTINEL = "pw-sentinel-t034"
@@ -40,6 +45,10 @@ def run_module(
     base = {
         "PATH": os.environ.get("PATH", ""),
         "SUPABASE_URL": SUPABASE_URL,  # hermetic: no root .env needed
+        # Pinned, because the root .env may set them: the "one line" cases need INFO,
+        # and the sample needs an explicit local.
+        "LOG_LEVEL": "INFO",
+        "APP_ENV": "local",
     }
     return subprocess.run(
         [sys.executable, "-m", "aibos_workers", *args],
@@ -85,10 +94,13 @@ def test_an_unknown_flag_exits_two() -> None:
     assert "--no-such-flag" in result.stderr
 
 
-def test_the_command_line_has_no_test_seam() -> None:
-    result = run_module("--help")
-    for word in ("schema", "role", "handler", "timeout"):
-        assert word not in result.stdout.lower()
+@pytest.mark.parametrize(
+    "flag", ["--schema", "--role", "--queue-role", "--handlers", "--shutdown-timeout"]
+)
+def test_the_command_line_has_no_flag_for_the_test_seam(flag: str) -> None:
+    result = run_module(flag, "x")
+    assert result.returncode == 2
+    assert flag in result.stderr
 
 
 # AC 7 ------------------------------------------------------------------------------
@@ -185,4 +197,107 @@ def test_an_interrupt_while_starting_exits_130_with_one_line(
     monkeypatch.setattr(worker, "_serve", interrupted)
     assert worker.main([]) == 130
     (line,) = capsys.readouterr().out.splitlines()
-    assert json.loads(line)["message"] == "interrupted while starting"
+    assert json.loads(line)["message"] == "interrupted (SIGINT)"
+
+
+# S2: the sample needs APP_ENV set explicitly to local --------------------------------
+
+
+def _settings(**values: object) -> Settings:
+    values.setdefault("database_url", SecretStr(database_url(1)))
+    values.setdefault("supabase_url", SUPABASE_URL)
+    return Settings(**values)  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize(
+    ("settings", "code"),
+    [
+        (_settings(), 1),  # APP_ENV never set: the default "local" must not count
+        (_settings(app_env="production"), 1),
+        (_settings(app_env="local"), 0),
+    ],
+    ids=["unset", "production", "local"],
+)
+def test_the_sample_needs_an_explicit_local_app_env(
+    settings: Settings,
+    code: int,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    clean_logging: None,
+) -> None:
+    async def nothing(*args: object, **kwargs: object) -> None:
+        return None
+
+    monkeypatch.setattr(worker, "load_settings", lambda: settings)
+    monkeypatch.setattr(worker, "_serve", nothing)
+    assert worker.run_process(worker.Options(enqueue_sample=True)) == code
+    assert ("local stack only" in capsys.readouterr().out) == (code == 1)
+
+
+# Q1: the process passes the bound, the signal handlers and the mode to run_worker -----
+
+
+@pytest.mark.parametrize("drain", [True, False])
+def test_serve_passes_the_bound_the_handlers_and_the_mode_to_run_worker(
+    drain: bool, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    seen: dict[str, Any] = {}
+
+    async def nothing(self: object) -> None:
+        return None
+
+    async def run_worker(
+        self: object, handlers: object, scope: object, **kw: Any
+    ) -> None:
+        seen.update(kw)
+
+    for name in ("preflight", "open", "close"):
+        monkeypatch.setattr(ProcrastinateJobQueue, name, nothing)
+    monkeypatch.setattr(ProcrastinateJobQueue, "run_worker", run_worker)
+    with caplog.at_level(logging.INFO):
+        asyncio.run(
+            worker._serve(
+                _settings(),
+                worker.Options(drain=drain),
+                schema="procrastinate",
+                queue_role="aibos_queue",
+                shutdown_timeout=3.5,
+            )
+        )
+    assert seen["shutdown_timeout"] == 3.5
+    assert seen["install_signal_handlers"] is True
+    assert seen["wait"] is (not drain)
+    assert [r.getMessage() for r in caplog.records] == ["worker stopped"]
+    with caplog.at_level(logging.INFO):
+        seen["on_ready"]()  # `worker started` is only logged when the hook fires
+    started = caplog.records[-1]
+    assert started.getMessage() == "worker started"
+    assert started.fields["shutdown_timeout_seconds"] == 3.5  # type: ignore[attr-defined]
+
+
+# Q9: the runbook quotes what the code says ---------------------------------------
+
+RUNBOOK = REPO_ROOT / "docs/runbooks/job-queue.md"
+ADAPTER = REPO_ROOT / "apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py"
+WORKER = REPO_ROOT / "apps/workers/src/aibos_workers/worker.py"
+
+
+@pytest.mark.parametrize(
+    ("fragment", "source"),
+    [
+        ("cannot reach the database", ADAPTER),
+        ("the job queue could not be checked", ADAPTER),
+        ("does not exist. ", ADAPTER),
+        ("cannot switch to the job queue role", ADAPTER),
+        ("procrastinate_jobs table. Apply the queue migrations", ADAPTER),
+        ("is for the local stack only: it needs APP_ENV=local set", WORKER),
+        ("interrupted (SIGINT)", WORKER),
+        ("the worker failed (", WORKER),
+    ],
+)
+def test_every_startup_line_the_runbook_quotes_is_in_the_code(
+    fragment: str, source: Path
+) -> None:
+    assert fragment in source.read_text(encoding="utf-8")
+    section = RUNBOOK.read_text(encoding="utf-8").split("## 4. Running the worker")[1]
+    assert fragment in section

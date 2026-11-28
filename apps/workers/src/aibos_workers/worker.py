@@ -12,14 +12,14 @@ SIGINT or SIGTERM (Procrastinate's handlers), waits for the running job up to
 ERROR, built from our own fixed text or an exception's class name (never an exception's
 text, which can hold a URL), and a non-zero exit code.
 
-Exit codes: 0 stopped or drained, 1 any startup or run failure, 130 interrupted while
-starting, 2 a bad flag.
+Exit codes: 0 stopped or drained, 1 any startup or run failure, 130 Ctrl-C that reached
+Python's own handler (during startup, or a second one while stopping), 2 a bad flag.
 """
 
 import argparse
 import asyncio
 import logging
-from collections.abc import Iterable, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -63,11 +63,12 @@ DEV_SAMPLE_BUSINESS_ID = UUID("34343434-3434-4343-8343-343434343434")
 
 EXIT_OK = 0
 EXIT_FAILED = 1
-EXIT_INTERRUPTED = 130  # 128 + SIGINT, a signal that arrived before the worker's own
+EXIT_INTERRUPTED = 130  # 128 + SIGINT: Ctrl-C that reached Python's own handler
 
 _SAMPLE_NOTE = "make-worker"
 _SAMPLE_ONLY_LOCAL = (
-    "--enqueue-sample is for the local stack only: it needs APP_ENV=local."
+    "--enqueue-sample is for the local stack only: it needs APP_ENV=local set "
+    "explicitly."
 )
 
 
@@ -89,22 +90,15 @@ async def run(
     *,
     scope: BusinessScope,
     wait: bool = True,
-    install_signal_handlers: bool = False,
-    shutdown_timeout: float = SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS,
 ) -> None:
     """Run the jobs in `HANDLERS`; `wait=False` returns once the queue is drained.
 
     `scope` has no default: each handler runs on the session the scope yields, in a
-    transaction that carries the job's business. The process gets it from
-    `open_business_scope(settings)`.
+    transaction that carries the job's business. The process (`_serve`) gets it from
+    `open_business_scope(settings)` and calls `queue.run_worker` itself, because it
+    also passes the signal handlers, the shutdown bound and the ready hook.
     """
-    await queue.run_worker(
-        HANDLERS,
-        scope,
-        wait=wait,
-        install_signal_handlers=install_signal_handlers,
-        shutdown_timeout=shutdown_timeout,
-    )
+    await queue.run_worker(HANDLERS, scope, wait=wait)
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -139,7 +133,6 @@ def run_process(
     *,
     schema: str = DEFAULT_SCHEMA,
     queue_role: str = QUEUE_ROLE,
-    handlers: Iterable[Binding[Any]] = HANDLERS,
     shutdown_timeout: float = SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS,
 ) -> int:
     """Settings, logging, the run and the error mapping; returns the exit code.
@@ -150,8 +143,16 @@ def run_process(
     configure_logging("INFO")
     try:
         settings = load_settings()
-        configure_logging(settings.log_level)
-        if options.enqueue_sample and settings.app_env != "local":
+    except ValidationError as error:
+        logger.error(_settings_message(error))
+        return EXIT_FAILED
+    configure_logging(settings.log_level)
+    try:
+        # The sample is for a local stack that says so: APP_ENV defaults to "local",
+        # so a hosted deployment that never set it must not pass this check.
+        if options.enqueue_sample and not (
+            "app_env" in settings.model_fields_set and settings.app_env == "local"
+        ):
             raise StartupRefused(_SAMPLE_ONLY_LOCAL)
         asyncio.run(
             _serve(
@@ -159,16 +160,14 @@ def run_process(
                 options,
                 schema=schema,
                 queue_role=queue_role,
-                handlers=tuple(handlers),
                 shutdown_timeout=shutdown_timeout,
             )
         )
     except KeyboardInterrupt:
-        logger.warning("interrupted while starting")
+        # Ctrl-C that reached Python's own handler: before the worker's handlers are in
+        # (startup), or a second Ctrl-C while it is stopping.
+        logger.warning("interrupted (SIGINT)")
         return EXIT_INTERRUPTED
-    except ValidationError as error:
-        logger.error(_settings_message(error))
-        return EXIT_FAILED
     except (JobError, UnsafeDatabaseRole) as error:
         # Our own messages: written to hold no URL, user or password.
         logger.error(str(error))
@@ -198,13 +197,11 @@ async def _serve(
     *,
     schema: str,
     queue_role: str,
-    handlers: tuple[Binding[Any], ...],
     shutdown_timeout: float,
 ) -> None:
     """The run step: check, open, optionally enqueue the sample, run, close."""
-    definitions = [binding.definition for binding in handlers]
     queue = ProcrastinateJobQueue(
-        settings, definitions, schema=schema, queue_role=queue_role
+        settings, DEFINITIONS, schema=schema, queue_role=queue_role
     )
     await queue.preflight()
     async with open_business_scope(settings) as scope:
@@ -218,24 +215,24 @@ async def _serve(
                         payload=PingPayload(note=_SAMPLE_NOTE),
                     )
             await queue.open()
-            logger.info(
-                "worker started",
-                extra={
-                    "fields": {
-                        "schema": schema,
-                        "jobs": sorted(d.name for d in definitions),
-                        "mode": "drain" if options.drain else "serve",
-                        "concurrency": WORKER_CONCURRENCY,
-                        "shutdown_timeout_seconds": shutdown_timeout,
-                    }
-                },
-            )
+            started = {
+                "schema": schema,
+                "jobs": sorted(d.name for d in DEFINITIONS),
+                "mode": "drain" if options.drain else "serve",
+                "concurrency": WORKER_CONCURRENCY,
+                "shutdown_timeout_seconds": shutdown_timeout,
+            }
             await queue.run_worker(
-                handlers,
+                HANDLERS,
                 scope,
                 wait=not options.drain,
                 install_signal_handlers=True,
                 shutdown_timeout=shutdown_timeout,
+                # Logged once Procrastinate's handlers are in: a signal after this line
+                # is a graceful stop (exit 0).
+                on_ready=lambda: logger.info(
+                    "worker started", extra={"fields": started}
+                ),
             )
             logger.info("worker stopped")
         finally:
