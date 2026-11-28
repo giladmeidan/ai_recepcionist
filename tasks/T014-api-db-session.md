@@ -1002,9 +1002,230 @@ Read the fix diff (`82aaded..4e6e904`) against each major. C1/S1/QA1: `check_dat
 
 ## Verification — written by `verifier`
 
+Commit under test: `e58a348` (branch `task/T014-api-db-session`, worktree clean, Node 24.22.3, stack up: `make status` ends `STACK: up`). Servers were started on ports 8010, 8011, 8015 (plus a freezable TCP proxy on 15433 in front of the local Postgres) and 8016; all were stopped (`lsof` shows no listener on any of them). No `.env` value was read or printed. `make down`, `supabase stop` and `db reset` were not run; a down database was simulated only with `DATABASE_URL` overrides.
+
 Per acceptance criterion: the command or steps, and the actual output.
 
-Definition-of-done lines not met:
+### make verify (Node 24, `/usr/bin/make`)
+
+```
+$ /usr/bin/make verify        (27.5 s wall; exit 0)
+== doctor ==      ... doctor: all required tools present
+== lint ==        ruff: All checks passed! / 36 files already formatted / prettier: All matched files use Prettier code style!
+== typecheck ==   mypy: Success: no issues found in 34 source files ; tsc: packages/ui, packages/api-contracts, apps/web Done
+== test ==        ======================= 158 passed, 1 warning in 14.34s =======================
+                  vitest: api-contracts 2 passed, ui 7 passed, web 46 passed
+== secrets ==     INF 25 commits scanned.  INF no leaks found
+
+== integration ==
+uv run --locked --all-packages mypy tests/integration
+Success: no issues found in 2 source files
+uv run --locked --all-packages pytest tests/integration
+collected 8 items
+tests/integration/test_database.py ........                              [100%]
+========================= 8 passed, 1 warning in 4.45s =========================
+
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+
+== contract-check ==
+uv run --locked --all-packages python packages/api-contracts/scripts/contracts.py check
+contract-check: in sync (openapi.json, src/schema.ts)
+
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+
+RESULT: pass
+```
+
+Only T009 and T104 print SKIP. `grep -c "SKIP integration"` on the output prints `0`.
+
+### AC1 — PASS
+```
+$ uvr pytest apps/api/tests -v -k "settings and database"
+... 23 PASSED (missing, empty x2, wrong scheme x3, malformed x3, both schemes use psycopg x2,
+    password absent from every text form, tail-in-host x3, ordinary hosts x6 ...)
+================= 23 passed, 94 deselected, 1 warning in 0.12s =================
+$ grep -rniE "secret_key|publishable|anthropic|service_role" apps/api/src
+(no output; grep exit 1)
+```
+
+### AC2 — PASS
+```
+$ DATABASE_URL= uvr python -c "from aibos_api.app import create_app; create_app()"; echo "exit=$?"
+pydantic_core._pydantic_core.ValidationError: 1 validation error for Settings
+database_url
+  Value error, DATABASE_URL is required. Run make up to start the local database. [type=value_error]
+exit=1
+$ DATABASE_URL=mysql://u:pw-sentinel@h/db uvr python -c "..." > bad.txt 2>&1; echo "exit=$?"; grep -c pw-sentinel bad.txt
+exit=1
+  Value error, DATABASE_URL must be a postgresql:// URL; only postgresql:// and postgresql+psycopg:// are accepted. [type=value_error]
+0
+```
+
+### AC3 — PASS
+```
+$ curl -si http://127.0.0.1:8010/health
+HTTP/1.1 200 OK
+x-request-id: 7f5711ff55314487973bfb05388d1dca
+{"status":"ok","database":"ok"}
+api.log: {"ts": "...", "level": "INFO", "logger": "aibos_api.access", "message": "request", "request_id": "7f5711ff...", "method": "GET", "path": "/health", "status": 200, "duration_ms": 3.77}
+```
+
+### AC4 — PASS
+Server on 8011 with `DATABASE_URL=postgresql://aibos:pw-sentinel@127.0.0.1:1/aibos`.
+```
+$ curl -s -D hdr -o body -w '%{http_code}\n' http://127.0.0.1:8011/health      -> 503  (curl time_total 0.0023 s; refused port)
+body: {"error":{"code":"database_unavailable","message":"The database is unavailable.","request_id":"4a9a9902d1fa4224ad7994d855c6d82b"}}
+hdr:  x-request-id: 4a9a9902d1fa4224ad7994d855c6d82b                              (equals body request_id)
+$ grep -c pw-sentinel body api-8011.log            -> body:0   api-8011.log:0
+every log line parses as JSON: True
+log: {"level": "WARNING", "logger": "aibos_api.health", "message": "database check failed", "request_id": "41955e13...", "error": "OperationalError"}
+20 concurrent requests to 8011: all 503, slowest 0.017 s
+```
+Unit tests for the refused port and the silent listener: `test_health_unreachable_database_is_503_with_a_fixed_envelope`, `test_health_database_that_never_answers_is_503_within_five_seconds`, `test_health_twenty_concurrent_checks_against_a_silent_database_each_end_in_time` all PASSED (24 passed across `test_db.py` + `test_health.py`).
+
+### AC5 — PASS on the tests; FAIL on the literal grep (docstring false positive)
+```
+$ uvr pytest tests/integration -v
+test_health_with_the_real_settings_reports_the_database_ok PASSED
+test_session_scope_commits_on_a_normal_exit PASSED
+test_session_scope_rolls_back_on_an_exception PASSED
+test_a_transaction_local_setting_does_not_leak_into_the_next_transaction PASSED
+test_a_failing_statement_does_not_show_its_bound_parameters PASSED
+test_health_stalled_established_connection_is_503_in_time_then_recovers PASSED
+test_health_recovers_after_the_server_drops_every_connection PASSED
+test_health_is_503_while_the_database_is_down_and_200_once_it_is_back PASSED
+========================= 8 passed, 1 warning in 4.42s =========================
+$ grep -rniE "create (temp |temporary )?table|insert into|update .* set|delete from|drop |truncate|alter " tests/integration
+tests/integration/conftest.py:82:    """A TCP proxy in front of the real Postgres that can stall or drop connections.
+```
+The AC says this grep prints nothing; it prints one line. It is the word "drop" in a docstring about the TCP proxy, not SQL. There are no rows or DDL, so the intent holds; the AC's regex is the only thing that fails.
+
+### AC6 — PASS
+```
+$ uvr pytest apps/api/tests -v -k "fields"
+test_correlation_and_logs.py::test_logs_fields_cannot_overwrite_the_core_keys PASSED
+test_settings.py::test_settings_source_declares_no_secret_key_fields PASSED
+2 passed, 115 deselected
+```
+
+### AC7 — PASS
+`make verify` output is above: under `== integration ==` the mypy success line, then `8 passed` with no `skipped`; no `SKIP integration`; `RESULT: pass`, exit 0. The other SKIPs are T009 and T104 only (T012 has merged, so no contract SKIP). Wall time of the whole run 27.5 s (the integration stage itself: pytest 4.45 s). `make integration` alone: `8 passed, 1 warning in 4.41s`. `make help` lists it: `integration     Integration tests against the local Postgres (needs make up; fails if Postgres is unreachable)`; `verify` help text says `integration (needs make up)`.
+
+### AC8 — PASS (amended wording: non-zero exit; make reports 2)
+```
+$ DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:1/postgres make verify; echo "exit=$?"
+== test ==  ... 158 passed, 1 warning in 14.06s        (unit test stage still passes)
+== integration ==
+! _pytest.outcomes.Exit: integration: cannot reach Postgres at 127.0.0.1:1 (OperationalError). Run make up (the stack must be running). !
+RESULT: fail at integration
+exit=2
+$ DATABASE_URL= make verify; echo "exit=$?"
+! _pytest.outcomes.Exit: integration: DATABASE_URL is not set (or is not a postgresql:// URL). Run make up, which writes it to the root .env. !
+RESULT: fail at integration
+exit=2
+$ DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:1/postgres uvr pytest tests/integration; echo "exit=$?"
+! _pytest.outcomes.Exit: integration: cannot reach Postgres at 127.0.0.1:1 (OperationalError). Run make up (the stack must be running). !
+exit=1       (no "skipped", "passed" or "failed" counts in the output)
+```
+
+### AC9 — PASS
+```
+$ DATABASE_URL=postgresql://u:pw-sentinel@127.0.0.1:1/db LOG_LEVEL=ERROR uvr pytest apps/api/tests apps/workers/tests -q
+119 passed, 1 warning in 7.45s
+$ grep -n DATABASE_URL apps/api/tests/conftest.py
+14:_ENV_KEYS = ("APP_ENV", "LOG_LEVEL", "DATABASE_URL")
+```
+
+### AC10 — PASS
+```
+$ grep -rnE "make down|stack.sh down|supabase (stop|db reset)" tests/ apps/api/ scripts/verify.sh
+(no output; exit 1)
+$ git diff origin/main...HEAD -- Makefile | grep '^+' | grep -E "down|stop|reset"      (no output)
+$ git diff origin/main..HEAD  -- Makefile | grep '^+' | grep -E "down|stop|reset"      (no output)
+```
+How the diff checks were read: `origin/main` is now `71c6c28` (#11, docs only), newer than the T012 merge (`3011013`) that is in this branch; `git merge-base origin/main HEAD` is `3011013`. The three-dot form is the branch's own change and is the one to trust. The two-dot form (`origin/main..HEAD`) matches it for README.md, Makefile, scripts/verify.sh and `packages/`; the only difference between the two forms is three docs-only files from #11 (`.claude/skills/next-task/SKILL.md`, `docs/process/agents.md`, `docs/process/workflow.md`), which show as reversed in the two-dot form only because #11 is not merged in. Not a T014 change; merging main again before the pull request removes the artefact.
+
+### AC11 — PASS
+```
+$ ls apps/api/src/aibos_api/modules
+__init__.py audit brain identity integrations llm onboarding proposals receptionist simulation snapshots sources tools
+$ find apps/api/src/aibos_api/modules -type f | grep -v __pycache__ | wc -l
+13
+$ uvr python -c "import importlib; [importlib.import_module(...)...]; print('ok')"
+ok
+```
+(The 12 names are listed alongside `__init__.py`. Note `identity` and `sources` `__init__.py` files have 3 lines; the rest 1. Still "empty" of code.)
+
+### AC12 — PASS (with the interpretation in AC10)
+```
+apps/api/README.md term counts (case-insensitive grep -c): DATABASE_URL 6, session 9, database_unavailable 2, make integration 1, superuser 1, T016 1, module 10
+$ grep -rn "integration T014\|until T014\|delivered by T014\|needs the stack only from T014" CLAUDE.md README.md docs/process .claude/skills scripts/verify.sh Makefile
+(no output; exit 1)
+$ grep -n "apps/api/src/aibos_api/modules" .claude/rules/api.md
+8:- One package per module under `apps/api/src/aibos_api/modules/<name>`: identity, brain,
+$ git diff origin/main...HEAD --stat -- README.md scripts/verify.sh Makefile
+README.md 9 insertions(+), 3 deletions(-) | scripts/verify.sh 1 insertion(+), 1 deletion(-) | Makefile 9 insertions(+), 1 deletion(-)
+verify.sh:  -skip_stage "integration" T014   /   +run_stage integration
+README.md:  the integration words of the make verify row, the /health example line, and the API paragraph (DATABASE_URL, 503, make up) only
+Makefile:   the verify: help text, plus the T014 `integration` block (mypy tests/integration, pytest tests/integration)
+$ git diff --name-only origin/main...HEAD | grep -E '^(packages/|apps/web/|apps/workers/|supabase/|pyproject\.toml|package\.json|pnpm-lock\.yaml|\.env\.example|\.gitignore|\.pre-commit-config\.yaml|eslint\.config\.mjs|\.prettierignore)'
+packages/api-contracts/openapi.json
+packages/api-contracts/src/schema.ts
+packages/api-contracts/tests/test_contracts.py
+```
+The `packages/` check prints three files, which is AC 13's allowed exception (and the one approved test line). I did not read the README prose beyond the diff above and the term counts.
+
+### AC13 — PASS
+```
+$ git merge-base --is-ancestor 3011013 HEAD   (T012 merged first: e6593f6 merges origin/main at 3011013)
+$ make contract-check
+contract-check: in sync (openapi.json, src/schema.ts)
+$ git diff origin/main..e58a348 --stat -- packages/
+ packages/api-contracts/openapi.json            | 111 ++++++++++++++++++++++++-
+ packages/api-contracts/src/schema.ts           |  42 ++++++++++
+ packages/api-contracts/tests/test_contracts.py |   1 -
+ 3 files changed, 152 insertions(+), 2 deletions(-)
+```
+`git diff 9533e4c..e58a348 --stat -- packages/` lists 10 files (README, package.json, scripts/contracts.py, tests/conftest.py, index.ts and the rest) because `9533e4c` predates the T012 merge, so that range contains all of T012. Against main (`origin/main..e58a348` and `e6593f6..e58a348` give identical output) it is exactly `openapi.json`, `src/schema.ts` and the one deleted line in `test_contracts.py` (`assert len(schemas["ErrorCode"]["enum"]) == 5`).
+```
+openapi.json /health get responses: ['200', '503']
+503: {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}, "description": "Service Unavailable"}
+HealthResponse: {"properties": {"database": {"const": "ok", ...}, "status": {"const": "ok", ...}}, "required": ["status", "database"], ...}
+```
+The pull request body must record the exception (orchestrator's step; not checked here).
+
+### Fix-pass behaviour — PASS
+Live, on port 8015, with a freezable TCP proxy (15433) in front of the local Postgres (`postgres:postgres` test credentials from the task file):
+```
+before freeze:   {"status":"ok","database":"ok"} 200 0.0038 s
+frozen, 2 sequential:   503 4.002 s   503 3.007 s
+frozen, 20 concurrent:  all 503; durations_ms from the access log: 3000.69 ... 3005.97 (15 requests), 4001.29 ... 4002.45 (7 requests); max 4.002 s
+unfrozen, 6 calls 2 s apart:  200 0.0037 s, 200, 200, 200, 200, 200   (503 -> 200 recovery)
+```
+Healthy path: 40 concurrent `/health` against the real database on 8016, all `200`.
+SessionDep commits before the response (unit tests, all PASSED): `test_db_session_dep_a_failed_commit_is_an_error_not_a_2xx`, `test_db_session_dep_success_is_a_200_after_the_commit`, and `test_db_a_plain_get_session_dependency_commits_after_the_response_is_sent` (pins why `scope="function"` is needed). Integration: `test_health_stalled_established_connection_is_503_in_time_then_recovers`, `test_health_recovers_after_the_server_drops_every_connection`, `test_health_is_503_while_the_database_is_down_and_200_once_it_is_back` PASSED.
+
+### Two things a real user would do that the brief did not list
+1. `POST /health` and `HEAD /health` on the live server: `POST` gives `{"error":{"code":"method_not_allowed",...,"request_id":"d92c..."}} 405` (envelope, request id present); `HEAD` gives `405`. Health probes that use HEAD (some load balancers) would see a 405. Not a defect against the brief; worth knowing for deployment.
+2. A client-supplied `x-request-id: ../../etc/passwd` on `/health`: the response carries a fresh generated id (`x-request-id: e78568cd3fb6496996e8826444e4f37b`), the hostile value is not echoed.
+
+Also observed: under a stalled connection the 503 arrives at 3 to 4 s, not instantly, and abandoned probes hold a pooled connection for a while (build log records this accepted side effect); the second request in a burst still answered in about 3 s, so the pool did not starve.
+
+### Definition-of-done lines not met
+
+Every task:
+- [x] Every acceptance criterion shown working with evidence: AC1 to AC13 pass. The one literal miss is AC5's "no output" grep (one docstring line, see AC5); the AC's intent holds.
+- [x] `make verify` passes on the branch, output pasted above (`RESULT: pass`; integration 8 passed; contract-check in sync; only T009 and T104 SKIP).
+- [x] New behaviour has tests (settings, db, health, session dep, integration).
+- [x] Review panel ran its one round; the three majors (C1/S1/QA1, C2) are recorded fixed and re-seen working above. Not met in full: the minors/notes left "not fixed" (C8 reword left for T016; S3, S4, S5 "pre-deployment follow-up row") need board rows, and `tasks/BOARD.md` on this branch has no T016 row and no row for S3 to S5 (`grep -c T016 tasks/BOARD.md` prints `0`). The orchestrator owns the board; this line is open until they exist.
+- [x] Nothing outside the brief changed (diffs above match the AC12 list; the packages exception is AC13). The build log says about 1,000 inserted lines against the 580 estimate (C9, noted by review).
+- [x] No secrets, real customer data or commented-out code: gitleaks `no leaks found`; I did not audit every diff line for commented-out code.
+- [x] Docs the change made untrue are updated (CLAUDE.md, README.md, `.claude/skills/verify/SKILL.md`, `.claude/rules/api.md`, `docs/process/testing.md`, `apps/api/README.md`; stale-wording grep is empty). Known leftover: `docs/architecture/overview.md` "CI checks imports" is untrue until T016/T005 (C8, deliberately left).
+- [ ] Pull request merged with green CI, board row moved to `done`, Outcome section: NOT MET yet; those are the orchestrator's steps after this verification.
+
+Tag-specific lines: the task has no `schema`, `security`, `ai`, `ui` or `spike` tag, so none apply (the security-reviewer sat on the panel anyway; its major S1 is fixed and seen working above).
 
 ---
 
