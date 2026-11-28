@@ -35,10 +35,11 @@ function isMalformed(pathname: string): boolean {
 // asks for, by a rewrite to a path no route matches, with every `%` escaped:
 // - A path that cannot be decoded (`/%ZZ`). next-intl hands it to Next, which answers 400 in dev and
 //   a plain-text 500 under `next start`.
-// - A path that decodes to a control character (`/%00`, `/%0A`, `/a%09b`). next-intl builds its
-//   rewrite target with `new URL(...)`, and the URL parser strips tab, LF and CR anywhere in the
-//   path and C0 controls and spaces at its ends, so `/a%09b` would be served as `/ab`: two URLs,
-//   one page. No path in this app has a reason to contain a control character.
+// - A path that decodes to a control character (`/%00`, `/%0A`, `/a%09b`). next-intl's own
+//   `sanitizePathname` removes tab, LF and CR anywhere in the decoded path (`/a%09b` would be
+//   served as `/ab`: two URLs, one page), and the WHATWG URL parser in its `new URL(...)` strips
+//   C0 controls and spaces at the ends (`/%00` would become the home page). No path in this app has
+//   a reason to contain a control character.
 // Returns null for any other path. The result always starts with `/he/` or `/en/`: a rewrite target
 // that began with `//` or a scheme would make Next fetch from another host.
 export function malformedPathRewrite(

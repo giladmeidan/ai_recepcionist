@@ -259,10 +259,18 @@ RESULT: pass
 ```
 The two SKIPs are skips, not passes (T009 and T104 deliver them).
 
+### Fix pass
+Review minors 1 and 2 and nit 3 fixed in one commit, behaviour unchanged: `proxy.ts` step 1 comment names
+control-character paths; `proxy-paths.ts` comment and README step 1 now attribute the stripping to
+next-intl's `sanitizePathname` (tab/LF/CR anywhere) and the URL parser in `new URL(...)` (C0 and spaces
+at the ends), README text reflowed; the `/en/%00` proxy test asserts next-intl is not called; the
+proposed Gotchas line below names both causes. `pnpm --filter @aibos/web test`: 11 files, 125 passed.
+`make verify`: `RESULT: pass` (same two SKIPs, T009 and T104). Commit: the one titled "T018: fix pass" (its SHA is in the report; a commit cannot name itself).
+
 ### Not done / open questions
 - Proposed Gotchas line for `docs/references/web-i18n-rtl.md` (not edited here; orchestrator pastes it
   into the Outcome draft), word for word:
-  > next-intl builds its rewrite target with `new URL(path, request.url)`, and the WHATWG URL parser strips tab, LF and CR anywhere in the path and C0 controls and spaces at its ends, so a path that decodes to one (`/a%09b`, `/%00`) is served as a different page (`/ab`, `/`) unless the proxy rejects it first; `proxy-paths.ts` rewrites any decoded path containing a `\p{Cc}` character to the localized 404.
+  > next-intl's `sanitizePathname` removes tab, LF and CR anywhere in a decoded path, and the WHATWG URL parser in the `new URL(path, request.url)` it builds the rewrite target with strips C0 controls and spaces at the ends, so a path that decodes to a control character (`/a%09b`, `/%00`) is served as a different page (`/ab`, `/`) unless the proxy rejects it first; `proxy-paths.ts` rewrites any decoded path containing a `\p{Cc}` character to the localized 404.
 - Open questions 1-3 of the brief (trailing spaces, `Cf` characters, 404 vs 400) are untouched; `/%20` still serves the home page as recorded.
 - Not run: raw (unencoded) control characters in the request line (not a criterion).
 - Not done: nothing in the acceptance criteria is left. Nothing pushed.

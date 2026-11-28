@@ -65,11 +65,13 @@ The server listens on the loopback address only, so nobody else on the network c
      character (`/%00`, `/%0A`, `/a%09b`), is rewritten to a path no route matches (`/he/%25ZZ`,
      `/en/%25ZZ`, `/he/%2500`), so it shows the not-found page with status 404, in English under
      `/en` and in Hebrew otherwise. Without this next-intl hands an undecodable path to Next, which
-     answers 400 in dev and a plain-text 500 under `next start`, and its URL parser silently strips
-     tab, LF and CR from a decoded path (`/a%09b` would be served as `/ab`). The rewrite is not a redirect, and its target
-     always starts with `/he/` or `/en/` on the same origin. It is built from the raw request URL, not
-     from `request.nextUrl`, which names `localhost` under `-H 127.0.0.1` and would make Next fetch
-     the target from "another host".
+     answers 400 in dev and a plain-text 500 under `next start`. For a control character, next-intl
+     itself removes tab, LF and CR from the decoded path (`/a%09b` would be served as `/ab`), and
+     the URL parser in its `new URL(...)` strips C0 controls at the ends (`/%00` would be served as
+     the home page). The rewrite is not a redirect, and its target always starts with `/he/` or
+     `/en/` on the same origin. It is built from the raw request URL, not from `request.nextUrl`,
+     which names `localhost` under `-H 127.0.0.1` and would make Next fetch the target from
+     "another host".
   2. A path that ends in a static-file extension (`.ico`, `.png`, `.txt`, `.json`... see
      `src/proxy-paths.ts`) goes straight through: a file in `public/` is served, and a missing one
      (`/foo.txt`, `/en/x.json`) gets the same not-found page as any other unknown URL. Add an

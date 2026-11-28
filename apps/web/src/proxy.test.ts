@@ -72,6 +72,7 @@ describe("proxy function", () => {
     const response = proxy(request("/en/%00"));
     expect(response.headers.get("x-middleware-rewrite")).toMatch(/\/en\/%2500$/);
     expect(response.headers.get("x-middleware-request-x-next-intl-locale")).toBe("en");
+    expect(intl).not.toHaveBeenCalled();
   });
 
   it("overwrites a locale header the client sent on a control-character path", () => {
