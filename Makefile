@@ -54,7 +54,7 @@ contracts: ## Regenerate packages/api-contracts from the API
 contract-check: ## Fail if the committed OpenAPI or TS types are stale
 	$(UV_RUN) python packages/api-contracts/scripts/contracts.py check
 
-verify: ## The gate for every task: doctor, lint, typecheck, test, secrets, contract check, SKIP lines
+verify: ## The gate for every task: doctor, lint, typecheck, test, secrets, integration (needs make up), contract check, SKIP lines
 	@MAKE="$(MAKE)" sh scripts/verify.sh
 
 # T005: the last stage of `make verify`. `next build` catches what lint, tsc and the unit tests
@@ -71,6 +71,14 @@ down: ## Stop the local Supabase stack; your local data is kept
 
 status: ## Check the health of the local stack without starting anything
 	@sh scripts/stack.sh status
+
+# T014: the integration stage of `make verify`. Needs the local stack (`make up`); it fails,
+# never skips, when the database is unreachable. `make typecheck` does not cover
+# tests/integration, so this target runs mypy on it first.
+.PHONY: integration
+integration: ## Integration tests against the local Postgres (needs make up; fails if Postgres is unreachable)
+	$(UV_RUN) mypy tests/integration
+	$(UV_RUN) pytest tests/integration
 
 e2e: ## Playwright end-to-end tests (not implemented, delivered by T013)
 	@echo "not implemented yet - delivered by T013"

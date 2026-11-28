@@ -28,10 +28,11 @@ Other targets: `make e2e` (Playwright), `make eval` (real model, costs money, ca
 CI (`.github/workflows/ci.yml`, task T005) runs `make setup`, `make up` and `make verify` on
 every pull request to `main`, and on demand (`workflow_dispatch`); it adds no checks of its own.
 
-What exists now (tasks T001, T012): stages 0 to 4 and the contract check run for real, plus `make lint`, `make format`,
+What exists now (tasks T001, T012, T014): stages 0 to 5 and the contract check run for real, plus `make lint`, `make format`,
 `make typecheck`, `make test`, `make secrets`, `make doctor` and `make setup` (installs
-dependencies and the pre-commit hook). The other stages print a `SKIP` line naming the task that
-delivers them: T014 (integration), T009 (tenant isolation), T104 (LLM replay);
+dependencies and the pre-commit hook). Stage 5 (integration, task T014) runs `make integration`:
+the tests in `tests/integration` against the local Postgres. The other stages print a `SKIP` line
+naming the task that delivers them: T009 (tenant isolation), T104 (LLM replay);
 each replaces its line with the real stage. `make e2e` (T013), `make eval` (T108) and `make demo`
 (added by the `phase-demo` skill) print that they are not implemented and exit 2, so they can never
 read as a pass.
@@ -39,8 +40,9 @@ read as a pass.
 The local stack (task T002): `make up` starts Supabase local in Docker (idempotent), fills the four
 Supabase lines of `.env`, and prints one `ok` / `FAIL` line per service ending in `STACK: up`;
 `make status` prints the same report without starting anything and exits non-zero unless the stack
-is up; `make down` stops it and keeps the data. `make verify` does not need the stack until T014
-adds the integration stage, which then fails with "run make up" rather than skipping.
+is up; `make down` stops it and keeps the data. `make verify` needs the stack since T014:
+the integration stage fails with "run make up" when Postgres is unreachable, and never skips.
+A fresh clone or worktree runs `make up` first; CI must do the same.
 
 ## Test layers
 

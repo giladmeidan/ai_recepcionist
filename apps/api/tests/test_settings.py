@@ -6,9 +6,17 @@ import pytest
 from aibos_api import core
 from aibos_api.app import create_app
 from aibos_api.core import settings as settings_module
+from aibos_api.core.health import check_database
 from aibos_api.core.settings import ENV_FILE, Settings, load_settings
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
+
+DB_LINE = "DATABASE_URL=postgresql://u:pw-sentinel@127.0.0.1:1/db\n"
+
+
+async def _database_is_fine() -> None:
+    return None
 
 
 def test_settings_default_env_file_is_repo_root_dotenv() -> None:
@@ -17,7 +25,10 @@ def test_settings_default_env_file_is_repo_root_dotenv() -> None:
     assert (ENV_FILE.parent / "pyproject.toml").is_file()
 
 
-def test_settings_defaults_without_any_file() -> None:
+def test_settings_defaults_without_any_file(
+    monkeypatch: pytest.MonkeyPatch, database_url: str
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", database_url)
     settings = load_settings(env_file=None)
     assert settings.app_env == "local"
     assert settings.log_level == "INFO"
@@ -25,7 +36,7 @@ def test_settings_defaults_without_any_file() -> None:
 
 def test_settings_value_is_read_from_env_file(tmp_path: Path) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text("APP_ENV=staging\nLOG_LEVEL=ERROR\n")
+    env_file.write_text("APP_ENV=staging\nLOG_LEVEL=ERROR\n" + DB_LINE)
     settings = load_settings(env_file=env_file)
     assert settings.app_env == "staging"
     assert settings.log_level == "ERROR"
@@ -35,7 +46,7 @@ def test_settings_environment_overrides_env_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text("LOG_LEVEL=ERROR\n")
+    env_file.write_text("LOG_LEVEL=ERROR\n" + DB_LINE)
     monkeypatch.setenv("LOG_LEVEL", "DEBUG")
     assert load_settings(env_file=env_file).log_level == "DEBUG"
 
@@ -46,31 +57,35 @@ def test_settings_ignore_keys_that_belong_to_other_apps(tmp_path: Path) -> None:
         "ANTHROPIC_API_KEY=k-sentinel\n"
         "SUPABASE_SECRET_KEY=s-sentinel\n"
         "GOOGLE_OAUTH_CLIENT_ID=g-sentinel\n"
-        "LOG_LEVEL=WARNING\n"
+        "LOG_LEVEL=WARNING\n" + DB_LINE
     )
     settings = load_settings(env_file=env_file)
     assert settings.log_level == "WARNING"
-    assert set(settings.model_dump()) == {"app_env", "log_level"}
+    assert set(settings.model_dump()) == {"app_env", "log_level", "database_url"}
     assert "sentinel" not in repr(settings)
 
 
-def test_settings_reject_an_unknown_log_level() -> None:
+def test_settings_reject_an_unknown_log_level(
+    make_settings: Callable[..., Settings],
+) -> None:
     with pytest.raises(ValidationError, match="log_level"):
-        Settings(log_level="CHATTY")  # type: ignore[arg-type]
+        make_settings(log_level="CHATTY")
 
 
 def test_settings_log_level_warning_suppresses_info_access_lines(
+    make_app: Callable[..., FastAPI],
     logged: Callable[[], list[dict[str, object]]],
 ) -> None:
-    client = TestClient(create_app(Settings(log_level="WARNING")))
+    client = TestClient(make_app(log_level="WARNING"))
     assert client.get("/health").status_code == 200
     assert logged() == []
 
 
 def test_settings_log_level_info_writes_one_json_access_line(
+    make_app: Callable[..., FastAPI],
     logged: Callable[[], list[dict[str, object]]],
 ) -> None:
-    client = TestClient(create_app(Settings(log_level="INFO")))
+    client = TestClient(make_app(log_level="INFO"))
     client.get("/health")
     assert [x["logger"] for x in logged()] == ["aibos_api.access"]
 
@@ -83,10 +98,11 @@ def test_settings_create_app_reads_the_root_env_file_by_default(
     # Fails if `load_settings()` stops defaulting to ENV_FILE, or if `create_app()`
     # builds `Settings()` itself instead of calling `load_settings()`.
     env_file = tmp_path / ".env"
-    env_file.write_text("LOG_LEVEL=WARNING\nAPP_ENV=from-root-file\n")
+    env_file.write_text("LOG_LEVEL=WARNING\nAPP_ENV=from-root-file\n" + DB_LINE)
     monkeypatch.setattr(settings_module, "ENV_FILE", env_file)
     app = create_app()
     assert app.state.settings.app_env == "from-root-file"
+    app.dependency_overrides[check_database] = _database_is_fine
     TestClient(app).get("/health")
     assert logged() == []
 
@@ -94,14 +110,20 @@ def test_settings_create_app_reads_the_root_env_file_by_default(
 def test_settings_log_level_env_var_reaches_the_access_log_filter(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    database_url: str,
     logged: Callable[[], list[dict[str, object]]],
 ) -> None:
     monkeypatch.setattr(settings_module, "ENV_FILE", tmp_path / "missing.env")
+    monkeypatch.setenv("DATABASE_URL", database_url)
     monkeypatch.setenv("LOG_LEVEL", "WARNING")
-    TestClient(create_app()).get("/health")
+    quiet = create_app()
+    quiet.dependency_overrides[check_database] = _database_is_fine
+    TestClient(quiet).get("/health")
     assert logged() == []
     monkeypatch.setenv("LOG_LEVEL", "INFO")
-    TestClient(create_app()).get("/health")
+    loud = create_app()
+    loud.dependency_overrides[check_database] = _database_is_fine
+    TestClient(loud).get("/health")
     assert [x["logger"] for x in logged()] == ["aibos_api.access"]
 
 
@@ -109,7 +131,7 @@ def test_settings_a_rejected_value_is_not_printed_in_the_error(
     tmp_path: Path,
 ) -> None:
     env_file = tmp_path / ".env"
-    env_file.write_text("LOG_LEVEL=pw-SENTINEL\n")
+    env_file.write_text("LOG_LEVEL=pw-SENTINEL\n" + DB_LINE)
     with pytest.raises(ValidationError) as excinfo:
         load_settings(env_file=env_file)
     assert "log_level" in str(excinfo.value).lower()
@@ -130,3 +152,138 @@ def test_settings_source_declares_no_secret_key_fields() -> None:
         if forbidden.search(path.read_text())
     ]
     assert offenders == []
+
+
+# --- DATABASE_URL: required, secret, normalised -------------------------------------
+
+
+def test_settings_database_url_missing_names_the_variable_and_make_up() -> None:
+    with pytest.raises(ValidationError) as excinfo:
+        Settings()
+    text = str(excinfo.value)
+    assert "DATABASE_URL" in text
+    assert "make up" in text
+
+
+@pytest.mark.parametrize("value", ["", "   "])
+def test_settings_database_url_empty_names_the_variable_and_make_up(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", value)
+    with pytest.raises(ValidationError) as excinfo:
+        load_settings(env_file=None)
+    text = str(excinfo.value)
+    assert "DATABASE_URL" in text
+    assert "make up" in text
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "mysql://u:pw-sentinel@h/db",
+        "postgresql+asyncpg://u:pw-sentinel@h/db",
+        "sqlite:///pw-sentinel.db",
+    ],
+)
+def test_settings_database_url_wrong_scheme_says_only_postgresql_and_hides_value(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    # Through the environment, so the input is a plain string (a `SecretStr` input
+    # would hide itself and this test would pass even with the input shown).
+    monkeypatch.setenv("DATABASE_URL", value)
+    with pytest.raises(ValidationError) as excinfo:
+        load_settings(env_file=None)
+    text = str(excinfo.value)
+    assert "only postgresql://" in text
+    assert "pw-sentinel" not in text
+    assert "pw-sentinel" not in repr(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "pw-sentinel",  # no scheme at all
+        "postgresql://u:pw-sentinel@h:not-a-port/db",
+        "postgresql://u:pw-sentinel@[::1/db",
+    ],
+)
+def test_settings_database_url_malformed_does_not_print_the_value(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    # S1 follow-through: Pydantic echoes `input_value` unless it is hidden.
+    monkeypatch.setenv("DATABASE_URL", value)
+    with pytest.raises(ValidationError) as excinfo:
+        load_settings(env_file=None)
+    assert "DATABASE_URL" in str(excinfo.value)
+    assert "pw-sentinel" not in str(excinfo.value)
+    assert "pw-sentinel" not in repr(excinfo.value)
+
+
+@pytest.mark.parametrize("scheme", ["postgresql://", "postgresql+psycopg://"])
+def test_settings_database_url_both_schemes_use_the_psycopg_driver(
+    scheme: str,
+) -> None:
+    settings = Settings(database_url=SecretStr(f"{scheme}u:pw%40x@db.local:5432/app"))
+    url = settings.engine_url
+    assert url.drivername == "postgresql+psycopg"
+    assert (url.username, url.password) == ("u", "pw@x")
+    assert (url.host, url.port, url.database) == ("db.local", 5432, "app")
+
+
+def test_settings_database_url_password_is_absent_from_every_text_form() -> None:
+    settings = Settings(database_url=SecretStr("postgresql://u:pw-sentinel@h:5/db"))
+    forms = [
+        repr(settings),
+        str(settings),
+        str(settings.model_dump()),
+        str(settings.model_dump(mode="json")),
+        settings.model_dump_json(),
+        repr(settings.database_url),
+    ]
+    for text in forms:
+        assert "pw-sentinel" not in text
+    assert "pw-sentinel" in settings.database_url.get_secret_value()
+
+
+def test_settings_database_url_is_read_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", "postgresql://u:pw-sentinel@h:5/db")
+    settings = load_settings(env_file=None)
+    assert settings.engine_url.host == "h"
+
+
+def test_settings_database_url_the_app_does_not_start_without_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings_module, "ENV_FILE", tmp_path / "missing.env")
+    with pytest.raises(ValidationError, match="make up"):
+        create_app()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "postgresql://u:pwhead@pw-tail-sentinel@127.0.0.1:1/db",  # unencoded "@"
+        "postgresql://u:pw@bad host/db",
+        "postgresql://u:pw@h1,pw-tail-sentinel/db",
+    ],
+)
+def test_settings_database_url_a_password_tail_in_the_host_is_refused_unprinted(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", value)
+    with pytest.raises(ValidationError) as excinfo:
+        load_settings(env_file=None)
+    text = str(excinfo.value)
+    assert "not a valid postgresql:// URL" in text
+    assert "pw-tail-sentinel" not in text
+    assert "pw-tail-sentinel" not in repr(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "host", ["127.0.0.1", "[::1]", "localhost", "db", "my_db-1", "host.docker.internal"]
+)
+def test_settings_database_url_ordinary_hosts_are_accepted(host: str) -> None:
+    settings = Settings(database_url=SecretStr(f"postgresql://u:pw@{host}:5432/db"))
+    assert settings.engine_url.host == host.strip("[]")
