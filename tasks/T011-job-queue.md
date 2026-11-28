@@ -1097,7 +1097,13 @@ Definition-of-done lines not met: none, except the merge and Outcome steps that 
 
 *Draft by the T011 task session. The orchestrator owns the board, HANDOFF.md and the merge.*
 
-- Merged as: (to be filled in)
+- Merged as: pull request #18, squash-merged by the orchestrator after `origin/main` (T005, #17,
+  T018) was merged in, with `make verify` and a green `pull_request` run on the final head.
+  Orchestrator applied:
+  - row **T019** with Code #11/S5 and QA #11 folded in;
+  - row **T025** (Code #7, S7, QA #9);
+  - the T009 row note;
+  - the owner list item for product plan line 221.
 - Proposed board row (the split, accepted by the orchestrator 2026-11-28):
   - **T019, "Job queue in the dev database and a runnable worker"**, tags `schema` `security`,
     depends on T011 and T006. Areas: `supabase/migrations`, `apps/workers`, `Makefile`, docs.
