@@ -179,6 +179,14 @@ stays with the owner and:
 ## Git rules
 
 - `main` is always green. Nobody commits to `main` directly; everything arrives by pull request.
+- **Branch protection on `main`** (owner decision, 2026-11-28; turned on right after T005 merged).
+  It requires the `verify` check, from GitHub Actions only (`app_id` 15368), to pass on the latest
+  commit. It also requires the branch to be up to date with `main` (`strict`), applies to admins
+  (`enforce_admins`), and blocks force pushes and deletion of `main`. So nothing reaches `main`
+  without a green `pull_request` run. After one pull request merges, every other open branch
+  must first get `git merge origin/main` and a new green run.
+  - Changing or lifting the rule is the owner's decision.
+  - Evidence and the exact settings: `gh api repos/<owner>/<repo>/branches/main/protection`.
 - Branch per task: `task/T###-slug`, in its own worktree (above). Small commits with messages that say why.
 - **Never rewrite a pushed branch.** No `git rebase` of a branch that is on GitHub, no `--amend` of
   a pushed commit, no `git push --force`. To bring in new `main`, run `git fetch` and

@@ -83,21 +83,19 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   - Malformed and proxy-skipped paths get the localized 404.
   - The language switch keeps the query string.
   - Web tests fail on any next-intl warning.
+- [x] Branch protection on `main`, turned on right after T005 merged (owner yes, 2026-11-28). It
+  requires the `verify` check from GitHub Actions on an up-to-date branch, and applies to admins.
+  The rule is in workflow.md "Git rules". T005 AC 14, the dispatch run on `main` at 52313e4, is
+  green: https://github.com/giladmeidan/ai_recepcionist/actions/runs/46140545484.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
 
-1. Turn on branch protection on `main` right after T005 merges (the owner said yes on
-   2026-11-28):
-   - require the `verify` check and an up-to-date branch, and apply the rule to admins;
-   - paste the protection JSON as evidence;
-   - add the rule to workflow.md "Git rules" in a docs pull request.
-2. Dispatch CI once on `main` after the T005 merge (T005 AC 14).
-3. Verify and merge T018, T011 and T006 as their sessions report.
+1. Verify and merge T018, T011 and T006 as their sessions report.
    - Whoever merges later gets `origin/main` merged in, and `make verify` and CI are run again on
      that commit.
    - Add rows T019 and T020 from their Outcome drafts.
-4. Start T016 only when the owner asks, then T017 after it. The other open follow-ups are T021,
+2. Start T016 only when the owner asks, then T017 after it. The other open follow-ups are T021,
    T022 and T023.
 
 ## Architecture
@@ -140,6 +138,9 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
     a task branch, resolves shared lines, regenerates contracts, and does the bookkeeping.
 - **After a merge,** delete the remote branch, archive the task session, and remove the worktree
   and the local branch.
+- **`main` is protected** (2026-11-28). Every merge needs a green `verify` run on a branch that
+  is up to date with `main`, admins included. After each merge, the orchestrator merges
+  `origin/main` into the next branch and waits for its new run.
 - **One task, one `task/T###-slug` branch, one worktree** under `.claude/worktrees/`. Never
   rebase or force-push a pushed branch; bring in `main` with `git merge origin/main`.
 - **One review round per task,** by a panel sized to the task. The orchestrator checks each
