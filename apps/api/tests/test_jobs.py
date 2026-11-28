@@ -16,6 +16,7 @@ from typing import cast
 
 import pytest
 from aibos_api.core.db import POOL_TIMEOUT_SECONDS
+from aibos_api.core.jobs.claims import apply_job_claims
 from aibos_api.core.jobs.fake import InMemoryJobQueue
 from aibos_api.core.jobs.port import (
     Binding,
@@ -496,3 +497,95 @@ def test_an_ordinary_schema_name_is_accepted(
     schema: str, make_settings: Callable[..., Settings]
 ) -> None:
     ProcrastinateJobQueue(make_settings(), [NOTE_JOB], schema=schema)
+
+
+# T019: job claims and the adapter's refusals before the database (no database) ---
+
+
+class RecordingSession:
+    """A session double: records every statement and answers a scripted first value."""
+
+    def __init__(self, claims_value: str | None = None) -> None:
+        self.claims_value = claims_value
+        self.executed: list[tuple[str, dict[str, object]]] = []
+
+    async def execute(self, statement: object, params: object = None) -> "_Result":
+        self.executed.append((str(statement), dict(params or {})))  # type: ignore[call-overload]
+        return _Result(self.claims_value)
+
+    def begin_nested(self) -> object:  # pragma: no cover - must not be reached
+        raise AssertionError("the adapter went on to call the function")
+
+
+class _Result:
+    def __init__(self, value: str | None) -> None:
+        self.value = value
+
+    def scalar_one(self) -> str | None:
+        return self.value
+
+
+async def test_apply_job_claims_refuses_a_non_uuid_before_any_sql() -> None:
+    session = RecordingSession()
+    for bad in ("11111111-1111-4111-8111-111111111111", None, 5, b"x"):
+        with pytest.raises(TypeError) as raised:
+            await apply_job_claims(cast(AsyncSession, session), bad)  # type: ignore[arg-type]
+        assert str(bad) not in str(raised.value)
+    assert session.executed == []
+
+
+async def test_apply_job_claims_is_one_bound_transaction_local_statement() -> None:
+    session = RecordingSession()
+    await apply_job_claims(cast(AsyncSession, session), BUSINESS)
+    ((sql, params),) = session.executed
+    assert params == {"claims": f'{{"business_id": "{BUSINESS}"}}'}
+    assert str(BUSINESS) not in sql  # a bound parameter, never formatted into the SQL
+    assert sql.count("set_config(") == 5
+    assert sql.count(", true)") == 5 and "false" not in sql
+    assert "'role'" not in sql  # the role is not changed, only the claims are set
+    for name in ("claims'", "claim.sub", "claim'", "claim.role", "claim.email"):
+        assert name in sql
+
+
+@pytest.mark.parametrize("claims", [None, "", "not json", "[]", '{"sub": "x"}'])
+async def test_the_adapter_refuses_an_enqueue_whose_claims_are_missing(
+    make_settings: Callable[..., Settings], claims: str | None
+) -> None:
+    queue = ProcrastinateJobQueue(make_settings(), [NOTE_JOB])
+    session = RecordingSession(claims)
+    with pytest.raises(JobRejected, match="no job claims") as raised:
+        await queue.enqueue(
+            cast(AsyncSession, session),
+            NOTE_JOB,
+            business_id=BUSINESS,
+            payload=Note(note="a"),
+        )
+    assert str(BUSINESS) not in str(raised.value)
+    assert len(session.executed) == 1  # only the read of the claims; no function call
+
+
+async def test_the_adapter_refuses_claims_for_another_business(
+    make_settings: Callable[..., Settings],
+) -> None:
+    queue = ProcrastinateJobQueue(make_settings(), [NOTE_JOB])
+    other = uuid.UUID("22222222-2222-4222-8222-222222222222")
+    session = RecordingSession(f'{{"business_id": "{other}"}}')
+    with pytest.raises(JobRejected, match="another business") as raised:
+        await queue.enqueue(
+            cast(AsyncSession, session),
+            NOTE_JOB,
+            business_id=BUSINESS,
+            payload=Note(note="a"),
+        )
+    assert str(BUSINESS) not in str(raised.value) and str(other) not in str(
+        raised.value
+    )
+    assert len(session.executed) == 1
+
+
+@pytest.mark.parametrize("role", ["", "Aibos", 'a"b', "x" * 64, "queue role"])
+def test_a_queue_role_name_that_is_not_a_plain_identifier_is_refused(
+    role: str, make_settings: Callable[..., Settings]
+) -> None:
+    with pytest.raises(ValueError, match="queue role"):
+        ProcrastinateJobQueue(make_settings(), [NOTE_JOB], queue_role=role)

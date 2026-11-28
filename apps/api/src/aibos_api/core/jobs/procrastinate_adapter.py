@@ -1,23 +1,32 @@
-"""`ProcrastinateJobQueue`: the Procrastinate adapter for `JobQueuePort` (ADR-016).
+"""`ProcrastinateJobQueue`: the Procrastinate adapter for `JobQueuePort`.
+
+ADR-016 chose the library and ADR-018 the roles and the enqueue function.
 
 This is the only file in the repo that imports `procrastinate`.
 
 Two sides, and an API process uses only the first:
 
-- Enqueue: `enqueue(session, ...)` runs Procrastinate's defer on the psycopg connection
-  behind the caller's SQLAlchemy session. The job joins the caller's transaction and no
-  pool is opened. The queue schema is on the transaction's `search_path` for the call,
-  and the previous value is put back.
+- Enqueue: `enqueue(session, ...)` calls `<schema>.aibos_enqueue_v1` on the caller's
+  session, inside a savepoint. The job joins the caller's transaction and no pool is
+  opened. The login role (`aibos_api`) has EXECUTE on that one `SECURITY DEFINER`
+  function and nothing else in the queue schema; the function takes the business from
+  the transaction's job claims (`claims.apply_job_claims`), so the caller sets those
+  first. The adapter checks that the claims name the same business as `business_id`
+  before it calls the function.
 - Worker: `open`/`close` own a small psycopg pool whose connections have the queue
-  schema on their `search_path`; `run_worker` runs one Procrastinate task per handler.
+  schema on their `search_path`. Every new connection (the pool's and Procrastinate's
+  LISTEN connection) is checked with the API's bypass-role decision, then narrowed with
+  `SET ROLE aibos_queue`, the one role with rights on the queue tables. `run_worker`
+  runs one Procrastinate task per handler.
 
 The queue connection is cross-tenant by nature (it fetches every business's jobs), so
-only a worker may open it. Until T006 and T019 give it a narrow role, `DATABASE_URL` is
-the local `postgres` superuser, and the queue is not protected by Row-Level Security.
+only a worker may open it. It logs in with `DATABASE_URL` (`aibos_api`) and switches
+role; code running as `aibos_api` could switch the same way (ADR-018, residual).
 """
 
 import asyncio
 import contextlib
+import json
 import re
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -26,24 +35,30 @@ from typing import Any
 from uuid import UUID
 
 import procrastinate
+import psycopg
 from procrastinate import retry as procrastinate_retry
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.engine import URL
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from aibos_api.core import db
 from aibos_api.core.db import (
     _KEEPALIVE_ARGS,
     CONNECT_TIMEOUT_SECONDS,
     POOL_TIMEOUT_SECONDS,
 )
+from aibos_api.core.jobs.claims import BUSINESS_ID_CLAIM, CLAIMS_SETTING
 from aibos_api.core.jobs.port import (
+    PAYLOAD_KEY,
     Binding,
     BusinessScope,
     JobDefinition,
     JobError,
     JobId,
     JobNotFound,
+    JobRejected,
     JobStatus,
     bindings_by_name,
     execute_job,
@@ -59,6 +74,7 @@ POOL_MIN_SIZE = 1
 POOL_MAX_SIZE = 3
 CLOCK_SKEW_SECONDS = 5
 _SCHEMA_NAME = re.compile(r"[a-z_][a-z0-9_]{0,62}")
+_ROLE_NAME = _SCHEMA_NAME  # the same plain lower-case identifier
 # Schemas that belong to Postgres or to Supabase (some are exposed by PostgREST): the
 # queue never lives in one of them (ADR-016). Any `pg_` name is reserved by Postgres.
 _RESERVED_SCHEMAS = frozenset(
@@ -75,8 +91,14 @@ _RESERVED_SCHEMAS = frozenset(
         "vault",
     }
 )
-_SET_SEARCH_PATH = text("select set_config('search_path', :value, true)")
-_GET_SEARCH_PATH = text("select current_setting('search_path')")
+# The role that holds the queue's table rights (migration `queue_role`). The pool's
+# connections log in as `DATABASE_URL` and switch to it once, after the bypass check.
+QUEUE_ROLE = "aibos_queue"
+_READ_CLAIMS = text(f"select current_setting('{CLAIMS_SETTING}', true)")
+_CANNOT_CHECK_LOGIN = (
+    "The database login could not be checked for Row-Level Security bypass. "
+    "Run make up."
+)
 
 
 def _check_schema(schema: str) -> None:
@@ -86,6 +108,13 @@ def _check_schema(schema: str) -> None:
         )
     if schema in _RESERVED_SCHEMAS or schema.startswith("pg_"):
         raise ValueError("schema is reserved by Postgres or Supabase")
+
+
+def _check_role(role: str) -> None:
+    if not _ROLE_NAME.fullmatch(role):
+        raise ValueError(
+            "queue role must be a lower-case identifier of at most 63 characters"
+        )
 
 
 def build_connect_kwargs(url: URL, *, schema: str | None = None) -> dict[str, Any]:
@@ -161,14 +190,20 @@ class ProcrastinateJobQueue:
         definitions: Iterable[JobDefinition[Any]],
         *,
         schema: str = DEFAULT_SCHEMA,
+        queue_role: str = QUEUE_ROLE,
     ) -> None:
         _check_schema(schema)
+        _check_role(queue_role)
         self._schema = schema
+        # The role the worker's connections switch to (tests use a throwaway one).
+        self._queue_role = queue_role
         self._known = {d.name: d for d in definitions}
         # Held only here, and never in `repr`.
         self._connect_args = build_connect_kwargs(settings.engine_url, schema=schema)
-        # Enqueue defers on the caller's connection, so this connector is never opened.
-        self._defer_app = procrastinate.App(connector=procrastinate.PsycopgConnector())
+        # `schema` passed `_check_schema` above: a lower-case identifier, safe to quote.
+        self._enqueue_sql = text(
+            f'select "{schema}".aibos_enqueue_v1(:task_name, cast(:payload as jsonb))'
+        )
         # The worker side: a fresh connector (and so a fresh pool) on every `open`.
         self._connector: procrastinate.PsycopgConnector | None = None
 
@@ -187,18 +222,27 @@ class ProcrastinateJobQueue:
         payload: P,
     ) -> JobId:
         stored = validate_enqueue(self._known, job, business_id, payload)
-        connection = await session.connection()
-        driver = (await connection.get_raw_connection()).driver_connection
-        deferrer = self._defer_app.configure_task(
-            job.name, allow_unknown=True, connection=driver
-        )
-        # A savepoint, so a failed defer (and the search_path change) is undone without
-        # poisoning the caller's transaction.
-        async with session.begin_nested():
-            previous = (await session.execute(_GET_SEARCH_PATH)).scalar_one()
-            await session.execute(_SET_SEARCH_PATH, {"value": f'"{self._schema}"'})
-            job_id = await deferrer.defer_async(**stored)
-            await session.execute(_SET_SEARCH_PATH, {"value": previous})
+        await _check_claims_name(session, job, business_id)
+        refused = False
+        job_id = 0
+        try:
+            # A savepoint, so a refusal leaves the caller's transaction usable.
+            async with session.begin_nested():
+                result = await session.execute(
+                    self._enqueue_sql,
+                    {
+                        "task_name": job.name,
+                        "payload": json.dumps(stored[PAYLOAD_KEY]),
+                    },
+                )
+                job_id = result.scalar_one()
+        except DBAPIError:
+            # The function's fixed error, or `permission denied` for a role that may
+            # not call it. Said outside this block so no driver text (statement,
+            # parameters) is chained to the error.
+            refused = True
+        if refused:
+            raise JobRejected(f"job {job.name!r}: the database refused the job")
         return JobId(job_id)
 
     # Worker side --------------------------------------------------------------
@@ -215,26 +259,47 @@ class ProcrastinateJobQueue:
         """
         if self._connector is not None:
             return
+        guard = _QueueConnectionGuard(self._queue_role)
         connector = procrastinate.PsycopgConnector(
             conninfo="",
             kwargs=self._connect_args,
             min_size=POOL_MIN_SIZE,
             max_size=POOL_MAX_SIZE,
             timeout=POOL_TIMEOUT_SECONDS,
+            configure=guard,
         )
+        failure: BaseException | None = None
+        opening = asyncio.ensure_future(connector.open_async())
+        refused = asyncio.ensure_future(guard.refused.wait())
         try:
-            # The pool's own wait for a first connection is 30 s; bound it here.
-            async with asyncio.timeout(POOL_TIMEOUT_SECONDS):
-                await connector.open_async()
-        except Exception as error:  # noqa: BLE001 - whatever failed, say only its type
-            await _discard(connector)
-            raise JobQueueUnavailable(
-                f"cannot open the job queue connection pool ({type(error).__name__})"
-            ) from None
+            # The pool's own wait for a first connection is 30 s; bound it here. A
+            # refused login ends the wait at once: the pool would retry it quietly.
+            await asyncio.wait(
+                {opening, refused},
+                timeout=POOL_TIMEOUT_SECONDS,
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+            if opening.done() and not opening.cancelled():
+                failure = opening.exception()
+            else:
+                failure = TimeoutError()
         except BaseException:
             await _discard(connector)
             raise
-        self._connector = connector
+        finally:
+            for task in (opening, refused):
+                task.cancel()
+            await asyncio.gather(opening, refused, return_exceptions=True)
+        if failure is None and guard.refusal is None:
+            self._connector = connector
+            return
+        await _discard(connector)
+        if guard.refusal is not None:
+            # The login is unsafe, whatever else happened: say so, not "timed out".
+            raise db.UnsafeDatabaseRole(guard.refusal)
+        raise JobQueueUnavailable(
+            f"cannot open the job queue connection pool ({type(failure).__name__})"
+        )
 
     async def close(self) -> None:
         connector, self._connector = self._connector, None
@@ -252,7 +317,7 @@ class ProcrastinateJobQueue:
 
         Opens the pool if it is not open, and closes it again in that case.
         LISTEN/NOTIFY is used only when the worker stays alive (`wait=True`). Signal
-        handlers are not installed: the process that runs the worker (T019) owns those.
+        handlers are not installed: the process that runs the worker (T034) owns those.
         """
         table = bindings_by_name(handlers)  # before any connection is made
         owns_pool = not self.is_open
@@ -300,17 +365,13 @@ class ProcrastinateJobQueue:
                 attempt=job.attempts + 1,
             )
 
-    # Test and operations helpers (not on the port) -----------------------------
-
-    async def apply_schema(self) -> None:
-        """Install Procrastinate's own schema into the queue schema. Tests only."""
-        await procrastinate.schema.SchemaManager(
-            self._open_connector()
-        ).apply_schema_async()
+    # Operations and test helper (not on the port) -----------------------------
 
     async def job_status(self, job_id: JobId) -> JobSnapshot:
         """The job's status. Operations and tests only: never put this behind a route
-        (ids are sequential and there is no business filter). Raises `JobNotFound`."""
+        (ids are sequential and there is no business filter), and the API process
+        never opens the queue. A test fails if a module outside `aibos_api.core.jobs`
+        imports this adapter or names this method. Raises `JobNotFound`."""
         connector = self._open_connector()
         try:
             row: dict[str, Any] | None = await connector.execute_query_one_async(
@@ -327,6 +388,68 @@ class ProcrastinateJobQueue:
             attempts=row["attempts"],
             scheduled_at=row["scheduled_at"],
         )
+
+
+async def _check_claims_name(
+    session: AsyncSession, job: JobDefinition[Any], business_id: UUID
+) -> None:
+    """Refuse an enqueue whose transaction does not carry `business_id` as its claims.
+
+    The function reads the business from the claims; this says so early and plainly,
+    and catches a caller that set the claims for one business and enqueued for another.
+    No message holds the claims or an id.
+    """
+    raw = (await session.execute(_READ_CLAIMS)).scalar_one()
+    claimed: object = None
+    if raw:
+        with contextlib.suppress(ValueError):
+            parsed = json.loads(raw)
+            if isinstance(parsed, dict):
+                claimed = parsed.get(BUSINESS_ID_CLAIM)
+    if claimed is None:
+        raise JobRejected(
+            f"job {job.name!r}: no job claims in this transaction "
+            "(call apply_job_claims first)"
+        )
+    if claimed != str(business_id):
+        raise JobRejected(
+            f"job {job.name!r}: the transaction's job claims are for another business"
+        )
+
+
+class _QueueConnectionGuard:
+    """The pool's `configure` callback: check the login, then become `aibos_queue`.
+
+    Runs on every new physical connection, the pool's and Procrastinate's LISTEN
+    connection alike. It shares the API's query and decision (`db._ROLE_QUERY`,
+    `db.bypass_refusal`) but not its event function: that one needs SQLAlchemy's
+    greenlet adapter and cannot run on a raw psycopg connection.
+    """
+
+    def __init__(self, queue_role: str) -> None:
+        self._queue_role = queue_role
+        self.refusal: str | None = None
+        self.refused = asyncio.Event()
+
+    async def __call__(self, connection: psycopg.AsyncConnection[Any]) -> None:
+        cursor = await connection.execute(db._ROLE_QUERY)
+        row = await cursor.fetchone()
+        reason = (
+            _CANNOT_CHECK_LOGIN
+            if row is None
+            else db.bypass_refusal(db.RoleFacts(*row))
+        )
+        if reason is not None:
+            self.refusal = reason
+            self.refused.set()
+            with contextlib.suppress(Exception):
+                await connection.close()
+            raise db.UnsafeDatabaseRole(reason)
+        await connection.execute(f'set role "{self._queue_role}"')
+        # The pool throws away a connection that `configure` leaves in a transaction,
+        # and a rolled-back SET ROLE would be undone. On a LISTEN connection
+        # (autocommit) this is a no-op.
+        await connection.commit()
 
 
 async def _discard(connector: procrastinate.PsycopgConnector) -> None:
