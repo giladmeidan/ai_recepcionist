@@ -1,0 +1,757 @@
+
+ RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t024-one-url-one-page-9be53c/apps/web
+
+ ❯ src/proxy-paths.test.ts (171 tests | 75 failed) 17ms
+   ❯ malformedPathRewrite (160)
+     × rewrites the trailing-space path /%20 to the he locale at /he/%2520 3ms
+     × rewrites the trailing-space path /he/%20 to the he locale at /he/%2520 0ms
+     × rewrites the trailing-space path /en/%20 to the en locale at /en/%2520 0ms
+     × rewrites the trailing-space path /en/a%20 to the en locale at /en/a%2520 0ms
+     × rewrites the trailing-space path /sign-in%20 to the he locale at /he/sign-in%2520 2ms
+     × rewrites the trailing-space path /he/sign-in%20 to the he locale at /he/sign-in%2520 0ms
+     × rewrites the trailing-space path /en/sign-in%20 to the en locale at /en/sign-in%2520 0ms
+     × rewrites the trailing-space path /en/sign-in%20%20 to the en locale at /en/sign-in%2520%2520 0ms
+     × rewrites the trailing-space path /en/sign-in%20/ to the en locale at /en/sign-in%2520/ 0ms
+     × rewrites the trailing-space path /%20/ to the he locale at /he/%2520/ 0ms
+     × rewrites the trailing-space path /en%20 to the he locale at /he/en%2520 0ms
+     × rewrites the trailing-space path /robots.txt%20 to the he locale at /he/robots.txt%2520 0ms
+     × rewrites the trailing-space path /en/x.png%20 to the en locale at /en/x.png%2520 0ms
+     × rewrites the line-terminator path /en/sign-in%E2%80%A8 to the en locale at /en/sign-in%25E2%2580%25A8 0ms
+     × rewrites the line-terminator path /en/sign-in%E2%80%A9 to the en locale at /en/sign-in%25E2%2580%25A9 0ms
+     × rewrites the line-terminator path /en/sign-in%E2%80%A8%E2%80%A8 to the en locale at /en/sign-in%25E2%2580%25A8%25E2%2580%25A8 0ms
+     × rewrites the line-terminator path /en/%E2%80%A8sign-in to the en locale at /en/%25E2%2580%25A8sign-in 0ms
+     × rewrites the line-terminator path /en/%E2%80%A8 to the en locale at /en/%25E2%2580%25A8 0ms
+     × rewrites the line-terminator path /en/sign%E2%80%A8-in to the en locale at /en/sign%25E2%2580%25A8-in 0ms
+     × rewrites the line-terminator path /en/sign%E2%80%A9-in to the en locale at /en/sign%25E2%2580%25A9-in 0ms
+     × rewrites the line-terminator path /he/sign-in%E2%80%A8 to the he locale at /he/sign-in%25E2%2580%25A8 0ms
+     × rewrites the line-terminator path /sign-in%E2%80%A8 to the he locale at /he/sign-in%25E2%2580%25A8 0ms
+     × rewrites the line-terminator path /%E2%80%A8 to the he locale at /he/%25E2%2580%25A8 0ms
+     × rewrites the line-terminator path /%E2%80%A9 to the he locale at /he/%25E2%2580%25A9 0ms
+     × rewrites the line-terminator path /a%E2%80%A8/b to the he locale at /he/a%25E2%2580%25A8/b 0ms
+     × keeps the rewrite of /%20 intact through the URL parser 0ms
+     × keeps the rewrite of /he/%20 intact through the URL parser 0ms
+     × keeps the rewrite of /en/%20 intact through the URL parser 0ms
+     × keeps the rewrite of /en/a%20 intact through the URL parser 0ms
+     × keeps the rewrite of /sign-in%20 intact through the URL parser 0ms
+     × keeps the rewrite of /he/sign-in%20 intact through the URL parser 0ms
+     × keeps the rewrite of /en/sign-in%20 intact through the URL parser 0ms
+     × keeps the rewrite of /en/sign-in%20%20 intact through the URL parser 0ms
+     × keeps the rewrite of /en/sign-in%20/ intact through the URL parser 0ms
+     × keeps the rewrite of /%20/ intact through the URL parser 0ms
+     × keeps the rewrite of /en%20 intact through the URL parser 0ms
+     × keeps the rewrite of /robots.txt%20 intact through the URL parser 0ms
+     × keeps the rewrite of /en/x.png%20 intact through the URL parser 0ms
+     × keeps the rewrite of /en/sign-in%E2%80%A8 intact through the URL parser 0ms
+     × keeps the rewrite of /en/sign-in%E2%80%A9 intact through the URL parser 0ms
+     × keeps the rewrite of /en/sign-in%E2%80%A8%E2%80%A8 intact through the URL parser 0ms
+     × keeps the rewrite of /en/%E2%80%A8sign-in intact through the URL parser 0ms
+     × keeps the rewrite of /en/%E2%80%A8 intact through the URL parser 0ms
+     × keeps the rewrite of /en/sign%E2%80%A8-in intact through the URL parser 0ms
+     × keeps the rewrite of /en/sign%E2%80%A9-in intact through the URL parser 0ms
+     × keeps the rewrite of /he/sign-in%E2%80%A8 intact through the URL parser 0ms
+     × keeps the rewrite of /sign-in%E2%80%A8 intact through the URL parser 0ms
+     × keeps the rewrite of /%E2%80%A8 intact through the URL parser 0ms
+     × keeps the rewrite of /%E2%80%A9 intact through the URL parser 0ms
+     × keeps the rewrite of /a%E2%80%A8/b intact through the URL parser 0ms
+     × does not rewrite the rewrite target of /%20 again 0ms
+     × does not rewrite the rewrite target of /he/%20 again 0ms
+     × does not rewrite the rewrite target of /en/%20 again 0ms
+     × does not rewrite the rewrite target of /en/a%20 again 0ms
+     × does not rewrite the rewrite target of /sign-in%20 again 0ms
+     × does not rewrite the rewrite target of /he/sign-in%20 again 0ms
+     × does not rewrite the rewrite target of /en/sign-in%20 again 0ms
+     × does not rewrite the rewrite target of /en/sign-in%20%20 again 0ms
+     × does not rewrite the rewrite target of /en/sign-in%20/ again 0ms
+     × does not rewrite the rewrite target of /%20/ again 0ms
+     × does not rewrite the rewrite target of /en%20 again 0ms
+     × does not rewrite the rewrite target of /robots.txt%20 again 0ms
+     × does not rewrite the rewrite target of /en/x.png%20 again 0ms
+     × does not rewrite the rewrite target of /en/sign-in%E2%80%A8 again 0ms
+     × does not rewrite the rewrite target of /en/sign-in%E2%80%A9 again 0ms
+     × does not rewrite the rewrite target of /en/sign-in%E2%80%A8%E2%80%A8 again 0ms
+     × does not rewrite the rewrite target of /en/%E2%80%A8sign-in again 0ms
+     × does not rewrite the rewrite target of /en/%E2%80%A8 again 0ms
+     × does not rewrite the rewrite target of /en/sign%E2%80%A8-in again 0ms
+     × does not rewrite the rewrite target of /en/sign%E2%80%A9-in again 0ms
+     × does not rewrite the rewrite target of /he/sign-in%E2%80%A8 again 0ms
+     × does not rewrite the rewrite target of /sign-in%E2%80%A8 again 0ms
+     × does not rewrite the rewrite target of /%E2%80%A8 again 0ms
+     × does not rewrite the rewrite target of /%E2%80%A9 again 0ms
+     × does not rewrite the rewrite target of /a%E2%80%A8/b again 0ms
+stderr | src/proxy.test.ts > proxy function > rewrites a trailing-space path and does not call next-intl
+[web] SUPABASE_URL is missing; features that need it are unavailable.
+[web] SUPABASE_PUBLISHABLE_KEY is missing; features that need it are unavailable.
+
+ ❯ src/proxy.test.ts (47 tests | 10 failed) 14ms
+   ❯ proxy function (17)
+     × rewrites a trailing-space path and does not call next-intl 2ms
+     × answers a trailing-space English page path in English 0ms
+     × rewrites /he/%20 instead of redirecting it 0ms
+     × rewrites the line-terminator path /en/sign-in%E2%80%A8 and does not call next-intl 0ms
+     × rewrites the line-terminator path /en/%E2%80%A8sign-in and does not call next-intl 0ms
+     × rewrites the line-terminator path /he/sign-in%E2%80%A9 and does not call next-intl 0ms
+     × rewrites the line-terminator path /sign-in%E2%80%A8 and does not call next-intl 0ms
+   ❯ session refresh in the proxy (16)
+     × does not touch Auth for /%20, even with a session cookie 1ms
+     × does not touch Auth for /en/sign-in%20, even with a session cookie 0ms
+     × does not touch Auth for /en/sign-in%E2%80%A8, even with a session cookie 0ms
+
+⎯⎯⎯⎯⎯⎯ Failed Tests 85 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /%20 to the he locale at /he/%2520
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /he/%20 to the he locale at /he/%2520
+AssertionError: expected null to deeply equal { locale: 'he', pathname: '/he/%2520' }
+
+- Expected:
+{
+  "locale": "he",
+  "pathname": "/he/%2520",
+}
+
++ Received:
+null
+
+ ❯ src/proxy-paths.test.ts:76:46
+     74|     "rewrites the trailing-space path %s to the %s locale at %s",
+     75|     (pathname, locale, rewritten) => {
+     76|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+     77|     },
+     78|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/29]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /en/%20 to the en locale at /en/%2520
+AssertionError: expected null to deeply equal { locale: 'en', pathname: '/en/%2520' }
+
+- Expected:
+{
+  "locale": "en",
+  "pathname": "/en/%2520",
+}
+
++ Received:
+null
+
+ ❯ src/proxy-paths.test.ts:76:46
+     74|     "rewrites the trailing-space path %s to the %s locale at %s",
+     75|     (pathname, locale, rewritten) => {
+     76|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+     77|     },
+     78|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[2/29]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /en/a%20 to the en locale at /en/a%2520
+AssertionError: expected null to deeply equal { Object (locale, pathname) }
+
+- Expected:
+{
+  "locale": "en",
+  "pathname": "/en/a%2520",
+}
+
++ Received:
+null
+
+ ❯ src/proxy-paths.test.ts:76:46
+     74|     "rewrites the trailing-space path %s to the %s locale at %s",
+     75|     (pathname, locale, rewritten) => {
+     76|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+     77|     },
+     78|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[3/29]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /sign-in%20 to the he locale at /he/sign-in%2520
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /he/sign-in%20 to the he locale at /he/sign-in%2520
+AssertionError: expected null to deeply equal { locale: 'he', …(1) }
+
+- Expected:
+{
+  "locale": "he",
+  "pathname": "/he/sign-in%2520",
+}
+
++ Received:
+null
+
+ ❯ src/proxy-paths.test.ts:76:46
+     74|     "rewrites the trailing-space path %s to the %s locale at %s",
+     75|     (pathname, locale, rewritten) => {
+     76|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+     77|     },
+     78|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[4/29]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /en/sign-in%20 to the en locale at /en/sign-in%2520
+AssertionError: expected null to deeply equal { locale: 'en', …(1) }
+
+- Expected:
+{
+  "locale": "en",
+  "pathname": "/en/sign-in%2520",
+}
+
++ Received:
+null
+
+ ❯ src/proxy-paths.test.ts:76:46
+     74|     "rewrites the trailing-space path %s to the %s locale at %s",
+     75|     (pathname, locale, rewritten) => {
+     76|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+     77|     },
+     78|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[5/29]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /en/sign-in%20%20 to the en locale at /en/sign-in%2520%2520
+AssertionError: expected null to deeply equal { locale: 'en', …(1) }
+
+- Expected:
+{
+  "locale": "en",
+  "pathname": "/en/sign-in%2520%2520",
+}
+
++ Received:
+null
+
+ ❯ src/proxy-paths.test.ts:76:46
+     74|     "rewrites the trailing-space path %s to the %s locale at %s",
+     75|     (pathname, locale, rewritten) => {
+     76|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+     77|     },
+     78|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[6/29]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /en/sign-in%20/ to the en locale at /en/sign-in%2520/
+AssertionError: expected null to deeply equal { locale: 'en', …(1) }
+
+- Expected:
+{
+  "locale": "en",
+  "pathname": "/en/sign-in%2520/",
+}
+
++ Received:
+null
+
+ ❯ src/proxy-paths.test.ts:76:46
+     74|     "rewrites the trailing-space path %s to the %s locale at %s",
+     75|     (pathname, locale, rewritten) => {
+     76|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+     77|     },
+     78|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[7/29]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /%20/ to the he locale at /he/%2520/
+AssertionError: expected null to deeply equal { Object (locale, pathname) }
+
+- Expected:
+{
+  "locale": "he",
+  "pathname": "/he/%2520/",
+}
+
++ Received:
+null
+
+ ❯ src/proxy-paths.test.ts:76:46
+     74|     "rewrites the trailing-space path %s to the %s locale at %s",
+     75|     (pathname, locale, rewritten) => {
+     76|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+     77|     },
+     78|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[8/29]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /en%20 to the he locale at /he/en%2520
+AssertionError: expected null to deeply equal { locale: 'he', …(1) }
+
+- Expected:
+{
+  "locale": "he",
+  "pathname": "/he/en%2520",
+}
+
++ Received:
+null
+
+ ❯ src/proxy-paths.test.ts:76:46
+     74|     "rewrites the trailing-space path %s to the %s locale at %s",
+     75|     (pathname, locale, rewritten) => {
+     76|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+     77|     },
+     78|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[9/29]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /robots.txt%20 to the he locale at /he/robots.txt%2520
+AssertionError: expected null to deeply equal { locale: 'he', …(1) }
+
+- Expected:
+{
+  "locale": "he",
+  "pathname": "/he/robots.txt%2520",
+}
+
++ Received:
+null
+
+ ❯ src/proxy-paths.test.ts:76:46
+     74|     "rewrites the trailing-space path %s to the %s locale at %s",
+     75|     (pathname, locale, rewritten) => {
+     76|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+     77|     },
+     78|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[10/29]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the trailing-space path /en/x.png%20 to the en locale at /en/x.png%2520
+AssertionError: expected null to deeply equal { locale: 'en', …(1) }
+
+- Expected:
+{
+  "locale": "en",
+  "pathname": "/en/x.png%2520",
+}
+
++ Received:
+null
+
+ ❯ src/proxy-paths.test.ts:76:46
+     74|     "rewrites the trailing-space path %s to the %s locale at %s",
+     75|     (pathname, locale, rewritten) => {
+     76|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+     77|     },
+     78|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[11/29]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the line-terminator path /en/sign-in%E2%80%A8 to the en locale at /en/sign-in%25E2%2580%25A8
+AssertionError: expected null to deeply equal { locale: 'en', …(1) }
+
+- Expected:
+{
+  "locale": "en",
+  "pathname": "/en/sign-in%25E2%2580%25A8",
+}
+
++ Received:
+null
+
+ ❯ src/proxy-paths.test.ts:101:46
+     99|     "rewrites the line-terminator path %s to the %s locale at %s",
+    100|     (pathname, locale, rewritten) => {
+    101|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+    102|     },
+    103|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[12/29]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the line-terminator path /en/sign-in%E2%80%A9 to the en locale at /en/sign-in%25E2%2580%25A9
+AssertionError: expected null to deeply equal { locale: 'en', …(1) }
+
+- Expected:
+{
+  "locale": "en",
+  "pathname": "/en/sign-in%25E2%2580%25A9",
+}
+
++ Received:
+null
+
+ ❯ src/proxy-paths.test.ts:101:46
+     99|     "rewrites the line-terminator path %s to the %s locale at %s",
+    100|     (pathname, locale, rewritten) => {
+    101|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+    102|     },
+    103|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[13/29]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the line-terminator path /en/sign-in%E2%80%A8%E2%80%A8 to the en locale at /en/sign-in%25E2%2580%25A8%25E2%2580%25A8
+AssertionError: expected null to deeply equal { locale: 'en', …(1) }
+
+- Expected:
+{
+  "locale": "en",
+  "pathname": "/en/sign-in%25E2%2580%25A8%25E2%2580%25A8",
+}
+
++ Received:
+null
+
+ ❯ src/proxy-paths.test.ts:101:46
+     99|     "rewrites the line-terminator path %s to the %s locale at %s",
+    100|     (pathname, locale, rewritten) => {
+    101|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+    102|     },
+    103|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[14/29]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the line-terminator path /en/%E2%80%A8sign-in to the en locale at /en/%25E2%2580%25A8sign-in
+AssertionError: expected null to deeply equal { locale: 'en', …(1) }
+
+- Expected:
+{
+  "locale": "en",
+  "pathname": "/en/%25E2%2580%25A8sign-in",
+}
+
++ Received:
+null
+
+ ❯ src/proxy-paths.test.ts:101:46
+     99|     "rewrites the line-terminator path %s to the %s locale at %s",
+    100|     (pathname, locale, rewritten) => {
+    101|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+    102|     },
+    103|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[15/29]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the line-terminator path /en/%E2%80%A8 to the en locale at /en/%25E2%2580%25A8
+AssertionError: expected null to deeply equal { locale: 'en', …(1) }
+
+- Expected:
+{
+  "locale": "en",
+  "pathname": "/en/%25E2%2580%25A8",
+}
+
++ Received:
+null
+
+ ❯ src/proxy-paths.test.ts:101:46
+     99|     "rewrites the line-terminator path %s to the %s locale at %s",
+    100|     (pathname, locale, rewritten) => {
+    101|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+    102|     },
+    103|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[16/29]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the line-terminator path /en/sign%E2%80%A8-in to the en locale at /en/sign%25E2%2580%25A8-in
+AssertionError: expected null to deeply equal { locale: 'en', …(1) }
+
+- Expected:
+{
+  "locale": "en",
+  "pathname": "/en/sign%25E2%2580%25A8-in",
+}
+
++ Received:
+null
+
+ ❯ src/proxy-paths.test.ts:101:46
+     99|     "rewrites the line-terminator path %s to the %s locale at %s",
+    100|     (pathname, locale, rewritten) => {
+    101|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+    102|     },
+    103|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[17/29]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the line-terminator path /en/sign%E2%80%A9-in to the en locale at /en/sign%25E2%2580%25A9-in
+AssertionError: expected null to deeply equal { locale: 'en', …(1) }
+
+- Expected:
+{
+  "locale": "en",
+  "pathname": "/en/sign%25E2%2580%25A9-in",
+}
+
++ Received:
+null
+
+ ❯ src/proxy-paths.test.ts:101:46
+     99|     "rewrites the line-terminator path %s to the %s locale at %s",
+    100|     (pathname, locale, rewritten) => {
+    101|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+    102|     },
+    103|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[18/29]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the line-terminator path /he/sign-in%E2%80%A8 to the he locale at /he/sign-in%25E2%2580%25A8
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the line-terminator path /sign-in%E2%80%A8 to the he locale at /he/sign-in%25E2%2580%25A8
+AssertionError: expected null to deeply equal { locale: 'he', …(1) }
+
+- Expected:
+{
+  "locale": "he",
+  "pathname": "/he/sign-in%25E2%2580%25A8",
+}
+
++ Received:
+null
+
+ ❯ src/proxy-paths.test.ts:101:46
+     99|     "rewrites the line-terminator path %s to the %s locale at %s",
+    100|     (pathname, locale, rewritten) => {
+    101|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+    102|     },
+    103|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[19/29]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the line-terminator path /%E2%80%A8 to the he locale at /he/%25E2%2580%25A8
+AssertionError: expected null to deeply equal { locale: 'he', …(1) }
+
+- Expected:
+{
+  "locale": "he",
+  "pathname": "/he/%25E2%2580%25A8",
+}
+
++ Received:
+null
+
+ ❯ src/proxy-paths.test.ts:101:46
+     99|     "rewrites the line-terminator path %s to the %s locale at %s",
+    100|     (pathname, locale, rewritten) => {
+    101|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+    102|     },
+    103|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[20/29]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the line-terminator path /%E2%80%A9 to the he locale at /he/%25E2%2580%25A9
+AssertionError: expected null to deeply equal { locale: 'he', …(1) }
+
+- Expected:
+{
+  "locale": "he",
+  "pathname": "/he/%25E2%2580%25A9",
+}
+
++ Received:
+null
+
+ ❯ src/proxy-paths.test.ts:101:46
+     99|     "rewrites the line-terminator path %s to the %s locale at %s",
+    100|     (pathname, locale, rewritten) => {
+    101|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+    102|     },
+    103|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[21/29]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > rewrites the line-terminator path /a%E2%80%A8/b to the he locale at /he/a%25E2%2580%25A8/b
+AssertionError: expected null to deeply equal { locale: 'he', …(1) }
+
+- Expected:
+{
+  "locale": "he",
+  "pathname": "/he/a%25E2%2580%25A8/b",
+}
+
++ Received:
+null
+
+ ❯ src/proxy-paths.test.ts:101:46
+     99|     "rewrites the line-terminator path %s to the %s locale at %s",
+    100|     (pathname, locale, rewritten) => {
+    101|       expect(malformedPathRewrite(pathname)).toEqual({ locale, pathnam…
+       |                                              ^
+    102|     },
+    103|   );
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[22/29]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /%20 intact through the URL parser
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /he/%20 intact through the URL parser
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/%20 intact through the URL parser
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/a%20 intact through the URL parser
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /sign-in%20 intact through the URL parser
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /he/sign-in%20 intact through the URL parser
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/sign-in%20 intact through the URL parser
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/sign-in%20%20 intact through the URL parser
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/sign-in%20/ intact through the URL parser
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /%20/ intact through the URL parser
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en%20 intact through the URL parser
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /robots.txt%20 intact through the URL parser
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/x.png%20 intact through the URL parser
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/sign-in%E2%80%A8 intact through the URL parser
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/sign-in%E2%80%A9 intact through the URL parser
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/sign-in%E2%80%A8%E2%80%A8 intact through the URL parser
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/%E2%80%A8sign-in intact through the URL parser
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/%E2%80%A8 intact through the URL parser
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/sign%E2%80%A8-in intact through the URL parser
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /en/sign%E2%80%A9-in intact through the URL parser
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /he/sign-in%E2%80%A8 intact through the URL parser
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /sign-in%E2%80%A8 intact through the URL parser
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /%E2%80%A8 intact through the URL parser
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /%E2%80%A9 intact through the URL parser
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > keeps the rewrite of /a%E2%80%A8/b intact through the URL parser
+TypeError: Cannot read properties of null (reading 'pathname')
+ ❯ src/proxy-paths.test.ts:109:36
+    107|   it.each(ownTables)("keeps the rewrite of %s intact through the URL p…
+    108|     const result = malformedPathRewrite(pathname);
+    109|     const target = new URL(result!.pathname, "http://127.0.0.1:3000");
+       |                                    ^
+    110|     expect(target.host).toBe("127.0.0.1:3000");
+    111|     expect(target.pathname).toBe(result!.pathname);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[23/29]⎯
+
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /%20 again
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /he/%20 again
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/%20 again
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/a%20 again
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /sign-in%20 again
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /he/sign-in%20 again
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/sign-in%20 again
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/sign-in%20%20 again
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/sign-in%20/ again
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /%20/ again
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en%20 again
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /robots.txt%20 again
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/x.png%20 again
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/sign-in%E2%80%A8 again
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/sign-in%E2%80%A9 again
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/sign-in%E2%80%A8%E2%80%A8 again
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/%E2%80%A8sign-in again
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/%E2%80%A8 again
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/sign%E2%80%A8-in again
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /en/sign%E2%80%A9-in again
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /he/sign-in%E2%80%A8 again
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /sign-in%E2%80%A8 again
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /%E2%80%A8 again
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /%E2%80%A9 again
+ FAIL  src/proxy-paths.test.ts > malformedPathRewrite > does not rewrite the rewrite target of /a%E2%80%A8/b again
+AssertionError: expected null not to be null
+ ❯ src/proxy-paths.test.ts:119:26
+    117|     (pathname) => {
+    118|       const result = malformedPathRewrite(pathname);
+    119|       expect(result).not.toBeNull();
+       |                          ^
+    120|       expect(malformedPathRewrite(result!.pathname)).toBeNull();
+    121|     },
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[24/29]⎯
+
+ FAIL  src/proxy.test.ts > proxy function > rewrites a trailing-space path and does not call next-intl
+TypeError: .toMatch() expects to receive a string, but got object
+ ❯ src/proxy.test.ts:95:58
+     93|   it("rewrites a trailing-space path and does not call next-intl", asy…
+     94|     const response = await proxy(request("/%20"));
+     95|     expect(response.headers.get("x-middleware-rewrite")).toMatch(/\/he…
+       |                                                          ^
+     96|     expect(response.headers.get("x-middleware-request-x-next-intl-loca…
+     97|     expect(intl).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[25/29]⎯
+
+ FAIL  src/proxy.test.ts > proxy function > answers a trailing-space English page path in English
+TypeError: .toMatch() expects to receive a string, but got object
+ ❯ src/proxy.test.ts:102:58
+    100|   it("answers a trailing-space English page path in English", async ()…
+    101|     const response = await proxy(request("/en/sign-in%20"));
+    102|     expect(response.headers.get("x-middleware-rewrite")).toMatch(/\/en…
+       |                                                          ^
+    103|     expect(response.headers.get("x-middleware-request-x-next-intl-loca…
+    104|     expect(intl).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[26/29]⎯
+
+ FAIL  src/proxy.test.ts > proxy function > rewrites /he/%20 instead of redirecting it
+TypeError: .toMatch() expects to receive a string, but got object
+ ❯ src/proxy.test.ts:109:58
+    107|   it("rewrites /he/%20 instead of redirecting it", async () => {
+    108|     const response = await proxy(request("/he/%20"));
+    109|     expect(response.headers.get("x-middleware-rewrite")).toMatch(/\/he…
+       |                                                          ^
+    110|     expect(response.headers.get("location")).toBeNull();
+    111|     expect(intl).not.toHaveBeenCalled();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[27/29]⎯
+
+ FAIL  src/proxy.test.ts > proxy function > rewrites the line-terminator path /en/sign-in%E2%80%A8 and does not call next-intl
+ FAIL  src/proxy.test.ts > proxy function > rewrites the line-terminator path /en/%E2%80%A8sign-in and does not call next-intl
+ FAIL  src/proxy.test.ts > proxy function > rewrites the line-terminator path /he/sign-in%E2%80%A9 and does not call next-intl
+ FAIL  src/proxy.test.ts > proxy function > rewrites the line-terminator path /sign-in%E2%80%A8 and does not call next-intl
+TypeError: .toMatch() expects to receive a string, but got object
+ ❯ src/proxy.test.ts:123:60
+    121|     async (path, locale, rewrite) => {
+    122|       const response = await proxy(request(path));
+    123|       expect(response.headers.get("x-middleware-rewrite")).toMatch(rew…
+       |                                                            ^
+    124|       expect(response.headers.get("x-middleware-request-x-next-intl-lo…
+    125|       expect(response.headers.get("location")).toBeNull();
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[28/29]⎯
+
+ FAIL  src/proxy.test.ts > session refresh in the proxy > does not touch Auth for /%20, even with a session cookie
+ FAIL  src/proxy.test.ts > session refresh in the proxy > does not touch Auth for /en/sign-in%20, even with a session cookie
+ FAIL  src/proxy.test.ts > session refresh in the proxy > does not touch Auth for /en/sign-in%E2%80%A8, even with a session cookie
+AssertionError: expected "vi.fn()" to not be called at all, but actually been called 1 times
+
+Received:
+
+  1st vi.fn() call:
+
+    Array [
+      "http://127.0.0.1:54321",
+      "sb_publishable_testvalue",
+      Object {
+        "cookieOptions": Object {
+          "httpOnly": true,
+          "path": "/",
+          "sameSite": "lax",
+        },
+        "cookies": Object {
+          "getAll": [Function getAll],
+          "setAll": [Function setAll],
+        },
+        "global": Object {
+          "fetch": [Function anonymous],
+        },
+      },
+    ]
+
+
+Number of calls: 1
+
+ ❯ src/proxy.test.ts:191:40
+    189|   ])("does not touch Auth for %s, even with a session cookie", async (…
+    190|     const response = await proxy(withSession(path));
+    191|     expect(ssr.createServerClient).not.toHaveBeenCalled();
+       |                                        ^
+    192|     expect(ssr.getClaims).not.toHaveBeenCalled();
+    193|     expect(response.headers.getSetCookie()).toEqual([]);
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[29/29]⎯
+
+
+ Test Files  2 failed (2)
+      Tests  85 failed | 133 passed (218)
+   Start at  00:02:14
+   Duration  238ms (transform 44%, import 40%, tests 14%, worker 2%)
+

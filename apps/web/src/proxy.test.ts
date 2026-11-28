@@ -90,6 +90,43 @@ describe("proxy function", () => {
     expect(response.headers.get("x-middleware-rewrite")).toMatch(/\/he\/%2500$/);
   });
 
+  it("rewrites a trailing-space path and does not call next-intl", async () => {
+    const response = await proxy(request("/%20"));
+    expect(response.headers.get("x-middleware-rewrite")).toMatch(/\/he\/%2520$/);
+    expect(response.headers.get("x-middleware-request-x-next-intl-locale")).toBe("he");
+    expect(intl).not.toHaveBeenCalled();
+  });
+
+  it("answers a trailing-space English page path in English", async () => {
+    const response = await proxy(request("/en/sign-in%20"));
+    expect(response.headers.get("x-middleware-rewrite")).toMatch(/\/en\/sign-in%2520$/);
+    expect(response.headers.get("x-middleware-request-x-next-intl-locale")).toBe("en");
+    expect(intl).not.toHaveBeenCalled();
+  });
+
+  it("rewrites /he/%20 instead of redirecting it", async () => {
+    const response = await proxy(request("/he/%20"));
+    expect(response.headers.get("x-middleware-rewrite")).toMatch(/\/he\/%2520$/);
+    expect(response.headers.get("location")).toBeNull();
+    expect(intl).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["/en/sign-in%E2%80%A8", "en", /\/en\/sign-in%25E2%2580%25A8$/],
+    ["/en/%E2%80%A8sign-in", "en", /\/en\/%25E2%2580%25A8sign-in$/],
+    ["/he/sign-in%E2%80%A9", "he", /\/he\/sign-in%25E2%2580%25A9$/],
+    ["/sign-in%E2%80%A8", "he", /\/he\/sign-in%25E2%2580%25A8$/],
+  ])(
+    "rewrites the line-terminator path %s and does not call next-intl",
+    async (path, locale, rewrite) => {
+      const response = await proxy(request(path));
+      expect(response.headers.get("x-middleware-rewrite")).toMatch(rewrite);
+      expect(response.headers.get("x-middleware-request-x-next-intl-locale")).toBe(locale);
+      expect(response.headers.get("location")).toBeNull();
+      expect(intl).not.toHaveBeenCalled();
+    },
+  );
+
   it("lets a static-file path through with the locale of its prefix", async () => {
     const response = await proxy(request("/en/x.json"));
     expect(response.headers.get("x-middleware-next")).toBe("1");
@@ -139,15 +176,22 @@ describe("session refresh in the proxy", () => {
   });
 
   // Criterion 1: moving the refresh above the early returns makes this fail.
-  it.each(["/x.png", "/robots.txt", "/en/x.json", "/en/account/x.json", "/%ZZ", "/%00"])(
-    "does not touch Auth for %s, even with a session cookie",
-    async (path) => {
-      const response = await proxy(withSession(path));
-      expect(ssr.createServerClient).not.toHaveBeenCalled();
-      expect(ssr.getClaims).not.toHaveBeenCalled();
-      expect(response.headers.getSetCookie()).toEqual([]);
-    },
-  );
+  it.each([
+    "/x.png",
+    "/robots.txt",
+    "/en/x.json",
+    "/en/account/x.json",
+    "/%ZZ",
+    "/%00",
+    "/%20",
+    "/en/sign-in%20",
+    "/en/sign-in%E2%80%A8",
+  ])("does not touch Auth for %s, even with a session cookie", async (path) => {
+    const response = await proxy(withSession(path));
+    expect(ssr.createServerClient).not.toHaveBeenCalled();
+    expect(ssr.getClaims).not.toHaveBeenCalled();
+    expect(response.headers.getSetCookie()).toEqual([]);
+  });
 
   it("refreshes exactly once for a page", async () => {
     await proxy(withSession("/en/account"));
