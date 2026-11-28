@@ -58,8 +58,10 @@ Only when review is clean and every criterion has evidence:
    remote branch, archive the task's session if it ran in its own, and remove the worktree and
    local branch.
    - When this task runs as a session started by an orchestrator session (workflow.md "One
-     orchestrator, several task sessions"), stop at the open pull request and report its URL and
-     evidence to the orchestrator instead: it verifies, merges and cleans up.
+     orchestrator, several task sessions"), the orchestrator owns steps 3 to 5 and the
+     bookkeeping. Open the pull request (step 2), put proposed follow-up rows and handoff lines in
+     the task file's Outcome draft instead of editing `tasks/BOARD.md` or `HANDOFF.md`, report the
+     URL and evidence to the orchestrator, and stop. Do not merge `main` in, merge, or clean up.
 
 ## Report to the owner
 Three or four lines: what now works, how they can see it, what is not done, what is next.
