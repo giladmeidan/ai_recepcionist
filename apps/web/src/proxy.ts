@@ -3,6 +3,7 @@ import createMiddleware from "next-intl/middleware";
 import { routing } from "./i18n/routing";
 import { localeFromPathname } from "./i18n/locale";
 import { isStaticFilePath, LOCALE_HEADER, malformedPathRewrite } from "./proxy-paths";
+import { refreshSession } from "./proxy-session";
 
 const intlProxy = createMiddleware(routing);
 
@@ -18,13 +19,17 @@ function withLocaleHeader(request: NextRequest, locale: string): Headers {
 //    next-intl's bail-out (a 400 in dev, a plain-text 500 in production) or another page.
 // 2. A static-file path goes straight through, so a file in `public/` is served and a missing one
 //    gets the not-found page, in English when the URL has the `/en` prefix.
-// 3. Everything else goes to next-intl.
-// T007 adds the session refresh after the early returns, so a request for an image does not
-// refresh the session. The proxy runs twice per request for a one-segment static-file path
-// (`/robots.txt`), also under `next start`, so anything added here must be safe to run twice. The
-// refresh is a convenience, not the auth gate: protected pages and route handlers must check the
-// session on the server.
-export default function proxy(request: NextRequest) {
+// 3. The session is refreshed (`proxy-session.ts`), then next-intl routes the request, then the
+//    refreshed cookies are copied onto whatever next-intl answered with.
+// The refresh goes after the early returns, so a request for an image or a malformed path never
+// touches Auth. The proxy runs twice per request for a one-segment static-file path
+// (`/robots.txt`), also under `next start`; those return in step 2, and the refresh is safe to run
+// twice anyway. The refresh is a convenience, not the auth gate: this function never redirects or
+// answers on the session's account, and protected pages and server actions check the session
+// themselves (`requireUser`). `request.nextUrl.pathname` is the raw path, so it is used only for
+// steps 1 and 2; a later branch on the path must use next-intl's decoded path or the rewrite
+// target, or `/%65n/account` and `/en/account` would be treated differently.
+export default async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   const malformed = malformedPathRewrite(pathname);
@@ -47,7 +52,10 @@ export default function proxy(request: NextRequest) {
     });
   }
 
-  return intlProxy(request);
+  // Refresh first, so the request next-intl forwards already carries the new cookie and the page
+  // rendered in this same request sees the new session.
+  const carryCookies = await refreshSession(request);
+  return carryCookies(intlProxy(request));
 }
 
 export const config = {
