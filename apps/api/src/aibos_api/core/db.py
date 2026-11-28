@@ -3,8 +3,8 @@
 `session_scope` opens one transaction, commits on a normal exit and rolls back on an
 exception. A request, a job or a test uses it and nothing else, so each unit of work
 begins and ends in a single transaction and holds no connection afterwards. That is
-the shape T006's per-transaction `SET LOCAL` auth context needs (ADR-003). The code
-here sets no session-level state and has no autocommit and no second ("admin") engine.
+the shape the per-transaction auth context needs (ADR-017). The code here sets no
+session-level state and has no autocommit and no second ("admin") engine.
 
 In a route, take the session with `SessionDep`, not `Depends(get_session)`: with
 FastAPI 0.165 the code after `yield` in a plain dependency runs after the response has
