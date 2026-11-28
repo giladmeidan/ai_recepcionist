@@ -124,12 +124,39 @@ so tests must create their own tenants and never assume an empty database.
 - **Shared root files** (`Makefile`, `scripts/`, `.env.example`, `README.md`, `.pre-commit-config.yaml`,
   `package.json`, `pyproject.toml` and their lockfiles) count as paths for rule 1. Parallel briefs
   split them explicitly; `tasks/BOARD.md` and `HANDOFF.md` are edited by the orchestrator only.
+- **The second to merge brings `main` in with a merge, not a rebase** (see Git rules). It resolves
+  `tasks/BOARD.md`, `HANDOFF.md` and any shared section by keeping both tasks' lines, runs
+  `make setup` if the other task changed dependencies, then `make verify`, and the verifier runs on
+  that merged commit.
+
+## One task, one branch, one worktree
+
+Every task, parallel or not, is built on its own branch `task/T###-slug` in its own git worktree
+(under `.claude/worktrees/`). No two tasks share a branch or a worktree, and no task is built in
+the main checkout. The main checkout stays on `main`; the orchestrator uses it only to read, to run
+`make up`, and to make docs-only pull requests on their own `docs/…` branch.
+
+- Create the worktree when the task starts (before the planner writes the brief), from the latest
+  `origin/main`. If the tool names the branch with its own prefix, rename it to `task/T###-slug`
+  before the first commit.
+- A task's agents work only in its worktree. A task never commits to another task's branch, even
+  for a one-line fix; it asks that task's orchestrator.
+- After the merge, the worktree and the local branch are removed. The remote branch is deleted with
+  the merge.
 
 ## Git rules
 
 - `main` is always green. Nobody commits to `main` directly; everything arrives by pull request.
-- Branch per task: `task/T###-slug`. Small commits with messages that say why.
+- Branch per task: `task/T###-slug`, in its own worktree (above). Small commits with messages that say why.
+- **Never rewrite a pushed branch.** No `git rebase` of a branch that is on GitHub, no `--amend` of
+  a pushed commit, no `git push --force`. To bring in new `main`, run `git fetch` and
+  `git merge origin/main` on the task branch and push normally. Pull requests are squash-merged,
+  so the merge commits never reach `main`'s history. A local branch that was never pushed may be
+  rebased.
 - One task, one pull request. The pull request body links the task file and pastes the verification evidence.
+- The task's last commit before the merge carries its bookkeeping: the Outcome section (with
+  "Merged as" left to fill in), its board row set to `done` with follow-up rows, and its
+  `HANDOFF.md` lines. Nothing about a task is committed to `main` outside its pull request.
 - Migrations are forward-only once merged. Fix a bad migration with a new one.
 - Never commit secrets, `.env` files, real customer data or call recordings.
 
