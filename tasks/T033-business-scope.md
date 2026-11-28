@@ -782,9 +782,18 @@ outside this task.
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
+- Merged as: pull request #33 (squash), 2026-11-28.
 - Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+  - T047 "Job tenant principal" (owner, Q1).
+  - T048 "Handler session misuse" (from the verifier's probes).
+  - The T034 row gets the O4 notes. The T025 row is narrowed (the `unscoped` half is done by
+    AC 16).
+- Docs, rules or skills changed because of what we learned: the README lines and the `core/jobs`
+  docstrings only. The orchestrator accepted the `SESSION_OWNERS` widening to
+  `core/jobs/business.py` (C4, deviation 1), because the guard got stricter overall: it now scans
+  `apps/workers/src` and flags `business_scope(`.
+- The orchestrator's `make verify` on the merged head and the CI run URL are in the pull request
+  conversation.
 
 ### Outcome draft — task session (for the orchestrator)
 
