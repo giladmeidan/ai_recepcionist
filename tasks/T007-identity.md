@@ -669,11 +669,134 @@ verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` o
 
 ### Code — `reviewer`
 
+Reviewed `git diff fed55de..9da7ee3` against the brief, overview §2, §3 and §6, and ADR-017. I ran
+the unit files for this task (`test_identity_tokens`, `test_user_routes`, `test_db`, `test_settings`,
+`test_openapi`: 141 passed) and `tests/integration/test_identity.py` against the local stack
+(13 passed). I also probed `JwksKeySource` against a local HTTP server that served bad bodies (see C1).
+The split was held: no `apps/web`, `supabase/`, `.claude/` or migration changes. The builder's
+deviations were checked: the 10 s leeway, the whole check in a thread, the 5 s back-off, the
+`PyJWKClientError` mapping, the files outside the list (`core/health.py`, `core/openapi.py`,
+`contracts.py`, `test_openapi.py`) and `iter_route_contexts`. Each one is needed and explained.
+The `BOARD.md` edits are the orchestrator's approval commit (`8e40fe9`). No new env var besides
+`SUPABASE_URL`, and no new dependency besides `pyjwt[crypto]`.
+
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| C1 | major | `apps/api/src/aibos_api/modules/identity/_jwt.py:97-110`, `:132-138` | The back-off and the 503 mapping cover only `PyJWKClientConnectionError`. Every other way the JWKS fetch can go wrong is caught too narrowly, or not at all, inside `PyJWKClient.fetch_data`. A body that is not JSON (`json.load` raises `JSONDecodeError`) escapes as a 500. A connection reset while the body is read (`ConnectionResetError`, an `OSError` but not a `URLError`) also escapes raw. JSON that is not an object raises `PyJWKClientError` and becomes a **401**, which is the sign-out-because-Auth-is-down outcome that criterion 10 exists to prevent. An empty key set raises `PyJWKSetError` inside the cache `put` and gives 503. In none of these cases is `failed_at` set, and nothing is cached. So every request does a network fetch, one after another under PyJWT's `_client_lock`. That breaks the "fetches are bounded" intent of criteria 9 and 10. | A local server answers the JWKS URL with 200 and the body shown; 5 `verify` calls each time: `<html>…` gives `JSONDecodeError` ×5 (500 at the route) and 5 fetches. `{"keys": []}` gives `KeysUnavailable` ×5 and 5 fetches. `[1,2]` gives `TokenInvalid` ×5 (401) and 5 fetches. | |
+| | | | **Fix:** in `_Client.fetch_data`, catch `Exception` around `super().fetch_data()`, set `failed_at`, and raise `jwt.PyJWKClientConnectionError("fetch failed") from None`. That puts all of these on the 503 path with the 5 s back-off. Add a unit test parametrized over the bodies `b"<html>"`, `b"[1,2]"` and `b'{"keys": []}'`, plus a fetch that raises `ConnectionResetError`. Each case asserts 503 `auth_unavailable` and exactly 1 fetch over 20 requests. | | |
+| C2 | minor | `apps/api/tests/test_identity_tokens.py:493-494`; `_jwt.py:121`, `:123` | `test_token_the_refetch_cooldown_is_at_least_30_seconds` reads the class attribute `JwksKeySource.cooldown_seconds`. It does not read the value the client was given. Passing `cooldown_duration=0` to `_Client` in `__init__` leaves this test green, and only the counting test catches it. The class attribute and the `lifespan_seconds` parameter (never passed by any caller) add surface with one user. | Edit `_jwt.py:129` to `cooldown_duration=0`: this test still passes. **Fix:** assert `JwksKeySource(url)._client.cooldown_duration >= 30`, pass `REFETCH_COOLDOWN_SECONDS` directly, and drop the `cooldown_seconds` attribute and the `lifespan_seconds` parameter (use `lifespan=300` with a comment). | |
+| C3 | minor | `apps/api/src/aibos_api/modules/identity/_jwt.py:191-194`, `:156` | The `sub` canonical-form check `len(sub) != 36`, with its trailing comment, is formatted awkwardly. It is also not exact: `UUID()` drops every dash, so `"----"` plus 32 hex digits (36 characters) passes. That is harmless here, because Auth signs `sub`, but the comment claims more than the code does. `token.isascii()` adds nothing: `_TOKEN_SHAPE` already allows only ASCII. | `TokenVerifier.verify` on a token whose `sub` is `"----" + uuid4().hex` returns a `VerifiedToken`, which the comment says should not happen. **Fix:** replace lines 191-194 with `if str(user_id) != sub: raise TokenInvalid("BadSubject")`. This is one exact check, and Supabase emits lowercase canonical ids. Drop `or not token.isascii()`. | |
+| C4 | minor | `docs/plan/mvp_dev_plan.md:46`, `:73`; `apps/web/README.md:8`, `:31`, `:79`, `:91` | Docs this task made untrue. The dev plan's risk row still says the mitigation is "Verify tokens via JWKS with an HS256 fallback behind a setting". The approved design is ES256 only, with no HS256 path and no setting. The dev plan's T007 row still says web sign-up, login and user profile. `apps/web/README.md` says four times that "T007" adds sign-in and the proxy's session refresh; those are now T028. | `grep -n "HS256 fallback" docs/plan/mvp_dev_plan.md` and `grep -n T007 apps/web/README.md`. **Fix:** in this PR, change the dev-plan risk line to "ES256 via JWKS only, no HS256 path (T007)", and narrow its T007 row and add T028 and T029 (or have the orchestrator do it at merge). `apps/web/**` is off-limits to this brief, so either the orchestrator replaces "T007" with "T028" in `apps/web/README.md` at merge, or the line goes into T028's brief as a first step. | |
+| C5 | minor | `apps/api/README.md:94-103`; `apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py:217-223` | The README says "The API refuses to run on a login that can bypass RLS … Every new physical connection runs one query", but the guard covers only the SQLAlchemy engine. The queue adapter's worker pool (`PsycopgConnector` on the same `DATABASE_URL`) opens connections with no check. This does not breach invariant 3 today: the worker serves no user, and enqueue goes through the guarded engine's session. But the README promises more than the code does, and T006 S2's "fails open" risk is still there in the worker. | Point `DATABASE_URL` at a BYPASSRLS login and open `ProcrastinateJobQueue` on the worker side: it connects without refusing. **Fix:** reword the README so the guard is described as covering "every connection of the API's engine (`create_engine`); the worker's queue pool is not checked yet". Add the pool check (a `configure` callback that runs `_ROLE_QUERY` and `bypass_refusal`) to T025 or a new row. | |
+| C6 | minor | `apps/api/src/aibos_api/core/settings.py:80-101`; `apps/api/README.md` (`SUPABASE_URL` paragraph) | The issuer is derived from `SUPABASE_URL` exactly as typed, but Auth puts its own external URL in `iss`. `SUPABASE_URL=http://localhost:54321` (or `http://LOCALHOST:54321`) passes validation. Every real token is then refused with 401, and the only clue is `InvalidIssuerError` in the log. | Set `SUPABASE_URL=http://localhost:54321` with the local stack running and call `/v1/me` with a real token: 401. **Fix:** one README sentence: "must be the address Auth uses in `iss`, the value `make up` writes (`http://127.0.0.1:54321`); `localhost` is a different issuer". No code change needed for M0. | |
 
-Verdict:
+Verdict: changes needed (C1).
+
+### Tests — qa-reviewer
+
+What I did. Read all new test files against the brief and `testing.md`. Ran the new unit files
+(`test_identity_tokens`, `test_user_routes`, `test_db`: 69 passed) and
+`tests/integration/test_identity.py` against the local stack (13 passed; 0 `t007-` users and 0
+`t007%` roles left afterwards). Then I copied `apps/api` to a scratch dir and mutated the source one
+line at a time to see which tests go red (the worktree itself was not touched).
+
+Checked and sound:
+- Criteria 4, 5, 6, 7: caught by mutation. Removing the `iss` check, the `aud` check, the `require`
+  list, the 16 KiB cap, the `alg` check, the `sub` length check, `is_anonymous`, the allowlist filter,
+  `WWW-Authenticate`, the `KeysUnavailable` mapping, or the `TimeoutError` mapping each turns a test
+  red. Parametrized cases run through `GET /v1/me` on an unreachable database, so a refusal that
+  took a connection first would show as 500/503.
+- Criterion 8: replacing `asyncio.to_thread` with a direct call fails
+  `test_token_a_slow_key_fetch_does_not_hold_up_another_request`. Margin is 0.4 s vs 0.6 s sleep,
+  fine on a loaded laptop because the quick path is `/health` with the database check overridden.
+- Criterion 9: reproduced the builder's evidence two ways. `cooldown_duration=0` and
+  `cache_jwk_set=False` both fail the 50-random-`kid` test. Credible.
+- Criterion 15: the walk plus three probe routes is a real self-test. Criterion 20 and 19: the
+  guard's removal evidence is credible (the `/health` 200-vs-503 flip cannot come from the proxy
+  alone); the throwaway BYPASSRLS and "member of a BYPASSRLS role with SET" logins are real
+  integration tests at the right layer; the superuser branch is covered on fixed rows only, which
+  the build log explains.
+- Gate: new files are under `testpaths` and `tests/integration`, so `make verify` collects them.
+  The sign-up count is two per run (15 runs per 5-minute window), integration tests use no sleeps
+  and no real model or third-party network.
+
+| # | Severity | Where | What is missing or weak | Input that slips through | Status |
+|---|---|---|---|---|---|
+| Q1 | major | `tests/integration/conftest.py:279-293` (`auth_users`) | Shared-stack safety. The session fixture runs `delete from auth.users where email like 't007-%'` at the start and again at the end, then asserts the count is 0. Any second run on the same stack at the same time (a second worktree, or the panel agents running the suite in parallel, which is the normal case here) has its two users deleted from under it. Today `/v1/me` does not read `auth.users`, so the visible failure is the teardown assertion `left == ["0"]` (a run's users created between the other run's delete and its count), an error at teardown on a green run. Once T008 adds rows that reference `auth.users`, the same fixture will break the other run's tests mid-flight (foreign-key errors, lost memberships). Cleanup must be by ID, per `testing.md` ("isolate by ID"). | Run `uv run pytest tests/integration/test_identity.py` in two shells at once: the second run's teardown can fail on `left == ["0"]`, and its users are removed while its tests still run. | |
+| | | | **Fix:** delete only this run's users (`where id in (<the two ids>)`, or `email like 't007-%-<run>@example.com'`). If a stale sweep is wanted, restrict it to users older than 1 hour (`created_at < now() - interval '1 hour'`). Make the final assertion check the same filter. Same for roles: sweep `t007_%` roles older than a run only, or leave them to the per-test `drop role`. | | |
+| Q2 | major | `apps/api/tests/test_identity_tokens.py:189-204`, `:207-231`; `tests/integration/test_identity.py:61-67` | Criterion 12 says `id` and `email` are read from the database, "not copied from the token in Python". Nothing proves that. `_RecordingSession` answers `(USER_ID, "someone@example.com")`, the same values the token carries, and the integration test compares to the sign-up values, which the token also carries. | Mutation run: `get_me` returning `MeResponse(id=user.user_id, email=user.claims.get("email"))` with no query passes every test. | |
+| | | | **Fix:** a unit test whose fake session returns values that differ from the token's (id `OTHER_ID`, email `db@example.com`), asserting the response equals the fake's row, and that the executed SQL contains `auth.uid()` and `auth.jwt()`. | | |
+| Q3 | minor | `apps/api/tests/test_identity_tokens.py:361-369`; `:332-358` | The 22 claim cases and 9 key cases each assert only "401 plus fixed message". The reason is not checked, so a case that 401s for the wrong reason (a minting bug, a typo in a claim name) still passes, and a single `for` loop in one test stops at the first failing case and hides the rest. The reason is already logged (`error` field), so it is cheap to assert. | Mutations that survive: `strict_aud` set to False (a list `aud` that contains `authenticated`, not tested at all); the `MAX_KID_CHARS` cap removed (no oversized-`kid` case); `PyJWKSetError` dropped from the `KeysUnavailable` mapping (no empty-key-set test). | |
+| | | | **Fix:** parametrize both dicts (one test id per case), pair each with the expected log reason (`ExpiredSignatureError`, `InvalidIssuerError`, `MissingRequiredClaimError`, `WrongRole`, `AnonymousUser`, `BadSubject`, `WrongAlgorithm`, `InvalidSignatureError`, `UnknownKeyId`, `MissingKeyId`) and assert it from `logged()`. Add: a 129-character `kid`, and `aud: ["authenticated"]` (decide and pin whether a list is accepted). | | |
+| Q4 | minor | `apps/api/tests/test_identity_tokens.py:372-384` | Boundary flake. The "one second inside the leeway" case sets `exp = int(time.time()) - (LEEWAY - 1)`, so the real margin is `1 - frac(now)` seconds minus the time to sign and decode. When the test starts in the last few milliseconds of a wall-clock second, the token is already past the leeway. About 0.3% of runs, never reproducible. | `exp = floor(now) - 9` with the clock at `floor(now) + 0.999`. | |
+| | | | **Fix:** use `LEEWAY_SECONDS - 3` (the beyond-leeway case already uses `+2`; keep the two sides symmetric), or freeze time by monkeypatching `time.time`/PyJWT's clock. Same idea for `nbf`: add an `nbf` just inside the leeway, which is not tested today (only `iat`). | | |
+| Q5 | minor | `apps/api/tests/test_identity_tokens.py:500-516`; `_jwt.py:128`; `service.py:43` | Criterion 10 and the 3 s / 5 s limits have no test with a server that accepts and never answers. The 503 test uses port 1 (refused at once). The deadline test overrides `VERIFY_DEADLINE_SECONDS` to 0.2, so the shipped 4.0 is never exercised. Mutation run: removing `timeout=JWKS_TIMEOUT_SECONDS` from `_Client(...)` passes all tests; so does `VERIFY_DEADLINE_SECONDS = 400.0`. A stalled Auth would hang the request for up to 400 s and no test notices. | A JWKS host that completes the TCP handshake and sends nothing. I checked the code with such a server: it gives 503 after 3.01 s today, so the behaviour is right, it is just unprotected. | |
+| | | | **Fix:** one unit test with a `socket`/`http.server` listener that sleeps 8 s: real `JwksKeySource`, real `VERIFY_DEADLINE_SECONDS`, assert 503 `auth_unavailable` and elapsed `< 5`. It takes about 3 s; mark it so it is not repeated, or lower `JWKS_TIMEOUT_SECONDS` via monkeypatch to 0.3 s and assert the thread ends (this also pins that the timeout reaches the client). | | |
+| Q6 | minor | `apps/api/tests/test_identity_tokens.py:500-565` (gaps the builder admitted, one wrongly described) | Three key-source cases are untested: (a) a malformed or non-object JWKS body: I probed it, and `200` with `<html>` gives an unhandled `JSONDecodeError` (500 at the route), `[]` gives 401. The reviewer's C1 covers the code; the test should come with its fix. (b) The build log says an empty key set "gives 401". It actually gives `KeysUnavailable` (503): `{"keys":[]}` and `{}` both do; only a non-object body gives 401. The log's description is wrong, and no test pins either answer. (c) Auth down **after** a successful fetch: a known `kid` should still verify from the cache within its lifetime. A refetch after a cooldown has passed (the rotation path) is not exercised: nothing checks that the cooldown ever ends. | (a) JWKS URL answers 200 with HTML. (c) Succeed once, then make the fetch raise: no test says what happens next. | |
+| | | | **Fix:** parametrized key-source test for the bad bodies (with C1's fix: 503 and one fetch per 5 s); a test that fetches once, fails after, and still verifies a known `kid`; a rotation test that monkeypatches `time.monotonic` forward 31 s and shows a new `kid` is then found with exactly one more fetch. | | |
+| Q7 | minor | `tests/integration/test_identity.py:253-272` | The start-then-refuse test ends with `me.status_code != 200` plus "the id is not in the body". That also passes on a 401, a 404 or a proxy failure. And nothing shows the proxy itself works: a broken proxy gives the same two 503s. | Proxy that forwards nothing: the test passes for the wrong reason (the mutation evidence in the build log does flip it, but the test alone does not show it). | |
+| | | | **Fix:** assert `me.status_code in (500, 503)`; add a control in the same test: a second app with the `aibos_api` login through the same proxy returns `/health` 200. | | |
+| Q8 | minor | `tests/integration/conftest.py:257-271`; `tests/integration/test_identity.py` (all tests with `auth_users`) | Clock skew. Leeway is 10 s, and the Docker Desktop VM clock drifts by minutes after the laptop sleeps (a known Docker Desktop issue). The real token's `iat` then lies more than 10 s ahead, and every integration test that uses a real token fails with a bare `401` and no hint. The builder saw 0.25 s on one machine only. | Suspend the laptop, resume, run `make verify`: `assert 401 == 200` in `test_identity_me_returns_the_database_view_of_a_real_user` and in the 20-request concurrency test. | |
+| | | | **Fix:** in `sign_up`, compare the token's `iat` to `time.time()` and fail with a clear message ("Docker clock is N s off the host; restart Docker Desktop") when the gap exceeds the leeway. Do not widen the leeway. | | |
+| Q9 | minor | `apps/api/tests/test_identity_tokens.py:259-273`; `tests/integration/test_identity.py:86-103` | Smaller gaps. (1) The HS256 case uses an invented secret, not the stack's real `ANON_KEY`/`JWT_SECRET` token that the brief names; both are refused for the same reason, so only a note. (2) Header cases miss lower-case `bearer abc.def.ghi` with a valid token, two `Authorization` headers, and a token with leading/trailing whitespace; pin whatever the behaviour is. (3) `test_identity_the_app_refuses_to_start_on_a_bypassrls_login` checks the message only, not `excinfo.value.__cause__`/`__context__` for the URL or password. (4) No test for `BadClaims` (a validly signed token whose `app_metadata` is over 8 KB gives 401): mutating `except ValidationError` to something else keeps everything green. | Mutation: `except ValidationError:` -> `except ZeroDivisionError:` in `get_current_user`; 69 passed. | |
+| | | | **Fix:** (4) is the one worth adding: mint with `app_metadata={"x": "y" * 9000}`, assert 401 plus the logged reason `BadClaims`. The rest are one-line cases. | | |
+
+Not a finding: the superuser branch has no integration test (`postgres` here cannot make a
+superuser), covered by the fixed-rows decision test; "wrong business" has no table until T008.
+
+Verdict: changes needed (Q1, Q2).
+
+### Security — `security-reviewer`
+
+Reviewed `git diff fed55de..9da7ee3` against ADR-017, `docs/references/rls-from-fastapi.md`,
+overview §6 and the brief, and read PyJWT 2.15.1's installed `jwks_client.py`. What I ran:
+
+- The unit files `test_identity_tokens`, `test_user_routes`, `test_db` and `test_settings`
+  (125 passed), and `tests/integration/test_identity.py` on the local stack (13 passed).
+- `grep -rnE "SUPABASE_SECRET_KEY|secret_key|SERVICE_ROLE" apps/api/src` prints nothing.
+- Probes in the session scratchpad: a header with 6 100 levels of nested JSON in a 16 KiB
+  token gives `DecodeError` and a 401, not a 500. `/v1/me` against a local JWKS server that
+  serves bad bodies (the same result as C1: 20 fetches for 20 requests). A JWKS server that
+  answers slowly (S1).
+
+**Checked and sound:**
+
+- **Algorithm.** `ES256` is pinned twice: on the header before any key lookup, and in
+  `jwt.decode(algorithms=[...])`. HS256 is refused even when signed with the verifying key's
+  bytes; `alg: none` is refused.
+- **Key choice.** `kid` is required and at most 128 characters. Keys are chosen by `kid` alone;
+  `jku`, `x5u` and `jwk` in the header are ignored.
+- **Claims.** `require` covers `exp`, `iat`, `sub`, `aud` and `iss`. `strict_aud` refuses a list
+  `aud`. `iss` must match exactly. The leeway is 10 s. The 16 KiB cap and the shape check run
+  before any parse.
+- **JWKS fetch.** The URL comes from settings only. PyJWT 2.15.1 follows no redirect
+  (`_NoRedirectHandler`) and accepts only http(s). Nothing is fetched at startup.
+- **Claims sent to the database.** `user_metadata` never reaches `request.jwt.claims`. `sub` and
+  `role` are always overwritten (`_auth_context.py:53`).
+- **Error answers and logs.** 401 and 503 each use one fixed message. Logs carry only exception
+  class names.
+- **User routes.** `UserContext` has one construction site.
+- **Role guard.** It runs on every new connection of the SQLAlchemy engine and fails closed. If
+  the role row is missing, the check refuses. A database error inside the check fails that
+  connection. `UnsafeDatabaseRole` maps to 503 on `/health` and to a 500 with no data on
+  `/v1/me`. Its message names the role only.
+- **`pg_has_role(..., 'SET')`.** This is the right test: role attributes are never inherited, so
+  only a `SET`-reachable superuser or BYPASSRLS role matters.
+- **Service-role key.** No user path holds it.
+
+| # | Severity | Where | Attack or failure | Fix | Status |
+|---|---|---|---|---|---|
+| S1 | minor | `apps/api/src/aibos_api/modules/identity/_jwt.py:132-134` (through PyJWT `jwks_client.py:277-298`), `:128` | **One forged-`kid` request blocks every user while Auth is slow.** PyJWT's `get_signing_key` holds `_client_lock` for the whole forced refetch. Every other lookup waits behind it, even one for the known `kid` whose key is already cached. `timeout=3` is per socket operation, not a total, so a JWKS response that trickles in keeps the lock held well past 3 s. **Attack:** while Auth is degraded (slow, not refusing connections; its public sign-up and sign-in endpoints can be loaded by anyone), send one token with a random `kid` every 30 s. Every real user then gets 503 at the 4 s deadline, though their key is cached and valid. Threads already started cannot be cancelled by `wait_for`, so they pile up in the default executor (`min(32, cpu+4)`). **Proof:** a local JWKS server serves the first fetch normally, then sends one byte every 2 s. With the cooldown elapsed, a forged-`kid` lookup started first, then a cached `good`-kid lookup: `forged done KeysUnavailable at 12.0s` / `cached legit key lookup returned at 12.0s`. | Serve known `kid`s without waiting on a fetch: keep our own `kid -> key` dict, read it with no lock or a short one, and swap it in whole after a fetch. Do the refetch single-flight, outside the lookup path. A request for an unknown `kid` that finds a fetch in flight gets `UnknownKeyId` (401) or 503 at once, never a wait. Bound the fetch by a total wall-clock deadline (for example `httpx` with `timeout` and a total limit, or a monotonic check while reading) and a response size cap (for example 64 KiB; `json.load` reads an unbounded body). Test: a fake fetch that sleeps 10 s under a forced refetch, while a known-`kid` request on another thread returns within 100 ms. Fold this into the C1 fix, since both rewrite `_Client` and `JwksKeySource`. | |
+| S2 | minor | (agrees with C1) `_jwt.py:97-110`, `:132-138` | Security view of C1: with Auth answering 200 with a bad body, the fetch bound in criteria 9 and 10 is gone (20 fetches for 20 requests, reproduced). The 401 for `[]` is the "sign everyone out because Auth broke" outcome. Not attacker-triggerable while the endpoint is trusted, so not a blocker. | As C1. Also make sure the catch-all keeps the redacted form: `raise jwt.PyJWKClientConnectionError(...) from None` with no URL or body text, because PyJWT's own message embeds the URL and the error. | |
+| S3 | minor | (agrees with C5) `apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py:218` | The worker's pool, used by `apps/workers/src/aibos_workers/worker.py`, logs in with the same `DATABASE_URL` and skips the bypass-role check. T019 makes that worker runnable and gives it business-scoped sessions (`BusinessScope`), so a BYPASSRLS URL would then serve tenant work across businesses unchecked. | Besides C5's README change: add to T019's brief that the worker runs the same decision (`_ROLE_QUERY` and `bypass_refusal`) on each new pool connection (`psycopg_pool` `configure=` callback) and at startup, with the same two integration tests. | |
+| S4 | minor | `apps/api/tests/test_user_routes.py:29-47` | Criterion 15's walk checks only the dependency tree. A route that takes `UserSessionDep` but, in its body, opens `session_scope(request.app.state.session_factory)` or uses `request.app.state.engine` gets a context-free session. The walk passes it, so the "only path" rule is not enforced. With today's grants that session gets "permission denied" on tenant tables (ADR-017), so this does not bypass RLS. It does bypass the rule, and it would read any table later granted to `aibos_api`. | Add a source scan next to `test_user_routes_the_api_source_names_no_supabase_secret`: `session_scope(`, `session_factory` and `app.state.engine` may appear only in `core/db.py`, `core/health.py`, `app.py` and `modules/identity/service.py`. Plant a probe file to show the scan can fail. | |
+| S5 | note | `_jwt.py:184` | `payload.get("is_anonymous") not in (None, False)` accepts `0` and `0.0`, because `0 == False` in Python. Not exploitable: the claim is signed, and Auth emits a boolean. | `if payload.get("is_anonymous", False) is not False: raise TokenInvalid("AnonymousUser")`. | |
+| S6 | note | `_jwt.py:44-57` (`email`, `phone` in the allowlist) | **For T008 and T009:** local confirmations are off (Open question 6), so anyone can sign up as any email address, and `auth.jwt() ->> 'email'` holds it. A T008 invitation or membership policy that matches on the email claim would let an attacker join another business by signing up with the invitee's address. | Add a line to `docs/references/rls-from-fastapi.md` or `.claude/rules/database.md`: never authorize on `auth.jwt() ->> 'email'` or `phone`; match invitations by a server-issued token; authorize by `auth.uid()` only. | |
+| S7 | note | `apps/api/src/aibos_api/core/db.py:73-78` | The guard does not cover table ownership. An owner bypasses RLS unless the table has `FORCE ROW LEVEL SECURITY`. That is safe today, because ADR-017 makes `FORCE` the default and `postgres` owns everything. | T009's harness should assert `relforcerowsecurity` on every table with `business_id`, and assert that no table is owned by `aibos_api`, `authenticated` or a role either can switch to. | |
+
+Verdict: changes needed. No blocker or major from security. S1 (fold it into the C1 fix) and S4
+should be fixed in this pull request. S3 and S6 go into the T019 and T008 briefs. S5 and S7 are
+optional.
 
 ---
 
