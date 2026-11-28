@@ -1231,6 +1231,44 @@ Tag-specific lines: the task has no `schema`, `security`, `ai`, `ui` or `spike` 
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+Draft by the T014 task session. Under the owner rule in workflow.md (PR #11) the orchestrator
+owns `tasks/BOARD.md` and `HANDOFF.md`; the changes proposed for them are below, not applied.
+
+- Merged as: (filled in on merge)
+- Merge-second steps done on this branch (the orchestrator asked for them before PR #11 changed
+  the rule, then said to keep them): `origin/main` (T012, PR #10) merged in as e6593f6, no
+  rebase; conflicts in `CLAUDE.md`, `Makefile`, `README.md` and `docs/process/testing.md`
+  resolved by keeping both sides. `make contracts` output committed alone (26bdec0). One
+  approved line deleted from T012's `packages/api-contracts/tests/test_contracts.py`
+  (e58a348): the hard-coded `ErrorCode` count of 5, which the equality assert above it already
+  covers. AC 5's no-DDL grep matched the word "drop" in a test docstring; reworded after
+  verification (comment only).
+- Proposed board changes:
+  - T014 row: Status `done`; text "API database session, `/health` DB check, `make verify`
+    integration stage, module packages (split: import-boundary check → T016)".
+  - New Phase 0 row **T016** "API import-boundary check: import-linter contracts (ADR-001) and
+    their verify wiring; split from T014, criteria in `tasks/T014-api-db-session.md`
+    "Split to T016"" · tags — · depends on T014 · touches `apps/api` config, `pyproject.toml`,
+    `uv.lock`, `scripts/verify.sh` if it adds a stage. It also makes overview §3's "CI checks
+    imports" true (review C8; CI itself is T005).
+  - Done table: "T014 | API database session | 2026-11-28, pull request #<n>".
+  - Pre-deployment follow-ups (security review S3–S5, no row of their own yet; add to the M4
+    list with T003's): allow-list `DATABASE_URL` query keys (S3); require
+    `sslmode=verify-full` outside `APP_ENV=local` (S4); rate-limit `/health` or keep its DB
+    check off the public edge (S5). Also seen by the verifier: `HEAD /health` is 405 (already
+    on T003's list).
+- Proposed HANDOFF lines:
+  - Under "Where things stand": **T014 (API database session), pull request #<n>.**
+    `DATABASE_URL` is required and held as a secret; one async engine
+    (`hide_parameters`, `pool_pre_ping`, 3 s connect and pool timeouts); `session_scope` is one
+    transaction; routes take `SessionDep` (commits before the response). `GET /health` returns
+    `{"status":"ok","database":"ok"}`, or `503 database_unavailable` within about 4 s even on a
+    stalled connection. `make verify` runs the integration stage (`make integration`) and now
+    needs `make up` first; a down stack fails, never skips. The 12 ADR-001 module packages
+    exist, empty, under `aibos_api.modules`.
+  - Under "Next": T016 (import-boundary check) after T014; T005 (CI, `owner`) must run
+    `make up` before `make verify`; T006 and T011 are unblocked.
+- Follow-up tasks created: T016 (proposed above).
+- Docs, rules or skills changed because of what we learned: `.claude/rules/api.md` module path
+  tightened to `apps/api/src/aibos_api/modules/<name>`; README and `apps/api/README.md` say the
+  gate needs the stack; no process change.
