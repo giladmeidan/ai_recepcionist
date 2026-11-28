@@ -51,8 +51,8 @@ shutdown. Creating the engine opens no connection, so the app starts when the da
 - **One transaction per unit of work.** `session_scope(factory)` opens one transaction, commits on
   a normal exit and rolls back on an exception. Code never commits or rolls back by hand, uses
   autocommit, holds a connection between units of work or sets session-level state (use
-  `set_config(..., true)` / `SET LOCAL`, which end with the transaction). T006 builds its
-  per-transaction auth context on this shape.
+  `set_config(..., true)` / `SET LOCAL`, which end with the transaction). The per-transaction
+  auth context is built on this shape (see below).
 - **In a route, take the session with `SessionDep`** (`from aibos_api.core.db import SessionDep`),
   never `Depends(get_session)`. With FastAPI 0.165 the code after `yield` in a plain dependency
   runs after the response has been sent, so the commit would happen after the client already got
@@ -76,10 +76,17 @@ shutdown. Creating the engine opens no connection, so the app starts when the da
   failing the next check.
 - **One engine.** There is no admin or service-role engine.
 
-**The database role is still the local `postgres` superuser until T006** adds the application role
-and the RLS auth context. That is acceptable only because there is no tenant table and no
-authenticated route yet. Nothing here is protected by Row-Level Security, and the integration tests
-prove connectivity and transaction behaviour, not tenant isolation.
+**The database role is `aibos_api`** (ADR-017): a login role that cannot bypass Row-Level
+Security, owns nothing and can only `SET ROLE authenticated`. `make up` writes `DATABASE_URL` as
+that role, after you have applied the migrations (`pnpm exec supabase migration up`); it never
+falls back to the `postgres` superuser. Used on its own, `session_scope` has no privilege on a
+tenant table: it fails with "permission denied" instead of bypassing RLS.
+
+**User data goes through `identity.user_session_scope(factory, UserContext(user_id=...))`.** It
+opens the same one transaction and, as its first statement, switches to `authenticated` and sets
+the caller's JWT claims, all transaction-local, so RLS evaluates as that user and nothing reaches
+the next transaction on the pooled connection. Do not commit or roll back inside it. Verifying the
+JWT and building the `UserContext` is T007's job.
 
 ## Error envelope
 

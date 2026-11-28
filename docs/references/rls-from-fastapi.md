@@ -1,6 +1,6 @@
 # Postgres RLS from a FastAPI backend that connects directly to Supabase Postgres
 
-Last verified: 2026-11-27
+Last verified: 2026-11-27 (web docs); the "Verified on the local stack" section is from task T006, 2026-11-28
 
 ## Use this when
 Writing DB session/auth code, RLS policies, or isolation tests where FastAPI (SQLAlchemy 2 async + psycopg 3) talks to Postgres directly, not through PostgREST.
@@ -30,6 +30,19 @@ Writing DB session/auth code, RLS policies, or isolation tests where FastAPI (SQ
 - Testing: `supabase test new <name>` creates `supabase/tests/<name>_test.sql`; `supabase test db` runs pgTAP files, each in a rolled-back transaction. Test cross-user read/update/delete; RLS filters silently so assert data unchanged; prove the test can fail (temporarily add `using (true)`). [Supabase: testing RLS](https://supabase.com/docs/guides/database/postgres/testing-row-level-security)
 - `app_metadata` is not user-editable (ok for authz); `user_metadata` is editable (never for authz); JWT claims go stale until refresh. [Supabase: RLS](https://supabase.com/docs/guides/database/postgres/row-level-security)
 
+## Verified on the local stack (PG 17.12, task T006, 2026-11-28; ADR-017)
+- Roles: `postgres` is not a superuser but has BYPASSRLS and CREATEROLE; `service_role` and `supabase_admin` have BYPASSRLS; `anon`, `authenticated`, `authenticator` do not. `authenticator` is a member of `anon`, `authenticated` and `service_role` with SET true, so a login as it can `SET ROLE service_role`: never use it for the API.
+- `auth.uid()` is `coalesce(nullif(current_setting('request.jwt.claim.sub', true), ''), (nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'sub'))::uuid`: the legacy setting wins, so set both to the same value. It is not `SECURITY DEFINER`. A role without USAGE on schema `auth` (the app login role) gets "permission denied for schema auth" when it calls `auth.uid()`.
+- A new login role connects over TCP on 54322 with a password (SCRAM) on the local stack; `pg_hba` needed no change.
+- `postgres` cannot `ALTER ROLE ... NOSUPERUSER` (or NOBYPASSRLS, NOREPLICATION): Postgres demands SUPERUSER for any ALTER that names those attributes, even to turn them off. `CREATE ROLE` defaults leave them off.
+- `GRANT role TO member WITH INHERIT FALSE` (one option per `WITH`, repeatable on an existing membership) updates the options; `SET` defaults to true.
+- A transaction-local `set_config('role', 'authenticated', true)` from a login role with SET on `authenticated` switches `current_user`; RLS then follows `authenticated`. Setting it to a role the session user cannot SET raises "permission denied to set role" (checked against the session user, so it also fails after the switch). `SET LOCAL row_security = off` makes a query that policies would filter an error ("query would be affected by row-level security policy"), not a bypass.
+- `GRANT` by a role that holds a privilege without grant option only warns ("no privileges were granted"); it raises only when the role holds nothing.
+- A `FORCE ROW LEVEL SECURITY` table with `to authenticated` policies and no privileges for the login role is unreadable without the context ("permission denied for schema" / table).
+- `ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA public REVOKE ALL ON TABLES, SEQUENCES FROM anon, authenticated, service_role` stops the auto-grant for new tables and sequences. For functions it removes only explicit entries: PUBLIC keeps EXECUTE, so `anon`, `authenticated` and `service_role` can still run a new `public` function until `revoke execute ... from public` is run on it.
+- SQLAlchemy 2 `session.commit()` inside `async with session.begin()` is allowed, but the next statement raises "Can't operate on closed transaction", so a context cannot survive a mid-scope commit. A statement cancelled by `asyncio.timeout` makes the pool drop that connection (next transaction: new backend pid).
+- Cost of one `select set_config('role',..., true), set_config(...), set_config(...)` statement per transaction on a pool of one: about 0.3 to 0.6 ms median over a bare `select 1` (about 1.2 ms), macOS arm64, Docker Desktop.
+
 ## Recommended approach for this project
 - Verify the Supabase JWT in a FastAPI dependency with PyJWT + `PyJWKClient` (ES256/RS256 only, `audience="authenticated"`, require `exp`/`sub`); never accept `alg` from the token; avoid local HS256 verification.
 - Per request, open ONE transaction and run first: `SET LOCAL ROLE authenticated` and `select set_config('request.jwt.claims', :claims_json, true)`; also set `request.jwt.claim.sub` (local) as a belt-and-braces until `\sf auth.uid` confirms the current body. Use bind params for the JSON, never string-format.
@@ -53,9 +66,8 @@ Writing DB session/auth code, RLS policies, or isolation tests where FastAPI (SQ
 No extra Supabase cost. Per-request overhead: 1-2 extra statements inside the transaction (can be one `select`); dedicated pooler needs Pro+; IPv4 for direct connection needs a paid add-on.
 
 ## Not verified
-- The CURRENT body of `auth.uid()`/`auth.jwt()` (whether it reads `request.jwt.claims` JSON, falls back to legacy `request.jwt.claim.sub`, or both). Only an old init script and indirect docs evidence were fetched; run `\sf auth.uid` on the project and test.
-- `BYPASSRLS` attribute of `authenticator`, `authenticated`, `anon` (roles page does not state it).
-- That RLS uses current role (not session user) after SET ROLE: standard Postgres behaviour, but not confirmed on a page fetched today.
+- On a hosted Supabase project: the body of `auth.uid()`, the attributes of the roles and `pg_hba` for a custom login role (checked on the local stack only, see above).
+- A transaction-mode pooler with this context (all state is transaction-local, so it should work with `prepare_threshold=None`; not tested).
 - Supavisor connection details for custom login roles (username format `role.[REF]`), session-mode pool limits; the supavisor doc page fetched covered only error troubleshooting.
 - SQLAlchemy psycopg async dialect-specific notes (page truncated), `supabase_test_helpers` (basejump) usage.
 - Exact `aud` for service/anon API-key tokens; docs table is inconsistent.

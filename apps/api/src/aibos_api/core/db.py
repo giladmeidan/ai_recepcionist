@@ -10,8 +10,8 @@ In a route, take the session with `SessionDep`, not `Depends(get_session)`: with
 FastAPI 0.165 the code after `yield` in a plain dependency runs after the response has
 been sent, so a commit there could fail after the client already got a 200.
 
-`DATABASE_URL` is still the local `postgres` superuser until T006 adds the application
-role, so nothing here enforces Row-Level Security.
+`DATABASE_URL` is the `aibos_api` role (ADR-017): it has no privilege on a tenant
+table, so user data goes through `identity.user_session_scope`, not `session_scope`.
 """
 
 from collections.abc import AsyncIterator
