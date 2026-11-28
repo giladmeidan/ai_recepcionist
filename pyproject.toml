@@ -72,6 +72,18 @@ type = "forbidden"
 source_modules = ["aibos_api.modules"]
 forbidden_modules = ["aibos_api.app"]
 
+# aibos_api/__init__.py and modules/__init__.py belong to no module, so without this a module
+# could reach a forbidden one through them (identity -> aibos_api.modules -> brain).
+# as_packages = false limits the sources to the two __init__ files; the ** pattern covers every
+# module and all of its files. The test also allows no other top-level code in aibos_api.
+[[tool.importlinter.contracts]]
+id = "init-files"
+name = "aibos_api and aibos_api.modules __init__ files import no module"
+type = "forbidden"
+source_modules = ["aibos_api", "aibos_api.modules"]
+forbidden_modules = ["aibos_api.modules.**"]
+as_packages = false
+
 # One contract per module: every other module that its "May import" cell does not list is
 # forbidden. Indirect imports are allowed so that legal chains pass (tools -> snapshots ->
 # brain); each direct edge is still checked by its own module's contract.

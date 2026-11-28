@@ -2,7 +2,8 @@
 
 Three things are guarded here:
 
-- the contracts match the may-import table of docs/architecture/overview.md section 3
+- the contracts match the may-import table of docs/architecture/overview.md section 3,
+  option by option, and the package layout leaves no code outside every contract
   (no subprocess);
 - an illegal import breaks exactly the contract it should, in every import form;
 - legal imports, including indirect chains, keep every contract.
@@ -37,9 +38,13 @@ MODULES = "aibos_api.modules"
 TABLE_HEADING = "## 3. Module map"
 SHAPE_HINT = (
     "The parser in apps/api/tests/test_import_boundaries.py expects the section 3 "
-    "table of "
-    "docs/architecture/overview.md: update the parser or the table."
+    "table of docs/architecture/overview.md: update the parser or the table."
 )
+# Everything else at the top of aibos_api would sit outside every contract.
+TOP_LEVEL = {"__init__.py", "app.py", "py.typed", "core", "modules"}
+# Free text: not compared. Every other option a contract sets must be expected.
+FREE_TEXT = {"id", "name", "broken_contract_guidance"}
+ROOT = {"root_package", "contracts"}
 
 
 # --------------------------------------------------------------------------------------
@@ -67,11 +72,15 @@ def parse_may_import_table(overview: str) -> dict[str, set[str]]:
     for row in rows[2:]:
         cells = [cell.strip() for cell in row.strip("|").split("|")]
         module, may_import = cells[0], cells[-1]
-        if may_import == "(none)":
-            table[module] = set()
-            continue
-        names = {re.sub(r"\(.*?\)", "", item).strip() for item in may_import.split(",")}
-        table[module] = names
+        if module in table:
+            raise AssertionError(f"module '{module}' has two rows in section 3")
+        table[module] = (
+            set()
+            if may_import == "(none)"
+            else {
+                re.sub(r"\(.*?\)", "", item).strip() for item in may_import.split(",")
+            }
+        )
     return table
 
 
@@ -80,224 +89,248 @@ def load_importlinter(pyproject: str) -> dict[str, Any]:
     return section
 
 
-def module_packages(modules_dir: Path) -> set[str]:
-    return {
-        path.parent.name
-        for path in modules_dir.glob("*/__init__.py")
-        if path.parent.name != "__pycache__"
-    }
-
-
-def parity_problems(overview: str, pyproject: str, modules_dir: Path) -> list[str]:
-    """Every way the config, the overview table and the package tree disagree."""
-    table = parse_may_import_table(overview)
-    config = load_importlinter(pyproject)
-    contracts: list[dict[str, Any]] = config.get("contracts", [])
-    by_id = {contract.get("id"): contract for contract in contracts}
-    problems: list[str] = []
-
-    if config.get("root_package") != "aibos_api" or "root_packages" in config:
-        problems.append("root_package must be exactly 'aibos_api'")
-    if config.get("include_external_packages"):
-        problems.append("include_external_packages must stay off")
-    if len(by_id) != len(contracts):
-        problems.append("contract ids are not unique")
-
-    table_names = set(table)
-    packages = module_packages(modules_dir)
-    contract_names = {
-        str(cid).removeprefix("module-")
-        for cid in by_id
-        if str(cid).startswith("module-")
-    }
-    for name in sorted(packages - table_names):
-        problems.append(
-            f"package modules/{name} is not in the overview section 3 table"
-        )
-    for name in sorted(table_names - packages):
-        problems.append(f"table module '{name}' has no package under modules/")
-    for name in sorted(table_names - contract_names):
-        problems.append(f"table module '{name}' has no 'module-{name}' contract")
-    for name in sorted(packages - contract_names - table_names):
-        problems.append(f"package modules/{name} has no 'module-{name}' contract")
-    for name in sorted(contract_names - table_names):
-        problems.append(f"contract 'module-{name}' has no row in the overview table")
-    for module, allowed in sorted(table.items()):
-        for unknown in sorted(allowed - table_names):
-            problems.append(f"'{module}' may import '{unknown}', which is not a module")
-
-    for module, allowed in sorted(table.items()):
-        contract = by_id.get(f"module-{module}")
-        if contract is None:
-            continue
-        expected = {f"{MODULES}.{other}" for other in table_names - {module} - allowed}
-        actual = set(contract.get("forbidden_modules", []))
-        if contract.get("type") != "forbidden":
-            problems.append(f"module-{module}: type must be 'forbidden'")
-        if contract.get("source_modules") != [f"{MODULES}.{module}"]:
-            problems.append(
-                f"module-{module}: source_modules must be ['{MODULES}.{module}']"
-            )
-        if contract.get("allow_indirect_imports") is not True:
-            problems.append(f"module-{module}: allow_indirect_imports must be true")
-        if not str(contract.get("name", "")).startswith(f"{module} "):
-            problems.append(f"module-{module}: name must start with '{module} '")
-        for name in sorted(expected - actual):
-            problems.append(f"module-{module}: {name} should be forbidden but is not")
-        for name in sorted(actual - expected):
-            problems.append(
-                f"module-{module}: {name} is forbidden but the table allows it"
-            )
-
-    fixed: dict[str, dict[str, Any]] = {
+def expected_contracts(table: dict[str, set[str]]) -> dict[str, dict[str, Any]]:
+    """Every contract the config must hold, with every option it may set."""
+    names = set(table)
+    expected: dict[str, dict[str, Any]] = {
         "core": {
             "type": "forbidden",
             "source_modules": ["aibos_api.core"],
-            "forbidden_modules": {f"{MODULES}", "aibos_api.app"},
+            "forbidden_modules": [MODULES, "aibos_api.app"],
         },
         "modules-not-app": {
             "type": "forbidden",
             "source_modules": [MODULES],
-            "forbidden_modules": {"aibos_api.app"},
+            "forbidden_modules": ["aibos_api.app"],
         },
+        "init-files": {
+            "type": "forbidden",
+            "source_modules": ["aibos_api", MODULES],
+            "forbidden_modules": [f"{MODULES}.**"],
+            "as_packages": False,
+        },
+        "private-modules": {"type": "private_modules"},
     }
-    for cid, want in fixed.items():
-        contract = by_id.get(cid)
-        if contract is None:
-            problems.append(f"contract '{cid}' is missing")
+    for module, allowed in table.items():
+        expected[f"module-{module}"] = {
+            "type": "forbidden",
+            "source_modules": [f"{MODULES}.{module}"],
+            "forbidden_modules": [
+                f"{MODULES}.{other}" for other in names - {module} - allowed
+            ],
+            "allow_indirect_imports": True,
+        }
+    return expected
+
+
+def find_cycle(table: dict[str, set[str]]) -> list[str] | None:
+    done: set[str] = set()
+
+    def visit(node: str, path: list[str]) -> list[str] | None:
+        if node in path:
+            return path[path.index(node) :] + [node]
+        if node in done:
+            return None
+        for target in sorted(table.get(node, set())):
+            cycle = visit(target, path + [node])
+            if cycle:
+                return cycle
+        done.add(node)
+        return None
+
+    for module in sorted(table):
+        cycle = visit(module, [])
+        if cycle:
+            return cycle
+    return None
+
+
+def layout_problems(package: Path, table: dict[str, set[str]]) -> list[str]:
+    problems: list[str] = []
+    top = {path.name for path in package.iterdir() if path.name != "__pycache__"}
+    for name in sorted(top - TOP_LEVEL):
+        problems.append(f"aibos_api/{name} is outside every contract: move it")
+    modules_dir = package / "modules"
+    packages: set[str] = set()
+    for path in sorted(modules_dir.iterdir()):
+        if path.name in {"__init__.py", "__pycache__"}:
             continue
-        if contract.get("type") != want["type"]:
-            problems.append(f"{cid}: type must be '{want['type']}'")
-        if contract.get("source_modules") != want["source_modules"]:
-            problems.append(f"{cid}: source_modules must be {want['source_modules']}")
-        if set(contract.get("forbidden_modules", [])) != want["forbidden_modules"]:
+        if not path.is_dir():
+            problems.append(f"modules/{path.name} is not a module package: move it")
+        elif not (path / "__init__.py").exists():
             problems.append(
-                f"{cid}: forbidden_modules must be {sorted(want['forbidden_modules'])}"
+                f"modules/{path.name} has no __init__.py, so it is not analysed"
             )
-        if contract.get("allow_indirect_imports", False) is not False:
-            problems.append(f"{cid}: indirect imports must stay forbidden")
-        if "ignore_imports" in contract:
-            problems.append(f"{cid}: ignore_imports is not allowed")
-
-    private = by_id.get("private-modules")
-    if private is None:
-        problems.append("contract 'private-modules' is missing")
-    else:
-        if private.get("type") != "private_modules":
-            problems.append("private-modules: type must be 'private_modules'")
-        extra = set(private) - {"id", "name", "type", "broken_contract_guidance"}
-        if extra:
-            problems.append(f"private-modules: unexpected options {sorted(extra)}")
-
-    for contract in contracts:
-        if "ignore_imports" in contract:
-            problems.append(f"{contract.get('id')}: ignore_imports is not allowed")
-    expected_ids = {f"module-{name}" for name in table_names} | {
-        "core",
-        "modules-not-app",
-        "private-modules",
-    }
-    for cid in sorted(set(map(str, by_id)) - expected_ids):
-        problems.append(f"unexpected contract '{cid}'")
-    if len(contracts) != len(table_names) + 3:
+        else:
+            packages.add(path.name)
+    for name in sorted(packages - set(table)):
         problems.append(
-            f"expected {len(table_names) + 3} contracts, found {len(contracts)}"
+            f"package modules/{name} is not in the overview section 3 table"
         )
+    for name in sorted(set(table) - packages):
+        problems.append(f"table module '{name}' has no package under modules/")
+    return problems
+
+
+def parity_problems(overview: str, pyproject: str, package: Path) -> list[str]:
+    """Every way the config, the overview table and the package tree disagree."""
+    table = parse_may_import_table(overview)
+    config = load_importlinter(pyproject)
+    problems = layout_problems(package, table)
+    for module, allowed in sorted(table.items()):
+        for unknown in sorted(allowed - set(table)):
+            problems.append(f"'{module}' may import '{unknown}', which is not a module")
+    cycle = find_cycle(table)
+    if cycle:
+        problems.append(f"the may-import table has a cycle: {' -> '.join(cycle)}")
+
+    if set(config) - ROOT:
+        problems.append(
+            f"unexpected [tool.importlinter] options: {sorted(set(config) - ROOT)}"
+        )
+    if config.get("root_package") != "aibos_api":
+        problems.append("root_package must be 'aibos_api'")
+
+    expected = expected_contracts(table)
+    actual = {str(c.get("id")): c for c in config.get("contracts", [])}
+    for cid in sorted(set(expected) - set(actual)):
+        problems.append(f"contract '{cid}' is missing")
+    for cid in sorted(set(actual) - set(expected)):
+        problems.append(f"unexpected contract '{cid}'")
+    for cid in sorted(set(expected) & set(actual)):
+        want, got = expected[cid], actual[cid]
+        for key in sorted(set(got) - set(want) - FREE_TEXT):
+            problems.append(f"{cid}: unexpected option '{key}'")
+        for key, value in want.items():
+            if key == "forbidden_modules":
+                have = set(got.get(key, []))
+                for name in sorted(set(value) - have):
+                    problems.append(f"{cid}: {name} should be forbidden but is not")
+                for name in sorted(have - set(value)):
+                    problems.append(
+                        f"{cid}: {name} is forbidden but the table allows it"
+                    )
+            elif got.get(key) != value:
+                problems.append(f"{cid}: {key} must be {value!r}, not {got.get(key)!r}")
     return problems
 
 
 def test_config_matches_the_overview_table() -> None:
     table = parse_may_import_table(OVERVIEW.read_text())
     assert len(table) == 12, sorted(table)
-    assert module_packages(PACKAGE / "modules") == set(table)
-    assert (
-        parity_problems(
-            OVERVIEW.read_text(), PYPROJECT.read_text(), PACKAGE / "modules"
-        )
-        == []
-    )
-    assert len(load_importlinter(PYPROJECT.read_text())["contracts"]) == 15
+    assert parity_problems(OVERVIEW.read_text(), PYPROJECT.read_text(), PACKAGE) == []
+    assert len(load_importlinter(PYPROJECT.read_text())["contracts"]) == 16
 
 
-def test_parser_reads_qualifiers_and_none() -> None:
-    table = parse_may_import_table(OVERVIEW.read_text())
-    assert table["identity"] == set()
-    assert table["onboarding"] == {
-        "identity",
-        "audit",
-        "llm",
-        "brain",
-        "proposals",
-        "sources",
-    }
-    assert table["simulation"] == {
-        "identity",
-        "audit",
-        "brain",
-        "snapshots",
-        "receptionist",
-    }
+# case: (what to change, an anchor found once, its replacement, the problem named).
+# "file" adds the file named by the anchor to the package copy.
+DRIFT: dict[str, tuple[str, str, str, str]] = {
+    # AC 5
+    "contract removed": (
+        "pyproject",
+        'id = "module-tools"',
+        'id = "module-tools-renamed"',
+        "contract 'module-tools' is missing",
+    ),
+    "brain removed from proposals' cell": (
+        "overview",
+        "| identity, audit, brain |",
+        "| identity, audit |",
+        "module-proposals: aibos_api.modules.brain should be forbidden but is not",
+    ),
+    "13th package": (
+        "file",
+        "modules/billing/__init__.py",
+        "",
+        "package modules/billing is not in the overview section 3 table",
+    ),
+    # Review fixes
+    "as_packages on a module contract": (
+        "pyproject",
+        'source_modules = ["aibos_api.modules.tools"]',
+        'source_modules = ["aibos_api.modules.tools"]\nas_packages = false',
+        "module-tools: unexpected option 'as_packages'",
+    ),
+    "ignore_imports on core": (
+        "pyproject",
+        'source_modules = ["aibos_api.core"]',
+        'source_modules = ["aibos_api.core"]\nignore_imports = ["x -> y"]',
+        "core: unexpected option 'ignore_imports'",
+    ),
+    "root option": (
+        "pyproject",
+        'root_package = "aibos_api"',
+        'root_package = "aibos_api"\nexclude_type_checking_imports = true',
+        "unexpected [tool.importlinter] options: ['exclude_type_checking_imports']",
+    ),
+    "new top-level file": (
+        "file",
+        "shared.py",
+        "",
+        "aibos_api/shared.py is outside every contract: move it",
+    ),
+    "file directly in modules/": (
+        "file",
+        "modules/helpers.py",
+        "",
+        "modules/helpers.py is not a module package: move it",
+    ),
+    "module dir without __init__.py": (
+        "file",
+        "modules/billing/x.py",
+        "",
+        "modules/billing has no __init__.py, so it is not analysed",
+    ),
+    "cycle in the table": (
+        "overview",
+        "`knowledge_facts` | identity, audit |",
+        "`knowledge_facts` | identity, audit, proposals |",
+        "the may-import table has a cycle: brain -> proposals -> brain",
+    ),
+}
 
 
-def _drop_contract(pyproject: str, cid: str) -> str:
-    blocks = pyproject.split("[[tool.importlinter.contracts]]")
-    kept = [block for block in blocks if f'id = "{cid}"' not in block]
-    assert len(kept) == len(blocks) - 1, f"contract {cid} not found"
-    return "[[tool.importlinter.contracts]]".join(kept)
-
-
-def _drop_from_cell(overview: str, module: str, name: str) -> str:
-    lines = overview.splitlines(keepends=True)
-    for index, line in enumerate(lines):
-        if line.startswith(f"| {module} |"):
-            cells = line.rstrip("\n").split("|")
-            items = [item.strip() for item in cells[-2].split(",")]
-            assert name in items, f"{name} not in the {module} row"
-            cells[-2] = " " + ", ".join(item for item in items if item != name) + " "
-            lines[index] = "|".join(cells) + "\n"
-            return "".join(lines)
-    raise AssertionError(f"no row for {module}")
-
-
-@pytest.mark.parametrize(
-    ("case", "expected"),
-    [
-        ("contract removed", "table module 'tools' has no 'module-tools' contract"),
-        (
-            "brain removed from proposals' cell",
-            "module-proposals: aibos_api.modules.brain should be forbidden but is not",
-        ),
-        (
-            "13th package",
-            "package modules/billing is not in the overview section 3 table",
-        ),
-    ],
-)
-def test_parity_check_catches_drift(case: str, expected: str, tmp_path: Path) -> None:
-    """AC 5: each drift, made on a copy, is named. The real files stay untouched."""
-    overview = OVERVIEW.read_text()
-    pyproject = PYPROJECT.read_text()
-    modules_dir = tmp_path / "modules"
-    shutil.copytree(
-        PACKAGE / "modules", modules_dir, ignore=shutil.ignore_patterns("__pycache__")
-    )
-    if case == "contract removed":
-        pyproject = _drop_contract(pyproject, "module-tools")
-    elif case == "brain removed from proposals' cell":
-        overview = _drop_from_cell(overview, "proposals", "brain")
+@pytest.mark.parametrize("case", list(DRIFT))
+def test_parity_check_catches_drift(case: str, tmp_path: Path) -> None:
+    """Each drift, made on copies, is named. The real files stay untouched."""
+    package = tmp_path / "aibos_api"
+    shutil.copytree(PACKAGE, package, ignore=shutil.ignore_patterns("__pycache__"))
+    texts = {"overview": OVERVIEW.read_text(), "pyproject": PYPROJECT.read_text()}
+    target, anchor, replacement, expected = DRIFT[case]
+    if target == "file":
+        (package / anchor).parent.mkdir(parents=True, exist_ok=True)
+        (package / anchor).write_text("")
     else:
-        (modules_dir / "billing").mkdir()
-        (modules_dir / "billing" / "__init__.py").write_text("")
-    problems = parity_problems(overview, pyproject, modules_dir)
+        assert texts[target].count(anchor) == 1, f"anchor {anchor!r} is not unique"
+        texts[target] = texts[target].replace(anchor, replacement)
+    problems = parity_problems(texts["overview"], texts["pyproject"], package)
     assert expected in problems, problems
-    if case == "13th package":
-        assert "package modules/billing has no 'module-billing' contract" in problems
 
 
-def test_parity_check_reports_a_reformatted_table() -> None:
-    overview = OVERVIEW.read_text().replace("| May import |", "| Imports |")
+def test_parser_rejects_a_reformatted_table_and_a_duplicate_row() -> None:
+    overview = OVERVIEW.read_text()
     with pytest.raises(AssertionError, match="update the parser or the table"):
-        parse_may_import_table(overview)
+        parse_may_import_table(overview.replace("| May import |", "| Imports |"))
+    brain_row = next(
+        line for line in overview.splitlines() if line.startswith("| brain |")
+    )
+    with pytest.raises(AssertionError, match="module 'brain' has two rows"):
+        parse_may_import_table(overview.replace(brain_row, f"{brain_row}\n{brain_row}"))
+
+
+def test_gate_runs_imports_between_typecheck_and_test() -> None:
+    """AC 3: a violation must read `RESULT: fail at imports`, with this config."""
+    stages = re.findall(
+        r"^run_stage (\S+)$",
+        (REPO_ROOT / "scripts" / "verify.sh").read_text(),
+        re.MULTILINE,
+    )
+    assert stages.index("typecheck") < stages.index("imports") < stages.index("test")
+    recipe = re.search(
+        r"^imports:.*\n\t(.+)$", (REPO_ROOT / "Makefile").read_text(), re.MULTILINE
+    )
+    assert recipe is not None
+    assert "lint-imports pyproject.toml --no-cache" in recipe.group(1)
 
 
 # --------------------------------------------------------------------------------------
@@ -359,9 +392,16 @@ def run_lint_imports(cwd: Path, config: Path, pythonpath: Path | None) -> LintRe
 
 @dataclass(frozen=True)
 class Tree:
-    """A copy of aibos_api and of the root pyproject.toml under tmp_path."""
+    """A copy of aibos_api and of the root pyproject.toml."""
 
     root: Path
+
+    @classmethod
+    def copy_to(cls, root: Path) -> Tree:
+        ignore = shutil.ignore_patterns("__pycache__")
+        shutil.copytree(PACKAGE, root / "src" / "aibos_api", ignore=ignore)
+        shutil.copy(PYPROJECT, root / "pyproject.toml")
+        return cls(root)
 
     @property
     def package(self) -> Path:
@@ -373,6 +413,10 @@ class Tree:
         assert not path.exists(), f"{relative} exists in the real tree; rename the case"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
+
+    def append(self, relative: str, text: str) -> None:
+        path = self.package / relative
+        path.write_text(path.read_text() + text)
 
     def ensure(self, relative: str) -> None:
         """Make an import target exist: keep the real file, or add an empty one."""
@@ -392,33 +436,19 @@ class Tree:
 
 @pytest.fixture
 def tree(tmp_path: Path) -> Tree:
-    shutil.copytree(
-        PACKAGE,
-        tmp_path / "src" / "aibos_api",
-        ignore=shutil.ignore_patterns("__pycache__"),
-    )
-    shutil.copy(PYPROJECT, tmp_path / "pyproject.toml")
-    return Tree(tmp_path)
+    return Tree.copy_to(tmp_path)
 
 
 @pytest.fixture(scope="module")
 def baseline(tmp_path_factory: pytest.TempPathFactory) -> LintResult:
     """lint-imports on an unmodified copy: the counts the legal cases compare with."""
-    root = tmp_path_factory.mktemp("baseline")
-    shutil.copytree(
-        PACKAGE,
-        root / "src" / "aibos_api",
-        ignore=shutil.ignore_patterns("__pycache__"),
-    )
-    shutil.copy(PYPROJECT, root / "pyproject.toml")
-    result = Tree(root).run()
+    result = Tree.copy_to(tmp_path_factory.mktemp("baseline")).run()
     assert result.returncode == 0, result.output
     return result
 
 
-ALL_IDS = [
-    contract["id"] for contract in load_importlinter(PYPROJECT.read_text())["contracts"]
-]
+TABLE = parse_may_import_table(OVERVIEW.read_text())
+ALL_IDS = [c["id"] for c in load_importlinter(PYPROJECT.read_text())["contracts"]]
 
 
 def assert_only_broken(result: LintResult, broken: str) -> None:
@@ -433,7 +463,7 @@ def test_real_tree_keeps_every_contract() -> None:
     """AC 2: the repo itself, as `make imports` sees it."""
     result = run_lint_imports(REPO_ROOT, PYPROJECT, None)
     assert result.returncode == 0, result.output
-    assert (result.kept, result.broken) == (15, 0), result.output
+    assert (result.kept, result.broken) == (16, 0), result.output
     assert result.status == dict.fromkeys(ALL_IDS, "KEPT"), result.output
 
 
@@ -462,6 +492,18 @@ def test_identity_importing_brain_breaks_only_its_contract(
     )
 
 
+def _first_forbidden(module: str) -> str:
+    return next(o for o in TABLE if o != module and o not in TABLE[module])
+
+
+@pytest.mark.parametrize("module", list(TABLE))
+def test_each_module_contract_is_checked(tree: Tree, module: str) -> None:
+    """Every module-* contract breaks on an import its row does not allow."""
+    target = _first_forbidden(module)
+    tree.write(f"modules/{module}/probe.py", f"import aibos_api.modules.{target}\n")
+    assert_only_broken(tree.run(), f"module-{module}")
+
+
 def test_core_importing_a_module_breaks_only_core(tree: Tree) -> None:
     """AC 7."""
     tree.write("core/probe.py", "import aibos_api.modules.identity\n")
@@ -477,6 +519,28 @@ def test_module_importing_app_breaks_only_modules_not_app(tree: Tree) -> None:
     """AC 8."""
     tree.write("modules/identity/probe.py", "import aibos_api.app\n")
     assert_only_broken(tree.run(), "modules-not-app")
+
+
+@pytest.mark.parametrize(
+    ("init_file", "line", "probe"),
+    [
+        (
+            "modules/__init__.py",
+            "from . import brain\n",
+            "from aibos_api import modules\n",
+        ),
+        ("__init__.py", "from aibos_api.modules import brain\n", "import aibos_api\n"),
+        ("__init__.py", "import aibos_api.modules.brain.probe\n", "import aibos_api\n"),
+    ],
+)
+def test_init_files_cannot_relay_a_module(
+    tree: Tree, init_file: str, line: str, probe: str
+) -> None:
+    """Review #1: identity -> an __init__ file -> brain is an illegal path."""
+    tree.write("modules/brain/probe.py", "")
+    tree.append(init_file, line)
+    tree.write("modules/identity/probe.py", probe)
+    assert_only_broken(tree.run(), "init-files")
 
 
 def test_private_module_of_another_module_breaks_only_private_modules(
@@ -546,7 +610,7 @@ def test_legal_imports_keep_every_contract(
         tree.write(relative, text)
     result = tree.run()
     assert result.returncode == 0, result.output
-    assert (result.kept, result.broken) == (15, 0), result.output
+    assert (result.kept, result.broken) == (16, 0), result.output
     assert result.status == dict.fromkeys(ALL_IDS, "KEPT"), result.output
     assert result.files == tree.python_files(), result.output
     assert baseline.dependencies is not None
