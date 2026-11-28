@@ -500,9 +500,165 @@ planner starts from them:
 ## Build log — written by `builder`
 
 ### What was built
+
+Four commits on `task/T007-identity` (after the brief and approval commits):
+
+1. `c83c456` settings and dependency. `apps/api/pyproject.toml` and `uv.lock`: `pyjwt[crypto]>=2.15,<2.16`
+   (resolved: pyjwt 2.15.1, cryptography 50.0.2). `core/settings.py`: required `SUPABASE_URL`
+   (bare http(s) origin; message names the variable, never the value; "make up" when missing),
+   `supabase_issuer` and `supabase_jwks_url` properties (no doubled slash). `tests/conftest.py`
+   scrubs `SUPABASE_URL` and gives `make_settings` a default; `tests/test_settings.py` has the
+   criterion 1 tests and the existing tests were given a `SUPABASE_URL`.
+2. `0bf39e4` the token check and the route.
+   - `modules/identity/_jwt.py` (new): `TokenVerifier` (ES256 only, header checks, PyJWT decode with
+     `require`, `strict_aud`, `iss`, leeway, then `role`, `is_anonymous`, `sub` as a 36-character
+     UUID; claims allowlist), `JwksKeySource` (PyJWT `PyJWKClient`, 3 s timeout, 30 s refetch
+     cooldown, plus a 5 s back-off after a failed fetch), `KeySource` protocol (the swap point),
+     `TokenInvalid` (carries a loggable reason) and `KeysUnavailable`.
+   - `modules/identity/service.py`: `get_current_user` (the one `UserContext` construction site),
+     `get_user_session`, `UserSessionDep`, `create_token_verifier`. The check runs in a thread under a
+     4 s deadline.
+   - `modules/identity/router.py`, `schemas.py` (new): `GET /v1/me` (`get_me`) reads
+     `auth.uid()` and `auth.jwt() ->> 'email'` inside the user scope.
+   - `core/errors.py`: `unauthenticated` and `auth_unavailable`; `AppError` takes optional headers.
+     `core/openapi.py`: `AUTH_RESPONSES`. `app.py`: the verifier on `app.state`, the identity router.
+   - Tests: `test_identity_tokens.py` (criteria 3 to 11), `test_user_routes.py` (2, 15, 16).
+3. `12554ec` the role guard (T006 S2). `core/db.py`: `RoleFacts`, `bypass_refusal` (the decision),
+   `refuse_bypass_role` (the `connect` event, one query per new physical connection),
+   `guard_against_bypass_role(engine)` (called by `create_engine`), `check_role_at_startup`,
+   `UnsafeDatabaseRole`. `app.py` lifespan calls the startup check; `core/health.py` maps
+   `UnsafeDatabaseRole` to 503 `database_unavailable`. Tests: `apps/api/tests/test_db.py` (decision
+   on fixed rows, wiring) and `tests/integration/test_identity.py` (criteria 12 to 14, 18 to 21) with
+   fixtures in `tests/integration/conftest.py` (`auth_users`, `publishable_key`).
+4. `5139f8a` `make contracts` output (`/v1/me`, explicit 401 and 503, `HTTPBearer` scheme, the two
+   new error codes), `test_openapi.py` addition, `apps/api/README.md`, `.env.example` (comment),
+   `docs/references/supabase-local.md` (real token facts; the "Not verified" item narrowed).
+
+Evidence that the guards are tested (criteria 9, 15, 20; each check was put back afterwards):
+
+- Criterion 9, cooldown off (`cooldown_duration=0` in `JwksKeySource`):
+  `test_token_unknown_kids_trigger_at_most_one_refetch_per_cooldown` fails with
+  `assert 51 <= 2 ... _CountingFetch ... .calls` (one fetch for the real key plus 50 for 50 random
+  `kid`s). With the cooldown on it passes (1 fetch, then none).
+- Criterion 15, `get_me` changed to take `SessionDep` instead of `UserSessionDep`:
+  `test_user_routes_every_route_but_health_is_served_through_the_user_scope` fails with
+  `Left contains 2 more items, first extra item: 'GET /v1/me: no get_user_session'` (the other item
+  is the `SessionDep` one). The two probe-route tests show the walk fails on a route with no user
+  dependency and on one using `SessionDep`, and on one that takes it two levels down.
+- Criterion 20, `guard_against_bypass_role(engine)` commented out in `create_engine`: 4 tests fail,
+  among them `test_identity_database_down_at_startup_the_app_starts_then_refuses` with
+  `assert 200 == 503` (`/health` answers 200 on a BYPASSRLS login), the two start-refusal tests
+  (the app starts), and `test_role_guard_every_engine_the_app_creates_has_the_connect_check`.
+  `test_identity_the_role_check_runs_once_per_connection_not_per_transaction` shows 20 transactions
+  on a pool of one run the check once (a counter wrapped around `refuse_bypass_role`).
+
+Criterion 21: as `aibos_api` on Postgres 17.12 the decision query returns
+`('aibos_api', False, False, False)` (printed by
+`test_identity_the_role_query_runs_as_aibos_api_and_says_no_bypass`), so `pg_has_role(..., 'SET')` is
+accepted. Criterion 2: `grep -rnE "SUPABASE_SECRET_KEY|secret_key|SERVICE_ROLE" apps/api/src`
+prints nothing (exit 1), and a unit test does the same check.
+
 ### Decisions and deviations from the brief
+
+- **Leeway is 10 s** (brief: at most 30 s, give the reason). The Docker Desktop VM and the host clock
+  can differ by a few seconds and PyJWT checks `iat`; a real token seen on this machine was 0.25 s
+  old when read. 10 s keeps an expired token from being usable for long. Tests cover both sides
+  (9 s inside accepted, 12 s past refused; `iat` 9 s ahead accepted, 15 s ahead refused).
+- **The whole check runs in a thread** (`asyncio.to_thread`), not only the key fetch, under a 4 s
+  `asyncio.wait_for` deadline, so 503 comes within 5 s even if the fetch stalls (the thread itself
+  may linger until its own 3 s timeout).
+- **An extra, small guard not in the brief:** after a failed JWKS fetch nothing is fetched for 5 s
+  (`_Client.fetch_data`). Without it, forged `kid`s while Auth is down would each wait for a timeout
+  in a thread. Tested by `test_token_a_failed_fetch_is_not_repeated_on_every_request`.
+- **Mapping of PyJWT's key errors:** a connection error or an unusable key set gives
+  `KeysUnavailable` (503); any other `PyJWKClientError` (unknown `kid` after the allowed refetch) is a
+  401. A JWKS document with no signing keys therefore gives 401, not 503. PyJWT gives no typed
+  exception to tell these apart, and string matching on its messages was worse.
+- **The key set is cached for PyJWT's default 300 s.** After that, with Auth down, even a known
+  `kid` gives 503 until Auth is back (PyJWT does not serve an expired set). Longer lifetimes would
+  keep a rotated-out key trusted longer. Left at the default; the owner may want it revisited at M4.
+- **`UserContext` validation failure gives 401** (`BadClaims` in the log): a verified token whose
+  allowlisted claims are larger than 8 KB or not JSON (for example a huge `app_metadata`) is not served.
+- **Criterion 16 wording:** `grep -rn "UserContext(" apps/api/src` shows two lines, the class
+  definition `class UserContext(BaseModel)` and the one construction in `get_current_user`. The unit
+  test excludes the class line and asserts exactly one site, in `identity/service.py`.
+- **Files outside the brief's list, each needed:** `core/health.py` (a refused connection must be a
+  503 there, criterion 20); `core/openapi.py` (`AUTH_RESPONSES`, so later user routes declare 401 and
+  503 the same way); `packages/api-contracts/scripts/contracts.py` (the placeholder environment for the
+  offline export gained `SUPABASE_URL=http://127.0.0.1:1`, otherwise `make contracts` fails without a
+  `.env`; the app it builds is never started); `apps/api/tests/test_openapi.py` (a test for the new
+  route's declarations, criterion 22). `AppError` also gained an optional `headers` argument, for
+  `WWW-Authenticate`.
+- **Wording kept out of `core/db.py` on purpose:** the existing source scan
+  (`test_source_sets_no_session_level_auth_state`) flags the words "SET ROLE" anywhere in
+  `apps/*/src`, comments included, so the guard's comments and message say "switch role".
+- **Route walk uses `fastapi.routing.iter_route_contexts`:** in FastAPI 0.165 `app.routes` holds lazy
+  `_IncludedRouter` objects, so the walk resolves each route with the dependencies it gets from the
+  routers it was included through.
+- **Criterion 19, role used:** `postgres` here is not a superuser but does have BYPASSRLS and can
+  create roles with it, so the integration tests create throwaway login roles through `admin_sql`
+  (one with `BYPASSRLS`, one that is a member of a `BYPASSRLS` role with `SET` allowed) and drop them
+  afterwards. The superuser branch has no integration test (`postgres` cannot create a superuser); the
+  decision on fixed rows covers it. The integration tests check roles and users are gone after a run
+  (0 `t007-` users, 0 `t007_` roles, checked by hand after `make verify`).
+- **Criterion 17, sign-ups:** a run makes exactly two (the session fixture `auth_users`, made on first
+  use). Separately, one extra sign-up was made by hand while building to read a real token for
+  `supabase-local.md`; that user was deleted.
+- **`python-dotenv`** is imported by `tests/integration/conftest.py` to read `.env`. It is already
+  installed as a dependency of pydantic-settings; nothing new was declared.
+- **Real token facts** (criterion 24) are in `docs/references/supabase-local.md`: `iss`
+  `http://127.0.0.1:54321/auth/v1`, `alg` ES256, `kid` present, `aud` a string, no `nbf`, and the claim
+  names.
+- CI: not run. The branch was not pushed, as instructed, so `gh pr checks` is for the orchestrator.
+
 ### `make verify` output
+
+Trimmed to the stage lines (full run is green; two consecutive runs passed):
+
+```
+$ make verify
+== doctor ==
+== lint ==
+All checks passed!
+== typecheck ==
+Success: no issues found in 52 source files
+== imports ==
+Contracts: 16 kept, 0 broken.
+== test ==
+======================= 349 passed, 1 warning in 34.12s ========================
+packages/api-contracts test:       Tests  5 passed (5)
+packages/ui test:       Tests  7 passed (7)
+apps/web test:       Tests  125 passed (125)
+== secrets ==
+== integration ==
+Success: no issues found in 5 source files
+======================= 127 passed, 1 warning in 39.54s ========================
+   (tests/integration/test_identity.py: 13 tests)
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==
+contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+== build ==
+RESULT: pass
+```
+
 ### Not done / open questions
+
+- CI on the pull request (criterion 23, `gh pr checks`): not done, no push. Local `make verify` passes.
+- Two stages still print `SKIP` (tenant isolation T009, LLM replay T104); they are not passes.
+- "Wrong business" has no table until T008, as the brief says.
+- Not covered by a test: a JWKS document that is reachable but holds no signing keys (gives 401, see
+  Decisions). The key rotation path (a new `kid` appearing after the cooldown) is covered through the
+  counted fetch (one refetch allowed) but not against a real rotated key.
+- Proposed line for `.claude/rules/api.md` (not edited; for the orchestrator): "A route that serves a
+  signed-in user takes `UserSessionDep` (identity) and declares `responses=AUTH_RESPONSES`; it never
+  takes `SessionDep`, and `UserContext` is built only from a verified token. `tests/test_user_routes.py`
+  fails a route that breaks this."
+- Follow-up worth a row: mapping a database outage on a user route to 503 (today `internal_error`,
+  as the brief says is acceptable); a stale-key fallback in the key source if Auth outages longer
+  than 5 minutes matter.
 
 ---
 
