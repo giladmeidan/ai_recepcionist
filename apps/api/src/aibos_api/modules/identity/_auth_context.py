@@ -28,7 +28,7 @@ if TYPE_CHECKING:
     from aibos_api.modules.identity.service import UserContext
 
 # The statement timeout of a user transaction: the value Supabase gives `authenticated`
-# as a role setting, which does not apply after `set_config('role', ...)` (T006). A
+# as a role setting, which does not apply after the switch to that role (T006). A
 # statement that hits it is a 57014 `QueryCanceled`, which `is_database_unavailable`
 # answers with a 503.
 USER_STATEMENT_TIMEOUT = "8s"
