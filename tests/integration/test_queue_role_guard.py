@@ -18,7 +18,7 @@ import contextlib
 import logging
 import secrets
 import time
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
 
 import psycopg
@@ -43,9 +43,10 @@ from tests.integration.test_job_queue import (
     QueueSchema,
     create_queue_roles,
     drop_queue_roles,
+    drop_queue_schema,
     enqueue,
+    install_queue_schema,
     login_settings,
-    maintenance_queue_schema,
 )
 
 pytestmark = pytest.mark.anyio
@@ -104,12 +105,15 @@ def settings(queue_roles: QueueRoles) -> Settings:
     return login_settings(load_settings(), queue_roles)
 
 
-@pytest.fixture
-async def queue_schema(
-    queue_roles: QueueRoles, admin_sql: AdminSql
-) -> AsyncIterator[QueueSchema]:
-    async with maintenance_queue_schema(admin_sql, queue_roles) as name:
+@pytest.fixture(scope="module")
+def queue_schema(admin_sql: AdminSql, queue_roles: QueueRoles) -> Iterator[QueueSchema]:
+    """One throwaway queue schema for the module. Each case enqueues its own job and
+    reads it by id, so they can share it."""
+    name = install_queue_schema(admin_sql, queue_roles)
+    try:
         yield name
+    finally:
+        drop_queue_schema(admin_sql, name)
 
 
 def make_queue(settings: Settings, schema: QueueSchema) -> ProcrastinateJobQueue:
