@@ -1191,10 +1191,25 @@ met yet: the pull request merged with green CI, and the Outcome section.
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Restart done on / by / result:
+- Merged as: pull request #29, squash-merged by the orchestrator. Before the merge it brought in `origin/main` (T028 #28, T030 #27 and the rest), ran `make verify` itself on the merged head on the restarted shared stack, and checked a green `verify` run on the final head.
+- Restart: on 2026-11-28, in the orchestrator's window, with T019 paused and nothing else on the stack. T020's session ran `make down`, then `make up` from the T020 worktree. Result: `STACK: up`, every line ok, no wipe (the data survived).
+  - Containers: 8 before, 5 after (no PostgREST, Studio or pg_meta).
+  - Signing key: the demo kid before, one per-machine ES256 key after.
+  - A demo-key token: Auth 200 before, 403 after.
+  - Storage's S3 protocol: 200 before, 404 after.
+  - The [post] criteria all pass (Verification, 4cc7010).
+- Owner decisions:
+  - Q1: the per-machine `postgres` password is not possible with CLI 3.4.0, so `postgres` stays postgres/postgres on localhost-only ports, with a follow-up row. The owner was told that `supabase_admin` and the service roles also accept it.
+  - Q2: a wipe was allowed and not needed.
+  - The minimum password length is 8 (from T028).
+  - The S3 protocol off is an approved scope addition from the review (S1).
+- Split: S3, S10, the `db` health line and criteria 10 and 11 → T039 (size rule).
 - Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+  - T039: stack.sh hardening as `supabase_admin`. **High priority**: on a fresh volume, `app.settings.jwt_secret` holds the per-machine secret and every role can read it.
+  - T040: the per-machine `postgres` password.
+  - T041: `supabase_functions` writable by `authenticated`.
+  - T042: the HS256 test reads the per-machine secret.
+- Docs changed: `docs/references/supabase-local.md`, `docs/runbooks/local-stack.md` (new), the README rows, `.env.example` (comment only).
 
 ### Outcome draft (task session; the orchestrator moves these onto the board and into the handoff)
 
