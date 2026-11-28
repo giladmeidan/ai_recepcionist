@@ -561,7 +561,7 @@ next-intl; nothing in this app needs it to build or run with its install script 
 directory cannot be found" warning. `eslint-plugin-react-hooks` 7.1.1 supports ESLint 10 and
 exposes `configs.flat.recommended`.
 
-**Draft strings (AC 20) — draft, owner to approve.** Hebrew drafted for the owner, kept short and
+**Draft strings (AC 20), first draft. Superseded by the approved table in "Fix pass" below (owner approved 2026-11-28, three rows changed).** Hebrew drafted for the owner, kept short and
 neutral (plural "you", no gendered forms). Product name left in Latin ("AI Business OS"); the
 owner decides whether it gets a Hebrew name. Language names are shown in their own language, so
 those two values are the same in both files.
@@ -813,24 +813,24 @@ page; centred column) plus the refreshed `he-desktop-1280.png` and `en-desktop-1
 - `global-not-found` needs `experimental.globalNotFound`, which Next marks experimental.
 - 390 px screenshots are still not saved as files (headless Chrome minimum width).
 
-**Draft strings, updated (draft, owner to approve).** Two new keys, marked **new**; everything else
-is unchanged from the table above.
+**String table: approved by the owner 2026-11-28**, with three changes marked **changed** (applied in the
+commit after `d3d9ce9`). Two keys marked **new** came with the fix pass; the rest is as drafted.
 
 | Key | he | en |
 |---|---|---|
-| `Metadata.title` | AI Business OS – קבלה דיגיטלית לעסק | AI Business OS – digital receptionist |
+| `Metadata.title` **changed** | AI Business OS – פקידת קבלה דיגיטלית | AI Business OS – digital receptionist |
 | `Header.productName` | AI Business OS | AI Business OS |
 | `LocaleSwitch.names.he` | עברית | עברית |
 | `LocaleSwitch.names.en` | English | English |
 | `Home.title` | ברוכים הבאים | Welcome |
-| `Home.description` | המערכת בבנייה. בקרוב תוכלו להגדיר כאן את הקבלה הדיגיטלית של העסק. | The system is under construction. Soon you will set up your business's digital receptionist here. |
+| `Home.description` **changed** | המערכת בבנייה. בקרוב תוכלו להגדיר כאן את פקידת הקבלה הדיגיטלית של העסק. | The system is under construction. Soon you will set up your business's digital receptionist here. |
 | `NotFound.pageTitle` **new** | הדף לא נמצא – AI Business OS | Page not found – AI Business OS |
 | `NotFound.title` | הדף לא נמצא | Page not found |
 | `NotFound.description` | הכתובת שביקשתם לא קיימת או שהועברה. | The address you asked for does not exist or has moved. |
 | `NotFound.home` | חזרה לדף הבית | Back to home |
 | `Error.title` | משהו השתבש | Something went wrong |
 | `Error.description` | אירעה שגיאה. אפשר לנסות שוב. | An error occurred. You can try again. |
-| `Error.retry` | ניסיון חוזר | Try again |
+| `Error.retry` **changed** | נסו שוב | Try again |
 | `Error.home` **new** | חזרה לדף הבית | Back to home |
 | `Loading.label` | טוען… | Loading… |
 
@@ -918,6 +918,148 @@ SKIP LLM replay - not implemented yet, delivered by T104
 
 RESULT: pass
 ```
+
+### Owner change: telemetry
+
+Owner decision 2026-11-28 (AC 21): Next.js telemetry is off. Commit `d3d9ce9`. The approved Hebrew
+wording is the commit after it.
+
+**What changed.** `dev`, `build`, `start` and `typecheck` (the `next typegen` step) in
+`apps/web/package.json` start with `NEXT_TELEMETRY_DISABLED=1`. `next.config.ts` runs
+`process.env.NEXT_TELEMETRY_DISABLED ??= "1"` before anything else. `src/telemetry.test.ts` fails if
+any script that calls `next` lacks the prefix (it splits on `&&`, `;` and `|`, and has its own cases for
+a script that lost it, a `=0` value and a second `next` after `&&`). One line in each README.
+`.env.example` and `next telemetry disable` were not touched.
+
+**The brief's evidence method does not work, and what I did instead.** AC 21 asks for
+`NEXT_TELEMETRY_DEBUG=1` runs that print no `[telemetry]` lines. I ran that first: with the script
+(`NEXT_TELEMETRY_DISABLED=1` set), `NEXT_TELEMETRY_DEBUG=1 pnpm --filter @aibos/web build` printed **28**
+`[telemetry]` events, the same count as the enabled control. Next's source explains it
+(`next/dist/telemetry/storage.js`, `submitRecord`): the `NEXT_TELEMETRY_DEBUG` branch prints to stderr and
+returns **before** the `isDisabled` check, so debug mode prints whether or not telemetry is on. Debug mode
+does not send anything (that branch returns before the network post), so it is a valid control for
+"events are produced", but it cannot show "disabled". The evidence below is the thing that matters:
+whether the process tries to reach `telemetry.nextjs.org`.
+
+**Method.** A scratch script (`--require`, kept outside the repo) wraps `globalThis.fetch`, appends a line
+to a log for any request to `telemetry.nextjs.org`, and rejects it, so nothing is sent. It is passed via
+`NODE_OPTIONS`, which the detached flush child inherits. Each run waited 6 to 8 seconds after exit for the
+detached flush. Control means `NEXT_TELEMETRY_DISABLED=` (set but empty: falsy for Next, and not nullish,
+so the config fallback does not apply).
+
+| Run | Fetch attempts to `telemetry.nextjs.org` |
+|---|---|
+| `next build`, control (enabled) | **16** |
+| `pnpm --filter @aibos/web build` (the script) | 0 |
+| `pnpm exec next build` direct, variable unset (config fallback only) | 0 |
+| `next dev`, 6 s, one request, stopped with SIGINT, control (enabled) | **8** |
+| `pnpm --filter @aibos/web dev` (the script) | 0 |
+| `pnpm exec next dev` direct, variable unset (config fallback only) | 0 |
+| `pnpm typecheck` (the script, `next typegen`) | 0 |
+| `pnpm exec next typegen`, control (enabled) | 0 (no evidence: `typegen` sent nothing even when enabled) |
+
+All builds and dev runs exited normally and `/` returned 200 in dev. The enabled controls show the spy
+sees real telemetry traffic.
+
+**`next telemetry status`:**
+- As the scripts run it (`NEXT_TELEMETRY_DISABLED=1 pnpm exec next telemetry status`): `Status: Disabled`.
+- Run directly with the variable unset: `Status: Enabled`.
+
+**What the config-level line covers, as seen above.**
+- Covers: a direct `pnpm exec next build` and `pnpm exec next dev` from `apps/web` (0 attempts each).
+  Next creates its telemetry object after it loads `next.config.ts`, so the variable set there is read.
+- Does not cover: `next telemetry status` (and `enable`/`disable`), which does not load the config and
+  reports Enabled. I did not test a `next` run from another folder. `next typegen` sends nothing in either
+  state, so I could show nothing about it either way. This is only the process environment: the
+  machine-wide Next setting (`next telemetry disable`) was not changed.
+- macOS and Linux only: the inline `VAR=1 cmd` prefix does not work in Windows `cmd`.
+
+**`make verify` after both changes** (telemetry and the Hebrew wording; unedited, doctor block left out):
+
+```
+== lint ==
+uv run --locked --all-packages ruff check .
+All checks passed!
+uv run --locked --all-packages ruff format --check .
+4 files already formatted
+pnpm --config.verify-deps-before-run=error exec eslint --max-warnings 0 .
+pnpm --config.verify-deps-before-run=error exec prettier --check .
+Checking formatting...
+All matched files use Prettier code style!
+
+== typecheck ==
+uv run --locked --all-packages mypy apps/api/src apps/workers/src apps/api/tests apps/workers/tests
+Success: no issues found in 4 source files
+pnpm --config.verify-deps-before-run=error -r run typecheck
+Scope: 2 of 3 workspace projects
+$ tsc --noEmit
+$ NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit
+Generating route types...
+✓ Types generated successfully
+
+== test ==
+uv run --locked --all-packages pytest
+============================= test session starts ==============================
+platform darwin -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t004-web-skeleton-0a5cf2
+configfile: pyproject.toml
+testpaths: apps/api/tests, apps/workers/tests
+plugins: platformdirs-4.14.9
+collected 3 items
+
+apps/api/tests/test_package.py .                                         [ 33%]
+apps/workers/tests/test_package.py ..                                    [100%]
+
+============================== 3 passed in 0.01s ===============================
+pnpm --config.verify-deps-before-run=error -r run test
+Scope: 2 of 3 workspace projects
+$ vitest run
+
+ RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t004-web-skeleton-0a5cf2/packages/ui
+
+
+ Test Files  2 passed (2)
+      Tests  7 passed (7)
+   Start at  11:20:40
+   Duration  127ms (import 52%, tests 22%, transform 18%, worker 8%)
+
+$ vitest run
+
+ RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t004-web-skeleton-0a5cf2/apps/web
+
+
+ Test Files  8 passed (8)
+      Tests  46 passed (46)
+   Start at  11:20:40
+   Duration  296ms (import 44%, transform 32%, tests 16%, worker 8%)
+
+
+== secrets ==
+gitleaks git --redact --no-banner .
+11:20AM INF 66 commits scanned.
+11:20AM INF scanned ~1555344 bytes (1.56 MB) in 231ms
+11:20AM INF no leaks found
+
+== integration ==
+SKIP integration - not implemented yet, delivered by T003
+
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+
+== contract check ==
+SKIP contract check - not implemented yet, delivered by T012
+
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+
+RESULT: pass
+```
+
+**Screenshots retaken** with the approved Hebrew (same file names, each looked at before saving):
+`he-desktop-1280.png`, `he-phone-390.png` (welcome line with "פקידת הקבלה הדיגיטלית") and
+`he-error-390-dev.png` (a temporary throwing page, reverted; the button reads "נסו שוב"; dev server, so it
+carries Next's red "1 Issue" badge). They were taken with headless Chrome driven over the DevTools protocol
+at the exact viewport (390 x 844). The `<title>` in the HTML is now `AI Business OS – פקידת קבלה דיגיטלית`.
 
 ---
 
