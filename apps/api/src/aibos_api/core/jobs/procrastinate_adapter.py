@@ -16,7 +16,7 @@ Two sides, and an API process uses only the first:
 - Worker: `open`/`close` own a small psycopg pool whose connections have the queue
   schema on their `search_path`. Every new connection (the pool's and Procrastinate's
   LISTEN connection) is checked with the API's bypass-role decision, then narrowed with
-  `SET ROLE aibos_queue`, the one role with rights on the queue tables. `run_worker`
+  a switch to `aibos_queue`, the one role with rights on the queue tables. `run_worker`
   runs one Procrastinate task per handler.
 
 The queue connection is cross-tenant by nature (it fetches every business's jobs), so
@@ -449,7 +449,7 @@ class _QueueConnectionGuard:
             raise db.UnsafeDatabaseRole(reason)
         await connection.execute(f'set role "{self._queue_role}"')
         # The pool throws away a connection that `configure` leaves in a transaction,
-        # and a rolled-back SET ROLE would be undone. On a LISTEN connection
+        # and a rolled-back role switch would be undone. On a LISTEN connection
         # (autocommit) this is a no-op.
         await connection.commit()
 
@@ -458,9 +458,9 @@ class _QueueConnectionGuard:
         """Why this login must not be used, or None.
 
         The shared role query tests `current_user`, so a superuser login whose URL
-        carries `options=-c role=aibos_api` would pass it, and `SET ROLE NONE` would
-        hand the superuser back. A login that is already running as another role is
-        therefore refused first, here, before the shared decision.
+        carries `options=-c role=aibos_api` would pass it, and a switch back to the
+        session role would hand the superuser back. A login that is already running as
+        another role is therefore refused first, here, before the shared decision.
         """
         who = await (
             await connection.execute("select session_user::text, current_user::text")
