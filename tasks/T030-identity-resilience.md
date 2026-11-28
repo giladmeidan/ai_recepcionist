@@ -481,6 +481,43 @@ The two SKIP lines are not passes.
   stop the local Auth container.
 - For the orchestrator: open questions 2 to 5 of the brief are untouched.
 
+### Fix pass
+
+Commit 703e33f (code, tests, README). Tests were written first; the ones for new behaviour were
+red before the code (R1, S2, S1, S4 failed on the old code; Q1, Q2, R2, Q3 pin behaviour that was
+already right, so their evidence is the mutation).
+
+| Finding | What changed | Mutation, then reverted: the red test |
+|---|---|---|
+| R1 | `_parse_key_set` raises `_NoUsableKeys` for a well-formed set with no usable ES256 key (`{"keys": []}`, an RSA-only set). `_refresh` then drops a stale copy, so the known kid is refused as `KeysUnavailable` (503) with the back-off; a garbled body, `{}`, a non-list `keys`, transport failure and timeout still serve stale. A fresh copy (under 300 s) is kept, as before. Docstring and README reworded. | no drop: `test_keys_an_answer_with_no_usable_key_is_not_an_outage_so_the_copy_is_dropped[empty-keys]` and `[rsa-only]`. New control: `test_keys_a_garbled_answer_is_still_auth_down_and_the_stale_copy_serves` (5 bodies) |
+| R2 | The route test goes to exactly `a = M + 1` (`clock.now += KEY_MAX_STALE_SECONDS - KEY_LIFETIME_SECONDS`) | cap widened by L in both checks: `test_keys_at_the_route_a_stale_copy_serves_until_the_cap_then_503` (plus 4 unit tests). Widening only one check stays green: the other check still refuses, so the two are redundant at the cap |
+| S1 / R3 | After a refresh that raised `KeysUnavailable`, `_refresh_or_serve_stale` re-reads `self._keys`; a newer copy answers (missing kid is `TokenInvalid`); a dropped copy is a 503. A lookup that arrives while a fetch is still running can still get the old copy (docstring and README say so, so "stops working at once" became "on the next lookup"). | no re-read: `test_keys_a_lookup_that_lost_the_race_to_a_replacing_fetch_gets_the_new_copy`. The test overrides `_refresh` so the lock-busy refusal and the replacing fetch (a real call of the fake fetch) land in the order a thread race cannot be made to hit |
+| S2 | `JwksKeySource(wall_clock=time.time)`; `_KeySet.fetched_wall`; the cap uses `max(monotonic age, wall age)`. Lifetime, cooldown and back-off stay monotonic. | monotonic-only cap: `test_keys_the_cap_counts_wall_time_too_so_a_sleeping_host_cannot_stretch_it`. Also `test_keys_a_wall_clock_that_runs_backwards_does_not_shorten_the_cap` |
+| S3 | Docstring: the key holder has a reason to cause the outage; the cap must be re-checked and re-decided for the hosted JWKS. README says the same. No board edit. | doc only |
+| S4 | `UnsafeDatabaseRole` on a user route keeps the 503 and the fixed body, and logs `database login can bypass RLS; connection refused` at ERROR with `error` only (no role text, no `database unavailable` line). | `_log.error` to `_log.warning`: `test_outage_a_login_that_can_bypass_rls_is_503_but_logged_as_an_error` |
+| Q1 | `test_keys_a_fetch_that_runs_past_the_cap_does_not_serve_the_copy` (the fake fetch advances the clock past M before it fails). | drop the re-check after a failed fetch: that test |
+| Q2 | `test_keys_the_edges_of_the_stale_window_are_exactly_l_and_m`: below L no fetch; at L the stale path; below M served; at M refused. | `<=` at L: that test. `<=` at M in `signing_key` alone survives, because the re-check after the failed fetch also refuses at M (equivalent); `<=` at M together with `>` in the re-check: that test |
+| Q3 | `test_outage_the_503_carries_no_exception_chain` drives the `get_user_session` generator and asserts `__cause__ is None` and `__suppress_context__ is True`. | remove `from None`: that test |
+| Q4, Q5, Q6, Q7 | not changed, as instructed | |
+
+Disputes: none. One thing to know: the R2 and Q2 mutations of a single cap check do not turn
+anything red, because `signing_key` and the re-check in `_refresh_or_serve_stale` both enforce the
+cap. The tests go red when both move, which is the case that would let a copy past the cap out.
+
+`make verify` after the fix pass (the shared-DB `aibos_queue` failure did not occur):
+
+```
+== test ==  473 passed, 1 warning (pytest); api-contracts 5, ui 7, web 125 passed
+== secrets ==  no leaks found
+== integration ==  137 passed, 1 skipped, 1 warning in 16.88s
+== tenant isolation ==  SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==  contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==  SKIP LLM replay - not implemented yet, delivered by T104
+== build ==  next build ok
+RESULT: pass
+```
+(doctor, lint, typecheck and imports passed as before.)
+
 ---
 
 ## Review — written by the review panel (one round)
