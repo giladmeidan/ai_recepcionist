@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
-from aibos_api.core.db import SessionFactory, session_scope
+from aibos_api.core.db import SessionFactory, UnsafeDatabaseRole, session_scope
 from aibos_api.core.errors import AppError, ErrorCode, ErrorEnvelope
 
 router = APIRouter()
@@ -57,7 +57,7 @@ async def check_database(request: Request) -> None:
             raise TimeoutError
         probe.result()
     # TimeoutError is an OSError, so the timeout is mapped here too.
-    except (SQLAlchemyError, OSError) as exc:
+    except (SQLAlchemyError, OSError, UnsafeDatabaseRole) as exc:
         _log.warning(
             "database check failed", extra={"fields": {"error": type(exc).__name__}}
         )

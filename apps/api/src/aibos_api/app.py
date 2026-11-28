@@ -7,7 +7,11 @@ from fastapi import FastAPI
 
 from aibos_api.core import health
 from aibos_api.core.correlation import RequestContextMiddleware
-from aibos_api.core.db import create_engine, create_session_factory
+from aibos_api.core.db import (
+    check_role_at_startup,
+    create_engine,
+    create_session_factory,
+)
 from aibos_api.core.errors import install_error_handlers
 from aibos_api.core.logs import configure_logging
 from aibos_api.core.openapi import ERROR_RESPONSES, operation_id
@@ -24,6 +28,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.engine = engine
     app.state.session_factory = create_session_factory(engine)
     try:
+        # A reachable database whose login can bypass RLS stops the app here. An
+        # unreachable one does not: every later connection is checked as it is made.
+        await check_role_at_startup(engine)
         yield
     finally:
         await engine.dispose()

@@ -7,19 +7,24 @@ Only the host and port are ever printed, never the password or the full URL.
 """
 
 import contextlib
+import os
 import re
 import select
 import socket
 import subprocess
 import threading
 import time
+import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
 
+import httpx
 import psycopg
 import pytest
 from aibos_api.core.db import create_engine
 from aibos_api.core.settings import Settings, load_settings
+from dotenv import dotenv_values
 from pydantic import SecretStr, ValidationError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -220,3 +225,69 @@ def settings_via(settings: Settings) -> Callable[[int], Settings]:
         return settings.model_copy(update={"database_url": value})
 
     return build
+
+
+# --- T007: real users from local Auth ----------------------------------------------
+
+THROWAWAY_PREFIX = "t007-"
+
+
+@dataclass(frozen=True)
+class AuthUser:
+    """A throwaway user made through local Auth: their id, address and access token."""
+
+    id: uuid.UUID
+    email: str
+    token: str
+
+
+def stack_value(name: str) -> str:
+    """A value `make up` wrote to the root `.env` (the environment wins)."""
+    value = os.environ.get(name) or dotenv_values(REPO_ROOT / ".env").get(name)
+    assert value, f"{name} is not set. Run make up."
+    return value
+
+
+@pytest.fixture(scope="session")
+def publishable_key() -> str:
+    """The local stack's publishable key, as a browser would hold it."""
+    return stack_value("SUPABASE_PUBLISHABLE_KEY")
+
+
+def sign_up(settings: Settings, email: str) -> AuthUser:
+    """One sign-up through local Auth (confirmations are off locally). Local Auth allows
+    30 sign-ups and sign-ins per 5 minutes per IP, so callers make as few as they
+    can."""
+    response = httpx.post(
+        f"{settings.supabase_url}/auth/v1/signup",
+        headers={"apikey": stack_value("SUPABASE_PUBLISHABLE_KEY")},
+        json={"email": email, "password": f"Pw-{uuid.uuid4().hex}"},
+        timeout=10,
+    )
+    assert response.status_code == 200, f"sign-up gave HTTP {response.status_code}"
+    body = response.json()
+    return AuthUser(
+        id=uuid.UUID(body["user"]["id"]), email=email, token=body["access_token"]
+    )
+
+
+@pytest.fixture(scope="session")
+def auth_users(admin_sql: AdminSql) -> Iterator[tuple[AuthUser, AuthUser]]:
+    """Two real users, A and B: two sign-ups per run, made on first use and deleted when
+    the run ends (also any left behind by a run that was killed). After the run
+    `select count(*) from auth.users where email like 't007-%'` is 0."""
+    settings = load_settings()
+    delete = f"delete from auth.users where email like '{THROWAWAY_PREFIX}%'"
+    admin_sql(delete)
+    run = uuid.uuid4().hex[:10]
+    try:
+        yield (
+            sign_up(settings, f"{THROWAWAY_PREFIX}a-{run}@example.com"),
+            sign_up(settings, f"{THROWAWAY_PREFIX}b-{run}@example.com"),
+        )
+    finally:
+        admin_sql(delete)
+        left = admin_sql(
+            f"select count(*) from auth.users where email like '{THROWAWAY_PREFIX}%'"
+        )
+        assert left == ["0"]
