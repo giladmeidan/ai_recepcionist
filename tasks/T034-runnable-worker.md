@@ -1,0 +1,727 @@
+# T034 — Runnable worker: `python -m aibos_workers`, startup checks, signals, `make worker`
+
+| | |
+|---|---|
+| Phase | 0 — Foundation (M0) |
+| Tags | — (board row). The diff touches the bypass-role refusal and the worker's only database door, so the panel includes `security-reviewer` (workflow.md, "The review panel") |
+| Depends on | T019 (queue schema, `aibos_queue`, `aibos_enqueue_v1`, the pool's bypass check; #30), T033 (`business_scope`, `JobContext.session`, no default scope; #33) |
+| Branch | `task/T034-runnable-worker` |
+| Status | see `tasks/BOARD.md` |
+
+---
+
+## Brief — written by `planner`
+
+### This brief proposes a split (see O2)
+
+The board row, built in full, is about 850 changed lines: about 230 of source, 560 of tests and
+60 of docs. Most of the test lines are subprocess and signal tests on the real stack. This brief
+narrows T034 to **the process that starts, refuses to start when it should, runs `sample.ping`,
+and stops on a signal**. The shutdown and concurrency proofs move to a new row (draft criteria
+W4, W5, W6 and W9 under "Proposed split" at the end):
+- a running job finishing on SIGTERM;
+- a hung handler cancelled after the timeout;
+- two workers on one job;
+- a refused connection at runtime.
+
+T034 still passes the bounded timeout and installs the signal handlers. It proves the wiring and
+an idle stop. The new row proves the behaviour under load. If the orchestrator rejects the split,
+the draft criteria join this brief and the size note above applies.
+
+Narrowed estimate: about 230 source, 300 test and 50 doc lines (about 580). That is still over
+400, and the overrun is all tests, so I did not cut criteria. If the builder runs long, the
+next cut is the catalog half of the startup check (AC 11 and its query, about 70 lines). It
+would move to the new row, and `open()`'s refusal would still stop the process (AC 9 and 10
+do not depend on it).
+
+### Process rules for every agent on this task
+
+This task runs as a task session under an orchestrator (workflow.md "One orchestrator, several
+task sessions"). T009, T024, T044 and T050 run in parallel on the same shared local stack.
+
+- Never merge. Never bring `main` into this branch. Never edit `tasks/BOARD.md` or `HANDOFF.md`:
+  proposed rows and handoff lines go in this file's Outcome draft.
+- Edit only the paths in "Files likely touched". **Never edit**:
+  - `apps/api/src/aibos_api/core/db.py` and `apps/api/tests/test_db*.py` (T044 owns them; import
+    from `db.py`, do not change it);
+  - `apps/api/tests/test_user_routes.py`;
+  - `tests/integration/test_job_queue.py`, `tests/integration/test_queue_role_guard.py`;
+  - `supabase/migrations`, `scripts/`, `tests/tenant-isolation`, `apps/web`;
+  - any `pyproject.toml`, `uv.lock`.
+
+  If the design seems to need one, stop and raise it with the orchestrator.
+- **Guard tests are not weakened or exempted** (owner rule). Do not add to `EXEMPT` in
+  `apps/workers/tests/test_handler_imports.py`, to `SESSION_OWNERS` in `test_user_routes.py`, and
+  do not rename a call to dodge `_DIRECT_SESSION`. Adding a forbidden name, or adding a new guard,
+  is a tightening and is allowed.
+- Shared stack: never run `make down`, `supabase stop`, `db reset`, `migration repair` or a
+  restart. **Never grant anything to `aibos_api`** (or any real role). Automated tests use
+  throwaway logins, queue roles and schemas made by the seam in `tests/integration/test_job_queue.py`
+  (`t019l_<hex>`, `t019q_<hex>`, `aibos_jobs_test_<hex>`), imported, not copied. Further
+  throwaway logins (a BYPASSRLS one, one with no queue membership) get unique names and random
+  passwords, are never printed, and are dropped in a `finally`.
+- No automated test touches the real `procrastinate` schema, `aibos_queue` or `aibos_api`. Only
+  the manual `make worker` run (AC 17) does. It writes one real `sample.ping` row per run (O7).
+- No migration. No new dependency. No real model call. Nothing paid, no account, no secret.
+- A new worktree needs `make setup`, then `make up`, before `make verify`. Use Node 24 (`nvm use`).
+
+### Goal
+
+`python -m aibos_workers` is a real process. It does these things:
+1. It checks at startup that it can reach Postgres, that its login cannot bypass Row-Level
+   Security, and that the queue is installed. Each failure is one plain line and exit 1, with no
+   secret in it.
+2. It builds the business scope on its own engine and disposes the engine at the end. That scope
+   is the only way a handler reaches the database.
+3. It runs jobs until SIGINT or SIGTERM, then stops within a bounded time and exits 0.
+
+`make worker` enqueues one `sample.ping` for a fixed dev business and runs it, so the owner can
+watch a job run end to end. This closes the board row's process half and T033's O4. It is the
+runnable worker that every later job (crawl, extract, simulate) runs in, and the "worker runs a
+sample job" step of Phase 0.
+
+### How the code stands (checked against `main` at 229c976)
+
+- `apps/workers/src/aibos_workers/worker.py`: `HANDLERS`, `DEFINITIONS`, and
+  `run(queue, *, scope, wait=True)`, which calls `queue.run_worker(HANDLERS, scope, wait=wait)`.
+  It has no `main`, and there is no `__main__.py`. Its docstring, and `sample.py`'s, still say
+  "T019".
+- `core/jobs/business.py`: `business_scope(engine)`. It refuses an engine without
+  `db.refuse_bypass_role` on `connect` (an `execution_options` copy is refused too), and the caller
+  owns the engine and disposes it. `apply_job_business` is there too.
+- `core/jobs/procrastinate_adapter.py`:
+  - `open()` builds a pool whose `configure` guard runs `session_user = current_user`,
+    `db._ROLE_QUERY` and `db.bypass_refusal`, then `SET ROLE <queue role>`. A refusal raises
+    `db.UnsafeDatabaseRole` at once. Any other failure is `JobQueueUnavailable` after
+    `POOL_TIMEOUT_SECONDS`. This stays as it is.
+  - `run_worker(handlers, scope, *, wait)` calls Procrastinate's
+    `run_worker_async(wait=wait, listen_notify=wait, install_signal_handlers=False)`, with no
+    shutdown timeout.
+  - The constructor takes `schema=` and `queue_role=` (tests use throwaway ones).
+- `core/db.py`:
+  - `create_engine(settings)` registers the bypass guard.
+  - `check_role_at_startup` logs and swallows an unreachable database. W2 says the worker must
+    not do that.
+  - `CONNECT_TIMEOUT_SECONDS = 3`, `POOL_TIMEOUT_SECONDS = 3`.
+- `core/logs.py`: `configure_logging(level)` writes one JSON object per line to stdout.
+  `core/settings.py`: `load_settings()`, where real environment variables win over `.env`, and
+  `Settings.app_env` defaults to `"local"`.
+- Procrastinate 3.12.0, read from the installed source (`worker.py`, `app.py`, `signals.py`).
+  These were not run; the builder confirms them by running:
+  - `shutdown_graceful_timeout` defaults to `None`, which waits forever.
+  - `install_signal_handlers=True` installs SIGINT and SIGTERM handlers through
+    `loop.add_signal_handler`, on the main thread only. The first signal calls `worker.stop()` and
+    puts the previous handlers back.
+  - On stop, the worker stops fetching and waits for running jobs up to the timeout. It then
+    cancels them with reason `SHUTDOWN` and unregisters itself.
+  - A cancelled job is `aborted`, or goes back to `todo` when the retry strategy retries it. Our
+    `_RetryByDefinition` retries a `CancelledError` while attempts remain.
+  - `concurrency` defaults to 1.
+- The shared database already has the real `procrastinate` schema and `aibos_queue`, and
+  `aibos_api` may `SET ROLE` to it (T019 window). Checked read-only today: 0 jobs, 0 workers.
+- **The two guards, read today:**
+  - `apps/workers/tests/test_handler_imports.py` walks every module of `aibos_workers` except the
+    top-level `worker.py`. It forbids:
+    - the modules `aibos_api.core.db`, `aibos_api.core.jobs.business`, the adapter,
+      `aibos_api.modules.identity`, `procrastinate`, the drivers and `importlib`;
+    - the names `session_scope`, `create_engine`, `create_session_factory`, `get_session`,
+      `business_scope`, `apply_job_business`, `create_async_engine`, `async_sessionmaker`,
+      `sessionmaker`, `AsyncSession`, `Session`, `apply_user_context`, `user_session_scope`,
+      `UserContext` and `__import__`;
+    - every absolute `import *`.
+
+    I ran its `forbidden_imports` on a planted `__main__.py` that holds only `from
+    aibos_workers.worker import main` and `if __name__ == "__main__": raise SystemExit(main())`.
+    It returned `[]`, so **the walker passes that file with `EXEMPT` unchanged**. In the same run, a
+    planted `from aibos_workers.worker import open_business_scope` also returned `[]`. That gap is
+    closed in AC 3.
+  - `apps/api/tests/test_user_routes.py`: the `SESSION_OWNERS` / `_DIRECT_SESSION` scan
+    (`direct_session_users`) runs **only over `apps/api/src`** (`direct_session_users(SRC)`). The
+    `UserContext` scan covers `apps/workers/src`, but the session scan does not. So
+    `aibos_workers/worker.py` calling a scope builder trips nothing there today, and this task does
+    not need to edit that file (O3).
+
+### Design (and what was rejected)
+
+- **`__main__.py` is one call.** Its whole body is a docstring, `from aibos_workers.worker import
+  main` and `if __name__ == "__main__": raise SystemExit(main())`. The process wiring goes in the
+  already exempt top-level `worker.py`: arguments, settings, logging, the startup check, the
+  scope, the enqueue of the sample and the run. The walker passes `__main__.py` unchanged (checked
+  above).
+  - Rejected: exempting `__main__.py` in the walker. That is what the board row said, and the
+    owner rule forbids it.
+- **The scope builder: `open_business_scope(settings)`**, an async context manager in
+  `core/jobs/business.py`, which is already a `SESSION_OWNERS` file. It runs
+  `engine = db.create_engine(settings)` and yields `business_scope(engine)`. It awaits
+  `engine.dispose()` on the way out, normal or exception. Two properties follow by construction:
+  the engine passed is the base engine, never an `execution_options` copy (T033 O4 and security
+  note 3), and the engine is disposed.
+  - The name is chosen on purpose: a call `open_business_scope(` contains `business_scope(`, so
+    `test_user_routes.py`'s existing `_DIRECT_SESSION` already flags it in any non-owner file under
+    `apps/api/src`. This is not a rename to dodge the regex; it is the opposite.
+  - Rejected, as simpler by about 10 lines: `worker.py` calling
+    `business_scope(db.create_engine(settings))` and `engine.dispose()` itself. Both guards allow
+    it (the walker exempts `worker.py`, and the session scan does not read `apps/workers/src`). But
+    "pass the base engine and dispose it" would then be a convention in the worker instead of a
+    property of one function in `core`, and the orchestrator asked for the builder.
+  - Rejected (T033's reason still holds): a scope that owns its engine with no visible
+    lifecycle. The `async with` in the process is the lifecycle.
+- **Who may call the builder: a new guard, not an exemption.** A new static test
+  (`apps/workers/tests/test_entrypoint.py`) walks `apps/api/src` and `apps/workers/src` and lists
+  every import or call of `open_business_scope` and every call of `business_scope`. The only
+  allowed sites are `aibos_api/core/jobs/business.py` and `aibos_workers/worker.py`. The same
+  test checks that `__main__.py` stays one call. `open_business_scope` also joins the walker's
+  `FORBIDDEN_NAMES`. This adds two guards and weakens none.
+  - Rejected: extending `test_user_routes.py`'s session scan to `apps/workers/src`. That would
+    flag `worker.py`, which could only pass by joining `SESSION_OWNERS`, which is forbidden. The
+    file is also outside this task's area.
+- **Startup check: `ProcrastinateJobQueue.preflight()`**, a new adapter method (the adapter is the
+  only file that imports the driver and the library). It opens one short `psycopg` connection with
+  the adapter's own connect keywords (the same timeouts as the pool), then closes it. In order:
+  1. A failed connect raises `JobQueueUnavailable`, whose message names `host:port` only (never
+     the user, password or database) and says `make up`.
+  2. The pool guard's own refusal (`_QueueConnectionGuard._refusal`: the `session_user` check,
+     then `db.bypass_refusal`) raises `db.UnsafeDatabaseRole`.
+  3. A catalog read (`pg_roles` / `pg_has_role(..., 'SET')`, `pg_namespace`, `pg_class`) checks
+     that the queue role exists, that the login may switch to it, and that the schema holds
+     `procrastinate_jobs`. A failure raises a new `JobQueueNotInstalled(JobError)` that names the
+     schema or the role and points to `docs/runbooks/job-queue.md` §1.
+
+  After `preflight()`, `run_worker` opens the pool as before, and `open()`'s refusal is still the
+  second layer.
+  - Rejected: inferring these cases from `open()`. A missing membership looks like a 3 s timeout
+    there, a missing schema only fails at the first fetch, and changing `open()` reopens T019's
+    reviewed code.
+  - Rejected: `db.check_role_at_startup`, which swallows an unreachable database.
+- **Signals and the bound.**
+  - `run_worker` gains keyword arguments `install_signal_handlers: bool = False` (tests that run
+    workers in-process keep today's behaviour) and `shutdown_timeout: float =
+    SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS`. A `None` or non-positive value raises `ValueError` before
+    any connection. Both go to `run_worker_async`, with `concurrency=1` passed explicitly (W10).
+  - The process passes `install_signal_handlers=True`. Procrastinate's handlers own the first
+    SIGINT or SIGTERM, so a separate signal layer of ours is not needed.
+  - A signal before Procrastinate installs them, during the up-to-6 s startup, gets Python's
+    default: SIGINT ends with exit 130 and one line (`main` catches `KeyboardInterrupt`), and
+    SIGTERM terminates. At that point nothing is held and no job has been fetched. The runbook
+    says so.
+- **`worker.main(argv=None) -> int`** parses `--drain` (`wait=False`: exit once the queue is
+  empty) and `--enqueue-sample`. It calls one function below it, for example
+  `run_process(settings, options) -> int`, which owns:
+  - logging: `configure_logging("INFO")` before settings load, then again with
+    `settings.log_level`;
+  - the error mapping, which yields exit codes and one line each.
+
+  Test children call that function with overrides for the queue schema, queue role, handlers and
+  shutdown timeout, so they go through the same error mapping. **The command line exposes no
+  schema, role or handler flag**, so production gets no test seam. Exit codes:
+  - 0 after a stop or drain;
+  - 1 for any startup or run failure;
+  - 130 for an interrupt during startup;
+  - 2 for a bad flag (argparse).
+
+  Each failure is one JSON line at ERROR:
+  - `JobError` subclasses and `UnsafeDatabaseRole`: their own message, which was written to hold
+    no secret;
+  - a settings error: the validator's fixed message;
+  - anything else: its type name only, because its text can hold a URL.
+
+  No traceback goes to stderr.
+- **`--enqueue-sample`** opens one scope from `open_business_scope` for
+  `DEV_SAMPLE_BUSINESS_ID`, a fixed `UUID` constant in `worker.py` that is documented in the
+  runbook and the README. It calls `queue.enqueue(session, PING, business_id=...,
+  payload=PingPayload(note="make-worker"))` inside it. The scope already ran
+  `apply_job_business`, so the enqueue goes through `aibos_enqueue_v1` as `aibos_api`, the
+  app-role path. No second session-opening name appears in `worker.py`. The sample touches no
+  table, so the id need not be a `businesses` row. The flag is refused unless `APP_ENV=local`
+  (O4).
+- **`make worker`** runs `$(UV_RUN) python -m aibos_workers --enqueue-sample`, with a `##` help line
+  and `worker` added to the `.PHONY` line.
+
+### In scope
+
+- `aibos_workers/__main__.py` (one call). `worker.main`, the process function, constants
+  `SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS` and `DEV_SAMPLE_BUSINESS_ID`, `--drain`, `--enqueue-sample`.
+- `open_business_scope(settings)` in `core/jobs/business.py`.
+- `ProcrastinateJobQueue.preflight()`, `JobQueueNotInstalled`, and `run_worker`'s
+  `install_signal_handlers`, `shutdown_timeout` and explicit `concurrency=1`.
+- `make worker`.
+- Guards: `open_business_scope` in the walker's `FORBIDDEN_NAMES`, and the new call-site and
+  thin-entry test.
+- Tests: unit (no Docker, including subprocess runs that need no database) and integration (new
+  file, O1).
+- Runbook §4 "Running the worker". The README's "What exists" and "Not here yet". The stale
+  "T019" docstrings in `worker.py` and `sample.py`, and the adapter's `run_worker` docstring line
+  that says T034 owns the signals.
+
+### Out of scope
+
+- **Split to the proposed new row (O2):** a running job finishing on SIGTERM, with no new fetch
+  and the worker unregistered (W4 in full); the hung handler (W5); two workers on one job and N
+  jobs across two workers (W6); a refused pool connection at runtime (W9); what a second signal
+  does during the graceful wait; and the runbook line on a job left `doing` after SIGKILL, plus a
+  proposed stalled-job row (W8's crash half).
+- The worker's own login (T043). A tenant principal for jobs (T047). Handler session misuse
+  (T048). T025's renames (`_ROLE_QUERY`, `_KEEPALIVE_ARGS`, `SecretStr` kwargs).
+- Concurrency above 1. Periodic jobs, `queueing_lock`, priorities, job retention or deletion
+  (`delete_jobs` stays `never`), stalled-job recovery. A worker health or liveness endpoint.
+  Packaging (Docker, systemd), hosting, transaction-mode poolers.
+- Running the worker inside `make verify`, or any change to `scripts/verify.sh` or CI.
+- Any change to `ProcrastinateJobQueue.open()`, `_QueueConnectionGuard`, `enqueue`,
+  `business_scope` itself or `apply_job_business`.
+- The two doc lines outside the area (`apps/api/README.md:330`, `docs/references/job-queue.md`):
+  O6.
+
+### Acceptance criteria
+
+Commands, run from the worktree root with Node 24 and the stack up (`make status` ends
+`STACK: up`):
+- unit: `uv run pytest apps/api/tests/test_jobs.py apps/workers/tests`;
+- integration: `REQUIRE_QUEUE_SCHEMA=1 uv run pytest tests/integration/test_worker_process.py -rs`;
+- the gate: `make verify`.
+
+"Mutation" means: make the named change, run the named test, see it fail, revert. The build log
+records each mutation with its red line. "One line" means one JSON object on stdout at level
+`ERROR`, nothing on stderr, and no traceback anywhere. "No secret" means the run's password
+(a sentinel or the throwaway login's random one) and the string `postgresql://` appear nowhere
+in stdout or stderr.
+
+**A — The entry point and the guards (unit, no Docker).**
+1. `aibos_workers/__main__.py` holds only a docstring, `from aibos_workers.worker import main`
+   and `if __name__ == "__main__": raise SystemExit(main())`.
+   - The existing `test_no_handler_module_of_aibos_workers_reaches_the_database_itself` passes.
+   - `git diff origin/main -- apps/workers/tests/test_handler_imports.py` shows no change to
+     `EXEMPT`, and `test_user_routes.py` is not in the diff at all.
+   - A new test asserts that the file's only import is `main` from `aibos_workers.worker` and
+     that the module body has nothing but the docstring and that `if`.
+   - Mutation: add `from aibos_api.core.db import create_engine` to `__main__.py`. The walker
+     test goes red, and so does the thin-entry test.
+2. `open_business_scope(settings)` (unit, with `db.create_engine` monkeypatched to a wrapper
+   that records the engine and spies on `dispose`):
+   - the yielded scope is built on that very engine;
+   - `dispose` is awaited exactly once, both after a normal exit and after an exception raised
+     inside;
+   - with `create_engine` patched to return a raw `create_async_engine(...)` engine (no guard),
+     it raises `ValueError` before yielding, and the engine is still disposed.
+
+   Mutation: yield `business_scope(engine.execution_options(isolation_level="AUTOCOMMIT"))`.
+   The "builds the scope on the base engine" case goes red.
+3. The new call-site test (`apps/workers/tests/test_entrypoint.py`) checks two things:
+   - Over `apps/api/src` and `apps/workers/src`, the only modules that import or call
+     `open_business_scope`, or call `business_scope`, are `aibos_api/core/jobs/business.py` and
+     `aibos_workers/worker.py`. Planted cases in `tmp_path` are each reported:
+     - `aibos_api/modules/brain/router.py` calling `open_business_scope(settings)`;
+     - `aibos_workers/jobs/crawl.py` with `from aibos_api.core.jobs.business import
+       open_business_scope`;
+     - the same module using it as an attribute (`business.open_business_scope(...)`).
+   - No module of `aibos_workers` other than `__main__.py` imports `aibos_workers.worker`, in any
+     form.
+
+   The walker's `FORBIDDEN_NAMES` gains `open_business_scope`, and a planted
+   `from aibos_workers.worker import open_business_scope` is caught (it returns `[]` today).
+   Mutation: drop the name from `FORBIDDEN_NAMES`. The planted walker case goes red.
+
+**B — Running (unit and integration).**
+4. `python -m aibos_workers --help` exits 0 and lists `--drain` and `--enqueue-sample`. An
+   unknown flag exits 2. Unit, subprocess.
+5. Integration, through the test child on a throwaway login, queue role and schema:
+   - With `--drain` and an empty queue, the process exits 0.
+   - With three `sample.ping` jobs queued beforehand (enqueued as the throwaway login through the
+     scope), it runs all three and exits 0. Each job ends `succeeded` with 1 attempt, and stdout
+     has three `sample job ran` lines.
+   - The first line is `worker started`. Its fields include the queue schema, the job names,
+     `concurrency: 1` and the shutdown timeout, and no URL.
+   - Every stdout line parses as JSON. No secret.
+6. Signals, idle (integration, child in wait mode, parametrized SIGTERM and SIGINT):
+   - After `worker started`, one signal ends the process with exit 0 within 5 s, after a
+     `worker stopped` line.
+   - Afterwards, the throwaway schema's `procrastinate_workers` has no row (read as the queue
+     role or through `admin_sql`).
+   - Unit, no DB: `run_worker(..., shutdown_timeout=None)` and `shutdown_timeout=0` raise
+     `ValueError` before any connection (`is_open` stays false).
+   - Integration, in-process, with a spy that wraps the real
+     `procrastinate.App.run_worker_async`: the adapter passes `install_signal_handlers`,
+     `shutdown_graceful_timeout` equal to the value given (never `None`), and `concurrency=1`.
+   - Mutation: drop `shutdown_graceful_timeout` from the call. The spy case goes red.
+
+**C — Startup checks.**
+7. Unreachable, refused port (unit, subprocess, no Docker). Use a free port that was bound and
+   released, and `DATABASE_URL=postgresql://aibos_api:<sentinel>@127.0.0.1:<port>/postgres`.
+   - The process exits 1 within 10 s.
+   - It prints one line, and the message names `127.0.0.1:<port>` and `make up`.
+   - No secret.
+   - Mutation: route the preflight's connect failure through the generic "type name only"
+     branch. Red.
+8. Unreachable, stalled (integration, the `proxy` fixture frozen before start, through the test
+   child):
+   - The process exits 1 within `2 × CONNECT_TIMEOUT_SECONDS + 5` s.
+   - It prints the same kind of line.
+   - No secret.
+9. A login that can bypass RLS (integration, real `python -m aibos_workers`, `DATABASE_URL` a
+   throwaway login). Parametrized: `bypassrls`, and a login that may `SET ROLE` to a NOLOGIN
+   `bypassrls` role.
+   - The process exits 1 with one line, and that line is `db.bypass_refusal`'s text for that
+     login.
+   - No secret.
+   - No row appears in the real `procrastinate.procrastinate_workers` (count before and after).
+10. W3: the bypass login and a job queued in a throwaway schema (test child).
+    - The process exits 1.
+    - The job stays `todo` with 0 attempts, and no worker row is registered.
+    - Mutations, one at a time:
+      1. Remove the bypass decision from `preflight()`. Still exit 1, because `open()` refuses.
+         Record it.
+      2. Make `_QueueConnectionGuard._refusal` return `None` with the preflight intact. Still
+         exit 1. Record it.
+      3. Do both. Red: the job runs.
+
+      The build log shows the two layers.
+11. The queue is not installed (integration):
+    - (a) A throwaway login with no `aibos_queue` membership, on the real entry: exit 1, one
+      line naming `aibos_queue` and the runbook.
+    - (b) The test child with a schema name that does not exist (`t034_absent_<hex>`): exit 1,
+      one line naming that schema.
+
+    Each finishes within 10 s, with no secret. Mutation: skip the catalog read. Then (a) ends as
+    a `JobQueueUnavailable` timeout from `open()` instead of the named line, which is red, and
+    (b) fails at the first fetch, also red.
+12. A settings error (unit, subprocess, `DATABASE_URL=""` in the environment): exit 1, one line
+    holding the validator's message ("DATABASE_URL is required. Run make up ...").
+13. An unexpected error (unit, in-process): with the process function's run step monkeypatched to
+    raise `RuntimeError("postgresql://u:<sentinel>@h/db")`, `main([])` returns 1. It logs one
+    line that names `RuntimeError`, and the sentinel and the URL are absent from the captured
+    output.
+
+**D — `make worker` (W7).**
+14. `make help` lists `worker` with its help text. `grep -n '^.PHONY: help' Makefile` shows
+    `worker` on the line. No other Makefile line changes.
+15. `--enqueue-sample` with `--drain` (integration, test child, throwaway schema):
+    - It enqueues exactly one `sample.ping` whose `args->>'business_id'` is
+      `DEV_SAMPLE_BUSINESS_ID`, then runs it.
+    - The `sample job ran` line carries that business id, and the job ends `succeeded`.
+    - Mutation: enqueue on a plain `db.session_scope` session without the scope. The enqueue is
+      `JobRejected` ("no job business"), so the run exits 1. Red.
+16. `--enqueue-sample` with `APP_ENV=production` (unit, subprocess, refused-port `DATABASE_URL`):
+    exit 1 with one line saying the sample is for the local stack only. The message is not the
+    "cannot reach" one, which proves no connection was tried (O4).
+17. Manual, by the builder once and the verifier once, on the shared stack:
+    - `make worker` shows `worker started`, the `sample job ran` line with
+      `DEV_SAMPLE_BUSINESS_ID`, and, after one Ctrl-C, `worker stopped`.
+    - GNU make reports its own interrupt status after Ctrl-C, whatever the child's exit was. The
+      log quotes make's last line.
+    - The exit-0 proof is `uv run --locked --all-packages python -m aibos_workers --drain; echo
+      $?`, which prints `0`.
+    - Afterwards, `procrastinate.procrastinate_workers` holds no row.
+    - The count of real `procrastinate_jobs` rows goes up by exactly the number of
+      `make worker` runs, read before and after (runbook §3's `docker exec ... psql`).
+
+**E — Docs.**
+18. `docs/runbooks/job-queue.md` gains §4, "Running the worker". It covers:
+    - start (`make worker`; `python -m aibos_workers`; `--drain`);
+    - stop: Ctrl-C or SIGTERM stops fetching, waits up to `SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS`,
+      then cancels what still runs (the job is retried or `aborted`);
+    - a signal during startup;
+    - each startup line (settings, unreachable, bypass login, queue not installed), quoted from
+      the code, with what to do;
+    - `DEV_SAMPLE_BUSINESS_ID`;
+    - concurrency 1.
+
+    The verifier checks each quoted line against the code.
+19. In `apps/workers/README.md`, "What exists" describes the process, `make worker` and
+    concurrency 1 (W10), and "Not here yet" no longer lists them. `worker.py`'s and `sample.py`'s
+    docstrings no longer say "T019". The adapter's `run_worker` docstring describes the new
+    arguments. `grep -rn "T019's" apps/workers/src` prints nothing.
+
+**F — General.**
+20. Tests and gate:
+    - `uv run pytest apps/api/tests apps/workers/tests` passes.
+    - `REQUIRE_QUEUE_SCHEMA=1 uv run pytest tests/integration -rs` passes with no new skip.
+    - `make verify` ends `RESULT: pass`. Its `SKIP` lines for T009 and T104 are expected and are
+      not passes.
+    - The unit run needs no stack: AC 4, 7, 12, 13 and 16 pass with Docker stopped. The builder
+      shows this with `DATABASE_URL` pointed at a closed port rather than stopping the shared
+      stack.
+21. The shared database is clean after the automated runs. Snapshot before and after, as in T033
+    AC 19, and quote both:
+    - no `t019l_`, `t019q_` or `t034` roles;
+    - no `aibos_jobs_test_` schemas;
+    - `aibos_api`'s memberships and `role_table_grants` identical;
+    - no change to the real `procrastinate` tables.
+22. The diff stays inside "Files likely touched". It adds no dependency (no `pyproject.toml` or
+    `uv.lock` in `git diff --stat origin/main`), and it does not change
+    `ProcrastinateJobQueue.open()` or `_QueueConnectionGuard`.
+
+### Files likely touched
+
+- `apps/workers/src/aibos_workers/__main__.py` (new, about 6 lines)
+- `apps/workers/src/aibos_workers/worker.py`
+- `apps/workers/src/aibos_workers/sample.py` (docstring line only)
+- `apps/workers/src/aibos_workers/__init__.py` (docstring line, if it names the modules)
+- `apps/api/src/aibos_api/core/jobs/business.py` (`open_business_scope`)
+- `apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py` (`preflight`, `JobQueueNotInstalled`,
+  `run_worker` arguments)
+- `apps/api/src/aibos_api/core/jobs/__init__.py` (docstring line)
+- `apps/api/tests/test_jobs.py` (AC 2, the `ValueError` half of AC 6)
+- `apps/workers/tests/test_handler_imports.py` (one forbidden name and one planted case, AC 3)
+- `apps/workers/tests/test_entrypoint.py` (new, AC 1 and 3)
+- `apps/workers/tests/test_worker_process.py` (new, AC 4, 7, 12, 13 and 16)
+- `tests/integration/test_worker_process.py` (new; **outside the given area, O1**; AC 5, 6, 8–11
+  and 15)
+- `Makefile` (the `worker` target and the `.PHONY` line only)
+- `docs/runbooks/job-queue.md` (§4), `apps/workers/README.md`
+
+Not touched: `core/db.py`, `test_user_routes.py`, `test_job_queue.py`, `test_queue_role_guard.py`,
+`supabase/migrations`, `scripts/`, `tests/tenant-isolation`, `apps/web`, any `pyproject.toml`,
+`uv.lock`, `docs/decisions` (no hard-to-reverse decision; ADR-016 and ADR-018 already describe
+the worker, its pool and its scope).
+
+Conflict risk with the parallel tasks:
+- T044 edits `refuse_bypass_role` in `core/db.py`. `business_scope` checks for that exact
+  function with `event.contains`, so a rename there breaks AC 2 and T033's tests at merge, and
+  it shows.
+- T025, T047 and T048 also edit `core/jobs` and `test_jobs.py`. None of them runs now.
+
+Size: about 230 source lines (worker.py about 120, adapter about 65, builder about 20, the rest
+small), about 300 test lines (integration about 160, unit about 140) and about 50 doc lines. That
+is about 580 in total; see the split note at the top.
+
+### Test plan
+
+- **Unit, `apps/workers/tests` (no Docker):**
+  - the thin entry and the call-site guard, with planted modules (AC 1, 3);
+  - the walker's new name (AC 3);
+  - subprocess runs of `python -m aibos_workers` that need no database: `--help`, a bad flag, a
+    refused port, an empty `DATABASE_URL`, `APP_ENV=production` (AC 4, 7, 12, 16);
+  - `main([])` with an injected failure (AC 13).
+
+  Subprocesses run `sys.executable -m aibos_workers`, with `cwd` at the repo root and an explicit
+  environment. The password is only in the environment, never in argv. Each has a `timeout=` so
+  a hang fails the test instead of the suite.
+- **Unit, `apps/api/tests/test_jobs.py`:** `open_business_scope` (AC 2); `run_worker`'s
+  `shutdown_timeout` refusal (AC 6).
+- **Integration, `tests/integration/test_worker_process.py` (O1):**
+  - Import the seam from `test_job_queue.py`: `create_queue_roles`, `drop_queue_roles`,
+    `install_queue_schema`, `drop_queue_schema`, `login_settings` and `assert_no_secret`. Import
+    the logins helper from `test_queue_role_guard.py` if it can be imported; otherwise use a small
+    local one. Edit neither file.
+  - The test child is a short `python -c` program that calls the process function with the
+    throwaway schema, role, handlers and timeout. Its settings come from `load_settings()` plus
+    the environment.
+  - Cases: AC 5, 6, 8, 9, 10, 11 and 15. Read job status as the queue role (or through
+    `admin_sql`).
+  - Keep each case bounded: a `timeout=` on every `communicate`, a short shutdown timeout in the
+    children, and kill plus fail on overrun.
+  - Expected run time: under about 40 s for the file.
+- **Tenant isolation, contract, replay, e2e, evals:** none. No tenant table, no route, no model
+  call.
+- **Mutations:** each one named in AC 1, 2, 3, 6, 7, 10, 11 and 15, recorded in the build log.
+
+### Review panel
+
+- `reviewer` — always: the brief is met, the split is respected, `__main__.py` is thin, there is
+  no test seam on the command line, and the design is no heavier than needed.
+- `security-reviewer` — the diff adds the startup bypass refusal and the only builder of the
+  handlers' database door (`open_business_scope`), adds guard tests, and prints connection errors
+  that must hold no secret. The table requires it for a diff that touches auth or secrets.
+- `qa-reviewer` — the task adds a new test style (subprocess and real signals against the stack).
+  Every startup unhappy path needs a test that a mutation turns red, at the right layer. The
+  cleanup of the shared stack must be evidenced.
+
+### Risks and invariants at stake
+
+- **No RLS-bypassing role serves work (overview §6.3, ADR-017).** The process must not fetch a
+  job on a bypass login. AC 9 and 10 cover it, with two independent layers (preflight and
+  `open()`), and the scope's engine refuses one again per connection.
+- **Tenant context per job (overview §6.2; product plan line 425).** Handlers get their session
+  only from `business_scope`. The builder makes "base engine, disposed" structural (AC 2), and the
+  new guard keeps it the worker's alone (AC 3). The ADR-018 Decision 5 residual and the lack of a
+  tenant principal (T047) are unchanged.
+- **Secrets.** Connection errors from libpq can carry the conninfo. Every failure path prints our
+  fixed text or a type name, never the exception text of an unknown error (AC 7–13 and the "no
+  secret" rule).
+- **Unbounded shutdown.** Procrastinate's default waits forever. This task passes a bound and
+  proves the wiring (AC 6). The behaviour under a hung handler is proven by the split row (W5).
+  Until that lands, the bound is wired but not demonstrated.
+- **Signals.** Procrastinate installs handlers only on the main thread, with a running loop. A
+  signal during startup gets Python's default (see Design). Second-signal behaviour is the split
+  row's.
+- **Shared stack.** Real `procrastinate` rows from the manual `make worker` (O7). Throwaway objects
+  everywhere else (AC 21). A test child that is not reaped could hold a connection: every
+  subprocess is killed in a `finally`.
+- **Layering.** `make test` must not need Docker (AC 20). Only the subprocess cases that use a
+  refused port live there.
+- "Model proposes, code decides", snapshots, Hebrew UI strings: not touched. The worker's log
+  lines are operator-facing, like the API's, not user-facing.
+
+### Read first
+
+- `tasks/T019-queue-worker.md`: "Proposed split" (draft W1–W10), the Build log's "THE
+  SHARED-DATABASE RULE".
+- `tasks/T033-business-scope.md`: Design, O4, Security notes 2, 3 and 5, QA Q5.
+- `docs/decisions/ADR-018-queue-role-and-enqueue-function.md` (Decisions 2, 3, 5, 9, 10),
+  `ADR-016-job-queue-procrastinate-dedicated-schema.md`,
+  `ADR-017-rls-app-role-and-transaction-auth-context.md` (Decisions 3 and 5).
+- `docs/runbooks/job-queue.md`, `docs/references/job-queue.md` (T011 and T019 facts: pool open,
+  LISTEN connection, builtin tasks, the retry clock).
+- Code: everything in `apps/api/src/aibos_api/core/jobs/` and `apps/workers/`;
+  `apps/api/src/aibos_api/core/db.py`, `logs.py` and `settings.py` (read only);
+  `tests/integration/conftest.py` (`admin_sql`, `proxy`, `settings_via`);
+  `tests/integration/test_job_queue.py` (the seam) and `test_queue_role_guard.py` (throwaway
+  logins); `apps/api/tests/test_user_routes.py` (read only, to see the session scan's root).
+- Procrastinate 3.12.0 source in the venv: `worker.py` (`run`, `_shutdown`, `_abort_job`,
+  `_persist_job_status`), `app.py` (`run_worker_async` options), `signals.py`.
+- `.claude/rules/api.md`, `docs/process/testing.md`, `docs/process/definition_of_done.md`.
+
+### Open questions
+
+Work can start on the recommended answers. Only O1 blocks part of the test plan.
+
+For the **orchestrator**:
+- **O1 (blocks AC 5, 6, 8–11 and 15).** The integration cases need a real stack and the throwaway
+  seam, which live in `tests/integration`. That directory is outside the given file area.
+  - *Recommended:* add one new file, `tests/integration/test_worker_process.py`, to T034's area.
+    No parallel task touches `tests/integration` (T009 is `tests/tenant-isolation`), and the file
+    only imports the seam.
+  - The alternative inside the area is to put them in `apps/workers/tests` with a skip when the
+    stack is down. I rejected it: `make test` would need Docker, the seam's fixtures (in
+    `tests/integration/conftest.py`) are not reachable from there, and a skip is not a pass.
+- **O2 (split).**
+  - *Recommended:* accept it. Add a row "Worker shutdown and concurrency (split from T034)" with
+    the draft criteria W4, W5, W6 and W9 below. Tags `—`; depends on T034; area
+    `tests/integration`, `apps/workers`, `docs/runbooks/job-queue.md`.
+  - The board row for T034 keeps "startup checks, signals and a bounded graceful shutdown (wired),
+    `make worker`, the runbook line".
+  - If you reject the split, W4–W9 join this brief and the size is about 850 lines.
+- **O3 (premise check, no action needed).** The orchestrator's note says `test_user_routes.py`'s
+  `SESSION_OWNERS` scan also reads `apps/workers/src`. It does not: `direct_session_users(SRC)`
+  reads `apps/api/src` only. The `UserContext` scan is the one that reads both. Neither guard is
+  in the way, and no exemption is needed.
+  - The design still uses the builder in `business.py`, and it adds the call-site guard inside
+    `apps/workers/tests` (AC 3) rather than editing `test_user_routes.py`.
+  - *Recommended:* accept. Do not extend the session scan to `apps/workers/src`, because
+    `worker.py` would then have to join `SESSION_OWNERS`.
+- **O4.** `--enqueue-sample` is refused unless `APP_ENV=local` (AC 16). The product plan is silent;
+  this guards against a stray dev job on a hosted database at M4.
+  - *Recommended:* keep it (about 8 lines).
+  - Dropping it removes AC 16.
+- **O5.** `SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS`.
+  - *Recommended:* 20 s. That is under the common 30 s termination grace of container hosts, so
+    the worker cancels and records its jobs itself before a SIGKILL arrives.
+  - The hosting choice (M4) may change it.
+- **O6.** Two lines outside the area become stale or incomplete:
+  - `apps/api/README.md:330` says T034 builds `business_scope(create_engine(settings))`; it
+    becomes `open_business_scope(settings)`.
+  - `docs/references/job-queue.md` should get the facts this task confirms by running: the
+    shutdown default `None`, the signal behaviour, and the abort status.
+
+  *Recommended:* let the builder edit both (one line, and one bullet group marked "T034"), or the
+  orchestrator fixes them at merge.
+- **O7.** Each `make worker` run leaves one `succeeded` `sample.ping` row in the shared real
+  `procrastinate.procrastinate_jobs`, since Procrastinate keeps finished jobs. Two worktrees
+  running `make worker` at once would run each other's sample jobs, which is harmless.
+  - *Recommended:* accept, and say both in runbook §4.
+
+For the **owner:** none.
+
+### Owner approval
+
+Needed: no. The row carries no `schema`, `security`, `paid` or `owner` tag. Nothing paid, no
+account, no secret. The split (O2) moves clauses between rows without dropping any, and the
+orchestrator decides it; if the orchestrator treats it as a scope change, the owner approves it.
+· Given on: 2026-11-28 — owner's standing approval, typed in the orchestrator session; brief approved by the orchestrator.
+
+Decisions sent by the orchestrator:
+- **O1:** approved. Add one new file, `tests/integration/test_worker_process.py`, which only imports the existing seam. Edit no other file in `tests/integration`. If the seam needs a change, stop and ask the orchestrator.
+- **O2:** split approved. W4, W5, W6, W9, W8's SIGKILL half, the stalled-job row and second-signal behaviour move to a new row, "Worker shutdown and concurrency (split from T034)", tags `—`, depends on T034. The orchestrator numbers and schedules it. AC 11 stays. The Outcome draft says plainly that the shutdown bound is wired and spy-tested but not yet shown against a hung handler.
+- **O4:** keep the `APP_ENV=local` refusal of `--enqueue-sample`.
+- **O5:** `SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS` = 20 s.
+- **O6:** edit `docs/references/job-queue.md`. Do NOT edit `apps/api/README.md` (T044 edits it this batch). Put the exact replacement for its line 330 in the Outcome draft; the orchestrator applies it at merge.
+- **O7:** accepted. Document the leftover `succeeded` `sample.ping` row in the runbook.
+- **No new dependency** (AC 22). If one is needed, stop and ask the orchestrator; it waits for T050.
+- **Makefile:** the `worker` target and the `.PHONY` line only.
+
+### Proposed split — draft criteria for the new row (its planner starts from these)
+
+- **W4.** The first SIGTERM (and, separately, SIGINT) during a running job, whose handler sleeps
+  shorter than the timeout:
+  - no new job is fetched (a second queued job stays `todo`);
+  - the running job ends `succeeded`;
+  - the worker row is gone;
+  - the exit is 0.
+- **W5.** A hung handler (`await asyncio.Event().wait()`), with the child's shutdown timeout set
+  to about 1 s, gets SIGTERM:
+  - it is cancelled after the timeout, and its scope rolls back (a row it wrote is absent);
+  - the job ends `aborted` with `max_attempts=1`, and `todo` with `max_attempts=2`, never
+    `doing`;
+  - the process exits within the timeout plus 5 s, and the exit code is recorded.
+
+  Mutation: pass `shutdown_graceful_timeout=None`. The test hits its own timeout, which is red.
+- **W6.** Two workers on one job: exactly one handler call. Make it deterministic with an event:
+  A's handler blocks, B drains and finds nothing, then A is released. N jobs drained by two
+  workers at once: each is handled exactly once.
+- **W9.** A refused pool connection at runtime: the throwaway login gets `bypassrls` through
+  `admin_sql` mid-run and its backends are terminated. Decide and test whether the process exits
+  or keeps running, and show that no job runs on a refused connection.
+- **W8 (crash half).** Run it: a SIGKILL mid-job leaves the job `doing`. Record how that shows up
+  after the next start (`prune_stalled_workers`), add the runbook line, and propose a stalled-job
+  recovery row.
+- **Second signal.** From a run, record what a second SIGINT and a second SIGTERM do during the
+  graceful wait, and put it in the runbook.
+
+---
+
+## Build log — written by `builder`
+
+### What was built
+### Decisions and deviations from the brief
+### `make verify` output
+### Not done / open questions
+
+---
+
+## Review — written by the review panel (one round)
+
+One heading per panel agent (Code, Security, QA, …), each with its own table and verdict. The
+orchestrator fills Status after the fix pass (`fixed in <commit>` or `not fixed`).
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+### Security — `security-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+### QA — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier`
+
+Per acceptance criterion: the command or steps, and the actual output.
+
+Definition-of-done lines not met:
+
+---
+
+## Outcome — written by the orchestrator
+
+- Merged as:
+- Follow-up tasks created:
+- Docs, rules or skills changed because of what we learned:
+
+### Outcome draft — task session (for the orchestrator)
+
+*The task session drafts this; the orchestrator owns the board, `HANDOFF.md` and the merge.*
