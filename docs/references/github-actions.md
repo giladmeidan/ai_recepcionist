@@ -135,13 +135,13 @@ with the release API's asset `digest` before writing it in.
 Measured on run 46137161058 (`workflow_dispatch`, commit 77601ad, no caches, 2026-11-28): job
 about 1.5 min wall time. Set up job, checkout, Node, pnpm, uv and gitleaks about 14 s;
 `make setup` 6 s; `make up` 39 s (image pulls included); `make verify` 26 s. Free on this public
-repo. That run was on the branch head, before T014, so its integration stage printed `SKIP`; a
-run with T014's integration stage will be a little longer.
+repo. That run was on the branch head, before T014, so its integration stage printed `SKIP`.
+The first green `pull_request` run with T014's integration stage (run 46138132225, merge ref of
+1962a80) took 137 s: `make setup` 7 s, `make up` 77 s, `make verify` 44 s. Disk after `make up`
+(run 46138196024's diagnostics): `/` 145G, 83G available.
 
 ## Not verified
 - Whether the runner VM accepts inbound connections on the ports Docker publishes on `0.0.0.0`.
-- The disk headroom on the 14 GB runner (no `df` was printed: the run passed).
-- A `pull_request` run on a merge ref that includes T014's integration stage.
 - The repository Actions settings were read by the planner while the repo was private, not
   re-read here.
 
