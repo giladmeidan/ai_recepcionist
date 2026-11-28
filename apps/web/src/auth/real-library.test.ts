@@ -1,0 +1,287 @@
+// The session check and the cookie read and write with the REAL `@supabase/ssr` and auth-js: only
+// `next/headers` (the cookie store) and the global `fetch` (Auth) are replaced. An ES256 key is
+// generated here and its public half is served as Auth's key set, so nothing needs the stack or a
+// `.env`. This pins the library behaviour the security design rests on (a plain Error for
+// `alg` none, the `getUser()` fallback for HS256, the cookie options it hands `setAll`) so a version
+// bump that changes it turns a test red. The other auth tests stub the library.
+import crypto from "node:crypto";
+import { AuthUnavailableError, requireUser } from "./session";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fakeCookieStore, redirectTarget, TEST_SUPABASE_ENV } from "./test-support";
+
+const store = vi.hoisted(() => ({ current: undefined as unknown, headers: new Headers() }));
+vi.mock("next/headers", () => ({
+  cookies: async () => store.current,
+  headers: async () => store.headers,
+}));
+
+import { signInAction, signOutAction } from "./actions";
+
+const KID = "11111111-aaaa-bbbb-cccc-222222222222";
+const USER = {
+  id: "33333333-3333-3333-3333-333333333333",
+  aud: "authenticated",
+  role: "authenticated",
+  email: "a@example.com",
+};
+const SIGN_IN = "/en/sign-in?next=%2Faccount";
+
+const b64u = (value: string | Buffer) => Buffer.from(value).toString("base64url");
+const now = () => Math.floor(Date.now() / 1000);
+
+const goodKey = crypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
+const otherKey = crypto.generateKeyPairSync("ec", { namedCurve: "P-256" });
+const JWKS = {
+  keys: [
+    {
+      ...goodKey.publicKey.export({ format: "jwk" }),
+      kid: KID,
+      alg: "ES256",
+      use: "sig",
+      key_ops: ["verify"],
+    },
+  ],
+};
+
+function claims(exp = now() + 3600) {
+  return {
+    iss: "http://127.0.0.1:54321/auth/v1",
+    aud: "authenticated",
+    role: "authenticated",
+    sub: USER.id,
+    email: USER.email,
+    iat: now() - 5,
+    exp,
+    session_id: "s1",
+  };
+}
+
+function jwt(header: object, payload: object, sign?: (input: string) => Buffer): string {
+  const input = `${b64u(JSON.stringify(header))}.${b64u(JSON.stringify(payload))}`;
+  return `${input}.${sign ? b64u(sign(input)) : ""}`;
+}
+const es256 = (key: crypto.KeyObject) => (input: string) =>
+  crypto.sign("sha256", Buffer.from(input), { key, dsaEncoding: "ieee-p1363" });
+
+function cookieFor(accessToken: string): string {
+  const session = {
+    access_token: accessToken,
+    token_type: "bearer",
+    expires_in: 3600,
+    expires_at: now() + 3600,
+    refresh_token: "refresh-token-value",
+    user: USER,
+  };
+  return `base64-${b64u(JSON.stringify(session))}`;
+}
+
+const validToken = () =>
+  jwt({ alg: "ES256", typ: "JWT", kid: KID }, claims(), es256(goodKey.privateKey));
+
+// Auth, as far as these tests need it.
+type Routes = {
+  jwks?: () => Response;
+  user?: () => Response;
+  token?: () => Response;
+  logout?: () => Response;
+};
+function stubAuth(routes: Routes = {}) {
+  const calls: string[] = [];
+  const fetchStub = vi.fn(async (input: unknown) => {
+    const url = String(input);
+    calls.push(url);
+    if (url.includes("/.well-known/jwks.json"))
+      return (routes.jwks ?? (() => Response.json(JWKS)))();
+    if (url.includes("/auth/v1/user"))
+      return (
+        routes.user ??
+        (() => {
+          throw new TypeError("fetch failed");
+        })
+      )();
+    if (url.includes("/auth/v1/token"))
+      return (
+        routes.token ??
+        (() => {
+          throw new TypeError("fetch failed");
+        })
+      )();
+    if (url.includes("/auth/v1/logout"))
+      return (
+        routes.logout ??
+        (() => {
+          throw new TypeError("fetch failed");
+        })
+      )();
+    throw new TypeError(`unexpected call ${url}`);
+  });
+  vi.stubGlobal("fetch", fetchStub);
+  return calls;
+}
+
+beforeEach(() => {
+  for (const [k, v] of Object.entries(TEST_SUPABASE_ENV)) vi.stubEnv(k, v);
+  store.headers = new Headers();
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  vi.spyOn(console, "warn").mockImplementation(() => {});
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const withCookie = (value: string | null) => {
+  store.current = fakeCookieStore(value === null ? [] : [{ name: "sb-127-auth-token", value }]);
+};
+const check = () => requireUser("en", "/account");
+
+describe("requireUser with the real getClaims", () => {
+  it("accepts a token signed with the key Auth publishes, and returns its claims and the token", async () => {
+    stubAuth();
+    const token = validToken();
+    withCookie(cookieFor(token));
+    const session = await check();
+    expect(session.claims.sub).toBe(USER.id);
+    expect(session.accessToken).toBe(token);
+  });
+
+  it("redirects when the cookie holds a token signed with another key and the real kid", async () => {
+    stubAuth();
+    withCookie(
+      cookieFor(jwt({ alg: "ES256", typ: "JWT", kid: KID }, claims(), es256(otherKey.privateKey))),
+    );
+    expect(await redirectTarget(check)).toBe(SIGN_IN);
+  });
+
+  it("redirects for alg none, which the library answers with a plain Error", async () => {
+    stubAuth();
+    withCookie(cookieFor(jwt({ alg: "none", typ: "JWT", kid: KID }, claims())));
+    expect(await redirectTarget(check)).toBe(SIGN_IN);
+  });
+
+  it("redirects for HS256 that Auth itself accepts (the CLI's public secret), because the API would refuse it", async () => {
+    stubAuth({ user: () => Response.json(USER) });
+    const hs = jwt({ alg: "HS256", typ: "JWT", kid: KID }, claims(), (i) =>
+      crypto.createHmac("sha256", "public-local-secret").update(i).digest(),
+    );
+    withCookie(cookieFor(hs));
+    expect(await redirectTarget(check)).toBe(SIGN_IN);
+  });
+
+  it("redirects for HS256 that Auth refuses", async () => {
+    stubAuth({
+      user: () =>
+        Response.json({ code: 403, error_code: "bad_jwt", msg: "bad jwt" }, { status: 403 }),
+    });
+    const hs = jwt({ alg: "HS256", typ: "JWT" }, claims(), (i) =>
+      crypto.createHmac("sha256", "guess").update(i).digest(),
+    );
+    withCookie(cookieFor(hs));
+    expect(await redirectTarget(check)).toBe(SIGN_IN);
+  });
+
+  it("shows the unavailable state for HS256 when Auth cannot be reached (a redirect would look like a sign-out)", async () => {
+    stubAuth();
+    const hs = jwt({ alg: "HS256", typ: "JWT", kid: KID }, claims(), (i) =>
+      crypto.createHmac("sha256", "x").update(i).digest(),
+    );
+    withCookie(cookieFor(hs));
+    await expect(check()).rejects.toBeInstanceOf(AuthUnavailableError);
+  });
+
+  it("redirects for a garbage cookie and for no cookie, without calling Auth", async () => {
+    const calls = stubAuth();
+    withCookie("base64-AAAA");
+    expect(await redirectTarget(check)).toBe(SIGN_IN);
+    withCookie("garbage");
+    expect(await redirectTarget(check)).toBe(SIGN_IN);
+    withCookie(null);
+    expect(await redirectTarget(check)).toBe(SIGN_IN);
+    expect(calls).toEqual([]);
+  });
+});
+
+describe("the server client reads and writes the session cookie (supabase-server.ts)", () => {
+  const form = (fields: Record<string, string>) => {
+    const data = new FormData();
+    for (const [k, v] of Object.entries(fields)) data.set(k, v);
+    return data;
+  };
+  const fields = {
+    email: "a@example.com",
+    password: "right-password",
+    locale: "en",
+    next: "/account",
+  };
+  const sessionAnswer = () =>
+    Response.json({
+      access_token: validToken(),
+      token_type: "bearer",
+      expires_in: 3600,
+      expires_at: now() + 3600,
+      refresh_token: "refresh-token-value",
+      user: USER,
+    });
+
+  it("reads the cookie from the store: a cookie in the store signs the user in, an empty store does not", async () => {
+    stubAuth();
+    withCookie(cookieFor(validToken()));
+    await expect(check()).resolves.toBeTruthy();
+    withCookie(null);
+    expect(await redirectTarget(check)).toBe(SIGN_IN);
+  });
+
+  it("sign-in writes the cookie to the store, HttpOnly, SameSite=Lax, Path=/", async () => {
+    stubAuth({ token: sessionAnswer });
+    withCookie(null);
+    expect(await redirectTarget(() => signInAction({ email: "", error: null }, form(fields)))).toBe(
+      "/en/account",
+    );
+    const cookieStore = store.current as ReturnType<typeof fakeCookieStore>;
+    const written = cookieStore.set.mock.calls as unknown as [
+      string,
+      string,
+      Record<string, unknown>,
+    ][];
+    expect(written.length).toBeGreaterThan(0);
+    for (const [name, value, options] of written) {
+      expect(name).toMatch(/^sb-127-auth-token(\.\d+)?$/);
+      expect(value.length).toBeGreaterThan(0);
+      expect(options).toMatchObject({ httpOnly: true, sameSite: "lax", path: "/" });
+    }
+    const first = written.find(([name]) => /auth-token(\.0)?$/.test(name));
+    expect(first?.[1]).toMatch(/^base64-/);
+  });
+
+  it("a wrong password writes no cookie and gives the same message as an unknown email", async () => {
+    stubAuth({
+      token: () =>
+        Response.json(
+          { error_code: "invalid_credentials", msg: "Invalid login credentials" },
+          { status: 400 },
+        ),
+    });
+    withCookie(null);
+    const state = await signInAction({ email: "", error: null }, form(fields));
+    expect(state).toEqual({ email: "a@example.com", error: "invalidCredentials" });
+    expect((store.current as ReturnType<typeof fakeCookieStore>).set).not.toHaveBeenCalled();
+  });
+
+  it("sign-out clears the cookie in the store (Max-Age 0) even when Auth cannot be reached", async () => {
+    stubAuth();
+    withCookie(cookieFor(validToken()));
+    expect(await redirectTarget(() => signOutAction(form({ locale: "en" })))).toBe("/en/sign-in");
+    const cookieStore = store.current as ReturnType<typeof fakeCookieStore>;
+    const written = cookieStore.set.mock.calls as unknown as [
+      string,
+      string,
+      Record<string, unknown>,
+    ][];
+    const cleared = written.filter(
+      ([name, value, options]) =>
+        name.startsWith("sb-127-auth-token") && value === "" && options.maxAge === 0,
+    );
+    expect(cleared.length).toBeGreaterThan(0);
+  });
+});
