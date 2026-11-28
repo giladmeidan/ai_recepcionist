@@ -1073,6 +1073,24 @@ Counts: 0 blocker, 2 major, 10 minor, 2 note.
 
 Verdict: changes needed (the two majors; the minors are at the builder's judgement).
 
+### Fix check — T006 session (one fix pass, read against each blocker and major)
+No blockers were raised. Every major, plus C1 (which the orchestrator required in this pass), checked
+by reading the fix diff `80cfd19..1a75fbb`:
+- **S1 (security, major), with QA 2 and C8:** fixed in `a4bd70e`. The new migration
+  `20261128115733_revoke_public_function_execute.sql` is the global form (no `IN SCHEMA`), and the
+  applied migration 1 is unchanged. Applied after the orchestrator's yes. The proacl snapshots before
+  and after are 91 rows each, and their `diff` is empty (checked here). The tests
+  `test_a_new_function_is_executable_by_nobody_until_it_is_granted` and
+  `test_the_function_probe_would_notice_an_open_default` pin it both ways. The docs are fixed in
+  `7be8a19`.
+- **QA 1 (tests, major):** fixed in `1fe1abb`. The override test selects `auth.jwt() ->> 'sub'` and
+  `->> 'role'` (test file lines 245 and 270). The builder ran the mutant, and it fails.
+- **C1 (minor, required now):** fixed in `4774b4a`. `check_app_role_name` runs first in `cmd_up`,
+  before `require_docker`, and allows only `aibos_api` or `aibos_api_*`. The lookup refuses
+  `rolsuper or rolbypassrls`. C9: `sync_env` refuses a URL whose user is not `$APP_ROLE`.
+- The other minors are mapped in the Build log's "Fix pass" table. The items left as notes, with
+  their reasons, are in the same table.
+
 ---
 
 ## Verification — written by `verifier`
