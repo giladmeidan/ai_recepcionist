@@ -1,0 +1,64 @@
+import { describe, expect, it } from "vitest";
+import en from "../messages/en.json";
+import he from "../messages/he.json";
+
+type Catalogue = { [key: string]: string | Catalogue };
+
+// "Home.title" style keys for every leaf string of a nested catalogue.
+function flatten(catalogue: Catalogue, prefix = ""): Map<string, unknown> {
+  const out = new Map<string, unknown>();
+  for (const [key, value] of Object.entries(catalogue)) {
+    const path = prefix ? `${prefix}.${key}` : key;
+    if (typeof value === "object" && value !== null) {
+      for (const [k, v] of flatten(value, path)) out.set(k, v);
+    } else {
+      out.set(path, value);
+    }
+  }
+  return out;
+}
+
+// Every problem as a sentence that names the key and the locale.
+function catalogueProblems(catalogues: Record<string, Catalogue>): string[] {
+  const flat = Object.entries(catalogues).map(([locale, c]) => [locale, flatten(c)] as const);
+  const allKeys = new Set(flat.flatMap(([, keys]) => [...keys.keys()]));
+  const problems: string[] = [];
+  for (const [locale, keys] of flat) {
+    for (const key of allKeys) {
+      if (!keys.has(key)) {
+        problems.push(`key "${key}" is missing in locale "${locale}"`);
+      } else {
+        const value = keys.get(key);
+        if (typeof value !== "string" || value.trim() === "") {
+          problems.push(`key "${key}" is empty in locale "${locale}"`);
+        }
+      }
+    }
+  }
+  return problems;
+}
+
+describe("message catalogues", () => {
+  it("have the same keys in he and en, and no empty values", () => {
+    expect(catalogueProblems({ he, en })).toEqual([]);
+  });
+});
+
+describe("catalogueProblems", () => {
+  it("names the key and the locale of a missing key, nested keys included", () => {
+    const problems = catalogueProblems({
+      he: { A: { b: "x" }, c: "y" },
+      en: { c: "y" },
+    });
+    expect(problems).toEqual(['key "A.b" is missing in locale "en"']);
+  });
+
+  it("names the key and the locale of an empty value", () => {
+    const problems = catalogueProblems({ he: { a: "" }, en: { a: "x" } });
+    expect(problems).toEqual(['key "a" is empty in locale "he"']);
+  });
+
+  it("treats whitespace-only text as empty", () => {
+    expect(catalogueProblems({ he: { a: "  " }, en: { a: "x" } })).toHaveLength(1);
+  });
+});

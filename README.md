@@ -68,6 +68,19 @@ globally installed `supabase`.
 Run `make` to list every target. Configuration lives in one git-ignored `.env` at the repo root;
 `make up` creates it from `.env.example` when it is missing.
 
+### Web app (T004)
+
+`apps/web` is a Next.js app: Hebrew (right-to-left) at `/`, English at `/en`, a header with a
+language switch, and not-found, error and loading states. Start it from the repo root with Node 24:
+
+```sh
+pnpm --filter @aibos/web dev      # http://127.0.0.1:3000 and http://127.0.0.1:3000/en
+```
+
+It listens on `127.0.0.1` only. `pnpm --filter @aibos/web build` makes the production build;
+`make verify` lints, type-checks and unit-tests the web app but does not build it. Next.js telemetry is off by owner decision: every `next` script sets `NEXT_TELEMETRY_DISABLED=1`. More in
+[apps/web/README.md](apps/web/README.md).
+
 ### Local network exposure
 
 The Supabase CLI (3.4.0) publishes every local port (54321 to 54324) with no host address, so

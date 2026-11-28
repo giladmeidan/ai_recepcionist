@@ -1,0 +1,33 @@
+{
+  "Metadata": {
+    "title": "AI Business OS – פקידת קבלה דיגיטלית"
+  },
+  "Header": {
+    "productName": "AI Business OS"
+  },
+  "LocaleSwitch": {
+    "names": {
+      "he": "עברית",
+      "en": "English"
+    }
+  },
+  "Home": {
+    "title": "ברוכים הבאים",
+    "description": "המערכת בבנייה. בקרוב תוכלו להגדיר כאן את פקידת הקבלה הדיגיטלית של העסק."
+  },
+  "NotFound": {
+    "pageTitle": "הדף לא נמצא – AI Business OS",
+    "title": "הדף לא נמצא",
+    "description": "הכתובת שביקשתם לא קיימת או שהועברה.",
+    "home": "חזרה לדף הבית"
+  },
+  "Error": {
+    "title": "משהו השתבש",
+    "description": "אירעה שגיאה. אפשר לנסות שוב.",
+    "retry": "נסו שוב",
+    "home": "חזרה לדף הבית"
+  },
+  "Loading": {
+    "label": "טוען…"
+  }
+}

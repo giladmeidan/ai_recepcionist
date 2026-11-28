@@ -2,10 +2,26 @@
   "name": "@aibos/web",
   "private": true,
   "version": "0.0.0",
-  "description": "Placeholder, replaced by T004 (Next.js app)",
+  "description": "Next.js web app: Hebrew-first, right-to-left (T004 shell)",
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "dev": "NEXT_TELEMETRY_DISABLED=1 next dev -H 127.0.0.1",
+    "build": "NEXT_TELEMETRY_DISABLED=1 next build",
+    "start": "NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1",
+    "typecheck": "NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit",
     "test": "vitest run"
+  },
+  "dependencies": {
+    "@aibos/ui": "workspace:*",
+    "next": "16.4.6",
+    "next-intl": "4.16.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "tailwindcss": "4.3.5"
   }
 }
