@@ -134,12 +134,18 @@ verified token. A unit test walks every route and fails if one other than `GET /
   not an object, no usable ES256 key, over 64 KiB) is a 503 and stops all fetching for 5 seconds. A
   fetch runs in a thread, with a 2 second timeout per socket operation and a 3 second total, follows
   no redirect, and the whole check ends within 4 seconds. Nothing is fetched at startup. After the 5
-  minutes, with Auth down, a known `kid` is still served from the copy (one warning per serve in the
-  log) until the copy is 1 hour old, one token lifetime; after that it gets 503 until Auth is back.
-  An unknown `kid` is never served from an old copy, and a fetch that works replaces the copy whole,
-  so a key Auth no longer publishes stops working at once. The cost: a signing key that is revoked
-  while the API cannot reach Auth keeps working for up to an hour. To stop trusting the copy now,
-  restart the API: with no copy, every key lookup is a 503 until Auth is reachable again.
+  minutes, with Auth down (a failed or timed-out fetch, a garbled or oversized body), a known `kid`
+  is still served from the copy (one warning per serve in the log) until the copy is 1 hour old, one
+  token lifetime, counted by the larger of the monotonic and the wall clock so a sleeping host cannot
+  stretch it; after that it gets 503 until Auth is back. An unknown `kid` is never served from an old
+  copy. A fetch that works replaces the copy whole, so a key Auth no longer publishes stops working
+  on the next lookup (a lookup that arrives while that fetch is still running may still get the old
+  copy). If Auth answers with a key set that holds no usable ES256 key, that is Auth's answer, not an
+  outage: the old copy is dropped, and every lookup is a 503 until Auth publishes a key. The cost: a
+  signing key that is revoked while the API cannot reach Auth keeps working for up to an hour, and
+  whoever holds a stolen key has a reason to cause that outage; the cap must be re-checked when the
+  hosted JWKS arrives. To stop trusting the copy now, restart the API: with no copy, every key lookup
+  is a 503 until Auth is reachable again.
 - Checked: signature, `exp`, `iat` and `nbf` (10 seconds of leeway for clock skew between the
   Docker VM and the host), `aud` is exactly `authenticated`, `iss` is exactly
   `<SUPABASE_URL>/auth/v1`, `exp`, `iat`, `sub`, `aud`, `iss` are present, `role` is

@@ -7,13 +7,14 @@ bug, a `permission denied` (ADR-017's fail-closed signal) or a provider error in
 route body is never called an outage.
 """
 
+import asyncio
 import json
 import socket
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import AsyncGenerator, Callable, Iterator
 from types import SimpleNamespace
-from typing import Any, Self
+from typing import Any, Self, cast
 from uuid import UUID
 
 import httpx
@@ -26,7 +27,11 @@ from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.core.openapi import AUTH_RESPONSES
 from aibos_api.core.settings import Settings
 from aibos_api.modules.identity._jwt import TokenInvalid, TokenVerifier
-from aibos_api.modules.identity.service import UserSessionDep
+from aibos_api.modules.identity.service import (
+    UserContext,
+    UserSessionDep,
+    get_user_session,
+)
 from cryptography.hazmat.primitives.asymmetric import ec
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -435,6 +440,60 @@ def test_outage_a_working_fake_session_is_a_200(
     # The control for the cases above: the fake itself is not what fails them.
     response = _get(make_settings, signing_key, token, FakeSession())
     assert response.status_code == 200, response.text
+
+
+def test_outage_a_login_that_can_bypass_rls_is_503_but_logged_as_an_error(
+    make_settings: Callable[..., Settings],
+    signing_key: ec.EllipticCurvePrivateKey,
+    token: str,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # Invariant 3 broken is not an outage an operator should read as one: the answer is
+    # the same 503, but the log line is an ERROR of its own.
+    session = FakeSession(open_error=UnsafeDatabaseRole("the role 'x' can bypass RLS"))
+    response = _get(make_settings, signing_key, token, session)
+    assert_unavailable(response)
+    out = capsys.readouterr().out
+    lines = [json.loads(x) for x in out.splitlines() if x]
+    (refused,) = [
+        x
+        for x in lines
+        if x["logger"] == "aibos_api.identity" and "bypass" in x["message"]
+    ]
+    assert refused["level"] == "ERROR"
+    assert refused["message"] == "database login can bypass RLS; connection refused"
+    assert refused["error"] == "UnsafeDatabaseRole"
+    assert set(refused) == {"ts", "level", "logger", "message", "request_id", "error"}
+    assert not any(x["message"] == "database unavailable" for x in lines)
+    assert "the role 'x'" not in out  # the role text stays out of the log line
+
+
+def test_outage_the_503_carries_no_exception_chain() -> None:
+    # `raise ... from None`: nothing that chains to the driver's exception (its text
+    # names the host and the user) can reach a handler that logs tracebacks.
+    user = UserContext(user_id=USER_ID)
+    request = SimpleNamespace(
+        app=SimpleNamespace(
+            state=SimpleNamespace(
+                session_factory=lambda: FakeSession(fail_statement=_invalidated())
+            )
+        )
+    )
+
+    async def scenario() -> AppError:
+        steps = cast(
+            AsyncGenerator[Any, None],
+            get_user_session(request, user),  # type: ignore[arg-type]
+        )
+        await anext(steps)  # the route gets its session
+        with pytest.raises(AppError) as excinfo:
+            await steps.athrow(_invalidated())  # and its statement fails
+        return excinfo.value
+
+    error = asyncio.run(scenario())
+    assert error.code == ErrorCode.DATABASE_UNAVAILABLE
+    assert error.__cause__ is None
+    assert error.__suppress_context__ is True
 
 
 # --- criterion 5: the token is checked first ----------------------------------------

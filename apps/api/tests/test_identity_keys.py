@@ -32,7 +32,7 @@ from aibos_api.modules.identity._jwt import (
     KeysUnavailable,
     TokenInvalid,
 )
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -72,18 +72,28 @@ class Fetches:
         self.body = body
         self.calls = 0
         self.failing = False
+        self.during: Callable[[], None] | None = None  # runs while the fetch is "out"
 
     def __call__(self) -> bytes:
         self.calls += 1
+        if self.during is not None:
+            self.during()
         if self.failing:
             raise ConnectionResetError("secret-url-sentinel")
         return self.body
 
 
-def source_with(body: bytes) -> tuple[JwksKeySource, Fetches, FakeClock]:
+def source_with(
+    body: bytes, wall_clock: Callable[[], float] | None = None
+) -> tuple[JwksKeySource, Fetches, FakeClock]:
     fetches, clock = Fetches(body), FakeClock()
     return (
-        JwksKeySource("http://unused.invalid/k", fetch=fetches, clock=clock),
+        JwksKeySource(
+            "http://unused.invalid/k",
+            fetch=fetches,
+            clock=clock,
+            **({"wall_clock": wall_clock} if wall_clock else {}),
+        ),
         fetches,
         clock,
     )
@@ -236,6 +246,156 @@ def test_keys_each_stale_serve_logs_one_warning_with_fixed_fields(
     )
     for secret in (KID, "unused.invalid", "secret-url-sentinel"):
         assert secret not in everything
+
+
+def test_keys_the_edges_of_the_stale_window_are_exactly_l_and_m(
+    key_set_body: bytes,
+) -> None:
+    source, fetches, clock = source_with(key_set_body)
+    source.signing_key(KID)
+    fetches.failing = True
+    clock.now += KEY_LIFETIME_SECONDS - 0.001  # still fresh: no fetch at all
+    assert source.signing_key(KID) is not None
+    assert fetches.calls == 1
+    clock.now += 0.001  # a = L: the stale path, so this caller tries to refresh
+    assert source.signing_key(KID) is not None
+    assert fetches.calls == 2
+    clock.now += KEY_MAX_STALE_SECONDS - KEY_LIFETIME_SECONDS - 0.001  # a = M - e
+    assert source.signing_key(KID) is not None  # served: below the cap
+    clock.now += 0.001  # a = M
+    with pytest.raises(KeysUnavailable):
+        source.signing_key(KID)
+
+
+def test_keys_a_fetch_that_runs_past_the_cap_does_not_serve_the_copy(
+    key_set_body: bytes,
+) -> None:
+    source, fetches, clock = source_with(key_set_body)
+    source.signing_key(KID)
+    fetches.failing = True
+    clock.now += KEY_MAX_STALE_SECONDS - 1  # under the cap when the lookup starts
+    fetches.during = lambda: setattr(clock, "now", clock.now + 2)  # the cap passes
+    with pytest.raises(KeysUnavailable):
+        source.signing_key(KID)
+
+
+def test_keys_the_cap_counts_wall_time_too_so_a_sleeping_host_cannot_stretch_it(
+    key_set_body: bytes,
+) -> None:
+    wall = FakeClock()
+    source, fetches, clock = source_with(key_set_body, wall_clock=wall)
+    source.signing_key(KID)
+    fetches.failing = True
+    # The monotonic clock stopped while the host slept: it says 301 s. The wall clock
+    # says the copy is a day old.
+    clock.now += KEY_LIFETIME_SECONDS + 1
+    wall.now += 86_400
+    with pytest.raises(KeysUnavailable):
+        source.signing_key(KID)
+    # Control: the same monotonic age with an honest wall clock is served.
+    source, fetches, clock = source_with(key_set_body, wall_clock=(wall := FakeClock()))
+    source.signing_key(KID)
+    fetches.failing = True
+    clock.now += KEY_LIFETIME_SECONDS + 1
+    wall.now += KEY_LIFETIME_SECONDS + 1
+    assert source.signing_key(KID) is not None
+
+
+def test_keys_a_wall_clock_that_runs_backwards_does_not_shorten_the_cap(
+    key_set_body: bytes,
+) -> None:
+    wall = FakeClock()
+    source, fetches, clock = source_with(key_set_body, wall_clock=wall)
+    source.signing_key(KID)
+    fetches.failing = True
+    clock.now += KEY_MAX_STALE_SECONDS + 1
+    wall.now -= 86_400
+    with pytest.raises(KeysUnavailable):
+        source.signing_key(KID)
+
+
+def _rsa_only_set() -> bytes:
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    raw = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key()))
+    return json.dumps(
+        {"keys": [{**raw, "kid": KID, "use": "sig", "alg": "RS256"}]}
+    ).encode()
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [pytest.param(b'{"keys": []}', id="empty-keys"), pytest.param(None, id="rsa-only")],
+)
+def test_keys_an_answer_with_no_usable_key_is_not_an_outage_so_the_copy_is_dropped(
+    key_set_body: bytes, answer: bytes | None
+) -> None:
+    # Auth is up and says "none of these": the stale copy must not be served, but the
+    # answer is still 503 (never a 401), with the back-off holding further fetches off.
+    source, fetches, clock = source_with(key_set_body)
+    source.signing_key(KID)
+    clock.now += KEY_LIFETIME_SECONDS + 1
+    fetches.body = _rsa_only_set() if answer is None else answer
+    with pytest.raises(KeysUnavailable):
+        source.signing_key(KID)
+    calls = fetches.calls
+    for _ in range(10):  # inside the back-off: the old key is not served either
+        with pytest.raises(KeysUnavailable):
+            source.signing_key(KID)
+    assert fetches.calls == calls
+    clock.now += FAILED_FETCH_BACKOFF_SECONDS + 1
+    fetches.body = key_set_body  # Auth publishes a key again
+    assert source.signing_key(KID) is not None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [b"<html>Bad gateway</html>", b"null", b"[1,2]", b'{"keys": "x"}', b"{}"],
+    ids=["html", "json-null", "json-array", "keys-not-a-list", "no-keys-member"],
+)
+def test_keys_a_garbled_answer_is_still_auth_down_and_the_stale_copy_serves(
+    key_set_body: bytes, body: bytes
+) -> None:
+    source, fetches, clock = source_with(key_set_body)
+    source.signing_key(KID)
+    clock.now += KEY_LIFETIME_SECONDS + 1
+    fetches.body = body
+    assert source.signing_key(KID) is not None
+    assert source.signing_key(KID) is not None  # and inside the back-off
+
+
+def test_keys_a_lookup_that_lost_the_race_to_a_replacing_fetch_gets_the_new_copy(
+    key_set_body: bytes,
+) -> None:
+    both = json.dumps(
+        {
+            "keys": [
+                jwk_of(ec.generate_private_key(ec.SECP256R1()), "key-one"),
+                jwk_of(ec.generate_private_key(ec.SECP256R1()), "key-two"),
+            ]
+        }
+    ).encode()
+    only_two = json.dumps(
+        {"keys": [jwk_of(ec.generate_private_key(ec.SECP256R1()), "key-two")]}
+    ).encode()
+    fetches, clock = Fetches(both), FakeClock()
+
+    class LosesTheRace(JwksKeySource):
+        """The non-blocking refresh finds the lock taken (another caller is fetching),
+        and that fetch finishes, without `key-one`, before this caller looks again."""
+
+        def _refresh(self, kid: str, *, wait: bool) -> Any:
+            if not wait:
+                fetches.body = only_two
+                super()._refresh("key-two", wait=True)  # the other caller's fetch lands
+                raise KeysUnavailable
+            return super()._refresh(kid, wait=wait)
+
+    source = LosesTheRace("http://unused.invalid/k", fetch=fetches, clock=clock)
+    assert source.signing_key("key-one") is not None
+    clock.now += KEY_LIFETIME_SECONDS + 1
+    with pytest.raises(TokenInvalid, match="UnknownKeyId"):
+        source.signing_key("key-one")  # not served from the copy it saw on entry
+    assert source.signing_key("key-two") is not None
 
 
 def test_keys_a_failed_refetch_for_an_unknown_kid_is_a_503_and_known_keys_still_work(
@@ -622,7 +782,7 @@ def test_keys_at_the_route_a_stale_copy_serves_until_the_cap_then_503(
         clock.now += KEY_LIFETIME_SECONDS + 1
         stale = client.get("/v1/me", headers=headers)
         assert stale.status_code == 200, stale.text
-        clock.now += KEY_MAX_STALE_SECONDS
+        clock.now += KEY_MAX_STALE_SECONDS - KEY_LIFETIME_SECONDS  # a = M + 1
         gone = client.get("/v1/me", headers=headers)
     assert gone.status_code == 503
     assert gone.json()["error"]["code"] == "auth_unavailable"

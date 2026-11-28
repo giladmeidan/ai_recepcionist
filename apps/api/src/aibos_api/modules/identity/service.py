@@ -27,7 +27,12 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aibos_api.core.db import SessionFactory, is_database_unavailable, session_scope
+from aibos_api.core.db import (
+    SessionFactory,
+    UnsafeDatabaseRole,
+    is_database_unavailable,
+    session_scope,
+)
 from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.core.settings import Settings
 from aibos_api.modules.identity._auth_context import apply_user_context, to_json
@@ -170,10 +175,17 @@ async def get_user_session(
         if not is_database_unavailable(exc):
             raise
         # The class names only: the driver's text names the host and the user.
-        fields = {"error": type(exc).__name__}
-        if isinstance(exc, DBAPIError):
-            fields["driver_error"] = type(exc.orig).__name__
-        _log.warning("database unavailable", extra={"fields": fields})
+        if isinstance(exc, UnsafeDatabaseRole):
+            # Invariant 3: the answer is the same 503, but this is not an outage.
+            _log.error(
+                "database login can bypass RLS; connection refused",
+                extra={"fields": {"error": type(exc).__name__}},
+            )
+        else:
+            fields = {"error": type(exc).__name__}
+            if isinstance(exc, DBAPIError):
+                fields["driver_error"] = type(exc.orig).__name__
+            _log.warning("database unavailable", extra={"fields": fields})
         raise AppError(
             ErrorCode.DATABASE_UNAVAILABLE, 503, "The database is unavailable."
         ) from None
