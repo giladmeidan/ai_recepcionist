@@ -1153,9 +1153,354 @@ Verdict: changes needed. One major (Q1), five minor, two notes. Q1 is fixed by a
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Verified at `7115187`, branch `task/T012-contract-pipeline`, Node v24.22.3, pnpm 12.23.0, no `.env` in the
+worktree (`test -e .env` printed `no-env`; no `.env` read). Every scratch edit was reverted;
+`git status --porcelain` printed nothing after each, and shows only this file at the end. The local
+stack was not used. Scratch scripts are outside the repo (the session scratchpad).
 
-Definition-of-done lines not met:
+Result: **18 of 18 criteria pass.** Three have a noted deviation from the brief's literal steps
+(AC 1 clean reinstall, AC 7 exit code, AC 9 method), listed under each. No failures.
+
+### `make verify; echo exit=$?` (AC 6), full output
+
+Run: `/usr/bin/make verify > out.txt 2>&1; echo "exit=$?"` printed `exit=0`; `grep -c "SKIP contract" out.txt`
+printed `0`. Wall time 14.98 s (`time /usr/bin/make verify`).
+
+```
+
+== doctor ==
+  ok    uv          uv 0.12.16 (Homebrew 2026-09-17 aarch64-apple-darwin)
+  ok    python      Python 3.12.14 (/Users/giladmeidan/ai_recepcionist/.claude/worktrees/t012-contract-pipeline-1deb7d/.venv/bin/python)
+  ok    node        v24.22.3
+  ok    pnpm        12.23.0
+  ok    gitleaks    8.30.1
+  ok    pre-commit  pre-commit 4.7.0
+  ok    docker      29.8.0 (daemon answers)
+  ok    supabase    3.4.0 (pinned in package.json)
+  ok    pre-commit-hook installed (/Users/giladmeidan/ai_recepcionist/.git/hooks/pre-commit)
+doctor: all required tools present
+
+== lint ==
+uv run --locked --all-packages ruff check .
+All checks passed!
+uv run --locked --all-packages ruff format --check .
+19 files already formatted
+pnpm --config.verify-deps-before-run=error exec eslint --max-warnings 0 .
+pnpm --config.verify-deps-before-run=error exec prettier --check .
+Checking formatting...
+All matched files use Prettier code style!
+
+== typecheck ==
+uv run --locked --all-packages mypy apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests
+Success: no issues found in 19 source files
+pnpm --config.verify-deps-before-run=error -r run typecheck
+Scope: 3 of 4 workspace projects
+packages/ui typecheck$ tsc --noEmit
+packages/api-contracts typecheck$ tsc --noEmit
+packages/api-contracts typecheck: Done
+packages/ui typecheck: Done
+apps/web typecheck$ NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit
+apps/web typecheck: Generating route types...
+apps/web typecheck: ✓ Types generated successfully
+apps/web typecheck: Done
+
+== test ==
+uv run --locked --all-packages pytest
+============================= test session starts ==============================
+platform darwin -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t012-contract-pipeline-1deb7d
+configfile: pyproject.toml
+testpaths: apps/api/tests, apps/workers/tests, packages/api-contracts/tests
+plugins: platformdirs-4.14.9, anyio-4.16.0
+collected 112 items
+
+apps/api/tests/test_correlation_and_logs.py ............................ [ 25%]
+................                                                         [ 39%]
+apps/api/tests/test_errors.py ............                               [ 50%]
+apps/api/tests/test_health.py ..                                         [ 51%]
+apps/api/tests/test_package.py .                                         [ 52%]
+apps/api/tests/test_settings.py ............                             [ 63%]
+apps/workers/tests/test_package.py ..                                    [ 65%]
+packages/api-contracts/tests/test_contracts.py ......................... [ 87%]
+..............                                                           [100%]
+
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+  /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t012-contract-pipeline-1deb7d/.venv/lib/python3.12/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================== 112 passed, 1 warning in 6.56s ========================
+pnpm --config.verify-deps-before-run=error -r run test
+Scope: 3 of 4 workspace projects
+packages/ui test$ vitest run
+packages/api-contracts test$ vitest run
+packages/api-contracts test: 
+packages/api-contracts test:  RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t012-contract-pipeline-1deb7d/packages/api-contracts
+packages/api-contracts test: 
+packages/ui test: 
+packages/ui test:  RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t012-contract-pipeline-1deb7d/packages/ui
+packages/ui test: 
+packages/api-contracts test: 
+packages/api-contracts test:  Test Files  1 passed (1)
+packages/api-contracts test:       Tests  2 passed (2)
+packages/api-contracts test:    Start at  12:11:42
+packages/api-contracts test:    Duration  92ms (import 45%, transform 24%, worker 17%, tests 14%, environment 1%)
+packages/api-contracts test: 
+packages/api-contracts test: Done
+packages/ui test: 
+packages/ui test:  Test Files  2 passed (2)
+packages/ui test:       Tests  7 passed (7)
+packages/ui test:    Start at  12:11:42
+packages/ui test:    Duration  116ms (import 51%, tests 23%, transform 18%, worker 8%)
+packages/ui test: 
+packages/ui test: Done
+apps/web test$ vitest run
+apps/web test: 
+apps/web test:  RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t012-contract-pipeline-1deb7d/apps/web
+apps/web test: 
+apps/web test: 
+apps/web test:  Test Files  8 passed (8)
+apps/web test:       Tests  46 passed (46)
+apps/web test:    Start at  12:11:42
+apps/web test:    Duration  225ms (import 48%, transform 25%, tests 17%, worker 10%)
+apps/web test: 
+apps/web test: Done
+
+== secrets ==
+gitleaks git --redact --no-banner .
+[90m12:11PM[0m [32mINF[0m [1m27 commits scanned.[0m
+[90m12:11PM[0m [32mINF[0m [1mscanned ~1435376 bytes (1.44 MB) in 210ms[0m
+[90m12:11PM[0m [32mINF[0m [1mno leaks found[0m
+
+== integration ==
+SKIP integration - not implemented yet, delivered by T014
+
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+
+== contract-check ==
+uv run --locked --all-packages python packages/api-contracts/scripts/contracts.py check
+contract-check: in sync (openapi.json, src/schema.ts)
+
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+
+RESULT: pass
+```
+
+`== contract-check ==` ran with the "in sync" line, there is no `SKIP contract` line, and the last line
+is `RESULT: pass`. The three remaining SKIP lines are integration (T014), tenant isolation (T009) and
+LLM replay (T104); a SKIP is not a pass for those stages.
+
+### Per acceptance criterion
+
+**AC 1 PASS (one step not run).**
+`pnpm -r list --depth -1 --json | grep '"name"'` lists `aibos`, `@aibos/api-contracts`, `@aibos/ui`,
+`@aibos/web`. The `node -e` line printed `@aibos/api-contracts true tsc --noEmit vitest run 7.13.0`
+(exact, no `^`/`~`). `git grep -nE "minimumReleaseAgeExclude|dangerouslyAllowAllBuilds|allowBuilds:.*true" -- ':!tasks' ':!docs'`
+printed nothing (rc=1). `grep -n "hasInstallScript\|requiresBuild" pnpm-lock.yaml` printed nothing.
+`pnpm install --frozen-lockfile` printed `✓ Lockfile passes supply-chain policies (verified 18m ago)`,
+`Lockfile is up to date`, exit 0. **Not run:** the brief's `rm -rf node_modules ... && pnpm install`,
+because wiping the shared worktree's modules was destructive and the lockfile policy check already
+passes. A second, fresh clone in the scratchpad (see AC 18) did a full `pnpm install --frozen-lockfile --offline`
+(`resolved 287, reused 287, added 287, done`) from an empty `node_modules`, with no cooldown error.
+
+**AC 2 PASS.** `make contracts && git status --porcelain` printed `contracts: wrote openapi.json,
+src/schema.ts in packages/api-contracts` and then nothing. `git ls-files packages/api-contracts` lists
+both `openapi.json` and `src/schema.ts` (plus README, package.json, scripts, tests, tsconfig, index files).
+
+**AC 3 PASS.** Two `make contracts` runs, `shasum -a 256` both times:
+```
+17e4f69872b575a430349a4208ed86cd06fc1262a08e57e6640496d398474c27  packages/api-contracts/openapi.json
+981a5745753bf092f86edf0d48053d95594c08624428e862c61666d9d62df000  packages/api-contracts/src/schema.ts
+```
+(identical both times, `git status --porcelain` empty). The canonical-JSON one-liner printed `True`.
+`grep -c $'\r'` printed 0 for both files. The grep for `$PWD|/tmp|/var/folders|T..:..:..` printed
+nothing (rc=1).
+
+**AC 4 PASS.** Parsed `openapi.json`: `openapi` is `3.1.0`; the only path is `/health` with the single
+method `get`; `HealthResponse.properties.status` is `{'const': 'ok', 'title': 'Status', 'type': 'string'}`;
+no `/docs`, `/redoc` or `/openapi.json`. `schema.ts` has `"/health"` (line 7) and `HealthResponse`
+(lines 28-29, 60). The README (lines 63-66) says `ErrorEnvelope` is not in the spec and that the fix
+is in `apps/api`.
+
+**AC 5 PASS.**
+- `src/index.test.ts` asserts `HealthOk["status"]` is `"ok"` and equals
+  `components["schemas"]["HealthResponse"]["status"]`, and has one `@ts-expect-error` on `paths["/nope"]`.
+  `pnpm --filter ... typecheck`/`test` pass inside `make verify` (2 tests).
+- Scratch 1, `toEqualTypeOf<"ok">` changed to `"bad"`: `make typecheck` failed with
+  `packages/api-contracts typecheck: src/index.test.ts(11,54): error TS2344: Type '"bad"' does not satisfy the constraint '"Expected: literal string: bad, Actual: literal string: ok"'.` and `make: *** [typecheck] Error 1`. Reverted.
+- Scratch 2, `export const broken: number = "x";` appended to `src/schema.ts`: `make typecheck` failed with
+  `src/schema.ts(66,14): error TS2322: Type 'string' is not assignable to type 'number'.` Reverted. The
+  generated file is inside tsc's scope.
+
+**AC 6 PASS.** See the full output above. `git diff main...HEAD -- scripts/verify.sh` is exactly one line out
+and one in:
+```
+-skip_stage "contract check" T012
++run_stage contract-check
+```
+
+**AC 7 PASS (exit code differs from the brief, accepted per review note R5).** Scratch:
+`"summary": "Health"` changed to `"Healthy"` in `openapi.json`; `make verify > out; echo exit=$?` gave
+`exit=2` (inner `make[1]: *** [contract-check] Error 1`, outer `make: *** [verify] Error 1`). The tail:
+```
+== contract-check ==
+uv run --locked --all-packages python packages/api-contracts/scripts/contracts.py check
+--- packages/api-contracts/openapi.json
++++ packages/api-contracts/openapi.json (generated from the API)
+@@ -38,7 +38,7 @@
+             "description": "Successful Response"
+           }
+         },
+-        "summary": "Healthy"
++        "summary": "Health"
+       }
+     }
+   }
+Contract drift. Run make contracts and commit the result.
+make[1]: *** [contract-check] Error 1
+
+RESULT: fail at contract-check
+make: *** [verify] Error 1
+```
+After the run `git diff --stat` still showed `packages/api-contracts/openapi.json | 2 +-`, so the check did
+not rewrite the committed file. Reverted with `git checkout`.
+
+**AC 8 PASS.** All with `make contract-check`, each ending `Contract drift. Run make contracts and commit
+the result.` and `make: *** [contract-check] Error 1` (non-zero). Each was reverted with `git checkout`.
+- One character in `schema.ts` (`status: "ok"` to `"okk"`): diff headed `--- packages/api-contracts/src/schema.ts`,
+  `-            status: "okk";` / `+            status: "ok";`.
+- `rm packages/api-contracts/src/schema.ts`: printed `missing: packages/api-contracts/src/schema.ts`.
+- `openapi.json` without its final newline: diff `-}` / `\ no newline` / `+}`.
+- `schema.ts` with an extra trailing blank line: diff shows the removed empty line.
+
+**AC 9 PASS (method differs: no `apps/` edit).** The coordinator's instruction was not to edit `apps/`, and
+my attempt to do the brief's scratch edit of `apps/api/.../health.py` was refused by the permission
+system, so it did not run. Equivalent end-to-end check, with no repo edit: a scratchpad script loads
+`contracts.py` and calls `check(PACKAGE_DIR, factory=...)` where the factory is the real `create_app`
+plus a scratch route `GET /version-probe` returning a model with `version: str = "0"`. Result
+`rc= 1`, with diffs headed `--- packages/api-contracts/openapi.json` (adds `Probe`, the `version` property with
+`"default": "0"`, and `/version-probe`) and `--- packages/api-contracts/src/schema.ts` (adds
+`"/version-probe"`, `Probe: {`, `components["schemas"]["Probe"]`). So both files drift on a changed API.
+The "`make contracts` then fixes it" half is shown by the committed files already being in sync after
+`make contracts` (AC 2) and by test P9. The brief's literal `apps/api` edit was **not** run.
+
+**AC 10 PASS.** `PATH="$(dirname "$(command -v uv)"):/usr/bin:/bin" uv run ... contracts.py check`:
+```
+contract-check: could not generate the contract: cannot run pnpm: [Errno 2] No such file or directory: 'pnpm'. Is Node 24 on the PATH and has `make setup` been run since the last merge?
+exit=1
+```
+No "in sync" line. P7's four cases pass (AC 14).
+
+**AC 11 PASS.**
+- `test -e .env && echo has-env || echo no-env` printed `no-env`.
+- Sandbox profile `(version 1)(allow default)(deny network-outbound (remote ip))`: `curl -s -m 3
+  https://example.com` exited 6 (blocked). `sandbox-exec -p '<profile>' /usr/bin/make contract-check`
+  printed `contract-check: in sync (openapi.json, src/schema.ts)`, `exit=0`.
+- `APP_ENV=junk LOG_LEVEL=NOPE DATABASE_URL=junk make contract-check` printed the in-sync line.
+- In the scratch clone, a `.env` I created with `LOG_LEVEL=NOPE` and `APP_ENV=junk`: `make contract-check` in sync
+  and `make contracts` left `git status --porcelain` empty. (That `.env` was my own test file, deleted after.)
+- P3 and P4 pass in `pytest -v` (AC 14).
+
+**AC 12 PASS.** `make lint` passes (in the full output). Scratch failures, each reverted:
+- `const unused = 1;` appended to `src/index.ts`: eslint `error 'unused' is assigned a value but never used
+  @typescript-eslint/no-unused-vars`, `make lint` failed.
+- Extra indentation in `package.json`: `[warn] packages/api-contracts/package.json`, `Code style issues
+  found`, `make: *** [lint] Error 1` (prettier).
+- A duplicate `import os` line at the top of `contracts.py`: ruff `F811 Redefinition of unused os`,
+  `make: *** [lint] Error 1`. (This was a redefinition rather than a plain unused import, but it is the same
+  ruff gate failing on a `contracts.py` edit.)
+- `grep -n "api-contracts" .prettierignore eslint.config.mjs`: `.prettierignore:16-17` (the two generated
+  files) and `eslint.config.mjs:116` (`schema.ts`, plus a comment on line 115). Nothing else.
+
+**AC 13 PASS.** `uv run --locked --all-packages pre-commit run --files packages/api-contracts/openapi.json
+packages/api-contracts/src/schema.ts packages/api-contracts/src/index.ts` printed ruff checks `Skipped`,
+`eslint ... Passed`, `prettier --check ... Passed`, `gitleaks ... Passed`, `exit=0`. The branch's only
+`.pre-commit-config.yaml` change is `--no-warn-ignored` added to the eslint entry.
+
+**AC 14 PASS.** `uv run --locked --all-packages pytest packages/api-contracts/tests -v`: **39 passed in
+7.34 s**, covering P1 to P9 (P1, P2, P3, P4, P5, P6, P7 x4, P8 x7, P9) plus Q1, Q2, Q4, Q5 and R2 tests.
+`make test` prints `testpaths: apps/api/tests, apps/workers/tests, packages/api-contracts/tests` and
+`packages/api-contracts/tests/test_contracts.py ......................... [ 87%]` then `.............. [100%]`. The mypy
+line in `make typecheck` includes `packages/api-contracts/scripts packages/api-contracts/tests`
+(`Success: no issues found in 19 source files`).
+
+**AC 15 PASS.** `git diff --name-only main...HEAD | grep -E '^(apps/|supabase/|uv\.lock$|\.env\.example$)'`
+printed nothing (rc=1). `git diff main...HEAD -- pyproject.toml` is one changed line, `testpaths` gaining
+`"packages/api-contracts/tests"`. The 23 changed files are the package, `Makefile`, `scripts/verify.sh`,
+`pnpm-lock.yaml`, `pyproject.toml`, `.prettierignore`, `eslint.config.mjs`, `.pre-commit-config.yaml`, the
+five doc files and this task file.
+
+**AC 16 PASS.** `time make contract-check`: 0.77 s total. `time make verify`: 14.98 s total.
+
+**AC 17 PASS.** `grep -rnE "contract T012|T012 \(contract\)|until T014, T009, T012" CLAUDE.md README.md
+docs/process .claude/skills` printed nothing (rc=1). `make help` prints
+`contracts       Regenerate packages/api-contracts from the API` and
+`contract-check  Fail if the committed OpenAPI or TS types are stale`. The `CLAUDE.md` and `README.md` diffs
+add `make contracts` / `make contract-check` and remove "contract T012" from the SKIP wording. The package
+README covers the items the brief lists (files, never hand-edit, Regenerate, Check for drift, how to
+import, what the spec contains and the `ErrorEnvelope` note).
+
+**AC 18 PASS.**
+- README "Regenerate" names the single command `make contracts` and says: it needs no database, no
+  local stack and no `.env`; it rewrites only `openapi.json` and `src/schema.ts` (and only when both were
+  generated); a route or model change in `apps/api` is committed together with its regenerated output.
+  It also names Node 24 and `make setup` (R3).
+- `NODE_OPTIONS=--bad APP_ENV=junk LOG_LEVEL=NOPE DATABASE_URL=junk sandbox-exec -p '<profile>' /usr/bin/make contracts`
+  printed `contracts: wrote openapi.json, src/schema.ts in packages/api-contracts`, `exit=0`;
+  `git status --porcelain` printed nothing; the hashes were unchanged.
+- `git status --porcelain --ignored packages/api-contracts` listed only `!! packages/api-contracts/node_modules/`
+  (ignored, from `pnpm install`); no new file from `make contracts`.
+- Second checkout: `git clone --branch task/T012-contract-pipeline <worktree>` into the scratchpad (a
+  different path), `uv sync --locked --all-packages`, `pnpm install --frozen-lockfile --offline`,
+  `make contracts` gave the same hashes (`17e4f698...c27` for `openapi.json`, `981a5745...000` for
+  `schema.ts`), `git status --porcelain` empty, and `make contract-check` in sync.
+
+### Extra mutation and failure checks requested
+
+- **Q1 mutation.** `return check(PACKAGE_DIR)` in `main` replaced by `check(PACKAGE_DIR)` then `return 0`:
+  `pytest packages/api-contracts/tests -q` gave `3 failed, 36 passed`:
+  `test_q1_main_check_is_non_zero_on_drift[openapi.json]`, `...[src/schema.ts]` and
+  `test_q1_main_check_is_non_zero_when_generation_fails`. Reverted with `git checkout`.
+- **R2.** A scratchpad script called `generate(PACKAGE_DIR, factory=<create_app plus GET /zzz>)` with `pnpm`
+  off the `PATH`. It raised `cannot run pnpm: [Errno 2] ...`; the package file hashes before and after were
+  identical (`17e4f69872b5`, `981a5745753b`). So a generator failure leaves the committed files untouched.
+  (Different from the reviewer's repro only in that it uses a variant route instead of editing `apps/`.)
+
+### Two things the brief did not list
+
+1. **Wrong CLI usage.** `contracts.py check --dir /x` exits 2 with `unrecognized arguments: --dir /x`; no
+   sub-command exits 2 with `the following arguments are required: command`. The gate cannot be pointed at
+   another directory. Fine.
+2. **Poisoned `.env` and a different cwd.** A `.env` containing invalid `LOG_LEVEL`/`APP_ENV` in a fresh
+   clone did not change the output or fail the check (see AC 11). Running `make -C ../.. contract-check`
+   from inside `packages/api-contracts` also printed the in-sync line.
+
+### Observations, not failures
+
+- AC 7 as written expects `exit=1`; `make verify` gives `exit=2` (outer make wraps the script's 1). The
+  brief's AC is what should be corrected.
+- Q3 (libpq connections are not covered by P4) and Q6 (generator tests need the Node toolchain) stay as the
+  review panel accepted them.
+- The brief's `rm -rf node_modules` reinstall and the literal `apps/api` edit in AC 9 were not run (see above).
+
+### Definition of done
+
+- [x] Every acceptance criterion shown working, evidence above (AC 1, 7, 9 with the deviations noted).
+- [x] `make verify` passes on the branch, output pasted (`RESULT: pass`, exit 0).
+- [x] New behaviour has tests (39 pytest cases, 2 vitest/tsc cases; Q1 mutation turns tests red).
+- [x] Review panel ran its one round (code and QA). No open blocker or major: Q1 (major) is
+      `fixed in 0bff2aa`; minors fixed or accepted with a reason (Q3, Q6); R5, Q7, Q8 are notes.
+- [x] Nothing outside the brief's scope changed (AC 15; the changed-file list matches "Files likely touched").
+- [x] No secrets, real customer data or commented-out code added (`gitleaks`: no leaks found in `make verify`).
+- [x] Docs the change made untrue are updated (AC 17).
+- [ ] Pull request merged with green CI, board row `done`, Outcome section: not yet; that is the
+      orchestrator's step after this verification.
+
+Definition-of-done lines not met: only the last one above (merge, CI, board row, Outcome), which is still
+ahead of the orchestrator.
 
 ---
 
