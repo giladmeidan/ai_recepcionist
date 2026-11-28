@@ -196,7 +196,7 @@ async def test_the_app_role_has_the_attributes_and_the_one_membership_adr_017_sa
 
 def test_the_suite_refuses_a_superuser_connection(settings: Settings) -> None:
     url = settings.engine_url.set(username="postgres", password="postgres")
-    with pytest.raises(pytest.exit.Exception) as excinfo:  # type: ignore[attr-defined]
+    with pytest.raises(pytest.exit.Exception) as excinfo:
         refuse_a_bypass_connection(url)
     message = str(excinfo.value)
     assert "'postgres'" in message
