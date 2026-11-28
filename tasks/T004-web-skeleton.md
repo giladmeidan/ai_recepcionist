@@ -199,6 +199,14 @@ revert is shown.
     The `README.md` diff is a single, separate "Web app (T004)" section.
 20. **Draft strings for the owner.** The build log has a table of every catalogue key with its
     `he` and `en` text, marked "draft, owner to approve".
+21. **Next.js telemetry is off (owner, 2026-11-28).** `NEXT_TELEMETRY_DISABLED=1` applies to every
+    way the app runs: `dev`, `build`, `start` and the `typecheck` step that `make verify` runs
+    (`next typegen`), and to a direct `pnpm exec next ...` from `apps/web`. Evidence: with
+    `NEXT_TELEMETRY_DEBUG=1` (which prints events instead of sending them), `pnpm --filter
+    @aibos/web build` and a short `dev` run print no `[telemetry]` lines, and a control run with
+    telemetry enabled shows that the same flag does print them. `next telemetry status` run the way
+    the scripts run it reports disabled. A test fails if a `next` script loses the setting. Root
+    `README.md` (the T004 section) and `apps/web/README.md` say telemetry is off and why.
 
 ### Files likely touched
 Owned by T004 under the T003 ∥ T004 split:
@@ -373,28 +381,42 @@ unless the owner says otherwise.
    heading, one line of text, language-switch label, not-found, error and loading text. The
    owner approves or rewrites it from the table in the build log (AC 20) before merge. This
    includes whether the product name appears in Hebrew or as the Latin "AI Business OS".
+   **Answered 2026-11-28 (owner, via the orchestrator):** the product name stays Latin,
+   "AI Business OS", inside the Hebrew interface. The rest of the wording table is still with the
+   owner; it blocks merge.
 2. **Locale URLs (owner, can be confirmed later).** The default is `localePrefix: 'as-needed'`
    (Hebrew at `/`, English at `/en`) and `localeDetection: false` (an English browser still gets
    Hebrew). The alternative is `'always'` (`/he/...`, `/en/...`). It is cheap to change now and
    touches every link later.
+   **Answered 2026-11-28 (owner):** "Hebrew at /, English at /en". The default stands; browser
+   language is ignored.
 3. **Next.js telemetry (owner).** Next collects anonymous usage telemetry by default. Supabase
    CLI telemetry was left on by the owner's choice; the same default applies here unless the
    owner says to disable it (`NEXT_TELEMETRY_DISABLED=1` or `next telemetry disable`).
+   **Answered 2026-11-28 (owner):** "Disable it". Telemetry is off for the project in dev, build
+   and verify; added as AC 21.
 4. **Web font (owner, later).** None in this task (system stack). A Hebrew font such as Heebo or
    Assistant via `next/font/google` downloads from Google at build time. It is a look-and-feel
    choice for the first real screen.
+   **2026-11-28:** no answer from the owner, so the default stands (system fonts; a Hebrew font is
+   a later call).
 5. **`next build` in the gate (orchestrator).** It belongs in `make verify` but needs
    `Makefile`/`scripts/verify.sh`, which T003 owns right now. Proposed: add it in T005 (CI), or
    in a small follow-up row after both T003 and T004 merge.
+   **Answered 2026-11-28 (orchestrator):** keep it as AC 11 and propose the follow-up row in the
+   Outcome.
 6. **`pnpm-workspace.yaml` (orchestrator).** It is not in the board's split. T004 needs it for
    `allowBuilds` only; T003 should have no reason to touch it. Confirm.
+   **Answered 2026-11-28 (orchestrator):** agreed, `allowBuilds` entries only.
 7. **Any `allowBuilds: true` (owner, only if it arises).** If the app cannot work with a build
    script disabled, the builder stops and asks. The default is none.
 
 ### Owner approval
 Needed? Not by tag (`ui` only, no scope change). Owner input is needed for the Hebrew wording
 before merge (question 1). Questions 2 to 4 have defaults the builder uses; the owner can
-override them at review. · Given on: —
+override them at review. · Given on: 2026-11-28 for questions 1 (product name only), 2, 3
+(telemetry off, AC 21) and 4 (no answer, default stands). The Hebrew wording table is still
+waiting for the owner.
 
 ---
 
