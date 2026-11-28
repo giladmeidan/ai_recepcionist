@@ -136,12 +136,15 @@ def test_user_routes_user_context_is_built_in_one_place_in_the_source() -> None:
 # Only these files may open a session or reach the engine directly, and why:
 # core/db.py defines the scopes and the factory; core/health.py is the one open route
 # (`/health`); app.py builds the engine in its lifespan; identity/service.py holds
-# `user_session_scope`, the only way user data is read.
+# `user_session_scope`, the only way user data is read; core/jobs/business.py holds
+# `business_scope`, the worker's scope (no route; the handler's session has no privilege
+# on a tenant table, T033).
 SESSION_OWNERS = {
     "aibos_api/core/db.py",
     "aibos_api/core/health.py",
     "aibos_api/app.py",
     "aibos_api/modules/identity/service.py",
+    "aibos_api/core/jobs/business.py",
 }
 _DIRECT_SESSION = re.compile(r"session_scope\(|session_factory|state\.engine")
 
