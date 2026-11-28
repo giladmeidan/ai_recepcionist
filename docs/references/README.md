@@ -6,7 +6,7 @@ Last verified: 2026-11-27. Each file lists verified facts (with source links), a
 |---|---|---|
 | [supabase-local.md](supabase-local.md) | Supabase CLI local stack, migrations, seeding, local Auth/JWT signing, Storage, test resets, GitHub Actions CI | 2026-11-27 |
 | [rls-from-fastapi.md](rls-from-fastapi.md) | Postgres RLS from a direct-connection Python backend: claims, SET LOCAL ROLE, pooling, DB role, JWT verification, policy shapes, isolation tests | 2026-11-27 |
-| [python-api-stack.md](python-api-stack.md) | FastAPI / Pydantic v2 / SQLAlchemy async / psycopg 3 / uv versions, layout, SSE, OpenAPI to TypeScript, ruff + mypy | 2026-11-27 |
+| [python-api-stack.md](python-api-stack.md) | FastAPI / Pydantic v2 / SQLAlchemy async / psycopg 3 / uv versions, layout, SSE, OpenAPI to TypeScript, ruff + mypy, time-zone names (tzdata) | 2026-11-28 |
 | [job-queue.md](job-queue.md) | Postgres-backed job queues (Procrastinate vs PGQueuer vs others), pooler caveats, testing | 2026-11-27 |
 | [claude-api.md](claude-api.md) | Model IDs, structured outputs, tool use, prompt caching, streaming, token counting, SDK, rate limits, Hebrew notes | 2026-11-27 |
 | [llm-testing-and-evals.md](llm-testing-and-evals.md) | Record/replay of LLM calls in pytest, eval harness options, cost cap, model comparison | 2026-11-27 |
