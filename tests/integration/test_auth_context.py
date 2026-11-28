@@ -8,8 +8,10 @@ the shared database. T009 moves them onto real tenant tables and drops `rls_prob
 """
 
 import asyncio
+import datetime
 import re
 import socket
+import subprocess
 import uuid
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
@@ -20,10 +22,15 @@ import psycopg.errors
 import pytest
 from aibos_api.core.db import SessionFactory, create_session_factory, session_scope
 from aibos_api.core.settings import Settings, load_settings
-from aibos_api.modules.identity.service import UserContext, user_session_scope
+from aibos_api.modules.identity._auth_context import apply_user_context
+from aibos_api.modules.identity.service import (
+    MAX_CLAIMS_BYTES,
+    UserContext,
+    user_session_scope,
+)
 from pydantic import ValidationError
 from sqlalchemy import URL, text
-from sqlalchemy.exc import DBAPIError, OperationalError
+from sqlalchemy.exc import DBAPIError, InvalidRequestError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 
 pytestmark = pytest.mark.anyio
@@ -88,8 +95,13 @@ def new_user(**claims: Any) -> UserContext:
     return UserContext(user_id=uuid.uuid4(), claims=claims)
 
 
-def denied(exc_info: pytest.ExceptionInfo[DBAPIError]) -> bool:
-    return isinstance(exc_info.value.orig, DENIED)
+def denied(exc_info: pytest.ExceptionInfo[Any]) -> bool:
+    return isinstance(getattr(exc_info.value, "orig", None), DENIED)
+
+
+class Undo(Exception):
+    """Raised after a statement that must have been refused, to roll it back if it
+    was not: the shared database is never left changed by a failing test."""
 
 
 async def count_notes(session: AsyncSession) -> int:
@@ -112,28 +124,40 @@ async def clean_up(factory: SessionFactory, *users: UserContext) -> None:
 
 
 async def plain_state(factory: SessionFactory) -> dict[str, Any]:
-    """What a plain (no-context) transaction sees: the leak check for AC 11."""
+    """What a plain (no-context) transaction sees: the leak check for AC 11. All three
+    transactions must be on one backend, or the checks would run on a fresh one."""
     async with session_scope(factory) as session:
         row = (
             await session.execute(
                 text(
                     "select current_user, pg_backend_pid(), "
                     "nullif(current_setting('request.jwt.claims', true), ''), "
-                    "nullif(current_setting('request.jwt.claim.sub', true), '')"
+                    "nullif(current_setting('request.jwt.claim.sub', true), ''), "
+                    "nullif(current_setting('request.jwt.claim', true), ''), "
+                    "nullif(current_setting('request.jwt.claim.role', true), ''), "
+                    "nullif(current_setting('request.jwt.claim.email', true), '')"
                 )
             )
         ).one()
-    state = {"user": row[0], "pid": row[1], "claims": row[2], "sub": row[3]}
+    state: dict[str, Any] = {"user": row[0], "pid": row[1], "settings": list(row[2:])}
+    pids = [row[1]]
     # Even if a role had been left set, the probe must still be denied...
     with pytest.raises(DBAPIError) as probe:
         async with session_scope(factory) as session:
+            pids.append(
+                (await session.execute(text("select pg_backend_pid()"))).scalar_one()
+            )
             await count_notes(session)
     assert denied(probe)
     # ...and a hand-made `authenticated` must not find a stale user behind it.
     async with session_scope(factory) as session:
         await session.execute(text("select set_config('role', 'authenticated', true)"))
+        pids.append(
+            (await session.execute(text("select pg_backend_pid()"))).scalar_one()
+        )
         uid = (await session.execute(text("select auth.uid()"))).scalar_one()
         rows = await count_notes(session)
+    state["pids"] = pids
     state["uid_as_authenticated"] = uid
     state["rows_as_authenticated"] = rows
     return state
@@ -141,8 +165,8 @@ async def plain_state(factory: SessionFactory) -> dict[str, Any]:
 
 def assert_clean(state: dict[str, Any]) -> None:
     assert state["user"] == APP_ROLE
-    assert state["claims"] is None
-    assert state["sub"] is None
+    assert state["settings"] == [None] * 5  # claims, claim.sub, claim, .role, .email
+    assert len(set(state["pids"])) == 1  # one backend for all three transactions
     assert state["uid_as_authenticated"] is None
     assert state["rows_as_authenticated"] == 0
 
@@ -242,7 +266,8 @@ async def test_extra_claims_cannot_change_the_user_or_the_role(
             await session.execute(
                 text(
                     "select current_user, auth.uid(), auth.role(), "
-                    "current_setting('request.jwt.claim.sub')"
+                    "current_setting('request.jwt.claim.sub'), "
+                    "auth.jwt() ->> 'sub', auth.jwt() ->> 'role'"
                 )
             )
         ).one()
@@ -250,6 +275,42 @@ async def test_extra_claims_cannot_change_the_user_or_the_role(
     assert row[1] == user.user_id and row[1] != other
     assert row[2] == "authenticated"
     assert row[3] == str(user.user_id)
+    # A policy written on the JWT itself must not be forgeable either.
+    assert row[4] == str(user.user_id) and row[4] != str(other)
+    assert row[5] == "authenticated"
+
+
+async def test_a_stale_legacy_claim_on_the_connection_cannot_win_over_the_context(
+    one_connection: SessionFactory,
+) -> None:
+    """The helpers read the legacy `request.jwt.claim*` settings first. A session-level
+    value left on a pooled connection must not beat the context (it is blanked)."""
+    stale = uuid.uuid4()
+    async with session_scope(one_connection) as session:
+        pid = (await session.execute(text("select pg_backend_pid()"))).scalar_one()
+        for name, value in [
+            ("request.jwt.claim", f'{{"sub": "{stale}", "role": "service_role"}}'),
+            ("request.jwt.claim.role", "service_role"),
+            ("request.jwt.claim.email", "stale@example.com"),
+            ("request.jwt.claim.sub", str(stale)),
+        ]:
+            await session.execute(
+                text("select set_config(:n, :v, false)"), {"n": name, "v": value}
+            )
+    user = new_user()
+    async with user_session_scope(one_connection, user) as session:
+        row = (
+            await session.execute(
+                text(
+                    "select pg_backend_pid(), auth.uid(), auth.role(), "
+                    "auth.jwt() ->> 'sub', auth.jwt() ->> 'role', auth.email()"
+                )
+            )
+        ).one()
+    assert row[0] == pid  # the stale values really were on this backend
+    assert row[1] == user.user_id
+    assert row[2:5] == ("authenticated", str(user.user_id), "authenticated")
+    assert row[5] is None  # no email claim: the stale legacy email is gone
 
 
 @pytest.mark.parametrize("bad", ["not-a-uuid", "", None, 7])
@@ -267,6 +328,43 @@ def test_a_user_context_is_frozen() -> None:
     user = new_user()
     with pytest.raises(ValidationError):
         user.user_id = uuid.uuid4()  # type: ignore[misc]
+
+
+def test_claims_are_read_only_all_the_way_down() -> None:
+    user = new_user(org={"n": [1, {"k": "v"}]}, tags=["a"])
+    with pytest.raises(TypeError):
+        user.claims["x"] = 1  # type: ignore[index]
+    with pytest.raises(TypeError):
+        user.claims["org"]["k"] = 1
+    with pytest.raises(TypeError):
+        user.claims["org"]["n"][1]["k"] = "w"
+    with pytest.raises(AttributeError):
+        user.claims["tags"].append("b")
+
+
+@pytest.mark.parametrize(
+    "claims",
+    [
+        {"exp": datetime.datetime.now(datetime.UTC)},
+        {"s": {1, 2}},
+        {"id": uuid.uuid4()},
+        {"n": float("nan")},
+        {"big": "x" * (MAX_CLAIMS_BYTES + 1)},
+        {"big": "x" * 20_000_000},
+        {1: "int key"},
+    ],
+    ids=["datetime", "set", "uuid", "nan", "just-over-cap", "20mb", "int-key"],
+)
+def test_claims_that_are_not_small_json_fail_at_construction(
+    claims: Any,
+) -> None:
+    with pytest.raises(ValidationError):
+        UserContext(user_id=uuid.uuid4(), claims=claims)
+
+
+def test_claims_at_the_size_cap_are_accepted() -> None:
+    body = "x" * (MAX_CLAIMS_BYTES - len('{"b": ""}'))
+    assert UserContext(user_id=uuid.uuid4(), claims={"b": body}).claims["b"] == body
 
 
 async def test_bad_input_is_refused_before_any_sql(settings: Settings) -> None:
@@ -328,6 +426,38 @@ async def test_a_user_sees_and_changes_only_their_own_rows(
         assert "row-level security" in str(insert.value.orig)
         async with user_session_scope(factory, a) as session:
             assert await count_notes(session) == 1  # nothing was added for A
+    finally:
+        await clean_up(factory, a, b)
+
+
+async def test_a_user_can_change_and_delete_their_own_row_but_not_hand_it_over(
+    factory: SessionFactory,
+) -> None:
+    a, b = new_user(), new_user()
+    try:
+        async with user_session_scope(factory, a) as session:
+            await add_note(session, a.user_id, "v1")
+            changed = await session.execute(
+                text("update rls_probe.notes set body = 'v2'")
+            )
+            assert changed.rowcount == 1  # type: ignore[attr-defined]
+        # The update policy's `with check`: A cannot give the row to B.
+        with pytest.raises(DBAPIError) as handover:
+            async with user_session_scope(factory, a) as session:
+                await session.execute(
+                    text("update rls_probe.notes set owner_sub = :b"),
+                    {"b": b.user_id},
+                )
+        assert denied(handover)
+        async with user_session_scope(factory, b) as session:
+            assert await count_notes(session) == 0
+        async with user_session_scope(factory, a) as session:
+            body = (
+                await session.execute(text("select body from rls_probe.notes"))
+            ).scalar_one()
+            assert body == "v2"  # own update worked; the hand-over changed nothing
+            deleted = await session.execute(text("delete from rls_probe.notes"))
+            assert deleted.rowcount == 1  # type: ignore[attr-defined]
     finally:
         await clean_up(factory, a, b)
 
@@ -468,42 +598,103 @@ async def test_the_next_scope_sees_only_its_own_user(
         assert pid_a == pid_b
         assert bodies == ["b-note"]
         assert uid == b.user_id
+        state = await plain_state(one_connection)  # and nothing is left after B either
+        assert state["pid"] == pid_a
+        assert_clean(state)
     finally:
         await clean_up(one_connection, a, b)
+
+
+async def test_many_users_at_once_each_see_only_their_own_context(
+    settings: Settings,
+) -> None:
+    """20 users through a pool of 5, overlapping: a context kept in a module-level or
+    `contextvars` cache instead of the transaction would show one user another's id."""
+    created = create_async_engine(
+        settings.engine_url,
+        hide_parameters=True,
+        pool_size=5,
+        max_overflow=0,
+        pool_timeout=30,
+    )
+    factory = create_session_factory(created)
+    users = [new_user() for _ in range(20)]
+
+    async def one(user: UserContext) -> tuple[uuid.UUID, list[str]]:
+        async with user_session_scope(factory, user) as session:
+            await add_note(session, user.user_id, str(user.user_id))
+            await session.execute(text("select pg_sleep(0.05)"))
+            uid = (await session.execute(text("select auth.uid()"))).scalar_one()
+            bodies = (
+                (await session.execute(text("select body from rls_probe.notes")))
+                .scalars()
+                .all()
+            )
+        return uid, list(bodies)
+
+    try:
+        results = await asyncio.gather(*(one(user) for user in users))
+        for user, (uid, bodies) in zip(users, results, strict=True):
+            assert uid == user.user_id
+            assert bodies == [str(user.user_id)]
+    finally:
+        await clean_up(factory, *users)
+        await created.dispose()
 
 
 # --- AC 12: a mid-scope commit or rollback does not keep or widen the context ---------
 
 
 async def test_a_commit_inside_a_scope_does_not_keep_the_context(
-    factory: SessionFactory,
+    one_connection: SessionFactory,
 ) -> None:
     a = new_user()
     try:
-        with pytest.raises(Exception) as excinfo:
-            async with user_session_scope(factory, a) as session:
+        with pytest.raises(InvalidRequestError):
+            async with user_session_scope(one_connection, a) as session:
                 await add_note(session, a.user_id)
                 await session.commit()
-                await count_notes(
-                    session
-                )  # must not run as `authenticated` with A's claims
-        # Pinned: SQLAlchemy refuses further statements once `session.begin()`'s own
-        # transaction has been committed under it, so the context cannot be kept.
-        assert "closed transaction" in str(excinfo.value).lower()
+                await count_notes(session)  # refused: the transaction is closed
+        # The property that matters: nothing of A's context is left on the connection.
+        state = await plain_state(one_connection)
+        assert_clean(state)
     finally:
-        await clean_up(factory, a)
+        await clean_up(one_connection, a)
 
 
 async def test_a_rollback_inside_a_scope_does_not_keep_the_context(
-    factory: SessionFactory,
+    one_connection: SessionFactory,
 ) -> None:
     a = new_user()
-    with pytest.raises(Exception) as excinfo:
-        async with user_session_scope(factory, a) as session:
+    with pytest.raises(InvalidRequestError):
+        async with user_session_scope(one_connection, a) as session:
             await add_note(session, a.user_id)
             await session.rollback()
             await count_notes(session)
-    assert "closed transaction" in str(excinfo.value).lower()
+    assert_clean(await plain_state(one_connection))
+
+
+async def test_a_statement_after_a_mid_scope_commit_runs_as_the_app_role(
+    one_connection: SessionFactory,
+) -> None:
+    """If a caller drives the transaction itself (no `session.begin()` context), a later
+    statement starts a new transaction, which must be `aibos_api` with no claims."""
+    a = new_user()
+    async with one_connection() as session:
+        await session.begin()
+        await apply_user_context(session, a)
+        inside = (await session.execute(text("select current_user"))).scalar_one()
+        await session.commit()
+        after = (
+            await session.execute(
+                text("select current_user, current_setting('request.jwt.claims', true)")
+            )
+        ).one()
+        await session.rollback()
+    assert inside == "authenticated"
+    assert after[0] == APP_ROLE
+    assert not after[1]
+    assert_clean(await plain_state(one_connection))
 
 
 # --- AC 13: no escalation -------------------------------------------------------------
@@ -583,25 +774,29 @@ async def test_reset_role_inside_a_user_scope_goes_back_to_the_app_role(
 
 # --- AC 14: no DDL, no policy changes -------------------------------------------------
 
+# `{n}` is a fresh name per run. A statement that is wrongly allowed is rolled back by
+# `Undo`, so the shared database (and the cluster-wide roles) are never left changed.
 DDL = [
-    "create table public.t006_tmp (x int)",
-    "create table rls_probe.t006_tmp (x int)",
-    "create schema t006_tmp",
-    "create role t006_tmp",
+    "create table public.{n} (x int)",
+    "create table rls_probe.{n} (x int)",
+    "create schema {n}",
+    "create role {n}",
     "alter table rls_probe.notes disable row level security",
     "alter table rls_probe.notes no force row level security",
     "drop policy notes_select on rls_probe.notes",
-    "create policy t006_tmp on rls_probe.notes for select using (true)",
+    "create policy {n} on rls_probe.notes for select using (true)",
 ]
 
 
-@pytest.mark.parametrize("sql", DDL)
+@pytest.mark.parametrize("template", DDL)
 async def test_the_connection_cannot_run_ddl_or_change_policies(
-    open_scope: Callable[[], Any], sql: str
+    open_scope: Callable[[], Any], template: str
 ) -> None:
-    with pytest.raises(DBAPIError) as excinfo:
+    sql = template.format(n=f"t006_{uuid.uuid4().hex[:12]}")
+    with pytest.raises((DBAPIError, Undo)) as excinfo:
         async with open_scope() as session:
             await session.execute(text(sql))
+            raise Undo  # only reached if the statement was allowed
     assert denied(excinfo), sql
 
 
@@ -609,22 +804,21 @@ async def test_a_grant_to_anon_gives_anon_nothing(factory: SessionFactory) -> No
     # As `aibos_api` there is no privilege to pass on, so it raises. As `authenticated`
     # the table privilege has no grant option, so Postgres only warns ("no privileges
     # were granted") and does not raise: the property is that anon still has nothing.
-    with pytest.raises(DBAPIError) as excinfo:
+    grant = text("grant select on rls_probe.notes to anon")
+    with pytest.raises((DBAPIError, Undo)) as excinfo:
         async with session_scope(factory) as session:
-            await session.execute(text("grant select on rls_probe.notes to anon"))
+            await session.execute(grant)
+            raise Undo
     assert denied(excinfo)
-    async with user_session_scope(factory, new_user()) as session:
-        try:
-            await session.execute(text("grant select on rls_probe.notes to anon"))
-        except DBAPIError as exc:
-            assert isinstance(exc.orig, DENIED)
-            return
-        granted = (
-            await session.execute(
-                text("select has_table_privilege('anon', 'rls_probe.notes', 'select')")
+    with pytest.raises((DBAPIError, Undo)) as excinfo:
+        async with user_session_scope(factory, new_user()) as session:
+            await session.execute(grant)
+            has = text(
+                "select has_table_privilege('anon', 'rls_probe.notes', 'select')"
             )
-        ).scalar_one()
-        assert granted is False
+            assert (await session.execute(has)).scalar_one() is False
+            raise Undo
+    assert isinstance(excinfo.value, Undo) or denied(excinfo)
 
 
 @pytest.mark.parametrize("role", [APP_ROLE, "authenticated"])
@@ -688,6 +882,35 @@ async def test_the_probe_and_default_privileges_expose_nothing_to_the_data_api_r
             )
         ).one()
         assert tuple(privs) == (False, False)
+        # The migration role really is `postgres`: the default-privilege checks below
+        # read its rows, so they mean nothing if migrations ran as someone else.
+        owner = (
+            await session.execute(
+                text(
+                    "select c.relowner::regrole::text from pg_class c "
+                    "join pg_namespace n on n.oid = c.relnamespace "
+                    "where n.nspname = 'rls_probe' and c.relname = 'notes'"
+                )
+            )
+        ).scalar_one()
+        assert owner == "postgres"
+        # Migration 3: the GLOBAL (no schema) default for functions has no PUBLIC entry
+        # (grantee 0), so a new function is not executable by PUBLIC.
+        function_defaults = (
+            (
+                await session.execute(
+                    text(
+                        "select a.grantee::regrole::text from pg_default_acl d, "
+                        "aclexplode(d.defaclacl) a "
+                        "where d.defaclrole = 'postgres'::regrole "
+                        "and d.defaclnamespace = 0 and d.defaclobjtype = 'f'"
+                    )
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert function_defaults == ["postgres"]  # present, and no PUBLIC ('-')
         granted = (
             await session.execute(
                 text(
@@ -708,6 +931,7 @@ _SET_ROLE_WITHOUT_LOCAL = re.compile(r"\bset\s+(?!local\b)role\b", re.IGNORECASE
 _SET_SESSION = re.compile(r"\bset\s+session\b", re.IGNORECASE)
 _SET_CONFIG = re.compile(r"\bset_config\s*\(", re.IGNORECASE)
 _REQUEST_JWT = re.compile(r"request\.jwt")
+_SET_JWT_SETTING = re.compile(r"\bset\s+(?!local\b)\"?request\.jwt", re.IGNORECASE)
 IDENTITY_DIR = Path("apps/api/src/aibos_api/modules/identity")
 
 
@@ -749,6 +973,8 @@ def session_state_violations(path: str, source: str) -> list[str]:
         args = _call_arguments(source, match.end() - 1)
         if len(args) != 3 or args[2].lower() != "true":
             found.append(f"{path}: set_config whose third argument is not true")
+    if _SET_JWT_SETTING.search(source):
+        found.append(f"{path}: SET of a request.jwt setting without LOCAL")
     if _REQUEST_JWT.search(source) and not path.startswith(IDENTITY_DIR.as_posix()):
         found.append(f"{path}: request.jwt outside the identity module")
     return found
@@ -763,6 +989,13 @@ def scan_source() -> list[str]:
 
 
 def test_source_sets_no_session_level_auth_state() -> None:
+    scanned = [
+        path.relative_to(REPO_ROOT).as_posix()
+        for path in REPO_ROOT.glob("apps/*/src/**/*.py")
+    ]
+    # Guard: a wrong root or glob would scan nothing and pass.
+    assert "apps/api/src/aibos_api/core/db.py" in scanned
+    assert f"{IDENTITY_DIR.as_posix()}/_auth_context.py" in scanned
     assert scan_source() == []
 
 
@@ -779,6 +1012,8 @@ def test_source_sets_no_session_level_auth_state() -> None:
             "text(\"select set_config('request.jwt.claims', :c, true)\")",
             "outside the identity",
         ),
+        ("text(\"set request.jwt.claim.sub = 'x'\")", "without LOCAL"),
+        ("text('set \"request.jwt.claims\" = 1')", "without LOCAL"),
     ],
 )
 def test_the_source_scan_catches_a_planted_line(line: str, expected: str) -> None:
@@ -791,3 +1026,79 @@ def test_the_source_scan_accepts_the_local_forms() -> None:
     assert session_state_violations("apps/api/src/aibos_api/core/x.py", ok) == []
     jwt = "set_config('request.jwt.claims', :c, true)"
     assert session_state_violations(f"{IDENTITY_DIR.as_posix()}/_x.py", jwt) == []
+    local = "text('set local request.jwt.claim.sub = 1')"
+    assert session_state_violations(f"{IDENTITY_DIR.as_posix()}/_x.py", local) == []
+
+
+# --- AC 15 (functions): a new function is executable by nobody until granted --------
+# `aibos_api` cannot create a function in `public`, so this is the one place the suite
+# uses the admin path: one `psql -U postgres` inside the db container, in a transaction
+# that is always rolled back. It is never used by API code.
+
+
+def admin_script(sql: str) -> list[str]:
+    config = (REPO_ROOT / "supabase/config.jsonc").read_text(encoding="utf-8")
+    project = re.search(r'"project_id"\s*:\s*"([^"]+)"', config)
+    assert project is not None
+    result = subprocess.run(
+        ["docker", "exec", "-i", f"supabase_db_{project.group(1)}"]
+        + ["psql", "-U", "postgres", "-d", "postgres", "-X", "-q", "-At"]
+        + ["-v", "ON_ERROR_STOP=1"],
+        input=sql,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout.splitlines()
+
+
+def function_privileges(prelude: str = "") -> dict[str, list[str]]:
+    """Create a function as `postgres` and report who can execute it, before and after
+    an explicit grant to `authenticated`, then roll everything back."""
+    name = f"public.t006_fn_{uuid.uuid4().hex[:12]}"
+
+    def who(label: str) -> str:
+        checks = ", ".join(
+            f"has_function_privilege('{role}', '{name}()', 'execute')::text"
+            for role in ("anon", "authenticated", "service_role", "aibos_api")
+        )
+        return f"select '{label}', {checks};"
+
+    lines = admin_script(
+        "begin;\n"
+        f"{prelude}\n"
+        f"create function {name}() returns int language sql as 'select 1';\n"
+        f"{who('new')}\n"
+        f"grant execute on function {name}() to authenticated;\n"
+        f"{who('granted')}\n"
+        "rollback;\n"
+    )
+    return {line.split("|")[0]: line.split("|")[1:] for line in lines}
+
+
+def test_a_new_function_is_executable_by_nobody_until_it_is_granted() -> None:
+    # order: anon, authenticated, service_role, aibos_api
+    seen = function_privileges()
+    assert seen["new"] == ["false"] * 4
+    # An explicit grant reaches the granted role only (aibos_api does not inherit it).
+    assert seen["granted"] == ["false", "true", "false", "false"]
+
+
+def test_the_function_probe_would_notice_an_open_default() -> None:
+    """The probe above can fail: with the old default (PUBLIC gets EXECUTE) restored
+    inside the rolled-back transaction, a new function is open to everyone."""
+    reopened = function_privileges(
+        "alter default privileges for role postgres "
+        "grant execute on functions to public;"
+    )
+    assert reopened["new"] == ["true"] * 4
+    # The default itself was rolled back: still no PUBLIC entry, and nothing left over.
+    after = admin_script(
+        "select count(*) from pg_default_acl d, aclexplode(d.defaclacl) a "
+        "where d.defaclrole = 'postgres'::regrole and d.defaclnamespace = 0 "
+        "and d.defaclobjtype = 'f' and a.grantee = 0;"
+        "select count(*) from pg_proc where proname like 't006_fn_%';"
+    )
+    assert after == ["0", "0"]

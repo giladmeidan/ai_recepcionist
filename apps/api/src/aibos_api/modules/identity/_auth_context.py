@@ -10,10 +10,14 @@ transaction and cannot reach the next one on the same pooled connection:
   `auth.jwt()`) read.
 - `request.jwt.claim.sub` is the legacy single claim. `auth.uid()` reads it first, so it
   is set to the same value and nothing depends on that order.
+- The other legacy settings that the helpers read first (`request.jwt.claim`, `.role`,
+  `.email`) are blanked, so a stale session-level value on a pooled connection can never
+  win over the context: this statement alone decides what every `auth.*` helper returns.
 """
 
 import json
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -24,8 +28,22 @@ if TYPE_CHECKING:
 _SET_CONTEXT = text(
     "select set_config('role', 'authenticated', true), "
     "set_config('request.jwt.claims', :claims, true), "
-    "set_config('request.jwt.claim.sub', :sub, true)"
+    "set_config('request.jwt.claim.sub', :sub, true), "
+    "set_config('request.jwt.claim', '', true), "
+    "set_config('request.jwt.claim.role', '', true), "
+    "set_config('request.jwt.claim.email', '', true)"
 )
+
+
+def to_json(value: Any) -> str:
+    """JSON text for the claims; `UserContext` holds them in read-only containers."""
+
+    def plain(item: Any) -> Any:
+        if isinstance(item, Mapping):
+            return dict(item)
+        raise TypeError(f"not JSON serialisable: {type(item).__name__}")
+
+    return json.dumps(value, ensure_ascii=False, allow_nan=False, default=plain)
 
 
 async def apply_user_context(session: AsyncSession, context: "UserContext") -> None:
@@ -35,5 +53,5 @@ async def apply_user_context(session: AsyncSession, context: "UserContext") -> N
     claims = {**context.claims, "sub": sub, "role": "authenticated"}
     await session.execute(
         _SET_CONTEXT,
-        {"claims": json.dumps(claims, ensure_ascii=False), "sub": sub},
+        {"claims": to_json(claims), "sub": sub},
     )
