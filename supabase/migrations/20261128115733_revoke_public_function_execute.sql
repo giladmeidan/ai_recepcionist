@@ -1,0 +1,17 @@
+-- T006 / ADR-017: a function that `postgres` creates is no longer executable by PUBLIC.
+--
+-- Why a second revoke: Postgres gives a new function EXECUTE for PUBLIC unless a default
+-- privilege says otherwise. The per-schema `revoke ... on functions from anon, authenticated,
+-- service_role` in the first migration removes only explicit grants to those three roles. It
+-- cannot remove PUBLIC's built-in grant: a per-schema default is added to the global default,
+-- never subtracted from it. Only the global form (no IN SCHEMA) does, so a new function in
+-- `public` was still callable by anon, authenticated and the API's own login role, which for a
+-- SECURITY DEFINER function owned by `postgres` means a way around Row-Level Security.
+--
+-- Scope: functions that `postgres` (the migration role) creates, in any schema. Existing
+-- functions are unchanged. Every new function now grants EXECUTE explicitly, to the role that
+-- needs it, and never to `anon`. Defaults owned by other roles (for example `supabase_admin`)
+-- are not touched here (T020).
+--
+-- Re-runnable: revoking an absent privilege is a no-op.
+alter default privileges for role postgres revoke execute on functions from public;

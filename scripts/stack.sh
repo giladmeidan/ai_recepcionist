@@ -2,6 +2,7 @@
 # Local Supabase stack: up | down | status.   POSIX sh (macOS default), no host psql or jq.
 #
 #   up      start the stack if it is not healthy, sync the four local values into .env, report health
+#           (DATABASE_URL is the application role aibos_api, never the superuser; ADR-017)
 #   down    stop this project's containers; the data volumes are kept
 #   status  the health half of `up`: starts nothing, changes nothing
 #
@@ -17,6 +18,14 @@ CONFIG=supabase/config.jsonc
 ENV_FILE=${ENV_FILE:-.env}
 # Default local ports, as in supabase/config.jsonc (api, db, studio, mailpit web UI).
 PORTS="54321:api 54322:postgres 54323:studio 54324:mailpit"
+# The login role the API connects as (created by the T006 migration, never by this script), and
+# the fixed password of this local stack. A committed local test value: it only works against the
+# loopback-only local database, and no migration holds it (migrations reach hosted at M4).
+# STACK_APP_ROLE exists so a test can point the script at a role that does not exist. It may only
+# name aibos_api or aibos_api_<something>: never postgres or any other existing role, because the
+# script sets this role's password and writes it into DATABASE_URL.
+APP_ROLE=${STACK_APP_ROLE:-aibos_api}
+APP_PASSWORD=aibos_api_local
 # Containers that must not be running: the services switched off in config.jsonc.
 FORBIDDEN='realtime|edge_runtime|edge-runtime|analytics|logflare|vector|pooler|supavisor|imgproxy'
 
@@ -52,6 +61,19 @@ fail() {
   printf 'STACK: fail - %s\n' "$1"
   [ -n "${2:-}" ] && printf '  %s\n' "$2"
   exit 1
+}
+
+# Refuses any application role name other than aibos_api or aibos_api_<lower-case, digits, _>.
+# Called before anything touches Docker or the database, so a wrong name can change nothing. The
+# characters are listed (not a-z) so the check does not depend on the locale.
+check_app_role_name() {
+  case $APP_ROLE in
+    aibos_api | aibos_api_*) ;;
+    *) fail "the application role '$APP_ROLE' is not allowed: it must be aibos_api or start with aibos_api_." ;;
+  esac
+  case $APP_ROLE in
+    *[!abcdefghijklmnopqrstuvwxyz0123456789_]*) fail "the application role '$APP_ROLE' may only use lower-case letters, digits and _." ;;
+  esac
 }
 
 # Replace key material in text from the CLI, so logs and evidence never hold a full key.
@@ -379,13 +401,39 @@ file_mode() {
 
 SYNC_KEYS="SUPABASE_URL SUPABASE_PUBLISHABLE_KEY SUPABASE_SECRET_KEY DATABASE_URL"
 
+# Sets the local password of the application role, idempotently, and fails (STACK: fail, .env
+# untouched) when the role is missing. It never applies a migration itself: worktrees on different
+# branches share one database, so an auto-apply could push an unmerged migration into it. It never
+# falls back to the superuser URL either.
+ensure_app_role() {
+  check_app_role_name
+  # One row per login role of that name: "t" when it is a superuser or bypasses RLS, else "f".
+  if ! run_to 10 "$TMP/role" docker exec "$DB_CONTAINER" psql -U postgres -d postgres -tAc "select rolsuper or rolbypassrls from pg_roles where rolname = '$APP_ROLE' and rolcanlogin"; then
+    fail "could not look up the application role $APP_ROLE in the database." "$ENV_FILE was not changed."
+  fi
+  case $(tr -d ' \n' <"$TMP/role") in
+    f) ;;
+    t) fail "the application role $APP_ROLE is a superuser or bypasses Row-Level Security, so I will not use it. $ENV_FILE was not changed." ;;
+    *) fail "the application role $APP_ROLE does not exist yet, so $ENV_FILE was not changed. Apply the migrations, then run make up. Run: pnpm exec supabase migration up" ;;
+  esac
+  if ! run_to 10 "$TMP/role" docker exec "$DB_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "alter role \"$APP_ROLE\" password '$APP_PASSWORD'"; then
+    fail "could not set the password of the application role $APP_ROLE." "$ENV_FILE was not changed."
+  fi
+}
+
 sync_env() {
   SUPABASE_URL=$(sval API_URL)
   SUPABASE_PUBLISHABLE_KEY=$(sval PUBLISHABLE_KEY)
   SUPABASE_SECRET_KEY=$(sval SECRET_KEY)
-  DATABASE_URL=$(sval DB_URL)
+  # The CLI's DB_URL is the superuser's. Keep its host, port and database, swap the credentials.
+  DATABASE_URL=$(sval DB_URL | sed -E "s#^([a-z+]+://)[^@/]*@#\1$APP_ROLE:$APP_PASSWORD@#")
   if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_PUBLISHABLE_KEY" ] || [ -z "$SUPABASE_SECRET_KEY" ] || [ -z "$DATABASE_URL" ]; then
     fail "'supabase status -o env' did not give API_URL, PUBLISHABLE_KEY, SECRET_KEY and DB_URL." "$ENV_FILE was not changed."
+  fi
+  # The swap above must have taken effect: the URL's user is exactly the application role.
+  _user=$(printf '%s' "$DATABASE_URL" | sed -n -E 's#^[a-z+]+://([^:@/]*)[:@].*#\1#p')
+  if [ "$_user" != "$APP_ROLE" ]; then
+    fail "DATABASE_URL would not connect as $APP_ROLE (the CLI's DB_URL has an unexpected shape)." "$ENV_FILE was not changed."
   fi
   export SUPABASE_URL SUPABASE_PUBLISHABLE_KEY SUPABASE_SECRET_KEY DATABASE_URL
 
@@ -476,6 +524,7 @@ cmd_status() {
 }
 
 cmd_up() {
+  check_app_role_name
   require_docker up
   require_cli
   take_lock
@@ -515,6 +564,7 @@ cmd_up() {
 
   health_report || true
   if [ -z "$UNHEALTHY" ]; then
+    ensure_app_role
     sync_env
   fi
   final_line
