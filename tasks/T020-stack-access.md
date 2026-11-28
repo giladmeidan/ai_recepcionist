@@ -1171,6 +1171,22 @@ Definition of done after the restart: every in-scope criterion is shown working 
 `make verify` is `RESULT: pass` on the shared stack (SKIP stages are not passes); `test_stack_surface.py` 3 passed. Not
 met yet: the pull request merged with green CI, and the Outcome section.
 
+### CI evidence (orchestrator task session, criteria 4 and 20)
+
+- PR https://github.com/giladmeidan/ai_recepcionist/pull/29. The `verify` job is green on 02252ae:
+  https://github.com/giladmeidan/ai_recepcionist/actions/runs/46174317149. The last code change
+  is 7a05dc3; later commits touch only the task file.
+- The runner generated fresh secrets with nothing from GitHub secrets. The log shows
+  `note created /home/runner/.config/aibos (mode 700)`, both files at mode 600, and `STACK: up`.
+  `test_stack_script.py` gave 13 passed, `test_stack_surface.py` 3 passed, and the run ended
+  `RESULT: pass`.
+- Criterion 4, CI log: `gh run view 46174317149 --log` (744 lines). `grep -cE
+  'sb_secret_[A-Za-z0-9]'` = 0, `sb_publishable_[A-Za-z0-9]` = 0, `eyJ[A-Za-z0-9_-]{20,}` = 0.
+- Criterion 21: `git diff --name-only origin/main...HEAD` lists no `supabase/migrations`, `Makefile`,
+  `.github`, `apps/`, `core/` or `conftest.py` path.
+- GitGuardian fails on the known T006 `postgres:postgres` test value in `test_auth_context.py`
+  (commit 765bd02 restored it after c00e169 removed it). That file has no net diff against `main`.
+
 ---
 
 ## Outcome — written by the orchestrator
@@ -1196,4 +1212,20 @@ Proposed follow-up rows:
 - **`test_identity.py` HS256 test** reads the per-machine JWT secret instead of skipping (brief,
   Out of scope).
 
-Proposed handoff lines: (filled in after the restart)
+Proposed handoff lines:
+- The shared stack runs the T020 config since 2026-11-28. The restart was `make down`, then
+  `make up` from the T020 worktree, with no wipe. The per-machine secrets are in
+  `~/.config/aibos/stack-ai_recepcionist.env` and `-signing-keys.json`.
+- Every worktree must contain T020 before its next `make up`, `make down` or `make verify`.
+  `make up` in a pre-T020 checkout with any container stopped puts the stack back on the old config,
+  with the public demo key trusted, PostgREST on and the `aibos_api` password reset. After `main`
+  is brought in: `make up`, then restart the API, worker or web dev server.
+- Never start the stack with a bare `supabase start`. Use `make up`; `env()` needs the per-machine
+  values in the environment.
+- PostgREST, Studio, pg_meta and Storage's S3 protocol are off. To turn Studio on for a while, follow
+  `docs/runbooks/local-stack.md`.
+- The GitGuardian note: the `aibos_api_local` hit in `scripts/stack.sh` is gone, because the
+  password is per machine now. The `postgres:postgres` hit in `test_auth_context.py` stays.
+- Residual (owner accepted): `postgres`, `supabase_admin` and the service roles still accept
+  `postgres` from the host, so a local process can reach superuser. T020 closes the HTTP paths.
+  Docker's ports stay bound to localhost.
