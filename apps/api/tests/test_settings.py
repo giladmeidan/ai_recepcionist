@@ -259,3 +259,31 @@ def test_settings_database_url_the_app_does_not_start_without_it(
     monkeypatch.setattr(settings_module, "ENV_FILE", tmp_path / "missing.env")
     with pytest.raises(ValidationError, match="make up"):
         create_app()
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "postgresql://u:pwhead@pw-tail-sentinel@127.0.0.1:1/db",  # unencoded "@"
+        "postgresql://u:pw@bad host/db",
+        "postgresql://u:pw@h1,pw-tail-sentinel/db",
+    ],
+)
+def test_settings_database_url_a_password_tail_in_the_host_is_refused_unprinted(
+    monkeypatch: pytest.MonkeyPatch, value: str
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", value)
+    with pytest.raises(ValidationError) as excinfo:
+        load_settings(env_file=None)
+    text = str(excinfo.value)
+    assert "not a valid postgresql:// URL" in text
+    assert "pw-tail-sentinel" not in text
+    assert "pw-tail-sentinel" not in repr(excinfo.value)
+
+
+@pytest.mark.parametrize(
+    "host", ["127.0.0.1", "[::1]", "localhost", "db", "my_db-1", "host.docker.internal"]
+)
+def test_settings_database_url_ordinary_hosts_are_accepted(host: str) -> None:
+    settings = Settings(database_url=SecretStr(f"postgresql://u:pw@{host}:5432/db"))
+    assert settings.engine_url.host == host.strip("[]")
