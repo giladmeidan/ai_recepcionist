@@ -13,7 +13,36 @@
   },
   "Home": {
     "title": "Welcome",
-    "description": "The system is under construction. Soon you will set up your business's digital receptionist here."
+    "description": "The system is under construction. Soon you will set up your business's digital receptionist here.",
+    "signIn": "Sign in"
+  },
+  "SignIn": {
+    "pageTitle": "Sign in – AI Business OS",
+    "title": "Sign in to your account",
+    "email": "Email",
+    "password": "Password",
+    "submit": "Sign in",
+    "submitting": "Signing in…"
+  },
+  "AuthErrors": {
+    "invalidCredentials": "The email or password is not correct.",
+    "emailRequired": "Enter your email.",
+    "emailInvalid": "This email address is not valid.",
+    "passwordRequired": "Enter your password.",
+    "rateLimited": "Too many attempts. Try again in a few minutes.",
+    "unavailable": "Sign-in is unavailable right now. Try again in a moment.",
+    "generic": "We could not sign you in. Try again."
+  },
+  "Account": {
+    "pageTitle": "My account – AI Business OS",
+    "title": "My account",
+    "email": "Email",
+    "noEmail": "No email on this account",
+    "userId": "User ID",
+    "signOut": "Sign out",
+    "signingOut": "Signing out…",
+    "loadError": "We could not load your account details.",
+    "retry": "Try again"
   },
   "NotFound": {
     "pageTitle": "Page not found – AI Business OS",

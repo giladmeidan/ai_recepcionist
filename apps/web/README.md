@@ -4,8 +4,10 @@ Next.js 16 (App Router) + React 19 + TypeScript + Tailwind 4 + next-intl. Hebrew
 is the default; English, left-to-right, is at `/en`. The shared components come from
 [`@aibos/ui`](../../packages/ui/README.md).
 
-T004 delivers the shell only: a header (product name, language switch), one heading and one line,
-plus the not-found, error and loading states. Sign-in is T028; real screens come after.
+T004 delivered the shell: a header (product name, language switch), one heading and one line, plus
+the not-found, error and loading states. T028 adds sign-in, sign-out, the session refresh in the
+proxy, the server-side session check and an account page. Sign-up is T031; password recovery T029;
+the dashboard T008.
 
 ## Run it
 
@@ -28,12 +30,15 @@ The server listens on the loopback address only, so nobody else on the network c
 | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/i18n/routing.ts`                                                              | The locales (`he` default, `en`), as-needed prefix (`/` is Hebrew, `/en` is English), browser language ignored, no locale cookie.                                                                          |
 | `src/i18n/request.ts`, `navigation.ts`, `direction.ts`, `locale.ts`, `messages.ts` | Locale per request, locale-aware `Link` helpers, `dir` for a locale, locale from a header or a path (for files outside the provider), and the catalogues imported directly.                                |
-| `src/proxy.ts`, `proxy-paths.ts`                                                   | The proxy (Next 16 calls `middleware` `proxy`): malformed-URL rewrite, static-file early return, then next-intl's routing. T028 adds the session refresh here. `proxy-paths.ts` holds the pure path logic. |
+| `src/proxy.ts`, `proxy-paths.ts`, `proxy-session.ts`                               | The proxy (Next 16 calls `middleware` `proxy`): malformed-URL rewrite, static-file early return, then the session refresh and next-intl's routing. `proxy-paths.ts` holds the pure path logic; `proxy-session.ts` the refresh and the cookie copy. |
 | `messages/he.json`, `messages/en.json`                                             | Every user-facing string. Same keys in both; a test fails otherwise. `src/global.d.ts` types the keys, so an unknown key is a `tsc` error.                                                                 |
 | `src/app/[locale]/`                                                                | Layout (`<html lang dir>`), the shell page and `loading.tsx` under `(shell)/`, `not-found.tsx`, `error.tsx`.                                                                                               |
 | `src/app/global-not-found.tsx`, `global-error.tsx`                                 | Render outside the layout, with their own `<html lang dir>`: the 404 for a URL no route matches, and the failure of the layout itself.                                                                     |
-| `src/components/`                                                                  | `app-shell` (header and centred column), `locale-switch`, `not-found-view`, `error-view`.                                                                                                                  |
-| `src/config/root-env.ts`                                                           | Reads the repo-root `.env` and copies only allowlisted keys (today `APP_ENV`) into the process.                                                                                                            |
+| `src/components/`                                                                  | `app-shell` (header and centred column), `locale-switch`, `not-found-view`, `error-view`; `sign-in-form`, `submit-button`, `sign-out-button`, `account-view` (T028).                                          |
+| `src/config/root-env.ts`, `server-env.ts`                                          | Reads the repo-root `.env` and copies only allowlisted keys (`APP_ENV`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `API_BASE_URL`) into the process; `server-env.ts` reads and checks them at request time. |
+| `src/auth/`                                                                        | `supabase-client.ts` (the server client and the cookie options), `supabase-server.ts` (over `next/headers`), `session.ts` (`requireUser`), `actions.ts` (sign-in, sign-out), `next-path.ts`, `test-support.ts` (test helpers only). |
+| `src/api/me.ts`                                                                    | `GET /v1/me`, typed by `@aibos/api-contracts`.                                                                                                                                                             |
+| `src/app/[locale]/sign-in/`, `account/`                                            | The sign-in page; the account page, its `layout.tsx` (the session check that runs before `loading.tsx`) and `loading.tsx`.                                                                                  |
 
 ## Rules these files rely on
 
@@ -56,6 +61,81 @@ The server listens on the loopback address only, so nobody else on the network c
 - No `apps/web/.env*` file: there is one `.env` at the repo root, and only allowlisted keys reach
   this app. To expose a new variable, add it to `ROOT_ENV_ALLOWLIST` in `src/config/root-env.ts`.
 
+## Sign-in, sessions and the account page (T028)
+
+- **No browser Supabase client.** Sign-in, sign-out and the session check run on the server
+  (`createServerClient` from `@supabase/ssr`; there is no `createBrowserClient` and no
+  `NEXT_PUBLIC_*` variable), so no Supabase value is in the browser bundle and the session cookie
+  (`sb-127-auth-token`, chunked `.0`, `.1` when long) is `HttpOnly`, `SameSite=Lax`, `Path=/`.
+- **The proxy refreshes, `requireUser` decides.** `requireUser(locale, path)` in `src/auth/session.ts`
+  calls `getClaims()` (the token's signature is checked; never `getSession()`'s unverified cookie) and
+  redirects to the sign-in page of the locale with `next=<path>` when there is no valid session. It
+  fails closed (any other exception counts as "not signed in"), but an Auth outage (a failed fetch or
+  a 5xx) throws `AuthUnavailableError`, which the page shows as its error state: an outage must not
+  look like a sign-out. It then reads the access token with `getSession()` (the one call in the app)
+  to forward to the API, which checks it again. The web decides no permissions: do not add role or
+  business checks here, and do not read `user_metadata`.
+- **The redirect must come from a layout.** A redirect thrown in a page under `loading.tsx` is sent
+  after the loading shell, as a 200 with a `<meta http-equiv="refresh">`. So `account/layout.tsx`
+  calls `requireUser` (a real 307) and the page calls it too (it needs the token; `requireUser` is
+  wrapped in React `cache`, so it checks once per request). A new protected page goes under a layout
+  that does the same, or has no `loading.tsx`.
+- **Auth deadlines.** Without them a hung or unreachable Auth made every request of a user whose
+  session had expired wait about 25 seconds in the proxy (auth-js retries a failed refresh) and again
+  in the page. `src/auth/auth-timeout.ts`: each call to Auth aborts after 3 s (`global.fetch` of the
+  client), `getClaims()` gives up after 4 s, and the proxy sets a request header
+  (`x-aibos-auth-down`, deleted from every incoming request first, so only the proxy sets it) so the
+  page and the sign-in action say "unavailable" at once instead of waiting again. Both are well under
+  the API call's 8 s.
+- **Only ES256 with a `kid` counts as signed in.** `getClaims()` checks a token with no `kid`, or
+  with an HS algorithm, by asking Auth (`getUser()`), and local Auth still accepts HS256 tokens
+  signed with the CLI's public secret. `requireUser` refuses them, as the API does, so `claims` is
+  never a forged identity.
+- **`server-only`.** The modules that hold Supabase code, keys or server settings import
+  `server-only`, so a client component that imports one fails the build.
+- **Sign-in** is a server action (`signInAction`) used with `useActionState`; it works without
+  JavaScript too (a plain POST). It re-checks its input, maps Auth error codes to message keys
+  (`AuthErrors.*`; one message for every code that would reveal whether an email has an account),
+  keeps the typed email and never returns the password. There is no minimum password length at
+  sign-in. `next` is accepted only as a plain local path (`src/auth/next-path.ts`): every segment
+  must be a real name (no empty segment, no `.` or `..`), else `/account`. In Hebrew there is no
+  locale prefix, so `/.//evil.example` would otherwise be sent as it is and read by the browser as
+  `//evil.example`. The form is `noValidate` (the page's own messages show, not the browser's) and its
+  fields are disabled while it runs.
+  Next refuses a server action posted from another origin ("Invalid Server Actions request", 500).
+- **Sign-out** is a server action in a POST form (no GET route), with `scope: "local"`, so it works
+  while Auth is down.
+- **Account page** calls `GET {API_BASE_URL}/v1/me` with the access token (8 s timeout, no cache)
+  and shows the email and id left to right. Any API failure is an inline error state with a reload
+  link and a sign-out button; a 401 redirects to sign-in.
+- **Missing configuration.** `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` unset or invalid: the
+  server logs the variable name once (never a value), the proxy skips the refresh, sign-in says
+  "unavailable" and `/account` shows its error state. `/` and `/en` do not depend on them.
+  `API_BASE_URL` defaults to `http://127.0.0.1:8010`. `next build` needs no `.env`.
+
+### Try sign-in locally
+
+There is no sign-up page until T031. Start the stack (`make up`), the API and the web app:
+
+```sh
+make up
+uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app --host 127.0.0.1 --port 8010
+pnpm --filter @aibos/web dev
+```
+
+Make a throwaway user with one request to local Auth. The block runs in a subshell that loads
+`.env` for that one command; it prints nothing from it (`curl -s -o /dev/null` hides the answer, and
+`%{http_code}` is the only output). Use your own email and a long password:
+
+```sh
+( set -a; . ./.env; set +a
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST "$SUPABASE_URL/auth/v1/signup" \
+    -H "apikey: $SUPABASE_PUBLISHABLE_KEY" -H 'content-type: application/json' \
+    -d '{"email":"me@example.com","password":"a-long-test-password"}' )   # 200 means it worked
+```
+
+Then open `http://127.0.0.1:3000/sign-in` (Hebrew) or `/en/sign-in`.
+
 ## Routing details worth knowing
 
 - The proxy skips only `/api/`, `/trpc/`, `/_next/` and `/_vercel/` (the matcher in `src/proxy.ts`).
@@ -76,9 +156,13 @@ The server listens on the loopback address only, so nobody else on the network c
      `src/proxy-paths.ts`) goes straight through: a file in `public/` is served, and a missing one
      (`/foo.txt`, `/en/x.json`) gets the same not-found page as any other unknown URL. Add an
      extension to `proxy-paths.ts` when a new kind of file goes into `public/`. Other dotted paths
-     (`/users/jane.doe`) are not files and are handled in step 3. The session refresh T028 adds to
-     the proxy goes after steps 1 and 2.
-  3. Everything else goes to next-intl.
+     (`/users/jane.doe`) are not files and are handled in step 3. The session refresh is not done
+     for them.
+  3. Everything else: the session is refreshed (`proxy-session.ts`: a Supabase client over the
+     request's cookies, `getClaims()`, errors caught and logged by name only), then next-intl routes
+     the request, then the refreshed cookies and the three cache headers are copied onto whatever
+     next-intl returned (a rewrite, a `next` or a redirect). The refresh comes first so the request
+     next-intl forwards already carries the new cookie and the page sees the new session.
 - `export const dynamicParams = false` in `[locale]/layout.tsx` makes `he` and `en` the only valid
   first segments. A one-segment path the proxy lets through, such as `/robots.txt`, would otherwise
   match `[locale]` and hit the layout's `notFound()`, which gives the empty error shell described
@@ -88,9 +172,13 @@ The server listens on the loopback address only, so nobody else on the network c
   child page with its own `generateStaticParams` will 404 every param it did not generate, and its own
   `dynamicParams = true` cannot undo it.
 - For such a one-segment static-file path (`/robots.txt`) Next runs the proxy twice per request, under
-  `next start` as well as `next dev`. Anything T028 adds to the proxy must be safe to run twice and
-  must go after the early returns. The session refresh is a convenience, not the auth gate: protected
-  pages and route handlers check the session on the server. Only the warning is dev-only: in
+  `next start` as well as `next dev`. Anything added to the proxy must be safe to run twice and
+  must go after the early returns (the session refresh does; a test runs the proxy twice on one
+  request). The session refresh is a convenience, not the auth gate: the proxy never redirects, and
+  protected pages and server actions check the session on the server with `requireUser`.
+  `request.nextUrl.pathname` is the raw path (`/%65n/account` is not `/en/account` there): the proxy
+  uses it only for the malformed-path and static-file steps, and a later branch on the path must use
+  next-intl's decoded path or the rewrite target. Only the warning is dev-only: in
   `next dev` such a request logs a `MaxListenersExceededWarning` from Next's dev error render; it is
   harmless.
 - The language switch keeps the query string (`?x=1`), not the `#hash`. It reads `useSearchParams`,

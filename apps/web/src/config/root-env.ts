@@ -2,9 +2,15 @@ import { readFileSync } from "node:fs";
 import { parseEnv } from "node:util";
 
 // The one repo-root `.env` is the only config file (there are no per-app ones). The web app holds
-// no provider secrets, so only the keys named here are copied out of it. T007 adds the public
-// Supabase values.
-export const ROOT_ENV_ALLOWLIST: readonly string[] = ["APP_ENV"];
+// no provider secrets, so only the keys named here are copied out of it: the local Supabase URL
+// and publishable key (T028) and the API's address. Never add a secret key, `DATABASE_URL` or a
+// provider key here.
+export const ROOT_ENV_ALLOWLIST: readonly string[] = [
+  "APP_ENV",
+  "SUPABASE_URL",
+  "SUPABASE_PUBLISHABLE_KEY",
+  "API_BASE_URL",
+];
 
 type Env = Record<string, string | undefined>;
 

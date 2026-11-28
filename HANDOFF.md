@@ -22,10 +22,10 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
-Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T021, T022, T030.
+Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T021, T022, T028, T030.
 
-In flight (task sessions, each in its own worktree): T019, T020 and T028, all building, with
-the owner-approved briefs. T020 restarts the shared stack before it merges (orchestrator schedules). T021 merged as pull request #25, T022 as #26, T030 as #27.
+In flight (task sessions, each in its own worktree): T019 and T020, both building, with
+the owner-approved briefs. T020 restarts the shared stack before it merges (orchestrator schedules). T021 merged as pull request #25, T022 as #26, T030 as #27, T028 as #28.
 
 Last updated: 2026-11-28.
 
@@ -116,6 +116,13 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   a known signing key is served stale for up to 1 hour, never an unknown `kid`, so a revocation can
   take up to 60 minutes to reach the API during that outage. That is re-decided before hosted Auth
   (T037). A `statement_timeout` on a user route is also a 503 (note for T008).
+- [x] T028 identity web, pull request #28. Sign-in and sign-out with email and password (Supabase
+  Auth through `@supabase/ssr`, server only, `HttpOnly` cookie) in `he` and `en`, and an account page
+  from `GET /v1/me`. The proxy refreshes the session after its early returns. Pages decide on the
+  server with `getClaims()` plus ES256-with-`kid`. Auth calls have a 3 s timeout and a 4 s deadline.
+  `next` accepts only plain local paths: an open redirect through `/.//evil.example` in Hebrew was the
+  review's blocker. Sign-up is T031. Make test users with SQL as `psql -U postgres` in the db
+  container, with a unique prefix, and delete them afterwards.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps

@@ -6,6 +6,9 @@ Shared frontend components: shadcn/ui on Tailwind 4, imported by `apps/web` as `
   hand and adapted: logical padding, 44 px tall on phones (compact from the `sm` breakpoint), and a
   full-strength focus ring (about 6:1 on white). `buttonVariants` gives the same look to a link;
   wrap it in `cn(...)` so a class you add wins over the base classes.
+- `src/components/input.tsx`, `label.tsx`: the shadcn `radix-nova` Input (same 44 px phone height and
+  full-strength focus ring as the Button, 16 px text on phones so iOS does not zoom) and a plain
+  `<label>` (no Radix dependency; tie it to its field with `htmlFor`).
 - `src/lib/utils.ts`: `cn`, which merges Tailwind classes (`px-2 px-4` gives `px-4`).
 - `src/styles/globals.css`: the theme tokens (neutral colours, radius). The web app imports it
   after `@import "tailwindcss"` and points `@source` at `src`, so these classes get generated.
