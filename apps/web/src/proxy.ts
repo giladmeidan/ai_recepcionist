@@ -18,9 +18,12 @@ function withLocaleHeader(request: NextRequest, locale: string): Headers {
 // 1. A path that cannot be decoded (`/%ZZ`), that decodes to a control character (`/%00`,
 //    `/a%09b`), to U+2028 or U+2029, or that ends in a space (`/en/sign-in%20`) is rewritten to a
 //    path no route matches, so it gets the not-found page, not next-intl's bail-out (a 400 in dev,
-//    a plain-text 500 in production) or another page: next-intl and the URL parser would strip
-//    the character and serve the path without it. Repeated slashes and backslashes never get here:
-//    Next answers them with a 308 first.
+//    a plain-text 500 in production) or another page. Without it, next-intl or the URL parser
+//    serves the path with something missing: a control character or a trailing space is stripped,
+//    and next-intl's `getNormalizedPathname` matches the path with `(.*)`, where `.` stops at
+//    U+2028 and U+2029, so everything from the first one on is dropped (`/en/%E2%80%A8sign-in`
+//    was the English home page). Repeated slashes and backslashes never get here: Next answers
+//    them with a 308 first.
 // 2. A static-file path goes straight through, so a file in `public/` is served and a missing one
 //    gets the not-found page, in English when the URL has the `/en` prefix.
 // 3. The session is refreshed (`proxy-session.ts`), then next-intl routes the request, then the

@@ -107,7 +107,7 @@ final: 200 http://127.0.0.1:3325/en/sign-in | <html lang="en" dir="ltr"> | h1=[S
 /en/%00 | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
 /en/%0A | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
 /en/a%09b | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
-## space not at the end / not stripped, routes to nothing
+## space not at the end / not stripped, routes to nothing (label only: the U+2028 row below is a 404 by Amendment 1, not an unchanged row)
 /en/sign-in%20/x | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
 /en/%20sign-in | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0
 /en/sign-in%C2%A0 | 404 | <html lang="en" dir="ltr"> | h1=[Page not found] | loc=[] | next_error=0

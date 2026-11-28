@@ -26,8 +26,8 @@ uv run --locked --all-packages mypy apps/api/src apps/workers/src apps/api/tests
 Success: no issues found in 58 source files
 pnpm --config.verify-deps-before-run=error -r run typecheck
 Scope: 3 of 4 workspace projects
-packages/ui typecheck$ tsc --noEmit
 packages/api-contracts typecheck$ tsc --noEmit
+packages/ui typecheck$ tsc --noEmit
 packages/api-contracts typecheck: Done
 packages/ui typecheck: Done
 apps/web typecheck$ NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit
@@ -109,7 +109,7 @@ packages/api-contracts/tests/test_contracts.py ......................... [ 97%]
     from starlette.testclient import TestClient as TestClient  # noqa
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-======================= 643 passed, 1 warning in 59.23s ========================
+======================= 643 passed, 1 warning in 58.60s ========================
 pnpm --config.verify-deps-before-run=error -r run test
 Scope: 3 of 4 workspace projects
 packages/ui test$ vitest run
@@ -123,15 +123,15 @@ packages/ui test:
 packages/api-contracts test: 
 packages/api-contracts test:  Test Files  1 passed (1)
 packages/api-contracts test:       Tests  5 passed (5)
-packages/api-contracts test:    Start at  00:05:52
-packages/api-contracts test:    Duration  152ms (transform 69%, import 19%, worker 7%, tests 5%)
+packages/api-contracts test:    Start at  00:38:02
+packages/api-contracts test:    Duration  124ms (import 47%, transform 25%, tests 16%, worker 12%)
 packages/api-contracts test: 
 packages/api-contracts test: Done
 packages/ui test: 
 packages/ui test:  Test Files  3 passed (3)
 packages/ui test:       Tests  12 passed (12)
-packages/ui test:    Start at  00:05:52
-packages/ui test:    Duration  178ms (transform 54%, import 31%, tests 12%, worker 4%)
+packages/ui test:    Start at  00:38:02
+packages/ui test:    Duration  153ms (import 53%, transform 21%, tests 20%, worker 6%)
 packages/ui test: 
 packages/ui test: Done
 apps/web test$ vitest run
@@ -140,20 +140,20 @@ apps/web test:  RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees
 apps/web test: 
 apps/web test: 
 apps/web test:  Test Files  24 passed (24)
-apps/web test:       Tests  493 passed (493)
-apps/web test:    Start at  00:05:52
-apps/web test:    Duration  1.09s (import 55%, tests 30%, transform 13%, worker 2%)
+apps/web test:       Tests  501 passed (501)
+apps/web test:    Start at  00:38:03
+apps/web test:    Duration  983ms (import 54%, tests 25%, transform 19%, worker 2%)
 apps/web test: 
-apps/web test:     Isolate  24 workers spawned · ~115ms startup each (spawn + environment, per file)
-apps/web test:              at least ~279ms faster with isolate: false — reuses workers across files instead of one per file
+apps/web test:     Isolate  24 workers spawned · ~108ms startup each (spawn + environment, per file)
+apps/web test:              at least ~263ms faster with isolate: false — reuses workers across files instead of one per file
 apps/web test: 
 apps/web test: Done
 
 == secrets ==
 gitleaks git --redact --no-banner .
-[90m12:05AM[0m [32mINF[0m [1m61 commits scanned.[0m
-[90m12:05AM[0m [32mINF[0m [1mscanned ~4536962 bytes (4.54 MB) in 971ms[0m
-[90m12:05AM[0m [32mINF[0m [1mno leaks found[0m
+[90m12:38AM[0m [32mINF[0m [1m67 commits scanned.[0m
+[90m12:38AM[0m [32mINF[0m [1mscanned ~4644412 bytes (4.64 MB) in 1.05s[0m
+[90m12:38AM[0m [32mINF[0m [1mno leaks found[0m
 
 == integration ==
 uv run --locked --all-packages mypy tests/integration
@@ -188,7 +188,7 @@ tests/integration/test_user_statement_timeout.py ...                     [100%]
     from starlette.testclient import TestClient as TestClient  # noqa
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-================== 405 passed, 1 skipped, 1 warning in 56.37s ==================
+================== 405 passed, 1 skipped, 1 warning in 57.20s ==================
 
 == tenant isolation ==
 SKIP tenant isolation - not implemented yet, delivered by T009
@@ -204,20 +204,20 @@ SKIP LLM replay - not implemented yet, delivered by T104
 pnpm --config.verify-deps-before-run=error --filter @aibos/web --fail-if-no-match run build
 $ NEXT_TELEMETRY_DISABLED=1 next build
 ▲ Next.js 16.4.6 (Turbopack)
-✓ Running next.config.ts took 88ms
+✓ Running next.config.ts took 114ms
 - Experiments (use with caution):
   ✓ globalNotFound
 
   Creating an optimized production build ...
-✓ Compiled successfully in 285ms
+✓ Compiled successfully in 697ms
   Running TypeScript ...
-  Finished TypeScript in 1856ms ...
+  Finished TypeScript in 1400ms ...
   Collecting page data using 6 workers ...
   Generating static pages using 6 workers (0/8) ...
   Generating static pages using 6 workers (2/8) 
   Generating static pages using 6 workers (4/8) 
   Generating static pages using 6 workers (6/8) 
-✓ Generating static pages using 6 workers (8/8) in 361ms
+✓ Generating static pages using 6 workers (8/8) in 264ms
   Finalizing page optimization ...
 
 Route (app)

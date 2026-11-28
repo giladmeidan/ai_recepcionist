@@ -114,8 +114,12 @@ describe("proxy function", () => {
   it.each([
     ["/en/sign-in%E2%80%A8", "en", /\/en\/sign-in%25E2%2580%25A8$/],
     ["/en/%E2%80%A8sign-in", "en", /\/en\/%25E2%2580%25A8sign-in$/],
+    ["/en/sign-in%E2%80%A9", "en", /\/en\/sign-in%25E2%2580%25A9$/],
+    ["/en/sign%E2%80%A8-in", "en", /\/en\/sign%25E2%2580%25A8-in$/],
     ["/he/sign-in%E2%80%A9", "he", /\/he\/sign-in%25E2%2580%25A9$/],
+    ["/he/sign-in%E2%80%A8", "he", /\/he\/sign-in%25E2%2580%25A8$/],
     ["/sign-in%E2%80%A8", "he", /\/he\/sign-in%25E2%2580%25A8$/],
+    ["/%E2%80%A8", "he", /\/he\/%25E2%2580%25A8$/],
   ])(
     "rewrites the line-terminator path %s and does not call next-intl",
     async (path, locale, rewrite) => {
@@ -186,6 +190,10 @@ describe("session refresh in the proxy", () => {
     "/%20",
     "/en/sign-in%20",
     "/en/sign-in%E2%80%A8",
+    "/en/sign-in%E2%80%A9",
+    "/en/sign%E2%80%A8-in",
+    "/he/sign-in%E2%80%A8",
+    "/%E2%80%A8",
   ])("does not touch Auth for %s, even with a session cookie", async (path) => {
     const response = await proxy(withSession(path));
     expect(ssr.createServerClient).not.toHaveBeenCalled();
