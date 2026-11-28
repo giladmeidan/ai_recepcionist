@@ -382,9 +382,104 @@ decision is in "Decision" above for `security-reviewer` and the owner to see. Gi
 ## Build log — written by `builder`
 
 ### What was built
+
+- `core/db.py` (end of file): `is_database_unavailable(exc)`. `UnsafeDatabaseRole`, the pool
+  `TimeoutError`, any `DBAPIError` with `connection_invalidated`, and an `OperationalError` whose
+  `orig.sqlstate` is `None` or starts with 08, 53 or 57. Everything else is False.
+  `bypass_refusal` and `refuse_bypass_role` are untouched.
+- `identity/service.py`: `get_user_session` wraps the whole `user_session_scope(...)` block. A
+  database-unavailable exception becomes `AppError(DATABASE_UNAVAILABLE, 503, "The database is
+  unavailable.")` `from None`, with one `aibos_api.identity` warning `database unavailable` (fields
+  `error`, and `driver_error` for a `DBAPIError`). `user_session_scope` is unchanged.
+- `identity/_jwt.py`: `KEY_MAX_STALE_SECONDS = 3600.0`; `signing_key` serves a known `kid` from a
+  copy older than `KEY_LIFETIME_SECONDS` and younger than the cap when the refresh fails, a fetch is
+  running or the back-off is active (`_refresh_or_serve_stale`, `wait=False`, one warning
+  `token keys served stale` with `age_seconds` only). Docstrings carry the threat, the cap, the
+  restart lever and the accepted cost (no background refresh).
+- `core/openapi.py`: `AUTH_RESPONSES[503]` description names both codes. `make contracts` ran; the
+  diff in `packages/api-contracts` is that description text, twice.
+- `tests/integration/conftest.py`: `token_skew_seconds`, `token_clock_skew(token, now)`, fixture
+  `clock_skew`; `sign_up` uses them. Skew seen in the real run: -0.0 s and -0.1 s.
+- `apps/api/README.md`: the access-token paragraph, the `database_unavailable` row and the
+  `GET /v1/me` paragraph, nothing else (the old sentence "even a known" is gone).
+- Tests: `test_db.py` (classifier table, 23 rows), `test_identity_database_outage.py` (new, 14
+  tests, criteria 2 to 5), `test_identity_keys.py` (criteria 7 to 13), `test_openapi.py` (17),
+  `tests/integration/test_identity.py` (6a to 6d, 15) .
+
+Size: 1082 lines added, 30 removed over 13 files; about 140 lines of source, 900 of tests, 30 of
+docs and generated contracts. Over the 450-line mark in the brief, but the orchestrator said to
+build D, K and C together, so K was not split out.
+
+Timing, criterion 3 (unit, silent listener, hard stop 15 s): one request 3.01 s; 20 concurrent
+requests, slowest 6.02 s (limits 5 s and 8 s). The 6 s is the 5 requests that waited 3 s on the pool
+and then got a freed slot and a 3 s connect of their own. Integration 6a: database refused answered
+503 in 0.01 s.
+
+SQLSTATE seen in 6c (`select set_config('role', 'postgres', true)` as `authenticated`): `42501`
+(`permission denied to set role "postgres"`), answered 500 `internal_error`.
+
+Mutations, each run once and reverted (the failing tests are named):
+
+| # | Mutation | Red tests |
+|---|---|---|
+| 1a | classifier: `isinstance(exc, SQLAlchemyError)` returns True | `test_db_database_unavailable_classifier[...]` for 40P01, 40001, 55P03, 42501, 42P01, 23505, 22012, 25P03 and interface-error-not-invalidated (9 failed) |
+| 1b | drop the `sqlstate is None` branch | `test_db_database_unavailable_classifier[operational-no-sqlstate]` |
+| 4a | catch only around `apply_user_context` | `test_outage_a_failure_at_any_point_of_the_user_scope_is_503[route-statement]` and `[commit]` (and `[open]`, `[pool]`) |
+| 4b | add `OSError` to the classifier | `test_outage_a_provider_error_in_a_route_body_is_not_a_database_outage`, and the classifier rows `connection-error`, `os-error`, `builtin-timeout-error` |
+| 8 | remove the cap | `test_keys_after_their_lifetime_with_auth_down_a_known_key_is_served_until_the_cap` (the `KeysUnavailable` at the cap) and `test_keys_at_the_route_a_stale_copy_serves_until_the_cap_then_503` |
+| 10 | merge new keys into the old copy | `test_keys_a_successful_fetch_replaces_the_copy_whole` (and the older `test_keys_a_rotated_key_is_found_after_the_cooldown_with_one_more_fetch`) |
+| 11 | blocking acquire in the stale path | `test_keys_a_stale_copy_is_served_at_once_while_another_caller_refreshes` |
+| 15 | drop `abs()` in the skew check | `test_clock_skew_a_token_from_the_past_names_the_skew_with_its_sign` and `test_clock_skew_just_past_the_leeway_is_skew` |
+
+Criterion 2 was red before the mapping existed (500 on the refused database). The integration file
+was run twice after the last change: 23 passed, 1 skipped (the existing `JWT_SECRET` skip), both times.
+`git diff 647d8ef HEAD -- apps/api/src/aibos_api/core/health.py` is empty.
+
 ### Decisions and deviations from the brief
+
+- No raw `OSError` came out of the driver on any path tested (connect refused, silent server, proxy
+  down, connection killed), so nothing maps `OSError`.
+- The stale serve re-checks the copy's age after the failed refresh and refuses it if the fetch
+  itself took the copy past the cap. Not in the brief; it keeps the cap strict.
+- An unknown `kid` on a stale copy goes through today's `_refresh(wait=True)` path, as the brief says
+  "today's refresh path applies".
+- Criterion 1 builds the pool `TimeoutError` as `sqlalchemy.exc.TimeoutError("x")`; criterion 4 adds
+  a table of failure points (open, pool, context statement, route statement, commit) beyond the
+  brief's list, and a control test that the fake session itself gives 200.
+- `conftest.py` has two small pure functions, not one: `token_skew_seconds` (so the real run can
+  print the skew it saw) and `token_clock_skew`, plus the fixture `clock_skew`. `sign_up` prints one
+  line `token clock skew: ...`.
+- A 500 for a non-outage still logs the full traceback (the existing `aibos_api.errors` handler),
+  including the driver's text for a 42501 (`permission denied to set role "postgres"`; it holds no
+  host or user). That is unchanged behaviour and out of scope.
+- Orchestrator decisions applied: README edits limited to the three passages plus the restart-lever
+  sentence; K not split into its own row.
+
 ### `make verify` output
+
+```
+== doctor ==  ... ok
+== lint ==  All checks passed!
+== typecheck ==  (mypy api/workers/tests, tsc for packages and web) ok
+== imports ==  Contracts kept (lint-imports)
+== test ==  459 passed, 1 warning (pytest); api-contracts 5 passed, ui 7 passed, web 125 passed
+== secrets ==  no leaks found (59 commits scanned)
+== integration ==  137 passed, 1 skipped, 1 warning in 13.13s
+== tenant isolation ==  SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==  contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==  SKIP LLM replay - not implemented yet, delivered by T104
+== build ==  next build ok
+RESULT: pass
+```
+
+The two SKIP lines are not passes.
+
 ### Not done / open questions
+
+- Nothing in the acceptance list is left undone. Not verified: the stale-key cap against a real
+  Auth outage (the tests use a fake fetch and clock, and a raw TCP server that trickles); I did not
+  stop the local Auth container.
+- For the orchestrator: open questions 2 to 5 of the brief are untouched.
 
 ---
 
