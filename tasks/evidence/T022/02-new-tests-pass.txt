@@ -1,0 +1,25 @@
+$ cd apps/api && uv run --locked pytest tests/test_correlation_and_logs.py -q
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+52 passed, 1 warning in 0.41s
+
+$ ... -k "hostile" -v  (new tests, per case)
+tests/test_correlation_and_logs.py::test_correlation_hostile_header_is_replaced_and_never_logged[evil\nsecond-line] PASSED [  7%]
+tests/test_correlation_and_logs.py::test_correlation_hostile_header_is_replaced_and_never_logged[abc\n] PASSED [ 14%]
+tests/test_correlation_and_logs.py::test_correlation_hostile_header_is_replaced_and_never_logged[abc\r] PASSED [ 21%]
+tests/test_correlation_and_logs.py::test_correlation_hostile_header_is_replaced_and_never_logged[] PASSED [ 28%]
+tests/test_correlation_and_logs.py::test_correlation_hostile_header_is_replaced_and_never_logged[\xc3\xa9] PASSED [ 35%]
+tests/test_correlation_and_logs.py::test_correlation_hostile_header_is_replaced_and_never_logged[\xe9] PASSED [ 42%]
+tests/test_correlation_and_logs.py::test_correlation_hostile_header_is_replaced_and_never_logged[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx] PASSED [ 50%]
+tests/test_correlation_and_logs.py::test_correlation_hostile_header_check_holds_when_the_generated_id_has_abc[evil\nsecond-line] PASSED [ 57%]
+tests/test_correlation_and_logs.py::test_correlation_hostile_header_check_holds_when_the_generated_id_has_abc[abc\n] PASSED [ 64%]
+tests/test_correlation_and_logs.py::test_correlation_hostile_header_check_holds_when_the_generated_id_has_abc[abc\r] PASSED [ 71%]
+tests/test_correlation_and_logs.py::test_correlation_hostile_header_check_holds_when_the_generated_id_has_abc[] PASSED [ 78%]
+tests/test_correlation_and_logs.py::test_correlation_hostile_header_check_holds_when_the_generated_id_has_abc[\xc3\xa9] PASSED [ 85%]
+tests/test_correlation_and_logs.py::test_correlation_hostile_header_check_holds_when_the_generated_id_has_abc[\xe9] PASSED [ 92%]
+tests/test_correlation_and_logs.py::test_correlation_hostile_header_check_holds_when_the_generated_id_has_abc[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx] PASSED [100%]
+================= 14 passed, 38 deselected, 1 warning in 0.17s =================
+
+$ PYTHONPATH=<scratch plugins> uv run --locked pytest -p t022_force_abc tests/test_correlation_and_logs.py -q  (NEW tests, generated ID forced to contain abc)
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+52 passed, 1 warning in 0.40s

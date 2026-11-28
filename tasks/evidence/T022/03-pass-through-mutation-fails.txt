@@ -1,0 +1,17 @@
+$ PYTHONPATH=<scratch plugins> uv run --locked pytest -p t022_pass_through tests/test_correlation_and_logs.py -k hostile -q   (mutation: resolve_request_id returns a non-None header unchanged)
+Assertion that trips (every case): assert HEX32.fullmatch(header_id)   # the response header echoes the hostile value
+FAILED tests/test_correlation_and_logs.py::test_correlation_hostile_header_is_replaced_and_never_logged[evil\nsecond-line]
+FAILED tests/test_correlation_and_logs.py::test_correlation_hostile_header_is_replaced_and_never_logged[abc\n]
+FAILED tests/test_correlation_and_logs.py::test_correlation_hostile_header_is_replaced_and_never_logged[abc\r]
+FAILED tests/test_correlation_and_logs.py::test_correlation_hostile_header_is_replaced_and_never_logged[]
+FAILED tests/test_correlation_and_logs.py::test_correlation_hostile_header_is_replaced_and_never_logged[\xc3\xa9]
+FAILED tests/test_correlation_and_logs.py::test_correlation_hostile_header_is_replaced_and_never_logged[\xe9]
+FAILED tests/test_correlation_and_logs.py::test_correlation_hostile_header_is_replaced_and_never_logged[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]
+FAILED tests/test_correlation_and_logs.py::test_correlation_hostile_header_check_holds_when_the_generated_id_has_abc[evil\nsecond-line]
+FAILED tests/test_correlation_and_logs.py::test_correlation_hostile_header_check_holds_when_the_generated_id_has_abc[abc\n]
+FAILED tests/test_correlation_and_logs.py::test_correlation_hostile_header_check_holds_when_the_generated_id_has_abc[abc\r]
+FAILED tests/test_correlation_and_logs.py::test_correlation_hostile_header_check_holds_when_the_generated_id_has_abc[]
+FAILED tests/test_correlation_and_logs.py::test_correlation_hostile_header_check_holds_when_the_generated_id_has_abc[\xc3\xa9]
+FAILED tests/test_correlation_and_logs.py::test_correlation_hostile_header_check_holds_when_the_generated_id_has_abc[\xe9]
+FAILED tests/test_correlation_and_logs.py::test_correlation_hostile_header_check_holds_when_the_generated_id_has_abc[xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx]
+14 failed, 38 deselected, 1 warning in 0.26s
