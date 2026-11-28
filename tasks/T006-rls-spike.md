@@ -1333,6 +1333,65 @@ Definition-of-done lines not met:
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+Draft by the T006 task session. The orchestrator owns `tasks/BOARD.md`, `HANDOFF.md` and `.claude/`
+(workflow.md "One orchestrator, several task sessions"). The changes proposed for them are below; none is applied.
+
+- Merged as: (orchestrator fills in)
+- What now works: the API logs in to Postgres as `aibos_api`, a role that cannot bypass RLS.
+  `identity.user_session_scope` runs one transaction as the caller (`authenticated` plus their claims,
+  all transaction-local). A path that forgets the context gets "permission denied". Nothing leaks to the
+  next transaction on a pooled connection (proved after commit, rollback, cancel and a user switch).
+  The context costs about 0.3–0.6 ms per transaction; the verifier's rerun measured +0.62 ms. ADR-017
+  supersedes ADR-003. Three migrations are applied to the shared stack: the role and its default
+  privileges, the `rls_probe` test harness, and the global revoke of PUBLIC EXECUTE on functions that
+  `postgres` creates.
+- Not verified: AC 19 (the migrations apply on a fresh database). The proof is the green `pull_request` CI
+  run on this pull request once T005 has merged (CI's `make up` is a fresh `supabase start`). Reviewer
+  note C10 is the risk to watch in that run: if a fresh stack applies migrations as a role other than
+  `postgres`, `stack.sh`'s `alter role aibos_api password` fails and `make up` stops.
+- Proposed board changes:
+  - T006 row: Status `done`. Text ends at "... pooling; update ADR-003 (now ADR-017); `DATABASE_URL` as the
+    app role (split: stack access surface → T020)".
+  - New Phase 0 row **T020** (Open question 1, renumbered):
+    `| T020 | Stack access surface: PostgREST off and auto_expose_new_tables = false, Studio and pg_meta off unless asked for, per-machine auth.jwt_secret and API keys generated locally (never committed), the aibos_api local password per-machine (owner Q5), supabase_admin's default privileges in public (S3), app.settings.jwt_secret readable by every role (S10), ALTER ROLE ... PASSWORD written to the Postgres log by log_statement=ddl (S8), stack.sh health lines follow; needs an orchestrator-scheduled restart (from T002 via T006) | security | T006 | supabase/config.jsonc, scripts/stack.sh, docs/references | todo |`
+  - T007 row, add: "the API refuses to start when `DATABASE_URL` connects as a superuser or a BYPASSRLS
+    role (T006 S2); build `UserContext` from the verified JWT and serve user routes only through
+    `identity.user_session_scope`".
+  - T009 row, add (Open question 6): "move the T006 auth-context tests onto real tenant tables and drop the
+    `rls_probe` schema in a new migration; assert `pg_db_role_setting` has no `aibos_api` row (T006 S6)".
+  - New row, or an addition to T008 (orchestrator's choice): "a statement timeout for user transactions
+    (`set_config('statement_timeout', ..., true)` in the context statement): `authenticated`'s 8 s role
+    default does not apply after SET ROLE (T006 S7)".
+  - T019 (queue migration, T011's split): its queue tables and functions need explicit grants, and never
+    to `authenticated` without RLS. Prefer a defer path outside the user context, or a narrow
+    `SECURITY DEFINER` function outside `public` with `search_path = ''`, granted only to the role that
+    needs it.
+  - Done table: "T006 | Spike: RLS from FastAPI | 2026-11-28, pull request #<n>".
+- Proposed rule text (Open question 7) for `.claude/skills/db-migration/SKILL.md` and
+  `.claude/rules/database.md`:
+  > Migrations run as `postgres`. Tables, sequences and functions are granted to no one by default:
+  > grant each explicitly, to the role that needs it (normally `authenticated`), never to `anon`, in the
+  > same migration. This includes functions: a new function is executable by nobody until
+  > `GRANT EXECUTE`. An extension that `postgres` creates needs its function grants checked. A
+  > `SECURITY DEFINER` function sets `search_path = ''`, lives outside `public`, and is granted only to
+  > the role that needs it. Policies are `to authenticated` and use `(select auth.uid())`;
+  > `FORCE ROW LEVEL SECURITY` is the default; user data access goes through
+  > `identity.user_session_scope`. Temporary tables only `ON COMMIT DROP`; no large objects; no tenant
+  > data in `NOTIFY`. Apply migrations to the shared stack with `supabase migration up`, never a reset.
+- Proposed HANDOFF lines:
+  - "T006 merged: `DATABASE_URL` is now the `aibos_api` app role (ADR-017). Every other worktree and the
+    main checkout must run `make up` after pulling `main`. Until they do, `tests/integration/test_auth_context.py`
+    stops the run with 'run make up'."
+  - "The shared stack already has T006's three migrations (applied 2026-11-28 with `migration up`). A new
+    migration from another branch with an older timestamp needs `supabase migration up --include-all`."
+  - "User data goes through `identity.user_session_scope`; `session_scope` alone has no privilege on
+    tenant tables. Every new table and function grants explicitly (see `.claude/rules/database.md`)."
+  - "T011's integration fixture loses CREATE SCHEMA under `aibos_api`; whichever of T006 and T011 merges
+    second adapts it."
+- Review items left open on purpose (Fix pass table): C5 and QA 13 (the guard self-test needs a bypass
+  login to prove the guard), QA 6 (a same-pid cancellation cannot be reproduced without a fake pool), C10
+  (watch the AC 19 CI run), S2 (T007), S7 (proposed row above), S8 and S10 (T020), and QA 14 (the
+  benchmark script stays in the scratchpad, as the brief says).
+- Docs, rules or skills changed because of what we learned: ADR-017 (new), the ADR-003 Status line, the
+  ADR README, `docs/references/rls-from-fastapi.md`, `docs/references/supabase-local.md`,
+  `apps/api/README.md`, `.env.example` comments. The `.claude/` rule text above is the orchestrator's to apply.
