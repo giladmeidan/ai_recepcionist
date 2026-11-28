@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 28 November 2026; Decision 1's 'one membership' superseded by ADR-018. Supersedes ADR-003: it keeps ADR-003's rules (tenant `business_id`, RLS, no bypass role on a user path) and replaces its unconfirmed "for example" mechanism with the one below, confirmed by the T006 spike on Postgres 17.12 with psycopg 3 and SQLAlchemy 2.
+Accepted, 28 November 2026; Decision 1's 'one membership' superseded by ADR-018. Supersedes ADR-003: it keeps ADR-003's rules (tenant `business_id`, RLS, no bypass role on a user path) and replaces its unconfirmed "for example" mechanism with the one below, confirmed by the T006 spike on Postgres 17.12 with psycopg 3 and SQLAlchemy 2. Decision 2's context statement also sets `statement_timeout` (T008).
 
 ## Context
 
