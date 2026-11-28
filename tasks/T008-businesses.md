@@ -952,7 +952,164 @@ Checked by the orchestrator against each finding's diff.
 
 Per acceptance criterion: the command or steps, and the actual output.
 
-Definition-of-done lines not met:
+Verified at commit `e55d44e`, 2026-11-28, from this worktree, Node 24 (`nvm use 24`), `/usr/bin/make`,
+local stack up. I applied nothing to the shared database (no `migration up`, `db reset`, `make down`,
+no grant); I did not read or print `.env`. I changed no code; `git status` was clean after my runs.
+
+**Scope of this verification.** Every `[real]` case is **pending the orchestrator's window**
+(22 cases, all skipped here with "the T008 migration is not applied to this database"). Every
+criterion below is proved on the **throwaway** target only; "(both)" criteria are therefore half
+proved until the window. For criteria 4 to 14 I am relying on the pytest node ids passing (listed
+below) and on the builder's mutation checks for their sharpness; I did not re-run mutations and I did
+not read every assertion body.
+
+**Commands used** (T008 integration files, verbose, with skip reasons):
+
+```
+$ uv run --locked --all-packages pytest tests/integration/test_businesses.py tests/integration/test_user_statement_timeout.py -rs -v
+================== 42 passed, 22 skipped, 1 warning in 8.96s ===================     (wall 10.6 s incl. uv start)
+$ uv run --locked --all-packages pytest apps/api/tests/test_businesses.py apps/api/tests/test_user_routes.py -q
+92 passed, 1 warning in 0.44s
+```
+
+All 22 skips read `SKIPPED ... the T008 migration is not applied to this database`, one per `[real]`
+parameter (shape x3, grants x2, function ACL, fail-closed x2, isolation x3, values x2, create x3,
+list, get x2, require_role, planted type, caller agreement).
+
+#### Per criterion
+
+| AC | Result | Evidence (throwaway) | Pending the window |
+|---|---|---|---|
+| 1 Fresh database | PASS (throwaway) | `test_fresh_database_every_migration_applied_and_no_cluster_change PASSED`; `test_fresh_database_a_stale_throwaway_is_swept_and_a_recent_one_is_kept PASSED` (the fixture applies every file in `supabase/migrations`, asserts role and membership rows unchanged) | CI's fresh `supabase start` applies it: the PR's run (not run by me) |
+| 2 Shape | PASS (throwaway) | `test_shape_columns_types_nullability_and_defaults[throwaway]`, `test_shape_checks_keys_indexes_and_foreign_keys[throwaway]`, `test_shape_row_security_owner_and_the_five_policies[throwaway]` PASSED. Note: the test asserts four policies, not five (Build log Deviation 2: scope names four) | the three `[real]` cases |
+| 3 Grants | PASS (throwaway) | `test_grants_exactly_postgres_and_authenticated_select_insert[throwaway]`, `test_grants_nobody_else_has_any_privilege[throwaway]`, `test_grants_no_role_no_membership_and_one_narrow_function`, `test_the_function_acl_search_path_and_owner[throwaway]` PASSED. Greps below | `[real]` x3 |
+| 4 Fail closed | PASS (throwaway) | `test_fail_closed_aibos_api_without_a_context_is_refused[throwaway]`, `test_fail_closed_authenticated_without_claims_sees_and_inserts_nothing[throwaway]` PASSED | `[real]` x2 |
+| 5 No email or phone | PASS | greps below print nothing; `test_no_email_or_phone_in_the_migration_or_the_service PASSED` | none |
+| 6 Read isolation | PASS (throwaway) | `test_isolation_b_cannot_read_a_s_rows[throwaway]` PASSED | `[real]` |
+| 7 Write isolation | PASS (throwaway) | `test_isolation_b_cannot_write_into_a_s_business_or_as_anyone_else[throwaway]`, `test_isolation_the_creator_inserts_a_business_and_their_own_membership[throwaway]` PASSED | `[real]` x2 |
+| 8 Role and category values | PASS (throwaway) | `test_values_role_and_category_checks[throwaway]`, `test_values_name_and_time_zone_checks[throwaway]` PASSED | `[real]` x2 |
+| 9 Create | PASS (throwaway) | `test_create_returns_the_view_and_writes_one_business_and_one_owner_row[throwaway]` PASSED | `[real]` |
+| 10 Bad input is 422 | PASS (throwaway) | `test_create_bad_input_is_422_and_writes_nothing[throwaway]` PASSED; unit `apps/api/tests/test_businesses.py` (59 cases, in the 92 passed above) | `[real]` |
+| 11 Atomic create | PASS (throwaway) | `test_create_is_atomic_when_the_membership_insert_fails[throwaway]` PASSED | `[real]` |
+| 12 List | PASS (throwaway) | `test_list_is_the_callers_businesses_in_order_and_empty_for_a_new_user[throwaway]` PASSED | `[real]` |
+| 13 Read, wrong business | PASS (throwaway) | `test_get_one_business_and_the_same_404_for_a_foreign_or_a_missing_id[throwaway]`, `test_get_a_member_sees_the_business_with_their_own_role[throwaway]` PASSED | `[real]` x2 |
+| 14 Role check | PASS (throwaway) | `test_require_role_against_the_database[throwaway]` PASSED plus unit cases; `forbidden` is in `ErrorCode` and in `packages/api-contracts/openapi.json` (line 142) | `[real]` |
+| 15 User routes | PASS | `apps/api/tests/test_user_routes.py` is unchanged against `origin/main` (empty `git diff --stat`) and passes (in the 92 above). Probe below: no token gives 401 `unauthenticated` with `WWW-Authenticate: Bearer` on POST, GET list, GET one | none |
+| 16 Database unavailable | PASS | `test_database_unavailable_is_503_on_create_and_list PASSED` | none |
+| 17 Timeout in scope only | PASS | `test_timeout_is_set_inside_the_scope_and_gone_after_it PASSED`; unit statement-count test in the 92 | none |
+| 18 Timed-out statement is 503 | PASS | `test_timed_out_statement_is_57014_and_is_database_unavailable`, `test_a_route_whose_statement_times_out_answers_503_and_logs_no_sql` PASSED | none |
+| 19 Policy cost | PASS (throwaway only, as specified) | below | none |
+| 20 Contract | PASS | `make verify` contract-check line below; operation IDs `list_businesses` (line 306), `create_business` (361), `get_business` (438) in `openapi.json` | none |
+| 21 Gate | PASS (before the window) | `make verify` below | `make verify` again in the window |
+| 22 Hygiene | PASS | below | `migration list` after the window; `migration up` twice |
+| 23 Docs | PASS | below | none |
+
+**AC 3 and AC 5 greps** (migration `supabase/migrations/20261128190330_businesses.sql`):
+
+```
+$ grep -niE "create role|alter role|grant [a-z_]+ to aibos" supabase/migrations/20261128190330_businesses.sql    -> (no output, rc=1)
+$ grep -niE "create (or replace )?function" supabase/migrations/20261128190330_businesses.sql
+86:create function private.is_business_member(p_business_id pg_catalog.uuid)
+$ grep -niE "email|phone" supabase/migrations/20261128190330_businesses.sql                                    -> (no output, rc=1)
+$ grep -n "email\|phone" apps/api/src/aibos_api/modules/identity/businesses.py                                 -> (no output, rc=1)
+```
+
+**AC 15 and unlisted probe 1** (no token, `TestClient(create_app())`, no database touched):
+
+```
+POST /v1/businesses (text/plain body)          401 Bearer unauthenticated
+POST /v1/businesses ({"name":"x"}, invalid)    401 Bearer unauthenticated
+GET  /v1/businesses/                           307 redirect to /v1/businesses, then 401 Bearer unauthenticated
+GET  /v1/businesses/not-a-uuid                 401 Bearer unauthenticated   (auth before id validation)
+GET  /v1/businesses  (Authorization: Bearer garbage)  401 Bearer unauthenticated
+PUT  /v1/businesses                            405 method_not_allowed (no WWW-Authenticate)
+DELETE /v1/businesses/<uuid>                   405 method_not_allowed
+```
+
+Unlisted probe 2 (what a real user does: runs the tests twice at once, AC 22): see below. Both probes
+behaved as a safe default would. Note, not a failure: PUT and DELETE answer 405 without a token rather
+than 401, which is fine since no such route exists.
+
+**AC 19 policy cost** (`uv run --locked --all-packages pytest tests/integration/test_businesses.py -s -k policy_cost`, macOS arm64, Docker Desktop, PG 17.12):
+
+```
+policy cost medians over 200 runs (ms): {'select 1': 1.436, 'list': 1.717, 'get': 1.945}
+policy cost list: +0.28 ms over select 1
+policy cost get: +0.51 ms over select 1
+1 passed
+```
+
+**AC 21 `make verify`** at `e55d44e` (stack up, Node 24; `RESULT:` line is the gate):
+
+```
+== doctor ==
+== lint ==                  All checks passed!
+== typecheck ==             Success: no issues found in 57 source files
+== imports ==
+== test ==                  583 passed, 1 warning in 55.34s (pytest); api-contracts 5, ui 12, web 372 passed (vitest)
+== secrets ==
+== integration ==           Success: no issues found in 11 source files
+                            364 passed, 23 skipped, 1 warning in 42.27s
+== tenant isolation ==      SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==        contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==            SKIP LLM replay - not implemented yet, delivered by T104
+== build ==                 Compiled successfully
+RESULT: pass
+```
+
+The 23 skips: 22 are the T008 `[real]` cases (counted above), the other one is not a T008 test. Two
+stages are `SKIP` (T009, T104): not passes. T008 files alone: 10.6 s wall (8.96 s in pytest), inside
+the 15 s the orchestrator accepted (brief said about 10 s).
+
+**AC 22 two runs at once** (two shells, same two files, started together):
+
+```
+A: 42 passed, 22 skipped, 1 warning in 10.17s   A exit=0
+B: 42 passed, 22 skipped, 1 warning in 10.53s   B exit=0
+```
+
+**AC 22 hygiene** (before my runs, and again after `make verify`, the single runs and the two
+simultaneous runs; read-only queries on the shared `postgres` database):
+
+```
+t008 dbs:                        (none; count of pg_database like 't008\_%' = 0)
+to_regclass('public.businesses') null
+private schema count             0
+aibos_api memberships            aibos_queue, authenticated      (identical before and after)
+migrations applied               5 | latest 20261128164214       (20261128190330 not applied)
+```
+
+**AC 23 docs.** `docs/decisions/ADR-019-tenant-membership-policies.md` exists with the template's
+headings (Status, Context, Decision, Consequences, Alternatives considered, Revisit when);
+`docs/decisions/ADR-017*.md` Status line ends with "Decision 2's context statement also sets
+`statement_timeout` (T008)."; `docs/references/rls-from-fastapi.md` has "Verified on the local stack
+(T008, 2026-11-28; ADR-019)" and the role-check paragraph; `apps/api/README.md` lists the three routes
+(operation IDs `create_business`, `list_businesses`), the role check and the timeout.
+
+#### Result
+
+Criteria: 23 total. Failed: 0. Passed on the throwaway/local target with nothing left for the window:
+5, 15, 16, 17, 18, 19, 20, 22 (hygiene part), 23. Passed on the throwaway half, `[real]` half pending
+the orchestrator's window: 2, 3, 4, 6, 7, 8, 9, 10, 11, 12, 13, 14 (and 1: CI's fresh start pending the
+PR run). 21 passed before the window, to be repeated in it. Nothing is claimed as passing on the real
+database.
+
+**The orchestrator's window, for the record:** `pnpm exec supabase --agent no migration up`; then
+`REQUIRE_BUSINESS_SCHEMA=1 uv run --locked --all-packages pytest tests/integration -rs` with zero T008
+skips (22 `[real]` cases, up from the 20 the first Build log said); `migration up` again ("Local
+database is up to date"); `make verify`; then `supabase migration list` shows only the T008 file new.
+
+Definition-of-done lines not met (as of `e55d44e`, before the window and the pull request):
+
+- Every acceptance criterion shown working: not yet for the 22 `[real]` cases and CI's fresh start (above).
+- `make verify` passes on the branch: met (pass, output above); to be repeated in the window.
+- Review panel: one round ran; no open blocker or major (orchestrator's status section). Open by decision, not met as "fixed": S4 (to T009), S5 create rate limit and `tzdata` as a declared dependency (board rows to be created at merge).
+- Nothing outside scope changed: the migration adds a `SECURITY DEFINER` function and `private` schema the brief did not have (Deviation 1, accepted by the orchestrator, AC 3 restated). Met with that recorded deviation.
+- No commented-out code: I did not audit this line exhaustively.
+- Pull request merged with green CI, board row `done`, Outcome section: not yet (the orchestrator's).
+- `schema`: "applies on a fresh database" met (throwaway); "and on the current one" pending the window. "Every new tenant table has `business_id`": `businesses` has `id`, not `business_id` (T009's self-check must treat it by name; noted in the Build log); isolation tests exist. `packages/domain-schemas` untouched, Brain shape unchanged: applies to none.
+- `security`: reviewer ran, findings closed or decided; wrong-user and wrong-business cases tested on the throwaway (ACs 6, 7, 13), pending on real.
+- `ui`, `ai`, `spike`: not tagged, not applicable.
 
 ---
 
