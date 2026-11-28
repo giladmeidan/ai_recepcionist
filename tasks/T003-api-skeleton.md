@@ -631,7 +631,14 @@ Splitting the row (Open question 1) is a board change for the orchestrator, not 
 
 ## Build log — written by `builder`
 
-**Phase 1 of 2: only the [A] criteria are built. [B] is not started** (waiting on the split decision).
+**Run 1 built the [A] criteria. Afterwards the row was split: T003 is [A] only and [B] moved to
+T014 (orchestrator commit 8e48e8a). Run 2 is the fix pass, below. No [B] item is built here.**
+
+The orchestrator's split commit 8e48e8a renamed the integration-stage owner from T003 to T014 in
+`CLAUDE.md` (line 82), `README.md` (line 56), `docs/process/testing.md`,
+`.claude/skills/verify/SKILL.md` and the `skip_stage` line in `scripts/verify.sh`. So the notes
+below that say those docs were "not touched" mean "not touched by the builder"; they now name T014,
+and `make verify` prints `SKIP integration ... delivered by T014`.
 
 ### What was built
 - `pyproject.toml`: `httpx` dev dependency; `plugins = ["pydantic.mypy"]` plus `[tool.pydantic-mypy]`
@@ -641,7 +648,8 @@ Splitting the row (Open question 1) is a board change for the orchestrator, not 
 - `apps/api/src/aibos_api/app.py`: `create_app(settings=None)`. Order: settings, `configure_logging`,
   FastAPI (docs, redoc and openapi routes off), middleware, error handlers, health router.
 - `core/settings.py`: `Settings` (`APP_ENV`, `LOG_LEVEL`), `ENV_FILE` computed from `__file__`,
-  `load_settings(env_file=ENV_FILE)`; `extra="ignore"`; no env_file in `model_config`, so
+  `load_settings(env_file=...)` (the default `...` means the repo-root `.env`, resolved at call
+  time); `extra="ignore"`; no env_file in `model_config`, so
   `Settings()` is hermetic and only `load_settings` reads the file.
 - `core/errors.py`: `ErrorCode` StrEnum, `ErrorEnvelope`/`ErrorBody`/`ErrorDetail`, `AppError`,
   `install_error_handlers` (AppError, Starlette HTTPException with 404/405 mapping, validation with
@@ -659,7 +667,9 @@ Splitting the row (Open question 1) is a board change for the orchestrator, not 
 
 Resolved versions (all published more than 24 h before 2026-11-28): fastapi 0.165.0, pydantic
 2.14.4, pydantic-core 2.50.5, pydantic-settings 2.16.3, uvicorn 0.54.0, starlette 1.10.0, httpx
-0.29.0 (2026-11-26), anyio 4.16.0, python-dotenv 1.2.4.
+0.29.0 (2026-11-26), anyio 4.16.0, python-dotenv 1.2.4, opentelemetry-api 1.45.2 (a new
+transitive package pulled in by fastapi 0.165; the API package alone is inert without an SDK, and
+nothing here uses it).
 
 AC evidence for [A] (real server, started from `apps/api/`, port 8010):
 - AC 1: `HTTP/1.1 200 OK`, `x-request-id: 855d349ad93643cca90d84f7ac44fd7d`, body `{"status":"ok"}`.
@@ -700,17 +710,23 @@ AC evidence for [A] (real server, started from `apps/api/`, port 8010):
 - Ruff here also enforces E501 in docstrings and comments (88 columns); I wrapped them.
 
 ### `make verify` output
+Final run, after the fix pass (Node 24, `/usr/bin/make`, exit 0):
 ```
-$ /usr/bin/make verify   (Node 24; stack not needed for the [A] half)
-== doctor == ... == lint == ... == typecheck ==
+$ /usr/bin/make verify
+== doctor ==
+== lint ==
+All checks passed!
+16 files already formatted
+== typecheck ==
 Success: no issues found in 16 source files
 == test ==
-======================== 40 passed, 1 warning in 0.21s =========================
- Test Files  1 passed (1)   Tests  1 passed (1)   (vitest)
+======================== 73 passed, 1 warning in 0.25s =========================
+ Test Files  1 passed (1)
+      Tests  1 passed (1)
 == secrets ==
-INF 46 commits scanned. no leaks found
+INF no leaks found
 == integration ==
-SKIP integration - not implemented yet, delivered by T003
+SKIP integration - not implemented yet, delivered by T014
 == tenant isolation ==
 SKIP tenant isolation - not implemented yet, delivered by T009
 == contract check ==
@@ -720,10 +736,42 @@ SKIP LLM replay - not implemented yet, delivered by T104
 
 RESULT: pass
 ```
-Wall time about 10.5 s. The integration `SKIP` is still there: [B] is not built, so it is not a pass.
+Run 1's output (before the fix pass) was the same shape with 40 tests and `delivered by T003`. The
+`SKIP` lines are not passes for those stages.
+
+### Fix pass (run 2)
+Each finding from the Review section, with the commit that fixes it. Commit 1db2fbe is one commit
+for all the code and test changes, because the new tests share files with the old ones.
+
+| Finding | What changed | Commit |
+|---|---|---|
+| QA 1 (major) | `load_settings()` resolves the default `.env` at call time; a test monkeypatches `ENV_FILE` to a temp file with `LOG_LEVEL=WARNING` and checks `create_app()` picks it up (no access line, `app_env` from the file) | 1db2fbe |
+| QA 2 | test traces `LOG_LEVEL` env var through `load_settings` to `create_app` to the access-log filter | 1db2fbe |
+| QA 3 | lifespan run via `with TestClient(app)`; lifespan and websocket scopes sent straight through the middleware | 1db2fbe |
+| QA 4 | `bind_request_id` restore and reset-on-exception tests; the reset is checked in the test's own task after a normal request and after an unhandled one | 1db2fbe |
+| QA 5 | trailing `\n`, `\r`, non-ASCII (UTF-8 and latin-1 bytes), empty, 65-char values through a raw ASGI scope; empty header over HTTP; duplicate headers (first wins). `fullmatch` was already used | 1db2fbe |
+| QA 6 | 422 tests for `min_length`/`ge` (`ctx`), several errors at once, a custom validator, a bad query parameter: only `loc`/`msg`/`type`, no `ctx`, no input | 1db2fbe |
+| QA 7 | uvicorn and uvicorn.error records leave through the JSON handler even with a foreign handler and `propagate=False`; `uvicorn.access` emits nothing | 1db2fbe |
+| QA 8 | access-line assertions for 404 and 405 (one line, status, path, request ID equals header) | 1db2fbe |
+| QA 9 | permanent test: no `secret_key`, `publishable`, `anthropic` or `service_role` anywhere under `apps/api/src` | 1db2fbe |
+| QA note | `X_REQUEST_ID` removed from `conftest.py` | 1db2fbe |
+| S1 | `hide_input_in_errors=True`; test that a bad `LOG_LEVEL` is not in the error text | 1db2fbe |
+| S2 | `httpx` and `httpcore` set to WARNING in `configure_logging`; test with a MockTransport call carrying a key in the query string. `conftest.py` no longer disables the httpx logger, so the existing tests now rely on this fix | 1db2fbe |
+| S3 | non-string `HTTPException.detail` gets the generic status phrase; test. README line for module authors | 1db2fbe, d70f8b4 |
+| S5 | logged path capped at 512 characters, `path_truncated: true`; tests for long and short paths | 1db2fbe |
+| C1 | root `README.md` API subsection no longer mentions the module convention | d70f8b4 |
+| C2 | `configure_logging` resets uvicorn's logger levels to NOTSET; test with `uvicorn.error` pre-set to INFO | 1db2fbe |
+| C5 | `starlette>=1.10,<2` declared in `apps/api/pyproject.toml`; `opentelemetry-api` listed in the resolved versions above | 5f9f136 |
+| C6 | this section: the split, the T003 to T014 renames, the final `make verify` output | the commit that adds this table |
+
+Checked, not just written: I mutated the code each new test guards (default env path to `None`,
+`Settings()` in `create_app`, no contextvar reset, `match` with `$`, no NOTSET reset, no httpx
+level, no `hide_input_in_errors`, `str(detail)`, no path cap, no non-HTTP guard) and each mutation
+turned at least one test red. Left alone as instructed: S4, S6, S7, C3, C4. S6's guidance is
+for T014. The custom-validator message and client key names in `loc` are documented, not changed.
 
 ### Not done / open questions
-- Everything labelled [B]: `DATABASE_URL`, `core/db.py`, the DB check in `/health`,
+- Everything labelled [B], now T014's: `DATABASE_URL`, `core/db.py`, the DB check in `/health`,
   `database_unavailable`, the integration stage and tests, the 12 module packages, the
   import-boundary check, the doc lines that describe them (AC 8 to 14, 16 to 18, and the [B] part of 19).
 - Note for T005 (CI): once [B] lands, `make verify` needs `make up` first.
