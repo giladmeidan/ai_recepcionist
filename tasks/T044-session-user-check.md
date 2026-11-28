@@ -544,6 +544,36 @@ task's scope.
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+Draft by the T044 task session; the batch orchestrator fills "Merged as" and edits `tasks/BOARD.md`
+and `HANDOFF.md`.
+
+- Merged as: — (pull request #37, https://github.com/giladmeidan/ai_recepcionist/pull/37)
+- What works now: the API engine refuses, at startup and on every new pooled connection, a login
+  whose `session_user` differs from its `current_user` (a `role` option in `DATABASE_URL`,
+  `PGOPTIONS`, or a role setting stored on the login), before the existing bypass-role check.
+  A superuser or BYPASSRLS login can no longer pass the guard disguised as `aibos_api`.
+- Proposed board row change: T044 → `done`.
+- Follow-up tasks proposed (rows for `tasks/BOARD.md`):
+  - **Queue pool uses the shared login check** (T044 Q1): replace the inline `session_user` /
+    `current_user` comparison in `_QueueConnectionGuard._refusal` with `db._LOGIN_QUERY` and
+    `db.role_switch_refusal`; keep `test_a_login_running_as_another_role_is_refused_at_open` green.
+    Tags `security`; depends on T044, T034; area `core/jobs/procrastinate_adapter.py`,
+    `apps/api/tests/test_jobs.py`.
+  - **Role guard counts ADMIN OPTION on a bypass role and qualifies its catalog names** (T044
+    review S1, S2, C6): `_ROLE_QUERY` passes a login that holds ADMIN OPTION with SET FALSE on a
+    BYPASSRLS or superuser role (on PostgreSQL 16+ it can grant itself SET and switch; reproduced
+    with throwaway roles), and it names `pg_roles` / `pg_has_role` without `pg_catalog.`. Change
+    the shared query (API engine and queue pool together), with tests. Tags `security`; depends on
+    T044, T034; area `core/db.py`, `core/jobs/procrastinate_adapter.py`, their tests. Could merge
+    with the row above.
+  - **Refusal log line names both refusal kinds** (T044 review S4): the log line in
+    `modules/identity/service.py` still says "database login can bypass RLS" for a role-switch
+    refusal too. Wording only. Tags —; depends on T044; area `modules/identity/service.py`.
+- Proposed `HANDOFF.md` line: "T044 merged as #N: the API engine also refuses a login running as
+  another role (`session_user <> current_user`); no migration, no stack change."
+- Notes for later: a transaction-mode pooler (hosted Supavisor) would bypass a once-per-connection
+  check (review S3) — record it in ADR-017's residuals when a hosted pooler is introduced.
+- Docs, rules or skills changed because of what we learned: `apps/api/README.md` (one sentence),
+  ADR-018 Decision 2 status note. The brief's AC 8 named `postgresql://`, which the engine's URL
+  (`postgresql+psycopg://`) never contains; the tests now forbid `://`, the masked `login:***`
+  form and `host:port`.
