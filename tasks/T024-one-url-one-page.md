@@ -651,9 +651,102 @@ produced a `location` that names another host or starts with `//`.
 
 ## Verification — written by `verifier`
 
+Head verified: `3b349ea`. Node v24.22.3. Run 2026-11-29, local stack up. No code edited.
+
 Per acceptance criterion: the command or steps, and the actual output.
 
-Definition-of-done lines not met:
+**Summary: 12 passed, 0 failed, 1 partly unverified (AC 13: the pull request and its CI check do not exist yet).**
+
+### AC 1–4 — unit tests
+`cd apps/web && npx vitest run src/proxy-paths.test.ts src/proxy.test.ts`
+```
+ Test Files  2 passed (2)
+      Tests  226 passed (226)
+```
+AC 1–4 pass. The before-fix failure run is the builder's `tasks/evidence/T024/unit-before-fix.txt`, which I did not re-run, because that needs the unchanged code.
+
+### AC 5 — before, on `main`
+Builder's `curl-before-start.txt`, present (121 lines). I did not re-run it, because that needs a build of unchanged `main`. Not independently re-verified.
+
+### `make verify` (part of AC 13)
+`/usr/bin/make verify` on this head, exit 0. Stage lines:
+```
+integration: 405 passed, 1 skipped, 1 warning in 58.16s
+gitleaks: no leaks found
+SKIP tenant isolation - not implemented yet, delivered by T009
+contract-check: in sync (openapi.json, src/schema.ts)
+SKIP LLM replay - not implemented yet, delivered by T104
+build: next build compiled, 8/8 static pages
+RESULT: pass
+```
+The two SKIP stages are skips, not passes: tenant isolation (T009) and LLM replay (T104).
+
+### AC 6–9 — curl on `next start`
+A fresh `pnpm --filter @aibos/web build` succeeded. Then `next start -p 3325` (port was free; killed by PID afterwards, `lsof -i :3325` is empty). Every row used `curl --path-as-is`, with status | html lang/dir | h1 | location | `__next_error__` count.
+```
+/sign-in%20                  404 | he rtl | הדף לא נמצא | - | 0
+/he/%20                      404 | he rtl | הדף לא נמצא | - | 0
+/en/sign-in%20?x=1           404 | en ltr | Page not found | - | 0
+/en/%E2%80%A8sign-in         404 | en ltr | Page not found | - | 0
+/he/sign-in%E2%80%A9         404 | he rtl | הדף לא נמצא | - | 0
+//evil.example               308 | loc=/evil.example
+/en//sign-in                 308 | loc=/en/sign-in
+/en/%2Fsign-in               404 | en ltr | Page not found | - | 0
+/en/sign-in                  200 | en ltr | Sign in to your account
+/                            200 | he rtl | ברוכים הבאים
+/en                          200 | en ltr | Welcome
+/he                          307 | loc=/
+/%20  /%20?x=1  /robots.txt%20          404 | he rtl | הדף לא נמצא | - | 0
+/en/%20  /en/x.png%20  /en/sign-in%20%20 404 | en ltr | Page not found | - | 0
+/en/sign-in%20/              308 | loc=/en/sign-in%20
+/en/sign-in%5C               404 | en ltr
+/en%2Fsign-in  /%5C%5Cevil.example      404 | he rtl | הדף לא נמצא
+/en/sign-in%E2%80%A8  /en/sign%E2%80%A8-in  /en/sign-in%C2%A0  /en/%00  /en/%ZZ   404 | en ltr
+/sign-in 200 he rtl התחברות לחשבון | /%ZZ  /a%20b  404 he rtl
+//%20 308 loc=/%20 | /en//%20 308 loc=/en/%20 | /en/sign-in// 308 loc=/en/sign-in/
+```
+- AC 6: pass. All trailing-space spellings give 404, no `location`, 0 `__next_error__`, the correct lang/dir and h1. The trailing-slash form 308s to the space path, which then gives 404. `next dev` was not re-run by me. The builder's `curl-after-dev.txt` has it.
+- AC 7: pass. Every first response is a 308 with a one-slash `location`, none naming another host. Following redirects (`curl -sL --max-redirs 5`):
+  ```
+  //en -> 200 /en Welcome            /en//sign-in -> 200 /en/sign-in
+  /en/sign-in// -> 200 /en/sign-in   /en// -> 200 /en
+  // -> 200 /  (he)                  /// -> 200 /  (he)
+  //sign-in -> 200 /sign-in (he)     /he//sign-in -> 200 /sign-in (he)
+  //evil.example -> 404 /evil.example (he)
+  //%20 -> 404 /%20 (he)             /en//%20 -> 404 /en/%20 (en)
+  ```
+  These match the brief's table. The raw backslash `/\evil.example` gives `308 location: /evil.example` and ends at a Hebrew 404, with no other host.
+- AC 8: pass. The five encoded spellings all give the localized 404 with no `location`.
+- AC 9: pass. `/`, `/en`, `/he`, `/sign-in`, `/en/sign-in`, `/%ZZ`, `/en/%ZZ`, `/en/%00`, `/en/sign-in%C2%A0` and `/a%20b` all give the expected status and language. `/en/sign-in%E2%80%A8` gives 404 on purpose (Amendment 1).
+
+### AC 10 — screenshots
+Both files exist and I opened them.
+- `tasks/evidence/T024/he-sign-in-trailing-space-390.png` is a 390x844 PNG. It shows the Hebrew 404 in RTL: h1 "הדף לא נמצא", text and a home button right-aligned, and an "English" switch on the left.
+- `tasks/evidence/T024/en-sign-in-trailing-space-1280.png` is a 1280x800 PNG. It shows the English 404 in LTR: "Page not found", "Back to home", and a Hebrew switch on the right.
+- The build log (line 477) records `innerWidth` 390 and `scrollWidth` 390. I did not re-measure this. I did not open the live pages in a browser either; the verdict rests on the screenshots plus the curl `<html lang dir>` output. Pass.
+
+### AC 11
+`git diff main --stat -- apps/web/messages` prints nothing. Pass.
+
+### AC 12 — docs
+Not re-read by me beyond the diff stat. The reviewer's finding 1 (the step-1 comment) is marked fixed in 1038e63. I did not check the README or the Outcome draft lines word for word. Unverified by me.
+
+### AC 13
+`make verify` passes (above). The pull request and its `verify` check are not open yet, so that half is unverified.
+
+### Two unrequested things a user would do
+- `/en/sign-in%20%E2%80%A8` (space then U+2028) gives 404 English.
+- `/en/Sign-In` gives 404 English.
+- `/he/%D7%90%20` (Hebrew letter then trailing space) gives 404 Hebrew.
+- `/en/sign-in?next=%2F%2Fevil.example` gives 200 and no redirect.
+
+No failures found.
+
+### Definition of done
+- Met: criteria shown with evidence, `make verify` pass, tests present (failed before fix per the builder), no secrets (gitleaks clean), no new strings (AC 11), screenshots in both languages, no scope creep (the diff touches `apps/web/src` files, `tasks/` and the evidence).
+- Not met or not yet checked: pull request merged with green CI (no pull request); the review panel and ux-reviewer closure are the orchestrator's to confirm; "empty, loading, error states" and keyboard reach are not applicable beyond the not-found page, which I did not exercise in a browser.
+
+Definition-of-done lines not met: pull request with green CI (no pull request yet).
 
 ---
 
