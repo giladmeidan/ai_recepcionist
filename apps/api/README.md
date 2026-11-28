@@ -173,5 +173,5 @@ Background work goes through `JobQueuePort` (ADR-016). The port, its in-memory f
 
 - `enqueue` needs the caller's `AsyncSession`, so the job is written in the caller's transaction and is lost if that transaction rolls back. The API process never opens a queue connection pool.
 - Every job carries a `business_id` (a `UUID`, from verified membership) and a Pydantic payload that holds identifiers, not content or secrets.
-- Tests use `InMemoryJobQueue` (`run_pending` runs jobs inline). Only `procrastinate_adapter.py` imports the `procrastinate` library.
+- Tests use `InMemoryJobQueue` (`run_pending` runs jobs inline). Only `procrastinate_adapter.py` imports the `procrastinate` library, and the worker connects with the same URL parameters as the engine (`sslmode`, ...).
 - The worker side (`aibos_workers`) and the persistent queue schema in the development database come with T019. `make integration` runs the adapter in a throwaway schema.
