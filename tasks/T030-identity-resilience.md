@@ -590,14 +590,119 @@ Verdict: **ready** (0 blocker, 0 major, 5 minor, 2 note). The tests would catch 
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Verified at head `20aa8f9` on 2026-11-28. Node 24.22.3 via `nvm use 24` (the default shell had Node 20, so the first `make verify` stopped at doctor with "Node 24 is required"; that is the environment, not the task). Integration runs used: 2 (the one inside `make verify`, then `tests/integration/test_identity.py` once). Scratch copies for mutations are outside the worktree; the worktree is untouched.
 
-Definition-of-done lines not met:
+### `make verify` (second attempt, Node 24)
+
+```
+$ make verify
+== doctor ==      all required tools present (node v24.22.3, pnpm 12.23.0, docker, supabase 3.4.0)
+== lint ==        All checks passed!
+== typecheck ==   (no errors)
+== imports ==     (pass)
+== test ==        473 passed, 1 warning in 56.23s      (api unit)
+                  packages/api-contracts 5 passed; packages/ui 7 passed; apps/web 125 passed
+== secrets ==     (pass)
+== integration == 137 passed, 1 skipped, 1 warning in 16.48s
+== tenant isolation ==  SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==     contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==         SKIP LLM replay - not implemented yet, delivered by T104
+== build ==       next build ok (routes /he, /en)
+RESULT: pass
+```
+
+The two `SKIP` lines are not passes. The 1 integration skip is the existing `JWT_SECRET` skip in `test_identity_an_hs256_token_signed_with_the_stacks_real_jwt_secret_is_refused` (not T030). No `aibos_queue` failure occurred.
+
+### Per criterion
+
+| # | Result | How it was run, and what it showed |
+|---|---|---|
+| 1 | PASS | `pytest tests/test_db.py`: all 23 `test_db_database_unavailable_classifier[...]` ids PASSED (9 true rows, 14 false rows, as listed in the brief). Mutation "classifier widened to `SQLAlchemyError`" (scratch): red on `[40P01-deadlock]`, `[40001-serialization]`, `[55P03-lock-not-available]`, `[42501-insufficient-privilege]`, `[42P01-undefined-table]`, `[23505-unique-violation]`, `[22012-division-by-zero]`, `[25P03-...]`, `[interface-error-not-invalidated]`, and `test_outage_a_permission_denied_or_a_deadlock_stays_a_500[42501...]`/`[40P01...]`. Mutation "drop the `sqlstate is None` branch": red on `[operational-no-sqlstate]` plus the three outage tests (refused, never-answers, 20 concurrent). Mutation "add `OSError` to classifier": red on `[builtin-timeout-error]`, `[connection-error]`, `[os-error]`, `test_outage_a_provider_error_in_a_route_body_is_not_a_database_outage`. |
+| 2 | PASS | `test_outage_a_refused_database_is_503_with_the_health_body_and_a_clean_log` PASSED. Red on `main` (scratch copy of `4af59f3` src + this branch's tests): `AssertionError: {"error":{"code":"internal_error","message":"Internal server error.",...}}` with 500, and the log shows the traceback with `connection to server at "127.0.0.1", port 1 failed`. Mutation "remove `from None`": red on `test_outage_the_503_carries_no_exception_chain`. I did not separately read the printed warning line (my `-s` grep caught nothing); the field set, the sentinel/host/port absence and "no traceback" are asserted inside that test, which passes. |
+| 3 | PASS | `test_outage_a_database_that_never_answers_is_503_in_under_five_seconds` and `test_outage_twenty_concurrent_users_against_a_silent_database_each_get_503_in_time` PASSED. On `main` the same tests show 500 after 3.02 s and 20 concurrent 500s, so they bite. I did not re-measure the maximum latency; it is in the Build log. |
+| 4 | PASS | `test_outage_a_failure_at_any_point_of_the_user_scope_is_503[open,pool,context-statement,route-statement,commit]`, `..._stays_a_500[42501,40P01]`, `..._routes_own_app_error_is_not_changed`, `..._provider_error_in_a_route_body_...` PASSED. Mutation "catch only around opening the scope" (scratch): red on `[route-statement]`, `[commit]` (plus the bypass-log and exception-chain tests, which my hand-written mutation also changed). Mutation "OSError in classifier": see 1, the `ConnectionError` route case goes red. |
+| 5 | PASS | `test_outage_a_refused_token_is_still_401_while_the_database_is_down` PASSED; the existing `test_token_every_refusal_is_a_401_while_the_database_is_unreachable` is in `test_identity_tokens.py` and passes (200 passed across the five unit files). It is unedited (diff `4af59f3..HEAD` of that file is empty: the file is not in the changed list). |
+| 6a | PASS | `tests/integration/test_identity.py::test_identity_database_down_gives_503_within_5_seconds_and_200_once_it_is_back` PASSED (real stack, real token). |
+| 6b | PASS | `..._a_connection_dropped_while_the_routes_statement_runs_is_503` PASSED. |
+| 6c | PASS | `..._a_real_permission_denied_in_the_transaction_stays_a_500` PASSED. |
+| 6d | PASS | `..._database_down_at_startup_the_app_starts_then_refuses`: source now asserts `me.status_code == 503` and code `database_unavailable`; test PASSED. |
+| 7 | PASS | `test_keys_the_stale_cap_is_one_token_lifetime` PASSED. |
+| 8 | PASS | `test_keys_after_their_lifetime_with_auth_down_a_known_key_is_served_until_the_cap` PASSED (renamed). Mutation "cap removed" (`< 1e12`, no `>= M` check): red on that test, `..._edges_of_the_stale_window_are_exactly_l_and_m`, `..._a_fetch_that_runs_past_the_cap_...`, `..._cap_counts_wall_time_too_...`, `..._wall_clock_that_runs_backwards_...`, `..._at_the_route_a_stale_copy_serves_until_the_cap_then_503`. |
+| 9 | PASS | `test_keys_an_unknown_kid_is_never_served_from_a_stale_copy` PASSED. |
+| 10 | PASS | `test_keys_a_successful_fetch_replaces_the_copy_whole` PASSED. Mutation "merge new keys into the old copy": red on it, on `..._a_rotated_key_is_found_after_the_cooldown_with_one_more_fetch` and `..._lost_the_race_to_a_replacing_fetch_...`. Mutation R1 no-drop (keep the copy when Auth answers with no usable key): red on `test_keys_an_answer_with_no_usable_key_is_not_an_outage_so_the_copy_is_dropped[empty-keys]` and `[rsa-only]`. |
+| 11 | PASS | `test_keys_a_stale_copy_is_served_at_once_while_another_caller_refreshes` PASSED. Mutation "blocking acquire in the stale path" (`wait=True`): red on it and on `..._lost_the_race_to_a_replacing_fetch_...`. |
+| 12 | PASS | `test_keys_each_stale_serve_logs_one_warning_with_fixed_fields` PASSED. |
+| 13 | PASS | `test_keys_at_the_route_a_stale_copy_serves_until_the_cap_then_503` PASSED (red under the cap-removed mutation). |
+| 14 | PASS | The existing key, token, cooldown, back-off, bad-body, silent-server and forged-`kid` tests all pass (`test_identity_keys.py` + `test_identity_tokens.py` in the 200-passed run). |
+| 15 | PASS | Five `test_clock_skew_*` tests PASSED in the real run (23 passed, 1 skipped, 1.50 s). Mutation "drop `abs()`" in a scratch copy of `tests/integration`: 2 failed, 5 passed: `test_clock_skew_a_token_from_the_past_names_the_skew_with_its_sign` and `test_clock_skew_just_past_the_leeway_is_skew`. |
+| 16 | PASS | `sign_up` calls `token_clock_skew(token, now)` (`tests/integration/conftest.py:302`); the sign-up using tests in the 23-passed run and the 137-passed integration stage pass. I did not read the Build log's recorded skew value. |
+| 17 | PASS | `test_the_identity_route_declares_its_errors_and_a_bearer_scheme` PASSED. `make contract-check`: `in sync (openapi.json, src/schema.ts)`. `git diff 4af59f3..HEAD -- packages/api-contracts` changes exactly two lines, both the 503 description text: "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable." |
+| 18 | PASS | `grep -n "even a known" apps/api/README.md` finds nothing (exit 1). README diff has exactly three hunks (access-token paragraph, `database_unavailable` row, `GET /v1/me` paragraph). |
+| 19 | PASS | `make verify` pass (above). `git diff 4af59f3..HEAD -- apps/api/src/aibos_api/core/health.py` is empty (0 lines). `bypass_refusal(facts: RoleFacts) -> str | None` and `refuse_bypass_role(dbapi_connection: Any, connection_record: Any) -> None` unchanged; the `core/db.py` diff only adds imports and `is_database_unavailable` at the end. Mutations 1, 4, 8, 10, 11, 15 re-run by me: all red as named above. Changed files are the brief's list plus the task file. |
+
+### Live demo
+
+Not done against a running API with a real token. Local Auth tokens exist only for the two sign-ups the integration fixture makes and deletes at the end of a run, and making another sign-up would spend the shared 30-per-5-minutes budget. What I saw instead is the integration test `test_identity_database_down_gives_503_within_5_seconds_and_200_once_it_is_back`, which uses a real token and the real stack and passed: `/v1/me` is 503 `database_unavailable` with the database unreachable, 200 after it is back.
+
+### Two unlisted things a user would do
+
+1. Ran the brief's outage tests against the `main` source (`4af59f3`): they fail with 500 `internal_error` and a logged traceback that names `127.0.0.1` port 1. This proves the new tests are not vacuous and shows the leak the change closes.
+2. Re-ran the whole unit set for the changed files together (`test_db`, `test_identity_database_outage`, `test_identity_keys`, `test_openapi`, `test_identity_tokens`): 200 passed, so the new outage and stale-key code did not disturb the neighbouring token tests.
+
+### Not verified
+
+- A running API served live with a real token (see Live demo).
+- The measured maximum latency of the 20-concurrent test and the recorded clock-skew value (read from the Build log only).
+- Flakiness across repeated runs of the timing tests: the integration file ran once in `make verify` and once alone (both green); the unit timing tests ran in `make verify` and twice more with the mutation runs (all green when unmutated).
+- Task tag `security`: I did not check the security-reviewer's sign-off beyond the Review section existing; that is the orchestrator's DoD line.
+
+### Definition-of-done lines not met
+
+- Every acceptance criterion shown working with evidence: met (criteria 1 to 19 above).
+- `make verify` passes: met (`RESULT: pass`).
+- Tests, review panel, scope, no secrets, docs updated: met per the Review section and the diff.
+- Still open, as expected before merge: "Pull request merged with green CI", "board row moved to `done`", and the Outcome section. These are the orchestrator's and are not met yet.
+- Tag `security`: "Authorization is checked server-side and tested for wrong user / wrong business" and "untrusted input abuse test" are not part of this task's scope (no new authorization surface; the existing T007 tests cover them). I did not re-run the tenant-isolation suite, which is a `SKIP` (T009).
 
 ---
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+Draft by the T030 task session. The orchestrator owns the board, `HANDOFF.md`, row numbers and
+the merge; nothing below has been applied to `tasks/BOARD.md` or `HANDOFF.md`.
+
+- Merged as: (to be filled in by the orchestrator)
+- Follow-up tasks created: none yet. Proposed rows (numbers are the orchestrator's):
+  - **User-transaction deadline** (`security`, depends on T030): a wall-clock bound on a user
+    transaction, so a connection that goes silent mid-statement answers 503
+    `database_unavailable` within about 5 s, like `/health`'s 4 s check. Today only TCP keepalive
+    (about a minute) and `tcp_user_timeout` (Linux only) notice it; T008's `statement_timeout` is
+    server-side and does not help on a silent network. (Brief open question 2.)
+  - **Re-decide the stale-key cap for the hosted JWKS** (`security`, Phase 5 / M4, before the
+    hosted Auth goes live): `KEY_MAX_STALE_SECONDS = 3600` was accepted only because Auth is on
+    loopback before Phase 5. Whoever holds a stolen key has a reason to cause the outage. Could be
+    a risk row in `docs/plan/mvp_dev_plan.md` instead of a board row. (Security S3.)
+  - Minor, optional: an unknown `kid` on a stale copy waits behind a running fetch instead of an
+    instant 503 (QA Q6; behaviour predates T030, result is the same).
+- Notes for other briefs (not rows):
+  - T028: treat 503 `database_unavailable` from `/v1/me` exactly like `auth_unavailable`: show
+    the localized error state, never sign the user out.
+  - T008: a `statement_timeout` (57014) on a user route now answers 503 `database_unavailable`
+    (logged with `driver_error: QueryCanceled`).
+  - First route that writes: a connection lost during commit answers 503, but the commit may have
+    landed. Such a route needs its idempotency key before a client retries on that 503 (security
+    review note).
+  - Optional docs: add Supabase's signing-key rotation, revocation and cache facts (brief
+    "Decision") to `docs/references/supabase-local.md`; left out because T020 may edit it.
+- Docs, rules or skills changed because of what we learned: `apps/api/README.md` (access-token
+  paragraph with the stale-key rules, the cap and the restart lever; the `database_unavailable`
+  row; `GET /v1/me` may answer 503 `database_unavailable`). No rule or skill changed.
+- Proposed `HANDOFF.md` lines:
+  - T030 done: a database outage on a user route is 503 `database_unavailable` (narrow
+    classifier `core.db.is_database_unavailable`; 42501 and other bugs stay 500). While Auth is
+    down, a known signing key is served from a stale copy for up to 1 hour (wall and monotonic
+    clock), never an unknown `kid`; Auth answering "no usable key" drops the copy. Restarting the
+    API makes key lookups fail closed until Auth is back.
+  - Owner-visible trade: during an outage of our path to Auth, a key revocation can take up to
+    60 minutes to reach the API, instead of 5. Re-decide before hosted Auth (Phase 5).
+  - The clock-skew hint in `tests/integration/conftest.py` is now a tested pure function.
