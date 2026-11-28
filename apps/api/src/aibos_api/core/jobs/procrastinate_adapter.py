@@ -19,6 +19,7 @@ the local `postgres` superuser, and the queue is not protected by Row-Level Secu
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -52,6 +53,7 @@ DEFAULT_SCHEMA = "procrastinate"
 # A queue connection waits no longer than the engine's connections do to be served.
 POOL_MIN_SIZE = 1
 POOL_MAX_SIZE = 3
+CLOCK_SKEW_SECONDS = 1
 _SCHEMA_NAME = re.compile(r"[a-z_][a-z0-9_]{0,62}")
 _SET_SEARCH_PATH = text("select set_config('search_path', :value, true)")
 _GET_SEARCH_PATH = text("select current_setting('search_path')")
@@ -85,9 +87,13 @@ class _RetryByDefinition(procrastinate_retry.BaseRetryStrategy):
             max_attempts=self._definition.max_attempts,
         ):
             return None
-        return procrastinate_retry.RetryDecision(
-            retry_in={"seconds": self._definition.retry_wait_seconds}
-        )
+        wait = self._definition.retry_wait_seconds
+        # Procrastinate stamps a retry with this process's clock, and the database
+        # compares it with its own `now()`. The two differ by a millisecond or so, so
+        # a retry "now" can be a hair in the database's future and a draining worker
+        # would exit instead of retrying. "No wait" therefore means "a little ago".
+        retry_at = datetime.now(UTC) + timedelta(seconds=wait or -CLOCK_SKEW_SECONDS)
+        return procrastinate_retry.RetryDecision(retry_at=retry_at)
 
 
 class ProcrastinateJobQueue:
