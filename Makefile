@@ -48,7 +48,7 @@ test: ## pytest and vitest (unit tests)
 secrets: ## gitleaks scan of committed history
 	gitleaks git --redact --no-banner .
 
-verify: ## The gate for every task: doctor, lint, typecheck, test, secrets, then SKIP lines
+verify: ## The gate for every task: doctor, lint, typecheck, test, secrets, integration (needs make up), then SKIP lines
 	@MAKE="$(MAKE)" sh scripts/verify.sh
 
 up: ## Start the local Supabase stack (Docker), sync .env, print health; safe to repeat
@@ -59,6 +59,14 @@ down: ## Stop the local Supabase stack; your local data is kept
 
 status: ## Check the health of the local stack without starting anything
 	@sh scripts/stack.sh status
+
+# T014: the integration stage of `make verify`. Needs the local stack (`make up`); it fails,
+# never skips, when the database is unreachable. `make typecheck` does not cover
+# tests/integration, so this target runs mypy on it first.
+.PHONY: integration
+integration: ## Integration tests against the local Postgres (needs make up; fails if it is down)
+	$(UV_RUN) mypy tests/integration
+	$(UV_RUN) pytest tests/integration
 
 e2e: ## Playwright end-to-end tests (not implemented, delivered by T013)
 	@echo "not implemented yet - delivered by T013"
