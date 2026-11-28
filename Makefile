@@ -54,7 +54,9 @@ test: ## pytest and vitest (unit tests)
 	$(PNPM) -r run test
 
 secrets: ## gitleaks scan of committed history
-	@s=$$(git rev-parse --is-shallow-repository 2>/dev/null); if [ "$$s" != "false" ]; then echo "secrets: not a full git clone (shallow or not a repository), so the history scan would be incomplete; run: git fetch --unshallow (in CI keep fetch-depth: 0 on actions/checkout)" >&2; exit 1; fi
+	@s=$$(git rev-parse --is-shallow-repository 2>/dev/null); \
+	if [ "$$s" = "true" ]; then echo "secrets: this clone is shallow, so the history scan would be incomplete; run: git fetch --unshallow (in CI keep fetch-depth: 0 on actions/checkout)" >&2; exit 1; \
+	elif [ "$$s" != "false" ]; then echo "secrets: could not confirm a full git history (not a git repository, or git failed or is older than 2.15); scan not run" >&2; exit 1; fi
 	gitleaks git --redact --no-banner .
 
 contracts: ## Regenerate packages/api-contracts from the API
