@@ -207,10 +207,22 @@ async def test_the_app_role_has_the_attributes_and_the_one_membership_adr_017_sa
                 {"r": APP_ROLE},
             )
         ).one()
+        queue_role = (
+            await session.execute(
+                text("select count(*) from pg_roles where rolname = 'aibos_queue'")
+            )
+        ).scalar_one()
         who = (await session.execute(text("select current_user"))).scalar_one()
     assert who == APP_ROLE  # the suite really runs as the app role
     assert tuple(attrs) == (False, False, False, False, False, False, True)
-    assert [tuple(m) for m in members] == [("authenticated", True, False, False)]
+    # ADR-017 Decision 1 said one membership; ADR-018 adds a second: SET ROLE to the
+    # NOLOGIN queue role `aibos_queue`, never inherited, never administered. That role
+    # exists once T019's `queue_role` migration is applied to this database: without
+    # it only `authenticated` is expected, with it both, exactly.
+    expected = [("authenticated", True, False, False)]
+    if queue_role:
+        expected.insert(0, ("aibos_queue", True, False, False))
+    assert sorted(tuple(m) for m in members) == expected
     assert tuple(owned) == (0, 0, 0)
 
 

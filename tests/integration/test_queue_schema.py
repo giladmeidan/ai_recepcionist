@@ -1,0 +1,860 @@
+"""The queue's schema, roles, grants and enqueue function (T019).
+
+SHARED-DATABASE RULE. Roles are cluster-wide, and other branches run their tests on
+this database while this file runs. So nothing here creates the real `aibos_queue`
+role or the real `procrastinate` schema, or grants anything to the real `aibos_api`.
+The cases run on throwaway objects: a queue role `t019q_<hex>`, a login `t019l_<hex>`
+that plays `aibos_api`, and a schema `aibos_jobs_test_<hex>`, all installed from the
+migrations' own SQL text with the names switched (`switch_names` in
+`test_job_queue.py`) and dropped when the module ends, even on failure.
+
+WINDOW TESTS. Cases parametrized `real` run the same checks against the real objects
+(the migrations as applied by `supabase migration up`). They skip, with a reason,
+while the real `procrastinate` schema is absent. A skip is not a pass: they are
+cleared in the window the orchestrator grants right before merge. Those are AC 7 (the
+real membership), AC 22 (the migrations are recorded once) and the real halves of
+ACs 3, 4, 6, 8 and 10-12.
+
+The queue tables hold every business's jobs, with no `business_id` column and no RLS.
+They are protected by having no grants: `test_the_acl_allowlist` is the isolation proof.
+"""
+
+import ast
+import importlib.metadata
+import json
+import uuid
+from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any, cast
+
+import pytest
+from aibos_api.core import db
+from aibos_api.core.db import create_engine, create_session_factory, session_scope
+from aibos_api.core.jobs.claims import apply_job_claims
+from aibos_api.core.settings import Settings, load_settings
+from aibos_api.modules.identity._jwt import CLAIM_ALLOWLIST
+from aibos_api.modules.identity.service import UserContext, user_session_scope
+from procrastinate.schema import SchemaManager
+from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
+
+from tests.integration.test_job_queue import (
+    REPO_ROOT,
+    VERBATIM_BEGIN,
+    VERBATIM_END,
+    QueueRoles,
+    QueueSchema,
+    between,
+    create_queue_roles,
+    drop_queue_roles,
+    drop_queue_schema,
+    install_queue_schema,
+    login_settings,
+    queue_migration_text,
+    role_migration_text,
+    switch_names,
+)
+
+pytestmark = pytest.mark.anyio
+
+AdminSql = Callable[[str], list[str]]
+REAL = "procrastinate"
+BUSINESS = uuid.UUID("44444444-4444-4444-8444-444444444444")
+MIGRATIONS = REPO_ROOT / "supabase/migrations"
+API_SRC = REPO_ROOT / "apps/api/src/aibos_api"
+FORBIDDEN_GRANTEES = ("anon", "authenticated", "service_role", "authenticator")
+
+
+REAL_ABSENT = (
+    "the real `procrastinate` schema is not installed on this database: a window test, "
+    "cleared when the orchestrator applies the migrations before merge (a skip is not "
+    "a pass)"
+)
+
+
+@pytest.fixture(scope="module")
+def queue_roles(admin_sql: AdminSql) -> Iterator[QueueRoles]:
+    """The module's throwaway queue role and API login, dropped when it ends."""
+    roles = create_queue_roles(admin_sql)
+    try:
+        yield roles
+    finally:
+        drop_queue_roles(admin_sql, roles)
+
+
+@pytest.fixture(scope="module")
+def seam_schema(admin_sql: AdminSql, queue_roles: QueueRoles) -> Iterator[QueueSchema]:
+    """One throwaway schema for the whole module, made from the migrations' own text.
+
+    The cases that use it only read it or roll back, so they can share it. It is dropped
+    when the module ends, even if a case failed.
+    """
+    name = install_queue_schema(admin_sql, queue_roles)
+    try:
+        yield name
+    finally:
+        drop_queue_schema(admin_sql, name)
+
+
+@dataclass(frozen=True)
+class Target:
+    """Where a case runs: a throwaway queue, or the real one (window tests)."""
+
+    kind: str
+    schema: str
+    queue_role: str
+    api_role: str
+    settings: Settings
+
+
+@pytest.fixture
+def real_target(admin_sql: AdminSql) -> Target:
+    """The real queue, as the real `aibos_api` reaches it. Skips while it is absent."""
+    if admin_sql(
+        "select count(*) from pg_namespace where nspname = 'procrastinate'"
+    ) == ["0"]:
+        pytest.skip(REAL_ABSENT)
+    return Target("real", REAL, "aibos_queue", "aibos_api", load_settings())
+
+
+@pytest.fixture(params=["throwaway", "real"])
+def target(
+    request: pytest.FixtureRequest,
+    queue_roles: QueueRoles,
+    seam_schema: QueueSchema,
+) -> Target:
+    if request.param == "real":
+        return cast(Target, request.getfixturevalue("real_target"))
+    return Target(
+        "throwaway",
+        seam_schema,
+        queue_roles.queue_role,
+        queue_roles.login,
+        login_settings(load_settings(), queue_roles),
+    )
+
+
+@pytest.fixture
+async def engine(target: Target) -> AsyncIterator[AsyncEngine]:
+    """An engine that logs in as the target's API login (or its stand-in)."""
+    created = create_engine(target.settings)
+    try:
+        yield created
+    finally:
+        await created.dispose()
+
+
+@pytest.fixture
+def schema(target: Target) -> str:
+    return target.schema
+
+
+def as_queue_role(target: Target) -> Any:
+    return text("select set_config('role', :role, true)").bindparams(
+        role=target.queue_role
+    )
+
+
+async def rows(session: AsyncSession, sql: str, **params: Any) -> list[Any]:
+    return list((await session.execute(text(sql), params)).all())
+
+
+# AC 2: verbatim and pinned to 3.12 --------------------------------------------------
+
+
+def test_the_migration_holds_the_installed_library_schema_byte_for_byte() -> None:
+    copied = between(queue_migration_text(), VERBATIM_BEGIN, VERBATIM_END)
+    assert copied == SchemaManager.get_schema()
+
+
+def test_the_library_is_pinned_to_3_12_and_the_migration_names_it() -> None:
+    version = importlib.metadata.version("procrastinate")
+    assert version.startswith("3.12."), (
+        f"procrastinate is {version}: a minor upgrade is a schema task "
+        "(docs/runbooks/job-queue.md), not a version bump"
+    )
+    header = queue_migration_text().split(VERBATIM_BEGIN)[0]
+    assert "3.12.0" in header
+    assert "3.12.0" in VERBATIM_BEGIN
+
+
+# AC 5: no CONCURRENTLY in any migration ---------------------------------------------
+
+
+def test_no_migration_uses_concurrently() -> None:
+    offenders = [
+        path.name
+        for path in sorted(MIGRATIONS.glob("*.sql"))
+        if "concurrently" in path.read_text(encoding="utf-8").lower()
+    ]
+    assert offenders == [], (
+        f"{offenders}: each Supabase CLI migration file runs in its own transaction, "
+        "and CREATE/DROP INDEX with the concurrent option cannot run in one "
+        "(supabase/cli#2898). Write the plain form: a short lock on the queue table."
+    )
+
+
+# AC 3: placement --------------------------------------------------------------------
+
+
+async def test_the_queue_is_in_its_own_schema_and_nothing_of_it_is_in_public(
+    engine: AsyncEngine, schema: str
+) -> None:
+    async with session_scope(create_session_factory(engine)) as session:
+        tables = await rows(
+            session,
+            "select c.relname from pg_class c join pg_namespace n"
+            " on n.oid = c.relnamespace where n.nspname = :s and c.relkind = 'r'"
+            " order by 1",
+            s=schema,
+        )
+        types = await rows(
+            session,
+            "select t.typname, t.typtype from pg_type t join pg_namespace n"
+            " on n.oid = t.typnamespace where n.nspname = :s"
+            " and t.typtype in ('e', 'c')"
+            " and not exists (select 1 from pg_class c where c.reltype = t.oid"
+            " and c.relkind <> 'c')"
+            " order by 1",
+            s=schema,
+        )
+        triggers = await rows(
+            session,
+            "select count(*) from pg_trigger g join pg_class c on c.oid = g.tgrelid"
+            " join pg_namespace n on n.oid = c.relnamespace"
+            " where n.nspname = :s and c.relname = 'procrastinate_jobs'"
+            " and not g.tgisinternal",
+            s=schema,
+        )
+        functions = await rows(
+            session,
+            "select p.proname from pg_proc p join pg_namespace n"
+            " on n.oid = p.pronamespace where n.nspname = :s order by 1",
+            s=schema,
+        )
+        in_public = await rows(
+            session,
+            "select 'class', c.relname from pg_class c join pg_namespace n"
+            " on n.oid = c.relnamespace where n.nspname = 'public'"
+            " and c.relname like 'procrastinate%'"
+            " union all select 'type', t.typname from pg_type t join pg_namespace n"
+            " on n.oid = t.typnamespace where n.nspname = 'public'"
+            " and t.typname like 'procrastinate%'"
+            " union all select 'proc', p.proname from pg_proc p join pg_namespace n"
+            " on n.oid = p.pronamespace where n.nspname = 'public'"
+            " and p.proname like 'procrastinate%'",
+        )
+    assert [t[0] for t in tables] == [
+        "procrastinate_events",
+        "procrastinate_jobs",
+        "procrastinate_periodic_defers",
+        "procrastinate_workers",
+    ]
+    assert [t[0] for t in types] == [
+        "procrastinate_job_event_type",
+        "procrastinate_job_status",
+        "procrastinate_job_to_defer_v2",
+        "procrastinate_lock_mode",
+    ]
+    assert triggers[0][0] == 7
+    names = {f[0] for f in functions}
+    assert "aibos_enqueue_v1" in names
+    assert {"procrastinate_defer_jobs_v2", "procrastinate_fetch_job_v2"} <= names
+    assert [n for n in names if not n.startswith(("procrastinate_", "aibos_"))] == []
+    assert in_public == []
+
+
+# AC 4: the library functions are pinned ---------------------------------------------
+
+
+async def test_every_library_function_pins_its_search_path(
+    engine: AsyncEngine, schema: str
+) -> None:
+    async with session_scope(create_session_factory(engine)) as session:
+        functions = await rows(
+            session,
+            "select p.proname, p.proconfig from pg_proc p join pg_namespace n"
+            " on n.oid = p.pronamespace where n.nspname = :s order by 1",
+            s=schema,
+        )
+    pinned = [f"search_path={schema}, pg_temp"]
+    library = {name: config for name, config in functions if name != "aibos_enqueue_v1"}
+    assert len(library) == 18  # what the 3.12.0 schema installs
+    unpinned = sorted(name for name, config in library.items() if config != pinned)
+    assert unpinned == [], (
+        f"{unpinned} do not pin search_path (a library upgrade's CREATE OR REPLACE "
+        "resets it): re-run the setup block's pin loop"
+    )
+    assert dict(functions)["aibos_enqueue_v1"] == ['search_path=""']
+
+
+# AC 6 and 7: the queue role and the API's membership --------------------------------
+
+
+async def test_the_queue_role_is_narrow(engine: AsyncEngine, target: Target) -> None:
+    async with session_scope(create_session_factory(engine)) as session:
+        (role,) = await rows(
+            session,
+            "select rolcanlogin, rolsuper, rolbypassrls, rolcreatedb, rolcreaterole,"
+            " rolreplication, rolinherit from pg_roles where rolname = :q",
+            q=target.queue_role,
+        )
+        member_of = await rows(
+            session,
+            "select 1 from pg_auth_members m join pg_roles r on r.oid = m.member"
+            " where r.rolname = :q",
+            q=target.queue_role,
+        )
+        owned = await rows(
+            session,
+            "select 'class', count(*) from pg_class c join pg_roles r"
+            " on r.oid = c.relowner where r.rolname = :q"
+            " union all select 'proc', count(*) from pg_proc p join pg_roles r"
+            " on r.oid = p.proowner where r.rolname = :q"
+            " union all select 'namespace', count(*) from pg_namespace n join"
+            " pg_roles r on r.oid = n.nspowner where r.rolname = :q"
+            " union all select 'type', count(*) from pg_type t join pg_roles r"
+            " on r.oid = t.typowner where r.rolname = :q",
+            q=target.queue_role,
+        )
+        elsewhere = await rows(
+            session,
+            "select distinct n.nspname from pg_class c join pg_namespace n"
+            " on n.oid = c.relnamespace cross join lateral aclexplode(c.relacl) a"
+            " join pg_roles r on r.oid = a.grantee where r.rolname = :q",
+            q=target.queue_role,
+        )
+    assert tuple(role) == (False,) * 7
+    assert member_of == []
+    assert [tuple(o) for o in owned] == [
+        ("class", 0),
+        ("proc", 0),
+        ("namespace", 0),
+        ("type", 0),
+    ]
+    stray = [
+        n[0] for n in elsewhere if n[0] != REAL and not n[0].startswith("aibos_jobs_")
+    ]
+    assert stray == [], (
+        "the queue role holds a table privilege outside the queue schema"
+    )
+
+
+async def test_the_api_login_may_set_role_to_the_queue_role_and_nothing_more(
+    engine: AsyncEngine, target: Target
+) -> None:
+    """AC 7. For `real` this is the real `aibos_api` membership: a window test."""
+    async with session_scope(create_session_factory(engine)) as session:
+        grants = await rows(
+            session,
+            "select g.rolname, m.set_option, m.inherit_option, m.admin_option"
+            " from pg_auth_members m join pg_roles g on g.oid = m.roleid"
+            " join pg_roles r on r.oid = m.member where r.rolname = :r",
+            r=target.api_role,
+        )
+    assert sorted(tuple(g) for g in grants) == sorted(
+        [
+            (target.queue_role, True, False, False),
+            ("authenticated", True, False, False),
+        ]
+    )
+
+
+async def test_the_role_migration_can_run_twice(
+    admin_sql: AdminSql, queue_roles: QueueRoles
+) -> None:
+    """The migration's text, aimed at the throwaway pair (it ran once already)."""
+    sql = switch_names(
+        role_migration_text(),
+        queue_role=queue_roles.queue_role,
+        api_role=queue_roles.login,
+    )
+    admin_sql(sql)
+    admin_sql(sql)
+
+
+def test_the_role_migration_refuses_a_pre_existing_role_that_can_bypass_rls(
+    admin_sql: AdminSql, queue_roles: QueueRoles
+) -> None:
+    # The same text, aimed at a throwaway role that already exists with BYPASSRLS.
+    throwaway = f"t019q_{uuid.uuid4().hex[:8]}"
+    aimed = switch_names(
+        role_migration_text(), queue_role=throwaway, api_role=queue_roles.login
+    )
+    admin_sql(f"create role {throwaway} nologin bypassrls")
+    try:
+        with pytest.raises(AssertionError, match="must not be superuser"):
+            admin_sql(aimed)
+    finally:
+        admin_sql(f"drop role if exists {throwaway}")
+
+
+def test_the_migrations_are_recorded_once_in_the_real_database(
+    admin_sql: AdminSql, real_target: Target
+) -> None:
+    """AC 22, window: after `supabase migration up` each file is recorded once."""
+    versions = [
+        path.name.split("_", 1)[0]
+        for glob in ("*_queue_role.sql", "*_procrastinate_schema.sql")
+        for path in MIGRATIONS.glob(glob)
+    ]
+    assert len(versions) == 2
+    recorded = admin_sql(
+        "select version from supabase_migrations.schema_migrations where version in "
+        f"({', '.join(repr(v) for v in versions)}) order by 1"
+    )
+    assert recorded == sorted(versions)
+
+
+# AC 8: the ACL allowlist, the queue's isolation proof -------------------------------
+
+ACL_SQL = """
+select 'schema' as kind, n.nspname as object,
+  case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end as grantee,
+  a.privilege_type
+from pg_namespace n cross join lateral aclexplode(n.nspacl) a where n.nspname = :s
+union all
+select case c.relkind when 'S' then 'sequence' else 'table' end, c.relname,
+  case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end,
+  a.privilege_type
+from pg_class c join pg_namespace n on n.oid = c.relnamespace
+  cross join lateral aclexplode(c.relacl) a where n.nspname = :s
+union all
+select 'function', p.proname,
+  case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end,
+  a.privilege_type
+from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  cross join lateral aclexplode(p.proacl) a where n.nspname = :s
+union all
+select 'type', t.typname,
+  case when a.grantee = 0 then 'PUBLIC' else pg_get_userbyid(a.grantee) end,
+  a.privilege_type
+from pg_type t join pg_namespace n on n.oid = t.typnamespace
+  cross join lateral aclexplode(t.typacl) a where n.nspname = :s
+"""
+TABLE_PRIVILEGES = {"SELECT", "INSERT", "UPDATE", "DELETE"}
+SEQUENCE_PRIVILEGES = {"USAGE", "SELECT"}
+
+
+def acl_violation(
+    target: Target, kind: str, name: str, grantee: str, privilege: str
+) -> str | None:
+    """Why this ACL entry is not allowed, or None."""
+    if grantee == "postgres":
+        return None
+    if grantee == target.queue_role:
+        allowed = (
+            (kind == "schema" and privilege == "USAGE")
+            or (kind == "table" and privilege in TABLE_PRIVILEGES)
+            or (kind == "sequence" and privilege in SEQUENCE_PRIVILEGES)
+            or (
+                kind == "function"
+                and privilege == "EXECUTE"
+                and name.startswith("procrastinate_")
+            )
+        )
+    elif grantee == target.api_role:
+        allowed = (kind == "schema" and privilege == "USAGE") or (
+            kind == "function" and privilege == "EXECUTE" and name == "aibos_enqueue_v1"
+        )
+    else:
+        allowed = False
+    return None if allowed else f"{grantee} holds {privilege} on {kind} {name}"
+
+
+async def test_the_acl_allowlist(engine: AsyncEngine, target: Target) -> None:
+    schema = target.schema
+    async with session_scope(create_session_factory(engine)) as session:
+        entries = [tuple(r) for r in await rows(session, ACL_SQL, s=schema)]
+        library = [
+            r[0]
+            for r in await rows(
+                session,
+                "select p.proname from pg_proc p join pg_namespace n"
+                " on n.oid = p.pronamespace where n.nspname = :s"
+                " and p.proname like 'procrastinate\\_%'",
+                s=schema,
+            )
+        ]
+        usage = await rows(
+            session,
+            "select r, has_schema_privilege(r, :s, 'USAGE') from"
+            " unnest(array['anon', 'authenticated', 'service_role',"
+            " 'authenticator']) as r",
+            s=schema,
+        )
+    violations = [v for e in entries if (v := acl_violation(target, *e)) is not None]
+    assert violations == []
+    assert not [e for e in entries if e[2] in ("PUBLIC", *FORBIDDEN_GRANTEES)]
+    assert [tuple(u) for u in usage] == [(r, False) for r in FORBIDDEN_GRANTEES]
+    # The queue role can run every library function.
+    executable = {
+        e[1] for e in entries if e[2] == target.queue_role and e[0] == "function"
+    }
+    assert executable == set(library)
+    # The API login can run the one function and nothing else.
+    api = {(e[0], e[1]) for e in entries if e[2] == target.api_role}
+    assert api == {("schema", schema), ("function", "aibos_enqueue_v1")}
+
+
+@pytest.mark.parametrize(
+    "statement",
+    [
+        'select count(*) from "{s}".procrastinate_jobs',
+        (
+            'insert into "{s}".procrastinate_jobs (queue_name, task_name, args)'
+            " values ('default', 'a.b', '{{}}')"
+        ),
+        (
+            'select "{s}".procrastinate_defer_jobs_v2(array[]::'
+            '"{s}".procrastinate_job_to_defer_v2[])'
+        ),
+    ],
+    ids=["select from jobs", "insert into jobs", "call the library's defer"],
+)
+async def test_the_api_login_cannot_reach_the_queue_tables_or_functions(
+    engine: AsyncEngine, schema: str, statement: str
+) -> None:
+    with pytest.raises(DBAPIError, match="permission denied"):
+        async with session_scope(create_session_factory(engine)) as session:
+            await session.execute(text(statement.format(s=schema)))
+
+
+# AC 10 to 12: the enqueue function --------------------------------------------------
+
+ENQUEUE = 'select "{s}".aibos_enqueue_v1(:task, cast(:payload as jsonb))'
+FIXED_ERROR = "job rejected"
+
+
+async def test_the_enqueue_function_has_the_shape_the_design_says(
+    engine: AsyncEngine, schema: str
+) -> None:
+    async with session_scope(create_session_factory(engine)) as session:
+        (fn,) = await rows(
+            session,
+            "select p.prosecdef, pg_get_userbyid(p.proowner),"
+            " pg_get_function_identity_arguments(p.oid), p.proconfig, p.prosrc,"
+            " p.prorettype::regtype::text from pg_proc p join pg_namespace n"
+            " on n.oid = p.pronamespace where n.nspname = :s"
+            " and p.proname = 'aibos_enqueue_v1'",
+            s=schema,
+        )
+    secdef, owner, arguments, config, source, returns = fn
+    assert secdef is True
+    assert owner == "postgres"
+    assert arguments == "task_name text, payload jsonb"  # no business_id argument
+    assert config == ['search_path=""']
+    assert returns == "bigint"
+    body = source.lower()
+    assert "execute" not in body and "format(" not in body  # no dynamic SQL
+    assert "request.jwt.claims" in body
+
+
+@asynccontextmanager
+async def claims_scope(
+    engine: AsyncEngine, business_id: uuid.UUID = BUSINESS
+) -> AsyncIterator[AsyncSession]:
+    """One transaction as the API login with the job claims set; always rolled back."""
+    async with create_session_factory(engine)() as session:
+        try:
+            await apply_job_claims(session, business_id)
+            yield session
+        finally:
+            await session.rollback()
+
+
+async def test_the_function_queues_one_job_with_the_envelope_the_worker_checks(
+    engine: AsyncEngine, target: Target
+) -> None:
+    schema = target.schema
+    payload = {"note": f"t019-{uuid.uuid4().hex}"}
+    async with claims_scope(engine) as session:
+        job_id = (
+            await session.execute(
+                text(ENQUEUE.format(s=schema)),
+                {"task": "sample.ping", "payload": json.dumps(payload)},
+            )
+        ).scalar_one()
+        assert (await session.execute(text("select current_user"))).scalar_one() == (
+            target.api_role
+        )
+        await session.execute(as_queue_role(target))
+        (row,) = await rows(
+            session,
+            f'select status::text, queue_name, task_name, args from "{schema}"'
+            ".procrastinate_jobs where id = :id",
+            id=job_id,
+        )
+    # The transaction was rolled back: no worker anywhere can see the row.
+    assert tuple(row) == (
+        "todo",
+        "default",
+        "sample.ping",
+        {"business_id": str(BUSINESS), "payload": payload},
+    )
+
+
+def exact_size_payload(size: int, tag: str = "") -> str:
+    """JSON whose jsonb text form is exactly `size` bytes: `{"k": "<tag>xxx"}`."""
+    filler = tag + "x" * (size - len('{"k": ""}') - len(tag))
+    text_ = json.dumps({"k": filler})
+    assert len(text_.encode()) == size
+    return text_
+
+
+@pytest.mark.parametrize(
+    ("task", "payload"),
+    [
+        ("a." + "b" * 126, '{"k": 1}'),  # a 128 character name
+        ("a.b", exact_size_payload(8192)),
+        ("sample.ping", "{}"),
+        ("one_two.three_4.five", '{"nested": {"a": [1, 2]}}'),
+    ],
+    ids=["name at the limit", "payload at the limit", "empty payload", "dotted name"],
+)
+async def test_the_function_accepts_what_it_should_at_the_limits(
+    engine: AsyncEngine, schema: str, task: str, payload: str
+) -> None:
+    assert len(task) <= 128
+    async with claims_scope(engine) as session:
+        job_id = (
+            await session.execute(
+                text(ENQUEUE.format(s=schema)), {"task": task, "payload": payload}
+            )
+        ).scalar_one()
+    assert isinstance(job_id, int)
+
+
+GOOD_TASK = "sample.ping"
+# Every refused payload carries this, so a test can look for a job that slipped in and
+# for the payload echoed in an error.
+MARKER = f"t019-{uuid.uuid4().hex}"
+GOOD_PAYLOAD = json.dumps({"note": MARKER})
+VALID_CLAIMS = json.dumps({"business_id": str(BUSINESS)})
+REFUSALS = [
+    # (a) no claims at all (or an empty setting left on the pooled connection)
+    ("no claims setting", None, GOOD_TASK, GOOD_PAYLOAD),
+    # (b) claims without a business_id
+    ("empty claims", "{}", GOOD_TASK, GOOD_PAYLOAD),
+    ("claims of a user", '{"sub": "x", "role": "authenticated"}', GOOD_TASK, "{}"),
+    ("claims that are not JSON", "not json", GOOD_TASK, GOOD_PAYLOAD),
+    ("claims that are an array", "[1]", GOOD_TASK, GOOD_PAYLOAD),
+    ("business_id null", '{"business_id": null}', GOOD_TASK, GOOD_PAYLOAD),
+    # (c) business_id not a UUID
+    ("business_id text", '{"business_id": "nope"}', GOOD_TASK, GOOD_PAYLOAD),
+    ("business_id number", '{"business_id": 5}', GOOD_TASK, GOOD_PAYLOAD),
+    ("business_id object", '{"business_id": {"a": 1}}', GOOD_TASK, GOOD_PAYLOAD),
+    # (d) the task name
+    ("name in capitals", VALID_CLAIMS, "SAMPLE.PING", GOOD_PAYLOAD),
+    ("name without a dot", VALID_CLAIMS, "sample", GOOD_PAYLOAD),
+    ("name with a dash", VALID_CLAIMS, "sample.ping-it", GOOD_PAYLOAD),
+    ("name with an empty part", VALID_CLAIMS, "sample..ping", GOOD_PAYLOAD),
+    ("name starting with a digit", VALID_CLAIMS, "1sample.ping", GOOD_PAYLOAD),
+    ("name with a trailing newline", VALID_CLAIMS, "sample.ping\n", GOOD_PAYLOAD),
+    ("name too long", VALID_CLAIMS, "a." + "b" * 127, GOOD_PAYLOAD),
+    ("name empty", VALID_CLAIMS, "", GOOD_PAYLOAD),
+    ("name null", VALID_CLAIMS, None, GOOD_PAYLOAD),
+    # (e) the payload is not a JSON object
+    ("payload an array", VALID_CLAIMS, GOOD_TASK, json.dumps([MARKER])),
+    ("payload a string", VALID_CLAIMS, GOOD_TASK, json.dumps(MARKER)),
+    ("payload JSON null", VALID_CLAIMS, GOOD_TASK, "null"),
+    ("payload SQL null", VALID_CLAIMS, GOOD_TASK, None),
+    # (f) the payload is over 8,192 bytes as text
+    ("payload too large", VALID_CLAIMS, GOOD_TASK, exact_size_payload(8193, MARKER)),
+]
+
+
+@pytest.mark.parametrize(
+    ("claims", "task", "payload"),
+    [pytest.param(c, t, p, id=name) for name, c, t, p in REFUSALS],
+)
+async def test_the_function_refuses_with_one_fixed_error_and_queues_nothing(
+    engine: AsyncEngine,
+    target: Target,
+    claims: str | None,
+    task: str | None,
+    payload: str | None,
+) -> None:
+    schema = target.schema
+    with pytest.raises(DBAPIError) as raised:
+        async with create_session_factory(engine)() as session, session.begin():
+            if claims is not None:
+                await session.execute(
+                    text("select set_config('request.jwt.claims', :c, true)"),
+                    {"c": claims},
+                )
+            await session.execute(
+                text(ENQUEUE.format(s=schema)), {"task": task, "payload": payload}
+            )
+    error = raised.value.orig
+    assert getattr(error, "sqlstate", None) == "22023"
+    diag = getattr(error, "diag", None)
+    assert diag is not None and diag.message_primary == FIXED_ERROR
+    assert diag.message_detail is None and diag.message_hint is None
+    # Neither the payload nor the claims are echoed, even in the context line.
+    for secret in (MARKER, str(BUSINESS), "nope"):
+        assert secret not in str(error)
+    async with session_scope(create_session_factory(engine)) as session:
+        await session.execute(as_queue_role(target))
+        queued = await rows(
+            session,
+            f'select count(*) from "{schema}".procrastinate_jobs'
+            " where args::text like :marker",
+            marker=f"%{MARKER}%",
+        )
+    assert queued[0][0] == 0
+
+
+async def test_the_function_refuses_a_user_inside_a_user_session(
+    engine: AsyncEngine, schema: str
+) -> None:
+    context = UserContext(user_id=uuid.uuid4())
+    with pytest.raises(DBAPIError) as raised:
+        async with user_session_scope(create_session_factory(engine), context) as s:
+            assert (await s.execute(text("select current_user"))).scalar_one() == (
+                "authenticated"
+            )
+            await s.execute(
+                text(ENQUEUE.format(s=schema)), {"task": GOOD_TASK, "payload": "{}"}
+            )
+    assert getattr(raised.value.orig, "sqlstate", None) == "42501"
+    assert "permission denied" in str(raised.value.orig)
+
+
+@pytest.mark.parametrize("role", ["anon", "service_role", "authenticator"])
+async def test_the_function_is_closed_to_the_other_data_api_roles(
+    admin_sql: AdminSql, schema: str, role: str
+) -> None:
+    claim = (
+        "select set_config('request.jwt.claims', '{\"business_id\": \"%s\"}', true);"
+    )
+    with pytest.raises(AssertionError, match="permission denied"):
+        admin_sql(
+            "begin;\n"
+            + claim % BUSINESS
+            + f"\nset local role {role};\n"
+            + f"select \"{schema}\".aibos_enqueue_v1('sample.ping', '{{}}');\n"
+            "rollback;\n"
+        )
+
+
+# AC 13: the claims helper -----------------------------------------------------------
+
+
+@contextmanager
+def one_connection_engine(settings: Settings) -> Iterator[AsyncEngine]:
+    """An engine with a pool of one, so the next transaction reuses the connection."""
+    engine = create_async_engine(
+        settings.engine_url, hide_parameters=True, pool_size=1, max_overflow=0
+    )
+    db.guard_against_bypass_role(engine)
+    yield engine
+
+
+CLAIM_SETTINGS = text(
+    "select current_setting('request.jwt.claims', true),"
+    " current_setting('request.jwt.claim.sub', true),"
+    " current_setting('request.jwt.claim', true),"
+    " current_setting('request.jwt.claim.role', true),"
+    " current_setting('request.jwt.claim.email', true), current_user"
+)
+
+
+@pytest.mark.parametrize("outcome", ["commit", "rollback"])
+async def test_job_claims_end_with_the_transaction_that_set_them(
+    queue_roles: QueueRoles, outcome: str
+) -> None:
+    settings = login_settings(load_settings(), queue_roles)
+    stale = "select set_config('request.jwt.claim.sub', :v, false)"
+    with one_connection_engine(settings) as engine:
+        factory = create_session_factory(engine)
+        try:
+            async with factory() as session:
+                # A stale session-level value, which the helper must blank in its
+                # transaction (the Supabase helpers read this setting first).
+                await session.execute(text(stale), {"v": "stale"})
+                await apply_job_claims(session, BUSINESS)
+                inside = tuple((await session.execute(CLAIM_SETTINGS)).one())
+                if outcome == "commit":
+                    await session.commit()
+                else:
+                    await session.rollback()
+            async with factory() as session:
+                after = tuple((await session.execute(CLAIM_SETTINGS)).one())
+                await session.execute(text(stale), {"v": ""})
+                await session.commit()
+        finally:
+            await engine.dispose()
+    assert json.loads(inside[0]) == {"business_id": str(BUSINESS)}
+    assert inside[1:5] == ("", "", "", "")  # blanked, though a stale value was set
+    assert inside[5] == queue_roles.login  # the role is not changed
+    # The next transaction on the same connection has no claims.
+    assert after[0] in (None, "")
+    assert after[1] in (None, "", "stale")  # our own session-level value, not a claim
+    assert after[5] == queue_roles.login
+
+
+def test_a_token_can_never_put_a_business_into_the_claims() -> None:
+    assert "business_id" not in CLAIM_ALLOWLIST
+
+
+# AC 19: the adapter, and job_status, stay out of the API ----------------------------
+
+ADAPTER = "aibos_api.core.jobs.procrastinate_adapter"
+
+
+def adapter_users(root: Path) -> list[str]:
+    """Modules under `root` (a copy of the `aibos_api` tree) outside
+    `aibos_api.core.jobs` that import the adapter or name `job_status`."""
+    found: list[str] = []
+    for path in sorted(root.rglob("*.py")):
+        module = ".".join(path.relative_to(root.parent).with_suffix("").parts)
+        if module.startswith("aibos_api.core.jobs"):
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            names: list[str] = []
+            if isinstance(node, ast.Import):
+                names = [alias.name for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                base = node.module or ""
+                names = [base, *(f"{base}.{alias.name}" for alias in node.names)]
+            elif (isinstance(node, ast.Attribute) and node.attr == "job_status") or (
+                isinstance(node, ast.Name) and node.id == "job_status"
+            ):
+                names = [ADAPTER]
+            if any(n == ADAPTER or n.startswith(ADAPTER + ".") for n in names):
+                found.append(module)
+                break
+    return found
+
+
+def test_no_api_module_outside_core_jobs_uses_the_adapter_or_job_status() -> None:
+    assert adapter_users(API_SRC) == [], (
+        "the API process never opens the queue, and job_status is operations-only "
+        "(ADR-016, ADR-018)"
+    )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        f"from {ADAPTER} import ProcrastinateJobQueue\n",
+        f"import {ADAPTER}\n",
+        "from aibos_api.core.jobs import procrastinate_adapter\n",
+        "def f(queue):\n    return queue.job_status(1)\n",
+    ],
+    ids=["from-import", "import", "module import", "job_status"],
+)
+def test_the_walk_finds_a_module_that_does(tmp_path: Path, source: str) -> None:
+    """The guard above would pass by finding nothing: prove it can find something."""
+    package = tmp_path / "aibos_api" / "modules"
+    package.mkdir(parents=True)
+    (package / "leaky.py").write_text(source, encoding="utf-8")
+    (tmp_path / "aibos_api" / "core" / "jobs").mkdir(parents=True)
+    (tmp_path / "aibos_api" / "core" / "jobs" / "fine.py").write_text(
+        source, encoding="utf-8"
+    )
+    assert adapter_users(tmp_path / "aibos_api") == ["aibos_api.modules.leaky"]
