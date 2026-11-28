@@ -6,7 +6,7 @@ Route and exit criteria: [dev plan](../docs/plan/mvp_dev_plan.md) · Rules: [wor
 States: `todo` → `planned` → `building` → `review` → `verifying` → `done` · `blocked` (say why)
 Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
-**Current phase: 0 — Foundation** · **Next up: T003** (T004 done)
+**Current phase: 0 — Foundation** · **Next up: T014 and T012** (can run in parallel: `apps/api` + `scripts/verify.sh` vs `packages/api-contracts` + Makefile; both touch `scripts/verify.sh`, so T014 owns only its `integration` stage line and T012 only its `contract check` line), then T005 after T014
 
 ## Waiting on the owner
 
@@ -21,7 +21,7 @@ Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 |---|---|---|---|---|---|
 | T001 | Repo tooling: uv + pnpm workspaces, Makefile, linters, type checkers, pre-commit, `.env.example` | — | — | root, `apps/*` config | done |
 | T002 | Local stack: Supabase CLI project, `make up` with health output | — | T001 | `supabase/`, Makefile | done |
-| T003 | API skeleton: app factory, settings from the root `.env`, `/health`, error envelope, correlation IDs, JSON logs, pydantic mypy plugin (split: DB session, module convention, boundary check → T014) | — | T002 | `apps/api` | verifying |
+| T003 | API skeleton: app factory, settings from the root `.env`, `/health`, error envelope, correlation IDs, JSON logs, pydantic mypy plugin (split: DB session, module convention, boundary check → T014) | — | T002 | `apps/api` | done |
 | T004 | Web skeleton: Next.js, Tailwind, shadcn/ui, next-intl, Hebrew RTL shell | `ui` | T001 | `apps/web`, `packages/ui` | done |
 | T005 | CI: GitHub Actions runs `make verify` on pull requests; install gitleaks, `fetch-depth: 0`, prettier-check `.github/` (T001 review); `make setup` + `make up` is the first Linux run of `scripts/stack.sh` (T002); add `next build` to `make verify` (T004) | `owner` | T002, T003, T004 | `.github/` | todo |
 | T006 | Spike: RLS from FastAPI — auth context per transaction, DB role, pooling; update ADR-003; from T002: Studio/pg_meta off when unused, per-machine JWT secret and keys, PostgREST off + `auto_expose_new_tables = false`, `DATABASE_URL` as the app role | `spike` `security` `schema` | T014 | `apps/api/identity`, `supabase/`, `docs/decisions` | todo |
@@ -71,3 +71,4 @@ Phases 2–5 are sketched in the dev plan and get their rows here when each phas
 | T001 | Repo tooling | 2026-11-27, pull request #2 |
 | T002 | Local stack | 2026-11-28, pull request #3 |
 | T004 | Web skeleton | 2026-11-28, pull request #6 |
+| T003 | API skeleton | 2026-11-28, pull request #7 |

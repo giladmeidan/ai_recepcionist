@@ -536,10 +536,15 @@ module packages and import-boundary check (ADR-001)". Depends on T003. Touches `
 `scripts/verify.sh`. T006 and T011 depend on T014. These acceptance criteria keep their numbers
 from the original T003 brief; the T014 planner renumbers them.
 
-Carried from T003's review for the T014 planner: security finding S6 (do not let log `fields`
-overwrite reserved keys; the 500 traceback is logged twice under real uvicorn; create the engine
-with `hide_parameters=True`; `DATABASE_URL` as `SecretStr`), QA note 10 (scrub `DATABASE_URL` in
-`apps/api/tests/conftest.py`), and code note C3 (`HEAD /health` returns 405).
+Carried from T003's review for the T014 planner:
+- Security S6: create the engine with `hide_parameters=True`; hold `DATABASE_URL` as a
+  `SecretStr` (or a SQLAlchemy `URL`) so its password never reaches `repr`, `str` or logs; do not
+  let log `fields` overwrite the formatter's core keys (`ts`, `level`, `logger`, `message`,
+  `request_id`); the 500 traceback is logged twice under real uvicorn.
+- Security S1 follow-through: `hide_input_in_errors=True` is already on the settings model; T014
+  adds a test that a malformed typed `DATABASE_URL` (password sentinel inside) is not printed in
+  the startup validation error.
+- QA 10: scrub `DATABASE_URL` in `apps/api/tests/conftest.py` so unit tests stay hermetic.
 
 7. **[B] (from AC 7) The DB password never prints.**
    - A unit test builds settings with `DATABASE_URL=postgresql://u:pw-sentinel@127.0.0.1:1/db`.
@@ -1147,6 +1152,27 @@ Definition-of-done lines not met:
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
+- Merged as: PR #7 (squash), filled in after merge. No CI yet (T005); the evidence is local:
+  - Split at the orchestrator's call: [A] measured +882 lines, so [B] (DB session, `/health` DB
+    check, `make verify` integration stage, module packages, import-boundary check) became T014.
+  - Review panel, one round on 8e48e8a: `reviewer`, `qa-reviewer`, `security-reviewer`. 0
+    blockers, 1 major (QA 1), fixed in one pass and checked against each finding.
+  - Verifier: 10 of 10 criteria pass on 15ad9f5, after the rebase onto cda1611 (T004).
+  - `make verify` gives `RESULT: pass` on 25aa2a9, run by this session and by the parallel
+    orchestrator. Four stages were `SKIP`, not passes: integration (T014), tenant isolation
+    (T009), contract check (T012), LLM replay (T104).
 - Follow-up tasks created:
+  - T014 (board row added): its criteria and the carry-overs from this review (S6, S1
+    follow-through, QA 10) are under "Split to T014" above.
+  - Before deployment (M4), no row yet: C3 (`HEAD /health` returns 405; uptime checkers use
+    HEAD), S4 (trust a client `X-Request-ID` only from the web app or a proxy), S7 (uvicorn
+    `--no-server-header`, `X-Content-Type-Options: nosniff`).
+  - Notes only: C4 (a cancelled request is logged with status 500), QA 12 (Starlette's
+    deprecation warning about `httpx` vs `httpx2` on every test run), `GET /health/` returns a
+    307 redirect without the envelope.
 - Docs, rules or skills changed because of what we learned:
+  - Lines that named T003 as the integration stage's owner now name T014 (`CLAUDE.md`,
+    `README.md` line 56, `docs/process/testing.md`, `.claude/skills/verify/SKILL.md`,
+    `scripts/verify.sh`).
+  - Lesson for the planner: the size estimate was half the real size ([A] estimated ~380, measured
+    +882). Estimate tests as well as source; on this task tests were about half the lines.

@@ -1,6 +1,6 @@
 # Handoff
 
-**Updated:** 28 November 2026 · **Phase:** 0 — Foundation (T001, T002, T004 done; T003 in flight)
+**Updated:** 28 November 2026 · **Phase:** 0 — Foundation (T001–T004 done; T014 and T012 next)
 
 ## Where things stand
 
@@ -9,7 +9,7 @@
 - GitHub: private repository `giladmeidan/ai_recepcionist`, default branch `main`. No CI yet (T005).
 - **T001 (repo tooling), pull request #2.** After a clean clone, `make setup` then `make verify`
   passes: doctor, lint (ruff, eslint, prettier), typecheck (mypy strict, tsc), unit tests (pytest,
-  vitest), gitleaks, then `SKIP` lines for integration (T003), tenant isolation (T009), contract
+  vitest), gitleaks, then `SKIP` lines for integration (T014), tenant isolation (T009), contract
   (T012) and LLM replay (T104). `make e2e`/`eval`/`demo` exit 2 until their tasks.
 - **T002 (local stack), pull request #3.** `make up` starts local Supabase (Postgres 17, Auth,
   Storage, Mailpit, Studio; Realtime, Edge runtime, Analytics off), prints a health line per
@@ -30,6 +30,20 @@
     classes. `next build` is not in the gate yet; T005 adds it.
   - The web reads only allowlisted keys from the root `.env` (`APP_ENV` for now).
   - Next.js telemetry is off by owner decision.
+- **T003 (API skeleton), pull request #7.** `apps/api` is a FastAPI app built by a factory.
+  - Run it from the repo root: `uv run --locked --all-packages uvicorn --factory
+    aibos_api.app:create_app --host 127.0.0.1 --port 8010`, then
+    `curl -si http://127.0.0.1:8010/health` gives 200 `{"status":"ok"}` and an `x-request-id`.
+    Port 8010 because 8000 is often taken.
+  - Settings come from the root `.env` (real environment variables win; other apps' keys are
+    ignored; no secret fields). `LOG_LEVEL` and `APP_ENV` only for now.
+  - One error envelope `{"error":{"code","message","request_id"}}` with stable codes; JSON log
+    lines with one access line per request (no query strings, headers or bodies); `X-Request-ID`
+    allow-listed and echoed on every response. `/docs` and `/openapi.json` are off;
+    `app.openapi()` still works for T012. Details in `apps/api/README.md`.
+  - Split: the DB session, `/health` DB check, `make verify` integration stage, the 12 module
+    packages and the import-boundary check are T014 (criteria in `tasks/T003-api-skeleton.md`,
+    "Split to T014").
 - Python: uv workspace, packages `aibos_api` (`apps/api`) and `aibos_workers` (`apps/workers`,
   depends on api). JS: pnpm workspace, `apps/web` (Next.js) and `packages/ui`.
 - Policy merged in pull request #1: real Claude API calls for testing use `claude-haiku-5-5`;
@@ -42,17 +56,16 @@
 
 ## Next
 
-1. **T003 (API skeleton) is in flight** in its own worktree on `task/T003-…`. T004 merged first
-   (pull request #6), so T003 rebases over it.
-   - Which shared root files each task owns is written under the Phase 0 table in `tasks/BOARD.md`.
-     Both orchestrators edit `tasks/BOARD.md` and `HANDOFF.md`; whoever merges second rebases and
-     keeps both rows.
-   - Both share the one local Supabase stack. Never `make down` while the other task may be testing.
-   - A new worktree has no `.env`; its first `make up` creates one with the Supabase values only.
-   - Carried-over notes: the T003 and T004 board rows, and the Outcome sections of T001 and T002
-     (T003: pydantic mypy plugin, import-boundary check, read the root `.env`). T004's notes are
-     done.
-2. T005 (CI) is tagged `owner`: confirm with the owner before it starts. It depends on T003 and T004.
+1. **T014 (API database session, integration stage, module packages, boundary check) and T012
+   (contract pipeline)** can run in parallel, each in its own worktree on `task/T0xx-…`.
+   - Files: T014 owns `apps/api` and the `integration` line of `scripts/verify.sh`; T012 owns
+     `packages/api-contracts`, its Makefile target and the `contract check` line of
+     `scripts/verify.sh`. Whoever merges second rebases `tasks/BOARD.md` and `HANDOFF.md`.
+   - T014 starts from the "Split to T014" section of `tasks/T003-api-skeleton.md`, which also
+     carries T003's review items for it (S6, S1 follow-through, QA 10).
+   - From T014, `make verify` needs `make up` first (the integration stage uses the local stack).
+   - Both share the one local Supabase stack. Never `make down` while another task may be testing.
+2. T005 (CI) after T014. It is tagged `owner`: confirm with the owner before it starts.
 
 ## Open questions for the owner
 
@@ -78,6 +91,9 @@
 - The reference library in `docs/references/` came through a summarising tool; confirm a
   load-bearing detail before relying on it.
 - Spikes T006 (RLS from FastAPI) and T011 (job queue) may change ADR-003 and ADR-006.
+- API items to settle before deployment (M4), no row yet: `HEAD /health` returns 405, trust a
+  client `X-Request-ID` only from the web app or a proxy, uvicorn `--no-server-header` and
+  `nosniff` (T003 Outcome).
 - The web app (T004) depends on two Next 16.4.6 workarounds in `apps/web/next.config.ts`:
   `experimental.globalNotFound` (server-rendered 404) and `skipProxyUrlNormalize` (needed for
   `-H 127.0.0.1`). Revisit both whenever Next is upgraded; see `apps/web/README.md`.
