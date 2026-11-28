@@ -1125,6 +1125,52 @@ Definition-of-done lines not met:
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+Draft by the T016 task session. The orchestrator session owns `tasks/BOARD.md`, `HANDOFF.md`
+and the merge, and fills "Merged as".
+
+- Merged as: (orchestrator fills in: squash commit, pull request, CI run URL)
+- What works now: `make imports` (a stage of `make verify`, between typecheck and test) runs 16
+  import-linter contracts derived from the overview §3 may-import table. A cross-module import
+  the table does not allow ends the gate with `RESULT: fail at imports` (AC 12, Verification).
+  `apps/api/tests/test_import_boundaries.py` (43 tests, about 6 s) fails if the contracts, the
+  table and the module folders drift apart, if a contract is weakened, or if `verify.sh` drops
+  the stage.
+- Review: one round (`reviewer`, `qa-reviewer`). Two majors, both fixed in `d502459` and
+  re-checked by the orchestrator on scratch copies: Code #1, chains through `__init__` or other
+  non-module code passed, now closed by the `init-files` contract and the closed-layout check;
+  QA #1, 11 of 12 module contracts could be switched off unseen, now closed by a per-contract
+  option allow-list and one runtime case per module. All minors and notes fixed.
+- Deviations: the build merged `origin/main` once (`c4a7359`, T006 #19, no conflicts) to check
+  T006's identity code against the contracts; the contract count is 16, not the brief's 15
+  (`init-files` added in review); the AC 12 probe needs a blank line between its two lines or
+  ruff (I001) stops the gate at `lint` first; size is about 990 hand-written lines (tests 617,
+  config about 270) against the ~400 budget, accepted because the config is forced by the
+  12-row table and the tests are what make the check trustworthy.
+- Proposed board rows (numbers for the orchestrator to assign; none `paid` or `owner`):
+  - Row T016 → `done`, with "Merged as".
+  - **Worker import boundary** — tags none, depends on T016, touches root `pyproject.toml`,
+    `apps/api/tests/test_import_boundaries.py`. `root_packages = ["aibos_api", "aibos_workers"]`,
+    a contract "`aibos_api` must not import `aibos_workers`", so `private-modules` also stops the
+    worker from reaching module internals (ADR-001: the worker calls module services). About 10
+    config lines and 2 tests; kept count 17.
+  - **Enforce the "(read)" and "(status)" qualifiers and `router.py` imported only by `app.py`**
+    — tags none, depends on T016 and on brain, sources and snapshots having real files (Phase 1).
+    Forbidden contracts with `as_packages = false` on the named apply-change files, and a
+    `protected` contract for `router.py`. Until then they are reviewed by hand (overview §3 says
+    so).
+  - Optional, minor: a new top-level file in `aibos_api` that relays an import passes
+    `lint-imports` and is caught one stage later by the parity test (`fail at test`). It could be
+    moved into the stage only by a custom contract; not worth a row unless a reviewer asks.
+- Proposed `HANDOFF.md` lines:
+  - Line 228 (Environment & Commands, `make verify` stages): "doctor, lint, typecheck, imports,
+    test, secrets, integration, ..." and add "`make imports`: the import-boundary contracts
+    (ADR-001, overview §3); no stack or `.env` needed."
+  - Line 118: "(ADR-001; enforced by `make imports` since T016)".
+  - Lines 28, 37–40 and 104: T016 merged; T017 may build.
+  - Under "Known gotchas": "Adding a module or changing the §3 may-import table means changing
+    the contracts in root `pyproject.toml` in the same pull request; the parity test fails
+    otherwise. Dynamic imports (`importlib`) are not seen."
+- Docs, rules or skills changed because of what we learned: `apps/api/README.md` (Modules),
+  `docs/architecture/overview.md` §3, `docs/process/testing.md`, `CLAUDE.md` Commands,
+  `README.md`, `.claude/skills/verify/SKILL.md`, new `docs/references/import-linter.md` (facts
+  confirmed against 2.17) with its index line.
