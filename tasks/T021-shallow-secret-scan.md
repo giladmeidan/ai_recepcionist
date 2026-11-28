@@ -177,9 +177,65 @@ Verdict: ready (no blockers or majors; 2 minor, 2 note).
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Per acceptance criterion: the command or steps, and the actual output. Verified at HEAD 3aab2f4 on Node 24.22.3. Fresh scratch clones under the session scratchpad `verify/` (`git clone --depth 1 --branch task/T021-shallow-secret-scan file://<worktree>` and a full `git clone`); `git log --oneline -1` in both printed `3aab2f4 T021: record fix status for QA findings`. Result: 6 passed, 0 failed, 0 unverified.
 
-Definition-of-done lines not met:
+**AC1 pass** (`make -C <scratch>/shallow secrets`, output captured to a file, exit code taken separately)
+```
+exit=2
+secrets: this clone is shallow, so the history scan would be incomplete; run: git fetch --unshallow (in CI keep fetch-depth: 0 on actions/checkout)
+make: *** [secrets] Error 1
+gitleaks mentions: 0        (grep -c gitleaks on the output)
+```
+The message is one line, contains "shallow" and both fixes.
+
+**AC2 pass** (`make secrets` in this worktree): exit=0, output has `INF 48 commits scanned.` and `INF no leaks found` (`grep -c "no leaks found"` = 1).
+
+**AC3 pass** (`make -C <scratch>/full secrets`, full clone): exit=0, `INF 32 commits scanned.`, `INF no leaks found` (count 1).
+
+**AC4 pass**
+```
+GIT_DIR=<scratch>/empty/nope make secrets
+exit=2
+secrets: could not confirm a full git history (not a git repository, or git failed or is older than 2.15); scan not run
+make: *** [secrets] Error 1
+gitleaks mentions: 0
+Makefile copied into an empty dir, make -C <dir> secrets
+exit=2   same message   gitleaks mentions: 0
+```
+
+**AC5 pass** (`make status` first: `STACK: up`; then `make verify`, exit=0). Stages in order:
+```
+== doctor ==  == lint ==  == typecheck ==  == imports ==  == test ==
+== secrets ==
+INF no leaks found
+== integration ==
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+== build ==
+RESULT: pass
+```
+The two SKIP stages are not passes; they belong to T009 and T104, not this task.
+
+**AC6 pass**
+`git diff origin/main..HEAD -- Makefile`: one hunk, `@@ -54,6 +54,9 @@`, three added lines inside the `secrets` recipe (the shallow check, the `true` branch, the `elif` branch), the `secrets: ## gitleaks scan of committed history` line and the gitleaks line unchanged as context; no `.PHONY` or other target touched.
+`git diff --stat origin/main..HEAD`:
+```
+ Makefile                          |   3 +
+ docs/process/testing.md           |   2 +-
+ tasks/T021-shallow-secret-scan.md | 190 +++
+ 3 files changed, 194 insertions(+), 1 deletion(-)
+```
+testing.md line 16 now reads "... (fails on a shallow clone; staged changes are scanned by the pre-commit hook)". README left as is, as the brief allows.
+
+**Beyond the brief**
+1. A git worktree of a shallow clone (`git -C <scratch>/shallow worktree add <scratch>/swt HEAD`, then `make -C <scratch>/swt secrets`): exit=2, the shallow message, gitleaks mentions 0. Fails as expected.
+2. Two clones were scanned from a `file://` source and both worktree and full clone passed (AC2, AC3), so no false failure on a worktree of a full repo.
+No tests were added (the brief says none); a scripted regression check is the QA follow-up row, so the failure path is verified only by the manual commands above.
+
+Definition-of-done lines not met: "New behaviour has tests" (no automated test; brief excluded it, QA 3 proposes a follow-up row); the PR merged with green CI, board row `done` and Outcome section lines (the orchestrator's, still open). All other lines met.
 
 ---
 
