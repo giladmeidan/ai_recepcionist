@@ -647,9 +647,177 @@ recommended". That covers:
 ## Build log — written by `builder`
 
 ### What was built
+
+Branch `task/T028-identity-web`, 7 commits after the brief. About 820 lines of app code and 1250
+lines of tests (`git diff --stat origin/main...HEAD`: 52 files, 3040 insertions, 118 deletions,
+the brief itself and docs included).
+
+- **Dependencies.** `@supabase/ssr` 0.12.7, `@supabase/supabase-js` 2.119.2 (exact), and the
+  `@aibos/api-contracts` workspace link in `apps/web/package.json`; `pnpm-lock.yaml`. `pnpm why
+  cookie` gives 1.1.1.
+- **Config.** `src/config/root-env.ts` allowlist is exactly `APP_ENV`, `SUPABASE_URL`,
+  `SUPABASE_PUBLISHABLE_KEY`, `API_BASE_URL`. New `src/config/server-env.ts`: `getSupabaseConfig()`
+  and `getApiBaseUrl()` read `process.env` at call time; bare-origin check; the `API_BASE_URL`
+  default; a missing or invalid value is logged by name once per process.
+- **Server client.** `src/auth/supabase-client.ts` (`createSessionClient`, cookie options
+  `httpOnly`, `sameSite: lax`, `path: /`; `describeAuthError`), `src/auth/supabase-server.ts`
+  (over `next/headers`, `setAll` in `try`/`catch`). No browser client, no `NEXT_PUBLIC_*`.
+- **Proxy.** `src/proxy-session.ts` (`refreshSession`: client over `request.cookies`, `getClaims()`,
+  every error caught and logged by name; returns a function that copies the remembered cookies and
+  the three cache headers onto a response). `src/proxy.ts` is now `async`: malformed rewrite,
+  static-file return, then refresh, `intlProxy(request)`, copy.
+- **Session check.** `src/auth/session.ts`: `requireUser(locale, path)` (`getClaims`, fail closed,
+  outage gives `AuthUnavailableError`, then the one `getSession()` for the token), `redirectToSignIn`,
+  wrapped in React `cache`. `src/auth/next-path.ts`: `safeNextPath`.
+- **Actions.** `src/auth/actions.ts`: `signInAction` (input re-check, error-code to message-key
+  mapping, safe `next`, locale from a hidden field), `signOutAction` (`scope: "local"`).
+- **API call.** `src/api/me.ts`: `fetchMe(token)` typed by `paths["/v1/me"]`, 8 s timeout,
+  `no-store`, every failure a result, log line with status, `error.code` and `request_id`.
+- **Pages.** `[locale]/sign-in/page.tsx`; `[locale]/account/{page,layout,loading}.tsx`; the home
+  page gained a sign-in link. Components: `sign-in-form`, `submit-button`, `sign-out-button`,
+  `account-view` (`AccountDetails`, `AccountLoadError`). `i18n/navigation.ts` exports `redirect`.
+- **UI kit.** `packages/ui`: `Input`, `Label` (plain `<label>`), exported, with a test.
+- **Messages.** The 23 strings of the brief's table, exactly as approved, in `he` and `en`.
+  A test asserts the 23 keys exist.
+- **Docs.** `apps/web/README.md`, root `README.md` ("Web app" section), `.env.example` ("Web (T028)"
+  block), `docs/references/web-i18n-rtl.md` (Supabase SSR facts, and the "Not verified" line about
+  the proxy sample), `packages/ui/README.md`.
+- **Tests.** `proxy.test.ts` (counting stub: criteria 1, 3a, 4), `proxy-session.test.ts` (real
+  next-intl: criteria 2, 5, 7), `session.test.ts` (3b), `next-path.test.ts` (8), `actions.test.ts`
+  (9, 11), `me.test.ts` (12), `server-env.test.ts`, `root-env.test.ts` (13, 14), `account/page.test.tsx`,
+  `account/layout.test.tsx`, `auth-screens.test.tsx` (15), `messages.test.ts`, `input.test.tsx`.
+
+**Guards fail when removed** (each run, then reverted):
+
+| Mutation | Result |
+|---|---|
+| refresh moved above the early returns (`proxy.ts`) | 6 failures in `proxy.test.ts` (criterion 1) |
+| `requireUser` removed from the account page | 5 failures in `account/page.test.tsx` |
+| `requireUser` removed from the account layout | 3 failures in `account/layout.test.tsx` |
+| a path branch on the raw path (`startsWith("/en/")`) around the refresh | `/%65n/account` test fails (criterion 4) |
+| cookie copy skipped on a redirect | `/he/account` test in `proxy-session.test.ts` fails (criterion 5) |
+| `scope: "global"` | the sign-out test fails (criterion 11) |
+| `getSession()` instead of `getClaims()` in `requireUser` | 3 failures per locale |
+| a plain `Error` from `getClaims()` let through | the fail-closed test fails |
+
+**Real stack (ports 3028 and 8028, `next start` of the production build; servers stopped after).**
+Done, without any user account:
+
+| Criterion | What I ran | Result |
+|---|---|---|
+| 3c, 4 | `curl -s -o /dev/null -w '%{http_code} %{redirect_url}'` on `/en/account`, `/account`, `/%65n/account` with no cookie, with `sb-127-auth-token=garbage`, and with four forged cookies (access token re-signed with an ES256 key of my own and the real `kid`; `alg` `none`; HS256; expired token with `alg` none and a made-up refresh token) | every one `307` to `/en/sign-in?next=%2Faccount` or `/sign-in?next=%2Faccount`; no 500. The log has `bad_jwt`, `invalid_jwt`, `validation_failed` and plain-`Error` lines by name, no token or cookie text (`grep -c 'made-up-refresh-token\|eyJ\|base64-'` on the log gives 0) |
+| 9 (partly), 10 | The sign-in form posted as multipart with its real `$ACTION_*` fields: `Origin: http://evil.example` gives `500` and Next logs "Invalid Server Actions request" (the action does not run); the page's own origin gives `200` with "The email or password is not correct.", the typed email in the field, no password in the HTML and no `set-cookie` | as described |
+| 9 (unavailable) | web with `SUPABASE_URL=http://127.0.0.1:1`, then a sign-in post | "Sign-in is unavailable right now. Try again in a moment.", no `set-cookie`; `/en` 200; `/en/account` with no cookie 307 |
+| 14 | web with `SUPABASE_URL=` (empty) | `/` and `/en` 200; sign-in says "unavailable"; `/en/account` 200 with the error state; the log names `SUPABASE_URL` (see Decisions, 5) |
+| 14 | `make build` with `.env` moved aside, then put back | passes |
+| 13 | after `make build`: `grep -rl sb_publishable_ apps/web/.next/static` prints nothing; `grep -rho 'sb_(secret\|publishable)_[A-Za-z0-9_-]{6,}' apps/web/.next` prints nothing; `grep -rl sb_secret_ apps/web/.next` lists server chunks (see Decisions, 4) | no key value in the build |
+| 6, 3d, 3a, 4, 16 | `grep -rn "createBrowserClient\|NEXT_PUBLIC_" apps/web/src`: nothing; `find apps/web/src/app -name route.ts`: nothing; `grep -nE "redirect\|sign-in" apps/web/src/proxy*.ts`: comments only; `grep -n nextUrl.pathname apps/web/src/proxy.ts`: a comment (the code destructures `pathname` for steps 1 and 2); `package.json` has both exact versions | as described |
+| 15 | Browser pane at 390 px, Hebrew: sign-in empty, then a wrong password: red alert above the form, email kept, password empty, focus in the password field; the phone layout is RTL with the button at the start | looked right; headless Chrome images of the empty form at 1280 in `tasks/evidence/T028/` (the 390 px ones were clipped by Chrome's minimum window width, so I removed them) |
+
+**Not done on the real stack (blocked).** Everything that needs a signed-in user: criteria 2
+(refresh race), 6 (cookie attributes after sign-in), 8 (sign-in success, `next` handling), 9 (wrong
+password for a real email), 11 (sign-out), 12 (users A and B), and the account page with data (15).
+Making a test user needs the publishable key from `.env` in a `curl` header. The permission system
+denied my command that read the two values from `.env`, and your instruction says never to read
+values from `.env`, so I did not retry another way. The unit tests cover all of these with the stub;
+the verifier should run them by hand. Recipe for the cookie, so nobody has to reverse-engineer it:
+name `sb-127-auth-token` (the first label of the host, `127`); value `base64-` followed by the
+base64url (no padding) of the session JSON `{"access_token","token_type":"bearer","expires_in",
+"expires_at","refresh_token","user":{...}}`; chunks `.0`, `.1` when the value passes about 3180
+characters. My forging script is a 25-line node file (not committed) that signs a JWT with
+`node:crypto` and prints that cookie value.
+
 ### Decisions and deviations from the brief
+
+1. **A session check in `account/layout.tsx` (not in the brief).** The first real-stack run showed
+   that a redirect thrown by the account page, which sits under `loading.tsx`, reaches `curl` as `200`
+   with `<meta http-equiv="refresh" content="1;url=/en/sign-in?next=%2Faccount"/>`, so criterion 3c
+   (`curl` shows a redirect) could not hold. A redirect thrown by a layout (which runs above the
+   loading boundary) is a real `307` (shown above). The layout calls `requireUser`; the page still
+   calls it (it needs the token, and a layout is not re-rendered on a client-side navigation).
+   `requireUser` is wrapped in React `cache`, so the pair checks once per request. When Auth is
+   unavailable the layout shows the page's error state. An API 401 is thrown inside the page, so it
+   is still a meta refresh (unit test only, as the brief said). The brief's file list gains
+   `account/layout.tsx` and its test.
+2. **Four files the brief did not list**, all inside `apps/web`: `src/auth/supabase-client.ts`
+   (the proxy needs a client factory that does not import `next/headers`), `src/auth/test-support.ts`
+   (the stub for `@supabase/ssr` and a redirect helper, shared by five test files),
+   `src/components/account-view.tsx` (the page's two views, so the page file holds only the guard
+   and the fetch), `src/app/[locale]/account/layout.tsx`.
+3. **Criterion 5, redirect.** The brief asks for `x-middleware-request-x-next-intl-locale` on all
+   three responses. A next-intl redirect has only a `location` header (no request-header overrides:
+   it renders no page), so the test asserts the header on the rewrite and `next` responses and its
+   absence on the redirect, which is what T004 and T015 had. The refresh does not change it.
+4. **Criterion 13, first grep.** `grep -rl sb_secret_ apps/web/.next` cannot print nothing: supabase-js
+   contains `a.startsWith("sb_secret_")` (a check that refuses a secret key in a browser), which ends
+   up in the server chunks (same kind of finding as T002 R13). No key value is in the build (second
+   grep above), and nothing is in `.next/static`.
+5. **"Logs `SUPABASE_URL` once".** Next bundles the proxy and the pages separately, so each had its
+   own copy of the module and the first run logged the name twice. The reported set now lives on
+   `globalThis`, so a variable is reported once per process. I re-ran the real server before this
+   change, not after; the unit test covers "once".
+6. **Sign-out with no Supabase configuration** clears the `sb-*-auth-token` cookies by name (there
+   is no client to remove the session). With a client, the library removes the session.
+7. **Error mapping.** `invalid_credentials`, `email_not_confirmed`, `user_not_found` and `user_banned`
+   share one message (the brief said "any code that would tell whether the email exists"; the list
+   is mine). `over_request_rate_limit` and any 429 give "too many attempts". A retryable fetch error
+   or a status of 500 or more gives "unavailable". `weak_password` and everything else give the
+   generic message (the weak-password text is T031's). An email is valid when it has exactly one `@`
+   with something on each side and at most 254 characters.
+8. **`<bdi dir="ltr">` for the user id too** (the brief says `dir="ltr"` for the id): in a right-to-left
+   grid a block `dd dir="ltr"` would right-align the label and left-align the value; the isolate
+   keeps both at the start edge.
+9. **Lockfile.** `pnpm add` re-resolved some peers: `pnpm-lock.yaml` lost the `@babel/core` peer
+   variants of `next`, `next-intl` and `styled-jsx` (the `(@babel/core@...)` suffixes) besides adding
+   the Supabase packages. `pnpm install --frozen-lockfile` and `make build` pass. Whoever merges the
+   other task that edits this file should expect a conflict there.
+10. **`packages/api-contracts/README.md`** still says "`apps/web` does not depend on this package
+    yet". It does now. That file is outside my ownership, so the line is stale until someone edits it.
+11. **Nothing under `supabase/`, `scripts/`, `Makefile`, `apps/api`, `apps/workers`, `tests/`,
+    `packages/api-contracts`**, `docs/references/supabase-local.md`, `tasks/BOARD.md`, `HANDOFF.md`.
+12. A vitest gotcha for reviewers: `beforeEach(() => mock.mockReset())` returns the mock, and vitest
+    calls a function returned from `beforeEach` after the test; it threw the test's redirect. The
+    tests use braces.
+
 ### `make verify` output
+
+`make verify` does **not** pass here. It stops at the integration stage, and the failure is not in
+code this task touched. Output (stages before it; `RESULT` line last):
+
+```
+== doctor == ... ok
+== lint ==  ruff: All checks passed!  eslint --max-warnings 0 . and prettier --check .: pass
+== typecheck ==  mypy: Success: no issues found in 53 source files; pnpm -r run typecheck: pass
+== imports ==  import-linter: pass
+== test ==  pytest: 415 passed;  api-contracts 5 passed;  ui 12 passed (3 files);  web 291 passed (20 files)
+== secrets ==  gitleaks: no leaks found
+== integration ==  mypy tests/integration: Success;  pytest: 1 failed, 126 passed, 1 skipped
+  FAILED tests/integration/test_auth_context.py::test_the_app_role_has_the_attributes_and_the_one_membership_adr_017_says
+  assert [tuple(m) for m in members] == [("authenticated", True, False, False)]
+  Left contains one more item: ('aibos_queue', True, False, False)
+RESULT: fail at integration
+```
+
+Cause: the local stack is shared. Another worktree (T019, the queue worker) applied a migration that
+makes `aibos_api` a member of `aibos_queue`; this branch's `supabase/migrations` has no such file
+and its `tests/integration` still expects the app role to have one membership. It fails the same
+way on any branch that lacks that migration, and it cannot be fixed from `apps/web`. I ran the two
+stages after it by hand: `make contract-check` prints `contract-check: in sync (openapi.json,
+src/schema.ts)`, and `make build` passes (route table: `/[locale]` he and en prerendered, `/[locale]/account`
+and `/[locale]/sign-in` dynamic, `Proxy`). The two `SKIP` stages (T009, T104) are not run before the
+failure and are not passes.
+
 ### Not done / open questions
+
+- `make verify` does not end in `RESULT: pass` (above). It will once the shared database and this
+  branch agree (T019 merged into the branch, or the stack state reset by the orchestrator).
+- The real-stack checks that need a signed-in user (above) are not done; the verifier should do them.
+  Order of value: 2 (refresh race, two parallel requests with an expired `expires_at`), 6, 8, 11, 12.
+- The account page with data, the no-email state, the loading state and the pending state of the
+  button have no screenshots. Their markup is covered by unit tests (`auth-screens.test.tsx`).
+- No Playwright (T013). Keyboard order was not tried by hand; the DOM order is email, password,
+  submit, and on the account page the sign-out button.
+- Hebrew copy: shipped exactly as the owner approved it (no changes).
 
 ---
 
