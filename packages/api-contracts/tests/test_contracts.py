@@ -2,17 +2,21 @@
 
 import json
 import os
+import re
 import socket
 import sys
+import warnings
+from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType
 from typing import Any
 
 import pytest
 from aibos_api.app import create_app
-from aibos_api.core.errors import ErrorCode, ErrorEnvelope
+from aibos_api.core.errors import ErrorCode
 from aibos_api.core.settings import Settings
-from fastapi import FastAPI
+from fastapi import APIRouter, FastAPI
+from pydantic import BaseModel
 
 SPEC = "openapi.json"
 TYPES = "src/schema.ts"
@@ -31,13 +35,47 @@ def probe_app(settings: Settings) -> FastAPI:
     return app
 
 
-def envelope_app(settings: Settings) -> FastAPI:
-    """The real app plus a route that declares the error envelope."""
+class ProbeBody(BaseModel):
+    name: str
+
+
+def input_probe_app(settings: Settings) -> FastAPI:
+    """The real app plus a route with a query parameter and a body: the case where
+    FastAPI would add `HTTPValidationError` unless the app declares a default."""
     app = create_app(settings)
 
-    @app.get("/envelope-probe", responses={422: {"model": ErrorEnvelope}})
-    async def envelope_probe() -> dict[str, str]:
-        return {"probe": "yes"}
+    @app.post("/input-probe")
+    async def input_probe(limit: int, body: ProbeBody) -> dict[str, str]:
+        return {"probe": body.name}
+
+    return app
+
+
+def _router_with_same_name(prefix: str) -> APIRouter:
+    router = APIRouter(prefix=prefix)
+
+    @router.get("/same")
+    async def same() -> dict[str, str]:
+        return {}
+
+    return router
+
+
+def duplicate_ids_app(settings: Settings) -> FastAPI:
+    """Two included routers whose handlers are both named `same`."""
+    app = create_app(settings)
+    app.include_router(_router_with_same_name("/a"))
+    app.include_router(_router_with_same_name("/b"))
+    return app
+
+
+def two_methods_app(settings: Settings) -> FastAPI:
+    """One route with two methods: one handler name, so one ID twice."""
+    app = create_app(settings)
+
+    @app.api_route("/both", methods=["GET", "POST"])
+    async def both() -> dict[str, str]:
+        return {}
 
     return app
 
@@ -125,14 +163,45 @@ def test_p5_a_changed_api_is_drift_in_both_files(
 def test_p6_the_error_envelope_is_carried_through(
     contracts: ModuleType, tmp_path: Path
 ) -> None:
-    contracts.generate(tmp_path, envelope_app)
-    schemas = json.loads((tmp_path / SPEC).read_text(encoding="utf-8"))["components"][
-        "schemas"
-    ]
+    contracts.generate(tmp_path, input_probe_app)
+    spec_text = (tmp_path / SPEC).read_text(encoding="utf-8")
+    types_text = (tmp_path / TYPES).read_text(encoding="utf-8")
+    schemas = json.loads(spec_text)["components"]["schemas"]
     assert {"ErrorEnvelope", "ErrorBody"} <= set(schemas)
     assert schemas["ErrorBody"]["properties"]["code"]["$ref"].endswith("/ErrorCode")
     assert sorted(schemas["ErrorCode"]["enum"]) == sorted(c.value for c in ErrorCode)
-    assert "ErrorEnvelope" in (tmp_path / TYPES).read_text(encoding="utf-8")
+    assert "ErrorEnvelope" in types_text
+    assert "HTTPValidationError" not in spec_text + types_text
+    assert re.search(r"^\s+input_probe: \{", types_text, re.MULTILINE)
+    assert '"operationId": "input_probe"' in spec_text
+
+
+@pytest.mark.parametrize(
+    ("factory", "paths"),
+    [
+        (duplicate_ids_app, ["GET /a/same", "GET /b/same"]),
+        (two_methods_app, ["GET /both", "POST /both"]),
+    ],
+    ids=["two-routers", "two-methods"],
+)
+def test_p6_a_duplicate_operation_id_fails_check_and_generate(
+    contracts: ModuleType,
+    committed_copy: Path,
+    capsys: pytest.CaptureFixture[str],
+    factory: Callable[[Settings], FastAPI],
+    paths: list[str],
+) -> None:
+    before = bytes_of(committed_copy)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")  # FastAPI warns about the duplicate itself
+        assert contracts.check(committed_copy, factory) == 1
+        printed = out(capsys)
+        assert "Duplicate operation ID" in printed
+        assert all(p in printed for p in paths)
+        assert "in sync" not in printed
+        with pytest.raises(contracts.ContractError, match="Duplicate operation ID"):
+            contracts.generate(committed_copy, factory)
+    assert bytes_of(committed_copy) == before
 
 
 def test_p7_a_failing_factory_is_a_failure(

@@ -10,6 +10,7 @@ from aibos_api.core.correlation import RequestContextMiddleware
 from aibos_api.core.db import create_engine, create_session_factory
 from aibos_api.core.errors import install_error_handlers
 from aibos_api.core.logs import configure_logging
+from aibos_api.core.openapi import ERROR_RESPONSES, operation_id
 from aibos_api.core.settings import Settings, load_settings
 
 
@@ -37,6 +38,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         redoc_url=None,
         openapi_url=None,
         lifespan=_lifespan,
+        responses=ERROR_RESPONSES,
+        generate_unique_id_function=operation_id,
     )
     app.state.settings = settings
     app.add_middleware(RequestContextMiddleware)

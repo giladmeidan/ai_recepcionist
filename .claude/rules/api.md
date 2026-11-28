@@ -12,7 +12,7 @@ paths:
 - Every request runs with the caller's auth context set on the database transaction so RLS
   applies (ADR-003). No user request uses the service-role key or a superuser connection.
 - `business_id` comes from verified membership on the server, never from the request body alone.
-- Validate input with Pydantic at the edge. Return the standard error envelope with a stable code.
+- Validate input with Pydantic at the edge. Return the standard error envelope with a stable code; do not override the `default` error response, and give an explicit error status `ErrorEnvelope`. Operation IDs are handler names and must be unique.
 - Mutations that can be retried take an idempotency key. Mutations write an audit event.
 - External systems are reached only through a port (`LLMPort`, `StoragePort`, `JobQueuePort`,
   `CalendarPort`). Each port has a fake; tests use the fake.

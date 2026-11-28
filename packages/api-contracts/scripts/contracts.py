@@ -26,7 +26,7 @@ import tempfile
 from collections.abc import Callable, Iterator, Sequence
 from contextlib import contextmanager
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest import mock
 
 if TYPE_CHECKING:  # the aibos_api imports happen inside the fixed environment
@@ -107,13 +107,44 @@ def build_app(factory: AppFactory | None = None) -> FastAPI:
         return (factory or create_app)(load_settings(env_file=None))
 
 
+HTTP_METHODS = ("get", "put", "post", "delete", "options", "head", "patch", "trace")
+
+
+def check_operation_ids(spec: dict[str, Any]) -> None:
+    """Raise `ContractError` when two operations share an `operationId`.
+
+    FastAPI only warns about a duplicate and still builds the spec, but
+    `openapi-typescript` keys `operations` by the ID, so one of the two would be lost.
+    """
+    users: dict[str, list[str]] = {}
+    for path, item in spec.get("paths", {}).items():
+        for method in HTTP_METHODS:
+            operation = item.get(method)
+            if operation is not None and "operationId" in operation:
+                users.setdefault(operation["operationId"], []).append(
+                    f"{method.upper()} {path}"
+                )
+    duplicates = [
+        f"Duplicate operation ID {name!r}: {', '.join(where)}"
+        for name, where in users.items()
+        if len(where) > 1
+    ]
+    if duplicates:
+        raise ContractError(
+            "\n".join(duplicates)
+            + "\nRename a handler, give a route one method, or pass operation_id=."
+        )
+
+
 def render_spec(app: FastAPI) -> str:
     """The spec exactly as `app.openapi()` returns it, in a canonical form.
 
     `app.openapi()` builds the schema lazily, so it runs in the fixed environment too.
+    Raises `ContractError` when two operations share an ID.
     """
     with fixed_environment():
         spec = app.openapi()
+    check_operation_ids(spec)
     return json.dumps(spec, indent=2, sort_keys=True, ensure_ascii=False) + "\n"
 
 

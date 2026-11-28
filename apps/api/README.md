@@ -122,6 +122,18 @@ put request input (names, phone numbers, field values) in a validator message, i
 detail is used as the message; any other detail becomes the generic phrase for the status.
 Keys the client chose can still appear in a validation error's `loc`.
 
+### OpenAPI
+
+`create_app` gives every route a `default` response, `ErrorEnvelope` (`core/openapi.py`), so the
+exported spec declares the one error body the API returns and FastAPI's `HTTPValidationError`
+never appears. Two rules for route authors:
+
+- Never override `default` in a route's `responses`.
+- An explicit error status (`404`, `409`, `503`) uses `{"model": ErrorEnvelope}`.
+
+The operation ID is the handler's function name: unique across the API, one method per route.
+A duplicate fails `make contracts`; rename the handler or pass `operation_id=`.
+
 ## Request IDs and logs
 
 - A valid incoming `X-Request-ID` (`[A-Za-z0-9._-]`, 1 to 64 characters) is kept. Anything
@@ -145,7 +157,7 @@ Keys the client chose can still appear in a validation error's `loc`.
 the `database_unavailable` envelope within 5 seconds (see Timeouts above). The message is fixed text: no exception text,
 host, user or password. The log line records only the exception type. It is one unversioned
 endpoint (no live/ready split). There are no other routes; Swagger, ReDoc and `/openapi.json` are
-switched off (the schema will be exported offline).
+switched off; the schema is exported offline by `make contracts` into `packages/api-contracts`.
 
 ## Modules
 

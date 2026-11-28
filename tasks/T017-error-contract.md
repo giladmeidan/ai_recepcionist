@@ -377,9 +377,69 @@ changes only OpenAPI metadata. · Given on: —
 ## Build log — written by `builder`
 
 ### What was built
+- `apps/api/src/aibos_api/core/openapi.py` (new): `ERROR_RESPONSES` (the pinned `default` ->
+  `ErrorEnvelope` entry) and `operation_id(route)` (the route's name), with the two author rules
+  in the docstring. It imports nothing from `aibos_api.modules`.
+- `apps/api/src/aibos_api/app.py`: `create_app` passes `responses=ERROR_RESPONSES` and
+  `generate_unique_id_function=operation_id` to `FastAPI(...)`. Nothing else changed.
+- `packages/api-contracts/scripts/contracts.py`: `check_operation_ids(spec)` raises
+  `ContractError` ("Duplicate operation ID 'x': GET /a, GET /b") and `render_spec` calls it, so
+  `generate` and `check` both refuse a duplicate; `generate` writes nothing and `check` prints
+  "could not generate" and returns 1.
+- `apps/api/tests/test_openapi.py` (new, 10 tests): the `problems(spec)` checker; the real app
+  (AC 3); probe routes direct and in an included router, no `422`, IDs equal function names
+  (AC 4); the three checker-fails cases plus a duplicate-ID case; runtime 422 (query), 422
+  (body), 409 and 500 bodies round-tripped through `ErrorEnvelope` and matched to the spec (AC 5).
+- `packages/api-contracts/tests/test_contracts.py`: P6 rewritten with an input probe (query plus
+  body); new duplicate-ID tests for two routers and for two methods, each checking `check`
+  and `generate` and that the committed copy's bytes are unchanged (AC 6, AC 7).
+- `packages/api-contracts/src/index.test.ts`: the `operations["health"]` default and `503`
+  bodies equal `ErrorEnvelope`; `error.code` equals `ErrorCode`; `@ts-expect-error` on
+  `operations["health_health_get"]`.
+- `make contracts`: `openapi.json` and `src/schema.ts` regenerated. The diff is exactly the
+  predicted one (`operationId: "health"`, a `default` response, `operations["health"]`).
+- Docs: `packages/api-contracts/README.md`, `apps/api/README.md` (OpenAPI note, Routes line),
+  `docs/references/python-api-stack.md` (lines 40 and 65, one verified fact, Last verified),
+  `.claude/rules/api.md`.
+
 ### Decisions and deviations from the brief
+- No deviation from the design decisions. `core/errors.py`, `core/health.py`, `test_errors.py`
+  and `test_health.py` are unchanged (`git diff --stat 5260e39` on them prints nothing).
+- In the unit tests the duplicate-ID case builds two routers from one factory function, so both
+  handlers really are named `same` (no patching of route names).
+- `make format` and prettier reformatted nothing beyond my own files; shortened a few docstring
+  lines for ruff E501.
+- Mutation, AC 4 (removed `responses=ERROR_RESPONSES` from `create_app`):
+  `pytest apps/api/tests/test_openapi.py` -> `9 failed, 1 passed` (the real-app test, the probe
+  test, the override, untyped-status and duplicate-ID tests, and all four runtime tests fail;
+  only the plain-FastAPI checker test passes, as it should). Reverted.
+- Mutation, AC 6 (replaced `check_operation_ids(spec)` in `render_spec` with `pass`):
+  `pytest packages/api-contracts/tests -k p6` -> `2 failed, 1 passed`
+  (`test_p6_a_duplicate_operation_id_fails_check_and_generate[two-routers]` and `[two-methods]`
+  fail; the P6 envelope test passes). Reverted.
+- AC 1 command output: `health`, `['200', '503', 'default']`, both `503` and `default` ->
+  `#/components/schemas/ErrorEnvelope`, schemas `['ErrorBody', 'ErrorCode', 'ErrorDetail',
+  'ErrorEnvelope', 'HealthResponse']`; the `git grep` for `HTTPValidationError|ValidationError|
+  health_health_get` in the two generated files prints nothing.
+
 ### `make verify` output
+Tail of the final run (from `contract-check`; all stages before it passed: doctor, lint,
+typecheck, imports `16 kept, 0 broken`, test `272 passed`, secrets, integration `114 passed`):
+```
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==
+contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+== build ==
+... (next build, 4 static pages)
+RESULT: pass
+```
+
 ### Not done / open questions
+- Nothing from the brief is left undone. The two SKIP stages (T009, T104) are not passes.
+- For the orchestrator: T012's Open question 1 and Outcome are not edited here, as the brief says.
 
 ---
 
