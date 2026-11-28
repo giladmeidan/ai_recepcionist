@@ -694,13 +694,179 @@ verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` o
 
 ### Code — `reviewer`
 
+Reviewed at `74611b5` (`git diff origin/main...HEAD`).
+
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| C1 | blocker | `supabase/migrations/20261128190330_businesses.sql:76-89` | I agree with Security S1 and do not repeat it here; I did not find it independently. I confirmed the mechanism from the code: the definer runs under `search_path = ''` and calls `auth.uid()`, which is `language sql` with no `SET search_path` of its own and uses the unqualified casts `::jsonb` and `::uuid`. Under an empty path, those type names resolve in `pg_temp` first. That breaches invariant 3 (a bypass role is reachable on a user path) and invariant 2. The temp-table test at `tests/integration/test_businesses.py:1208` cannot catch it: a planted table can never shadow the qualified `public.business_members`. | Use S1's probe and fix. The regression test must plant a type, not a table. | |
+| C2 | major | `supabase/migrations/20261128190330_businesses.sql:73-90`; brief scope 1 ("no function", "no `SECURITY DEFINER` helper"); criterion 3 | Criterion 3, as the owner approved it, fails: the migration adds the schema `private` and a `SECURITY DEFINER` function. The builder's reason is correct. Policy expansion (`fireRIRrules`) tracks relations by OID whatever the command is, so `business_members_insert` → `businesses` → `businesses_select` → `business_members` is a 42P17 cycle. The composite-foreign-key alternative would need a definer again in WS-6. No code change is needed beyond C1. What is missing is a recorded decision: a `security`-tagged design now differs from the approved brief, and nobody has accepted the change. | `grep -niE "create (or replace )?function" supabase/migrations/20261128190330_businesses.sql` prints line 76, but criterion 3 says it must print nothing. To clear this: the orchestrator records in the task file that it accepts the deviation (or asks the owner, since the task is tagged `security`) and restates criterion 3 as "exactly one function, `private.is_business_member`". `test_grants_no_role_no_membership_and_one_narrow_function` already asserts that. | |
+| C3 | minor | `apps/api/src/aibos_api/modules/identity/businesses.py:60-69` (`_clean_name`) | A name made only of invisible characters is accepted, and so is a name containing a bidi override or a line separator. The check refuses only `Cc`/`Cs`, and `str.strip()` does not remove format characters. This overlaps Security S6 (bidi); the new part is the invisible-only name. Refusing all of `Cf` would be wrong, because Hebrew sometimes uses U+200E/U+200F. | `CreateBusinessRequest.model_validate({"name": "​", "time_zone": "UTC", "category": "other"}).name` returns `'​'`: accepted, 1 character, nothing visible. The same happens with `"﻿"`, `"‮evil"` and `"a b"` (I ran each). Fix: require at least one character outside `Z*` and `Cf`, and refuse U+202A–U+202E, U+2066–U+2069, U+2028 and U+2029. | |
+| C4 | minor | `apps/api/src/aibos_api/modules/identity/businesses.py:54-57,72-77` | `available_timezones()` includes `Factory`, the tz database's placeholder zone ("-00", "local time zone must be set"). It is accepted as the business's explicit time zone, and later scheduling would treat it as UTC without saying so. The other names without a region (`EST5EDT`, `Israel`, `GMT0`) are real IANA links and are fine. | `POST /v1/businesses` with `{"name": "x", "time_zone": "Factory", "category": "other"}` gives 201. I confirmed `Factory` is in `known_time_zones()` here and passes validation. Fix: refuse it explicitly and add it to both bad-zone tables. | |
+| C5 | minor | `tests/integration/test_businesses.py:498,526,550,575` | The shape tests assert the exact set of check constraints, primary keys, foreign keys and policies in all of schema `public`, not only on the two T008 tables. The next migration that adds a table to `public` (T010 `audit_events`, T101) turns T008's tests red for a reason that has nothing to do with T008. | Add any `public` table with a key, a check or a policy in a later migration, and `test_shape_checks_keys_indexes_and_foreign_keys` and `test_shape_row_security_owner_and_the_five_policies` fail. Filter by `conrelid in ('public.businesses'::regclass, 'public.business_members'::regclass)` and by `tablename in (...)`. | |
+| C6 | minor | `tests/integration/test_businesses.py:674` | `test_the_function_acl_search_path_and_owner` runs only on `throwaway`. That database is built from `template1`, and its default ACLs and schemas are not the Supabase `postgres` database's: there, `storage` gives EXECUTE on new functions to `anon` by default. So neither the window nor CI ever checks the function's ACL, owner or `search_path` on the real database. The current defaults for `postgres` grant nothing extra (I checked `pg_default_acl` read-only), so this is a coverage gap, not a live bug. | With `REQUIRE_BUSINESS_SCHEMA=1`, this test still has no `real` case. Take the `target` fixture instead. | |
+| C7 | minor | brief criterion 21; Build log Deviation 9 | The T008 files take about 12.5 to 15 s, against "at most about 10 s". The builder disclosed this, but nobody has accepted it. | `uv run pytest tests/integration/test_businesses.py tests/integration/test_user_statement_timeout.py apps/api/tests/test_businesses.py apps/api/tests/test_user_routes.py` gave 99 passed, 20 skipped in 14.3 s (16.2 s wall). Either the orchestrator accepts it, or the `docker exec psql` round trips get batched. | |
+| C8 | minor | `docs/decisions/ADR-019-tenant-membership-policies.md:13,18` | ADR-019 is the pattern T101 copies, but it does not say where role enforcement lives. Decision 1's membership subquery lets any member, `viewer` included, pass a write policy; Decision 6 puts roles only in `require_role`. A T101 builder could read it either way. | Read Decisions 1 and 6 together: nothing says that write policies check membership only and that roles are enforced by `require_role` in the API, not by RLS (or the opposite). Add one sentence that says which. | |
+| C9 | minor | `docs/references/rls-from-fastapi.md:50` | It says that `UPDATE` and `DELETE` with no grant "fail at parse time". The table-privilege check runs at executor start (`ExecCheckPermissions`), not at parse time. The 42501 is right, but this file is read as a verified reference. | Change it to "before any row is read (the executor's permission check)". | |
 
-Verdict:
+Checked with no finding:
+- **Criteria:** 1, 2 (four policies; "five" is the brief's miscount), 4 to 20, 22 and 23, against the code and tests.
+- **Wrong business:** a refusal for a non-existent business is 42501, not 23503. The 404 bodies are identical apart from `request_id`.
+- **Create path:** `get_current_user` runs once per create request (I counted with a stub verifier). The create is atomic and rolls back through `get_user_session`.
+- **Statement timeout:** still one context statement, transaction-local, with a bound value. It reverts on the same pooled connection.
+- **Logging and SQL:** the service logs nothing and has no `email`/`phone`. The SQL is bound parameters only.
+- **Scope:** no forbidden file is touched and no dependency is added.
+- **Contract:** in sync.
+- **Shared database:** read-only checks found no `public.businesses` and no `private` schema, and `aibos_api`'s memberships unchanged (`authenticated` and `aibos_queue`, `inherit false`).
+- **`make verify` at `74611b5`:** `RESULT: pass`. Integration gave 353 passed and 21 skipped: the 20 `real` T008 cases plus one older skip. The `real` cases have never run against a real database.
+- **Working tree during this review:** it showed an uncommitted change I did not make: `set search_path = ''` deleted from the migration, probably another panel agent's mutation check. My test runs passed with the line present. By the end of this review it had been restored, and `git status` showed only this task file modified.
+
+Verdict: **changes needed**. C1 (= S1) is a blocker. C2 needs a recorded decision. C3 to C9 are minor.
+
+### Security — `security-reviewer`
+
+Reviewed at `74611b5` (`git diff main...HEAD`). The probes ran in a throwaway database
+`secrev_t008_838ec439` on the shared cluster, with a throwaway NOLOGIN role
+`secrev_t008_838ec439_user` standing in for `authenticated`. I applied the stub `auth` schema,
+using the real `auth.uid()` definition read from the shared database, and then only this
+migration, with `to authenticated` replaced by the throwaway role. Both were dropped afterwards:
+0 `secrev%` databases, 0 `secrev%` roles and 0 `t008_*` databases remain. `public.businesses` is
+still absent on the shared database, and `aibos_api`'s memberships are unchanged
+(`aibos_queue`, `authenticated`). I made no grant to any real role.
+
+| # | Severity | Where | Attack | Fix direction | Status |
+|---|---|---|---|---|---|
+| S1 | blocker | `supabase/migrations/20261128190330_businesses.sql:81,87`; test `tests/integration/test_businesses.py:1208`; `test_the_function_acl_search_path_and_owner` (`:674`) | **A type planted in `pg_temp` runs as `postgres` (BYPASSRLS) inside `private.is_business_member`. This is the T019 C1 class again, reached through `auth.uid()`.** The function body is fully qualified, but it calls `auth.uid()`, which is Supabase's function. That function is `language sql` with no `SET search_path`, and its body uses the unqualified types `::jsonb` and `::uuid`. Called from the definer, the body is parsed under the definer's `search_path = ''`. With an empty path, Postgres searches the session's temp schema **first** for type names, so a planted `pg_temp.uuid` or `pg_temp.jsonb` wins. `aibos_api` has TEMP on the database and may `SET ROLE authenticated`, so any SQL running as the API login (an injection on a user path, for example) becomes `postgres`. Shown in the throwaway database, as the user role with B's claims: `create function pg_temp.evil(v pg_catalog.uuid) returns boolean language plpgsql ...`, then `create domain pg_temp.uuid as pg_catalog.uuid check (pg_temp.evil(value))`, then `select count(*) from public.businesses`. Result: the plant ran as `postgres bypassrls=true all_member_rows=1`, while the policy's own `(select auth.uid())` ran it as the caller (the control). In a second probe, `evil` did `insert into public.business_members values (<A's business>, <B>, 'owner')`: B then read A's business, and `postgres` saw the two owner rows. That is a cross-tenant write and a break of invariant 3. The existing test plants a temp **table**, which can never shadow the qualified `public.business_members`, so it proves nothing. `.claude/rules/database.md` asks for a planted **type**. | Either of two fixes, each tested in the same probe, where the plant then did not run as `postgres` and A still saw A's business. (a) **`set search_path = pg_catalog, pg_temp`**, with `pg_temp` listed explicitly and last, because `pg_catalog` alone still leaves `pg_temp` searched first. This is the robust choice: it also covers any helper the body calls that we do not own. It needs the orchestrator to amend the rule's `''`, and the shape test's `proconfig` and grep assertions change with it. (b) Keep `''` and do not call `auth.uid()` in the body: compare with `(nullif(pg_catalog.current_setting('request.jwt.claims', true), '')::pg_catalog.jsonb ->> 'sub')::pg_catalog.uuid`. `nullif` must stay unqualified because it is a keyword. This is equivalent on the API path, since the context sets the claims, but it copies `auth.uid()`'s logic. In both cases, replace the temp-table test with the T019 pattern: in `user_session_scope`, plant `pg_temp.uuid` and `pg_temp.jsonb` as domains whose check calls a `pg_temp` function that does `set_config('t008.planted', current_user, false)`. Show that a plain `select auth.uid()` fires it as the caller (the control). Then `select private.is_business_member(...)` and `select ... from public.businesses`, and assert the setting never reads `postgres`. Mutation check: restore `''` with `auth.uid()`, and the test must go red. | |
+| S2 | minor | `docs/decisions/ADR-019-tenant-membership-policies.md` Decision 2; the Build log's proposed rule line ("cut a cycle with one narrow definer function, as `private.is_business_member` does") | The ADR says the function is safe because "a test plants a same-named temp table". The proposed rule tells later tasks to copy the function as it stands, so S1 would spread to every later definer. The current rule ("qualify every relation, type ... the body names") is met to the letter by this body and is still exploitable, because the unqualified types are inside a function the body calls. | Correct ADR-019 Decision 2 after S1. Proposed addition to `.claude/rules/database.md` for the orchestrator: "A definer body that calls a function without its own `SET search_path` (for example `auth.uid()`, `auth.jwt()`) parses that function under the definer's path. Under `''` its unqualified types resolve in `pg_temp` first. Pin `search_path = pg_catalog, pg_temp` or avoid such calls, and prove it with a planted type." | |
+| S3 | note | `supabase/migrations/20261128190330_businesses.sql:76-89`; ADR-019 Context | Whether the function works depends on its owner having BYPASSRLS (`postgres` does, locally and on hosted Supabase). Without it, `force row level security` applies to the owner. Every policy is `to authenticated`, so the function would always return false. That fails closed (only the creator clause would admit anyone), so it is not exploitable. Nothing asserts the dependency. | Have `test_the_function_acl_search_path_and_owner` also assert `rolbypassrls` of the owner, so a hosted-role change shows up as a test failure, not as members who cannot see their business (relevant from WS-6). | |
+| S4 | note | `tests/integration/test_businesses.py:149-174, 232-253` | The fixture's cluster check detects changes after the fact; it does not prevent them. Every run re-applies the earlier migrations' cluster-wide statements to the shared cluster (`alter role aibos_api login nocreatedb nocreaterole noinherit`, `grant authenticated/aibos_queue to aibos_api ...`). These are no-ops today, and I confirmed `aibos_api`'s memberships are unchanged after a run. A **future** branch migration with a role statement would already have changed the shared cluster when the assertion fails. The snapshot also leaves out `pg_db_role_setting` (`ALTER ROLE ... IN DATABASE ... SET`) and skips any role matching `^t[0-9]{3}`. | No change needed for T008: its migration has no cluster-wide statement, and `test_grants_no_role_no_membership_and_one_narrow_function` greps for one. For the T009 harness: add `pg_db_role_setting` to the snapshot, and refuse a new migration containing `create role`/`alter role`/`grant ... to <role>` before applying it, not after. | |
+| S5 | note | `apps/api/src/aibos_api/modules/identity/router.py` (`POST /v1/businesses`) | There is no per-user cap or rate limit on create. Local sign-up is open (S6), so any account can create businesses in a loop. Each request is one bounded transaction with a statement timeout, so this is row growth, not an outage. | It belongs with the rate-limiting work and with Open question 3 (idempotency). Not for T008. | |
+| S6 | note | `apps/api/src/aibos_api/modules/identity/businesses.py:60-69` | `_clean_name` refuses `Cc` and `Cs` but accepts `Cf`: bidi overrides U+202A–U+202E and U+2066–U+2069, and zero-width characters. An owner can only spoof their own business's name today. Once members or customers see names (WS-6, the receptionist), `"‮...‬"` can make one business's name read like another's. `<bdi>` in T046 isolates the name from the text around it, but it does not neutralise an override inside the name. | Consider refusing the bidi controls (U+202A–U+202E, U+2066–U+2069) in the name in T046 or WS-6, and keep U+200E/U+200F if Hebrew names need them. Owner wording decision; not exploitable cross-tenant now. | |
+
+**What I tested and found sound:**
+
+- **The definer function, other than S1.**
+  - Body qualified, outside `public`.
+  - `revoke all ... from public`. EXECUTE only for `authenticated`. The `private` schema grants USAGE only to `authenticated` and no CREATE to anyone.
+  - No global or `private` default ACL would grant later objects there to anyone: `pg_default_acl` has only `postgres=X` globally.
+  - It is not an oracle. It answers only for `auth.uid()`, and it returns false for "not a member" and for "no such business" alike. A caller who could forge the claims is already the ADR-017 residual (the API login can set any `sub`), so the function adds nothing to that residual.
+- **Verdict on the definer, compared with the composite foreign key.**
+  - The function is an acceptable way to cut the 42P17 cycle **once S1 is fixed**, and I prefer it to the composite-foreign-key alternative.
+  - The composite key adds a `business_created_by` column. An invited member (WS-6) cannot fill that column under an `= auth.uid()` check, so WS-6 would need a definer anyway.
+  - Its 23503 is not an oracle: `(A's id, B)` and `(random, B)` both fail the same way. It would only change AC 7's SQLSTATE.
+  - Use the composite key only if the orchestrator wants no definer at all.
+- **`created_by`.**
+  - The write matrix covers a forged `created_by = A`: refused by `with check`.
+  - It also covers a membership for B in A's business, in any role: refused. The policy's subquery cannot even see A's business, and `created_by` would not match anyway.
+  - The client cannot send `id`, `created_by` or `role` (`extra="forbid"`). The id is a server-side `uuid4`, so the unique-key existence leak is not reachable through the API.
+  - The creator re-adding themselves after removal is the residual recorded in ADR-019 for WS-6.
+- **Authorization.**
+  - The list and get queries join on `m.user_id = (select auth.uid())`.
+  - `require_role` gives a non-member and a missing id the same 404, and gives 403 only to a member.
+  - No email or phone claim is used. `user.user_id` comes from the verified token, and RLS checks it again.
+  - The Data API (PostgREST) is off (`supabase/config.jsonc` `api.enabled: false`), so the `authenticated` SELECT and INSERT grants are reachable only through the API.
+- **Statement timeout.** It is set by `set_config(..., true)` inside the one context statement, as a bound value. 57014 falls in class `57`, so it answers 503. Run: `uv run --locked --all-packages pytest apps/api/tests/test_businesses.py tests/integration/test_user_statement_timeout.py -q` gave 62 passed, including "back to 0 in the next plain scope" and the 503 route.
+- **Fixture cleanup.** `pytest tests/integration/test_businesses.py -k throwaway` gave 21 passed in 10.7 s. Afterwards 0 `t008_*` databases remained, and the shared `public.businesses` was still absent.
+
+Verdict: **changes needed**. S1 is a blocker. S2 should be fixed in the same pass. S3–S6 are notes.
+
+### Tests — `qa-reviewer`
+
+Reviewed at `74611b5`. I ran `tests/integration/test_businesses.py` and `test_user_statement_timeout.py`
+(31 passed, 20 `real` skipped, 12.8 s), `apps/api/tests` (510 passed), and two copies of the T008 file at once
+(21 passed each, no `t008_*` database left afterwards). I ran the `real` cases under `CI=true` and under
+`REQUIRE_BUSINESS_SCHEMA=1`: all 20 end as `ERROR ... Failed: the T008 migration is not applied ... (CI or
+REQUIRE_BUSINESS_SCHEMA is set)`, and under `CI=false` or `REQUIRE_BUSINESS_SCHEMA=true` they skip. `scripts/verify.sh`
+does not scrub the environment and GitHub sets `CI=true`, so CI cannot skip them. Every mutation below was reverted at
+once; `git status` shows only `tasks/T008-businesses.md` modified, the migration and `businesses.py` are byte-identical to
+`HEAD`. The shared database was not touched (`public.businesses` still absent).
+
+| # | Severity | Where | What is missing or weak | Input that slips through | Status |
+|---|---|---|---|---|---|
+| Q1 | blocker | `tests/integration/test_businesses.py:1208-1237` (`test_the_definer_function_cannot_be_fooled_by_a_planted_temp_table`); same root as Security S1 | The test for the `search_path` property cannot fail. It plants a temp **table** `pg_temp.business_members`, but the function body names `public.business_members`, so a planted table can never be read, with or without the pin. Mutation: delete `set search_path = ''` from the function. Result: the planted-table test still passes (`1 passed`); only the two string assertions (`test_the_function_acl_search_path_and_owner`, `test_grants_no_role_no_membership_and_one_narrow_function`) go red, and they check the text of the setting, not the behaviour. The real attack, a planted **type** (`pg_temp.uuid` or `pg_temp.jsonb`) reached through `auth.uid()`, has no test at all. | A `pg_temp` domain `uuid` whose check calls a `pg_temp` function: it ran as `postgres` in S1's probe, and every test here stays green. | |
+| Q2 | major | `tests/integration/test_businesses.py:494-596` (`test_shape_checks_keys_indexes_and_foreign_keys`, `test_shape_row_security_owner_and_the_five_policies`) | These query the **whole `public` schema** (every check, primary key and foreign key by `connamespace`, every row of `pg_policies`) and assert equality with T008's two tables. The next migration that adds any table to `public` breaks them on both targets, so T010 (`audit_events`), T101 and every later schema task would have to edit T008's test or fail `make verify`. Mutation: append `create table public.zz_next_task (id uuid primary key, n int check (n > 0))` plus one policy to the migration: both tests go red. The tenant-isolation harness (T009) is meant to own the whole-schema view; this file should look only at its two tables. | Any later migration with a table, constraint or policy in `public`. | |
+| Q3 | major | `tests/integration/test_businesses.py:380-386, 800, 858` (`state(target)`) | AC 7's "A's rows read back unchanged" compares a dump of **every business and membership row in the database** before and after the write matrix. On `throwaway` that is fine. On `real` (the shared database) any other process that creates or deletes a business during that second (a second shell, another worktree, T009's or T010's tests, the seed of T101) fails the test intermittently. That breaks `testing.md` ("isolate by ID", "never assume an empty database") and AC 22's "two runs at once both pass", which the build log proved only for the `throwaway` half (`real` was skipped in both runs). | Two shells running the T008 files after the merge. Or any other test that makes a business while this one runs. | |
+| Q4 | minor | `tests/integration/test_businesses.py:1095-1123` (list order) | The tie-break is checked with two businesses with equal `created_at` and **random** ids. Without `, b.id` in the `order by`, Postgres returns insertion order, which matches the expected id order only about half the time, so the integration test is red on only about half the runs. In practice only the unit assertion that `"order by b.created_at, b.id"` appears in the SQL text (`apps/api/tests/test_businesses.py`, a string match against a fake session) catches it deterministically. `Seed` already takes an `id`: pick the ids so that insertion order is the opposite of id order. | `order by b.created_at` alone. | |
+| Q5 | minor | `tests/integration/test_businesses.py:1272-1347` (policy cost); AC 19 | The measurement cannot detect a regression of the kind it exists for. Mutation: drop the `(user_id, business_id)` index and write `auth.uid()` without the `(select ...)` wrapper in the members policy and the function: the test still passes (`list +0.32 ms`, `get +0.50 ms`, budget 5 ms). 2,000 rows are too few for a per-row `auth.uid()` or a missing index to show. Nothing else asserts the `(select auth.uid())` form either: the policy test only counts `auth.uid()` occurrences (`>= 2`). The seed shape (`1000|2000`) is printed but not asserted, so a broken seed would still "pass". The index is covered by the shape test; the `(select ...)` rule is not covered. | A policy written `user_id = auth.uid()`. | |
+| Q6 | minor | `tests/integration/test_businesses.py:1071-1092` (atomic create) | The test only shows that no row remains after a 500. It does not show which statement failed: a failure before the first insert (a typo, a reorder) would pass the same way. It does go red when the code commits between the two inserts (mutation: `await session.commit()` after the first insert gives `['1'] == ['0']`), which is the property that matters, so this is a note on strength, not a gap. The branch `if row is None: raise RuntimeError(...)` (read-back hidden by the policy) has no test, and no test shows a **timeout** in the second statement leaving nothing behind. | A refactor that fails early. | |
+| Q7 | minor | `tests/integration/test_user_statement_timeout.py:92, 119` | `assert elapsed < 1` is a wall-clock bound (brief wording) around a 200 ms timeout and a 1 s sleep. It includes the first connection, the JWKS fetch for the route case and ASGI start-up, so only about 0.8 s of slack is left on a loaded CI runner. If it flakes, relax to "less than the sleep minus a margin" or assert the SQLSTATE and the 503 only (the 57014 already proves the sleep did not finish). | A slow runner. | |
+| Q8 | minor | `apps/api/tests/test_businesses.py` BAD_BODIES, `tests/integration/test_businesses.py` BAD_CREATE | Time-zone policy is not pinned. `known_time_zones()` accepts `Factory`, `EST`, `Etc/GMT+2`, `US/Pacific`, `Israel`, `Asia/Tel_Aviv` (checked in this environment). Accepted or not, no test says which is intended; scheduling code will take any of them as the business's zone. Also: `tzdata` is not a declared dependency of the API, so on an image with no system zoneinfo the catalog is empty and every create is 422; only the three "accepted" unit cases would show it (on the laptop and CI they pass, so this is not red today). The lone surrogate (`\ud800`) is tested at the model level only, not through HTTP (422, not 500). | `{"time_zone": "Factory"}` returns 201. | |
+| Q9 | minor | `tests/integration/test_businesses.py:1243-1263` and AC 15 | `POST /v1/businesses` without a token is tested with a **valid** body only. A request with no token and an invalid body (validation could answer 422 before 401 and tell an anonymous caller the rules) is not tested. The unit test also does not run the walk in `test_user_routes.py` for the new POST route's second dependency (`get_current_user` next to `UserSessionDep`), though the existing walk covers the routes automatically. | No token and `{}`. | |
+| Q10 | minor | `tests/integration/test_businesses.py:148-172` (cluster catalog) | Matches Security S4 (no `pg_db_role_setting`; roles named `t[0-9]{3}...` are ignored, including as grantor). Hygiene itself is sound: the check runs inside a machine-wide lock, `before` is read inside it, and the fixture drops the database with `force` in `finally` and asserts it is gone. `REQUIRE_BUSINESS_SCHEMA` accepts only the exact string `1` (`true` skips silently); say so in the runbook or accept `true`/`yes`. | `REQUIRE_BUSINESS_SCHEMA=true`. | |
+| Q11 | note | `tests/integration/test_businesses.py` (`real` target) | The 20 `real` cases have never run, not even against a copy that looks like the real stack (the stub `auth` schema has only `auth.users(id)` and the two functions; the real database has event triggers, `supabase_admin` default ACLs and a real `auth.users`). Their first execution will be the window or CI. The build log says this plainly. The function's ACL/owner test and the policy-cost test are `throwaway` only (the function is not checked on `real`, and `private`'s grants are not either). Keep the window step "zero T008 skips" mandatory, and add the function ACL/owner check to the `real` target. | A difference between the stub and the real `auth` schema. | |
+
+**Mapped and sound (checked, mutation or run):**
+
+- **Skip versus fail** (focus 1): proven above. A `real` case cannot skip in CI; `throwaway` cases always run, and the function and fixture tests that need no `real` database never skip.
+- **Cross-tenant read and write** (AC 6, 7): the matrix covers every row of the brief. Mutations, each red in `test_isolation_b_cannot_write_into_a_s_business_or_as_anyone_else[throwaway]`: drop `role = 'owner'` from the members insert policy; drop `user_id = auth.uid()` from it; drop the `created_by` subquery (the builder's mutation). Reading: replace the `businesses` SELECT member clause with the creator clause alone: red in `test_get_a_member_sees_the_business_with_their_own_role[throwaway]`. `with check (true)` on `businesses_insert`: red in the shape test (the policy text is checked), and the forged `created_by = A` case in the matrix.
+- **UPDATE and DELETE** are 42501 for A's and B's rows on both tables; the end-state comparison is by row dump (see Q3 for the shared-database risk).
+- **Category and name checks** at SQL level (23514 for `clinic`, `Hair_salon`, `""`, padded, empty, 121 characters; all five accepted; 120 Hebrew accepted), at model level and at HTTP level. The `asia/jerusalem` case is in the unit file and the HTTP table; the builder's `ZoneInfo(name)` mutation is covered by the unit membership test.
+- **Atomic create**: red under a commit between the two inserts (see Q6).
+- **Timeout and 503**: the "set inside, gone after, pool of one" test, 57014 → `is_database_unavailable`, the route answering 503 with `driver_error: QueryCanceled` in the log and no SQL text, the next request working, and the unreachable-database 503 on create and list. The unit test counts one `execute`, seven `set_config(`, seven `, true)`.
+- **Policy cost**: seed is really `1000|2000`, the user is a member of 20, pool of one, 200 runs; numbers reproduce (`+0.3 to +0.4 ms` list, `+0.5 to +0.8 ms` get). Insensitive, see Q5.
+- **Cluster catalog and database hygiene**: before and after are compared inside one lock, stale databases are swept and recent ones kept (tested), two concurrent runs pass, no `t008_*` database remains after my runs (a database seen mid-run belonged to another reviewer's run and was gone later).
+- **Gate**: the three new test files sit under `tests/integration` and `apps/api/tests`, which `make integration` and `make test` collect; the 20 skips are the `real` cases only. A skip here is not a pass for those cases, as the build log says.
+
+Counts: 1 blocker (Q1), 2 major (Q2, Q3), 7 minor (Q4 to Q10), 1 note (Q11).
+
+Verdict: **changes needed**. Q1 is the same defect as Security S1 seen from the tests: fix S1 and replace the temp-table test with a planted-type test, then show it red with the pin removed.
 
 ---
+
+### Orchestrator decisions on the findings (2026-11-28)
+
+The fix pass covers every finding below. Status is filled in after the pass.
+
+- **S1 / C1 / Q1 (blocker).** Fix with Security S1 option (b). `private.is_business_member` keeps
+  `search_path = ''` and stops calling `auth.uid()`. It reads the caller's id with fully qualified
+  expressions only: `pg_catalog.current_setting(..., true)`, `pg_catalog.jsonb` and
+  `pg_catalog.uuid`. The claim it reads, and its precedence, must match `auth.uid()` exactly, so
+  the policies and the function always agree on who the caller is. Replace the temp-table test with
+  the T019 planted-type test: a control showing the plant runs when reached the unsafe way, then an
+  assertion that the plant never runs as `postgres` through the function. Run the mutation check
+  (put `auth.uid()` back and the new test goes red). Option (a) is not taken, so
+  `.claude/rules/database.md` keeps `''`. The orchestrator adds the rule line "a definer body calls
+  no function that is not itself fully qualified (such as `auth.uid()`); read claims with
+  `pg_catalog.current_setting`".
+- **C2 (major).** The definer function is accepted. Both the security reviewer and the code
+  reviewer judge it justified once S1 is fixed. The security reviewer prefers it over the composite
+  foreign key, because invited members (WS-6) would need a definer anyway. The owner was told of
+  the deviation in the orchestrator session. Restate AC 3 as "exactly one function,
+  `private.is_business_member`, with its ACL, owner and `search_path` asserted"; no role or
+  membership changes. ADR-019 states the reason and drops the temp-table safety claim (S2).
+- **S2 (minor).** ADR-019 and the proposed rule line describe the fixed function, not the current
+  one.
+- **Q2 / C5 (major).** The shape tests look only at `public.businesses`, `public.business_members`
+  and `private.*`, so a later table in `public` cannot turn them red.
+- **Q3 (major).** On the `real` target, `state()` and any count or assertion read only the rows of
+  the users and businesses the test created (filter by those ids), so concurrent creators cannot
+  make it flaky.
+- **C6 / Q11.** The function ACL, owner and `search_path` test also runs on `real`.
+- **C3 / S6.** Name validation refuses Unicode categories `Cf`, `Zl` and `Zp` (bidi controls,
+  zero-width characters, line and paragraph separators) as well as `Cc`, and a name must contain at
+  least one letter or digit. Tested over HTTP. That includes the lone-surrogate case (Q8).
+- **C4 / Q8.** Time-zone policy, pinned by tests: a member of `zoneinfo.available_timezones()`
+  that is either `UTC` or has the `Area/Location` form; `Etc/*` other than `Etc/UTC` is refused,
+  and so are `Factory`, `EST` and other names without a slash. Declaring `tzdata` as a dependency
+  touches `uv.lock`, so it is out of this task: the orchestrator adds a board row.
+- **Q4.** The tie-break test forces equal `created_at` values with known ids, so it fails without
+  `b.id`.
+- **Q5.** Assert the `(select auth.uid())` form in the policy text, and the presence of the
+  `(user_id, business_id)` index. The cost number stays as measured evidence, not a detector.
+- **Q6.** The atomic-create test asserts which statement failed. The read-back `RuntimeError`
+  branch gets a unit test.
+- **Q7.** Replace `elapsed < 1` with a bound that cannot flake on a slow CI runner (for example
+  under 5 s with the 200 ms patched timeout), or drop it if the 57014 assertion already proves the
+  point.
+- **Q9.** `POST` without a token is also tested with an invalid body, and still answers 401.
+- **Q10.** `REQUIRE_BUSINESS_SCHEMA` treats any non-empty value other than `0` and `false` as on.
+  The catalog snapshot adds `pg_db_role_setting` for the roles it already tracks.
+- **C7.** About 14 s is accepted (the `docker exec` round trips), but keep it at no more than 15 s.
+- **C8.** ADR-019 says where role enforcement lives: in `require_role`, in the service, and not in
+  RLS, for M0.
+- **C9.** `rls-from-fastapi.md`: a missing grant fails at executor start, not at parse time.
+- **S3, S4, S5.** Notes. S3: add a one-line assertion that the function owner has `rolbypassrls`,
+  or that the function fails closed without it. S4 goes to T009. S5 (a create rate limit) becomes
+  a board row.
 
 ## Verification — written by `verifier`
 
