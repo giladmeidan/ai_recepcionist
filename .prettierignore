@@ -2,7 +2,6 @@
 docs/
 tasks/
 .claude/
-.github/
 infrastructure/
 supabase/
 tests/

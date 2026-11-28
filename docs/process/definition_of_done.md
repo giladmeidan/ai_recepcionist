@@ -13,8 +13,8 @@ confirms before merging.
 - [ ] Nothing outside the brief's scope was changed. Deviations are explained in the build log.
 - [ ] No secrets, real customer data, or commented-out code added.
 - [ ] Docs that the change made untrue are updated in the same pull request.
-- [ ] Pull request merged with green CI (until T005, the orchestrator's own `make verify` on the
-      pull request head); board row moved to `done`; task file has its Outcome section.
+- [ ] Pull request merged with green CI (`gh pr checks <N>`, run URL in the task file; a `SKIP`
+      stage is not a pass); board row moved to `done`; task file has its Outcome section.
 
 ## Also, when the task is tagged…
 

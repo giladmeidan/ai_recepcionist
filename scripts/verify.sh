@@ -27,5 +27,6 @@ run_stage integration
 skip_stage "tenant isolation" T009
 run_stage contract-check
 skip_stage "LLM replay" T104
+run_stage build
 
 printf '\nRESULT: pass\n'

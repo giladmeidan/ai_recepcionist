@@ -20,7 +20,7 @@ pnpm --filter @aibos/web start    # serve the build on 127.0.0.1:3000
 Next.js telemetry is off (owner decision, 2026-11-28): every `next` script in `package.json` starts with `NEXT_TELEMETRY_DISABLED=1`, a test fails if one loses it, and `next.config.ts` sets it as a fallback for `build` and `dev` when you run `pnpm exec next ...` directly. `pnpm exec next telemetry status` run directly still says Enabled; run it as `NEXT_TELEMETRY_DISABLED=1 pnpm exec next telemetry status`.
 
 The server listens on the loopback address only, so nobody else on the network can reach it.
-`make verify` runs lint, `tsc` and the unit tests for this package; it does not run `next build`.
+`make verify` runs lint, `tsc` and the unit tests for this package, and its last stage, `build`, runs `next build` (`make build`).
 
 ## How it is put together
 
