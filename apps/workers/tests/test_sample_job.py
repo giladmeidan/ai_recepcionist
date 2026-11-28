@@ -1,5 +1,6 @@
 """The sample job and the worker's handler table, through the in-memory fake."""
 
+import inspect
 import logging
 import uuid
 from typing import cast
@@ -7,8 +8,11 @@ from typing import cast
 import pytest
 from aibos_api.core.jobs.fake import InMemoryJobQueue
 from aibos_api.core.jobs.port import JobRejected, JobStatus
+from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
+from aibos_api.core.settings import Settings
 from aibos_workers.sample import PING, PingPayload
-from aibos_workers.worker import DEFINITIONS, HANDLERS
+from aibos_workers.worker import DEFINITIONS, HANDLERS, run
+from pydantic import SecretStr
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.anyio
@@ -56,3 +60,19 @@ async def test_the_note_is_a_short_label_not_free_text(note: str) -> None:
 
 def test_every_definition_has_a_handler_and_the_other_way_round() -> None:
     assert [b.definition for b in HANDLERS] == list(DEFINITIONS)
+
+
+def test_the_worker_run_has_no_default_scope() -> None:
+    parameter = inspect.signature(run).parameters["scope"]
+    assert parameter.default is inspect.Parameter.empty
+
+
+async def test_run_without_a_scope_fails_before_any_connection() -> None:
+    settings = Settings(
+        supabase_url="http://127.0.0.1:54321",
+        database_url=SecretStr("postgresql://u:pw-sentinel@127.0.0.1:1/postgres"),
+    )
+    queue = ProcrastinateJobQueue(settings, DEFINITIONS)
+    with pytest.raises(TypeError, match="scope"):
+        await run(queue, wait=False)  # type: ignore[call-arg]
+    assert not queue.is_open
