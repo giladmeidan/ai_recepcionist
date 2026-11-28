@@ -733,6 +733,27 @@ Definition-of-done lines not met (at the verifier stage; the lines marked "orche
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+Draft by the T015 task session. The orchestrator owns `tasks/BOARD.md` and `HANDOFF.md`, merges
+and fills "Merged as".
+
+- Merged as: (orchestrator)
+- Follow-up tasks created — **proposed**, not yet on the board (next free ID was T018 when this
+  was written):
+  - Proposed row:
+    `| T018 | Web follow-ups from T015: \`/%00\` (NUL) serves the Hebrew home with 200, decide 404 (not compared with main); \`global-not-found.tsx\` imports \`LOCALE_HEADER\` from \`proxy-paths.ts\` instead of the literal | \`ui\` | T015 | \`apps/web\` | todo |`
+  - Into **T007's brief** (no new row): the session refresh goes after the proxy's early returns
+    and must be safe to run twice (the proxy runs twice for `/robots.txt`-style paths); the
+    refresh is a convenience, not the auth gate — every protected page and route handler checks
+    the session on the server (Security #2).
+  - Into **T013's brief** (no new row): a Playwright check that the language switch shows a
+    visible focus ring on Tab (UI/UX note 1; not confirmed with synthetic keys).
+- Proposed `HANDOFF.md` lines:
+  - T015 done: malformed URLs (`/%ZZ`) and proxy-skipped paths (`/robots.txt`, `/en/x.json`) get
+    the localized not-found page (404, right `lang`/`dir`) on dev and start; the language switch
+    keeps the query string (after hydration under `next start`); web unit tests run without
+    next-intl warnings and fail on any.
+  - Gotchas for later tasks: `dynamicParams = false` in `[locale]/layout.tsx` applies to the
+    whole `[locale]` tree and is incompatible with `cacheComponents`; the proxy now runs (and
+    returns early) on static-file paths.
+- Docs, rules or skills changed because of what we learned: `apps/web/README.md` ("Routing
+  details worth knowing") and two Gotchas lines in `docs/references/web-i18n-rtl.md`.
