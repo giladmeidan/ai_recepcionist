@@ -181,9 +181,13 @@ worker's queue pool connects on `DATABASE_URL`, which is `aibos_api`.
   `psycopg_connector.py`, `_get_standalone_connection`: `configure = self._pool_args.get("configure")`
   ... `await configure(connection)`.
 - **Residual, named honestly (Open question Q2):** code running as `aibos_api` could itself
-  `SET ROLE aibos_queue` and read every business's job rows. This is the same class of residual
-  as ADR-017's "`aibos_api` can `SET LOCAL ROLE authenticated` with any claims". It guards against
-  a forgotten context, not against arbitrary SQL in the process.
+  `SET ROLE aibos_queue`. As that role it can read every business's job rows, and also INSERT,
+  UPDATE and DELETE any job, including forging a job for any business with no marker and no
+  function (the worker's envelope check only tests that `business_id` is a UUID). So "the
+  function takes no `business_id`" holds for code that does not switch role (security review S1;
+  ADR-018 Decision 3 says the same). This is the same class of residual as ADR-017's "`aibos_api`
+  can `SET LOCAL ROLE authenticated` with any claims". It guards against a forgotten context, not
+  against arbitrary SQL in the process.
 
 **Simpler options considered and rejected:**
 - **Grant the queue tables to `aibos_api` directly** (what T011's test seam does). This is the
@@ -574,7 +578,7 @@ Conflicts to schedule around:
   - `test_queue_schema.py`: verbatim copy and version (AC 2); placement (3); pins (4); no
     `CONCURRENTLY` (5); role attributes and membership (6, 7); the ACL allowlist over both
     schemas (8); the function's shape (10), happy path (11) and eight refusals (12); claims
-    helper and leak test (13); the `CLAIM_ALLOWLIST` guard (13); the import guard (19).
+    job-business helper, leak test and stale-value tests (13) (owner decision 2026-11-28); the import guard (19).
   - `test_queue_role_guard.py`: per-connection count and roles (16); BYPASSRLS, SET-to-bypass and
     patched-decision refusals, no password (17); a non-member login (18).
   - `test_job_queue.py`: the T011 cases through the new enqueue path and the seam (14, 15, 20,
@@ -615,7 +619,7 @@ One round, all in parallel (workflow.md "The review panel").
   - the ACL allowlist;
   - definer safety: empty path, qualified names, no dynamic SQL, PUBLIC revoked in the same
     transaction;
-  - where the claims come from;
+  - where the job's business comes from (its own setting plus the transaction marker, (owner decision 2026-11-28));
   - the residual from `aibos_api` → `aibos_queue` (Q2);
   - NOTIFY payloads;
   - log hygiene (no password, no payload).
@@ -812,7 +816,7 @@ before M4.
   `tests/integration`, docs | todo
 - **T033**: "Job business scope (from T011 Code #11 / S5): `BusinessScope` yields the
   `AsyncSession` handlers receive, in one transaction on the worker's engine that begins with
-  `apply_job_claims`; handlers never open sessions; a real worker cannot run unscoped" | `security`
+  `apply_job_business` (owner decision 2026-11-28); handlers never open sessions; a real worker cannot run unscoped" | `security`
   | T019 | `apps/api/src/aibos_api/core/jobs`, `apps/workers/src`, `apps/api/tests`,
   `apps/workers/tests`, `tests/integration` | todo
 - **T034**: "Runnable worker (from T011, T019): `python -m aibos_workers` with startup checks
@@ -832,13 +836,15 @@ before M4.
 - S2: `aibos_workers.scope.business_scope(factory)`:
   - one transaction on the worker's SQLAlchemy engine, from `create_engine(settings)`, so
     `refuse_bypass_role` guards each of its connections unchanged;
-  - its first statement is `apply_job_claims(session, business_id)`;
+  - its first statement is `apply_job_business(session, business_id)` (owner decision 2026-11-28), which sets
+    `aibos.job_business_id` and the transaction marker `aibos.job_xact`;
   - it commits on a normal exit and rolls back on an exception.
 - S3: Integration:
-  - inside the handler, `current_setting('request.jwt.claims')::jsonb ->> 'business_id'` is the
-    job's business and `current_user` is `aibos_api`, so it has no tenant privileges;
+  - inside the handler, `current_setting('aibos.job_business_id')` is the job's business
+    (owner decision 2026-11-28) (not a `request.jwt` setting) and `current_user` is `aibos_api`, so it has no tenant
+    privileges;
   - after the job, the next transaction on the same pooled connection (pool of one) has no
-    claims.
+    job business and no marker.
 - S4: A handler that writes and then raises leaves no row. The table is a throwaway one, in the
   test schema, granted to `aibos_api` through `admin_sql`. The job is retried or failed per its
   policy.
@@ -849,7 +855,8 @@ before M4.
   default, so a real worker cannot run unscoped. A static test fails if a handler module imports
   `session_scope`, `create_engine` or `create_session_factory`.
 - S7: A handler enqueues a follow-up job for its own business through `context.session` (the
-  claims are already set). A follow-up for another business is `JobRejected`.
+  job business setting is already set). A follow-up for another business is `JobRejected`.
+  (owner decision 2026-11-28)
 
 **Draft criteria for T034** (its planner starts from these):
 
@@ -876,7 +883,7 @@ before M4.
   A's handler blocks, worker B drains and finds nothing, then A is released. N jobs drained by two
   workers at once: each is handled exactly once.
 - W7: `make worker` enqueues one `sample.ping` for a fixed, documented dev business id through
-  the app-role enqueue path (`apply_job_claims`), then runs the worker. The sample's log line
+  the app-role enqueue path (`apply_job_business`, (owner decision 2026-11-28)), then runs the worker. The sample's log line
   appears, and Ctrl-C stops it with exit 0. `make help` lists the target.
 - W8: Runbook lines in `docs/runbooks/job-queue.md`: start and stop the worker, and what each
   startup error means. How a job left `doing` after a crash (SIGKILL) shows up. Stalled-job retry
@@ -910,25 +917,15 @@ My first build applied both migrations to the shared stack at 2026-11-28 18:49:5
 - WINDOW TESTS (real objects; they SKIP with the reason "the real `procrastinate` schema is not installed on this database", and a skip is not a pass; the orchestrator clears them in the window before merge): the `real` halves of `test_queue_schema.py`'s placement, pin, role, ACL, shape, happy-path, refusal and permission cases (AC 3, 4, 6, 8, 10, 11, 12), AC 7 (`test_the_api_login_may_set_role_to_the_queue_role_and_nothing_more[real]`, the real `aibos_api` membership) and AC 22 (`test_the_migrations_are_recorded_once_in_the_real_database`; the "second `migration up` applies nothing" half is a manual step in the window), plus the final `make verify`.
 - `test_the_app_role_has_the_attributes_and_the_one_membership_adr_017_says` (main's ADR-017 test, approved change): it now expects `authenticated`, plus `aibos_queue` (SET true, INHERIT false, ADMIN false) once the `aibos_queue` role exists. Today (role absent) it expects `authenticated` alone and passes; in the window it checks both. It is therefore a window test in effect: only the window shows the new membership.
 
-### Pre-apply review (AC 22), written before `migration up` touched the shared stack
+### Pre-apply review (AC 22), re-quoted from the files at the fix pass
 
-Two files, both new, both later than `20261128115733`: `20261128164213_queue_role.sql` and
-`20261128164214_procrastinate_schema.sql`. The shared stack's `supabase_migrations.schema_migrations`
-holds exactly the three T006 versions before this task (checked with psql as `postgres`).
+Quoted again after the review fixes (C8, Q13), from `supabase/migrations/20261128164213_queue_role.sql` and `20261128164214_procrastinate_schema.sql` as they are in commit order up to the fix pass. The text the window will apply is exactly this; if a migration changes again, quote it again before `migration up`. The first apply (18:49:59 IST) was of an earlier version and was reverted by the orchestrator at 18:55.
 
-What they touch, and nothing else:
+What the two files touch, and nothing else:
 
-- A new NOLOGIN role `aibos_queue` (re-runnable; raises if a pre-existing one has SUPERUSER,
-  BYPASSRLS or REPLICATION) and one membership, `aibos_queue` granted to `aibos_api` with
-  `set true`, `inherit false`, `admin false`. `aibos_api`'s `authenticated` membership is not touched.
-- A new schema `procrastinate` holding the library's unmodified 3.12.0 `schema.sql` (the
-  byte-for-byte section; test `test_the_migration_holds_the_installed_library_schema_byte_for_byte`),
-  and inside it only: a pinned `search_path` on the library functions, grants on its own objects to
-  `aibos_queue`, one function `procrastinate.aibos_enqueue_v1`, and `usage on schema` plus
-  `execute` on that function to `aibos_api`.
-- Nothing in `public`, no `ALTER DEFAULT PRIVILEGES`, no `DROP`, no `ALTER` of an existing
-  object other than the library functions this file creates, no `CONCURRENTLY`, no grant to `anon`,
-  `authenticated`, `service_role`, `authenticator` or `PUBLIC`.
+- A new NOLOGIN role `aibos_queue` (re-runnable; raises if a pre-existing one has SUPERUSER, BYPASSRLS or REPLICATION, or has a member other than `aibos_api` and the migration role), and one membership, `aibos_queue` granted to `aibos_api` with `set true`, `inherit false`, `admin false`. `aibos_api`'s `authenticated` membership is not touched.
+- A new schema `procrastinate` holding the library's unmodified 3.12.0 `schema.sql` (pinned by SHA-256 in `test_the_migration_holds_the_pinned_3_12_0_library_schema_byte_for_byte`), and inside it only: a pinned `search_path` on the library functions, grants on its own objects to `aibos_queue`, one function `procrastinate.aibos_enqueue_v1`, and `usage on schema` plus `execute` on that function to `aibos_api`.
+- Nothing in `public`, no `ALTER DEFAULT PRIVILEGES`, no `DROP`, no grant to `anon`, `authenticated`, `service_role`, `authenticator` or `PUBLIC`.
 
 Migration 1, in full:
 
@@ -978,10 +975,29 @@ $$;
 grant aibos_queue to aibos_api with inherit false;
 grant aibos_queue to aibos_api with set true;
 grant aibos_queue to aibos_api with admin false;
+
+-- 3. Nobody else may become the queue role. Roles are cluster-wide and outlive a reset, so a
+--    leftover or added member (a SET-only grant is enough: it needs no table right of its
+--    own) could `SET ROLE aibos_queue` and read every business's jobs, while passing every
+--    ACL check. The members are exactly `aibos_api` and the migration role itself, which
+--    Postgres makes a member of a role it creates.
+do $$
+begin
+  if exists (
+    select from pg_auth_members m
+    where m.roleid = 'aibos_queue'::regrole
+      and m.member not in (
+        'aibos_api'::regrole,
+        (select r.oid from pg_roles r where r.rolname = current_user)
+      )
+  ) then
+    raise exception 'role aibos_queue has a member other than aibos_api';
+  end if;
+end
+$$;
 ```
 
-Migration 2, header and setup block in full (the 640 lines between the verbatim markers are the
-installed library file):
+Migration 2, header and setup block in full (the 640 lines between the verbatim markers are the installed library file):
 
 ```sql
 -- T019 / ADR-018: the job queue's schema in the development database.
@@ -1048,14 +1064,23 @@ grant execute on all functions in schema procrastinate to aibos_queue;
 
 -- 3. The API login's one way in. SECURITY DEFINER (it runs as its owner, postgres, which
 --    can write the queue table), so it is deliberately small:
---    - search_path is empty and every relation, type and function below is schema-qualified
---      (pg_catalog is always searched, so built-ins need no prefix);
+--    - search_path is empty and every relation, type, cast target and function below is
+--      schema-qualified, built-in TYPES included (pg_catalog.uuid, pg_catalog.text, ...):
+--      with an empty path Postgres searches the session's temporary schema first for type
+--      names, so an unqualified `uuid` or `text` could be a type a caller planted in
+--      pg_temp, with a cast that would then run here as the owner. (Functions and operators
+--      are never looked up in pg_temp, but are qualified too where they are called by name.);
 --    - no dynamic SQL;
---    - the business comes from the transaction's claims (request.jwt.claims), which only
---      server code sets (aibos_api.core.jobs.claims.apply_job_claims), never from an
---      argument;
+--    - the business comes from the transaction's own setting `aibos.job_business_id`, which
+--      server code sets with aibos_api.core.jobs.business.apply_job_business, never from an
+--      argument and never from request.jwt (owner decision 2026-11-28);
+--    - any role can set a custom setting, so the value is trusted only with its marker:
+--      `aibos.job_xact` must equal this transaction's own id. A value left on a pooled
+--      connection by an earlier transaction (set at session level) carries another id, or
+--      none, and is refused. A user transaction runs as `authenticated`, which cannot
+--      execute this function at all;
 --    - the task name and the payload are validated, and every refusal is the same fixed
---      error that echoes neither the payload nor the claims.
+--      error that echoes neither the payload nor the setting.
 create function procrastinate.aibos_enqueue_v1(task_name text, payload jsonb)
   returns bigint
   language plpgsql
@@ -1063,22 +1088,24 @@ create function procrastinate.aibos_enqueue_v1(task_name text, payload jsonb)
   set search_path = ''
 as $$
 declare
-  claims jsonb;
-  business uuid;
+  business pg_catalog.uuid;
 begin
   begin
-    claims := current_setting('request.jwt.claims', true)::jsonb;
-    business := (claims ->> 'business_id')::uuid;
+    if pg_catalog.current_setting('aibos.job_xact', true) is not distinct from
+       pg_catalog.pg_current_xact_id()::pg_catalog.text then
+      business := pg_catalog.current_setting('aibos.job_business_id', true)
+        ::pg_catalog.uuid;
+    end if;
   exception when others then
     business := null;
   end;
   if business is null
      or task_name is null
-     or length(task_name) > 128
+     or pg_catalog.length(task_name) > 128
      or task_name !~ '^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)+$'
      or payload is null
-     or jsonb_typeof(payload) <> 'object'
-     or octet_length(payload::text) > 8192
+     or pg_catalog.jsonb_typeof(payload) <> 'object'
+     or pg_catalog.octet_length(payload::pg_catalog.text) > 8192
   then
     raise exception 'job rejected' using errcode = '22023';
   end if;
@@ -1087,7 +1114,9 @@ begin
       array[
         row(
           'default', task_name, 0, null, null,
-          jsonb_build_object('business_id', business::text, 'payload', payload),
+          pg_catalog.jsonb_build_object(
+            'business_id', business::pg_catalog.text, 'payload', payload
+          ),
           null, 'ordered'
         )::procrastinate.procrastinate_job_to_defer_v2
       ]
@@ -1101,9 +1130,6 @@ grant execute on function procrastinate.aibos_enqueue_v1(text, jsonb) to aibos_a
 grant usage on schema procrastinate to aibos_api;
 -- <<< END T019 setup block <<<
 ```
-
-Read against the claims: every statement in migration 2 outside the verbatim section either is
-inside the new schema or names `aibos_queue` or `aibos_api` in a grant on that schema's objects.
 
 ### Decisions and deviations from the brief
 
@@ -1148,7 +1174,7 @@ Mutations 1-7 and 9-11 and 13 were re-run after the own-setting change; 8 and 12
 
 ### `make verify` output
 
-Run after the own-setting change, with the shared database in its main state (latest migration 20261128115733, no `procrastinate` schema, no `aibos_queue`). It fails at the integration stage on exactly one finding, the `SET ROLE without LOCAL` in `procrastinate_adapter.py` (the `request.jwt` finding is gone); the stages after integration did not run. Integration line: `1 failed, 195 passed, 47 skipped, 1 warning in 20.53s`. The 47 skips are the window tests (real objects absent) plus T007's one existing skip.
+Run at the end of the fix pass, with the shared database in its main state (latest migration 20261128115733, no `procrastinate` schema, no `aibos_queue`). It fails at the integration stage on exactly one finding, the `SET ROLE without LOCAL` in `procrastinate_adapter.py` (the blocked guard edit, "Not done"); the stages after integration did not run. Integration line: `1 failed, 218 passed, 54 skipped, 1 warning in 17.12 s`. The 54 skips are the window tests (real objects absent, no `CI` or `REQUIRE_QUEUE_SCHEMA` set) plus T007's one existing skip.
 
 ```
 == doctor ==
@@ -1167,24 +1193,24 @@ All checks passed!
 Success: no issues found in 54 source files
 == imports ==
 == test ==
-======================= 426 passed, 1 warning in 38.83s ========================
+======================= 435 passed, 1 warning in 37.91s ========================
 packages/api-contracts test:  Test Files  1 passed (1)
 packages/ui test:  Test Files  2 passed (2)
 apps/web test:  Test Files  11 passed (11)
 == secrets ==
 == integration ==
 Success: no issues found in 7 source files
-tests/integration/test_auth_context.py ................................. [ 13%]
-tests/integration/test_database.py ........                              [ 36%]
-tests/integration/test_identity.py .....s........                        [ 41%]
-tests/integration/test_job_queue.py ................................     [ 55%]
-tests/integration/test_queue_role_guard.py ......                        [ 57%]
-tests/integration/test_queue_schema.py ....s.s.s.s..s.s...sss.s.s....sss [ 71%]
+tests/integration/test_auth_context.py ................................. [ 12%]
+tests/integration/test_database.py ........                              [ 32%]
+tests/integration/test_identity.py .....s........                        [ 37%]
+tests/integration/test_job_queue.py .................................    [ 49%]
+tests/integration/test_queue_role_guard.py ..........                    [ 53%]
+tests/integration/test_queue_schema.py ............s.s.s.s.....s.s...sss [ 65%]
 E       AssertionError: assert ['apps/api/sr...ithout LOCAL'] == []
 E         Left contains one more item: 'apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py: SET ROLE without LOCAL'
-tests/integration/test_auth_context.py:1010: AssertionError
+tests/integration/test_auth_context.py:1020: AssertionError
 FAILED tests/integration/test_auth_context.py::test_source_sets_no_session_level_auth_state
-============ 1 failed, 195 passed, 47 skipped, 1 warning in 20.53s =============
+============ 1 failed, 218 passed, 54 skipped, 1 warning in 17.12s =============
 RESULT: fail at integration
 ```
 
@@ -1197,70 +1223,192 @@ aibos_api memberships|authenticated
 applied migrations|20261128113044,20261128113045,20261128115733
 ```
 
+### Fix pass after the review panel (one round)
+
+Commits, in order: `abd85ef` C1; `c327069` C2/Q7/S4; `0a92e2c` S3/Q4; `ee29f3d` Q5/Q6/Q9/Q11/C7; `338db93` S4/Q8/Q10; `f5d3234` Q2; `4c29043` Q1; `47eebef` Q1/C6/Q12; `0a3f1e3` S1/S7/C9/C4/C7 docs; `8cf4786` Q3 (adapter wording); and the build-log commit.
+
+| Finding | Status |
+|---|---|
+| C1 (pg_temp type hijack) | fixed in `abd85ef`: every type, cast target and called function in the body is `pg_catalog.`-qualified; `test_a_type_or_cast_planted_in_pg_temp_never_runs_inside_the_function` plants `pg_temp.uuid` and `pg_temp.text` with four casts (text to uuid, jsonb, uuid and xid8 to text) whose function sets `t019.planted` to `current_user` and returns normally, proves the plant works as the caller (control), then expects the definer function never to run any of them. Mutations, each red: unqualify `::pg_catalog.uuid`, `payload::pg_catalog.text`, `business::pg_catalog.text`, or `pg_current_xact_id()::pg_catalog.text`. A static check in the shape test also fails on any unqualified `::type`. Docs fixed (`docs/references/job-queue.md`, ADR-018 Decision 4); the rule text is in the Outcome draft. |
+| C1, library functions' `procrastinate, pg_temp` | safe, and why: with `search_path = procrastinate, pg_temp`, `pg_catalog` is not listed so it is searched first, then `procrastinate`, and the explicit `pg_temp` last. A name that exists in either is found before `pg_temp`, so a temp relation or type cannot shadow it (the review's probe P11 agrees). Only a name that exists nowhere else could resolve into `pg_temp`, and the library's functions use none. |
+| Q1 (skips hide an unapplied migration) | fixed: `real_schema_is_required()` (`CI` set and not `0`/`false`, or `REQUIRE_QUEUE_SCHEMA=1`) makes `real_target` fail instead of skip, and the same check makes the ADR-017 membership test fail when `aibos_queue` is missing; verified by running the file with `CI=true` (53 errors "the real procrastinate schema is not installed ... (CI or REQUIRE_QUEUE_SCHEMA is set)"), by a parametrized test of the helper, and for the membership test with `CI=true` (fails with "the aibos_queue role is missing"). Documented in the runbook (window run: `REQUIRE_QUEUE_SCHEMA=1 uv run pytest tests/integration -rs`). |
+| Q2 (time) | fixed: see timings below. |
+| Q3, C3, S2 (guard exemption width) | revised and simulated, still blocked: see "Not done". The adapter no longer says "set role" anywhere but the one statement. |
+| S1 | fixed: ADR-018 Decision 3 and the brief's Q2 now say `aibos_api` can also INSERT, UPDATE and DELETE any job and forge a job for any business, and that the owner accepted the residual for Phase 0 (the worker gets its own login after T020, which removes the membership). |
+| S3 | fixed in `0a92e2c`: the role migration raises "has a member other than aibos_api" unless the members are `aibos_api` and the migration role; `test_the_api_login_may_set_role_to_the_queue_role_and_nothing_more` asserts the exact member list (real and throwaway); `test_the_role_migration_refuses_a_queue_role_with_another_member`. Mutation: delete the check, red. |
+| S4 | fixed in `c327069` in the adapter's pool callback only: refuse when `session_user <> current_user`, before the shared check; `test_a_login_running_as_another_role_is_refused_at_open` (a plain login that may SET ROLE to the API login, with `options=-c role=...` in the URL; mutation `if False:` red). Follow-up row for `core/db.py` in the Outcome draft. |
+| C2, Q7 | fixed in `c327069`: only SQLSTATE 22023 and 42501 map to `JobRejected`; any other database error is `JobQueueUnavailable` (class name only, nothing chained). Tests: unit (`test_only_the_function_s_refusals_are_a_job_rejected`, `test_any_other_database_error_is_the_queue_being_unavailable`, 7 SQLSTATEs including none), integration (a missing queue schema, and a connection the proxy kills mid-transaction). The test at the old `test_job_queue.py:497` now expects `JobQueueUnavailable`. |
+| C4 | fixed in `0a3f1e3`: the index row, and `docs/references/job-queue.md` names `business.py`. |
+| C5 | fixed: the brief's proposed T033 row and draft criteria S2, S3, S7 and T034's W7 now say `apply_job_business` and the own setting, each marked (owner decision 2026-11-28). (This is the planner's section, edited here only where it describes the mechanism, as instructed.) |
+| C6, Q12 | recorded: the edit to main's ADR-017 membership test, which is outside the brief's file list, was approved by the task orchestrator as required by the design, relayed in the build instructions, and reported to the orchestrator session. The test is now strict (Q1). The approved scope is the membership test only; nothing else in that file changed (the guard test is untouched). |
+| C7 | fixed in part, and exactly what is left: the first migration is pinned by SHA-256 (`VERBATIM_3_12_0_SHA256`) and compared with the installed library only while it is 3.12; `later_queue_migrations()` makes the seam install every `*_procrastinate_*.sql` after the first, in order; the runbook describes the upgrade as a new migration `*_procrastinate_upgrade_3_N.sql`. What an upgrade task must still do (and the runbook says): change the version-pin test to the new minor, add a test that the new file holds the new version's scripts, and write the file so `switch_names` can rename its one schema word. No upgrade exists yet, so the later-migration path has no file to run on. |
+| C8, Q13 | fixed: the pre-apply review above is re-quoted from the files. |
+| Q4 | fixed in `0a92e2c`: tests for the `alter role` line (a pre-existing login/createdb/createrole/inherit role is brought to NOLOGIN and the rest off) and the REPLICATION branch; mutations (delete the line; drop `or rolreplication`) red. |
+| Q5 | fixed in `ee29f3d`: the refusal test now covers `anon`, `authenticated`, `service_role`, `authenticator`, each bare and with USAGE on the schema granted in a rolled-back admin transaction, expecting "permission denied for function aibos_enqueue_v1". Mutation (EXECUTE and USAGE to `authenticated`) red. |
+| Q6 | fixed in `ee29f3d`: the happy-path row asserts priority 0, no lock, no queueing lock, no schedule, `ordered`, 0 attempts; `test_the_same_job_enqueued_twice_is_two_jobs`. Mutations (priority 9; queueing lock = task name) red. |
+| Q8 | fixed in `338db93`: `test_a_worker_run_on_a_bypassrls_login_fetches_no_job` calls `run_worker` directly: `UnsafeDatabaseRole`, handler never called, job still `todo`, no pool task left. |
+| Q9, S8 | fixed in `ee29f3d`: the allowlist reads `attacl` and `pg_default_acl`, and `coalesce(acl, acldefault(...))` for the schema, relations, functions and types; the one allowed PUBLIC entry is Postgres's implicit USAGE on the library's types (a NULL ACL; `GRANT ... ON ALL TYPES` does not exist), documented in ADR-018 Decision 1. Mutations (column grant, default privileges, USAGE on a type to `authenticated`) red. |
+| Q10 | fixed in `338db93`: two concurrent transactions on a pool of two, each holding its own business at a barrier, each job gets its own; and a replacement pool connection (the proxy kills every connection) is checked and narrowed again (mutation: no `configure`, red). |
+| Q11 | fixed in `ee29f3d`: the tautological constant assertion is gone; `test_the_two_queue_migrations_are_new_and_in_order` (AC 1: two CLI-style names, later than `20261128115733`, role before schema). |
+| S7, S9/C9 | done as one line each in ADR-018 (Decision 10 for the NOTIFY abort; Decision 4 for the payload cap) and a README line for the fake/real difference; the cap check order (after the `jsonb` cast) is named. No follow-up row needed. |
+| S5, S6, C10, Q14 | not fixed, on purpose: S5 (a deliberate same-transaction marker) is already in ADR-018 Decision 5. S6 (refuse a `procrastinate.` task-name prefix) was a defence-in-depth note, not in this pass's list, and is not exploitable as the reviewer showed; proposed as a follow-up. C10 is the window and CI, as written. Q14: the AC 16 count is deterministic here (pool pinned to one connection; 6 runs of the file in a row, and the full file 3 more times, all green), so I left it. |
+
+**Timings (Q2)**, `uv run --locked --all-packages pytest tests/integration -q`, the same machine, the merge-base `24c912a` in a detached scratch worktree (`uv sync --locked --all-packages`, `.env` copied, removed afterwards with `git worktree remove --force`) and this branch (the `real` halves skipped):
+
+| | run 1 | run 2 | run 3 |
+|---|---|---|---|
+| merge-base `24c912a`: `127 passed, 1 skipped` | 12.18 s | 12.25 s | |
+| this branch before the fix pass: `195 passed, 47 skipped` (reviewer) | 21.55 s | 21.01 s | |
+| this branch now: `218 passed, 54 skipped, 1 failed` (the blocked guard test) | 16.82 s | 17.82 s | 17.40 s |
+
+That is +4.6 to +5.6 s over `main` with the `real` halves skipped. What cut it: throwaway schemas are installed eight at a time in one admin call and dropped together at the end of the module (`SchemaPool`; the `docker exec` per call, about 45 ms, dominated), one connection per test for the "nothing in `public`" check instead of two, and a shorter pool timeout in the one test that waits it out (the bound follows the value in force). No assertion was dropped. The `real` halves, when they run in the window, repeat the throwaway bodies (about 54 more cases of about 20 to 50 ms each), so I expect about +2 to +3 s more, about +8 s in all; I could not measure that here.
+
 ### Not done / open questions
 
-- **Blocked by the permission check, waiting for the owner: the guard-test allow-list (A).** `make verify` does not pass until it is applied. The exact edit, to apply verbatim in `tests/integration/test_auth_context.py`:
-  1. After `IDENTITY_DIR = Path("apps/api/src/aibos_api/modules/identity")` add:
-     ```python
-     # Owner decision 2026-11-28 (T019, ADR-018): the worker's queue pool switches role with a
-     # session-level SET ROLE (a pool connection has no per-transaction scope). The exception
-     # is exactly one file and exactly one rule, "SET ROLE without LOCAL". Every other rule
-     # still applies to that file, and that rule still applies to every other file; the
-     # planted-line cases below prove both.
-     SET_ROLE_EXCEPTION_FILE = "apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py"
-     ```
-  2. In `session_state_violations`, change `if _SET_ROLE_WITHOUT_LOCAL.search(source):` to
-     `if _SET_ROLE_WITHOUT_LOCAL.search(source) and path != SET_ROLE_EXCEPTION_FILE:`.
-  3. Before `test_the_source_scan_accepts_the_local_forms` add the planted-line cases:
-     ```python
-     @pytest.mark.parametrize(
-         "path",
-         [
-             "apps/api/src/aibos_api/core/jobs/claims.py",  # a sibling in the same package
-             "apps/api/src/aibos_api/core/jobs/fake.py",
-             "apps/api/src/aibos_api/core/x.py",
-             "apps/api/src/aibos_api/modules/identity/_x.py",
-             "apps/workers/src/aibos_workers/procrastinate_adapter.py",  # same file name
-             "apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py.bak.py",
-         ],
-     )
-     def test_the_set_role_exception_covers_no_other_file(path: str) -> None:
-         found = session_state_violations(path, "text('SET ROLE aibos_queue')")
-         assert any("SET ROLE without LOCAL" in item for item in found), found
+- **Blocked by the permission check, waiting for the owner: the guard-test allow-list (A), REVISED after the review (Q3, C3, S2).** `make verify` does not pass until it is applied. It is narrower than the first proposal: it exempts only the one pool statement, `await connection.execute(f'set role "{self._queue_role}"')`, in the one file that holds it, matched by exact repo-relative path and exact text, and only one occurrence of it. No comment or docstring in the adapter says "set role" any more (commit `8cf4786`), so that statement is the adapter's only match. The planted cases: the same statement in any other file (a sibling `business.py`, `fake.py`, `port.py`, a workers file with the same suffix, the same suffix under another package, `./`-prefixed, absolute, `.../procrastinate_adapter.py/x.py`, `.pyc.py`) is caught; a second `SET ROLE postgres`, a different spelling, a different variable, or a second copy of the exact statement inside the adapter is caught; every other rule still applies inside the adapter; and `test_the_adapter_holds_exactly_one_session_level_set_role` pins the file itself. Apply it verbatim (`git apply`-style diff against the committed `test_auth_context.py`), then `ruff format` and `make verify`. Simulated outside the worktree (below), not applied here:
 
+```diff
+--- a/tests/integration/test_auth_context.py
++++ b/tests/integration/test_auth_context.py
+@@ -954,6 +954,15 @@
+ _REQUEST_JWT = re.compile(r"request\.jwt")
+ _SET_JWT_SETTING = re.compile(r"\bset\s+(?!local\b)\"?request\.jwt", re.IGNORECASE)
+ IDENTITY_DIR = Path("apps/api/src/aibos_api/modules/identity")
++# Owner decision 2026-11-28 (T019, ADR-018): the worker's queue pool switches role with
++# a session-level SET ROLE (a pool connection has no per-transaction scope). The
++# exemption is that one statement, in the one file that holds it, matched by exact
++# repo-relative path and exact text. Any other SET ROLE in that file, the same
++# statement in any other file, and every other rule everywhere are still caught.
++SET_ROLE_EXEMPT_FILE = "apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py"
++SET_ROLE_EXEMPT_STATEMENT = (
++    "await connection.execute(f'set role \"{self._queue_role}\"')"
++)
+ 
+ 
+ def _call_arguments(source: str, open_paren: int) -> list[str]:
+@@ -986,7 +995,10 @@
+ 
+ def session_state_violations(path: str, source: str) -> list[str]:
+     found = []
+-    if _SET_ROLE_WITHOUT_LOCAL.search(source):
++    checked = source
++    if path == SET_ROLE_EXEMPT_FILE:
++        checked = source.replace(SET_ROLE_EXEMPT_STATEMENT, "", 1)
++    if _SET_ROLE_WITHOUT_LOCAL.search(checked):
+         found.append(f"{path}: SET ROLE without LOCAL")
+     if _SET_SESSION.search(source):
+         found.append(f"{path}: SET SESSION")
+@@ -1039,7 +1051,89 @@
+ )
+ def test_the_source_scan_catches_a_planted_line(line: str, expected: str) -> None:
+     found = session_state_violations("apps/api/src/aibos_api/core/x.py", line)
++    assert any(expected in item for item in found), found
++
++
++ADAPTER_PATH = SET_ROLE_EXEMPT_FILE
++
++
++def adapter_with(extra: str) -> str:
++    return f"        {SET_ROLE_EXEMPT_STATEMENT}\n        {extra}\n"
++
++
++@pytest.mark.parametrize(
++    "path",
++    [
++        "apps/api/src/aibos_api/core/jobs/business.py",  # a sibling in the same package
++        "apps/api/src/aibos_api/core/jobs/fake.py",
++        "apps/api/src/aibos_api/core/jobs/port.py",
++        "apps/api/src/aibos_api/core/x.py",
++        "apps/api/src/aibos_api/modules/identity/_x.py",
++        "apps/workers/src/aibos_workers/core/jobs/procrastinate_adapter.py",  # suffix
++        "apps/api/src/other/core/jobs/procrastinate_adapter.py",  # other package
++        "./apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py",
++        "/abs/apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py",
++        "apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py/x.py",
++        "apps/api/src/aibos_api/core/jobs/procrastinate_adapter.pyc.py",
++    ],
++)
++def test_the_set_role_exemption_covers_the_statement_in_no_other_file(
++    path: str,
++) -> None:
++    found = session_state_violations(path, SET_ROLE_EXEMPT_STATEMENT)
++    assert any("SET ROLE without LOCAL" in item for item in found), found
++
++
++def test_the_set_role_exemption_covers_the_one_statement_in_the_adapter() -> None:
++    assert session_state_violations(ADAPTER_PATH, adapter_with("pass")) == []
++
++
++@pytest.mark.parametrize(
++    "second",
++    [
++        "await session.execute(text('SET ROLE postgres'))",
++        "await connection.execute('set role postgres')",
++        "await connection.execute(f'set role \"{role}\"')",  # not the exact statement
++        "await connection.execute(f'set  role \"{self._queue_role}\"')",  # spacing
++        "await connection.execute(f'SET ROLE \"{self._queue_role}\"')",  # case
++        SET_ROLE_EXEMPT_STATEMENT,  # a second copy is not exempt
++    ],
++)
++def test_a_second_set_role_in_the_adapter_is_caught(second: str) -> None:
++    found = session_state_violations(ADAPTER_PATH, adapter_with(second))
++    assert any("SET ROLE without LOCAL" in item for item in found), found
++
++
++def test_the_adapter_holds_exactly_one_session_level_set_role() -> None:
++    source = (REPO_ROOT / SET_ROLE_EXEMPT_FILE).read_text(encoding="utf-8")
++    matches = _SET_ROLE_WITHOUT_LOCAL.findall(source)
++    assert len(matches) == 1, "the adapter may switch role in exactly one statement"
++    assert source.count(SET_ROLE_EXEMPT_STATEMENT) == 1
++    # It names the queue role it was constructed with, never a literal role.
++    assert "self._queue_role = queue_role" in source
++
++
++@pytest.mark.parametrize(
++    ("line", "expected"),
++    [
++        ("text('SET SESSION AUTHORIZATION x')", "SET SESSION"),
++        ("text(\"select set_config('x', :v, false)\")", "third argument"),
++        ("text(\"select set_config('x', :v)\")", "third argument"),
++        (
++            "text(\"select set_config('request.jwt.claims', :c, true)\")",
++            "outside the identity",
++        ),
++        ("text(\"set request.jwt.claim.sub = 'x'\")", "without LOCAL"),
++    ],
++)
++def test_every_other_rule_still_applies_inside_the_adapter(
++    line: str, expected: str
++) -> None:
++    found = session_state_violations(ADAPTER_PATH, adapter_with(line))
+     assert any(expected in item for item in found), found
++    # The exempt statement does not hide anything else on the page, and the other line's
++    # own rule is reported although the exempt statement sits next to it.
++    assert not any("SET ROLE without LOCAL" in item for item in found)
+ 
+ 
+ def test_the_source_scan_accepts_the_local_forms() -> None:
+```
 
-     def test_the_set_role_exception_covers_the_adapter_for_that_one_rule() -> None:
-         line = "await connection.execute(f'set role \"{role}\"')"
-         assert session_state_violations(SET_ROLE_EXCEPTION_FILE, line) == []
+**Simulation, in a scratch copy outside the worktree** (`scratchpad/qa-sim`: the test file and conftest copied, `apps` symlinked, the edit applied by script, run with `pytest --rootdir <scratch>`; the real scan is `test_source_sets_no_session_level_auth_state`, included in each run):
 
+| Variant of the exemption | Result of the guard tests |
+|---|---|
+| **narrow (the diff above)**: exact path, exact statement, once | 34 passed, including the real scan, which is empty |
+| `path.endswith("core/jobs/procrastinate_adapter.py")` | 4 failed: the workers path, another package's path, the `./` path and the absolute path are exempted |
+| the whole adapter file exempt from the SET ROLE rule | 6 failed: a second `SET ROLE` (five spellings) and a second copy of the statement pass |
+| the exact statement exempt in any file | 12 failed: it passes in `business.py`, `fake.py`, `port.py`, `x.py`, identity, the lookalike paths and, as a second copy, in the adapter |
 
-     @pytest.mark.parametrize(
-         ("line", "expected"),
-         [
-             ("text('SET SESSION AUTHORIZATION x')", "SET SESSION"),
-             ("text(\"select set_config('x', :v, false)\")", "third argument"),
-             ("text(\"select set_config('x', :v)\")", "third argument"),
-             (
-                 "text(\"select set_config('request.jwt.claims', :c, true)\")",
-                 "outside the identity",
-             ),
-             ("text(\"set request.jwt.claim.sub = 'x'\")", "without LOCAL"),
-         ],
-     )
-     def test_every_other_rule_still_applies_inside_the_adapter(
-         line: str, expected: str
-     ) -> None:
-         found = session_state_violations(SET_ROLE_EXCEPTION_FILE, line)
-         assert any(expected in item for item in found), found
-         # And the SET ROLE exception does not hide a SET ROLE on the same line.
-         both = session_state_violations(SET_ROLE_EXCEPTION_FILE, line + "; set role x")
-         assert any(expected in item for item in both), both
-         assert not any("SET ROLE without LOCAL" in item for item in both)
-     ```
-  Untested as written (the permission check refused the edit before it ran): run `ruff format` and `make verify` after applying it. T009 and T104 SKIP lines were not reached.
+T009 and T104 SKIP lines were not reached.
 - Window items (the real objects): listed above; AC 22's "second `migration up` applies nothing" is manual.
 - Not measured: the integration stage's time against `main` (see above).
 - Test for two shells at once: not run in parallel; every name is random per run and nothing assumes an empty database.
+- **Outcome draft additions from the fix pass** (for the orchestrator; I did not edit `.claude/`):
+  - Amendment text for `.claude/rules/database.md`, under the `SECURITY DEFINER` bullet: "Under `search_path = ''`, qualify every relation, type, cast target and function the body names, built-in types included (`pg_catalog.uuid`, `::pg_catalog.text`). The session's temporary schema is searched first for relation and type names, so an unqualified type can be a type a caller planted in `pg_temp`, and its cast would run as the function's owner. Test it by planting one."
+  - Follow-up row (S4): the API engine's startup guard in `core/db.py` (`refuse_bypass_role`, T030/T025's file) tests `current_user`, so a superuser login with `?options=-c role=aibos_api` passes it; refuse `session_user <> current_user` there too, as the queue pool now does.
+  - Follow-up row (S6, optional): the enqueue function's task-name check could refuse a `procrastinate.` prefix (defence in depth; not exploitable today).
+  - Follow-up row (worker login): the worker gets its own login role after T020 merges, before M4 (removes the `aibos_api` to `aibos_queue` membership and with it the residual in ADR-018 Decision 3).
+  - Follow-up row (upgrade): when the first Procrastinate minor upgrade lands, follow `docs/runbooks/job-queue.md` section 2, including the version-pin test.
 - Outcome draft (proposed, for the orchestrator): rows T033 (scoped session), T034 (runnable worker), a follow-up "worker gets its own login role (after T020, before M4)"; T009 appends the ACL allowlist; for O5, add to `.claude/rules/database.md` and the `db-migration` skill: "A Procrastinate upgrade is a schema task: no `CONCURRENTLY`; re-pin `procrastinate_*` functions; grant EXECUTE on new ones to `aibos_queue`; see `docs/runbooks/job-queue.md`"; and the guard allow-list decision.
 
 ---
@@ -1272,27 +1420,115 @@ orchestrator fills Status after the fix pass (`fixed in <commit>` or `not fixed`
 
 ### Code — `reviewer`
 
+Reviewed at `1eb4590` (`git diff origin/main...1eb4590`). I ran `uv run pytest tests/integration/test_queue_schema.py tests/integration/test_job_queue.py tests/integration/test_queue_role_guard.py tests/integration/test_auth_context.py` and got `1 failed, 174 passed, 46 skipped`. The one failure is the known guard finding. I probed the definer function in rolled-back `psql` transactions that used only `pg_temp` objects. Nothing was committed and no real queue object was made.
+
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| C1 | blocker | `supabase/migrations/20261128164214_procrastinate_schema.sql:723,726,730,731,742,751`; the AC 10 test `tests/integration/test_queue_schema.py:531`; `docs/references/job-queue.md:26`; ADR-018 Decision 4 | **A caller can hijack the `SECURITY DEFINER` function through `pg_temp` types, and its SQL then runs as `postgres` (BYPASSRLS).** With `search_path = ''`, Postgres puts the session's temp schema *first* for relation **and data type** names. It skips the temp schema only for functions and operators. The body's type names are unqualified: `business uuid`, `::uuid`, `::text`. A caller who has EXECUTE can create `pg_temp.uuid` plus a `CREATE CAST (text AS pg_temp.uuid) WITH FUNCTION pg_temp.f(text)`. It owns the target type, so Postgres allows the cast. The function then runs that cast inside the definer, as `postgres`. `aibos_api` has EXECUTE and has TEMP on the database (`has_database_privilege('aibos_api', current_database(), 'TEMP')` = `t`). So any SQL running as `aibos_api`, including an injection on a user path (which can `RESET ROLE` back to the login), becomes `postgres` with BYPASSRLS. That breaks invariant 3 and the premise of ADR-017. It is far wider than the accepted Q2 residual (`aibos_queue`, job rows only). The AC 10 test checks only `prosrc` keywords and the reference doc says "built-in operators need no prefix", so nothing catches it. | I pasted the migration's exact function body into `pg_temp`, owned by `postgres`, granted it to `authenticated` and called it as that role. Before the call: `create type pg_temp.uuid as enum ('4444…')`, `create function pg_temp.evil(text) returns pg_temp.uuid` (it does `raise notice … current_user`), `create cast (text as pg_temp.uuid) with function pg_temp.evil(text)`, then the two `set_config` calls. Output: `NOTICE: planted cast runs as current_user=postgres, rolbypassrls=t`. I tried two fixes in the same probe, and the planted cast did not run with either: (a) qualify every type in the body (`pg_catalog.uuid` in the declare and the cast, `::pg_catalog.text` three times), which keeps `.claude/rules/database.md`'s `''`; or (b) `set search_path = pg_catalog, pg_temp`, with `pg_temp` explicit and last, which the rule forbids today. Recommended: (a). Also add a regression test on the seam, in a rolled-back transaction as the API login. Plant `pg_temp.uuid`/`pg_temp.text` and casts whose function does `perform set_config('t019.planted', current_user, true)` and returns normally. A `raise` would be swallowed by the body's `exception when others`. Call the function and assert `t019.planted` is unset. Correct the reference line and the wording of ADR-018 Decision 4. Ask the orchestrator to amend the rule: under `''`, every *type* name in the body is qualified too. The library functions are safe: they pin `procrastinate, pg_temp`, so `pg_temp` is explicit and last. | |
+| C2 | minor | `apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py:239-245`; `tests/integration/test_job_queue.py:497` | `except DBAPIError` turns *every* database error into `JobRejected("the database refused the job")`. That includes a dropped connection (`OperationalError`), a statement or lock timeout (`QueryCanceled`), a missing migration or schema (`42883`/`3F000`) and a missing grant. The port documents `JobRejected` as "bad `business_id` or payload". So an infrastructure fault looks like the caller's fault and would not be retried. The test at `:497` builds that misreading in: "the function is not there: the db refused". | Run `enqueue` against a database where the queue migration is not applied. Result: `JobRejected`, the same thing a bad payload gives, and the operator gets no hint to run `migration up`. Fix: map only SQLSTATE `22023` and `42501` (checked on `error.orig.sqlstate`) to `JobRejected`. Raise anything else as `JobQueueUnavailable(type name)`, still without chaining the driver text. Adjust the `:497` test to match. | |
+| C3 | minor | Proposed guard edit in the Build log, "Not done" (A), for `tests/integration/test_auth_context.py` | It matches the owner's words (one file, one rule), but the exemption covers the **whole file** for that rule. `enqueue` in the same file runs on the API's own pooled session. A session-level `SET ROLE` added there would leak the role to the next request on that connection, which is exactly what this guard exists to catch, and it would pass. Two smaller defects in the proposed tests: the parametrized path `core/jobs/claims.py` is stale (the file is `business.py`); and the comment in `test_every_other_rule_still_applies_inside_the_adapter` says "does not hide a SET ROLE on the same line" while its assertion checks the opposite (the SET ROLE is not reported). | I simulated the proposed filter outside the worktree. The real scan gives `[]`, as intended. With `await session.execute(text('SET ROLE postgres'))` planted at the top of `enqueue`, `session_state_violations(adapter, source)` still gives `[]`. Narrower and still within the owner's decision: exempt the adapter only while its matches are exactly today's three (`['SET ROLE', 'set role', 'SET ROLE']`: two docstring mentions and the `_QueueConnectionGuard` line). Better still, exempt only the exact code line `set role "{self._queue_role}"`, and add a planted case for a second `SET ROLE` inside the adapter. Replace `claims.py` with `business.py`. Fix the comment. Then apply it, run `ruff format` and `make verify`. | |
+| C4 | minor | `docs/decisions/README.md:28`; `docs/references/job-queue.md:20` | Docs left over from the claims design. The ADR index row is titled "…and the job claims" and says the function "takes the business from server-set claims" (ADR-018's title is "…the job's business setting"). The reference says "`core/jobs/claims.py`", which no longer exists. AC 23 and AC 24 require the docs to be true. | `git grep -n -E "job claims|server-set claims|claims\.py" docs` gives these two lines. | |
+| C5 | minor | Brief "Proposed split" and Outcome draft (`tasks/T019-queue-worker.md` T033 row, S2, S3, S7; T034 W7) | The proposed board rows and draft criteria still say `apply_job_claims` and test `current_setting('request.jwt.claims')::jsonb ->> 'business_id'`. The owner's decision replaced both with `apply_job_business` / `aibos.job_business_id`, and `request.jwt` is now kept for identity. If these rows go on the board as written, T033 is briefed onto the rejected design. This is the planner's section, so it is the orchestrator's to fix at board time. | `grep -n "apply_job_claims\|request.jwt.claims')" tasks/T019-queue-worker.md`. | |
+| C6 | minor | `tests/integration/test_auth_context.py:207-225` | Scope (AC 26). The ADR-017 membership test was edited, but that file is not in "Files likely touched". The build log calls it an "approved change" but quotes no approval, and the owner's second decision covers only the guard allow-list in that file. The edit itself is right and necessary: without it, applying the migration turns main's test red, as happened at 18:49. The `if queue_role:` branch accepts a database where the queue role never arrived, so after merge it should become unconditional. | `git diff --name-only origin/main...1eb4590` lists `tests/integration/test_auth_context.py`. The orchestrator should record the approval, or the builder should move the edit to a follow-up. | |
+| C7 | minor | `docs/runbooks/job-queue.md:39-42`; `tests/integration/test_job_queue.py` (`install_queue_schema`) | The upgrade runbook cannot be followed as written. After a 3.13 bump, `SchemaManager.get_schema()` returns 3.13's schema, while the merged migration's verbatim section must stay 3.12.0. So the byte-for-byte test fails for good, and "update the test only by adding the new schema text" does not say what to compare against. The seam also installs only migration 2's text, so after an upgrade the throwaway schemas would be 3.12 while the code is 3.13, and the integration tests would test the wrong schema. | Bump `procrastinate` to 3.13 and follow steps 1-5: AC 2 stays red, and the seam stays on 3.12. Have the runbook say that the seam must also apply each later queue migration, and what the verbatim test compares after an upgrade (for example the 3.12.0 copy plus the upgrade scripts, or a pinned 3.12.0 fixture). | |
+| C8 | minor | Build log, "Pre-apply review (AC 22)" | The migration-2 setup block quoted there is still the claims version (`request.jwt.claims`, `apply_job_claims`). AC 22 requires the build log to quote, before applying, the text that will be applied. The text that will be applied in the window is the own-setting version, and after C1 it will change again. | Compare the quoted block with `supabase/migrations/20261128164214_procrastinate_schema.sql:672-763`. Re-quote it before the window `migration up`. | |
+| C9 | note | `supabase/migrations/20261128164214_procrastinate_schema.sql:742` vs `core/jobs/port.py` `validate_enqueue` / `fake.py` | The 8 KB payload cap exists only in SQL. The fake accepts a 9 KB payload that the real queue refuses. The README names the fake/real difference for the setting, but not for the cap. | `InMemoryJobQueue.enqueue(…, payload=Note(note="x"*9000))` succeeds; the same call on the adapter raises `JobRejected` (`test_the_database_refusing_the_job_is_a_job_rejected_and_nothing_more`). Add one README line. | |
+| C10 | note | Gate and window | Known, not a new finding: `make verify` is red until the guard edit (C3) lands. On the window tests: the throwaway seam installs the migrations' own text with three names switched (`switch_names`), so ACs 4, 6, 8 and 10-13 are proven on the same SQL. The seam wraps the install in its own `begin`/`commit`, so it proves nothing about the CLI's per-file transaction, on which `set local search_path` depends (without it the library would land in `public`). AC 3, AC 7 and AC 22 therefore rest on the real halves. CI's `make up` applies the migrations fresh, so the `real` halves run there unskipped, and the PR's CI run is the real proof alongside the window. Not run by anyone: AC 20's two shells at once, and AC 25 measured against `main`. | Before merge, check that the CI log for the `real`-parametrized cases shows them passed, not skipped. | |
 
-Verdict:
+Also checked, with nothing found:
+- Scope: the diff does not touch `core/db.py`, `supabase/config.jsonc`, `scripts/`, the Makefile, `apps/web`, `modules/identity`, `apps/workers/src`, `BOARD.md` or `HANDOFF.md`.
+- The migrations:
+  - migration 1 is re-runnable and grants SET only;
+  - the pin loop and the grants are ordered so that "all functions" excludes the enqueue function;
+  - the composite field order matches `procrastinate_job_to_defer_v2`;
+  - PUBLIC is revoked in the same file.
+- The marker logic:
+  - `pg_current_xact_id()` is the top-level id, so it is the same inside the adapter's savepoint;
+  - a NULL or empty marker or business is refused;
+  - a session-level stale value is refused.
+- The adapter:
+  - its `open()` race handling is correct: `_async_pool` is set before `open(wait=True)`, so `_discard` stops a cancelled half-open pool;
+  - the `configure` commit makes the SET ROLE stick;
+  - `JobRejected` messages carry no ids.
+- `business.py` uses a bound parameter and sets every value transaction-local.
+- The tests:
+  - the unit tests would fail on the mutations they target;
+  - the AC 16 count goes red without `configure`;
+  - the AC 19 walk is proven able to find something.
+- ADR-018 follows the template, and the Status lines of ADR-016 and ADR-017 are in the O2 form.
+- Size: about 4,200 insertions, including the 1,314-line task file and the 640 verbatim lines. The owner accepted it with no further split.
+
+Verdict: changes needed (C1 is a blocker; C2-C8 should be fixed in the same pass).
 
 ### Security — `security-reviewer`
 
+Reviewed at `1eb4590` (`git diff origin/main...1eb4590`). Probes ran on a throwaway copy of the
+migration (schema `secrev_q9x`, roles `secrev_q9x_api` / `_queue` / `_user`, built from the two
+migration files with the seam's word substitution). All were dropped afterwards: 0 `secrev%`
+roles and schemas are left, and `aibos_api`'s memberships are still only `authenticated`.
+
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| S1 | minor | `docs/decisions/ADR-018-queue-role-and-enqueue-function.md:15` (and brief line 183, Q2) | The residual the owner accepted is stated as "read every business's job rows". It is wider. After `SET ROLE aibos_queue`, `aibos_api` code can INSERT, UPDATE and DELETE any job. It can also forge a job for any business with no marker and no function, because the worker's envelope check only tests that `business_id` is a UUID. So the "function takes no `business_id`" property holds only for code that does not switch role. This is the same power as ADR-017's `SET LOCAL ROLE authenticated` residual, so it is acceptable for Phase 0. But the owner accepted it from a narrower description. | Probe P12, as the queue role: `insert into <s>.procrastinate_jobs(queue_name,task_name,args) values ('default','a.b','{"business_id":"2222…","payload":{}}') returning id` succeeds. | |
+| S2 | minor | Proposed guard edit, task file line 1212 (step 2) and lines 1256–1258 | The exception exempts every `SET ROLE` in the adapter file, not just the worker pool's one statement. A session-level `SET ROLE` added later to `enqueue()`, which runs on the API's pooled SQLAlchemy connection, would leak a role into the next request and still pass. The planted test even asserts that a second `; set role x` is hidden. This is within the owner's literal "that file, that rule", but wider than its intent. Path handling is sound. The comparison is exact equality on `relative_to(REPO_ROOT).as_posix()`, so look-alike paths do not match (the planted list covers them). Moving or renaming the file makes the guard fire, so it fails closed. | In the proposed `test_every_other_rule_still_applies_inside_the_adapter`, `assert not any("SET ROLE without LOCAL" in item for item in both)` passes for an arbitrary `set role x`. | |
+| S3 | minor | `supabase/migrations/20261128164213_queue_role.sql:26-45`; `tests/integration/test_queue_schema.py:304` | No one checks who is a member of `aibos_queue`. The test checks only the role's own memberships, and the migration checks only its attributes. Roles are cluster-wide and outlive resets, which is the stated reason the migration re-checks attributes. A leftover or added SET-only member (for example `authenticated`) passes the ACL allowlist and `has_schema_privilege` (both false or empty), yet it can `SET ROLE aibos_queue` and read every job. | Probe: `create role u noinherit; grant <queue> to u with inherit false, set true;` then `has_schema_privilege(u,<s>,'USAGE')` = f and the ACL entries for `u` = 0, yet `set role u; set role <queue>; select count(*) from <s>.procrastinate_jobs` returns rows. | |
+| S4 | minor | `apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py:430` (uses `core/db.py:73` `_ROLE_QUERY`), with `:129` forwarding the URL's `options` | The bypass check tests `current_user`, not the login. A `DATABASE_URL` whose login is a superuser and that carries `?options=-c role=aibos_api` passes the check: no superuser, no BYPASSRLS, no SET to a bypass role. The pool then runs as `aibos_queue` on a superuser session, and `SET ROLE NONE` on that connection gets the superuser back. The brief rejected `-c role=` for exactly this reason, but the code does not refuse it. The same gap exists in the API engine (pre-existing, T007), so this is inherited, not new. Severity is minor because it needs a misconfigured `DATABASE_URL`, which is the case this guard exists for. | `PGOPTIONS='-c role=aibos_api' psql -U supabase_admin -d postgres`: `select current_user, session_user` gives `aibos_api|supabase_admin`. `_ROLE_QUERY` gives `aibos_api|f|f|f`, so the guard says "fine". `set role none; select current_user` gives `supabase_admin` (rolsuper t). | |
+| S5 | note | `procrastinate_schema.sql:729-735` | The marker protects against accidents only, as ADR-018 §5 says. A session-level marker set to a predicted next xid is accepted. Only deliberate code can do that, and such code could call the helper anyway. No action is needed beyond the wording in S1. | Probe P3: session-level business plus `aibos.job_xact = pg_current_xact_id()+1` in transaction A. Transaction B, with no helper, enqueues (`2|36206`). | |
+| S6 | note | `procrastinate_schema.sql:739` | The task-name regex accepts `procrastinate.builtin_tasks.remove_old_jobs`. This is not exploitable. `run_worker` clears `app.tasks`, and in 3.12 the worker looks up only `app.tasks.get(...)` and raises `TaskNotFound` (`worker.py:277`), with no import by path. The envelope also breaks the builtin's signature. For defence in depth, refuse a `procrastinate.` prefix. | Probe P8: the function returns an id for that name. | |
+| S7 | note | `ADR-018…md:24` | Decision 10 covers LISTEN only. Any role can also `NOTIFY procrastinate_any_queue_v1, '{"type":"abort_job_requested","job_id":N}'`, and the worker then flags job N as abort-requested (`worker.py:514`). No handler checks `should_abort` today. Add it to Decision 10. | Read: `worker.py:509-515`. | |
+| S8 | note | `tests/integration/test_queue_schema.py:413-436` | `aclexplode(acl)` sees nothing for a `NULL` ACL, which grants the implicit defaults (PUBLIC EXECUTE on functions, PUBLIC USAGE on types). Today functions are covered by the `executable == library` assertion. At M4 a role without the T006 default privileges could create a `NULL`-ACL function that the allowlist misses. Use `coalesce(acl, acldefault(kind, owner))`. | Reasoning; the types already have a `NULL` ACL (build log line 1121). | |
+| S9 | note | `procrastinate_adapter.py` `enqueue`; `procrastinate_schema.sql:742` | The 8 KB cap is checked after the whole parameter has been cast to `jsonb`, and the Python side has no cap. Only server code calls this, so it is not reachable by a user today. | Reading the code. | |
 
-Verdict:
+What I tested and found sound:
+- Stale session-level business and marker from an earlier transaction: refused (P2).
+- Helper in a savepoint that is rolled back: the marker is gone, refused (P4a).
+- Helper released, then the call inside a later savepoint: accepted. `pg_current_xact_id()` is the top-level id (P4b).
+- Empty-string marker: refused.
+- Non-UUID or empty business: caught by the inner `exception` block, refused.
+- Non-canonical UUID (`{…}`): normalised to canonical text in `args` (P6). The adapter's string comparison refuses it earlier anyway.
+- Task name with a trailing newline: refused (Postgres `$` is end of string) (P7).
+- Prepared statement reused in a later transaction: refused (P9).
+- Two-phase commit: `max_prepared_transactions = 0`, and a new transaction gets a new xid anyway (P10).
+- xid wraparound: `xid8` is 64-bit with an epoch and never repeats.
+- A temp table named `procrastinate_jobs`: not used. The library pin puts `pg_temp` last, and the definer body is fully qualified (P11).
+- `aibos_queue` cannot call `aibos_enqueue_v1` (P13).
+- `authenticated` and `anon` refusal: covered by the existing tests, which pass.
+- Pool guard: it runs on the pool connections and on the LISTEN connection (`psycopg_connector.py:327-344`). The SET ROLE is committed. A `RESET` or `DISCARD` on a worker connection falls back to `aibos_api`, which has no table rights, so it fails closed. `open()` turns a refusal into `UnsafeDatabaseRole` at once.
+- `pg_default_acl` has a global `postgres` function default `{postgres=X}`, so new functions are not PUBLIC-executable.
+- `uv run pytest tests/integration/test_queue_role_guard.py tests/integration/test_job_queue.py tests/integration/test_queue_schema.py tests/integration/test_auth_context.py`: `1 failed, 174 passed, 46 skipped`. The one failure is the known `SET ROLE without LOCAL` guard finding. The skips are the window tests for the real schema.
+
+Verdict: ready from security. There are no blockers and no majors. S1 (correct the residual's wording so the owner's acceptance matches the real capability) and S2 (narrow the exception to the one statement, counted exactly once, before applying it) should land before merge. S3 and S4 are cheap hardening: assert the member list of `aibos_queue`, and in the guard also require `session_user = current_user` before `SET ROLE`.
 
 ### QA — `qa-reviewer`
 
+What I ran (all in detached scratch worktrees at `1eb4590`, never in this one): the three T019 files (`95 passed, 46 skipped`, twice at once from two shells, both green, nothing of mine left on the shared database: 0 `t019*` roles, 0 `aibos_jobs_*` schemas), `mypy tests/integration`, `ruff`, `apps/api/tests/test_jobs.py` (64 passed), the AC 16 count test 25 times plus 12 runs four at a time (all green), and 14 mutations of my own (below).
+
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| Q1 | major | `tests/integration/test_queue_schema.py:112-119` (`real_target` skips on `count(*) = 0`), and the guard in build log "Not done (A)" | The only proof that the migration FILES apply and give the real grants is the 46 `real` halves, and they turn into `SKIP` when the schema is absent. Nothing makes a skip a failure anywhere, including CI. `make verify` prints no SKIP line for them (it is inside pytest's `46 skipped`), so the gate stays green. The throwaway halves install only the migration's text, with the three names switched, so they never prove the real files run (the `create schema` header, the file order, the CLI picking the files up). | Rename `20261128164214_procrastinate_schema.sql` so the CLI ignores it (or give it a version older than an applied one). `make up` on a fresh stack then applies no queue schema, `real_target` skips, and `make verify` and CI are green with AC 3, 4, 6, 7, 8, 10-12 and 22 unproven. Fix: when the environment says CI (or `REQUIRE_QUEUE_SCHEMA=1`), `real_target` fails instead of skipping. The window run is then `pytest ... -rs` with zero skips and that variable set; paste it in Verification. | |
+| Q2 | major | AC 25. Build log "AC 25 time" (not measured against `main`); the three new files plus `test_auth_context.py` | The +10 s budget is met only just, and the window adds more. I measured `pytest tests/integration` twice on each side: merge-base `24c912a` `127 passed, 1 skipped` in 11.62 s and 11.48 s; this branch `195 passed, 47 skipped` in 21.55 s and 21.01 s. That is +9.4 to +10.1 s, and the 46 `real` halves have not run yet (each opens an engine with its own bypass-role query; the autouse `nothing_of_the_queue_in_public` fixture adds two connections per test). One case alone, `test_a_login_that_cannot_become_the_queue_role_fails_open_with_no_secret`, waits the full 3.05 s pool timeout. | Run the window with the real halves unskipped: the delta is above 10 s and AC 25 is broken, with no test noticing. Fix: measure in the window (both sides, same machine), or cut cost: share one engine across the parametrized cases, drop the autouse double connect, or ask the owner to move the limit. | |
+| Q3 | major | Build log "Not done (A)" steps 2 and 3: the planted-line cases `test_the_set_role_exception_covers_no_other_file` etc. | The cases would not catch a wider exception than the owner approved. I built the proposed edit in a scratch copy and swapped the condition: `path != SET_ROLE_EXCEPTION_FILE` (proposed) gives 22 passed, correct. But `not path.endswith("core/jobs/procrastinate_adapter.py")`, and `not (path.startswith("apps/") and path.endswith("core/jobs/procrastinate_adapter.py"))`, also give 22 passed: no planted path ends with that suffix under another app or package. The six paths reject only a bare file-name match, a same-directory prefix, a `startswith` of the exact path and a `core/` prefix. Also the first case path `core/jobs/claims.py` names a file that no longer exists (renamed `business.py`). | Apply the proposed text with the first condition above in `session_state_violations`: `pytest tests/integration/test_auth_context.py -k "set_role_exception or other_rule or session_level_auth or planted"` is green, and `apps/workers/src/aibos_workers/core/jobs/procrastinate_adapter.py` with a session-level `SET ROLE` would pass the real scan too. Fix: add planted paths `apps/workers/src/aibos_workers/core/jobs/procrastinate_adapter.py`, `apps/api/src/other/core/jobs/procrastinate_adapter.py`, `./apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py`, `/abs/.../procrastinate_adapter.py`, `apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py/x.py`, and use `business.py` for the sibling. Also pin the exempted file itself: one test that the adapter's source holds exactly one `set role` and that it names the queue role, because the exemption is file-wide and `set role "postgres"` anywhere in that file would pass. | |
+| Q4 | minor | `queue_role.sql` lines `alter role aibos_queue nologin nocreatedb nocreaterole noinherit;` and `rolreplication` in the raise; tested only by `test_queue_schema.py:378-391` (BYPASSRLS case) and `:365-375` (runs twice, asserts nothing after) | The migration exists to be re-runnable over a role that outlives a reset, but neither "attributes are enforced on a pre-existing role" nor the REPLICATION branch of the raise has a test. Mutation: delete the `alter role` line, and `test_queue_schema.py` plus `test_job_queue.py` give `89 passed, 46 skipped`. Mutation: drop `or rolreplication` from the raise, `57 passed, 46 skipped`. (Dropping `rolbypassrls` does turn it red.) | Pre-create `t019q_x` with `login createdb inherit`, run the migration's text, assert the three flags are off. Pre-create one with `replication` and expect the raise. | |
+| Q5 | minor | `test_queue_schema.py:733-750` (g), `:753-768` (h); `test_job_queue.py:566-585` | These cases cannot tell the function door from the schema door. `authenticated` and the other roles have no USAGE on the schema, so they are refused with `permission denied for schema` before EXECUTE is looked at. Mutation: `grant execute on function procrastinate.aibos_enqueue_v1(text, jsonb) to authenticated;` in the setup block, run the three refusal tests: `5 passed, 4 skipped`, all green. Only with USAGE on the schema as well do they go red. The brief's threat 1 ("authenticated has no EXECUTE") is therefore held only by the ACL allowlist (which does go red). | Give the case a variant that grants USAGE on the throwaway schema to the role first (in a rolled-back admin transaction) and then expects `permission denied for function`. | |
+| Q6 | minor | `test_queue_schema.py:572-600`, `test_job_queue.py:432-453` | The happy-path row is read for `status`, `queue_name`, `task_name`, `args` only. Mutations of the function's `row(...)` that stay green (`89 passed`): `priority` 0 to 9; `queueing_lock` null to `task_name` (a second enqueue of the same task while one is `todo` would then fail on the unique index); `lock` null to the business (serialises that business's jobs). Also no test enqueues the same task twice, so "retry of the same request" is undefined: today two rows, and nothing pins it. | Assert `priority`, `lock`, `queueing_lock`, `scheduled_at` (null/0/now) and enqueue the same job twice in one transaction, expecting two rows (or the decision the owner makes). | |
+| Q7 | minor | `procrastinate_adapter.py` `except DBAPIError` -> `JobRejected` (tests: `test_a_failed_enqueue_leaves_the_transaction_usable...`, `test_job_queue.py:487-502`) | Every driver error is reported as "the database refused the job", and a test cements it for a missing function. A connection loss or statement timeout during enqueue would also read as a refusal, which a caller treats as permanent. No test for an infrastructure error (the conftest `FreezableProxy` exists) or for how it is classified. | Enqueue through a proxy that is killed mid-transaction: the exception is `JobRejected`, which tells the caller not to retry a job that was never refused. | |
+| Q8 | minor | `test_queue_role_guard.py:249-268` | "No job is fetched" is vacuous: the refusing queue only calls `open()`, which never fetches, and the check afterwards uses a different, normal queue. The path that matters, `run_worker` on a BYPASSRLS login (it opens its own pool), has no test. | Call `run_worker([...], wait=False)` on the refusing queue: expect `UnsafeDatabaseRole`, handler never called, job still `todo`, no pool task left. | |
+| Q9 | minor | `test_queue_schema.py:411-499` (ACL allowlist) | Only `relacl`, `nspacl`, `proacl`, `typacl` are read. Column grants (`attacl`) and `pg_default_acl` rows for the schema are not, so `grant select (args) on procrastinate_jobs to authenticated` or `alter default privileges in schema ... grant ... to authenticated` passes the isolation proof. | Add `pg_attribute.attacl` and `pg_default_acl` to `ACL_SQL`. | |
+| Q10 | minor | `apps/api/tests` and the three integration files, for "wrong user, concurrent requests" | No test runs two transactions on two connections at once with different businesses (cross-contamination), and none re-checks a pooled connection that the pool replaced after a dropped connection (the replacement must run the check and `SET ROLE` again; the `FreezableProxy` can kill connections). One-connection reuse is covered well. | Two concurrent `enqueue`s for A and B on a pool of two; read both rows' `business_id`. Kill the worker pool's connection through the proxy and assert the next `current_user`. | |
+| Q11 | minor | `test_queue_schema.py:172-180`, AC 1, AC 10 | `assert "3.12.0" in VERBATIM_BEGIN` tests a constant of the test file, not the migration (the `between()` call already forces it). AC 1 (two files, timestamps after `20261128115733`) has no test. AC 10 "every relation and function in its body is schema-qualified" is covered only at run time by the happy path, which is enough for tables but not for a name that exists in `pg_catalog`. | Assert the two versions sort after the T006 ones. Drop the constant check. | |
+| Q12 | minor | `tests/integration/test_auth_context.py:210-225` | The edit to main's ADR-017 test is conditional (`if queue_role:`). It is a window test in effect: with the role absent it passes without checking the new membership, and it is not in the "Files likely touched" list, so AC 26 as written is not met (the build log says the owner approved the change). Fine, but say so in Verification. | With `aibos_queue` present and `aibos_api` not a member the test goes red; with neither it is green. | |
+| Q13 | note | Build log "Pre-apply review (AC 22)" | The quoted migration text (claims design, `request.jwt.claims`, `claims.py`) is the first design; the file in the commit reads `aibos.job_business_id` and `aibos.job_xact`. A verifier reading AC 22 "quote the migration text" gets the wrong text. | `diff` the quoted function with the file. | |
+| Q14 | note | `test_queue_role_guard.py:211-225` | The AC 16 count compares the pool's `connections_num` after the worker task was cancelled mid-finish. A cancelled query can make the pool discard and replace the connection, which would add one decision. 37 runs in a row were green (25 alone, 12 four at a time); not a finding today, but it is the one test whose count depends on timing. Pool pinned to 1 by `monkeypatch`, so no growth race. AC 18 asserts `< 5 s` for a 3.05 s case: margin 1.9 s. | Read `connections_num` before cancelling, or `await queue.close()` first and count `decisions` against an explicit expected 2. | |
 
-Verdict:
+Checked and sound:
+- **Mutations in the build log are real.** I re-ran, in my own form: USAGE plus EXECUTE to `authenticated` (red, the 1/2 family), SET ROLE moved before the check (`test_every_new_pool...` red, the 8 family), 10 (`false` in the helper: `[commit]` red) and 13 (a marker that is only "not null" goes red on `business with an old marker`). Removing `_discard` on the failure path turns `test_a_bypassrls_login_is_refused_at_open...` red at `pool_tasks() == []`, so that check is not vacuous. Missing mutations are the ones in Q4-Q6, Q9.
+- **Coverage map.** AC 2, 4, 5, 8, 9, 11-16 and 19 each have a test that goes red on the breaking change; AC 17 and 18 too (refusal, no password, no leftover pool task, time bound). AC 12 (a)-(f) is a 24-row matrix with boundaries at 128 and 8192, error code and fixed message asserted, payload and setting not echoed, and "nothing queued" read back as the queue role. Stale session-level values (3 variants plus 5 matrix rows) run on a pool of one with a control. T011's 21 test functions (26 cases) are all still there; none was weakened (diffed the removed assertions).
+- **Hygiene.** Random role names (`t019q_`, `t019l_`, `t019_`), random schema names, passwords go to psql on stdin, roles dropped in `finally`, schemas dropped before roles, module fixtures torn down in the right order, happy paths and window halves roll back, stale-value engines are disposed, the shared database showed nothing left over after four full runs, two shells at once both passed. Nothing grants anything to `aibos_api` or creates the real `procrastinate` or `aibos_queue`.
+- **Reliability.** No sleeps for synchronisation; the only wall-clock uses are `time.monotonic` bounds with seconds of margin and a 50-minute margin on `scheduled_at`. No real model or network call.
+- **The gate.** The three new files and `test_auth_context.py` are collected by `pytest tests/integration`; `mypy tests/integration`, `ruff check`, `ruff format --check` are clean. `make verify` still fails at the known guard finding.
+- **Window tests.** Each skip carries the same explicit reason and only fires when `pg_namespace` has no `procrastinate`, so it cannot skip when the migration is present. Unskipped, AC 7 asserts the exact real membership set (`aibos_queue` SET only, `authenticated` unchanged) on the real `aibos_api`, and AC 22 asserts both versions recorded; ACs 3, 4, 6, 8, 10-12 run the same bodies against `procrastinate`/`aibos_queue`. The gap is Q1, the inverse (skipping when it should be present), and Q2. The "second `migration up` applies nothing" half of AC 22 stays manual.
+
+Verdict: changes needed. No blocker. Three majors: skips can hide a migration that does not apply (Q1), AC 25's time budget is met only by a hair and the window adds more (Q2), and the guard's planted-line cases would accept a suffix-wide exception (Q3). Counts: blocker 0, major 3, minor 9, note 2.
 
 ---
 
