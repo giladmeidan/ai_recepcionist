@@ -48,6 +48,8 @@ from tests.integration.test_job_queue import (
     Note,
     QueueRoles,
     QueueSchema,
+    ScopeLog,
+    assert_no_secret,
     create_queue_roles,
     drop_queue_roles,
     drop_queue_schema,
@@ -138,21 +140,6 @@ def pool_tasks() -> list[str]:
     ]
 
 
-def assert_no_secret(
-    secret: str, error: BaseException, caplog: pytest.LogCaptureFixture
-) -> None:
-    """The password is in no message of the error, its chain, or the captured logs."""
-    texts = list(caplog.messages) + [r.exc_text or "" for r in caplog.records]
-    link: BaseException | None = error
-    seen: list[BaseException] = []
-    while link is not None and link not in seen:
-        seen.append(link)
-        texts += [str(link), repr(link)]
-        link = link.__cause__ or link.__context__
-    assert all(secret not in text for text in texts)
-    assert all("postgresql://" not in text for text in texts)
-
-
 # AC 16: every new connection is checked, then narrowed ----------------------------
 
 
@@ -207,7 +194,7 @@ async def test_every_new_pool_and_listen_connection_is_checked_then_narrowed(
     from_engine = len(decisions)
     await queue.open()  # opened here, so the pool outlives the worker for the count
     worker = asyncio.create_task(
-        queue.run_worker([Binding(NOTE_JOB, handler)], wait=True)
+        queue.run_worker([Binding(NOTE_JOB, handler)], ScopeLog(), wait=True)
     )
     try:
         await asyncio.wait_for(handled.wait(), timeout=20)
@@ -402,7 +389,7 @@ async def test_a_worker_run_on_a_bypassrls_login_fetches_no_job(
         handled.append(context)
 
     with pytest.raises(db.UnsafeDatabaseRole):
-        await refusing.run_worker([Binding(NOTE_JOB, handler)], wait=False)
+        await refusing.run_worker([Binding(NOTE_JOB, handler)], ScopeLog(), wait=False)
 
     assert handled == []
     assert not refusing.is_open
