@@ -752,6 +752,45 @@ Definition-of-done lines not met: pull request with green CI (no pull request ye
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+**Outcome draft** (task session; the orchestrator owns merge, BOARD and HANDOFF):
+
+- Merged as: — (to be filled in by the orchestrator)
+- **What now works:** a URL that ends in a space (`/en/sign-in%20`, `/%20`, `/he/%20`, with or
+  without trailing slashes or `?x=1`) or that contains U+2028/U+2029 anywhere shows the
+  localized 404 (right `lang`/`dir`, no redirect). Before this, those URLs served the page under a
+  second spelling. Repeated slashes and backslashes are measured to get Next's own 308 to a
+  same-host path. No code was added for them (Q2).
+- **Review:** reviewer 2 minor + 3 notes (minors fixed in `1038e63`), ux-reviewer 0/0/0 + 2 notes
+  + 1 nit, security-reviewer 0/0/0 + 3 notes. No blockers or majors.
+- **Verification:** 12 of 13 ACs pass at `3b349ea` (verifier, commit `278744f`). AC 13's CI half
+  is pending the PR. AC 12 was checked by the orchestrator: the README step 1, the `proxy-paths.ts`
+  comment and the `proxy.ts` step-1 comment all describe the four malformed kinds and the
+  reliance on the 308. `make verify`: `RESULT: pass`. Tenant isolation (T009) and LLM replay
+  (T104) are SKIP, not passes.
+- **Proposed BOARD change:** T024 → `done`.
+- **Proposed follow-up row** (the orchestrator numbers it): "Web: dot segments are a second
+  spelling. `/en/%2e%2e/sign-in`, `/he/%2e%2e/sign-in` and `/%2e%2e/sign-in` give 200 **Hebrew**
+  sign-in with no redirect, while `/en/x/../sign-in` gives 200 English. Decide a redirect or the
+  localized 404 for a decoded path with a `.`/`..` segment, with its own source reading of Next and
+  next-intl, together with T028's 'path checks use the decoded form' rule (also `/%65n/...`, and
+  the raw-path 404 locale for `/%65n/sign-in%20` and `/EN/sign-in%20`, security note 1)" |
+  `ui` | T024 | `apps/web`. Evidence: the "out of scope equivalents" rows of
+  `tasks/evidence/T024/curl-before-start.txt` and `curl-after-{start,dev}.txt`.
+- **Proposed HANDOFF Known Issues line**, next to the globalNotFound/skipProxyUrlNormalize line:
+  "The proxy relies on Next 16.4.6's 308 for `//` and `\` (it runs before the proxy, in
+  `resolve-routes.js` and `base-server.js`); recheck with `curl --path-as-is` on any Next upgrade
+  (T024 evidence)."
+- **Proposed T013 Playwright cases:** `/en//sign-in` redirects to `/en/sign-in`;
+  `/en/sign-in%20` is the 404 (`lang` en); `/en/sign-in%E2%80%A8` is the 404; `//evil.example`
+  is a 308 to `/evil.example` and ends at the Hebrew 404.
+- **Proposed Gotchas line** for `docs/references/web-i18n-rtl.md` (outside this task's file
+  area): "next-intl 4.16.2 gives one page for several spellings. Its `new URL(...)` strips a
+  trailing space, and its `getNormalizedPathname` matches the path with `(.*)`, which stops at
+  U+2028 and U+2029. The proxy sends these paths to the 404 (T024). Other whitespace (NBSP,
+  U+3000, BOM) is kept and is a distinct URL."
+- **For the owner (wording, not changed):** the ux-reviewer notes that the Hebrew
+  `NotFound.description` addresses the reader in the plural (שביקשתם). The owner may prefer a
+  singular or neutral form.
+- Follow-up tasks created: — (the orchestrator creates the row above)
+- Docs, rules or skills changed because of what we learned: `apps/web/README.md` step 1. The
+  Gotchas and HANDOFF lines above are proposed.
