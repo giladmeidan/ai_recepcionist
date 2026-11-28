@@ -1234,7 +1234,9 @@ Tag-specific lines: the task has no `schema`, `security`, `ai`, `ui` or `spike` 
 Draft by the T014 task session. Under the owner rule in workflow.md (PR #11) the orchestrator
 owns `tasks/BOARD.md` and `HANDOFF.md`; the changes proposed for them are below, not applied.
 
-- Merged as: (filled in on merge)
+- Merged as: squash of pull request #12 (commit on `main` named in the Done table row). Board
+  and `HANDOFF.md` changes above applied by the orchestrator on this branch; `origin/main` (PR #11,
+  docs) merged in again by the orchestrator.
 - Merge-second steps done on this branch (the orchestrator asked for them before PR #11 changed
   the rule, then said to keep them): `origin/main` (T012, PR #10) merged in as e6593f6, no
   rebase; conflicts in `CLAUDE.md`, `Makefile`, `README.md` and `docs/process/testing.md`

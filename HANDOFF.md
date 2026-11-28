@@ -1,12 +1,12 @@
 # Handoff
 
-**Updated:** 28 November 2026 · **Phase:** 0 — Foundation (T001–T004 done; T014 and T012 next)
+**Updated:** 28 November 2026 · **Phase:** 0 — Foundation (T001–T004, T012, T014 done; T015 and T005 in progress)
 
 ## Where things stand
 
 - Product plan v1.1, agent process, dev plan, ADRs 001–015, architecture, references, agents,
   skills and rules are on `main`.
-- GitHub: private repository `giladmeidan/ai_recepcionist`, default branch `main`. No CI yet (T005).
+- GitHub: private repository `giladmeidan/ai_recepcionist`, default branch `main`. No CI yet (T005 in progress).
 - **T001 (repo tooling), pull request #2.** After a clean clone, `make setup` then `make verify`
   passes: doctor, lint (ruff, eslint, prettier), typecheck (mypy strict, tsc), unit tests (pytest,
   vitest), gitleaks, then `SKIP` lines for integration (T014), tenant isolation (T009), contract
@@ -16,7 +16,7 @@
   service ending `STACK: up`, and writes `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`,
   `SUPABASE_SECRET_KEY`, `DATABASE_URL` into the root `.env` without touching other lines.
   `make status` checks health; `make down` stops it, data kept. Supabase CLI 3.4.0 is pinned in
-  `package.json` (config is `supabase/config.jsonc`). `make verify` does not need the stack yet.
+  `package.json` (config is `supabase/config.jsonc`). Since T014, `make verify` needs `make up` first.
 - **T004 (web skeleton), pull request #6.** `apps/web` is a Next.js 16 App Router app.
   - Run it with `source ~/.nvm/nvm.sh && nvm use 24 && pnpm --filter @aibos/web dev`. Hebrew,
     right-to-left, is at http://127.0.0.1:3000 and English at `/en`. It listens on loopback only.
@@ -44,13 +44,21 @@
   - Split: the DB session, `/health` DB check, `make verify` integration stage, the 12 module
     packages and the import-boundary check are T014 (criteria in `tasks/T003-api-skeleton.md`,
     "Split to T014").
-- **T012 (contract pipeline).** `packages/api-contracts` (`@aibos/api-contracts`) holds the
+- **T012 (contract pipeline), pull request #10.** `packages/api-contracts` (`@aibos/api-contracts`) holds the
   committed `openapi.json` and `src/schema.ts`, generated from `create_app()` + `app.openapi()`
   by `openapi-typescript` 7.13.0. `make contracts` regenerates both (all or nothing; needs Node 24
   and `make setup`, no stack, no `.env`, no network); the `contract-check` stage of `make verify`
   fails with a diff on any drift. A route or model change commits its regenerated output in the
   same change. If `apps/api` adds a required setting, extend `EXPORT_ENV` in
   `packages/api-contracts/scripts/contracts.py`. Details in `packages/api-contracts/README.md`.
+- **T014 (API database session), pull request #12.** `DATABASE_URL` is required and held as a
+  secret; one async engine (`hide_parameters`, `pool_pre_ping`, 3 s connect and pool timeouts);
+  `session_scope` is one transaction; routes take `SessionDep` (commits before the response).
+  `GET /health` returns `{"status":"ok","database":"ok"}`, or `503 database_unavailable` within
+  about 4 s even on a stalled connection. `make verify` runs the integration stage
+  (`make integration`, `tests/integration`) and needs `make up` first; a down stack fails, never
+  skips. The 12 ADR-001 module packages exist, empty, under `aibos_api.modules`. The
+  import-boundary check is T016.
 - Python: uv workspace, packages `aibos_api` (`apps/api`) and `aibos_workers` (`apps/workers`,
   depends on api). JS: pnpm workspace, `apps/web` (Next.js) and `packages/ui`.
 - Policy merged in pull request #1: real Claude API calls for testing use `claude-haiku-5-5`;
@@ -66,18 +74,16 @@
 
 ## Next
 
-1. **T014 (API database session, integration stage, module packages, boundary check) and T012
-   (contract pipeline)** can run in parallel, each in its own worktree on `task/T0xx-…`.
-   - Files: T014 owns `apps/api` and the `integration` line of `scripts/verify.sh`; T012 owns
-     `packages/api-contracts`, its Makefile target and the `contract check` line of
-     `scripts/verify.sh`. Whoever merges second brings `main` in with `git merge origin/main` (never rebase or force-push) and keeps both sides of `tasks/BOARD.md` and `HANDOFF.md`.
-   - T014 starts from the "Split to T014" section of `tasks/T003-api-skeleton.md`, which also
-     carries T003's review items for it (S6, S1 follow-through, QA 10).
-   - From T014, `make verify` needs `make up` first (the integration stage uses the local stack).
-   - Both share the one local Supabase stack. Never `make down` while another task may be testing.
-2. T017 (truthful error contract and operation IDs in `apps/api`) after T012 and T014, before
-   T102/T107 consume error types.
-3. T005 (CI) after T014. It is tagged `owner`: confirm with the owner before it starts.
+1. **In progress, each in its own linked session and worktree, stopping at an open pull request
+   for the orchestrator to verify and merge:** T015 (web edge cases, owns `apps/web`) and T005
+   (CI, owns `.github/` and one new `next build` line in `scripts/verify.sh`; tagged `owner`, the
+   owner said yes on 2026-11-28 and approves its brief). T005's CI must run `make up` before
+   `make verify`.
+2. T016 (import-boundary check), T006 (RLS spike, `security`) and T011 (job queue spike) are
+   unblocked by T014. T017 (truthful error contract and operation IDs) after T012 and T014,
+   before T102/T107 consume error types.
+3. Every parallel task runs under the orchestrator (workflow.md "One orchestrator, several task
+   sessions"): task sessions never merge, bring in `main`, or edit `tasks/BOARD.md`/`HANDOFF.md`.
 
 ## Open questions for the owner
 
@@ -105,7 +111,9 @@
 - Spikes T006 (RLS from FastAPI) and T011 (job queue) may change ADR-003 and ADR-006.
 - API items to settle before deployment (M4), no row yet: `HEAD /health` returns 405, trust a
   client `X-Request-ID` only from the web app or a proxy, uvicorn `--no-server-header` and
-  `nosniff` (T003 Outcome).
+  `nosniff` (T003 Outcome). From T014's security review: allow-list `DATABASE_URL` query keys,
+  require `sslmode=verify-full` outside `APP_ENV=local`, and rate-limit `/health` or keep its DB
+  check off the public edge.
 - The web app (T004) depends on two Next 16.4.6 workarounds in `apps/web/next.config.ts`:
   `experimental.globalNotFound` (server-rendered 404) and `skipProxyUrlNormalize` (needed for
   `-H 127.0.0.1`). Revisit both whenever Next is upgraded; see `apps/web/README.md`.

@@ -6,7 +6,7 @@ Route and exit criteria: [dev plan](../docs/plan/mvp_dev_plan.md) · Rules: [wor
 States: `todo` → `planned` → `building` → `review` → `verifying` → `done` · `blocked` (say why)
 Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
-**Current phase: 0 — Foundation** · **Next up: T014 and T012** (can run in parallel: `apps/api` + `scripts/verify.sh` vs `packages/api-contracts` + Makefile; both touch `scripts/verify.sh`, so T014 owns only its `integration` stage line and T012 only its `contract check` line), then T005 after T014
+**Current phase: 0 — Foundation** · **In progress:** T015 (web edge cases, `apps/web`) and T005 (CI, `.github/`, owner said yes 2026-11-28) · **Next up:** T016 (import-boundary check), T006 and T011 (unblocked by T014), T017 after T014
 
 ## Waiting on the owner
 
@@ -32,8 +32,9 @@ Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 | T011 | Job queue: confirm library, worker, sample job, fake; update ADR-006 | `spike` | T014 | `apps/workers`, `apps/api` ports | todo |
 | T012 | Contract pipeline: OpenAPI export → generated TypeScript types, drift check | — | T003, T004 | `packages/api-contracts`, Makefile | done |
 | T013 | E2E harness: Playwright; sign up → create business → Hebrew RTL dashboard; prettier-check `tests/` | `ui` | T008, T012 | `tests/e2e` | todo |
-| T014 | API database session, `/health` DB check, `make verify` integration stage, module packages and import-boundary check (ADR-001); split from T003, its [B] criteria are in `tasks/T003-api-skeleton.md` "Split to T014" | — | T003 | `apps/api`, `scripts/verify.sh` | todo |
+| T014 | API database session, `/health` DB check, `make verify` integration stage, module packages (split: import-boundary check → T016; from T003, its [B] criteria are in `tasks/T003-api-skeleton.md` "Split to T014") | — | T003 | `apps/api`, `scripts/verify.sh` | done |
 | T015 | Web edge cases: `/%ZZ` → 500, Next's empty 404 page on proxy-skipped paths, locale switch keeps the query string, vitest timeZone warning | `ui` | T004 | `apps/web` | todo |
+| T016 | API import-boundary check: import-linter contracts (ADR-001) and their verify wiring; split from T014, criteria in `tasks/T014-api-db-session.md` "Split to T016" | — | T014 | `apps/api` config, `pyproject.toml`, `uv.lock`, `scripts/verify.sh` | todo |
 | T017 | Truthful error contract: declare `ErrorEnvelope` as every route's error response (drop FastAPI's default 422 `HTTPValidationError`), `generate_unique_id_function` for readable operation IDs, then `make contracts` (T012 Open question 1) | — | T012, T014 | `apps/api`, `packages/api-contracts` | todo |
 
 Parallel groups: {T003, T004} · {T010, T011, T012} — only one of T008 and T010 writes a migration at a time.
@@ -73,4 +74,5 @@ Phases 2–5 are sketched in the dev plan and get their rows here when each phas
 | T002 | Local stack | 2026-11-28, pull request #3 |
 | T004 | Web skeleton | 2026-11-28, pull request #6 |
 | T003 | API skeleton | 2026-11-28, pull request #7 |
-| T012 | Contract pipeline | 2026-11-28, pull request (number on merge) |
+| T012 | Contract pipeline | 2026-11-28, pull request #10 |
+| T014 | API database session | 2026-11-28, pull request #12 |
