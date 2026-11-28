@@ -760,7 +760,36 @@ $
 The tests read 16 (`test_config_matches_the_overview_table`, the real-tree and legal cases).
 The API README says 16. No other doc stated a count.
 
-**`make verify` on the final commit:** see the next paragraph.
+**`make verify` after the fix pass**, run on `ff1e707`. The final commit adds only this
+paragraph.
+```
+$ make verify
+== doctor ==
+== lint ==
+All checks passed!
+49 files already formatted
+== typecheck ==
+Success: no issues found in 45 source files
+== imports ==
+Contracts: 16 kept, 0 broken.
+== test ==
+260 passed, 1 warning in 25.85s
+packages/api-contracts: Tests 2 passed (2) · packages/ui: Tests 7 passed (7) · apps/web: Tests 125 passed (125)
+== secrets ==
+INF no leaks found
+== integration ==
+Success: no issues found in 4 source files
+114 passed, 1 warning in 10.54s
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==
+contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+== build ==
+✓ Compiled successfully
+RESULT: pass
+```
 
 ---
 
