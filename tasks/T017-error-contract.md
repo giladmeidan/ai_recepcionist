@@ -572,7 +572,12 @@ Draft by the T017 task session. The orchestrator owns `tasks/BOARD.md` and `HAND
 (workflow.md "One orchestrator, several task sessions"). The changes proposed for them are below;
 none of them is applied.
 
-- Merged as: (orchestrator fills: pull request number, squash commit, CI run URL)
+- Merged as: pull request #21, squash-merged by the orchestrator with `make verify` and a green
+  `pull_request` run on the final head. `main` was already in the branch through `5260e39`.
+  Orchestrator applied:
+  - the SSE note on row T105;
+  - closed T012 Open question 1;
+  - the HANDOFF lines.
 - What now works:
   - Every operation in the exported spec declares a `default` response, `ErrorEnvelope`, the body
     the API really returns. Explicit error statuses such as `/health`'s 503 use it too.
