@@ -538,6 +538,35 @@ board row. · Given on: 2026-11-28, relayed by the orchestrator. The owner's cho
 ## Build log — written by `builder`
 
 ### What was built
+(Filled in at the end of the build.)
+
+### Pre-apply confirmation of the REVOKE scope (build step 1, written before `migration up`)
+Read on 2026-11-28 13:30 IST through the admin `psql` (read-only queries) on the shared stack:
+
+```
+\dt public.*   -> Did not find any relation named "public.*".
+\ds public.*   -> Did not find any relation named "public.*".
+\df public.*   -> (0 rows)
+relations in public (tables, partitioned tables, views, matviews, sequences, foreign tables): 0
+roles like 'aibos%': 0 rows
+```
+
+What `supabase/migrations/20261128113044_app_role_and_default_privileges.sql` touches, statement by statement:
+- `create role` / `alter role aibos_api`, the membership `grant authenticated to aibos_api`: one new
+  role, one membership; no existing role is altered.
+- `alter default privileges for role postgres in schema public revoke ... on tables, sequences,
+  functions from anon, authenticated, service_role`: only default privileges (`pg_default_acl`),
+  only for objects that `postgres` creates later in `public`. No existing object changes.
+- `revoke all on all tables / sequences in schema public from anon, authenticated, service_role`:
+  only tables and sequences in `public`, and `public` holds none, so it changes nothing today.
+- It does not touch `auth`, `storage`, `extensions`, `graphql*`, `realtime`, `supabase_functions`
+  (their `pg_default_acl` rows, owned by `supabase_admin` and `supabase_auth_admin`, are left as
+  they are), and it does not touch `public` default privileges of `supabase_admin`.
+
+The migration passed a dry run inside `begin; ... rollback;` as `postgres` (syntax, the membership
+options, the attribute list) and left no role behind. The dry run showed that `postgres` is not a
+superuser and cannot `alter role` with `nosuperuser`/`nobypassrls`/`noreplication` (see Decisions).
+
 ### Decisions and deviations from the brief
 ### `make verify` output
 ### Not done / open questions
