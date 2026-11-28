@@ -955,6 +955,135 @@ Run `make verify; echo "exit=$?"` gave `exit=0`; wall time 11.5 s. No line start
   `EXPORT_ENV` in `contracts.py`; if T014 adds another required setting, extend it there.
 - Branch is not pushed.
 
+### Fix pass (after the review round)
+Commits: `ccc0413` (R1), `0bff2aa` (Q1, R2, R3 message, R4, Q2, Q4, Q5: they all change
+`contracts.py` and `test_contracts.py` together, so they are one commit), `0e04955` (R3 README),
+and this log. Nothing under `apps/` or the shared files changed; the only `apps/` edit was a
+scratch one for the R2 repro, reverted with `git checkout -- apps/api`.
+
+- **Q1 (major), `0bff2aa`.** New tests call `main(["check"])` and `main(["generate"])` with
+  `contracts.PACKAGE_DIR` monkeypatched to a temp copy. The CLI stays closed: `main` takes only the
+  sub-command, and a test asserts that `--dir` or `--out` options and a missing or unknown
+  sub-command exit 2. They cover: check 0 when in sync; check non-zero on a one-byte change in
+  either file, printing the file name and the drift sentence, bytes unchanged; check non-zero when
+  generation fails (pnpm off `PATH`); generate writes exactly `openapi.json` and `src/schema.ts`
+  (equal to a fresh generation, replacing stale content, and into an empty package); generate
+  failure is non-zero and changes nothing. Mutation checks (scratch, reverted):
+```
+=== MUTATION Q1: check(PACKAGE_DIR); return 0   (the reviewer's mutation)
+packages/api-contracts/tests/test_contracts.py:417: AssertionError
+----------------------------- Captured stderr call -----------------------------
+contract-check: could not generate the contract: cannot run pnpm: [Errno 2] No such file or directory: 'pnpm'. Is Node 24 on the PATH and has `make setup` been run since the last merge?
+=========================== short test summary info ============================
+FAILED packages/api-contracts/tests/test_contracts.py::test_q1_main_check_is_non_zero_on_drift[openapi.json]
+FAILED packages/api-contracts/tests/test_contracts.py::test_q1_main_check_is_non_zero_on_drift[src/schema.ts]
+FAILED packages/api-contracts/tests/test_contracts.py::test_q1_main_check_is_non_zero_when_generation_fails
+3 failed, 36 passed in 7.23s
+=== MUTATION Q1b: generate(PACKAGE_DIR / "scripts")
+contracts: wrote openapi.json, src/schema.ts in /private/var/folders/gs/snt20yxs0jl109v26jqk7cpr0000gn/T/pytest-of-giladmeidan/pytest-280/test_q1_main_generate_into_an_0/package
+=========================== short test summary info ============================
+FAILED packages/api-contracts/tests/test_contracts.py::test_q1_main_generate_writes_exactly_the_two_files_in_the_package
+FAILED packages/api-contracts/tests/test_contracts.py::test_q1_main_generate_into_an_empty_package
+2 failed, 37 passed in 6.70s
+```
+- **R2, `0bff2aa`.** `generate` now generates both files into a temp directory and copies them
+  into the package only after both succeeded (`check` uses the same inner step, so the two share
+  the code). Tests: a failing generator (not installed, exit 3, exit 0 with no output) and a
+  failing factory each leave the package's bytes unchanged; a failed generate into a new folder
+  creates nothing. The reviewer's repro, run after the fix (scratch `version` field added to
+  `HealthResponse`, pnpm off the `PATH`, reverted):
+```
+contracts: could not generate the contract: cannot run pnpm: [Errno 2] No such file or directory: 'pnpm'. Is Node 24 on the PATH and has `make setup` been run since the last merge?
+exit=1
+ M apps/api/src/aibos_api/core/health.py
+```
+  `git status --porcelain` listed only the scratch `apps/api` edit (and this pass's own
+  uncommitted sources); `packages/api-contracts/openapi.json` and `src/schema.ts` were not
+  modified. Before the fix the reviewer saw `openapi.json` modified in this situation.
+- **R3, `0bff2aa` and `0e04955`.** The README "Regenerate" section now names Node 24 (`nvm use`)
+  and `make setup` (also after pulling or merging `main`), says the files are replaced only when
+  both were generated, and the "After merging `main`" line reads `make setup` (Node 24), then
+  `make contracts`. A generator failure message now ends "Is Node 24 on the PATH and has `make
+  setup` been run since the last merge?" (a test matches `make setup`; output shown under R2).
+- **R1, `ccc0413`.** `preserved_logging()` is a context manager used by the autouse fixture and
+  by `baseline`. The reviewer's probe (a `pytest_runtestloop` hookwrapper printing root level,
+  root handler types and `uvicorn.access.disabled`), run with `-k test_p7_a_failing_factory`:
+```
+BEFORE (30, ['_LiveLoggingNullHandler', '_FileHandler'], False)
+.AFTER  (30, ['_LiveLoggingNullHandler', '_FileHandler'], False)
+```
+  (before the fix the reviewer saw `AFTER (20, [..., '_StdoutHandler'], True)`).
+- **Q2, `0bff2aa`.** A test patches `FastAPI.openapi` and uses a recording factory: both see
+  exactly `EXPORT_ENV` (and the placeholder URL has no password), and `os.environ` is unchanged
+  afterwards even with a poisoned `APP_ENV`; another test checks the environment is restored when
+  the factory raises. Mutation (scratch, reverted): `EXPORT_ENV = {}`:
+```
+packages/api-contracts/tests/test_contracts.py:273: KeyError
+=========================== short test summary info ============================
+FAILED packages/api-contracts/tests/test_contracts.py::test_the_placeholder_database_url_is_what_the_factory_and_openapi_see
+1 failed, 38 passed in 6.54s
+```
+- **R4, `0bff2aa`.** Done, and it was cheap: the `aibos_api` and `fastapi` imports now sit inside
+  `build_app`, within `fixed_environment()`, and `render_spec` runs `app.openapi()` inside it too
+  (the Q2 test asserts the second). The type-only imports are under `TYPE_CHECKING`. The API
+  package itself may still be imported earlier by whoever imports `contracts.py` (pytest does);
+  that cannot be undone from here, but the CLI imports it only inside the fixed environment.
+- **Q4, `0bff2aa`.** The openapi-typescript subprocess now gets only `PATH`, `HOME`, `USER`,
+  `LOGNAME`, `SHELL`, `TMPDIR`, `LANG`, `LC_ALL`, `PNPM_HOME` and the four `XDG_*` directories.
+  It works reliably here: `make contract-check` and `make contracts` pass, including with
+  `NODE_OPTIONS=--bad` and under `sandbox-exec` (below). Two tests: a recording generator sees
+  `PATH` but not `NODE_OPTIONS`, `npm_config_registry` or `FORCE_COLOR`; and the real generator
+  under a hostile `NODE_OPTIONS` and `npm_config_registry` gives bytes equal to the baseline. The
+  key list is a guess at what pnpm and node need; if a machine needs another variable (a corporate
+  proxy, say), add it to `GENERATOR_ENV_KEYS`.
+- **Q5, `0bff2aa`.** The missing-final-newline case runs for both files, and a CRLF case for both
+  files; each gives non-zero, the file name and the drift sentence, with bytes unchanged.
+- **Not changed, as the coordinator said:** R5 (the verifier accepts `exit=2`), Q3 (P4 covers
+  Python sockets only; libpq connections are not covered, and the real protection is port 1 in the
+  placeholder URL; a T014 reviewer should look at this), Q6 (the generator tests are toolchain
+  integration tests, loud when Node is missing, and `make doctor` runs first), Q7, Q8.
+
+Evidence after the fix pass (`make verify; echo exit=$?` gave `exit=0`, 14.6 s wall):
+```
+== doctor ==
+== lint ==
+All checks passed!
+== typecheck ==
+Success: no issues found in 19 source files
+== test ==
+======================== 112 passed, 1 warning in 6.54s ========================
+packages/api-contracts test:  Test Files  1 passed (1)
+packages/api-contracts test:       Tests  2 passed (2)
+packages/ui test:  Test Files  2 passed (2)
+packages/ui test:       Tests  7 passed (7)
+apps/web test:  Test Files  8 passed (8)
+apps/web test:       Tests  46 passed (46)
+== secrets ==
+== integration ==
+SKIP integration - not implemented yet, delivered by T014
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==
+contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+RESULT: pass
+```
+`make contract-check` in sync, and `make contracts` clean, under the offline sandbox with a
+poisoned environment (`NODE_OPTIONS=--bad APP_ENV=junk LOG_LEVEL=NOPE DATABASE_URL=junk`):
+```
+contract-check: in sync (openapi.json, src/schema.ts)
+exit=0
+contracts: wrote openapi.json, src/schema.ts in packages/api-contracts
+exit=0
+```
+(`git status --porcelain` printed nothing afterwards; hashes of both files unchanged.) AC 7 re-run
+after the refactor, scratch `"summary": "Healthy"`, reverted: `RESULT: fail at contract-check`,
+the same unified diff naming `packages/api-contracts/openapi.json`, the "Run make contracts"
+sentence, `exit=2`. AC 10 re-run: `exit=1` with the pnpm error above and no "in sync".
+`pytest packages/api-contracts/tests apps/api/tests apps/workers/tests` in that order: 112 passed.
+The package now has 39 pytest cases (was 15).
+
 ---
 
 ## Review — written by the review panel (one round)
