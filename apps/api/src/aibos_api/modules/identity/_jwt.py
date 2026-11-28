@@ -21,14 +21,18 @@ among them: the user can edit it, so no policy may read it through `auth.jwt()`.
 whole check in a thread.
 """
 
+import json
+import logging
 import re
+import threading
 import time
+import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
 from uuid import UUID
 
 import jwt
-from jwt import PyJWKClient
 
 ALGORITHM = "ES256"
 AUDIENCE = "authenticated"
@@ -58,13 +62,22 @@ CLAIM_ALLOWLIST = (
 _REQUIRED_CLAIMS = ["exp", "iat", "sub", "aud", "iss"]
 _TOKEN_SHAPE = re.compile(r"[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+")
 
-JWKS_TIMEOUT_SECONDS = 3.0
-# An unknown `kid` makes the client fetch the key set again, but only once per this
-# many seconds, however many forged `kid`s arrive.
+# One socket operation (connect, or waiting for the next bytes) may take this long.
+JWKS_TIMEOUT_SECONDS = 2.0
+# The whole fetch, however slowly the bytes arrive, ends within this (plus at most one
+# socket operation). A real key set is under 1 KB.
+JWKS_FETCH_DEADLINE_SECONDS = 3.0
+MAX_JWKS_BYTES = 64 * 1024
+# How long fetched keys are served without asking again.
+KEY_LIFETIME_SECONDS = 300.0
+# An unknown `kid` makes us fetch the key set again, but only once per this many
+# seconds, however many forged `kid`s arrive.
 REFETCH_COOLDOWN_SECONDS = 30.0
-# After a failed fetch, no new fetch for this long: with Auth down, requests fail fast
-# instead of each waiting for a timeout in a thread.
+# After a failed fetch (any failure), no new fetch for this long: with Auth down or
+# broken, requests fail fast instead of each waiting in a thread.
 FAILED_FETCH_BACKOFF_SECONDS = 5.0
+
+_log = logging.getLogger("aibos_api.identity")
 
 
 class TokenInvalid(Exception):
@@ -88,54 +101,129 @@ class KeySource(Protocol):
     def signing_key(self, kid: str) -> Any: ...
 
 
-class _Client(PyJWKClient):
-    """`PyJWKClient` that remembers a failed fetch and then refuses to try again for a
-    few seconds."""
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+        return None
 
-    failed_at: float | None = None
 
-    def fetch_data(self) -> Any:
-        failed = self.failed_at
-        if (
-            failed is not None
-            and time.monotonic() - failed < FAILED_FETCH_BACKOFF_SECONDS
-        ):
-            raise jwt.PyJWKClientConnectionError("recent fetch failed")
-        try:
-            data = super().fetch_data()
-        except jwt.PyJWKClientConnectionError:
-            self.failed_at = time.monotonic()
-            raise
-        self.failed_at = None
-        return data
+@dataclass(frozen=True)
+class _KeySet:
+    keys: dict[str, Any]
+    fetched_at: float
 
 
 class JwksKeySource:
-    """The real key source: the JWKS URL of Supabase Auth, through PyJWT's client.
+    """The real key source: the JWKS URL of Supabase Auth.
 
-    The key set is cached for `lifespan_seconds`. A `kid` that is not in it makes the
-    client fetch again, but only once per `cooldown_seconds` (PyJWT 2.15's
-    `cooldown_duration`). The fetch has a timeout and follows no redirect.
+    - Known `kid`s are answered from our own copy of the key set, without waiting on
+      anything, for `KEY_LIFETIME_SECONDS`.
+    - An unknown `kid` may make one refetch per `REFETCH_COOLDOWN_SECONDS`; at most one
+      fetch runs at a time, and a caller that finds one running does not wait (503).
+    - Any failure (refused, timed out, reset, not JSON, not an object, no usable ES256
+      key, too large) is the same `KeysUnavailable`, and no new fetch starts for
+      `FAILED_FETCH_BACKOFF_SECONDS`. Failure text is never kept: PyJWT's and urllib's
+      messages carry the URL.
+    - The fetch has a per-operation timeout, a total deadline, a size cap and follows no
+      redirect.
+
+    `fetch` (returns the response body) and `clock` are for tests.
     """
 
-    cooldown_seconds = REFETCH_COOLDOWN_SECONDS
-
-    def __init__(self, jwks_url: str, *, lifespan_seconds: float = 300.0) -> None:
-        self._client = _Client(
-            jwks_url,
-            cache_jwk_set=True,
-            lifespan=lifespan_seconds,
-            timeout=JWKS_TIMEOUT_SECONDS,
-            cooldown_duration=self.cooldown_seconds,
-        )
+    def __init__(
+        self,
+        jwks_url: str,
+        *,
+        fetch: Callable[[], bytes] | None = None,
+        clock: Callable[[], float] = time.monotonic,
+    ) -> None:
+        self._url = jwks_url
+        self._fetch = fetch or self._fetch_over_http
+        self._clock = clock
+        self._keys: _KeySet | None = None  # replaced whole, never edited
+        self._failed_at: float | None = None
+        self._flight = threading.Lock()  # held while a fetch runs
 
     def signing_key(self, kid: str) -> Any:
+        now = self._clock()
+        current = self._keys
+        if current is not None and now - current.fetched_at < KEY_LIFETIME_SECONDS:
+            key = current.keys.get(kid)
+            if key is not None:
+                return key
+            if now - current.fetched_at < REFETCH_COOLDOWN_SECONDS:
+                raise TokenInvalid("UnknownKeyId")
+            return self._refresh(kid, wait=False)
+        return self._refresh(kid, wait=True)
+
+    def _refresh(self, kid: str, *, wait: bool) -> Any:
+        if not self._flight.acquire(
+            blocking=wait,
+            timeout=JWKS_FETCH_DEADLINE_SECONDS + JWKS_TIMEOUT_SECONDS if wait else -1,
+        ):
+            raise KeysUnavailable  # a fetch is running; do not queue behind it
         try:
-            return self._client.get_signing_key(kid).key
-        except (jwt.PyJWKClientConnectionError, jwt.PyJWKSetError):
-            raise KeysUnavailable from None
-        except jwt.PyJWKClientError:
-            raise TokenInvalid("UnknownKeyId") from None
+            now = self._clock()
+            current = self._keys  # another caller may have fetched while we waited
+            if current is not None and now - current.fetched_at < KEY_LIFETIME_SECONDS:
+                key = current.keys.get(kid)
+                if key is not None:
+                    return key
+                if now - current.fetched_at < REFETCH_COOLDOWN_SECONDS:
+                    raise TokenInvalid("UnknownKeyId")
+            failed = self._failed_at
+            if failed is not None and now - failed < FAILED_FETCH_BACKOFF_SECONDS:
+                raise KeysUnavailable
+            try:
+                keys = _parse_key_set(self._fetch())
+            except Exception as exc:  # noqa: BLE001 - all failures are one 503
+                self._failed_at = self._clock()
+                _log.warning(
+                    "token keys fetch failed",
+                    extra={"fields": {"error": type(exc).__name__}},
+                )
+                raise KeysUnavailable from None
+            self._failed_at = None
+            self._keys = _KeySet(keys, self._clock())
+            key = keys.get(kid)
+            if key is None:
+                raise TokenInvalid("UnknownKeyId")
+            return key
+        finally:
+            self._flight.release()
+
+    def _fetch_over_http(self) -> bytes:
+        deadline = time.monotonic() + JWKS_FETCH_DEADLINE_SECONDS
+        opener = urllib.request.build_opener(_NoRedirect)
+        request = urllib.request.Request(
+            self._url, headers={"Accept": "application/json"}
+        )
+        body = bytearray()
+        with opener.open(request, timeout=JWKS_TIMEOUT_SECONDS) as response:
+            while chunk := response.read1(4096):  # one socket read at a time
+                body += chunk
+                if len(body) > MAX_JWKS_BYTES:
+                    raise ValueError("key set too large")
+                if time.monotonic() > deadline:
+                    raise TimeoutError("key set fetch took too long")
+        return bytes(body)
+
+
+def _parse_key_set(body: bytes) -> dict[str, Any]:
+    """`kid` to public key for the usable ES256 keys; raises on anything else."""
+    document = json.loads(body)
+    if not isinstance(document, dict):
+        raise TypeError("not a JSON object")
+    keys: dict[str, Any] = {}
+    for jwk in jwt.PyJWKSet.from_dict(document).keys:
+        if (
+            isinstance(jwk.key_id, str)
+            and jwk.public_key_use in (None, "sig")
+            and jwk.algorithm_name == ALGORITHM
+        ):
+            keys[jwk.key_id] = jwk.key
+    if not keys:
+        raise ValueError("no ES256 signing key")
+    return keys
 
 
 @dataclass(frozen=True)
@@ -151,11 +239,8 @@ class TokenVerifier:
 
     def verify(self, token: str) -> VerifiedToken:
         """Check `token` completely, or raise `TokenInvalid` or `KeysUnavailable`."""
-        if (
-            len(token) > MAX_TOKEN_CHARS
-            or not token.isascii()
-            or not _TOKEN_SHAPE.fullmatch(token)
-        ):
+        # The shape allows only ASCII, so a non-ASCII token is refused here too.
+        if len(token) > MAX_TOKEN_CHARS or not _TOKEN_SHAPE.fullmatch(token):
             raise TokenInvalid("MalformedToken")
         try:
             header = jwt.get_unverified_header(token)
@@ -181,16 +266,16 @@ class TokenVerifier:
             raise TokenInvalid(type(exc).__name__) from None
         if payload.get("role") != AUDIENCE:
             raise TokenInvalid("WrongRole")
-        if payload.get("is_anonymous") not in (None, False):
+        # Absent or exactly `false`. `true`, a number (`0 == False` in Python) or any
+        # other value is refused.
+        if payload.get("is_anonymous", False) is not False:
             raise TokenInvalid("AnonymousUser")
         sub = payload["sub"]
         try:
             user_id = UUID(sub)
         except (ValueError, TypeError, AttributeError):
             raise TokenInvalid("BadSubject") from None
-        if (
-            len(sub) != 36
-        ):  # `UUID` also accepts braces, a `urn:uuid:` prefix, no dashes
+        if str(user_id) != sub:  # only the canonical lower-case form Auth emits
             raise TokenInvalid("BadSubject")
         claims = {name: payload[name] for name in CLAIM_ALLOWLIST if name in payload}
         return VerifiedToken(user_id=user_id, claims=claims)

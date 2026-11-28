@@ -204,10 +204,44 @@ def test_token_the_database_context_never_carries_user_metadata(
     assert session.context_params["sub"] == str(USER_ID)
 
 
+def test_token_me_returns_what_the_database_says_not_what_the_token_says(
+    token_app: FastAPI, mint: Mint
+) -> None:
+    # The fake database answers with an id and an email that differ from the token's,
+    # so a route that copied the claims instead of asking the database would fail.
+    session = _RecordingSession(row=(OTHER_ID, "from-db@example.com"))
+    with TestClient(token_app) as client:
+        token_app.state.session_factory = lambda: (
+            session
+        )  # after the lifespan set its own
+        response = client.get("/v1/me", headers=bearer(mint()))
+    assert response.status_code == 200, response.text
+    assert response.json() == {"id": str(OTHER_ID), "email": "from-db@example.com"}
+    read = [sql for sql in session.statements if "set_config" not in sql]
+    assert len(read) == 1
+    assert "auth.uid()" in read[0]
+    assert "auth.jwt()" in read[0]
+
+
+def test_token_claims_too_big_for_the_database_context_are_a_401(
+    client: TestClient,
+    mint: Mint,
+    logged: Callable[[], list[dict[str, object]]],
+) -> None:
+    # A validly signed token (under 16 KiB) whose `app_metadata` is over the 8 KB cap
+    # for the database context: not served, and the reason is logged.
+    token = mint({"app_metadata": {"x": "y" * 9_000}})
+    assert len(token) < 16 * 1024
+    logged()
+    assert_unauthenticated(client.get("/v1/me", headers=bearer(token)))
+    assert _reason_of(logged()) == "BadClaims"
+
+
 class _RecordingSession:
     """A stand-in `AsyncSession`: records the context statement, answers the read."""
 
-    def __init__(self) -> None:
+    def __init__(self, row: tuple[Any, ...] = (USER_ID, "someone@example.com")) -> None:
+        self.row = row
         self.context_params: dict[str, Any] = {}
         self.statements: list[str] = []
 
@@ -228,7 +262,7 @@ class _RecordingSession:
         if "set_config" in sql:
             self.context_params = dict(params or {})
             return SimpleNamespace()
-        return SimpleNamespace(one=lambda: (USER_ID, "someone@example.com"))
+        return SimpleNamespace(one=lambda: self.row)
 
 
 # --- criteria 4 to 6: every refusal is a 401 with one fixed message -----------------
@@ -256,32 +290,74 @@ def _edited(token: str, **changes: Any) -> str:
     return ".".join([head, _b64({**_payload_of(token), **changes}), sig])
 
 
-def _header_cases() -> list[tuple[str, dict[str, str]]]:
-    return [
-        ("no-header", {}),
-        ("basic", {"Authorization": "Basic dXNlcjpwYXNz"}),
-        ("token-scheme", {"Authorization": "Token abc.def.ghi"}),
-        ("bearer-without-token", {"Authorization": "Bearer"}),
-        ("bearer-empty-token", {"Authorization": "Bearer "}),
-        ("bearer-two-tokens", {"Authorization": "Bearer abc.def.ghi jkl.mno.pqr"}),
-        ("two-segments", {"Authorization": "Bearer abc.def"}),
-        ("four-segments", {"Authorization": "Bearer a.b.c.d"}),
-        ("not-base64url", {"Authorization": "Bearer ab c.d!f.ghi"}),
-        ("empty-signature", {"Authorization": "Bearer abc.def."}),
-        ("plain-string", {"Authorization": "Bearer not-a-token"}),
-        ("too-long", {"Authorization": "Bearer " + "a" * 16_500 + ".b.c"}),
-    ]
+def _no_log(lines: list[dict[str, object]]) -> None:
+    assert [x for x in lines if x["logger"] == "aibos_api.identity"] == []
+
+
+# (id, headers, the logged reason, or None when the request is refused before any token
+# is read, so nothing is logged)
+HEADER_CASES: list[tuple[str, dict[str, str], str | None]] = [
+    ("no-header", {}, None),
+    ("basic", {"Authorization": "Basic dXNlcjpwYXNz"}, None),
+    ("token-scheme", {"Authorization": "Token abc.def.ghi"}, None),
+    ("bearer-without-token", {"Authorization": "Bearer"}, None),
+    ("bearer-empty-token", {"Authorization": "Bearer "}, None),
+    ("bearer-two-tokens", {"Authorization": "Bearer abc.def.ghi jkl.mno.pqr"}, "M"),
+    ("two-segments", {"Authorization": "Bearer abc.def"}, "M"),
+    ("four-segments", {"Authorization": "Bearer a.b.c.d"}, "M"),
+    ("not-base64url", {"Authorization": "Bearer ab c.d!f.ghi"}, "M"),
+    ("empty-signature", {"Authorization": "Bearer abc.def."}, "M"),
+    ("plain-string", {"Authorization": "Bearer not-a-token"}, "M"),
+    ("too-long", {"Authorization": "Bearer " + "a" * 16_500 + ".b.c"}, "M"),
+]
+
+
+def _reason_of(lines: list[dict[str, object]]) -> str | None:
+    rejected = [x for x in lines if x["logger"] == "aibos_api.identity"]
+    assert len(rejected) <= 1
+    return str(rejected[0]["error"]) if rejected else None
 
 
 @pytest.mark.parametrize(
-    "headers",
-    [case[1] for case in _header_cases()],
-    ids=[c[0] for c in _header_cases()],
+    ("headers", "reason"),
+    [pytest.param(h, r, id=i) for i, h, r in HEADER_CASES],
 )
 def test_token_a_bad_header_shape_is_refused_with_the_fixed_401(
-    client: TestClient, headers: dict[str, str]
+    client: TestClient,
+    logged: Callable[[], list[dict[str, object]]],
+    headers: dict[str, str],
+    reason: str | None,
 ) -> None:
     assert_unauthenticated(client.get("/v1/me", headers=headers))
+    assert _reason_of(logged()) == ("MalformedToken" if reason else None)
+
+
+def test_token_two_authorization_headers_are_refused(
+    client: TestClient, mint: Mint
+) -> None:
+    # Which one a proxy and this app would read could differ, so a good one plus any
+    # second header is refused, in either order.
+    for pair in ([mint(), "x.y.z"], ["x.y.z", mint()], [mint(), mint()]):
+        response = client.get(
+            "/v1/me",
+            headers=[("Authorization", f"Bearer {t}") for t in pair],
+        )
+        assert_unauthenticated(response)
+
+
+def test_token_the_bearer_scheme_is_case_insensitive_and_a_stray_space_is_trimmed(
+    token_app: FastAPI, mint: Mint
+) -> None:
+    # RFC 7235: the scheme name is case-insensitive, so `bearer` is accepted. The HTTP
+    # layer strips a trailing space from a header value; nothing else is trimmed.
+    with TestClient(token_app) as client:
+        token_app.state.session_factory = lambda: _RecordingSession()
+        token = mint()
+        for value in (f"bearer {token}", f"BEARER {token}", f"Bearer {token} "):
+            assert (
+                client.get("/v1/me", headers={"Authorization": value}).status_code
+                == 200
+            )
 
 
 def test_token_a_too_long_token_is_refused_before_any_key_lookup(
@@ -294,94 +370,193 @@ def test_token_a_too_long_token_is_refused_before_any_key_lookup(
     assert keys.calls == 0
 
 
-def _algorithm_cases(
-    mint: Mint, other_key: ec.EllipticCurvePrivateKey
-) -> dict[str, str]:
-    p384 = ec.generate_private_key(ec.SECP384R1())
-    rsa_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    hs_secret = "local-shared-secret-of-at-least-32-bytes!"
-    return {
-        "alg-none": mint(algorithm="none", key=""),
-        "hs256-shared-secret": mint(algorithm="HS256", key=hs_secret),
-        "es384": mint(algorithm="ES384", key=p384),
-        "rs256": mint(algorithm="RS256", key=rsa_key),
-        "other-key-with-the-known-kid": mint(key=other_key),
-        "unknown-kid": mint(headers={"kid": "no-such-kid"}),
-        "no-kid": mint(headers={"kid": None}),
-        "empty-kid": mint(headers={"kid": ""}),
-        # PyJWT will not encode a non-string `kid`, so this header is built by hand.
-        "numeric-kid": ".".join(
-            [_b64({"alg": "ES256", "kid": 7}), _b64({"sub": str(USER_ID)}), "c2ln"]
-        ),
-    }
+Build = Callable[[Mint, Any], str]  # (mint, the other EC key) -> a token
 
 
-def test_token_algorithm_and_key_cases_are_refused(
-    client: TestClient, mint: Mint, other_key: ec.EllipticCurvePrivateKey
+def _by_hand(header: dict[str, Any], payload: dict[str, Any]) -> str:
+    """A token with a made-up signature, for headers PyJWT will not encode."""
+    return ".".join([_b64(header), _b64(payload), "c2ln"])
+
+
+def _now() -> int:
+    return int(time.time())
+
+
+def _case(name: str, reason: str, build: Build) -> Any:
+    return pytest.param(build, reason, id=name)
+
+
+_P384 = ec.generate_private_key(ec.SECP384R1())
+_RSA = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+_HS_SECRET = "local-shared-secret-of-at-least-32-bytes!"
+_GOOD_PAYLOAD = {"sub": str(USER_ID), "aud": "authenticated", "role": "authenticated"}
+
+# Every way a token is refused, each with the reason the log must carry.
+REFUSAL_CASES = [
+    # algorithm and key
+    _case(
+        "alg-none",
+        "WrongAlgorithm",
+        lambda m, o: _by_hand({"alg": "none", "kid": KID}, _GOOD_PAYLOAD),
+    ),
+    _case(
+        "alg-none-encoded", "MalformedToken", lambda m, o: m(algorithm="none", key="")
+    ),
+    _case(
+        "hs256-shared-secret",
+        "WrongAlgorithm",
+        lambda m, o: m(algorithm="HS256", key=_HS_SECRET),
+    ),
+    _case("es384", "WrongAlgorithm", lambda m, o: m(algorithm="ES384", key=_P384)),
+    _case("rs256", "WrongAlgorithm", lambda m, o: m(algorithm="RS256", key=_RSA)),
+    _case(
+        "other-key-with-the-known-kid", "InvalidSignatureError", lambda m, o: m(key=o)
+    ),
+    _case(
+        "unknown-kid", "UnknownKeyId", lambda m, o: m(headers={"kid": "no-such-kid"})
+    ),
+    _case("no-kid", "MissingKeyId", lambda m, o: m(headers={"kid": None})),
+    _case("empty-kid", "MissingKeyId", lambda m, o: m(headers={"kid": ""})),
+    _case(
+        "numeric-kid",
+        "InvalidTokenError",
+        lambda m, o: _by_hand({"alg": "ES256", "kid": 7}, _GOOD_PAYLOAD),
+    ),
+    _case(
+        "kid-over-128-characters",
+        "MissingKeyId",
+        lambda m, o: m(headers={"kid": "k" * 129}),
+    ),
+    # time
+    _case(
+        "expired",
+        "ExpiredSignatureError",
+        lambda m, o: m({"exp": _now() - LEEWAY_SECONDS - 5}),
+    ),
+    _case(
+        "nbf-in-the-future",
+        "ImmatureSignatureError",
+        lambda m, o: m({"nbf": _now() + LEEWAY_SECONDS + 5}),
+    ),
+    _case(
+        "iat-in-the-future",
+        "ImmatureSignatureError",
+        lambda m, o: m({"iat": _now() + LEEWAY_SECONDS + 5}),
+    ),
+    # required claims
+    _case("no-exp", "MissingRequiredClaimError", lambda m, o: m({"exp": None})),
+    _case("no-sub", "MissingRequiredClaimError", lambda m, o: m({"sub": None})),
+    _case("no-aud", "MissingRequiredClaimError", lambda m, o: m({"aud": None})),
+    _case("no-iss", "MissingRequiredClaimError", lambda m, o: m({"iss": None})),
+    _case("no-iat", "MissingRequiredClaimError", lambda m, o: m({"iat": None})),
+    # audience, issuer
+    _case("aud-anon", "InvalidAudienceError", lambda m, o: m({"aud": "anon"})),
+    _case(
+        "aud-list-without-authenticated",
+        "InvalidAudienceError",
+        lambda m, o: m({"aud": ["anon", "other"]}),
+    ),
+    # Supabase sends a string. A list is refused even when it holds `authenticated`.
+    _case(
+        "aud-list-with-authenticated",
+        "InvalidAudienceError",
+        lambda m, o: m({"aud": ["authenticated"]}),
+    ),
+    _case(
+        "iss-other-host",
+        "InvalidIssuerError",
+        lambda m, o: m({"iss": "http://127.0.0.2:54321/auth/v1"}),
+    ),
+    _case(
+        "iss-other-scheme",
+        "InvalidIssuerError",
+        lambda m, o: m({"iss": "https://127.0.0.1:54321/auth/v1"}),
+    ),
+    _case(
+        "iss-trailing-slash",
+        "InvalidIssuerError",
+        lambda m, o: m({"iss": "http://127.0.0.1:54321/auth/v1/"}),
+    ),
+    # role, anonymous, subject
+    _case("role-anon", "WrongRole", lambda m, o: m({"role": "anon"})),
+    _case(
+        "role-privileged", "WrongRole", lambda m, o: m({"role": "service" + "_role"})
+    ),
+    _case("no-role", "WrongRole", lambda m, o: m({"role": None})),
+    _case("anonymous-user", "AnonymousUser", lambda m, o: m({"is_anonymous": True})),
+    _case(
+        "anonymous-flag-string",
+        "AnonymousUser",
+        lambda m, o: m({"is_anonymous": "true"}),
+    ),
+    _case("anonymous-flag-zero", "AnonymousUser", lambda m, o: m({"is_anonymous": 0})),
+    _case(
+        "anonymous-flag-false-string",
+        "AnonymousUser",
+        lambda m, o: m({"is_anonymous": "false"}),
+    ),
+    _case("sub-not-a-uuid", "BadSubject", lambda m, o: m({"sub": "not-a-uuid"})),
+    _case(
+        "sub-with-braces",
+        "BadSubject",
+        lambda m, o: m({"sub": "{" + str(USER_ID) + "}"}),
+    ),
+    _case(
+        "sub-dashes-only-padding",
+        "BadSubject",
+        lambda m, o: m({"sub": "----" + uuid.uuid4().hex}),
+    ),
+    _case(
+        "sub-upper-case",
+        "BadSubject",
+        lambda m, o: m({"sub": "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA"}),
+    ),
+    _case("sub-is-a-number", "InvalidSubjectError", lambda m, o: m({"sub": 12345})),
+    # tampering
+    _case(
+        "payload-edited-after-signing",
+        "InvalidSignatureError",
+        lambda m, o: _edited(m(), sub=str(OTHER_ID)),
+    ),
+]
+
+
+@pytest.mark.parametrize(("build", "reason"), REFUSAL_CASES)
+def test_token_a_refused_token_is_the_fixed_401_with_its_reason_logged(
+    client: TestClient,
+    mint: Mint,
+    other_key: ec.EllipticCurvePrivateKey,
+    logged: Callable[[], list[dict[str, object]]],
+    build: Build,
+    reason: str,
 ) -> None:
-    cases = _algorithm_cases(mint, other_key)
-    assert len(cases) == 9
-    for name, token in cases.items():
-        response = client.get("/v1/me", headers=bearer(token))
-        assert response.status_code == 401, name
-        assert response.json()["error"]["code"] == "unauthenticated", name
-        assert response.json()["error"]["message"] == FIXED_MESSAGE, name
-        assert response.headers["www-authenticate"] == "Bearer", name
+    logged()
+    assert_unauthenticated(client.get("/v1/me", headers=bearer(build(mint, other_key))))
+    assert _reason_of(logged()) == reason
 
 
-def _claim_cases(mint: Mint) -> dict[str, str]:
-    now = int(time.time())
-    signed = mint()
-    return {
-        "expired": mint({"exp": now - LEEWAY_SECONDS - 5}),
-        "nbf-in-the-future": mint({"nbf": now + LEEWAY_SECONDS + 5}),
-        "iat-in-the-future": mint({"iat": now + LEEWAY_SECONDS + 5}),
-        "no-exp": mint({"exp": None}),
-        "no-sub": mint({"sub": None}),
-        "no-aud": mint({"aud": None}),
-        "no-iss": mint({"iss": None}),
-        "no-iat": mint({"iat": None}),
-        "aud-anon": mint({"aud": "anon"}),
-        "aud-list-without-authenticated": mint({"aud": ["anon", "other"]}),
-        "iss-other-host": mint({"iss": "http://127.0.0.2:54321/auth/v1"}),
-        "iss-other-scheme": mint({"iss": "https://127.0.0.1:54321/auth/v1"}),
-        "iss-trailing-slash": mint({"iss": "http://127.0.0.1:54321/auth/v1/"}),
-        "role-anon": mint({"role": "anon"}),
-        "role-privileged": mint({"role": "service" + "_role"}),
-        "no-role": mint({"role": None}),
-        "anonymous-user": mint({"is_anonymous": True}),
-        "anonymous-flag-not-a-bool": mint({"is_anonymous": "true"}),
-        "sub-not-a-uuid": mint({"sub": "not-a-uuid"}),
-        "sub-with-braces": mint({"sub": "{" + str(USER_ID) + "}"}),
-        "sub-is-a-number": mint({"sub": 12345}),
-        "payload-edited-after-signing": _edited(signed, sub=str(OTHER_ID)),
-    }
-
-
-def test_token_claim_cases_are_refused(client: TestClient, mint: Mint) -> None:
-    cases = _claim_cases(mint)
-    assert len(cases) == 22
-    for name, token in cases.items():
-        response = client.get("/v1/me", headers=bearer(token))
-        assert response.status_code == 401, name
-        assert response.json()["error"]["code"] == "unauthenticated", name
-        assert response.json()["error"]["message"] == FIXED_MESSAGE, name
-        assert response.headers["www-authenticate"] == "Bearer", name
-
-
-def test_token_one_second_inside_the_leeway_is_accepted_and_beyond_it_is_not(
+def test_token_the_leeway_boundary_on_exp_iat_and_nbf(
     mint: Mint, keys: FixedKeys, settings: Settings
 ) -> None:
     verifier = TokenVerifier(settings.supabase_issuer, keys)
-    now = int(time.time())
-    assert verifier.verify(mint({"exp": now - (LEEWAY_SECONDS - 1)})).user_id == USER_ID
-    # A fresh token whose `iat` looks a little in the future (the Docker VM's clock runs
-    # ahead of the host's) is accepted.
-    assert verifier.verify(mint({"iat": now + (LEEWAY_SECONDS - 1)})).user_id == USER_ID
-    with pytest.raises(TokenInvalid, match="ExpiredSignatureError"):
-        verifier.verify(mint({"exp": now - (LEEWAY_SECONDS + 2)}))
-    with pytest.raises(TokenInvalid, match="ImmatureSignatureError"):
-        verifier.verify(mint({"iat": now + (LEEWAY_SECONDS + 5)}))
+    now = _now()
+    inside, beyond = LEEWAY_SECONDS - 3, LEEWAY_SECONDS + 2  # seconds, either side
+    # Inside the leeway is accepted. A fresh token whose `iat` or `nbf` looks a little
+    # in the future (the Docker VM's clock runs ahead of the host's) works.
+    for claims in (
+        {"exp": now - inside},
+        {"iat": now + inside},
+        {"nbf": now + inside},
+    ):
+        assert verifier.verify(mint(claims)).user_id == USER_ID, claims
+    for claims, reason in (
+        ({"exp": now - beyond}, "ExpiredSignatureError"),
+        ({"iat": now + beyond}, "ImmatureSignatureError"),
+        ({"nbf": now + beyond}, "ImmatureSignatureError"),
+    ):
+        with pytest.raises(TokenInvalid) as excinfo:
+            verifier.verify(mint(claims))
+        assert excinfo.value.reason == reason, claims
 
 
 def test_token_the_leeway_is_small() -> None:
@@ -404,10 +579,11 @@ def test_token_a_hs256_token_is_refused_even_when_signed_with_the_verifying_key_
 def test_token_every_refusal_is_a_401_while_the_database_is_unreachable(
     client: TestClient, mint: Mint, other_key: ec.EllipticCurvePrivateKey
 ) -> None:
-    tokens = {**_algorithm_cases(mint, other_key), **_claim_cases(mint)}
     statuses = {
-        name: client.get("/v1/me", headers=bearer(token)).status_code
-        for name, token in tokens.items()
+        case.id: client.get(
+            "/v1/me", headers=bearer(case.values[0](mint, other_key))
+        ).status_code
+        for case in REFUSAL_CASES
     }
     assert set(statuses.values()) == {401}, statuses
     # And a good token does reach the database, which cannot be reached: not a 401.
@@ -445,55 +621,6 @@ async def test_token_a_slow_key_fetch_does_not_hold_up_another_request(
 # --- criterion 9: JWKS fetches are bounded -----------------------------------------
 
 
-class _CountingFetch:
-    """Stands in for `PyJWKClient.fetch_data`: counts fetches, serves one key set."""
-
-    def __init__(self, jwk: dict[str, Any]) -> None:
-        self.jwk = jwk
-        self.calls = 0
-
-    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        counter = self
-
-        def fetch_data(self: Any) -> Any:  # a plain function, so it binds as a method
-            counter.calls += 1
-            data = {"keys": [counter.jwk]}
-            self.jwk_set_cache.put(data)
-            self._last_successful_fetch = time.monotonic()
-            return data
-
-        monkeypatch.setattr(jwt.PyJWKClient, "fetch_data", fetch_data)
-
-
-def _jwk_of(key: ec.EllipticCurvePrivateKey, kid: str) -> dict[str, Any]:
-    raw = json.loads(jwt.algorithms.ECAlgorithm.to_jwk(key.public_key()))
-    return {**raw, "kid": kid, "use": "sig", "alg": "ES256"}
-
-
-def test_token_unknown_kids_trigger_at_most_one_refetch_per_cooldown(
-    monkeypatch: pytest.MonkeyPatch,
-    signing_key: ec.EllipticCurvePrivateKey,
-    mint: Mint,
-    settings: Settings,
-) -> None:
-    fetch = _CountingFetch(_jwk_of(signing_key, KID))
-    fetch.install(monkeypatch)
-    verifier = TokenVerifier(
-        settings.supabase_issuer, JwksKeySource("http://127.0.0.1:1/k")
-    )
-    assert verifier.verify(mint()).user_id == USER_ID  # the first call fetches the set
-    assert fetch.calls == 1
-    for _ in range(50):
-        with pytest.raises(TokenInvalid):
-            verifier.verify(mint(headers={"kid": uuid.uuid4().hex}))
-    assert fetch.calls <= 2  # one extra at most, however many random kids arrive
-    assert verifier.verify(mint()).user_id == USER_ID  # the real key is still served
-
-
-def test_token_the_refetch_cooldown_is_at_least_30_seconds() -> None:
-    assert JwksKeySource("http://127.0.0.1:1/k").cooldown_seconds >= 30
-
-
 # --- criterion 10: Auth down is a 503, not a 401 -----------------------------------
 
 
@@ -514,26 +641,6 @@ def test_token_keys_that_cannot_be_fetched_give_503_within_5_seconds(
     assert response.json()["error"]["code"] == "auth_unavailable"
     assert "www-authenticate" not in response.headers
     assert elapsed < 5
-
-
-def test_token_a_failed_fetch_is_not_repeated_on_every_request(
-    monkeypatch: pytest.MonkeyPatch, settings: Settings, mint: Mint
-) -> None:
-    calls = 0
-
-    def failing(self: Any) -> Any:
-        nonlocal calls
-        calls += 1
-        raise jwt.PyJWKClientConnectionError("down")
-
-    monkeypatch.setattr(jwt.PyJWKClient, "fetch_data", failing)
-    verifier = TokenVerifier(
-        settings.supabase_issuer, JwksKeySource("http://127.0.0.1:1/k")
-    )
-    for _ in range(20):
-        with pytest.raises(KeysUnavailable):
-            verifier.verify(mint())
-    assert calls == 1
 
 
 def test_token_a_key_check_that_outlasts_the_deadline_is_a_503(

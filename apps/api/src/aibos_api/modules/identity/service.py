@@ -121,7 +121,9 @@ async def get_current_user(
     because the keys cannot be fetched is a 503, so a web app does not sign anyone out
     because Auth is down. Only the failure's class name is logged, never the token.
     """
-    if credentials is None:
+    # Two `Authorization` headers are ambiguous (a proxy and this app could read
+    # different ones), so they are refused.
+    if credentials is None or len(request.headers.getlist("authorization")) > 1:
         raise _unauthenticated()
     verifier: TokenVerifier = request.app.state.token_verifier
     try:
