@@ -9,7 +9,10 @@ export type SupabaseConfig = { url: string; publishableKey: string };
 // before T028 still works.
 export const DEFAULT_API_BASE_URL = "http://127.0.0.1:8010";
 
-const reported = new Set<string>();
+// Next bundles the proxy and the pages separately, so each has its own copy of this module. The set
+// lives on `globalThis` so a variable is still reported once per server process, not once per bundle.
+const store = globalThis as { __aibosEnvReported?: Set<string> };
+const reported = (store.__aibosEnvReported ??= new Set<string>());
 
 function report(name: string, problem: string): void {
   if (reported.has(name)) return;

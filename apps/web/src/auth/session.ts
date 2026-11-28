@@ -1,3 +1,4 @@
+import { cache } from "react";
 import {
   isAuthError,
   isAuthRetryableFetchError,
@@ -33,7 +34,7 @@ function isOutage(error: AuthError): boolean {
 //
 // `getSession()` is called once, after `getClaims()` passed, only to get the access token to
 // forward to the API, which checks it again. It is the one `getSession()` call in this app.
-export async function requireUser(locale: AppLocale, path: string): Promise<Session> {
+async function checkSession(locale: AppLocale, path: string): Promise<Session> {
   const supabase = await createSupabaseServerClient();
   if (!supabase) throw new AuthUnavailableError("Supabase is not configured");
 
@@ -59,3 +60,7 @@ export async function requireUser(locale: AppLocale, path: string): Promise<Sess
   if (!accessToken) return redirectToSignIn(locale, path);
   return { claims, accessToken };
 }
+
+// Cached for the duration of one request (React `cache`), so a layout and the page under it that
+// both call it check once. Outside a server render (the unit tests) it does not cache.
+export const requireUser = cache(checkSession);
