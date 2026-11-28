@@ -20,7 +20,9 @@ Judgement work gets Opus at high effort; execution work gets Sonnet.
 | `verifier` | 4 Verify | Sonnet · medium | Verification section, `tasks/evidence/` | Fixes code, says "should work" |
 
 The **orchestrator** is the main session. It is the only one that talks to the owner, updates
-`tasks/BOARD.md`, merges, and updates `HANDOFF.md`.
+`tasks/BOARD.md`, merges (including bringing `main` into a task branch), and updates
+`HANDOFF.md`. Task sessions it starts stop at an open pull request; see workflow.md "One
+orchestrator, several task sessions".
 
 Stage 3 is one round by a **review panel**: `reviewer` always, plus the specialists the task
 needs, all in parallel and once. Which agents join for which task is in

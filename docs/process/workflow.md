@@ -124,10 +124,11 @@ so tests must create their own tenants and never assume an empty database.
 - **Shared root files** (`Makefile`, `scripts/`, `.env.example`, `README.md`, `.pre-commit-config.yaml`,
   `package.json`, `pyproject.toml` and their lockfiles) count as paths for rule 1. Parallel briefs
   split them explicitly; `tasks/BOARD.md` and `HANDOFF.md` are edited by the orchestrator only.
-- **The second to merge brings `main` in with a merge, not a rebase** (see Git rules). It resolves
-  `tasks/BOARD.md`, `HANDOFF.md` and any shared section by keeping both tasks' lines, runs
-  `make setup` if the other task changed dependencies, then `make verify`, and the verifier runs on
-  that merged commit.
+- **The orchestrator brings `main` into the second branch to merge**, with a merge, not a rebase
+  (see Git rules). It resolves `tasks/BOARD.md`, `HANDOFF.md` and any shared section by keeping
+  both tasks' lines, regenerates anything generated from both sides (for example `make contracts`),
+  runs `make setup` if the other task changed dependencies, then `make verify` on that merged
+  commit. The task session does not do this step.
 
 ## One task, one branch, one worktree
 
@@ -148,7 +149,15 @@ the main checkout. The main checkout stays on `main`; the orchestrator uses it o
 
 When the owner asks for tasks to run in parallel, each task runs as its own linked Claude Code
 session, started by the orchestrator, in its own worktree on its own `task/T###-slug` branch,
-running `next-task` for that task. The orchestrator stays with the owner and:
+running `next-task` for that task.
+
+**The orchestrator owns merging and the process; task sessions do not.** A task session runs plan,
+build, review and verify for its task, opens the pull request, reports its URL and evidence, and
+stops. It does not merge, does not bring `main` into its branch, does not resolve another task's
+lines, does not edit `tasks/BOARD.md` or `HANDOFF.md` (it lists its proposed follow-up rows and
+handoff lines in its task file's Outcome draft), does not archive sessions or remove worktrees,
+and does not start or renumber other tasks. All of that is the orchestrator's. The orchestrator
+stays with the owner and:
 
 - **Relays.** The owner talks only to the orchestrator. It passes the owner's decisions to the task
   sessions, and a task session sends the orchestrator anything it may not decide itself.
@@ -158,9 +167,12 @@ running `next-task` for that task. The orchestrator stays with the owner and:
 - **Checks the evidence itself.** A task session stops at an open pull request and does not merge.
   The orchestrator reads the diff summary and the evidence, and runs `make verify` itself on the
   pull request head, in that task's worktree.
+- **Does the bookkeeping.** Board status, follow-up rows and their numbers, `HANDOFF.md`, and the
+  Done table, on the task branch before merging.
 - **Merges without asking the owner** once every acceptance criterion and the
-  [definition of done](definition_of_done.md) are met. The second to merge follows "The second to
-  merge" above and the orchestrator re-runs `make verify` on the merged commit before merging.
+  [definition of done](definition_of_done.md) are met. For the second branch it brings `main` in
+  itself (see "Working in parallel" above) and re-runs `make verify` on the merged commit before
+  merging.
 - **Cleans up after each merge** as in the last bullet of the section above.
 - **Never starts a task tagged `owner`** (for example T005, CI) without the owner's yes.
 
