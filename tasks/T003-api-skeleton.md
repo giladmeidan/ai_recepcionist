@@ -885,10 +885,12 @@ reachable.
 
 ## Verification — written by `verifier`
 
-Run on commit 10466be, branch `task/T003-api-skeleton`, 2026-11-28, Node 24, `/usr/bin/make`.
-Scope: T003's ACs 1-7, 15, 19, 20 only (the "Split to T014" ACs are not verified here). The API
-ran on port 8010 (free), logs went to a scratch folder outside the repo, and every server was
-stopped (`lsof -i :8010` empty). The stack was not needed for [A]. No LLM calls.
+**Re-run on commit 15ad9f5 (branch `task/T003-api-skeleton`) after the rebase onto `origin/main` at
+cda1611 (T004, the web skeleton, merged), 2026-11-28, Node 24.22.3, `/usr/bin/make`.** The earlier
+evidence on 10466be was replaced; everything below is from this run. Scope: T003's ACs 1-7, 15, 19, 20
+(not the "Split to T014" ACs). The API ran on port 8010 (free), logs went to a scratch folder outside the
+repo, and every server was stopped afterwards (`lsof -i :8010` and `pgrep -fl 'uvicorn --factory'` both
+empty). The stack was not needed for [A]. No LLM calls.
 
 **Result: 10 of 10 criteria pass, 0 fail, 0 unverified.** Two minor notes under "Beyond the brief".
 
@@ -898,66 +900,65 @@ $ uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app --ho
 $ curl -si http://127.0.0.1:8010/health        (cwd = repo root)
 HTTP/1.1 200 OK
 content-type: application/json
-x-request-id: 5744fb9cebea428d94902c27e61251ad
+x-request-id: db8638283162482daa1f76a7c7fe2949
 {"status":"ok"}
 
 $ cd apps/api && uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app --port 8010 &
 $ curl -si http://127.0.0.1:8010/health        (cwd = apps/api)
 HTTP/1.1 200 OK
-x-request-id: e2c14407d8b64289994a718f4a096f59
+x-request-id: d5aee52e07e64445aa7fa1ea3b33b255
 {"status":"ok"}
 ```
-The ID is 32 hex characters in both runs. "Reads the root `.env`", shown live (this worktree has
-no `.env`; I created one holding only `LOG_LEVEL=WARNING`, ran the server from `apps/api/`, and
-deleted the file afterwards):
+The ID is 32 hex characters in both runs. "Reads the root `.env`", shown live (this worktree has no `.env`;
+I created one holding only `LOG_LEVEL=WARNING`, ran the server from `apps/api/`, and deleted the file afterwards):
 ```
 $ printf 'LOG_LEVEL=WARNING\n' > .env ; cd apps/api ; uvicorn --factory aibos_api.app:create_app --port 8010 > api3.log &
 $ curl -si http://127.0.0.1:8010/health | head -1   ->  HTTP/1.1 200 OK
-$ curl -s http://127.0.0.1:8010/nope                ->  {"error":{"code":"not_found",...,"request_id":"71787fca071c4532b2059ee4da8df916"}}
-(stop server)   log file: 0 lines   (the same server without the .env wrote 4 startup lines and one access line per request, see AC2)
+$ curl -s http://127.0.0.1:8010/nope                ->  {"error":{"code":"not_found",...,"request_id":"e28138c18e994b55a97dffa12c5a88c3"}}
+(stop server)   log lines with the .env present: 0     log lines for the same server without it (api2.log): 10
 $ rm -f .env ; ls -a | grep -c '^\.env$'  ->  0
 ```
 So the root `.env` was found from a different working directory and `LOG_LEVEL=WARNING` was applied.
 
 AC2: PASS. JSON lines, no query string
 ```
-$ curl -si 'http://127.0.0.1:8010/health?token=sentinel-q7' | grep -iE 'x-request-id|^HTTP'   (server started from apps/api/)
+$ curl -si 'http://127.0.0.1:8010/health?token=sentinel-q7' | grep -iE '^HTTP|x-request-id'
 HTTP/1.1 200 OK
-x-request-id: a753919f9d8f4fb28c6e0aa6b1b2c674
-$ python3 -c "import json,sys; [json.loads(l) for l in open(sys.argv[1]) if l.strip()]; print('all json')" "$SCRATCH/api2.log"
+x-request-id: cf5ce15513ec42549658b80951fb51c4
+$ python3 -c "import json,sys; [json.loads(l) for l in open(sys.argv[1]) if l.strip()]; print('all json')" "$SCRATCH/api.log"
 all json
-$ grep access api2.log | tail -1
-{"ts": "2026-11-28T09:27:32.075+00:00", "level": "INFO", "logger": "aibos_api.access", "message": "request", "request_id": "a753919f9d8f4fb28c6e0aa6b1b2c674", "method": "GET", "path": "/health", "status": 200, "duration_ms": 0.22}
-$ grep -c sentinel-q7 api2.log
+$ grep '"aibos_api.access"' api.log        (the line for that request)
+{"ts": "2026-11-28T09:32:15.250+00:00", "level": "INFO", "logger": "aibos_api.access", "message": "request", "request_id": "cf5ce15513ec42549658b80951fb51c4", "method": "GET", "path": "/health", "status": 200, "duration_ms": 0.16}
+$ grep -c sentinel-q7 api.log
 0
 ```
-The `request_id` in the access line equals the response header. The first server's log (`api.log`)
-also parses as `all json`, including uvicorn's four startup and four shutdown lines
-(`"logger": "uvicorn.error"`), and `grep -c sentinel-q7` printed 0 there too.
+Exactly one access line carries that `request_id`, and it equals the response header. (The log also holds the
+line for my readiness probe and one line per later request; 7 access lines in all.)
 
 AC3: PASS. Request ID passthrough and replacement
 ```
 $ curl -si -H 'X-Request-ID: verify-abc-123' http://127.0.0.1:8010/health | grep -i x-request-id
 x-request-id: verify-abc-123
-log: {"logger": "aibos_api.access", "request_id": "verify-abc-123", "method": "GET", "path": "/health", "status": 200, ...}
+log: {"logger": "aibos_api.access", "request_id": "verify-abc-123", "method": "GET", "path": "/health", "status": 200, "duration_ms": 0.15, ...}
 $ curl -si -H 'X-Request-ID: bad id with spaces' http://127.0.0.1:8010/health | grep -i x-request-id
-x-request-id: fda3a1aeecb54563b17e4f0229e92c94
-$ grep -c 'bad id' "$SCRATCH/api.log"
+x-request-id: 0dfd6d36ad634bb99b81612d33fe2d37
+$ grep -c 'bad id' api.log
 0
 ```
-The 65-character, `"`, `\n`, empty and non-ASCII cases are covered by `test_correlation_and_logs.py` (28 + 16 test lines in the full run below, all green).
+A 65-character ID sent live also got a fresh 32-hex ID (`x-request-id: 4a56fa1714784419b21544624bfa97d4`).
+The 65-character, `"`, `\n`, empty and non-ASCII cases are in `test_correlation_and_logs.py` (44 tests, green in the full run).
 
 AC4: PASS. Envelope on routing errors
 ```
 $ curl -si http://127.0.0.1:8010/nope
 HTTP/1.1 404 Not Found
-x-request-id: 6fb23435446c44eba41d9b50f34214f9
-{"error":{"code":"not_found","message":"Not Found","request_id":"6fb23435446c44eba41d9b50f34214f9"}}
+x-request-id: 0d241f38fe484980a04739ec26043d63
+{"error":{"code":"not_found","message":"Not Found","request_id":"0d241f38fe484980a04739ec26043d63"}}
 $ curl -si -X POST http://127.0.0.1:8010/health
 HTTP/1.1 405 Method Not Allowed
 allow: GET
-x-request-id: 757f7983548348239298dd271a61d1f8
-{"error":{"code":"method_not_allowed","message":"Method Not Allowed","request_id":"757f7983548348239298dd271a61d1f8"}}
+x-request-id: 9b454fe43c8b424c9ddebbe74c46b362
+{"error":{"code":"method_not_allowed","message":"Method Not Allowed","request_id":"9b454fe43c8b424c9ddebbe74c46b362"}}
 ```
 Both `request_id` values equal their header, and each request has one access line (status 404 and 405).
 
@@ -965,6 +966,8 @@ AC5: PASS. Envelope on validation, application and unexpected errors
 ```
 $ uv run --locked --all-packages pytest apps/api/tests -v -k "envelope or error"
 collected 71 items / 56 deselected / 15 selected
+test_correlation_and_logs.py::test_logs_access_line_for_routing_errors[GET-/nope-404] PASSED
+test_correlation_and_logs.py::test_logs_access_line_for_routing_errors[POST-/health-405] PASSED
 test_errors.py::test_envelope_on_unknown_route PASSED
 test_errors.py::test_envelope_on_wrong_method PASSED
 test_errors.py::test_error_validation_lists_loc_msg_type_and_never_echoes_input PASSED
@@ -977,15 +980,13 @@ test_errors.py::test_error_validation_custom_validator_message_has_no_ctx PASSED
 test_errors.py::test_error_validation_on_a_query_parameter PASSED
 test_errors.py::test_error_non_string_http_detail_gets_the_generic_phrase PASSED
 test_errors.py::test_error_string_http_detail_is_kept_as_the_message PASSED
-test_correlation_and_logs.py::test_logs_access_line_for_routing_errors[GET-/nope-404] PASSED
-test_correlation_and_logs.py::test_logs_access_line_for_routing_errors[POST-/health-405] PASSED
 test_settings.py::test_settings_a_rejected_value_is_not_printed_in_the_error PASSED
 ================= 15 passed, 56 deselected, 1 warning in 0.12s =================
 ```
 The three brief cases map to: bad JSON (`..._malformed_json_never_echoes_the_body`, `..._never_echoes_input`),
 `AppError` (`..._app_error_keeps_its_status_and_code`), `RuntimeError("boom-sentinel")` 500
 (`..._unexpected_exception_is_a_500_without_internals`). I did not read the test bodies line by line;
-the pass is the test's own assertions. The 500 path was not run live (see "Not verified").
+the pass is the tests' own assertions. The 500 path was not run live (see "Not verified").
 
 AC6: PASS. Settings from the root `.env`, environment wins
 ```
@@ -1029,45 +1030,57 @@ exit=1
 $ /usr/bin/make typecheck
 uv run --locked --all-packages mypy apps/api/src apps/workers/src apps/api/tests apps/workers/tests
 Success: no issues found in 16 source files
-$ tsc --noEmit        (web, no errors)
+pnpm --config.verify-deps-before-run=error -r run typecheck
+$ tsc --noEmit
+$ NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit
+✓ Types generated successfully
 ```
+(web typecheck now runs too, since T004 merged; it passes.)
 
-AC19: PASS (judged with the Decisions entry). The docs are true
-- `apps/api/README.md` has "Run it" (uvicorn command, line 12), "Error envelope" with the code table
-  (`validation_error`, `not_found`, `method_not_allowed`, `http_error`, `internal_error`) and
+AC19: PASS (judged with the Decisions entry). The docs are true, compared against `origin/main` (cda1611)
+- `apps/api/README.md` has "Run it" (uvicorn command, line 12), "Error envelope" with the code table, and
   "Request IDs and logs" (`X-Request-ID` rules, lines 66-77).
-- The literal check does NOT show "only added lines", exactly as the Decisions predicted: one line
-  of `README.md` changes, line 56 (the `make verify` row), `T003, T009, T012 and T104` to
-  `T014, T009, T012 and T104`.
+- The literal check does NOT show "only added lines", exactly as the Decisions predicted: one line of
+  `README.md` changes, line 56 (the `make verify` row), `T003, T009, T012 and T104` to `T014, T009, T012 and T104`.
 ```
-$ git diff main -- .env.example README.md      (changed/removed lines only)
--| `make verify` | Works. ... print `SKIP` until T003, T009, T012 and T104 deliver them. It does not need the stack. |
-+| `make verify` | Works. ... print `SKIP` until T014, T009, T012 and T104 deliver them. It does not need the stack. |
-$ git diff --numstat main...HEAD -- .env.example README.md
+$ git diff -U0 origin/main -- .env.example README.md      (hunks)
+.env.example   @@ -32,0 +33,4 @@   + blank, "# --- API (T003) ---", a comment line, "LOG_LEVEL=INFO"     (4 added, 0 removed)
+README.md      @@ -56 +56 @@      the `make verify` row: "until T003, T009, T012 and T104" -> "until T014, T009, T012 and T104"
+README.md      @@ -83,0 +84,12 @@  + "### API" subsection (12 added lines)
+$ git diff --numstat origin/main -- .env.example README.md
 4	0	.env.example
 13	1	README.md
 ```
-`.env.example` is 4 added lines, 0 removed (new `# --- API (T003) ---` block with `LOG_LEVEL=INFO`).
-`README.md` is 13 added (new "### API" subsection) and exactly 1 changed (line 56, T003 to T014).
-That one line is the decided exception, so AC 19 holds under the Decisions.
+(the numstat's 13 added lines = the 12 hunk lines + the new line 56; 1 removed = old line 56.)
+README.md headings after the rebase, both subsections intact and in order:
+```
+45:## Running it
+71:### Web app (T004)
+84:### API
+96:### Local network exposure
+```
+The only changed (non-added) line is 56, T003 to T014. T004's "Web app (T004)" subsection and the
+"Local network exposure" section are untouched (no hunk touches lines 71-83 or 96+).
 ```
 $ grep -rn "integration T003\|until T003\|(T003)\|T003's integration" CLAUDE.md docs/process .claude/skills README.md scripts/verify.sh ; echo "exit=$?"
 exit=1
 ```
-(no output). The `make verify` output below prints `delivered by T014`, which matches the doc lines.
+(no output).
 
-AC20: PASS. Parallel split respected
+AC20: PASS. Parallel split respected, against `origin/main` (cda1611)
 ```
-$ git diff --name-only main...HEAD | grep -E '^(package\.json|pnpm-lock\.yaml|eslint\.config\.mjs|\.prettierignore|\.pre-commit-config\.yaml|\.gitignore|Makefile|apps/web/|packages/|supabase/)' ; echo "exit=$?"
+$ git diff --name-only origin/main...HEAD | grep -E '^(package\.json|pnpm-lock\.yaml|eslint\.config\.mjs|\.prettierignore|\.pre-commit-config\.yaml|\.gitignore|Makefile|apps/web/|packages/|supabase/)' ; echo "exit=$?"
+exit=1
+$ git diff --name-only origin/main HEAD | grep -E '<same pattern>' ; echo "exit=$?"      (two-dot form, same result)
 exit=1
 ```
-(no output). The diff also touches `tasks/BOARD.md`, `scripts/verify.sh`, `CLAUDE.md`, `docs/process/testing.md`
-and `.claude/skills/verify/SKILL.md`; none are on the forbidden list, and the last four are the
-T003 to T014 renames from the Decisions.
+(no output either way). The full changed-file list is: `.claude/skills/verify/SKILL.md`, `.env.example`,
+`CLAUDE.md`, `README.md`, `apps/api/` (README, pyproject, 5 source files, 5 test files), `docs/process/testing.md`,
+`pyproject.toml`, `scripts/verify.sh`, `tasks/BOARD.md`, `tasks/T003-api-skeleton.md`, `uv.lock`. None is T004-owned.
 
 ### `make verify`, full run
 ```
-$ /usr/bin/make verify        (Node 24)
+$ /usr/bin/make verify        (Node 24; exit code 0)
 == doctor ==       ... doctor: all required tools present
 == lint ==
 All checks passed!
@@ -1076,11 +1089,11 @@ All matched files use Prettier code style!
 == typecheck ==
 Success: no issues found in 16 source files
 == test ==
-======================== 73 passed, 1 warning in 0.25s =========================
- Test Files  1 passed (1)
-      Tests  1 passed (1)
+======================== 73 passed, 1 warning in 0.24s =========================
+ Test Files  2 passed (2)    Tests  7 passed (7)       (packages/ui)
+ Test Files  8 passed (8)    Tests  46 passed (46)     (apps/web)
 == secrets ==
-INF 75 commits scanned.
+INF 92 commits scanned.
 INF no leaks found
 == integration ==
 SKIP integration - not implemented yet, delivered by T014
@@ -1093,43 +1106,42 @@ SKIP LLM replay - not implemented yet, delivered by T104
 
 RESULT: pass
 ```
-A second run, `/usr/bin/make verify >/dev/null 2>&1; echo $?`, printed `make verify exit=0`.
+I ran the gate twice on this commit (the second time to a log file); both gave `RESULT: pass` and exit 0.
 The four SKIP lines are not passes for those stages. The 1 warning is Starlette's
 `StarletteDeprecationWarning` (httpx vs `httpx2`), already noted in the build log.
 
 ### Beyond the brief (things a real user would do)
 1. Bad `LOG_LEVEL` at startup: `LOG_LEVEL=pw-SENTINEL uvicorn --factory ...` exits 1 with a pydantic
    traceback saying `Input should be 'DEBUG', 'INFO', 'WARNING' or 'ERROR' [type=literal_error]`.
-   The rejected value is not printed (S1 fix holds). The failure is a raw plain-text Python
-   traceback, not a one-line message and not JSON (cosmetic).
-2. Odd requests against a live server (all log lines still JSON, 13 lines parsed):
+   The rejected value is not printed. The failure is a raw plain-text Python traceback, not a
+   one-line message and not JSON (cosmetic).
+2. Odd requests against a live server (all 14 log lines parsed as JSON):
    - `HEAD /health` returns 405 (reviewer note C3, left as a note in the review).
    - `GET /health/` returns 307 (redirect to `/health`) without an error envelope. Not in the brief.
    - A 5000-character path returns 404; its access line has `path` cut to 512 characters and
-     `"path_truncated": true` (S5 fix holds).
+     `"path_truncated": true`.
    - `GET /docs` returns 404 (docs routes are off by design).
 
 ### Not verified
-- A live 500 under real uvicorn (the unhandled-exception path, the extra `uvicorn.error` traceback
-  record) was not run live; there is no route that raises, by design. It is covered only by the
-  in-process test `test_error_unexpected_exception_is_a_500_without_internals`, which passed.
-- The reading of the test bodies for AC 5 and AC 6 was not independent; I relied on the test names
-  and their pass.
+- A live 500 under real uvicorn (the unhandled-exception path) was not run live; there is no route that
+  raises, by design. It is covered only by the in-process test
+  `test_error_unexpected_exception_is_a_500_without_internals`, which passed.
+- The reading of the test bodies for AC 5 and AC 6 was not independent; I relied on the test names and their pass.
 - Everything labelled [B] / "Split to T014" (database, `DATABASE_URL`, integration stage, module
   packages, import-boundary check) is out of this task's scope and was not verified.
-- `git status --porcelain` after all runs: only the task file (this edit) differs; the temporary
-  `.env` was deleted.
+- The web pieces of `make verify` (T004: tsc, vitest, next typegen) passed but were not examined beyond that.
+- `git status --porcelain` after all runs and before this edit was empty; after this edit only the task
+  file differs (final check below the hand-back). The temporary `.env` was deleted.
 
 Definition-of-done lines not met:
-- "The review panel ... No open blocker or major finding": the Review section shows no blocker or
-  major left open (QA 1 major is `fixed in 1db2fbe`). Open notes C3, C4, S4, S6, S7 and QA 12 are
-  marked "not fixed — note, left" or carried to T014; they are notes, not minors. Met.
 - "Pull request merged with green CI; board row moved to `done`; task file has its Outcome section":
   not met yet (merge-stage item for the orchestrator; Outcome is still empty).
+- The review-panel line ("no open blocker or major finding") is met per the Review section (QA 1 major is
+  `fixed in 1db2fbe`; the open items C3, C4, S4, S6, S7 and QA 12 are notes, not blockers or majors).
 - All other applicable lines are met: every in-scope AC is shown with evidence above, `make verify`
   passes with output pasted, new behaviour has tests (73 pass), scope respected (AC 20), docs updated
-  (AC 19), no secrets (`gitleaks`: no leaks found), and no commented-out code seen in the diff stat
-  (I did not audit the source line by line for it).
+  (AC 19), no secrets (`gitleaks`: no leaks found). I did not audit the source line by line for
+  commented-out code.
 
 ---
 
