@@ -750,6 +750,15 @@ Not a deviation but worth knowing: `make test` takes about 3 s longer, because t
 
 **How the maintenance seam runs after T006** (`DATABASE_URL` becomes `aibos_api`: NOSUPERUSER, no CREATE, owns nothing, member of `authenticated`): `maintenance_queue_schema` then has to use the privileged maintenance path of ADR-003 section 7, not `DATABASE_URL`. Two things change inside that one function and nothing else: (1) `connect_args(settings)` for the `create schema` and `drop schema` connection comes from the maintenance credentials; (2) the installer adapter (`ProcrastinateJobQueue(settings, [], schema=name)`, which runs `apply_schema`) is built from the same maintenance settings, so the schema's tables are owned by the maintenance role. The tests' own adapters and engine keep using `DATABASE_URL`, so they would then also need `USAGE` on the schema and the table and `EXECUTE` rights granted to `aibos_api` by that function (a `grant` after the install): that grant is exactly the enqueue-under-the-application-role question left open for T019. No new env variable and no admin credential were added here.
 
+*Added by the orchestrating task session after the orchestrator's note (2026-11-28).* T006's
+integration suite has one admin path for test setup: a `docker exec … psql -U postgres` helper,
+not a second `DATABASE_URL`. After T006 merges, `maintenance_queue_schema`'s create, install and
+drop go through that helper, and the job code keeps running as `aibos_api`. T006 also revokes
+PUBLIC EXECUTE on functions that `postgres` creates from then on. So under the app role,
+Procrastinate's functions in the throwaway schema need an explicit `GRANT EXECUTE` (plus `USAGE`
+on the schema and the table rights) to the role that runs the jobs in the tests. The seam stays
+in that one function so whoever merges second can point it at the helper.
+
 ### `make verify` output
 
 ```
@@ -1086,6 +1095,58 @@ Definition-of-done lines not met: none, except the merge and Outcome steps that 
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+*Draft by the T011 task session. The orchestrator owns the board, HANDOFF.md and the merge.*
+
+- Merged as: (to be filled in)
+- Proposed board row (the split, accepted by the orchestrator 2026-11-28):
+  - **T019, "Job queue in the dev database and a runnable worker"**, tags `schema` `security`,
+    depends on T011 and T006. Areas: `supabase/migrations`, `apps/workers`, `Makefile`, docs.
+    Contents:
+    - a migration that installs the pinned Procrastinate 3.12 `schema.sql` into schema
+      `procrastinate`, with no grants to `anon`, `authenticated` or `PUBLIC`;
+    - **never grant the queue tables to `authenticated`.** They have no RLS, so any user context
+      could read or write every business's jobs. Enqueue under the app role is solved one of
+      three ways: enqueue outside the user transaction, a narrow `SECURITY DEFINER` function (in
+      an unexposed schema, `SET search_path = procrastinate, pg_temp`, taking `business_id` from
+      the transaction's claims, not from an argument), or a separate worker role. The API login
+      role gets at most EXECUTE on that narrow function, never SELECT or INSERT on
+      `procrastinate_jobs`;
+    - an explicit `GRANT EXECUTE` on Procrastinate's functions (and `USAGE` on the schema) for
+      the role that runs jobs. T006 revokes PUBLIC EXECUTE on functions that `postgres` creates;
+    - a narrow worker queue role, per T006's role design;
+    - how pending migrations reach the shared local database without a reset. Later Procrastinate
+      migrations include `CREATE INDEX CONCURRENTLY`, which cannot run in a transaction;
+    - `python -m aibos_workers` with startup checks (schema missing, database unreachable, no
+      password in the output), signal handling (`install_signal_handlers`) and graceful shutdown;
+    - `make worker`, which runs `sample.ping`, and a runbook line;
+    - `job_status()` stays ops-only and is never behind a route;
+    - the brief restates product plan §9.1 ("job tables belong to the queue library's own
+      schema, not to application migrations") for the owner. The orchestrator's view: the
+      library's unmodified SQL in its own schema is infrastructure.
+- Smaller follow-ups from review (a row, or folded into T019 or T006):
+  - Code #7: rename `aibos_api.core.db._KEEPALIVE_ARGS` to a public name. The adapter imports
+    it, and T011 could not edit `core/db.py`.
+  - S7: keep the password as `SecretStr` in the worker's pool kwargs (psycopg_pool accepts
+    callable kwargs), so frame-local error reporters cannot capture it.
+  - Code #11 / S5, for T006 or the first tenant job: `BusinessScope` must yield a scoped
+    session or connection that handlers receive. Today it yields nothing, and handlers must not
+    open their own sessions.
+  - QA #9: the port-conformity and `unscoped` tests check only types and docstrings, not
+    behaviour.
+  - QA #11: concurrency cases (two workers on one job, a hung handler) are untested; they
+    belong with T019's runnable worker.
+- Notes for other rows:
+  - T009: the `procrastinate` schema holds tables with no `business_id` column (the id is in the
+    JSON `args`). The self-check must neither mistake it for tenant data nor ignore it.
+  - T006 or whichever merges second: `maintenance_queue_schema` in
+    `tests/integration/test_job_queue.py` is the one place to point at T006's admin helper (see
+    the build log).
+- Proposed handoff line: "T011 merged: Procrastinate 3.12 confirmed behind `JobQueuePort`
+  (ADR-016 supersedes ADR-006). The port, the fake and the adapter are in
+  `aibos_api.core.jobs`, and `sample.ping` is in `apps/workers`. There is no persistent queue
+  schema and no runnable worker yet (T019, after T006)."
+- Owner list: product plan line 221 says "confirmed in ADR-006", which is now ADR-016 (an owner
+  edit at the next product plan revision).
+- Docs, rules or skills changed because of what we learned: ADR-016 (new), ADR-006 Status,
+  `docs/decisions/README.md`, `docs/references/job-queue.md` (verified facts, including the
+  builtin-task re-prefixing quirk), and the overview `JobQueuePort` row.
