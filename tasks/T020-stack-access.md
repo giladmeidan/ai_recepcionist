@@ -1110,6 +1110,67 @@ Definition-of-done lines not met:
 - "New behaviour has tests": met for the JWKS, PostgREST, config pins and the script (16 tests); the closure of the default JWT secret has no automated test (HS256 test skips) and the `postgres:postgres` exposure is documented, not closed (owner accepted).
 - Met: `make verify` on the probe `RESULT: pass` (SKIP stages are not passes); review panel's findings closed or turned into follow-up rows; no secrets added (gitleaks and `git grep -cFf` 0); docs updated (README, runbook, references); scope kept (S1 is an approved addition); `security-reviewer` ran and its majors are fixed.
 
+### [post] after the restart
+
+Verified 2026-11-28 on the shared stack (project `ai_recepcionist`, ports 543xx) after the orchestrator's `make down`
+then `make up` from this worktree (HEAD `02252ae`, code unchanged since). Values stayed in mode-600 scratch files
+(`vals.txt` = the four per-machine values and the JWK `d`); compared with `match`/`differ` or `grep -cFf`; none printed.
+The API ran from this branch (`uvicorn --factory aibos_api.app:create_app`, port 8047, started after the restart so its
+key cache was fresh) and was stopped afterwards (port 8047 free).
+
+**Before / after**
+
+| What | Before the restart | After the restart |
+|---|---|---|
+| JWKS `kid` | one key, ES256, the CLI demo `kid` `b81269f1-21d8-4f2e-b719-c2240a840d90` | one key, ES256, `kid` `713556b5-…`, equal to the per-machine JWK file's, not the demo `kid`, no `d` in the JWKS |
+| PostgREST | `supabase_rest_` container running; `make status` `FAIL data api` (old config) | no container; `/rest/v1/` 503 and `/graphql/v1` 503 (per-machine publishable key); `ok data api … off` |
+| Studio and pg_meta | containers running; `WARN studio` on port 54323 | no `supabase_studio_`, `supabase_pg_meta_` or `supabase_rest_` container (`docker ps -a` count 0); port 54323 `000`; Kong `/pg/` 503 |
+| S3 protocol | enabled; `FAIL config … S3-protocol` | SigV4 ListBuckets with the CLI's built-in S3 keys: **HTTP 404** (`Route GET:/s3 not found`); storage container has no `S3_PROTOCOL_ENABLED=true` (count 0); `ok off … S3 protocol not running` |
+| Demo-signed token (saved before the restart, ES256, demo `kid`) | Auth `/auth/v1/user` **200** | Auth **403** `bad_jwt` ("unrecognized JWT kid b81269f1-…"); API `/v1/me` **401** |
+| Fresh token (sign-up with the per-machine publishable key) | n/a | Auth **200**, API `/v1/me` **200** |
+| `auth.users` | 0 when counted (the before user was made after that count) | 3: the before user (made before the restart) and the 2 users I made. The before user signs in with its 6-character password: 200 |
+| Migrations | max `20261128115733`, 3 rows | max `20261128115733`, 3 rows (`migration list`: Local = Remote for all three) |
+| `make status` | `STACK: unhealthy - secrets, data api, auth, keys, storage, config`, make exit 2 | `STACK: up`, exit 0 |
+| Containers | 8 (studio, pg_meta, storage, rest, inbucket, auth, kong, db) | 5 (`auth db inbucket kong storage`) |
+
+| # | Result | Evidence |
+|---|---|---|
+| 5 [post] | pass | `SUPABASE_PUBLISHABLE_KEY` vs the per-machine file: `match`; `SUPABASE_SECRET_KEY`: `match`; `DATABASE_URL` user `aibos_api`, password vs `AIBOS_API_DB_PASSWORD`: `match`. Every other `.env` line equals `.env.example`'s (`diff` empty). `.env` and `supabase/.env.local` mode 600; dir 700, both secret files 600. Second checkout: a `git worktree` was not allowed, so a scratch `ENV_FILE` with stale values and a `FOO=bar` line. `make status` read it, changed nothing (`cmp` identical) and printed `STACK: up`. Then one `ENV_FILE=<scratch> make up` (no restart: "Stack is already running; not restarting it.", container ids identical, exit 0): `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, `DATABASE_URL` equal this worktree's: `match` x4; `FOO=bar` kept; mode 600; 0 value hits in the output; this worktree's `.env` byte-identical. |
+| 6 [post] | pass | No `AIBOS_STACK_*` in the shell. `pnpm exec supabase --agent no migration list` exit 0 (3 migrations); `migration up`: `Local database is up to date.`, exit 0; 0 value hits in both. `supabase/.env.local` (holds only `AIBOS_STACK_SIGNING_KEYS_PATH`) **was needed**: moved aside, `migration list` exits 1 (`failed to read signing keys`); put back, mode 600. Needs Node 24: under Node 20 the repo's pnpm shim fails in corepack (unrelated to T020). |
+| 7 [post] | pass | JWKS: 1 key, `ES256`, `kid` equals the file's (`True`), is not the demo `kid` (`False`). |
+| 8 [post] | pass (approved deviation: Auth 403) | See the table. The saved demo-key token: 403 `bad_jwt` at Auth, 401 at the API. A fresh token: 200 at both. Caveat: the API was started after the restart, so this does not show the 300 s key-cache expiry on a long-running API. |
+| 9 [post] | pass for the secret-key half; publishable-key half = recorded deviation | Default keys taken from the CLI binary with `grep -ao` into scratch files. Default secret keys (2 candidates) at `/storage/v1/bucket`: **400**, at `/auth/v1/admin/users`: **401**; the per-machine secret key: **200** and **200**. HS256 `service_role` JWT signed with the default JWT secret (PyJWT from the venv): `/auth/v1/admin/users` **403**, Storage **400**. Default publishable keys (4 candidates) at `/auth/v1/settings`: **200**, and 200 with no key at all (Kong does not check `apikey` on Auth routes): the deviation. None of the default keys equals a per-machine one (`grep -cxFf` 0). |
+| 12 [post] | pass | `docker logs supabase_db_ai_recepcionist \| grep -cFf pw`: **0**; all five values against each of the 5 containers' logs: **0**. `select query from extensions.pg_stat_statements` (4903 rows; 24 mention "password", none in clear): `grep -cFf pw` **0**. `DATABASE_URL` from `.env` connects as `aibos_api`; the old `aibos_api_local`: `FATAL: password authentication failed`. API `/health`: `{"status":"ok","database":"ok"}`. `make integration` ran inside `make verify`: 143 passed, 1 skipped. The argv half was proved on the probe ([pre]), not repeated. |
+| 14 [post] | pass | Containers `auth db inbucket kong storage`; `/rest/v1/` **503**, `/graphql/v1` **503**; `supabase/config.jsonc` has `api.enabled false` (line 13) and `auto_expose_new_tables false` (line 32); Auth `/auth/v1/health` 200, Storage with the per-machine secret key 200, mail catcher `/api/v1/info` 200. |
+| 15 [post] | pass | No `supabase_studio_`, `supabase_pg_meta_` or `supabase_rest_` container (stopped ones included); Studio port 54323 `000`; Kong `/pg/` **503**. |
+| 17 [post] | pass | `make status`: `ok` for secrets, postgres, data api, auth, keys, storage, mailpit, off; no `WARN studio`; `STACK: up`, exit 0; 0 value hits; nothing created in `~/.config/aibos` (`find -newer` 0). There is no `db` line (moved out with S3/S10). |
+| 22 [post] | pass | `minimum_password_length` 8. Sign-up with 7 characters: **422** `weak_password` ("Password should be at least 8 characters."). `PUT /auth/v1/user` with 7: **422** `weak_password`. `PUT` with 8: **200**. Sign-up with 8: **200** (twice). The before user (6-character password, made on the old config): `grant_type=password` **200** with an access token. |
+| S1 [post] | pass | SigV4 ListBuckets, region `local`, the CLI's built-in S3 key pair taken from the CLI binary into a mode-600 file (never printed): **HTTP 404**. `supabase status -o env` no longer prints the S3 keys (S3 is off), so the binary was the source. |
+| Data survival | pass | Migrations: max `20261128115733`, 3 rows, same as before. Users: a user created before the restart exists afterwards and signs in with its old password; the "before" count file said 0 because that user was made after the count. |
+| 20 [post] | pass | `pytest tests/integration/test_stack_surface.py`: **3 passed** (3 failed on the old stack in the [now] run). `make verify`: doctor, lint ("All checks passed!"), typecheck, imports, unit (415 passed; api-contracts 5, ui 7, web 125), secrets ("no leaks found"), integration (**143 passed, 1 skipped**), `SKIP tenant isolation … T009`, contract-check, `SKIP LLM replay … T104`, build, **`RESULT: pass`**; 0 value hits in its output. |
+| 10, 11, 23 | out of scope | Moved out or dropped by the owner. |
+
+**Two things the brief did not list.**
+1. A scratch env file holding stale values and an unrelated `FOO=bar` line, passed as `ENV_FILE` to `make up` on the
+   healthy stack: it rewrote exactly the four lines, kept `FOO=bar`, left this worktree's `.env` byte-identical and
+   restarted nothing.
+2. `supabase/.env.local` moved aside: `migration list` fails with "failed to read signing keys", so the file is
+   needed, as the brief assumed. Put back (mode 600).
+
+**Teardown.** The API process was stopped (port 8047 free). Throwaway users deleted through
+`docker exec supabase_db_ai_recepcionist psql -U postgres …`: `delete from auth.users where email = <before user> or
+email like 't020post%@example.test'`, 3 rows; `auth.users` is 0 and there are 0 `t020%` users. Scratch token and S3 key
+files removed. I did not restart anything on the shared stack; the one `make up` I ran (scratch `ENV_FILE`) kept the same
+container ids.
+
+**Not verified.** CI-log checks of criteria 4 and 20 (no pull request yet); criterion 8's 300 s key-cache expiry on a
+long-running API; criterion 12's argv half after the restart (probe only); the HS256 `test_identity.py` test still
+skips, so the default-JWT-secret closure rests on the manual check in criterion 9.
+
+Definition of done after the restart: every in-scope criterion is shown working except the CI-log items;
+`make verify` is `RESULT: pass` on the shared stack (SKIP stages are not passes); `test_stack_surface.py` 3 passed. Not
+met yet: the pull request merged with green CI, and the Outcome section.
+
 ---
 
 ## Outcome — written by the orchestrator
