@@ -785,3 +785,76 @@ outside this task.
 - Merged as:
 - Follow-up tasks created:
 - Docs, rules or skills changed because of what we learned:
+
+### Outcome draft — task session (for the orchestrator)
+
+*The task session drafts this; the orchestrator owns the board, `HANDOFF.md` and the merge.*
+
+**What now works.** A real worker can no longer run a job without a business scope
+(`run_worker` and `worker.run` take `scope` with no default). `business_scope(engine)` gives
+each handler attempt one `AsyncSession` (`JobContext.session`), in one transaction. That
+transaction first refuses a connection whose role was switched (`UnsafeJobConnection`), then
+runs `apply_job_business`. When the handler returns, it refuses to commit an aborted
+transaction (`JobTransactionAborted`) and otherwise commits. When the handler raises, it rolls
+back. Nothing of the job's business reaches the next transaction on a pooled connection.
+
+**Before merge** (the orchestrator's steps):
+- `main` moved since the branch was cut: 8d1ef69, docs only (#31). Merge `origin/main` in, run
+  `make verify`, and have the verifier recheck on the merged commit.
+- O1: `apps/api/README.md` has a one-line edit, which may conflict with T008 or T039.
+
+**Evidence.** The verifier's run at aeb6d4f gave 20 of 20 criteria passing, plus these counts:
+- unit tests: 519 passed;
+- queue integration with `REQUIRE_QUEUE_SCHEMA=1`: 58 passed, no skips;
+- `make verify`: `RESULT: pass`, with integration at 337 passed and 1 skipped (the existing
+  `test_identity.py:125` JWT_SECRET skip). The tenant isolation (T009) and LLM replay (T104)
+  stages print SKIP, which is not a pass.
+
+The CI run URL is added once the PR's `verify` job has run.
+
+**Owner decisions** (2026-11-28):
+- Brief approved.
+- Q1: accept, plus a follow-up. A job runs as `aibos_api` with its business set and has no RLS
+  principal, so it fails closed on tenant tables.
+
+**Review.** One round:
+- 0 blockers.
+- 3 majors, all fixed in the single fix pass and checked by the orchestrator:
+  - C1, the walker's star import: fixed in 797efb0.
+  - Q1, the two-business test: fixed in 6108d12.
+  - Q2, a swallowed database error committed as success: fixed in 6108d12.
+- Minors: all fixed, including Security 1 (a role switch carried to the next job, 6108d12).
+
+**Proposed follow-up rows:**
+- **T047** (number given by the orchestrator), "Job tenant principal" (ADR-017 Decision 8,
+  from T033 Q1):
+  - a NOLOGIN job role reached with `set_config('role', ..., true)` inside `business_scope`;
+  - tenant policies `to <job role>` that read the job's business together with its marker;
+  - tenant-isolation cases for a job of business A against B's rows;
+  - it must land before the first job that reads tenant data.
+
+  Tags `schema` `security`; depends on T008 and T033.
+- **Optional (orchestrator's call)**, "Handler session misuse": the verifier probed two
+  residuals the brief left untested.
+  - A handler that calls `session.commit()` and then raises keeps its row and the job ends
+    `failed` (the documented "must not commit" rule).
+  - A handler that sets `aibos.job_business_id` to another business itself can enqueue for
+    that business (the ADR-018 Decision 5 residual, already accepted).
+
+  A wrapper session that refuses `commit`, `rollback` and `close` would close the first.
+  Tag `security`; depends on T033.
+
+**Row changes:**
+- T034's brief builds `business_scope(create_engine(settings))` in the process, passes the
+  engine itself (not an `execution_options` copy), and adds `aibos_workers/__main__.py` to the
+  import walker's exemption (O4).
+- T025's row: the "`unscoped` tests check behaviour" clause is partly done by AC 16, so narrow
+  it. Do not run it in parallel with T033 (O2).
+
+**Proposed handoff line:** "T033 done: job handlers get `JobContext.session` from
+`business_scope(engine)`, one transaction that starts with `apply_job_business`; no real worker
+runs unscoped. T034 builds the scope in `python -m aibos_workers`. T047 adds a tenant principal
+for jobs before the first job on tenant data."
+
+**Docs, rules or skills changed:** none beyond the two README lines and the `core/jobs`
+docstrings. ADR-018 Decision 9 already describes this shape.
