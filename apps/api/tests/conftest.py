@@ -11,10 +11,12 @@ from aibos_api.core.settings import Settings
 from fastapi import FastAPI
 from pydantic import SecretStr
 
-_ENV_KEYS = ("APP_ENV", "LOG_LEVEL", "DATABASE_URL")
+_ENV_KEYS = ("APP_ENV", "LOG_LEVEL", "DATABASE_URL", "SUPABASE_URL")
 # Port 1 refuses connections, so a unit test that reaches for the database fails fast
 # instead of touching a real one. The password is a sentinel that must never be printed.
 UNREACHABLE_URL = "postgresql://u:pw-sentinel@127.0.0.1:1/db"
+# The URL the local stack uses; nothing in a unit test fetches from it.
+SUPABASE_TEST_URL = "http://127.0.0.1:54321"
 _LOGGERS = ("", "uvicorn", "uvicorn.error", "uvicorn.access", "httpx", "httpcore")
 
 
@@ -50,6 +52,7 @@ def make_settings() -> Callable[..., Settings]:
 
     def build(**values: object) -> Settings:
         values.setdefault("database_url", SecretStr(UNREACHABLE_URL))
+        values.setdefault("supabase_url", SUPABASE_TEST_URL)
         return Settings(**values)  # type: ignore[arg-type]
 
     return build
