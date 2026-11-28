@@ -89,7 +89,7 @@ async def apply_job_business(session: AsyncSession, business_id: UUID) -> None:
 async def _refuse_a_switched_role(session: AsyncSession) -> None:
     """Refuse a connection that runs as another role than its login, and drop it.
 
-    A role switch (`set role`) is session-level: committing it would carry it into every
+    A role switch is session-level: committing it would carry it into every
     later job on this backend, as a role the engine's login check never saw. The check
     is the scope's first statement. The connection is invalidated, so the pool discards
     it when the session closes.
