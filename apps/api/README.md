@@ -155,8 +155,20 @@ added as a module needs them, by this convention:
 - A port adapter lives in the module that owns the integration (ADR-008).
 - `aibos_api.core` is shared platform code. It imports no module and not `aibos_api.app`.
 
-Nothing enforces these rules yet: the import-boundary check arrives with T016. Until then reviewers
-check them by hand.
+`make imports` enforces the boundaries with import-linter (contracts under `[tool.importlinter]`
+in the root `pyproject.toml`; a stage of `make verify`, no stack or `.env` needed):
+
+- the may-import table: a module imports only the modules in its "May import" column (one
+  `module-<name>` contract each; indirect chains through allowed modules are fine);
+- `aibos_api.core` imports no module and not `aibos_api.app`; no module imports `aibos_api.app`;
+- a file whose name starts with `_` is imported only from inside its own package.
+
+Imports under `TYPE_CHECKING`, relative imports and imports inside functions all count. Run one
+contract by id with `uv run --locked --all-packages lint-imports --no-cache --no-logo --contract module-identity`.
+It does not check the "(read)" and "(status)" qualifiers, that only `app.py` imports
+`router.py`, or the tests (they are not analysed). Adding a module or changing the table means
+changing the contracts in the same pull request; `apps/api/tests/test_import_boundaries.py`
+fails until they match.
 
 ## Tests
 

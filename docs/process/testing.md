@@ -11,13 +11,14 @@ often. It runs, in order, and stops at the first failure:
 0. Doctor — uv, Python 3.12, Node 24, pnpm 12 and gitleaks are installed at the right versions
 1. Format and lint — ruff (Python), eslint and prettier (web)
 2. Type checks — mypy (Python), `tsc --noEmit` (web)
-3. Unit tests — pytest, vitest
-4. Secret scan — gitleaks over the committed history (staged changes are scanned by the pre-commit hook)
-5. Integration tests against the local Supabase Postgres
-6. Tenant-isolation suite
-7. Contract check — the exported OpenAPI and the generated TypeScript types are up to date
-8. LLM replay tests — recorded model responses, no network
-9. Production build — `next build` of the web app (`make build`)
+3. Import boundaries — import-linter contracts from the §3 may-import table (`make imports`)
+4. Unit tests — pytest, vitest
+5. Secret scan — gitleaks over the committed history (staged changes are scanned by the pre-commit hook)
+6. Integration tests against the local Supabase Postgres
+7. Tenant-isolation suite
+8. Contract check — the exported OpenAPI and the generated TypeScript types are up to date
+9. LLM replay tests — recorded model responses, no network
+10. Production build — `next build` of the web app (`make build`)
 
 It prints a header per stage and ends with `RESULT: pass`, or `RESULT: fail at <stage>`.
 
@@ -28,9 +29,9 @@ Other targets: `make e2e` (Playwright), `make eval` (real model, costs money, ca
 CI (`.github/workflows/ci.yml`, task T005) runs `make setup`, `make up` and `make verify` on
 every pull request to `main`, and on demand (`workflow_dispatch`); it adds no checks of its own.
 
-What exists now (tasks T001, T012, T014, T005): stages 0 to 5, the contract check and the build (stage 9) run for real, plus `make lint`, `make format`,
-`make typecheck`, `make test`, `make secrets`, `make doctor` and `make setup` (installs
-dependencies and the pre-commit hook). Stage 5 (integration, task T014) runs `make integration`:
+What exists now (tasks T001, T012, T014, T005, T016): stages 0 to 6, the contract check and the build (stage 10) run for real, plus `make lint`, `make format`,
+`make typecheck`, `make imports`, `make test`, `make secrets`, `make doctor` and `make setup` (installs
+dependencies and the pre-commit hook). Stage 6 (integration, task T014) runs `make integration`:
 the tests in `tests/integration` against the local Postgres. The other stages print a `SKIP` line
 naming the task that delivers them: T009 (tenant isolation), T104 (LLM replay);
 each replaces its line with the real stage. `make e2e` (T013), `make eval` (T108) and `make demo`

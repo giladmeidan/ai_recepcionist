@@ -73,6 +73,7 @@ docs/               product, plan, architecture, decisions, process, references,
 
 `make setup` (first time, safe to repeat) · `make verify` (the gate for every task) · `make doctor`
 · `make lint` · `make typecheck` · `make test` · `make secrets` · `make format` · `make` lists them all.
+`make imports` checks the import-boundary contracts (a stage of `make verify`; no stack needed).
 `make contracts` regenerates `packages/api-contracts` (OpenAPI + TS types; no stack or `.env` needed);
 `make contract-check` fails if the committed files are stale (a stage of `make verify`).
 `make build` is `next build` of the web app, the last stage of `make verify`. CI runs
