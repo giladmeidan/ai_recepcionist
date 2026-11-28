@@ -834,6 +834,103 @@ verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` o
 
 Verdict:
 
+### QA — `qa-reviewer`
+
+Reviewed `origin/main...96aad4e` (Node 24). I ran the web suite on a scratch copy of the tree outside
+the worktree (291 passed, 20 files, as the build log says) and mutated that copy 70 times, one guard
+at a time, reverting each time. Nothing in the worktree was changed except this section. Mutations
+are named M1 to M70 below; "passes" means the whole suite stayed green with the guard broken.
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | major | `apps/web/src/auth/supabase-server.ts:10-20` (cookie `getAll` and `setAll` for server components and actions) | No test runs the cookie read or write of the server client. `session.test.ts` only calls `setAll` against a store that throws, to check the `catch`. The sign-in cookie write, the sign-out cookie clear and the cookie read all sit here, and criteria 6, 8 and 11 (the ones the builder could not run on the real stack) depend on nothing else. The stub `signInWithPassword` never calls `setAll`, so no test sees a cookie being written. | M52: delete `store.set(name, value, options)` in `setAll`: suite passes (291/291). M53: drop `options` from `store.set`: passes. M54: `getAll: () => []`: passes. With M52 sign-in "succeeds", no cookie is set, `/account` bounces to sign-in forever, and sign-out clears nothing. Fix: a test that takes `ssr.options.cookies.setAll` from the created client, calls it with two cookies, and asserts the `next/headers` store got `set(name, value, options)` for each, with `httpOnly`, `sameSite` and `path`; and one that `getAll` returns the store's cookies. Better, fold it into the real-library test of #2. I checked the library side outside the repo: with these `cookieOptions`, `signInWithPassword` (stubbed `fetch`) hands `setAll` `{path:"/",sameSite:"lax",httpOnly:true,maxAge:34560000}` plus the three no-store headers, and `signOut({scope:"local"})` with a failing `fetch` returns a retryable error (does not throw) and still hands `setAll` an empty value with `maxAge:0`. | not fixed |
+| 2 | major | `apps/web/src/auth/session.test.ts`, `proxy-session.test.ts` (all of the forged-token and Auth-down paths); builder's forging script is "not committed" | Every test replaces `@supabase/ssr` with a stub whose `getClaims` returns what the test says. Nothing in the repo runs the real `getClaims`, so the behaviours the brief's security design rests on (a plain `Error` for `alg` none with a real `kid`, `bad_jwt` for HS256, signature check against the JWKS, fetch failure as retryable) are pinned only by the builder's manual curl run, which cannot be repeated. The pinned library version can change that behaviour on a bump without a red test. This is a `security`-tagged task. | I wrote a scratch test (not committed, in `/private/tmp/claude-501/-Users-giladmeidan--claude-spares-spare-oFekae/e304fd58-22b2-4c30-9ad2-6daca161d83d/scratchpad/wt/`): real `@supabase/ssr` and `requireUser`, only `next/headers` and global `fetch` stubbed, an ES256 key generated in the test and its JWKS served from the `fetch` stub. Results: a validly signed token with `kid` gives claims; a token signed with another key and the same `kid`, `alg` none, HS256, a garbage cookie and no cookie each redirect to sign-in; HS256 with `fetch` failing gives `AuthUnavailableError`. All 7 pass in 30 ms, with no stack and no `.env`. Add it as a committed file (for example `auth/session.real-library.test.ts`) next to `session.test.ts`. | not fixed |
+| 3 | major | Criterion 15, `tasks/evidence/T028/` | Of the screenshots criterion 15 requires (sign-in empty, error and pending; account data, no email, error and loading; each in `he` and `en`, at 390 px and 1280 px), the folder holds two: `he` and `en`, sign-in empty, 1280 px. Nothing is embedded in the task file (one text mention). The build log's reason (no signed-in user) holds only for some of them, see the list below the table. | `ls tasks/evidence/T028` shows 2 PNGs. | not fixed |
+| 4 | minor | `apps/web/src/components/auth-screens.test.tsx` (submit button test, `toContain("disabled")`) | Vacuous assertion: `Button`'s class list contains `disabled:pointer-events-none disabled:opacity-50`, so the substring is always present. The brief's "the button is disabled while pending" (which also stops a double submit) is therefore not proven. The label assertion beside it is real. | M60: `disabled={false}` in `submit-button.tsx`: passes. Assert `/<button[^>]*\sdisabled(=""|\s|>)/` (the attribute, not the class). | not fixed |
+| 5 | minor | `sign-in-form.tsx`, `sign-out-button.tsx`, `[locale]/sign-in/page.tsx` (no test file for the page) | The glue between pieces is untested; the pieces are. `useActionState(signInAction, ...)` wiring, the pending label keys of both forms, the sign-in page passing its `locale` and `next` to the form, and the page's own `safeNextPath(next)` (also `?next=a&next=b`, a string array) can all break unseen. The action re-checks `next` and `locale`, so M28 is not exploitable, only unproven at the page. | M32 (`action="/x"` on the form): passes. M66 (sign-in `pendingLabel` set to the idle label): passes. M67 (sign-out `pendingLabel` the idle label): passes. M58 (page hard-codes `locale="he"`): passes. M28 (`next={String(next)}`): passes. Cheap fix: render the page with `searchParams` of each kind and assert the hidden fields, and assert `action` is a function bound to the form. The real-browser flow is T013. | not fixed |
+| 6 | minor | `account/page.tsx:19`, `account/layout.tsx:17` | The `hasLocale` then `notFound()` guard has no test in either file. `dynamicParams = false` already 404s an unknown locale upstream, so this is defence in depth; the brief names "wrong locale" nowhere, but both files carry the guard. | M41 (layout) and M42 (page): delete the guard, suite passes. A test calling both with `locale: "xx"` and expecting `notFound` closes it. | not fixed |
+| 7 | minor | `apps/web/src/auth/actions.ts:44` (`error.status === 429`) | The builder added "any 429 gives rate-limited". The test covers only the `over_request_rate_limit` code, so the status branch has no test. | M17: remove `|| error.status === 429`: passes. Add a case `new AuthApiError("x", 429, undefined)`. | not fixed |
+| 8 | minor | `actions.test.ts` "keeps the email ... and sets no cookie, on every error" | Tautology. The stubbed `signInWithPassword` never calls `setAll`, so `store.set` not being called proves nothing, and the title says "every error" while one error code is tried. Criterion 9's "no cookie is set" is held by the library, not by this code, so a unit test of the action cannot show it. | Any change to the action leaves this assertion green. Keep it for the email and password parts; drop the cookie claim from the title, or move it to the real-library test (#1, #2) with a stubbed 400 response, and keep the real-stack check in Verification. | not fixed |
+| 9 | minor | `account/page.test.tsx` (the "own email and id" case) | Criterion 12's "wrong user" has no unit case that could tell a page showing the API's answer from one showing something else. The fixture gives the token claims and the API answer the same id (`claims.sub` and `me.id` are both `ID`). | Scratch mutation: show `claims.sub` as the id instead of `me.id`: passes (291/291). Not a leak (the claims are the caller's own), but the test does not prove which source is shown. Use two different ids and assert the other is absent from the markup. The real two-jar check is in the verifier list. | not fixed |
+| 10 | minor | `apps/web/src/config/server-env.ts:16-18` (`globalThis` set) and its test | The "logged once" fix for the proxy and pages being separate bundles lives on `globalThis`. The unit test clears that set between tests, so it cannot tell it from a module-level `Set`. The builder re-ran the real server before this change, not after (Decisions, 5). | Replace the `globalThis` store with a module-level `new Set()`: unit tests pass; the real server logs `SUPABASE_URL` twice again. The verifier must re-run criterion 14 and count the log lines (list below). | not fixed |
+| 11 | minor | `proxy-session.test.ts` (criterion 2, 7) | The stub only ever sets cookies for a good refresh. The real library, on an unusable refresh token, calls `setAll` with empty cookies (`maxAge: 0`). That path (proxy passes deletions through, the layout then redirects once, no loop) is not covered, and criterion 3c's last case (expired token plus a made-up refresh token) is where it happens on the real stack. The build log does not say what that response's `set-cookie` was. | Run the 3c "expired access token, made-up refresh token" curl with `-D -` and read the `set-cookie` lines: expect either none or deletions of `sb-127-auth-token*`, never a second valid-looking cookie. A unit case with a stub that calls `setAll([{name, value: "", options: {maxAge: 0}}], CACHE)` and then asserts the cookies are carried, would pin it. | not fixed |
+| 12 | note | Criteria 3d, 4, 6, 16 greps (`createBrowserClient`, `NEXT_PUBLIC_`, `route.ts`, raw `nextUrl.pathname`) | These guards are manual greps in the build log. They hold today (I re-ran them). A 15-line vitest that reads `src` would keep them true; optional. | Add `createBrowserClient` in any file: no test fails. | not fixed |
+| 13 | note | `actions.test.ts`, `auth/actions.ts` (oversized input) | Oversized input is tested for the email (254) only. A very long password, or a 1 MB `next` field, is not tried; Next's server-action body limit and Auth's own limit decide it. `safeNextPath` is linear, so no ReDoS. Not worth a test unless the owner wants one. | `password` of 1 million characters: observe the response on the real stack. | not fixed |
+| 14 | note | Criteria 2, 6, 8, 9, 11, 12 (real stack, not run by the builder) | See "What the verifier must run" below. The unit tests cover the logic with a stub; the real-stack run is the only proof of the cookies, the redirects and the two-user isolation. | n/a | open for verifier |
+| 15 | note | What I checked and found sound | The proxy tests (criteria 1, 3a, 4, 5, 7) are strong: removing the refresh, moving it above the early returns (M48, M49 fail 11 and 13 tests), after next-intl (M4), a raw-path branch (M69), no request cookie write (M3), no cache headers (M2, M47), no options on the copied cookies (M56), no copy onto a redirect (M70), a throwing refresh (M5) and a log that leaks the message (M6, M7) each turn a test red. `requireUser` (3b): outage not a redirect (M8, M39), plain `Error` fails closed (M9), error ignored (M10), `getSession` instead of `getClaims` (M36), `next` dropped (M50) all fail. Page and layout: removing `requireUser` (M68, M40), wrong path (M27), 401 not a redirect (M26) fail. Actions: `scope` `"global"` and default (M33b, M33c) fail (my first attempt, M33, hit a comment, not the call); trimmed password (M14), `next` unchecked (M13, M12, M11), 5xx (M45), enumeration codes (M15), email length (M16), password logged (M46), no-config (M38), sign-out needing a session (M37), locale ignored on sign-out (M18) fail. `fetchMe`: header, `no-store`, timeout presence, 401, token in log (M19 to M24) fail. The builder's mutation table is confirmed. Gate: `src/**/*.test.{ts,tsx}` is collected by `make test` (`pnpm -r run test`), `packages/ui` tests too; no `.only`, `.skip`, sleeps or wall-clock reads in the new tests; no real network, no model calls, no database in the new tests. Tests that touch env use `vi.stubEnv` and restore it. Not run by me: `make verify` (the integration failure from the other branch's migration is known and outside this diff). | n/a | n/a |
+
+#### Screenshots (finding 3): which ones can be made now
+
+- Reachable without a signed-in user: sign-in empty (390 px; the 1280 px ones exist), sign-in error (wrong
+  password), sign-in pending (point `SUPABASE_URL` at a local server that holds the request, then capture
+  while the button shows "Signing in…"), and the account **error** state (start the web with `SUPABASE_URL`
+  unset: `/en/account` renders the layout's error state, builder's criterion 14 run).
+- Reachable once a user exists: account data (both locales), account loading (throttle the API with a
+  server that answers after a delay, or the browser's network throttling, and capture `loading.tsx`).
+- Account **no email**: with a signed-in user, start the web with `API_BASE_URL` pointing at a tiny local
+  stub that answers `{"id":"<uuid>","email":null}` to `GET /v1/me`; this gives a real screenshot (the
+  unit test covers the markup only).
+- 390 px: Chrome's minimum window width clipped the builder's images. Use device emulation
+  (`Emulation.setDeviceMetricsOverride` over CDP, or the browser pane the builder used) rather than
+  `--window-size`.
+- Embed each image in the task file (Verification), with the locale and width in the name.
+
+#### What the verifier must run (finding 14)
+
+Setup, no values printed: load `.env` into the shell (`set -a; . ./.env; set +a`), never `echo` it. Make
+two users with `curl -s -o /dev/null -w '%{http_code}\n' -X POST "$SUPABASE_URL/auth/v1/signup" -H "apikey:
+$SUPABASE_PUBLISHABLE_KEY" -H 'content-type: application/json' -d '{"email":"t028-a-<run>@example.com",
+"password":"<random>"}'` (and `t028-b-`). Get a real session with `POST /auth/v1/token?grant_type=password`.
+Build the cookie from the build log's recipe (`sb-127-auth-token`, `base64-` plus the base64url of the
+session JSON, chunks `.0` and `.1` past about 3180 characters). The sign-in action is posted as the builder
+did (multipart with the form's real `$ACTION_*` fields, from the page HTML). At the end:
+`delete from auth.users where email like 't028-%'` and show the count 0. Ports 3028 and 8028 only; never
+stop a container.
+
+- **2 (refresh race).** Sign in, then rewrite the session JSON so `expires_at` is in the past (keep the real
+  refresh token). Send two parallel `curl -D` requests to `/en/account` with that cookie (two background
+  jobs and `wait`). Expect: both 200 with the email; each has `set-cookie` for `sb-127-auth-token*`; each
+  response's cookies, sent again, still give 200. Also read the headers for `cache-control` with
+  `no-store`. Note the 10 s reuse interval in the write-up. Also run it once with the two requests more
+  than 10 s apart, to show what the interval buys (the second one is expected to be signed out, which is
+  the documented degraded path; say so, do not call it a failure).
+- **6 (cookie attributes).** Read every `set-cookie` of the sign-in action response (not only the proxy's):
+  `sb-127-auth-token` and any `.0`, `.1` have `HttpOnly`, `SameSite=Lax`, `Path=/`. `/en/account` with the
+  cookie answers `cache-control` containing `no-store`. Then the two greps from the criterion.
+- **8 (sign-in).** Post the form at `/sign-in` and `/en/sign-in` with `next=/account`; read the redirect
+  (`location`, or `x-action-redirect` for a fetch-style post) and GET the account page with the returned
+  jar: the page has that user's email and id. Repeat with `next` set to each hostile value of the criterion
+  (`//evil.example`, `https://evil.example`, `/%2F%2Fevil.example`, `/\evil.example`, `javascript:alert(1)`)
+  and read that every redirect is the account page of the form's locale. Add `next=/a/../b`.
+- **9 (errors).** Wrong password for user A versus an email with no account: strip tags from both pages and
+  `diff` the visible text (he and en); the email is still in the field, the password field has no value, one
+  `role="alert"`, no `set-cookie`. Empty email and empty password posted directly (the browser's `required`
+  stops the form, the server must still answer): the field messages, no Auth call. Auth down is already
+  done by the builder (`SUPABASE_URL=http://127.0.0.1:1`); the rate-limit case stays unit only (30 attempts
+  per 5 minutes is shared by every worktree, do not exhaust it).
+- **11 (sign-out).** Post the sign-out action from the account page (id from its HTML) with the jar: expect
+  the redirect to `/en/sign-in` (`/sign-in` for `he`) and `set-cookie` lines clearing `sb-127-auth-token*`
+  (`Max-Age=0` or empty). Then GET `/en/account` with the **cleared** jar: 307 to sign-in. Do not replay
+  the old cookie as the proof: `scope: "local"` does not revoke it at Auth, so it stays valid until `exp`
+  (T007 Q5); say that in the write-up. With the web started on `SUPABASE_URL=http://127.0.0.1:1`, post
+  sign-out with a valid-looking cookie: still cleared. Post sign-out with no cookie: still redirects. GET
+  `/en/account` and `/en/sign-in` with a valid cookie: no `set-cookie` that clears it.
+- **12 (wrong user and failures).** Two jars. Fetch each user's account page; assert A's id and email are
+  absent from B's page and the other way round, and each page has its own. API stopped: start the web with
+  `API_BASE_URL=http://127.0.0.1:8028` and nothing listening there: 200, the localized error state and the
+  reload link, no stack trace; grep the server log for the status line and for `eyJ` (token) and the
+  cookie value: 0 matches. `email: null`: a stub server for `API_BASE_URL` (see the screenshots list).
+- **14 (once).** Start the web with `SUPABASE_URL` unset and hit `/en`, `/en/account` and a sign-in post;
+  `grep -c 'SUPABASE_URL is missing'` of the log must be 1 (finding 10).
+- **3c, last case.** Read the `set-cookie` lines of the "expired access token, made-up refresh token" request
+  (finding 11).
+
+Verdict: changes needed. No blocker. The proxy, the session check, the actions and the API call are tested
+well enough to catch the guards removed (70 mutations, the builder's table confirmed). The tests do not
+catch a broken cookie write or read in the server client (finding 1), and nothing in the repo exercises the
+real verifier against forged tokens (finding 2); both are small tests. The `ui` evidence is mostly missing
+(finding 3). The six real-stack criteria are open for the verifier.
+
 ---
 
 ## Verification — written by `verifier`
