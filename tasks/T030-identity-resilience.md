@@ -1,0 +1,431 @@
+# T030 — Identity API resilience: database outage is a 503, stale keys while Auth is down, clock-skew check tested
+
+| | |
+|---|---|
+| Phase | 0 — Foundation (M0) |
+| Tags | `security` |
+| Depends on | T007 |
+| Branch | `task/T030-identity-resilience` |
+| Status | see `tasks/BOARD.md` |
+
+---
+
+## Brief — written by `planner`
+
+### Goal
+
+A signed-in user's request answers honestly when a dependency is down. A database outage on a user
+route gives 503 `database_unavailable` within a bounded time, not 500 `internal_error`. An Auth
+outage longer than 5 minutes no longer gives 503 to every user who holds a valid token. The
+integration suite's clock-skew hint has a test. This serves the Phase 0 exit criterion "the owner
+signs up, creates a business and sees the dashboard": T028 (identity web) shows an error state for a
+503 and must never sign a user out for one. The three items come from T007 (Build log "Not done",
+Fix pass Q8, review Q8).
+
+### Decision: serving known keys past `KEY_LIFETIME_SECONDS` while Auth is down (item 2)
+
+**Decided: stale-if-error with a hard cap of 3600 s.** This is not escalated. The board row asks
+for the decision, no invariant in overview §6 covers caching keys, and it changes no product scope.
+`security-reviewer` checks it.
+
+How it works (copy age `a` = now minus the last successful fetch; `L` = `KEY_LIFETIME_SECONDS`
+= 300; `M` = new `KEY_MAX_STALE_SECONDS` = 3600):
+
+- `a < L`: unchanged.
+- `L ≤ a < M`, `kid` in the copy: if no fetch is running and the back-off is not active, this
+  caller refreshes (with today's bounds). If the refresh works, the answer comes from the new copy
+  only. If it fails, this caller is served from the stale copy and the 5 s back-off starts. If a
+  fetch is running or the back-off is active, the caller is served from the stale copy at once,
+  without waiting.
+- `L ≤ a < M`, `kid` not in the copy: never served from the stale copy. Today's refresh path
+  applies (a failure, a running fetch or the back-off gives 503 `auth_unavailable`).
+- `a ≥ M`: the copy is never served. This is today's past-lifetime behaviour (refresh, and a
+  failure gives 503).
+- A successful fetch replaces the copy whole, so a key removed from the JWKS stops working on the
+  next lookup.
+- Each stale serve logs one warning, with no URL, `kid` or token.
+
+**Why.** Rotation is not the threat. Supabase keeps a rotated key in the "previously used" state
+and still trusts it, so tokens signed with it stay valid until they expire. Only revocation removes
+a key from the JWKS. Supabase advises revoking after the tokens have expired, or "sooner" in an
+emergency, that is, when the key is compromised.
+([Signing keys](https://supabase.com/docs/guides/auth/signing-keys), opened 2026-11-28: "Rotation
+only changes the key used by Supabase Auth to create new JWTs, but the trust relationship with both
+keys remains"; the discovery endpoint is edge-cached for 10 minutes and client libraries may cache
+for 10 more, so third-party verifiers already lag a revocation by up to about 20 minutes.)
+
+So the real threat is this: a signing key is compromised and revoked while our API cannot reach
+Auth. The attacker can mint tokens with any `iat` and `exp`, so token expiry does not bound forged
+tokens. The cap is the only bound. With a 3600 s cap, an emergency revocation that happens during
+an outage of our path to Auth can take up to an hour to reach us. Today it takes 5 minutes, and
+after that everyone is refused.
+
+The availability side: if Auth is down, nobody can sign in or refresh. The tokens that exist were
+minted before the outage, and they all expire within `jwt_expiry` = 3600 s locally
+(`docs/references/supabase-local.md`). A cap longer than one token lifetime buys nothing. A cap of
+one token lifetime keeps every user with a valid token working through the outage.
+
+The operator has a lever: restarting the API drops the in-memory copy, which makes key lookups fail
+closed until Auth is reachable again. Write this lever in the `_jwt.py` docstring and in the README.
+Before Phase 5, Auth and the API run on one laptop, so the exposure is small. Re-check the cap when
+the hosted JWKS arrives (M4/Phase 5); that review is out of scope here.
+
+**Rejected options.**
+- Keep failing closed after 300 s: simplest, but every valid user gets 503 for any Auth outage
+  longer than 5 minutes, and T028 shows them an error page for something we could answer.
+- A shorter cap (for example 900 s): it is a reasonable choice, but it still fails users with
+  valid tokens partway through an outage, while the extra protection it buys covers only one rare
+  combination (a compromised key, revoked, during our outage).
+- A background refresh thread (stale-while-revalidate): no caller would ever wait for a fetch. But
+  it adds a second thread lifecycle and a second code path. It saves only the one caller per
+  back-off cycle that does the refresh itself while Auth is stalled (slow, not refusing); that
+  caller can hit the 4 s verify deadline and get 503. Accepted as a known cost; say so in the
+  docstring.
+
+### In scope
+
+- **Database outage on a user route → 503.** One classifier, `is_database_unavailable(exc) ->
+  bool`, in `aibos_api/core/db.py`. The mapping goes in `identity.service.get_user_session`, around
+  the whole `user_session_scope(...)` block. That covers opening the scope (pool, connect, the role
+  check on a new connection, the context statement), the statements the route runs, and the
+  commit or rollback on exit. A database-unavailable exception becomes
+  `AppError(DATABASE_UNAVAILABLE, 503, "The database is unavailable.")` raised `from None`. Any other
+  exception is re-raised unchanged. `user_session_scope` itself does not change: non-HTTP callers
+  still get the raw exception.
+- **What counts as "database unavailable"** (verified against the installed psycopg 3.3.9 and
+  SQLAlchemy 2.1.9):
+  - **Yes:** `UnsafeDatabaseRole`. `sqlalchemy.exc.TimeoutError` (pool checkout; not the builtin
+    `TimeoutError`). Any `sqlalchemy.exc.DBAPIError` with `connection_invalidated` true (SQLAlchemy
+    decided the connection is broken or closed). A `sqlalchemy.exc.OperationalError` whose
+    `orig.sqlstate` (read with `getattr`, `None` if absent) is one of:
+    - `None`: a client-side failure, such as a connect that was refused, timed out or rejected at
+      login, or a connection that was lost or closed;
+    - starts with `08`: connection exception;
+    - starts with `53`: insufficient resources, such as `too_many_connections`;
+    - starts with `57`: operator intervention, such as `query_canceled` 57014 (a
+      `statement_timeout`), `admin_shutdown`, `crash_shutdown` or `cannot_connect_now`.
+  - **No (behaviour unchanged, today 500 `internal_error`):**
+    - an `OperationalError` with any other SQLSTATE. psycopg classes `serialization_failure` 40001,
+      `deadlock_detected` 40P01 and `lock_not_available` 55P03 as `OperationalError`, which is why
+      "every `OperationalError`" is too wide;
+    - `ProgrammingError`, including `insufficient_privilege` 42501. That is ADR-017's fail-closed
+      signal and means a bug, not an outage;
+    - `IntegrityError`, `DataError`, `InternalError`;
+    - an `InterfaceError` that is not `connection_invalidated`. psycopg raises it for driver
+      misuse, such as a closed cursor or a missing dumper;
+    - any exception that is not from the database: a bare `OSError`, `ConnectionError` or
+      `TimeoutError`, `AppError`, `HTTPException`, `CancelledError`. The mapping wraps the route
+      body, so a later route's provider call that fails with `ConnectionError` must not be called
+      a database outage.
+  - If the builder finds a raw `OSError` coming out of the driver (none is expected: psycopg wraps
+    connect failures in `OperationalError`), map it only while the scope is opening, never from the
+    route body, and record that in the Build log.
+- **Logs** for a mapped outage: one warning on `aibos_api.identity`, `database unavailable`, with
+  fields `error` (the outer exception's class name) and, for a `DBAPIError`, `driver_error` (the
+  `orig` class name, for example `QueryCanceled`). No traceback, no driver message (it names host
+  and user), no SQL, no parameters.
+- **OpenAPI.** `AUTH_RESPONSES[503]`'s description names both codes, for example "Sign-in or the
+  database is temporarily unavailable; error.code is auth_unavailable or database_unavailable." Then
+  run `make contracts`, which regenerates `packages/api-contracts`. The `ErrorCode` enum already has
+  `database_unavailable`, so no schema change is expected.
+- **Stale keys** as decided above, in `modules/identity/_jwt.py`: the `KEY_MAX_STALE_SECONDS =
+  3600.0` constant, the rules, the log line, and the docstring with the threat, the cap and the
+  restart lever.
+- **Clock-skew check (Q8).** In `tests/integration/conftest.py`, a pure function next to `sign_up`,
+  for example `token_clock_skew(token: str, now: float) -> str | None`. It returns the existing
+  "clock skew ... restart Docker Desktop (make down, make up)" message, or `None` when
+  `abs(iat - now) <= LEEWAY_SECONDS`. `sign_up` asserts it with `now=time.time()`. A small fixture
+  exposes the function, because test files cannot import `conftest.py` under `--import-mode=importlib`.
+  Keep the conftest change to these lines.
+- **README** (`apps/api/README.md`): the access-token paragraph ("After the 5 minutes, with Auth
+  down…"), the `database_unavailable` row in the error-code table, and the `GET /v1/me` paragraph
+  (it may now also answer 503 `database_unavailable`). Change only those lines; see Open question 1.
+
+### Out of scope
+
+- `/health` (`core/health.py`): unchanged. Its question is "does `SELECT 1` work", so every
+  `SQLAlchemyError` or `OSError` is rightly a 503 there. Rejected: reusing the narrow classifier in
+  `/health`. That changes a merged, tested contract for no gain.
+- A global exception handler for database errors (rejected). Starlette runs the `Exception` handler
+  in `ServerErrorMiddleware`, which re-raises after it answers, so the traceback, with the driver's
+  text naming host and user, would still be logged. It would also label code paths that are not
+  user routes.
+- A wall-clock deadline on user transactions. A connection that goes silent after it is
+  established (a frozen network mid-statement) has no bound from this task. TCP keepalive notices
+  it after about a minute, and `tcp_user_timeout` works on Linux only. T008's `statement_timeout`
+  is enforced by the server, so it does not help when the network is silent. See Open question 2.
+- `Retry-After` headers, retries, circuit breakers, mapping deadlocks or serialization failures to
+  409 or a retry.
+- Any change to the token checks themselves (algorithm, claims, leeway, cooldown, back-off, fetch
+  bounds), to `bypass_refusal` or `refuse_bypass_role` (T019 imports both; names and signatures stay
+  as they are), to `core/jobs`, `apps/workers`, `supabase/`, `apps/web`, the `Makefile`, or
+  `apps/api/tests/test_correlation_and_logs.py` (T022).
+- Checking at the API whether a session or key was revoked, re-checking the cap for the hosted
+  JWKS (M4/Phase 5), and the web handling of the new 503 (T028).
+- New board rows, ADRs, `docs/references/` edits (Open question 5).
+
+### Acceptance criteria
+
+Unit tests live in `apps/api/tests/`; the new files are `test_identity_database_outage.py` (D) and
+additions to `test_identity_keys.py` (K), `test_db.py` (classifier), `test_openapi.py` (G1).
+Integration tests go in `tests/integration/test_identity.py` and reuse the session `auth_users`
+fixture: **no new sign-ups** (local Auth allows 30 per 5 minutes per IP).
+
+**Database outage (D)**
+
+1. **Classifier table.** `test_db_database_unavailable_classifier[...]` is parametrized over
+   exceptions built with `sqlalchemy.exc.DBAPIError.instance(stmt, None, <psycopg error>,
+   psycopg.Error)`, so they are wrapped the way the real driver path wraps them. Plus
+   `UnsafeDatabaseRole`, `sqlalchemy.exc.TimeoutError`, and a `DBAPIError` with
+   `connection_invalidated=True`.
+   - True for: plain `psycopg.OperationalError` (sqlstate `None`), `ConnectionFailure` 08006,
+     `TooManyConnections` 53300, `QueryCanceled` 57014, `AdminShutdown` 57P01, `CannotConnectNow`
+     57P03, an invalidated `InterfaceError`, `UnsafeDatabaseRole`, the pool `TimeoutError`.
+   - False for: `DeadlockDetected` 40P01, `SerializationFailure` 40001, `LockNotAvailable` 55P03,
+     `InsufficientPrivilege` 42501, `UndefinedTable` 42P01, `UniqueViolation` 23505,
+     `DivisionByZero` 22012, `IdleInTransactionSessionTimeout` 25P03, a non-invalidated
+     `InterfaceError`, the builtin `TimeoutError`, `ConnectionError`, `OSError`, `RuntimeError`,
+     `AppError`.
+   - Mutation: `isinstance(exc, SQLAlchemyError)` → the false rows go red. Dropping the
+     `sqlstate is None` branch → the plain `OperationalError` row goes red.
+2. **Refused database → 503.** A valid token, with the app on `UNREACHABLE_URL` (port 1): `/v1/me`
+   is 503 with exactly `{"error": {"code": "database_unavailable", "message": "The database is
+   unavailable.", "request_id": <header>}}`, the same body as `/health` gives. This must be red on
+   `main` today (500). Captured stdout holds the warning with fields exactly `ts, level, logger,
+   message, request_id, error, driver_error`. Neither the response nor the logs contain the
+   password sentinel, the user, `127.0.0.1` or `port 1`, and no traceback line is logged for it.
+3. **Bounded time.**
+   - One request against a listener that accepts and never answers: 503 `database_unavailable`, in
+     under 5 s.
+   - 20 concurrent requests, more than the pool's 5 + 10: every one gets 503 `database_unavailable`
+     (none 500, none 200), each within 8 s (3 s pool wait plus 3 s connect, plus margin).
+   - Both run under a hard stop (a thread join of 15 s), so a missing bound fails instead of hangs.
+     Record the measured maximum in the Build log.
+4. **Route body and commit.** A fake session factory:
+   - a statement that raises an invalidated `OperationalError` → 503;
+   - a commit that raises the same → 503, never 200;
+   - a statement that raises `InsufficientPrivilege` or `DeadlockDetected` → 500 `internal_error`;
+   - a probe route under `UserSessionDep` that raises `AppError(NOT_FOUND, 404, ...)` → 404
+     unchanged;
+   - a probe route that raises `ConnectionError` → 500.
+   - Mutation: catching only around `apply_user_context` (not the yield) → the statement and
+     commit cases go red. Adding `OSError` to the classifier → the `ConnectionError` case goes red.
+5. **Token first.** While the database is unreachable, a refused token is still 401 and a key
+   outage is still 503 `auth_unavailable` (the existing
+   `test_token_every_refusal_is_a_401_while_the_database_is_unreachable` stays green, unedited).
+6. **Integration, real stack, real token** (`auth_users[0]`, app built with `settings_via(port)`):
+   - a. Database down (the proxy port is not listening): `/v1/me` is 503 `database_unavailable`
+     within 5 s. After `proxy.start(port)`, the same token gets 200 with its id.
+   - b. The connection is dropped while the route's statement runs: a test app gains a probe route
+     under `UserSessionDep` that runs `select pg_sleep(3)`. The test waits until the statement is in
+     flight (for example by polling `pg_stat_activity` through `admin_sql`, not by a bare sleep),
+     then calls `proxy.kill_connections()`. The answer is 503 `database_unavailable`, and the next
+     request gets 200.
+   - c. A real `permission denied` (42501) inside a user transaction (a probe route running, for
+     example, `select set_config('role', 'postgres', true)`; the builder records the SQLSTATE seen)
+     is 500 `internal_error`, not 503.
+   - d. In `test_identity_database_down_at_startup_the_app_starts_then_refuses`, tighten
+     `me.status_code in (500, 503)` to `== 503` with code `database_unavailable` (the
+     `UnsafeDatabaseRole` path).
+
+**Keys while Auth is down (K)** (`test_identity_keys.py`, fake fetch and fake clock unless stated)
+
+7. `test_keys_the_stale_cap_is_one_token_lifetime`: `KEY_LIFETIME_SECONDS < KEY_MAX_STALE_SECONDS
+   <= 3600`.
+8. Rename and rewrite `test_keys_after_their_lifetime_with_auth_down_nothing_can_be_said`:
+   - at `a = L + 1`, Auth down, the known `kid` is served;
+   - 20 more lookups inside the back-off make no new fetch;
+   - at `a = M + 1` the known `kid` raises `KeysUnavailable`.
+   - Mutation: remove the cap → red.
+9. An unknown `kid` on a stale copy (Auth down) raises `KeysUnavailable` and is never served.
+   Inside the back-off it makes no new fetch.
+10. **Whole replacement.** The copy holds `key-one` and `key-two`, the copy goes stale, and the
+    next fetch succeeds with only `key-two`: `key-one` is refused right after (`TokenInvalid`), and
+    `key-two` is served.
+    - Mutation: merge the new keys into the old copy → red.
+11. **No wait behind a fetch.** Over the raw TCP server, with the copy stale (`L < a < M`) and the
+    server trickling (the existing `trickle` behaviour): one lookup starts the refresh; a known-`kid`
+    lookup on another thread returns from the stale copy in under 0.1 s.
+    - Mutation: a blocking acquire in the stale path → red.
+12. **Logging.** Each stale serve logs exactly one `aibos_api.identity` warning. Its fields are a
+    fixed set with no URL, `kid` or token text; the copy's age in whole seconds is allowed. Assert
+    the field set.
+13. **At the route.** A token minted by the test key through a `JwksKeySource` with a fake fetch and
+    clock: `/v1/me` is 200 at `a = L + 1` with Auth down, and 503 `auth_unavailable` at `a = M + 1`.
+14. The existing key tests for `a < L`, the cooldown, the back-off, bad bodies, the silent server and
+    the forged-`kid` trickle stay green without edits (apart from 8).
+
+**Clock-skew check (C)** (`tests/integration/test_identity.py`, through the fixture; no network, no
+sign-up)
+
+15. A token whose `iat` is `now + 60` gives a message containing `clock skew`, `+60 s`, `10 s
+    leeway` and `restart Docker Desktop`. `now - 60` gives a message with `-60 s`. Exactly
+    `±LEEWAY_SECONDS` and `+9` give `None`.
+    - Mutation: drop `abs()` → the `-60` case goes red.
+16. `sign_up` uses the function. The real run still passes, and the Build log shows the skew seen.
+
+**General (G)**
+
+17. `test_the_identity_route_declares_its_errors_and_a_bearer_scheme` also asserts that the `/v1/me`
+    503 description names `auth_unavailable` and `database_unavailable`. After `make contracts`,
+    `make contract-check` prints `in sync`. `git diff packages/api-contracts` shows only description
+    text.
+18. The README lines listed in scope match the behaviour. `grep -n "even a known"
+    apps/api/README.md` no longer finds the old sentence.
+19. `make verify` passes, and the Build log quotes its stage lines. The `SKIP` lines for T009 and
+    T104 are not passes. Every mutation named above was run once and reverted, with the failing test
+    name quoted. `git diff main -- apps/api/src/aibos_api/core/health.py` is empty, and
+    `bypass_refusal` and `refuse_bypass_role` have the same signatures.
+
+### Files likely touched
+
+- `apps/api/src/aibos_api/core/db.py`: the classifier only.
+- `apps/api/src/aibos_api/modules/identity/service.py`: the mapping in `get_user_session`.
+- `apps/api/src/aibos_api/modules/identity/_jwt.py`: the stale cap, the rules, the log, the docstring.
+- `apps/api/src/aibos_api/core/openapi.py`: the `AUTH_RESPONSES[503]` description.
+- `packages/api-contracts/openapi.json`, `packages/api-contracts/src/schema.ts`: regenerated.
+- `apps/api/tests/test_db.py`, `apps/api/tests/test_identity_database_outage.py` (new),
+  `apps/api/tests/test_identity_keys.py`, `apps/api/tests/test_openapi.py`.
+- `tests/integration/test_identity.py`; `tests/integration/conftest.py` (only `sign_up`, the new
+  function and its fixture).
+- `apps/api/README.md`: three passages; see Open question 1.
+
+Size: about 120 lines of code, 330 of tests and 20 of docs. If the build passes about 450 changed
+lines, stop after D and C, and propose the K criteria (7–14) as their own row:
+"T031 — Identity keys: stale-if-error with a 3600 s cap while Auth is down".
+
+### Test plan
+
+- **Unit** (`make test`): the classifier table (1), outages at the route with a refused database, a
+  silent database and a fake session (2–5), the key-source rules with a fake clock and fetch and the
+  raw TCP server (7–14), the OpenAPI description (17).
+- **Integration** (`make verify`'s integration stage, real local Postgres as `aibos_api`, real
+  Auth tokens from the existing two sign-ups): the database down then back, the connection dropped
+  mid-statement, a real 42501 staying 500, the tightened startup test (6), the clock-skew function
+  (15–16).
+- **Contract:** `make contracts` and `make contract-check` (17).
+- **Evidence for each mutation** in the Build log (1, 4, 8, 10, 11, 15).
+- No tenant-isolation, replay, e2e or eval layer applies. No real model calls.
+
+### Review panel
+
+- `reviewer`: always; the brief is met, the mapping wraps exactly the user scope, nothing else
+  changes, and the size holds.
+- `security-reviewer`: tagged `security`. It signs off on the stale-key decision and its cap, checks
+  that a 42501 (ADR-017 fail-closed) is never turned into a 503, and checks that no driver text,
+  host or user reaches a response or a log.
+- `qa-reviewer`: tagged `security`. Every timing bound has a hard stop, the mutations really turn
+  the named tests red, the integration test detects the in-flight statement without racing, and
+  there are no extra sign-ups.
+
+### Risks and invariants at stake
+
+- **ADR-017 fail closed.** If a `permission denied` were treated as "unavailable", a missing context
+  would look like an outage and could hide a bypass bug. Criteria 1 and 6c guard this.
+- **Invariant 3 (no bypass role on a user path).** `UnsafeDatabaseRole` must still refuse the
+  connection. Only its HTTP answer changes, from 500 to 503. Criterion 6d.
+- **Token verification is the auth boundary.** The stale path must never accept an unknown `kid`
+  or a copy past the cap, and a fetch that works must drop a removed key at once (criteria 8–11).
+- **Error envelope and logs carry no driver text** (`core/errors.py` rule). Raise `from None` so no
+  chain reaches a handler that logs tracebacks (criterion 2).
+- **Masking real bugs.** A wide classifier turns bugs into "try again later". The SQLSTATE
+  allowlist plus the 500 rows of criterion 1 keep it narrow. A statement that hits a
+  `statement_timeout` (57014) does become 503, so a slow-query bug shows up as `driver_error:
+  QueryCanceled` in the log; that is intended.
+- **Flakiness.** The timing tests run against local sockets. Use the bounds above, not tighter
+  ones, and run the integration file twice.
+- **Parallel sessions.** T019 imports `bypass_refusal` and `refuse_bypass_role`, so do not touch
+  them. Keep the `core/db.py` change an addition at the end of the file to avoid merge conflicts.
+
+### Read first
+
+- `CLAUDE.md`; `docs/process/workflow.md`; `docs/process/testing.md`;
+  `docs/process/definition_of_done.md`.
+- `docs/architecture/overview.md` §6; `docs/decisions/ADR-017-rls-app-role-and-transaction-auth-context.md`.
+- `tasks/T007-identity.md`: Build log (Decisions, Not done, Fix pass), and the Review sections
+  (C1, S1, Q5, Q6, Q8).
+- `docs/references/supabase-local.md` (the real token facts, `jwt_expiry` 3600);
+  `docs/references/rls-from-fastapi.md`;
+  [Supabase signing keys](https://supabase.com/docs/guides/auth/signing-keys).
+- Code: `modules/identity/{service,_jwt}.py`, `core/{db,health,errors,openapi}.py`; tests:
+  `test_identity_keys.py`, `test_identity_tokens.py`, `test_health.py`, `test_db.py`,
+  `tests/integration/{conftest,test_database,test_identity}.py` (`FreezableProxy`,
+  `settings_via`, `run_bounded`).
+- `.claude/rules/api.md`.
+
+### Open questions
+
+For the orchestrator. None block the start of work.
+
+1. **`apps/api/README.md` is not in T030's file list for this batch.** The docs must match the
+   behaviour, and T019 may edit the same file near line 107 (the worker pool line). T030's hunks
+   are around lines 131–136, 149, 177 and 233. Allow them, or defer them to the merge.
+2. **Follow-up row?** A wall-clock deadline for user transactions, so a connection that goes
+   silent mid-statement gets 503 within about 5 s (like `/health`'s 4 s check). T008's
+   `statement_timeout` does not cover a silent network.
+3. **For T028's brief:** treat 503 `database_unavailable` from `/v1/me` exactly like
+   `auth_unavailable`, that is, show the localized error state and never sign the user out.
+4. **For T008's brief:** with this classifier, a `statement_timeout` (57014) on a user route answers
+   503 `database_unavailable`.
+5. Optional: add the signing-key rotation, revocation and cache facts quoted above to
+   `docs/references/supabase-local.md`. T020 may be editing it, so it is left out here.
+
+### Owner approval
+
+Tagged `security`. The owner said to build this task straight away, with no brief gate; the
+orchestrator relayed that and holds the record. Item 2 was decided here, not escalated, and the
+decision is in "Decision" above for `security-reviewer` and the owner to see. Given on: —
+(the brief gate was waived, as recorded by the orchestrator).
+
+---
+
+## Build log — written by `builder`
+
+### What was built
+### Decisions and deviations from the brief
+### `make verify` output
+### Not done / open questions
+
+---
+
+## Review — written by the review panel (one round)
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+### Security — `security-reviewer`
+
+| # | Severity | Where | Attack or failure | Fix | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+### Tests — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier`
+
+Per acceptance criterion: the command or steps, and the actual output.
+
+Definition-of-done lines not met:
+
+---
+
+## Outcome — written by the orchestrator
+
+- Merged as:
+- Follow-up tasks created:
+- Docs, rules or skills changed because of what we learned:
