@@ -1777,6 +1777,158 @@ Tagged `ui`:
 Not met, outside my control: the owner's approval of the Hebrew wording (open question 1), which
 blocks merge per the brief.
 
+### Recheck at ae1c4f0
+
+Rerun after three changes: `d3d9ce9` (Next telemetry off, new AC 21), `ebac5b3` (owner-approved Hebrew)
+and `ead69a7` (retaken screenshots). Same rules as above: Node 24.22.3, `/usr/bin/make`, no
+`make down`, no `.env` value printed, all servers stopped (`lsof` on 3000 and 3100 prints nothing),
+Browser-pane viewport untouched this round. The earlier evidence above is unchanged. Where it says the
+owner has not approved the Hebrew, that line is superseded: the task file now records the approval
+(2026-11-28, table under "Fix pass").
+
+**Result: 21 of 21 criteria pass. Nothing unverified.**
+
+**AC 21: Next telemetry is off.** My own hook, `block.cjs`, is kept outside the repo in my scratch
+folder. It is loaded with `NODE_OPTIONS=--require=...`, so child and detached processes get it too. It
+logs a `LOAD` line per process (proof it is active) and an `ATTEMPT` line, then rejects, for any
+`fetch`, `http(s).request` or `dns.lookup` to `telemetry.nextjs.org`. Nothing is sent. Next posts
+telemetry with `fetch` to `https://telemetry.nextjs.org/api/v1/record` (read in
+`next/dist/telemetry/post-telemetry-payload.js`). `NEXT_TELEMETRY_DISABLED` was unset in the shell for
+every run except the control.
+
+```
+run                                                                 processes with hook   ATTEMPT lines
+pnpm --filter @aibos/web build            (exit 0)                  8                     0
+cd apps/web && pnpm exec next build       (var unset, exit 0)       7                     0
+pnpm --filter @aibos/web dev  (GET / 200, GET /en, then stopped)    6                     0
+cd apps/web && pnpm exec next dev -H 127.0.0.1  (GET / 200)         5                     0
+control: NEXT_TELEMETRY_DISABLED= pnpm exec next build  (exit 0)    8                     16
+control: NEXT_TELEMETRY_DISABLED= pnpm exec next dev   (GET / 200)  5                     8
+   (all 24 control attempts: "ATTEMPT fetch https://telemetry.nextjs.org/api/v1/record")
+```
+
+The control sets the variable to the empty string. `next.config.ts` uses `??=`, which does not
+replace an empty string, so the config fallback is bypassed and Next sees telemetry as enabled. That
+control makes 16 and 8 attempts where the real runs make 0, so the hook does catch telemetry. The
+direct runs with the variable unset make 0 because of the `next.config.ts` fallback
+(`process.env.NEXT_TELEMETRY_DISABLED ??= "1"`).
+
+```
+$ NEXT_TELEMETRY_DISABLED=1 pnpm exec next telemetry status      (how the scripts run it)
+Next.js Telemetry
+Status: Disabled
+You have opted-out of Next.js' anonymous telemetry program.
+$ pnpm exec next telemetry status                                (bare, for comparison)
+Status: Enabled
+```
+
+The bare command says Enabled; the config fallback does not apply to `telemetry status`. This is
+documented in `apps/web/README.md`. Anyone who runs `next telemetry status` by hand without the
+variable sees Enabled although the app commands send nothing.
+
+Scratch change to the guard: `"build"` in `apps/web/package.json` changed to `"next build"`.
+
+```
+$ /usr/bin/make test
+ FAIL  src/telemetry.test.ts > Next telemetry > is switched off in every package.json script that runs next
++   "script \"build\" runs \"next build\" without NEXT_TELEMETRY_DISABLED=1",
+      Tests  1 failed | 45 passed (46)
+make: *** [test] Error 1                                     exit=2
+$ git checkout -- apps/web/package.json; git status --short      (clean)
+```
+
+`typecheck` (`next typegen`, run by `make verify`) has the prefix too: the `scripts` block in
+`apps/web/package.json` starts `dev`, `build`, `start` and `typecheck` with `NEXT_TELEMETRY_DISABLED=1`,
+and the same guard test passes unchanged. PASS.
+
+**AC 5: Hebrew title (`next start`, port 3100, built with the script).**
+
+```
+$ curl -s http://127.0.0.1:3100/ | grep -oE '<html[^>]*>|<title>[^<]*</title>'
+<html lang="he" dir="rtl">
+<title>AI Business OS – פקידת קבלה דיגיטלית</title>
+$ curl -s http://127.0.0.1:3100/en | grep -oE '<title>[^<]*</title>'
+<title>AI Business OS – digital receptionist</title>
+$ curl -s http://127.0.0.1:3100/ | grep -oE 'המערכת בבנייה[^<]*' | head -1
+המערכת בבנייה. בקרוב תוכלו להגדיר כאן את פקידת הקבלה הדיגיטלית של העסק.
+```
+
+The title and description match `he.json` (title, `Home.description`) and `Error.retry` is `נסו שוב`. I
+looked at the two retaken screenshots. `tasks/evidence/T004/he-desktop-1280.png`: text right-aligned,
+name on the right, switch on the left, the new description reads "...את פקידת הקבלה הדיגיטלית של
+העסק." `tasks/evidence/T004/he-phone-390.png`: wraps over two lines, no horizontal scroll, right-aligned.
+Both were taken from the dev server, so each shows Next's round dev badge at the bottom start corner.
+It is not part of the app and does not hide anything. PASS.
+
+**AC 10: error and loading states.** `vitest run --reporter=verbose` in `apps/web`: the same seven
+`states.test.tsx` tests pass (he and en for error, loading and not-found, plus the global error).
+`Test Files 8 passed (8), Tests 46 passed (46)`. I looked at `tasks/evidence/T004/he-error-390-dev.png`:
+the heading "משהו השתבש", the line "אירעה שגיאה. אפשר לנסות שוב." and two buttons, the first one (on the
+right, start side) now reads "נסו שוב" and the second "חזרה לדף הבית". It is a dev-server shot, so it
+carries the red "1 Issue" badge. PASS.
+
+**AC 15: parity still holds.** `messages.test.ts` passes (4 tests: same keys in `he` and `en`, no empty
+values, key and locale named on failure). `he.json` and `en.json` both have 15 keys; the three changed
+values are non-empty. I did not repeat the three scratch failures: the earlier result was against
+a test that has not changed in this range (`git diff 9165453..ae1c4f0 --stat` lists no change to
+`messages.test.ts`). PASS.
+
+**AC 20: the table says approved.** The build log now holds "String table: approved by the owner
+2026-11-28" with the three changed rows (`Metadata.title`, `Error.retry`, `Home.description`) marked
+**changed**. The three values in that table match `he.json`:
+
+```
+AI Business OS – פקידת קבלה דיגיטלית | נסו שוב | המערכת בבנייה. בקרוב תוכלו להגדיר כאן את פקידת הקבלה הדיגיטלית של העסק.
+```
+
+PASS. Note the brief text of AC 20 still says "marked draft, owner to approve"; the older draft tables
+stay in the file as history, and the approved one supersedes them.
+
+**Final `make verify` at ae1c4f0** (working tree clean before it; the `== doctor ==`, `== lint ==`
+and `== typecheck ==` blocks were cut here for length, and all three printed their usual pass lines):
+
+```
+== test ==
+uv run --locked --all-packages pytest
+============================== 3 passed in 0.01s ===============================
+pnpm --config.verify-deps-before-run=error -r run test
+Scope: 2 of 3 workspace projects
+$ vitest run
+ RUN  v5.1.2 .../packages/ui
+ Test Files  2 passed (2)
+      Tests  7 passed (7)
+$ vitest run
+ RUN  v5.1.2 .../apps/web
+ Test Files  8 passed (8)
+      Tests  46 passed (46)
+
+== secrets ==
+gitleaks git --redact --no-banner .
+11:26AM INF 73 commits scanned.
+11:26AM INF no leaks found
+
+== integration ==
+SKIP integration - not implemented yet, delivered by T003
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+== contract check ==
+SKIP contract check - not implemented yet, delivered by T012
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+
+RESULT: pass
+```
+
+The four SKIP lines are stages not built yet, not passes.
+
+Other notes from this round:
+
+- The `next build` I ran for the title check and the build/dev runs under the hook all exited 0, and
+  `.next` was removed afterwards.
+- The retaken desktop and phone screenshots still come from the dev server (dev badge visible). That
+  is the only visual difference from my own `next start` files; acceptable as evidence, but they are not
+  as clean as the files I took earlier.
+
 ---
 
 ## Outcome — written by the orchestrator
