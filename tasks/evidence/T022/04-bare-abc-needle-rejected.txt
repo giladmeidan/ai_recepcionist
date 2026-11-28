@@ -1,0 +1,4 @@
+$ uv run --locked pytest tests/test_t022_scratch.py -k "hostile" -q   (scratch copy, never committed: hex-only pieces such as bare abc moved into the substring needles, and an ID-shaped 32-hex exact needle added)
+   1 14 failed, 38 deselected, 1 warning in 0.26s
+  10 E           AssertionError: needle 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa' could be an ID
+   4 E           AssertionError: needle 'abc' could match a hex ID

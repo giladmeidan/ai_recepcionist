@@ -1,0 +1,13 @@
+$ git diff --stat origin/main...HEAD   (staged, before commit; merge-base 4af59f3, origin/main now faa5ab2)
+ apps/api/tests/test_correlation_and_logs.py        | 111 ++++++++--
+ tasks/T022-flaky-correlation-test.md               | 246 +++++++++++++++++++++
+ .../evidence/T022/01-old-test-forced-abc-fails.txt |  41 ++++
+ tasks/evidence/T022/02-new-tests-pass.txt          |   8 +
+ .../T022/03-pass-through-mutation-fails.txt        |  17 ++
+ .../T022/03b-logs-hostile-value-mutation-fails.txt |   2 +
+ .../evidence/T022/04-bare-abc-needle-rejected.txt  |   4 +
+ tasks/evidence/T022/05-repetition-200.txt          |   2 +
+ tasks/evidence/T022/06-make-verify.txt             |  27 +++
+ tasks/evidence/T022/07-diff-stat.txt               |  12 +
+ .../T022/08-transformed-leak-mutations-fail.txt    |  61 +++++
+ 11 files changed, 510 insertions(+), 21 deletions(-)
