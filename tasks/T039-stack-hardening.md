@@ -1045,9 +1045,25 @@ Definition-of-done lines not met (at the time of this verification):
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
+- Merged as: pull request #32 (squash), 2026-11-28.
+- The Apply plan ran on the shared stack before the merge, from this worktree, 2026-11-28, run
+  by the orchestrator:
+  - `make up` printed one hardening note, `ok db` and `STACK: up`. There were 0 leaks of
+    per-machine values in its output, and the container IDs were unchanged (no restart).
+  - [post] criterion 10:
+    - `supabase_admin|public` defaults are `postgres` only, on S, f and r;
+    - the other default-ACL rows are identical;
+    - 0 `jwt_secret` rows and 1 `jwt_exp` row;
+    - `make status` reports `STACK: up` from this worktree and from `main`;
+    - `test_stack_surface.py`: 5 passed.
+  - [post] criterion 6, rolled back: tables and sequences give `f f f t`; functions give
+    `t t t t` (the PUBLIC residual); 0 proacl entries; 0 left behind.
 - Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+  - T041 widened (owner decision 2026-11-28, "Residual + widen T041").
+  - T049: the hard-coded API port in `test_ports_are_read_from_the_config`.
+- Docs, rules or skills changed because of what we learned: `docs/references/supabase-local.md`,
+  `docs/runbooks/local-stack.md`, and a dated line on ADR-017's Status line and in
+  `rls-from-fastapi.md`. No rule or skill was changed.
 
 Outcome draft (task session: proposed follow-up rows and `HANDOFF.md` lines go here):
 
