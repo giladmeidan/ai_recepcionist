@@ -419,6 +419,7 @@ curl_code() {
 
 UNHEALTHY=""
 HARDEN_RAN=""
+DB_UNFIXABLE=""
 STATUS_NOTE=""
 line_ok() { printf '  ok    %-9s %-46s %s\n' "$1" "$2" "$3"; }
 line_fail() {
@@ -465,13 +466,15 @@ missing_containers() {
 # The kids in the JWKS body of the running Auth ($TMP/body).
 jwks_kids() { grep -o '"kid":"[^"]*"' "$TMP/body" | sed 's/"kid":"\(.*\)"/\1/' | tr '\n' ' '; }
 
-# SQL of the `db` line (run as postgres over the container's socket, SQL on stdin). Two counts,
-# never a value: "<settings holding app.settings.jwt_secret>|<supabase_admin default grants in
-# public to anon, authenticated or service_role>" (T039).
-DB_CHECK_SQL="select (select count(*) from pg_db_role_setting, unnest(setconfig) c where c like 'app.settings.jwt_secret=%') || '|' || (select count(*) from pg_default_acl d, aclexplode(d.defaclacl) a where d.defaclrole = 'supabase_admin'::regrole and d.defaclnamespace = 'public'::regnamespace and a.grantee in (select oid from pg_roles where rolname in ('anon', 'authenticated', 'service_role')))"
+# SQL of the `db` line (run as postgres over the container's socket, SQL on stdin). Three counts,
+# never a value: "<settings holding app.settings.jwt_secret, any role or database>|<supabase_admin
+# default grants in public to anon, authenticated or service_role>|<those settings that harden_db
+# cannot remove: not the setting of database postgres for every role>" (T039).
+DB_CHECK_SQL="select (select count(*) from pg_db_role_setting, unnest(setconfig) c where c like 'app.settings.jwt_secret=%') || '|' || (select count(*) from pg_default_acl d, aclexplode(d.defaclacl) a where d.defaclrole = 'supabase_admin'::regrole and d.defaclnamespace = 'public'::regnamespace and a.grantee in (select oid from pg_roles where rolname in ('anon', 'authenticated', 'service_role'))) || '|' || (select count(*) from pg_db_role_setting s, unnest(s.setconfig) c where c like 'app.settings.jwt_secret=%' and not (s.setrole = 0 and s.setdatabase = (select oid from pg_database where datname = 'postgres')))"
 
 health_report() {
   UNHEALTHY=""
+  DB_UNFIXABLE=""
   docker ps --format '{{.Names}}' >"$TMP/running" 2>/dev/null
   STATUS_NOTE=""
   read_status
@@ -573,12 +576,18 @@ health_report() {
     if run_to 10 "$TMP/dbchk" docker exec -i "$DB_CONTAINER" psql -U postgres -d postgres -X -tA; then
       _n=$(tr -d ' \n' <"$TMP/dbchk")
       case $_n in
-        0\|0) line_ok db "$_w" "no JWT secret setting, no default grants to anon, authenticated, service_role" ;;
-        [0-9]*\|[0-9]*)
+        0\|0\|0) line_ok db "$_w" "no JWT secret setting, no default grants to anon, authenticated, service_role" ;;
+        [0-9]*\|[0-9]*\|[0-9]*)
           _what=""
-          [ "${_n%%|*}" = 0 ] || _what="the JWT secret setting (app.settings.jwt_secret) is readable by every role"
-          [ "${_n##*|}" = 0 ] || _what="${_what:+$_what; }supabase_admin's default grants to anon, authenticated, service_role are there"
-          line_fail db "$_w" "$_what; make up fixes this, no restart" ;;
+          [ "${_n%%|*}" = 0 ] || _what="the JWT secret setting (app.settings.jwt_secret) is there"
+          _rest=${_n#*|}
+          [ "${_rest%%|*}" = 0 ] || _what="${_what:+$_what; }supabase_admin's default grants to anon, authenticated, service_role are there"
+          if [ "${_rest##*|}" = 0 ]; then
+            line_fail db "$_w" "$_what; make up fixes this, no restart"
+          else
+            DB_UNFIXABLE=1
+            line_fail db "$_w" "$_what; a copy outside database postgres or for one role is there: make up cannot remove it, see docs/runbooks/local-stack.md"
+          fi ;;
         *) line_fail db "$_w" "the check query failed" ;;
       esac
     else
@@ -672,6 +681,7 @@ harden_db() {
     fail "could not harden the database (the JWT secret setting, supabase_admin's default grants)." "$ENV_FILE and supabase/.env.local were not changed. See docs/runbooks/local-stack.md (the db line)."
   fi
   HARDEN_RAN=1
+  printf '  note  hardened the database: removed the JWT secret setting and supabase_admin default grants\n'
 }
 
 sync_env() {
@@ -793,7 +803,9 @@ final_line() {
       case $UNHEALTHY in
         *keys* | *"data api"*) printf '  The stack was not changed; %s\n' "$RESTART_MSG" ;;
         db)
-          if [ -n "$HARDEN_RAN" ]; then
+          if [ -n "$DB_UNFIXABLE" ]; then
+            printf '  make up cannot remove it; see docs/runbooks/local-stack.md (the db line)\n'
+          elif [ -n "$HARDEN_RAN" ]; then
             printf '  make up ran the hardening and the check still fails; see docs/runbooks/local-stack.md (the db line)\n'
           else
             printf '  Run: make up (no restart needed)\n'

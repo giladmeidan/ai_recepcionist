@@ -92,28 +92,45 @@ async def test_supabase_admin_defaults_grant_nothing_to_the_data_api_roles(
     engine: AsyncEngine,
 ) -> None:
     # A new table, sequence or function made by supabase_admin must not reach the Data
-    # API roles (S3). `postgres` keeps its entries: a revoke that is too broad would
-    # break migrations that use objects supabase_admin creates.
+    # API roles (S3), neither through its rows in `public` nor through a global row
+    # (no schema) or a PUBLIC entry, which also reach new `public` objects (none exist
+    # on a fresh volume). `postgres` keeps its entries in `public`: a revoke that is too
+    # broad would break migrations that use objects supabase_admin creates.
     async with engine.connect() as conn:
         who = (await conn.execute(text("select current_user"))).scalar_one()
         rows = (
             await conn.execute(
                 text(
-                    "select d.defaclobjtype, a.grantee::regrole::text "
+                    "select d.defaclnamespace = 0, d.defaclobjtype, "
+                    "a.grantee = 0, a.grantee::regrole::text "
                     "from pg_default_acl d, aclexplode(d.defaclacl) a "
                     "where d.defaclrole = 'supabase_admin'::regrole "
-                    "and d.defaclnamespace = 'public'::regnamespace"
+                    "and d.defaclnamespace in (0, 'public'::regnamespace)"
                 )
             )
         ).all()
     assert who == "aibos_api"
     api_roles = {"anon", "authenticated", "service_role"}
-    leaked = sorted({kind for kind, grantee in rows if grantee in api_roles})
-    assert leaked == [], (
-        f"supabase_admin's defaults in public still grant to the Data API roles for "
-        f"object types {leaked}. {NOT_HARDENED}"
+    in_public = sorted(
+        {kind for g, kind, pub, who in rows if not g and not pub and who in api_roles}
     )
-    kept = {kind for kind, grantee in rows if grantee == "postgres"}
-    assert kept == {"r", "S", "f"}, (
+    assert in_public == [], (
+        f"supabase_admin's defaults in public still grant to the Data API roles for "
+        f"object types {in_public}. {NOT_HARDENED}"
+    )
+    other = sorted(
+        {kind for g, kind, pub, who in rows if pub or (g and who in api_roles)}
+    )
+    assert other == [], (
+        f"a global supabase_admin default or a PUBLIC entry grants to new objects "
+        f"(object types {other}). make up cannot remove it: see "
+        f"docs/runbooks/local-stack.md (the db line)."
+    )
+    kept = {
+        kind
+        for is_global, kind, is_public, grantee in rows
+        if not is_global and grantee == "postgres"
+    }
+    assert {"r", "S", "f"} <= kept, (
         f"postgres lost default privileges from supabase_admin (kept: {sorted(kept)})"
     )
