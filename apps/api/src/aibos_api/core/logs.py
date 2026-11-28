@@ -55,10 +55,14 @@ def configure_logging(level: str) -> None:
     handler.setFormatter(JsonFormatter())
     root.addHandler(handler)
     root.setLevel(level)
+    # Outbound HTTP clients log the full URL, query string included, at INFO.
+    for noisy in ("httpx", "httpcore"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
 
     for name in _UVICORN:
         uvicorn_logger = logging.getLogger(name)
         uvicorn_logger.handlers.clear()
+        uvicorn_logger.setLevel(logging.NOTSET)  # so LOG_LEVEL decides, not uvicorn's
         uvicorn_logger.propagate = True
     # Our access line replaces uvicorn's, which would also log the query string.
     logging.getLogger("uvicorn.access").disabled = True

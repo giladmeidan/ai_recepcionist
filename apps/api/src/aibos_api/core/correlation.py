@@ -17,6 +17,7 @@ from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 HEADER = "X-Request-ID"
+_MAX_LOGGED_PATH = 512
 _VALID_ID = re.compile(r"[A-Za-z0-9._-]{1,64}")
 _request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
 _access_log = logging.getLogger("aibos_api.access")
@@ -71,6 +72,10 @@ class RequestContextMiddleware:
             500  # what ServerErrorMiddleware (outside us) sends if we see an exception
         )
         started = time.perf_counter()
+        path: str = scope["path"]  # never the query string
+        path_fields: dict[str, Any] = {"path": path[:_MAX_LOGGED_PATH]}
+        if len(path) > _MAX_LOGGED_PATH:
+            path_fields["path_truncated"] = True
 
         async def send_with_id(message: Message) -> None:
             nonlocal status
@@ -93,7 +98,7 @@ class RequestContextMiddleware:
                     extra={
                         "fields": {
                             "method": scope["method"],
-                            "path": scope["path"],  # never the query string
+                            **path_fields,
                             "status": status,
                             "duration_ms": round(
                                 (time.perf_counter() - started) * 1000, 2

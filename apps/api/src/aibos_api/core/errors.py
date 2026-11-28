@@ -5,6 +5,7 @@ developers and logs. Responses never carry exception text, tracebacks or request
 """
 
 from enum import StrEnum
+from http import HTTPStatus
 from typing import Any
 
 from fastapi import FastAPI, Request
@@ -79,13 +80,23 @@ async def _app_error(request: Request, exc: Exception) -> JSONResponse:
     return _response(request, exc.status_code, exc.code, exc.message)
 
 
+def _phrase(status_code: int) -> str:
+    try:
+        return HTTPStatus(status_code).phrase
+    except ValueError:
+        return "HTTP error"
+
+
 async def _http_error(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, StarletteHTTPException)
     code = {404: ErrorCode.NOT_FOUND, 405: ErrorCode.METHOD_NOT_ALLOWED}.get(
         exc.status_code, ErrorCode.HTTP_ERROR
     )
+    # Only a plain string detail is used as the message. Anything else (a dict, a list)
+    # could carry request data, so it gets the generic phrase for the status instead.
+    message = exc.detail if isinstance(exc.detail, str) else _phrase(exc.status_code)
     return _response(
-        request, exc.status_code, code, str(exc.detail), headers=dict(exc.headers or {})
+        request, exc.status_code, code, message, headers=dict(exc.headers or {})
     )
 
 

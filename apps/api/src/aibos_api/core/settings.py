@@ -1,6 +1,7 @@
 """Settings read from the single repo-root `.env`; real environment variables win."""
 
 from pathlib import Path
+from types import EllipsisType
 from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -17,12 +18,16 @@ class Settings(BaseSettings):
     ignored on purpose (`extra="ignore"`) and never declared here."""
 
     # No env_file here: `load_settings` passes it, so `Settings()` is hermetic in tests.
-    model_config = SettingsConfigDict(extra="ignore")
+    model_config = SettingsConfigDict(extra="ignore", hide_input_in_errors=True)
 
     app_env: str = "local"
     log_level: LogLevel = "INFO"
 
 
-def load_settings(env_file: Path | None = ENV_FILE) -> Settings:
-    """Load settings from `env_file` (None means no file) plus the environment."""
-    return Settings(_env_file=env_file)
+def load_settings(env_file: Path | EllipsisType | None = ...) -> Settings:
+    """Load settings from `env_file` plus the environment.
+
+    The default (`...`) is the repo-root `.env`, looked up when called; `None` means no
+    file. Rejected values are never printed in validation errors.
+    """
+    return Settings(_env_file=ENV_FILE if env_file is ... else env_file)

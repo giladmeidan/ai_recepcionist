@@ -9,8 +9,8 @@ from aibos_api.app import create_app
 from aibos_api.core.settings import Settings
 from fastapi import FastAPI
 
-_ENV_KEYS = ("APP_ENV", "LOG_LEVEL", "X_REQUEST_ID")
-_LOGGERS = ("", "uvicorn", "uvicorn.error", "uvicorn.access", "httpx")
+_ENV_KEYS = ("APP_ENV", "LOG_LEVEL")
+_LOGGERS = ("", "uvicorn", "uvicorn.error", "uvicorn.access", "httpx", "httpcore")
 
 
 @pytest.fixture(autouse=True)
@@ -22,8 +22,6 @@ def hermetic_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         (log, log.level, list(log.handlers), log.propagate, log.disabled)
         for log in map(logging.getLogger, _LOGGERS)
     ]
-    # httpx logs each TestClient call (with its URL) at INFO; that is not the API.
-    logging.getLogger("httpx").disabled = True
     yield
     for log, level, handlers, propagate, disabled in saved:
         log.setLevel(level)
