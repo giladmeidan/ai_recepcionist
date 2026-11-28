@@ -532,18 +532,82 @@ new test files are collected (`testpaths` in `pyproject.toml`). No fixtures touc
 Verdict: changes needed. One major (#1: `4XX`/`5XX` slip through the checker that is this task's guarantee);
 the rest are minor or notes. Everything else would fail if broken.
 
+Orchestrator, after the fix pass: read `git diff 8a917d7 a2fe914` against every finding above. The
+major (#1) and all minors are addressed, and the Status column records each one. There is no second
+review round (workflow.md).
+
 ---
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Verified on branch `task/T017-error-contract`, head d183fa0, Node v24.22.3, local Supabase stack up. Tree was clean before and after (`git status --porcelain` empty). Result: 10 of 10 criteria passed, 0 failed, 0 unverified.
 
-Definition-of-done lines not met:
+**`make verify`** (full run, exit 0). Stage lines: doctor ok; lint `All checks passed!`; typecheck `Success: no issues found in 47 source files`; imports `Contracts: 16 kept, 0 broken.`; test `277 passed, 1 warning`, web/ui/api-contracts vitest `5 passed` (api-contracts), `7 passed` (ui), `125 passed` (web); secrets ran; integration `114 passed, 1 warning`; `SKIP tenant isolation - not implemented yet, delivered by T009` (SKIP, not a pass); `contract-check: in sync (openapi.json, src/schema.ts)`; `SKIP LLM replay - not implemented yet, delivered by T104` (SKIP, not a pass); build `Generating static pages ... (4/4)`. Last line: `RESULT: pass`.
+
+1. **AC 1 pass.** The brief's command printed `health`, `['200', '503', 'default']`, `{'503': '#/components/schemas/ErrorEnvelope', 'default': '#/components/schemas/ErrorEnvelope'}`, `['ErrorBody', 'ErrorCode', 'ErrorDetail', 'ErrorEnvelope', 'HealthResponse']`. `git grep -n "HTTPValidationError\|ValidationError\|health_health_get" -- packages/api-contracts/openapi.json packages/api-contracts/src/schema.ts` printed nothing (exit 1).
+2. **AC 2 pass.** On a clean tree `make contracts` printed `contracts: wrote openapi.json, src/schema.ts in packages/api-contracts`; `git status --porcelain` afterwards printed nothing. `make contract-check` printed `contract-check: in sync (openapi.json, src/schema.ts)`.
+3. **AC 3 pass.** `uv run --locked --all-packages pytest apps/api/tests/test_openapi.py -v`: `15 passed, 1 warning`, including `test_every_operation_of_the_real_app_satisfies_the_error_contract PASSED`.
+4. **AC 4 pass.** Probe test `test_probe_routes_get_the_envelope_and_readable_ids PASSED`; unhappy cases PASSED: plain FastAPI (`test_a_plain_fastapi_app_fails_the_checker`), default override (direct, and included router route-level and router-level), explicit error status without model (`404`, `4XX`, `5XX`), second media type, duplicate ID. Mutation: deleted line 41 `responses=ERROR_RESPONSES,` in `apps/api/src/aibos_api/app.py` (diff showed `-        responses=ERROR_RESPONSES,`); `pytest apps/api/tests/test_openapi.py -q` gave `14 failed, 1 passed` (the one pass is the plain-FastAPI checker test, as expected; the real-app test and the probe test both FAILED). Reverted with `git checkout -- apps/api/src/aibos_api/app.py`; `git status --porcelain` printed nothing.
+5. **AC 5 pass.** `test_runtime_error_bodies_match_the_declared_schema[query-422]`, `[body-422]`, `[app-error-409]`, `[unhandled-500]` all PASSED (part of the 15 passed above).
+6. **AC 6 pass.** `test_p6_a_duplicate_operation_id_fails_check_and_generate[two-routers]` and `[two-methods]` PASSED (`packages/api-contracts/tests`: `41 passed`). Mutation: replaced line 147 `check_operation_ids(spec)` with `pass` in `packages/api-contracts/scripts/contracts.py`; with Node 24, `pytest packages/api-contracts/tests -q` gave `2 failed, 39 passed`, the two failures being exactly those two duplicate-ID cases. Reverted with `git checkout --`; `git status --porcelain` printed nothing; afterwards `pytest apps/api/tests/test_openapi.py packages/api-contracts/tests -q` gave `56 passed`. (My first mutation run lacked `nvm use 24`, so pnpm failed and produced unrelated errors; I discarded that run and repeated it with Node 24 as above. No edit was left behind.)
+7. **AC 7 pass.** `pnpm --filter @aibos/api-contracts typecheck` printed `$ tsc --noEmit` with no errors; `pnpm --filter @aibos/api-contracts test`: `Test Files 1 passed (1), Tests 5 passed (5)`. `test_p6_the_error_envelope_is_carried_through PASSED`.
+8. **AC 8 pass.** `git diff --stat origin/main -- apps/api/src/aibos_api/core/errors.py apps/api/src/aibos_api/core/health.py apps/api/tests/test_errors.py apps/api/tests/test_health.py` printed nothing. `pytest apps/api/tests/test_errors.py apps/api/tests/test_health.py -q`: `17 passed`. `git diff --name-only origin/main` printed exactly: `.claude/rules/api.md`, `apps/api/README.md`, `apps/api/src/aibos_api/app.py`, `apps/api/src/aibos_api/core/openapi.py`, `apps/api/tests/test_openapi.py`, `docs/references/python-api-stack.md`, `packages/api-contracts/README.md`, `packages/api-contracts/openapi.json`, `packages/api-contracts/scripts/contracts.py`, `packages/api-contracts/src/index.test.ts`, `packages/api-contracts/src/schema.ts`, `packages/api-contracts/tests/test_contracts.py`, `tasks/T017-error-contract.md`. All are in "Files likely touched".
+9. **AC 9 pass.** `make verify` ended `RESULT: pass`, exit 0, with the `in sync` line above. `make typecheck`: `Success: no issues found in 47 source files` (mypy strict, includes `core/openapi.py`).
+10. **AC 10 pass.** The `follow-up to T012|will appear as soon as...` grep on `packages/api-contracts/README.md` printed nothing. The `Default operationIds are ugly` grep printed `docs/references/python-api-stack.md:65:- Default operationIds are ugly (`createItemItemsPost`). Done in T017: ...` (a line that now says what was done, allowed by the AC). `git grep -n "default" -- .claude/rules/api.md` printed line 15 with the new rule ("do not override the `default` error response ... Non-JSON routes (SSE) are not covered yet").
+
+**Two things the brief did not list** (scratch script outside the repo, real `create_app()` plus one included router with a required header parameter, `TestClient(raise_server_exceptions=False)`):
+- Unknown path, wrong method, missing required header. `GET /nope` gave 404 `{'error': {'code': 'not_found', 'message': 'Not Found', 'request_id': ...}}`; `POST /health` gave 405 `{'error': {'code': 'method_not_allowed', ...}}`; `GET /h` without the header gave 422 `{'error': {'code': 'validation_error', 'message': 'Request validation failed.', ..., 'details': [{'loc': ['header', 'x-tok'], ...}]}}`. All three are the envelope; no FastAPI `{"detail": ...}` body. Observation, not a failure: the 404 and 405 are not declared as explicit statuses in the spec, they are covered only by `default`, which is by design.
+- Header-parameter route in the spec: `sorted(responses) == ['200', 'default']`, `operationId == 'with_header'`, and `"HTTPValidationError" in json.dumps(openapi)` is `False`.
+
+**Definition-of-done lines not met** (`docs/process/definition_of_done.md`, "Every task"; no tags apply):
+- Not met yet, not the builder's to close: "Pull request merged with green CI ... board row moved to `done`; task file has its Outcome section." No PR or Outcome exists yet (orchestrator's step).
+- Not mine to tick: "review panel ran its one round, no open blocker or major". The Review section's Status cells all read `fixed in a2fe914` (code #1-#3, QA #1-#6) or `no change needed` (QA #7); the QA major (#1) is fixed, and I confirmed its fix by the `[4XX]` and `[5XX]` cases passing. The reviewers' verdict lines still say "changes needed" for QA from before the fix pass; I did not re-review.
+- Met by evidence above: every AC shown working; `make verify` passes (two SKIP stages, T009 and T104, are not passes and belong to other tasks); new behaviour has tests; scope limited to the brief (AC 8); docs updated (AC 10). No secrets or commented-out code seen in the diff file list (not a full secret scan beyond the `secrets` stage of `make verify`).
 
 ---
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
+Draft by the T017 task session. The orchestrator owns `tasks/BOARD.md` and `HANDOFF.md`
+(workflow.md "One orchestrator, several task sessions"). The changes proposed for them are below;
+none of them is applied.
+
+- Merged as: (orchestrator fills: pull request number, squash commit, CI run URL)
+- What now works:
+  - Every operation in the exported spec declares a `default` response, `ErrorEnvelope`, the body
+    the API really returns. Explicit error statuses such as `/health`'s 503 use it too.
+  - FastAPI's 422 `HTTPValidationError` cannot appear, even for routes with path, query, header
+    or body input, on the app or in included routers.
+  - Operation IDs are handler names, so `/health` is `health`. The TypeScript side reads
+    `operations["health"]`.
+  - `make contracts` and `make contract-check` fail on a duplicate operation ID and write nothing.
+  - `apps/api/tests/test_openapi.py` checks every operation of the real app against this contract.
+    It covers `default`, explicit statuses, `4XX` and `5XX`, every media type, missing content and
+    unique IDs, and proves with unhappy cases that the checker can fail.
+  - Runtime 422, 409 and 500 bodies round-trip through `ErrorEnvelope`.
+  - Runtime error handling is unchanged: `errors.py`, `health.py` and their tests have no diff.
+- Review: one round, `reviewer` and `qa-reviewer`.
+  - QA rated one finding major: the `4XX` and `5XX` range keys were not checked. It was fixed in
+    `a2fe914`, as were all 7 minors.
+  - QA #7 needed no change.
+- Not done or not verified:
+  - Non-JSON routes (SSE, `EventSourceResponse`) are not covered. FastAPI puts the app `default`
+    under the route's own media type. This is documented in `core/openapi.py`, `apps/api/README.md`
+    and `.claude/rules/api.md`, and the first streaming route has to decide.
+  - The `make verify` stages for tenant isolation (T009) and LLM replay (T104) still `SKIP`.
+- Proposed board changes:
+  - T017 row: Status `done`.
+  - Addition to the first task that adds a streaming (SSE) route, the receptionist chat (T105 or
+    T107, the orchestrator's choice): "decide the error declaration for non-JSON routes: FastAPI
+    puts the app-level `default` ErrorEnvelope under the route's media type, so
+    `apps/api/tests/test_openapi.py` fails it. Declare the JSON error body explicitly and update the
+    checker and `.claude/rules/api.md` (T017 Code #2)."
+  - T012: close Open question 1 ("Done in T017"). This is the orchestrator's step at merge.
+- Proposed HANDOFF lines: "T017 merged: the spec declares `ErrorEnvelope` as every route's
+  `default` and has handler-name operation IDs (`operations["health"]`). A duplicate ID fails
+  `make contracts`. SSE routes still need an error declaration (first streaming task)."
 - Docs, rules or skills changed because of what we learned:
+  - `.claude/rules/api.md`: never override `default`, explicit error statuses use `ErrorEnvelope`,
+    the non-JSON exception.
+  - `apps/api/README.md` and `packages/api-contracts/README.md`.
+  - `docs/references/python-api-stack.md`: the operationId lines say "Done in T017".
