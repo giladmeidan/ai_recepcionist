@@ -1,7 +1,8 @@
 # api
 
 FastAPI + Pydantic backend (ADR-001: a modular monolith). Python package `aibos_api`
-(src layout, strict mypy, pytest). This README covers what exists today: the HTTP skeleton.
+(src layout, strict mypy, pytest). This README covers what exists today: the HTTP skeleton, the database session and the module
+layout.
 
 ## Run it
 
@@ -14,6 +15,8 @@ uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app \
 curl -si http://127.0.0.1:8010/health
 ```
 
+The API needs the local database: run `make up` first (it writes `DATABASE_URL` to `.env`).
+
 The port is 8010 because 8000 is often taken. `create_app(settings=None)` is the factory;
 tests pass their own `Settings`.
 
@@ -25,10 +28,40 @@ tests pass their own `Settings`.
 |---|---|---|
 | `APP_ENV` | any text | `local` |
 | `LOG_LEVEL` | `DEBUG`, `INFO`, `WARNING`, `ERROR` | `INFO` |
+| `DATABASE_URL` | `postgresql://` or `postgresql+psycopg://` URL | none: required |
+
+`DATABASE_URL` is a secret (`SecretStr`): its password never appears in `repr`, `str`, a dumped
+settings dict, a startup error or a log line. Both URL spellings use the `psycopg` (version 3)
+driver; any other scheme is refused. A missing, empty or invalid value stops the app at startup
+with a message that names `DATABASE_URL` and (when it is missing) says to run `make up`; the
+message never contains the value. `Settings.engine_url` is the value as a SQLAlchemy `URL`.
 
 The one `.env` at the repo root is the only config file. Real environment variables override
 it. Keys that belong to other apps (`ANTHROPIC_API_KEY`, `SUPABASE_*`, `GOOGLE_*`) are ignored
 and never declared here: the API has no use for them yet.
+
+## Database session
+
+`aibos_api.core.db` holds the one async engine (SQLAlchemy 2.1 with psycopg 3). The app creates
+it in its lifespan, keeps it and the session factory on `app.state`, and disposes of it at
+shutdown. Creating the engine opens no connection, so the app starts when the database is down and
+`/health` reports it.
+
+- **One transaction per unit of work.** `session_scope(factory)` opens one transaction, commits on
+  a normal exit and rolls back on an exception. The `get_session` FastAPI dependency uses the same
+  function. Code never commits or rolls back by hand, uses autocommit, holds a connection between
+  units of work or sets session-level state (use `set_config(..., true)` / `SET LOCAL`, which end
+  with the transaction). T006 builds its per-transaction auth context on this shape.
+- **No parameters in errors.** The engine is created with `hide_parameters=True`, so SQLAlchemy's
+  error text never carries bound values.
+- **Connect timeout.** `connect_timeout` is 3 seconds, so `/health` answers within 5 seconds even
+  when the database accepts connections and never replies.
+- **One engine.** There is no admin or service-role engine.
+
+**The database role is still the local `postgres` superuser until T006** adds the application role
+and the RLS auth context. That is acceptable only because there is no tenant table and no
+authenticated route yet. Nothing here is protected by Row-Level Security, and the integration tests
+prove connectivity and transaction behaviour, not tenant isolation.
 
 ## Error envelope
 
@@ -53,6 +86,7 @@ Every error response has one shape:
 | `method_not_allowed` | 405 | Wrong HTTP method |
 | `http_error` | the original | Any other HTTP exception, or an `AppError` using this code |
 | `internal_error` | 500 | An unhandled exception |
+| `database_unavailable` | 503 | `/health` could not reach the database (fixed message, no driver text) |
 
 Module code raises `AppError(code, status_code, message)` (in `aibos_api.core.errors`) for
 expected failures.
@@ -71,6 +105,8 @@ Keys the client chose can still appear in a validation error's `loc`.
 - Logs are one JSON object per line on stdout: `ts`, `level`, `logger`, `message`,
   `request_id` (inside a request) and `exception` (when there is one). uvicorn's loggers use
   the same format; its own access log is off.
+- Extra keys go in `extra={"fields": {...}}`. The core keys win: a field named `ts`, `level`,
+  `logger`, `message`, `request_id` or `exception` is dropped, never written over the real one.
 - Each request writes one access line with `method`, `path`, `status` and `duration_ms`. The
   query string, headers and bodies are never logged. A path longer than 512 characters is cut
   and the line gets `"path_truncated": true`.
@@ -79,9 +115,36 @@ Keys the client chose can still appear in a validation error's `loc`.
 
 ## Routes
 
-`GET /health` returns `{"status": "ok"}`. There are no other routes; Swagger, ReDoc and
-`/openapi.json` are switched off (the schema will be exported offline).
+`GET /health` runs `SELECT 1` through `session_scope` and returns
+`200 {"status": "ok", "database": "ok"}`. When the database cannot be reached it returns `503` with
+the `database_unavailable` envelope within 5 seconds. The message is fixed text: no exception text,
+host, user or password. The log line records only the exception type. It is one unversioned
+endpoint (no live/ready split). There are no other routes; Swagger, ReDoc and `/openapi.json` are
+switched off (the schema will be exported offline).
+
+## Modules
+
+The twelve modules of ADR-001 are empty packages under `aibos_api.modules`: `identity`, `audit`,
+`llm`, `brain`, `proposals`, `sources`, `onboarding`, `snapshots`, `integrations`, `tools`,
+`receptionist` and `simulation`. Each holds only an `__init__.py` for now. The may-import table is
+in [`docs/architecture/overview.md`](../../docs/architecture/overview.md) section 3. Files are
+added as a module needs them, by this convention:
+
+- `router.py` is the HTTP edge. Only `app.py` imports it (by convention).
+- `service.py` holds the public functions other modules may call.
+- `schemas.py` holds the public Pydantic models.
+- Files that start with `_`, such as `_models.py` and `_repository.py`, are private to the module.
+- A port adapter lives in the module that owns the integration (ADR-008).
+- `aibos_api.core` is shared platform code. It imports no module and not `aibos_api.app`.
+
+Nothing enforces these rules yet: the import-boundary check arrives with T016. Until then reviewers
+check them by hand.
 
 ## Tests
 
-`make test` runs `apps/api/tests`. They are hermetic: they never read the real `.env`.
+`make test` runs `apps/api/tests`. They are hermetic: they never read the real `.env` (the
+`DATABASE_URL` is scrubbed and tests pass an unreachable one) and need no Docker.
+
+`make integration` runs `tests/integration` against the local Postgres. It is the integration
+stage of `make verify`. Run `make up` first. If `DATABASE_URL` is missing or Postgres cannot be
+reached, the run fails with "run make up"; it never skips. The tests write no rows and run no DDL.

@@ -64,7 +64,7 @@ status: ## Check the health of the local stack without starting anything
 # never skips, when the database is unreachable. `make typecheck` does not cover
 # tests/integration, so this target runs mypy on it first.
 .PHONY: integration
-integration: ## Integration tests against the local Postgres (needs make up; fails if it is down)
+integration: ## Integration tests against the local Postgres (needs make up; fails if Postgres is unreachable)
 	$(UV_RUN) mypy tests/integration
 	$(UV_RUN) pytest tests/integration
 

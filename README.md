@@ -53,7 +53,7 @@ Needs `uv`, Node 24 (see `.nvmrc`; `nvm use`), `pnpm` 12 and `gitleaks`. `make d
 | `make up` | Works. Starts the local Supabase stack (Postgres, Auth, Storage, Studio, a mail catcher), fills the four Supabase lines of `.env`, and prints one health line per service ending in `STACK: up`. Safe to repeat. The first run downloads a few GB of Docker images. |
 | `make status` | Works. The health report of `make up`, without starting anything. |
 | `make down` | Works. Stops the stack. Your local data is kept; `make up` brings it back. |
-| `make verify` | Works. Doctor, lint, type checks, unit tests and secret scan. Integration, tenant isolation, contract and LLM replay stages print `SKIP` until T014, T009, T012 and T104 deliver them. It does not need the stack. |
+| `make verify` | Works. Doctor, lint, type checks, unit tests, secret scan and the integration tests. Tenant isolation, contract and LLM replay stages print `SKIP` until T009, T012 and T104 deliver them. It needs the stack: run `make up` first, or it fails at integration. |
 | `make lint` · `make typecheck` · `make test` · `make secrets` · `make doctor` | Work. Each is one stage of `make verify`. |
 | `make format` | Works. Applies ruff and prettier fixes; not part of `make verify`. |
 | `make e2e` · `make eval` · `make demo` | Not implemented. They print which task delivers them and exit 2. |
@@ -88,10 +88,16 @@ variables, which win) from any working directory. Run it from the repo root:
 
 ```sh
 uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app --host 127.0.0.1 --port 8010
-curl -si http://127.0.0.1:8010/health    # 200 {"status":"ok"} and an x-request-id header
+curl -si http://127.0.0.1:8010/health    # 200 {"status":"ok","database":"ok"} and an x-request-id header
 ```
 
-Port 8010, not 8000, because 8000 is often taken. Errors, request IDs and logs are described in [`apps/api/README.md`](apps/api/README.md).
+The API needs `DATABASE_URL`, which `make up` writes to `.env`; without it the app refuses to
+start and says to run `make up`. `/health` answers `503` (`database_unavailable`) when Postgres
+cannot be reached. `make verify` now runs the integration tests against the local stack, so run
+`make up` first.
+
+Port 8010, not 8000, because 8000 is often taken. Errors, request IDs, logs, the database session and
+the module layout are described in [`apps/api/README.md`](apps/api/README.md).
 
 ### Local network exposure
 

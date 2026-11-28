@@ -5,9 +5,10 @@ paths:
 ---
 # API and worker rules
 
-- One module per folder under `apps/api`: identity, brain, proposals, sources, onboarding,
-  snapshots, receptionist, tools, integrations, simulation, audit, llm. A module exposes a
-  service interface; other modules call that, never its tables or internals.
+- One package per module under `apps/api/src/aibos_api/modules/<name>`: identity, brain,
+  proposals, sources, onboarding, snapshots, receptionist, tools, integrations, simulation,
+  audit, llm. A module exposes a service interface; other modules call that, never its
+  tables or internals.
 - Every request runs with the caller's auth context set on the database transaction so RLS
   applies (ADR-003). No user request uses the service-role key or a superuser connection.
 - `business_id` comes from verified membership on the server, never from the request body alone.
