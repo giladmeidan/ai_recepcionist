@@ -951,6 +951,46 @@ catch a broken cookie write or read in the server client (finding 1), and nothin
 real verifier against forged tokens (finding 2); both are small tests. The `ui` evidence is mostly missing
 (finding 3). The six real-stack criteria are open for the verifier.
 
+### UX — `ux-reviewer`
+
+Reviewed at `96aad4e`. I ran `next dev` (port 3228, then 3229 with `SUPABASE_URL=http://127.0.0.1:1`) and
+looked at the pages in the Browser pane at 390 px and at desktop width (the pane is 800 px wide at its
+widest here, so I could not look at exactly 1280 px; the layout is a `max-w-3xl` column that does not
+change above 768 px). Both servers are stopped. Screenshots: `tasks/evidence/T028/review/`.
+
+**What I could and could not look at.** Sign-in (he and en: empty, wrong password, pending, Auth
+unavailable), the home-page link, and the account page's load-error state (live, with a hand-made
+expired cookie while Auth was unreachable) were seen in the running app. The account page with data, with
+no email, with a very long email, and its loading state need a signed-in user, and no test user could be
+made without reading `.env` values; I rendered `AccountDetails`, `AccountLoadError`, `Loading` and the
+pending `SignInForm` to static HTML with the app's own CSS (a throw-away script outside the repo) and
+looked at that. Those are the real components, but not the real page route.
+
+**Checked and fine.** `lang`/`dir` are `he`/`rtl` and `en`/`ltr`; no physical-direction class in any new
+file; every field has a visible `<label for>`; Tab order is language switch, email, password, submit
+(account: sign-out); the focus ring is a 3 px ring on inputs, buttons and links; inputs and buttons are
+44 px tall at 390 px and there is no horizontal scroll at 390 px; email and user id are LTR isolates and
+line up at the start edge in Hebrew, including a 90-character email that wraps inside the column; error
+text contrast is about 4.8:1; the error is a `role="alert"` and the email stays in the field, the
+password is empty; all 23 keys exist in both catalogues and nothing user-facing is hard-coded in the new
+components. `Input` and `Label` follow `Button` (same tokens, logical classes, 44 px on phones).
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | major | `apps/web/src/proxy-session.ts:37` (`getClaims()` in the proxy), `apps/web/src/auth/session.ts:43`, `apps/web/src/auth/supabase-client.ts:13` | When Auth is unreachable and the browser carries a session whose access token has expired, every request waits for auth-js to retry the refresh before anything is sent: about 25 s in the proxy, and the account page took 51 s (proxy 25 s, then the page 25 s again). This includes the sign-in page, `/` and the sign-in POST, so the "Sign-in is unavailable" and "could not load your account" states arrive after 25 to 50 s of a blank or frozen page (the pending button shows for 25 s). A returning owner whose session is a day old is exactly who meets this. The brief designs these states for an outage, so they are not reached in any usable time. There is no timeout on the Auth calls (the API call has an 8 s one). | Run the web with `SUPABASE_URL=http://127.0.0.1:1`. In the browser set cookie `sb-127-auth-token` to `base64-` plus base64url of a session JSON whose `access_token` is a three-part JWT with header `{"alg":"ES256","kid":"x"}` and `exp` in the past, with `expires_at` in the past and any `refresh_token`. Open `/en/sign-in` or `/account`: the dev log shows `GET /en/sign-in 200 in 25.5s (proxy.ts: 25.4s)` and `GET /account 200 in 53s`. Without the cookie the same page takes under 1 s. | not fixed |
+| 2 | minor | `apps/web/src/components/sign-in-form.tsx:33-59` | The form has no `noValidate`, and the fields are `required` and `type="email"`. In a browser the native bubble appears first, in the browser's own language, not the page's: on `/en/sign-in` with `wrongpass1` typed in the email field the bubble reads "Please include an '@' in the email address…". On the Hebrew page a browser set to English shows English text. The app's own `emailRequired`, `emailInvalid` and `passwordRequired` messages (in both catalogues) are therefore reached only without JavaScript. | Open `/sign-in`, type `abc` in the email field, press Enter. Compare with the unit test that shows the localized message. | not fixed |
+| 3 | minor | `apps/web/src/components/account-view.tsx:51` | `<main role="alert">` replaces the `main` landmark with an alert on the whole page, so a screen reader announces the title, the text and the link as one alert and the page has no `main` landmark in this state. The alert should be on the message, not on the page container. | `AccountLoadError` rendered, or the live error state above: `document.querySelector('main').getAttribute('role')` is `alert`. | not fixed |
+| 4 | minor | `apps/web/src/components/account-view.tsx:48-64`, `account/layout.tsx:25` | The load-error state offers only "try again". A signed-in owner who sees it (API down, Auth down, a bad answer) cannot sign out from it, and the shell has no other sign-out. If the API keeps failing the only way out is to clear cookies. The brief asks for exactly this link, so this is a small gap, not a deviation. | Make `GET /v1/me` fail (stop the API) with a valid session and open `/account`. | not fixed |
+| 5 | minor | `apps/web/src/components/submit-button.tsx:22-24`, `sign-in-form.tsx:76` | In the pending state only the button changes; the fields stay editable and there is no status text, and the button changes width when its label changes ("התחברות" to "מתחברים…"), so it jumps. With finding 1 the pending state can last 25 s. | Submit the sign-in form and watch the button; or render the form with `useFormStatus` pending (`signin-pending-he` in the evidence folder). | not fixed |
+| 6 | minor | `apps/web/src/components/sign-in-form.tsx:41-45` | The error is placed above the first field, so showing it pushes both fields and the button down by about 28 px, and on a phone the message sits far from the password field it usually concerns. After a server error the focus sits in the empty password field, which is good, but the alert is the first element and the page scrolls nothing. Cosmetic. | Submit a wrong password at 390 px (`en-sign-in-error-390.jpg`). | not fixed |
+| 7 | note | `apps/web/src/components/sign-in-form.tsx:54,70` | The email and password inputs are `dir="ltr"` as the brief says, so in the Hebrew page the typed text starts at the left edge while the label and the field's start edge are on the right. This is the usual choice for Latin input; mentioning it so the owner knows it is deliberate. | `/sign-in`, type an email. | n/a |
+| 8 | note | `apps/web/src/app/[locale]/sign-in/page.tsx`, `(shell)/page.tsx` | A new owner who has no account finds no way to make one from the home page or the sign-in page (no sign-up link, no "forgot password"). Both are out of scope here (T031, T029), but until T031 merges the only screen offering an action is a sign-in for accounts made with `curl`. | Open `/`. | n/a |
+| 9 | note | `tasks/evidence/T028/*.png`, `tasks/T028-identity-web.md` build log | Criterion 15 asks for screenshots of sign-in (empty, error, pending) and account (data, no email, error, loading) at 390 px and 1280 px, in both locales. The branch has only two empty sign-in images at 1280 px; the account states and the 390 px images are not there (the build log says so). I added the sign-in ones I could take and the account ones that are renderings, in `tasks/evidence/T028/review/`; the verifier still needs the signed-in states from the real route. | `ls tasks/evidence/T028`. | n/a |
+
+Hebrew wording: nothing to flag. All 23 strings are present in both catalogues, the Hebrew ones are the owner's approved text, and none is missing or in the wrong place.
+
+Verdict: `changes needed` (one major, finding 1). Findings 2 to 6 are minor and may be taken or deferred by the orchestrator.
+
 ---
 
 ## Verification — written by `verifier`
