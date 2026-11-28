@@ -6,18 +6,22 @@ no-database cases (password never leaks, validation before the session) are at t
 Rollback, `search_path` and isolation are integration-only: `tests/integration`.
 """
 
+import ast
 import asyncio
+import inspect
 import logging
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Self, cast
 
 import pytest
-from aibos_api.core.db import POOL_TIMEOUT_SECONDS
-from aibos_api.core.jobs.business import apply_job_business
-from aibos_api.core.jobs.fake import InMemoryJobQueue
+from aibos_api.core.db import POOL_TIMEOUT_SECONDS, create_engine
+from aibos_api.core.jobs.business import apply_job_business, business_scope
+from aibos_api.core.jobs.fake import InMemoryJobQueue, unscoped
 from aibos_api.core.jobs.port import (
     Binding,
     JobContext,
@@ -28,7 +32,7 @@ from aibos_api.core.jobs.port import (
     JobStatus,
     PermanentJobError,
     UnknownJob,
-    unscoped,
+    execute_job,
 )
 from aibos_api.core.jobs.procrastinate_adapter import (
     JobQueueUnavailable,
@@ -37,9 +41,10 @@ from aibos_api.core.jobs.procrastinate_adapter import (
 )
 from aibos_api.core.settings import Settings
 from pydantic import BaseModel, Field, SecretStr
+from sqlalchemy import text
 from sqlalchemy.engine import make_url
-from sqlalchemy.exc import DBAPIError
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import DBAPIError, UnboundExecutionError
+from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 pytestmark = pytest.mark.anyio
 
@@ -213,8 +218,9 @@ async def test_a_definition_the_queue_was_not_built_with_is_unknown() -> None:
 async def test_a_success_runs_once_with_the_payload_and_the_business() -> None:
     queue = make_queue()
     handler = Calls()
+    scope = ScopeLog()
     job_id = await enqueue_note(queue)
-    await queue.run_pending([Binding(NOTE_JOB, handler)])
+    await queue.run_pending([Binding(NOTE_JOB, handler)], scope)
 
     (record,) = queue.jobs
     assert (record.id, record.status, record.attempts) == (
@@ -225,7 +231,11 @@ async def test_a_success_runs_once_with_the_payload_and_the_business() -> None:
     ((context, payload),) = handler.calls
     assert payload == Note(note="a")
     assert context == JobContext(
-        business_id=BUSINESS, job_id=job_id, attempt=1, job_name="test.note"
+        business_id=BUSINESS,
+        job_id=job_id,
+        attempt=1,
+        job_name="test.note",
+        session=scope.sessions[0],
     )
 
 
@@ -297,30 +307,37 @@ async def test_two_handlers_for_one_job_name_are_refused_by_both_queues(
         await make_queue().run_pending(twice)
     adapter = ProcrastinateJobQueue(make_settings(), [NOTE_JOB])
     with pytest.raises(ValueError, match="two handlers"):
-        await adapter.run_worker(twice, wait=False)  # refused before any connection
+        await adapter.run_worker(twice, ScopeLog(), wait=False)  # before any connection
     assert not adapter.is_open
 
 
 class ScopeLog:
-    """A business scope that logs enter and exit into a list the handler shares."""
+    """A business scope that logs enter and exit into a list the handler shares.
+
+    It yields a fresh unbound `AsyncSession` per entry and keeps them in `sessions`, so
+    a test can tell which entry a handler's `context.session` came from."""
 
     def __init__(
         self, events: list[str] | None = None, fail_on_enter: bool = False
     ) -> None:
         self.events = events if events is not None else []
         self.business_ids: list[uuid.UUID] = []
+        self.sessions: list[AsyncSession] = []
         self.fail_on_enter = fail_on_enter
 
     @asynccontextmanager
-    async def __call__(self, business_id: uuid.UUID) -> AsyncIterator[None]:
+    async def __call__(self, business_id: uuid.UUID) -> AsyncIterator[AsyncSession]:
         if self.fail_on_enter:
             raise RuntimeError("cannot enter")
+        session = AsyncSession()
         self.business_ids.append(business_id)
+        self.sessions.append(session)
         self.events.append("enter")
         try:
-            yield
+            yield session
         finally:
             self.events.append("exit")
+            await session.close()
 
 
 async def test_the_handler_runs_inside_the_scope() -> None:
@@ -355,10 +372,123 @@ async def test_a_scope_that_cannot_be_entered_means_the_handler_never_runs() -> 
     assert handler.calls == []
 
 
-async def test_the_default_scope_sets_nothing_and_is_a_named_placeholder() -> None:
-    async with unscoped(BUSINESS):
-        pass
-    assert "placeholder" in (unscoped.__doc__ or "").lower()
+# S1 AC 2: the handler's session is the one the scope yielded -----------------------
+
+
+async def test_the_handler_gets_the_scope_s_session_on_every_attempt() -> None:
+    queue = make_queue()
+    handler = Calls(fail_times=99)
+    scope = ScopeLog()
+    await enqueue_note(queue, TWICE_JOB)
+    await queue.run_pending([Binding(TWICE_JOB, handler)], scope)
+
+    assert len(scope.sessions) == len(handler.calls) == 2
+    assert scope.sessions[0] is not scope.sessions[1]  # one entry, one session
+    for (context, _), yielded in zip(handler.calls, scope.sessions, strict=True):
+        assert context.session is yielded
+
+
+# S1 AC 3: a bad envelope never enters the scope -----------------------------------
+
+
+@pytest.mark.parametrize(
+    "stored",
+    [
+        {"payload": {"note": "a"}},
+        {"business_id": "not-a-uuid", "payload": {"note": "a"}},
+        {"business_id": None, "payload": {"note": "a"}},
+        {"business_id": str(BUSINESS), "payload": {"note": "x" * 11}},
+        {"business_id": str(BUSINESS)},
+    ],
+)
+async def test_a_stored_row_with_an_invalid_envelope_never_enters_the_scope(
+    stored: dict[str, object],
+) -> None:
+    handler = Calls()
+    scope = ScopeLog()
+    with pytest.raises(JobRejected):
+        await execute_job(
+            Binding(NOTE_JOB, handler), scope, stored, job_id=JobId(1), attempt=1
+        )
+    assert handler.calls == []
+    assert scope.business_ids == [] and scope.events == []
+
+
+# S2 AC 4: the real scope refuses an engine without the bypass guard ----------------
+
+UNGUARDED_URL = "postgresql+psycopg://u:pw-sentinel@127.0.0.1:1/postgres"
+
+
+def test_the_business_scope_refuses_an_engine_without_the_bypass_guard() -> None:
+    unguarded = create_async_engine(UNGUARDED_URL)  # lazy: no connection is made
+    with pytest.raises(ValueError, match="bypass") as raised:
+        business_scope(unguarded)
+    assert "pw-sentinel" not in str(raised.value)
+
+
+def test_the_business_scope_accepts_the_engine_the_api_builds(
+    make_settings: Callable[..., Settings],
+) -> None:
+    assert callable(business_scope(create_engine(make_settings())))
+
+
+# S6 AC 15 and 16: no scope default; `unscoped` belongs to the fake -----------------
+
+
+def test_a_real_worker_has_no_default_scope(
+    make_settings: Callable[..., Settings],
+) -> None:
+    parameter = inspect.signature(ProcrastinateJobQueue.run_worker).parameters["scope"]
+    assert parameter.default is inspect.Parameter.empty
+
+
+async def test_a_worker_asked_to_run_without_a_scope_fails_before_any_connection(
+    make_settings: Callable[..., Settings],
+) -> None:
+    adapter = ProcrastinateJobQueue(make_settings(), [NOTE_JOB])
+    with pytest.raises(TypeError, match="scope"):
+        await adapter.run_worker([Binding(NOTE_JOB, Calls())], wait=False)  # type: ignore[call-arg]
+    assert not adapter.is_open
+
+
+async def test_the_fake_s_unscoped_yields_a_session_that_cannot_run_a_statement() -> (
+    None
+):
+    async with unscoped(BUSINESS) as session:
+        with pytest.raises(UnboundExecutionError):
+            await session.execute(text("select 1"))
+
+
+def _names_in(node: ast.AST) -> list[str]:
+    """The identifiers a node introduces or uses (imports, calls, definitions)."""
+    if isinstance(node, ast.Name):
+        return [node.id]
+    if isinstance(node, ast.Attribute):
+        return [node.attr]
+    if isinstance(node, ast.alias):
+        return [node.name, node.asname or ""]
+    if isinstance(node, ast.FunctionDef | ast.AsyncFunctionDef):
+        return [node.name]
+    return []
+
+
+def test_only_the_fake_names_unscoped() -> None:
+    root = Path(__file__).resolve().parents[3]
+    fake = root / "apps/api/src/aibos_api/core/jobs/fake.py"
+    sources = [
+        *(root / "apps/api/src").rglob("*.py"),
+        *(root / "apps/workers/src").rglob("*.py"),
+    ]
+    assert fake in sources
+    named = [
+        str(path.relative_to(root))
+        for path in sources
+        if path != fake
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
+        if "unscoped" in _names_in(node)
+    ]
+    assert named == []
+    assert re.search(r"\bunscoped\b", fake.read_text(encoding="utf-8"))
 
 
 # AC 12 (no database): the adapter ----------------------------------------------
@@ -396,7 +526,7 @@ async def test_a_worker_that_cannot_connect_fails_fast_and_never_prints_the_pass
     queue = ProcrastinateJobQueue(make_settings(), [NOTE_JOB])
     started = time.monotonic()
     with caplog.at_level(logging.DEBUG), pytest.raises(JobQueueUnavailable) as raised:
-        await queue.run_worker([Binding(NOTE_JOB, Calls())], wait=False)
+        await queue.run_worker([Binding(NOTE_JOB, Calls())], ScopeLog(), wait=False)
     assert time.monotonic() - started < POOL_TIMEOUT_SECONDS + 3
     error = raised.value
     texts = [str(error), repr(error), *caplog.messages]

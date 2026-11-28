@@ -1,4 +1,4 @@
-"""The job's business: the setting an enqueue (later a handler) runs for.
+"""The job's business: the setting an enqueue or a handler runs for.
 
 `apply_job_business` is the one place that sets it. One statement, every value a bound
 parameter or a database function, every setting transaction-local (`true`), so nothing
@@ -15,13 +15,24 @@ refuses a business whose marker is not the id of the transaction it runs in. A v
 left on a pooled connection at session level, by someone who forgot this helper later,
 carries an older id (or none) and is refused.
 
-The role is not changed (it stays `aibos_api`).
+The role is not changed (it stays `aibos_api`). A job therefore carries its business
+but not a tenant principal: the handler's session has no privilege on any tenant table
+and fails closed with `permission denied` (ADR-017 Decision 3). A principal for jobs is
+ADR-017 Decision 8, designed by the first job that reads tenant data.
+
+`business_scope(engine)` is the business scope a real worker runs every handler in
+(ADR-018 Decision 9).
 """
 
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from uuid import UUID
 
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import event, text
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
+
+from aibos_api.core import db
+from aibos_api.core.jobs.port import BusinessScope
 
 BUSINESS_SETTING = "aibos.job_business_id"
 XACT_SETTING = "aibos.job_xact"
@@ -43,9 +54,42 @@ def job_business_text(business_id: UUID) -> str:
 async def apply_job_business(session: AsyncSession, business_id: UUID) -> None:
     """Make the open transaction carry `business_id` as the job's business.
 
-    Call it as the first statement of a transaction that enqueues (or, from T033, runs a
-    handler). Raises `TypeError` before any SQL when `business_id` is not a `UUID`.
+    Call it as the first statement of a transaction that enqueues (`business_scope` does
+    it for a handler). Raises `TypeError` before any SQL when `business_id` is not a
+    `UUID`.
     """
     await session.execute(
         _SET_JOB_BUSINESS, {"business": job_business_text(business_id)}
     )
+
+
+def business_scope(engine: AsyncEngine) -> BusinessScope:
+    """The business scope for a worker: one transaction per handler call, on `engine`.
+
+    Per call it opens a session, runs `apply_job_business` as the first statement of the
+    session's one transaction, yields that session, commits when the handler returns and
+    rolls back when it raises (`db.session_scope`). The handler's work and the job's
+    business marker therefore live and end in the same transaction, and nothing of the
+    job's business reaches the next transaction on the pooled connection.
+
+    A handler must not commit, roll back or close the session it is given.
+
+    Refuses an engine that does not carry the bypass guard (`db.create_engine` adds it):
+    a login that could bypass Row-Level Security must never serve a job. Raises
+    `ValueError` here, before any connection. The caller owns the engine (and disposes
+    it).
+    """
+    if not event.contains(engine.sync_engine, "connect", db.refuse_bypass_role):
+        raise ValueError(
+            "the business scope needs an engine from db.create_engine, which refuses "
+            "a database login that can bypass Row-Level Security"
+        )
+    factory = db.create_session_factory(engine)
+
+    @asynccontextmanager
+    async def scope(business_id: UUID) -> AsyncIterator[AsyncSession]:
+        async with db.session_scope(factory) as session:
+            await apply_job_business(session, business_id)
+            yield session
+
+    return scope
