@@ -1530,6 +1530,48 @@ Checked and sound:
 
 Verdict: changes needed. No blocker. Three majors: skips can hide a migration that does not apply (Q1), AC 25's time budget is met only by a hair and the window adds more (Q2), and the guard's planted-line cases would accept a suffix-wide exception (Q3). Counts: blocker 0, major 3, minor 9, note 2.
 
+### Fix pass check — task orchestrator
+
+All findings went to the builder in one fix pass. The orchestrator session confirmed the plan on
+2026-11-28. I read the fix diff against each blocker and major myself; the minors are recorded
+from the builder's report and its commits.
+
+- **C1 (blocker): fixed in `abd85ef`.** Every type in the `aibos_enqueue_v1` body is now
+  `pg_catalog.`-qualified: the `business` variable, both casts, and the `jsonb_build_object`
+  argument. The composite cast names `procrastinate.procrastinate_job_to_defer_v2`.
+  - What is still unqualified is safe. Operators and functions are never looked up in
+    `pg_temp`, and the signature types (`text`, `jsonb`, `bigint`) are fixed when the
+    migration creates the function.
+  - The regression test plants `pg_temp` types and casts. Unqualifying any one of the four types
+    turns it red.
+- **Q1 (major): fixed in `4c29043` and `47eebef`.** `test_queue_schema.py:85-95` fails instead
+  of skipping when `CI` or `REQUIRE_QUEUE_SCHEMA=1` is set, and the same rule applies to the
+  ADR-017 membership test at `test_auth_context.py:224-227`. Table-driven unit cases cover the
+  switch.
+- **Q2 (major): fixed in `f5d3234`.** The builder measured the integration suite against
+  merge-base `24c912a` at 12.18 s and 12.25 s, and the branch at 16.82 s, 17.82 s and 17.40 s.
+  That is +4.6 to +5.6 s with the real-schema halves skipped. The window run will measure it
+  with them included.
+- **Q3 / C3 / S2 (major): not fixed, blocked.** The revised, narrower guard exemption (the exact
+  statement `set role "{self._queue_role}"`, exact path, once) and its planted cases are in the
+  Build log under "Not done", simulated outside the worktree. The permission check refused the
+  edit to `test_auth_context.py`'s session-state guard. It needs the owner's word in this
+  session. This is not a dispute: the builder and the panel agree on the fix.
+- **Minors, all from the builder's report:**
+  - fixed in `c327069`: S4, C2, Q7;
+  - fixed in `0a92e2c`: S3, Q4;
+  - fixed in `0a3f1e3`: S1, C4, C7 (partly; the Build log says what an upgrade task still
+    changes), S7, C9/S9;
+  - fixed in `ee29f3d`: Q5, Q6, Q9/S8, Q11;
+  - fixed in `338db93`: Q8, Q10;
+  - fixed in `47eebef`: C6/Q12;
+  - fixed in `15c408d`: C5, C8/Q13.
+- **Not changed, on purpose:**
+  - S5: already in ADR-018 Decision 5.
+  - S6: proposed as a follow-up in the Outcome draft.
+  - C10: covered by the window and CI.
+  - Q14: green over repeated runs.
+
 ---
 
 ## Verification — written by `verifier`
