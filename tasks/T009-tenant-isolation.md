@@ -1182,6 +1182,64 @@ Definition-of-done lines not met (those that depend on later steps, not on the c
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+*Draft by the T009 task session (workflow.md "One orchestrator, several task sessions"). The
+orchestrator fills "Merged as", the CI run URL, and writes the board rows and handoff lines.*
+
+- Merged as: — (PR and CI run URL: in the task session's report to the orchestrator)
+- What works now: `make verify` runs a real `tenant-isolation` stage (no SKIP; the only SKIP left is
+  LLM replay, T104). It fails the build when a business-data table breaks the tenant rules (RLS +
+  FORCE, owner exactly `postgres` with no API role a member of it, `business_id` NOT NULL + FK +
+  leading index, ACL, policies, no triggers or rewrite rules), when a table has no isolation case in
+  the registry, when anything in our schemas or the Supabase-managed schemas is unaccounted for
+  (incl. the `procrastinate` queue tables and T019's ACL allowlist, `private.is_business_member`,
+  sequences, publications, role memberships, `pg_db_role_setting`), or when user B can read or change
+  business A's rows through the API's database path or a route by changing an ID. 53 planted
+  violations are each found. Stage: ~19 s; 105 passed, 0 skipped.
+- No migration in this task; nothing to apply to the shared DB. **Real-DB pass** (from this worktree,
+  stack up, Node 24): `REQUIRE_BUSINESS_SCHEMA=1 REQUIRE_QUEUE_SCHEMA=1 uv run --locked --all-packages
+  pytest tests/tenant-isolation -rs` → `105 passed`, 0 skipped (an undeclared skip fails the run);
+  then `/usr/bin/make verify` → `RESULT: pass` (integration's one skip is the existing HS256 skip,
+  T042). Under `CI=true` on the shared laptop stack, the `real` self-check fails while another
+  worktree's `aibos_jobs_test_*` schemas are live — by design (Q7); run it with `CI` unset locally.
+- **Merge-order note:** any task that adds a tenant table and merges after T009 (T010, T047, T101)
+  must add its entry to `REGISTRY` in `tests/tenant-isolation/conftest.py`, or `make verify` goes red.
+  That is intended.
+- Residual recorded: `authenticated` can choose `public.businesses.id` on insert, so a duplicate-id
+  insert returns 23505 and reveals that a UUID the caller already holds names a business. Not
+  exploitable today (server-generated `uuid4()`, no route takes a client id, PostgREST off). Pinned by
+  `test_pinned_b_naming_a_s_business_id_on_insert_gets_23505_a_residual_oracle`, which goes red when
+  it is closed.
+- Proposed follow-up rows (for the orchestrator to write on the board):
+  - **T052** — Part B of this brief (drop `rls_probe` migration, T006 auth-context tests onto
+    `public.businesses`, throwaway fixture refuses cluster-wide statements before applying, full
+    cluster snapshot incl. `pg_db_role_setting`, shared fixture module, ADR-017 status). `schema`
+    `security`, depends on T009. It removes the self-check's `rls_probe` exemption.
+  - **New** — "`authenticated` cannot choose `public.businesses.id` on insert (column-level INSERT
+    grant without `id`, or a narrow create function), so a duplicate-id insert can't reveal that a
+    business exists; T009's pinned 23505 test flips to 42501". `schema` `security`, depends on T009.
+  - **New** — "add a `make tenant-isolation` target and switch `verify.sh` to `run_stage` (after
+    T034)".
+  - **New** — "find why `aibos_jobs_test_*` schemas (one holding `t033_writes` with `business_id` and
+    no RLS) are left on the shared DB, and make those tests clean up". Counts seen: 0 by the builder
+    at its checks; 35 (reviewer) and 41 (verifier) live at moments while other worktrees ran, back to
+    0–1 later — so they may be in-flight rather than leaked; the row should confirm.
+  - **New** — "route walk: also walk query, body and header parameters typed `UUID` or named `*_id`,
+    and list WebSocket and Mount routes instead of dropping them" (security S7).
+  - **New / into T101** — "T5 beyond the literal `true` (`using (1 = 1)`, `business_id is not null`
+    pass today); T101's granted UPDATE/DELETE branch must include 'B's update matches 0 rows'"
+    (security S10).
+  - **Notes on existing rows:** T010, T047, T101 — "register the table in the tenant-isolation
+    registry"; T047 — "widen rule T5's policy roles explicitly for the job principal"; T101 — "add the
+    matrix's granted UPDATE/DELETE branch with the first table that grants them".
+- Proposed HANDOFF line: "T009 merged: `make verify` now runs the tenant-isolation stage (105 tests,
+  ~19 s). A task adding a tenant table must register it in `tests/tenant-isolation/conftest.py`
+  `REGISTRY`. Next: T052 (drop `rls_probe`, fixture hardening) holds the batch's migration slot."
+- Docs, rules or skills changed because of what we learned: `docs/process/testing.md` ("Tenant-
+  isolation harness (T009)"). Proposed, not edited (outside this task's area): `db-migration` skill
+  step 4 "register the table in the isolation registry; `make verify` fails without it";
+  `.claude/rules/database.md` "views, materialized views and partitioned tables are findings until
+  the harness is taught them".
+- Size: ~1,950 test lines against the ~520 estimate; accepted by the orchestrator without a further
+  split.
+- Minor seen in verification, not fixed: a wrong DB password on the live port gives the same
+  "cannot reach Postgres … Run make up" message (fails, never skips; wording only).
