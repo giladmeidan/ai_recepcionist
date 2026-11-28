@@ -16,6 +16,8 @@ only a worker may open it. Until T006 and T019 give it a narrow role, `DATABASE_
 the local `postgres` superuser, and the queue is not protected by Row-Level Security.
 """
 
+import asyncio
+import contextlib
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -24,7 +26,6 @@ from typing import Any
 from uuid import UUID
 
 import procrastinate
-import psycopg_pool
 from procrastinate import retry as procrastinate_retry
 from pydantic import BaseModel
 from sqlalchemy import text
@@ -53,7 +54,7 @@ DEFAULT_SCHEMA = "procrastinate"
 # A queue connection waits no longer than the engine's connections do to be served.
 POOL_MIN_SIZE = 1
 POOL_MAX_SIZE = 3
-CLOCK_SKEW_SECONDS = 1
+CLOCK_SKEW_SECONDS = 5
 _SCHEMA_NAME = re.compile(r"[a-z_][a-z0-9_]{0,62}")
 _SET_SEARCH_PATH = text("select set_config('search_path', :value, true)")
 _GET_SEARCH_PATH = text("select current_setting('search_path')")
@@ -121,9 +122,10 @@ class ProcrastinateJobQueue:
             "connect_timeout": CONNECT_TIMEOUT_SECONDS,
             **_KEEPALIVE_ARGS,
         }
-        self._connector = procrastinate.PsycopgConnector()
-        self._app = procrastinate.App(connector=self._connector)  # defer only
-        self._pool: psycopg_pool.AsyncConnectionPool | None = None
+        # Enqueue defers on the caller's connection, so this connector is never opened.
+        self._defer_app = procrastinate.App(connector=procrastinate.PsycopgConnector())
+        # The worker side: a fresh connector (and so a fresh pool) on every `open`.
+        self._connector: procrastinate.PsycopgConnector | None = None
 
     def __repr__(self) -> str:
         names = sorted(self._known)
@@ -142,7 +144,7 @@ class ProcrastinateJobQueue:
         stored = validate_enqueue(self._known, job, business_id, payload)
         connection = await session.connection()
         driver = (await connection.get_raw_connection()).driver_connection
-        deferrer = self._app.configure_task(
+        deferrer = self._defer_app.configure_task(
             job.name, allow_unknown=True, connection=driver
         )
         # A savepoint, so a failed defer (and the search_path change) is undone without
@@ -156,33 +158,43 @@ class ProcrastinateJobQueue:
 
     # Worker side --------------------------------------------------------------
 
+    @property
+    def is_open(self) -> bool:
+        return self._connector is not None
+
     async def open(self) -> None:
-        """Open the worker's pool. Fails fast, with a message that names no secret."""
-        if self._pool is not None:
+        """Open the worker's pool. Fails fast, with a message that names no secret.
+
+        Every open builds a new connector that owns its pool, so an adapter can be
+        opened again after `close()`.
+        """
+        if self._connector is not None:
             return
-        pool = psycopg_pool.AsyncConnectionPool(
+        connector = procrastinate.PsycopgConnector(
             conninfo="",
             kwargs=self._connect_args,
             min_size=POOL_MIN_SIZE,
             max_size=POOL_MAX_SIZE,
             timeout=POOL_TIMEOUT_SECONDS,
-            check=psycopg_pool.AsyncConnectionPool.check_connection,
-            open=False,
         )
         try:
-            await pool.open(wait=True, timeout=POOL_TIMEOUT_SECONDS)
+            # The pool's own wait for a first connection is 30 s; bound it here.
+            async with asyncio.timeout(POOL_TIMEOUT_SECONDS):
+                await connector.open_async()
         except Exception as error:  # noqa: BLE001 - whatever failed, say only its type
-            await pool.close()
+            await _discard(connector)
             raise JobQueueUnavailable(
                 f"cannot open the job queue connection pool ({type(error).__name__})"
             ) from None
-        self._pool = pool
-        await self._connector.open_async(pool)
+        except BaseException:
+            await _discard(connector)
+            raise
+        self._connector = connector
 
     async def close(self) -> None:
-        pool, self._pool = self._pool, None
-        if pool is not None:
-            await pool.close()
+        connector, self._connector = self._connector, None
+        if connector is not None:
+            await connector.close_async()
 
     async def run_worker(
         self,
@@ -190,28 +202,31 @@ class ProcrastinateJobQueue:
         scope: BusinessScope = unscoped,
         *,
         wait: bool,
-        install_signal_handlers: bool = False,
     ) -> None:
         """Run jobs for the given handlers; `wait=False` returns once drained.
 
         Opens the pool if it is not open, and closes it again in that case.
-        LISTEN/NOTIFY is used only when the worker stays alive (`wait=True`).
+        LISTEN/NOTIFY is used only when the worker stays alive (`wait=True`). Signal
+        handlers are not installed: the process that runs the worker (T019) owns those.
         """
-        owns_pool = self._pool is None
+        owns_pool = not self.is_open
         if owns_pool:
             await self.open()
         try:
-            app = procrastinate.App(connector=self._connector)
+            app = procrastinate.App(connector=self._open_connector())
             for binding in handlers.values():
                 self._register(app, binding, scope)
             await app.run_worker_async(
-                wait=wait,
-                listen_notify=wait,
-                install_signal_handlers=install_signal_handlers,
+                wait=wait, listen_notify=wait, install_signal_handlers=False
             )
         finally:
             if owns_pool:
                 await self.close()
+
+    def _open_connector(self) -> procrastinate.PsycopgConnector:
+        if self._connector is None:
+            raise JobQueueUnavailable("the job queue is not open")
+        return self._connector
 
     @staticmethod
     def _register(
@@ -239,12 +254,20 @@ class ProcrastinateJobQueue:
 
     async def apply_schema(self) -> None:
         """Install Procrastinate's own schema into the queue schema. Tests only."""
-        await procrastinate.schema.SchemaManager(self._connector).apply_schema_async()
+        await procrastinate.schema.SchemaManager(
+            self._open_connector()
+        ).apply_schema_async()
 
     async def job_status(self, job_id: JobId) -> JobSnapshot:
-        row = await self._connector.execute_query_one_async(
+        row = await self._open_connector().execute_query_one_async(
             "select status::text as status, attempts from procrastinate_jobs "
             "where id = %(job_id)s",
             job_id=int(job_id),
         )
         return JobSnapshot(status=JobStatus(row["status"]), attempts=row["attempts"])
+
+
+async def _discard(connector: procrastinate.PsycopgConnector) -> None:
+    """Stop a half-opened pool so no connection attempt is left running."""
+    with contextlib.suppress(Exception):
+        await connector.close_async()

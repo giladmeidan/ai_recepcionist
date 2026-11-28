@@ -6,6 +6,7 @@ no-database cases (password never leaks, validation before the session) are at t
 Rollback, `search_path` and isolation are integration-only: `tests/integration`.
 """
 
+import asyncio
 import logging
 import time
 import uuid
@@ -14,6 +15,7 @@ from contextlib import asynccontextmanager
 from typing import Any, cast
 
 import pytest
+from aibos_api.core.db import POOL_TIMEOUT_SECONDS
 from aibos_api.core.jobs.fake import InMemoryJobQueue
 from aibos_api.core.jobs.port import (
     Binding,
@@ -27,7 +29,10 @@ from aibos_api.core.jobs.port import (
     UnknownJob,
     unscoped,
 )
-from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
+from aibos_api.core.jobs.procrastinate_adapter import (
+    JobQueueUnavailable,
+    ProcrastinateJobQueue,
+)
 from aibos_api.core.settings import Settings
 from pydantic import BaseModel, Field
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -315,9 +320,25 @@ async def test_a_worker_that_cannot_connect_fails_fast_and_never_prints_the_pass
 ) -> None:
     queue = ProcrastinateJobQueue(make_settings(), [NOTE_JOB])
     started = time.monotonic()
-    with caplog.at_level(logging.DEBUG), pytest.raises(Exception) as raised:
+    with caplog.at_level(logging.DEBUG), pytest.raises(JobQueueUnavailable) as raised:
         await queue.run_worker(table(Binding(NOTE_JOB, Calls())), wait=False)
-    assert time.monotonic() - started < 5
-    texts = [str(raised.value), repr(raised.value), *map(str, caplog.messages)]
-    texts += [str(raised.value.__cause__), str(raised.value.__context__)]
+    assert time.monotonic() - started < POOL_TIMEOUT_SECONDS + 3
+    error = raised.value
+    texts = [str(error), repr(error), *caplog.messages]
+    for chained in (error.__cause__, error.__context__):
+        texts += [str(chained), repr(chained)]
     assert all("pw-sentinel" not in text for text in texts)
+    assert not queue.is_open  # run_worker closed what it opened
+
+
+async def test_a_failed_open_leaves_no_pool_running(
+    make_settings: Callable[..., Settings],
+) -> None:
+    queue = ProcrastinateJobQueue(make_settings(), [NOTE_JOB])
+    with pytest.raises(JobQueueUnavailable):
+        await queue.open()
+    await asyncio.sleep(0)
+    # psycopg_pool runs its connection attempts as tasks named after the pool.
+    running = [t.get_name() for t in asyncio.all_tasks() if not t.done()]
+    assert [name for name in running if "pool" in name.lower()] == []
+    assert not queue.is_open

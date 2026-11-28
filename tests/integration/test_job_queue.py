@@ -385,6 +385,39 @@ async def test_a_scope_that_cannot_be_entered_means_the_handler_never_runs(
     assert (await queue.job_status(job_id)).status == JobStatus.FAILED
 
 
+# The adapter's lifecycle (real-only) ------------------------------------------
+
+
+async def test_a_worker_can_run_twice_on_an_adapter_that_was_never_opened(
+    engine: AsyncEngine, make_queue: Callable[..., ProcrastinateJobQueue]
+) -> None:
+    queue = make_queue(ALL_JOBS)
+    first = await enqueue(engine, queue, PING, PingPayload(note="one"))
+    await run(queue, wait=False)
+    assert not queue.is_open  # run opened it, so run closed it
+
+    second = await enqueue(engine, queue, PING, PingPayload(note="two"))
+    await run(queue, wait=False)
+    assert not queue.is_open
+
+    await queue.open()
+    assert (await queue.job_status(first)).status == JobStatus.SUCCEEDED
+    assert (await queue.job_status(second)).status == JobStatus.SUCCEEDED
+
+
+async def test_an_adapter_can_be_opened_again_after_it_was_closed(
+    engine: AsyncEngine, make_queue: Callable[..., ProcrastinateJobQueue]
+) -> None:
+    queue = make_queue(ALL_JOBS)
+    job_id = await enqueue(engine, queue, PING, PingPayload(note="one"))
+    await queue.open()
+    await queue.close()
+    await queue.open()
+    assert (await queue.job_status(job_id)).status == JobStatus.TODO
+    await queue.close()
+    assert not queue.is_open
+
+
 # AC 10: a row that bypassed the port never reaches its handler (real-only) -------
 
 
@@ -456,27 +489,3 @@ async def test_the_seam_drops_its_schema_even_when_the_test_body_fails(
             )
         ).scalar_one()
     assert left == 0
-
-
-# AC 12 on a real connection error ----------------------------------------------
-
-
-async def test_a_refused_connection_never_shows_the_password(
-    settings: Settings,
-    make_queue: Callable[..., ProcrastinateJobQueue],
-    queue_schema: str,
-) -> None:
-    url = settings.engine_url
-    refused = settings.model_copy(
-        update={
-            "database_url": type(settings.database_url)(
-                url.set(port=1, password="pw-sentinel").render_as_string(
-                    hide_password=False
-                )
-            )
-        }
-    )
-    unreachable = ProcrastinateJobQueue(refused, ALL_JOBS, schema=queue_schema)
-    with pytest.raises(Exception) as raised:
-        await unreachable.open()
-    assert "pw-sentinel" not in f"{raised.value!r} {raised.value.__cause__!r}"
