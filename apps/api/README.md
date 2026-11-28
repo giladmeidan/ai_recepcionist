@@ -163,20 +163,27 @@ added as a module needs them, by this convention:
 - A port adapter lives in the module that owns the integration (ADR-008).
 - `aibos_api.core` is shared platform code. It imports no module and not `aibos_api.app`.
 
-`make imports` enforces the boundaries with import-linter (contracts under `[tool.importlinter]`
-in the root `pyproject.toml`; a stage of `make verify`, no stack or `.env` needed):
+`make imports` enforces the boundaries with import-linter (16 contracts under
+`[tool.importlinter]` in the root `pyproject.toml`; a stage of `make verify`, no stack or `.env`
+needed):
 
 - the may-import table: a module imports only the modules in its "May import" column (one
-  `module-<name>` contract each; indirect chains through allowed modules are fine);
+  `module-<name>` contract each). A chain through modules it may import is fine
+  (tools -> snapshots -> brain): each step is checked by its own module's contract;
 - `aibos_api.core` imports no module and not `aibos_api.app`; no module imports `aibos_api.app`;
+- `aibos_api/__init__.py` and `modules/__init__.py` import no module, so they cannot relay one;
 - a file whose name starts with `_` is imported only from inside its own package.
 
-Imports under `TYPE_CHECKING`, relative imports and imports inside functions all count. Run one
-contract by id with `uv run --locked --all-packages lint-imports --no-cache --no-logo --contract module-identity`.
+Imports under `TYPE_CHECKING`, relative imports and imports inside functions all count.
+`apps/api/tests/test_import_boundaries.py` also keeps the layout closed: the top of `aibos_api`
+holds only `__init__.py`, `app.py`, `core/` and `modules/`, and `modules/` holds only module
+packages, so no code sits outside every contract. It also requires the table to stay acyclic.
+Run one contract by id with
+`uv run --locked --all-packages lint-imports pyproject.toml --no-cache --no-logo --contract module-identity`.
 It does not check the "(read)" and "(status)" qualifiers, that only `app.py` imports
-`router.py`, or the tests (they are not analysed). Adding a module or changing the table means
-changing the contracts in the same pull request; `apps/api/tests/test_import_boundaries.py`
-fails until they match.
+`router.py`, dynamic imports (`importlib.import_module`), or the tests (they are not analysed).
+Adding a module or changing the table means changing the contracts in the same pull request;
+the test fails until they match.
 
 ## Tests
 

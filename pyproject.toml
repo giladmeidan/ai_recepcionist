@@ -54,7 +54,8 @@ exclude = ["*.md"]
 # apps/api/tests/test_import_boundaries.py fails if the two drift apart. Adding a module or
 # changing the table means changing these contracts in the same pull request.
 # Not checked here: the "(read)" and "(status)" qualifiers, router.py being imported only by
-# app.py, and tests (only aibos_api is analysed). Imports under TYPE_CHECKING count.
+# app.py, dynamic imports, and tests (only aibos_api is analysed). Imports under TYPE_CHECKING
+# count.
 [tool.importlinter]
 root_package = "aibos_api"
 
@@ -86,7 +87,8 @@ as_packages = false
 
 # One contract per module: every other module that its "May import" cell does not list is
 # forbidden. Indirect imports are allowed so that legal chains pass (tools -> snapshots ->
-# brain); each direct edge is still checked by its own module's contract.
+# brain); each direct edge between modules is still checked by its own module's contract, and
+# init-files plus the test's layout check leave no non-module code for a chain to pass through.
 [[tool.importlinter.contracts]]
 id = "module-identity"
 name = "identity imports no other module (overview §3)"

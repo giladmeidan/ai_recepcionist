@@ -22,11 +22,19 @@ reading a `make imports` failure.
 - `forbidden`: `source_modules` must not import `forbidden_modules`. Indirect imports are
   forbidden too unless `allow_indirect_imports = true` (used on the per-module contracts so legal
   chains like tools -> snapshots -> brain pass). `as_packages` defaults to true: descendants count.
+  `as_packages = false` applies to **both** sides: a forbidden `aibos_api.modules.brain` then
+  means the package's `__init__` only, so `init-files` forbids `aibos_api.modules.**` (every
+  module and all of its files) instead of listing the 12 names.
+- Indirect imports allowed means a chain through code no contract covers passes. Here that is
+  closed by `init-files` (the two `__init__` files) and by the test allowing no other top-level
+  code in `aibos_api` and no plain files in `modules/`.
 - `private_modules`: a module whose last name part starts with `_` (not a dunder such as
   `__init__`) may be imported only by its parent package or the parent's descendants; a private
   module's own descendants are covered too. Without `packages_with_private_modules` it applies to
   the whole root package. Listed packages must not themselves be private.
 - Each contract has an `id`; `--contract <id>` runs one. Duplicate ids are an error.
+- With no config argument, it reads `setup.cfg`, `.importlinter` or `pyproject.toml` from the
+  working directory; `make imports` names `pyproject.toml` so a stray file cannot replace it.
 
 ## Behaviour confirmed on 2.17
 - Summary line: `Contracts: N kept, M broken.` Exit 0 when all are kept, 1 when any is broken.
@@ -45,5 +53,7 @@ reading a `make imports` failure.
 - Package-level contracts cannot tell a module's read interface from its apply-change one, so
   the "(read)" and "(status)" qualifiers of overview §3 are reviewed by hand.
 - "Only `app.py` imports `router.py`" is a convention (a `protected` contract could check it).
-- Only `aibos_api` is analysed: not the tests, not `apps/workers` (`include_external_packages`
-  is off).
+- Only `aibos_api` is analysed (`root_package = "aibos_api"`): not the tests, not
+  `apps/workers`. (`include_external_packages` only adds third-party packages to the graph.)
+- Dynamic imports (`importlib.import_module("aibos_api.modules.brain")`, `__import__`) are not
+  seen.
