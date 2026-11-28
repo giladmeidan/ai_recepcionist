@@ -6,14 +6,19 @@ begins and ends in a single transaction and holds no connection afterwards. That
 the shape T006's per-transaction `SET LOCAL` auth context needs (ADR-003). The code
 here sets no session-level state and has no autocommit and no second ("admin") engine.
 
+In a route, take the session with `SessionDep`, not `Depends(get_session)`: with
+FastAPI 0.165 the code after `yield` in a plain dependency runs after the response has
+been sent, so a commit there could fail after the client already got a 200.
+
 `DATABASE_URL` is still the local `postgres` superuser until T006 adds the application
 role, so nothing here enforces Row-Level Security.
 """
 
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from typing import Annotated
 
-from fastapi import Request
+from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -23,8 +28,21 @@ from sqlalchemy.ext.asyncio import (
 
 from aibos_api.core.settings import Settings
 
-# libpq rounds anything under 2 s up to 2 s. 3 s keeps `GET /health` well under 5 s.
+# libpq rounds anything under 2 s up to 2 s. A `localhost` that resolves to both ::1 and
+# 127.0.0.1 is tried twice, so this can cost twice over; `/health` bounds the whole
+# check.
 CONNECT_TIMEOUT_SECONDS = 3
+# How long a caller waits for a free pooled connection before giving up (default 30 s).
+POOL_TIMEOUT_SECONDS = 3
+# A dead peer (a stopped server, a dropped network) is noticed by the OS instead of
+# leaving a pooled connection waiting forever.
+_KEEPALIVE_ARGS = {
+    "keepalives": 1,
+    "keepalives_idle": 30,
+    "keepalives_interval": 10,
+    "keepalives_count": 3,
+    "tcp_user_timeout": 30_000,  # milliseconds; Linux only, ignored elsewhere
+}
 
 SessionFactory = async_sessionmaker[AsyncSession]
 
@@ -34,7 +52,9 @@ def create_engine(settings: Settings) -> AsyncEngine:
     return create_async_engine(
         settings.engine_url,
         hide_parameters=True,
-        connect_args={"connect_timeout": CONNECT_TIMEOUT_SECONDS},
+        pool_pre_ping=True,  # a connection the server dropped is replaced, not served
+        pool_timeout=POOL_TIMEOUT_SECONDS,
+        connect_args={"connect_timeout": CONNECT_TIMEOUT_SECONDS, **_KEEPALIVE_ARGS},
     )
 
 
@@ -50,7 +70,12 @@ async def session_scope(factory: SessionFactory) -> AsyncIterator[AsyncSession]:
 
 
 async def get_session(request: Request) -> AsyncIterator[AsyncSession]:
-    """FastAPI dependency: the same transaction scope, on the app's engine."""
+    """The dependency behind `SessionDep`: `session_scope` on the app's engine."""
     factory: SessionFactory = request.app.state.session_factory
     async with session_scope(factory) as session:
         yield session
+
+
+# `scope="function"` ends the dependency (and so commits) when the route function
+# returns, before the response is sent. A failed commit is then an error, never a 200.
+SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]
