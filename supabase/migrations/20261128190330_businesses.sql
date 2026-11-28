@@ -2,8 +2,9 @@
 -- says who belongs to it and in which role. The first two tenant tables; every later one
 -- copies the policy pattern below.
 --
--- Tables, policies and grants only: no role, no role membership, no function. Nothing here is
--- cluster-wide, so applying it to a second database changes nothing outside that database.
+-- Tables, policies, grants and one narrow function (see 3). No role, no role membership, so
+-- nothing here is cluster-wide: applying it to a second database changes nothing outside that
+-- database.
 --
 -- Nothing is granted by default (ADR-017). `authenticated` gets SELECT and INSERT and nothing
 -- else: M0 has no update or delete path, so UPDATE and DELETE are "permission denied" for
@@ -60,8 +61,35 @@ alter table public.business_members force row level security;
 -- 3. Policies. All `to authenticated`, all through `(select auth.uid())` (evaluated once per
 --    statement), every column inside a subquery qualified with its table.
 --
---    Plain membership subqueries, no SECURITY DEFINER helper. The members SELECT policy does
---    not read `businesses`, so there is no policy recursion.
+--    Why one SECURITY DEFINER function. The membership insert (below) must look at
+--    `businesses` to see who created it, and the `businesses` SELECT policy must look at
+--    `business_members` to see who belongs. Postgres refuses that cycle at run time
+--    (42P17, "infinite recursion detected in policy"; found by the T008 tests), even though
+--    the two policies are for different commands. The cycle is cut at one place:
+--    `private.is_business_member` reads `business_members` as its owner, so the `businesses`
+--    policy never expands the `business_members` policies. It answers one question, for the
+--    caller only (`auth.uid()`), and is executable by `authenticated` alone. Every later
+--    tenant table still uses a plain membership subquery (ADR-019).
+create schema private;
+grant usage on schema private to authenticated;
+
+create function private.is_business_member(p_business_id pg_catalog.uuid)
+returns pg_catalog.bool
+language sql
+stable
+security definer
+set search_path = ''
+as $$
+  select exists (
+    select 1
+    from public.business_members m
+    where m.business_id = p_business_id
+      and m.user_id = (select auth.uid())
+  )
+$$;
+
+revoke all on function private.is_business_member(pg_catalog.uuid) from public;
+grant execute on function private.is_business_member(pg_catalog.uuid) to authenticated;
 
 -- A user sees only their own membership rows (no member list in M0).
 create policy business_members_select on public.business_members
@@ -73,11 +101,7 @@ create policy business_members_select on public.business_members
 create policy businesses_select on public.businesses
   for select to authenticated
   using (
-    exists (
-      select 1 from public.business_members m
-      where m.business_id = businesses.id
-        and m.user_id = (select auth.uid())
-    )
+    private.is_business_member(businesses.id)
     or created_by = (select auth.uid())
   );
 
