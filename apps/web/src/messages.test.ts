@@ -44,6 +44,44 @@ describe("message catalogues", () => {
   });
 });
 
+// The 23 strings the owner approved for T028 (brief, open question 2). Hebrew is marked for the
+// owner in the task file; this only checks the keys exist so a rename cannot drop one.
+const IDENTITY_KEYS = [
+  "Home.signIn",
+  "SignIn.pageTitle",
+  "SignIn.title",
+  "SignIn.email",
+  "SignIn.password",
+  "SignIn.submit",
+  "SignIn.submitting",
+  "AuthErrors.invalidCredentials",
+  "AuthErrors.emailRequired",
+  "AuthErrors.emailInvalid",
+  "AuthErrors.passwordRequired",
+  "AuthErrors.rateLimited",
+  "AuthErrors.unavailable",
+  "AuthErrors.generic",
+  "Account.pageTitle",
+  "Account.title",
+  "Account.email",
+  "Account.noEmail",
+  "Account.userId",
+  "Account.signOut",
+  "Account.signingOut",
+  "Account.loadError",
+  "Account.retry",
+];
+
+describe("identity messages", () => {
+  it.each([
+    ["he", he],
+    ["en", en],
+  ])("%s has every sign-in and account key", (_locale, catalogue) => {
+    const keys = flatten(catalogue as Catalogue);
+    expect(IDENTITY_KEYS.filter((key) => !keys.has(key))).toEqual([]);
+  });
+});
+
 describe("catalogueProblems", () => {
   it("names the key and the locale of a missing key, nested keys included", () => {
     const problems = catalogueProblems({
