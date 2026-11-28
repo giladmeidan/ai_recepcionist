@@ -141,17 +141,26 @@ Then open `http://127.0.0.1:3000/sign-in` (Hebrew) or `/en/sign-in`.
 - The proxy skips only `/api/`, `/trpc/`, `/_next/` and `/_vercel/` (the matcher in `src/proxy.ts`).
   Those paths get no locale: an unknown `/api/x` is answered by `global-not-found` in Hebrew. For
   everything else the proxy function runs, in this order:
-  1. A path that cannot be decoded (`/%ZZ`, `/en/%ZZ`, `/%ZZ.txt`), or that decodes to a control
-     character (`/%00`, `/%0A`, `/a%09b`), is rewritten to a path no route matches (`/he/%25ZZ`,
-     `/en/%25ZZ`, `/he/%2500`), so it shows the not-found page with status 404, in English under
-     `/en` and in Hebrew otherwise. Without this next-intl hands an undecodable path to Next, which
-     answers 400 in dev and a plain-text 500 under `next start`. For a control character, next-intl
-     itself removes tab, LF and CR from the decoded path (`/a%09b` would be served as `/ab`), and
-     the URL parser in its `new URL(...)` strips C0 controls at the ends (`/%00` would be served as
-     the home page). The rewrite is not a redirect, and its target always starts with `/he/` or
-     `/en/` on the same origin. It is built from the raw request URL, not from `request.nextUrl`,
-     which names `localhost` under `-H 127.0.0.1` and would make Next fetch the target from
-     "another host".
+  1. A path that cannot be decoded (`/%ZZ`, `/en/%ZZ`, `/%ZZ.txt`), that decodes to a control
+     character (`/%00`, `/%0A`, `/a%09b`), to U+2028 or U+2029 anywhere, or that ends in a space
+     (`/%20`, `/en/sign-in%20`, with or without slashes after it), is rewritten to a path no route
+     matches (`/he/%25ZZ`, `/en/%25ZZ`, `/he/%2500`, `/en/sign-in%2520`), so it shows the not-found
+     page with status 404, in English under `/en` and in Hebrew otherwise. Without this next-intl
+     hands an undecodable path to Next, which answers 400 in dev and a plain-text 500 under
+     `next start`. For the others, next-intl or the URL parser would drop the character and serve
+     the path without it, so two URLs would give one page: next-intl removes tab, LF and CR from
+     the decoded path (`/a%09b` would be served as `/ab`); the URL parser in its `new URL(...)`
+     strips C0 controls and spaces at the ends (`/%00` would be served as the home page,
+     `/en/sign-in%20` as `/en/sign-in`); and next-intl's `getNormalizedPathname` matches the path
+     with `(.*)`, which stops at U+2028 and U+2029, so the rest of the path is lost
+     (`/en/sign-in%E2%80%A8` would be served as `/en/sign-in`). A space that is not at the end, and
+     whitespace that nothing strips (NBSP, U+3000, BOM), are different URLs and are left alone.
+     The rewrite is not a redirect, and its target always starts with `/he/` or `/en/` on the same
+     origin. It is built from the raw request URL, not from `request.nextUrl`, which names
+     `localhost` under `-H 127.0.0.1` and would make Next fetch the target from "another host".
+     Repeated slashes and backslashes (`//en`, `/en//sign-in`, `/\x`) never reach the proxy: Next
+     answers them with a 308 to the collapsed path first (measured on Next 16.4.6 under `next dev`
+     and `next start`, T024). The proxy relies on that; check it again on a Next upgrade.
   2. A path that ends in a static-file extension (`.ico`, `.png`, `.txt`, `.json`... see
      `src/proxy-paths.ts`) goes straight through: a file in `public/` is served, and a missing one
      (`/foo.txt`, `/en/x.json`) gets the same not-found page as any other unknown URL. Add an
