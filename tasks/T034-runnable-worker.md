@@ -796,6 +796,35 @@ SKIP stages: tenant isolation (T009) and LLM replay (T104). A SKIP is not a pass
 - The real-entry cases (AC 9 and 11a) run `python -m aibos_workers` against the real `procrastinate` schema and read its worker count before and after. They never reach a fetch; a parallel task that runs the real worker at the same moment could make the AC 9 count differ (flake risk, low).
 - The verifier should confirm AC 17's `make` interrupt line in a terminal; my run could not show one.
 
+### Fix pass
+
+Commits: `0d9d3ca` (source, guards, unit tests) and `5f3eeab` (integration tests, runbook), plus this note. `make verify` after both: `RESULT: pass` (716 unit tests, 422 integration tests with the one existing `JWT_SECRET` skip; SKIP for T009 tenant isolation and T104 LLM replay).
+
+| Finding | Result |
+|---|---|
+| Reviewer #1 (major) | Fixed in `0d9d3ca` and `5f3eeab`. `run_worker` gained `on_ready`; the adapter calls it from a logging filter on the library's `Starting worker` record through `loop.call_soon`, so it runs after the signal handlers are installed. `_serve` logs `worker started` only from that hook. The AC 6 test sends the signal the moment the line appears (a condition-variable wait, no polling, no sleep, no wait for `Starting worker`, no worker-row poll). Mutation: `worker started` logged before `run_worker` (the old behaviour) gives `FAILED test_one_signal_stops_an_idle_worker_with_exit_zero[SIGTERM]` and `[SIGINT]`, 3 runs out of 3; with the fix, 18 runs out of 18 green. Consequence: Procrastinate's own start-up lines (`Adding tasks from blueprint`) now come before `worker started`, so AC 5's "the first line is `worker started`" became "the one `worker started` line"; tests and runbook say so. The hook depends on the library's log text (pinned 3.12); if it changed, `worker started` would never be logged and the signal tests would go red. Runbook section 4 updated. |
+| Q1 (major) | Fixed in `0d9d3ca`: `test_serve_passes_the_bound_the_handlers_and_the_mode_to_run_worker[True, False]` runs `_serve` with `preflight`, `open`, `close` and `run_worker` patched and checks `shutdown_timeout`, `install_signal_handlers`, `wait` and that the `on_ready` hook logs `worker started` with the bound. Mutation: `shutdown_timeout=shutdown_timeout` deleted from `_serve` gives `KeyError: 'shutdown_timeout'`, both cases red; reverted. |
+| S1, Reviewer #3 | Fixed in `0d9d3ca`. Both walkers resolve dotted attribute chains: the handler walker flags a chain that equals a `FORBIDDEN_MODULES` entry or `aibos_workers.worker`; `test_entrypoint.py` flags `aibos_workers.worker` as an attribute of `aibos_workers`. `ProcrastinateJobQueue`, `PsycopgConnector` and `load_settings` joined `FORBIDDEN_NAMES` (no existing handler uses them). Planted cases added in both files, and the reviewer's probe plant now reports 5 walker lines and 2 worker-importer lines instead of `[]`. |
+| S2 | Fixed in `0d9d3ca`: the sample needs `"app_env" in settings.model_fields_set and settings.app_env == "local"`. `test_the_sample_needs_an_explicit_local_app_env[unset, production, local]`. Mutation (drop the `model_fields_set` half): `[unset]` red. The message and runbook now say "set explicitly". |
+| S3 | Fixed in `5f3eeab`: one `try` per role, a failure list, an assertion after all drops. |
+| Reviewer #2 | Fixed in `0d9d3ca`: the line is `interrupted (SIGINT)` (exit 130), and runbook section 4 and `docs/references/job-queue.md` now say the previous handler is `asyncio.run`'s, not Python's default, and describe the second Ctrl-C. The behaviour of a second signal is still the split row's. |
+| Reviewer #4 | Fixed in `0d9d3ca` and `5f3eeab`: `LOG_LEVEL=INFO` and `APP_ENV=local` pinned in `run_module` and `spawn`. |
+| Reviewer #5 | Fixed: runbook now says up to 8 s for the preflight and up to 3 s for the pool, then the library's registration, and that the window ends at `worker started`. |
+| Reviewer #6 | Fixed in `0d9d3ca`: `run()` is back to its original signature; the extra `run_process(handlers=)` and `_serve(handlers=)` parameters are gone (`_serve` uses `HANDLERS`). |
+| Reviewer #7 | Fixed in `0d9d3ca`: `ValidationError` is mapped only around `load_settings()` (one inside `_serve` is now the class-name line), and `preflight` says `the job queue could not be checked at host:port (<ClassName>)` for a failure after the connection (`cannot reach the database` only for a failed connect). The runbook table has the new row. |
+| Reviewer #8, Q10 | Not fixed: evidence notes for the verifier (AC 21 "before" taken late; AC 17 `make` interrupt line not seen). |
+| Q2 | Fixed in `5f3eeab`: the real-queue worker-count assertion is replaced by "no `worker started` line". |
+| Q3 | Not fixed: layer 2 (`open()`) has no T034 test; T019's `test_queue_role_guard.py` is its test. Proposed for the verification to say so. |
+| Q4 | Not fixed: I wrote the test (frozen proxy, SIGINT while the preflight connects) and it failed once in about 25 runs with exit 1 instead of 130, most likely because cancelling a stalled psycopg connect can surface as the connect error, which the preflight reports as a startup line. A flaky test is worse than none, so I removed it and the runbook now says SIGINT during startup ends "usually" with 130. Row draft for the split row: "SIGINT during the startup connect: make the exit code deterministic (130) and test it." |
+| Q5 | Fixed in `5f3eeab`: `test_preflight_names_a_missing_queue_role` and `test_preflight_says_the_queue_could_not_be_checked_not_that_it_is_down` (a failing query and a zero-row query). The 8 s `asyncio.timeout` fallback is still unproven (`connect_timeout` ends the frozen-proxy case first): not fixed, row draft for the split row. |
+| Q6 | Fixed in `5f3eeab`: `test_serve_with_the_sample_runs_it_then_stops_on_one_sigint` (the `make worker` shape; `succeeded|1`, exit 0, no worker row). |
+| Q7 | Fixed in `5f3eeab`: reader threads are joined; the 0.3 s sleep before the signal is gone. |
+| Q8 | Fixed in `0d9d3ca`: `--schema`, `--role`, `--queue-role`, `--handlers` and `--shutdown-timeout` each exit 2; the help-wording test is removed. |
+| Q9 | Fixed in `0d9d3ca`: `test_every_startup_line_the_runbook_quotes_is_in_the_code` (8 fragments, each must appear in the code and in runbook section 4). `make help` and the `T019's` grep remain manual. |
+| S4 (note) | Not fixed: Procrastinate's own ERROR logs (exception text, traceback, job arguments at INFO) are for the split row (W9) or the first real handler. Row draft: "Logging policy for the library's job and side-task failure records (no exception text or arguments that can hold a URL or customer text)". |
+
+New findings of this pass: the `on_ready` hook relies on a library log message (above); and SIGINT in the middle of a stalled connect can end with exit 1 (Q4).
+
 ---
 
 ## Review — written by the review panel (one round)
