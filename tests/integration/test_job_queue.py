@@ -29,6 +29,11 @@ retry wait, the adapter's lifecycle, the enqueue refusals and the seam's cleanup
 autouse fixture checks that no `procrastinate` relation or type exists in `public`
 before and after each test.
 
+T033 adds the real business scope: the handler's session carries the job's business in
+its own transaction, commits and rolls back with the job, and a scope that cannot open
+is a retried failure that leaks no secret (the S2 to S5 sections at the end of this
+file).
+
 This file imports `procrastinate` once, to put a job in the queue without the port
 (AC 10). `test_queue_schema.py` and `test_queue_role_guard.py` import the seam from
 here.
