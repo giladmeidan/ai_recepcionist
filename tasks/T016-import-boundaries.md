@@ -413,9 +413,235 @@ offline). There is no scope change. · Given on: —
 ## Build log — written by `builder`
 
 ### What was built
+Branch `task/T016-import-boundaries`. By file:
+- `pyproject.toml`: `import-linter>=2.17,<2.18` in the dev group; `[tool.importlinter]` with
+  `root_package = "aibos_api"` and 15 contracts: `core`, `modules-not-app`, twelve
+  `module-<name>` (forbidden, full names, `allow_indirect_imports = true`, a one-line
+  `broken_contract_guidance` pointing to overview §3) and `private-modules`. Defaults kept:
+  `TYPE_CHECKING` imports count, `include_external_packages` off, no `ignore_imports`.
+- `uv.lock`: generated; adds 5 packages and the root dev-group line, removes nothing.
+- `Makefile`: `imports` target (`COLUMNS=120 uv run --locked --all-packages lint-imports
+  --no-cache --no-logo`), in `.PHONY`, with help text; `verify:` help text gains "imports".
+- `scripts/verify.sh`: `run_stage imports` after `typecheck`, before `test`.
+- `apps/api/tests/test_import_boundaries.py` (new, 21 tests, about 2.9 s):
+  - `parity_problems()` compares the overview §3 table, the package directories and the
+    contracts, and returns every disagreement by name (AC 4). A reformatted table raises with
+    "update the parser or the table".
+  - AC 5 is automated on in-memory/`tmp_path` copies (`test_parity_check_catches_drift`).
+  - AC 2/6–11 run `lint-imports` in a subprocess on a `tmp_path` copy of `aibos_api` with
+    `PYTHONPATH=<copy>/src`, `COLUMNS=1000`, the copy's config as a positional argument. Status
+    per contract is parsed from the `KEPT`/`BROKEN` lines using names read from the config.
+  - Legal cases also assert the analysed file count equals the copy's `.py` count and the
+    dependency count equals an unmodified copy's count plus the imports the case adds, so they
+    cannot pass on the installed package.
+  - Case files are new probe files; `Tree.write` refuses to overwrite real code.
+- Docs: `apps/api/README.md` (Modules: what `make imports` enforces, how to run one contract,
+  what it does not check, change contracts with the table; also "only identity has code"),
+  `docs/architecture/overview.md` §3, `docs/process/testing.md` (stage list 0–10, task list,
+  stage numbers, `make imports` in the target list), `CLAUDE.md` Commands, `README.md` lines 56
+  and 58, `.claude/skills/verify/SKILL.md`.
+- `docs/references/import-linter.md` (new) and its index line in `docs/references/README.md`
+  (orchestrator decision 1).
+
+Commits: `6f93836` dependency, `870d572` config + tests, `b19b324` make target + stage,
+`59064b6` docs, `52070bc` COLUMNS, `c4a7359` merge of `origin/main` (T006), `1a0e9ae` probe
+files instead of overwriting, `8182f0f` README identity line, then this build log.
+
+**AC 1, the dependency.** Upload dates from PyPI JSON (`upload_time_iso_8601`, all files of the
+release), checked 2026-11-28; none is within 24 hours:
+
+| Package | Version in `uv.lock` | Uploaded |
+|---|---|---|
+| import-linter | 2.17 | 2026-11-18 |
+| grimp | 3.20 | 2026-11-13 |
+| rich | 15.0.0 | 2026-04-12 |
+| markdown-it-py | 4.3.0 | 2026-11-10 |
+| mdurl | 0.1.2 | 2022-08-14 |
+
+```
+$ uv lock --check
+Resolved 60 packages in 3ms
+$ git diff origin/main -- uv.lock | grep -cE '^-[^-]'      # removed lines
+0
+$ git diff origin/main -- uv.lock | grep -E '^\+name'
++name = "grimp"
++name = "import-linter"
++name = "markdown-it-py"
++name = "mdurl"
++name = "rich"
+$ uv run --locked --all-packages lint-imports --version
+import-linter 2.17
+```
+The other added lock lines are the two root dev-group entries (`{ name = "import-linter" }` and
+its specifier).
+
+**AC 2.** `.env` moved out of the worktree for the run and put back; Docker made unreachable with
+a bogus `DOCKER_HOST` (the shared stack was not stopped, see Not done):
+```
+$ env -u DATABASE_URL DOCKER_HOST=unix:///nonexistent.sock make imports   # no .env present
+...
+Analyzed 26 files, 15 dependencies.
+core imports no module and not aibos_api.app KEPT
+...
+a module whose name starts with _ is imported only from inside its parent package KEPT
+
+Contracts: 15 kept, 0 broken.
+exit=0
+$ git status --porcelain
+$
+```
+After merging T006: `Analyzed 28 files, 18 dependencies.` and `Contracts: 15 kept, 0 broken.`
+(identity `service.py` → `_auth_context`, `_auth_context` → `service` under `TYPE_CHECKING`, both
+→ `core.db`: all legal).
+
+**AC 3.** See the `make verify` output below; `make help` lists
+`imports   Import-boundary contracts (import-linter, overview section 3); a stage of make verify`.
+
+**AC 4, 6–11.** `uv run --locked --all-packages pytest apps/api/tests/test_import_boundaries.py -v`:
+```
+test_config_matches_the_overview_table PASSED
+test_parser_reads_qualifiers_and_none PASSED
+test_parity_check_catches_drift[contract removed-...] PASSED
+test_parity_check_catches_drift[brain removed from proposals' cell-...] PASSED
+test_parity_check_catches_drift[13th package-...] PASSED
+test_parity_check_reports_a_reformatted_table PASSED
+test_real_tree_keeps_every_contract PASSED
+test_identity_importing_brain_breaks_only_its_contract[import] PASSED
+test_identity_importing_brain_breaks_only_its_contract[from-import] PASSED
+test_identity_importing_brain_breaks_only_its_contract[relative] PASSED
+test_identity_importing_brain_breaks_only_its_contract[in a function] PASSED
+test_identity_importing_brain_breaks_only_its_contract[TYPE_CHECKING] PASSED
+test_core_importing_a_module_breaks_only_core PASSED
+test_core_importing_app_breaks_only_core PASSED
+test_module_importing_app_breaks_only_modules_not_app PASSED
+test_private_module_of_another_module_breaks_only_private_modules PASSED
+test_contract_naming_a_missing_module_is_an_error PASSED
+test_legal_imports_keep_every_contract[proposals imports brain.service] PASSED
+test_legal_imports_keep_every_contract[tools -> snapshots -> brain] PASSED
+test_legal_imports_keep_every_contract[brain sibling imports brain._private] PASSED
+test_legal_imports_keep_every_contract[identity imports core.db] PASSED
+21 passed in 2.86s     (slowest single test 0.19 s; limit was 20 s)
+```
+
+**AC 5** is automated (test above). The messages it asserts:
+- contract removed: `table module 'tools' has no 'module-tools' contract`;
+- brain removed from proposals' cell:
+  `module-proposals: aibos_api.modules.brain should be forbidden but is not`;
+- 13th package: `package modules/billing is not in the overview section 3 table` and
+  `package modules/billing has no 'module-billing' contract`.
+
+**Mutation checks, by hand on a scratch copy** (that the cases are not vacuous):
+- `module-tools` with `allow_indirect_imports = false` and the chain tools → snapshots → brain:
+  `tools may import only ... BROKEN`, `Contracts: 14 kept, 1 broken.` (the real config: 15 kept).
+- `aibos_api.modules.brain` removed from `module-identity`'s forbidden list, with
+  identity → brain: `Contracts: 15 kept, 0 broken.`, so the AC 6 test would fail.
+- The merge with T006 showed the dependency-count guard working: the core.db legal case then
+  overwrote the real `identity/service.py` and failed with `assert 17 == (18 + 1)`; fixed in
+  `1a0e9ae`.
+
+**Facts confirmed against the installed 2.17** (also in `docs/references/import-linter.md`):
+- Exit 1 when any contract is broken; exit 1 on a config error.
+- A missing module as `source_modules` only (`--contract module-llm`, llm deleted) and as
+  `forbidden_modules` only (`--contract module-identity`) both print
+  `Module 'aibos_api.modules.llm' does not exist.`, exit 1, and print no summary line.
+- `from aibos_api.modules import brain` is recorded as
+  `aibos_api.modules.identity.probe -> aibos_api.modules.brain`.
+- `PYTHONPATH` shadows the editable install. Without it, a copy-only violation reports
+  `Contracts: 15 kept, 0 broken.` (the installed package was analysed); with it, `14 kept, 1
+  broken`.
+- Summary line: `Contracts: N kept, M broken.` exactly.
+- The ASCII logo prints unless `--no-logo` is passed.
+- Output wraps at 80 columns when it is not a terminal; `COLUMNS` overrides it.
+
+**AC 12, the manual probe through the real gate**, run on the merged tree (`8182f0f`).
+`apps/api/src/aibos_api/modules/identity/probe.py`:
+```
+import aibos_api.modules.brain
+
+PROBE = aibos_api.modules.brain
+```
+```
+$ make verify
+== doctor ==
+== lint ==
+All checks passed!
+== typecheck ==
+Success: no issues found in 46 source files
+== imports ==
+identity imports no other module (overview §3) BROKEN
+Contracts: 14 kept, 1 broken.
+----------------
+Broken contracts
+----------------
+identity imports no other module (overview §3)
+----------------------------------------------
+aibos_api.modules.identity is not allowed to import aibos_api.modules.brain:
+-   aibos_api.modules.identity.probe -> aibos_api.modules.brain (l.1)
+Allowed imports: the may-import table, docs/architecture/overview.md section 3.
+RESULT: fail at imports
+$ rm apps/api/src/aibos_api/modules/identity/probe.py
+$ git status --porcelain
+$
+```
+
+**AC 13.**
+```
+$ grep -rn "Nothing enforces these rules yet\|arrives with T016" --exclude-dir=tasks --exclude-dir=node_modules --exclude-dir=.venv .
+$ echo $?
+1
+```
+(`--exclude-dir=node_modules --exclude-dir=.venv` added only to keep the run short; neither holds
+our docs.)
+
+**AC 14.** `git diff --name-only origin/main` after the merge:
+```
+.claude/skills/verify/SKILL.md
+CLAUDE.md
+Makefile
+README.md
+apps/api/README.md
+apps/api/tests/test_import_boundaries.py
+docs/architecture/overview.md
+docs/process/testing.md
+docs/references/README.md
+docs/references/import-linter.md
+pyproject.toml
+scripts/verify.sh
+tasks/T016-import-boundaries.md
+uv.lock
+```
+
 ### Decisions and deviations from the brief
+- **Merged `origin/main` into the branch** (`c4a7359`, no rebase). T006 merged (#19) while I was
+  building; the brief says to re-run `make imports` after merging it in. The merge had no
+  conflicts. T006's identity code keeps all 15 contracts.
+- **`COLUMNS=120` in the `imports` target.** Without it `rich` wraps the long contract names at
+  80 columns in the gate's output, which split names over two lines. This is a display setting
+  only.
+- **AC 12 probe file has a blank line between its two lines.** The pre-commit and lint stages
+  passed with it; the brief's two lines are unchanged.
+- **Contract names** use "`<module>` may import only a, b, c (overview §3)" for modules with
+  allowed imports and "`<module>` imports no other module (overview §3)" for the three with none.
+- **The parity check also rejects** `ignore_imports` on any contract, unknown contract ids,
+  duplicate ids, `root_packages`, `include_external_packages`, options on `private-modules` other
+  than id/name/type/guidance, indirect imports allowed on `core`/`modules-not-app`, and a "May
+  import" entry that is not a module. These are additions to AC 4, not changes.
+- **`apps/api/README.md` line "Each holds only an `__init__.py` for now"** was made untrue by
+  T006, in the section this task edits; corrected (CLAUDE.md: fix a doc that disagrees with the
+  code).
+- **`docs/process/testing.md`** also gains `make imports` in the "plus `make lint`, ..." target
+  list (line 33), beyond the listed edits.
+
 ### `make verify` output
+Final run on the final commit: see below (filled after the run).
+
 ### Not done / open questions
+- **AC 2's "with Docker stopped" was not run literally.** The stack is shared with other sessions
+  and the orchestrator forbade stopping it. Shown instead: `make imports` passes with Docker
+  unreachable (`DOCKER_HOST=unix:///nonexistent.sock`), with no `.env` and without
+  `DATABASE_URL`; lint-imports builds its graph from source files only.
+- The worker contract (Open question 2) is not built, per the orchestrator.
+- `HANDOFF.md` line about the stage list is now stale (out of scope; the orchestrator updates it).
 
 ---
 
