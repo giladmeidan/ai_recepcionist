@@ -4,6 +4,8 @@
 
 Accepted, 28 November 2026; Decision 1's 'one membership' superseded by ADR-018. Supersedes ADR-003: it keeps ADR-003's rules (tenant `business_id`, RLS, no bypass role on a user path) and replaces its unconfirmed "for example" mechanism with the one below, confirmed by the T006 spike on Postgres 17.12 with psycopg 3 and SQLAlchemy 2.
 
+T039, 28 November 2026: the defaults owned by `supabase_admin` in `public` (Decision 4) are now revoked for `anon`, `authenticated` and `service_role` by `make up` (`docs/references/supabase-local.md`, T039).
+
 ## Context
 
 ADR-003 required RLS to apply to API requests and left the mechanism to a Phase 0 spike. Facts found on the local stack: `postgres` has BYPASSRLS; `authenticator` can `SET ROLE service_role`, so it is not a safe login; `auth.uid()` reads the legacy `request.jwt.claim.sub` setting before `request.jwt.claims`; objects created in `public` were auto-granted to `anon`, `authenticated` and `service_role`, and a new function is executable by PUBLIC unless a global default says otherwise.

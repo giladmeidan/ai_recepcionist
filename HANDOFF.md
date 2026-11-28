@@ -22,9 +22,9 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
-Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T019, T020, T021, T022, T028, T030, T033.
+Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T019, T020, T021, T022, T028, T030, T033, T039.
 
-In flight: T008 (businesses, migration; in this orchestrator session) and T039 (S10, pull request #32, linked session). T033 merged as #33.
+In flight: T008 (businesses, migration; in this orchestrator session). T033 merged as #33, T039 as #32.
 **Every checkout must contain T020 (merged as #29) before its next `make up`, `make down` or `make verify`**,
 then run `make up` and restart any API, worker or web server. T021 merged as pull request #25, T022 as #26, T030 as #27, T028 as #28, T020 as #29, T019 as #30.
 
@@ -161,6 +161,20 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
     `core.db`, identity, session makers and dynamic imports. `test_user_routes.py` now also scans
     `apps/workers/src` and flags `business_scope(` outside `core/jobs/business.py`.
   - A job has its business but no RLS principal, so it fails closed on tenant tables until T047.
+- [x] T039 stack hardening as `supabase_admin`, pull request #32. No database role can read a JWT
+  secret from SQL any more: `make up` resets `app.settings.jwt_secret` and revokes
+  `supabase_admin`'s default grants in `public` to anon, authenticated and service_role. It does
+  this over the container socket as `supabase_admin`, only when `db` is the only failing health
+  line.
+  - `make status` has a `db` line. `make status` only reports; `make up` fixes.
+  - The shared stack was hardened live with the Apply plan on 2026-11-28, with no restart.
+  - A new volume (a new machine, CI, a wipe) is hardened by its first `make up`, which prints
+    `note  hardened the database: …`. On a volume created after T020, restart the API and the
+    worker after that first `make up`, because pooled sessions keep the old setting until they
+    reconnect.
+  - Residuals (`docs/references/supabase-local.md`): PUBLIC EXECUTE on functions that
+    `supabase_admin` creates. `supabase_admin`'s defaults in `graphql`, `graphql_public` and
+    `supabase_functions` are reachable through `SET ROLE authenticated`; they are T041 (widened).
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
@@ -171,8 +185,6 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
    verify`. The shared DB carries T019's queue migrations, and `aibos_api` is a member of
    `aibos_queue`. After pulling `main`: `make setup`, then `make up`, then restart any dev server.
 3. Candidates for the next batch (the board's "Next up"):
-   - T039 (`security`, high priority): S10. On the T020-hardened stack, `app.settings.jwt_secret`
-     can hold the per-machine JWT secret, readable by every role. It owns `scripts/stack.sh`.
    - T031 sign-up (`security` `ui`). Its Hebrew copy goes to the owner. It owns `apps/web`.
    - T008 businesses (`schema` `security`, migration). It is the next Phase 0 exit step and is
      unblocked now that T028 is done. T009, T010 and T013 follow it.
