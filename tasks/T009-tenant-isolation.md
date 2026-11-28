@@ -848,6 +848,82 @@ the same time: both `77 passed`.
 - The real-target self-check ran with `CI` unset; with `CI=true` the tolerance test shows the finding, but the
   full suite was not run with `CI=true` here (it would also turn the integration-style requirement flags on).
 
+### Fix pass (after the review round)
+
+Commit `30bea47` (code, `verify.sh` comment, `testing.md`); this log is in the commit after it.
+Evidence (Node 24, stack up, `/usr/bin/make verify`):
+
+```
+== integration ==  405 passed, 1 skipped (the existing HS256 skip, T042)
+== tenant-isolation ==  Success: no issues found in 3 source files
+======================= 104 passed, 1 warning in 18.73s ========================
+== LLM replay ==  SKIP LLM replay - not implemented yet, delivered by T104
+RESULT: pass
+```
+
+(A first `make verify` failed at integration: six `test_job_queue.py` retry cases, with another worktree's
+tests running on the shared stack. They are not in this task's files; run alone they gave `48 passed`, and the
+second `make verify` passed. I did not touch them.) Zero-skip run:
+`REQUIRE_BUSINESS_SCHEMA=1 REQUIRE_QUEUE_SCHEMA=1 uv run --locked --all-packages pytest tests/tenant-isolation -rs`
+ends `104 passed, 1 warning in 18.79s`, no `SKIPPED` line. Two shells at once: both `104 passed`. Afterwards no
+`t009*` role or database, 0 rows in `public.businesses`.
+
+Mutation evidence for the new rules (one check removed at a time, then restored): `and false` in place of the
+owner-membership test gives `FAILED ...[authenticated can act as the owner]`; `'id_is_uuid_pk', true or exists`
+gives `FAILED ...[root primary key moved off id]`; the rewrite-rule inventory switched off gives
+`FAILED ...[rewrite rule on a tenant table]`; the managed-schema ownership check removed gives
+`FAILED ...[table in a managed schema]` and `[view in a managed schema]`.
+
+C2 proof: with a temporary (uncommitted) third table `public.t009_x`, created in the throwaway database and
+registered with an entry only (`forged_insert`, `own_insert`, `seed_row`, `absent_on={"real"}`), the whole matrix
+and the self-check passed on `throwaway` and the `real` half skipped with the declared reason
+(`110 passed, 6 skipped`, no other edit).
+
+AC 1 classification output (`pytest tests/tenant-isolation/test_schema_self_check.py -s -k finds_nothing`):
+
+```
+tenant isolation inventory on throwaway:
+  tenant: public.business_members (business_id)
+  tenant: public.businesses (root, id)
+  queue: procrastinate.procrastinate_events / _jobs / _periodic_defers / _workers
+  test-only: rls_probe.notes (test-only, dropped by T052)
+tenant isolation inventory on real:
+  (the same lines)
+  tolerated aibos_jobs_test_* schemas: 0
+```
+
+Per finding:
+
+| ID | Result | What was done |
+|---|---|---|
+| C1 | fixed | `test_pinned_b_naming_a_s_business_id_on_insert_gets_23505_a_residual_oracle`: B inserts a `businesses` row with A's id and B as creator and gets 23505, asserted on purpose and named PINNED. A control with a fresh id succeeds, so the 23505 is the key and not a policy. The `created_by = A` forge stays as the RLS leg in `test_b_cannot_insert_into_a_s_business`. The reason is in the test's docstring and in `testing.md`. **Residual for the orchestrator**: `authenticated` chooses `public.businesses.id` on insert, so a held UUID can be tested for existence (not exploitable today: server `uuid4()`, no route takes a client id, PostgREST off). Proposed row: "authenticated cannot choose `public.businesses.id` on insert (server-side default or a definer function)"; when it lands, T009's pinned test flips from 23505 to 42501. |
+| C2, QA4 | fixed | `IsolationEntry` has `seed_row`, `touch`, `own_insert` and `absent_on`; the matrix seeds through them and compares a per-row hash of each business's rows (generic, by key); B's full select must be exactly its own row. The finds-nothing test takes the tenant set from the registry (queue and test-only stay literals, with a comment). Proved with a temporary third table (above). |
+| S1 | fixed | In managed schemas any relation or function owned by `postgres` or an API-reachable role is a finding, except `supabase_migrations.schema_migrations` (the only such object on the shared database, checked read-only) and the three stub objects of the throwaway `auth` schema (`auth.users`, `auth.uid()`, `auth.jwt()`, owned by `postgres` only there). Plants: view, table, function. `testing.md` says what "fails closed" covers. |
+| S2, C3(a) | fixed | `pg_rewrite` (not `_RETURN`) in the facts; a rule on any relation we police is a finding [T6]. Plant. |
+| QA1 | fixed | Plants `authenticated can act as the owner` and `root primary key moved off id` (the reviewer's recipes; rolled back; nothing granted to `aibos_api`). The doctored-facts tests were removed. |
+| S3, C3(b) | fixed | `is_grantable` is carried in every ACL; a grant option for any grantee but the owner is a finding on tables [T4], the two definers [F2] and schemas. Plants: table, definer. |
+| S4, C3(c) | fixed | `public`: only USAGE for PUBLIC, `postgres`, `anon`, `authenticated`, `service_role`; no CREATE but the owner's. `rls_probe`: pinned. `private`: pinned (F3). Plant: `grant create on schema public to authenticated`. |
+| C4, QA2 | fixed | Plants for F2 owner, F1 missing definer, F3 private ACL, F3 private relation, F3 private non-definer function, F3 rls_probe function, T3 wrong type. `testing.md`'s "each rule has a mutation case" is now true. |
+| C5 | fixed | The unreachable "is in public" branch of F2 is deleted. |
+| QA3 | fixed | `held_by_authenticated` takes the privileges; `test_the_catalog_read_behind_the_guard_sees_real_grants` asserts SELECT and INSERT are seen and TRUNCATE is not, for both tables on both targets. |
+| QA5 | fixed | `test_every_matrix_case_is_parametrized_from_the_registry` derives the cases (every `test_*` in the module that takes `target` must take `entry`, except a two-name list). |
+| QA6 | fixed | The insert case first makes B insert its own row through the entry's `own_insert` and read it back. |
+| C6 | fixed | `test_the_plants_left_nothing_behind` compares `load_facts` after the plants with a module-scoped baseline read before the first plant, and runs the findings. |
+| C7 | fixed | Per-run token in the `t009o_`/`t009s_` names; the leftovers check looks only for this run's names. |
+| QA8 | fixed (wording) | The harness creates no database; the check asserts no `t009*` database, and the leftover `t008_*` database belongs to T008's fixture. AC 26 reads "none left from this run". |
+| QA9 | partly | The baseline fixture removes the file-order dependence of the plants' own check; `test_the_plants_left_nothing_behind` alone is vacuous (it compares a clean database with itself), and exact after the plants. |
+| S5 | fixed | Sequences are inventoried (kind `S`): a grant beyond the owner is a finding outside `procrastinate`. Publications: only `supabase_realtime` is allowed, and none may publish all tables, a table of ours or one of our schemas. Plants for both. |
+| S6 | fixed | `rls_probe.notes` is pinned to its columns, grants (`postgres` and `authenticated` SELECT/INSERT/UPDATE/DELETE), policies and no column grants. Plants: column grant, a `business_id` column, a grant to `authenticator`. |
+| S8 | fixed | `pytest_sessionfinish` in `conftest.py` fails the run on any skip in `tests/tenant-isolation` that is not a declared absence (`absent_on`). Shown with a temporary test (`exit=1`, "1 undeclared skip(s) fail the run"). |
+| QA7 | fixed | `testing.md` says `CI=true` on the shared laptop stack flakes while other worktrees run queue tests. |
+| C8 | fixed | `verify.sh` comment says T034. |
+| C9 | fixed | The classification output is above. |
+| S9 | fixed | The memberships among the six API roles are pinned (five rows, read on the shared database); `grant authenticated to anon` is a finding (plant, rolled back). |
+| C10 | note | Size: the harness is now about 1,950 test lines in three files against the brief's ~520 estimate. The orchestrator accepted this without a further split (one harness of test code, the reviewer judged it warranted, splitting mid-review would cost a second review round). |
+| S7 | follow-up | Not built. Proposed row: "route walk: also walk query, body and header parameters typed `UUID` or named `*_id`, and list WebSocket and Mount routes instead of dropping them". |
+| S10 | follow-up | Not built. Proposed row: "T5 beyond the literal `true`: `using (1 = 1)` and `business_id is not null` pass; T101's granted-branch case must include 'B's update matches 0 rows'". |
+| S11 | recorded | See C1. |
+
 ---
 
 ## Review — written by the review panel (one round)
