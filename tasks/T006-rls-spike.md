@@ -525,7 +525,13 @@ once 1 and 2 are answered and the owner approves the brief.
 
 ### Owner approval
 Needed: yes. The task is tagged `schema` and `security`, and Open questions 1 and 3 reshape the
-board row. · Given on: —
+board row. · Given on: 2026-11-28, relayed by the orchestrator. The owner's choices:
+- **Brief:** approved; build as planned, with the stack-config items split out to **T020**. The
+  ADR is **ADR-017**.
+- **Q3, worker and anonymous principals:** deferred. ADR-017 records the shape; each is built when
+  its first user arrives.
+- **Q5, app-role password:** a fixed, committed local test value, for the local stack only;
+  revisited with the per-machine keys in T020.
 
 ---
 
