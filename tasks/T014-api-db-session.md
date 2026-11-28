@@ -805,6 +805,128 @@ RESULT: pass
 /usr/bin/make verify  11.88s user 1.83s system 109% cpu 12.497 total
 ```
 
+### Fix pass (after the review panel)
+Commits: `cdec439` (S2), `94b593c` (C1, C2, C4, C5, S1, QA1 to QA8), `cdec3af` (README: C1, C2, C3).
+Because `db.py` carries several fixes at once, they share `94b593c`; the table says which test goes red for each.
+"Red" below means: I mutated the code the item guards, ran the test with a hard stop, saw it fail, restored the code.
+
+| Item | What changed | Test that fails without it | Red shown |
+|---|---|---|---|
+| C1 / S1 / QA1 | `/health` runs the probe as a task and waits at most 4 s (`CHECK_TIMEOUT_SECONDS`); `pool_timeout` 3 s; keepalives and `tcp_user_timeout`. On timeout the probe is cancelled and its cleanup runs in the background. README claim corrected. | `tests/integration`: `test_health_stalled_established_connection_is_503_in_time_then_recovers` (proxy freezes an established connection after one good check; 503 under 5 s; after thawing the next check is 200, a new connection reached the proxy, and `checkedout()` returns to 0). Unit: `test_health_twenty_concurrent_checks_against_a_silent_database_each_end_in_time` (20 parallel calls, each 503 under 5 s). | With the timeout set to 1000 s: both fail (the run took 34 s, no hang). Green: 8 integration, 119 unit. |
+| C1 note: why a task | Plain `asyncio.timeout` around `session_scope` fired at 4 s but the response waited 12 s: cancelling a stalled query makes psycopg ask the server to cancel and wait up to 10 s, then drop the connection (`query not terminated after cancellation: closing connection`, measured). The connection is invalidated (the next check was 200 on a new connection), but the delay broke the 5 s promise, so the cleanup runs in the background. | same two tests | measured with a script before the change: `outer TimeoutError 12.01` |
+| C2 | `SessionDep = Annotated[AsyncSession, Depends(get_session, scope="function")]` in `core/db.py` (signature confirmed on FastAPI 0.165.0: `scope: Literal["function","request"]`). README documents it. | `test_db_session_dep_a_failed_commit_is_an_error_not_a_2xx` (fake session whose commit fails: 500, order begin, handler, commit, close). A second test pins the plain `Depends(get_session)` behaviour (200 with a failed commit), so a FastAPI change shows up. | `SessionDep` without `scope`: the first test fails. |
+| C3 | README: `hide_parameters` drops only SQLAlchemy's `[parameters: ...]`; server text can repeat values, so driver text never goes into an envelope or a log message. | doc only | n/a |
+| C4 | The rollback test records `pg_backend_pid()` inside and after and asserts they are equal. | `test_session_scope_rolls_back_on_an_exception` | `poolclass=NullPool`: fails (different connections). |
+| C5 / QA5 | `pool_pre_ping=True`. | `test_health_recovers_after_the_server_drops_every_connection` (200, proxy closes every socket, 200). `test_health_is_503_while_the_database_is_down_and_200_once_it_is_back` (503 on a port with no listener, then 200 on the same app once the proxy starts). | `pool_pre_ping=False`: the first fails. |
+| S2 | A host that is not a plain hostname (letters, digits, `.`, `_`, `-`) or an IP address is refused with the fixed malformed message. | `test_settings_database_url_a_password_tail_in_the_host_is_refused_unprinted` (3 values, including `postgresql://u:pwhead@pw-tail-sentinel@127.0.0.1:1/db`; the tail is absent from `str` and `repr` of the error), plus ordinary hosts accepted (`[::1]`, `db`, `my_db-1`, `host.docker.internal`). | host check disabled: 3 failures. |
+| QA2 | The 503 test builds a URL with a distinctive user and asserts user, `127.0.0.1`, `port 1` and the sentinel are absent from the body and the captured logs, and that the `aibos_api.health` record has exactly the keys ts, level, logger, message, request_id, error. | `test_health_unreachable_database_is_503_with_a_fixed_envelope` | adding `"detail": str(exc)` to the log: fails. |
+| QA3 | The silent-listener tests run in a daemon thread with a hard stop and fail with a message if it is still alive. The integration proxy tests use the same helper (`run_bounded`). | the same tests | timeout removed: the tests fail (the unit run took 9 s, the integration run 34 s) instead of hanging. In my first attempt the integration test did hang with the timeout removed, which is why `run_bounded` exists. |
+| QA4 / C6 | The stack probe is a session-scoped autouse fixture (`stack_is_up`), not `pytest_sessionstart`. | run: `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:1/postgres pytest tests` exits 1 and prints "cannot reach Postgres at 127.0.0.1:1 (OperationalError). Run make up ..."; with an empty URL or the password-tail URL it prints "DATABASE_URL is not set ... Run make up"; no `skipped`; no sentinel. | not re-shown red: the old behaviour (exit 1, no message) is the reviewers' repro on `3cb8f58`. |
+| QA6 | Kept `(SQLAlchemyError, OSError)`: `TimeoutError` is an `OSError`, so the timeout path now exercises the `OSError` branch (comment in the code). | the stalled and concurrent tests | catching only `SQLAlchemyError`: both fail. |
+| QA7 | `pool_of(engine).checkedout() == 0` after a normal exit and after an exception. | commit and rollback tests | a `session_scope` that never closes: both fail (so does the commit, so this guard is a second signal). |
+| QA8 | The conftest message prints the exception class name only, never its text. | seen in the QA4 run above | n/a |
+
+Not done in this pass, as instructed: S3, S4, S5, C7 to C9, QA9.
+Not shown red: the doc-only C3 and the old-behaviour half of QA4.
+Deviation: the proxy helper (`FreezableProxy`) lives in `tests/integration/conftest.py`; the tests take it as `Any` because `conftest` cannot be imported from a test module under `--import-mode=importlib`.
+Side note: while the probe is abandoned, its pooled connection stays checked out until the driver's cancel wait ends (up to about 10 s); during that time other checks use other connections or fail with a 503 after `pool_timeout`.
+
+`make verify` after the fix pass (stack up, Node 24; 21 s in total, integration stage about 5 s):
+
+```
+$ /usr/bin/make verify
+== doctor ==
+  ok    uv          uv 0.12.16 (Homebrew 2026-09-17 aarch64-apple-darwin)
+  ok    python      Python 3.12.14 (/Users/giladmeidan/ai_recepcionist/.claude/worktrees/t014-api-db-session-4d0b48/.venv/bin/python)
+  ok    node        v24.22.3
+  ok    pnpm        12.23.0
+  ok    gitleaks    8.30.1
+  ok    pre-commit  pre-commit 4.7.0
+  ok    docker      29.8.0 (daemon answers)
+  ok    supabase    3.4.0 (pinned in package.json)
+  ok    pre-commit-hook installed (/Users/giladmeidan/ai_recepcionist/.git/hooks/pre-commit)
+doctor: all required tools present
+== lint ==
+uv run --locked --all-packages ruff check .
+All checks passed!
+uv run --locked --all-packages ruff format --check .
+33 files already formatted
+pnpm --config.verify-deps-before-run=error exec eslint --max-warnings 0 .
+pnpm --config.verify-deps-before-run=error exec prettier --check .
+Checking formatting...
+All matched files use Prettier code style!
+== typecheck ==
+uv run --locked --all-packages mypy apps/api/src apps/workers/src apps/api/tests apps/workers/tests
+Success: no issues found in 31 source files
+pnpm --config.verify-deps-before-run=error -r run typecheck
+Scope: 2 of 3 workspace projects
+$ tsc --noEmit
+$ NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit
+Generating route types...
+✓ Types generated successfully
+== test ==
+uv run --locked --all-packages pytest
+============================= test session starts ==============================
+platform darwin -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t014-api-db-session-4d0b48
+configfile: pyproject.toml
+testpaths: apps/api/tests, apps/workers/tests
+plugins: platformdirs-4.14.9, anyio-4.16.0
+collected 119 items
+apps/api/tests/test_correlation_and_logs.py ............................ [ 23%]
+.................                                                        [ 37%]
+apps/api/tests/test_db.py ...................                            [ 53%]
+apps/api/tests/test_errors.py ............                               [ 63%]
+apps/api/tests/test_health.py .....                                      [ 68%]
+apps/api/tests/test_package.py .                                         [ 68%]
+apps/api/tests/test_settings.py ...................................      [ 98%]
+apps/workers/tests/test_package.py ..                                    [100%]
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+======================== 119 passed, 1 warning in 7.50s ========================
+pnpm --config.verify-deps-before-run=error -r run test
+Scope: 2 of 3 workspace projects
+$ vitest run
+ RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t014-api-db-session-4d0b48/packages/ui
+ Test Files  2 passed (2)
+      Tests  7 passed (7)
+   Start at  12:23:54
+   Duration  130ms (import 49%, transform 22%, tests 21%, worker 8%)
+$ vitest run
+ RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t014-api-db-session-4d0b48/apps/web
+ Test Files  8 passed (8)
+      Tests  46 passed (46)
+   Start at  12:23:55
+   Duration  324ms (import 46%, transform 30%, tests 16%, worker 8%)
+== secrets ==
+gitleaks git --redact --no-banner .
+12:23PM INF 31 commits scanned.
+12:23PM INF scanned ~1467633 bytes (1.47 MB) in 260ms
+12:23PM INF no leaks found
+== integration ==
+uv run --locked --all-packages mypy tests/integration
+Success: no issues found in 2 source files
+uv run --locked --all-packages pytest tests/integration
+============================= test session starts ==============================
+platform darwin -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t014-api-db-session-4d0b48
+configfile: pyproject.toml
+plugins: platformdirs-4.14.9, anyio-4.16.0
+collected 8 items
+tests/integration/test_database.py ........                              [100%]
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+========================= 8 passed, 1 warning in 4.50s =========================
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+== contract check ==
+SKIP contract check - not implemented yet, delivered by T012
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+RESULT: pass
+/usr/bin/make verify  11.14s user 2.44s system 63% cpu 21.279 total
+```
+
 ### Not done / open questions
 - AC 13 (regenerate `packages/api-contracts` after T012) is ship-time and not done: T012 has not merged. `/health` now returns `database` and documents a 503.
 - Nothing pushed, no pull request opened.
