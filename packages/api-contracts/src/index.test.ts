@@ -1,0 +1,22 @@
+import { describe, expectTypeOf, it } from "vitest";
+
+import type { components, paths } from "./index";
+
+// Vitest does not check types when it runs. `tsc --noEmit` does, because this file is in the
+// package's tsconfig `include` (`make typecheck`); the runtime body only has to not throw.
+type HealthOk = paths["/health"]["get"]["responses"]["200"]["content"]["application/json"];
+
+describe("generated API types", () => {
+  it("types the /health 200 body as the HealthResponse schema", () => {
+    expectTypeOf<HealthOk["status"]>().toEqualTypeOf<"ok">();
+    expectTypeOf<HealthOk["status"]>().toEqualTypeOf<
+      components["schemas"]["HealthResponse"]["status"]
+    >();
+  });
+
+  it("has no type for a path the API does not serve", () => {
+    // @ts-expect-error "/nope" is not a key of `paths`
+    type Missing = paths["/nope"];
+    expectTypeOf<Missing>().toBeAny();
+  });
+});

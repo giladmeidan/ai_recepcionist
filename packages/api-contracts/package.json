@@ -1,0 +1,17 @@
+{
+  "name": "@aibos/api-contracts",
+  "private": true,
+  "version": "0.0.0",
+  "description": "OpenAPI spec and TypeScript types generated from the API",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "openapi-typescript": "7.13.0"
+  }
+}

@@ -7,13 +7,13 @@ UV_RUN := uv run --locked --all-packages
 # pnpm 12 would otherwise install on its own and rewrite pnpm-lock.yaml when a manifest and the
 # lockfile disagree; fail instead, like `uv run --locked` does.
 PNPM := pnpm --config.verify-deps-before-run=error
-PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests
+PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests
 
-.PHONY: help setup doctor lint format typecheck test secrets verify up down status e2e eval demo
+.PHONY: help setup doctor lint format typecheck test secrets contracts contract-check verify up down status e2e eval demo
 
 help: ## Show this list
 	@echo "Targets:"
-	@grep -E '^[a-z0-9_-]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/^([a-z0-9_-]+):.*## (.*)$$/  \1|\2/' | awk -F'|' '{ printf "  %-11s %s\n", $$1, $$2 }'
+	@grep -E '^[a-z0-9_-]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/^([a-z0-9_-]+):.*## (.*)$$/  \1|\2/' | awk -F'|' '{ printf "  %-14s %s\n", $$1, $$2 }'
 
 setup: ## Install Python and JS dependencies and the git pre-commit hook (idempotent)
 	@sh scripts/doctor.sh
@@ -48,7 +48,13 @@ test: ## pytest and vitest (unit tests)
 secrets: ## gitleaks scan of committed history
 	gitleaks git --redact --no-banner .
 
-verify: ## The gate for every task: doctor, lint, typecheck, test, secrets, then SKIP lines
+contracts: ## Regenerate packages/api-contracts from the API
+	$(UV_RUN) python packages/api-contracts/scripts/contracts.py generate
+
+contract-check: ## Fail if the committed OpenAPI or TS types are stale
+	$(UV_RUN) python packages/api-contracts/scripts/contracts.py check
+
+verify: ## The gate for every task: doctor, lint, typecheck, test, secrets, contract check, SKIP lines
 	@MAKE="$(MAKE)" sh scripts/verify.sh
 
 up: ## Start the local Supabase stack (Docker), sync .env, print health; safe to repeat
