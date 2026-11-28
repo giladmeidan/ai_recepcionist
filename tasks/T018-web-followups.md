@@ -192,9 +192,80 @@ Needed? No: tagged `ui` only, no scope change, no new strings, nothing paid. · 
 ## Build log — written by `builder`
 
 ### What was built
+- `apps/web/src/proxy-paths.ts`: `malformedPathRewrite` now returns the rewrite for a path that
+  cannot be decoded **or** whose `decodeURI` result matches `/\p{Cc}/u` (a small `isMalformed`
+  helper holds the condition). Same locale rule, same `/he/` or `/en/` prefix, every `%` escaped, so
+  `/%00` gives `/he/%2500`. Comment rewritten to say what "malformed" now means and why (the URL
+  parser strips tab/LF/CR and C0 at the ends). The `LOCALE_HEADER` comment lost the duplicated name.
+- `apps/web/src/app/global-not-found.tsx`: imports `LOCALE_HEADER` from `../proxy-paths` and uses it.
+- `apps/web/src/proxy-paths.test.ts`: AC 1 and AC 2 as one 13-row table run twice (rewrite result;
+  `new URL(...)` keeps host and pathname exactly), AC 3 rows added (`/%2500`, `/%20`, `/%E2%80%8F`).
+- `apps/web/src/proxy.test.ts`: three tests (AC 4): `/%00`, `/en/%00`, `/%00` with a client `x-next-intl-locale: en`.
+- `apps/web/README.md`: step 1 of "Routing details worth knowing" names control characters.
+- `tasks/evidence/T018/`: unit before/after, curl before (start) and after (dev, start), grep, four screenshots.
+- Commits: `bc7de11` (failing tests + before evidence), `aaced0c` (fix, header constant, README); the
+  evidence files from the after runs are in the commit that follows this log.
+
 ### Decisions and deviations from the brief
+- No deviation from the brief's decisions. The condition is `\p{Cc}` on the `decodeURI` result, as decided.
+- AC 5 "after" check: `grep` shows `x-next-intl-locale` in `src/proxy-paths.ts:6` (constant) and
+  `src/i18n/locale.ts:10` (comment) only; `curl -H 'x-next-intl-locale: en' /robots.txt` gives
+  `<html lang="he" dir="rtl">` and `/en/x.json` gives `<html lang="en" dir="ltr">` on both servers.
+- Screenshots: headless Chrome with `--window-size=390` renders a ~500 px layout (cropped), so 390 px
+  was taken with CDP `Emulation.setDeviceMetricsOverride` (as T015 did); the script is not in the
+  repo. Page `innerWidth` was 390 and `scrollWidth` 390 (no horizontal scroll). The pages look the
+  same as T015's `/en/%ZZ` page: Hebrew RTL with the switch at the left, English LTR with it at the right.
+- A first attempt to stop my `next start` with a broad `pkill` was refused by the harness; I stopped
+  the servers by PID on ports 3118 and 3218 only. No other session's server was touched.
+
+**AC 1/4 failing before the fix** (`tasks/evidence/T018/unit-before-fix.txt`, run on the unchanged
+`proxy-paths.ts`): `Test Files  2 failed (2)` / `Tests  29 failed | 55 passed (84)` (26 in
+`proxy-paths.test.ts`, 3 in `proxy.test.ts`). After: `Test Files  11 passed (11)` / `Tests  125 passed (125)`.
+
+**AC 6 before, `next start`, unchanged code** (`curl-before-start.txt`; status, `<html>`, h1):
+```
+/%00    200 he/rtl  ברוכים הבאים   (home)
+/en/%00 200 en/ltr  Welcome        (English home)
+/a%00b  404 he/rtl  הדף לא נמצא
+/%0A    200 he/rtl  ברוכים הבאים   (home)
+/a%09b  404 he/rtl  הדף לא נמצא    (served as /ab, 404 only because /ab is no route)
+/%7F    404 he/rtl  הדף לא נמצא
+/%20    200 he/rtl  ברוכים הבאים   (home; out of scope, unchanged)
+```
+The planner's predictions are confirmed on all seven.
+
+**AC 7/8 after** (`curl-after-dev.txt` on `next dev` :3118, `curl-after-start.txt` on a fresh
+`next build` + `next start` :3218; identical results on both):
+- `/%00 /he/%00 /a%00b /%0A /%0D /%09 /a%09b /%1F /%7F /%C2%80`: 404, `<html lang="he" dir="rtl">`,
+  h1 `הדף לא נמצא`, no `location`, `__next_error__` 0.
+- `/en/%00 /en/%0A /en/a%09b`: 404, `<html lang="en" dir="ltr">`, h1 `Page not found`, same otherwise.
+- `/` 200 Hebrew; `/en` 200 English; `/he` 307 `location: /`; `/%D7%90 /a%25b /users/jane.doe
+  /robots.txt /%ZZ` 404 Hebrew; `/en/%ZZ` 404 English; `/%20` 200 Hebrew home (as recorded on `main`);
+  also `/%2500` and `/%E2%80%8F` 404 Hebrew (no such route; not rewritten, as AC 3 says).
+- AC 10: `git diff main -- apps/web/messages` is empty (0 lines).
+
 ### `make verify` output
+```
+== doctor ==       doctor: all required tools present
+== lint ==         All checks passed!
+== typecheck ==    Success: no issues found in 34 source files
+== test ==         158 passed (python); api-contracts 2 passed; ui 7 passed; apps/web 11 files, 125 tests passed
+== secrets ==      no leaks found
+== integration ==  8 passed
+== tenant isolation ==  SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check == in sync (openapi.json, src/schema.ts)
+== LLM replay ==   SKIP LLM replay - not implemented yet, delivered by T104
+RESULT: pass
+```
+The two SKIPs are skips, not passes (T009 and T104 deliver them).
+
 ### Not done / open questions
+- Proposed Gotchas line for `docs/references/web-i18n-rtl.md` (not edited here; orchestrator pastes it
+  into the Outcome draft), word for word:
+  > next-intl builds its rewrite target with `new URL(path, request.url)`, and the WHATWG URL parser strips tab, LF and CR anywhere in the path and C0 controls and spaces at its ends, so a path that decodes to one (`/a%09b`, `/%00`) is served as a different page (`/ab`, `/`) unless the proxy rejects it first; `proxy-paths.ts` rewrites any decoded path containing a `\p{Cc}` character to the localized 404.
+- Open questions 1-3 of the brief (trailing spaces, `Cf` characters, 404 vs 400) are untouched; `/%20` still serves the home page as recorded.
+- Not run: raw (unencoded) control characters in the request line (not a criterion).
+- Not done: nothing in the acceptance criteria is left. Nothing pushed.
 
 ---
 
