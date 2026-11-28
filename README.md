@@ -78,7 +78,7 @@ pnpm --filter @aibos/web dev      # http://127.0.0.1:3000 and http://127.0.0.1:3
 ```
 
 It listens on `127.0.0.1` only. `pnpm --filter @aibos/web build` makes the production build;
-`make verify` lints, type-checks and unit-tests the web app but does not build it. More in
+`make verify` lints, type-checks and unit-tests the web app but does not build it. Next.js telemetry is off by owner decision: every `next` script sets `NEXT_TELEMETRY_DISABLED=1`. More in
 [apps/web/README.md](apps/web/README.md).
 
 ### Local network exposure

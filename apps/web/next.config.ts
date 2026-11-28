@@ -3,6 +3,11 @@ import type { NextConfig } from "next";
 import createNextIntlPlugin from "next-intl/plugin";
 import { loadRootEnv } from "./src/config/root-env";
 
+// Next telemetry is off (owner decision, 2026-11-28). The package.json scripts set this before
+// `next` starts; this line is the fallback for a direct `pnpm exec next ...`. It only helps the
+// commands that read the variable after this file loads: see apps/web/README.md.
+process.env.NEXT_TELEMETRY_DISABLED ??= "1";
+
 // Worktrees live inside the main checkout, so name the repo root instead of letting Next guess
 // it from the nearest lockfile.
 const repoRoot = path.resolve(import.meta.dirname, "../..");
