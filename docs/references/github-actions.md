@@ -8,48 +8,51 @@ Changing `.github/workflows/ci.yml`, adding a job or step (T013 adds `make e2e`)
 action, or reasoning about what CI costs and what it can enforce on this plan.
 
 ## This account and repository
-- **Plan: GitHub Free, private repository.** The owner confirmed on 2026-11-28 that **there is no
-  payment method on the GitHub account.** So nothing can be billed: once the included compute is
-  used up, jobs are blocked until the next billing cycle. Do not add a payment method, a budget or
-  a paid runner without the owner's explicit yes.
-- **Observed 2026-11-28, first ever run of this workflow (PR #13):** the job did not start. Its
-  annotation: "The job was not started because recent account payments have failed or your
-  spending limit needs to be increased. Please check the 'Billing & plans' section in your
-  settings". The job lasted 2-3 s, had no steps and no runner. A re-run gave the same result. This
-  is the "usage is blocked" state, seen before this repo had used any minute. Its cause (included
-  compute already used by other repositories of the account, or an account billing flag) can only
-  be read in Settings → Billing by the owner; the billing usage API needs the `user` token scope,
-  which this session's token does not have.
-- Repository Actions settings (read by the T005 planner from the API, 2026-11-28): Actions
-  enabled, all actions allowed, default `GITHUB_TOKEN` permissions `read`, workflows cannot
-  approve pull requests, fork pull request workflows off. `sha_pinning_required` is `false`; the
-  workflow pins by SHA anyway.
-- `GET /repos/<owner>/<repo>/branches/main/protection` and `/rulesets` answer 403 "Upgrade to
-  GitHub Pro or make this repository public" (T005 planner, 2026-11-28).
+- **The repository is public** (since 2026-11-28; `gh repo view --json visibility` prints
+  `PUBLIC`). Standard GitHub-hosted runners are **free and unlimited on public repositories**, so
+  CI minutes are no longer a budget question for this repo.
+- **There is no payment method on the GitHub account** (owner, 2026-11-28). Nothing can be
+  billed. Do not add a payment method, a budget or a paid runner (larger runners are billed even
+  on public repos) without the owner's explicit yes.
+- **History:** while the repo was private, the first runs (2026-11-28, PR #13) were refused before
+  a runner was assigned: "The job was not started because recent account payments have failed or
+  your spending limit needs to be increased". Each lasted 2-3 s with no steps. A later attempt of
+  the `workflow_dispatch` run 46137161058 ran and passed.
+- **Fork pull requests can now run this workflow** (`pull_request` from a fork). It is safe for
+  them because: the token is `permissions: contents: read` and checkout uses
+  `persist-credentials: false`; the workflow uses no secrets (and "with the exception of
+  `GITHUB_TOKEN`, secrets are not passed to the runner when a workflow is triggered from a forked
+  repository"); there is no `pull_request_target` or `workflow_run`, so fork code never runs in
+  the base repository's privileged context; there are no caches to poison and no artifacts. The
+  repo's fork approval policy is `first_time_contributors` (`GET
+  /repos/<owner>/<repo>/actions/permissions/fork-pr-contributor-approval`, 2026-11-28). Run logs
+  are public now, which is one more reason never to print `.env` or `supabase status`.
+  Note that a pull request runs its **own** `ci.yml`, `Makefile` and scripts, so a green check on a
+  pull request that edits them proves nothing by itself: read those diffs before merging.
+- **Branch protection and rulesets are now available** (Free, public repo). None is configured;
+  setting them up is an owner decision. While none exists, the merge gate is a process gate (the
+  orchestrator checks `gh pr checks <N>`).
+- Repository Actions settings (read by the T005 planner from the API, 2026-11-28, while private):
+  Actions enabled, all actions allowed, default `GITHUB_TOKEN` permissions `read`, workflows cannot
+  approve pull requests. `sha_pinning_required` is `false`; the workflow pins by SHA anyway.
 
 ## Verified facts
-- **Included compute, Free plan: $12 USD per month**, Pro $18. It is a money amount, not
-  minutes, and resets each billing cycle. Cache storage is a separate 10 GB per repository.
-  Artifact storage on Free is 500 MB. [`data/reusables/billing/actions-included-quotas.md`](https://github.com/github/docs/blob/main/data/reusables/billing/actions-included-quotas.md)
-- **"If your account does not have a valid payment method on file, usage is blocked once you
-  consume the included compute usage."** With a payment method, overage is billed at the
-  standard rates. Email alerts at 90% and 100% of included usage.
+- **Public repositories:** "Use of the standard GitHub-hosted runners is free and unlimited on
+  public repositories." The standard Linux x64 runner there is 4 CPU, 16 GB RAM, 14 GB SSD.
+  [`supported-github-runners.md`](https://github.com/github/docs/blob/main/data/reusables/actions/supported-github-runners.md),
   [Actions billing](https://docs.github.com/en/billing/concepts/product-billing/github-actions)
-  (source page last changed 2026-10-28)
-- **Standard runner rates:** Linux 2-core x64 $0.006 per minute (so $12 is 2,000 minutes),
-  Linux 2-core arm64 $0.005, Linux 1-core $0.002, Windows 2-core $0.010, macOS $0.062.
-  **Each job is rounded up to the next whole minute.** A failed run's minutes count too.
-  [Runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing),
-  [`actions-standard-runner-prices.md`](https://github.com/github/docs/blob/main/data/reusables/billing/actions-standard-runner-prices.md)
-- **Runner, private repos:** Linux x64 standard runner is 2 CPU, 8 GB RAM, 14 GB SSD.
-  [`supported-github-runners.md`](https://github.com/github/docs/blob/main/data/reusables/actions/supported-github-runners.md)
+  ("The use of standard GitHub-hosted runners is free: In public repositories …")
+- **Private repositories, for reference:** Free includes $12 of compute a month (Linux 2-core x64
+  at $0.006 per minute, each job rounded up to a whole minute); "if your account does not have a
+  valid payment method on file, usage is blocked once you consume the included compute usage";
+  the private-repo Linux runner is 2 CPU, 8 GB RAM, 14 GB SSD.
+  [`actions-included-quotas.md`](https://github.com/github/docs/blob/main/data/reusables/billing/actions-included-quotas.md),
+  [Runner pricing](https://docs.github.com/en/billing/reference/actions-runner-pricing)
 - **`ubuntu-latest` is moving to 26.04.** The runner-images README lists `ubuntu-latest` next to
   Ubuntu 26.04, while the docs' runner table still links it to the 24.04 image. The two disagree,
   so this repo pins `ubuntu-24.04`. [runner-images README](https://github.com/actions/runner-images#available-images)
-- **Protected branches and rulesets are not available on Free for private repos** ("available in
-  public repositories with GitHub Free … and in public and private repositories with GitHub Pro,
-  Team …"). So there are no required status checks: the merge gate is a process gate (the
-  orchestrator checks `gh pr checks <N>`).
+- **Protected branches and rulesets** are "available in public repositories with GitHub Free …
+  and in public and private repositories with GitHub Pro, Team …".
   [`gated-features/protected-branches.md`, `gated-features/repo-rules.md`](https://github.com/github/docs/tree/main/data/reusables/gated-features)
 - **`pull_request` runs on the merge commit**, `GITHUB_REF=refs/pull/<N>/merge`, `GITHUB_SHA` =
   that merge commit (PR head merged into the current base). So a pull request's CI already tests
@@ -60,7 +63,7 @@ action, or reasoning about what CI costs and what it can enforce on this plan.
   default branch; "once a workflow has run at least once, you can dispatch it against any branch
   or tag via the API or GitHub CLI" (`gh workflow run ci.yml --ref <branch>`).
   Seen here: `gh workflow run ci.yml --ref task/T005-ci` was accepted while the workflow existed
-  only on that branch (after one `pull_request` run).
+  only on that branch (after one `pull_request` run), and run 46137161058 passed.
   [Events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch)
 - **`actions/checkout`:** `fetch-depth: 0` fetches all history for all branches and tags (the
   default `1` is a shallow clone, and gitleaks would see one commit). `persist-credentials`
@@ -122,25 +125,24 @@ with the release API's asset `digest` before writing it in.
 - The scan with `fetch-depth: 0` covers every branch on GitHub, not only the pull request. A leak
   pushed on any branch turns every pull request red until it is removed.
 - On the Linux runner Docker publishes the stack's ports on `0.0.0.0`, so `make up` prints a
-  `WARN exposed` line. The VM is ephemeral and has no inbound access; the line is expected there.
-- A job blocked by billing fails in about 2 s with no steps. `gh run view <id> --log-failed`
-  then says "log not found"; the reason is in the run's annotations (`gh run view <id>`).
+  `WARN exposed` line (seen in run 46137161058). The VM is ephemeral and holds only the fixed
+  local demo keys; whether it accepts inbound connections is not verified (see below).
+- A job refused before start (billing) fails in about 2 s with no steps. `gh run view <id>
+  --log-failed` then says "log not found"; the reason is in the run's annotations.
 - `gh run view --log` needs the run to be finished.
 
 ## Cost
-See the T005 build log for the measured per-step minutes of a green run. Planning numbers from
-the brief: about 8 billed minutes per run (no caches), so roughly 250 runs a month fit in the
-$12 allowance.
+Measured on run 46137161058 (`workflow_dispatch`, commit 77601ad, no caches, 2026-11-28): job
+about 1.5 min wall time. Set up job, checkout, Node, pnpm, uv and gitleaks about 14 s;
+`make setup` 6 s; `make up` 39 s (image pulls included); `make verify` 26 s. Free on this public
+repo. That run was on the branch head, before T014, so its integration stage printed `SKIP`; a
+run with T014's integration stage will be a little longer.
 
 ## Not verified
-- Why the first run was blocked (see "This account and repository"); only the owner can read the
-  billing page.
-- The measured minutes of a full run, the Linux behaviour of `scripts/stack.sh` (dash, mawk) and
-  the disk headroom on the 14 GB runner: no job has run yet.
-- Whether a dispatched run on a branch gets past the job start. `gh workflow run ci.yml --ref
-  task/T005-ci` before the workflow is on `main` was accepted and created run 46137161058
-  (2026-11-28), whose job was blocked by billing like the others.
-- The repository settings and the 403 on branch protection were read by the planner, not
+- Whether the runner VM accepts inbound connections on the ports Docker publishes on `0.0.0.0`.
+- The disk headroom on the 14 GB runner (no `df` was printed: the run passed).
+- A `pull_request` run on a merge ref that includes T014's integration stage.
+- The repository Actions settings were read by the planner while the repo was private, not
   re-read here.
 
 ## Links

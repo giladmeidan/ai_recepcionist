@@ -14,4 +14,4 @@ Last verified: 2026-11-27. Each file lists verified facts (with source links), a
 | [google-calendar.md](google-calendar.md) | Calendar OAuth scopes, verification and testing mode, freebusy/insert, idempotency, time zones, quotas, push | 2026-11-27 |
 | [voice-livekit-hebrew.md](voice-livekit-hebrew.md) | LiveKit Agents, SIP, Cloud free tier, Hebrew STT/TTS providers, no-phone testing (M3) | 2026-11-27 |
 | [israel-telephony-and-privacy.md](israel-telephony-and-privacy.md) | Israeli DIDs and SIP, call forwarding, privacy law pointers (not legal advice) (M3/M4) | 2026-11-27 |
-| [github-actions.md](github-actions.md) | CI on GitHub Actions: pinned action SHAs and re-pinning, billing and the Free allowance (no payment method on this account), runner specs, no branch protection on Free, `pull_request` merge ref, `workflow_dispatch` | 2026-11-28 |
+| [github-actions.md](github-actions.md) | CI on GitHub Actions: pinned action SHAs and re-pinning, public repo (free standard runners; no payment method on the account), fork pull request safety, runner specs, branch protection availability, `pull_request` merge ref, `workflow_dispatch`, measured run time | 2026-11-28 |
