@@ -143,6 +143,19 @@ async def maintenance_queue_schema(settings: Settings) -> AsyncIterator[str]:
             await maintenance.execute(f'drop schema "{name}" cascade')
 
 
+async def raw_defer(
+    settings: Settings, schema: str, task_name: str, **kwargs: Any
+) -> int:
+    """Put a job in the queue without the port, on the test's own connection."""
+    app = procrastinate.App(connector=procrastinate.PsycopgConnector())
+    async with await psycopg.AsyncConnection.connect(
+        **connect_args(settings, schema), autocommit=True
+    ) as own_connection:
+        return await app.configure_task(
+            task_name, allow_unknown=True, connection=own_connection
+        ).defer_async(**kwargs)
+
+
 @pytest.fixture
 async def queue_schema(settings: Settings) -> AsyncIterator[str]:
     async with maintenance_queue_schema(settings) as name:
@@ -465,18 +478,44 @@ async def test_a_queued_job_without_a_valid_envelope_never_reaches_its_handler(
     stored: dict[str, Any],
 ) -> None:
     handler = Calls()
-    app = procrastinate.App(connector=procrastinate.PsycopgConnector())
-    async with await psycopg.AsyncConnection.connect(
-        **connect_args(settings, queue_schema), autocommit=True
-    ) as own_connection:
-        raw_id = await app.configure_task(
-            "test.note", allow_unknown=True, connection=own_connection
-        ).defer_async(**stored)
+    raw_id = await raw_defer(settings, queue_schema, "test.note", **stored)
     await queue.run_worker([Binding(NOTE_JOB, handler)], wait=False)
 
     snapshot = await queue.job_status(JobId(raw_id))
     assert (snapshot.status, snapshot.attempts) == (JobStatus.FAILED, 1)
     assert handler.calls == []
+
+
+async def test_a_queued_builtin_task_name_does_not_run_and_deletes_nothing(
+    engine: AsyncEngine,
+    settings: Settings,
+    queue_schema: str,
+    queue: ProcrastinateJobQueue,
+) -> None:
+    handlers = [Binding(NOTE_JOB, Calls())]
+    finished = await enqueue(engine, queue, NOTE_JOB)
+    await queue.run_worker(handlers, wait=False)
+    assert (await queue.job_status(finished)).status == JobStatus.SUCCEEDED
+
+    # A plain INSERT: Procrastinate's own defer renames its shared builtin tasks.
+    async with await psycopg.AsyncConnection.connect(
+        **connect_args(settings, queue_schema), autocommit=True
+    ) as own_connection:
+        row = await (
+            await own_connection.execute(
+                "insert into procrastinate_jobs (queue_name, task_name, args) "
+                "values ('default', 'procrastinate.builtin_tasks.remove_old_jobs', "
+                """'{"max_hours": 0, "remove_failed": true}') returning id"""
+            )
+        ).fetchone()
+    assert row is not None
+    sweep = row[0]
+    await queue.run_worker(handlers, wait=False)
+
+    swept = await queue.job_status(JobId(sweep))
+    assert (swept.status, swept.attempts) == (JobStatus.FAILED, 1)
+    # Procrastinate's own sweep would have deleted this finished job's row.
+    assert (await queue.job_status(finished)).status == JobStatus.SUCCEEDED
 
 
 # AC 11: the schema is isolated and nothing is left behind (real-only) ------------

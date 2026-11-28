@@ -259,6 +259,10 @@ class ProcrastinateJobQueue:
             await self.open()
         try:
             app = procrastinate.App(connector=self._open_connector())
+            # Every App registers Procrastinate's own tasks (`remove_old_jobs`). A queue
+            # row naming one would run without our envelope check and could delete other
+            # businesses' job rows, so the worker's table holds only our bindings.
+            app.tasks.clear()
             for binding in table.values():
                 self._register(app, binding, scope)
             await app.run_worker_async(

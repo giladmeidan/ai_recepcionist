@@ -27,7 +27,7 @@ async def test_the_sample_job_runs_and_logs_ids_but_not_the_note(
 ) -> None:
     queue = InMemoryJobQueue(DEFINITIONS)
     job_id = await queue.enqueue(
-        SESSION, PING, business_id=BUSINESS, payload=PingPayload(note="private words")
+        SESSION, PING, business_id=BUSINESS, payload=PingPayload(note="ref-123")
     )
     with caplog.at_level(logging.INFO, logger="aibos_workers"):
         await queue.run_pending(HANDLERS)
@@ -40,14 +40,18 @@ async def test_the_sample_job_runs_and_logs_ids_but_not_the_note(
         "job_id": job_id,
         "attempt": 1,
     }
-    assert "private words" not in caplog.text
+    assert "ref-123" not in [
+        r.getMessage() for r in caplog.records if r.name.startswith("aibos_workers")
+    ]
 
 
-async def test_the_note_is_limited_to_one_hundred_characters() -> None:
+@pytest.mark.parametrize("note", ["x" * 101, "", "free text with spaces", "a@b.c"])
+async def test_the_note_is_a_short_label_not_free_text(note: str) -> None:
     queue = InMemoryJobQueue(DEFINITIONS)
-    too_long = PingPayload.model_construct(note="x" * 101)
+    bad = PingPayload.model_construct(note=note)
     with pytest.raises(JobRejected):
-        await queue.enqueue(SESSION, PING, business_id=BUSINESS, payload=too_long)
+        await queue.enqueue(SESSION, PING, business_id=BUSINESS, payload=bad)
+    assert queue.jobs == []
 
 
 def test_every_definition_has_a_handler_and_the_other_way_round() -> None:

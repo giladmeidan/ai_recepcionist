@@ -1,7 +1,10 @@
 """The sample job, `sample.ping`: proves a job runs end to end.
 
 T019's `make worker` runs it. It touches no table, so running it twice does no harm
-(delivery is at-least-once). It logs identifiers only, never the note.
+(delivery is at-least-once). Procrastinate logs a job's call arguments at INFO, the
+note included, so the note is a short label (letters, digits, `_`, `.`, `-`), never
+free text. Our own handler logs identifiers only. A real job's payload holds
+identifiers the same way (ADR-016).
 """
 
 import logging
@@ -13,7 +16,7 @@ logger = logging.getLogger(__name__)
 
 
 class PingPayload(BaseModel):
-    note: str = Field(max_length=100)
+    note: str = Field(pattern=r"^[A-Za-z0-9_.-]{1,100}$")
 
 
 PING = JobDefinition(name="sample.ping", payload_model=PingPayload)
