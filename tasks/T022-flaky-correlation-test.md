@@ -188,9 +188,12 @@ verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` o
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| 1 | minor | `apps/api/tests/test_correlation_and_logs.py` `_needles` (about line 125) | For `abc\n` and `abc\r` the only needle is the whole value with its control character, as the brief asked. A leak of the trimmed value (`abc`) in any log field other than `request_id` is no longer caught. The old test searched bare `abc` and would have caught it (at random). The `request_id` field is still covered because it must equal the 32-hex header ID. | Scratch plugin that adds `raw.strip()` to the access record under an extra key, with the `abc\n` case: the test passes. | not fixed |
+| 2 | note | same file, helper last loop | `for text in (t for record in records for t in _log_strings(record))` is rebuilt per needle and is harder to read than a flat `texts = [...]` list built once. No behaviour difference. | n/a | not fixed |
 
-Verdict:
+Checked and fine: needles are the latin-1 decoding the middleware uses; every needle is proven non-hex before the request is sent; the header ID is `HEX32` and differs from the hostile value; `logged()` is called once and still fails on any non-JSON line, so a raw newline leak breaks the test; the walk covers keys and nested values; the regression test patches `correlation.uuid` only, and asserts `abc` is in the forced ID first; the empty case has no needle but still checks the ID. Scope: only the test file, the task file and `tasks/evidence/T022/` (`git diff --name-only`). I ran the file: 52 passed.
+
+Verdict: ready for verification (no blocker or major; finding 1 is optional).
 
 ### QA — `qa-reviewer`
 
