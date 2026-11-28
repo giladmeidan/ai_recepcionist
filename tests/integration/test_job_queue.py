@@ -1,18 +1,21 @@
 """The Procrastinate adapter against the local Postgres, in a throwaway schema.
 
-Every test gets its own schema, `aibos_jobs_test_<uuid hex>`, with Procrastinate's own
-schema installed in it and dropped afterwards, even when the test fails. Nothing
-persistent is created, nothing is touched in `public`, and parallel runs cannot see each
-other's jobs. The tests connect as `DATABASE_URL`, the unprivileged `aibos_api` role
-(T006), so they prove the queue mechanics and the schema grants, not Row-Level Security.
+Every test gets its own schema, `aibos_jobs_test_<uuid hex>`, with the queue installed
+in it and dropped afterwards, even when the test fails. Nothing persistent is created,
+nothing is touched in `public`, and parallel runs cannot see each other's jobs. The
+tests connect as `DATABASE_URL`, the unprivileged `aibos_api` role (T006), the way the
+API and the worker do, so they prove the queue mechanics and the real grants (T019,
+ADR-018), not Row-Level Security.
 
 THE MAINTENANCE SEAM: `maintenance_queue_schema` below is the only place that creates,
 installs and drops a queue schema. `aibos_api` cannot create a schema, so the seam goes
 through the admin path (`admin_sql` in conftest.py, `psql -U postgres` in the db
-container). It then grants the login role exactly what the queue needs in that one
-schema (USAGE, table and sequence rights, EXECUTE on its functions): T006 revokes PUBLIC
-EXECUTE on functions `postgres` creates, and the grant goes to the login role, never to
-`authenticated` (no RLS on queue tables; T019 decides the real worker role).
+container). It installs the migration's own text, the verbatim Procrastinate schema and
+the marked setup block (pins, grants, the enqueue function), with the one word
+`procrastinate` replaced by the generated name. There is no second copy of the grants:
+the seam's schema has exactly the real schema's ACLs, and `aibos_api` has no table right
+in it. Raw rows go in on a connection that has done `SET ROLE aibos_queue`, or through
+`admin_sql`.
 
 Parity with `apps/api/tests/test_jobs.py`: every run case there (success, fail-once,
 max_attempts, permanent error, no handler, scope around the handler, handler inside the
@@ -22,48 +25,66 @@ unwritable payload, unknown definition), the retry-wait-ignored case and the
 port-conformity check. They run the shared `validate_enqueue`, which the real adapter
 calls before it touches the session. Real-only: transaction and rollback, `search_path`,
 schema isolation and grants, raw rows with a bad envelope, the builtin-task row, the
-retry wait, the adapter's lifecycle, and the seam's cleanup. An autouse fixture checks
-that no `procrastinate` relation or type exists in `public` before and after each test.
+retry wait, the adapter's lifecycle, the enqueue refusals and the seam's cleanup. An
+autouse fixture checks that no `procrastinate` relation or type exists in `public`
+before and after each test.
 
 This file imports `procrastinate` once, to put a job in the queue without the port
-(AC 10).
+(AC 10). `test_queue_schema.py` and `test_queue_role_guard.py` import the seam from
+here.
 """
 
 import logging
+import re
+import secrets
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterator
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from pathlib import Path
+from typing import Any, Self
 
 import procrastinate
 import psycopg
 import pytest
-from aibos_api.core.db import create_session_factory, session_scope
+from aibos_api.core.db import create_engine, create_session_factory, session_scope
+from aibos_api.core.jobs.business import apply_job_business
 from aibos_api.core.jobs.port import (
     Binding,
     JobContext,
     JobDefinition,
     JobId,
     JobNotFound,
+    JobRejected,
     JobStatus,
     PermanentJobError,
 )
 from aibos_api.core.jobs.procrastinate_adapter import (
+    JobQueueUnavailable,
     ProcrastinateJobQueue,
     build_connect_kwargs,
 )
-from aibos_api.core.settings import Settings
+from aibos_api.core.settings import Settings, load_settings
+from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_workers.sample import PING, PingPayload
 from aibos_workers.worker import HANDLERS, run
-from procrastinate.schema import SchemaManager
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 pytestmark = pytest.mark.anyio
 
 PREFIX = "aibos_jobs_test_"
+REPO_ROOT = Path(__file__).resolve().parents[2]
+QUEUE_MIGRATION_GLOB = "*_procrastinate_schema.sql"
+ROLE_MIGRATION_GLOB = "*_queue_role.sql"
+VERBATIM_BEGIN = (
+    "-- >>> BEGIN procrastinate 3.12.0 schema.sql (verbatim; do not edit) >>>\n"
+)
+VERBATIM_END = "-- <<< END procrastinate 3.12.0 schema.sql <<<\n"
+SETUP_BEGIN = "-- >>> BEGIN T019 setup block >>>\n"
+SETUP_END = "-- <<< END T019 setup block <<<\n"
 BUSINESS = uuid.UUID("33333333-3333-4333-8333-333333333333")
 
 
@@ -126,55 +147,255 @@ def connect_args(settings: Settings, schema: str | None = None) -> dict[str, Any
     return build_connect_kwargs(settings.engine_url, schema=schema)
 
 
-def _quoted_role(settings: Settings) -> str:
-    role = settings.engine_url.username
-    assert role is not None and role.isidentifier(), "unexpected login role name"
-    return f'"{role}"'
+def queue_migration_text() -> str:
+    """The text of the queue schema migration (there is exactly one)."""
+    (path,) = (REPO_ROOT / "supabase/migrations").glob(QUEUE_MIGRATION_GLOB)
+    return path.read_text(encoding="utf-8")
+
+
+def later_queue_migrations() -> list[str]:
+    """The texts of every queue migration after the first, oldest first (none today).
+
+    A Procrastinate upgrade is a new migration named `*_procrastinate_<something>.sql`
+    (docs/runbooks/job-queue.md). The seam installs them all, in order, so the throwaway
+    schemas are what the code runs against and not the 3.12.0 install alone."""
+    first = next((REPO_ROOT / "supabase/migrations").glob(QUEUE_MIGRATION_GLOB))
+    later = sorted(
+        path
+        for path in (REPO_ROOT / "supabase/migrations").glob("*_procrastinate_*.sql")
+        if path.name > first.name
+    )
+    return [path.read_text(encoding="utf-8") for path in later]
+
+
+def role_migration_text() -> str:
+    """The text of the queue role migration (there is exactly one)."""
+    (path,) = (REPO_ROOT / "supabase/migrations").glob(ROLE_MIGRATION_GLOB)
+    return path.read_text(encoding="utf-8")
+
+
+def between(text_: str, begin: str, end: str) -> str:
+    """The text between two marker lines, exactly as written."""
+    assert text_.count(begin) == 1 and text_.count(end) == 1, "marker lines changed"
+    return text_.split(begin, 1)[1].split(end, 1)[0]
+
+
+def switch_names(
+    sql: str, *, queue_role: str, api_role: str, schema: str | None = None
+) -> str:
+    """The migration's SQL aimed at throwaway objects: the one place that renames.
+
+    The tests never touch the real `aibos_queue`, `aibos_api` or `procrastinate` on the
+    shared database (other branches' tests run there). They install the migration's own
+    text with these three words switched to generated names. There is no second copy of
+    the SQL.
+    """
+    for name in (queue_role, api_role, schema or "x"):
+        assert re.fullmatch(r"[a-z_][a-z0-9_]{0,62}", name)
+    sql = re.sub(r"\baibos_queue\b", queue_role, sql)
+    sql = re.sub(r"\baibos_api\b", api_role, sql)
+    if schema is not None:
+        sql = re.sub(r"\bprocrastinate\b", schema, sql)
+    return sql
+
+
+@dataclass(frozen=True)
+class QueueRoles:
+    """A throwaway queue role and a throwaway login that plays `aibos_api`."""
+
+    queue_role: str
+    login: str
+    password: str
+
+
+def create_queue_roles(admin_sql: Callable[[str], list[str]]) -> QueueRoles:
+    """Make the throwaway login (like `aibos_api`: it may SET ROLE `authenticated`),
+    then run the role migration's own text for the throwaway names. That creates the
+    queue role and grants it to the login with SET only."""
+    tag = secrets.token_hex(5)
+    roles = QueueRoles(f"t019q_{tag}", f"t019l_{tag}", secrets.token_hex(16))
+    try:
+        admin_sql(
+            f"create role {roles.login} login nosuperuser nobypassrls nocreatedb"
+            f" nocreaterole noreplication noinherit password '{roles.password}';\n"
+            f"grant authenticated to {roles.login} with inherit false;\n"
+            f"grant authenticated to {roles.login} with set true;\n"
+            f"grant authenticated to {roles.login} with admin false;\n"
+            + switch_names(
+                role_migration_text(),
+                queue_role=roles.queue_role,
+                api_role=roles.login,
+            )
+        )
+    except BaseException:
+        drop_queue_roles(admin_sql, roles)
+        raise
+    return roles
+
+
+def drop_queue_roles(admin_sql: Callable[[str], list[str]], roles: QueueRoles) -> None:
+    """Drop the throwaway roles. Every schema that granted them something is dropped
+    first (its fixture is torn down earlier), or Postgres refuses to drop the role."""
+    for name in (roles.queue_role, roles.login):
+        assert name.startswith(("t019q_", "t019l_"))
+    admin_sql(
+        f"drop role if exists {roles.login};\ndrop role if exists {roles.queue_role};\n"
+    )
+
+
+def login_settings(settings: Settings, roles: QueueRoles) -> Settings:
+    """The real settings, but logging in as the throwaway login."""
+    url = settings.engine_url.set(username=roles.login, password=roles.password)
+    value = SecretStr(url.render_as_string(hide_password=False))
+    return settings.model_copy(update={"database_url": value})
+
+
+class QueueSchema(str):
+    """The name of a throwaway queue schema, which knows its queue role."""
+
+    queue_role: str
+
+    def __new__(cls, name: str, queue_role: str) -> Self:
+        made = super().__new__(cls, name)
+        made.queue_role = queue_role
+        return made
+
+
+def queue_schema_sql(name: str, roles: QueueRoles) -> str:
+    """The SQL that creates and installs the throwaway schema `name`: the migration's
+    verbatim library schema, then the setup block (and any later queue migration), with
+    the schema, queue role and API login names switched (`switch_names`)."""
+    verbatim = between(queue_migration_text(), VERBATIM_BEGIN, VERBATIM_END)
+    setup = between(queue_migration_text(), SETUP_BEGIN, SETUP_END)
+    return (
+        "begin;\n"
+        f'create schema "{name}";\n'
+        f'set local search_path to "{name}";\n'
+        f"{verbatim}\n"
+        + "\n".join(
+            switch_names(
+                text_, queue_role=roles.queue_role, api_role=roles.login, schema=name
+            )
+            for text_ in [setup, *later_queue_migrations()]
+        )
+        + "\ncommit;\n"
+    )
+
+
+def install_queue_schema(
+    admin_sql: Callable[[str], list[str]], roles: QueueRoles
+) -> QueueSchema:
+    """Create and install one throwaway queue schema, as `postgres`; return its name."""
+    name = f"{PREFIX}{uuid.uuid4().hex}"
+    try:
+        admin_sql(queue_schema_sql(name, roles))
+    except BaseException:
+        drop_queue_schema(admin_sql, name)  # the transaction rolled back: a no-op
+        raise
+    return QueueSchema(name, roles.queue_role)
+
+
+class SchemaPool:
+    """Throwaway queue schemas made a few at a time, handed out one per test, and all
+    dropped together when the module ends.
+
+    Each admin call costs a `docker exec`, which dominates a test's setup; installing
+    a batch in one call and dropping the batch in one call keeps the integration stage
+    inside its time budget. Every test still gets its own fresh schema, which nothing
+    else has touched (workers fetch every job in a schema, so schemas are not shared).
+    """
+
+    BATCH = 8
+
+    def __init__(
+        self, admin_sql: Callable[[str], list[str]], roles: QueueRoles
+    ) -> None:
+        self._admin_sql, self._roles = admin_sql, roles
+        self._made: list[str] = []
+        self._free: list[QueueSchema] = []
+
+    def take(self) -> QueueSchema:
+        if not self._free:
+            names = [f"{PREFIX}{uuid.uuid4().hex}" for _ in range(self.BATCH)]
+            self._made += names  # known before the call, so a failed call is cleaned up
+            self._admin_sql(
+                "\n".join(queue_schema_sql(name, self._roles) for name in names)
+            )
+            self._free = [QueueSchema(n, self._roles.queue_role) for n in names]
+        return self._free.pop()
+
+    def close(self) -> None:
+        if self._made:
+            assert all(name.startswith(PREFIX) for name in self._made)
+            self._admin_sql(
+                "\n".join(f'drop schema if exists "{n}" cascade;' for n in self._made)
+            )
+            self._made = []
+
+
+def drop_queue_schema(admin_sql: Callable[[str], list[str]], name: str) -> None:
+    """Drop the schema a test generated, and only a schema with the test prefix."""
+    assert name.startswith(PREFIX)
+    admin_sql(f'drop schema if exists "{name}" cascade;')
 
 
 @asynccontextmanager
 async def maintenance_queue_schema(
-    settings: Settings, admin_sql: Callable[[str], list[str]]
-) -> AsyncIterator[str]:
+    admin_sql: Callable[[str], list[str]], roles: QueueRoles
+) -> AsyncIterator[QueueSchema]:
     """THE MAINTENANCE SEAM: create, install and drop one throwaway queue schema.
 
-    Runs on the admin path, as `postgres`: it creates the schema, installs the pinned
-    Procrastinate schema SQL into it, and grants the login role of `DATABASE_URL` what
-    the queue needs there. It drops the schema it generated, and nothing else, in a
-    `finally`.
+    Runs on the admin path, as `postgres`, through `install_queue_schema`. It drops the
+    schema it generated, and nothing else, in a `finally`.
     """
-    name = f"{PREFIX}{uuid.uuid4().hex}"
-    role = _quoted_role(settings)
-    created = False
+    schema = install_queue_schema(admin_sql, roles)
     try:
-        admin_sql(
-            "begin;\n"
-            f'create schema "{name}";\n'
-            f'set local search_path to "{name}";\n'
-            f"{SchemaManager.get_schema()}\n"
-            f'grant usage on schema "{name}" to {role};\n'
-            f'grant select, insert, update, delete on all tables in schema "{name}"'
-            f" to {role};\n"
-            f'grant usage, select on all sequences in schema "{name}" to {role};\n'
-            f'grant execute on all functions in schema "{name}" to {role};\n'
-            "commit;\n"
-        )
-        created = True
-        yield name
+        yield schema
     finally:
-        assert name.startswith(PREFIX)
-        if created:
-            admin_sql(f'drop schema if exists "{name}" cascade;')
+        drop_queue_schema(admin_sql, schema)
+
+
+@pytest.fixture(scope="module")
+def queue_roles(admin_sql: Callable[[str], list[str]]) -> Iterator[QueueRoles]:
+    """The module's throwaway queue role and API login, dropped when it ends."""
+    roles = create_queue_roles(admin_sql)
+    try:
+        yield roles
+    finally:
+        drop_queue_roles(admin_sql, roles)
+
+
+@pytest.fixture(scope="module")
+def schema_pool(
+    admin_sql: Callable[[str], list[str]], queue_roles: QueueRoles
+) -> Iterator[SchemaPool]:
+    """The module's throwaway schemas, all dropped when it ends, even on failure."""
+    pool = SchemaPool(admin_sql, queue_roles)
+    try:
+        yield pool
+    finally:
+        pool.close()
+
+
+@pytest.fixture
+def settings(queue_roles: QueueRoles) -> Settings:
+    """Overrides conftest's: every test in this module logs in as the throwaway login,
+    which has exactly what `aibos_api` has after the migration."""
+    return login_settings(load_settings(), queue_roles)
 
 
 async def raw_defer(
-    settings: Settings, schema: str, task_name: str, **kwargs: Any
+    settings: Settings, schema: QueueSchema, task_name: str, **kwargs: Any
 ) -> int:
-    """Put a job in the queue without the port, on the test's own connection."""
+    """Put a job in the queue without the port, on the test's own connection.
+
+    As the worker's role: the login has no right to the queue functions.
+    """
     app = procrastinate.App(connector=procrastinate.PsycopgConnector())
     async with await psycopg.AsyncConnection.connect(
         **connect_args(settings, schema), autocommit=True
     ) as own_connection:
+        await own_connection.execute(f'set role "{schema.queue_role}"')
         return await app.configure_task(
             task_name, allow_unknown=True, connection=own_connection
         ).defer_async(**kwargs)
@@ -184,10 +405,11 @@ async def raw_defer(
 async def nothing_of_the_queue_in_public(settings: Settings) -> AsyncIterator[None]:
     """Fails a test that left (or found) queue tables or types in `public`."""
 
-    async def count() -> int:
-        async with await psycopg.AsyncConnection.connect(
-            **connect_args(settings)
-        ) as connection:
+    async with await psycopg.AsyncConnection.connect(
+        **connect_args(settings), autocommit=True
+    ) as connection:
+
+        async def count() -> int:
             row = await (
                 await connection.execute(
                     "select (select count(*) from pg_class c join pg_namespace n"
@@ -198,31 +420,33 @@ async def nothing_of_the_queue_in_public(settings: Settings) -> AsyncIterator[No
                     " and t.typname like 'procrastinate%')"
                 )
             ).fetchone()
-        assert row is not None
-        return int(row[0])
+            assert row is not None
+            return int(row[0])
 
-    assert await count() == 0
-    yield
-    assert await count() == 0
+        assert await count() == 0
+        yield
+        assert await count() == 0
 
 
 @pytest.fixture
-async def queue_schema(
-    settings: Settings, admin_sql: Callable[[str], list[str]]
-) -> AsyncIterator[str]:
-    async with maintenance_queue_schema(settings, admin_sql) as name:
-        yield name
+async def queue_schema(schema_pool: SchemaPool) -> QueueSchema:
+    return schema_pool.take()
 
 
 @pytest.fixture
 async def make_queue(
-    settings: Settings, queue_schema: str
+    settings: Settings, queue_schema: QueueSchema
 ) -> AsyncIterator[Callable[..., ProcrastinateJobQueue]]:
     """Adapters on the test schema. Each one is closed (its pool) afterwards."""
     made: list[ProcrastinateJobQueue] = []
 
     def build(definitions: list[JobDefinition[Any]]) -> ProcrastinateJobQueue:
-        queue = ProcrastinateJobQueue(settings, definitions, schema=queue_schema)
+        queue = ProcrastinateJobQueue(
+            settings,
+            definitions,
+            schema=queue_schema,
+            queue_role=queue_schema.queue_role,
+        )
         made.append(queue)
         return queue
 
@@ -248,14 +472,24 @@ async def enqueue(
     payload: BaseModel | None = None,
     business_id: uuid.UUID = BUSINESS,
 ) -> JobId:
+    """What a caller does: the job's business, then enqueue, in one transaction."""
     async with session_scope(create_session_factory(engine)) as session:
+        await apply_job_business(session, business_id)
         return await queue.enqueue(
             session, job, business_id=business_id, payload=payload or Note(note="a")
         )
 
 
-async def count_jobs(engine: AsyncEngine, schema: str) -> int:
+def as_queue_role(schema: QueueSchema) -> Any:
+    return text("select set_config('role', :role, true)").bindparams(
+        role=schema.queue_role
+    )
+
+
+async def count_jobs(engine: AsyncEngine, schema: QueueSchema) -> int:
+    """Counted as the queue role: the login itself has no right to the table."""
     async with session_scope(create_session_factory(engine)) as session:
+        await session.execute(as_queue_role(schema))
         result = await session.execute(
             text(f'select count(*) from "{schema}".procrastinate_jobs')
         )
@@ -267,13 +501,14 @@ async def count_jobs(engine: AsyncEngine, schema: str) -> int:
 
 async def test_a_job_enqueued_in_a_scope_exists_after_the_scope_commits(
     engine: AsyncEngine,
-    queue_schema: str,
+    queue_schema: QueueSchema,
     make_queue: Callable[..., ProcrastinateJobQueue],
 ) -> None:
     enqueue_only = make_queue(ALL_JOBS)  # never opened: a pool-based defer would fail
     job_id = await enqueue(engine, enqueue_only, NOTE_JOB)
 
     async with session_scope(create_session_factory(engine)) as session:
+        await session.execute(as_queue_role(queue_schema))
         row = (
             await session.execute(
                 text(
@@ -290,12 +525,13 @@ async def test_a_job_enqueued_in_a_scope_exists_after_the_scope_commits(
 
 async def test_a_job_enqueued_in_a_scope_that_raises_leaves_no_row(
     engine: AsyncEngine,
-    queue_schema: str,
+    queue_schema: QueueSchema,
     make_queue: Callable[..., ProcrastinateJobQueue],
 ) -> None:
     enqueue_only = make_queue(ALL_JOBS)
     with pytest.raises(RuntimeError, match="boom"):
         async with session_scope(create_session_factory(engine)) as session:
+            await apply_job_business(session, BUSINESS)
             await enqueue_only.enqueue(
                 session, NOTE_JOB, business_id=BUSINESS, payload=Note(note="a")
             )
@@ -310,6 +546,7 @@ async def test_enqueue_leaves_the_search_path_as_it_found_it(
     read = text("select current_setting('search_path')")
     async with session_scope(create_session_factory(engine)) as session:
         before = (await session.execute(read)).scalar_one()
+        await apply_job_business(session, BUSINESS)
         await enqueue_only.enqueue(
             session, NOTE_JOB, business_id=BUSINESS, payload=Note(note="a")
         )
@@ -317,21 +554,150 @@ async def test_enqueue_leaves_the_search_path_as_it_found_it(
     assert before == after
 
 
-async def test_a_failed_enqueue_leaves_the_transaction_usable_and_the_path_intact(
+async def test_an_enqueue_to_a_queue_that_is_not_there_is_the_queue_unavailable(
     engine: AsyncEngine, settings: Settings
 ) -> None:
+    """A missing queue schema is the deployment's fault, not a refusal of the job: the
+    caller sees `JobQueueUnavailable` (it may retry), and its transaction carries on."""
     missing = ProcrastinateJobQueue(
         settings, ALL_JOBS, schema=f"{PREFIX}missing_{uuid.uuid4().hex}"
     )
-    read = text("select current_setting('search_path')")
+    read = text("select current_setting('search_path'), current_user")
     async with session_scope(create_session_factory(engine)) as session:
-        before = (await session.execute(read)).scalar_one()
-        with pytest.raises(Exception):  # noqa: B017 - any driver error will do
+        before = (await session.execute(read)).one()
+        await apply_job_business(session, BUSINESS)
+        with pytest.raises(JobQueueUnavailable) as raised:
             await missing.enqueue(
-                session, NOTE_JOB, business_id=BUSINESS, payload=Note(note="a")
+                session, NOTE_JOB, business_id=BUSINESS, payload=Note(note="secret-d")
             )
-        assert (await session.execute(read)).scalar_one() == before
+        assert "secret-d" not in str(raised.value) and str(BUSINESS) not in str(
+            raised.value
+        )
+        assert (await session.execute(read)).one() == before
         assert (await session.execute(text("select 1"))).scalar_one() == 1
+
+
+async def test_an_enqueue_on_a_dropped_connection_is_the_queue_unavailable(
+    proxy: Any,
+    settings_via: Callable[[int], Settings],
+    queue_schema: QueueSchema,
+    make_queue: Callable[..., Any],
+) -> None:
+    """The proxy kills the connection mid-transaction: that is not a refused job."""
+    enqueue_only = make_queue(ALL_JOBS)
+    engine = create_engine(settings_via(proxy.start()))
+    try:
+        with pytest.raises(JobQueueUnavailable) as raised:
+            async with session_scope(create_session_factory(engine)) as session:
+                await apply_job_business(session, BUSINESS)
+                proxy.kill_connections()
+                await enqueue_only.enqueue(
+                    session, NOTE_JOB, business_id=BUSINESS, payload=Note(note="a")
+                )
+        assert "secret" not in str(raised.value)
+    finally:
+        await engine.dispose()
+
+
+# AC 14 and 15: enqueue goes through the function, and refuses what it must -----------
+
+
+async def test_the_adapter_no_longer_defers_through_the_library() -> None:
+    source = (
+        REPO_ROOT / "apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py"
+    ).read_text(encoding="utf-8")
+    assert "configure_task" not in source
+    assert "_SET_SEARCH_PATH" not in source
+    assert "aibos_enqueue_v1" in source
+
+
+READ_STATE = text("select current_user, current_setting('search_path')")
+
+
+async def assert_refused_and_usable(
+    session: AsyncSession,
+    before: Any,
+    refused: pytest.ExceptionInfo[JobRejected],
+    *names: object,
+) -> None:
+    """The refusal names no secret and the caller's transaction carries on as before."""
+    for name in names:
+        assert str(name) not in str(refused.value)
+    assert (await session.execute(text("select 1"))).scalar_one() == 1
+    assert tuple((await session.execute(READ_STATE)).one()) == tuple(before)
+
+
+async def test_an_enqueue_with_no_job_business_is_refused_and_queues_nothing(
+    engine: AsyncEngine, queue_schema: QueueSchema, make_queue: Callable[..., Any]
+) -> None:
+    enqueue_only = make_queue(ALL_JOBS)
+    async with session_scope(create_session_factory(engine)) as session:
+        before = (await session.execute(READ_STATE)).one()
+        with pytest.raises(JobRejected) as refused:
+            await enqueue_only.enqueue(
+                session, NOTE_JOB, business_id=BUSINESS, payload=Note(note="secret-a")
+            )
+        await assert_refused_and_usable(session, before, refused, "secret-a", BUSINESS)
+    assert await count_jobs(engine, queue_schema) == 0
+
+
+async def test_an_enqueue_for_another_business_than_the_one_set_is_refused(
+    engine: AsyncEngine, queue_schema: QueueSchema, make_queue: Callable[..., Any]
+) -> None:
+    enqueue_only = make_queue(ALL_JOBS)
+    other = uuid.uuid4()
+    async with session_scope(create_session_factory(engine)) as session:
+        before = (await session.execute(READ_STATE)).one()
+        await apply_job_business(session, BUSINESS)
+        before = (await session.execute(READ_STATE)).one()
+        with pytest.raises(JobRejected) as refused:
+            await enqueue_only.enqueue(
+                session, NOTE_JOB, business_id=other, payload=Note(note="secret-b")
+            )
+        await assert_refused_and_usable(
+            session, before, refused, "secret-b", BUSINESS, other
+        )
+    assert await count_jobs(engine, queue_schema) == 0
+
+
+async def test_an_enqueue_inside_a_user_session_is_refused_even_with_the_setting_set(
+    engine: AsyncEngine, queue_schema: QueueSchema, make_queue: Callable[..., Any]
+) -> None:
+    enqueue_only = make_queue(ALL_JOBS)
+    context = UserContext(user_id=uuid.uuid4())
+    async with user_session_scope(create_session_factory(engine), context) as session:
+        # Any role can set a custom setting: even with the job's business set and its
+        # marker right, `authenticated` cannot execute the function (owner decision
+        # 2026-11-28, threat 1).
+        await apply_job_business(session, BUSINESS)
+        before = (await session.execute(READ_STATE)).one()
+        assert before[0] == "authenticated"
+        with pytest.raises(JobRejected) as refused:
+            await enqueue_only.enqueue(
+                session, NOTE_JOB, business_id=BUSINESS, payload=Note(note="secret-c")
+            )
+        await assert_refused_and_usable(
+            session, before, refused, "secret-c", BUSINESS, context.user_id
+        )
+    assert await count_jobs(engine, queue_schema) == 0
+
+
+async def test_the_database_refusing_the_job_is_a_job_rejected_and_nothing_more(
+    engine: AsyncEngine, queue_schema: QueueSchema, make_queue: Callable[..., Any]
+) -> None:
+    """Claims that match, but the function refuses the payload (over 8 KB): the driver's
+    text, with its statement, is not chained to what the caller sees."""
+    enqueue_only = make_queue(ALL_JOBS)
+    async with session_scope(create_session_factory(engine)) as session:
+        await apply_job_business(session, BUSINESS)
+        before = (await session.execute(READ_STATE)).one()
+        with pytest.raises(JobRejected) as refused:
+            await enqueue_only.enqueue(
+                session, NOTE_JOB, business_id=BUSINESS, payload=Note(note="x" * 9000)
+            )
+        assert refused.value.__cause__ is None and refused.value.__context__ is None
+        await assert_refused_and_usable(session, before, refused, "xxxxx")
+    assert await count_jobs(engine, queue_schema) == 0
 
 
 # AC 7: the worker runs the sample job end to end -------------------------------
@@ -358,6 +724,52 @@ async def test_the_worker_runs_the_sample_job_end_to_end(
     assert scope.business_ids == [business]
     assert scope.events == ["enter", "exit"]
     assert {b.definition.name for b in HANDLERS} == {PING.name}
+
+
+# AC 9: the role that runs jobs has what it needs, explicitly ---------------------
+
+
+async def test_the_worker_registers_and_the_triggers_write_events_as_the_queue_role(
+    engine: AsyncEngine,
+    queue: ProcrastinateJobQueue,
+    queue_schema: QueueSchema,
+    queue_roles: QueueRoles,
+    admin_sql: Callable[[str], list[str]],
+) -> None:
+    seen: list[str] = []
+
+    async def inside(context: JobContext, payload: Note) -> None:
+        # Mid-run: this worker is registered, and the job is `doing`.
+        seen.extend(
+            admin_sql(f'select count(*) from "{queue_schema}".procrastinate_workers')
+        )
+        seen.extend(
+            admin_sql(
+                f'select status::text from "{queue_schema}".procrastinate_jobs'
+                f" where id = {context.job_id}"
+            )
+        )
+
+    job_id = await enqueue(engine, queue, NOTE_JOB)
+    await queue.run_worker([Binding(NOTE_JOB, inside)], wait=False)
+
+    assert seen == ["1", "doing"]
+    events = admin_sql(
+        f'select type::text from "{queue_schema}".procrastinate_events'
+        f" where job_id = {job_id} order by id"
+    )
+    assert events == ["deferred", "started", "succeeded"]
+    # The worker unregistered itself when it stopped.
+    assert admin_sql(
+        f'select count(*) from "{queue_schema}".procrastinate_workers'
+    ) == ["0"]
+    # Every one of those writes was made by the narrow role: no table right belongs to
+    # the login, so the run could not have worked on anything else.
+    login_rights = admin_sql(
+        f"select has_table_privilege('{queue_roles.login}', "
+        f"'\"{queue_schema}\".procrastinate_jobs', 'SELECT')"
+    )
+    assert login_rights == ["f"]
 
 
 # Same-named cases as the fake's suite (AC 5, 8, 9) -----------------------------
@@ -542,7 +954,7 @@ async def test_an_adapter_can_be_opened_again_after_it_was_closed(
 )
 async def test_a_queued_job_without_a_valid_envelope_never_reaches_its_handler(
     settings: Settings,
-    queue_schema: str,
+    queue_schema: QueueSchema,
     queue: ProcrastinateJobQueue,
     stored: dict[str, Any],
 ) -> None:
@@ -558,7 +970,7 @@ async def test_a_queued_job_without_a_valid_envelope_never_reaches_its_handler(
 async def test_a_queued_builtin_task_name_does_not_run_and_deletes_nothing(
     engine: AsyncEngine,
     settings: Settings,
-    queue_schema: str,
+    queue_schema: QueueSchema,
     queue: ProcrastinateJobQueue,
 ) -> None:
     handlers = [Binding(NOTE_JOB, Calls())]
@@ -570,6 +982,7 @@ async def test_a_queued_builtin_task_name_does_not_run_and_deletes_nothing(
     async with await psycopg.AsyncConnection.connect(
         **connect_args(settings, queue_schema), autocommit=True
     ) as own_connection:
+        await own_connection.execute(f'set role "{queue_schema.queue_role}"')
         row = await (
             await own_connection.execute(
                 "insert into procrastinate_jobs (queue_name, task_name, args) "
@@ -591,7 +1004,7 @@ async def test_a_queued_builtin_task_name_does_not_run_and_deletes_nothing(
 
 
 async def test_the_queue_schema_is_closed_to_the_api_roles(
-    engine: AsyncEngine, queue_schema: str
+    engine: AsyncEngine, queue_schema: QueueSchema
 ) -> None:
     async with session_scope(create_session_factory(engine)) as session:
         grants = (
@@ -612,10 +1025,12 @@ async def test_the_queue_schema_is_closed_to_the_api_roles(
 
 
 async def test_the_seam_drops_its_schema_even_when_the_test_body_fails(
-    engine: AsyncEngine, settings: Settings, admin_sql: Callable[[str], list[str]]
+    engine: AsyncEngine,
+    queue_roles: QueueRoles,
+    admin_sql: Callable[[str], list[str]],
 ) -> None:
     with pytest.raises(RuntimeError, match="test body failed"):
-        async with maintenance_queue_schema(settings, admin_sql) as name:
+        async with maintenance_queue_schema(admin_sql, queue_roles) as name:
             raise RuntimeError("test body failed")
     async with session_scope(create_session_factory(engine)) as session:
         left = (

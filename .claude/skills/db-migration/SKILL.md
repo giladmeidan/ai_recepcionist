@@ -29,6 +29,8 @@ task tagged `schema` before you start.
    other worktrees share it). The fresh-database proof is the pull request's CI run, whose
    `make up` is a new `supabase start`. Both must work.
 7. Update the seed data so `make demo` still works.
+8. A Procrastinate upgrade is a schema task: no `CONCURRENTLY`, re-pin the `procrastinate_*`
+   functions, and grant EXECUTE on new ones to `aibos_queue` (`docs/runbooks/job-queue.md`).
 
 ## Never
 - Edit a migration that is already merged. Write a new one.

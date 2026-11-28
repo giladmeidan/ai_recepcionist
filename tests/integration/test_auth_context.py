@@ -9,6 +9,7 @@ the shared database. T009 moves them onto real tenant tables and drops `rls_prob
 
 import asyncio
 import datetime
+import os
 import re
 import socket
 import uuid
@@ -207,10 +208,31 @@ async def test_the_app_role_has_the_attributes_and_the_one_membership_adr_017_sa
                 {"r": APP_ROLE},
             )
         ).one()
+        queue_role = (
+            await session.execute(
+                text("select count(*) from pg_roles where rolname = 'aibos_queue'")
+            )
+        ).scalar_one()
         who = (await session.execute(text("select current_user"))).scalar_one()
     assert who == APP_ROLE  # the suite really runs as the app role
     assert tuple(attrs) == (False, False, False, False, False, False, True)
-    assert [tuple(m) for m in members] == [("authenticated", True, False, False)]
+    # ADR-017 Decision 1 said one membership; ADR-018 adds a second: SET ROLE to the
+    # NOLOGIN queue role `aibos_queue`, never inherited, never administered. That role
+    # exists once T019's `queue_role` migration is applied to this database: without
+    # it only `authenticated` is expected, with it both, exactly.
+    # Where the migration must have been applied (CI sets CI=true; the merge window sets
+    # REQUIRE_QUEUE_SCHEMA=1) a missing queue role is a failure, not a pass.
+    required = (
+        os.environ.get("CI", "").strip().lower() not in ("", "0", "false")
+        or os.environ.get("REQUIRE_QUEUE_SCHEMA") == "1"
+    )
+    assert queue_role or not required, (
+        "the aibos_queue role is missing: apply T019's migration"
+    )
+    expected = [("authenticated", True, False, False)]
+    if queue_role:
+        expected.insert(0, ("aibos_queue", True, False, False))
+    assert sorted(tuple(m) for m in members) == expected
     assert tuple(owned) == (0, 0, 0)
 
 
@@ -932,6 +954,15 @@ _SET_CONFIG = re.compile(r"\bset_config\s*\(", re.IGNORECASE)
 _REQUEST_JWT = re.compile(r"request\.jwt")
 _SET_JWT_SETTING = re.compile(r"\bset\s+(?!local\b)\"?request\.jwt", re.IGNORECASE)
 IDENTITY_DIR = Path("apps/api/src/aibos_api/modules/identity")
+# Owner decision 2026-11-28 (T019, ADR-018): the worker's queue pool switches role with
+# a session-level SET ROLE (a pool connection has no per-transaction scope). The
+# exemption is that one statement, in the one file that holds it, matched by exact
+# repo-relative path and exact text. Any other SET ROLE in that file, the same
+# statement in any other file, and every other rule everywhere are still caught.
+SET_ROLE_EXEMPT_FILE = "apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py"
+SET_ROLE_EXEMPT_STATEMENT = (
+    "await connection.execute(f'set role \"{self._queue_role}\"')"
+)
 
 
 def _call_arguments(source: str, open_paren: int) -> list[str]:
@@ -964,7 +995,10 @@ def _call_arguments(source: str, open_paren: int) -> list[str]:
 
 def session_state_violations(path: str, source: str) -> list[str]:
     found = []
-    if _SET_ROLE_WITHOUT_LOCAL.search(source):
+    checked = source
+    if path == SET_ROLE_EXEMPT_FILE:
+        checked = source.replace(SET_ROLE_EXEMPT_STATEMENT, "", 1)
+    if _SET_ROLE_WITHOUT_LOCAL.search(checked):
         found.append(f"{path}: SET ROLE without LOCAL")
     if _SET_SESSION.search(source):
         found.append(f"{path}: SET SESSION")
@@ -1018,6 +1052,88 @@ def test_source_sets_no_session_level_auth_state() -> None:
 def test_the_source_scan_catches_a_planted_line(line: str, expected: str) -> None:
     found = session_state_violations("apps/api/src/aibos_api/core/x.py", line)
     assert any(expected in item for item in found), found
+
+
+ADAPTER_PATH = SET_ROLE_EXEMPT_FILE
+
+
+def adapter_with(extra: str) -> str:
+    return f"        {SET_ROLE_EXEMPT_STATEMENT}\n        {extra}\n"
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "apps/api/src/aibos_api/core/jobs/business.py",  # a sibling in the same package
+        "apps/api/src/aibos_api/core/jobs/fake.py",
+        "apps/api/src/aibos_api/core/jobs/port.py",
+        "apps/api/src/aibos_api/core/x.py",
+        "apps/api/src/aibos_api/modules/identity/_x.py",
+        "apps/workers/src/aibos_workers/core/jobs/procrastinate_adapter.py",  # suffix
+        "apps/api/src/other/core/jobs/procrastinate_adapter.py",  # other package
+        "./apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py",
+        "/abs/apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py",
+        "apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py/x.py",
+        "apps/api/src/aibos_api/core/jobs/procrastinate_adapter.pyc.py",
+    ],
+)
+def test_the_set_role_exemption_covers_the_statement_in_no_other_file(
+    path: str,
+) -> None:
+    found = session_state_violations(path, SET_ROLE_EXEMPT_STATEMENT)
+    assert any("SET ROLE without LOCAL" in item for item in found), found
+
+
+def test_the_set_role_exemption_covers_the_one_statement_in_the_adapter() -> None:
+    assert session_state_violations(ADAPTER_PATH, adapter_with("pass")) == []
+
+
+@pytest.mark.parametrize(
+    "second",
+    [
+        "await session.execute(text('SET ROLE postgres'))",
+        "await connection.execute('set role postgres')",
+        "await connection.execute(f'set role \"{role}\"')",  # not the exact statement
+        "await connection.execute(f'set  role \"{self._queue_role}\"')",  # spacing
+        "await connection.execute(f'SET ROLE \"{self._queue_role}\"')",  # case
+        SET_ROLE_EXEMPT_STATEMENT,  # a second copy is not exempt
+    ],
+)
+def test_a_second_set_role_in_the_adapter_is_caught(second: str) -> None:
+    found = session_state_violations(ADAPTER_PATH, adapter_with(second))
+    assert any("SET ROLE without LOCAL" in item for item in found), found
+
+
+def test_the_adapter_holds_exactly_one_session_level_set_role() -> None:
+    source = (REPO_ROOT / SET_ROLE_EXEMPT_FILE).read_text(encoding="utf-8")
+    matches = _SET_ROLE_WITHOUT_LOCAL.findall(source)
+    assert len(matches) == 1, "the adapter may switch role in exactly one statement"
+    assert source.count(SET_ROLE_EXEMPT_STATEMENT) == 1
+    # It names the queue role it was constructed with, never a literal role.
+    assert "self._queue_role = queue_role" in source
+
+
+@pytest.mark.parametrize(
+    ("line", "expected"),
+    [
+        ("text('SET SESSION AUTHORIZATION x')", "SET SESSION"),
+        ("text(\"select set_config('x', :v, false)\")", "third argument"),
+        ("text(\"select set_config('x', :v)\")", "third argument"),
+        (
+            "text(\"select set_config('request.jwt.claims', :c, true)\")",
+            "outside the identity",
+        ),
+        ("text(\"set request.jwt.claim.sub = 'x'\")", "without LOCAL"),
+    ],
+)
+def test_every_other_rule_still_applies_inside_the_adapter(
+    line: str, expected: str
+) -> None:
+    found = session_state_violations(ADAPTER_PATH, adapter_with(line))
+    assert any(expected in item for item in found), found
+    # The exempt statement does not hide anything else on the page, and the other line's
+    # own rule is reported although the exempt statement sits next to it.
+    assert not any("SET ROLE without LOCAL" in item for item in found)
 
 
 def test_the_source_scan_accepts_the_local_forms() -> None:

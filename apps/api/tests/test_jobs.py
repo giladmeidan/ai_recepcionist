@@ -12,10 +12,11 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from typing import cast
+from typing import Self, cast
 
 import pytest
 from aibos_api.core.db import POOL_TIMEOUT_SECONDS
+from aibos_api.core.jobs.business import apply_job_business
 from aibos_api.core.jobs.fake import InMemoryJobQueue
 from aibos_api.core.jobs.port import (
     Binding,
@@ -37,6 +38,7 @@ from aibos_api.core.jobs.procrastinate_adapter import (
 from aibos_api.core.settings import Settings
 from pydantic import BaseModel, Field, SecretStr
 from sqlalchemy.engine import make_url
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.anyio
@@ -496,3 +498,176 @@ def test_an_ordinary_schema_name_is_accepted(
     schema: str, make_settings: Callable[..., Settings]
 ) -> None:
     ProcrastinateJobQueue(make_settings(), [NOTE_JOB], schema=schema)
+
+
+# T019: the job's business and the adapter's refusals before the database -------
+
+
+class RecordingSession:
+    """A session double: records every statement and answers a scripted first value."""
+
+    def __init__(self, business_value: str | None = None) -> None:
+        self.business_value = business_value
+        self.executed: list[tuple[str, dict[str, object]]] = []
+
+    async def execute(self, statement: object, params: object = None) -> "_Result":
+        self.executed.append((str(statement), dict(params or {})))  # type: ignore[call-overload]
+        return _Result(self.business_value)
+
+    def begin_nested(self) -> object:  # pragma: no cover - must not be reached
+        raise AssertionError("the adapter went on to call the function")
+
+
+class _Result:
+    def __init__(self, value: str | None) -> None:
+        self.value = value
+
+    def scalar_one(self) -> str | None:
+        return self.value
+
+
+async def test_apply_job_business_refuses_a_non_uuid_before_any_sql() -> None:
+    session = RecordingSession()
+    for bad in ("11111111-1111-4111-8111-111111111111", None, 5, b"x"):
+        with pytest.raises(TypeError) as raised:
+            await apply_job_business(cast(AsyncSession, session), bad)  # type: ignore[arg-type]
+        assert str(bad) not in str(raised.value)
+    assert session.executed == []
+
+
+async def test_apply_job_business_is_one_bound_transaction_local_statement() -> None:
+    session = RecordingSession()
+    await apply_job_business(cast(AsyncSession, session), BUSINESS)
+    ((sql, params),) = session.executed
+    assert params == {"business": str(BUSINESS)}
+    assert str(BUSINESS) not in sql  # a bound parameter, never formatted into the SQL
+    assert sql.count("set_config(") == 2
+    assert sql.count(", true)") == 2 and "false" not in sql  # transaction-local
+    assert "aibos.job_business_id" in sql
+    # The marker: this transaction's own id, taken by the database in the statement.
+    assert "set_config('aibos.job_xact', pg_current_xact_id()::text, true)" in sql
+    assert "request.jwt" not in sql  # the owner's decision: not a JWT setting
+    assert "'role'" not in sql  # the role is not changed
+
+
+@pytest.mark.parametrize("value", [None, "", "not-a-uuid"])
+async def test_the_adapter_refuses_an_enqueue_whose_business_is_missing(
+    make_settings: Callable[..., Settings], value: str | None
+) -> None:
+    queue = ProcrastinateJobQueue(make_settings(), [NOTE_JOB])
+    session = RecordingSession(value)
+    with pytest.raises(JobRejected) as raised:
+        await queue.enqueue(
+            cast(AsyncSession, session),
+            NOTE_JOB,
+            business_id=BUSINESS,
+            payload=Note(note="a"),
+        )
+    assert str(BUSINESS) not in str(raised.value)
+    assert len(session.executed) == 1  # only the read of the setting; no function call
+
+
+async def test_the_adapter_refuses_a_job_business_that_is_another_business(
+    make_settings: Callable[..., Settings],
+) -> None:
+    queue = ProcrastinateJobQueue(make_settings(), [NOTE_JOB])
+    other = uuid.UUID("22222222-2222-4222-8222-222222222222")
+    session = RecordingSession(str(other))
+    with pytest.raises(JobRejected, match="another business") as raised:
+        await queue.enqueue(
+            cast(AsyncSession, session),
+            NOTE_JOB,
+            business_id=BUSINESS,
+            payload=Note(note="a"),
+        )
+    assert str(BUSINESS) not in str(raised.value) and str(other) not in str(
+        raised.value
+    )
+    assert len(session.executed) == 1
+
+
+@pytest.mark.parametrize("role", ["", "Aibos", 'a"b', "x" * 64, "queue role"])
+def test_a_queue_role_name_that_is_not_a_plain_identifier_is_refused(
+    role: str, make_settings: Callable[..., Settings]
+) -> None:
+    with pytest.raises(ValueError, match="queue role"):
+        ProcrastinateJobQueue(make_settings(), [NOTE_JOB], queue_role=role)
+
+
+class _Driver(Exception):
+    """A stand-in for the driver's error: only its SQLSTATE matters here."""
+
+    def __init__(self, sqlstate: str | None) -> None:
+        super().__init__("driver text that must not reach the caller: " + str(BUSINESS))
+        self.sqlstate = sqlstate
+
+
+class _Nested:
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *exc: object) -> bool:
+        return False
+
+
+class FailingSession(RecordingSession):
+    """Reads the right business, then the function call fails with `sqlstate`."""
+
+    def __init__(self, sqlstate: str | None) -> None:
+        super().__init__(str(BUSINESS))
+        self.sqlstate = sqlstate
+
+    async def execute(self, statement: object, params: object = None) -> "_Result":
+        if (
+            params
+        ):  # the function call carries parameters; the read of the setting does not
+            raise DBAPIError("select ...", {}, _Driver(self.sqlstate))
+        return await super().execute(statement, params)
+
+    def begin_nested(self) -> _Nested:
+        return _Nested()
+
+
+@pytest.mark.parametrize("sqlstate", ["22023", "42501"])
+async def test_only_the_function_s_refusals_are_a_job_rejected(
+    make_settings: Callable[..., Settings], sqlstate: str
+) -> None:
+    queue = ProcrastinateJobQueue(make_settings(), [NOTE_JOB])
+    with pytest.raises(JobRejected) as raised:
+        await queue.enqueue(
+            cast(AsyncSession, FailingSession(sqlstate)),
+            NOTE_JOB,
+            business_id=BUSINESS,
+            payload=Note(note="a"),
+        )
+    assert str(BUSINESS) not in str(raised.value)
+    assert raised.value.__cause__ is None
+
+
+@pytest.mark.parametrize(
+    "sqlstate",
+    [
+        "08006",  # a connection failure
+        "57014",  # query_canceled: a statement timeout
+        "40001",  # serialization_failure
+        "3F000",  # invalid_schema_name: the queue schema is not installed
+        "42883",  # undefined_function: the migration is not applied
+        "53300",  # too_many_connections
+        None,  # a driver error with no SQLSTATE
+    ],
+)
+async def test_any_other_database_error_is_the_queue_being_unavailable(
+    make_settings: Callable[..., Settings], sqlstate: str | None
+) -> None:
+    queue = ProcrastinateJobQueue(make_settings(), [NOTE_JOB])
+    with pytest.raises(JobQueueUnavailable) as raised:
+        await queue.enqueue(
+            cast(AsyncSession, FailingSession(sqlstate)),
+            NOTE_JOB,
+            business_id=BUSINESS,
+            payload=Note(note="a"),
+        )
+    # The class of the driver's error, never its text.
+    assert "_Driver" in str(raised.value)
+    assert str(BUSINESS) not in str(raised.value)
+    assert raised.value.__cause__ is None

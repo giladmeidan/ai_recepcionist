@@ -22,6 +22,13 @@ Follow the `db-migration` skill for every change here.
   - An extension that `postgres` creates needs its function grants checked.
 - A `SECURITY DEFINER` function sets `search_path = ''`, lives outside `public`, and is
   granted only to the role that needs it.
+  - Under `search_path = ''`, qualify every relation, type, cast target and function the body
+    names, built-in types included (`pg_catalog.uuid`, `::pg_catalog.text`). The session's
+    temporary schema is searched first for relation and type names, so an unqualified type can be
+    a type a caller planted in `pg_temp`, and its cast would run as the function's owner (T019
+    review C1). Test it by planting one.
+- A Procrastinate upgrade is a schema task: no `CONCURRENTLY`, re-pin the `procrastinate_*`
+  functions, and grant EXECUTE on new ones to `aibos_queue`. See `docs/runbooks/job-queue.md`.
 - Policies are `to authenticated` and use `(select auth.uid())`. `FORCE ROW LEVEL SECURITY` is
   the default.
 - User data access goes through `identity.user_session_scope`. `session_scope` alone has no
