@@ -27,6 +27,7 @@ import logging
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import procrastinate
@@ -65,39 +66,51 @@ class Note(BaseModel):
 NOTE_JOB = JobDefinition(name="test.note", payload_model=Note, max_attempts=3)
 TWICE_JOB = JobDefinition(name="test.twice", payload_model=Note, max_attempts=2)
 EXTRA_JOB = JobDefinition(name="test.extra", payload_model=Note)
-ALL_JOBS = [NOTE_JOB, TWICE_JOB, EXTRA_JOB, PING]
+SLOW_JOB = JobDefinition(
+    name="test.slow", payload_model=Note, max_attempts=3, retry_wait_seconds=3600
+)
+ALL_JOBS = [NOTE_JOB, TWICE_JOB, EXTRA_JOB, SLOW_JOB, PING]
 
 
 class Calls:
-    def __init__(self, fail_times: int = 0, error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        fail_times: int = 0,
+        error: Exception | None = None,
+        events: list[str] | None = None,
+    ) -> None:
         self.calls: list[tuple[JobContext, Note]] = []
         self.fail_times = fail_times
         self.error = error or RuntimeError("boom")
+        self.events = events if events is not None else []  # shared with the scope
 
     async def __call__(self, context: JobContext, payload: Note) -> None:
+        self.events.append("handler")
         self.calls.append((context, payload))
         if len(self.calls) <= self.fail_times:
             raise self.error
 
 
 class ScopeLog:
-    def __init__(self, fail_on_enter: bool = False) -> None:
-        self.events: list[tuple[str, uuid.UUID]] = []
+    """A business scope that logs enter and exit into a list the handler shares."""
+
+    def __init__(
+        self, events: list[str] | None = None, fail_on_enter: bool = False
+    ) -> None:
+        self.events = events if events is not None else []
+        self.business_ids: list[uuid.UUID] = []
         self.fail_on_enter = fail_on_enter
 
     @asynccontextmanager
     async def __call__(self, business_id: uuid.UUID) -> AsyncIterator[None]:
         if self.fail_on_enter:
             raise RuntimeError("cannot enter")
-        self.events.append(("enter", business_id))
+        self.business_ids.append(business_id)
+        self.events.append("enter")
         try:
             yield
         finally:
-            self.events.append(("exit", business_id))
-
-
-def table(*bindings: Binding[Any]) -> dict[str, Binding[Any]]:
-    return {b.definition.name: b for b in bindings}
+            self.events.append("exit")
 
 
 def connect_args(settings: Settings, schema: str | None = None) -> dict[str, Any]:
@@ -277,8 +290,9 @@ async def test_the_worker_runs_the_sample_job_end_to_end(
     (entry,) = [r for r in caplog.records if r.getMessage() == "sample job ran"]
     assert entry.fields["business_id"] == str(business)  # type: ignore[attr-defined]
     assert entry.fields["job_id"] == job_id  # type: ignore[attr-defined]
-    assert scope.events == [("enter", business), ("exit", business)]
-    assert set(HANDLERS) == {PING.name}
+    assert scope.business_ids == [business]
+    assert scope.events == ["enter", "exit"]
+    assert {b.definition.name for b in HANDLERS} == {PING.name}
 
 
 # Same-named cases as the fake's suite (AC 5, 8, 9) -----------------------------
@@ -289,7 +303,7 @@ async def test_a_success_runs_once_with_the_payload_and_the_business(
 ) -> None:
     handler = Calls()
     job_id = await enqueue(engine, queue, NOTE_JOB)
-    await queue.run_worker(table(Binding(NOTE_JOB, handler)), wait=False)
+    await queue.run_worker([Binding(NOTE_JOB, handler)], wait=False)
 
     snapshot = await queue.job_status(job_id)
     assert (snapshot.status, snapshot.attempts) == (JobStatus.SUCCEEDED, 1)
@@ -305,7 +319,7 @@ async def test_a_job_that_fails_once_then_succeeds_has_two_attempts(
 ) -> None:
     handler = Calls(fail_times=1)
     job_id = await enqueue(engine, queue, NOTE_JOB)
-    await queue.run_worker(table(Binding(NOTE_JOB, handler)), wait=False)
+    await queue.run_worker([Binding(NOTE_JOB, handler)], wait=False)
 
     snapshot = await queue.job_status(job_id)
     assert (snapshot.status, snapshot.attempts) == (JobStatus.SUCCEEDED, 2)
@@ -317,11 +331,25 @@ async def test_max_attempts_is_the_total_number_of_handler_calls(
 ) -> None:
     handler = Calls(fail_times=99)
     job_id = await enqueue(engine, queue, TWICE_JOB)
-    await queue.run_worker(table(Binding(TWICE_JOB, handler)), wait=False)
+    await queue.run_worker([Binding(TWICE_JOB, handler)], wait=False)
 
     snapshot = await queue.job_status(job_id)
     assert (snapshot.status, snapshot.attempts) == (JobStatus.FAILED, 2)
     assert len(handler.calls) == 2
+
+
+async def test_a_retry_wait_defers_the_next_attempt_without_sleeping(
+    engine: AsyncEngine, queue: ProcrastinateJobQueue
+) -> None:
+    handler = Calls(fail_times=99)
+    job_id = await enqueue(engine, queue, SLOW_JOB)
+    await queue.run_worker([Binding(SLOW_JOB, handler)], wait=False)
+
+    snapshot = await queue.job_status(job_id)
+    assert (snapshot.status, snapshot.attempts) == (JobStatus.TODO, 1)
+    assert len(handler.calls) == 1  # the drained worker did not wait an hour
+    assert snapshot.scheduled_at is not None
+    assert snapshot.scheduled_at > datetime.now(UTC) + timedelta(minutes=50)
 
 
 async def test_a_permanent_error_is_not_retried(
@@ -329,7 +357,7 @@ async def test_a_permanent_error_is_not_retried(
 ) -> None:
     handler = Calls(fail_times=99, error=PermanentJobError("never"))
     job_id = await enqueue(engine, queue, NOTE_JOB)
-    await queue.run_worker(table(Binding(NOTE_JOB, handler)), wait=False)
+    await queue.run_worker([Binding(NOTE_JOB, handler)], wait=False)
 
     snapshot = await queue.job_status(job_id)
     assert (snapshot.status, snapshot.attempts) == (JobStatus.FAILED, 1)
@@ -342,7 +370,7 @@ async def test_a_job_with_no_handler_fails_once_and_does_not_stop_the_run(
     handler = Calls()
     unhandled = await enqueue(engine, queue, EXTRA_JOB)  # the worker has no test.extra
     handled = await enqueue(engine, queue, NOTE_JOB)
-    await queue.run_worker(table(Binding(NOTE_JOB, handler)), wait=False)
+    await queue.run_worker([Binding(NOTE_JOB, handler)], wait=False)
 
     first = await queue.job_status(unhandled)
     assert (first.status, first.attempts) == (JobStatus.FAILED, 1)
@@ -352,17 +380,24 @@ async def test_a_job_with_no_handler_fails_once_and_does_not_stop_the_run(
 async def test_the_scope_wraps_every_handler_call_and_exits_when_it_raises(
     engine: AsyncEngine, queue: ProcrastinateJobQueue
 ) -> None:
-    scope = ScopeLog()
-    handler = Calls(fail_times=99)
+    events: list[str] = []
+    handler = Calls(fail_times=99, events=events)
     await enqueue(engine, queue, TWICE_JOB)
-    await queue.run_worker(table(Binding(TWICE_JOB, handler)), scope, wait=False)
+    await queue.run_worker([Binding(TWICE_JOB, handler)], ScopeLog(events), wait=False)
 
-    assert scope.events == [
-        ("enter", BUSINESS),
-        ("exit", BUSINESS),
-        ("enter", BUSINESS),
-        ("exit", BUSINESS),
-    ]
+    assert events == ["enter", "handler", "exit"] * 2
+
+
+async def test_the_handler_runs_inside_the_scope(
+    engine: AsyncEngine, queue: ProcrastinateJobQueue
+) -> None:
+    events: list[str] = []
+    scope = ScopeLog(events)
+    await enqueue(engine, queue, NOTE_JOB)
+    await queue.run_worker([Binding(NOTE_JOB, Calls(events=events))], scope, wait=False)
+
+    assert events == ["enter", "handler", "exit"]
+    assert scope.business_ids == [BUSINESS]
 
 
 async def test_a_scope_that_cannot_be_entered_means_the_handler_never_runs(
@@ -371,7 +406,7 @@ async def test_a_scope_that_cannot_be_entered_means_the_handler_never_runs(
     handler = Calls()
     job_id = await enqueue(engine, queue, NOTE_JOB)
     await queue.run_worker(
-        table(Binding(NOTE_JOB, handler)), ScopeLog(fail_on_enter=True), wait=False
+        [Binding(NOTE_JOB, handler)], ScopeLog(fail_on_enter=True), wait=False
     )
 
     assert handler.calls == []
@@ -437,7 +472,7 @@ async def test_a_queued_job_without_a_valid_envelope_never_reaches_its_handler(
         raw_id = await app.configure_task(
             "test.note", allow_unknown=True, connection=own_connection
         ).defer_async(**stored)
-    await queue.run_worker(table(Binding(NOTE_JOB, handler)), wait=False)
+    await queue.run_worker([Binding(NOTE_JOB, handler)], wait=False)
 
     snapshot = await queue.job_status(JobId(raw_id))
     assert (snapshot.status, snapshot.attempts) == (JobStatus.FAILED, 1)

@@ -20,6 +20,7 @@ from aibos_api.core.jobs.port import (
     JobId,
     JobStatus,
     UnknownJob,
+    bindings_by_name,
     execute_job,
     should_retry,
     unscoped,
@@ -68,12 +69,17 @@ class InMemoryJobQueue:
         return record.id
 
     async def run_pending(
-        self, handlers: Mapping[str, Binding[Any]], scope: BusinessScope = unscoped
+        self, handlers: Iterable[Binding[Any]], scope: BusinessScope = unscoped
     ) -> None:
-        """Run queued jobs, in order, until none is runnable."""
+        """Run queued jobs, in order, until none is runnable.
+
+        A job's `retry_wait_seconds` is ignored on purpose: waiting is the real queue's
+        scheduling, and a unit test must not sleep. The attempt count is honoured.
+        """
+        table = bindings_by_name(handlers)
         for record in self._jobs:
             while record.status is JobStatus.TODO:
-                await self._run_once(record, handlers, scope)
+                await self._run_once(record, table, scope)
 
     async def _run_once(
         self,

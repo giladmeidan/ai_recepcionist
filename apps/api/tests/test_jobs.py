@@ -12,7 +12,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
-from typing import Any, cast
+from typing import cast
 
 import pytest
 from aibos_api.core.db import POOL_TIMEOUT_SECONDS
@@ -57,24 +57,30 @@ class Other(BaseModel):
 NOTE_JOB = JobDefinition(name="test.note", payload_model=Note, max_attempts=3)
 TWICE_JOB = JobDefinition(name="test.twice", payload_model=Note, max_attempts=2)
 UNKNOWN_JOB = JobDefinition(name="test.unknown", payload_model=Note)
+SLOW_JOB = JobDefinition(
+    name="test.slow", payload_model=Note, max_attempts=3, retry_wait_seconds=3600
+)
 
 
 class Calls:
     """A handler that records what it was given and fails on demand."""
 
-    def __init__(self, fail_times: int = 0, error: Exception | None = None) -> None:
+    def __init__(
+        self,
+        fail_times: int = 0,
+        error: Exception | None = None,
+        events: list[str] | None = None,
+    ) -> None:
         self.calls: list[tuple[JobContext, Note]] = []
         self.fail_times = fail_times
         self.error = error or RuntimeError("boom")
+        self.events = events if events is not None else []  # shared with the scope
 
     async def __call__(self, context: JobContext, payload: Note) -> None:
+        self.events.append("handler")
         self.calls.append((context, payload))
         if len(self.calls) <= self.fail_times:
             raise self.error
-
-
-def table(*bindings: Binding[Any]) -> dict[str, Binding[Any]]:
-    return {b.definition.name: b for b in bindings}
 
 
 def test_both_queues_satisfy_the_port(
@@ -169,7 +175,7 @@ async def test_a_success_runs_once_with_the_payload_and_the_business() -> None:
     queue = make_queue()
     handler = Calls()
     job_id = await enqueue_note(queue)
-    await queue.run_pending(table(Binding(NOTE_JOB, handler)))
+    await queue.run_pending([Binding(NOTE_JOB, handler)])
 
     (record,) = queue.jobs
     assert (record.id, record.status, record.attempts) == (
@@ -188,7 +194,7 @@ async def test_a_job_that_fails_once_then_succeeds_has_two_attempts() -> None:
     queue = make_queue()
     handler = Calls(fail_times=1)
     await enqueue_note(queue)
-    await queue.run_pending(table(Binding(NOTE_JOB, handler)))
+    await queue.run_pending([Binding(NOTE_JOB, handler)])
 
     (record,) = queue.jobs
     assert (record.status, record.attempts) == (JobStatus.SUCCEEDED, 2)
@@ -199,7 +205,7 @@ async def test_max_attempts_is_the_total_number_of_handler_calls() -> None:
     queue = make_queue()
     handler = Calls(fail_times=99)
     await enqueue_note(queue, TWICE_JOB)
-    await queue.run_pending(table(Binding(TWICE_JOB, handler)))
+    await queue.run_pending([Binding(TWICE_JOB, handler)])
 
     (record,) = queue.jobs
     assert (record.status, record.attempts) == (JobStatus.FAILED, 2)
@@ -211,7 +217,7 @@ async def test_a_permanent_error_is_not_retried() -> None:
     queue = make_queue()
     handler = Calls(fail_times=99, error=PermanentJobError("never"))
     await enqueue_note(queue)
-    await queue.run_pending(table(Binding(NOTE_JOB, handler)))
+    await queue.run_pending([Binding(NOTE_JOB, handler)])
 
     (record,) = queue.jobs
     assert (record.status, record.attempts) == (JobStatus.FAILED, 1)
@@ -224,7 +230,7 @@ async def test_a_job_with_no_handler_fails_once_and_does_not_stop_the_run() -> N
     handler = Calls()
     await enqueue_note(queue, TWICE_JOB)  # nothing handles test.twice
     await enqueue_note(queue)
-    await queue.run_pending(table(Binding(NOTE_JOB, handler)))
+    await queue.run_pending([Binding(NOTE_JOB, handler)])
 
     first, second = queue.jobs
     assert (first.status, first.attempts) == (JobStatus.FAILED, 1)
@@ -232,50 +238,78 @@ async def test_a_job_with_no_handler_fails_once_and_does_not_stop_the_run() -> N
     assert second.status == JobStatus.SUCCEEDED
 
 
-class ScopeLog:
-    """A business scope that records entry and exit, and can refuse to be entered."""
+async def test_the_fake_ignores_the_retry_wait_but_keeps_the_attempt_count() -> None:
+    # Waiting is the real queue's scheduling (integration: the backoff case). A unit
+    # test must not sleep: the fake retries at once and still stops at max_attempts.
+    queue = InMemoryJobQueue([SLOW_JOB])
+    handler = Calls(fail_times=99)
+    await enqueue_note(queue, SLOW_JOB)
+    await queue.run_pending([Binding(SLOW_JOB, handler)])
 
-    def __init__(self, fail_on_enter: bool = False) -> None:
-        self.events: list[tuple[str, uuid.UUID]] = []
+    (record,) = queue.jobs
+    assert (record.status, record.attempts) == (JobStatus.FAILED, 3)
+
+
+async def test_two_handlers_for_one_job_name_are_refused_by_both_queues(
+    make_settings: Callable[..., Settings],
+) -> None:
+    twice = [Binding(NOTE_JOB, Calls()), Binding(NOTE_JOB, Calls())]
+    with pytest.raises(ValueError, match="two handlers"):
+        await make_queue().run_pending(twice)
+    adapter = ProcrastinateJobQueue(make_settings(), [NOTE_JOB])
+    with pytest.raises(ValueError, match="two handlers"):
+        await adapter.run_worker(twice, wait=False)  # refused before any connection
+    assert not adapter.is_open
+
+
+class ScopeLog:
+    """A business scope that logs enter and exit into a list the handler shares."""
+
+    def __init__(
+        self, events: list[str] | None = None, fail_on_enter: bool = False
+    ) -> None:
+        self.events = events if events is not None else []
+        self.business_ids: list[uuid.UUID] = []
         self.fail_on_enter = fail_on_enter
 
     @asynccontextmanager
     async def __call__(self, business_id: uuid.UUID) -> AsyncIterator[None]:
         if self.fail_on_enter:
             raise RuntimeError("cannot enter")
-        self.events.append(("enter", business_id))
+        self.business_ids.append(business_id)
+        self.events.append("enter")
         try:
             yield
         finally:
-            self.events.append(("exit", business_id))
+            self.events.append("exit")
+
+
+async def test_the_handler_runs_inside_the_scope() -> None:
+    queue = make_queue()
+    events: list[str] = []
+    scope = ScopeLog(events)
+    await enqueue_note(queue)
+    await queue.run_pending([Binding(NOTE_JOB, Calls(events=events))], scope)
+
+    assert events == ["enter", "handler", "exit"]
+    assert scope.business_ids == [BUSINESS]
 
 
 async def test_the_scope_wraps_every_handler_call_and_exits_when_it_raises() -> None:
     queue = make_queue()
-    scope = ScopeLog()
-    order: list[str] = []
-
-    async def failing(context: JobContext, payload: Note) -> None:
-        order.append("handler")
-        raise RuntimeError("boom")
-
+    events: list[str] = []
+    handler = Calls(fail_times=99, events=events)
     await enqueue_note(queue, TWICE_JOB)
-    await queue.run_pending(table(Binding(TWICE_JOB, failing)), scope)
+    await queue.run_pending([Binding(TWICE_JOB, handler)], ScopeLog(events))
 
-    assert scope.events == [
-        ("enter", BUSINESS),
-        ("exit", BUSINESS),
-        ("enter", BUSINESS),
-        ("exit", BUSINESS),
-    ]
-    assert order == ["handler", "handler"]
+    assert events == ["enter", "handler", "exit"] * 2
 
 
 async def test_a_scope_that_cannot_be_entered_means_the_handler_never_runs() -> None:
     queue = make_queue()
     handler = Calls()
     await enqueue_note(queue)
-    await queue.run_pending(table(Binding(NOTE_JOB, handler)), ScopeLog(True))
+    await queue.run_pending([Binding(NOTE_JOB, handler)], ScopeLog(fail_on_enter=True))
 
     (record,) = queue.jobs
     assert record.status == JobStatus.FAILED
@@ -323,7 +357,7 @@ async def test_a_worker_that_cannot_connect_fails_fast_and_never_prints_the_pass
     queue = ProcrastinateJobQueue(make_settings(), [NOTE_JOB])
     started = time.monotonic()
     with caplog.at_level(logging.DEBUG), pytest.raises(JobQueueUnavailable) as raised:
-        await queue.run_worker(table(Binding(NOTE_JOB, Calls())), wait=False)
+        await queue.run_worker([Binding(NOTE_JOB, Calls())], wait=False)
     assert time.monotonic() - started < POOL_TIMEOUT_SECONDS + 3
     error = raised.value
     texts = [str(error), repr(error), *caplog.messages]

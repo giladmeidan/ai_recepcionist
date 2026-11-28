@@ -4,7 +4,6 @@ This calls code from `aibos_api` and holds no business logic. The runnable proce
 (`python -m aibos_workers`, startup checks, shutdown) is T019's.
 """
 
-from collections.abc import Mapping
 from typing import Any
 
 from aibos_api.core.jobs.port import Binding, BusinessScope, JobDefinition, unscoped
@@ -12,11 +11,9 @@ from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 
 from aibos_workers.sample import PING, handle_ping
 
-# Keyed by job name. Each later job adds its binding here.
-HANDLERS: Mapping[str, Binding[Any]] = {PING.name: Binding(PING, handle_ping)}
-DEFINITIONS: tuple[JobDefinition[Any], ...] = tuple(
-    b.definition for b in HANDLERS.values()
-)
+# Each later job adds its binding here; the queues key the table by definition name.
+HANDLERS: tuple[Binding[Any], ...] = (Binding(PING, handle_ping),)
+DEFINITIONS: tuple[JobDefinition[Any], ...] = tuple(b.definition for b in HANDLERS)
 
 
 async def run(

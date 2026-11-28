@@ -51,5 +51,4 @@ async def test_the_note_is_limited_to_one_hundred_characters() -> None:
 
 
 def test_every_definition_has_a_handler_and_the_other_way_round() -> None:
-    assert {d.name for d in DEFINITIONS} == set(HANDLERS)
-    assert all(HANDLERS[d.name].definition == d for d in DEFINITIONS)
+    assert [b.definition for b in HANDLERS] == list(DEFINITIONS)

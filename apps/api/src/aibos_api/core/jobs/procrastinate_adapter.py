@@ -19,7 +19,7 @@ the local `postgres` superuser, and the queue is not protected by Row-Level Secu
 import asyncio
 import contextlib
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -44,6 +44,7 @@ from aibos_api.core.jobs.port import (
     JobError,
     JobId,
     JobStatus,
+    bindings_by_name,
     execute_job,
     should_retry,
     unscoped,
@@ -124,6 +125,7 @@ class JobSnapshot:
 
     status: JobStatus
     attempts: int
+    scheduled_at: datetime | None
 
 
 class _RetryByDefinition(procrastinate_retry.BaseRetryStrategy):
@@ -240,7 +242,7 @@ class ProcrastinateJobQueue:
 
     async def run_worker(
         self,
-        handlers: Mapping[str, Binding[Any]],
+        handlers: Iterable[Binding[Any]],
         scope: BusinessScope = unscoped,
         *,
         wait: bool,
@@ -251,12 +253,13 @@ class ProcrastinateJobQueue:
         LISTEN/NOTIFY is used only when the worker stays alive (`wait=True`). Signal
         handlers are not installed: the process that runs the worker (T019) owns those.
         """
+        table = bindings_by_name(handlers)  # before any connection is made
         owns_pool = not self.is_open
         if owns_pool:
             await self.open()
         try:
             app = procrastinate.App(connector=self._open_connector())
-            for binding in handlers.values():
+            for binding in table.values():
                 self._register(app, binding, scope)
             await app.run_worker_async(
                 wait=wait, listen_notify=wait, install_signal_handlers=False
@@ -302,11 +305,16 @@ class ProcrastinateJobQueue:
 
     async def job_status(self, job_id: JobId) -> JobSnapshot:
         row = await self._open_connector().execute_query_one_async(
-            "select status::text as status, attempts from procrastinate_jobs "
+            "select status::text as status, attempts, scheduled_at "
+            "from procrastinate_jobs "
             "where id = %(job_id)s",
             job_id=int(job_id),
         )
-        return JobSnapshot(status=JobStatus(row["status"]), attempts=row["attempts"])
+        return JobSnapshot(
+            status=JobStatus(row["status"]),
+            attempts=row["attempts"],
+            scheduled_at=row["scheduled_at"],
+        )
 
 
 async def _discard(connector: procrastinate.PsycopgConnector) -> None:

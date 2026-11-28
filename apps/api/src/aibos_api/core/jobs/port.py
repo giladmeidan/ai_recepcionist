@@ -11,7 +11,7 @@ The two implementations (the fake and the Procrastinate adapter) call `validate_
 and `execute_job` and decide retries with `should_retry`, so they cannot drift apart.
 """
 
-from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from enum import StrEnum
@@ -96,6 +96,17 @@ class Binding[P: BaseModel]:
 
     definition: JobDefinition[P]
     handler: JobHandler[P]
+
+
+def bindings_by_name(bindings: Iterable[Binding[Any]]) -> dict[str, Binding[Any]]:
+    """The handler table both queues use, keyed by the definition's own name."""
+    table: dict[str, Binding[Any]] = {}
+    for binding in bindings:
+        name = binding.definition.name
+        if name in table:
+            raise ValueError(f"two handlers for job {name!r}")
+        table[name] = binding
+    return table
 
 
 @asynccontextmanager
