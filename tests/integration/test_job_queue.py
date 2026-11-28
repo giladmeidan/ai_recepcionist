@@ -153,6 +153,21 @@ def queue_migration_text() -> str:
     return path.read_text(encoding="utf-8")
 
 
+def later_queue_migrations() -> list[str]:
+    """The texts of every queue migration after the first, oldest first (none today).
+
+    A Procrastinate upgrade is a new migration named `*_procrastinate_<something>.sql`
+    (docs/runbooks/job-queue.md). The seam installs them all, in order, so the throwaway
+    schemas are what the code runs against and not the 3.12.0 install alone."""
+    first = next((REPO_ROOT / "supabase/migrations").glob(QUEUE_MIGRATION_GLOB))
+    later = sorted(
+        path
+        for path in (REPO_ROOT / "supabase/migrations").glob("*_procrastinate_*.sql")
+        if path.name > first.name
+    )
+    return [path.read_text(encoding="utf-8") for path in later]
+
+
 def role_migration_text() -> str:
     """The text of the queue role migration (there is exactly one)."""
     (path,) = (REPO_ROOT / "supabase/migrations").glob(ROLE_MIGRATION_GLOB)
@@ -263,8 +278,14 @@ def install_queue_schema(
             f'create schema "{name}";\n'
             f'set local search_path to "{name}";\n'
             f"{verbatim}\n"
-            + switch_names(
-                setup, queue_role=roles.queue_role, api_role=roles.login, schema=name
+            + "\n".join(
+                switch_names(
+                    text_,
+                    queue_role=roles.queue_role,
+                    api_role=roles.login,
+                    schema=name,
+                )
+                for text_ in [setup, *later_queue_migrations()]
             )
             + "\ncommit;\n"
         )

@@ -18,22 +18,29 @@ import contextlib
 import logging
 import secrets
 import time
+import uuid
 from collections.abc import Callable, Iterator
 from typing import Any
 
 import psycopg
 import pytest
 from aibos_api.core import db
-from aibos_api.core.db import POOL_TIMEOUT_SECONDS
+from aibos_api.core.db import (
+    POOL_TIMEOUT_SECONDS,
+    create_session_factory,
+    session_scope,
+)
 from aibos_api.core.jobs import procrastinate_adapter
-from aibos_api.core.jobs.port import Binding, JobContext, JobStatus
+from aibos_api.core.jobs.business import apply_job_business
+from aibos_api.core.jobs.port import Binding, JobContext, JobId, JobStatus
 from aibos_api.core.jobs.procrastinate_adapter import (
     JobQueueUnavailable,
     ProcrastinateJobQueue,
 )
 from aibos_api.core.settings import Settings, load_settings
 from pydantic import SecretStr
-from sqlalchemy.ext.asyncio import AsyncEngine
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 from tests.integration.test_job_queue import (
     ALL_JOBS,
@@ -335,3 +342,146 @@ async def test_a_login_that_cannot_become_the_queue_role_fails_open_with_no_secr
     await asyncio.sleep(0)
     assert pool_tasks() == []
     assert_no_secret(logins.passwords[role], raised.value, caplog)
+
+
+# S4: a login that already runs as another role ---------------------------------
+
+
+async def test_a_login_running_as_another_role_is_refused_at_open(
+    settings: Settings,
+    logins: Logins,
+    queue_roles: QueueRoles,
+    queue_schema: QueueSchema,
+    admin_sql: AdminSql,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The role query tests `current_user`, so `options=-c role=<a harmless role>` would
+    hide what the login really is (a superuser could `SET ROLE NONE` afterwards)."""
+    role = logins.create()
+    admin_sql(f"grant {queue_roles.login} to {role} with set true")
+    base = logins.settings_for(role)
+    url = base.engine_url.update_query_dict({"options": f"-c role={queue_roles.login}"})
+    disguised = base.model_copy(
+        update={"database_url": SecretStr(url.render_as_string(hide_password=False))}
+    )
+    queue = make_queue(disguised, queue_schema)
+    started = time.monotonic()
+    with caplog.at_level(logging.DEBUG), pytest.raises(db.UnsafeDatabaseRole) as raised:
+        await queue.open()
+    assert time.monotonic() - started < OPEN_SECONDS
+    assert not queue.is_open
+    assert f"'{role}'" in str(raised.value) and "running as the role" in str(
+        raised.value
+    )
+    await asyncio.sleep(0)
+    assert pool_tasks() == []
+    assert_no_secret(logins.passwords[role], raised.value, caplog)
+
+
+# Q8: the worker path itself, not only open() ------------------------------------
+
+
+async def test_a_worker_run_on_a_bypassrls_login_fetches_no_job(
+    engine: AsyncEngine,
+    settings: Settings,
+    logins: Logins,
+    queue_schema: QueueSchema,
+) -> None:
+    normal = make_queue(settings, queue_schema)
+    job_id = await enqueue(engine, normal, NOTE_JOB)
+    refusing = make_queue(logins.settings_for(logins.create("bypassrls")), queue_schema)
+    handled: list[JobContext] = []
+
+    async def handler(context: JobContext, payload: Note) -> None:
+        handled.append(context)
+
+    with pytest.raises(db.UnsafeDatabaseRole):
+        await refusing.run_worker([Binding(NOTE_JOB, handler)], wait=False)
+
+    assert handled == []
+    assert not refusing.is_open
+    await asyncio.sleep(0)
+    assert pool_tasks() == []
+    await normal.open()
+    try:
+        assert (await normal.job_status(job_id)).status == JobStatus.TODO
+    finally:
+        await normal.close()
+
+
+# Q10: two businesses at once, and a replaced connection --------------------------
+
+
+async def test_two_connections_enqueue_for_two_businesses_at_once(
+    settings: Settings, queue_schema: QueueSchema
+) -> None:
+    """Both transactions hold their own business at the same moment, on two
+    connections; each job gets its own and nothing crosses."""
+    engine = create_async_engine(
+        settings.engine_url, hide_parameters=True, pool_size=2, max_overflow=0
+    )
+    db.guard_against_bypass_role(engine)
+    queue = make_queue(settings, queue_schema)
+    first, second = uuid.uuid4(), uuid.uuid4()
+    both_set = asyncio.Barrier(2)
+
+    async def enqueue_for(business: uuid.UUID) -> JobId:
+        async with session_scope(create_session_factory(engine)) as session:
+            await apply_job_business(session, business)
+            await both_set.wait()  # neither goes on until both have set theirs
+            return await queue.enqueue(
+                session, NOTE_JOB, business_id=business, payload=Note(note="x")
+            )
+
+    try:
+        ids = await asyncio.gather(enqueue_for(first), enqueue_for(second))
+        async with session_scope(create_session_factory(engine)) as session:
+            await session.execute(
+                text("select set_config('role', :r, true)"),
+                {"r": queue_schema.queue_role},
+            )
+            found: dict[int, str] = dict(
+                (
+                    await session.execute(
+                        text(
+                            f"select id, args ->> 'business_id' from \"{queue_schema}\""
+                            ".procrastinate_jobs where id = any(:ids)"
+                        ),
+                        {"ids": [int(i) for i in ids]},
+                    )
+                ).all()
+            )
+    finally:
+        await engine.dispose()
+    assert found == {int(ids[0]): str(first), int(ids[1]): str(second)}
+
+
+async def test_a_replacement_pool_connection_is_checked_and_narrowed_again(
+    proxy: Any,
+    settings_via: Callable[[int], Settings],
+    queue_roles: QueueRoles,
+    queue_schema: QueueSchema,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    decisions: list[str] = []
+    real_decision = db.bypass_refusal
+
+    def counting(facts: db.RoleFacts) -> str | None:
+        decisions.append(facts.name)
+        return real_decision(facts)
+
+    monkeypatch.setattr(db, "bypass_refusal", counting)
+    queue = make_queue(settings_via(proxy.start()), queue_schema)
+    await queue.open()
+    try:
+        who = "select current_user::text as u, session_user::text as s"
+        connector = queue._open_connector()
+        first = await connector.execute_query_one_async(who)
+        checked_before = len(decisions)
+        proxy.kill_connections()  # the server "restarts": every connection is gone
+        second = await connector.execute_query_one_async(who)
+    finally:
+        await queue.close()
+    expected = {"u": queue_roles.queue_role, "s": queue_roles.login}
+    assert first == expected and second == expected
+    assert len(decisions) > checked_before  # the replacement was checked again
