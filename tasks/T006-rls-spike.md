@@ -36,7 +36,7 @@ the stack's access surface:
 They all touch `supabase/config.jsonc` and the `scripts/stack.sh` health checks: turning PostgREST
 off makes today's `api` line fail on `/rest/v1/`, and turning Studio off makes the `studio` line
 fail. They also need a stack restart that only the orchestrator may schedule. With them the task
-would be about 700 changed lines, so they move to a new row (proposed **T019**).
+would be about 700 changed lines, so they move to a new row (proposed **T020**).
 This brief makes **no `config.jsonc` change, so no criterion here depends on a stack restart.**
 Its migration's default-privilege revoke delivers the substance of
 `auto_expose_new_tables = false` now, on the running stack.
@@ -120,7 +120,7 @@ Conventions: run commands from the worktree root with Node 24.
    granted to `anon`, `authenticated` or `service_role`. Every table grants explicitly, and only to
    `authenticated` (T008 onward).
    - This holds on the running stack and on hosted Postgres, with no restart.
-   - The `auto_expose_new_tables = false` config line moves to T019 for parity on fresh stacks.
+   - The `auto_expose_new_tables = false` config line moves to T020 for parity on fresh stacks.
 6. **Proving harness:** a test-only schema `rls_probe` with one table, in its own migration. It
    has no `business_id`, no FK to `auth.users` and no seed, so tests can use random UUIDs as users.
    It stays until T009 replaces these tests with real tenant tables and drops the schema in a new
@@ -142,13 +142,18 @@ Conventions: run commands from the worktree root with Node 24.
    - The password is never in a migration, because migrations reach hosted at M4.
    - Rejected: a per-machine random password stored under `~/.cache/aibos/`. It adds no protection
      while `postgres:postgres` is on the same loopback-only port (T002 Outcome), and it adds shared
-     state across worktrees. T019 can revisit this with the other per-machine secrets (Open
+     state across worktrees. T020 can revisit this with the other per-machine secrets (Open
      question 5).
 8. **Migrations are applied without a reset:** `SUPA migration up` on the shared stack. It runs as
    the CLI's local connection and records history in `supabase_migrations`.
    - Not plain psql: that writes no history row, so a later `migration up` would apply the file
      again and fail.
-   - Never `db reset`, `supabase stop`, `make down` or a restart.
+   - Never `db reset`, `supabase stop`, `make down`, `migration repair` or a restart.
+   - **Before applying** (orchestrator, 2026-11-28): the build log confirms, from the migration
+     text and a `\dt public.*` listing, that the REVOKEs touch only default privileges and tables
+     and sequences in `public`, and that `public` holds no tables yet.
+   - **If a migration file changes after it was applied**, message the orchestrator before
+     re-applying it or touching migration history.
    - Proof on a fresh database comes from a fresh stack (AC 19).
 9. **Worker and anonymous-customer principals are out of the build.** The ADR records the proposed
    shape:
@@ -169,18 +174,18 @@ Conventions: run commands from the worktree root with Node 24.
 - `scripts/stack.sh`: the `DATABASE_URL` switch in Decision 7 (Open question 2).
 - A throwaway overhead benchmark in `$SCRATCH`, not committed. Its command and output go in the
   build log and its numbers in the ADR.
-- **ADR-016** (`docs/decisions/ADR-016-rls-app-role-and-transaction-auth-context.md`, 30–60 lines,
+- **ADR-017** (`docs/decisions/ADR-017-rls-app-role-and-transaction-auth-context.md`, 30–60 lines,
   supersedes ADR-003).
   - It records role names and attributes, the exact context statement, why each setting is set, the
     fail-closed property, the default-privilege rule and the pooling decision.
   - It records the measured overhead, the TEMP residual (see Risks), the worker and anonymous
     principals as proposed, and when to revisit.
-  - ADR-003: only its Status line changes, to "Superseded by ADR-016, <date>".
+  - ADR-003: only its Status line changes, to "Superseded by ADR-017, <date>".
   - `docs/decisions/README.md`: the new row, and ADR-003's status cell.
 - Docs that this makes untrue (Open question 2 lists the ones outside the owned paths).
 
 ### Out of scope
-- Everything in proposed T019: PostgREST off, `auto_expose_new_tables` in config, Studio and
+- Everything in proposed T020: PostgREST off, `auto_expose_new_tables` in config, Studio and
   pg_meta, the JWT secret, `publishable_key` and `secret_key`, and the health-check lines for them.
 - JWT verification, JWKS, sign-up and login, and any route or `UserSessionDep` (T007).
 - `businesses`, `business_members`, membership policies, and measuring membership-subquery cost
@@ -223,7 +228,7 @@ Plain SQL.
    - a header comment saying it is test-only and that T009 drops it.
 
 ### Config, `.env` and `DATABASE_URL`
-- `supabase/config.jsonc`: **unchanged** (T019).
+- `supabase/config.jsonc`: **unchanged** (T020).
 - `.env` (each worktree's own): `make up` rewrites only the `DATABASE_URL` line, to the
   `aibos_api` URL. The other three lines are unchanged.
 - `.env.example`: comment lines 7–9 only. `DATABASE_URL` is the `aibos_api` application role,
@@ -326,19 +331,20 @@ test value, or any key.
     and on `request.jwt` outside the identity module. It is shown to fail on a planted line, which
     is then removed.
 17. **Overhead measured.** The command and output are in the build log and the numbers in
-    ADR-016.
+    ADR-017.
     - The script runs N ≥ 2000 sequential transactions per variant, after a warm-up, with
       `pool_size=1`.
     - Variants: (a) `select 1`; (b) the Decision 2 statement plus `select 1`; (c) two statements
       plus `select 1`.
     - It reports the median and p95 in ms, with the machine noted (macOS arm64, Docker Desktop).
     - The ADR states the per-transaction cost of the chosen form.
-18. **ADR.** ADR-016 exists in the template's shape and is added to `docs/decisions/README.md`.
+18. **ADR.** ADR-017 exists in the template's shape and is added to `docs/decisions/README.md`.
     `git diff main -- docs/decisions/ADR-003-*` shows only the Status line changed.
 19. **Fresh database** (this depends on a fresh stack, not on this session). The migrations apply
     in order on an empty database and `make verify` passes.
-    - Evidence is the pull request's CI run, if T005 has merged (CI's `make up` is a fresh
-      `supabase start`), or a `supabase db reset` scheduled by the orchestrator.
+    - Evidence is a green `pull_request` CI run on this task's pull request once T005 has merged
+      (CI's `make up` is a fresh `supabase start`, which applies the migrations). This is the
+      plan (orchestrator, 2026-11-28); no local reset.
     - The verifier records which it was. Until then this AC is "not verified", never "pass".
 20. **No secrets, no stray scope.** `make secrets` passes. `grep -i password supabase/migrations`
     shows only `PASSWORD NULL`. `git diff --stat main...HEAD` lists only "Files likely touched"
@@ -352,12 +358,13 @@ Owned by this task (board row):
   `user_session_scope`)
 - `apps/api/src/aibos_api/modules/identity/_auth_context.py` (new: the private setter; may be
   merged into `service.py`)
-- `docs/decisions/ADR-016-rls-app-role-and-transaction-auth-context.md` (new)
+- `docs/decisions/ADR-017-rls-app-role-and-transaction-auth-context.md` (new)
 - `docs/decisions/ADR-003-tenant-isolation-rls-auth-context.md` (Status line only)
 - `docs/decisions/README.md`
 - `tasks/T006-rls-spike.md` (Build log and later sections, by their owners)
 
-Outside the owned paths, each needs the orchestrator's yes (Open question 2):
+Outside the owned paths, approved as listed by the orchestrator on 2026-11-28 (Open question 2).
+`core/db.py` stays docstrings only:
 - `tests/integration/test_auth_context.py` (new)
 - `scripts/stack.sh`
 - `.env.example` (comments)
@@ -373,7 +380,7 @@ Estimated size: about 480 changed lines.
 - ADR and docs: about 70
 
 That is over the 400-line budget. It is the smallest slice that proves the mechanism through the
-real path, after the T019 split.
+real path, after the T020 split.
 
 ### Test plan
 - **Integration** (`tests/integration/test_auth_context.py`, real Postgres, as `aibos_api`):
@@ -419,17 +426,18 @@ real path, after the T019 split.
   2. Set the local password with `ADMIN -c "alter role aibos_api password '…'"`.
   3. Connect once from the host:
      `uvr python -c "import psycopg; print(psycopg.connect('postgresql://aibos_api:…@127.0.0.1:54322/postgres').execute('select current_user').fetchone())"`.
-- **T011 in parallel.** Only one of the two writes a migration at a time.
-  - Timestamps: if T011's file is older than ours but applied later, `migration up` needs
-    `--include-all`.
+- **T011 in parallel.** T011 writes no migration; its queue migration moved to T019, which
+  depends on T006 (orchestrator, 2026-11-28). T006 migrates first.
   - After T006: `DATABASE_URL` is `aibos_api`, new `public` objects are not auto-granted, and
-    inside a user transaction `current_user` is `authenticated`. So T011's queue objects need
+    inside a user transaction `current_user` is `authenticated`. So T019's queue objects need
     explicit grants (Open question 4).
+  - T011's integration fixture loses CREATE SCHEMA under `aibos_api`; whichever of T006 and
+    T011 merges second adapts.
 - **Supabase's default TEMP for PUBLIC** lets `aibos_api` create temporary tables. These live as
   long as the session, so they survive on a pooled connection. They are not tenant data unless code
   writes tenant data into them. Record it as a residual in the ADR; do not revoke it here.
 - **The `rls_probe` schema** would ship to hosted at M4 if T009 forgets to drop it (Open question 6).
-- **Docs that point to ADR-003** keep doing so; it forwards to ADR-016 through its Status line.
+- **Docs that point to ADR-003** keep doing so; it forwards to ADR-017 through its Status line.
 
 ### Read first
 - `CLAUDE.md`; `docs/architecture/overview.md` §3 (core imports no module) and §6 (invariants 1–3)
@@ -460,7 +468,7 @@ once 1 and 2 are answered and the owner approves the brief.
 
 1. **Split.** Move "PostgREST off + `auto_expose_new_tables = false`, Studio/pg_meta off when unused,
    per-machine JWT secret and keys" to a new row. Proposed:
-   `| T019 | Stack access surface: PostgREST off and auto_expose_new_tables = false, Studio and pg_meta off unless asked for, per-machine auth.jwt_secret and API keys generated locally (never committed), stack.sh health lines follow; needs an orchestrator-scheduled restart (from T002 via T006) | security | T006 | supabase/config.jsonc, scripts/stack.sh, docs/references | todo |`
+   `| T020 | Stack access surface: PostgREST off and auto_expose_new_tables = false, Studio and pg_meta off unless asked for, per-machine auth.jwt_secret and API keys generated locally (never committed), stack.sh health lines follow; needs an orchestrator-scheduled restart (from T002 via T006) | security | T006 | supabase/config.jsonc, scripts/stack.sh, docs/references | todo |`
    T006's board text would then end at "`DATABASE_URL` as the app role".
 2. **Files outside the owned paths.** Each is needed, and each change is minimal:
    - `tests/integration/test_auth_context.py`: the proving harness must connect exactly as the API
@@ -485,7 +493,7 @@ once 1 and 2 are answered and the owner approves the brief.
    - T011 should prefer a defer path that does not run inside the user context, or a narrow
      `SECURITY DEFINER` function. Pass this to T011's session.
 5. **Local app-role password:** a fixed local test value (chosen), or a per-machine random one
-   (could fold into T019).
+   (could fold into T020).
 6. **`rls_probe` lifetime.** Add to T009's row: "move the T006 auth-context tests onto real tenant
    tables and drop `rls_probe` in a new migration".
 7. **Process docs** (`.claude/`, the orchestrator's). After the merge, add the rules T008 needs to
@@ -497,6 +505,23 @@ once 1 and 2 are answered and the owner approves the brief.
 
    Add to `HANDOFF.md`: other worktrees run `make up` after the merge to get the new
    `DATABASE_URL`.
+
+#### Orchestrator answers (2026-11-28)
+- **Numbering:** the ADR is **ADR-017** (T011 took ADR-016). The split row is **T020** (T019 is
+  T011's queue migration). Both renumbered throughout this brief.
+- **Migration order:** T006 first. T011 writes no migration; its queue migration is T019, which
+  depends on T006.
+- **Q2:** approved as listed; nobody else in flight touches those files. `core/db.py` is docstrings
+  only.
+- **Q4:** passed to T011. Its integration fixture loses CREATE SCHEMA under `aibos_api`; whichever
+  of T006 and T011 merges second adapts.
+- **Q6, Q7:** the orchestrator does both at merge. The Outcome draft carries the exact text (T009
+  row addition, db-migration skill and `.claude/rules/database.md` rules, the HANDOFF line).
+- **Shared stack:** see Decision 8 (confirm the REVOKE scope in the build log before applying;
+  message the orchestrator before re-applying a changed migration; never `migration repair`,
+  reset or restart without asking).
+- **AC 19:** proved by a green `pull_request` CI run on this PR after T005 merges.
+- **Q1, Q3, Q5:** with the owner; answers come with the approval.
 
 ### Owner approval
 Needed: yes. The task is tagged `schema` and `security`, and Open questions 1 and 3 reshape the
