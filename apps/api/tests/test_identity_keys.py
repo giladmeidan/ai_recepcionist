@@ -8,13 +8,15 @@ a connection reset, a server that never replies, a server that trickles.
 
 import base64
 import json
+import logging
 import socket
 import struct
 import threading
 import time
 import uuid
 from collections.abc import Callable, Iterator
-from typing import Any
+from types import SimpleNamespace
+from typing import Any, Self
 
 import jwt
 import pytest
@@ -23,13 +25,14 @@ from aibos_api.modules.identity import _jwt
 from aibos_api.modules.identity._jwt import (
     FAILED_FETCH_BACKOFF_SECONDS,
     KEY_LIFETIME_SECONDS,
+    KEY_MAX_STALE_SECONDS,
     MAX_JWKS_BYTES,
     REFETCH_COOLDOWN_SECONDS,
     JwksKeySource,
     KeysUnavailable,
     TokenInvalid,
 )
-from cryptography.hazmat.primitives.asymmetric import ec
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -69,18 +72,28 @@ class Fetches:
         self.body = body
         self.calls = 0
         self.failing = False
+        self.during: Callable[[], None] | None = None  # runs while the fetch is "out"
 
     def __call__(self) -> bytes:
         self.calls += 1
+        if self.during is not None:
+            self.during()
         if self.failing:
             raise ConnectionResetError("secret-url-sentinel")
         return self.body
 
 
-def source_with(body: bytes) -> tuple[JwksKeySource, Fetches, FakeClock]:
+def source_with(
+    body: bytes, wall_clock: Callable[[], float] | None = None
+) -> tuple[JwksKeySource, Fetches, FakeClock]:
     fetches, clock = Fetches(body), FakeClock()
     return (
-        JwksKeySource("http://unused.invalid/k", fetch=fetches, clock=clock),
+        JwksKeySource(
+            "http://unused.invalid/k",
+            fetch=fetches,
+            clock=clock,
+            **({"wall_clock": wall_clock} if wall_clock else {}),
+        ),
         fetches,
         clock,
     )
@@ -136,16 +149,253 @@ def test_keys_known_keys_are_served_from_the_copy_for_their_lifetime(
     assert fetches.calls == 1
 
 
-def test_keys_after_their_lifetime_with_auth_down_nothing_can_be_said(
+# --- T030: stale-if-error while Auth is down ---------------------------------------
+
+
+def test_keys_the_stale_cap_is_one_token_lifetime() -> None:
+    # Tokens minted before an outage all expire within `jwt_expiry` (3600 s locally), so
+    # a longer cap buys nothing and only widens the window for a revoked key.
+    assert KEY_LIFETIME_SECONDS < KEY_MAX_STALE_SECONDS <= 3600
+
+
+def test_keys_after_their_lifetime_with_auth_down_a_known_key_is_served_until_the_cap(
     key_set_body: bytes,
 ) -> None:
     source, fetches, clock = source_with(key_set_body)
     source.signing_key(KID)
     fetches.failing = True
     clock.now += KEY_LIFETIME_SECONDS + 1
+    assert source.signing_key(KID) is not None  # this caller tried to refresh, failed
+    assert fetches.calls == 2
+    for _ in range(20):  # inside the back-off: served at once, no new fetch
+        assert source.signing_key(KID) is not None
+    assert fetches.calls == 2
+    clock.now += KEY_MAX_STALE_SECONDS - KEY_LIFETIME_SECONDS  # now past the cap
     with pytest.raises(KeysUnavailable):
         source.signing_key(KID)
+    assert fetches.calls == 3  # past the cap the copy is never served, so it asks again
+
+
+def test_keys_a_stale_copy_is_refreshed_when_auth_is_back(key_set_body: bytes) -> None:
+    source, fetches, clock = source_with(key_set_body)
+    source.signing_key(KID)
+    clock.now += KEY_LIFETIME_SECONDS + 1
+    assert source.signing_key(KID) is not None
+    assert fetches.calls == 2  # one refresh by the first caller to find it stale
+    clock.now += KEY_LIFETIME_SECONDS - 1  # the new copy is fresh again
+    for _ in range(5):
+        assert source.signing_key(KID) is not None
     assert fetches.calls == 2
+
+
+def test_keys_an_unknown_kid_is_never_served_from_a_stale_copy(
+    key_set_body: bytes,
+) -> None:
+    source, fetches, clock = source_with(key_set_body)
+    source.signing_key(KID)
+    fetches.failing = True
+    clock.now += KEY_LIFETIME_SECONDS + 1
+    for _ in range(10):
+        with pytest.raises(KeysUnavailable):
+            source.signing_key("unknown")
+    assert fetches.calls == 2  # one attempt, then the back-off holds the rest off
+
+
+def test_keys_a_successful_fetch_replaces_the_copy_whole(key_set_body: bytes) -> None:
+    both = json.dumps(
+        {
+            "keys": [
+                jwk_of(ec.generate_private_key(ec.SECP256R1()), "key-one"),
+                jwk_of(ec.generate_private_key(ec.SECP256R1()), "key-two"),
+            ]
+        }
+    ).encode()
+    source, fetches, clock = source_with(both)
+    assert source.signing_key("key-one") is not None
+    assert source.signing_key("key-two") is not None
+    clock.now += KEY_LIFETIME_SECONDS + 1  # the copy is stale
+    only_two = ec.generate_private_key(ec.SECP256R1())
+    fetches.body = json.dumps({"keys": [jwk_of(only_two, "key-two")]}).encode()
+    with pytest.raises(TokenInvalid, match="UnknownKeyId"):
+        source.signing_key("key-one")  # revoked at Auth: gone on the very next lookup
+    assert source.signing_key("key-two") is not None
+    with pytest.raises(TokenInvalid):
+        source.signing_key("key-one")  # and it does not come back
+
+
+def test_keys_each_stale_serve_logs_one_warning_with_fixed_fields(
+    key_set_body: bytes, caplog: pytest.LogCaptureFixture
+) -> None:
+    source, fetches, clock = source_with(key_set_body)
+    source.signing_key(KID)
+    fetches.failing = True
+    clock.now += KEY_LIFETIME_SECONDS + 7
+    caplog.set_level(logging.WARNING, logger="aibos_api.identity")
+    for _ in range(4):
+        source.signing_key(KID)
+    stale = [r for r in caplog.records if r.getMessage() == "token keys served stale"]
+    assert len(stale) == 4  # one per serve
+    for record in stale:
+        assert record.name == "aibos_api.identity"
+        assert record.levelname == "WARNING"
+        assert record.fields == {"age_seconds": int(KEY_LIFETIME_SECONDS) + 7}  # type: ignore[attr-defined]
+        assert record.exc_info is None
+    everything = " ".join(
+        record.getMessage() + json.dumps(getattr(record, "fields", {}))
+        for record in caplog.records
+    )
+    for secret in (KID, "unused.invalid", "secret-url-sentinel"):
+        assert secret not in everything
+
+
+def test_keys_the_edges_of_the_stale_window_are_exactly_l_and_m(
+    key_set_body: bytes,
+) -> None:
+    source, fetches, clock = source_with(key_set_body)
+    source.signing_key(KID)
+    fetches.failing = True
+    clock.now += KEY_LIFETIME_SECONDS - 0.001  # still fresh: no fetch at all
+    assert source.signing_key(KID) is not None
+    assert fetches.calls == 1
+    clock.now += 0.001  # a = L: the stale path, so this caller tries to refresh
+    assert source.signing_key(KID) is not None
+    assert fetches.calls == 2
+    clock.now += KEY_MAX_STALE_SECONDS - KEY_LIFETIME_SECONDS - 0.001  # a = M - e
+    assert source.signing_key(KID) is not None  # served: below the cap
+    clock.now += 0.001  # a = M
+    with pytest.raises(KeysUnavailable):
+        source.signing_key(KID)
+
+
+def test_keys_a_fetch_that_runs_past_the_cap_does_not_serve_the_copy(
+    key_set_body: bytes,
+) -> None:
+    source, fetches, clock = source_with(key_set_body)
+    source.signing_key(KID)
+    fetches.failing = True
+    clock.now += KEY_MAX_STALE_SECONDS - 1  # under the cap when the lookup starts
+    fetches.during = lambda: setattr(clock, "now", clock.now + 2)  # the cap passes
+    with pytest.raises(KeysUnavailable):
+        source.signing_key(KID)
+
+
+def test_keys_the_cap_counts_wall_time_too_so_a_sleeping_host_cannot_stretch_it(
+    key_set_body: bytes,
+) -> None:
+    wall = FakeClock()
+    source, fetches, clock = source_with(key_set_body, wall_clock=wall)
+    source.signing_key(KID)
+    fetches.failing = True
+    # The monotonic clock stopped while the host slept: it says 301 s. The wall clock
+    # says the copy is a day old.
+    clock.now += KEY_LIFETIME_SECONDS + 1
+    wall.now += 86_400
+    with pytest.raises(KeysUnavailable):
+        source.signing_key(KID)
+    # Control: the same monotonic age with an honest wall clock is served.
+    source, fetches, clock = source_with(key_set_body, wall_clock=(wall := FakeClock()))
+    source.signing_key(KID)
+    fetches.failing = True
+    clock.now += KEY_LIFETIME_SECONDS + 1
+    wall.now += KEY_LIFETIME_SECONDS + 1
+    assert source.signing_key(KID) is not None
+
+
+def test_keys_a_wall_clock_that_runs_backwards_does_not_shorten_the_cap(
+    key_set_body: bytes,
+) -> None:
+    wall = FakeClock()
+    source, fetches, clock = source_with(key_set_body, wall_clock=wall)
+    source.signing_key(KID)
+    fetches.failing = True
+    clock.now += KEY_MAX_STALE_SECONDS + 1
+    wall.now -= 86_400
+    with pytest.raises(KeysUnavailable):
+        source.signing_key(KID)
+
+
+def _rsa_only_set() -> bytes:
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    raw = json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key()))
+    return json.dumps(
+        {"keys": [{**raw, "kid": KID, "use": "sig", "alg": "RS256"}]}
+    ).encode()
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [pytest.param(b'{"keys": []}', id="empty-keys"), pytest.param(None, id="rsa-only")],
+)
+def test_keys_an_answer_with_no_usable_key_is_not_an_outage_so_the_copy_is_dropped(
+    key_set_body: bytes, answer: bytes | None
+) -> None:
+    # Auth is up and says "none of these": the stale copy must not be served, but the
+    # answer is still 503 (never a 401), with the back-off holding further fetches off.
+    source, fetches, clock = source_with(key_set_body)
+    source.signing_key(KID)
+    clock.now += KEY_LIFETIME_SECONDS + 1
+    fetches.body = _rsa_only_set() if answer is None else answer
+    with pytest.raises(KeysUnavailable):
+        source.signing_key(KID)
+    calls = fetches.calls
+    for _ in range(10):  # inside the back-off: the old key is not served either
+        with pytest.raises(KeysUnavailable):
+            source.signing_key(KID)
+    assert fetches.calls == calls
+    clock.now += FAILED_FETCH_BACKOFF_SECONDS + 1
+    fetches.body = key_set_body  # Auth publishes a key again
+    assert source.signing_key(KID) is not None
+
+
+@pytest.mark.parametrize(
+    "body",
+    [b"<html>Bad gateway</html>", b"null", b"[1,2]", b'{"keys": "x"}', b"{}"],
+    ids=["html", "json-null", "json-array", "keys-not-a-list", "no-keys-member"],
+)
+def test_keys_a_garbled_answer_is_still_auth_down_and_the_stale_copy_serves(
+    key_set_body: bytes, body: bytes
+) -> None:
+    source, fetches, clock = source_with(key_set_body)
+    source.signing_key(KID)
+    clock.now += KEY_LIFETIME_SECONDS + 1
+    fetches.body = body
+    assert source.signing_key(KID) is not None
+    assert source.signing_key(KID) is not None  # and inside the back-off
+
+
+def test_keys_a_lookup_that_lost_the_race_to_a_replacing_fetch_gets_the_new_copy(
+    key_set_body: bytes,
+) -> None:
+    both = json.dumps(
+        {
+            "keys": [
+                jwk_of(ec.generate_private_key(ec.SECP256R1()), "key-one"),
+                jwk_of(ec.generate_private_key(ec.SECP256R1()), "key-two"),
+            ]
+        }
+    ).encode()
+    only_two = json.dumps(
+        {"keys": [jwk_of(ec.generate_private_key(ec.SECP256R1()), "key-two")]}
+    ).encode()
+    fetches, clock = Fetches(both), FakeClock()
+
+    class LosesTheRace(JwksKeySource):
+        """The non-blocking refresh finds the lock taken (another caller is fetching),
+        and that fetch finishes, without `key-one`, before this caller looks again."""
+
+        def _refresh(self, kid: str, *, wait: bool) -> Any:
+            if not wait:
+                fetches.body = only_two
+                super()._refresh("key-two", wait=True)  # the other caller's fetch lands
+                raise KeysUnavailable
+            return super()._refresh(kid, wait=wait)
+
+    source = LosesTheRace("http://unused.invalid/k", fetch=fetches, clock=clock)
+    assert source.signing_key("key-one") is not None
+    clock.now += KEY_LIFETIME_SECONDS + 1
+    with pytest.raises(TokenInvalid, match="UnknownKeyId"):
+        source.signing_key("key-one")  # not served from the copy it saw on entry
+    assert source.signing_key("key-two") is not None
 
 
 def test_keys_a_failed_refetch_for_an_unknown_kid_is_a_503_and_known_keys_still_work(
@@ -441,3 +691,98 @@ def test_keys_a_slow_refetch_for_a_forged_kid_does_not_delay_a_known_kid(
     assert outcome["forged"] == "unavailable"
     # The fetch has a total deadline, however slowly the bytes arrive.
     assert float(str(outcome["forged_took"])) < 1.0 + _jwt.JWKS_TIMEOUT_SECONDS + 0.5
+
+
+# --- T030: nobody waits behind a refresh of a stale copy ----------------------------
+
+
+def test_keys_a_stale_copy_is_served_at_once_while_another_caller_refreshes(
+    serve: Callable[..., RawServer],
+    key_set_body: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_jwt, "JWKS_FETCH_DEADLINE_SECONDS", 1.0)
+    behaviour = {"now": reply(key_set_body)}
+    server = serve(lambda conn, srv: behaviour["now"](conn, srv))
+    clock = FakeClock()
+    source = JwksKeySource(server.url, clock=clock)
+    assert source.signing_key(KID) is not None
+    behaviour["now"] = trickle  # Auth turns slow
+    clock.now += KEY_LIFETIME_SECONDS + 1  # the copy is stale, but under the cap
+
+    outcome: dict[str, object] = {}
+
+    def refresher() -> None:
+        started = time.monotonic()
+        outcome["key"] = source.signing_key(KID)  # fetches, fails, serves the copy
+        outcome["took"] = time.monotonic() - started
+
+    thread = threading.Thread(target=refresher)
+    thread.start()
+    time.sleep(0.2)  # the refresh is now running its slow fetch
+
+    started = time.monotonic()
+    assert source.signing_key(KID) is not None  # served from the copy, no queueing
+    assert time.monotonic() - started < 0.1
+    thread.join(timeout=5)
+    assert outcome["key"] is not None
+    assert server.requests == 2  # the first fetch, and the one slow refresh: only one
+
+
+# --- T030: the route, with the stale rules ------------------------------------------
+
+
+class _Session:
+    """A stand-in `AsyncSession` that answers the user context and the read."""
+
+    async def __aenter__(self) -> Self:
+        return self
+
+    async def __aexit__(self, *_: object) -> None:
+        return None
+
+    def begin(self) -> Self:
+        return self
+
+    async def execute(self, statement: Any, params: Any = None) -> Any:
+        user = "11111111-1111-4111-8111-111111111111"
+        return SimpleNamespace(one=lambda: (user, "someone@example.com"), scalar=None)
+
+
+def test_keys_at_the_route_a_stale_copy_serves_until_the_cap_then_503(
+    make_app: Callable[..., FastAPI], settings: Settings
+) -> None:
+    from aibos_api.modules.identity._jwt import TokenVerifier
+
+    private = ec.generate_private_key(ec.SECP256R1())
+    fetches = Fetches(json.dumps({"keys": [jwk_of(private, KID)]}).encode())
+    clock = FakeClock()
+    source = JwksKeySource("http://unused.invalid/k", fetch=fetches, clock=clock)
+    now = int(time.time())
+    token = jwt.encode(
+        {
+            "iss": settings.supabase_issuer,
+            "aud": "authenticated",
+            "role": "authenticated",
+            "sub": "11111111-1111-4111-8111-111111111111",
+            "iat": now,
+            "exp": now + 3600,
+        },
+        private,
+        algorithm="ES256",
+        headers={"kid": KID},
+    )
+    app = make_app()
+    app.state.token_verifier = TokenVerifier(settings.supabase_issuer, source)
+    headers = {"Authorization": f"Bearer {token}"}
+    with TestClient(app, raise_server_exceptions=False) as client:
+        app.state.session_factory = lambda: _Session()
+        assert client.get("/v1/me", headers=headers).status_code == 200  # fetches
+        fetches.failing = True  # Auth goes down
+        clock.now += KEY_LIFETIME_SECONDS + 1
+        stale = client.get("/v1/me", headers=headers)
+        assert stale.status_code == 200, stale.text
+        clock.now += KEY_MAX_STALE_SECONDS - KEY_LIFETIME_SECONDS  # a = M + 1
+        gone = client.get("/v1/me", headers=headers)
+    assert gone.status_code == 503
+    assert gone.json()["error"]["code"] == "auth_unavailable"

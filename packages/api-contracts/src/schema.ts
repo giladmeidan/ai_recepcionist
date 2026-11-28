@@ -173,7 +173,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description The keys that check access tokens are unavailable. */
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;

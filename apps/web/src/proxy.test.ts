@@ -1,9 +1,12 @@
-import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NextRequest, NextResponse } from "next/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { resetSsr, ssr, TEST_SUPABASE_ENV } from "./auth/test-support";
 
-const intl = vi.hoisted(() => vi.fn(() => undefined));
+const intl = vi.hoisted(() => vi.fn());
 // next-intl's middleware is mocked: the tests check which requests reach it.
 vi.mock("next-intl/middleware", () => ({ default: () => intl }));
+// `@supabase/ssr` is the one port to Auth: a stub that counts clients and `getClaims` calls.
+vi.mock("@supabase/ssr", async () => (await import("./auth/test-support")).ssrModule);
 
 import proxy, { config } from "./proxy";
 
@@ -35,81 +38,168 @@ describe("proxy matcher", () => {
 });
 
 describe("proxy function", () => {
-  beforeEach(() => intl.mockClear());
+  beforeEach(() => {
+    intl.mockReset();
+    intl.mockImplementation(() => NextResponse.next());
+  });
 
   // The path is appended to the origin, not resolved against it, so `//evil.example/x` stays a path.
   const request = (path: string) => new NextRequest(`http://127.0.0.1:3000${path}`);
 
-  it("rewrites a malformed path and does not call next-intl", () => {
-    const response = proxy(request("/%ZZ"));
+  it("rewrites a malformed path and does not call next-intl", async () => {
+    const response = await proxy(request("/%ZZ"));
     expect(response.headers.get("x-middleware-rewrite")).toMatch(/\/he\/%25ZZ$/);
     expect(response.headers.get("x-middleware-request-x-next-intl-locale")).toBe("he");
     expect(intl).not.toHaveBeenCalled();
   });
 
-  it("keeps the rewrite on the request origin", () => {
+  it("keeps the rewrite on the request origin", async () => {
     const req = request("//evil.example/%ZZ");
-    const response = proxy(req);
+    const response = await proxy(req);
     const target = new URL(response.headers.get("x-middleware-rewrite") ?? "");
     expect(target.host).toBe(new URL(req.url).host);
     expect(target.pathname.startsWith("/he/")).toBe(true);
   });
 
-  it("answers a malformed English path in English", () => {
-    const response = proxy(request("/en/%ZZ"));
+  it("answers a malformed English path in English", async () => {
+    const response = await proxy(request("/en/%ZZ"));
     expect(response.headers.get("x-middleware-rewrite")).toMatch(/\/en\/%25ZZ$/);
     expect(response.headers.get("x-middleware-request-x-next-intl-locale")).toBe("en");
   });
 
-  it("rewrites a control-character path and does not call next-intl", () => {
-    const response = proxy(request("/%00"));
+  it("rewrites a control-character path and does not call next-intl", async () => {
+    const response = await proxy(request("/%00"));
     expect(response.headers.get("x-middleware-rewrite")).toMatch(/\/he\/%2500$/);
     expect(response.headers.get("x-middleware-request-x-next-intl-locale")).toBe("he");
     expect(intl).not.toHaveBeenCalled();
   });
 
-  it("answers a control-character English path in English", () => {
-    const response = proxy(request("/en/%00"));
+  it("answers a control-character English path in English", async () => {
+    const response = await proxy(request("/en/%00"));
     expect(response.headers.get("x-middleware-rewrite")).toMatch(/\/en\/%2500$/);
     expect(response.headers.get("x-middleware-request-x-next-intl-locale")).toBe("en");
     expect(intl).not.toHaveBeenCalled();
   });
 
-  it("overwrites a locale header the client sent on a control-character path", () => {
+  it("overwrites a locale header the client sent on a control-character path", async () => {
     const req = new NextRequest("http://127.0.0.1:3000/%00", {
       headers: { "x-next-intl-locale": "en" },
     });
-    const response = proxy(req);
+    const response = await proxy(req);
     expect(response.headers.get("x-middleware-request-x-next-intl-locale")).toBe("he");
     expect(response.headers.get("x-middleware-rewrite")).toMatch(/\/he\/%2500$/);
   });
 
-  it("lets a static-file path through with the locale of its prefix", () => {
-    const response = proxy(request("/en/x.json"));
+  it("lets a static-file path through with the locale of its prefix", async () => {
+    const response = await proxy(request("/en/x.json"));
     expect(response.headers.get("x-middleware-next")).toBe("1");
     expect(response.headers.get("x-middleware-rewrite")).toBeNull();
     expect(response.headers.get("x-middleware-request-x-next-intl-locale")).toBe("en");
     expect(intl).not.toHaveBeenCalled();
   });
 
-  it("lets an unprefixed static-file path through with the Hebrew locale header", () => {
-    const response = proxy(request("/robots.txt"));
+  it("lets an unprefixed static-file path through with the Hebrew locale header", async () => {
+    const response = await proxy(request("/robots.txt"));
     expect(response.headers.get("x-middleware-next")).toBe("1");
     expect(response.headers.get("x-middleware-request-x-next-intl-locale")).toBe("he");
     expect(intl).not.toHaveBeenCalled();
   });
 
-  it("overwrites a locale header the client sent, so the URL picks the language", () => {
+  it("overwrites a locale header the client sent, so the URL picks the language", async () => {
     const req = new NextRequest("http://127.0.0.1:3000/robots.txt", {
       headers: { "x-next-intl-locale": "en" },
     });
-    const response = proxy(req);
+    const response = await proxy(req);
     expect(response.headers.get("x-middleware-request-x-next-intl-locale")).toBe("he");
   });
 
-  it("hands every other path to next-intl", () => {
+  it("hands every other path to next-intl", async () => {
     const req = request("/en/orders");
-    proxy(req);
+    await proxy(req);
     expect(intl).toHaveBeenCalledWith(req);
+  });
+});
+
+describe("session refresh in the proxy", () => {
+  const withSession = (path: string) =>
+    new NextRequest(`http://127.0.0.1:3000${path}`, {
+      headers: { cookie: "sb-127-auth-token=base64-session" },
+    });
+
+  beforeEach(() => {
+    resetSsr();
+    intl.mockReset();
+    intl.mockImplementation(() => NextResponse.next());
+    for (const [k, v] of Object.entries(TEST_SUPABASE_ENV)) vi.stubEnv(k, v);
+    ssr.getClaims.mockResolvedValue({ data: null, error: null });
+  });
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  // Criterion 1: moving the refresh above the early returns makes this fail.
+  it.each(["/x.png", "/robots.txt", "/en/x.json", "/en/account/x.json", "/%ZZ", "/%00"])(
+    "does not touch Auth for %s, even with a session cookie",
+    async (path) => {
+      const response = await proxy(withSession(path));
+      expect(ssr.createServerClient).not.toHaveBeenCalled();
+      expect(ssr.getClaims).not.toHaveBeenCalled();
+      expect(response.headers.getSetCookie()).toEqual([]);
+    },
+  );
+
+  it("refreshes exactly once for a page", async () => {
+    await proxy(withSession("/en/account"));
+    expect(ssr.createServerClient).toHaveBeenCalledTimes(1);
+    expect(ssr.getClaims).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes before next-intl, so the page sees the new cookie", async () => {
+    await proxy(withSession("/en/account"));
+    expect(ssr.getClaims.mock.invocationCallOrder[0]).toBeLessThan(
+      intl.mock.invocationCallOrder[0] ?? 0,
+    );
+  });
+
+  // Criterion 4: the proxy has no path-based branch for auth.
+  it("treats /%65n/account like /en/account", async () => {
+    const plain = await proxy(withSession("/en/account"));
+    const encoded = await proxy(withSession("/%65n/account"));
+    expect(ssr.getClaims).toHaveBeenCalledTimes(2);
+    expect(encoded.headers.get("x-middleware-next")).toBe(plain.headers.get("x-middleware-next"));
+    expect(intl).toHaveBeenCalledTimes(2);
+  });
+
+  // Criterion 3a: the proxy is not the auth gate.
+  it.each([
+    ["no session", () => ssr.getClaims.mockResolvedValue({ data: null, error: null })],
+    [
+      "an error",
+      () =>
+        ssr.getClaims.mockResolvedValue({
+          data: null,
+          error: Object.assign(new Error("x"), { status: 401 }),
+        }),
+    ],
+    ["a thrown error", () => ssr.getClaims.mockRejectedValue(new Error("alg none"))],
+  ])("gives next-intl's response, not a redirect or a 500, on %s", async (_name, arrange) => {
+    arrange();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const own = NextResponse.next();
+    intl.mockReturnValue(own);
+    const response = await proxy(withSession("/en/account"));
+    expect(response).toBe(own);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("location")).toBeNull();
+  });
+
+  it("does nothing when Supabase is not configured", async () => {
+    vi.stubEnv("SUPABASE_URL", "");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const own = NextResponse.next();
+    intl.mockReturnValue(own);
+    expect(await proxy(withSession("/en/account"))).toBe(own);
+    expect(ssr.createServerClient).not.toHaveBeenCalled();
   });
 });

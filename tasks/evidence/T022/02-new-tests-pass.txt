@@ -1,0 +1,8 @@
+$ uv run --locked pytest tests/test_correlation_and_logs.py -q   (after fix pass)
+52 passed, 1 warning in 0.51s
+
+$ PYTHONPATH=<scratch plugins> uv run --locked pytest -p t022_force_abc tests/test_correlation_and_logs.py -q  (generated ID forced to contain abc)
+52 passed, 1 warning in 0.40s
+
+$ ... -k hostile -v (14 hostile cases)
+14

@@ -71,14 +71,27 @@ globally installed `supabase`.
 Run `make` to list every target. Configuration lives in one git-ignored `.env` at the repo root;
 `make up` creates it from `.env.example` when it is missing.
 
-### Web app (T004)
+### Web app (T004, T028)
 
 `apps/web` is a Next.js app: Hebrew (right-to-left) at `/`, English at `/en`, a header with a
-language switch, and not-found, error and loading states. Start it from the repo root with Node 24:
+language switch, and not-found, error and loading states. Since T028 it also has sign-in
+(`/sign-in`, `/en/sign-in`), sign-out and an account page that shows who the API says you are.
+Start it from the repo root with Node 24:
 
 ```sh
 pnpm --filter @aibos/web dev      # http://127.0.0.1:3000 and http://127.0.0.1:3000/en
 ```
+
+To try sign-in, run the stack (`make up`), the API on the port the web app expects, and the web app
+(there is no sign-up page until T031; the account is made with one request to local Auth, see
+[apps/web/README.md](apps/web/README.md)):
+
+```sh
+uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app --host 127.0.0.1 --port 8010
+pnpm --filter @aibos/web dev      # then open http://127.0.0.1:3000/sign-in
+```
+
+The web app finds the API at `API_BASE_URL` (default `http://127.0.0.1:8010`).
 
 It listens on `127.0.0.1` only. `pnpm --filter @aibos/web build` makes the production build;
 `make verify` lints, type-checks and unit-tests the web app, and its last stage builds it (`make build`). Next.js telemetry is off by owner decision: every `next` script sets `NEXT_TELEMETRY_DISABLED=1`. More in

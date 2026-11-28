@@ -12,6 +12,7 @@ import base64
 import json
 import os
 import secrets
+import threading
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
@@ -25,7 +26,10 @@ from aibos_api.app import create_app
 from aibos_api.core import db
 from aibos_api.core.db import UnsafeDatabaseRole, create_session_factory, session_scope
 from aibos_api.core.settings import Settings
+from aibos_api.modules.identity._jwt import LEEWAY_SECONDS
+from aibos_api.modules.identity.service import UserSessionDep
 from dotenv import dotenv_values
+from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import text
@@ -322,7 +326,9 @@ async def test_identity_database_down_at_startup_the_app_starts_then_refuses(
         assert health.status_code == 503
         assert health.json()["error"]["code"] == "database_unavailable"
         me = await http.get("/v1/me", headers=bearer(auth_users[0].token))
-        assert me.status_code in (500, 503)
+        # `UnsafeDatabaseRole` is refused as before; only its answer is now a 503.
+        assert me.status_code == 503, me.text
+        assert me.json()["error"]["code"] == "database_unavailable"
         assert str(auth_users[0].id) not in me.text
 
 
@@ -350,3 +356,184 @@ async def test_identity_the_role_check_runs_once_per_connection_not_per_transact
     finally:
         await engine.dispose()
     assert runs == [1]
+
+
+# --- T030: a database outage on a user route is a 503 --------------------------------
+
+UNAVAILABLE_MESSAGE = "The database is unavailable."
+
+
+def run_bounded(scenario: Callable[[], None], seconds: float = 25) -> None:
+    """Run a whole scenario in a thread with a hard stop, re-raising what it raised, so
+    a missing timeout in the code fails the test instead of hanging it."""
+    failure: list[BaseException] = []
+
+    def target() -> None:
+        try:
+            scenario()
+        except BaseException as exc:  # noqa: BLE001 - re-raised below
+            failure.append(exc)
+
+    runner = threading.Thread(target=target, daemon=True)
+    runner.start()
+    runner.join(seconds)
+    assert not runner.is_alive(), "the scenario did not finish: a timeout is missing"
+    if failure:
+        raise failure[0]
+
+
+def assert_database_unavailable(response: httpx.Response) -> None:
+    assert response.status_code == 503, response.text
+    assert response.json() == {
+        "error": {
+            "code": "database_unavailable",
+            "message": UNAVAILABLE_MESSAGE,
+            "request_id": response.headers["x-request-id"],
+        }
+    }
+
+
+def test_identity_database_down_gives_503_within_5_seconds_and_200_once_it_is_back(
+    proxy: Any,
+    settings_via: Callable[[int], Settings],
+    auth_users: AuthUsers,
+) -> None:
+    user = auth_users[0]
+    port = proxy.free_port()  # nothing listens on the port yet
+    app = create_app(settings_via(port))
+
+    def scenario() -> None:
+        with TestClient(app, raise_server_exceptions=False) as client:
+            started = time.perf_counter()
+            down = client.get("/v1/me", headers=bearer(user.token))
+            elapsed = time.perf_counter() - started
+            print(
+                f"database down: /v1/me answered {down.status_code} in {elapsed:.2f} s"
+            )
+            assert_database_unavailable(down)
+            assert elapsed < 5
+            proxy.start(port)  # the database "comes back"
+            back = client.get("/v1/me", headers=bearer(user.token))
+            assert back.status_code == 200, back.text
+            assert back.json()["id"] == str(user.id)
+
+    run_bounded(scenario)
+
+
+def with_probes(app: FastAPI, sqlstates: list[str | None]) -> FastAPI:
+    """Add routes under `UserSessionDep` that run a slow statement and a forbidden one.
+    `sqlstates` collects the SQLSTATE the forbidden one raised, as the driver saw it."""
+
+    @app.get("/v1/probe-slow")
+    async def probe_slow(session: UserSessionDep) -> dict[str, str]:
+        await session.execute(text("select pg_sleep(3), 't030-mid-statement'"))
+        return {"slept": "yes"}
+
+    @app.get("/v1/probe-forbidden")
+    async def probe_forbidden(session: UserSessionDep) -> dict[str, str]:
+        try:
+            await session.execute(text("select set_config('role', 'postgres', true)"))
+        except Exception as exc:
+            sqlstates.append(getattr(getattr(exc, "orig", None), "sqlstate", None))
+            raise
+        return {"allowed": "yes"}
+
+    return app
+
+
+def test_identity_a_connection_dropped_while_the_routes_statement_runs_is_503(
+    proxy: Any,
+    settings_via: Callable[[int], Settings],
+    auth_users: AuthUsers,
+    admin_sql: AdminSql,
+) -> None:
+    user = auth_users[0]
+    app = with_probes(create_app(settings_via(proxy.start())), [])
+    in_flight = (
+        "select count(*) from pg_stat_activity where usename = 'aibos_api' "
+        "and state = 'active' and query like '%t030-mid-statement%'"
+    )
+
+    def scenario() -> None:
+        with TestClient(app, raise_server_exceptions=False) as client:
+            answers: list[httpx.Response] = []
+            caller = threading.Thread(
+                target=lambda: answers.append(
+                    client.get("/v1/probe-slow", headers=bearer(user.token))
+                ),
+                daemon=True,
+            )
+            caller.start()
+            deadline = time.monotonic() + 10
+            while admin_sql(in_flight) != ["1"]:  # wait for the statement, not a sleep
+                assert time.monotonic() < deadline, "the statement never started"
+                time.sleep(0.05)
+            proxy.kill_connections()
+            caller.join(10)
+            assert not caller.is_alive()
+            assert_database_unavailable(answers[0])
+            after = client.get("/v1/me", headers=bearer(user.token))
+            assert after.status_code == 200, after.text
+
+    run_bounded(scenario)
+
+
+def test_identity_a_real_permission_denied_in_the_transaction_stays_a_500(
+    proxy: Any,
+    settings_via: Callable[[int], Settings],
+    auth_users: AuthUsers,
+) -> None:
+    sqlstates: list[str | None] = []
+    app = with_probes(create_app(settings_via(proxy.start())), sqlstates)
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.get(
+            "/v1/probe-forbidden", headers=bearer(auth_users[0].token)
+        )
+    print("permission denied inside a user transaction: SQLSTATE", sqlstates)
+    assert sqlstates == ["42501"]  # ADR-017's fail-closed signal, not an outage
+    assert response.status_code == 500, response.text
+    assert response.json()["error"]["code"] == "internal_error"
+
+
+# --- T030: the clock-skew check in `sign_up`, tested without any network -------------
+
+ClockSkew = Callable[[str, float], str | None]
+
+
+def _token_issued_at(iat: float) -> str:
+    # The signature is irrelevant: the skew check reads the claim without verifying it.
+    return jwt.encode({"iat": iat}, "x" * 32, algorithm="HS256")
+
+
+NOW = 1_800_000_000.0
+
+
+def test_clock_skew_a_token_from_the_future_names_the_skew_and_the_fix(
+    clock_skew: ClockSkew,
+) -> None:
+    message = clock_skew(_token_issued_at(NOW + 60), NOW)
+    assert message is not None
+    for part in ("clock skew", "+60 s", f"{LEEWAY_SECONDS} s leeway"):
+        assert part in message
+    assert "restart Docker Desktop" in message
+
+
+def test_clock_skew_a_token_from_the_past_names_the_skew_with_its_sign(
+    clock_skew: ClockSkew,
+) -> None:
+    message = clock_skew(_token_issued_at(NOW - 60), NOW)
+    assert message is not None
+    assert "-60 s" in message
+    assert "clock skew" in message
+
+
+@pytest.mark.parametrize("offset", [LEEWAY_SECONDS, -LEEWAY_SECONDS, 9, 0])
+def test_clock_skew_within_the_leeway_is_no_skew(
+    clock_skew: ClockSkew, offset: int
+) -> None:
+    assert clock_skew(_token_issued_at(NOW + offset), NOW) is None
+
+
+def test_clock_skew_just_past_the_leeway_is_skew(clock_skew: ClockSkew) -> None:
+    assert clock_skew(_token_issued_at(NOW + LEEWAY_SECONDS + 1), NOW) is not None
+    assert clock_skew(_token_issued_at(NOW - LEEWAY_SECONDS - 1), NOW) is not None
