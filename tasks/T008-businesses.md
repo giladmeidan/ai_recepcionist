@@ -620,7 +620,7 @@ Branch `task/T008-businesses`, commits `8637049`, `c52dcb7`, `0b11ae5`, `d4e461c
 
 ### Decisions and deviations from the brief
 
-1. **A `SECURITY DEFINER` function was needed; the brief said none.** The first integration run on the throwaway database failed with SQLSTATE 42P17 "infinite recursion detected in policy for relation business_members": the `business_members` INSERT policy reads `businesses`, whose SELECT policy reads `business_members`. The brief's claim "the members SELECT policy does not refer to `businesses`, so there is no recursion" is true of the SELECT policy but the cycle goes through the INSERT policy's subquery, and Postgres refuses any policy cycle on a relation regardless of command. The smallest fix that keeps every other behaviour in the brief (all refusals stay 42501, shape unchanged): `private.is_business_member(p_business_id pg_catalog.uuid) returns pg_catalog.bool`, `language sql stable security definer set search_path = ''`, in a new schema `private` (USAGE for `authenticated`), `revoke all ... from public`, `grant execute ... to authenticated` only, used in the `businesses` SELECT policy only. Consequences for the brief's criteria: AC 3's grep "create function" now prints one match (the test asserts exactly that one function, definer, pinned path, one grant to `authenticated`); ADR-019 says "one definer function for the bootstrap only" instead of "no helper", and says plain subqueries remain the rule for every later tenant table (they read only `business_members`, whose SELECT policy reads only `user_id`, so no cycle). A test plants a `pg_temp.business_members` and shows the function does not read it. **The orchestrator should confirm this reading; the alternative I considered is in ADR-019 (a composite foreign key `(business_id, creator)` to `businesses(id, created_by)` on the members table: no function, but a duplicate column and a 23503 instead of 42501 for a business that is not the caller's).** Nothing is cluster-wide in the function; it does not change the throwaway fixture's role assertions.
+1. **A `SECURITY DEFINER` function was needed; the brief said none.** The first integration run on the throwaway database failed with SQLSTATE 42P17 "infinite recursion detected in policy for relation business_members": the `business_members` INSERT policy reads `businesses`, whose SELECT policy reads `business_members`. The brief's claim "the members SELECT policy does not refer to `businesses`, so there is no recursion" is true of the SELECT policy but the cycle goes through the INSERT policy's subquery, and Postgres refuses any policy cycle on a relation regardless of command. The smallest fix that keeps every other behaviour in the brief (all refusals stay 42501, shape unchanged): `private.is_business_member(p_business_id pg_catalog.uuid) returns pg_catalog.bool`, `language sql stable security definer set search_path = ''`, in a new schema `private` (USAGE for `authenticated`), `revoke all ... from public`, `grant execute ... to authenticated` only, used in the `businesses` SELECT policy only. Consequences for the brief's criteria: AC 3's grep "create function" now prints one match (the test asserts exactly that one function, definer, pinned path, one grant to `authenticated`); ADR-019 says "one definer function for the bootstrap only" instead of "no helper", and says plain subqueries remain the rule for every later tenant table (they read only `business_members`, whose SELECT policy reads only `user_id`, so no cycle). (The first version of this function called `auth.uid()` and its test planted a temp table; review S1 showed that was exploitable and that test could not fail. See "Fix pass".) **The orchestrator should confirm this reading; the alternative I considered is in ADR-019 (a composite foreign key `(business_id, creator)` to `businesses(id, created_by)` on the members table: no function, but a duplicate column and a 23503 instead of 42501 for a business that is not the caller's).** Nothing is cluster-wide in the function; it does not change the throwaway fixture's role assertions.
 2. **Policy count.** AC 2 says "exactly the five policies named in scope"; scope names four (members SELECT, businesses SELECT, businesses INSERT, members INSERT). The test asserts those four.
 3. **`Cs` characters** (a lone surrogate) are refused in the name along with `Cc`: a JSON string can carry one, and psycopg cannot store it as UTF-8 (it would be a 500).
 4. **The statement-count test** (AC 17) counts `set_config(` occurrences (7) and one `execute`; "every value bound" is checked for the timeout and claims (the role value and the blanked legacy settings stay literal, as in ADR-017).
@@ -683,9 +683,64 @@ The 21 skips in the integration stage are the 20 T008 `real` cases (the migratio
 - Not done by design: any web change (T046); idempotency key; audit event (T010); UPDATE/DELETE paths; applying the migration.
 - Proposed lines for the orchestrator (`.claude/rules/database.md`, not edited by me):
   - "Never authorize on `auth.jwt() ->> 'email'` or `'phone'`: local email confirmation is off, so anyone can sign up as any address. Authorize by `auth.uid()` only (T007 S6, ADR-019)."
-  - "A tenant table's policies follow ADR-019: membership by a plain subquery on `business_members`; a policy that reads another table whose policy reads this one fails with 42P17, so cut a cycle with one narrow definer function, as `private.is_business_member` does."
+  - "A tenant table's policies follow ADR-019: membership by a plain subquery on `business_members`; a policy that reads another table whose policy reads this one fails with 42P17." (Superseded for the definer part by the orchestrator's rule line after review S1: a definer body calls no function that is not itself fully qualified, and reads claims with `pg_catalog.current_setting`.)
 - Proposed board and handoff lines (not edited by me): T008 status `review` with the commit list above; T046 added as the brief proposes (web half), T013 gains T046 in Depends on; HANDOFF: "T008 migration `20261128190330_businesses` waits for the window; run it with `REQUIRE_BUSINESS_SCHEMA=1`."
 - Notes for T009: `businesses` has `id`, not `business_id`, so its self-check must treat it as tenant data by name; `private` is a new schema with one definer function (the self-check's function inventory will see it); the isolation cases live in `tests/integration/test_businesses.py` and may be moved. For T010: `create_business` is where the audit call goes; the members table has no audit yet.
+
+### Fix pass (after the review round, 2026-11-28)
+
+Commits: `6f9be89` (migration, service, tests), `16b8412` (docs and the AC 3 line), and the commit that holds this subsection. `make verify` result is below. Review Status columns are left for the orchestrator.
+
+| Finding | Fixed in | What changed |
+|---|---|---|
+| S1, C1, Q1 (blocker) | `6f9be89` | `private.is_business_member` keeps `search_path = ''` and no longer calls `auth.uid()`. It reads the caller as `coalesce(nullif(pg_catalog.current_setting('request.jwt.claim.sub', true), ''), (nullif(pg_catalog.current_setting('request.jwt.claims', true), '')::pg_catalog.jsonb ->> 'sub'))::pg_catalog.uuid`, the definition of `auth.uid()` read on the stack (read-only `pg_get_functiondef`): legacy `claim.sub` first, then `sub` in `claims`. The temp-table test is gone. New: `test_a_type_planted_in_pg_temp_never_runs_inside_the_definer_function` (control: a plain `select auth.uid()` fires the plant as `authenticated`; then the function answers `True` and the plant never runs; the policy path may fire it as the caller but never as `postgres`), and `test_the_function_and_auth_uid_agree_on_who_the_caller_is` (six claim settings, including legacy-wins and empty). `test_the_function_acl_search_path_and_owner` also asserts the body has no `auth.` call. Both new tests run on `throwaway` and `real`. |
+| C2 | `16b8412` | AC 3 restated in the criterion text above ("exactly one function ... no role or membership"), as decided; ADR-019 states the reason. This is the one brief line I edited. |
+| S2 | `16b8412` | ADR-019 Decision 2 describes the fixed function and drops the temp-table claim; the proposed rule line in "Not done" is marked superseded by the orchestrator's. `docs/references/rls-from-fastapi.md` records the S1 fact. |
+| Q2, C5 | `6f9be89` | Constraint, key, foreign-key and policy queries filter on `public.businesses` and `public.business_members` only. |
+| Q3 | `6f9be89` | `state(target, business_ids)` reads only the given businesses and their memberships; every other count or read is by this run's users or ids. |
+| C6, Q11, S3 | `6f9be89` | The function ACL, owner and `search_path` test takes the `target` fixture (runs on `real` too) and asserts the owner has `rolbypassrls`. |
+| C3, S6 | `6f9be89` | Name refuses `Cc`, `Cs`, `Cf`, `Zl`, `Zp` and needs one letter or digit (`str.isalnum`). Note: this also refuses U+200E and U+200F, as decided; if Hebrew names need them the owner decides. HTTP and unit tables cover zero-width space, BOM, LRM, bidi override and isolate, U+2028, U+2029, `!!!`, and the lone surrogate over HTTP (sent as raw JSON bytes: it returns 422). |
+| C4, Q8 | `6f9be89` | A zone is a member of `available_timezones()` and is `UTC` or contains `/`, and `Etc/*` other than `Etc/UTC` is refused: `Factory`, `EST`, `GMT`, `Israel`, `Etc/GMT+2` are 422 in both tables; `Etc/UTC` and `America/Argentina/Buenos_Aires` are accepted. `tzdata` and `uv.lock` untouched. |
+| Q4 | `6f9be89` | Equal `created_at`, the row inserted first has the larger id (fixed ids). |
+| Q5 | `6f9be89` | Policy text must use `SELECT auth.uid()` for every `auth.uid()`; the seed shape `1000|2000` is asserted. |
+| Q6 | `6f9be89` | The atomic test asserts the failing statement (`[SQL: insert into public.business_members` and the RLS violation, which runs before the check constraint) in the log; a unit test covers the hidden read-back (`RuntimeError`). |
+| Q7 | `6f9be89` | The sleeps are 10 s and the bound is `< 5` s, so the bound can only be met by the timeout. |
+| Q9 | `6f9be89` | Unit: `POST` with no token and `{}`, `{"name": 3}` or a bad zone answers 401. |
+| Q10, S4 | `6f9be89` | `CI` and `REQUIRE_BUSINESS_SCHEMA` are on for any value other than empty, `0`, `false` (10 cases tested); the catalog snapshot adds `pg_db_role_setting`. S4's prevention part goes to T009 as the review says. |
+| C7 | `6f9be89` | The grant test is one query instead of 70 `docker exec` calls. The two T008 integration files take about 11 s wall (9.6 s in pytest) with the new tests. |
+| C8, C9 | `16b8412` | ADR-019 Decision 1 says write policies check membership only and roles are enforced by `require_role` in M0; the reference says the permission check runs at executor start, before any row is read. |
+| S5 | not fixed here | A create rate limit is a board row, as decided. |
+| `tzdata` / `uv.lock` | not fixed here | Board row, as decided. |
+
+Mutation checks (each red, restored; the migration and `businesses.py` match `HEAD` after each):
+
+| Mutation | Red |
+|---|---|
+| S1: put `(select auth.uid())` back in the function body | `test_a_type_planted_in_pg_temp_never_runs_inside_the_definer_function[throwaway]` and `test_the_function_acl_search_path_and_owner[throwaway]` |
+| Q4: `order by b.created_at` without `, b.id` | integration `test_list_is_the_callers_businesses_in_order...[throwaway]` and the unit SQL assertion |
+| Q5: `user_id = auth.uid()` in the members SELECT policy | `test_shape_row_security_owner_and_the_five_policies[throwaway]` |
+| Q2: append a table with a key, a check and a policy to the migration | nothing goes red (6 passed): the shape and grant tests ignore other tables |
+| C4: remove the zone policy | five unit cases and `test_create_bad_input_is_422_and_writes_nothing[throwaway]` |
+| C3: refuse only `Cc` and `Cs` | five unit cases (LRM, bidi override, bidi isolate, U+2028, U+2029) |
+
+`make verify` after the fix pass (stack up, Node 24, before the window):
+
+```
+== doctor == / lint (All checks passed) / typecheck (57 source files) / imports
+== test ==          583 passed (pytest); api-contracts 5, ui 12, web 372 passed (vitest)
+== secrets ==
+== integration ==   Success: no issues found in 11 source files
+                    364 passed, 23 skipped, 1 warning in 41.18s
+== tenant isolation ==  SKIP ... delivered by T009
+== contract-check ==    in sync (openapi.json, src/schema.ts)   (make contracts: no change)
+== LLM replay ==        SKIP ... delivered by T104
+== build ==             Compiled successfully
+RESULT: pass
+```
+
+The 23 skips are the 22 T008 `real` cases (the migration is not on the shared database; they have still never run on it) and one older skip. Two runs of the T008 files at once were not repeated after this pass; the lock and retry are unchanged.
+
+A slip, disclosed: while restoring after the first S1 mutation I ran `git checkout` on the migration, which also discarded my uncommitted fix of it. I re-applied the fix from the same script and committed it before any other mutation check; all later mutation checks ran against the committed file.
 
 ---
 
