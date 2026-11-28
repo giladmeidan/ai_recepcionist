@@ -9,6 +9,7 @@ the shared database. T009 moves them onto real tenant tables and drops `rls_prob
 
 import asyncio
 import datetime
+import os
 import re
 import socket
 import uuid
@@ -27,6 +28,7 @@ from aibos_api.modules.identity.service import (
     UserContext,
     user_session_scope,
 )
+from dotenv import dotenv_values
 from pydantic import ValidationError
 from sqlalchemy import URL, text
 from sqlalchemy.exc import DBAPIError, InvalidRequestError, OperationalError
@@ -217,14 +219,32 @@ async def test_the_app_role_has_the_attributes_and_the_one_membership_adr_017_sa
 # --- AC 6: a bypass connection is refused ---------------------------------------------
 
 
+def per_machine_postgres_password() -> str:
+    """The `postgres` password `make up` made for this machine (T020), read from the
+    secrets file and never printed. It is not in `.env`: no API code needs it."""
+    config = (REPO_ROOT / "supabase/config.jsonc").read_text(encoding="utf-8")
+    project = re.search(r'"project_id"\s*:\s*"([^"]+)"', config)
+    assert project is not None
+    directory = Path(
+        os.environ.get("AIBOS_SECRETS_DIR") or Path.home() / ".config/aibos"
+    )
+    password = dotenv_values(directory / f"stack-{project.group(1)}.env").get(
+        "AIBOS_STACK_DB_PASSWORD"
+    )
+    assert password, "AIBOS_STACK_DB_PASSWORD is not in the secrets file. Run make up."
+    return password
+
+
 def test_the_suite_refuses_a_superuser_connection(settings: Settings) -> None:
-    url = settings.engine_url.set(username="postgres", password="postgres")
+    password = per_machine_postgres_password()
+    url = settings.engine_url.set(username="postgres", password=password)
     with pytest.raises(pytest.exit.Exception) as excinfo:
         refuse_a_bypass_connection(url)
     message = str(excinfo.value)
     assert "'postgres'" in message
     assert "run make up" in message.lower()
     assert "postgres:postgres" not in message
+    assert password not in message
     assert (
         message.count("postgres") == 1
     )  # the role name only; the password is not shown

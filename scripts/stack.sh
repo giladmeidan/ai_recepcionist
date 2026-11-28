@@ -2,7 +2,9 @@
 # Local Supabase stack: up | down | status.   POSIX sh (macOS default), no host psql or jq.
 #
 #   up      start the stack if it is not healthy, sync the four local values into .env, report health
-#           (DATABASE_URL is the application role aibos_api, never the superuser; ADR-017)
+#           (DATABASE_URL is the application role aibos_api, never the superuser; ADR-017).
+#           First run: generates this machine's own secrets in ~/.config/aibos (T020), never the
+#           CLI's built-in public defaults; hardens the database once the stack is the hardened one.
 #   down    stop this project's containers; the data volumes are kept
 #   status  the health half of `up`: starts nothing, changes nothing
 #
@@ -16,18 +18,17 @@ SUPA=node_modules/.bin/supabase
 # so this script does not set DO_NOT_TRACK; set it in your own shell to opt out.
 CONFIG=supabase/config.jsonc
 ENV_FILE=${ENV_FILE:-.env}
-# Default local ports, as in supabase/config.jsonc (api, db, studio, mailpit web UI).
-PORTS="54321:api 54322:postgres 54323:studio 54324:mailpit"
-# The login role the API connects as (created by the T006 migration, never by this script), and
-# the fixed password of this local stack. A committed local test value: it only works against the
-# loopback-only local database, and no migration holds it (migrations reach hosted at M4).
+# The login role the API connects as (created by the T006 migration, never by this script). Its
+# password is per machine (AIBOS_API_DB_PASSWORD in the secrets file, T020), set by `up`.
 # STACK_APP_ROLE exists so a test can point the script at a role that does not exist. It may only
 # name aibos_api or aibos_api_<something>: never postgres or any other existing role, because the
 # script sets this role's password and writes it into DATABASE_URL.
 APP_ROLE=${STACK_APP_ROLE:-aibos_api}
-APP_PASSWORD=aibos_api_local
-# Containers that must not be running: the services switched off in config.jsonc.
+# Containers that must not be running: the services switched off in config.jsonc. PostgREST is
+# checked by its own line (data api), Studio and pg_meta by WARN studio (a deliberate toggle).
 FORBIDDEN='realtime|edge_runtime|edge-runtime|analytics|logflare|vector|pooler|supavisor|imgproxy'
+DEMO_KID=b81269f1-21d8-4f2e-b719-c2240a840d90 # the CLI's built-in signing key (public, with its private part)
+RESTART_MSG="restart it with make down && make up when nothing else is using it (the orchestrator schedules it, see docs/runbooks/local-stack.md)"
 
 cmd=${1:-}
 TMP=""
@@ -35,6 +36,7 @@ ENV_TMP=""
 LOCK_DIR=""
 cleanup() {
   [ -n "$ENV_TMP" ] && rm -f "$ENV_TMP"
+  [ -n "$GEN_TMP" ] && rm -f "$GEN_TMP"
   [ -n "$LOCK_DIR" ] && rm -rf "$LOCK_DIR"
   [ -n "$TMP" ] && rm -rf "$TMP"
 }
@@ -52,7 +54,29 @@ if [ -z "$PROJECT_ID" ]; then
   echo "STACK: fail - could not read project_id from $CONFIG (run from the repo root)"
   exit 1
 fi
+case $PROJECT_ID in
+  *[!A-Za-z0-9_-]*) echo "STACK: fail - project_id '$PROJECT_ID' in $CONFIG may only use letters, digits, _ and -"; exit 1 ;;
+esac
 DB_CONTAINER=supabase_db_$PROJECT_ID
+
+# Ports come from the config (T002 R8), so a copy of the stack on other ports gets correct checks.
+# cfg_port SECTION KEY: the first KEY of that top-level section (comments skipped).
+cfg_port() {
+  awk -v sec="$1" -v key="$2" '
+    /^[ \t]*\/\// { next }
+    /^  "[a-z_]+":[ \t]*\{/ { cur = $1; gsub(/[":]/, "", cur) }
+    cur == sec && $0 ~ "^[ \t]*\"" key "\"[ \t]*:" { v = $0; sub(/^[^:]*:[ \t]*/, "", v); sub(/[^0-9].*$/, "", v); print v; exit }
+  ' "$CONFIG"
+}
+PORT_API=$(cfg_port api port)
+PORT_DB=$(cfg_port db port)
+PORT_STUDIO=$(cfg_port studio port)
+PORT_MAIL=$(cfg_port local_smtp port)
+if [ -z "$PORT_API" ] || [ -z "$PORT_DB" ] || [ -z "$PORT_STUDIO" ] || [ -z "$PORT_MAIL" ]; then
+  echo "STACK: fail - could not read the api, db, studio and local_smtp ports from $CONFIG"
+  exit 1
+fi
+PORTS="$PORT_API:api $PORT_DB:postgres $PORT_MAIL:mailpit"
 
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/stack.XXXXXX") || exit 1
 
@@ -77,15 +101,22 @@ check_app_role_name() {
 }
 
 # Replace key material in text from the CLI, so logs and evidence never hold a full key.
+# The per-machine values are replaced as literals too (mask.sed, made by load_stack_env): they are
+# hex or base64url, so no character in them means anything to sed.
 mask() {
-  sed -E 's/sb_(secret|publishable)_[A-Za-z0-9_-]+/sb_\1_.../g; s/eyJ[A-Za-z0-9_-]{10,}(\.[A-Za-z0-9_-]+)*/eyJ.../g'
+  if [ -f "$TMP/mask.sed" ]; then
+    sed -E -f "$TMP/mask.sed" | sed -E 's/sb_(secret|publishable)_[A-Za-z0-9_-]+/sb_\1_.../g; s/eyJ[A-Za-z0-9_-]{10,}(\.[A-Za-z0-9_-]+)*/eyJ.../g'
+  else
+    sed -E 's/sb_(secret|publishable)_[A-Za-z0-9_-]+/sb_\1_.../g; s/eyJ[A-Za-z0-9_-]{10,}(\.[A-Za-z0-9_-]+)*/eyJ.../g'
+  fi
 }
 
 # Progress of `supabase start` / `stop` without Docker's layer-by-layer noise, and without the
 # summary box it prints at the end (it lists keys; the health report below replaces it).
 cli_progress() {
   awk '
-    /^(Started|supabase) .*local development setup/ { done = 1 }
+    { plain = $0; gsub(/\033\[[0-9;]*[A-Za-z]/, "", plain) }
+    plain ~ /^(Started|supabase) .*local development setup/ { done = 1 }
     done { next }
     /^[0-9a-f]{12}: / { next }
     /^(Digest|Status): / { next }
@@ -95,11 +126,12 @@ cli_progress() {
 }
 
 # run_to SECONDS OUTFILE cmd args... : run with a time limit. Returns the command's status, or 124.
+# Standard input is $RUN_IN (a file in $TMP, for SQL or a password) or /dev/null.
 run_to() {
   _t=$1
   _o=$2
   shift 2
-  "$@" >"$_o" 2>&1 &
+  "$@" <"${RUN_IN:-/dev/null}" >"$_o" 2>&1 &
   _p=$!
   _i=0
   _max=$((_t * 10))
@@ -117,6 +149,129 @@ run_to() {
 
 sb() {
   "$SUPA" --agent no "$@"
+}
+
+# ---------------------------------------------------------------------------------------------
+# Per-machine secrets (T020). They live outside every checkout, in $HOME/.config/aibos (mode 700),
+# two files per project_id (mode 600, regular files): the env file with five values, and the
+# signing key (a JSON array with one ES256 private JWK). Only `up` creates them. They reach the
+# CLI through its environment (config.jsonc names them with env()), never a command line.
+# AIBOS_SECRETS_DIR points the script at another directory (tests).
+
+SECRETS_DIR=${AIBOS_SECRETS_DIR:-${HOME:+$HOME/.config/aibos}}
+SEC_ENV=$SECRETS_DIR/stack-$PROJECT_ID.env
+SEC_JWK=$SECRETS_DIR/stack-$PROJECT_ID-signing-keys.json
+SEC_KEYS="AIBOS_STACK_JWT_SECRET AIBOS_STACK_PUBLISHABLE_KEY AIBOS_STACK_SECRET_KEY AIBOS_API_DB_PASSWORD AIBOS_STACK_DB_PASSWORD"
+GEN_TMP=""
+SECRETS_OK=""
+
+rand_hex() { od -An -v -N"$1" -tx1 /dev/urandom | tr -d ' \n'; }
+rand_b64() { head -c 24 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n' | cut -c1-"$1"; }
+
+sec_val() { [ -f "$SEC_ENV" ] && sed -n "s/^$1=//p" "$SEC_ENV" | head -1; }
+
+# Prints the kid of the one ES256 private key in the file; fails when the file is not that.
+jwk_kid() {
+  node -e '
+    const k = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+    if (!Array.isArray(k) || k.length !== 1 || k[0].alg !== "ES256" || !k[0].d || !k[0].kid) process.exit(1);
+    console.log(k[0].kid);
+  ' "$1"
+}
+
+# Prints what is wrong with the secrets files (nothing when they are fine). Read-only.
+secrets_problem() {
+  [ -n "$SECRETS_DIR" ] || { echo "HOME is not set, so there is nowhere to keep the secrets"; return; }
+  for _f in "$SEC_ENV" "$SEC_JWK"; do
+    if [ -L "$_f" ]; then echo "$_f is a symlink"; return; fi
+    if [ ! -e "$_f" ]; then echo "$_f is missing"; return; fi
+    [ -f "$_f" ] || { echo "$_f is not a regular file"; return; }
+  done
+  for _k in $SEC_KEYS; do
+    case $_k in
+      AIBOS_STACK_PUBLISHABLE_KEY) _re='^sb_publishable_[A-Za-z0-9_-]{22}_[A-Za-z0-9_-]{8}$' ;;
+      AIBOS_STACK_SECRET_KEY) _re='^sb_secret_[A-Za-z0-9_-]{22}_[A-Za-z0-9_-]{8}$' ;;
+      *) _re='^[0-9a-f]{64}$' ;;
+    esac
+    _v=$(sec_val "$_k")
+    if [ -z "$_v" ]; then echo "$SEC_ENV has no value for $_k"; return; fi
+    printf '%s\n' "$_v" | grep -Eq "$_re" || { echo "$SEC_ENV has a malformed $_k"; return; }
+  done
+  jwk_kid "$SEC_JWK" >/dev/null 2>&1 || echo "$SEC_JWK is not a JSON array holding one ES256 private key"
+}
+
+# Modes: directory 700, files 600. `up` tightens them (and says so); `status` only warns.
+secrets_loose() {
+  [ "$(file_mode "$SECRETS_DIR")" = 700 ] || printf '%s ' "$SECRETS_DIR"
+  for _f in "$SEC_ENV" "$SEC_JWK"; do
+    [ -f "$_f" ] && [ "$(file_mode "$_f")" != 600 ] && printf '%s ' "$_f"
+  done
+}
+
+# up only, under the lock. Creates what is missing; never touches a file that exists.
+ensure_secrets() {
+  [ -n "$SECRETS_DIR" ] || fail "HOME is not set, so there is nowhere to keep the secrets." "Set HOME and run: make up"
+  for _t in od tr head base64 cut node; do
+    command -v "$_t" >/dev/null 2>&1 || fail "'$_t' was not found on PATH; it is needed to generate this machine's secrets." "Install it, then run: make up"
+  done
+  if [ ! -d "$SECRETS_DIR" ]; then
+    (umask 077 && mkdir -p "$SECRETS_DIR") || fail "could not create $SECRETS_DIR."
+    echo "  note  created $SECRETS_DIR (mode 700)"
+  fi
+  if [ ! -e "$SEC_ENV" ] && [ ! -L "$SEC_ENV" ]; then
+    GEN_TMP=$(umask 077 && mktemp "$SECRETS_DIR/.gen.XXXXXX") || fail "could not write in $SECRETS_DIR."
+    {
+      printf 'AIBOS_STACK_JWT_SECRET=%s\n' "$(rand_hex 32)"
+      printf 'AIBOS_STACK_PUBLISHABLE_KEY=sb_publishable_%s_%s\n' "$(rand_b64 22)" "$(rand_b64 8)"
+      printf 'AIBOS_STACK_SECRET_KEY=sb_secret_%s_%s\n' "$(rand_b64 22)" "$(rand_b64 8)"
+      printf 'AIBOS_API_DB_PASSWORD=%s\n' "$(rand_hex 32)"
+      printf 'AIBOS_STACK_DB_PASSWORD=%s\n' "$(rand_hex 32)"
+    } >"$GEN_TMP" && mv "$GEN_TMP" "$SEC_ENV" || fail "could not create $SEC_ENV."
+    GEN_TMP=""
+    echo "  note  created $SEC_ENV (mode 600)"
+  fi
+  if [ ! -e "$SEC_JWK" ] && [ ! -L "$SEC_JWK" ]; then
+    # `gen signing-key` prints one JWK when the config it reads has no signing_keys_path, so it
+    # runs in a scratch workdir (with the real config it would overwrite the file it points at).
+    mkdir -p "$TMP/gen/supabase" && echo '{"project_id":"gen"}' >"$TMP/gen/supabase/config.jsonc"
+    GEN_TMP=$(umask 077 && mktemp "$SECRETS_DIR/.gen.XXXXXX") || fail "could not write in $SECRETS_DIR."
+    if ! (umask 077 && "$SUPA" --agent no --workdir "$TMP/gen" gen signing-key --algorithm ES256 </dev/null >"$TMP/jwk" 2>/dev/null) || [ ! -s "$TMP/jwk" ]; then
+      fail "could not generate the signing key (supabase gen signing-key)." "Nothing was written to $SECRETS_DIR."
+    fi
+    { printf '['; tr -d '\n' <"$TMP/jwk"; printf ']\n'; } >"$GEN_TMP" && mv "$GEN_TMP" "$SEC_JWK" || fail "could not create $SEC_JWK."
+    GEN_TMP=""
+    echo "  note  created $SEC_JWK (mode 600)"
+  fi
+  _p=$(secrets_problem)
+  [ -z "$_p" ] || fail "$_p." "Nothing was changed. Restore the file from a backup, or delete both $SEC_ENV and $SEC_JWK to have make up make new ones (that needs the restart in docs/runbooks/local-stack.md)."
+  _l=$(secrets_loose)
+  if [ -n "$_l" ]; then
+    chmod 700 "$SECRETS_DIR" && chmod 600 "$SEC_ENV" "$SEC_JWK" || fail "could not tighten the modes of $_l."
+    echo "  note  tightened the modes of: $_l"
+  fi
+}
+
+# Puts the per-machine values into the environment of every `supabase` call below (config.jsonc
+# reads them with env()), and the literal values into mask.sed. When the files are missing or
+# bad, placeholders keep `down` and `status` working (an unset env() makes every CLI command
+# fail); the secrets line then reports the problem and no key is used for a check.
+load_stack_env() {
+  _p=$(secrets_problem)
+  if [ -z "$_p" ]; then
+    SECRETS_OK=1
+    for _k in AIBOS_STACK_JWT_SECRET AIBOS_STACK_PUBLISHABLE_KEY AIBOS_STACK_SECRET_KEY AIBOS_STACK_DB_PASSWORD; do
+      export "$_k=$(sec_val "$_k")"
+    done
+    export AIBOS_STACK_SIGNING_KEYS_PATH=$SEC_JWK
+    API_PW=$(sec_val AIBOS_API_DB_PASSWORD)
+    FILE_KID=$(jwk_kid "$SEC_JWK")
+    for _k in $SEC_KEYS; do printf 's/%s/.../g\n' "$(sec_val "$_k")"; done >"$TMP/mask.sed"
+  else
+    SECRETS_PROBLEM=$_p
+    echo '[]' >"$TMP/no-keys.json"
+    export AIBOS_STACK_JWT_SECRET=placeholder AIBOS_STACK_PUBLISHABLE_KEY=placeholder AIBOS_STACK_SECRET_KEY=placeholder AIBOS_STACK_DB_PASSWORD=placeholder
+    export AIBOS_STACK_SIGNING_KEYS_PATH=$TMP/no-keys.json
+  fi
 }
 
 # ---------------------------------------------------------------------------------------------
@@ -220,7 +375,7 @@ check_ports() {
     holder=$(lsof -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | awk 'NR==2 { print $1 " (pid " $2 ")" }')
     if [ -n "$holder" ]; then
       pid=$(lsof -nP -iTCP:"$port" -sTCP:LISTEN 2>/dev/null | awk 'NR==2 { print $2 }')
-      fail "port $port ($name) is already in use by $holder." "Free it (for example: kill $pid, or stop that program), then run: make up. Ports used: 54321-54324."
+      fail "port $port ($name) is already in use by $holder." "Free it (for example: kill $pid, or stop that program), then run: make up. Ports used: $(echo "$PORTS" | tr ' ' '\n' | cut -d: -f1 | tr '\n' ' ')."
     fi
   done
 }
@@ -274,7 +429,7 @@ expect_http() {
 # Returns 0 when it answers, 1 when it does not, 2 when the probe could not run (no nc).
 host_postgres_answers() {
   command -v nc >/dev/null 2>&1 || return 2
-  _a=$(printf '\000\000\000\010\004\322\026\057' | nc -w 2 127.0.0.1 54322 2>/dev/null | head -c 1)
+  _a=$(printf '\000\000\000\010\004\322\026\057' | nc -w 2 127.0.0.1 "$PORT_DB" 2>/dev/null | head -c 1)
   [ "$_a" = S ] || [ "$_a" = N ]
 }
 
@@ -297,52 +452,65 @@ missing_containers() {
   done
 }
 
-# Value of one key in $ENV_FILE (only that line is read).
-env_file_val() {
-  [ -f "$ENV_FILE" ] && sed -n -E "s/^[[:space:]]*(export[[:space:]]+)?$1=//p" "$ENV_FILE" | head -1 | tr -d '\r'
-}
+# The check a person reads in `status`: JWKS of the running Auth. Prints the kids and algs.
+jwks_kids() { grep -o '"kid":"[^"]*"' "$TMP/body" | sed 's/"kid":"\(.*\)"/\1/' | tr '\n' ' '; }
+
+# SQL the `db` line runs (as postgres, over the container's socket): "<jwt secret setting
+# present>|<supabase_admin default ACL rows naming anon, authenticated or service_role>".
+DB_CHECK_SQL="select (coalesce(nullif(current_setting('app.settings.jwt_secret', true), ''), 'none') <> 'none')::int || '|' || (select count(*) from pg_default_acl where defaclrole = 'supabase_admin'::regrole and defaclnamespace = 'public'::regnamespace and defaclacl::text ~ '(anon|authenticated|service_role)=')"
 
 health_report() {
   UNHEALTHY=""
   docker ps --format '{{.Names}}' >"$TMP/running" 2>/dev/null
-  # `status -o env` leaves the keys out while a service is down, so fall back to the keys already
-  # written to .env (they stay the same across restarts) to still test what is running.
   STATUS_NOTE=""
   read_status
   [ -n "$STATUS_NOTE" ] && printf '  note  %s\n' "$STATUS_NOTE"
   api=$(sval API_URL)
-  pub=$(sval PUBLISHABLE_KEY)
-  sec=$(sval SECRET_KEY)
-  api=${api:-http://127.0.0.1:54321}
-  pub=${pub:-$(env_file_val SUPABASE_PUBLISHABLE_KEY)}
-  sec=${sec:-$(env_file_val SUPABASE_SECRET_KEY)}
+  api=${api:-http://127.0.0.1:$PORT_API}
+  # The keys are this machine's own (the CLI's status prints what the config says, not what runs).
+  pub=""
+  sec=""
+  if [ -n "$SECRETS_OK" ]; then
+    pub=$(sec_val AIBOS_STACK_PUBLISHABLE_KEY)
+    sec=$(sec_val AIBOS_STACK_SECRET_KEY)
+  fi
+
+  if [ -n "$SECRETS_OK" ]; then
+    _loose=$(secrets_loose)
+    line_ok secrets "$SECRETS_DIR" "per-machine files present${_loose:+; WARN modes too loose on: $_loose(make up tightens them)}"
+  else
+    line_fail secrets "$SECRETS_DIR" "${SECRETS_PROBLEM:-not readable}: run make up"
+  fi
 
   m=$(missing_containers db)
   if [ -n "$m" ]; then
-    line_fail postgres "127.0.0.1:54322" "container ${m}is not running"
+    line_fail postgres "127.0.0.1:$PORT_DB" "container ${m}is not running"
   elif run_to 10 "$TMP/pg" docker exec "$DB_CONTAINER" psql -U postgres -d postgres -tAc 'show server_version'; then
     # The query ran inside the container. DATABASE_URL uses the host port, so also speak the
     # Postgres protocol to it (an SSLRequest; a live server answers S or N).
     host_postgres_answers
     case $? in
-      0) line_ok postgres "127.0.0.1:54322" "PostgreSQL $(tr -d ' \n' <"$TMP/pg"), host port answers" ;;
+      0) line_ok postgres "127.0.0.1:$PORT_DB" "PostgreSQL $(tr -d ' \n' <"$TMP/pg"), host port answers" ;;
       2)
-        line_ok postgres "127.0.0.1:54322" "PostgreSQL $(tr -d ' \n' <"$TMP/pg") (query inside the container)"
-        printf '  note  postgres host port 54322 was not checked (nc not found)\n'
+        line_ok postgres "127.0.0.1:$PORT_DB" "PostgreSQL $(tr -d ' \n' <"$TMP/pg") (query inside the container)"
+        printf '  note  postgres host port %s was not checked (nc not found)\n' "$PORT_DB"
         ;;
-      *) line_fail postgres "127.0.0.1:54322" "query works inside the container but host port 54322 does not answer" ;;
+      *) line_fail postgres "127.0.0.1:$PORT_DB" "query works inside the container but host port $PORT_DB does not answer" ;;
     esac
   else
-    line_fail postgres "127.0.0.1:54322" "query through docker exec failed"
+    line_fail postgres "127.0.0.1:$PORT_DB" "query through docker exec failed"
   fi
 
-  m=$(missing_containers kong rest)
-  if [ -n "$m" ]; then
-    line_fail api "$api" "container ${m}is not running"
-  elif [ -z "$pub" ]; then
-    line_fail api "$api" "no publishable key to test with (run make up)"
+  # Data API (PostgREST) is off: no container, and the gateway does not answer 200.
+  if project_containers | grep -q "^supabase_rest_${PROJECT_ID}\$"; then
+    line_fail "data api" "$api/rest/v1/" "PostgREST is running (old config); $RESTART_MSG"
   else
-    expect_http api "$api/rest/v1/" "$pub" "200" "gateway and data API answer with the publishable key"
+    _c=$(curl_code "$api/rest/v1/" "$pub")
+    if [ "$_c" = 200 ]; then
+      line_fail "data api" "$api/rest/v1/" "answers 200 with no PostgREST container (old config); $RESTART_MSG"
+    else
+      line_ok "data api" "$api/rest/v1/" "off: no PostgREST container (gateway HTTP $_c)"
+    fi
   fi
 
   m=$(missing_containers auth)
@@ -354,6 +522,22 @@ health_report() {
     expect_http auth "$api/auth/v1/health" "$pub" "200" "GoTrue health"
   fi
 
+  # Auth signs with exactly the per-machine key. The CLI's built-in key is public.
+  if [ -z "$m" ] && [ -n "$FILE_KID" ]; then
+    curl_code "$api/auth/v1/.well-known/jwks.json" >/dev/null
+    _kids=$(jwks_kids)
+    if [ "$_kids" = "$FILE_KID " ] && [ "$(grep -o '"alg":"[^"]*"' "$TMP/body" | tr -d '\n')" = '"alg":"ES256"' ]; then
+      line_ok keys "$api/auth/v1/.well-known/jwks.json" "one ES256 key, the per-machine one"
+    else
+      case $_kids in
+        *"$DEMO_KID"*) line_fail keys "$api/auth/v1/.well-known/jwks.json" "the CLI's public demo key is still trusted (old config); $RESTART_MSG" ;;
+        *) line_fail keys "$api/auth/v1/.well-known/jwks.json" "keys [${_kids:-none}] are not exactly the per-machine key (old config); $RESTART_MSG" ;;
+      esac
+    fi
+  else
+    line_fail keys "$api/auth/v1/.well-known/jwks.json" "cannot check: Auth is not running or the secrets are missing"
+  fi
+
   m=$(missing_containers storage)
   if [ -n "$m" ]; then
     line_fail storage "$api/storage/v1/bucket" "container ${m}is not running"
@@ -363,25 +547,36 @@ health_report() {
     expect_http storage "$api/storage/v1/bucket" "$sec" "200" "bucket list with the secret key"
   fi
 
-  m=$(missing_containers studio pg_meta)
-  if [ -n "$m" ]; then
-    line_fail studio "http://127.0.0.1:54323/" "container ${m}is not running"
-  else
-    expect_http studio "http://127.0.0.1:54323/" "" "200 301 302 307 308" "Studio"
-  fi
-
   m=$(missing_containers inbucket)
   if [ -n "$m" ]; then
-    line_fail mailpit "http://127.0.0.1:54324/api/v1/info" "container ${m}is not running"
+    line_fail mailpit "http://127.0.0.1:$PORT_MAIL/api/v1/info" "container ${m}is not running"
   else
-    expect_http mailpit "http://127.0.0.1:54324/api/v1/info" "" "200" "mail catcher"
+    expect_http mailpit "http://127.0.0.1:$PORT_MAIL/api/v1/info" "" "200" "mail catcher"
   fi
 
-  extra=$(project_containers | grep -E "$FORBIDDEN")
+  # Database hardening that `up` applies (D6); `status` only reports it.
+  if [ -z "$(missing_containers db)" ]; then
+    RUN_IN=$TMP/db-check.sql
+    echo "$DB_CHECK_SQL;" >"$RUN_IN"
+    if run_to 10 "$TMP/dbchk" docker exec -i "$DB_CONTAINER" psql -U postgres -d postgres -X -tA; then
+      case $(tr -d ' \n' <"$TMP/dbchk") in
+        0\|0) line_ok db "app.settings.jwt_secret, supabase_admin defaults" "no JWT secret setting, no default grants to anon, authenticated, service_role" ;;
+        *) line_fail db "app.settings.jwt_secret, supabase_admin defaults" "a JWT secret setting or default grants are still there (make up removes them)" ;;
+      esac
+    else
+      line_fail db "app.settings.jwt_secret, supabase_admin defaults" "the check query failed"
+    fi
+    RUN_IN=""
+  fi
+
+  extra=$(project_containers | grep -E "^supabase_($FORBIDDEN)_")
   if [ -n "$extra" ]; then
     line_fail config "supabase/config.jsonc" "services that should be off are running: $(echo "$extra" | tr '\n' ' ')"
   else
     printf '  ok    %-9s %-46s %s\n' off "supabase/config.jsonc" "realtime, edge runtime, analytics, pooler not running"
+  fi
+  if project_containers | grep -qE "^supabase_(studio|pg_meta)_${PROJECT_ID}\$"; then
+    printf '  WARN  %-9s %-46s %s\n' studio "http://127.0.0.1:$PORT_STUDIO/" "unauthenticated SQL on port $PORT_STUDIO; turn it off when done, see docs/runbooks/local-stack.md"
   fi
   exposed=$(exposed_ports)
   if [ -n "$exposed" ]; then
@@ -401,8 +596,8 @@ file_mode() {
 
 SYNC_KEYS="SUPABASE_URL SUPABASE_PUBLISHABLE_KEY SUPABASE_SECRET_KEY DATABASE_URL"
 
-# Sets the local password of the application role, idempotently, and fails (STACK: fail, .env
-# untouched) when the role is missing. It never applies a migration itself: worktrees on different
+# Sets the per-machine password of the application role, idempotently, and fails (STACK: fail,
+# .env untouched) when the role is missing. It never applies a migration itself: worktrees on different
 # branches share one database, so an auto-apply could push an unmerged migration into it. It never
 # falls back to the superuser URL either.
 ensure_app_role() {
@@ -416,19 +611,56 @@ ensure_app_role() {
     t) fail "the application role $APP_ROLE is a superuser or bypasses Row-Level Security, so I will not use it. $ENV_FILE was not changed." ;;
     *) fail "the application role $APP_ROLE does not exist yet, so $ENV_FILE was not changed. Apply the migrations, then run make up. Run: pnpm exec supabase migration up" ;;
   esac
-  if ! run_to 10 "$TMP/role" docker exec "$DB_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "alter role \"$APP_ROLE\" password '$APP_PASSWORD'"; then
+  # psql's \password takes the new password on stdin and sends only its SCRAM verifier, so the
+  # clear text is in neither the server log, pg_stat_statements nor any argv (S8). The stdin file
+  # is in $TMP (mode 700) and is deleted with it.
+  RUN_IN=$TMP/app-password.in
+  printf '\\password %s\n%s\n%s\n' "$APP_ROLE" "$API_PW" "$API_PW" >"$RUN_IN"
+  run_to 10 "$TMP/role" docker exec -i "$DB_CONTAINER" psql -U postgres -d postgres -X -q -v ON_ERROR_STOP=1
+  _rc=$?
+  RUN_IN=""
+  rm -f "$TMP/app-password.in"
+  if [ "$_rc" -ne 0 ]; then
     fail "could not set the password of the application role $APP_ROLE." "$ENV_FILE was not changed."
   fi
 }
 
+# D6: database hardening that no migration can do (the CLI's own bootstrap owns these settings), run
+# as supabase_admin over the container's local socket (pg_hba: trust), SQL on stdin. Fixed statements
+# only. Only called on the hardened stack (see cmd_up), idempotent.
+#  - postgres's password: this machine's own. The CLI does not change it on an existing volume.
+#    The guards keep the clear text out of the log and pg_stat_statements (the CLI's own pattern,
+#    Database.reconcileContainerPassword); the `postgres` role cannot set them.
+#  - app.settings.jwt_secret: the CLI writes the JWT secret into a database setting that every role
+#    can read. Removed here (S10); no function in the database reads it.
+#  - supabase_admin's default grants in public to anon, authenticated and service_role (S3).
+harden_db() {
+  _pw=$(sec_val AIBOS_STACK_DB_PASSWORD)
+  RUN_IN=$TMP/harden.in
+  {
+    printf 'begin;\nset local log_statement = '"'none'"';\nset local log_min_error_statement = '"'panic'"';\n'
+    printf 'set local log_min_duration_statement = -1;\nset local log_min_duration_sample = -1;\n'
+    printf 'set local pg_stat_statements.track_utility = off;\nalter role postgres password '"'%s'"';\ncommit;\n' "$_pw"
+    printf 'alter database postgres reset "app.settings.jwt_secret";\n'
+    for _o in tables sequences functions; do
+      printf 'alter default privileges for role supabase_admin in schema public revoke all on %s from anon, authenticated, service_role;\n' "$_o"
+    done
+  } >"$RUN_IN"
+  run_to 20 "$TMP/harden" docker exec -i "$DB_CONTAINER" psql -U supabase_admin -d postgres -X -q -v ON_ERROR_STOP=1
+  _rc=$?
+  RUN_IN=""
+  rm -f "$TMP/harden.in"
+  [ "$_rc" -eq 0 ] || fail "could not harden the database (jwt secret setting, default grants, postgres password)." "$ENV_FILE was not changed."
+}
+
 sync_env() {
   SUPABASE_URL=$(sval API_URL)
-  SUPABASE_PUBLISHABLE_KEY=$(sval PUBLISHABLE_KEY)
-  SUPABASE_SECRET_KEY=$(sval SECRET_KEY)
+  SUPABASE_PUBLISHABLE_KEY=$(sec_val AIBOS_STACK_PUBLISHABLE_KEY)
+  SUPABASE_SECRET_KEY=$(sec_val AIBOS_STACK_SECRET_KEY)
   # The CLI's DB_URL is the superuser's. Keep its host, port and database, swap the credentials.
-  DATABASE_URL=$(sval DB_URL | sed -E "s#^([a-z+]+://)[^@/]*@#\1$APP_ROLE:$APP_PASSWORD@#")
+  DATABASE_URL=$(sval DB_URL | sed -E "s#^([a-z+]+://)[^@/]*@#\1$APP_ROLE:$API_PW@#")
   if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_PUBLISHABLE_KEY" ] || [ -z "$SUPABASE_SECRET_KEY" ] || [ -z "$DATABASE_URL" ]; then
-    fail "'supabase status -o env' did not give API_URL, PUBLISHABLE_KEY, SECRET_KEY and DB_URL." "$ENV_FILE was not changed."
+    fail "'supabase status -o env' did not give API_URL and DB_URL, or the secrets file has no keys." "$ENV_FILE was not changed."
   fi
   # The swap above must have taken effect: the URL's user is exactly the application role.
   _user=$(printf '%s' "$DATABASE_URL" | sed -n -E 's#^[a-z+]+://([^:@/]*)[:@].*#\1#p')
@@ -495,6 +727,25 @@ sync_env() {
   fi
 }
 
+# supabase/.env.local (git-ignored, mode 600): the same values for manual CLI calls in a worktree
+# (`supabase migration up`), which have no per-machine values in their shell. The CLI reads it for
+# env(); the script's own environment wins over it.
+write_cli_env() {
+  _f=supabase/.env.local
+  {
+    for _k in AIBOS_STACK_JWT_SECRET AIBOS_STACK_PUBLISHABLE_KEY AIBOS_STACK_SECRET_KEY AIBOS_STACK_DB_PASSWORD; do
+      printf '%s=%s\n' "$_k" "$(sec_val "$_k")"
+    done
+    printf 'AIBOS_STACK_SIGNING_KEYS_PATH=%s\n' "$SEC_JWK"
+  } >"$TMP/cli.env"
+  if cmp -s "$TMP/cli.env" "$_f" 2>/dev/null && [ "$(file_mode "$_f")" = 600 ]; then
+    printf '  ok    %-9s %-46s %s\n' cli-env "$_f" "up to date"
+  else
+    (umask 077 && cp "$TMP/cli.env" "$_f") && chmod 600 "$_f" || fail "could not write $_f." "$ENV_FILE was not changed."
+    printf '  ok    %-9s %-46s %s\n' cli-env "$_f" "written (for manual supabase commands)"
+  fi
+}
+
 # ---------------------------------------------------------------------------------------------
 
 final_line() {
@@ -504,7 +755,10 @@ final_line() {
     if [ -n "$(stopped_containers)" ]; then
       printf '  A container has stopped. Run: make up (it restarts the stack; your data is kept)\n'
     else
-      printf '  Try again in a few seconds (a service may still be starting). If it stays unhealthy: make down && make up\n'
+      case $UNHEALTHY in
+        *keys* | *"data api"*) printf '  The stack was not changed; %s\n' "$RESTART_MSG" ;;
+        *) printf '  Try again in a few seconds (a service may still be starting). If it stays unhealthy: make down && make up\n' ;;
+      esac
     fi
     exit 1
   fi
@@ -514,6 +768,7 @@ final_line() {
 cmd_status() {
   require_docker status
   require_cli
+  load_stack_env
   if [ -z "$(project_containers)" ]; then
     echo "STACK: down - run make up"
     exit 1
@@ -529,8 +784,12 @@ cmd_up() {
   require_cli
   take_lock
   printf 'Supabase local stack (project %s)\n' "$PROJECT_ID"
+  ensure_secrets
+  load_stack_env
 
-  if [ -n "$(project_containers)" ] && health_report >"$TMP/report" 2>&1; then
+  # A stack whose only failing line is `db` is the hardened stack before this script's own
+  # database hardening: it is not restarted, the hardening below fixes it.
+  if [ -n "$(project_containers)" ] && { health_report >"$TMP/report" 2>&1 || [ "$UNHEALTHY" = db ]; }; then
     echo "Stack is already running; not restarting it."
   else
     if [ -n "$(project_containers)" ] && [ -z "$(stopped_containers)" ]; then
@@ -562,9 +821,19 @@ cmd_up() {
     fi
   fi
 
-  health_report || true
+  # The password, the database hardening and .env are changed only on the hardened stack: on a stack
+  # that still runs the old config they would break every worktree that has not moved yet (the
+  # password would flip between the old and the new value).
+  health_report >"$TMP/report" 2>&1 || true
+  if [ "$UNHEALTHY" = db ]; then
+    harden_db
+    health_report || true
+  else
+    cat "$TMP/report"
+  fi
   if [ -z "$UNHEALTHY" ]; then
     ensure_app_role
+    write_cli_env
     sync_env
   fi
   final_line
@@ -574,6 +843,7 @@ cmd_down() {
   require_docker down
   require_cli
   take_lock
+  load_stack_env
   if [ -z "$(project_containers -a)" ]; then
     echo "Stack is already stopped."
     exit 0
