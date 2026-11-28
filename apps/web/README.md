@@ -80,17 +80,34 @@ The server listens on the loopback address only, so nobody else on the network c
   calls `requireUser` (a real 307) and the page calls it too (it needs the token; `requireUser` is
   wrapped in React `cache`, so it checks once per request). A new protected page goes under a layout
   that does the same, or has no `loading.tsx`.
+- **Auth deadlines.** Without them a hung or unreachable Auth made every request of a user whose
+  session had expired wait about 25 seconds in the proxy (auth-js retries a failed refresh) and again
+  in the page. `src/auth/auth-timeout.ts`: each call to Auth aborts after 3 s (`global.fetch` of the
+  client), `getClaims()` gives up after 4 s, and the proxy sets a request header
+  (`x-aibos-auth-down`, deleted from every incoming request first, so only the proxy sets it) so the
+  page and the sign-in action say "unavailable" at once instead of waiting again. Both are well under
+  the API call's 8 s.
+- **Only ES256 with a `kid` counts as signed in.** `getClaims()` checks a token with no `kid`, or
+  with an HS algorithm, by asking Auth (`getUser()`), and local Auth still accepts HS256 tokens
+  signed with the CLI's public secret. `requireUser` refuses them, as the API does, so `claims` is
+  never a forged identity.
+- **`server-only`.** The modules that hold Supabase code, keys or server settings import
+  `server-only`, so a client component that imports one fails the build.
 - **Sign-in** is a server action (`signInAction`) used with `useActionState`; it works without
   JavaScript too (a plain POST). It re-checks its input, maps Auth error codes to message keys
   (`AuthErrors.*`; one message for every code that would reveal whether an email has an account),
   keeps the typed email and never returns the password. There is no minimum password length at
-  sign-in. `next` is accepted only as a plain local path (`src/auth/next-path.ts`), else `/account`.
+  sign-in. `next` is accepted only as a plain local path (`src/auth/next-path.ts`): every segment
+  must be a real name (no empty segment, no `.` or `..`), else `/account`. In Hebrew there is no
+  locale prefix, so `/.//evil.example` would otherwise be sent as it is and read by the browser as
+  `//evil.example`. The form is `noValidate` (the page's own messages show, not the browser's) and its
+  fields are disabled while it runs.
   Next refuses a server action posted from another origin ("Invalid Server Actions request", 500).
 - **Sign-out** is a server action in a POST form (no GET route), with `scope: "local"`, so it works
   while Auth is down.
 - **Account page** calls `GET {API_BASE_URL}/v1/me` with the access token (8 s timeout, no cache)
   and shows the email and id left to right. Any API failure is an inline error state with a reload
-  link; a 401 redirects to sign-in.
+  link and a sign-out button; a 401 redirects to sign-in.
 - **Missing configuration.** `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` unset or invalid: the
   server logs the variable name once (never a value), the proxy skips the refresh, sign-in says
   "unavailable" and `/account` shows its error state. `/` and `/en` do not depend on them.
@@ -106,12 +123,15 @@ uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app --host
 pnpm --filter @aibos/web dev
 ```
 
-Make a throwaway user with one request to local Auth (use your own email and password; the
-publishable key is in your `.env`, do not paste it anywhere):
+Make a throwaway user with one request to local Auth. The block runs in a subshell that loads
+`.env` for that one command; it prints nothing from it (`curl -s -o /dev/null` hides the answer, and
+`%{http_code}` is the only output). Use your own email and a long password:
 
 ```sh
-curl -s -X POST "$SUPABASE_URL/auth/v1/signup" -H "apikey: $SUPABASE_PUBLISHABLE_KEY" \
-  -H 'content-type: application/json' -d '{"email":"me@example.com","password":"a-long-test-password"}'
+( set -a; . ./.env; set +a
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST "$SUPABASE_URL/auth/v1/signup" \
+    -H "apikey: $SUPABASE_PUBLISHABLE_KEY" -H 'content-type: application/json' \
+    -d '{"email":"me@example.com","password":"a-long-test-password"}' )   # 200 means it worked
 ```
 
 Then open `http://127.0.0.1:3000/sign-in` (Hebrew) or `/en/sign-in`.
