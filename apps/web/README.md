@@ -5,7 +5,7 @@ is the default; English, left-to-right, is at `/en`. The shared components come 
 [`@aibos/ui`](../../packages/ui/README.md).
 
 T004 delivers the shell only: a header (product name, language switch), one heading and one line,
-plus the not-found, error and loading states. Sign-in is T007; real screens come after.
+plus the not-found, error and loading states. Sign-in is T028; real screens come after.
 
 ## Run it
 
@@ -28,7 +28,7 @@ The server listens on the loopback address only, so nobody else on the network c
 | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `src/i18n/routing.ts`                                                              | The locales (`he` default, `en`), as-needed prefix (`/` is Hebrew, `/en` is English), browser language ignored, no locale cookie.                                                                          |
 | `src/i18n/request.ts`, `navigation.ts`, `direction.ts`, `locale.ts`, `messages.ts` | Locale per request, locale-aware `Link` helpers, `dir` for a locale, locale from a header or a path (for files outside the provider), and the catalogues imported directly.                                |
-| `src/proxy.ts`, `proxy-paths.ts`                                                   | The proxy (Next 16 calls `middleware` `proxy`): malformed-URL rewrite, static-file early return, then next-intl's routing. T007 adds the session refresh here. `proxy-paths.ts` holds the pure path logic. |
+| `src/proxy.ts`, `proxy-paths.ts`                                                   | The proxy (Next 16 calls `middleware` `proxy`): malformed-URL rewrite, static-file early return, then next-intl's routing. T028 adds the session refresh here. `proxy-paths.ts` holds the pure path logic. |
 | `messages/he.json`, `messages/en.json`                                             | Every user-facing string. Same keys in both; a test fails otherwise. `src/global.d.ts` types the keys, so an unknown key is a `tsc` error.                                                                 |
 | `src/app/[locale]/`                                                                | Layout (`<html lang dir>`), the shell page and `loading.tsx` under `(shell)/`, `not-found.tsx`, `error.tsx`.                                                                                               |
 | `src/app/global-not-found.tsx`, `global-error.tsx`                                 | Render outside the layout, with their own `<html lang dir>`: the 404 for a URL no route matches, and the failure of the layout itself.                                                                     |
@@ -76,7 +76,7 @@ The server listens on the loopback address only, so nobody else on the network c
      `src/proxy-paths.ts`) goes straight through: a file in `public/` is served, and a missing one
      (`/foo.txt`, `/en/x.json`) gets the same not-found page as any other unknown URL. Add an
      extension to `proxy-paths.ts` when a new kind of file goes into `public/`. Other dotted paths
-     (`/users/jane.doe`) are not files and are handled in step 3. The session refresh T007 adds to
+     (`/users/jane.doe`) are not files and are handled in step 3. The session refresh T028 adds to
      the proxy goes after steps 1 and 2.
   3. Everything else goes to next-intl.
 - `export const dynamicParams = false` in `[locale]/layout.tsx` makes `he` and `en` the only valid
@@ -88,7 +88,7 @@ The server listens on the loopback address only, so nobody else on the network c
   child page with its own `generateStaticParams` will 404 every param it did not generate, and its own
   `dynamicParams = true` cannot undo it.
 - For such a one-segment static-file path (`/robots.txt`) Next runs the proxy twice per request, under
-  `next start` as well as `next dev`. Anything T007 adds to the proxy must be safe to run twice and
+  `next start` as well as `next dev`. Anything T028 adds to the proxy must be safe to run twice and
   must go after the early returns. The session refresh is a convenience, not the auth gate: protected
   pages and route handlers check the session on the server. Only the warning is dev-only: in
   `next dev` such a request logs a `MaxListenersExceededWarning` from Next's dev error render; it is

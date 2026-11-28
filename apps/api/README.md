@@ -41,7 +41,10 @@ message never contains the value. `Settings.engine_url` is the value as a SQLAlc
 `SUPABASE_URL` is where the API finds Supabase Auth's public keys. It must be a bare origin: a
 scheme of `http` or `https`, no user name, no path (other than `/`), no query, no fragment; a missing
 or bad value stops the app at startup with a message that names `SUPABASE_URL` and never contains
-the value. The token issuer (`<SUPABASE_URL>/auth/v1`) and the keys URL
+the value. It must be exactly the address Supabase Auth puts in the token's `iss`, which is the
+value `make up` writes (`http://127.0.0.1:54321`): the issuer is matched exactly, so
+`http://localhost:54321` is a different issuer and every real token would be refused. The token
+issuer (`<SUPABASE_URL>/auth/v1`) and the keys URL
 (`<SUPABASE_URL>/auth/v1/.well-known/jwks.json`) are derived from it (`Settings.supabase_issuer`,
 `Settings.supabase_jwks_url`). `make up` writes it to `.env`.
 
@@ -92,15 +95,17 @@ falls back to the `postgres` superuser. Used on its own, `session_scope` has no 
 tenant table: it fails with "permission denied" instead of bypassing RLS.
 
 **The API refuses to run on a login that can bypass RLS (T007).** Every new physical connection
-runs one query on `pg_roles` (the SQLAlchemy `connect` event, so once per connection, not per
-transaction). The login is refused when it is a superuser, has `BYPASSRLS`, or may switch role
-(`pg_has_role(..., 'SET')`, PostgreSQL 16 and later) to a role that is or has either (Supabase's
-`authenticator` can become the privileged API role this way). At startup the lifespan opens one
-connection so a reachable bad login stops the app (`UnsafeDatabaseRole`; the message names the
-role and says "make up", never the URL or password). If the database cannot be reached at startup
-the app starts anyway, because `/health` reports a down database (T014); each later connection is
-then checked as it is made, and `/health` answers 503 `database_unavailable` for a refused one.
-Code that builds its own engine calls `guard_against_bypass_role(engine)`.
+of the API's SQLAlchemy engine (`create_engine`) runs one query on `pg_roles` (the SQLAlchemy
+`connect` event, so once per connection, not per transaction). The login is refused when it is a
+superuser, has `BYPASSRLS`, or may switch role (`pg_has_role(..., 'SET')`, PostgreSQL 16 and later)
+to a role that is or has either (Supabase's `authenticator` can become the privileged API role this
+way). At startup the lifespan opens one connection so a reachable bad login stops the app
+(`UnsafeDatabaseRole`; the message names the role and says "make up", never the URL or password).
+If the database cannot be reached at startup the app starts anyway, because `/health` reports a
+down database (T014); each later connection is then checked as it is made, and `/health` answers
+503 `database_unavailable` for a refused one. Code that builds its own engine calls
+`guard_against_bypass_role(engine)`. The check does **not** cover the worker's job-queue
+connection pool, which logs in with the same `DATABASE_URL` and is not checked yet (T019).
 
 **User data goes through `identity.user_session_scope(factory, UserContext(user_id=...))`.** It
 opens the same one transaction and, as its first statement, switches to `authenticated` and sets
@@ -122,14 +127,20 @@ verified token. A unit test walks every route and fails if one other than `GET /
 
 - Only `ES256` is accepted; the algorithm list is ours, never the token's, so `alg: none` and HS256
   tokens (the local anon key is one) are refused on the header.
-- The public key is the one in Supabase Auth's JWKS with the token's `kid`. The key set is cached
-  for 5 minutes; an unknown `kid` refetches it at most once per 30 seconds, and after a failed
-  fetch nothing is fetched for 5 seconds. The fetch runs in a thread, times out after 3 seconds,
-  follows no redirect, and the whole check ends within 4 seconds. Nothing is fetched at startup.
+- The public key is the one in Supabase Auth's JWKS with the token's `kid`. The API keeps its own
+  copy of the key set for 5 minutes and answers a known `kid` from it without waiting. An unknown
+  `kid` refetches at most once per 30 seconds, one fetch at a time (a request that finds one running
+  gets 503 at once, it does not queue). Any failure of a fetch (refused, timed out, reset, not JSON,
+  not an object, no usable ES256 key, over 64 KiB) is a 503 and stops all fetching for 5 seconds. A
+  fetch runs in a thread, with a 2 second timeout per socket operation and a 3 second total, follows
+  no redirect, and the whole check ends within 4 seconds. Nothing is fetched at startup. After the 5
+  minutes, with Auth down, even a known `kid` gets 503 until Auth is back.
 - Checked: signature, `exp`, `iat` and `nbf` (10 seconds of leeway for clock skew between the
   Docker VM and the host), `aud` is exactly `authenticated`, `iss` is exactly
   `<SUPABASE_URL>/auth/v1`, `exp`, `iat`, `sub`, `aud`, `iss` are present, `role` is
-  `authenticated`, `is_anonymous` is not true, `sub` is a UUID. A token over 16 KiB is refused first.
+  `authenticated`, `is_anonymous` is absent or exactly `false`, `sub` is a UUID in its canonical
+  lower-case form. A second `Authorization` header is refused; the scheme name `Bearer` is not
+  case-sensitive. A token over 16 KiB is refused first.
 - The database context carries only `aud`, `exp`, `iat`, `iss`, `role`, `email`, `phone`,
   `session_id`, `aal`, `amr`, `is_anonymous` and `app_metadata`. `user_metadata` is editable by the
   user, so it never reaches `auth.jwt()`.
