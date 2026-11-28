@@ -22,7 +22,7 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
-Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T019, T020, T021, T022, T028, T030, T033, T039, T008, T024.
+Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T019, T020, T021, T022, T028, T030, T033, T039, T008, T024, T044.
 
 In flight: nothing. T033 merged as #33, T039 as #32, T008 as #34.
 **The shared DB now carries T008's migration `20261128190330_businesses`** (applied in its window, 2026-11-28),
@@ -334,6 +334,8 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   - Allow-list `DATABASE_URL` query keys.
   - Require `sslmode=verify-full` outside `APP_ENV=local`.
   - Rate-limit `/health`, or keep its database check off the public edge.
+  - A transaction-mode pooler (hosted Supavisor) would bypass the once-per-connection role guard
+    (T044 review S3): record it in ADR-017's residuals when a hosted pooler is introduced.
 - `apps/web/next.config.ts` relies on two Next 16.4.6 workarounds: `experimental.globalNotFound`
   and `skipProxyUrlNormalize`. Revisit them on any Next upgrade.
 - The proxy relies on Next 16.4.6's 308 for `//` and `\` (it runs before the proxy, in

@@ -547,7 +547,7 @@ task's scope.
 Draft by the T044 task session; the batch orchestrator fills "Merged as" and edits `tasks/BOARD.md`
 and `HANDOFF.md`.
 
-- Merged as: — (pull request #37, https://github.com/giladmeidan/ai_recepcionist/pull/37)
+- Merged as: pull request #37 (squash), by the orchestrator, 2026-11-29, after bringing in `main` at 2118479 (T024).
 - What works now: the API engine refuses, at startup and on every new pooled connection, a login
   whose `session_user` differs from its `current_user` (a `role` option in `DATABASE_URL`,
   `PGOPTIONS`, or a role setting stored on the login), before the existing bypass-role check.
@@ -569,6 +569,7 @@ and `HANDOFF.md`.
   - **Refusal log line names both refusal kinds** (T044 review S4): the log line in
     `modules/identity/service.py` still says "database login can bypass RLS" for a role-switch
     refusal too. Wording only. Tags —; depends on T044; area `modules/identity/service.py`.
+- Follow-up tasks created (orchestrator, 2026-11-29): T055 (rows 1 and 2 merged: shared role guard, ADMIN OPTION, `pg_catalog.`), T056 (log line). The S3 pooler note went into HANDOFF's pre-deployment list.
 - Proposed `HANDOFF.md` line: "T044 merged as #N: the API engine also refuses a login running as
   another role (`session_user <> current_user`); no migration, no stack change."
 - Notes for later: a transaction-mode pooler (hosted Supavisor) would bypass a once-per-connection
