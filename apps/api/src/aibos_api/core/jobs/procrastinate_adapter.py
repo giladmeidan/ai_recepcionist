@@ -29,6 +29,7 @@ import procrastinate
 from procrastinate import retry as procrastinate_retry
 from pydantic import BaseModel
 from sqlalchemy import text
+from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.db import (
@@ -56,8 +57,61 @@ POOL_MIN_SIZE = 1
 POOL_MAX_SIZE = 3
 CLOCK_SKEW_SECONDS = 5
 _SCHEMA_NAME = re.compile(r"[a-z_][a-z0-9_]{0,62}")
+# Schemas that belong to Postgres or to Supabase (some are exposed by PostgREST): the
+# queue never lives in one of them (ADR-016). Any `pg_` name is reserved by Postgres.
+_RESERVED_SCHEMAS = frozenset(
+    {
+        "public",
+        "information_schema",
+        "auth",
+        "storage",
+        "graphql",
+        "graphql_public",
+        "extensions",
+        "realtime",
+        "supabase_functions",
+        "vault",
+    }
+)
 _SET_SEARCH_PATH = text("select set_config('search_path', :value, true)")
 _GET_SEARCH_PATH = text("select current_setting('search_path')")
+
+
+def _check_schema(schema: str) -> None:
+    if not _SCHEMA_NAME.fullmatch(schema):
+        raise ValueError(
+            "schema must be a lower-case identifier of at most 63 characters"
+        )
+    if schema in _RESERVED_SCHEMAS or schema.startswith("pg_"):
+        raise ValueError("schema is reserved by Postgres or Supabase")
+
+
+def build_connect_kwargs(url: URL, *, schema: str | None = None) -> dict[str, Any]:
+    """Connection keywords for libpq, from the same URL the API's engine uses.
+
+    The URL's query parameters (`sslmode`, `sslrootcert`, `target_session_attrs`, a
+    socket `host`, ...) are kept, so the worker connects as the engine does. With a
+    `schema`, `-c search_path=<schema>` is appended to any `options` the URL carries
+    (the queue's SQL is unqualified). The timeouts and keepalives are the engine's.
+    """
+    kwargs: dict[str, Any] = {
+        key: value if isinstance(value, str) else value[-1]
+        for key, value in url.query.items()
+    }
+    named = {
+        "host": url.host,
+        "port": url.port,
+        "user": url.username,
+        "password": url.password,
+        "dbname": url.database,
+    }
+    kwargs.update({key: value for key, value in named.items() if value is not None})
+    if schema is not None:
+        _check_schema(schema)
+        options = [kwargs.get("options"), f"-c search_path={schema}"]
+        kwargs["options"] = " ".join(part for part in options if part)
+    kwargs.update(connect_timeout=CONNECT_TIMEOUT_SECONDS, **_KEEPALIVE_ARGS)
+    return kwargs
 
 
 class JobQueueUnavailable(JobError):
@@ -105,23 +159,11 @@ class ProcrastinateJobQueue:
         *,
         schema: str = DEFAULT_SCHEMA,
     ) -> None:
-        if not _SCHEMA_NAME.fullmatch(schema):
-            raise ValueError("schema must be a lower-case identifier")
+        _check_schema(schema)
         self._schema = schema
         self._known = {d.name: d for d in definitions}
-        url = settings.engine_url
-        # Held only here, and never in `repr`. The `options` put the queue schema on
-        # every pooled connection's search_path (Procrastinate's SQL is unqualified).
-        self._connect_args: dict[str, Any] = {
-            "host": url.host,
-            "port": url.port,
-            "user": url.username,
-            "password": url.password,
-            "dbname": url.database,
-            "options": f"-c search_path={schema}",
-            "connect_timeout": CONNECT_TIMEOUT_SECONDS,
-            **_KEEPALIVE_ARGS,
-        }
+        # Held only here, and never in `repr`.
+        self._connect_args = build_connect_kwargs(settings.engine_url, schema=schema)
         # Enqueue defers on the caller's connection, so this connector is never opened.
         self._defer_app = procrastinate.App(connector=procrastinate.PsycopgConnector())
         # The worker side: a fresh connector (and so a fresh pool) on every `open`.

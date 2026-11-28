@@ -32,9 +32,11 @@ from aibos_api.core.jobs.port import (
 from aibos_api.core.jobs.procrastinate_adapter import (
     JobQueueUnavailable,
     ProcrastinateJobQueue,
+    build_connect_kwargs,
 )
 from aibos_api.core.settings import Settings
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, SecretStr
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncSession
 
 pytestmark = pytest.mark.anyio
@@ -342,3 +344,84 @@ async def test_a_failed_open_leaves_no_pool_running(
     running = [t.get_name() for t in asyncio.all_tasks() if not t.done()]
     assert [name for name in running if "pool" in name.lower()] == []
     assert not queue.is_open
+
+
+# The worker connects the way the engine does; the schema name is checked ----------
+
+HOSTED = (
+    "postgresql://u:pw-sentinel@db.example.com:5432/postgres"
+    "?sslmode=verify-full&sslrootcert=/etc/ca.pem&options=-c%20statement_timeout%3D5s"
+)
+
+
+def test_tls_settings_in_the_database_url_reach_the_worker_connection() -> None:
+    kwargs = build_connect_kwargs(make_url(HOSTED), schema="procrastinate")
+    assert kwargs["sslmode"] == "verify-full"
+    assert kwargs["sslrootcert"] == "/etc/ca.pem"
+    assert (kwargs["host"], kwargs["port"], kwargs["dbname"]) == (
+        "db.example.com",
+        5432,
+        "postgres",
+    )
+
+
+def test_our_search_path_is_added_to_the_options_the_url_carries() -> None:
+    kwargs = build_connect_kwargs(make_url(HOSTED), schema="procrastinate")
+    assert kwargs["options"] == "-c statement_timeout=5s -c search_path=procrastinate"
+    assert "options" not in build_connect_kwargs(make_url(HOSTED.split("&options")[0]))
+
+
+def test_a_socket_host_in_the_url_query_is_kept() -> None:
+    kwargs = build_connect_kwargs(
+        make_url("postgresql://u:pw-sentinel@/postgres?host=/var/run/postgresql")
+    )
+    assert kwargs["host"] == "/var/run/postgresql"
+
+
+def test_the_adapter_connects_with_the_url_s_query_parameters(
+    make_settings: Callable[..., Settings],
+) -> None:
+    settings = make_settings(database_url=SecretStr(HOSTED))
+    queue = ProcrastinateJobQueue(settings, [NOTE_JOB])
+    assert queue._connect_args["sslmode"] == "verify-full"
+    assert "pw-sentinel" not in repr(queue)
+
+
+@pytest.mark.parametrize(
+    "schema",
+    [
+        "",
+        "Upper",
+        'a"b',
+        "public; drop table x",
+        "1starts_with_digit",
+        "x" * 64,
+        "public",
+        "pg_catalog",
+        "pg_toast",
+        "pg_anything",
+        "information_schema",
+        "auth",
+        "storage",
+        "graphql",
+        "graphql_public",
+        "extensions",
+        "realtime",
+        "supabase_functions",
+        "vault",
+    ],
+)
+def test_a_schema_name_that_is_unsafe_or_reserved_is_refused(
+    schema: str, make_settings: Callable[..., Settings]
+) -> None:
+    with pytest.raises(ValueError, match="schema"):
+        ProcrastinateJobQueue(make_settings(), [NOTE_JOB], schema=schema)
+
+
+@pytest.mark.parametrize(
+    "schema", ["procrastinate", "aibos_jobs_test_0a1b2c", "x" * 63]
+)
+def test_an_ordinary_schema_name_is_accepted(
+    schema: str, make_settings: Callable[..., Settings]
+) -> None:
+    ProcrastinateJobQueue(make_settings(), [NOTE_JOB], schema=schema)

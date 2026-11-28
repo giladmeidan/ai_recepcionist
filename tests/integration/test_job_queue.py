@@ -41,7 +41,10 @@ from aibos_api.core.jobs.port import (
     JobStatus,
     PermanentJobError,
 )
-from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
+from aibos_api.core.jobs.procrastinate_adapter import (
+    ProcrastinateJobQueue,
+    build_connect_kwargs,
+)
 from aibos_api.core.settings import Settings
 from aibos_workers.sample import PING, PingPayload
 from aibos_workers.worker import HANDLERS, run
@@ -98,18 +101,8 @@ def table(*bindings: Binding[Any]) -> dict[str, Binding[Any]]:
 
 
 def connect_args(settings: Settings, schema: str | None = None) -> dict[str, Any]:
-    url = settings.engine_url
-    args: dict[str, Any] = {
-        "host": url.host,
-        "port": url.port,
-        "user": url.username,
-        "password": url.password,
-        "dbname": url.database,
-        "connect_timeout": 3,
-    }
-    if schema is not None:
-        args["options"] = f"-c search_path={schema}"
-    return args
+    """The adapter's connection keywords: the tests connect as the worker does."""
+    return build_connect_kwargs(settings.engine_url, schema=schema)
 
 
 @asynccontextmanager
