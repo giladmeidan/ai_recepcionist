@@ -1,6 +1,6 @@
 """The sample job, `sample.ping`: proves a job runs end to end.
 
-T019's `make worker` runs it. It touches no table, so running it twice does no harm
+`make worker` runs it (T034). It touches no table, so running it twice does no harm
 (delivery is at-least-once). Procrastinate logs a job's call arguments at INFO, the
 note included, so the note is a short label (letters, digits, `_`, `.`, `-`), never
 free text. Our own handler logs identifiers only. A real job's payload holds
