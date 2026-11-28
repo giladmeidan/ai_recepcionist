@@ -436,7 +436,10 @@ Definition-of-done lines not met: none from the verifier's side. Still open by d
 Draft by the T018 task session. The orchestrator owns `tasks/BOARD.md` and `HANDOFF.md`, merges
 and fills "Merged as".
 
-- Merged as: _(orchestrator)_
+- Merged as: pull request #16, squash-merged by the orchestrator after `origin/main` (T005 CI,
+  branch-protection docs) was merged in, with `make verify` and a green `pull_request` run on the
+  final head. Orchestrator applied: row **T024** (renumbered from the proposed T019, which T011
+  took), the T007 and T013 row additions, and the `web-i18n-rtl.md` Gotchas line.
 - Follow-up tasks created — **proposed**, not yet on the board (next free Phase 0 ID was T019 when
   this was written; renumber if taken):
   - Proposed row (Security #1, Code note 4, brief Open question 1):
