@@ -308,9 +308,12 @@ One round, all in parallel (`docs/process/workflow.md`, "The review panel").
   - the diff touches no auth, RLS, secret, crawling, upload, tool execution, webhook or public
     endpoint (the spec is not served; `openapi_url` stays `None`);
   - no new test layer or `make verify` stage.
+- `qa-reviewer` (added by the orchestrator, required): the new checker is what guarantees this
+  contract. QA reads whether AC 3 to AC 6, the three unhappy checker cases in particular, would
+  fail if the guarantee broke.
 
-  If the orchestrator wants a second pair of eyes on the probe tests' power, `qa-reviewer` is the
-  one to add, but it is not required.
+Boundary note: `core/openapi.py` is in `core`, so it imports no module (ADR-001). T016's
+import-linter contract checks this once it lands.
 
 ### Risks and invariants at stake
 - **Invariant "Validate input with Pydantic at the edge. Return the standard error envelope"
