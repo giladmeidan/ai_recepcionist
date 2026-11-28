@@ -28,7 +28,7 @@ Other targets: `make e2e` (Playwright), `make eval` (real model, costs money, ca
 CI (`.github/workflows/ci.yml`, task T005) runs `make setup`, `make up` and `make verify` on
 every pull request to `main`, and on demand (`workflow_dispatch`); it adds no checks of its own.
 
-What exists now (tasks T001, T012, T014): stages 0 to 5 and the contract check run for real, plus `make lint`, `make format`,
+What exists now (tasks T001, T012, T014, T005): stages 0 to 5, the contract check and the build (stage 9) run for real, plus `make lint`, `make format`,
 `make typecheck`, `make test`, `make secrets`, `make doctor` and `make setup` (installs
 dependencies and the pre-commit hook). Stage 5 (integration, task T014) runs `make integration`:
 the tests in `tests/integration` against the local Postgres. The other stages print a `SKIP` line
