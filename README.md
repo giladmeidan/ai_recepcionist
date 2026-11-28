@@ -106,14 +106,25 @@ the module layout are described in [`apps/api/README.md`](apps/api/README.md).
 
 The Supabase CLI (3.4.0) publishes every local port (54321 to 54324) with no host address, so
 Docker's default decides who can reach them. With Docker Desktop's default ("Open"), that is **every
-network interface**: anyone on the same Wi-Fi or office network can reach Postgres, Auth, Storage and the mail catcher. Since T020 the keys, the JWT secret and
-the `postgres` and `aibos_api` passwords are per machine (made by `make up`, kept in `~/.config/aibos`),
-not the public defaults of the CLI, and Studio and the Data API are off. Studio, if you turn it on,
-has no login. The CLI has no setting to change this, and the
-`"ip": "127.0.0.1"` Docker Engine setting does **not** help (it only applies to Docker's default bridge
-network, and the stack runs on its own network).
-`make up` and `make status` print a `WARN exposed` line while any port is published on an address
-other than `127.0.0.1` or `[::1]` (the exit code does not change).
+network interface**: anyone on the same Wi-Fi or office network can reach Postgres, Auth, Storage and
+the mail catcher. The CLI has no setting to change this, and the `"ip": "127.0.0.1"` Docker Engine
+setting does **not** help (it only applies to Docker's default bridge network, and the stack runs on
+its own network). `make up` and `make status` print a `WARN exposed` line while any port is published
+on an address other than `127.0.0.1` or `[::1]` (the exit code does not change).
+
+What T020 changed and what it did not:
+
+- **Closed:** the HTTP paths. The JWT secret, the publishable and secret keys, the signing key and
+  the `aibos_api` password are per machine (made by `make up`, kept in `~/.config/aibos`), not the CLI's
+  public defaults, so nobody can forge a token or a `service_role` key. Studio, the Data API and the S3
+  endpoint of Storage are off.
+- **Not closed: local-process access, and any LAN host when Docker binds all interfaces.** `postgres`
+  is **not** per machine: CLI 3.4.0 cannot change it. `postgres`, `supabase_admin` (a superuser) and
+  the service roles (`supabase_auth_admin`, `supabase_storage_admin`, `authenticator`) all accept the
+  password `postgres` on the Postgres port, from the host. A process on this computer can therefore become
+  superuser and read the per-machine JWT secret (for example from the database container's environment)
+  and the other secrets. T020 does not stop that. Keep Docker's port binding on localhost (below) and
+  treat anything that runs as you on this computer as trusted.
 
 The fix, verified on Docker Desktop 4.91.0 on 2026-11-28 ([Docker docs, networking](https://docs.docker.com/desktop/features/networking/)):
 

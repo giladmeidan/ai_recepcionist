@@ -152,9 +152,11 @@
     //   }
     // },
 
-    // Allow connections via S3 compatible clients
+    // Allow connections via S3 compatible clients.
+    // T020 (S1): off. Its access key and secret are constants built into the CLI (public) and give
+    // service_role on Storage, and nothing here uses S3. A future StoragePort can revisit it.
     "s3_protocol": {
-      "enabled": true
+      "enabled": false
     },
 
     // Image transformation API is available to Supabase Pro plan.

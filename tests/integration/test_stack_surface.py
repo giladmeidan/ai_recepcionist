@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 
 import httpx
+import pytest
 from aibos_api.core.settings import Settings
 from dotenv import dotenv_values
 
@@ -39,11 +40,16 @@ def test_auth_trusts_one_es256_key_and_it_is_not_the_cli_demo_key(
     )
 
 
-def test_postgrest_is_off(settings: Settings) -> None:
+@pytest.mark.parametrize("path", ["/rest/v1/", "/graphql/v1"])
+def test_postgrest_is_off(settings: Settings, path: str) -> None:
     # Read here, not as a fixture argument: a failing test prints its arguments.
     name = "SUPABASE_PUBLISHABLE_KEY"
     key = os.environ.get(name) or dotenv_values(ROOT_ENV).get(name)
     assert key, f"{name} is not set. Run make up."
-    url = f"{settings.supabase_url}/rest/v1/"
-    response = httpx.get(url, headers={"apikey": key}, timeout=10)
-    assert response.status_code != 200, f"the Data API answers. {OLD_CONFIG}"
+    response = httpx.get(
+        f"{settings.supabase_url}{path}", headers={"apikey": key}, timeout=10
+    )
+    # Kong has no upstream for PostgREST: 503 (F3). 200 means PostgREST answers; 401
+    # would mean the key in `.env` is stale (run make up), which proves nothing.
+    code = response.status_code
+    assert code == 503, f"{path} gave HTTP {code}, expected 503. {OLD_CONFIG}"
