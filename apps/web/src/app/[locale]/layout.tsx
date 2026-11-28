@@ -13,6 +13,14 @@ type Props = {
   params: Promise<{ locale: string }>;
 };
 
+// Only the locales from generateStaticParams are valid first segments; any other (`/robots.txt`,
+// which the proxy no longer hides) gets global-not-found on the server. In Next 16.4.6 this applies
+// to the whole `[locale]` route tree (`next/dist/build/static-paths/app.js:708-711`): a child page
+// with its own `generateStaticParams` will 404 params it did not generate, and its own
+// `dynamicParams = true` cannot undo it. Not available with `cacheComponents`: turning that on
+// brings the empty error shell back for those paths.
+export const dynamicParams = false;
+
 export function generateStaticParams() {
   return routing.locales.map((locale) => ({ locale }));
 }

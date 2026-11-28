@@ -24,16 +24,16 @@ The server listens on the loopback address only, so nobody else on the network c
 
 ## How it is put together
 
-| Path | What it is |
-|---|---|
-| `src/i18n/routing.ts` | The locales (`he` default, `en`), as-needed prefix (`/` is Hebrew, `/en` is English), browser language ignored, no locale cookie. |
-| `src/i18n/request.ts`, `navigation.ts`, `direction.ts`, `locale.ts`, `messages.ts` | Locale per request, locale-aware `Link` helpers, `dir` for a locale, locale from a header or a path (for files outside the provider), and the catalogues imported directly. |
-| `src/proxy.ts` | next-intl's routing proxy (Next 16 calls `middleware` `proxy`). T007 adds the session refresh here. |
-| `messages/he.json`, `messages/en.json` | Every user-facing string. Same keys in both; a test fails otherwise. `src/global.d.ts` types the keys, so an unknown key is a `tsc` error. |
-| `src/app/[locale]/` | Layout (`<html lang dir>`), the shell page and `loading.tsx` under `(shell)/`, `not-found.tsx`, `error.tsx`. |
-| `src/app/global-not-found.tsx`, `global-error.tsx` | Render outside the layout, with their own `<html lang dir>`: the 404 for a URL no route matches, and the failure of the layout itself. |
-| `src/components/` | `app-shell` (header and centred column), `locale-switch`, `not-found-view`, `error-view`. |
-| `src/config/root-env.ts` | Reads the repo-root `.env` and copies only allowlisted keys (today `APP_ENV`) into the process. |
+| Path                                                                               | What it is                                                                                                                                                                                                 |
+| ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/i18n/routing.ts`                                                              | The locales (`he` default, `en`), as-needed prefix (`/` is Hebrew, `/en` is English), browser language ignored, no locale cookie.                                                                          |
+| `src/i18n/request.ts`, `navigation.ts`, `direction.ts`, `locale.ts`, `messages.ts` | Locale per request, locale-aware `Link` helpers, `dir` for a locale, locale from a header or a path (for files outside the provider), and the catalogues imported directly.                                |
+| `src/proxy.ts`, `proxy-paths.ts`                                                   | The proxy (Next 16 calls `middleware` `proxy`): malformed-URL rewrite, static-file early return, then next-intl's routing. T007 adds the session refresh here. `proxy-paths.ts` holds the pure path logic. |
+| `messages/he.json`, `messages/en.json`                                             | Every user-facing string. Same keys in both; a test fails otherwise. `src/global.d.ts` types the keys, so an unknown key is a `tsc` error.                                                                 |
+| `src/app/[locale]/`                                                                | Layout (`<html lang dir>`), the shell page and `loading.tsx` under `(shell)/`, `not-found.tsx`, `error.tsx`.                                                                                               |
+| `src/app/global-not-found.tsx`, `global-error.tsx`                                 | Render outside the layout, with their own `<html lang dir>`: the 404 for a URL no route matches, and the failure of the layout itself.                                                                     |
+| `src/components/`                                                                  | `app-shell` (header and centred column), `locale-switch`, `not-found-view`, `error-view`.                                                                                                                  |
+| `src/config/root-env.ts`                                                           | Reads the repo-root `.env` and copies only allowlisted keys (today `APP_ENV`) into the process.                                                                                                            |
 
 ## Rules these files rely on
 
@@ -58,11 +58,41 @@ The server listens on the loopback address only, so nobody else on the network c
 
 ## Routing details worth knowing
 
-- The proxy skips `/api/`, `/trpc/`, `/_next/`, `/_vercel/` and paths that end in a static-file
-  extension (`.ico`, `.png`, `.txt`, `.json`... see `src/proxy.ts`). Those paths get no locale: an
-  unknown `/api/x` is answered by `global-not-found` in Hebrew, and an unknown `/foo.txt` by a bare
-  404 shell. Other dotted paths (`/users/jane.doe`) are matched. Add an extension to the matcher when
-  a new kind of file goes into `public/`.
+- The proxy skips only `/api/`, `/trpc/`, `/_next/` and `/_vercel/` (the matcher in `src/proxy.ts`).
+  Those paths get no locale: an unknown `/api/x` is answered by `global-not-found` in Hebrew. For
+  everything else the proxy function runs, in this order:
+  1. A path that cannot be decoded (`/%ZZ`, `/en/%ZZ`, `/%ZZ.txt`) is rewritten to a path no route
+     matches (`/he/%25ZZ`, `/en/%25ZZ`), so it shows the not-found page with status 404, in English
+     under `/en` and in Hebrew otherwise. Without this next-intl hands it to Next, which answers 400
+     in dev and a plain-text 500 under `next start`. The rewrite is not a redirect, and its target
+     always starts with `/he/` or `/en/` on the same origin. It is built from the raw request URL, not
+     from `request.nextUrl`, which names `localhost` under `-H 127.0.0.1` and would make Next fetch
+     the target from "another host".
+  2. A path that ends in a static-file extension (`.ico`, `.png`, `.txt`, `.json`... see
+     `src/proxy-paths.ts`) goes straight through: a file in `public/` is served, and a missing one
+     (`/foo.txt`, `/en/x.json`) gets the same not-found page as any other unknown URL. Add an
+     extension to `proxy-paths.ts` when a new kind of file goes into `public/`. Other dotted paths
+     (`/users/jane.doe`) are not files and are handled in step 3. The session refresh T007 adds to
+     the proxy goes after steps 1 and 2.
+  3. Everything else goes to next-intl.
+- `export const dynamicParams = false` in `[locale]/layout.tsx` makes `he` and `en` the only valid
+  first segments. A one-segment path the proxy lets through, such as `/robots.txt`, would otherwise
+  match `[locale]` and hit the layout's `notFound()`, which gives the empty error shell described
+  below; now it gets `global-not-found` like any other unknown URL. It is not available with
+  `cacheComponents`: turning that on brings the empty shell back for those paths. In Next 16.4.6 it
+  applies to the whole `[locale]` route tree (`next/dist/build/static-paths/app.js:708-711`): a future
+  child page with its own `generateStaticParams` will 404 every param it did not generate, and its own
+  `dynamicParams = true` cannot undo it.
+- For such a one-segment static-file path (`/robots.txt`) Next runs the proxy twice per request, under
+  `next start` as well as `next dev`. Anything T007 adds to the proxy must be safe to run twice and
+  must go after the early returns. The session refresh is a convenience, not the auth gate: protected
+  pages and route handlers check the session on the server. Only the warning is dev-only: in
+  `next dev` such a request logs a `MaxListenersExceededWarning` from Next's dev error render; it is
+  harmless.
+- The language switch keeps the query string (`?x=1`), not the `#hash`. It reads `useSearchParams`,
+  which in a prerendered page (`/he`, `/en`) needs a `<Suspense>` boundary or `next build` fails. The
+  fallback is the same link without the query, so under `next start` the server HTML has `href="/"`
+  and the browser adds the query after hydration; in `next dev` the server HTML already has it.
 - A URL no route matches (`/anything`, `/en/anything`) gets `global-not-found`: status 404, `lang`,
   `dir`, title and text in the server HTML. This needs `experimental.globalNotFound` in
   `next.config.ts`.

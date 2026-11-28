@@ -1,6 +1,6 @@
 # Handoff
 
-**Updated:** 28 November 2026 · **Phase:** 0 — Foundation (T001–T004, T012, T014 done; T015 and T005 in progress)
+**Updated:** 28 November 2026 · **Phase:** 0 — Foundation (T001–T004, T012, T014, T015 done; T005 in progress)
 
 ## Where things stand
 
@@ -59,6 +59,13 @@
   (`make integration`, `tests/integration`) and needs `make up` first; a down stack fails, never
   skips. The 12 ADR-001 module packages exist, empty, under `aibos_api.modules`. The
   import-boundary check is T016.
+- **T015 (web edge cases), pull request #14.** Malformed URLs (`/%ZZ`) and proxy-skipped paths
+  (`/robots.txt`, `/en/x.json`) get the localized not-found page (404, right `lang`/`dir`) on dev
+  and `next start`; the language switch keeps the query string (after hydration under
+  `next start`); web unit tests fail on any next-intl warning. Gotchas: `dynamicParams = false` in
+  `[locale]/layout.tsx` covers the whole `[locale]` tree and is incompatible with
+  `cacheComponents`; the proxy now runs (and returns early) on static-file paths, and runs twice
+  for one-segment ones, so anything added there must be safe to run twice.
 - Python: uv workspace, packages `aibos_api` (`apps/api`) and `aibos_workers` (`apps/workers`,
   depends on api). JS: pnpm workspace, `apps/web` (Next.js) and `packages/ui`.
 - Policy merged in pull request #1: real Claude API calls for testing use `claude-haiku-5-5`;
@@ -75,7 +82,7 @@
 ## Next
 
 1. **In progress, each in its own linked session and worktree, stopping at an open pull request
-   for the orchestrator to verify and merge:** T015 (web edge cases, owns `apps/web`) and T005
+   for the orchestrator to verify and merge:** T005
    (CI, owns `.github/` and one new `next build` line in `scripts/verify.sh`; tagged `owner`, the
    owner said yes on 2026-11-28 and approves its brief). T005's CI must run `make up` before
    `make verify`.
