@@ -330,13 +330,19 @@ async def test_a_login_that_cannot_become_the_queue_role_fails_open_with_no_secr
     logins: Logins,
     queue_schema: QueueSchema,
     caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    # The pool retries the refused SET ROLE quietly until open() gives up. Shorten that
+    # wait for this case (the adapter's constant, read at call time) instead of paying
+    # the full 3 s; the bound below follows the value in force.
+    shortened = 1
+    monkeypatch.setattr(procrastinate_adapter, "POOL_TIMEOUT_SECONDS", shortened)
     role = logins.create()  # no membership in aibos_queue
     queue = make_queue(logins.settings_for(role), queue_schema)
     started = time.monotonic()
     with caplog.at_level(logging.DEBUG), pytest.raises(JobQueueUnavailable) as raised:
         await queue.open()
-    assert time.monotonic() - started < OPEN_SECONDS
+    assert time.monotonic() - started < shortened + 2
     assert not queue.is_open
     assert "TimeoutError" in str(raised.value)
     await asyncio.sleep(0)

@@ -261,38 +261,76 @@ class QueueSchema(str):
         return made
 
 
+def queue_schema_sql(name: str, roles: QueueRoles) -> str:
+    """The SQL that creates and installs the throwaway schema `name`: the migration's
+    verbatim library schema, then the setup block (and any later queue migration), with
+    the schema, queue role and API login names switched (`switch_names`)."""
+    verbatim = between(queue_migration_text(), VERBATIM_BEGIN, VERBATIM_END)
+    setup = between(queue_migration_text(), SETUP_BEGIN, SETUP_END)
+    return (
+        "begin;\n"
+        f'create schema "{name}";\n'
+        f'set local search_path to "{name}";\n'
+        f"{verbatim}\n"
+        + "\n".join(
+            switch_names(
+                text_, queue_role=roles.queue_role, api_role=roles.login, schema=name
+            )
+            for text_ in [setup, *later_queue_migrations()]
+        )
+        + "\ncommit;\n"
+    )
+
+
 def install_queue_schema(
     admin_sql: Callable[[str], list[str]], roles: QueueRoles
 ) -> QueueSchema:
-    """Create and install one throwaway queue schema, as `postgres`; return its name.
-
-    The migration's own SQL: the verbatim library schema, then the setup block, with the
-    schema, queue role and API login names switched (`switch_names`).
-    """
+    """Create and install one throwaway queue schema, as `postgres`; return its name."""
     name = f"{PREFIX}{uuid.uuid4().hex}"
-    verbatim = between(queue_migration_text(), VERBATIM_BEGIN, VERBATIM_END)
-    setup = between(queue_migration_text(), SETUP_BEGIN, SETUP_END)
     try:
-        admin_sql(
-            "begin;\n"
-            f'create schema "{name}";\n'
-            f'set local search_path to "{name}";\n'
-            f"{verbatim}\n"
-            + "\n".join(
-                switch_names(
-                    text_,
-                    queue_role=roles.queue_role,
-                    api_role=roles.login,
-                    schema=name,
-                )
-                for text_ in [setup, *later_queue_migrations()]
-            )
-            + "\ncommit;\n"
-        )
+        admin_sql(queue_schema_sql(name, roles))
     except BaseException:
         drop_queue_schema(admin_sql, name)  # the transaction rolled back: a no-op
         raise
     return QueueSchema(name, roles.queue_role)
+
+
+class SchemaPool:
+    """Throwaway queue schemas made a few at a time, handed out one per test, and all
+    dropped together when the module ends.
+
+    Each admin call costs a `docker exec`, which dominates a test's setup; installing
+    a batch in one call and dropping the batch in one call keeps the integration stage
+    inside its time budget. Every test still gets its own fresh schema, which nothing
+    else has touched (workers fetch every job in a schema, so schemas are not shared).
+    """
+
+    BATCH = 8
+
+    def __init__(
+        self, admin_sql: Callable[[str], list[str]], roles: QueueRoles
+    ) -> None:
+        self._admin_sql, self._roles = admin_sql, roles
+        self._made: list[str] = []
+        self._free: list[QueueSchema] = []
+
+    def take(self) -> QueueSchema:
+        if not self._free:
+            names = [f"{PREFIX}{uuid.uuid4().hex}" for _ in range(self.BATCH)]
+            self._made += names  # known before the call, so a failed call is cleaned up
+            self._admin_sql(
+                "\n".join(queue_schema_sql(name, self._roles) for name in names)
+            )
+            self._free = [QueueSchema(n, self._roles.queue_role) for n in names]
+        return self._free.pop()
+
+    def close(self) -> None:
+        if self._made:
+            assert all(name.startswith(PREFIX) for name in self._made)
+            self._admin_sql(
+                "\n".join(f'drop schema if exists "{n}" cascade;' for n in self._made)
+            )
+            self._made = []
 
 
 def drop_queue_schema(admin_sql: Callable[[str], list[str]], name: str) -> None:
@@ -327,6 +365,18 @@ def queue_roles(admin_sql: Callable[[str], list[str]]) -> Iterator[QueueRoles]:
         drop_queue_roles(admin_sql, roles)
 
 
+@pytest.fixture(scope="module")
+def schema_pool(
+    admin_sql: Callable[[str], list[str]], queue_roles: QueueRoles
+) -> Iterator[SchemaPool]:
+    """The module's throwaway schemas, all dropped when it ends, even on failure."""
+    pool = SchemaPool(admin_sql, queue_roles)
+    try:
+        yield pool
+    finally:
+        pool.close()
+
+
 @pytest.fixture
 def settings(queue_roles: QueueRoles) -> Settings:
     """Overrides conftest's: every test in this module logs in as the throwaway login,
@@ -355,10 +405,11 @@ async def raw_defer(
 async def nothing_of_the_queue_in_public(settings: Settings) -> AsyncIterator[None]:
     """Fails a test that left (or found) queue tables or types in `public`."""
 
-    async def count() -> int:
-        async with await psycopg.AsyncConnection.connect(
-            **connect_args(settings)
-        ) as connection:
+    async with await psycopg.AsyncConnection.connect(
+        **connect_args(settings), autocommit=True
+    ) as connection:
+
+        async def count() -> int:
             row = await (
                 await connection.execute(
                     "select (select count(*) from pg_class c join pg_namespace n"
@@ -369,20 +420,17 @@ async def nothing_of_the_queue_in_public(settings: Settings) -> AsyncIterator[No
                     " and t.typname like 'procrastinate%')"
                 )
             ).fetchone()
-        assert row is not None
-        return int(row[0])
+            assert row is not None
+            return int(row[0])
 
-    assert await count() == 0
-    yield
-    assert await count() == 0
+        assert await count() == 0
+        yield
+        assert await count() == 0
 
 
 @pytest.fixture
-async def queue_schema(
-    queue_roles: QueueRoles, admin_sql: Callable[[str], list[str]]
-) -> AsyncIterator[QueueSchema]:
-    async with maintenance_queue_schema(admin_sql, queue_roles) as name:
-        yield name
+async def queue_schema(schema_pool: SchemaPool) -> QueueSchema:
+    return schema_pool.take()
 
 
 @pytest.fixture
