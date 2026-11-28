@@ -648,7 +648,7 @@ recommended". That covers:
 
 ### What was built
 
-Branch `task/T028-identity-web`, 7 commits after the brief. About 820 lines of app code and 1250
+Branch `task/T028-identity-web`, 8 commits after the brief. About 820 lines of app code and 1250
 lines of tests (`git diff --stat origin/main...HEAD`: 52 files, 3040 insertions, 118 deletions,
 the brief itself and docs included).
 
@@ -800,8 +800,8 @@ RESULT: fail at integration
 
 Cause: the local stack is shared. Another worktree (T019, the queue worker) applied a migration that
 makes `aibos_api` a member of `aibos_queue`; this branch's `supabase/migrations` has no such file
-and its `tests/integration` still expects the app role to have one membership. It fails the same
-way on any branch that lacks that migration, and it cannot be fixed from `apps/web`. I ran the two
+and its `tests/integration` still expects the app role to have one membership. I expect it to fail the
+same way on any branch that lacks that migration (I did not run another branch), and it cannot be fixed from `apps/web`. I ran the two
 stages after it by hand: `make contract-check` prints `contract-check: in sync (openapi.json,
 src/schema.ts)`, and `make build` passes (route table: `/[locale]` he and en prerendered, `/[locale]/account`
 and `/[locale]/sign-in` dynamic, `Proxy`). The two `SKIP` stages (T009, T104) are not run before the
