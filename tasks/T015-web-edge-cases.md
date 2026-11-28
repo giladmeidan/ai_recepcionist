@@ -736,7 +736,9 @@ Definition-of-done lines not met (at the verifier stage; the lines marked "orche
 Draft by the T015 task session. The orchestrator owns `tasks/BOARD.md` and `HANDOFF.md`, merges
 and fills "Merged as".
 
-- Merged as: (orchestrator)
+- Merged as: squash of pull request #14. The orchestrator merged `origin/main` (T014, docs #11)
+  in first and applied the board and handoff lines above (T018 row; T007 and T013 notes on their
+  board rows).
 - Follow-up tasks created — **proposed**, not yet on the board (next free ID was T018 when this
   was written):
   - Proposed row:
