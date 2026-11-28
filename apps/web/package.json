@@ -12,7 +12,10 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@aibos/api-contracts": "workspace:*",
     "@aibos/ui": "workspace:*",
+    "@supabase/ssr": "0.12.7",
+    "@supabase/supabase-js": "2.119.2",
     "next": "16.4.6",
     "next-intl": "4.16.2",
     "react": "19.3.1",
