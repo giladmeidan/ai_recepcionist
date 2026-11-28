@@ -199,9 +199,11 @@ Verdict: ready for verification (no blocker or major; finding 1 is optional).
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| 1 | major | `apps/api/tests/test_correlation_and_logs.py` `_needles` / helper log walk (lines ~120-160) | The needle for `abc\n` and `abc\r` is the whole raw value, searched as a substring. A leak in transformed form (newline stripped, or escaped to the two characters `\n`) no longer contains the needle, so the test stays green for exactly the cases this task exists for. The only way to catch it is to compare whole strings: a log string equal to `needle.strip()` or to its escaped form can never be a random 32-hex ID, so it is deterministic. | Scratch plugin (same shape as `t022_log_hostile`) adding `extra["fields"]["echo"] = raw.strip()`: `[abc\n]` and `[abc\r]` pass in both tests (8 failed, 6 passed overall). With `raw.encode("unicode_escape").decode()` instead: `[abc\n]`, `[abc\r]`, `[é]` (both) pass (4 failed, 10 passed). | open |
+| 2 | minor | same, `x*65` case | A leak truncated to 64 characters (`raw[:64]`) is not caught: needle `x*65` is not a substring of `x*64`. The old test did not check this either. | Plugin echoing `raw[:64]` in the access record: `[x*65]` passes in both tests (10 failed, 4 passed). | open |
+| 3 | note | helper | Checked and sound: ID passed through (evidence 03, 14 of 14 fail, empty case included); raw value logged under an extra key (my own run of `t022_log_hostile`-style plugins: fails for every needle case); value re-decoded as UTF-8 (`é` UTF-8 case and others fail). Cannot flake: every needle has a non-hex character (asserted before sending), the empty case has no needle, and the only other log text is fixed (`/health`, `GET`, logger names). The regression test really forces `abc` into the logged ID: it patches the name `uuid` inside `correlation`, asserts `resolve_request_id(None)` contains `abc`, and the access `request_id` is compared to the header ID. The `header_id != raw` check is trivial (HEX32 already implies it) but harmless. | n/a | n/a |
 
-Verdict:
+Verdict: changes needed. The assertions fail on the mutation (ID pass-through) and on a verbatim leak, and they cannot flake. The log check is weaker than the brief's intent for a transformed leak of `abc\n` / `abc\r` (finding 1); add whole-string equality checks against the stripped and escaped forms of the value (safe for hex-only values because a generated ID is 32 characters).
 
 ---
 
