@@ -433,6 +433,33 @@ Definition-of-done lines not met: none from the verifier's side. Still open by d
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+Draft by the T018 task session. The orchestrator owns `tasks/BOARD.md` and `HANDOFF.md`, merges
+and fills "Merged as".
+
+- Merged as: _(orchestrator)_
+- Follow-up tasks created — **proposed**, not yet on the board (next free Phase 0 ID was T019 when
+  this was written; renumber if taken):
+  - Proposed row (Security #1, Code note 4, brief Open question 1):
+    `| T019 | Web: one URL, one page — a decoded path that ends in a space (\`/en/%20\` serves the English home, \`/en/%20?x=1\` is 404) and repeated slashes collapsed by next-intl (\`/en//a\` → \`/en/a\`; check first whether Next's own 308 already covers it) get the localized 404 like control characters | \`ui\` | T018 | \`apps/web\` | todo |`
+  - Into **T007's brief** (no new row), next to T015 Security #2 (Security #2 here): any path-based
+    decision in the proxy must use the same decoded and sanitized form next-intl uses, or the
+    rewrite target, never the raw `request.nextUrl.pathname` — `/%65n/orders` is served as
+    `/en/orders` while `nextUrl.pathname` stays `/%65n/orders`. The server-side session check stays
+    the real gate.
+  - Into **T013's brief** (no new row; UI/UX nit 2): on the Hebrew not-found page the first Tab
+    stop is the language switch (visually left), then Home (visually right); decide whether that
+    order is acceptable in RTL when the Playwright focus check is written.
+  - Not proposed: rejecting `Cf` characters (bidi overrides, RLM) — security found no aliasing (the
+    parser encodes them), so it is a product call for the owner only if wanted (brief Open
+    question 2). 404 vs 400: kept 404 (brief Open question 3).
+- Proposed `docs/references/web-i18n-rtl.md` Gotchas line (this session owns `apps/web` only), word
+  for word:
+  > next-intl's `sanitizePathname` removes tab, LF and CR anywhere in a decoded path, and the WHATWG URL parser in the `new URL(path, request.url)` it builds the rewrite target with strips C0 controls and spaces at the ends, so a path that decodes to a control character (`/a%09b`, `/%00`) is served as a different page (`/ab`, `/`) unless the proxy rejects it first; `proxy-paths.ts` rewrites any decoded path containing a `\p{Cc}` character to the localized 404.
+- Proposed `HANDOFF.md` line:
+  - T018 done: a URL whose path decodes to a control character (`/%00`, `/%0A`, `/a%09b`, DEL, C1)
+    gets the localized not-found page (404, right `lang`/`dir`) instead of the home page with 200
+    or a different page; `global-not-found.tsx` reads the locale header through `LOCALE_HEADER`.
+    Still open: trailing-space and repeated-slash aliasing (proposed T019).
+- Docs, rules or skills changed because of what we learned: `apps/web/README.md` ("Routing details
+  worth knowing", step 1); comments in `proxy.ts` and `proxy-paths.ts`. The reference-doc Gotchas
+  line above is proposed, not applied.
