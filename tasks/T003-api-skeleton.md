@@ -22,7 +22,7 @@ This serves the Phase 0 exit criterion "on a clean clone `make up` and `make ver
 also the base that T006 (RLS context per transaction), T011 (job queue), T012 (OpenAPI export)
 and T104 (`LLMPort`) build on.
 
-**Size warning (read Open question 1 first).** I estimate the whole row at about 650 to 750
+**Split (see Decisions): this task is [A] only; [B] is T014.** Original size warning: I estimate the whole row at about 650 to 750
 changed lines, excluding `uv.lock`: about 330 lines of source and config, 300 of tests and 60 of
 docs. That is over the 400-line budget. Each acceptance criterion is labelled **[A]** or **[B]**
 so the orchestrator can split the row before building starts. If it is not split, the builder
@@ -243,6 +243,9 @@ fails:
 - Sentry, OpenTelemetry, metrics (M4), Dockerfile, deployment.
 
 ### Acceptance criteria
+After the split (see Decisions) T003 keeps ACs 1–7, 15, 19 and 20, with their original numbers;
+the missing numbers moved to "Split to T014".
+
 Unless an AC says otherwise, the stack is up (`make status` ends `STACK: up`). Start the API for
 the HTTP ACs with:
 `uvr uvicorn --factory aibos_api.app:create_app --host 127.0.0.1 --port 8010 > "$SCRATCH/api.log" 2>&1 &`
@@ -251,7 +254,7 @@ the HTTP ACs with:
 1. **[A] The app starts from the root `.env` and answers health.**
    - Run: `curl -si http://127.0.0.1:8010/health`
    - Expect: `HTTP/1.1 200 OK`, an `x-request-id` header of 32 hex characters, and the body
-     `{"status":"ok"}`. With [B], the body is `{"status":"ok","database":"ok"}`.
+     `{"status":"ok"}`. (T014 adds `"database":"ok"`.)
    - The same works with the server started from `apps/api/`
      (`cd apps/api && uvr uvicorn --factory aibos_api.app:create_app --port 8010`). That proves
      `.env` is found from the repo root, not the current directory.
@@ -298,65 +301,8 @@ the HTTP ACs with:
        file cause no error and do not appear on the settings object.
      - `LOG_LEVEL=WARNING` suppresses `INFO` access lines.
 
-7. **[A] Settings hold no secret keys, and the DB password never prints.**
+7. **[A] Settings hold no secret keys.**
    - `grep -rniE "secret_key|publishable|anthropic|service_role" apps/api/src` prints nothing.
-   - [B] A unit test builds settings with `DATABASE_URL=postgresql://u:pw-sentinel@127.0.0.1:1/db`.
-     It asserts `pw-sentinel` is absent from `repr(settings)` and `str(settings)`, from the
-     engine-URL log line if one is written, and from every log record captured in AC 10's unit
-     test.
-
-8. **[B] A missing, empty or wrong-scheme `DATABASE_URL` fails fast.**
-   - Run each and check the exit code:
-     - `DATABASE_URL= uvr python -c "from aibos_api.app import create_app; create_app()"; echo "exit=$?"`
-     - `DATABASE_URL=mysql://u:p@h/db uvr python -c "from aibos_api.app import create_app; create_app()"; echo "exit=$?"`
-   - Expect, for the empty value: a non-zero exit, and output containing `DATABASE_URL` and
-     `make up`.
-   - Expect, for the mysql URL: a non-zero exit, and output saying only `postgresql://` is accepted.
-
-9. **[B] Health checks the database when it is up.**
-   - Run: `curl -s http://127.0.0.1:8010/health`
-   - Expect: `{"status":"ok","database":"ok"}` with status 200.
-
-10. **[B] Health with an unreachable database: 503, fast, no leak.**
-    - Start a second server on port 8011 with
-      `DATABASE_URL=postgresql://aibos:pw-sentinel@127.0.0.1:1/aibos`.
-    - `time curl -s -o "$SCRATCH/body" -w '%{http_code}\n' http://127.0.0.1:8011/health` prints
-      `503` in under 5 s, and the body has `"code":"database_unavailable"` and a `request_id`.
-    - `grep -c pw-sentinel "$SCRATCH/body" "$SCRATCH/api-8011.log"` prints `0` for both files.
-    - A unit test checks the same case without the stack (port 1 is refused locally), so
-      `make test` needs no Docker.
-
-11. **[B] Session semantics against real Postgres.**
-    - Run: `uvr pytest tests/integration -v`
-    - Expect at least these tests to pass:
-      - `/health` with the real `DATABASE_URL` reports `database: ok`.
-      - `session_scope` commits on a normal exit.
-      - It rolls back on an exception.
-      - A transaction-local setting does not leak into the next transaction on the same
-        connection.
-    - The tests write no rows and run no DDL: `grep -rniE "create (temp |temporary )?table|insert into|drop |truncate" tests/integration`
-      prints nothing.
-
-12. **[B] The integration stage is real in `make verify`.**
-    - Run: `make verify`
-    - Expect, under `== integration ==`: the mypy line, then `N passed` with no `skipped`. No line
-      `SKIP integration`. The other three `SKIP` lines (T009, T012, T104) are unchanged. The run
-      ends `RESULT: pass` with exit 0.
-
-13. **[B] The stack down or unreachable means a failure, never a pass or a skip.** Simulate it
-    with the environment; never run `make down`, because the stack is shared with T004.
-    - `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:1/postgres make verify; echo "exit=$?"`:
-      - The unit `test` stage still passes. Unit tests must not depend on the real `DATABASE_URL`.
-      - The integration output says it cannot reach Postgres at `127.0.0.1:1` and to run `make up`.
-      - The run ends `RESULT: fail at integration` and `exit=1`.
-    - `DATABASE_URL= make verify; echo "exit=$?"` fails at integration with the "DATABASE_URL is
-      not set … run make up" message, and `exit=1`.
-    - `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:1/postgres uvr pytest tests/integration; echo "exit=$?"`
-      gives a non-zero exit with the same message.
-
-14. **[B] Nothing stops or resets the shared stack.**
-    - Run: `grep -rnE "make down|stack.sh down|supabase (stop|db reset)" tests/ apps/api/ scripts/verify.sh`
-    - Expect: no output.
 
 15. **[A] The pydantic mypy plugin is on.**
     - `grep -n 'plugins = \["pydantic.mypy"\]' pyproject.toml` prints one line.
@@ -365,33 +311,13 @@ the HTTP ACs with:
     - `make typecheck` passes. A plugin that fails to load makes mypy stop with
       "Error importing plugin".
 
-16. **[B] The module packages exist and are empty.**
-    - Run: `ls apps/api/src/aibos_api/modules` and
-      `find apps/api/src/aibos_api/modules -name '*.py' | wc -l`
-    - Expect: `ls` lists exactly `__init__.py` plus the 12 module names, and `find` counts 13.
-
-17. **[B] The boundary check passes and is part of the gate.**
-    - `uvr lint-imports --no-cache` exits 0 and reports every contract kept, 0 broken. The count
-      equals the configured contracts: 1 + 1 + 12 + 1 = 15 unless the build log explains
-      otherwise.
-    - `uvr pytest apps/api/tests/test_import_boundaries.py -v` passes, including the count check.
-
-18. **[B] The boundary check fails on violations.**
-    - Automated: the test file covers each case in the Test plan's boundary list.
-    - Manual check by the verifier:
-      1. Create `apps/api/src/aibos_api/modules/identity/probe.py` containing
-         `import aibos_api.modules.brain`.
-      2. Run `make verify`. It ends `RESULT: fail at test`, and the output names the identity
-         contract.
-      3. Delete the file. `git status --porcelain` prints nothing.
-
-19. **[A+B] The docs are true.**
-    - `apps/api/README.md` covers the run command, the envelope and codes, `X-Request-ID`, the
-      module convention, the boundary check and the integration tests.
+19. **[A] The docs are true.**
+    - `apps/api/README.md` covers the run command, the envelope and codes and `X-Request-ID`.
     - `.env.example` and `README.md` each gain one separate T003 section, and their other lines
       are unchanged: `git diff main -- .env.example README.md` shows only added lines.
-    - `grep -rn "integration T003\|until T003\|(T003)" CLAUDE.md docs/process .claude/skills README.md`
-      prints only `README.md` line 56 (see Open question 2).
+    - `grep -rn "integration T003\|until T003\|(T003)\|T003's integration" CLAUDE.md docs/process .claude/skills README.md scripts/verify.sh`
+      prints nothing: the lines that named T003 as the integration stage's owner now name T014
+      (added at the split; see Decisions).
 
 20. **The parallel split is respected.**
     - Run: `git diff --name-only main...HEAD | grep -E '^(package\.json|pnpm-lock\.yaml|eslint\.config\.mjs|\.prettierignore|\.pre-commit-config\.yaml|\.gitignore|Makefile|apps/web/|packages/|supabase/)'`
@@ -483,7 +409,7 @@ One round, all in parallel (`docs/process/workflow.md`, "The review panel").
   orchestrator disagrees, adding the reviewer does not change scope.
 
 **Confirmed by the orchestrator (2026-11-28):** `reviewer` + `qa-reviewer` + `security-reviewer`,
-one round on the final [A]+[B] commit. `security-reviewer` is required because the diff handles a
+one round on the final T003 commit ([A] only, after the split). `security-reviewer` is required because the diff handles a
 secret: the `DATABASE_URL` password must stay out of logs, error envelopes and the settings repr.
 
 ### Risks and invariants at stake
@@ -593,14 +519,108 @@ None blocks the start. Work can begin with the [A] criteria whatever the answers
 ### Decisions
 Recorded by the orchestrator, 2026-11-28, answering Open questions 1 and 2.
 
-- Over the 400-line budget (~700 incl. ~300 tests); kept as one task per the orchestrator, built
-  in two builder runs, reviewed once. Run 1 builds [A]; run 2 (a fresh builder) builds [B] on the
-  same branch. Each run writes its own part of the Build log. Measured after run 1: [A] alone is
-  +882/−6 lines excluding `uv.lock` and `tasks/` (about 470 non-test, 410 test).
-- `README.md` line 56 (the `make verify` row of the shared "Running it" table) is T003's to
-  change, because it describes T003's integration stage. Change that one line only, plus T003's
-  own section. T004 rebases if it merges second.
-- `CLAUDE.md` line 82 stays on the builder's list.
+- Split at the orchestrator's call: [A] measured +882 lines; [B] → T014.
+  - T003 is the [A] criteria only (ACs 1–7, 15, 19, 20 as edited above). The [B] criteria moved
+    to "Split to T014" below, with their original numbers, for the T014 planner to start from.
+  - The [B] items under In scope, Files likely touched, Test plan and Risks are T014's too; they
+    are left in place, still labelled [B], so the T014 planner has the full design.
+  - Superseded: an earlier decision the same day to keep it as one task built in two runs.
+- `README.md` line 56 is not rewritten in T003: the integration stage is T014's. Only the owner
+  named in it changes (T003 → T014), with the same rename in `CLAUDE.md` line 82,
+  `docs/process/testing.md`, `.claude/skills/verify/SKILL.md` and the `skip_stage` line in
+  `scripts/verify.sh`, so those lines stay true after T003 merges.
+
+### Split to T014
+New board row T014: "API database session, `/health` DB check, `make verify` integration stage,
+module packages and import-boundary check (ADR-001)". Depends on T003. Touches `apps/api`,
+`scripts/verify.sh`. T006 and T011 depend on T014. These acceptance criteria keep their numbers
+from the original T003 brief; the T014 planner renumbers them.
+
+7. **[B] (from AC 7) The DB password never prints.**
+   - A unit test builds settings with `DATABASE_URL=postgresql://u:pw-sentinel@127.0.0.1:1/db`.
+     It asserts `pw-sentinel` is absent from `repr(settings)` and `str(settings)`, from the
+     engine-URL log line if one is written, and from every log record captured in AC 10's unit
+     test.
+
+8. **[B] A missing, empty or wrong-scheme `DATABASE_URL` fails fast.**
+   - Run each and check the exit code:
+     - `DATABASE_URL= uvr python -c "from aibos_api.app import create_app; create_app()"; echo "exit=$?"`
+     - `DATABASE_URL=mysql://u:p@h/db uvr python -c "from aibos_api.app import create_app; create_app()"; echo "exit=$?"`
+   - Expect, for the empty value: a non-zero exit, and output containing `DATABASE_URL` and
+     `make up`.
+   - Expect, for the mysql URL: a non-zero exit, and output saying only `postgresql://` is accepted.
+
+9. **[B] Health checks the database when it is up.**
+   - Run: `curl -s http://127.0.0.1:8010/health`
+   - Expect: `{"status":"ok","database":"ok"}` with status 200.
+
+10. **[B] Health with an unreachable database: 503, fast, no leak.**
+    - Start a second server on port 8011 with
+      `DATABASE_URL=postgresql://aibos:pw-sentinel@127.0.0.1:1/aibos`.
+    - `time curl -s -o "$SCRATCH/body" -w '%{http_code}\n' http://127.0.0.1:8011/health` prints
+      `503` in under 5 s, and the body has `"code":"database_unavailable"` and a `request_id`.
+    - `grep -c pw-sentinel "$SCRATCH/body" "$SCRATCH/api-8011.log"` prints `0` for both files.
+    - A unit test checks the same case without the stack (port 1 is refused locally), so
+      `make test` needs no Docker.
+
+11. **[B] Session semantics against real Postgres.**
+    - Run: `uvr pytest tests/integration -v`
+    - Expect at least these tests to pass:
+      - `/health` with the real `DATABASE_URL` reports `database: ok`.
+      - `session_scope` commits on a normal exit.
+      - It rolls back on an exception.
+      - A transaction-local setting does not leak into the next transaction on the same
+        connection.
+    - The tests write no rows and run no DDL: `grep -rniE "create (temp |temporary )?table|insert into|drop |truncate" tests/integration`
+      prints nothing.
+
+12. **[B] The integration stage is real in `make verify`.**
+    - Run: `make verify`
+    - Expect, under `== integration ==`: the mypy line, then `N passed` with no `skipped`. No line
+      `SKIP integration`. The other three `SKIP` lines (T009, T012, T104) are unchanged. The run
+      ends `RESULT: pass` with exit 0.
+
+13. **[B] The stack down or unreachable means a failure, never a pass or a skip.** Simulate it
+    with the environment; never run `make down`, because the stack is shared with T004.
+    - `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:1/postgres make verify; echo "exit=$?"`:
+      - The unit `test` stage still passes. Unit tests must not depend on the real `DATABASE_URL`.
+      - The integration output says it cannot reach Postgres at `127.0.0.1:1` and to run `make up`.
+      - The run ends `RESULT: fail at integration` and `exit=1`.
+    - `DATABASE_URL= make verify; echo "exit=$?"` fails at integration with the "DATABASE_URL is
+      not set … run make up" message, and `exit=1`.
+    - `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:1/postgres uvr pytest tests/integration; echo "exit=$?"`
+      gives a non-zero exit with the same message.
+
+14. **[B] Nothing stops or resets the shared stack.**
+    - Run: `grep -rnE "make down|stack.sh down|supabase (stop|db reset)" tests/ apps/api/ scripts/verify.sh`
+    - Expect: no output.
+
+16. **[B] The module packages exist and are empty.**
+    - Run: `ls apps/api/src/aibos_api/modules` and
+      `find apps/api/src/aibos_api/modules -name '*.py' | wc -l`
+    - Expect: `ls` lists exactly `__init__.py` plus the 12 module names, and `find` counts 13.
+
+17. **[B] The boundary check passes and is part of the gate.**
+    - `uvr lint-imports --no-cache` exits 0 and reports every contract kept, 0 broken. The count
+      equals the configured contracts: 1 + 1 + 12 + 1 = 15 unless the build log explains
+      otherwise.
+    - `uvr pytest apps/api/tests/test_import_boundaries.py -v` passes, including the count check.
+
+18. **[B] The boundary check fails on violations.**
+    - Automated: the test file covers each case in the Test plan's boundary list.
+    - Manual check by the verifier:
+      1. Create `apps/api/src/aibos_api/modules/identity/probe.py` containing
+         `import aibos_api.modules.brain`.
+      2. Run `make verify`. It ends `RESULT: fail at test`, and the output names the identity
+         contract.
+      3. Delete the file. `git status --porcelain` prints nothing.
+
+19. **[B] (from AC 19) The docs are true.**
+    - `apps/api/README.md` also covers the module convention, the boundary check and the
+      integration tests; `README.md` T003 API subsection says `make verify` needs `make up`.
+    - The integration-stage lines (`CLAUDE.md`, `docs/process/testing.md`,
+      `.claude/skills/verify/SKILL.md`, `README.md` "Running it" `make verify` row,
+      `scripts/verify.sh`) stop saying the stage is skipped (T003 renamed their owner to T014).
 
 ### Owner approval
 Needed? No. The task has no `schema`, `security`, `paid` or `owner` tag and no scope change.

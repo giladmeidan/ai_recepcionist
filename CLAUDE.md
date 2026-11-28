@@ -79,7 +79,7 @@ nothing) · `make down` (stop, data kept).
 Needs Node 24 (`nvm use`); commits run the pre-commit hook, so commit from a shell with Node 24.
 Not built yet — they say which task delivers them, exit 2, never report a pass: `make e2e` (T013)
 · `make eval` (real model, costs money, needs `EVAL_BUDGET_USD`; T108) · `make demo` (phase-demo).
-`make verify` prints `SKIP` for stages not built yet (integration T003, tenant isolation T009,
+`make verify` prints `SKIP` for stages not built yet (integration T014, tenant isolation T009,
 contract T012, LLM replay T104); a `SKIP` is not a pass for that stage.
 
 ## Working here
