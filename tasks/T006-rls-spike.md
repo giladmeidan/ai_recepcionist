@@ -638,13 +638,16 @@ superuser and cannot `alter role` with `nosuperuser`/`nobypassrls`/`noreplicatio
     for tests, about 480 in total). The branch diff is over the 400-line budget, as the brief
     already said it would be, by more than estimated. The parametrised escalation and DDL tests are
     the bulk; I kept them because each is a separate acceptance criterion.
-12. **Finding for the orchestrator (not in the brief): functions.** The default-privilege revoke for
-    functions removes only explicit grants. PUBLIC keeps `EXECUTE` on a new function in `public`, so
-    `anon`, `authenticated` and `service_role` can still run it (checked in a rolled-back
-    transaction below). Tables and sequences are clean. ADR-017 records it as a rule for T008
-    ("`revoke execute ... from public` on each function"). A follow-up migration
-    (`alter default privileges for role postgres in schema public revoke execute on functions from
-    public`) would close it for good; I did not add one (new migration, outside the brief).
+12. **Finding (not in the brief): functions.** *Corrected in the fix pass; my first remedy was
+    wrong.* The per-schema default-privilege revoke for functions in migration 1 removes only
+    explicit grants to `anon`, `authenticated` and `service_role`. PUBLIC keeps its built-in
+    `EXECUTE` on a new function, so those roles (and `aibos_api`) could run it (rolled-back check:
+    `t t t`). I first proposed `alter default privileges ... in schema public revoke execute ...
+    from public`; the review (C8, S1) showed that a per-schema default is added to the global one
+    and cannot remove it. The global form (no `IN SCHEMA`) does. Migration 3 does that; see the
+    Fix pass. Migration 1's comment at its line 48 ("Nothing a role creates in `public` is
+    granted ...") is false for functions; it is an applied file, so migration 3's header
+    corrects it.
 13. **Process note.** The root `.env` is a regular file in this worktree (not a symlink).
     `make up` here changed only this worktree's `DATABASE_URL`; the main checkout and other
     worktrees keep the superuser URL until they run `make up` (they then fail loudly in this
@@ -654,7 +657,7 @@ superuser and cannot `alter role` with `nosuperuser`/`nobypassrls`/`noreplicatio
 Conventions as in the brief; `ADMIN` is `docker exec -i supabase_db_ai_recepcionist psql -U postgres
 -d postgres -X -v ON_ERROR_STOP=1` (wrapped in `$SCRATCH/admin.sh`). `SCRATCH` is the scratchpad.
 
-**AC 1 (applied, stack undisturbed).** Containers before the session (13:30 IST) and after (13:45
+**AC 1 (applied, stack undisturbed; migration 3 added in the fix pass, see below).** Containers before the session (13:30 IST) and after (13:45
 IST) are the same eight, all `Up 13 hours`, none restarted (`docker inspect`: `RestartCount=0` and
 `StartedAt` 2026-11-27T22:56:49Z to 22:56:51Z for all eight, 12 h 49 min before the final check).
 ```
@@ -667,6 +670,10 @@ Local database is up to date.        (exit 0)
 $ pnpm exec supabase --agent no migration up        # run 3 and again at the end
 Local database is up to date.
 ```
+Fix pass: `migration up` once more, after the orchestrator's yes: "Applying migration
+20261128115733_revoke_public_function_execute.sql...", exit 0; the next run reports nothing pending.
+At the end of the fix pass the eight containers are identical to the first listing and all have
+`RestartCount=0`.
 No `db reset`, `stop`, `make down`, `migration repair` or restart was run. `make up` did not
 restart the stack either (it printed "Stack is already running; not restarting it.").
 
@@ -819,13 +826,122 @@ SKIP LLM replay - not implemented yet, delivered by T104
 
 RESULT: pass
 ```
+Fix pass (after migration 3 was applied): `make verify` again ends `RESULT: pass`: python 158 passed,
+vitest 2 + 7 + 93, integration **88 passed** (8 T014 + 80 T006), secrets no leaks, the same two SKIPs.
 The first run failed at integration on one mypy error (an unused `type: ignore` in my test file);
 fixed, and the second run passed. Two stages are SKIP, not passed (tenant isolation, LLM replay).
 
+### Fix pass (after the review panel, commit 80cfd19)
+Commits: `a4bd70e` migration 3; `1fe1abb` identity code and tests; `4774b4a` stack.sh; `7be8a19` ADR,
+reference doc and `core/db.py` docstring; and the commit that holds this log. The review's Status column
+is the orchestrator's; this is the map.
+
+| Finding | Result |
+|---|---|
+| S1, QA 2, C8 | Fixed in `a4bd70e` (docs in `7be8a19`): `20261128115733_revoke_public_function_execute.sql`, the global `alter default privileges for role postgres revoke execute on functions from public;`. Applied with `migration up` after the orchestrator's yes (exit 0, "Applying migration 20261128115733_..."). Evidence below. Header corrects the migration 1 comment claim; ADR-017 Decision 4, deviation 12 and `rls-from-fastapi.md` corrected. |
+| QA 1 | Fixed (`1fe1abb`): the override test asserts `auth.jwt()->>'sub'` and `->>'role'`. Mutant `claims = {"sub": sub, "role": "authenticated", **context.claims}` fails `test_extra_claims_cannot_change_the_user_or_the_role` (1 failed, 79 passed), reverted from a scratch copy. |
+| C1, S9 | Fixed (`4774b4a`): `check_app_role_name` accepts only `aibos_api` or `aibos_api_*` (explicit character list, locale independent) and runs first in `cmd_up`, before `docker`; the lookup also needs `not rolsuper and not rolbypassrls`. Proof below. |
+| C9, S2 (stack.sh part), QA 12 | Fixed (`4774b4a`): after the `sed` swap `sync_env` fails (`.env` untouched) unless the URL's user is exactly `$APP_ROLE`. The extraction was checked on four URL shapes with `sh` (two ok, two refused). S2's startup refusal in the API is **not fixed** (below). |
+| C2 | Fixed (`4774b4a`): the `FORBIDDEN` comment sits above `FORBIDDEN=` again. |
+| C3, QA 8 | Fixed (`1fe1abb`): `UserContext` validates the claims at construction (JSON values only, `allow_nan=False`, at most 8 KB serialised) and stores them read-only (mappings become `MappingProxyType`, lists become tuples). Tests: datetime, set, UUID, NaN, 8 KB + 1, 20 MB and an int key all give `ValidationError`; exactly 8 KB is accepted; assignment and `append` raise. |
+| C4 | Fixed (`1fe1abb`): case (d) calls `plain_state` after B's scope (same pid, clean). |
+| C6 | Fixed (`7be8a19`): ADR-017 says a mid-scope `commit()` succeeds and commits and only the next statement raises. |
+| C7 | Fixed (`7be8a19`): `rls-from-fastapi.md` "Recommended approach" no longer says "until `\sf auth.uid` confirms" and no longer recommends a privileged engine for jobs. |
+| C11 | Fixed (`1fe1abb`): the scan also flags `SET request.jwt...` and `set "request.jwt..."` without `LOCAL` (2 planted lines, plus the `LOCAL` form accepted). |
+| C12 | Fixed: `core/db.py` docstring lines 5-6 now cite ADR-017. ADR-017 Decision 6 now says "three runs of 2 or 3 rounds, 2,500 to 3,000 transactions per variant per round". The build log below has the three runs: 2 x 3,000, 3 x 2,500 (rotated order) and the logged 3 x 2,500. |
+| S3, QA 3 | Fixed (`1fe1abb`): the AC 15 test asserts `rls_probe.notes` is owned by `postgres`; ADR-017 Decision 4 says the revokes cover objects created by `postgres` and that `supabase_admin`'s defaults remain until T020. |
+| S4 | Fixed (`7be8a19`): ADR-017 Decision 7 (temp tables only `ON COMMIT DROP`, no large objects, no tenant data in `NOTIFY`) and the residual now covers `authenticated` as well. The AC 16 scan was not extended to flag `create temp` (optional in the finding). |
+| S5 | Fixed (`1fe1abb`): the one statement also blanks `request.jwt.claim`, `.role` and `.email`; ADR-017 Decision 2 and the setter docstring updated. New test plants all four stale legacy settings at session level on a pool of one, then a user scope sees only its own `auth.uid()`, `auth.role()`, `auth.jwt()` and a null `auth.email()`. Mutant (the three blanks removed) fails it (1 failed, 79 passed), reverted from a scratch copy. |
+| S6 | Fixed as a residual in ADR-017 (persistent `alter role aibos_api set ...`, and that T009 should assert `pg_db_role_setting` has no `aibos_api` row). No code change. |
+| QA 4 | Fixed (`1fe1abb`): `test_a_user_can_change_and_delete_their_own_row_but_not_hand_it_over` (own update 1 row, hand-over to B refused, own delete 1 row). I did not do a `using (true)` policy mutation (needs a committed change on the shared database). |
+| QA 5 | Fixed (`1fe1abb`): `plain_state` records the pid of all three transactions and `assert_clean` requires one backend. |
+| QA 7 | Fixed (`1fe1abb`): AC 12 asserts `InvalidRequestError` (not the message text) and then that a fresh transaction is `aibos_api` with no claims; a third test drives `begin()`, `apply_user_context`, `commit()` by hand and asserts the next statement is `aibos_api` with no claims. |
+| QA 9 | Fixed (`1fe1abb`): `test_many_users_at_once_each_see_only_their_own_context` (20 users, pool of 5, `pg_sleep` overlap). |
+| QA 10 | Fixed (`1fe1abb`): DDL tests use a fresh `t006_<hex>` name and a marker exception that rolls a wrongly allowed statement back; the grant test does the same. |
+| QA 11 | Fixed (`1fe1abb`): `scan_source` test asserts that `core/db.py` and `identity/_auth_context.py` were among the scanned files. |
+| C5, QA 13 | Not fixed: the self-test of the guard needs a bypass login to prove the guard; it only reads `current_user` and the local stack's published `postgres:postgres` is the one the script itself uses. Accepted with that reason. |
+| QA 6 | Not fixed: the same-pid branch of a cancellation (a cancel before the first statement) is not reproducible without a fake pool; the pinned "new backend" behaviour plus the clean check cover the property. |
+| C10 | Not fixed: the AC 19 CI run will show whether migrations run as `postgres` on a fresh stack. |
+| S2 (startup refusal) | Not fixed: a T007 candidate (the first route and the lifespan). The test suite refuses a bypass URL; the running API does not. |
+| S7 | Not fixed: statement timeout for user transactions, a follow-up candidate (T007 or T008). |
+| S8, S10 | Not fixed: for T020 (SCRAM verifier instead of a clear-text `ALTER ROLE`; the per-machine JWT secret must not be readable through a GUC). |
+| QA 14 | Not fixed: AC 17's script stays in `$SCRATCH` as the brief says; the verifier re-runs AC 1 and AC 20. |
+
+**Evidence for migration 3 (orchestrator's four conditions)**
+1. proacl before and after, exactly `select n.nspname, p.proname, p.proacl from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname not in ('pg_catalog','information_schema') order by 1, 2`
+   (saved as `$SCRATCH/proacl.before` and `proacl.after`, 91 rows each):
+```
+$ diff $SCRATCH/proacl.before $SCRATCH/proacl.after
+(empty: no existing function changed)
+```
+   Owners of those 91 functions: `auth` 4 (`supabase_auth_admin`), `extensions` 55, `graphql_public` 1,
+   `pgbouncer` 1 and `vault` 5 (all `supabase_admin`), `storage` 24 (`supabase_storage_admin`),
+   `supabase_functions` 1 (`supabase_functions_admin`). None changed. `public` holds 0 relations and 0
+   functions of ours (`select count(*)` on `pg_class` and `pg_proc`: `0|0`).
+2. Test: `test_a_new_function_is_executable_by_nobody_until_it_is_granted` and
+   `test_the_function_probe_would_notice_an_open_default`. The suite has no admin connection by
+   design, and `aibos_api` cannot create a function in `public`, so these two use the one admin
+   path: `docker exec -i supabase_db_<project_id> psql -U postgres` with a script that begins a
+   transaction, creates the function, reads `has_function_privilege`, grants, reads again and always
+   rolls back. Rolled-back probe (also run by hand):
+```
+public fn, new                       anon f | authenticated f | service_role f | aibos_api f
+new-schema fn, new                   anon f | authenticated f | service_role f | aibos_api f
+public fn, granted to authenticated  anon f | authenticated t | service_role f | aibos_api f
+leftover functions after rollback: 0
+```
+   Without the migration: the second test re-opens the old default inside the rolled-back
+   transaction (`alter default privileges for role postgres grant execute on functions to public`) and
+   the same probe returns `t t t t`; afterwards the global row is still `{postgres=X/postgres}`.
+   That is the "fails without the migration" proof; I never reverted the real default.
+   The AC 15 catalog test also asserts the global `f` row for `postgres` has only the `postgres`
+   grantee (no PUBLIC).
+3. ADR-017 Decision 4 records: every new function needs an explicit `GRANT EXECUTE` to the role that
+   needs it, never `anon`; an extension `postgres` creates later (M4) needs its function grants
+   checked; T019's queue functions need an explicit grant.
+   Text for the orchestrator's Outcome (Q7), for `db-migration` and `.claude/rules/database.md`
+   (not written into `.claude/`):
+   > Migrations run as `postgres`. Tables, sequences and functions are granted to no one by
+   > default: grant each explicitly, to the role that needs it (normally `authenticated`), never to
+   > `anon`, in the same migration. This includes functions: a new function is executable by nobody
+   > until `GRANT EXECUTE`. An extension that `postgres` creates needs its function grants checked.
+   > A `SECURITY DEFINER` function sets `search_path = ''`, lives outside `public`, and is granted
+   > only to the role that needs it. Policies are `to authenticated` and use `(select auth.uid())`;
+   > `FORCE ROW LEVEL SECURITY` is the default; user data access goes through
+   > `identity.user_session_scope`. Temporary tables only `ON COMMIT DROP`; no large objects; no
+   > tenant data in `NOTIFY`.
+4. Confirmed above: `public` has 0 relations and 0 functions; the Supabase-owned functions
+   (`auth.*` owned by `supabase_auth_admin`, `storage.*` by `supabase_storage_admin`) are in the
+   zero-line diff. `pg_default_acl` now has the global row `postgres | 0 | f | {postgres=X/postgres}`;
+   the per-schema rows are unchanged.
+
+**Evidence for stack.sh (C1, C9)**
+```
+# fake `docker` first on PATH, recording every call (the script never reaches it)
+STACK_APP_ROLE=postgres | authenticator | service_role | supabase_admin | aibos_apix | Aibos_api | aibos_api;x
+  -> STACK: fail - the application role '<name>' is not allowed: it must be aibos_api or start with aibos_api_.
+docker calls recorded by the shim for those seven: 0   (the one call, `docker info`, came from an
+  empty STACK_APP_ROLE, which means "default aibos_api")
+# the real run
+$ STACK_APP_ROLE=postgres ENV_FILE=<scratch> sh scripts/stack.sh up
+STACK: fail - the application role 'postgres' is not allowed: it must be aibos_api or start with aibos_api_.   (exit 1)
+shasum of the scratch file unchanged (1626437...); `postgres` still logs in with its own password.
+$ STACK_APP_ROLE=aibos_api_nosuchrole ENV_FILE=<scratch> sh scripts/stack.sh up
+STACK: fail - the application role aibos_api_nosuchrole does not exist yet, so <file> was not changed. Apply the migrations, then run make up. Run: pnpm exec supabase migration up
+shasum unchanged.   The default role on the same file: "env ... up to date", user aibos_api.
+```
+The order guarantee is in the code: `cmd_up` calls `check_app_role_name` before `require_docker`, and
+`ensure_app_role` calls it again before its first `docker exec`. The branch for a role that exists
+but is a superuser or BYPASSRLS ("t" from the lookup) cannot be reached with a real role without
+creating one on the shared cluster; I tested the `case` on the strings `f`, `t`, empty and ` t\n`
+only.
+
 ### Not done / open questions
 - **AC 19 not verified** (needs CI after T005). Everything else above has command output.
-- **Functions are still exposed through PUBLIC EXECUTE** (deviation 12). Decision for the
-  orchestrator: a follow-up migration, a rule for T008, or T020.
+- **Functions** are closed by migration 3 (see the Fix pass); defaults owned by `supabase_admin`
+  (functions, tables and sequences in `public`) are untouched and remain for T020.
+- **Shared database:** migration 3 is applied on it. A worktree on a branch that does not have the
+  file may warn about an unknown applied migration when it runs `migration up`; nothing is lost.
 - **The `grep -i password` wording of AC 20** is not literal (deviation 8); the applied migration
   was not edited.
 - **`docs/decisions/README.md` footer line** ("All ADRs above ...") was edited to say ADR-003 is
