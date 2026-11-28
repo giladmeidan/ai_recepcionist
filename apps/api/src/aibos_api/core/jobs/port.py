@@ -91,8 +91,13 @@ class JobContext:
     inside the one transaction of this attempt. The scope commits it when the handler
     returns and rolls it back when the handler raises, so a handler must not commit,
     roll back or close it (a commit inside would split the work from the job's business
-    marker, and the next statement would fail). A handler never builds its own engine or
-    session (a static test over `aibos_workers` checks the imports).
+    marker, and the next statement would fail), and must not switch its role (the
+    scope refuses the next job on that connection). A statement whose failure the
+    handler wants to survive goes in a savepoint (`session.begin_nested()`): a database
+    error caught without one leaves the transaction aborted, and the scope then fails
+    the attempt (`business.JobTransactionAborted`) instead of committing a silent
+    rollback. A handler never builds its own engine or session (a static test over
+    `aibos_workers` checks the imports).
     """
 
     business_id: UUID

@@ -45,7 +45,7 @@ import secrets
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -54,13 +54,20 @@ from typing import Any, Self
 import procrastinate
 import psycopg
 import pytest
-from aibos_api.core.db import create_engine, create_session_factory, session_scope
+from aibos_api.core.db import (
+    CONNECT_TIMEOUT_SECONDS,
+    create_engine,
+    create_session_factory,
+    is_database_unavailable,
+    session_scope,
+)
 from aibos_api.core.jobs.business import apply_job_business, business_scope
 from aibos_api.core.jobs.port import (
     Binding,
     BusinessScope,
     JobContext,
     JobDefinition,
+    JobError,
     JobId,
     JobNotFound,
     JobRejected,
@@ -78,7 +85,7 @@ from aibos_workers.sample import PING, PingPayload
 from aibos_workers.worker import HANDLERS, run
 from pydantic import BaseModel, SecretStr
 from sqlalchemy import text
-from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 pytestmark = pytest.mark.anyio
@@ -940,6 +947,7 @@ async def test_the_handler_gets_the_scope_s_session_on_every_attempt(
 
     assert len(scope.sessions) == len(handler.calls) == 2
     assert scope.sessions[0] is not scope.sessions[1]
+    assert scope.events == ["enter", "exit", "enter", "exit"]  # once per attempt
     for (context, _), yielded in zip(handler.calls, scope.sessions, strict=True):
         assert context.session is yielded
 
@@ -1222,7 +1230,6 @@ def writes(
     admin_sql(
         f"create table {table} (id bigint generated always as identity primary key,"
         " business_id uuid not null, attempt int not null);\n"
-        f'grant usage on schema "{queue_schema}" to {queue_roles.login};\n'
         f"grant select, insert on {table} to {queue_roles.login};"
     )
     return table
@@ -1302,20 +1309,10 @@ async def test_a_permanent_error_rolls_the_handler_s_work_back(
 # T033 S4: a scope that cannot open is an ordinary, retried, secret-free failure ------
 
 
-async def test_a_scope_that_cannot_open_retries_the_job_and_leaks_no_secret(
-    engine: AsyncEngine,
-    queue: ProcrastinateJobQueue,
-    proxy: Any,
-    settings_via: Callable[[int], Settings],
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    """The scope's engine goes through a frozen proxy; the queue pool goes direct."""
-    scope_settings = settings_via(proxy.start())
-    password = scope_settings.engine_url.password
-    assert password
-    scope_engine = create_engine(scope_settings)
-    inner = business_scope(scope_engine)
-    errors: list[Exception] = []
+def watching(
+    inner: BusinessScope, errors: list[Exception]
+) -> Callable[[uuid.UUID], AbstractAsyncContextManager[AsyncSession]]:
+    """`inner`, recording every exception that leaves it (the worker swallows them)."""
 
     @asynccontextmanager
     async def watched(business_id: uuid.UUID) -> AsyncIterator[AsyncSession]:
@@ -1325,6 +1322,26 @@ async def test_a_scope_that_cannot_open_retries_the_job_and_leaks_no_secret(
         except Exception as error:
             errors.append(error)
             raise
+
+    return watched
+
+
+async def test_a_scope_that_cannot_open_retries_the_job_and_leaks_no_secret(
+    engine: AsyncEngine,
+    queue: ProcrastinateJobQueue,
+    queue_roles: QueueRoles,
+    proxy: Any,
+    settings_via: Callable[[int], Settings],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """The scope's engine goes through a frozen proxy; the queue pool goes direct."""
+    scope_settings = settings_via(proxy.start())
+    # The secret is the throwaway login's own password (the module's settings).
+    assert scope_settings.engine_url.username == queue_roles.login
+    assert scope_settings.engine_url.password == queue_roles.password
+    scope_engine = create_engine(scope_settings)
+    errors: list[Exception] = []
+    watched = watching(business_scope(scope_engine), errors)
 
     handler = Calls()
     job_id = await enqueue(engine, queue, TWICE_JOB)
@@ -1336,13 +1353,164 @@ async def test_a_scope_that_cannot_open_retries_the_job_and_leaks_no_secret(
     finally:
         await scope_engine.dispose()
 
-    assert time.monotonic() - started < 15
+    elapsed = time.monotonic() - started
+    # Two attempts, each waiting out one connect timeout (about 6 s measured).
+    assert CONNECT_TIMEOUT_SECONDS <= elapsed < 12
     assert handler.calls == []
     snapshot = await queue.job_status(job_id)
     assert (snapshot.status, snapshot.attempts) == (JobStatus.FAILED, 2)  # retried
     assert len(errors) == 2
     for error in errors:
-        assert_no_secret(password, error, caplog)
+        # Why it failed: the connect timed out, an outage and not a bug in the scope.
+        assert isinstance(error, OperationalError)
+        assert is_database_unavailable(error)
+        assert_no_secret(queue_roles.password, error, caplog)
+
+
+# T033: two businesses through one scope, on one backend ---------------------------
+
+OTHER_BUSINESS = uuid.UUID("44444444-4444-4444-8444-444444444444")
+
+
+@pytest.mark.parametrize(
+    "order",
+    [(BUSINESS, OTHER_BUSINESS), (OTHER_BUSINESS, BUSINESS)],
+    ids=["A,B", "B,A"],
+)
+async def test_each_job_gets_its_own_business_when_the_backend_is_reused(
+    engine: AsyncEngine,
+    queue: ProcrastinateJobQueue,
+    job_scope: BusinessScope,
+    order: tuple[uuid.UUID, uuid.UUID],
+) -> None:
+    seen: list[tuple[uuid.UUID, str | None, int]] = []
+
+    async def handler(context: JobContext, payload: Note) -> None:
+        row = (
+            await context.session.execute(
+                text(
+                    "select current_setting('aibos.job_business_id', true), "
+                    "pg_backend_pid()"
+                )
+            )
+        ).one()
+        seen.append((context.business_id, row[0], row[1]))
+
+    for business in order:
+        await enqueue(engine, queue, NOTE_JOB, business_id=business)
+    await queue.run_worker([Binding(NOTE_JOB, handler)], job_scope, wait=False)
+
+    # Each handler read its own business from the database, not the first job's.
+    assert [(b, setting) for b, setting, _ in seen] == [(b, str(b)) for b in order]
+    assert len({pid for _, _, pid in seen}) == 1  # both ran on one connection
+
+
+# T033: a database error the handler swallowed is not a success ------------------------
+
+
+async def test_a_handler_that_swallows_a_database_error_does_not_succeed(
+    engine: AsyncEngine,
+    queue: ProcrastinateJobQueue,
+    queue_roles: QueueRoles,
+    job_scope: BusinessScope,
+    writes: str,
+    admin_sql: Callable[[str], list[str]],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Catching a failed statement without a savepoint leaves the transaction aborted;
+    committing it would answer ROLLBACK and lose the writes while the job said done."""
+    errors: list[Exception] = []
+
+    async def handler(context: JobContext, payload: Note) -> None:
+        await context.session.execute(
+            text(f"insert into {writes} (business_id, attempt) values (:b, :a)"),
+            {"b": context.business_id, "a": context.attempt},
+        )
+        try:
+            await context.session.execute(text("select 1/0"))
+        except DBAPIError:
+            pass  # swallowed: the transaction is now aborted
+
+    job_id = await enqueue(engine, queue, NOTE_JOB)
+    with caplog.at_level(logging.DEBUG):
+        await queue.run_worker(
+            [Binding(NOTE_JOB, handler)], watching(job_scope, errors), wait=False
+        )
+
+    snapshot = await queue.job_status(job_id)
+    assert snapshot.status == JobStatus.FAILED  # retried per its policy, then failed
+    assert snapshot.attempts == NOTE_JOB.max_attempts
+    assert written(admin_sql, writes) == []
+    assert len(errors) == NOTE_JOB.max_attempts
+    for error in errors:
+        assert isinstance(error, JobError) and not isinstance(error, DBAPIError)
+        assert "aborted" in str(error)
+        assert_no_secret(queue_roles.password, error, caplog)
+
+
+# T033: a role switch does not carry over to the next job ------------------
+
+
+@pytest.fixture
+def switch_role(
+    queue_roles: QueueRoles, admin_sql: Callable[[str], list[str]]
+) -> Iterator[str]:
+    """A throwaway NOLOGIN role the throwaway login may SET ROLE to (as `aibos_api` may
+    to `aibos_queue`). Granted to the throwaway login only, dropped afterwards."""
+    assert queue_roles.login.startswith("t019l_")
+    name = f"t033r_{secrets.token_hex(5)}"
+    admin_sql(
+        f"create role {name} nologin;\n"
+        f"grant {name} to {queue_roles.login} with inherit false, set true;"
+    )
+    try:
+        yield name
+    finally:
+        admin_sql(f"drop role if exists {name};")
+
+
+async def test_a_role_switch_in_one_job_is_refused_for_the_next_one(
+    engine: AsyncEngine,
+    queue: ProcrastinateJobQueue,
+    queue_roles: QueueRoles,
+    switch_role: str,
+    job_scope: BusinessScope,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    pids: dict[str, int] = {}
+    later: list[tuple[str, str]] = []
+    errors: list[Exception] = []
+
+    async def switches(context: JobContext, payload: Note) -> None:
+        await context.session.execute(text(f"set role {switch_role}"))
+        pids["a"] = (
+            await context.session.execute(text("select pg_backend_pid()"))
+        ).scalar_one()
+
+    async def next_job(context: JobContext, payload: Note) -> None:
+        row = (
+            await context.session.execute(
+                text("select current_user::text, session_user::text, pg_backend_pid()")
+            )
+        ).one()
+        later.append((row[0], row[1]))
+        pids["b"] = row[2]
+
+    first = await enqueue(engine, queue, NOTE_JOB)  # switches the role, then returns
+    second = await enqueue(engine, queue, EXTRA_JOB)  # runs next, on the same backend
+    handlers = [Binding(NOTE_JOB, switches), Binding(EXTRA_JOB, next_job)]
+    with caplog.at_level(logging.DEBUG):
+        await queue.run_worker(handlers, watching(job_scope, errors), wait=False)
+
+    assert (await queue.job_status(first)).status == JobStatus.SUCCEEDED
+    # The first attempt of the next job was refused before its handler ran: it left no
+    # trace; the retry ran on a new connection, as the login itself.
+    snapshot = await queue.job_status(second)
+    assert (snapshot.status, snapshot.attempts) == (JobStatus.SUCCEEDED, 2)
+    assert len(errors) == 1 and isinstance(errors[0], JobError)
+    assert later == [(queue_roles.login, queue_roles.login)]
+    assert pids["a"] != pids["b"]  # the switched connection was discarded
+    assert_no_secret(queue_roles.password, errors[0], caplog)
 
 
 # T033 S5: a follow-up job goes through the handler's session ------------------------
@@ -1425,12 +1593,16 @@ async def test_a_follow_up_is_discarded_when_the_handler_then_fails(
     queue_schema: QueueSchema,
     job_scope: BusinessScope,
 ) -> None:
+    enqueued: list[JobId] = []
+
     async def handler(context: JobContext, payload: Note) -> None:
-        await queue.enqueue(
-            context.session,
-            NOTE_JOB,
-            business_id=context.business_id,
-            payload=Note(note="follow-up"),
+        enqueued.append(
+            await queue.enqueue(
+                context.session,
+                NOTE_JOB,
+                business_id=context.business_id,
+                payload=Note(note="follow-up"),
+            )
         )
         raise PermanentJobError("never")
 
@@ -1438,5 +1610,6 @@ async def test_a_follow_up_is_discarded_when_the_handler_then_fails(
     both = [Binding(EXTRA_JOB, handler), Binding(NOTE_JOB, Calls())]
     await queue.run_worker(both, job_scope, wait=False)
 
+    assert len(enqueued) == 1  # the follow-up was accepted before the handler failed
     assert (await queue.job_status(job_id)).status == JobStatus.FAILED
     assert await job_rows(engine, queue_schema, "test.note") == []

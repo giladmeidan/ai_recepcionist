@@ -20,7 +20,7 @@ but not a tenant principal: the handler's session has no privilege on any tenant
 and fails closed with `permission denied` (ADR-017 Decision 3). A principal for jobs is
 ADR-017 Decision 8, designed by the first job that reads tenant data.
 
-`business_scope(engine)` is the business scope a real worker runs every handler in
+`business_scope` is the business scope a real worker runs every handler in
 (ADR-018 Decision 9).
 """
 
@@ -29,18 +29,41 @@ from contextlib import asynccontextmanager
 from uuid import UUID
 
 from sqlalchemy import event, text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from aibos_api.core import db
-from aibos_api.core.jobs.port import BusinessScope
+from aibos_api.core.jobs.port import BusinessScope, JobError
+
+_IN_FAILED_TRANSACTION = "25P02"  # SQLSTATE in_failed_sql_transaction
 
 BUSINESS_SETTING = "aibos.job_business_id"
 XACT_SETTING = "aibos.job_xact"
 
+_SAME_ROLE = text("select current_user = session_user")
+_PROBE = text("select 1")
 _SET_JOB_BUSINESS = text(
     f"select set_config('{BUSINESS_SETTING}', :business, true), "
     f"set_config('{XACT_SETTING}', pg_current_xact_id()::text, true)"
 )
+
+
+class JobTransactionAborted(JobError):
+    """The handler returned, but a database error it caught aborted the transaction.
+
+    Committing would have been answered with a silent ROLLBACK: the attempt's writes
+    lost and the job marked done. The scope raises this instead, so the attempt is
+    rolled back and the job is retried or failed by its policy. The message holds no
+    URL or value.
+    """
+
+
+class UnsafeJobConnection(JobError):
+    """The pooled connection is not running as its login (a handler switched role).
+
+    The connection is discarded (never returned to the pool) and the attempt is retried
+    on a new one. The message holds no role name, URL or password.
+    """
 
 
 def job_business_text(business_id: UUID) -> str:
@@ -63,21 +86,66 @@ async def apply_job_business(session: AsyncSession, business_id: UUID) -> None:
     )
 
 
+async def _refuse_a_switched_role(session: AsyncSession) -> None:
+    """Refuse a connection that runs as another role than its login, and drop it.
+
+    A role switch (`set role`) is session-level: committing it would carry it into every
+    later job on this backend, as a role the engine's login check never saw. The check
+    is the scope's first statement. The connection is invalidated, so the pool discards
+    it when the session closes.
+    """
+    same = (await session.execute(_SAME_ROLE)).scalar_one()
+    if same:
+        return
+    connection = await session.connection()
+    await connection.invalidate()
+    raise UnsafeJobConnection(
+        "the job's database connection is running as a role other than its login; "
+        "it was discarded"
+    )
+
+
+async def _refuse_an_aborted_transaction(session: AsyncSession) -> None:
+    """Raise `JobTransactionAborted` when the handler left the transaction aborted."""
+    failure: DBAPIError | None = None
+    try:
+        await session.execute(_PROBE)
+    except DBAPIError as error:
+        if getattr(error.orig, "sqlstate", None) != _IN_FAILED_TRANSACTION:
+            raise  # a dropped connection or the like: the ordinary, retried failure
+        failure = error
+    if failure is not None:
+        # Said outside the `except` block so no driver text is chained to it.
+        raise JobTransactionAborted(
+            "the handler returned, but its transaction had been aborted by a database "
+            "error it caught (use a savepoint, `session.begin_nested()`); the attempt "
+            "was rolled back"
+        )
+
+
 def business_scope(engine: AsyncEngine) -> BusinessScope:
     """The business scope for a worker: one transaction per handler call, on `engine`.
 
-    Per call it opens a session, runs `apply_job_business` as the first statement of the
-    session's one transaction, yields that session, commits when the handler returns and
-    rolls back when it raises (`db.session_scope`). The handler's work and the job's
-    business marker therefore live and end in the same transaction, and nothing of the
-    job's business reaches the next transaction on the pooled connection.
+    Per call it opens a session and, in the session's one transaction: checks that the
+    connection still runs as its login (`UnsafeJobConnection` otherwise: a previous
+    handler switched role, and the connection is discarded), runs `apply_job_business`,
+    and yields the session. When the handler returns it checks that the transaction was
+    not aborted (`JobTransactionAborted`: a handler that caught a database error without
+    a savepoint would otherwise be committed as a silent ROLLBACK, its writes lost and
+    the job marked done), then commits. When the handler raises, it rolls back
+    (`db.session_scope`). The handler's work and the job's business marker therefore
+    live and end in the same transaction, and nothing of the job's business reaches the
+    next transaction on the pooled connection.
 
-    A handler must not commit, roll back or close the session it is given.
+    A handler must not commit, roll back, close or switch the role of the session it is
+    given, and must use a savepoint (`begin_nested`) around a statement whose failure it
+    wants to survive.
 
     Refuses an engine that does not carry the bypass guard (`db.create_engine` adds it):
     a login that could bypass Row-Level Security must never serve a job. Raises
-    `ValueError` here, before any connection. The caller owns the engine (and disposes
-    it).
+    `ValueError` here, before any connection (the check runs at construction only).
+    Pass the engine itself, not an `execution_options` copy of it. The caller owns the
+    engine (and disposes it).
     """
     if not event.contains(engine.sync_engine, "connect", db.refuse_bypass_role):
         raise ValueError(
@@ -89,7 +157,9 @@ def business_scope(engine: AsyncEngine) -> BusinessScope:
     @asynccontextmanager
     async def scope(business_id: UUID) -> AsyncIterator[AsyncSession]:
         async with db.session_scope(factory) as session:
+            await _refuse_a_switched_role(session)
             await apply_job_business(session, business_id)
             yield session
+            await _refuse_an_aborted_transaction(session)
 
     return scope

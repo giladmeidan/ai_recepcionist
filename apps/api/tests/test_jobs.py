@@ -384,6 +384,7 @@ async def test_the_handler_gets_the_scope_s_session_on_every_attempt() -> None:
 
     assert len(scope.sessions) == len(handler.calls) == 2
     assert scope.sessions[0] is not scope.sessions[1]  # one entry, one session
+    assert scope.events == ["enter", "exit", "enter", "exit"]  # once per attempt
     for (context, _), yielded in zip(handler.calls, scope.sessions, strict=True):
         assert context.session is yielded
 
