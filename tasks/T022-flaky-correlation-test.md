@@ -260,6 +260,21 @@ Definition-of-done lines not met: none found for a no-tag test-only task. Note f
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+Draft by the T022 task session; the orchestrator owns the final version, the board and `HANDOFF.md`.
+
+- Merged as: _to be filled in by the orchestrator_ (PR from `task/T022-flaky-correlation-test`;
+  the branch is cut from `4af59f3` and `main` has moved since — not merged in, per the task-session rule).
+- Follow-up tasks created: none by this session. Proposed row for the orchestrator to decide:
+  - T0xx — `docs/process/testing.md` / `definition_of_done.md`: state that evidence files are
+    unedited command output (trim by whole lines or `grep`, never rewrite lines). Why: in this
+    task the builder hand-shortened test IDs in evidence 08; the verifier caught it and replaced
+    the file with a real run. Tags: none. Depends on: —. Area: `docs/process`.
+- Proposed `tasks/BOARD.md` change: T022 row → `done`, with the merge commit.
+- Proposed `HANDOFF.md` lines:
+  - "T022 merged: the hostile-header correlation test is deterministic. Needles that contain a
+    non-hex character are searched as substrings; hex-only pieces (such as `abc`) must not equal
+    any whole log string. It now also catches leaks that are stripped, escaped or cut to 64
+    characters. The forced-`abc` regression test guards the old flake."
+  - "Pattern for log-leak tests: never search for a needle that a random ID could contain;
+    assert up front that every needle has a non-hex character."
+- Docs, rules or skills changed because of what we learned: none in this pull request (see the proposed row above).
