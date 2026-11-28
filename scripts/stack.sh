@@ -5,7 +5,8 @@
 #           (DATABASE_URL is the application role aibos_api, never the superuser; ADR-017).
 #           First run: generates this machine's own secrets in ~/.config/aibos (T020), never the
 #           CLI's built-in public defaults, and sets the aibos_api password once the running stack
-#           is the hardened one.
+#           is the hardened one. When `db` is the only failing check it also removes the database's
+#           JWT secret setting and supabase_admin's default grants, with no restart (T039).
 #   down    stop this project's containers; the data volumes are kept
 #   status  the health half of `up`: starts nothing, changes nothing
 #
@@ -417,6 +418,7 @@ curl_code() {
 }
 
 UNHEALTHY=""
+HARDEN_RAN=""
 STATUS_NOTE=""
 line_ok() { printf '  ok    %-9s %-46s %s\n' "$1" "$2" "$3"; }
 line_fail() {
@@ -462,6 +464,11 @@ missing_containers() {
 
 # The kids in the JWKS body of the running Auth ($TMP/body).
 jwks_kids() { grep -o '"kid":"[^"]*"' "$TMP/body" | sed 's/"kid":"\(.*\)"/\1/' | tr '\n' ' '; }
+
+# SQL of the `db` line (run as postgres over the container's socket, SQL on stdin). Two counts,
+# never a value: "<settings holding app.settings.jwt_secret>|<supabase_admin default grants in
+# public to anon, authenticated or service_role>" (T039).
+DB_CHECK_SQL="select (select count(*) from pg_db_role_setting, unnest(setconfig) c where c like 'app.settings.jwt_secret=%') || '|' || (select count(*) from pg_default_acl d, aclexplode(d.defaclacl) a where d.defaclrole = 'supabase_admin'::regrole and d.defaclnamespace = 'public'::regnamespace and a.grantee in (select oid from pg_roles where rolname in ('anon', 'authenticated', 'service_role')))"
 
 health_report() {
   UNHEALTHY=""
@@ -558,6 +565,28 @@ health_report() {
     expect_http mailpit "http://127.0.0.1:$PORT_MAIL/api/v1/info" "" "200" "mail catcher"
   fi
 
+  # Database hardening that `up` applies (harden_db); `status` only reports it.
+  if [ -z "$(missing_containers db)" ]; then
+    RUN_IN=$TMP/db-check.sql
+    echo "$DB_CHECK_SQL;" >"$RUN_IN"
+    _w="app.settings.jwt_secret, supabase_admin defaults"
+    if run_to 10 "$TMP/dbchk" docker exec -i "$DB_CONTAINER" psql -U postgres -d postgres -X -tA; then
+      _n=$(tr -d ' \n' <"$TMP/dbchk")
+      case $_n in
+        0\|0) line_ok db "$_w" "no JWT secret setting, no default grants to anon, authenticated, service_role" ;;
+        [0-9]*\|[0-9]*)
+          _what=""
+          [ "${_n%%|*}" = 0 ] || _what="the JWT secret setting (app.settings.jwt_secret) is readable by every role"
+          [ "${_n##*|}" = 0 ] || _what="${_what:+$_what; }supabase_admin's default grants to anon, authenticated, service_role are there"
+          line_fail db "$_w" "$_what; make up fixes this, no restart" ;;
+        *) line_fail db "$_w" "the check query failed" ;;
+      esac
+    else
+      line_fail db "$_w" "the check query failed"
+    fi
+    RUN_IN=""
+  fi
+
   extra=$(project_containers | grep -E "^supabase_($FORBIDDEN)_")
   # Storage's S3 endpoint has keys that are constants of the CLI (public): it must be off (S1).
   if docker inspect "supabase_storage_$PROJECT_ID" --format '{{range .Config.Env}}{{println .}}{{end}}' 2>/dev/null | grep -q '^S3_PROTOCOL_ENABLED=true'; then
@@ -616,6 +645,33 @@ ensure_app_role() {
   if [ "$_rc" -ne 0 ]; then
     fail "could not set the password of the application role $APP_ROLE." "$ENV_FILE was not changed."
   fi
+}
+
+# Database hardening no migration can do (`postgres` is not a superuser), run as supabase_admin over
+# the container's local socket (pg_hba: trust), SQL on stdin. Fixed statements, no value in any
+# of them, idempotent, live for new sessions with no restart (T039). Only called when `db` is the
+# only failing line (see cmd_up).
+#  - app.settings.jwt_secret: the CLI writes the JWT secret into a database setting that every
+#    role can read; no function in the database reads it (S10).
+#  - supabase_admin's default grants in public to anon, authenticated and service_role (S3).
+harden_db() {
+  RUN_IN=$TMP/harden.in
+  {
+    printf 'begin;\nalter database postgres reset "app.settings.jwt_secret";\n'
+    for _o in tables sequences functions; do
+      printf 'alter default privileges for role supabase_admin in schema public revoke all on %s from anon, authenticated, service_role;\n' "$_o"
+    done
+    printf 'commit;\n'
+  } >"$RUN_IN"
+  run_to 20 "$TMP/harden" docker exec -i "$DB_CONTAINER" psql -U supabase_admin -d postgres -X -q -v ON_ERROR_STOP=1
+  _rc=$?
+  RUN_IN=""
+  rm -f "$TMP/harden.in"
+  if [ "$_rc" -ne 0 ]; then
+    mask <"$TMP/harden" | head -5
+    fail "could not harden the database (the JWT secret setting, supabase_admin's default grants)." "$ENV_FILE and supabase/.env.local were not changed. See docs/runbooks/local-stack.md (the db line)."
+  fi
+  HARDEN_RAN=1
 }
 
 sync_env() {
@@ -736,6 +792,12 @@ final_line() {
     else
       case $UNHEALTHY in
         *keys* | *"data api"*) printf '  The stack was not changed; %s\n' "$RESTART_MSG" ;;
+        db)
+          if [ -n "$HARDEN_RAN" ]; then
+            printf '  make up ran the hardening and the check still fails; see docs/runbooks/local-stack.md (the db line)\n'
+          else
+            printf '  Run: make up (no restart needed)\n'
+          fi ;;
         *) printf '  Try again in a few seconds (a service may still be starting). If it stays unhealthy: make down && make up\n' ;;
       esac
     fi
@@ -767,7 +829,8 @@ cmd_up() {
   load_stack_env
   [ -n "$SECRETS_OK" ] || fail "the secrets files changed while I was starting, so I will not start the stack with placeholder values." "Run: make up"
 
-  if [ -n "$(project_containers)" ] && health_report >"$TMP/report" 2>&1; then
+  # A running stack whose only failing line is `db` is "already running": harden_db fixes it below.
+  if [ -n "$(project_containers)" ] && { health_report >"$TMP/report" 2>&1 || [ "$UNHEALTHY" = db ]; }; then
     echo "Stack is already running; not restarting it."
   else
     if [ -n "$(project_containers)" ] && [ -z "$(stopped_containers)" ]; then
@@ -799,7 +862,13 @@ cmd_up() {
     fi
   fi
 
-  health_report || true
+  health_report >"$TMP/report" 2>&1 || true
+  if [ "$UNHEALTHY" = db ]; then
+    harden_db
+    health_report || true
+  else
+    cat "$TMP/report"
+  fi
   # The passwords and .env are changed only on the hardened stack: on a stack that still runs the
   # old config they would break every worktree that has not moved yet (the password would flip
   # between the old and the new value).

@@ -1,6 +1,6 @@
 # Runbook: the local Supabase stack
 
-Last verified: 2026-11-28 (T020, CLI 3.4.0, on a probe stack). Reference for the CLI itself:
+Last verified: 2026-11-28 (T020 and T039, CLI 3.4.0, on probe stacks). Reference for the CLI itself:
 `docs/references/supabase-local.md`.
 
 ## What runs, and what does not
@@ -14,6 +14,8 @@ Last verified: 2026-11-28 (T020, CLI 3.4.0, on a probe stack). Reference for the
 - **Closed (T020):** the HTTP paths. The JWT secret, the publishable and secret keys, the signing key and
   the `aibos_api` password are per machine, not the CLI's public defaults. Studio, the Data API and the
   S3 endpoint are off.
+- **Closed (T039):** the database cannot hand out the JWT secret. `app.settings.jwt_secret` is removed and `supabase_admin`'s default grants in `public` to `anon`, `authenticated` and `service_role` are revoked, so
+  no SQL as `aibos_api` reads a signing key. The `db` line of `make status` checks both.
 - **Not closed: local-process access, and a LAN host when Docker binds all interfaces.** The `postgres`
   password is **not** per machine. `postgres`, `supabase_admin` (a superuser) and the service roles
   (`supabase_auth_admin`, `supabase_storage_admin`, `authenticator`) all accept the password `postgres`
@@ -21,6 +23,27 @@ Last verified: 2026-11-28 (T020, CLI 3.4.0, on a probe stack). Reference for the
   can become superuser and read the per-machine JWT secret from the database container's environment
   (`/proc/1/environ`). Docker's ports must stay bound to localhost (README, "Local network exposure");
   `make status` prints `WARN exposed` otherwise. Treat anything that runs as you on this computer as trusted.
+
+## The `db` line (T039)
+
+`make status` prints `ok db` when the database holds no `app.settings.jwt_secret` setting (the CLI writes the
+per-machine JWT secret there when it creates a volume) and `supabase_admin`'s default privileges in `public`
+grant nothing to `anon`, `authenticated` or `service_role`. It prints two counts' worth of information, never a
+value. `FAIL db` names which part is still there.
+
+- **Fix: `make up`. No restart.** When `db` is the only failing line, `make up` does not restart anything: it
+  opens one `supabase_admin` session over the db container's socket, runs four fixed statements and checks
+  again. On any other failure it changes nothing. It runs on every fresh volume (CI, a new machine).
+- **Open sessions keep the old value until they reconnect.** The setting is a database default for new
+  sessions, so a pooled API or worker connection opened before `make up` still reads it. Restart the API
+  and worker, or wait for the pool to recycle, when the old value matters (nothing trusts it since T020).
+- **If `make up` ends `FAIL db`** after running the fix: read its `could not harden` message, run
+  `docker exec -i supabase_db_<project_id> psql -U supabase_admin -d postgres` and look at
+  `select * from pg_db_role_setting` and `pg_default_acl`.
+- A pre-T039 checkout's `make up` does not undo it. Only a new volume brings the setting back, and the next
+  T039 `make up` removes it again.
+- Not covered: PUBLIC's EXECUTE on functions `supabase_admin` creates, and its default grants in `graphql`,
+  `graphql_public` and `supabase_functions` (`docs/references/supabase-local.md`, T039 residuals).
 
 ## Per-machine secrets
 
