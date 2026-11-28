@@ -1507,7 +1507,7 @@ ahead of the orchestrator.
 ## Outcome — written by the orchestrator
 
 - Merged as: (filled in on merge)
-- Follow-up tasks created: T016 (truthful error contract and operation IDs in `apps/api`, Open
+- Follow-up tasks created: T017 (truthful error contract and operation IDs in `apps/api`, Open
   question 1). Q3 (the P4 socket guard cannot see a libpq connection) goes to whoever reviews
   T014's merge: the port-1 placeholder `DATABASE_URL` is the real protection.
 - Docs, rules or skills changed because of what we learned: none beyond the docs this task made

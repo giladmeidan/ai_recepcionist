@@ -75,7 +75,7 @@
      carries T003's review items for it (S6, S1 follow-through, QA 10).
    - From T014, `make verify` needs `make up` first (the integration stage uses the local stack).
    - Both share the one local Supabase stack. Never `make down` while another task may be testing.
-2. T016 (truthful error contract and operation IDs in `apps/api`) after T012 and T014, before
+2. T017 (truthful error contract and operation IDs in `apps/api`) after T012 and T014, before
    T102/T107 consume error types.
 3. T005 (CI) after T014. It is tagged `owner`: confirm with the owner before it starts.
 

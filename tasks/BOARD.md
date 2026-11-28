@@ -34,7 +34,7 @@ Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 | T013 | E2E harness: Playwright; sign up → create business → Hebrew RTL dashboard; prettier-check `tests/` | `ui` | T008, T012 | `tests/e2e` | todo |
 | T014 | API database session, `/health` DB check, `make verify` integration stage, module packages and import-boundary check (ADR-001); split from T003, its [B] criteria are in `tasks/T003-api-skeleton.md` "Split to T014" | — | T003 | `apps/api`, `scripts/verify.sh` | todo |
 | T015 | Web edge cases: `/%ZZ` → 500, Next's empty 404 page on proxy-skipped paths, locale switch keeps the query string, vitest timeZone warning | `ui` | T004 | `apps/web` | todo |
-| T016 | Truthful error contract: declare `ErrorEnvelope` as every route's error response (drop FastAPI's default 422 `HTTPValidationError`), `generate_unique_id_function` for readable operation IDs, then `make contracts` (T012 Open question 1) | — | T012, T014 | `apps/api`, `packages/api-contracts` | todo |
+| T017 | Truthful error contract: declare `ErrorEnvelope` as every route's error response (drop FastAPI's default 422 `HTTPValidationError`), `generate_unique_id_function` for readable operation IDs, then `make contracts` (T012 Open question 1) | — | T012, T014 | `apps/api`, `packages/api-contracts` | todo |
 
 Parallel groups: {T003, T004} · {T010, T011, T012} — only one of T008 and T010 writes a migration at a time.
 
