@@ -607,7 +607,12 @@ Decisions this brief makes, so the owner can object:
 ### Owner approval
 
 Needed: yes. The task is tagged `security` and `ui`, and the brief proposes a split that adds a
-board row. · Given on: —
+board row. · Given on: 2026-11-28, by the owner in the orchestrator session: "Approve as
+recommended". That covers:
+- Q1: the minimum password length goes to 8 in T020, not in T028, and T028 stays out of `supabase/`.
+- Q2: all 23 strings exactly as drafted, with התחברות / התנתקות and אימייל.
+- Q3: the split is accepted, and sign-up becomes T031.
+- The decisions listed under the open questions stand.
 
 ### Proposed split (for the orchestrator; not this task's work)
 
