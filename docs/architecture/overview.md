@@ -68,7 +68,7 @@ Details marked "to be confirmed in Phase 0" are decided by spikes at the start o
 
 Rule: a module's tables are private. Other modules use its service interface (public functions and
 Pydantic schemas) only. CI checks imports. The dependency graph is acyclic: a module may import
-only the modules in its right-hand column. Table names follow the product plan (section 9.1) as a baseline; merged migrations are authoritative.
+only the modules in its right-hand column. Modules live in `aibos_api.modules`; `aibos_api.core` is shared platform code that imports no module. Table names follow the product plan (section 9.1) as a baseline; merged migrations are authoritative.
 
 | Module | Responsibility | Key tables it owns | May import |
 |---|---|---|---|

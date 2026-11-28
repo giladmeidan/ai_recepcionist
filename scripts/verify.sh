@@ -23,7 +23,7 @@ run_stage lint
 run_stage typecheck
 run_stage test
 run_stage secrets
-skip_stage "integration" T014
+run_stage integration
 skip_stage "tenant isolation" T009
 run_stage contract-check
 skip_stage "LLM replay" T104

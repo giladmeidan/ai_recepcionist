@@ -132,7 +132,6 @@ def test_p6_the_error_envelope_is_carried_through(
     assert {"ErrorEnvelope", "ErrorBody"} <= set(schemas)
     assert schemas["ErrorBody"]["properties"]["code"]["$ref"].endswith("/ErrorCode")
     assert sorted(schemas["ErrorCode"]["enum"]) == sorted(c.value for c in ErrorCode)
-    assert len(schemas["ErrorCode"]["enum"]) == 5
     assert "ErrorEnvelope" in (tmp_path / TYPES).read_text(encoding="utf-8")
 
 

@@ -6,10 +6,15 @@ from collections.abc import Callable, Iterator
 
 import pytest
 from aibos_api.app import create_app
+from aibos_api.core.health import check_database
 from aibos_api.core.settings import Settings
 from fastapi import FastAPI
+from pydantic import SecretStr
 
-_ENV_KEYS = ("APP_ENV", "LOG_LEVEL")
+_ENV_KEYS = ("APP_ENV", "LOG_LEVEL", "DATABASE_URL")
+# Port 1 refuses connections, so a unit test that reaches for the database fails fast
+# instead of touching a real one. The password is a sentinel that must never be printed.
+UNREACHABLE_URL = "postgresql://u:pw-sentinel@127.0.0.1:1/db"
 _LOGGERS = ("", "uvicorn", "uvicorn.error", "uvicorn.access", "httpx", "httpcore")
 
 
@@ -30,9 +35,42 @@ def hermetic_environment(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
         log.disabled = disabled
 
 
+async def _database_is_fine() -> None:
+    return None
+
+
 @pytest.fixture
-def app() -> FastAPI:
-    return create_app(Settings())
+def database_url() -> str:
+    return UNREACHABLE_URL
+
+
+@pytest.fixture
+def make_settings() -> Callable[..., Settings]:
+    """`Settings` with the unreachable test URL unless a test passes its own."""
+
+    def build(**values: object) -> Settings:
+        values.setdefault("database_url", SecretStr(UNREACHABLE_URL))
+        return Settings(**values)  # type: ignore[arg-type]
+
+    return build
+
+
+@pytest.fixture
+def make_app(make_settings: Callable[..., Settings]) -> Callable[..., FastAPI]:
+    """An app whose database check always passes, so a test of something else (logs,
+    request IDs) needs no database. Tests of the check itself use `create_app`."""
+
+    def build(**values: object) -> FastAPI:
+        built = create_app(make_settings(**values))
+        built.dependency_overrides[check_database] = _database_is_fine
+        return built
+
+    return build
+
+
+@pytest.fixture
+def app(make_app: Callable[..., FastAPI]) -> FastAPI:
+    return make_app()
 
 
 @pytest.fixture
