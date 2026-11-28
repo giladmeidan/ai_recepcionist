@@ -177,10 +177,10 @@ def test_p6_the_error_envelope_is_carried_through(
 
 
 @pytest.mark.parametrize(
-    ("factory", "paths"),
+    ("factory", "name", "paths"),
     [
-        (duplicate_ids_app, ["GET /a/same", "GET /b/same"]),
-        (two_methods_app, ["GET /both", "POST /both"]),
+        (duplicate_ids_app, "same", ["GET /a/same", "GET /b/same"]),
+        (two_methods_app, "both", ["GET /both", "POST /both"]),
     ],
     ids=["two-routers", "two-methods"],
 )
@@ -189,6 +189,7 @@ def test_p6_a_duplicate_operation_id_fails_check_and_generate(
     committed_copy: Path,
     capsys: pytest.CaptureFixture[str],
     factory: Callable[[Settings], FastAPI],
+    name: str,
     paths: list[str],
 ) -> None:
     before = bytes_of(committed_copy)
@@ -197,9 +198,11 @@ def test_p6_a_duplicate_operation_id_fails_check_and_generate(
         assert contracts.check(committed_copy, factory) == 1
         printed = out(capsys)
         assert "Duplicate operation ID" in printed
+        assert f"'{name}'" in printed  # the ID itself, apart from the paths
         assert all(p in printed for p in paths)
         assert "in sync" not in printed
-        with pytest.raises(contracts.ContractError, match="Duplicate operation ID"):
+        duplicate = f"Duplicate operation ID .{name}."
+        with pytest.raises(contracts.ContractError, match=duplicate):
             contracts.generate(committed_copy, factory)
     assert bytes_of(committed_copy) == before
 

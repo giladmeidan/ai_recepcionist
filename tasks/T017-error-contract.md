@@ -437,6 +437,34 @@ SKIP LLM replay - not implemented yet, delivered by T104
 RESULT: pass
 ```
 
+### Fix pass
+Review findings, each with what changed (all in one fix commit; Review tables untouched):
+- QA #1 / Code #1 (major): `problems()` in `test_openapi.py` now treats `4XX` and `5XX` as
+  error statuses (`_is_error_status`). New parametrized unhappy test: `404`, `4XX` and `5XX`
+  with no model are each named. Mutation: removing the range-key rule fails the `4XX` and `5XX`
+  cases.
+- QA #2: the checker inspects every content type of an error response (`_refs_of`), and an error
+  response with no content also fails. New test: a `404` with `ErrorEnvelope` plus a `text/html`
+  entry is named. `/health` still passes.
+- QA #3: new parametrized test for an override of `default` in an included router, route-level
+  and router-level `responses=`; both are named.
+- QA #4: removed the redundant explicit-422 branch from the checker. The plain-FastAPI test now
+  asserts exact strings: both routes lack `default`, both `422`s are not `ErrorEnvelope`, and
+  components has `ValidationError` and `HTTPValidationError`.
+- QA #5: the 409 probe route declares `responses={409: {"model": ErrorEnvelope}}`, so that
+  runtime case checks a declared explicit status, not the `default` fallback. Note: response
+  bodies are validated with the same Pydantic model (`ErrorEnvelope`) the schema is generated
+  from, so a body that matches the model matches the spec; a hand-edited `openapi.json` is
+  caught by `make contract-check`, not here.
+- QA #6: the 500 runtime test asserts `boom-sentinel` is absent from the response text.
+- Code #2: one short paragraph in `core/openapi.py`, `apps/api/README.md` and
+  `.claude/rules/api.md`: a non-JSON route (SSE) is not covered yet; the first streaming task
+  decides its error declaration and updates the checker. No mechanism change.
+- Code #3: the duplicate-ID tests assert the quoted ID (`'same'`, `'both'`) separately from the
+  `METHOD path` entries, and `generate`'s `match=` includes it. Mutation: dropping the ID from
+  the message fails both cases.
+- QA #7: no change.
+
 ### Not done / open questions
 - Nothing from the brief is left undone. The two SKIP stages (T009, T104) are not passes.
 - For the orchestrator: T012's Open question 1 and Outcome are not edited here, as the brief says.
@@ -448,13 +476,61 @@ RESULT: pass
 One heading per panel agent (Code, Security, QA, UI/UX, Evals, …), each with its own table and
 verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` or `not fixed`).
 
-### Code — `reviewer`
+### Code — reviewer
+
+Reviewed `git diff 5260e39 8a917d7`. Checked and found nothing wrong: AC 1 (generated diff is exactly
+`operationId: "health"`, a `default` on `/health`, `operations["health"]`; no `HTTPValidationError`,
+`ValidationError` or `health_health_get`); AC 2 (`make contract-check` prints `in sync`); AC 8 (the
+four runtime files have no diff against `origin/main`; `git diff --name-only origin/main` lists only
+"Files likely touched" plus this file); AC 10 greps; ADR-001 (`core/openapi.py` imports only
+`core.errors` and FastAPI; `make imports` 16 kept, 0 broken); `make typecheck` (mypy strict covers the
+new module), `make lint`, `pnpm --filter @aibos/api-contracts test` (5 passed); `pytest` on
+`test_openapi.py`, `packages/api-contracts/tests`, `test_errors.py`, `test_health.py` (68 passed).
+`generate` writes nothing on a duplicate (`render_spec` runs inside `_generate_into`, before any copy).
+I re-ran the mutations without editing code (pytest plugins in the scratchpad that patch the imported
+names): `ERROR_RESPONSES = {}` in `aibos_api.app` -> 10 fail; `check_operation_ids` made a no-op -> the
+two duplicate-ID cases fail; FastAPI's default `generate_unique_id` instead of `operation_id` -> 5 fail.
+Not run: `make verify` (I did not start or restart the stack).
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| 1 | minor | `apps/api/tests/test_openapi.py:48-50` (`problems`) | A status counts as an error only if `status.isdigit()`, so the OpenAPI range keys `"4XX"` / `"5XX"` are never checked. A route that declares an error range with no model passes the checker that AC 3 relies on, and the TS type for that range is untyped. This is the same issue as QA #1; I rate it minor because no route can get there without writing `"4XX"` itself, but the fix is the same. | On `create_app(...)` add `@app.get("/x", responses={"4XX": {"description": "x"}})`, then `problems(app.openapi())` returns `[]` (I ran this as a scratch probe). Fix: treat `[45]XX` as an error status and add an unhappy case. | |
+| 2 | minor | `apps/api/src/aibos_api/core/openapi.py:6-9`, `apps/api/README.md:131`, `.claude/rules/api.md:15` | FastAPI places the app-level `default` under the route's own media type. A route with a non-JSON `response_class` ends up declaring `default` → `ErrorEnvelope` under `text/event-stream` (or `text/html`), while the error handlers always return `application/json`. The checker rightly fails such a route. But the only fix is a route-level `default` with explicit `application/json` content, and the new rule ("never override `default`") forbids exactly that. SSE through `fastapi.sse.EventSourceResponse` is the planned streaming mechanism (`docs/references/python-api-stack.md`), so the receptionist's first streaming route will hit a rule it cannot follow. | Scratch probe: on `create_app(...)` add `@app.get("/sse", response_class=EventSourceResponse) async def sse(q: int): yield "x"`. The spec has `"default": {"content": {"text/event-stream": {"schema": {"$ref": ".../ErrorEnvelope"}}}}`, and `problems()` reports `GET /sse: default is not ErrorEnvelope`. Fix: one sentence in the docstring, the README and the rule that names the allowed exception for non-JSON routes, i.e. the exact `default` shape with `application/json` content. Alternatively, record it as an open question for the first streaming task. Do not change the mechanism. | |
+| 3 | minor | `packages/api-contracts/tests/test_contracts.py:199-200` | AC 6 requires the output to contain the ID, but the test never asserts the ID on its own. It checks `"Duplicate operation ID"` and the `METHOD path` strings, and those strings already contain the ID (`/a/same`, `/both`). So a message that drops the ID still passes. | Change `contracts.py:128` to `f"Duplicate operation ID: {', '.join(where)}"`. Both parametrized cases stay green (checked: the assertion is true for `"Duplicate operation ID: GET /a/same, GET /b/same"`). Fix: assert `"'same'"` / `"'both'"` (the `!r` form), e.g. add the ID to the parametrize tuple. | |
 
-Verdict:
+Verdict: ready for verification. No blocker or major from this review. The three minors are small and
+the builder can fix them in the fix pass. QA's major (#1, the same root cause as my #1) is for the
+orchestrator to weigh.
+
+### QA — qa-reviewer
+
+Checked: ran `test_openapi.py` and `packages/api-contracts/tests` (51 passed), `pnpm` typecheck and vitest
+(pass). Mutations (all reverted, `git status` clean): (a) dropped `generate_unique_id_function` from
+`create_app` -> 5 fail (real-app, probe IDs, duplicate-ID, P6 envelope, two-routers); (b) cut
+`HTTP_METHODS` in `check_operation_ids` to `("get",)` -> the two-methods test fails; the builder's two
+logged mutations are consistent with this. Probed the checker with a scratch script (not committed):
+it catches an overridden `default` on an app route, in an included router and in a router-level
+`responses`, a `404`/`422` without model, a `text/plain` 404, and an explicit duplicate `operation_id=`.
+Runtime tests do go red if the envelope handlers or the extra-key/type shape break (exact round-trip
+through `ErrorEnvelope`). Right layer: unit and contract, no DB needed, no sleeps, no network.
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | major | `apps/api/tests/test_openapi.py:48-52` (`problems`) | The checker only treats a status as an error when `status.isdigit()`. Range keys `"4XX"` and `"5XX"` are explicit error responses (AC 3: "every explicit status >= 400") but are never checked. A route declaring `responses={"4XX": {"description": "x"}}` passes, and the generated TS type for that status is untyped. `default` is still present from the app, so nothing else flags it. The brief's own risk list names `4XX` as a FastAPI special key. | Scratch: `@app.get("/x", responses={"4XX": {"description": "x"}, "5XX": {"description": "y"}})` on `create_app(...)`; `problems(app.openapi())` returns `[]`. Fix: treat `re.fullmatch(r"[45]XX", status)` as an error status too, and add an unhappy-path test for it. | |
+| 2 | minor | `test_openapi.py:28-31` (`_ref_of`) | Only `application/json` is inspected. A response with `{"model": ErrorEnvelope, "content": {"text/html": {}}}` passes, and the checker cannot tell a route that adds a second, non-envelope media type. Low likelihood, but no test pins the intended rule (JSON only, extra types allowed or not). | Scratch: `responses={404: {"model": ErrorEnvelope, "content": {"text/html": {}}}}`; `problems()` returns `[]`. | |
+| 3 | minor | `test_openapi.py:140-155` | The two "override" unhappy-path tests put the bad route straight on the app. The brief's reason for AC 3 is the shallow merge in *included* routers, and the checker catching an override there (or via router-level `responses=`) has no test. It does work (verified by scratch script), but a refactor that only looked at app-level routes would pass the suite. | Scratch: router with `responses={"default": {"description": "x"}}` (or a route-level one) included in the app; `problems()` names the route. Add the same as a parametrized case. | |
+| 4 | minor | `test_openapi.py:53-54` and `132-137` | Lines 53-54 (explicit `422` containing `HTTPValidationError`) are redundant with the >= 400 check one block above, and no test targets them. The plain-FastAPI test uses two loose `any(...)`, and `HTTPValidationError` is satisfied by the `components has HTTPValidationError` line alone, so it does not prove the 422 response branch. Dead branch or a missing assertion; either way the AC 4 "reports HTTPValidationError" claim is weaker than it reads. | Delete lines 53-54: the whole suite stays green. | |
+| 5 | minor | `test_openapi.py:186-189, 250` (AC 5) | `declared()` falls back to `default` for 409 and 500, so for those two the "spec entry is `ErrorEnvelope`" assertion only restates the AC 3 check. The runtime body is validated against the Python `ErrorEnvelope`, not the schema read from the spec, so the spec's schema content is compared by name only. This is sound while both come from the same model, but nothing would notice if the spec's `ErrorEnvelope` schema stopped matching (for example a hand-edited `openapi.json`). `make contract-check` does cover the committed file's freshness, so this is a note on the design, not a hole. | n/a (design note) | |
+| 6 | note | `test_openapi.py:243-250` | The 500 case does not assert the exception text (`boom-sentinel`) is absent from the body. `test_errors.py` covers the leak for its own routes, so the runtime guarantee exists elsewhere; here it is only the shape. | n/a | |
+| 7 | note | `packages/api-contracts/tests/test_contracts.py` (two-methods) | The two-methods case also fails under FastAPI's default IDs (a multi-method route gets one ID for both methods), so it does not depend on `operation_id`. Fine: it proves `check_operation_ids` rejects it. | Dropping `generate_unique_id_function` leaves this case green; the two-routers case goes red. | |
+
+Not found wrong: AC 1, 2, 7 (TS asserts are type-level and run under `tsc`), AC 6 (all-or-nothing bytes
+check, `in sync` never printed, ID and both `METHOD path` asserted), AC 8-10 are the verifier's. The two
+new test files are collected (`testpaths` in `pyproject.toml`). No fixtures touch a real DB or the root
+`.env`. I did not run `make verify` (needs the stack); I ran the narrower pytest, vitest and tsc.
+
+Verdict: changes needed. One major (#1: `4XX`/`5XX` slip through the checker that is this task's guarantee);
+the rest are minor or notes. Everything else would fail if broken.
 
 ---
 

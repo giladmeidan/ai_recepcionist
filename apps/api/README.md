@@ -131,6 +131,10 @@ never appears. Two rules for route authors:
 - Never override `default` in a route's `responses`.
 - An explicit error status (`404`, `409`, `503`) uses `{"model": ErrorEnvelope}`.
 
+Not covered yet: a non-JSON route (SSE, `EventSourceResponse`), because FastAPI puts the app
+`default` under that route's own media type. The first streaming task decides its error
+declaration and updates the checker.
+
 The operation ID is the handler's function name: unique across the API, one method per route.
 A duplicate fails `make contracts`; rename the handler or pass `operation_id=`.
 

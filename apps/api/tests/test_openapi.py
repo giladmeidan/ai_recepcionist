@@ -6,6 +6,7 @@ the real app has no route for yet: path, query and body input, in an included ro
 straight on the app.
 """
 
+import re
 import warnings
 from collections.abc import Callable
 from typing import Any
@@ -25,10 +26,27 @@ class ProbeItem(BaseModel):
     count: int
 
 
+def _refs_of(response: dict[str, Any]) -> dict[str, str | None]:
+    """The schema ref of every content type of a response (`None` if it has none)."""
+    content = response.get("content", {})
+    found: dict[str, str | None] = {}
+    for media, body in content.items():
+        ref = body.get("schema", {}).get("$ref")
+        found[media] = ref if isinstance(ref, str) else None
+    return found
+
+
 def _ref_of(response: dict[str, Any]) -> str | None:
-    schema = response.get("content", {}).get("application/json", {}).get("schema", {})
-    ref = schema.get("$ref")
-    return ref if isinstance(ref, str) else None
+    return _refs_of(response).get("application/json")
+
+
+def _is_error_status(status: str) -> bool:
+    """`default`, a status of 400 or more, or a range key (`4XX`, `5XX`)."""
+    return (
+        status == "default"
+        or re.fullmatch(r"[45]XX", status) is not None
+        or (status.isdigit() and int(status) >= 400)
+    )
 
 
 def problems(spec: dict[str, Any]) -> list[str]:
@@ -45,13 +63,13 @@ def problems(spec: dict[str, Any]) -> list[str]:
             if "default" not in responses:
                 found.append(f"{where}: no default response")
             for status, response in responses.items():
-                is_error = status == "default" or (
-                    status.isdigit() and int(status) >= 400
-                )
-                if is_error and _ref_of(response) != ENVELOPE_REF:
+                if not _is_error_status(status):
+                    continue
+                refs = _refs_of(response)
+                # Every media type, not only JSON: the handlers return JSON, so a
+                # second type that is not the envelope would be a false claim.
+                if not refs or any(ref != ENVELOPE_REF for ref in refs.values()):
                     found.append(f"{where}: {status} is not ErrorEnvelope")
-            if "422" in responses and "HTTPValidationError" in str(responses["422"]):
-                found.append(f"{where}: HTTPValidationError response")
             seen.setdefault(operation["operationId"], []).append(where)
     for operation_id, wheres in seen.items():
         if len(wheres) > 1:
@@ -74,7 +92,7 @@ def probe_router() -> APIRouter:
     async def probe_create_item(body: ProbeItem) -> ProbeItem:
         return body
 
-    @router.get("/conflict")
+    @router.get("/conflict", responses={409: {"model": ErrorEnvelope}})
     async def probe_conflict() -> None:
         raise AppError(ErrorCode.HTTP_ERROR, 409, "conflict for tests")
 
@@ -133,8 +151,34 @@ def test_a_plain_fastapi_app_fails_the_checker() -> None:
     plain = FastAPI()
     plain.include_router(probe_router())
     found = problems(plain.openapi())
-    assert any("HTTPValidationError" in p for p in found)
-    assert any("GET /v1/_probe/items/{item_id}: no default" in p for p in found)
+    # Nothing declares the envelope, so every operation lacks `default`; FastAPI added
+    # its own 422 to the two routes with input (not an error status we accept).
+    assert "GET /v1/_probe/items/{item_id}: no default response" in found
+    assert "POST /v1/_probe/items: no default response" in found
+    assert "GET /v1/_probe/items/{item_id}: 422 is not ErrorEnvelope" in found
+    assert "POST /v1/_probe/items: 422 is not ErrorEnvelope" in found
+    assert "components has HTTPValidationError" in found
+    assert "components has ValidationError" in found
+
+
+def _bad_router(**router_options: Any) -> APIRouter:
+    router = APIRouter(prefix="/_probe/r", **router_options)
+
+    @router.get("/route", responses={"default": {"description": "x"}})
+    async def probe_router_override() -> None:
+        return None
+
+    return router
+
+
+def _router_level_override() -> APIRouter:
+    router = APIRouter(prefix="/_probe/r", responses={"default": {"description": "x"}})
+
+    @router.get("/route")
+    async def probe_router_level() -> None:
+        return None
+
+    return router
 
 
 def test_a_route_that_overrides_default_is_named(app: FastAPI) -> None:
@@ -146,13 +190,43 @@ def test_a_route_that_overrides_default_is_named(app: FastAPI) -> None:
     assert found == ["GET /_probe/override: default is not ErrorEnvelope"]
 
 
-def test_an_explicit_error_status_without_the_envelope_is_named(app: FastAPI) -> None:
-    @app.get("/_probe/untyped", responses={404: {"description": "x"}})
+@pytest.mark.parametrize(
+    ("router", "named"),
+    [
+        (_bad_router(), "GET /_probe/r/route"),
+        (_router_level_override(), "GET /_probe/r/route"),
+    ],
+    ids=["route-level-in-router", "router-level"],
+)
+def test_an_override_of_default_in_an_included_router_is_named(
+    app: FastAPI, router: APIRouter, named: str
+) -> None:
+    app.include_router(router)
+    assert problems(app.openapi()) == [f"{named}: default is not ErrorEnvelope"]
+
+
+@pytest.mark.parametrize("status", [404, "4XX", "5XX"])
+def test_an_explicit_error_status_without_the_envelope_is_named(
+    app: FastAPI, status: int | str
+) -> None:
+    @app.get("/_probe/untyped", responses={status: {"description": "x"}})
     async def probe_untyped() -> None:
         return None
 
     found = problems(app.openapi())
-    assert found == ["GET /_probe/untyped: 404 is not ErrorEnvelope"]
+    assert found == [f"GET /_probe/untyped: {status} is not ErrorEnvelope"]
+
+
+def test_an_error_response_with_a_second_media_type_is_named(app: FastAPI) -> None:
+    @app.get(
+        "/_probe/two-types",
+        responses={404: {"model": ErrorEnvelope, "content": {"text/html": {}}}},
+    )
+    async def probe_two_types() -> None:
+        return None
+
+    found = problems(app.openapi())
+    assert found == ["GET /_probe/two-types: 404 is not ErrorEnvelope"]
 
 
 def test_a_duplicate_operation_id_is_named(app: FastAPI) -> None:
@@ -247,4 +321,6 @@ def test_runtime_error_bodies_match_the_declared_schema(
     assert body["error"]["code"] == code
     if status == 422:
         assert body["error"]["details"]
+    if status == 500:
+        assert "boom-sentinel" not in response.text
     assert declared(probe_app.openapi(), path, method, status) == ENVELOPE_REF

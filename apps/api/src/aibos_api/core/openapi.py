@@ -8,6 +8,10 @@ routes in included routers alike. Two rules for module authors:
   `HTTPValidationError`, a body this API never returns.
 - An explicit error status (`404`, `409`, `503`) uses `{"model": ErrorEnvelope}`.
 
+A non-JSON route (SSE, `EventSourceResponse`) is not covered yet: FastAPI puts the app
+`default` under that route's own media type. The first streaming task decides its error
+declaration and updates the checker.
+
 The operation ID is the handler function's name. It must be unique across the API, so
 name a handler for what it does (`create_proposal`), declare one method per route, and
 pass `operation_id=` to resolve a collision. `make contracts` fails on a duplicate.
