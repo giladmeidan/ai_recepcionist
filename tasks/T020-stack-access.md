@@ -712,7 +712,41 @@ before the restart, not before the build. The rest have defaults.
 ### Owner approval
 
 Needed: yes. The task is tagged `security`, and it changes the shared stack (a restart) and the
-owner's local workflow: Studio off by default, secrets in `~/.config/aibos`. · Given on: —
+owner's local workflow: Studio off by default, secrets in `~/.config/aibos`. · Given on:
+2026-11-28, relayed by the orchestrator session. The owner's words: brief "Approve (Recommended)";
+Q1 "Fold it in (Recommended)"; Q2 "OK to wipe (Recommended)".
+
+**Decisions that change the brief above (2026-11-28):**
+- **Q1, folded in.** The `postgres` password is per machine too, applied by the same restart.
+  - Add `AIBOS_STACK_DB_PASSWORD` (at least 32 random bytes, hex) to the per-machine env file
+    (D1), so the file holds five keys. Criterion 1 then counts five.
+  - `db.password` in `supabase/config.jsonc` becomes `env(AIBOS_STACK_DB_PASSWORD)`. F1 covers it.
+  - D5's CLI-only `supabase/.env.local` becomes mandatory, so a manual `migration up` and
+    `migration list` in any worktree keep working. Criterion 6 covers it.
+  - Anything in `stack.sh` or in tests that connects as `postgres:postgres` from the host must use
+    the per-machine value, or go through `docker exec` over the socket. Note:
+    `tests/integration/conftest.py` `admin_sql` is out of bounds. It uses `docker exec … psql -U
+    postgres` over the socket, so it should keep working; record that it does, and if it breaks,
+    stop and report. Known host connection: `tests/integration/test_auth_context.py`
+    `test_the_suite_refuses_a_superuser_connection` builds a `postgres:postgres` URL. With the
+    new password the connect fails at authentication, so the test may no longer prove the
+    refusal. You may change only that test so it takes the per-machine `postgres` password from
+    `AIBOS_SECRETS_DIR` / `~/.config/aibos`, read in the test and never printed. Its assertions
+    that the message holds no password stay. Add the file to "Files likely touched".
+  - **Criterion 23.** [pre/post] `postgres` with the old password `postgres` is refused from the
+    host ("password authentication failed"). `postgres` with the per-machine value connects. The
+    value never appears in logs, `pg_stat_statements` or argv (same checks as criterion 12). Move
+    the per-machine `postgres` password from Out of scope to In scope.
+- **Q2.** Wiping the local dev database at the restart is acceptable. The builder still reports
+  the probe's F5 finding to the orchestrator before the restart is scheduled.
+- **Q3 (orchestrator).** The orchestrator owns the restart window. The restart runs from the T020
+  worktree before merge. After the merge, the orchestrator brings `main` into each in-flight
+  branch.
+- **Q4.** Keep `SUPABASE_SECRET_KEY` in `.env`.
+- **Q5.** A follow-up row, in the Outcome draft.
+- **Size.** With Q1 folded in, if the code change goes over about 400 changed lines, use the
+  fallback split: move S3 and S10 (D6's two statements, criteria 10 and 11) to a follow-up row,
+  and say so in the Build log.
 
 ---
 
