@@ -4,13 +4,17 @@ import importlib
 from collections.abc import Callable
 from typing import Any, Self
 
+import psycopg
 import pytest
+import sqlalchemy.exc
 from aibos_api.app import create_app
 from aibos_api.core import db
 from aibos_api.core.db import SessionDep, get_session
+from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.core.settings import Settings
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
+from psycopg import errors as pg_errors
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -306,3 +310,68 @@ def test_role_guard_health_reports_a_refused_connection_as_503(
         response = client.get("/health")
     assert response.status_code == 503
     assert response.json()["error"]["code"] == "database_unavailable"
+
+
+# --- T030: which failures mean "the database is unavailable" -------------------------
+
+
+def _wrapped(error: Exception, *, invalidated: bool = False) -> Exception:
+    """`error` wrapped the way SQLAlchemy wraps what the driver raises."""
+    return sqlalchemy.exc.DBAPIError.instance(
+        "select 1", None, error, psycopg.Error, connection_invalidated=invalidated
+    )
+
+
+# (id, exception, is the database unavailable). Builds lazily so one bad row does not
+# stop the module from importing.
+CLASSIFIER_ROWS: list[tuple[str, Callable[[], BaseException], bool]] = [
+    ("operational-no-sqlstate", lambda: _wrapped(psycopg.OperationalError("x")), True),
+    ("08006-connection-failure", lambda: _wrapped(pg_errors.ConnectionFailure()), True),
+    ("53300-too-many", lambda: _wrapped(pg_errors.TooManyConnections()), True),
+    ("57014-query-canceled", lambda: _wrapped(pg_errors.QueryCanceled()), True),
+    ("57P01-admin-shutdown", lambda: _wrapped(pg_errors.AdminShutdown()), True),
+    ("57P03-cannot-connect", lambda: _wrapped(pg_errors.CannotConnectNow()), True),
+    (
+        "invalidated-interface-error",
+        lambda: _wrapped(psycopg.InterfaceError("x"), invalidated=True),
+        True,
+    ),
+    ("unsafe-database-role", lambda: db.UnsafeDatabaseRole("x"), True),
+    ("pool-timeout", lambda: sqlalchemy.exc.TimeoutError("x"), True),
+    ("40P01-deadlock", lambda: _wrapped(pg_errors.DeadlockDetected()), False),
+    ("40001-serialization", lambda: _wrapped(pg_errors.SerializationFailure()), False),
+    ("55P03-lock-not-available", lambda: _wrapped(pg_errors.LockNotAvailable()), False),
+    (
+        "42501-insufficient-privilege",
+        lambda: _wrapped(pg_errors.InsufficientPrivilege()),
+        False,
+    ),
+    ("42P01-undefined-table", lambda: _wrapped(pg_errors.UndefinedTable()), False),
+    ("23505-unique-violation", lambda: _wrapped(pg_errors.UniqueViolation()), False),
+    ("22012-division-by-zero", lambda: _wrapped(pg_errors.DivisionByZero()), False),
+    (
+        "25P03-idle-in-transaction-timeout",
+        lambda: _wrapped(pg_errors.IdleInTransactionSessionTimeout()),
+        False,
+    ),
+    (
+        "interface-error-not-invalidated",
+        lambda: _wrapped(psycopg.InterfaceError()),
+        False,
+    ),
+    ("builtin-timeout-error", lambda: TimeoutError("x"), False),
+    ("connection-error", lambda: ConnectionError("x"), False),
+    ("os-error", lambda: OSError("x"), False),
+    ("runtime-error", lambda: RuntimeError("x"), False),
+    ("app-error", lambda: AppError(ErrorCode.NOT_FOUND, 404, "x"), False),
+]
+
+
+@pytest.mark.parametrize(
+    ("build", "expected"),
+    [pytest.param(b, e, id=i) for i, b, e in CLASSIFIER_ROWS],
+)
+def test_db_database_unavailable_classifier(
+    build: Callable[[], BaseException], expected: bool
+) -> None:
+    assert db.is_database_unavailable(build()) is expected

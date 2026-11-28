@@ -24,9 +24,10 @@ from uuid import UUID
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aibos_api.core.db import SessionFactory, session_scope
+from aibos_api.core.db import SessionFactory, is_database_unavailable, session_scope
 from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.core.settings import Settings
 from aibos_api.modules.identity._auth_context import apply_user_context, to_json
@@ -152,10 +153,30 @@ async def get_current_user(
 async def get_user_session(
     request: Request, user: Annotated[UserContext, Depends(get_current_user)]
 ) -> AsyncIterator[AsyncSession]:
-    """The dependency behind `UserSessionDep`: `user_session_scope` for the caller."""
+    """The dependency behind `UserSessionDep`: `user_session_scope` for the caller.
+
+    A database that cannot be used is a 503 `database_unavailable`, wherever it shows:
+    opening the scope (pool, connect, the role check, the context statement), a
+    statement the route runs, or the commit on exit. Which failures count is
+    `core.db.is_database_unavailable`; anything else is raised unchanged, so a bug or a
+    `permission denied` (ADR-017's fail-closed signal) stays a 500. `user_session_scope`
+    itself is not changed: other callers get the raw exception.
+    """
     factory: SessionFactory = request.app.state.session_factory
-    async with user_session_scope(factory, user) as session:
-        yield session
+    try:
+        async with user_session_scope(factory, user) as session:
+            yield session
+    except Exception as exc:
+        if not is_database_unavailable(exc):
+            raise
+        # The class names only: the driver's text names the host and the user.
+        fields = {"error": type(exc).__name__}
+        if isinstance(exc, DBAPIError):
+            fields["driver_error"] = type(exc.orig).__name__
+        _log.warning("database unavailable", extra={"fields": fields})
+        raise AppError(
+            ErrorCode.DATABASE_UNAVAILABLE, 503, "The database is unavailable."
+        ) from None
 
 
 # `scope="function"`: the commit happens before the response is sent (see `core.db`).
