@@ -13,6 +13,11 @@ type Props = {
   params: Promise<{ locale: string }>;
 };
 
+// Only the locales from generateStaticParams are valid first segments; any other (`/robots.txt`,
+// which the proxy no longer hides) gets global-not-found on the server. Not available with
+// `cacheComponents`: turning that on brings the empty error shell back for those paths.
+export const dynamicParams = false;
+
 export function generateStaticParams() {
   return routing.locales.map((locale) => ({ locale }));
 }
