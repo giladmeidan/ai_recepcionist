@@ -19,6 +19,8 @@ import { AuthUnavailableError } from "../../../auth/session";
 import AccountPage from "./page";
 
 const ID = "11111111-1111-1111-1111-111111111111";
+// The id in the token claims differs from the one the API answers with, so a test can tell which is shown.
+const CLAIM_ID = "99999999-9999-9999-9999-999999999999";
 const catalogues = { he, en } as const;
 
 function html(locale: "he" | "en", element: React.ReactNode) {
@@ -33,7 +35,7 @@ const page = (locale: string) => AccountPage({ params: Promise.resolve({ locale 
 beforeEach(() => {
   session.requireUser.mockReset();
   api.fetchMe.mockReset();
-  session.requireUser.mockResolvedValue({ claims: { sub: ID }, accessToken: "tok" });
+  session.requireUser.mockResolvedValue({ claims: { sub: CLAIM_ID }, accessToken: "tok" });
   api.fetchMe.mockResolvedValue({ status: "ok", me: { id: ID, email: "a@example.com" } });
 });
 
@@ -62,6 +64,13 @@ describe("account page", () => {
     const out = html("en", await page("en"));
     expect(out).toContain("a@example.com");
     expect(out).toContain(ID);
+    // What the page shows is the API's answer, not the token's claims.
+    expect(out).not.toContain(CLAIM_ID);
+  });
+
+  it("is a 404 for a locale that does not exist, and checks no session", async () => {
+    await expect(page("xx")).rejects.toMatchObject({ digest: expect.stringContaining("404") });
+    expect(session.requireUser).not.toHaveBeenCalled();
   });
 
   it("shows the error state, with no redirect, when Auth is unavailable", async () => {

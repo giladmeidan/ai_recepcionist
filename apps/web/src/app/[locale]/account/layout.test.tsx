@@ -36,6 +36,11 @@ describe("account layout", () => {
     expect(await redirectTarget(() => layout("en"))).toBe("/en/sign-in?next=%2Faccount");
   });
 
+  it("is a 404 for a locale that does not exist, and checks no session", async () => {
+    await expect(layout("xx")).rejects.toMatchObject({ digest: expect.stringContaining("404") });
+    expect(session.requireUser).not.toHaveBeenCalled();
+  });
+
   it("shows the error state instead of the page when Auth is unavailable", async () => {
     session.requireUser.mockRejectedValue(new AuthUnavailableError("down"));
     const out = renderToStaticMarkup(

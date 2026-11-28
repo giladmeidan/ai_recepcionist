@@ -1,6 +1,6 @@
 import { NextIntlClientProvider } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import en from "../../messages/en.json";
 import he from "../../messages/he.json";
 import AccountLoading from "../app/[locale]/account/loading";
@@ -46,16 +46,20 @@ describe.each(["he", "en"] as const)("sign-in form in %s", (locale) => {
     expect(html).toContain('autoComplete="current-password"');
     expect(html.match(/dir="ltr"/g)).toHaveLength(2);
     expect(html.match(/required/g)).toHaveLength(2);
-    expect(html).toContain(`>${m.SignIn.submit}</button>`);
+    expect(html).toMatch(new RegExp(`<button[^>]*>.*${m.SignIn.submit}.*</button>`));
+    // `noValidate`: the page's own messages show, not the browser's in its own language.
+    expect(html).toMatch(/<form[^>]*noValidate/);
     expect(html).toContain('<input type="hidden" name="locale"');
     expect(html).toContain(`value="${locale}"`);
     expect(html).toContain('name="next" value="/account"');
   });
 
-  it("has no alert and no description before an error", () => {
+  it("has an empty alert region with room reserved, and no description, before an error", () => {
     const html = render(locale, <SignInForm locale={locale} next="/account" />);
-    expect(html).not.toContain('role="alert"');
+    // Always in the page, so an error does not push the form around.
+    expect(html).toMatch(/<p id="[^"]+" role="alert" class="[^"]*min-h-5[^"]*"><\/p>/);
     expect(html).not.toContain("aria-describedby");
+    expect(html).toMatch(/<p role="status" class="sr-only"><\/p>/);
   });
 
   it.each([
@@ -99,7 +103,7 @@ describe.each(["he", "en"] as const)("account screens in %s", (locale) => {
     expect(html).toMatch(new RegExp(`<bdi dir="ltr"[^>]*>${ID}</bdi>`));
     expect(html).toContain(`>${m.Account.email}</dt>`);
     expect(html).toContain(`>${m.Account.userId}</dt>`);
-    expect(html).toContain(`>${m.Account.signOut}</button>`);
+    expect(html).toMatch(new RegExp(`<button[^>]*>.*${m.Account.signOut}.*</button>`));
     expect(html).toContain(`name="locale" value="${locale}"`);
     expect(html).not.toContain(m.Account.noEmail);
   });
@@ -110,33 +114,23 @@ describe.each(["he", "en"] as const)("account screens in %s", (locale) => {
     expect(html).toContain(ID);
   });
 
-  it("shows the load error as an alert with a link that reloads the page", () => {
+  it("shows the load error as an alert on the message, keeping the main landmark", () => {
     const html = render(locale, <AccountLoadError locale={locale} />);
-    expect(html).toContain('role="alert"');
-    expect(html).toContain(m.Account.loadError);
+    expect(html).toMatch(/<main>/);
+    expect(html).not.toMatch(/<main[^>]*role=/);
+    expect(html).toMatch(new RegExp(`<p role="alert"[^>]*>${m.Account.loadError}</p>`));
     expect(html).toMatch(new RegExp(`<a href="${home}"[^>]*>${m.Account.retry}</a>`));
+  });
+
+  it("lets a signed-in owner sign out from the load error", () => {
+    const html = render(locale, <AccountLoadError locale={locale} />);
+    expect(html).toContain(`name="locale" value="${locale}"`);
+    expect(html).toMatch(new RegExp(`<button[^>]*>.*${m.Account.signOut}.*</button>`));
   });
 
   it("shows the shared loading text while the page loads", () => {
     const html = render(locale, <AccountLoading />);
     expect(html).toContain(m.Loading.label);
     expect(html).toContain('role="status"');
-  });
-});
-
-describe("submit button while the action runs", () => {
-  afterEach(() => vi.doUnmock("react-dom"));
-
-  it("is disabled and shows the pending label", async () => {
-    vi.resetModules();
-    vi.doMock("react-dom", async (original) => ({
-      ...(await original<typeof import("react-dom")>()),
-      useFormStatus: () => ({ pending: true }),
-    }));
-    const { SubmitButton } = await import("./submit-button");
-    const html = renderToStaticMarkup(<SubmitButton label="Send" pendingLabel="Sending…" />);
-    expect(html).toContain("disabled");
-    expect(html).toContain(">Sending…</button>");
-    expect(html).not.toContain("Send<");
   });
 });

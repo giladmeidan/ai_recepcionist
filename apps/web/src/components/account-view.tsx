@@ -45,19 +45,24 @@ export function AccountDetails({
 
 // The account page could not get its data (the API or Auth is down, or its answer was not usable).
 // The link reloads the page: a plain anchor, so it is a full request that runs the checks again.
+// The alert is on the message, not on `main`, so the page keeps its landmark.
 export function AccountLoadError({ locale }: { locale: AppLocale }) {
   const t = useTranslations("Account");
   return (
-    <main role="alert">
+    <main>
       <h1 className="text-2xl font-semibold">{t("title")}</h1>
-      <p className="mt-2 text-muted-foreground">{t("loadError")}</p>
-      <div className="mt-6">
+      <p role="alert" className="mt-2 text-muted-foreground">
+        {t("loadError")}
+      </p>
+      <div className="mt-6 flex flex-wrap gap-3">
         <a
           href={getPathname({ href: "/account", locale })}
           className={cn(buttonVariants({ variant: "outline" }))}
         >
           {t("retry")}
         </a>
+        {/* When the API or Auth keeps failing, a signed-in owner can still leave. */}
+        <SignOutButton locale={locale} />
       </div>
     </main>
   );
