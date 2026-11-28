@@ -421,7 +421,7 @@ Decisions this brief makes, so the owner can object:
 ### Owner approval
 
 Needed: yes. The task is tagged `security`, and the brief proposes a split that adds two board
-rows. · Given on: —
+rows. · Given on: 2026-11-28, by the owner in chat ("Approve as written"): brief, split and the recommended defaults for open questions 1–6.
 
 ### Proposed split (for the orchestrator; not this task's work)
 
