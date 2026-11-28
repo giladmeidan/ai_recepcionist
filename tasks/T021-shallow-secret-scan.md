@@ -112,7 +112,37 @@ RESULT: pass
 ```
 
 ### Not done / open questions
-None. The Makefile diff is one added line inside the secrets recipe.
+None. The Makefile diff is only inside the secrets recipe.
+
+### Fix pass (commit fd428ae)
+- QA 1: the guard now splits by cause. `true` prints a shallow-clone line with `git fetch --unshallow` (CI: keep `fetch-depth: 0`); any other non-`false` result prints a "could not confirm a full git history (not a git repository, or git failed or is older than 2.15); scan not run" line. Both still exit 1 and never run gitleaks.
+- QA 2: AC1 and AC4 re-run against fd428ae in fresh clones, full output, make's exit code captured separately, and `grep -c gitleaks` on the combined output. A scripted check stays a follow-up row (QA 3); no test file added.
+
+```
+--- AC1 (clone --depth 1; git log -1 = fd428ae)
+exit=2
+secrets: this clone is shallow, so the history scan would be incomplete; run: git fetch --unshallow (in CI keep fetch-depth: 0 on actions/checkout)
+make: *** [secrets] Error 1
+gitleaks mentions: 0
+--- AC4a (GIT_DIR=<scratch>/empty/nope make secrets)
+exit=2
+secrets: could not confirm a full git history (not a git repository, or git failed or is older than 2.15); scan not run
+make: *** [secrets] Error 1
+gitleaks mentions: 0
+--- AC4b (Makefile copied into an empty dir)
+exit=2
+secrets: could not confirm a full git history (not a git repository, or git failed or is older than 2.15); scan not run
+make: *** [secrets] Error 1
+gitleaks mentions: 0
+--- AC2 (this worktree)   exit=0, "46 commits scanned ... no leaks found"
+--- AC3 (full clone)      exit=0, "30 commits scanned ... no leaks found"
+--- make verify           exit=0
+== secrets ==
+INF no leaks found
+SKIP tenant isolation - not implemented yet, delivered by T009
+SKIP LLM replay - not implemented yet, delivered by T104
+RESULT: pass
+```
 
 ---
 
