@@ -61,7 +61,7 @@ verify: ## The gate for every task: doctor, lint, typecheck, test, secrets, inte
 # do not (CSS and module resolution, server/client boundaries, prerendering).
 .PHONY: build
 build: ## Production build of the web app (next build); a stage of make verify
-	$(PNPM) --filter @aibos/web run build
+	$(PNPM) --filter @aibos/web --fail-if-no-match run build
 
 up: ## Start the local Supabase stack (Docker), sync .env, print health; safe to repeat
 	@sh scripts/stack.sh up
