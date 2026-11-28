@@ -754,7 +754,7 @@ Definition-of-done lines not met: pull request with green CI (no pull request ye
 
 **Outcome draft** (task session; the orchestrator owns merge, BOARD and HANDOFF):
 
-- Merged as: — (to be filled in by the orchestrator)
+- Merged as: pull request #35 (squash), by the orchestrator, 2026-11-29. CI `verify` run URL: see the PR checks on the merged head.
 - **What now works:** a URL that ends in a space (`/en/sign-in%20`, `/%20`, `/he/%20`, with or
   without trailing slashes or `?x=1`) or that contains U+2028/U+2029 anywhere shows the
   localized 404 (right `lang`/`dir`, no redirect). Before this, those URLs served the page under a
@@ -791,6 +791,6 @@ Definition-of-done lines not met: pull request with green CI (no pull request ye
 - **For the owner (wording, not changed):** the ux-reviewer notes that the Hebrew
   `NotFound.description` addresses the reader in the plural (שביקשתם). The owner may prefer a
   singular or neutral form.
-- Follow-up tasks created: — (the orchestrator creates the row above)
+- Follow-up tasks created (orchestrator, 2026-11-29): T054 (dot segments, the row above). The four Playwright cases were added to T013's row. The Gotchas line went into `docs/references/web-i18n-rtl.md` and the Known Issues line into `HANDOFF.md`. The Hebrew `NotFound.description` wording note goes to the owner via HANDOFF.
 - Docs, rules or skills changed because of what we learned: `apps/web/README.md` step 1. The
   Gotchas and HANDOFF lines above are proposed.
