@@ -671,9 +671,130 @@ Decisions sent by the orchestrator:
 ## Build log — written by `builder`
 
 ### What was built
+
+Branch `task/T034-runnable-worker`, four commits after the brief (`593f09c`, `8fe3ff0`, `41c5a50`, and this log). Diff against `main`: 17 files, 2326 insertions, 25 deletions; without this task file, 1599 insertions. About 1000 of those are tests, so the size note at the top of the brief (about 580) was exceeded by test code: the integration file alone is about 550 lines (a thread-reader `Child` helper, two process kinds, parametrized cases), and `test_entrypoint.py` about 245 (planted relative-import forms).
+
+- `apps/api/src/aibos_api/core/jobs/business.py`: `open_business_scope(settings)`, an async context manager: `db.create_engine`, `business_scope(engine)` on that very engine, `engine.dispose()` in a `finally`.
+- `apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py`: `JobQueueNotInstalled`; `ProcrastinateJobQueue.preflight()` (one short connection with the adapter's own connect keywords, bounded by `PREFLIGHT_TIMEOUT_SECONDS` = 8 s: unreachable gives `JobQueueUnavailable` naming `host:port` and `make up`; the pool guard's own `_refusal` gives `db.UnsafeDatabaseRole`; one catalog query gives `JobQueueNotInstalled` for a missing role, a login that cannot `SET ROLE` to it, or a missing `procrastinate_jobs`); `run_worker(..., install_signal_handlers=False, shutdown_timeout=SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS)` with a `ValueError` before any connection for `None`, zero, negative, NaN or infinite, and `concurrency=WORKER_CONCURRENCY` (1) passed explicitly. `open()` and `_QueueConnectionGuard` are unchanged.
+- `apps/workers/src/aibos_workers/__main__.py` (one call), `worker.py` (`main`, `run_process`, `_serve`, `Options`, `DEV_SAMPLE_BUSINESS_ID`, `--drain`, `--enqueue-sample`, the error mapping), `sample.py` and `__init__.py` (docstrings).
+- `Makefile`: the `worker` target and the `.PHONY` line, nothing else.
+- Tests: `apps/api/tests/test_jobs.py` (AC 2, AC 6 unit half, preflight unit), `apps/workers/tests/test_entrypoint.py` (new), `test_handler_imports.py` (one forbidden name, two planted cases), `test_worker_process.py` (new, subprocess, no Docker), `tests/integration/test_worker_process.py` (new, the one file O1 allows).
+- Docs: `docs/runbooks/job-queue.md` section 4, `apps/workers/README.md`, `docs/references/job-queue.md` (T034 bullet group, O6).
+
 ### Decisions and deviations from the brief
+
+1. **The pool is opened by `_serve`, before the `worker started` line**, not left to `run_worker`. The line then means "checks passed, pool open, about to fetch", and a refusal by `open()` (layer 2) never follows a `worker started` line. `_serve` closes the pool in a `finally`. The brief said "`run_worker` opens the pool as before"; behaviour of `run_worker` itself is unchanged (it only owns the pool when it opened it).
+2. **`SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS` (20 s, O5) and `WORKER_CONCURRENCY` live in the adapter**, because `run_worker`'s default needs them and `worker.py` imports the adapter, not the other way. `worker.py` re-exports the first.
+3. **The `KeyboardInterrupt` to exit 130 mapping is in `run_process`**, not `main`, so a test child gets it too. `main` is only argparse plus `run_process`.
+4. **`_serve` is the "run step" AC 13 patches**; the sample is enqueued inside the same `open_business_scope` that the worker runs in, on `scope(DEV_SAMPLE_BUSINESS_ID)`, so `worker.py` names no second session-opening function.
+5. **Timing of signals in the tests.** `worker started` is logged just before Procrastinate installs its handlers. The signal tests therefore wait for `worker started`, then for Procrastinate's `Starting worker` line (logged in the same synchronous stretch that installs the handlers), sleep 0.3 s, and require the worker row in `procrastinate_workers` to exist before they signal. A signal sent on `worker started` alone could hit Python's default handler.
+6. **AC 10 asserts "exit 1, an ERROR line, no `worker started`, job `todo` with 0 attempts, no worker row", not "one line".** Mutation 1 (the startup check removed) leaves `open()` to refuse, and the pool then also logs its own warning lines; "one line" is AC 9's claim for the full path, which AC 9 asserts.
+7. **`open_business_scope` in `core/jobs/__init__.py`'s docstring is written without a following `(`**: `test_user_routes.py`'s text regex `business_scope\(` would flag the file (it did, once, in my own docstring). That file is untouched and no `SESSION_OWNERS` entry was added.
+8. **Extra tests beyond the brief** (small): an interrupt during startup returns 130 with one line; a malformed `DATABASE_URL` never echoes the value; the command line has no schema, role, handler or timeout word in `--help`; `test_entrypoint.py` covers relative-import forms (`from .. import worker`, `from .worker import x`) and "a definition is not a use".
+9. Settings in the unit subprocess tests set `SUPABASE_URL` explicitly (the settings require it), so they need no root `.env`.
+10. The one integration `SKIPPED` line (`test_identity.py:125`, `JWT_SECRET` not in the environment) is not new and not mine.
+11. The Procrastinate behaviour was confirmed by running (scratch test, deleted, not committed): a hung handler (`await asyncio.Event().wait()`), `max_attempts=1`, 2 s bound, SIGTERM: exit 0 about 2.3 s after the signal, job `aborted|1`, `procrastinate_workers` empty; the same with `max_attempts=2`: job `todo|1`; a 1 s handler with SIGINT: `succeeded|1`, exit 0. Logged as `Stop requested`, `Waiting for job to finish`, `1 jobs still running after graceful timeout. Aborting them`, `ended with status: Aborted`. Recorded in `docs/references/job-queue.md`. This is evidence for the facts; it is not the shutdown proof (that is the split row).
+
+**Mutations** (each applied, the named test run, red line recorded, reverted with `git checkout`):
+
+| # | Mutation | Result |
+|---|---|---|
+| AC 1 | `from aibos_api.core.db import create_engine` added to `__main__.py` | `FAILED test_handler_imports.py::test_no_handler_module_of_aibos_workers_reaches_the_database_itself` and `FAILED test_entrypoint.py::test_main_py_holds_only_a_docstring_the_main_import_and_the_call` (2 failed, 71 passed) |
+| AC 2 | `yield business_scope(engine.execution_options(isolation_level="AUTOCOMMIT"))` | `FAILED test_jobs.py::test_open_business_scope_builds_the_scope_on_the_base_engine` |
+| AC 2 | `engine.dispose()` removed | `FAILED test_jobs.py::test_open_business_scope_disposes_the_engine_on_a_normal_exit` |
+| AC 3 | `open_business_scope` dropped from `FORBIDDEN_NAMES` | `FAILED test_handler_imports.py::test_the_walker_catches_every_import_form[name_open_business_scope.py]` |
+| AC 6 | `shutdown_graceful_timeout=...` dropped from the `run_worker_async` call | `FAILED tests/integration/test_worker_process.py::test_the_adapter_passes_the_signal_handlers_the_bound_and_concurrency_one` |
+| AC 7 | preflight's connect failure re-raised raw (generic branch) | `AssertionError: assert ('127.0.0.1:58590' in 'the worker failed (OperationalError)')`; `FAILED test_worker_process.py::test_an_unreachable_database_is_one_line_naming_host_port_and_make_up` and `FAILED test_jobs.py::test_preflight_on_an_unreachable_database_names_only_host_and_port` |
+| AC 10.1 | bypass decision removed from `preflight()` (`refusal = None`) | still exit 1, both parametrized cases pass (2 passed): `open()` refused, job `todo\|0`, no worker row |
+| AC 10.2 | `_QueueConnectionGuard.__call__` never refuses (`reason = None`), preflight intact | still exit 1, 2 passed: the preflight refused |
+| AC 10.3 | both | `assert 0 == 1  where 0 = finish(15)`: the process exited 0 with `worker stopped`; `FAILED ...test_a_bypass_login_with_a_job_waiting_fetches_nothing[bypassrls]` and `[set_role_to_bypassrls]`. The job did not stay `todo\|0`: it was fetched, and the engine's own per-connection refusal (a third layer) then failed the handler's scope. I did not read the job's final status in that run. |
+| AC 11 | catalog check skipped | (a) `FAILED test_a_login_outside_the_queue_role_gets_one_line_naming_it_and_the_runbook`, (b) `FAILED test_a_schema_that_does_not_exist_gets_one_line_naming_it` (the run ended `the worker failed (ConnectorException)`). 2 failed. |
+| AC 15 | sample enqueued on a plain `db.session_scope` session, no scope | `assert 1 == 0 where 1 = finish(30)`; the line read `no job business in this transaction (call apply_job_business first)`; `FAILED test_enqueue_sample_with_drain_enqueues_one_ping_for_the_dev_business_and_runs_it` |
+
+**Acceptance criteria and proof**
+
+| AC | Proof |
+|---|---|
+| 1 | `test_entrypoint.py::test_main_py_holds_only_a_docstring_the_main_import_and_the_call` + the mutation rows; `git diff main...HEAD -- apps/workers/tests/test_handler_imports.py` adds `open_business_scope` and two planted cases, `EXEMPT` unchanged; `test_user_routes.py` not in the diff |
+| 2 | `test_jobs.py::test_open_business_scope_*` (4 cases) |
+| 3 | `test_entrypoint.py` (planted: `aibos_api/modules/brain/router.py`, `aibos_workers/jobs/crawl.py`, attribute use, `business_scope` calls, 9 worker-import forms) and `test_handler_imports.py[name_open_business_scope.py]` |
+| 4 | `test_worker_process.py::test_help_exits_zero_and_lists_the_two_flags`, `test_an_unknown_flag_exits_two` |
+| 5 | integration `test_drain_on_an_empty_queue_exits_zero`, `test_drain_runs_three_queued_jobs_and_exits_zero` (three `sample job ran`, `succeeded\|1` x3, first line `worker started` with schema, `jobs`, `concurrency` 1 and `shutdown_timeout_seconds`) |
+| 6 | integration `test_one_signal_stops_an_idle_worker_with_exit_zero[SIGTERM\|SIGINT]`, `test_the_adapter_passes_the_signal_handlers_the_bound_and_concurrency_one`; unit `test_a_worker_needs_a_finite_positive_shutdown_timeout_before_any_connection` (6 values) |
+| 7 | `test_an_unreachable_database_is_one_line_naming_host_port_and_make_up` (and the unit preflight test) |
+| 8 | integration `test_a_database_that_never_answers_is_one_line_within_the_bound` (frozen proxy, finishes within `2 * CONNECT_TIMEOUT_SECONDS + 5`) |
+| 9 | integration `test_the_real_entry_refuses_a_login_that_can_bypass_rls[bypassrls\|set_role_to_bypassrls]` (real `python -m aibos_workers`, message equals `db.bypass_refusal`, real `procrastinate_workers` count unchanged) |
+| 10 | integration `test_a_bypass_login_with_a_job_waiting_fetches_nothing[...]` + the three mutation rows |
+| 11 | integration `test_a_login_outside_the_queue_role_gets_one_line_naming_it_and_the_runbook`, `test_a_schema_that_does_not_exist_gets_one_line_naming_it` |
+| 12 | `test_an_empty_database_url_is_the_validators_message` |
+| 13 | `test_an_unexpected_error_is_its_class_name_only` |
+| 14 | `make help \| grep worker` prints the line; `grep -n '^.PHONY: help' Makefile` shows `worker` on it; `git diff main...HEAD -- Makefile` is the target and the `.PHONY` line only |
+| 15 | integration `test_enqueue_sample_with_drain_enqueues_one_ping_for_the_dev_business_and_runs_it` + mutation row |
+| 16 | `test_the_sample_is_refused_outside_the_local_stack_before_any_connection` |
+| 17 | Done once by the builder (below). The verifier repeats it. |
+| 18, 19 | Docs written. `grep -rn "T019's" apps/workers/src` prints nothing. The verifier checks each quoted runbook line against the code. |
+| 20 | `make verify` below; unit run with Docker-free env: `DATABASE_URL=postgresql://u:x@127.0.0.1:1/db uv run pytest apps/api/tests apps/workers/tests` gave `650 passed`; `REQUIRE_QUEUE_SCHEMA=1 uv run pytest tests/integration -rs` gave `418 passed, 1 skipped` (the existing `JWT_SECRET` skip) |
+| 21 | Snapshots below |
+| 22 | The diff is inside the file list (plus `docs/references/job-queue.md`, which O6 allows); no `pyproject.toml` or `uv.lock`; `open()` and `_QueueConnectionGuard` untouched |
+
+**AC 17, manual run on the shared stack** (the group was sent Ctrl-C by `os.killpg(SIGINT)`, which is what a terminal does to the foreground group):
+
+```
+uv run --locked --all-packages python -m aibos_workers --enqueue-sample
+{"... "message": "worker started", "schema": "procrastinate", "jobs": ["sample.ping"], "mode": "serve", "concurrency": 1, "shutdown_timeout_seconds": 20.0}
+{"... "message": "Starting job sample.ping[331](payload={'note': 'make-worker'}, business_id='34343434-3434-4343-8343-343434343434')"}
+{"... "logger": "aibos_workers.sample", "message": "sample job ran", "business_id": "34343434-3434-4343-8343-343434343434", "job_id": 331, "attempt": 1}
+{"... "message": "Stop requested"}
+{"... "message": "worker stopped"}
+```
+
+`make` printed no `Interrupt` line in this run; it ended by the signal itself (`Popen` return code -2 for `make`). `uv run ... python -m aibos_workers --drain >/dev/null; echo $?` printed `0`. Real `procrastinate` before: jobs 0, workers 0, events 0. After: jobs 1 (`331|sample.ping|succeeded|1|34343434-...`), workers 0, events 3. The count rose by exactly one for one `make worker` run; the `--drain` run on an empty queue added none.
+
+**AC 21, snapshots of the shared database** (read as `postgres`; before = before the manual run and `make verify`, after = after both and after the extra full integration run):
+
+```
+before  roles (t019l_/t019q_/t019_/t034) none; schemas (aibos_jobs_test_/t034) none
+        aibos_api memberships  aibos_queue:falsefalsetrue,authenticated:falsefalsetrue
+        role_table_grants (aibos_api, aibos_queue): md5 2265718245893984fefacc3ee1eead4d, 16 rows
+        procrastinate jobs/workers/events: 0 0 0
+after   roles none; schemas none; memberships identical; grants identical (same md5, 16 rows)
+        procrastinate jobs/workers/events: 1 0 3   (the one make worker run)
+```
+
+One snapshot taken while another task session's integration run was in progress showed one `t019l_`/`t019q_` pair and one `aibos_jobs_test_` schema (not my names' suffixes; gone 20 s later). I took no snapshot before my first automated runs: the `before` above is before the manual run, and the real tables were empty then, which is consistent with my earlier runs having touched nothing there.
+
+**AC 17 as the brief asked: "`make` reports its own interrupt status".** Not seen here (see above); the verifier should look in a real terminal.
+
+**Replacement for `apps/api/README.md` line 330** (for the Outcome draft; I did not edit that file):
+
+> - The process that runs the worker is `python -m aibos_workers` (T034; start, stop and every startup line in `docs/runbooks/job-queue.md` section 4). At startup it calls `ProcrastinateJobQueue.preflight()` (the database is reachable, the login cannot bypass RLS, the queue is installed), then builds `open_business_scope(settings)` (`aibos_api.core.jobs.business`: its own engine, disposed at the end) for `run_worker(handlers, scope, wait=..., install_signal_handlers=..., shutdown_timeout=...)`, which has no default scope. The scope gives each handler `context.session`: one transaction that starts with `apply_job_business`, commits when the handler returns and rolls back when it raises (T033). A handler's follow-up enqueue goes through that session, with no second `apply_job_business`. `make integration` runs the adapter in throwaway schemas with throwaway roles; it never creates the real `procrastinate` schema or touches `aibos_api`'s memberships. Migrations and upgrades: `docs/runbooks/job-queue.md`.
+
 ### `make verify` output
+
+```
+== doctor ==   doctor: all required tools present
+== lint ==     ruff check: All checks passed!   ruff format: 73 files already formatted   eslint, prettier: ok
+== typecheck == mypy: Success: no issues found in 61 source files   (tsc: Done for packages/ui, packages/api-contracts, apps/web)
+== imports ==   import-linter contracts pass
+== test ==      691 passed, 1 warning in 60.86s
+== secrets ==   no leaks found (77 commits scanned)
+== integration == 418 passed, 1 skipped, 1 warning in 72.98s   (the skip: test_identity.py:125, JWT_SECRET, existing)
+== tenant isolation ==  SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==     contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==         SKIP LLM replay - not implemented yet, delivered by T104
+== build ==     next build ok
+RESULT: pass
+```
+
+SKIP stages: tenant isolation (T009) and LLM replay (T104). A SKIP is not a pass for those.
+
 ### Not done / open questions
+
+- **Not done by design (split, O2):** W4 (a running job finishing on a signal, with the second queued job left `todo`), W5 (a hung handler, as a committed test with the scope rollback), W6, W9, SIGKILL, second signal. The bound is wired and spy-tested, and I observed the abort behaviour once in a scratch run (decision 11), but there is no committed test of it against a hung handler. The Outcome draft should say so.
+- **Found, belongs to the split row (W9):** when Procrastinate's side task fails (a lost database connection while running), the library logs `Side task ... failed with exception: <text>, stopping worker` at ERROR with `exc_info`, calls `stop()` and `run_worker_async` returns normally (read in `worker.py` `_monitor_side_tasks`, not run). Our process would then log `worker stopped` and **exit 0** after a runtime failure, and the library's log line carries the exception text and a traceback, outside our "class name only" rule. Not touched here; the split row should decide the exit code and the logging.
+- **A signal before Procrastinate installs its handlers** gets Python's default (documented in the runbook). Not tested with a real signal: the unit test patches `_serve` to raise `KeyboardInterrupt`.
+- The real-entry cases (AC 9 and 11a) run `python -m aibos_workers` against the real `procrastinate` schema and read its worker count before and after. They never reach a fetch; a parallel task that runs the real worker at the same moment could make the AC 9 count differ (flake risk, low).
+- The verifier should confirm AC 17's `make` interrupt line in a terminal; my run could not show one.
 
 ---
 
