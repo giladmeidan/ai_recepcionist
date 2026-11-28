@@ -30,6 +30,15 @@ ERROR_RESPONSES: dict[int | str, dict[str, Any]] = {
     }
 }
 
+# For a route that needs a signed-in user: add to its `responses`.
+AUTH_RESPONSES: dict[int | str, dict[str, Any]] = {
+    401: {"model": ErrorEnvelope, "description": "No valid access token."},
+    503: {
+        "model": ErrorEnvelope,
+        "description": "The keys that check access tokens are unavailable.",
+    },
+}
+
 
 def operation_id(route: APIRoute) -> str:
     return route.name

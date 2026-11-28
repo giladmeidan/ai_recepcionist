@@ -12,6 +12,8 @@ from aibos_api.core.errors import install_error_handlers
 from aibos_api.core.logs import configure_logging
 from aibos_api.core.openapi import ERROR_RESPONSES, operation_id
 from aibos_api.core.settings import Settings, load_settings
+from aibos_api.modules.identity.router import router as identity_router
+from aibos_api.modules.identity.service import create_token_verifier
 
 
 @asynccontextmanager
@@ -42,7 +44,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         generate_unique_id_function=operation_id,
     )
     app.state.settings = settings
+    # Fetches nothing until the first token, so the app starts while Auth is down.
+    app.state.token_verifier = create_token_verifier(settings)
     app.add_middleware(RequestContextMiddleware)
     install_error_handlers(app)
     app.include_router(health.router)
+    app.include_router(identity_router)
     return app

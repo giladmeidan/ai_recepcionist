@@ -1,0 +1,131 @@
+"""User routes are served only through `user_session_scope` (T007, criteria 2, 15, 16).
+
+`violations` walks the dependency tree of every route. The probe routes prove the walk
+can fail: one has no user dependency, one takes the plain `SessionDep`.
+"""
+
+import re
+from collections.abc import Callable
+from pathlib import Path
+
+from aibos_api.core.db import SessionDep, get_session
+from aibos_api.modules.identity.service import get_user_session
+from fastapi import FastAPI
+from fastapi.dependencies.models import Dependant
+from fastapi.routing import APIRoute, iter_route_contexts
+
+# The one route that may take no user: it checks the database itself, for anyone.
+OPEN_ROUTES = {("GET", "/health")}
+SRC = Path(__file__).resolve().parents[1] / "src"
+
+
+def _calls(dependant: Dependant) -> set[object]:
+    found: set[object] = {dependant.call}
+    for sub in dependant.dependencies:
+        found |= _calls(sub)
+    return found
+
+
+def violations(app: FastAPI) -> list[str]:
+    found: list[str] = []
+    # FastAPI 0.165 keeps an included router lazy; `iter_route_contexts` resolves each
+    # route with the dependencies it gets from the routers it was included through.
+    for route in iter_route_contexts(app.routes):
+        dependant: Dependant | None = getattr(route, "dependant", None)
+        if not isinstance(route.original_route, APIRoute) or dependant is None:
+            found.append(f"{route.path}: not an API route, so it is not checked")
+            continue
+        calls = _calls(dependant)
+        for method in sorted(route.methods or ()):
+            where = f"{method} {route.path}"
+            if (method, route.path) in OPEN_ROUTES:
+                continue
+            if get_user_session not in calls:
+                found.append(f"{where}: no get_user_session")
+            if get_session in calls:
+                found.append(f"{where}: takes the plain session (SessionDep)")
+    return found
+
+
+def test_user_routes_every_route_but_health_is_served_through_the_user_scope(
+    app: FastAPI,
+) -> None:
+    paths = {r.path for r in iter_route_contexts(app.routes)}
+    assert {"/health", "/v1/me"} <= paths  # there is something to check
+    assert violations(app) == []
+
+
+def test_user_routes_health_alone_may_skip_the_user_scope(app: FastAPI) -> None:
+    assert "GET /health: no get_user_session" not in violations(
+        app
+    )  # exempt on purpose
+
+
+def test_user_routes_the_walk_fails_on_a_route_with_no_user_dependency(
+    app: FastAPI,
+) -> None:
+    @app.get("/v1/_probe/open")
+    async def probe_open() -> dict[str, bool]:
+        return {"ok": True}
+
+    assert "GET /v1/_probe/open: no get_user_session" in violations(app)
+
+
+def test_user_routes_the_walk_fails_on_a_route_using_the_plain_session(
+    app: FastAPI,
+) -> None:
+    @app.get("/v1/_probe/plain")
+    async def probe_plain(session: SessionDep) -> dict[str, bool]:
+        return {"ok": True}
+
+    found = violations(app)
+    assert "GET /v1/_probe/plain: no get_user_session" in found
+    assert "GET /v1/_probe/plain: takes the plain session (SessionDep)" in found
+
+
+def test_user_routes_the_walk_finds_a_session_taken_two_levels_down(
+    make_app: Callable[..., FastAPI],
+) -> None:
+    from fastapi import Depends
+
+    app = make_app()
+
+    async def helper(session: SessionDep) -> None:
+        return None
+
+    @app.get("/v1/_probe/nested")
+    async def probe_nested(_: None = Depends(helper)) -> dict[str, bool]:
+        return {"ok": True}
+
+    assert "GET /v1/_probe/nested: takes the plain session (SessionDep)" in violations(
+        app
+    )
+
+
+# --- criterion 2: the API declares no Supabase secret ------------------------------
+
+
+def test_user_routes_the_api_source_names_no_supabase_secret() -> None:
+    pattern = re.compile(r"SUPABASE_SECRET_KEY|secret_key|SERVICE_ROLE")
+    hits = [
+        str(path.relative_to(SRC))
+        for path in SRC.rglob("*.py")
+        if pattern.search(path.read_text())
+    ]
+    assert hits == []
+
+
+# --- criterion 16: one construction site for `UserContext` --------------------------
+
+
+def test_user_routes_user_context_is_built_in_one_place_in_the_source() -> None:
+    # `class UserContext(` is the definition; anything else that matches is a build.
+    build = re.compile(r"(?<!class )\bUserContext\(")
+    sites = [
+        f"{path.relative_to(SRC)}:{number}"
+        for path in SRC.rglob("*.py")
+        for number, line in enumerate(path.read_text().splitlines(), start=1)
+        if build.search(line) and not line.lstrip().startswith(("#", '"""'))
+    ]
+    assert len(sites) == 1, sites
+    assert sites[0].startswith("aibos_api/modules/identity/service.py:")

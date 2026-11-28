@@ -5,21 +5,44 @@ transaction with `core.db.session_scope` and applies the caller's context as the
 first statement, before the session is handed out, so no caller can hold a user
 session without it. With no context the API's login role has no privilege on a
 tenant table, so a path that forgets this fails with "permission denied" and never
-bypasses Row-Level Security (ADR-017). Verifying the JWT and building the
-`UserContext` is T007's job.
+bypasses Row-Level Security (ADR-017).
+
+A route that needs a signed-in user takes `UserSessionDep`: it checks the bearer token
+(`get_current_user`, the only place a `UserContext` is built from a request) and only
+then opens `user_session_scope` for that user. A refused token costs no database
+connection. Never take `SessionDep` in a user route.
 """
 
+import asyncio
+import logging
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from types import MappingProxyType
-from typing import Any
+from typing import Annotated, Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from fastapi import Depends, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.db import SessionFactory, session_scope
+from aibos_api.core.errors import AppError, ErrorCode
+from aibos_api.core.settings import Settings
 from aibos_api.modules.identity._auth_context import apply_user_context, to_json
+from aibos_api.modules.identity._jwt import (
+    JwksKeySource,
+    KeysUnavailable,
+    TokenInvalid,
+    TokenVerifier,
+)
+
+_log = logging.getLogger("aibos_api.identity")
+# The whole token check, including a fetch of the keys, ends inside this, so a caller
+# gets an answer within 5 s even when Auth stalls. The fetch itself times out sooner.
+VERIFY_DEADLINE_SECONDS = 4.0
+_UNAUTHENTICATED = "Authentication is required."
+_bearer = HTTPBearer(auto_error=False, bearerFormat="JWT")
 
 # A verified Supabase JWT's own claims are about 1 to 2 KB. Anything near this cap is
 # not a token, and it would be copied into every statement of the transaction.
@@ -68,3 +91,70 @@ async def user_session_scope(
     async with session_scope(factory) as session:
         await apply_user_context(session, context)
         yield session
+
+
+def create_token_verifier(settings: Settings) -> TokenVerifier:
+    """The token check for `settings`: the real keys of Supabase Auth. Fetches nothing
+    until the first token arrives, so the app starts while Auth is down."""
+    return TokenVerifier(
+        issuer=settings.supabase_issuer,
+        keys=JwksKeySource(settings.supabase_jwks_url),
+    )
+
+
+def _unauthenticated() -> AppError:
+    return AppError(
+        ErrorCode.UNAUTHENTICATED,
+        401,
+        _UNAUTHENTICATED,
+        headers={"WWW-Authenticate": "Bearer"},
+    )
+
+
+async def get_current_user(
+    request: Request,
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> UserContext:
+    """Check `Authorization: Bearer <token>` completely and return the caller.
+
+    Every refusal is the same 401 with the same message. A token that cannot be checked
+    because the keys cannot be fetched is a 503, so a web app does not sign anyone out
+    because Auth is down. Only the failure's class name is logged, never the token.
+    """
+    if credentials is None:
+        raise _unauthenticated()
+    verifier: TokenVerifier = request.app.state.token_verifier
+    try:
+        # The check may fetch keys over the network (blocking), so it runs in a thread.
+        verified = await asyncio.wait_for(
+            asyncio.to_thread(verifier.verify, credentials.credentials),
+            VERIFY_DEADLINE_SECONDS,
+        )
+    except TokenInvalid as exc:
+        _log.warning("access token rejected", extra={"fields": {"error": exc.reason}})
+        raise _unauthenticated() from None
+    except (KeysUnavailable, TimeoutError) as exc:
+        _log.warning(
+            "token keys unavailable", extra={"fields": {"error": type(exc).__name__}}
+        )
+        raise AppError(
+            ErrorCode.AUTH_UNAVAILABLE, 503, "Sign-in is temporarily unavailable."
+        ) from None
+    try:
+        return UserContext(user_id=verified.user_id, claims=verified.claims)
+    except ValidationError:  # claims too large or not JSON: not a token we serve
+        _log.warning("access token rejected", extra={"fields": {"error": "BadClaims"}})
+        raise _unauthenticated() from None
+
+
+async def get_user_session(
+    request: Request, user: Annotated[UserContext, Depends(get_current_user)]
+) -> AsyncIterator[AsyncSession]:
+    """The dependency behind `UserSessionDep`: `user_session_scope` for the caller."""
+    factory: SessionFactory = request.app.state.session_factory
+    async with user_session_scope(factory, user) as session:
+        yield session
+
+
+# `scope="function"`: the commit happens before the response is sent (see `core.db`).
+UserSessionDep = Annotated[AsyncSession, Depends(get_user_session, scope="function")]

@@ -24,6 +24,12 @@ class ErrorCode(StrEnum):
     HTTP_ERROR = "http_error"
     INTERNAL_ERROR = "internal_error"
     DATABASE_UNAVAILABLE = "database_unavailable"
+    # No valid access token. One fixed message, whatever the reason, so a caller learns
+    # nothing about which check failed.
+    UNAUTHENTICATED = "unauthenticated"
+    # The keys that check tokens could not be fetched. Not a 401: a web app must not
+    # sign a user out because Auth is down.
+    AUTH_UNAVAILABLE = "auth_unavailable"
 
 
 class ErrorDetail(BaseModel):
@@ -46,11 +52,19 @@ class ErrorEnvelope(BaseModel):
 class AppError(Exception):
     """What module code raises for an expected failure."""
 
-    def __init__(self, code: ErrorCode, status_code: int, message: str) -> None:
+    def __init__(
+        self,
+        code: ErrorCode,
+        status_code: int,
+        message: str,
+        *,
+        headers: dict[str, str] | None = None,
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.status_code = status_code
         self.message = message
+        self.headers = headers
 
 
 def _response(
@@ -78,7 +92,9 @@ def _response(
 
 async def _app_error(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, AppError)
-    return _response(request, exc.status_code, exc.code, exc.message)
+    return _response(
+        request, exc.status_code, exc.code, exc.message, headers=exc.headers
+    )
 
 
 def _phrase(status_code: int) -> str:
