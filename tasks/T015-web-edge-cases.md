@@ -551,11 +551,185 @@ Verdict: ready. 0 blocker, 0 major, 0 minor, 3 notes.
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Verified at commit `cbd928c` (branch `task/T015-web-edge-cases`), 2026-11-28, Node 24.22.3, Next 16.4.6.
+`next dev -H 127.0.0.1 -p 3000` and, after `pnpm --filter @aibos/web build`, `next start -H 127.0.0.1 -p 3000`.
+Canary: `python3 -m http.server 3457 --bind 127.0.0.1`. Probe: `curl -s --path-as-is -o body -w '%{http_code}' URL`,
+then `grep -oE` for `<html ...>`, `<title>`, `<h1>`, and `grep -c __next_error__` (0 everywhere below).
+Output format: `path | status | <html> | <title> | <h1>`. Every server and the canary were stopped afterwards.
 
-Definition-of-done lines not met:
+Abbreviations. HE = `404 | <html lang="he" dir="rtl"> | <title>הדף לא נמצא – AI Business OS</title> | <h1>הדף לא נמצא</h1>`
+(matches `he.json` `NotFound.pageTitle` and `NotFound.title`). EN = `404 | <html lang="en" dir="ltr"> | <title>Page not found – AI Business OS</title> | <h1>Page not found</h1>`
+(matches `en.json`). `dev` and `start` were probed separately; every row below was observed on both unless it says otherwise.
 
----
+**AC1: PASS (dev and start).** `/%ZZ`, `/a%ZZ`, `/%E0%A4%A`, `/%`, `/en%ZZ`, `/api%ZZ`, `/_vercel%ZZ` each gave HE. No 500, no 400.
+```
+$ ./probe.sh /%ZZ /a%ZZ /%E0%A4%A /% /en%ZZ /api%ZZ /_vercel%ZZ        (same 7 lines on dev and start)
+/%ZZ | 404 | <html lang="he" dir="rtl"> | <title>הדף לא נמצא – AI Business OS</title> | <h1 ...>הדף לא נמצא</h1> | next_error=0
+(the other six identical apart from the path)
+```
+
+**AC2: PASS (dev and start).**
+```
+/en/%ZZ   | 404 | <html lang="en" dir="ltr"> | <title>Page not found – AI Business OS</title> | <h1 ...>Page not found</h1>
+/en/a/%ZZ | 404 | <html lang="en" dir="ltr"> | <title>Page not found – AI Business OS</title> | <h1 ...>Page not found</h1>
+/he/%ZZ   | 404 | <html lang="he" dir="rtl"> | <title>הדף לא נמצא – AI Business OS</title> | <h1 ...>הדף לא נמצא</h1>
+```
+
+**AC3: PASS (dev and start).**
+```
+/%ZZ.txt    | 404 | <html lang="he" dir="rtl"> | <title>הדף לא נמצא – AI Business OS</title> | <h1 ...>הדף לא נמצא</h1>
+/en/%ZZ.png | 404 | <html lang="en" dir="ltr"> | <title>Page not found – AI Business OS</title> | <h1 ...>Page not found</h1>
+```
+
+**AC4: PASS (dev and start).** `curl -si --path-as-is 'http://127.0.0.1:3000/%ZZ' | grep -iE '^(HTTP|location|link)'`
+- start: `HTTP/1.1 404 Not Found` (no `location`, no `link`; the full header block has only `x-middleware-rewrite: /he/%25ZZ`, a relative path, plus cache and content headers).
+- dev: `HTTP/1.1 404 Not Found` and `Link: </_next/static/chunks/apps_web_src_app_globals_1wvyn-hyvojof.css>; rel=preload; as="style"` (a CSS preload, not hreflang; no `location`).
+
+**AC5: PASS for bullets 1, 2 and 4; bullet 3 (`//evil.example/%ZZ`) AMENDED (accepted in review, deviation 3).** Run on start and again on dev, with a fresh canary and an empty log.
+```
+$ curl -si -H 'Host: 127.0.0.1:3457' 'http://127.0.0.1:3000/%ZZ' | grep -iE '^(HTTP|location)'
+HTTP/1.1 404 Not Found
+$ curl -si -H 'X-Forwarded-Host: 127.0.0.1:3457' 'http://127.0.0.1:3000/%ZZ' | grep -iE '^(HTTP|location)'
+HTTP/1.1 404 Not Found
+$ curl -si --path-as-is 'http://127.0.0.1:3000//evil.example/%ZZ' | grep -iE '^(HTTP|location)'
+HTTP/1.1 308 Permanent Redirect
+location: /evil.example/%ZZ
+$ curl -s --path-as-is -L -o /dev/null -w '%{http_code} %{url_effective}\n' 'http://127.0.0.1:3000//evil.example/%ZZ'
+404 http://127.0.0.1:3000/evil.example/%ZZ
+$ curl -si --path-as-is 'http://127.0.0.1:3000/%5Cevil.example/%ZZ' | grep -iE '^(HTTP|location)'
+HTTP/1.1 404 Not Found
+$ cat canary.log        # after the Host and X-Forwarded-Host requests, start and dev
+(0 lines)
+```
+The 308 is Next's own duplicate-slash redirect, with a relative same-origin `location`; following it gives a 404 on the same origin.
+
+**AC6: PASS on start; AMENDED on dev for `/favicon.ico` only.**
+```
+start: /robots.txt, /foo.txt, /x.png, /favicon.ico, /site.webmanifest  -> each HE, next_error=0
+dev:   /robots.txt, /foo.txt, /x.png, /site.webmanifest                -> each HE, next_error=0
+dev:   /favicon.ico | 404 | none | none | none | next_error=0      (empty 404 body: Next's dev short-circuit, accepted)
+```
+
+**AC7: PASS (dev and start).**
+```
+/en/x.json | EN        /en/a/b.png | EN
+/api/x | HE            /trpc/a | HE            /_vercel/x | HE
+```
+
+**AC8: PASS (start).** Created `apps/web/public/t015-check.txt` containing `ok`, started `next start` after it existed.
+```
+$ curl -si http://127.0.0.1:3000/t015-check.txt | grep -iE '^(HTTP|content-type)|^ok'
+HTTP/1.1 200 OK
+Content-Type: text/plain; charset=UTF-8
+ok
+```
+Deleted `apps/web/public` afterwards; `git status --short` shows nothing but `tasks/evidence/T015/` files. Side observation: deleting the file while that server kept running made `/t015-check.txt` answer 500 (Next's startup list of public files, not changed by T015). After a restart it gave HE. See Extras.
+
+**AC9: PASS (dev and start).**
+```
+/                  | 200 | <html lang="he" dir="rtl"> | <title>AI Business OS – פקידת קבלה דיגיטלית</title> | <h1>ברוכים הבאים</h1>
+/en                | 200 | <html lang="en" dir="ltr"> | <title>AI Business OS – digital receptionist</title> | <h1>Welcome</h1>
+/he                | 307, location: /
+/?x=1              | 200 | <html lang="he" dir="rtl"> ... <h1>ברוכים הבאים</h1>
+/does-not-exist    | HE        /en/does-not-exist | EN
+/users/jane.doe    | HE        /apiary | HE
+$ curl -sI / | grep -ci '^set-cookie'     -> 0       $ curl -sI /en | grep -ci '^set-cookie'  -> 0
+```
+Styled page: see the screenshots under AC13 (CSS loads).
+
+**AC10: PASS.**
+```
+$ pnpm --filter @aibos/web build ; echo exit=$?     -> exit=0
+$ grep -ciE 'Missing Suspense' build.log            -> 0
+Route (app)
+┌ ƒ /_not-found
+└   /[locale]
+  ├ ● /he
+  └ ● /en
+ƒ Proxy (Middleware)
+```
+
+**AC11: PASS (dev).** Switch link, server HTML (class attribute omitted here):
+```
+/en?x=1&y=2 -> <a hrefLang="he" lang="he" ... href="/?x=1&amp;y=2">
+/?q=%D7%90  -> <a hrefLang="en" lang="en" ... href="/en?q=%D7%90">
+/en         -> <a hrefLang="he" lang="he" ... href="/">
+/           -> <a hrefLang="en" lang="en" ... href="/en">
+```
+
+**AC12: PASS (start).**
+```
+$ curl -s 'http://127.0.0.1:3000/en?x=1' | grep -oE '<a [^>]*hrefLang="he"[^>]*>'   -> ... href="/"      (prerendered fallback, expected)
+$ "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --virtual-time-budget=5000 --dump-dom URL | grep -oE '<a [^>]*hreflang="[a-z]+"[^>]*>'
+/en?x=1       -> <a hreflang="he" lang="he" ... href="/?x=1">
+/?x=1&y=2     -> <a hreflang="en" lang="en" ... href="/en?x=1&amp;y=2">
+/en?q=%D7%90  -> <a hreflang="he" lang="he" ... href="/?q=%D7%90">
+/en           -> href="/"        /  -> href="/en"
+```
+Click, in the browser pane on `http://127.0.0.1:3000/en?x=1`: `a[hreflang=he]` had `href="/?x=1"`, `.click()` landed on `http://127.0.0.1:3000/?x=1` with `{"lang":"he","dir":"rtl","h1":"ברוכים הבאים"}`.
+(The headless run printed nothing the first time because my grep was `hrefLang`; the DOM attribute is lowercase.)
+
+**AC13: PASS (start).** Switch geometry via CDP device emulation (390 x 844, mobile, scale 2, headless Chrome), `scrollWidth` equals `innerWidth` (390) on all four:
+```
+/en?x=1 : href=/?x=1,   text=עברית,   rect x=313.4 y=12 w=60.6 h=44
+/en     : href=/,       text=עברית,   rect x=313.4 y=12 w=60.6 h=44
+/?x=1   : href=/en?x=1, text=English, rect x=16    y=12 w=73.8 h=44
+/       : href=/en,     text=English, rect x=16    y=12 w=73.8 h=44
+```
+Same text and rect with and without the query: no shift. Switch at the inline end (right in LTR, left in RTL). Screenshots (mine, in `tasks/evidence/T015/`; the builder's files are left in place):
+- `verifier-en-query-1280.png`, `verifier-he-query-1280.png` (1280 px, `/en?x=1` and `/?x=1`)
+- `verifier-en-query-390.png`, `verifier-he-query-390.png`, `verifier-en-plain-390.png`, `verifier-he-plain-390.png` (true 390 px via CDP; plain `--window-size=390` renders at about 500 px and crops, so I did not use that)
+- `verifier-he-robots-1280.png` (`/robots.txt`: Hebrew RTL not-found, styled, switch on the left, "חזרה לדף הבית" link)
+- `verifier-en-malformed-1280.png` (`/en/%ZZ`: English LTR not-found, switch labelled עברית on the right)
+
+**AC14: PASS.**
+```
+$ pnpm --filter @aibos/web exec vitest run --reporter=verbose > vitest.log ; echo exit=$?   -> exit=0
+$ grep -c ENVIRONMENT_FALLBACK vitest.log   -> 0
+$ grep -c '^stderr |' vitest.log            -> 0
+ Test Files  11 passed (11)
+      Tests  93 passed (93)
+```
+The "remove `timeZone`, a states test fails" scratch check is in the builder's log (build-log decision 6); I did not repeat it, as I may not edit code.
+
+**AC15: PASS.**
+```
+$ git diff main -- apps/web/messages | wc -l      -> 0
+$ pnpm --filter @aibos/web exec eslint . ; echo exit=$?   -> exit=0
+```
+
+**AC16: PASS.** `grep -n -i 'bare' apps/web/README.md` prints nothing (no "bare 404 shell"). The README describes the malformed-URL rewrite, the static-file early return, `dynamicParams = false` (line 78 onward, including the whole-route-tree caveat) and the switch's Suspense fallback (line 93).
+
+**AC17: PASS.**
+```
+$ /usr/bin/make verify ; echo exit=$?      -> exit=0
+== doctor == ... == lint == (ruff: All checks passed!) == typecheck == (tsc, mypy clean)
+== test ==       112 passed (api); api-contracts 2, ui 7, web 93 (11 files)
+== secrets ==    no leaks found
+== integration ==       SKIP integration - not implemented yet, delivered by T014
+== tenant isolation ==  SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==    in sync (openapi.json, src/schema.ts)
+== LLM replay ==        SKIP LLM replay - not implemented yet, delivered by T104
+RESULT: pass
+```
+Docker/`make up` were not started; no stage that ran needs them. The three SKIP stages are skips, not passes.
+
+**Review fix (header trust): PASS (start).**
+```
+$ curl -s -H 'x-next-intl-locale: en' http://127.0.0.1:3000/robots.txt | grep -oE '<html[^>]*>'   -> <html lang="he" dir="rtl">
+$ curl -s -H 'x-next-intl-locale: en' http://127.0.0.1:3000/%ZZ        | grep -oE '<html[^>]*>'   -> <html lang="he" dir="rtl">
+```
+
+**Extras (not in the brief), start server:**
+1. Queries and edge forms. `/%ZZ?a=1` gives HE. `/en/%ZZ?x=%ZZ` gives EN. `/en?x=%ZZ` gives 200 English (a malformed query is fine). `/%25ZZ` gives HE. `/%C0%AE%C0%AE/x` gives HE. `/en/` gives 308. A 9 KB path of 3000 repeated `%ZZ` gives 404. `/EN/%ZZ` and `/ROBOTS.TXT` give HE (locale and extension matching are case-sensitive, as the UX note said). All have `next_error=0`.
+2. A `public/` file deleted under a running server. `/t015-check.txt` answered **500** until the server was restarted, then HE. This is Next's startup list of public files and happens without T015's code on the path; it only matters if someone deletes a public file in production without a restart. Not an AC failure.
+3. Odd but not in scope: `/%00` answers 200 with the Hebrew home page (`x-middleware-rewrite: /he/`). The NUL is decoded and next-intl treats the path as `/`. I did not compare with `main`; flagging in case the owner wants NUL paths to 404.
+
+Definition-of-done lines not met (at the verifier stage; the lines marked "orchestrator" belong to later stages):
+- Pull request merged with green CI, board row `done`, Outcome section: not yet (orchestrator).
+- "ux-reviewer findings closed": the review's three UX items are notes with no change; no blocker, major or minor is open. Met.
+- All other lines that apply to a `ui` task are met: acceptance criteria evidenced above; `make verify` pass; tests added (`proxy.test.ts`, `proxy-paths.test.ts`, `proxy-host.test.ts`, `switch-href.test.ts`, states test hardened); review panel ran one round with every minor fixed in 1ee6ce8; no secrets (`make secrets` clean); docs updated (README, `docs/references/web-i18n-rtl.md`); no new strings; Hebrew RTL and English at 1280 and 390 px with screenshots; keyboard-focus ring not confirmed in a real browser (UX note 1, unchanged: the classes include `focus-visible:ring-3`). Empty, loading and error states: the not-found page is the error state, there is no other state on these pages.
+- Not run by me: the "scratch removal of `timeZone` fails a test" step of AC14 (builder log only) and a repeat of the dev `MaxListenersExceededWarning` count.
 
 ## Outcome — written by the orchestrator
 
