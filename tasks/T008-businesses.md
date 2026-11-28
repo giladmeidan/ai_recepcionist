@@ -1115,6 +1115,32 @@ Definition-of-done lines not met (as of `e55d44e`, before the window and the pul
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
+- Merged as: pull request #34 (squash), 2026-11-28.
+- The window was run by the orchestrator from this worktree after `main` (T033, T039) was merged
+  in, 2026-11-28:
+  - `make up` printed "Stack is already running; not restarting it", `ok db` and `STACK: up`.
+    It wrote `supabase/.env.local`, which the CLI needs since T020.
+  - `pnpm exec supabase --agent no migration up` printed "Applying migration
+    20261128190330_businesses.sql..." and "Local database is up to date."
+  - `REQUIRE_BUSINESS_SCHEMA=1 uv run --locked --all-packages pytest tests/integration -rs -q`
+    gave `405 passed, 1 skipped` in 57.20 s. The skip is `test_identity.py:125` (JWT_SECRET), not
+    T008, so there were zero T008 skips. The 22 `real` cases ran against the shared database for
+    the first time.
+  - The second `migration up` printed "Local database is up to date."
+  - The `make verify` result and the CI run are in the pull request.
 - Follow-up tasks created:
+  - T046 business workspace web (the split, owner-approved; T013 now depends on it).
+  - T050 `tzdata` as a declared dependency (Q8).
+  - T051 a per-user limit on business creation (S5).
+  - Notes added to T009 (the tenant root is `id`; the `private` definer function; S4 prevention)
+    and to T010 (the first audit call in `create_business`).
 - Docs, rules or skills changed because of what we learned:
+  - ADR-019 (tenant membership policies, with one narrow definer function).
+  - ADR-017's Status line.
+  - `docs/references/rls-from-fastapi.md` (the `auth.uid()`-inside-a-definer exploit, policy
+    cost, the timeout).
+  - `.claude/rules/database.md`, by the orchestrator: three lines.
+    - A definer body calls no function that is not fully qualified inside, such as `auth.uid()`;
+      read claims through `pg_catalog`, tested with a planted `pg_temp` type.
+    - Never authorize on email or phone (T007 S6).
+    - Membership policies follow ADR-019.
