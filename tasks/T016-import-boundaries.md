@@ -858,7 +858,268 @@ Verdict: changes needed (finding 1)
 
 Per acceptance criterion: the command or steps, and the actual output.
 
+Run on `68f73ce` (worktree `t016-import-boundaries-973e91`), 2026-11-28, Node v24.22.3. The
+shared stack was already up (`make status` → `STACK: up`); I did not start, stop or reset it.
+The fix pass added the 16th contract `init-files`, so "15 kept" in the ACs reads as 16 and
+"14 kept, 1 broken" as "15 kept, 1 broken". Scratch copies lived under the session scratchpad
+(`.../scratchpad/probes`), run as
+`cd $S && PYTHONPATH=$S/src uv run --project <worktree> --locked --all-packages lint-imports pyproject.toml --no-cache --no-logo`.
+
+**Gate on the head**
+```
+$ make verify
+== doctor ==
+== lint ==
+All checks passed!
+49 files already formatted
+== typecheck ==
+Success: no issues found in 45 source files
+== imports ==
+COLUMNS=120 uv run --locked --all-packages lint-imports pyproject.toml --no-cache --no-logo
+Analyzed 28 files, 18 dependencies.
+core imports no module and not aibos_api.app KEPT
+modules do not import aibos_api.app KEPT
+aibos_api and aibos_api.modules __init__ files import no module KEPT
+identity imports no other module (overview §3) KEPT
+... (all 12 module-* contracts KEPT)
+a module whose name starts with _ is imported only from inside its parent package KEPT
+Contracts: 16 kept, 0 broken.
+== test ==
+260 passed, 1 warning in 25.87s
+packages/api-contracts Tests 2 passed (2) · packages/ui Tests 7 passed (7) · apps/web Tests 125 passed (125)
+== secrets ==
+INF no leaks found
+== integration ==
+Success: no issues found in 4 source files
+114 passed, 1 warning in 10.57s
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==
+contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+== build ==
+✓ Compiled successfully in 220ms
+RESULT: pass
+```
+Exit 0. The two `SKIP` stages are not passes; they belong to T009 and T104.
+
+| AC | Result |
+|---|---|
+| 1 | pass |
+| 2 | pass, with a substitute for "Docker stopped" (see below) |
+| 3 | pass |
+| 4 | pass (16 contracts) |
+| 5 | pass |
+| 6 | pass (15 kept, 1 broken) |
+| 7 | pass |
+| 8 | pass |
+| 9 | pass |
+| 10 | pass |
+| 11 | pass (16 kept) |
+| 12 | pass, with a note on the probe's exact text |
+| 13 | pass |
+| 14 | pass |
+
+**AC 1, the dependency**
+```
+$ grep -n 'import-linter' pyproject.toml
+11:  "import-linter>=2.17,<2.18",
+$ uv lock --check
+Resolved 60 packages in 4ms          (exit 0)
+$ uv run --locked --all-packages lint-imports --version
+import-linter 2.17
+$ git diff --stat origin/main -- uv.lock
+ uv.lock | 73 +++++++++  (73 insertions(+), no deletions)
+$ git diff origin/main -- uv.lock | grep '^+name\|^+version'
+grimp 3.20 · import-linter 2.17 · markdown-it-py 4.3.0 · mdurl 0.1.2 · rich 15.0.0
+```
+The only other added lines are the root dev group's `{ name = "import-linter" }` and
+`{ name = "import-linter", specifier = ">=2.17,<2.18" }`. No line removed, so no existing version
+changed. Upload times in the added lines: earliest 2022-08-14 (mdurl), latest
+2026-11-18T11:33:10Z (import-linter), so none falls in the 24 hours before 2026-11-28. The build
+log lists the same versions and dates.
+
+**AC 2, `make imports` alone, no `.env`, no Docker.** Substitute: the stack is shared by other
+sessions, so I did not stop Docker. Instead I moved `.env` out of the worktree and pointed the
+Docker client at a socket that does not exist.
+```
+$ mv .env <scratch>/; test -e .env || echo "no .env present"
+no .env present
+$ DOCKER_HOST=unix:///nonexistent docker info   → exit 1 (Docker unreachable this way)
+$ DOCKER_HOST=unix:///nonexistent env -u DATABASE_URL make imports
+...
+Contracts: 16 kept, 0 broken.
+make imports exit=0
+$ mv <scratch>/.env .env; git status --porcelain
+(empty; no .import_linter_cache)
+```
+This shows `make imports` needs neither `.env` nor a Docker connection. It does not literally
+show it with the Docker daemon stopped.
+
+**AC 3, the stage in the gate.** The `make verify` output above prints `== imports ==` after
+`== typecheck ==` and before `== test ==`, with 16 kept, and ends `RESULT: pass`.
+```
+$ make help | grep -E 'imports|verify'
+    imports         Import-boundary contracts (import-linter, overview section 3); a stage of make verify
+    verify          The gate for every task: doctor, lint, typecheck, imports, test, secrets, integration (needs make up), contract check, SKIP lines, build
+```
+
+**AC 4, the contracts match the table**
+```
+$ uv run --locked --all-packages pytest apps/api/tests/test_import_boundaries.py -v
+test_config_matches_the_overview_table PASSED
+test_parity_check_catches_drift[contract removed] PASSED
+test_parity_check_catches_drift[brain removed from proposals' cell] PASSED
+test_parity_check_catches_drift[13th package] PASSED
+... 7 more drift cases, parser, gate wiring, real tree, 5 identity forms, 12 per-module,
+    core x2, modules-not-app, init-files x3, private-modules, missing module, 4 legal cases
+43 passed in 5.69s
+```
+I read the test: `test_config_matches_the_overview_table` asserts 12 table rows, an empty
+`parity_problems(...)` (names, forbidden sets, `allow_indirect_imports`, the core,
+modules-not-app, init-files and private-modules contracts, and an allow-list of options), and
+`len(contracts) == 16`.
+
+**AC 5, the unhappy paths.** The drift cases above run on scratch copies (`tmp_path`) and assert
+a named problem. Cases for the three in the brief: `contract removed`,
+`brain removed from proposals' cell`, `13th package`, all PASSED. One more by hand on the real
+tree, which I then deleted: I added `apps/api/src/aibos_api/shared.py` and ran the parity test.
+```
+E  Left contains one more item: 'aibos_api/shared.py is outside every contract: move it'
+1 failed, 42 deselected
+$ rm apps/api/src/aibos_api/shared.py; git status --porcelain   → (empty)
+```
+
+**ACs 6 to 11, on scratch copies (my own runs, alongside the tests' cases)**
+```
+AC6 TYPE_CHECKING (if TYPE_CHECKING: import aibos_api.modules.brain)   exit=1
+  identity imports no other module (overview §3) BROKEN
+  Contracts: 15 kept, 1 broken.
+  -   aibos_api.modules.identity.probe -> aibos_api.modules.brain (l.3)
+AC6 relative (from .. import brain)                                     exit=1
+  identity ... BROKEN · Contracts: 15 kept, 1 broken. · identity.probe -> brain (l.1)
+AC6 lazy (import inside a function)                                     exit=1
+  identity ... BROKEN · Contracts: 15 kept, 1 broken. · identity.probe -> brain (l.2)
+AC7 core/probe.py imports aibos_api.modules.identity                    exit=1
+  core imports no module and not aibos_api.app BROKEN · Contracts: 15 kept, 1 broken.
+AC8 modules/audit/probe.py imports aibos_api.app                        exit=1
+  modules do not import aibos_api.app BROKEN · Contracts: 15 kept, 1 broken.
+AC9 proposals/probe.py imports aibos_api.modules.brain._private         exit=1
+  proposals may import only identity, audit, brain (overview §3) KEPT
+  a module whose name starts with _ ... BROKEN · Contracts: 15 kept, 1 broken.
+  - aibos_api.modules.proposals.probe -> aibos_api.modules.brain._private (l.1)
+AC10 modules/llm deleted                                                exit=1
+  Module 'aibos_api.modules.llm' does not exist.      (no "kept", no summary line)
+AC11 proposals imports brain.service                                    exit=0  Contracts: 16 kept, 0 broken.
+AC11 tools -> snapshots.probe -> brain                                  exit=0  Contracts: 16 kept, 0 broken.
+AC11 brain/probe.py: from . import _private                             exit=0  Contracts: 16 kept, 0 broken.
+AC11 identity imports aibos_api.core.db                                 exit=0  Contracts: 16 kept, 0 broken.
+```
+In the pytest run, the `import` and `from-import` forms for AC 6, and the same cases for ACs 7 to
+11, PASSED. Each uses `assert_only_broken`, which checks `(15, 1)`, a non-zero exit and that every
+other contract is KEPT. The legal cases also check the file and dependency counts. The build log
+records what a missing `source_modules` entry does (AC 10). The test asserts the
+`does not exist.` message.
+
+**AC 12, the manual probe through the real gate**
+
+With the probe exactly as the brief words it, two lines and no blank line between, the gate stops
+before `imports`:
+```
+$ printf 'import aibos_api.modules.brain\nPROBE = aibos_api.modules.brain\n' > apps/api/src/aibos_api/modules/identity/probe.py
+$ make verify
+== lint ==
+I001 [*] Import block is un-sorted or un-formatted
+ --> apps/api/src/aibos_api/modules/identity/probe.py:1:1
+RESULT: fail at lint
+```
+That comes from the brief's wording, not the code: ruff wants a blank line after an import block.
+With that blank line added (the same two statements):
+```
+$ printf 'import aibos_api.modules.brain\n\nPROBE = aibos_api.modules.brain\n' > apps/api/src/aibos_api/modules/identity/probe.py
+$ make verify            (exit 2)
+== doctor ==
+== lint ==
+All checks passed!
+50 files already formatted
+== typecheck ==
+Success: no issues found in 46 source files
+== imports ==
+identity imports no other module (overview §3) BROKEN
+Contracts: 15 kept, 1 broken.
+aibos_api.modules.identity is not allowed to import aibos_api.modules.brain:
+-   aibos_api.modules.identity.probe -> aibos_api.modules.brain (l.1)
+RESULT: fail at imports
+$ rm apps/api/src/aibos_api/modules/identity/probe.py
+$ git status --porcelain
+(empty)
+```
+
+**AC 13, docs**
+```
+$ grep -rn "Nothing enforces these rules yet\|arrives with T016" --exclude-dir=tasks --exclude-dir=node_modules --exclude-dir=.git .
+(no output, exit 1)
+```
+I checked each listed line:
+- `apps/api/README.md` 166–187: what is enforced, how to run one contract by id
+  (`--contract module-identity`), what is not checked ((read)/(status), router.py, dynamic
+  imports, tests), and "same pull request". Line 159 "Only `app.py` imports it (by convention)"
+  is unchanged.
+- `docs/architecture/overview.md` 69–72: names `make imports`, import-linter and the gate stage;
+  "(read)" and "(status)" are "reviewed by hand, not checked".
+- `docs/process/testing.md`: stage 3 is Import boundaries and the stages run 0–10; "(tasks T001,
+  T012, T014, T005, T016): stages 0 to 6 ... the build (stage 10)", "Stage 6 (integration".
+- `CLAUDE.md:76` lists `make imports`.
+- `README.md:56` says "the import-boundary check"; `README.md:58` lists `make imports`.
+- `.claude/skills/verify/SKILL.md:9` says "the import-boundary check".
+- `docs/references/import-linter.md` is new (59 lines), with its index line at
+  `docs/references/README.md:18`.
+
+**AC 14, scope**
+```
+$ git diff --name-only origin/main
+.claude/skills/verify/SKILL.md  CLAUDE.md  Makefile  README.md  apps/api/README.md
+apps/api/tests/test_import_boundaries.py  docs/architecture/overview.md  docs/process/testing.md
+docs/references/README.md  docs/references/import-linter.md  pyproject.toml  scripts/verify.sh
+tasks/T016-import-boundaries.md  uv.lock
+$ git diff --name-only origin/main | grep -E '^(apps/api/src|\.github/|scripts/stack\.sh|supabase/|tasks/BOARD\.md|HANDOFF\.md|\.gitignore)'
+(no output)
+```
+Every path is in "Files likely touched". `origin/main` is an ancestor of HEAD.
+
+**Two things the brief did not list that a real developer would do**
+1. A dynamic import, `importlib.import_module("aibos_api.modules.brain")`, in `identity/probe.py`
+   on a scratch copy: `Contracts: 16 kept, 0 broken.`, exit 0. The import is not caught. This is
+   a documented limitation (API README, the reference, the `pyproject.toml` comment), not a
+   regression.
+2. Relaying through a new top-level file, `aibos_api/shared.py` importing brain, with identity
+   importing `aibos_api.shared`, on a scratch copy: `make imports` style run gives
+   `16 kept, 0 broken`, exit 0. On the real tree the parity test fails with
+   `aibos_api/shared.py is outside every contract: move it` (see AC 5). So the gate catches it,
+   but at `RESULT: fail at test`, not at `imports`.
+
+**Definition of done (every task; the task has no tags)**
+- [x] Every acceptance criterion is shown working, with evidence above. AC 2 uses a substitute
+  for the stopped daemon; AC 12 needed a blank line in the probe.
+- [x] `make verify` passes on the branch, `RESULT: pass`, output pasted (2 stages SKIP: T009, T104).
+- [x] New behaviour has tests: 43 in `test_import_boundaries.py`, run by `make test`.
+- [x] The review panel ran its one round (Code, QA). Both majors and all minors are marked fixed
+  in `d502459`/`c9aba01`, and I reproduced their effect: init-files breaks on a relay, the option
+  allow-list cases pass.
+- [x] Nothing outside scope changed (AC 14). Deviations (16th contract, `aibos_api.modules.**`)
+  are explained in the build log's Fix pass.
+- [x] No secrets (`gitleaks`: no leaks found), no customer data. I saw no commented-out code in
+  the diff.
+- [x] Docs the change made untrue are updated (AC 13). `HANDOFF.md`'s stage list is left to the
+  orchestrator, as the brief says.
+- [ ] Pull request merged with green CI, board row moved to `done`, Outcome section. Not done
+  yet: there is no pull request, and this belongs to the orchestrator.
+
 Definition-of-done lines not met:
+- "Pull request merged with green CI (`gh pr checks <N>`, run URL in the task file) ... board row
+  moved to `done`; task file has its Outcome section." No pull request or CI run exists yet; the
+  orchestrator owns this after verification.
 
 ---
 
