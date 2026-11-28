@@ -91,8 +91,7 @@ uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app --host
 curl -si http://127.0.0.1:8010/health    # 200 {"status":"ok"} and an x-request-id header
 ```
 
-Port 8010, not 8000, because 8000 is often taken. Errors, request IDs, logs and the module
-convention are described in [`apps/api/README.md`](apps/api/README.md).
+Port 8010, not 8000, because 8000 is often taken. Errors, request IDs and logs are described in [`apps/api/README.md`](apps/api/README.md).
 
 ### Local network exposure
 

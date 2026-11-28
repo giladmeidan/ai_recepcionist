@@ -57,6 +57,12 @@ Every error response has one shape:
 Module code raises `AppError(code, status_code, message)` (in `aibos_api.core.errors`) for
 expected failures.
 
+For module authors: `message` and validator error text go back to the client as written. Never
+put request input (names, phone numbers, field values) in a validator message, in an
+`AppError` message or in an `HTTPException` detail. Only a plain-string `HTTPException`
+detail is used as the message; any other detail becomes the generic phrase for the status.
+Keys the client chose can still appear in a validation error's `loc`.
+
 ## Request IDs and logs
 
 - A valid incoming `X-Request-ID` (`[A-Za-z0-9._-]`, 1 to 64 characters) is kept. Anything
@@ -66,7 +72,10 @@ expected failures.
   `request_id` (inside a request) and `exception` (when there is one). uvicorn's loggers use
   the same format; its own access log is off.
 - Each request writes one access line with `method`, `path`, `status` and `duration_ms`. The
-  query string, headers and bodies are never logged.
+  query string, headers and bodies are never logged. A path longer than 512 characters is cut
+  and the line gets `"path_truncated": true`.
+- `LOG_LEVEL` applies to every logger, uvicorn's included. `httpx` and `httpcore` stay at
+  `WARNING` so outbound URLs (which may carry keys in the query string) are never logged.
 
 ## Routes
 
