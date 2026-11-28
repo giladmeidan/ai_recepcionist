@@ -64,6 +64,8 @@ Only when review is clean and every criterion has evidence:
      bookkeeping. Open the pull request (step 2), put proposed follow-up rows and handoff lines in
      the task file's Outcome draft instead of editing `tasks/BOARD.md` or `HANDOFF.md`, report the
      URL and evidence to the orchestrator, and stop. Do not merge `main` in, merge, or clean up.
+     Pass this rule to every agent you start (builder, verifier, reviewers): they do not merge
+     `main` in either. If the build needs code that is on `main`, ask the orchestrator.
 
 ## Report to the owner
 Three or four lines: what now works, how they can see it, what is not done, what is next.

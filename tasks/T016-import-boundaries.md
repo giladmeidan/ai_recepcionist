@@ -1128,7 +1128,13 @@ Definition-of-done lines not met:
 Draft by the T016 task session. The orchestrator session owns `tasks/BOARD.md`, `HANDOFF.md`
 and the merge, and fills "Merged as".
 
-- Merged as: (orchestrator fills in: squash commit, pull request, CI run URL)
+- Merged as: pull request #20, squash-merged by the orchestrator with `make verify` and a
+  green `pull_request` run on the final head. `main` was already in the branch through
+  `c4a7359`. Orchestrator applied:
+  - rows T026 (worker import boundary) and T027 (qualifiers and `router.py`, Phase 1);
+  - the HANDOFF lines;
+  - a `next-task` skill line: the no-`main`-merge rule is passed to every agent a session
+    starts. The builder's merge here happened because it was not.
 - What works now: `make imports` (a stage of `make verify`, between typecheck and test) runs 16
   import-linter contracts derived from the overview §3 may-import table. A cross-module import
   the table does not allow ends the gate with `RESULT: fail at imports` (AC 12, Verification).
