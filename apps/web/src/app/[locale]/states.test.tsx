@@ -1,6 +1,6 @@
 import { NextIntlClientProvider } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import en from "../../../messages/en.json";
 import he from "../../../messages/he.json";
 import { NotFoundView } from "../../components/not-found-view";
@@ -11,9 +11,19 @@ import Loading from "./(shell)/loading";
 const catalogues = { he, en } as const;
 const homeHref = { he: "/", en: "/en" } as const;
 
+// next-intl reports a missing time zone (ENVIRONMENT_FALLBACK) when it renders without one. The app
+// supplies the server's zone; the fixture sets a fixed one. Any error it reports is collected, and
+// each test asserts there was none, so a new next-intl warning fails here instead of in the log.
+const intlErrors: unknown[] = [];
+
 function render(locale: "he" | "en", node: React.ReactNode) {
   return renderToStaticMarkup(
-    <NextIntlClientProvider locale={locale} messages={catalogues[locale]}>
+    <NextIntlClientProvider
+      locale={locale}
+      messages={catalogues[locale]}
+      timeZone="Asia/Jerusalem"
+      onError={(error) => intlErrors.push(error)}
+    >
       {node}
     </NextIntlClientProvider>,
   );
@@ -21,6 +31,13 @@ function render(locale: "he" | "en", node: React.ReactNode) {
 
 describe.each(["he", "en"] as const)("error, not-found and loading states in %s", (locale) => {
   const messages = catalogues[locale];
+
+  beforeEach(() => {
+    intlErrors.length = 0;
+  });
+  afterEach(() => {
+    expect(intlErrors).toEqual([]);
+  });
 
   it("renders the error boundary with the catalogue text, an alert role and a way home", () => {
     const html = render(locale, <ErrorPage error={new Error("boom")} reset={() => {}} />);
