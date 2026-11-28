@@ -1,126 +1,228 @@
-# Handoff
+# Project Handoff
 
-**Updated:** 28 November 2026 · **Phase:** 0 — Foundation (T001–T004, T012, T014, T015 done; T005 in progress)
+## Project Overview
 
-## Where things stand
+AI Business OS is a Hebrew-first platform. A setup agent interviews a business owner and reads their
+website and files to build an approved **Business Brain**. An AI **receptionist** then answers
+customers from a published snapshot of it and performs typed actions such as booking. The first
+vertical is salons. One owner builds it by directing AI agents.
 
-- Product plan v1.1, agent process, dev plan, ADRs 001–015, architecture, references, agents,
-  skills and rules are on `main`.
-- GitHub: private repository `giladmeidan/ai_recepcionist`, default branch `main`. No CI yet (T005 in progress).
-- **T001 (repo tooling), pull request #2.** After a clean clone, `make setup` then `make verify`
-  passes: doctor, lint (ruff, eslint, prettier), typecheck (mypy strict, tsc), unit tests (pytest,
-  vitest), gitleaks, then `SKIP` lines for integration (T014), tenant isolation (T009), contract
-  (T012) and LLM replay (T104). `make e2e`/`eval`/`demo` exit 2 until their tasks.
-- **T002 (local stack), pull request #3.** `make up` starts local Supabase (Postgres 17, Auth,
-  Storage, Mailpit, Studio; Realtime, Edge runtime, Analytics off), prints a health line per
-  service ending `STACK: up`, and writes `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`,
-  `SUPABASE_SECRET_KEY`, `DATABASE_URL` into the root `.env` without touching other lines.
-  `make status` checks health; `make down` stops it, data kept. Supabase CLI 3.4.0 is pinned in
-  `package.json` (config is `supabase/config.jsonc`). Since T014, `make verify` needs `make up` first.
-- **T004 (web skeleton), pull request #6.** `apps/web` is a Next.js 16 App Router app.
-  - Run it with `source ~/.nvm/nvm.sh && nvm use 24 && pnpm --filter @aibos/web dev`. Hebrew,
-    right-to-left, is at http://127.0.0.1:3000 and English at `/en`. It listens on loopback only.
-  - The page has a header with a language switch, and there are localized not-found, error and
-    loading states. The Hebrew wording was approved by the owner on 2026-11-28; the product name
-    stays Latin, "AI Business OS".
-  - Tailwind v4 and the shadcn Button come from `packages/ui` (`@aibos/ui`). Strings are in
-    `apps/web/messages/{he,en}.json`.
-  - `make verify` lints, type-checks and unit-tests both packages. Its guards fail on hard-coded
-    JSX text, missing or empty catalogue keys, unknown keys (`tsc`) and left/right-specific
-    classes. `next build` is not in the gate yet; T005 adds it.
-  - The web reads only allowlisted keys from the root `.env` (`APP_ENV` for now).
-  - Next.js telemetry is off by owner decision.
-- **T003 (API skeleton), pull request #7.** `apps/api` is a FastAPI app built by a factory.
-  - Run it from the repo root: `uv run --locked --all-packages uvicorn --factory
-    aibos_api.app:create_app --host 127.0.0.1 --port 8010`, then
-    `curl -si http://127.0.0.1:8010/health` gives 200 `{"status":"ok"}` and an `x-request-id`.
-    Port 8010 because 8000 is often taken.
-  - Settings come from the root `.env` (real environment variables win; other apps' keys are
-    ignored; no secret fields). `LOG_LEVEL` and `APP_ENV` only for now.
-  - One error envelope `{"error":{"code","message","request_id"}}` with stable codes; JSON log
-    lines with one access line per request (no query strings, headers or bodies); `X-Request-ID`
-    allow-listed and echoed on every response. `/docs` and `/openapi.json` are off;
-    `app.openapi()` still works for T012. Details in `apps/api/README.md`.
-  - Split: the DB session, `/health` DB check, `make verify` integration stage, the 12 module
-    packages and the import-boundary check are T014 (criteria in `tasks/T003-api-skeleton.md`,
-    "Split to T014").
-- **T012 (contract pipeline), pull request #10.** `packages/api-contracts` (`@aibos/api-contracts`) holds the
-  committed `openapi.json` and `src/schema.ts`, generated from `create_app()` + `app.openapi()`
-  by `openapi-typescript` 7.13.0. `make contracts` regenerates both (all or nothing; needs Node 24
-  and `make setup`, no stack, no `.env`, no network); the `contract-check` stage of `make verify`
-  fails with a diff on any drift. A route or model change commits its regenerated output in the
-  same change. If `apps/api` adds a required setting, extend `EXPORT_ENV` in
-  `packages/api-contracts/scripts/contracts.py`. Details in `packages/api-contracts/README.md`.
-- **T014 (API database session), pull request #12.** `DATABASE_URL` is required and held as a
-  secret; one async engine (`hide_parameters`, `pool_pre_ping`, 3 s connect and pool timeouts);
-  `session_scope` is one transaction; routes take `SessionDep` (commits before the response).
-  `GET /health` returns `{"status":"ok","database":"ok"}`, or `503 database_unavailable` within
-  about 4 s even on a stalled connection. `make verify` runs the integration stage
-  (`make integration`, `tests/integration`) and needs `make up` first; a down stack fails, never
-  skips. The 12 ADR-001 module packages exist, empty, under `aibos_api.modules`. The
-  import-boundary check is T016.
-- **T015 (web edge cases), pull request #14.** Malformed URLs (`/%ZZ`) and proxy-skipped paths
-  (`/robots.txt`, `/en/x.json`) get the localized not-found page (404, right `lang`/`dir`) on dev
-  and `next start`; the language switch keeps the query string (after hydration under
-  `next start`); web unit tests fail on any next-intl warning. Gotchas: `dynamicParams = false` in
-  `[locale]/layout.tsx` covers the whole `[locale]` tree and is incompatible with
-  `cacheComponents`; the proxy now runs (and returns early) on static-file paths, and runs twice
-  for one-segment ones, so anything added there must be safe to run twice.
-- Python: uv workspace, packages `aibos_api` (`apps/api`) and `aibos_workers` (`apps/workers`,
-  depends on api). JS: pnpm workspace, `apps/web` (Next.js) and `packages/ui`.
-- Policy merged in pull request #1: real Claude API calls for testing use `claude-haiku-5-5`;
-  larger models need the owner's yes per run (`CLAUDE.md` rule 7).
-- Process (merged in pull request #3): one review round per task for `reviewer`,
-  `security-reviewer` and `eval-engineer`; the orchestrator checks the builder's fixes against
-  each blocker and major instead of re-running reviewers. That round is now a
-  review panel sized to the task (code, security, QA, UI/UX, evals, other specialists): see
-  workflow.md "The review panel"; new agents `qa-reviewer` and `ux-reviewer`.
-- Git process (owner rule): every task is built on its own `task/T###-slug` branch in its own
-  worktree, never in the main checkout. A pushed branch is never rebased or force-pushed; bring
-  in `main` with `git merge origin/main`. See workflow.md "One task, one branch, one worktree".
+Stack:
+- **Web:** Next.js 16 App Router, TypeScript, Tailwind v4, shadcn/ui, next-intl (Hebrew RTL
+  default, English at `/en`).
+- **API:** FastAPI on Python 3.12 with uv, Pydantic v2, SQLAlchemy 2 async and psycopg 3.
+- **Data:** local Supabase through the Supabase CLI, in Docker.
+- **Workspaces:** pnpm for JS (`apps/web`, `packages/ui`, `packages/api-contracts`). uv for Python
+  (`aibos_api` in `apps/api`, `aibos_workers` in `apps/workers`).
 
-## Next
+Scope lives in `docs/product/product_plan.md`, build order in `docs/plan/mvp_dev_plan.md`, and
+every task's status in `tasks/BOARD.md`. This file points to those; it does not copy them.
 
-1. **In progress, each in its own linked session and worktree, stopping at an open pull request
-   for the orchestrator to verify and merge:** T005
-   (CI, owns `.github/` and one new `next build` line in `scripts/verify.sh`; tagged `owner`, the
-   owner said yes on 2026-11-28 and approves its brief). T005's CI must run `make up` before
-   `make verify`.
-2. T016 (import-boundary check), T006 (RLS spike, `security`) and T011 (job queue spike) are
-   unblocked by T014. T017 (truthful error contract and operation IDs) after T012 and T014,
-   before T102/T107 consume error types.
-3. Every parallel task runs under the orchestrator (workflow.md "One orchestrator, several task
-   sessions"): task sessions never merge, bring in `main`, or edit `tasks/BOARD.md`/`HANDOFF.md`.
+## Current Status
 
-## Open questions for the owner
+Overall: IN_PROGRESS. Phase 0 (Foundation).
 
-- Anthropic API key: goes in `/Users/giladmeidan/ai_recepcionist/.env` as `ANTHROPIC_API_KEY=`
-  (git-ignored), with a monthly spend limit. Needed from T104.
+Done: T001, T002, T003, T004, T012, T014, T015.
 
-## Things a new session should know
+In flight: T005 (CI).
 
-- Node 24 is required (`.nvmrc`); it is the owner's nvm default. Agent shells may start on Node 20:
-  run `source ~/.nvm/nvm.sh && nvm use 24` first. Commits run the pre-commit hook, which calls
-  pnpm, so commit from a Node 24 shell.
-- Use `/usr/bin/make` (3.81). Never run the gate with `make -i`; trust the `RESULT:` line.
-- Docker Desktop must be running for `make up`. The owner's Docker Desktop has Port binding
-  behavior "Localhost by default", so the stack is reachable only from the laptop. On another
-  machine without that setting, `make up` prints `WARN exposed`; see README "Local network exposure".
+Last updated: 2026-11-28.
+
+## Current Work
+
+**T005: CI.** GitHub Actions runs `make setup`, then `make up`, then `make verify` on every pull
+request to `main` and on manual dispatch. It also adds a `build` stage (`next build`) to `make verify`.
+- **Where it is:** [pull request #13](https://github.com/giladmeidan/ai_recepcionist/pull/13),
+  branch `task/T005-ci`, still a draft at head `1962a80`. The `verify` check is green and the PR
+  can merge cleanly. The task session is doing the fix pass after its review round and proving
+  that a broken branch turns CI red. It made a temporary remote branch `t005-ci-failcheck` and a
+  local worktree under the T005 session's scratchpad for those runs; both should be deleted when
+  the task is done.
+- **The owner approved the brief on 2026-11-28 with four answers:**
+  1. Build it.
+  2. The GitHub account has no payment method.
+  3. No push-to-`main` runs, to save minutes.
+  4. `DO_NOT_TRACK=1` in CI only.
+- **The repository is now public** (the owner's decision, 2026-11-28), so standard runners are free.
+  The first green run took about 1.5 minutes. While the repository was private, a billing block on
+  the account stopped every run.
+- **Merging it is the orchestrator's job:**
+  1. Bring `origin/main` into the branch (it has moved since: T015).
+  2. Apply the proposed process-doc text from T005's Outcome draft (Ship gate becomes "CI green";
+     drop "until T005" in workflow.md, definition_of_done.md, the next-task and verify skills).
+  3. Do the board and handoff bookkeeping.
+  4. Confirm a green `pull_request` run at the final head.
+  5. Squash-merge, then clean up: the remote branch, the failcheck branch, the session and the
+     worktree.
+
+## Completed
+
+- [x] Product plan v1.1, dev plan, ADRs 001–015, architecture, references, agents, skills, rules.
+- [x] T001 repo tooling, pull request #2. One gate, `make verify`.
+- [x] T002 local stack, pull request #3. `make up`, `make status` and `make down`; writes the
+  Supabase keys and `DATABASE_URL` into the root `.env`.
+- [x] T004 web skeleton, pull request #6. Hebrew RTL shell, localized error, loading and not-found
+  states, with Hebrew wording approved by the owner.
+- [x] T003 API skeleton, pull request #7: app factory, settings, `/health`, the error envelope,
+  request IDs and JSON logs.
+- [x] T012 contract pipeline, pull request #10. `packages/api-contracts` holds `openapi.json` and
+  `src/schema.ts` generated from the API. `make contracts` regenerates them, and the
+  `contract-check` stage fails on drift.
+- [x] T014 API database session, pull request #12: one async engine, and `session_scope` and
+  `SessionDep` (which commits before the response). `/health` checks the database and returns
+  503 `database_unavailable` within about 4 s. The `integration` stage needs `make up`. The 12
+  module packages exist, empty, under `aibos_api.modules`.
+- [x] T015 web edge cases, pull request #14:
+  - Malformed and proxy-skipped paths get the localized 404.
+  - The language switch keeps the query string.
+  - Web tests fail on any next-intl warning.
+- [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
+
+## Next Steps
+
+1. Finish T005 as described under Current Work.
+2. After T005 merges, turn on branch protection on `main`. The owner said yes on 2026-11-28; it
+   is possible now that the repository is public.
+   - Require the `verify` status check and an up-to-date branch, and apply the rule to admins too.
+     Use `gh api` and paste the resulting protection JSON as evidence.
+   - Then add it to workflow.md "Git rules" in a docs pull request.
+3. Start the next tasks only when the owner asks. They are unblocked on the board:
+   - T016: import-boundary check, split from T014.
+   - T006: RLS spike, tagged `security` and `schema`, so the owner approves its brief.
+   - T011: job queue spike.
+   - T017: truthful error contract, which depends on T012 and T014.
+   - T018: two web leftovers from T015.
+
+   T016 and T017 both touch `apps/api`, so run them one after the other or split their files. T006
+   and T011 can run in parallel (`apps/api/identity` and `supabase/` against `apps/workers`), but
+   only one of them may write a migration.
+
+## Architecture
+
+- **API:** `apps/api/src/aibos_api/app.py`, built by a factory, run with
+  `uvicorn --factory aibos_api.app:create_app`.
+  - `core/` has settings from the root `.env`, the error envelope, logs, the DB session and health.
+  - Modules live under `modules/<name>`, and other modules call only their service interface
+    (ADR-001; T016 adds the enforced check).
+  - `/docs` and `/openapi.json` are switched off; the contract comes from `app.openapi()`.
+- **Web:** `apps/web`. The proxy is `src/proxy.ts`, with next-intl plus early returns for
+  malformed and static-file paths. Strings are in `apps/web/messages/{he,en}.json`.
+- **Contracts:** a route or model change runs `make contracts` and commits the output in the
+  same pull request.
+- **DB:** `DATABASE_URL` is still the local `postgres` superuser until T006 adds the app role and
+  RLS context per transaction (ADR-003). No migrations exist yet.
+- **CI** (from T005): `.github/workflows/ci.yml`, one job on `ubuntu-24.04` with
+  `contents: read`, no secrets, and actions pinned by SHA.
+
+## Important Files
+
+- `CLAUDE.md`: hard rules, invariants, commands.
+- `tasks/BOARD.md`: status of every task. Only the orchestrator edits it.
+- `docs/process/workflow.md`: the loop, the review panel, parallel work, "One orchestrator,
+  several task sessions", the Git rules.
+- `docs/process/definition_of_done.md`: what must be true before a merge.
+- `.claude/skills/next-task/SKILL.md`: how a task runs. A task session stops at an open pull
+  request.
+- `scripts/verify.sh`: the stages of `make verify`.
+- `tasks/T0xx-*.md`: each task's brief, build log, review, evidence and Outcome.
+
+## Important Decisions
+
+- **The orchestrator owns merging and the process** (owner rule, PR #11). It merges without
+  asking the owner once the evidence meets the brief and the definition of done.
+  - Task sessions run plan, build, review and verify, open the pull request, report and stop.
+  - They never merge, never bring in `main`, and never edit `tasks/BOARD.md` or `HANDOFF.md`;
+    they propose those lines in their Outcome draft.
+  - The orchestrator runs `make verify` itself on the head it merges. It also merges `main` into
+    a task branch, resolves shared lines, regenerates contracts, and does the bookkeeping.
+- **After a merge,** delete the remote branch, archive the task session, and remove the worktree
+  and the local branch.
+- **One task, one `task/T###-slug` branch, one worktree** under `.claude/worktrees/`. Never
+  rebase or force-push a pushed branch; bring in `main` with `git merge origin/main`.
+- **One review round per task,** by a panel sized to the task. The orchestrator checks each
+  blocker and major fix against its finding.
+- **A task over about 400 changed lines is split.** T014 → T016 was the smaller cut: the module
+  packages stayed in T014 so T006 and T011 have their homes.
+- **Parallel tasks split shared files explicitly.** Whoever merges second regenerates
+  `packages/api-contracts`.
+- **The repository is public** (2026-11-28) so Actions are free. Commit author emails and local
+  paths in task files are public as a result. There is no LICENSE.
+- **Next.js telemetry is off.** Supabase CLI telemetry is on locally and off in CI.
+- **One root `.env`** for all apps. Accepted ADRs are never edited, only superseded.
+
+## Constraints
+
+- Nothing paid, no new accounts, no real secrets without the owner's explicit yes. Only LLM
+  API usage before Phase 4.
+- Real Claude API calls in tests use `claude-haiku-5-5`. Larger models need the owner's yes per
+  run.
+- Subagents run on Opus or Sonnet at medium or high effort.
+- Bring to the owner only what is theirs to decide:
+  - scope changes
+  - anything paid
+  - secrets or new accounts
+  - disputed blockers or majors
+  - Hebrew wording
+  - anything a permission check blocks
+
+  Don't start tasks tagged `owner` without a yes.
+- Owner process rules that aren't written yet go into the process docs by pull request.
+- Hebrew RTL is the default; no hard-coded user-facing strings.
+- Evidence is pasted, never reconstructed.
+
+## Known Issues
+
+- Pre-deployment items (M4), no board row yet:
+  - `HEAD /health` returns 405.
+  - Trust a client `X-Request-ID` only from the web app or a proxy.
+  - uvicorn `--no-server-header` and `nosniff`.
+  - Allow-list `DATABASE_URL` query keys.
+  - Require `sslmode=verify-full` outside `APP_ENV=local`.
+  - Rate-limit `/health`, or keep its database check off the public edge.
+- `apps/web/next.config.ts` relies on two Next 16.4.6 workarounds: `experimental.globalNotFound`
+  and `skipProxyUrlNormalize`. Revisit them on any Next upgrade.
+- `dynamicParams = false` in `[locale]/layout.tsx` covers the whole `[locale]` tree and is
+  incompatible with `cacheComponents`.
+- The proxy runs twice for one-segment static-file paths, so anything added there must be safe
+  to run twice.
+- Starlette prints a deprecation warning about `httpx` in the test client. It is harmless for now.
+
+## Environment & Commands
+
+- Node 24 is required; agent shells may start on 20. Run `source ~/.nvm/nvm.sh && nvm use 24`
+  before pnpm or a commit, because the pre-commit hook calls pnpm.
+- Use `/usr/bin/make`, version 3.81. Never run `make -i`; trust the `RESULT:` line.
+- Docker Desktop must be running.
+- Commands:
+  - `make setup`: install dependencies and the hook. Run it again after another task changes them.
+  - `make up`: start the stack and write `.env`. A new worktree needs it before `make verify`.
+  - `make status`: health of the stack, starts nothing.
+  - `make down`: stop the stack, data kept. Never run it while another task may be testing.
+  - `make verify`: the gate. Stages: doctor, lint, typecheck, test, secrets, integration, then
+    tenant isolation (SKIP until T009), contract-check, LLM replay (SKIP until T104), and build
+    (once T005 merges).
+  - `make contracts`: regenerate the API types.
+  - `make integration`: run the integration tests on their own.
+- Run the API: `uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app --host
+  127.0.0.1 --port 8010`.
+- Run the web: `pnpm --filter @aibos/web dev`, then open http://127.0.0.1:3000.
+- Required environment variables (names only): `APP_ENV`, `LOG_LEVEL`, `DATABASE_URL`,
+  `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`. `ANTHROPIC_API_KEY` is
+  needed from T104.
 - The root `.env` holds the owner's real `ANTHROPIC_API_KEY`. Agents never read, print or copy
-  values from it; key-name greps and hashes only.
-- Supabase CLI telemetry is on by the owner's choice; `DO_NOT_TRACK=1` in a shell opts out.
-- Dependencies newer than pnpm's release-age cooldown are pinned back, not excepted, unless the
-  owner says yes (eslint 10.15.0, eslint-config-prettier 10.1.8 for this reason).
-- Accepted ADRs are never edited; supersede them. One root `.env` is the config file for all apps.
-- Evidence is pasted, never reconstructed or hand-edited.
-- The reference library in `docs/references/` came through a summarising tool; confirm a
-  load-bearing detail before relying on it.
-- Spikes T006 (RLS from FastAPI) and T011 (job queue) may change ADR-003 and ADR-006.
-- API items to settle before deployment (M4), no row yet: `HEAD /health` returns 405, trust a
-  client `X-Request-ID` only from the web app or a proxy, uvicorn `--no-server-header` and
-  `nosniff` (T003 Outcome). From T014's security review: allow-list `DATABASE_URL` query keys,
-  require `sslmode=verify-full` outside `APP_ENV=local`, and rate-limit `/health` or keep its DB
-  check off the public edge.
-- The web app (T004) depends on two Next 16.4.6 workarounds in `apps/web/next.config.ts`:
-  `experimental.globalNotFound` (server-rendered 404) and `skipProxyUrlNormalize` (needed for
-  `-H 127.0.0.1`). Revisit both whenever Next is upgraded; see `apps/web/README.md`.
+  values from it.
+- Dependencies newer than pnpm's release-age cooldown are pinned back, not excepted.
+- `docs/references/` came through a summarising tool; confirm any detail you rely on.
+- Open question for the owner: the Anthropic API key and a monthly spend limit, needed from T104.
+
+## Session History
+
+- **2026-11-28 (orchestrator session).** Ran T014 and T012 in parallel as linked sessions, then
+  T015 and T005.
+  - Merged #10 (T012), #12 (T014) and #14 (T015). T014 was split, creating T016. T012's
+    follow-up was renumbered to T017, and T018 was added from T015.
+  - Wrote the owner's orchestration rules into the process docs (#9, #11).
+  - The repository went public to unblock Actions billing.
+  - The owner approved T005's brief and branch protection after T005.
+- **2026-11-27/28.** T001–T004 merged, along with the process docs on the review panel and
+  worktrees.
