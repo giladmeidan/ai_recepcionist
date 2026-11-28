@@ -12,12 +12,16 @@ installs and drops a queue schema. After T006 `DATABASE_URL` is the unprivileged
 `aibos_api` role, which cannot do that: swap the seam's connection for the privileged
 maintenance path (ADR-003 section 7), not the tests.
 
-Parity with `apps/api/tests/test_jobs.py`: every behaviour case there (success,
-fail-once, max_attempts, permanent error, no handler, scope around the handler, scope
-that cannot be entered) has a same-named case here. Fake-only: none. Real-only:
-transaction and rollback, `search_path`, schema isolation and grants, a raw row with a
-bad `business_id`, a refused connection never showing the password, and the seam's
-cleanup.
+Parity with `apps/api/tests/test_jobs.py`: every run case there (success, fail-once,
+max_attempts, permanent error, no handler, scope around the handler, handler inside the
+scope, scope that cannot be entered) has a same-named case here. Fake-only: the
+enqueue rejection cases (missing or string `business_id`, wrong model, oversize or
+unwritable payload, unknown definition), the retry-wait-ignored case and the
+port-conformity check. They run the shared `validate_enqueue`, which the real adapter
+calls before it touches the session. Real-only: transaction and rollback, `search_path`,
+schema isolation and grants, raw rows with a bad envelope, the builtin-task row, the
+retry wait, the adapter's lifecycle, and the seam's cleanup. An autouse fixture checks
+that no `procrastinate` relation or type exists in `public` before and after each test.
 
 This file imports `procrastinate` once, to put a job in the queue without the port
 (AC 10).
@@ -39,6 +43,7 @@ from aibos_api.core.jobs.port import (
     JobContext,
     JobDefinition,
     JobId,
+    JobNotFound,
     JobStatus,
     PermanentJobError,
 )
@@ -154,6 +159,32 @@ async def raw_defer(
         return await app.configure_task(
             task_name, allow_unknown=True, connection=own_connection
         ).defer_async(**kwargs)
+
+
+@pytest.fixture(autouse=True)
+async def nothing_of_the_queue_in_public(settings: Settings) -> AsyncIterator[None]:
+    """Fails a test that left (or found) queue tables or types in `public`."""
+
+    async def count() -> int:
+        async with await psycopg.AsyncConnection.connect(
+            **connect_args(settings)
+        ) as connection:
+            row = await (
+                await connection.execute(
+                    "select (select count(*) from pg_class c join pg_namespace n"
+                    " on n.oid = c.relnamespace where n.nspname = 'public'"
+                    " and c.relname like 'procrastinate%')"
+                    " + (select count(*) from pg_type t join pg_namespace n"
+                    " on n.oid = t.typnamespace where n.nspname = 'public'"
+                    " and t.typname like 'procrastinate%')"
+                )
+            ).fetchone()
+        assert row is not None
+        return int(row[0])
+
+    assert await count() == 0
+    yield
+    assert await count() == 0
 
 
 @pytest.fixture
@@ -426,6 +457,13 @@ async def test_a_scope_that_cannot_be_entered_means_the_handler_never_runs(
     assert (await queue.job_status(job_id)).status == JobStatus.FAILED
 
 
+async def test_the_status_of_a_job_that_does_not_exist_is_a_clear_error(
+    queue: ProcrastinateJobQueue,
+) -> None:
+    with pytest.raises(JobNotFound):
+        await queue.job_status(JobId(999_999_999))
+
+
 # The adapter's lifecycle (real-only) ------------------------------------------
 
 
@@ -467,9 +505,19 @@ async def test_an_adapter_can_be_opened_again_after_it_was_closed(
     [
         {"payload": {"note": "a"}},
         {"business_id": "not-a-uuid", "payload": {"note": "a"}},
+        {"business_id": None, "payload": {"note": "a"}},
+        {"business_id": 5, "payload": {"note": "a"}},
         {"business_id": str(BUSINESS), "payload": {"unexpected": 1}},
+        {"business_id": str(BUSINESS)},
     ],
-    ids=["missing business_id", "business_id not a uuid", "payload of the wrong shape"],
+    ids=[
+        "missing business_id",
+        "business_id not a uuid",
+        "business_id null",
+        "business_id a number",
+        "payload of the wrong shape",
+        "payload missing",
+    ],
 )
 async def test_a_queued_job_without_a_valid_envelope_never_reaches_its_handler(
     settings: Settings,

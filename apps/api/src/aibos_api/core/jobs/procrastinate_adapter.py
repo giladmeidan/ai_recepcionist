@@ -43,6 +43,7 @@ from aibos_api.core.jobs.port import (
     JobDefinition,
     JobError,
     JobId,
+    JobNotFound,
     JobStatus,
     bindings_by_name,
     execute_job,
@@ -308,12 +309,19 @@ class ProcrastinateJobQueue:
         ).apply_schema_async()
 
     async def job_status(self, job_id: JobId) -> JobSnapshot:
-        row = await self._open_connector().execute_query_one_async(
-            "select status::text as status, attempts, scheduled_at "
-            "from procrastinate_jobs "
-            "where id = %(job_id)s",
-            job_id=int(job_id),
-        )
+        """The job's status. Operations and tests only: never put this behind a route
+        (ids are sequential and there is no business filter). Raises `JobNotFound`."""
+        connector = self._open_connector()
+        try:
+            row: dict[str, Any] | None = await connector.execute_query_one_async(
+                "select status::text as status, attempts, scheduled_at "
+                "from procrastinate_jobs where id = %(job_id)s",
+                job_id=int(job_id),
+            )
+        except procrastinate.exceptions.NoResult:
+            row = None
+        if row is None:
+            raise JobNotFound(f"no job {int(job_id)} in this queue")
         return JobSnapshot(
             status=JobStatus(row["status"]),
             attempts=row["attempts"],

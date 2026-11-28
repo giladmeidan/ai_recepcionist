@@ -46,6 +46,10 @@ class PermanentJobError(JobError):
     """A handler raises this to fail the job without retries."""
 
 
+class JobNotFound(JobError):
+    """No job has this id (in this queue's schema)."""
+
+
 class JobStatus(StrEnum):
     TODO = "todo"
     DOING = "doing"
@@ -158,7 +162,9 @@ def validate_enqueue[P: BaseModel](
     try:
         # Re-validate: an instance built with `model_construct` skips validation.
         checked = job.payload_model.model_validate(payload.model_dump(mode="json"))
-    except ValidationError:
+    except ValueError:
+        # `ValidationError` and `PydanticSerializationError` (a value that cannot be
+        # written as JSON) are both `ValueError`s. The message never carries the value.
         raise JobRejected(f"job {job.name!r}: payload failed validation") from None
     return {
         BUSINESS_ID_KEY: str(business_id),

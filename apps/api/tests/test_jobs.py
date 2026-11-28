@@ -159,6 +159,43 @@ async def test_a_payload_that_fails_validation_is_rejected_without_echoing_it() 
     assert queue.jobs == []
 
 
+async def test_a_payload_that_cannot_be_written_as_json_is_rejected() -> None:
+    queue = make_queue()
+    unwritable = Note.model_construct(note=object())  # type: ignore[arg-type]
+    with pytest.raises(JobRejected):
+        await queue.enqueue(SESSION, NOTE_JOB, business_id=BUSINESS, payload=unwritable)
+    assert queue.jobs == []
+
+
+async def test_a_known_name_with_a_different_definition_is_unknown() -> None:
+    # A caller must not be able to override a job's retry policy or payload model.
+    queue = make_queue()
+    loosened = JobDefinition(name="test.note", payload_model=Note, max_attempts=99)
+    other_model = JobDefinition(name="test.note", payload_model=Other, max_attempts=3)
+    with pytest.raises(UnknownJob):
+        await queue.enqueue(
+            SESSION, loosened, business_id=BUSINESS, payload=Note(note="a")
+        )
+    with pytest.raises(UnknownJob):
+        await queue.enqueue(SESSION, other_model, business_id=BUSINESS, payload=Other())
+    assert queue.jobs == []
+
+
+@pytest.mark.parametrize(
+    ("max_attempts", "retry_wait_seconds"), [(0, 0), (-1, 0), (3, -1)]
+)
+def test_a_definition_with_a_nonsense_retry_policy_is_refused(
+    max_attempts: int, retry_wait_seconds: int
+) -> None:
+    with pytest.raises(ValueError, match="must"):
+        JobDefinition(
+            name="test.bad",
+            payload_model=Note,
+            max_attempts=max_attempts,
+            retry_wait_seconds=retry_wait_seconds,
+        )
+
+
 async def test_a_definition_the_queue_was_not_built_with_is_unknown() -> None:
     queue = make_queue()
     with pytest.raises(UnknownJob):
