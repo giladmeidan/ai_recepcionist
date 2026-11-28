@@ -1,0 +1,313 @@
+"""The job-queue port and its in-memory fake (unit; no database, no Docker).
+
+The fake and the Procrastinate adapter share the validation and execution steps in
+`port.py`, so the rejection and classification cases here cover both. The adapter's own
+no-database cases (password never leaks, validation before the session) are at the end.
+Rollback, `search_path` and isolation are integration-only: `tests/integration`.
+"""
+
+import logging
+import time
+import uuid
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from typing import Any, cast
+
+import pytest
+from aibos_api.core.jobs.fake import InMemoryJobQueue
+from aibos_api.core.jobs.port import (
+    Binding,
+    JobContext,
+    JobDefinition,
+    JobId,
+    JobRejected,
+    JobStatus,
+    PermanentJobError,
+    UnknownJob,
+    unscoped,
+)
+from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
+from aibos_api.core.settings import Settings
+from pydantic import BaseModel, Field
+from sqlalchemy.ext.asyncio import AsyncSession
+
+pytestmark = pytest.mark.anyio
+
+BUSINESS = uuid.UUID("11111111-1111-4111-8111-111111111111")
+# The fake ignores the session; any use of it would raise AttributeError.
+SESSION = cast(AsyncSession, object())
+
+
+class Note(BaseModel):
+    note: str = Field(max_length=10)
+
+
+class Other(BaseModel):
+    note: str = "x"
+
+
+NOTE_JOB = JobDefinition(name="test.note", payload_model=Note, max_attempts=3)
+TWICE_JOB = JobDefinition(name="test.twice", payload_model=Note, max_attempts=2)
+UNKNOWN_JOB = JobDefinition(name="test.unknown", payload_model=Note)
+
+
+class Calls:
+    """A handler that records what it was given and fails on demand."""
+
+    def __init__(self, fail_times: int = 0, error: Exception | None = None) -> None:
+        self.calls: list[tuple[JobContext, Note]] = []
+        self.fail_times = fail_times
+        self.error = error or RuntimeError("boom")
+
+    async def __call__(self, context: JobContext, payload: Note) -> None:
+        self.calls.append((context, payload))
+        if len(self.calls) <= self.fail_times:
+            raise self.error
+
+
+def table(*bindings: Binding[Any]) -> dict[str, Binding[Any]]:
+    return {b.definition.name: b for b in bindings}
+
+
+def make_queue() -> InMemoryJobQueue:
+    return InMemoryJobQueue([NOTE_JOB, TWICE_JOB])
+
+
+async def enqueue_note(
+    queue: InMemoryJobQueue, job: JobDefinition[Note] = NOTE_JOB
+) -> JobId:
+    return await queue.enqueue(
+        SESSION, job, business_id=BUSINESS, payload=Note(note="a")
+    )
+
+
+# AC 4: enqueue rejects bad input and queues nothing ------------------------------
+
+
+async def test_a_missing_business_id_is_rejected_and_queues_nothing() -> None:
+    queue = make_queue()
+    with pytest.raises(JobRejected):
+        await queue.enqueue(
+            SESSION,
+            NOTE_JOB,
+            business_id=None,  # type: ignore[arg-type]
+            payload=Note(note="a"),
+        )
+    assert queue.jobs == []
+
+
+async def test_a_business_id_string_is_rejected_even_when_it_is_a_valid_uuid() -> None:
+    queue = make_queue()
+    with pytest.raises(JobRejected):
+        await queue.enqueue(
+            SESSION,
+            NOTE_JOB,
+            business_id=str(BUSINESS),  # type: ignore[arg-type]
+            payload=Note(note="a"),
+        )
+    assert queue.jobs == []
+
+
+async def test_leaving_business_id_out_is_a_type_error_and_queues_nothing() -> None:
+    queue = make_queue()
+    with pytest.raises(TypeError):
+        await queue.enqueue(SESSION, NOTE_JOB, payload=Note(note="a"))  # type: ignore[call-arg]
+    assert queue.jobs == []
+
+
+async def test_a_payload_of_the_wrong_model_is_rejected() -> None:
+    queue = make_queue()
+    with pytest.raises(JobRejected):
+        await queue.enqueue(
+            SESSION,
+            NOTE_JOB,
+            business_id=BUSINESS,
+            payload=Other(),
+        )
+    assert queue.jobs == []
+
+
+async def test_a_payload_that_fails_validation_is_rejected_without_echoing_it() -> None:
+    queue = make_queue()
+    too_long = Note.model_construct(note="secret-content-" * 5)
+    with pytest.raises(JobRejected) as raised:
+        await queue.enqueue(SESSION, NOTE_JOB, business_id=BUSINESS, payload=too_long)
+    assert "secret-content" not in str(raised.value)
+    assert queue.jobs == []
+
+
+async def test_a_definition_the_queue_was_not_built_with_is_unknown() -> None:
+    queue = make_queue()
+    with pytest.raises(UnknownJob):
+        await queue.enqueue(
+            SESSION, UNKNOWN_JOB, business_id=BUSINESS, payload=Note(note="a")
+        )
+    assert queue.jobs == []
+
+
+# AC 5: the fake runs jobs with the real semantics -------------------------------
+
+
+async def test_a_success_runs_once_with_the_payload_and_the_business() -> None:
+    queue = make_queue()
+    handler = Calls()
+    job_id = await enqueue_note(queue)
+    await queue.run_pending(table(Binding(NOTE_JOB, handler)))
+
+    (record,) = queue.jobs
+    assert (record.id, record.status, record.attempts) == (
+        job_id,
+        JobStatus.SUCCEEDED,
+        1,
+    )
+    ((context, payload),) = handler.calls
+    assert payload == Note(note="a")
+    assert context == JobContext(
+        business_id=BUSINESS, job_id=job_id, attempt=1, job_name="test.note"
+    )
+
+
+async def test_a_job_that_fails_once_then_succeeds_has_two_attempts() -> None:
+    queue = make_queue()
+    handler = Calls(fail_times=1)
+    await enqueue_note(queue)
+    await queue.run_pending(table(Binding(NOTE_JOB, handler)))
+
+    (record,) = queue.jobs
+    assert (record.status, record.attempts) == (JobStatus.SUCCEEDED, 2)
+    assert [c.attempt for c, _ in handler.calls] == [1, 2]
+
+
+async def test_max_attempts_is_the_total_number_of_handler_calls() -> None:
+    queue = make_queue()
+    handler = Calls(fail_times=99)
+    await enqueue_note(queue, TWICE_JOB)
+    await queue.run_pending(table(Binding(TWICE_JOB, handler)))
+
+    (record,) = queue.jobs
+    assert (record.status, record.attempts) == (JobStatus.FAILED, 2)
+    assert record.last_error == "RuntimeError"
+    assert len(handler.calls) == 2
+
+
+async def test_a_permanent_error_is_not_retried() -> None:
+    queue = make_queue()
+    handler = Calls(fail_times=99, error=PermanentJobError("never"))
+    await enqueue_note(queue)
+    await queue.run_pending(table(Binding(NOTE_JOB, handler)))
+
+    (record,) = queue.jobs
+    assert (record.status, record.attempts) == (JobStatus.FAILED, 1)
+    assert record.last_error == "PermanentJobError"
+    assert len(handler.calls) == 1
+
+
+async def test_a_job_with_no_handler_fails_once_and_does_not_stop_the_run() -> None:
+    queue = make_queue()
+    handler = Calls()
+    await enqueue_note(queue, TWICE_JOB)  # nothing handles test.twice
+    await enqueue_note(queue)
+    await queue.run_pending(table(Binding(NOTE_JOB, handler)))
+
+    first, second = queue.jobs
+    assert (first.status, first.attempts) == (JobStatus.FAILED, 1)
+    assert first.last_error == "UnknownJob"
+    assert second.status == JobStatus.SUCCEEDED
+
+
+class ScopeLog:
+    """A business scope that records entry and exit, and can refuse to be entered."""
+
+    def __init__(self, fail_on_enter: bool = False) -> None:
+        self.events: list[tuple[str, uuid.UUID]] = []
+        self.fail_on_enter = fail_on_enter
+
+    @asynccontextmanager
+    async def __call__(self, business_id: uuid.UUID) -> AsyncIterator[None]:
+        if self.fail_on_enter:
+            raise RuntimeError("cannot enter")
+        self.events.append(("enter", business_id))
+        try:
+            yield
+        finally:
+            self.events.append(("exit", business_id))
+
+
+async def test_the_scope_wraps_every_handler_call_and_exits_when_it_raises() -> None:
+    queue = make_queue()
+    scope = ScopeLog()
+    order: list[str] = []
+
+    async def failing(context: JobContext, payload: Note) -> None:
+        order.append("handler")
+        raise RuntimeError("boom")
+
+    await enqueue_note(queue, TWICE_JOB)
+    await queue.run_pending(table(Binding(TWICE_JOB, failing)), scope)
+
+    assert scope.events == [
+        ("enter", BUSINESS),
+        ("exit", BUSINESS),
+        ("enter", BUSINESS),
+        ("exit", BUSINESS),
+    ]
+    assert order == ["handler", "handler"]
+
+
+async def test_a_scope_that_cannot_be_entered_means_the_handler_never_runs() -> None:
+    queue = make_queue()
+    handler = Calls()
+    await enqueue_note(queue)
+    await queue.run_pending(table(Binding(NOTE_JOB, handler)), ScopeLog(True))
+
+    (record,) = queue.jobs
+    assert record.status == JobStatus.FAILED
+    assert handler.calls == []
+
+
+async def test_the_default_scope_sets_nothing_and_is_a_named_placeholder() -> None:
+    async with unscoped(BUSINESS):
+        pass
+    assert "placeholder" in (unscoped.__doc__ or "").lower()
+
+
+# AC 12 (no database): the adapter ----------------------------------------------
+
+
+async def test_the_adapter_validates_before_it_touches_the_session(
+    make_settings: Callable[..., Settings],
+) -> None:
+    queue = ProcrastinateJobQueue(make_settings(), [NOTE_JOB])
+    with pytest.raises(JobRejected):
+        await queue.enqueue(
+            SESSION,
+            NOTE_JOB,
+            business_id="not-a-uuid",  # type: ignore[arg-type]
+            payload=Note(note="a"),
+        )
+    with pytest.raises(UnknownJob):
+        await queue.enqueue(
+            SESSION, UNKNOWN_JOB, business_id=BUSINESS, payload=Note(note="a")
+        )
+
+
+async def test_the_password_is_not_in_the_adapters_repr_or_str(
+    make_settings: Callable[..., Settings],
+) -> None:
+    queue = ProcrastinateJobQueue(make_settings(), [NOTE_JOB])
+    assert "pw-sentinel" not in repr(queue)
+    assert "pw-sentinel" not in str(queue)
+
+
+async def test_a_worker_that_cannot_connect_fails_fast_and_never_prints_the_password(
+    make_settings: Callable[..., Settings],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    queue = ProcrastinateJobQueue(make_settings(), [NOTE_JOB])
+    started = time.monotonic()
+    with caplog.at_level(logging.DEBUG), pytest.raises(Exception) as raised:
+        await queue.run_worker(table(Binding(NOTE_JOB, Calls())), wait=False)
+    assert time.monotonic() - started < 5
+    texts = [str(raised.value), repr(raised.value), *map(str, caplog.messages)]
+    texts += [str(raised.value.__cause__), str(raised.value.__context__)]
+    assert all("pw-sentinel" not in text for text in texts)

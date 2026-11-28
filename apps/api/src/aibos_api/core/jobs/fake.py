@@ -1,0 +1,98 @@
+"""`InMemoryJobQueue`: the synchronous in-process queue for tests (overview section 4).
+
+It validates exactly like the real adapter and runs jobs inline, retries included (the
+wait is ignored, the attempt count is honoured). It ignores the `session`, so it has no
+rollback semantics: transaction behaviour is proven against Postgres only.
+"""
+
+from collections.abc import Iterable, Mapping
+from dataclasses import dataclass
+from typing import Any
+from uuid import UUID
+
+from pydantic import BaseModel
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from aibos_api.core.jobs.port import (
+    Binding,
+    BusinessScope,
+    JobDefinition,
+    JobId,
+    JobStatus,
+    UnknownJob,
+    execute_job,
+    should_retry,
+    unscoped,
+    validate_enqueue,
+)
+
+
+@dataclass
+class JobRecord:
+    """A queued job as tests see it; `attempts` counts handler calls so far."""
+
+    id: JobId
+    name: str
+    business_id: UUID
+    stored: dict[str, Any]
+    status: JobStatus = JobStatus.TODO
+    attempts: int = 0
+    last_error: str | None = None
+
+
+class InMemoryJobQueue:
+    def __init__(self, definitions: Iterable[JobDefinition[Any]]) -> None:
+        self._known = {d.name: d for d in definitions}
+        self._jobs: list[JobRecord] = []
+
+    @property
+    def jobs(self) -> list[JobRecord]:
+        return list(self._jobs)
+
+    async def enqueue[P: BaseModel](
+        self,
+        session: AsyncSession,
+        job: JobDefinition[P],
+        *,
+        business_id: UUID,
+        payload: P,
+    ) -> JobId:
+        stored = validate_enqueue(self._known, job, business_id, payload)
+        record = JobRecord(
+            id=JobId(len(self._jobs) + 1),
+            name=job.name,
+            business_id=business_id,
+            stored=stored,
+        )
+        self._jobs.append(record)
+        return record.id
+
+    async def run_pending(
+        self, handlers: Mapping[str, Binding[Any]], scope: BusinessScope = unscoped
+    ) -> None:
+        """Run queued jobs, in order, until none is runnable."""
+        for record in self._jobs:
+            while record.status is JobStatus.TODO:
+                await self._run_once(record, handlers, scope)
+
+    async def _run_once(
+        self,
+        record: JobRecord,
+        handlers: Mapping[str, Binding[Any]],
+        scope: BusinessScope,
+    ) -> None:
+        record.attempts += 1
+        binding = handlers.get(record.name)
+        try:
+            if binding is None:
+                raise UnknownJob(f"no handler for job {record.name!r}")
+            await execute_job(
+                binding, scope, record.stored, job_id=record.id, attempt=record.attempts
+            )
+        except Exception as error:  # noqa: BLE001 - a handler may raise anything
+            record.last_error = type(error).__name__
+            limit = binding.definition.max_attempts if binding else 1
+            retry = should_retry(error, attempt=record.attempts, max_attempts=limit)
+            record.status = JobStatus.TODO if retry else JobStatus.FAILED
+        else:
+            record.status = JobStatus.SUCCEEDED
