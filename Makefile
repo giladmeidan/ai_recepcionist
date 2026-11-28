@@ -9,7 +9,7 @@ UV_RUN := uv run --locked --all-packages
 PNPM := pnpm --config.verify-deps-before-run=error
 PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests
 
-.PHONY: help setup doctor lint format typecheck test secrets contracts contract-check verify up down status e2e eval demo
+.PHONY: help setup doctor lint format typecheck imports test secrets contracts contract-check verify up down status e2e eval demo
 
 help: ## Show this list
 	@echo "Targets:"
@@ -40,6 +40,12 @@ typecheck: ## mypy (strict) and tsc --noEmit
 	$(UV_RUN) mypy $(PY_PATHS)
 	$(PNPM) -r run typecheck
 
+# T016: the import-boundary check of ADR-001. The contracts in pyproject.toml mirror the
+# may-import table of docs/architecture/overview.md section 3. No stack or .env needed;
+# --no-cache keeps .import_linter_cache out of the tree.
+imports: ## Import-boundary contracts (import-linter, overview section 3); a stage of make verify
+	$(UV_RUN) lint-imports --no-cache --no-logo
+
 test: ## pytest and vitest (unit tests)
 	@node scripts/check-workspace-scripts.mjs
 	$(UV_RUN) pytest
@@ -54,7 +60,7 @@ contracts: ## Regenerate packages/api-contracts from the API
 contract-check: ## Fail if the committed OpenAPI or TS types are stale
 	$(UV_RUN) python packages/api-contracts/scripts/contracts.py check
 
-verify: ## The gate for every task: doctor, lint, typecheck, test, secrets, integration (needs make up), contract check, SKIP lines, build
+verify: ## The gate for every task: doctor, lint, typecheck, imports, test, secrets, integration (needs make up), contract check, SKIP lines, build
 	@MAKE="$(MAKE)" sh scripts/verify.sh
 
 # T005: the last stage of `make verify`. `next build` catches what lint, tsc and the unit tests
