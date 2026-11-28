@@ -201,11 +201,14 @@ revert is shown.
     `he` and `en` text, marked "draft, owner to approve".
 21. **Next.js telemetry is off (owner, 2026-11-28).** `NEXT_TELEMETRY_DISABLED=1` applies to every
     way the app runs: `dev`, `build`, `start` and the `typecheck` step that `make verify` runs
-    (`next typegen`), and to a direct `pnpm exec next ...` from `apps/web`. Evidence: with
-    `NEXT_TELEMETRY_DEBUG=1` (which prints events instead of sending them), `pnpm --filter
-    @aibos/web build` and a short `dev` run print no `[telemetry]` lines, and a control run with
-    telemetry enabled shows that the same flag does print them. `next telemetry status` run the way
-    the scripts run it reports disabled. A test fails if a `next` script loses the setting. Root
+    (`next typegen`), and to a direct `pnpm exec next build` / `next dev` from `apps/web`.
+    Evidence: with a scratch `--require` hook that logs and blocks every request to
+    `telemetry.nextjs.org` (so nothing is sent), `pnpm --filter @aibos/web build` and a short
+    `dev` run make 0 attempts, the direct `pnpm exec next build` / `dev` with the variable unset
+    make 0, and an enabled control run makes more than 0. `next telemetry status` run the way the
+    scripts run it reports disabled. (Amended by the orchestrator 2026-11-28: the first wording used
+    `NEXT_TELEMETRY_DEBUG=1`, which prints events before Next checks the disabled flag, so it cannot
+    show telemetry is off.) A test fails if a `next` script loses the setting. Root
     `README.md` (the T004 section) and `apps/web/README.md` say telemetry is off and why.
 
 ### Files likely touched
@@ -382,8 +385,10 @@ unless the owner says otherwise.
    owner approves or rewrites it from the table in the build log (AC 20) before merge. This
    includes whether the product name appears in Hebrew or as the Latin "AI Business OS".
    **Answered 2026-11-28 (owner, via the orchestrator):** the product name stays Latin,
-   "AI Business OS", inside the Hebrew interface. The rest of the wording table is still with the
-   owner; it blocks merge.
+   "AI Business OS", inside the Hebrew interface. **Hebrew shell wording approved by the owner
+   2026-11-28:** `Metadata.title` is "AI Business OS – פקידת קבלה דיגיטלית", `Error.retry` is
+   "נסו שוב", `Home.description` follows the new title ("…את פקידת הקבלה הדיגיטלית של העסק."),
+   and every other key, including `NotFound.pageTitle` and `Error.home`, is approved as drafted.
 2. **Locale URLs (owner, can be confirmed later).** The default is `localePrefix: 'as-needed'`
    (Hebrew at `/`, English at `/en`) and `localeDetection: false` (an English browser still gets
    Hebrew). The alternative is `'always'` (`/he/...`, `/en/...`). It is cheap to change now and
@@ -415,8 +420,8 @@ unless the owner says otherwise.
 Needed? Not by tag (`ui` only, no scope change). Owner input is needed for the Hebrew wording
 before merge (question 1). Questions 2 to 4 have defaults the builder uses; the owner can
 override them at review. · Given on: 2026-11-28 for questions 1 (product name only), 2, 3
-(telemetry off, AC 21) and 4 (no answer, default stands). The Hebrew wording table is still
-waiting for the owner.
+(telemetry off, AC 21) and 4 (no answer, default stands). Hebrew shell wording approved by the
+owner 2026-11-28 (question 1).
 
 ---
 
