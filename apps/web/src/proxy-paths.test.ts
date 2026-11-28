@@ -17,6 +17,38 @@ describe("malformedPathRewrite", () => {
     expect(malformedPathRewrite(pathname)).toEqual({ locale, pathname: rewritten });
   });
 
+  // A control character in the decoded path is treated like an undecodable path (T018): the URL
+  // parser would strip it from next-intl's rewrite target, so two spellings reach one page.
+  const controlCases: [string, string, string][] = [
+    ["/%00", "he", "/he/%2500"],
+    ["/he/%00", "he", "/he/%2500"],
+    ["/en/%00", "en", "/en/%2500"],
+    ["/a%00b", "he", "/he/a%2500b"],
+    ["/%0A", "he", "/he/%250A"],
+    ["/%0D", "he", "/he/%250D"],
+    ["/%09", "he", "/he/%2509"],
+    ["/%1F", "he", "/he/%251F"],
+    ["/a%09b", "he", "/he/a%2509b"],
+    ["/en/a%0Ab", "en", "/en/a%250Ab"],
+    ["/%7F", "he", "/he/%257F"],
+    ["/%C2%80", "he", "/he/%25C2%2580"],
+    ["/%C2%9F", "he", "/he/%25C2%259F"],
+  ];
+
+  it.each(controlCases)(
+    "rewrites the control-character path %s to the %s locale at %s",
+    (pathname, locale, rewritten) => {
+      expect(malformedPathRewrite(pathname)).toEqual({ locale, pathname: rewritten });
+    },
+  );
+
+  it.each(controlCases)("keeps the rewrite of %s intact through the URL parser", (pathname) => {
+    const result = malformedPathRewrite(pathname);
+    const target = new URL(result!.pathname, "http://127.0.0.1:3000");
+    expect(target.host).toBe("127.0.0.1:3000");
+    expect(target.pathname).toBe(result!.pathname);
+  });
+
   it.each(["//evil.example/%ZZ", "/%5Cevil/%ZZ", "/\\evil.example/%ZZ", "///%ZZ"])(
     "keeps the rewrite of %s on the same origin",
     (pathname) => {
@@ -26,12 +58,19 @@ describe("malformedPathRewrite", () => {
     },
   );
 
-  it.each(["/", "/en", "/%D7%90", "/a%25b", "/users/jane.doe", "/en/orders"])(
-    "returns null for the well-formed path %s",
-    (pathname) => {
-      expect(malformedPathRewrite(pathname)).toBeNull();
-    },
-  );
+  it.each([
+    "/",
+    "/en",
+    "/%D7%90",
+    "/a%25b",
+    "/users/jane.doe",
+    "/en/orders",
+    "/%2500",
+    "/%20",
+    "/%E2%80%8F",
+  ])("returns null for the well-formed path %s", (pathname) => {
+    expect(malformedPathRewrite(pathname)).toBeNull();
+  });
 });
 
 describe("isStaticFilePath", () => {
