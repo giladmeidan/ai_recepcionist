@@ -925,6 +925,29 @@ The fix pass covers every finding below. Status is filled in after the pass.
   or that the function fails closed without it. S4 goes to T009. S5 (a create rate limit) becomes
   a board row.
 
+### Status after the fix pass (orchestrator, 2026-11-28)
+
+Checked by the orchestrator against each finding's diff.
+
+- **S1 / C1 / Q1 (blocker): fixed in 6f9be89.**
+  - The function body names only `pg_catalog` functions and types, and Postgres never searches
+    `pg_temp` for functions or operators.
+  - The claim precedence matches `auth.uid()`, and
+    `test_the_function_and_auth_uid_agree_on_who_the_caller_is` covers six claim cases.
+  - In `test_a_type_planted_in_pg_temp_never_runs_inside_the_definer_function`, the control
+    fires the plant through `auth.uid()`; through the function it never fires.
+  - Mutation check (put `auth.uid()` back in the function: red) in the Build log.
+- **C2 (major): fixed in 16b8412.** AC 3 is restated, and ADR-019 gives the reason.
+- **Q2 / C5 (major): fixed in 6f9be89.** The shape and grant tests are scoped to the two T008
+  tables.
+- **Q3 (major): fixed in 6f9be89.** The `real` target reads only the run's own ids.
+- **Minors**
+  - C3, C4, C6, C7, Q4 to Q10, Q11, S3: fixed in 6f9be89.
+  - S2, C8, C9: fixed in 16b8412.
+- **Not fixed, as decided.**
+  - S4: prevention goes to T009.
+  - S5 (create rate limit) and `tzdata` as a declared dependency become board rows at merge.
+
 ## Verification — written by `verifier`
 
 Per acceptance criterion: the command or steps, and the actual output.
