@@ -1,6 +1,6 @@
 # Supabase CLI local development
 
-Last verified: 2026-11-28 (the "Verified on the installed CLI" section is from running 3.4.0 in task T002; the rest is from docs read on 2026-11-27)
+Last verified: 2026-11-28 (the "Verified on the installed CLI" sections are from running 3.4.0 in tasks T002 and T020; the rest is from docs read on 2026-11-27)
 
 ## Use this when
 Setting up, scripting, testing or running the local Supabase stack (Postgres, Auth, Storage) with the Supabase CLI, locally or in GitHub Actions.
@@ -48,12 +48,29 @@ Setting up, scripting, testing or running the local Supabase stack (Postgres, Au
 - `pnpm exec supabase --agent no migration up` applies pending migrations to the running local stack (3.4.0, task T006): it prints `Applying migration <file>...` per file and `Local database is up to date.`, records them in `supabase_migrations`, restarts nothing, and a second run applies nothing. The migrations run as `postgres`, which is not a superuser (see rls-from-fastapi.md).
 - A missing `supabase/seed.sql` makes `start` print a warning (`no files matched pattern`); the repo has a one-line placeholder.
 
+## Verified on the installed CLI (3.4.0, 2026-11-28, task T020, on a probe stack: its own project id and ports 55320-55329)
+- **F1. `env()` in the config.** `auth.jwt_secret`, `auth.publishable_key`, `auth.secret_key` and `auth.signing_keys_path` (an absolute path) are resolved from the process environment. The CLI also reads `supabase/.env.local` for them; the process environment wins over that file. When a variable is **unset the CLI keeps the literal text `env(NAME)`**: for `signing_keys_path` every command (`status`, `start`, `stop`, `migration list`, `migration up`) then fails with `failed to read signing keys: ... env(AIBOS_STACK_SIGNING_KEYS_PATH)`. So a worktree needs `supabase/.env.local` for manual CLI calls (`make up` writes it); the `db-migration` skill's `pnpm exec supabase --agent no migration up` works with it and prints no key. `db.password` is **not** a per-machine lever (see F5).
+- **F2.** `status -o env` prints `PUBLISHABLE_KEY`, `SECRET_KEY` and `JWT_SECRET` from the **configuration (the environment)**, not from the running containers, and still prints them with PostgREST, Studio and pg_meta off. A health check must therefore test the running Auth (the JWKS) and not compare status output.
+- **F3.** `api.enabled: false` starts no `supabase_rest_` container (Studio and pg_meta go too when Studio is off). Kong stays, with Auth and Storage behind it. `GET /rest/v1/`, `/graphql/v1` and `/pg/` answer **503** at Kong.
+- **F4.** `studio.enabled: false` also stops pg_meta. With it on, both start and the Studio port answers 307.
+- **F5. Restart with changed secrets on an existing volume.** `supabase stop` (data kept) then `start` with a new `jwt_secret`, publishable key, secret key and signing key is **accepted, with no "conflicts with the saved stack value" error, and no data is lost** (a user, a row and a 6-character-password account all survive; the user still signs in). No wipe is needed for these. Details: Auth now signs with the new key, and the JWKS lists only that key (F8). **`app.settings.jwt_secret` is not rewritten**: the CLI writes it when the volume is created, so an old volume keeps the old default value, and a new volume gets the new one. Role passwords are not reconciled. **`db.password` in the config reaches only the CLI's own client connections** (`migration list`, `migration up`); the server's `postgres` password stays `postgres` on a new volume as well (container env `POSTGRES_PASSWORD` is `postgres`), and `supabase start`'s own health check connects as `postgres` with that value: after `alter role postgres password ...` the next `supabase start` fails ("password authentication failed for user postgres") until the old value is back. A per-machine `postgres` password is therefore not possible with 3.4.0 (T020 left it out).
+- **F6.** `api.auto_expose_new_tables: false` does **not** change `supabase_admin`'s default privileges in `public`: on a new volume and on an old one they still grant all to `anon`, `authenticated` and `service_role` (tables, sequences, functions). As `supabase_admin` over the container's socket `alter default privileges for role supabase_admin in schema public revoke all on tables, sequences, functions from anon, authenticated, service_role` works; `postgres` cannot do it. `alter database postgres reset "app.settings.jwt_secret"` needs `supabase_admin` too (`postgres`: "permission denied to set parameter"). Both are left to a follow-up task.
+- **F7. Key format.** Random keys shaped like the CLI's (`sb_publishable_` + 22 characters + `_` + 8, and `sb_secret_` + 22 + `_` + 8, base64url characters) are accepted by Kong, Auth and Storage; no checksum is checked. Kong does **not** check the `apikey` header on Auth routes at all: `/auth/v1/settings`, `/health` and `/signup` answer 200 with any key or none. Storage does check: with the old default secret key, or an HS256 `service_role` JWT signed with the old default JWT secret, `/storage/v1/bucket` answers 400 (body `statusCode` 403) and `/auth/v1/admin/users` answers 403.
+- **F8. The demo signing key is dropped.** After the restart the JWKS lists exactly one key, the per-machine one (ES256), and a token signed with the CLI's default key (made with `gen bearer-jwt` in a scratch workdir with a default config: ES256, `kid` `b81269f1-21d8-4f2e-b719-c2240a840d90`) is refused by Auth with **403** `bad_jwt` ("unrecognized JWT kid") and by the T007 API with 401. Before the restart the same token gets 200 from Auth.
+- **F9.** A new user's access token is ES256 with a `kid`, `iss` `<SUPABASE_URL>/auth/v1`, `aud` `authenticated`, as before, so T007 accepts it unchanged.
+- **F10.** psql `\password <role>` reads the new password and its confirmation from a non-tty stdin under `docker exec -i`; only the SCRAM verifier is sent, and neither the Postgres log nor `pg_stat_statements` holds the clear text. A plain `alter role ... password '<clear text>'` as `postgres` is logged (`log_statement = ddl`), also when it fails.
+- **F11.** Auth and Storage health hold with PostgREST and Studio off.
+- `supabase gen signing-key --algorithm ES256` prints **one JWK object** on stdout (not an array; the file the config reads is an array) and instructions on stderr. When the config it reads has `signing_keys_path`, it asks whether to overwrite the existing file and, with no terminal, **overwrites it**; with a missing file it fails. `make up` therefore runs it in a scratch workdir whose config has no `signing_keys_path`.
+- `supabase start` once failed on the first try with "failed to bind host port 0.0.0.0:55324 ... address already in use" and worked on the next try with nothing else changed (a transient; the stack was rolled back cleanly).
+
+**Hosted parity (M4).** On a hosted project `supabase_admin`'s default privileges in `public` and the Data API toggle (Settings, API, "Enable Data API") are not ours to change from a migration, and the extra EXECUTE that functions created by `supabase_admin` give to PUBLIC cannot be revoked by `postgres`. `.claude/rules/database.md` (check the grants of anything an extension creates) stays the rule there; local PostgREST is off so this cannot be relied on locally.
+
 ## Recommended approach for this project
 - Pin CLI via exact `version:` in `supabase/setup-cli@v3` (e.g. `3.4.0`), and the same in a dev dependency/Brewfile, so local and CI match.
 - Set `db.major_version` in config to the hosted project's actual major (check `SHOW server_version;`), not the template default.
 - Keep migrations as plain SQL in `supabase/migrations/`; use `db diff` only to draft, review by hand; never edit applied migrations.
 - Seed minimal, deterministic data in `supabase/seed.sql`; create Hebrew-locale test users via the Auth admin API in test setup, not in seed.
-- FastAPI: verify JWTs via JWKS (PyJWT/`jwcrypto`) with fallback to HS256 `JWT_SECRET` only for local; make the verification mode a config flag and test both against `supabase start`.
+- FastAPI: verify JWTs via JWKS (PyJWT/`jwcrypto`), ES256 only. The local stack's user tokens are ES256 (T007); there is no HS256 fallback. Per-machine signing key: see the T020 section.
 - Tests: `supabase db reset` once per CI job, then per-test transaction rollback (SQLAlchemy savepoint pattern) instead of resetting per test; use direct port 54322 with psycopg 3.
 - CI: `supabase start -x studio,imgproxy,vector,logflare,edge-runtime,mailpit` (trim services you do not use) then `supabase db reset`; use `ubuntu-latest` which has Docker.
 
@@ -71,8 +88,7 @@ Setting up, scripting, testing or running the local Supabase stack (Postgres, Au
 - Hosted (vendor pricing page, claims): Free $0: 500 MB DB, 1 GB storage, 50k MAU, 2 active projects, paused after 1 week inactivity. Pro from $25/month: 8 GB DB, 100 GB storage, 100k MAU. [Pricing](https://supabase.com/pricing)
 
 ## Not verified
-- Whether user tokens and the JWKS endpoint behave the same when custom signing keys are configured (`signing_keys_path`). T007 checked the default local keys only (see the next section).
-- `auth.signing_keys_path` / `auth.jwt_secret` exact config syntax (absent from fetched config pages).
+- Whether the **hosted** project's `supabase_admin` default privileges and Data API toggle match the local ones (see the M4 note in the T020 section).
 - Full list of what changed in CLI v3 (release notes not read in T002); latest setup-cli patch number.
 - A small summarizing model processed fetched pages; details not re-read at source. GitHub raw config template returned 404/503.
 

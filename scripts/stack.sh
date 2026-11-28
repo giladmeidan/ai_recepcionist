@@ -4,8 +4,8 @@
 #   up      start the stack if it is not healthy, sync the four local values into .env, report health
 #           (DATABASE_URL is the application role aibos_api, never the superuser; ADR-017).
 #           First run: generates this machine's own secrets in ~/.config/aibos (T020), never the
-#           CLI's built-in public defaults; sets the postgres and aibos_api passwords once the
-#           running stack is the hardened one.
+#           CLI's built-in public defaults, and sets the aibos_api password once the running stack
+#           is the hardened one.
 #   down    stop this project's containers; the data volumes are kept
 #   status  the health half of `up`: starts nothing, changes nothing
 #
@@ -162,7 +162,7 @@ sb() {
 SECRETS_DIR=${AIBOS_SECRETS_DIR:-${HOME:+$HOME/.config/aibos}}
 SEC_ENV=$SECRETS_DIR/stack-$PROJECT_ID.env
 SEC_JWK=$SECRETS_DIR/stack-$PROJECT_ID-signing-keys.json
-SEC_KEYS="AIBOS_STACK_JWT_SECRET AIBOS_STACK_PUBLISHABLE_KEY AIBOS_STACK_SECRET_KEY AIBOS_API_DB_PASSWORD AIBOS_STACK_DB_PASSWORD"
+SEC_KEYS="AIBOS_STACK_JWT_SECRET AIBOS_STACK_PUBLISHABLE_KEY AIBOS_STACK_SECRET_KEY AIBOS_API_DB_PASSWORD"
 GEN_TMP=""
 SECRETS_OK=""
 
@@ -226,7 +226,6 @@ ensure_secrets() {
       printf 'AIBOS_STACK_PUBLISHABLE_KEY=sb_publishable_%s_%s\n' "$(rand_b64 22)" "$(rand_b64 8)"
       printf 'AIBOS_STACK_SECRET_KEY=sb_secret_%s_%s\n' "$(rand_b64 22)" "$(rand_b64 8)"
       printf 'AIBOS_API_DB_PASSWORD=%s\n' "$(rand_hex 32)"
-      printf 'AIBOS_STACK_DB_PASSWORD=%s\n' "$(rand_hex 32)"
     } >"$GEN_TMP" && mv "$GEN_TMP" "$SEC_ENV" || fail "could not create $SEC_ENV."
     GEN_TMP=""
     echo "  note  created $SEC_ENV (mode 600)"
@@ -260,7 +259,7 @@ load_stack_env() {
   _p=$(secrets_problem)
   if [ -z "$_p" ]; then
     SECRETS_OK=1
-    for _k in AIBOS_STACK_JWT_SECRET AIBOS_STACK_PUBLISHABLE_KEY AIBOS_STACK_SECRET_KEY AIBOS_STACK_DB_PASSWORD; do
+    for _k in AIBOS_STACK_JWT_SECRET AIBOS_STACK_PUBLISHABLE_KEY AIBOS_STACK_SECRET_KEY; do
       export "$_k=$(sec_val "$_k")"
     done
     export AIBOS_STACK_SIGNING_KEYS_PATH=$SEC_JWK
@@ -270,7 +269,7 @@ load_stack_env() {
   else
     SECRETS_PROBLEM=$_p
     echo '[]' >"$TMP/no-keys.json"
-    export AIBOS_STACK_JWT_SECRET=placeholder AIBOS_STACK_PUBLISHABLE_KEY=placeholder AIBOS_STACK_SECRET_KEY=placeholder AIBOS_STACK_DB_PASSWORD=placeholder
+    export AIBOS_STACK_JWT_SECRET=placeholder AIBOS_STACK_PUBLISHABLE_KEY=placeholder AIBOS_STACK_SECRET_KEY=placeholder
     export AIBOS_STACK_SIGNING_KEYS_PATH=$TMP/no-keys.json
   fi
 }
@@ -607,26 +606,6 @@ ensure_app_role() {
   fi
 }
 
-# D6 (reduced, see the task file): the postgres password of this machine. The CLI does not change it
-# on an existing volume, and a migration cannot (postgres is a privileged role). It is set as
-# supabase_admin over the container's local socket (pg_hba: trust), SQL on stdin, with the CLI's own
-# guards (Database.reconcileContainerPassword) so the clear text reaches neither the log nor
-# pg_stat_statements; the `postgres` role cannot set those guards. Only called on the hardened
-# stack (see cmd_up), idempotent.
-set_postgres_password() {
-  RUN_IN=$TMP/postgres-password.in
-  {
-    printf 'begin;\nset local log_statement = '"'none'"';\nset local log_min_error_statement = '"'panic'"';\n'
-    printf 'set local log_min_duration_statement = -1;\nset local log_min_duration_sample = -1;\n'
-    printf 'set local pg_stat_statements.track_utility = off;\nalter role postgres password '"'%s'"';\ncommit;\n' "$(sec_val AIBOS_STACK_DB_PASSWORD)"
-  } >"$RUN_IN"
-  run_to 20 "$TMP/pgpw" docker exec -i "$DB_CONTAINER" psql -U supabase_admin -d postgres -X -q -v ON_ERROR_STOP=1
-  _rc=$?
-  RUN_IN=""
-  rm -f "$TMP/postgres-password.in"
-  [ "$_rc" -eq 0 ] || fail "could not set the postgres password." "$ENV_FILE was not changed."
-}
-
 sync_env() {
   SUPABASE_URL=$(sval API_URL)
   SUPABASE_PUBLISHABLE_KEY=$(sec_val AIBOS_STACK_PUBLISHABLE_KEY)
@@ -707,7 +686,7 @@ sync_env() {
 write_cli_env() {
   _f=supabase/.env.local
   {
-    for _k in AIBOS_STACK_JWT_SECRET AIBOS_STACK_PUBLISHABLE_KEY AIBOS_STACK_SECRET_KEY AIBOS_STACK_DB_PASSWORD; do
+    for _k in AIBOS_STACK_JWT_SECRET AIBOS_STACK_PUBLISHABLE_KEY AIBOS_STACK_SECRET_KEY; do
       printf '%s=%s\n' "$_k" "$(sec_val "$_k")"
     done
     printf 'AIBOS_STACK_SIGNING_KEYS_PATH=%s\n' "$SEC_JWK"
@@ -798,7 +777,6 @@ cmd_up() {
   # old config they would break every worktree that has not moved yet (the password would flip
   # between the old and the new value).
   if [ -z "$UNHEALTHY" ]; then
-    set_postgres_password
     ensure_app_role
     write_cli_env
     sync_env

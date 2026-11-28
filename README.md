@@ -50,7 +50,7 @@ Needs `uv`, Node 24 (see `.nvmrc`; `nvm use`), `pnpm` 12 and `gitleaks`. `make d
 | Command | State |
 |---|---|
 | `make setup` | Works. Installs Python and JS dependencies (including the pinned Supabase CLI) and the git pre-commit hook. Safe to repeat. |
-| `make up` | Works. Starts the local Supabase stack (Postgres, Auth, Storage, Studio, a mail catcher), fills the four Supabase lines of `.env`, and prints one health line per service ending in `STACK: up`. Safe to repeat. The first run downloads a few GB of Docker images. |
+| `make up` | Works. Starts the local Supabase stack (Postgres, Auth, Storage, a mail catcher; no Studio, no Data API), makes this machine's own secrets in `~/.config/aibos` on the first run, fills the four Supabase lines of `.env`, and prints one health line per service ending in `STACK: up`. Safe to repeat. The first run downloads a few GB of Docker images. |
 | `make status` | Works. The health report of `make up`, without starting anything. |
 | `make down` | Works. Stops the stack. Your local data is kept; `make up` brings it back. |
 | `make verify` | Works. Doctor, lint, type checks, the import-boundary check, unit tests, secret scan, the integration tests, the contract check and the production build of the web app. Tenant isolation and LLM replay stages print `SKIP` until T009 and T104 deliver them. It needs the stack: run `make up` first, or it fails at integration. |
@@ -61,7 +61,8 @@ Needs `uv`, Node 24 (see `.nvmrc`; `nvm use`), `pnpm` 12 and `gitleaks`. `make d
 | `make e2e` · `make eval` · `make demo` | Not implemented. They print which task delivers them and exit 2. |
 
 Local stack URLs once `make up` has run: API gateway `http://127.0.0.1:54321`, Postgres
-`127.0.0.1:54322`, Studio `http://127.0.0.1:54323`, mail catcher `http://127.0.0.1:54324`. These are
+`127.0.0.1:54322`, mail catcher `http://127.0.0.1:54324`. Studio and the Data API are off (how to turn Studio on:
+[`docs/runbooks/local-stack.md`](docs/runbooks/local-stack.md)). These are
 the addresses to use, but the ports themselves are open to your whole network by default; see
 [Local network exposure](#local-network-exposure).
 Use `make up` and `make down` (or `pnpm exec supabase`, the version pinned in this repo), not a
@@ -105,9 +106,10 @@ the module layout are described in [`apps/api/README.md`](apps/api/README.md).
 
 The Supabase CLI (3.4.0) publishes every local port (54321 to 54324) with no host address, so
 Docker's default decides who can reach them. With Docker Desktop's default ("Open"), that is **every
-network interface**: anyone on the same Wi-Fi or office network can reach Postgres (user `postgres`,
-password `postgres`), Studio and the database admin API (no login), and the mail catcher, and the
-local JWT secret is a public default. The CLI has no setting to change this, and the
+network interface**: anyone on the same Wi-Fi or office network can reach Postgres, Auth, Storage and the mail catcher. Since T020 the keys, the JWT secret and
+the `postgres` and `aibos_api` passwords are per machine (made by `make up`, kept in `~/.config/aibos`),
+not the public defaults of the CLI, and Studio and the Data API are off. Studio, if you turn it on,
+has no login. The CLI has no setting to change this, and the
 `"ip": "127.0.0.1"` Docker Engine setting does **not** help (it only applies to Docker's default bridge
 network, and the stack runs on its own network).
 `make up` and `make status` print a `WARN exposed` line while any port is published on an address
