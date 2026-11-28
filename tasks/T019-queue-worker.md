@@ -1578,7 +1578,173 @@ from the builder's report and its commits.
 
 Per acceptance criterion: the command or steps, and the actual output.
 
-Definition-of-done lines not met:
+Verified at head `084f29c` on branch `task/T019-queue-worker`, 2026-11-28, Node v24.22.3, shared local stack up
+(`make status` ends `STACK: up`). I edited no file except this section. I ran no `make down`, `migration up`, reset
+or restart, granted nothing to `aibos_api`, and created neither the real `procrastinate` schema nor the real
+`aibos_queue` role. Result in one line: **the only failure is the known guard test. Of 26 ACs: 14 verified, 8 split
+(the throwaway half verified, the real half is a window item: 3, 4, 6, 7, 8, 10, 11, 12), 2 partly verified (23, 24: docs),
+1 window only (22), 1 red on the known failure (25); 0 failed otherwise, 0 unverified for lack of means.** Details below.
+
+### `make verify` (real output, `make verify` run from the worktree root)
+
+```
+$ make verify
+== doctor ==       ok uv, python 3.12.14, node v24.22.3, pnpm 12.23.0, gitleaks 8.30.1, pre-commit, docker, supabase 3.4.0
+== lint ==         All checks passed!
+== typecheck ==    Success: no issues found in 54 source files ; apps/web typecheck: Done
+== imports ==      (import-linter contracts pass)
+== test ==         435 passed, 1 warning in 38.20s   (api/workers pytest)
+                   packages/api-contracts 5 passed ; packages/ui 7 passed ; apps/web 125 passed
+== secrets ==      INF 81 commits scanned ... no leaks found
+== integration ==  mypy tests/integration: Success: no issues found in 7 source files
+                   pytest tests/integration: 1 failed, 218 passed, 54 skipped, 1 warning in 17.76s
+FAILED tests/integration/test_auth_context.py::test_source_sets_no_session_level_auth_state
+E   Left contains one more item: 'apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py: SET ROLE without LOCAL'
+make[1]: *** [integration] Error 1
+
+RESULT: fail at integration
+```
+
+- **It is the only failure.** 1 failed of 273; no other test failed and no other stage failed before it. The
+  guard finding is exactly the worker pool's one session-level `SET ROLE` in `procrastinate_adapter.py`. The owner's
+  narrow exemption is **not applied**: `git diff origin/main...HEAD -- tests/integration/test_auth_context.py`
+  changes only the ADR-017 membership test, not the guard (confirmed: 23 insertions, 1 deletion, all in the
+  membership test).
+- The 54 skips are 1 pre-existing (`test_identity.py:121`, `JWT_SECRET` not in the environment) and 53 window tests
+  ("the real `procrastinate` schema is not installed on this database: a window test ... a skip is not a pass").
+  They are not passes and are counted as "window" below.
+- **Stages that did not run because the gate stopped at integration:** `tenant isolation` (SKIP line, T009),
+  `contract-check`, `LLM replay` (SKIP line, T104) and `build`. Run on their own:
+
+| Stage | Command | Result |
+|---|---|---|
+| contract-check | `make contract-check` | `contract-check: in sync (openapi.json, src/schema.ts)` |
+| build | `make build` | exit 0; `Compiled successfully`, `Finished TypeScript`, 4/4 static pages, routes `/[locale]`, `/he`, `/en` |
+| tenant isolation | not a real stage; `scripts/verify.sh` prints `SKIP tenant isolation - not implemented yet, delivered by T009` | SKIP, not a pass (no tenant table exists yet; AC 8 is this queue's isolation proof) |
+| LLM replay | `scripts/verify.sh` prints `SKIP LLM replay - not implemented yet, delivered by T104` | SKIP, not a pass |
+
+  I read the two SKIP lines from `scripts/verify.sh` (the gate stopped before printing them); both are the two
+  SKIP lines AC 25 allows.
+
+### Extra runs the orchestrator asked for
+
+- **C1 regression** (`pg_temp` type and cast planted):
+  `pytest tests/integration/test_queue_schema.py -k pg_temp -v` gives
+  `test_a_type_or_cast_planted_in_pg_temp_never_runs_inside_the_function[throwaway] PASSED` and `[real] SKIPPED`
+  (real schema absent): the throwaway half is verified, the real half is a window item. I did not re-run the
+  builder's mutation (unqualifying a type turns it red); that is in the Build log and the fix-pass check.
+- **Q1 fail-not-skip switch.** `REQUIRE_QUEUE_SCHEMA=1 uv run pytest tests/integration/test_queue_schema.py -q`
+  gives `75 passed, 53 errors in 6.84s`, exit 1. Each error is
+  `Failed: the real `procrastinate` schema is not installed on this database (CI or REQUIRE_QUEUE_SCHEMA is set)`.
+  53 errors equals the 53 window skips in the plain run, so the switch turns every window skip into a failure.
+  `CI=true uv run pytest tests/integration -q` gives `2 failed, 217 passed, 1 skipped, 53 errors`: the 2 failures
+  are the guard test and the ADR-017 membership test (`the aibos_queue role is missing: apply T019's migration`),
+  as designed.
+- **Integration timing (AC 25).** The merge-base `24c912a` in a scratch worktree (removed afterwards), same machine,
+  same stack: `pytest tests/integration` three runs: 12.09 s, 12.42 s, 12.35 s (`127 passed, 1 skipped`).
+  The branch, three runs: 18.03 s, 17.84 s, 18.03 s (`1 failed, 218 passed, 54 skipped`). Delta about +5.6 to +5.9 s,
+  under the 10 s limit, with the 53 real-schema halves skipped. The window run must re-measure with them included.
+- **Two shells at once (AC 20).** Two simultaneous `pytest tests/integration/test_job_queue.py`: both `33 passed in
+  3.18s`. The same file on merge-base: `26 passed` (the 26 T011 cases; AC 21).
+- Also, order independence: `test_queue_role_guard.py test_queue_schema.py test_job_queue.py` gives `118 passed, 53
+  skipped`; the reverse order plus `test_identity.py` gives `131 passed, 54 skipped`. `pytest
+  apps/api/tests/test_jobs.py`: `73 passed`.
+
+### Per acceptance criterion
+
+"Throwaway" means the migrations' own SQL installed under generated names (`t019q_*`, `t019l_*`,
+`aibos_jobs_test_*`), which is how this task's tests run while the shared database must not hold the real
+objects. "Window" means only the real migrations applied to the shared database can show it. A window item is
+**not verified**.
+
+| AC | Result | Evidence |
+|---|---|---|
+| 1 Two migration files, later than `...115733` | **verified** | `ls supabase/migrations`, filtered to `> 20261128115733`: `...115733_revoke_public_function_execute.sql` (the baseline itself), `20261128164213_queue_role.sql`, `20261128164214_procrastinate_schema.sql`. Plain SQL, one purpose each. Both names are as `migration new` makes them. |
+| 2 Verbatim and pinned to 3.12 | **verified** | `test_the_migration_holds_the_pinned_3_12_0_library_schema_byte_for_byte`, `test_the_library_is_pinned_to_3_12_and_the_migration_names_it`, `test_the_two_queue_migrations_are_new_and_in_order`: PASSED. (Mutation red runs are the builder's, in the Build log; not repeated.) |
+| 3 Placement | **throwaway verified / real: window** | `test_the_queue_is_in_its_own_schema_and_nothing_of_it_is_in_public[throwaway]` PASSED; `[real]` SKIPPED (a skip is not a pass). |
+| 4 Library functions pinned | **throwaway verified / real: window** | `test_every_library_function_pins_its_search_path[throwaway]` PASSED; `[real]` SKIPPED. |
+| 5 No `CONCURRENTLY` | **verified** | `test_no_migration_uses_concurrently` PASSED. |
+| 6 `aibos_queue` narrow, role migration re-runnable and refusing | **throwaway verified / real: window** | `test_the_queue_role_is_narrow[throwaway]` PASSED; `test_the_role_migration_can_run_twice`, `..._refuses_a_pre_existing_role_that_can_bypass_rls`, `..._enforces_the_attributes_on_a_pre_existing_role`, `..._refuses_a_pre_existing_role_with_replication`, `..._refuses_a_queue_role_with_another_member`: all PASSED; `[real]` SKIPPED. |
+| 7 `aibos_api`'s membership | **throwaway verified / real membership: window** | `test_the_api_login_may_set_role_to_the_queue_role_and_nothing_more[throwaway]` PASSED, `[real]` SKIPPED. The startup guard tests in `test_identity.py` PASSED (12 passed, the one skip is the pre-existing `JWT_SECRET` one). Today, live: `aibos_api` is a member of `authenticated` only (leftover query below), so the real membership is not there to see. The ADR-017 test `test_the_app_role_has_the_attributes_and_the_one_membership_adr_017_says` passes now only because `aibos_queue` is absent; it is a window test in effect. |
+| 8 ACL allowlist | **throwaway verified / real: window** | `test_the_acl_allowlist[throwaway]` PASSED; `test_the_api_login_cannot_reach_the_queue_tables_or_functions[throwaway-select from jobs / insert into jobs / call the library's defer]` PASSED; all `[real]` SKIPPED. |
+| 9 Explicit grants; job runs under `aibos_queue` alone | **verified (throwaway)** | `test_the_worker_runs_the_sample_job_end_to_end`, `test_the_worker_registers_and_the_triggers_write_events_as_the_queue_role` PASSED, with retry, permanent-error and no-handler cases. The grants are explicit in the migration text the seam installs. The real-schema equivalent is part of the window `make verify`. |
+| 10 Function shape | **throwaway verified / real: window** | `test_the_enqueue_function_has_the_shape_the_design_says[throwaway]` PASSED; `test_a_type_or_cast_planted_in_pg_temp_never_runs_inside_the_function[throwaway]` PASSED; `[real]` both SKIPPED. |
+| 11 Happy path | **throwaway verified / real: window** | `test_the_function_queues_one_job_with_the_envelope_the_worker_checks[throwaway]`, `test_the_same_job_enqueued_twice_is_two_jobs[throwaway]`, `test_the_function_accepts_what_it_should_at_the_limits[throwaway-*]` (4) PASSED; `[real]` SKIPPED. |
+| 12 Refusals (a to f; g, h permission denied) | **throwaway verified / real: window** | `test_the_function_refuses_with_one_fixed_error_and_queues_nothing[throwaway-*]`: 30 cases PASSED (no setting, marker variants, not-a-UUID variants, name variants, payload variants, too large); `test_the_function_refuses_a_user_inside_a_user_session[throwaway]` PASSED (g); `test_the_function_is_closed_to_the_data_api_roles[throwaway-{anon,authenticated,service_role,authenticator}-{bare,usage}]` 8 PASSED (h); all `[real]` SKIPPED. |
+| 13 Job-business helper | **verified (throwaway)** | `test_the_job_business_ends_with_the_transaction_that_set_it[commit]` and `[rollback]` PASSED; `test_a_stale_session_level_value_is_refused_by_the_function[throwaway-*]` (3 variants) PASSED; unit cases in `apps/api/tests/test_jobs.py` PASSED (73). `[real]` stale-value variants SKIPPED (window). |
+| 14 Enqueue goes through the function | **verified** | `grep -n "configure_task\|_SET_SEARCH_PATH" apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py` prints nothing (grep exit 1). `test_a_job_enqueued_in_a_scope_exists_after_the_scope_commits`, `..._that_raises_leaves_no_row`, `test_enqueue_leaves_the_search_path_as_it_found_it`, `test_the_adapter_no_longer_defers_through_the_library`, `test_the_worker_runs_the_sample_job_end_to_end`: PASSED. |
+| 15 Adapter unhappy paths | **verified** | `test_an_enqueue_with_no_job_business_is_refused_and_queues_nothing`, `test_an_enqueue_for_another_business_than_the_one_set_is_refused`, `test_an_enqueue_inside_a_user_session_is_refused_even_with_the_setting_set`, `test_the_database_refusing_the_job_is_a_job_rejected_and_nothing_more`, `test_a_failed_enqueue_leaves...` family: PASSED. |
+| 16 Every connection checked, then narrowed | **verified** | `test_every_new_pool_and_listen_connection_is_checked_then_narrowed`, `test_a_replacement_pool_connection_is_checked_and_narrowed_again`, `test_two_connections_enqueue_for_two_businesses_at_once`: PASSED. |
+| 17 Startup refusal | **verified** | `test_a_bypassrls_login_is_refused_at_open_and_fetches_no_job`, `test_a_login_that_may_set_role_to_a_bypass_role_is_refused_at_open`, `test_the_pool_uses_the_shared_decision`, `test_a_login_the_check_cannot_read_is_refused_not_guessed`, `test_a_login_running_as_another_role_is_refused_at_open`, `test_a_worker_run_on_a_bypassrls_login_fetches_no_job`: PASSED. |
+| 18 Login that cannot become `aibos_queue` | **verified** | `test_a_login_that_cannot_become_the_queue_role_fails_open_with_no_secret` PASSED. |
+| 19 `job_status()` operations-only | **verified** | `test_no_api_module_outside_core_jobs_uses_the_adapter_or_job_status` PASSED, and its 4 `test_the_walk_finds_a_module_that_does[...]` cases PASSED. |
+| 20 One SQL text for the seam | **verified (behaviour)** | After all runs, `pg_namespace where nspname like 'aibos_jobs%'` is 0 and `pg_roles` `t019%`/`aibos_q%` is 0. `test_the_seam_drops_its_schema_even_when_the_test_body_fails` PASSED. Two shells at once: both `33 passed`. I did not read the seam's code to confirm there is no second copy of the SQL; the reviewer's Code section covers that. |
+| 21 T011 cases still pass | **verified** | Merge-base `test_job_queue.py`: `26 passed`. Branch `test_job_queue.py`: `33 passed` (26 plus 7 new for ACs 9, 14, 15 and the seam). |
+| 22 Pending migrations reach the shared stack | **window — not verified** | Not run, by instruction. Live state is the baseline: latest migration `20261128115733`, no `procrastinate` schema, no `aibos_queue`. The Build log quotes the migration text (pre-apply review, "re-quoted at the fix pass"). `test_the_migrations_are_recorded_once_in_the_real_database` SKIPPED. "A second `migration up` applies nothing" is manual, in the window. |
+| 23 Docs true | **partly verified** | Present in the diff: `docs/runbooks/job-queue.md` (sections 1 apply, 2 upgrade, 3 job status), `docs/runbooks/README.md` line, `docs/references/job-queue.md` "T019" facts, `apps/api/README.md` ("not checked yet" no longer present), `apps/workers/README.md` names T033/T034. The adapter docstring text I found mentions superuser only as the explanation of the `session_user <> current_user` check, not as a claim about `DATABASE_URL`. I did not re-confirm every reference fact (e.g. Supabase CLI one transaction per file on 3.4.0) by running it; that needs the window. |
+| 24 ADR-018 | **verified (structure), content not audited line by line** | ADR-018 has Status, Context, Decision, Consequences, Alternatives considered, Revisit when; index row 018 in `docs/decisions/README.md`; ADR-016 and ADR-017 changed in the Status line only (diff shows one line each). |
+| 25 The gate | **failed as expected (known failure)** | `RESULT: fail at integration`, one failure (the guard, no exemption applied). Time delta +5.6 to +5.9 s: ok. The SKIP lines are T009 and T104 only. Cannot show `RESULT: pass` until the exemption is applied. |
+| 26 Scope | **verified, one note** | `git diff origin/main...HEAD` over the forbidden paths prints nothing (0 bytes). `git diff --name-only` lists 20 files, all in "Files likely touched", plus `tests/integration/test_auth_context.py` (the ADR-017 membership test, approved change; not in the brief's list, covered by the approval). `tests/integration/conftest.py` and `test_identity.py` untouched. Note: `git diff --shortstat` is `20 files changed, 5234 insertions(+), 136 deletions(-)`, far over the sizing note (the owner said no further split). |
+
+Counts: verified 14 (1, 2, 5, 9, 13, 14, 15, 16, 17, 18, 19, 20, 21, 26); throwaway verified with a window half 8 (3, 4,
+6, 7, 8, 10, 11, 12); partly verified 2 (23, 24); window only 1 (22); known failure 1 (25). Failed beyond the known
+failure: 0. Unverified for lack of means: 0. (AC 13 and AC 9 also have real-schema variants in the window run.)
+
+### Two things the brief did not list
+
+1. **Ordering and parallelism.** Ran the new files in two different orders, with `test_identity.py` added, and two
+   shells of `test_job_queue.py` at once: all passed, and zero `t019*`, `aibos_q*` roles or `aibos_jobs*` schemas
+   remained afterwards.
+2. **A CI-style run.** `CI=true` over the whole integration suite: 2 failed (the known guard, and the ADR-017
+   membership test, which is correct to fail where the migration was not applied) and 53 errors from the window tests.
+   So a green CI on this branch is only possible on a fresh `supabase start`, where the migrations are applied, and it
+   also needs the guard exemption. This is expected behaviour, but the orchestrator should know the plain
+   `make verify` on this shared database cannot be a full pass until the window.
+
+### Leftover query (end of run, read-only, via `docker exec ... psql -U postgres`)
+
+```
+                  q                   | count
+--------------------------------------+-------
+ roles t019/aibos_q                   |     0
+ schemas aibos_jobs*/procrastinate    |     0
+ aibos_api memberships: authenticated |     1
+ latest migration 20261128115733      |     3
+(4 rows)
+```
+
+No `t019*` or `aibos_q*` roles, no `aibos_jobs*` or `procrastinate` schemas, `aibos_api` a member of `authenticated`
+only, latest migration `20261128115733` (count 3 is the number of migration rows in the table).
+
+### Definition-of-done lines (`docs/process/definition_of_done.md`)
+
+Every task:
+- [ ] Every AC shown working: **not met yet.** AC 22 and the real halves of 3, 4, 6, 7, 8, 10, 11, 12 (and 13's real stale-value
+  variants) are window items; AC 25 is red on the known guard failure.
+- [ ] `make verify` passes, output pasted: **not met.** `RESULT: fail at integration` (pasted above).
+- [x] New behaviour has tests; the C1 fix has a regression test.
+- [ ] Review panel one round, no open blocker or major: **not met on paper.** The fix-pass check records C1 and Q1 and Q2
+  fixed; **Q3/C3/S2 (major) is "not fixed, blocked"** (the guard exemption). It is the same item as the known failure.
+- [x] Nothing outside scope changed (AC 26), deviations explained. Size noted above.
+- [x] No secrets added: `gitleaks` "no leaks found". No commented-out code looked for beyond that.
+- [x] Docs updated in the same change (AC 23, partly verified).
+- [ ] PR merged with green CI, board, Outcome: **not met; not applicable to this stage.**
+
+`schema`:
+- [ ] Migration applies on a fresh database and on the current one: **not verified.** The fresh-database proof is the pull
+  request's CI; the current-database proof is the window.
+- [x] No new tenant table (the queue has no `business_id` by design). Not applicable.
+- [x] Snapshot schema: not affected.
+
+`security`:
+- [ ] `security-reviewer` reviewed and findings closed: **not met.** Minors are recorded fixed; S2 (the guard exemption) is open.
+- [x] Wrong-user case: `authenticated` refused (AC 12g, AC 15); `anon`, `service_role`, `authenticator` refused (AC 12h).
+  Wrong-business case: the adapter refuses a business other than the one set (AC 15), and the function refuses a stale or
+  missing business (AC 12, 13).
+- [x] Untrusted input and abuse: payload cap, task-name pattern, non-object payloads, planted `pg_temp` types (AC 12, C1).
+
+Definition-of-done lines not met: `make verify` red (the guard exemption not applied); the review's Q3/C3/S2 open; the real
+halves of ACs 3, 4, 6, 7, 8, 10, 11, 12, 13 and all of AC 22 wait for the window; PR, CI and board steps are for later.
 
 ---
 
