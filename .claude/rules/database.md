@@ -15,4 +15,19 @@ Follow the `db-migration` skill for every change here.
 - `audit_events` is append-only: no update or delete policy.
 - No business rules in triggers or database functions beyond integrity constraints.
 - No grants to `anon` or `public` on tenant tables.
+- Migrations run as `postgres`, and new tables, sequences and functions are granted to no one
+  by default (ADR-017). Grant each one explicitly, in the same migration, to the role that
+  needs it (normally `authenticated`), never to `anon`.
+  - A new function is executable by nobody until `GRANT EXECUTE`.
+  - An extension that `postgres` creates needs its function grants checked.
+- A `SECURITY DEFINER` function sets `search_path = ''`, lives outside `public`, and is
+  granted only to the role that needs it.
+- Policies are `to authenticated` and use `(select auth.uid())`. `FORCE ROW LEVEL SECURITY` is
+  the default.
+- User data access goes through `identity.user_session_scope`. `session_scope` alone has no
+  privilege on tenant tables.
+- Temporary tables only `ON COMMIT DROP`. No large objects, and no tenant data in `NOTIFY`.
+- Apply migrations to the shared local stack with `supabase migration up`, never a reset. A
+  migration from a branch whose timestamp is older than one already applied needs
+  `supabase migration up --include-all`. A fresh-database proof is the pull request's CI run.
 - One migration-writing task at a time across the whole project.

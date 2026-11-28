@@ -7,11 +7,14 @@ Only the host and port are ever printed, never the password or the full URL.
 """
 
 import contextlib
+import re
 import select
 import socket
+import subprocess
 import threading
 import time
 from collections.abc import AsyncIterator, Callable, Iterator
+from pathlib import Path
 
 import psycopg
 import pytest
@@ -21,6 +24,40 @@ from pydantic import SecretStr, ValidationError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 CONNECT_SECONDS = 3
+REPO_ROOT = Path(__file__).resolve().parents[2]
+
+AdminSql = Callable[[str], list[str]]
+
+
+def run_admin_sql(sql: str) -> list[str]:
+    """THE ADMIN PATH: one `psql -U postgres` inside the local db container.
+
+    `DATABASE_URL` is the unprivileged `aibos_api` role (T006), so test setup that needs
+    the owner (creating a function, a throwaway schema) comes here. It is not a second
+    database URL and no credential is involved: it works only where the local stack's
+    container runs. API code never uses it. Output is `psql -At` lines.
+    """
+    config = (REPO_ROOT / "supabase/config.jsonc").read_text(encoding="utf-8")
+    project = re.search(r'"project_id"\s*:\s*"([^"]+)"', config)
+    assert project is not None
+    result = subprocess.run(
+        ["docker", "exec", "-i", f"supabase_db_{project.group(1)}"]
+        + ["psql", "-U", "postgres", "-d", "postgres", "-X", "-q", "-At"]
+        + ["-v", "ON_ERROR_STOP=1"],
+        input=sql,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout.splitlines()
+
+
+@pytest.fixture(scope="session")
+def admin_sql() -> AdminSql:
+    """The admin path (`run_admin_sql`) for tests that need owner-level setup."""
+    return run_admin_sql
 
 
 @pytest.fixture(scope="session", autouse=True)

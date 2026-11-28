@@ -3,14 +3,16 @@
 Every test gets its own schema, `aibos_jobs_test_<uuid hex>`, with Procrastinate's own
 schema installed in it and dropped afterwards, even when the test fails. Nothing
 persistent is created, nothing is touched in `public`, and parallel runs cannot see each
-other's jobs. The tests connect as `DATABASE_URL` (still the local `postgres` superuser
-until T006), so they prove the queue mechanics and the schema grants, not Row-Level
-Security.
+other's jobs. The tests connect as `DATABASE_URL`, the unprivileged `aibos_api` role
+(T006), so they prove the queue mechanics and the schema grants, not Row-Level Security.
 
 THE MAINTENANCE SEAM: `maintenance_queue_schema` below is the only place that creates,
-installs and drops a queue schema. After T006 `DATABASE_URL` is the unprivileged
-`aibos_api` role, which cannot do that: swap the seam's connection for the privileged
-maintenance path (ADR-003 section 7), not the tests.
+installs and drops a queue schema. `aibos_api` cannot create a schema, so the seam goes
+through the admin path (`admin_sql` in conftest.py, `psql -U postgres` in the db
+container). It then grants the login role exactly what the queue needs in that one
+schema (USAGE, table and sequence rights, EXECUTE on its functions): T006 revokes PUBLIC
+EXECUTE on functions `postgres` creates, and the grant goes to the login role, never to
+`authenticated` (no RLS on queue tables; T019 decides the real worker role).
 
 Parity with `apps/api/tests/test_jobs.py`: every run case there (success, fail-once,
 max_attempts, permanent error, no handler, scope around the handler, handler inside the
@@ -54,6 +56,7 @@ from aibos_api.core.jobs.procrastinate_adapter import (
 from aibos_api.core.settings import Settings
 from aibos_workers.sample import PING, PingPayload
 from aibos_workers.worker import HANDLERS, run
+from procrastinate.schema import SchemaManager
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -123,29 +126,45 @@ def connect_args(settings: Settings, schema: str | None = None) -> dict[str, Any
     return build_connect_kwargs(settings.engine_url, schema=schema)
 
 
+def _quoted_role(settings: Settings) -> str:
+    role = settings.engine_url.username
+    assert role is not None and role.isidentifier(), "unexpected login role name"
+    return f'"{role}"'
+
+
 @asynccontextmanager
-async def maintenance_queue_schema(settings: Settings) -> AsyncIterator[str]:
+async def maintenance_queue_schema(
+    settings: Settings, admin_sql: Callable[[str], list[str]]
+) -> AsyncIterator[str]:
     """THE MAINTENANCE SEAM: create, install and drop one throwaway queue schema.
 
-    Needs the right to create a schema, which `DATABASE_URL` has only while it is the
-    local superuser. It drops the schema it generated, and nothing else, in a `finally`.
+    Runs on the admin path, as `postgres`: it creates the schema, installs the pinned
+    Procrastinate schema SQL into it, and grants the login role of `DATABASE_URL` what
+    the queue needs there. It drops the schema it generated, and nothing else, in a
+    `finally`.
     """
     name = f"{PREFIX}{uuid.uuid4().hex}"
-    async with await psycopg.AsyncConnection.connect(
-        **connect_args(settings), autocommit=True
-    ) as maintenance:
-        await maintenance.execute(f'create schema "{name}"')
-        try:
-            installer = ProcrastinateJobQueue(settings, [], schema=name)
-            await installer.open()
-            try:
-                await installer.apply_schema()
-            finally:
-                await installer.close()
-            yield name
-        finally:
-            assert name.startswith(PREFIX)
-            await maintenance.execute(f'drop schema "{name}" cascade')
+    role = _quoted_role(settings)
+    created = False
+    try:
+        admin_sql(
+            "begin;\n"
+            f'create schema "{name}";\n'
+            f'set local search_path to "{name}";\n'
+            f"{SchemaManager.get_schema()}\n"
+            f'grant usage on schema "{name}" to {role};\n'
+            f'grant select, insert, update, delete on all tables in schema "{name}"'
+            f" to {role};\n"
+            f'grant usage, select on all sequences in schema "{name}" to {role};\n'
+            f'grant execute on all functions in schema "{name}" to {role};\n'
+            "commit;\n"
+        )
+        created = True
+        yield name
+    finally:
+        assert name.startswith(PREFIX)
+        if created:
+            admin_sql(f'drop schema if exists "{name}" cascade;')
 
 
 async def raw_defer(
@@ -188,8 +207,10 @@ async def nothing_of_the_queue_in_public(settings: Settings) -> AsyncIterator[No
 
 
 @pytest.fixture
-async def queue_schema(settings: Settings) -> AsyncIterator[str]:
-    async with maintenance_queue_schema(settings) as name:
+async def queue_schema(
+    settings: Settings, admin_sql: Callable[[str], list[str]]
+) -> AsyncIterator[str]:
+    async with maintenance_queue_schema(settings, admin_sql) as name:
         yield name
 
 
@@ -591,10 +612,10 @@ async def test_the_queue_schema_is_closed_to_the_api_roles(
 
 
 async def test_the_seam_drops_its_schema_even_when_the_test_body_fails(
-    engine: AsyncEngine, settings: Settings
+    engine: AsyncEngine, settings: Settings, admin_sql: Callable[[str], list[str]]
 ) -> None:
     with pytest.raises(RuntimeError, match="test body failed"):
-        async with maintenance_queue_schema(settings) as name:
+        async with maintenance_queue_schema(settings, admin_sql) as name:
             raise RuntimeError("test body failed")
     async with session_scope(create_session_factory(engine)) as session:
         left = (
