@@ -1,3 +1,4 @@
+import "server-only";
 import { cache } from "react";
 import type { JwtPayload } from "@supabase/supabase-js";
 import type { AppLocale } from "../i18n/locale";

@@ -1,3 +1,5 @@
+import "server-only";
+
 // The server-side settings the web app reads, always at request time (never at build time, so the
 // build needs no `.env`). Only the keys in `ROOT_ENV_ALLOWLIST` ever reach `process.env` from the
 // root `.env`. A missing or invalid value is logged once, by variable name only: never the value.

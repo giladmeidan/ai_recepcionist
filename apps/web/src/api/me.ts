@@ -1,3 +1,4 @@
+import "server-only";
 import type { paths } from "@aibos/api-contracts";
 import { getApiBaseUrl } from "../config/server-env";
 

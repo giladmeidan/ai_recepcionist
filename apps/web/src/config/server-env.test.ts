@@ -61,3 +61,24 @@ describe("getApiBaseUrl", () => {
     expect(JSON.stringify(warn.mock.calls)).not.toContain(value);
   });
 });
+
+describe("the once-per-process log", () => {
+  // Next bundles the proxy and the pages separately, so each gets its own copy of the module. The
+  // report set lives on `globalThis`: two copies of the module log a variable once between them. A
+  // module-level set would log twice, and this test would fail.
+  it("is shared by two copies of the module", async () => {
+    const warn = vi.spyOn(console, "error").mockImplementation(() => {});
+    resetServerEnvLog();
+    vi.resetModules();
+    const first = await import("./server-env");
+    vi.resetModules();
+    const second = await import("./server-env");
+    expect(second).not.toBe(first);
+    expect(first.getSupabaseConfig({})).toBeNull();
+    expect(second.getSupabaseConfig({})).toBeNull();
+    const names = warn.mock.calls
+      .map((call) => String(call[0]))
+      .filter((m) => m.includes("SUPABASE_URL"));
+    expect(names).toHaveLength(1);
+  });
+});

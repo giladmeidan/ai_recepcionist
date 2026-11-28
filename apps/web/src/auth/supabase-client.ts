@@ -1,3 +1,4 @@
+import "server-only";
 import { createServerClient, type CookieMethodsServer } from "@supabase/ssr";
 import { isAuthError, isAuthRetryableFetchError, type AuthError } from "@supabase/supabase-js";
 import { getSupabaseConfig } from "../config/server-env";

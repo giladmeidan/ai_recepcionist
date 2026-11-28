@@ -1,3 +1,4 @@
+import "server-only";
 import { cookies, headers } from "next/headers";
 import { AUTH_DOWN_HEADER } from "./auth-timeout";
 import { createSessionClient } from "./supabase-client";
