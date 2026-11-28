@@ -1,0 +1,570 @@
+# T012 — Contract pipeline: OpenAPI export → generated TypeScript types, drift check
+
+| | |
+|---|---|
+| Phase | 0 — Foundation (M0) |
+| Tags | — |
+| Depends on | T003, T004 |
+| Branch | `task/T012-contract-pipeline` |
+| Status | see `tasks/BOARD.md` |
+
+---
+
+## Brief — written by `planner`
+
+### Goal
+The API's OpenAPI document and the TypeScript types generated from it are committed in
+`packages/api-contracts` (`@aibos/api-contracts`). `make contracts` regenerates both, and a
+`contract-check` stage in `make verify` fails, with a readable diff, whenever either file no
+longer matches what the API code produces. The check runs offline, with no stack and no `.env`.
+
+Why it matters: the product plan (§10) requires "OpenAPI generated from the API and TypeScript
+types generated into `packages/api-contracts` (CI fails on drift)". The Phase 0 exit criterion
+"on a clean clone `make verify` passes" stops covering contracts the moment a route exists.
+T013, T102 and T107 build web screens on these types (`.claude/rules/web.md`: "Never hand-write
+a response type"), and workflow rule 3 for parallel work ("contract first") needs a contract to
+exist.
+
+Conventions in this brief: commands run from the worktree root, in a Node 24 shell
+(`source ~/.nvm/nvm.sh && nvm use 24`). `uvr` is short for `uv run --locked --all-packages`.
+"The package" is `packages/api-contracts/`. `$SCRATCH` is any folder outside the repo.
+
+### In scope
+
+**The package `@aibos/api-contracts`** (shaped like `packages/ui`)
+- `package.json`: `"name": "@aibos/api-contracts"`, `"private": true`, `"type": "module"`,
+  `"exports": { ".": "./src/index.ts" }` (adding `"./openapi.json"` is optional).
+  - Scripts `typecheck` (`tsc --noEmit`) and `test` (`vitest run`). Both are required:
+    `scripts/check-workspace-scripts.mjs` fails the gate for a package that lacks either one.
+  - A `generate` script is optional. The Python entry point below calls the generator either way.
+  - devDependency `openapi-typescript`, pinned **exactly** (no `^`). Registry facts read on
+    2026-11-28:
+    - `7.13.0` is `latest`, published 2026-02-11, so it is well past pnpm's release-age cooldown.
+    - Its peer is `typescript ^5.x`; the root pins `typescript` 5.9.3.
+    - Its direct dependencies are `@redocly/openapi-core ^1.34.6`, `parse-json`, `ansi-colors`,
+      `change-case`, `yargs-parser` and `supports-color`. `@redocly/openapi-core` 1.34.24 was
+      published 2026-11-05 and has no install script.
+    - If pnpm rejects any transitive version under the cooldown, pin the parent back. Never add
+      `minimumReleaseAgeExclude`, and never set `allowBuilds: true` or
+      `dangerouslyAllowAllBuilds`.
+    - Record every new lockfile package with an install script in the build log (expected:
+      none).
+- `tsconfig.json`: extends `../../tsconfig.base.json` and includes `src`. The type test must be
+  inside `include`.
+- `src/schema.ts`: **generated**, committed. It must be a `.ts` file, not `.d.ts`. The base
+  config sets `skipLibCheck: true`, so tsc would skip a `.d.ts` file and the generated types
+  would never be type-checked.
+- `src/index.ts`: hand-written, types only. It re-exports what the generator emits (`paths`,
+  `components`, `operations`, and so on) with `export type { … } from "./schema"`. It adds no
+  runtime code, no client and no helper types beyond those re-exports.
+- `openapi.json`: **generated**, committed, at the package root.
+- `README.md`: what the two generated files are, and that they are never edited by hand.
+  A "Regenerate" section names the one command, `make contracts`, and says it needs no
+  database, stack or `.env` (AC 18). It covers `make contract-check`, how a consumer imports
+  (`import type { paths } from "@aibos/api-contracts"`), and what the spec does and does not
+  contain today (see "Error envelope" below).
+- `apps/web` does **not** take a dependency on the package in this task (see Out of scope).
+
+**The Python entry point** `packages/api-contracts/scripts/contracts.py`, with two sub-commands
+- `generate` writes `openapi.json` and `src/schema.ts` in the package.
+- `check` generates both into a fresh temporary directory and compares them byte for byte with
+  the committed files. It never writes into the package.
+  - In sync: it prints one line such as
+    `contract-check: in sync (openapi.json, src/schema.ts)` and exits 0.
+  - Any difference, or a missing committed file: it prints a unified diff per differing file
+    (`difflib`, labelled with the committed path) or `missing: <path>`, then
+    `Contract drift. Run make contracts and commit the result.` It exits 1.
+  - Any failure while generating (the factory raises, the TypeScript generator exits non-zero
+    or is not installed) gives a non-zero exit with the error. It must never print "in sync".
+- **Export.** Import `aibos_api.app:create_app`, build the app, call `app.openapi()`, and write
+  `json.dumps(spec, indent=2, sort_keys=True, ensure_ascii=False) + "\n"`. Write it as UTF-8
+  with LF line endings. Never start a server, never run the app's lifespan, never open a socket.
+- **Hermetic export.** The output must not depend on the caller's `.env` or environment.
+  - Build settings with `load_settings(env_file=None)` inside a fixed, minimal environment that
+    the script sets for itself and then restores.
+  - The fixed environment holds only a placeholder
+    `DATABASE_URL=postgresql://contract-export@127.0.0.1:1/contract_export`. It has no password,
+    and port 1 means nothing can be reached.
+  - Today `Settings` has no `database_url` field, so the placeholder is ignored. Once T014 makes
+    `DATABASE_URL` required (T003 "Split to T014", AC 8), the placeholder lets settings validate
+    without a stack.
+  - Rejected: `Settings.model_construct()`. It skips validation, which T014 may rely on to
+    normalise the URL.
+  - Rejected: reading the root `.env`. The spec would then vary by machine, and a fresh
+    worktree has no `.env` at all.
+- **TypeScript generation.** Run the pinned `openapi-typescript` through pnpm, for example
+  `pnpm --config.verify-deps-before-run=error --filter @aibos/api-contracts exec openapi-typescript <in> -o <out>`.
+  - Use default options unless one is needed; any option used is recorded in the build log.
+  - Rejected: `openapi-typescript --check`. It covers only the `.ts` file and its output format
+    was not confirmed to include a diff. One mechanism (generate into a temp directory, then
+    diff) covers both files.
+- The entry point keeps its logic in importable functions so tests can call them in-process
+  with a different factory or a different committed directory. Example signatures:
+  `render_spec(app) -> str`, `generate(out_dir, factory=create_app)` and
+  `check(committed_dir, factory=create_app) -> int`.
+  - The command line has **no** option to swap the factory or the directory. The gate always
+    checks the real app against the real package.
+  - It must pass ruff and strict mypy.
+
+**Gate and commands**
+- `Makefile`:
+  - New target `contracts` ("Regenerate packages/api-contracts from the API"), running
+    `$(UV_RUN) python packages/api-contracts/scripts/contracts.py generate`.
+  - New target `contract-check` ("Fail if the committed OpenAPI or TS types are stale"),
+    running the `check` sub-command.
+  - Add both to `.PHONY`.
+  - Append `packages/api-contracts/scripts packages/api-contracts/tests` to `PY_PATHS`, so
+    `make typecheck` runs mypy over them. A probe on 2026-11-28 showed mypy accepts the
+    hyphenated directory under the repo's config.
+  - Update the `verify` help text so it no longer implies every later stage is a SKIP. The
+    `help` column width (`%-11s`) may be widened for the longer target name.
+- `scripts/verify.sh`: replace **only** the line `skip_stage "contract check" T012` with
+  `run_stage contract-check`, in the same position.
+- `pyproject.toml` (root): add `packages/api-contracts/tests` to `[tool.pytest.ini_options]
+  testpaths` and change nothing else. No new Python dependency, so `uv.lock` is untouched.
+- Lint and format:
+  - `.prettierignore` gets the two generated files.
+  - `eslint.config.mjs` `ignores` gets `packages/api-contracts/src/schema.ts`.
+  - Both generated files stay type-checked: `schema.ts` by the package's `tsc`, and
+    `openapi.json` by the drift check.
+  - The hand-written files (`index.ts`, the type test, `package.json`, `tsconfig.json`,
+    `contracts.py`, tests) are linted and formatted normally.
+  - ESLint warns when it is given an ignored file by name, and the pre-commit eslint hook runs
+    with `--max-warnings 0`. If staging `schema.ts` makes that hook fail, add
+    `--no-warn-ignored` to that hook's `entry` in `.pre-commit-config.yaml` and change nothing
+    else there. AC 13 checks this.
+  - Rejected: running prettier over the generated output. It would tie drift to prettier's
+    version and config.
+
+**Error envelope.** The API does not declare `ErrorEnvelope` in any route's `responses` today,
+and `/health` has no parameters, so neither `ErrorEnvelope` nor FastAPI's `HTTPValidationError`
+appears in the spec. This was checked on 2026-11-28 by printing `app.openapi()`.
+- T012 does not add the envelope itself. The exporter writes exactly what `app.openapi()`
+  returns: no patching, no injected schemas.
+- A unit test proves the pipeline carries the envelope through once the API declares it (Test
+  plan, case P6). Making the API declare it is a follow-up (Open question 1).
+
+**Docs made untrue by this task** (one line or row each)
+- `CLAUDE.md`: in "Commands", add `make contracts`, and drop "contract T012" from the
+  `SKIP` list (line 83).
+- `README.md`: in the "Running it" table, change the `make verify` row so it no longer says the
+  contract stage prints `SKIP`. Add one new row for `make contracts` · `make contract-check`.
+- `docs/process/testing.md`: the "What exists now" paragraph (the T012 contract mention).
+- `.claude/skills/verify/SKILL.md`: only if a line there becomes untrue. It looks generic today.
+- `.claude/rules/api.md` line 21: name the command, as in "…regenerating
+  `packages/api-contracts` (`make contracts`) in the same change".
+- `docs/references/python-api-stack.md`: correct the openapi-typescript lines only where the
+  builder confirmed something different from the notes, and update its "Last verified" date.
+  Facts worth recording: the version used, `.ts` rather than `.d.ts` because of `skipLibCheck`,
+  the header, and whether the output is deterministic.
+
+### Out of scope
+- **Any change under `apps/`**, including `apps/api` (owned by T014, which is building in
+  parallel) and `apps/web`. That rules out:
+  - declaring `ErrorEnvelope` on routes,
+  - replacing FastAPI's default 422 `HTTPValidationError`,
+  - clean operation IDs (`generate_unique_id_function`; today the ID is `health_health_get`),
+  - editing `apps/api/README.md` (its "the schema will be exported offline" line stays true
+    enough; T014 or the follow-up may update it).
+  These go to Open question 1.
+- `apps/web` taking a dependency on `@aibos/api-contracts`, an API client (`openapi-fetch`,
+  Hey API), and any fetch code. The first consumer task adds those (T013, T102 or T107).
+- Runtime conformance testing, meaning that the running API's responses match the spec
+  (Schemathesis or similar). FastAPI's `response_model` validation already ties response bodies
+  to the declared models.
+- `packages/domain-schemas` (snapshot and tool JSON Schemas, T103 and T106).
+- CI wiring (T005 runs `make verify`, and this stage with it), a pre-commit hook that
+  regenerates contracts, publishing the package, `.gitattributes` / `linguist-generated`.
+- Any change to `uv.lock`, `apps/api/pyproject.toml`, `supabase/`, `.env.example`, or the
+  `integration` line of `scripts/verify.sh`.
+- `tasks/BOARD.md`, `HANDOFF.md` (the orchestrator's).
+
+### Acceptance criteria
+Unless an AC says otherwise, run after `make setup`. No stack is needed for any AC. Scratch
+edits in ACs are reverted, and each such AC ends with `git status --porcelain` printing nothing.
+
+1. **The package is in the workspace, pinned past the cooldown.**
+   - `pnpm -r list --depth -1 --json | grep '"name"'` lists `@aibos/api-contracts`.
+   - `node -e 'const p=require("./packages/api-contracts/package.json");console.log(p.private, p.scripts.typecheck, p.scripts.test, p.devDependencies["openapi-typescript"])'`
+     prints `true`, the two scripts, and an exact version with no `^` or `~`.
+   - `git grep -nE "minimumReleaseAgeExclude|dangerouslyAllowAllBuilds|allowBuilds:.*true" -- ':!tasks' ':!docs'`
+     prints nothing.
+   - `rm -rf node_modules packages/*/node_modules apps/web/node_modules && pnpm install --frozen-lockfile`
+     exits 0. The build log pastes the line where it passes the supply-chain check, or the
+     absence of any cooldown error.
+
+2. **The committed files are exactly what the generator produces.**
+   - On a clean tree, `make contracts && git status --porcelain` prints nothing.
+   - `packages/api-contracts/openapi.json` and `packages/api-contracts/src/schema.ts` are both
+     tracked (`git ls-files packages/api-contracts`).
+
+3. **Generation is deterministic.**
+   - Run `make contracts` twice. After each run,
+     `shasum -a 256 packages/api-contracts/openapi.json packages/api-contracts/src/schema.ts`
+     prints identical hashes both times.
+   - The JSON is canonical:
+     `uvr python -c "import json,sys;p='packages/api-contracts/openapi.json';b=open(p,encoding='utf-8').read();print(b==json.dumps(json.loads(b),indent=2,sort_keys=True,ensure_ascii=False)+'\n')"`
+     prints `True`.
+   - Neither file contains a carriage return. Neither contains a timestamp, an absolute path or
+     a temp-directory name: `grep -nE "$PWD|/tmp|/var/folders|T[0-9]{2}:[0-9]{2}:[0-9]{2}" packages/api-contracts/openapi.json packages/api-contracts/src/schema.ts`
+     prints nothing.
+
+4. **The content reflects the API.**
+   - `openapi.json` has `"openapi": "3.1.0"` and the path `/health` with `get`. Its
+     `components.schemas.HealthResponse.properties.status` has `"const": "ok"`.
+   - No `/docs`, `/redoc` or `/openapi.json` path appears.
+   - `src/schema.ts` contains `"/health"` and `HealthResponse`.
+   - The package README states that `ErrorEnvelope` is absent because no route declares it, and
+     points to the follow-up.
+
+5. **The types are usable and really type-checked.**
+   - `pnpm --filter @aibos/api-contracts typecheck` and `pnpm --filter @aibos/api-contracts test`
+     pass.
+   - The type test asserts that the `/health` GET 200 `application/json` body's `status` is
+     exactly `"ok"`, and that it is the same type as `components["schemas"]["HealthResponse"]["status"]`.
+   - A `// @ts-expect-error` line indexes `paths["/nope"]`.
+   - **Scratch check by the verifier:** change the expected type to `"bad"`. `make typecheck`
+     then fails, naming the test file. Revert.
+   - **Scratch check by the verifier:** append `export const broken: number = "x";` to
+     `src/schema.ts`. `make typecheck` then fails, which proves the generated file is in tsc's
+     scope. Revert.
+
+6. **The stage is real in `make verify`.**
+   - Run: `make verify; echo "exit=$?"`.
+   - Expect a `== contract-check ==` header followed by the "in sync" line, no line starting
+     `SKIP contract`, `RESULT: pass` and `exit=0`.
+   - `git diff main...HEAD -- scripts/verify.sh` shows exactly one line removed
+     (`skip_stage "contract check" T012`) and one added (`run_stage contract-check`).
+
+7. **Drift in the committed spec fails the gate with a readable diff.** Scratch: in
+   `packages/api-contracts/openapi.json`, change `"summary": "Health"` to `"summary": "Healthy"`.
+   - `make verify; echo "exit=$?"` ends `RESULT: fail at contract-check` and `exit=1`.
+   - Above that, the output shows a unified diff naming `packages/api-contracts/openapi.json`
+     with the `-`/`+` lines for `summary`, followed by the "Run make contracts" sentence.
+   - Afterwards the edited file is unchanged by the check: `git diff --stat` still shows the
+     scratch edit. This proves the check never rewrites a committed file. Revert.
+
+8. **Drift in the committed types fails the gate.**
+   - Scratch: change one character inside a type in `src/schema.ts`.
+     `make contract-check; echo "exit=$?"` prints a diff naming `packages/api-contracts/src/schema.ts`
+     and `exit=` non-zero (make reports the recipe's failure). Revert.
+   - Scratch: `rm packages/api-contracts/src/schema.ts`. `make contract-check` prints
+     `missing: packages/api-contracts/src/schema.ts` and exits non-zero. Restore it with
+     `git checkout`.
+   - Scratch: add or remove only the trailing newline of `openapi.json`. The check fails.
+
+9. **A real API change is caught end to end, and `make contracts` fixes it.** This is a scratch
+   edit by the verifier, never staged; AC 15 proves `apps/` is untouched in the branch.
+   - Add `version: str = "0"` to `HealthResponse` in `apps/api/src/aibos_api/core/health.py`.
+   - `make contract-check` fails, with diffs in **both** files that mention `version`.
+   - `make contracts` then succeeds, and `make contract-check` then passes.
+   - `git checkout -- apps/api packages/api-contracts`. `git status --porcelain` prints nothing.
+
+10. **A generation failure is a failure, never "in sync".**
+    - The automated cases are in the Test plan (P7).
+    - Manual: run the check with pnpm off the `PATH`, keeping `uv`:
+      `PATH="$(dirname "$(command -v uv)"):/usr/bin:/bin" uvr python packages/api-contracts/scripts/contracts.py check; echo "exit=$?"`.
+      It gives a non-zero exit, an error naming pnpm or openapi-typescript, and no "in sync" line.
+
+11. **Runs offline, with no stack and no `.env`.**
+    - `test -e .env && echo has-env || echo no-env` in a fresh worktree prints `no-env`. Do not
+      move or read the owner's `.env` anywhere.
+    - `sandbox-exec -p '(version 1)(allow default)(deny network-outbound (remote ip))' /usr/bin/make contract-check; echo "exit=$?"`
+      prints the "in sync" line and `exit=0`. On 2026-11-28 this profile blocked `curl` (exit 7)
+      and allowed `uv run`.
+    - `APP_ENV=junk LOG_LEVEL=NOPE DATABASE_URL=junk make contract-check` also passes.
+    - The unit tests (P3, P4) prove the same in-process: a poisoned `.env`, a poisoned
+      environment, and `socket.connect` patched to raise all leave the output unchanged.
+
+12. **Lint and format cover the package, and the generated files are excluded only from
+    lint and format.**
+    - `make lint` passes.
+    - Scratch: add an unused variable to `src/index.ts`. `make lint` fails (eslint). Revert.
+    - Scratch: break the indentation of `packages/api-contracts/package.json`. `make lint`
+      fails (prettier). Revert.
+    - Scratch: add an unused import to `contracts.py`. `make lint` fails (ruff). Revert.
+    - `grep -n "api-contracts" .prettierignore eslint.config.mjs` shows only the two generated
+      paths.
+
+13. **The pre-commit hook accepts the generated files.**
+    - `uvr pre-commit run --files packages/api-contracts/openapi.json packages/api-contracts/src/schema.ts packages/api-contracts/src/index.ts; echo "exit=$?"`
+      prints `exit=0`.
+
+14. **The Python tests are collected by the gate.**
+    - `uvr pytest packages/api-contracts/tests -v` lists every case in the Test plan as passed.
+    - The `make test` output includes `packages/api-contracts/tests`.
+    - `make typecheck`'s mypy line includes the package's paths (they are in `PY_PATHS`).
+
+15. **The parallel split is respected.**
+    - `git diff --name-only main...HEAD | grep -E '^(apps/|supabase/|uv\.lock$|\.env\.example$)'`
+      prints nothing.
+    - `git diff main...HEAD -- pyproject.toml` touches only the `testpaths` line.
+
+16. **Speed.** The build log records the wall time of `make contract-check` (expected well
+    under 20 s) and of the whole `make verify` (must stay under about 5 minutes).
+
+17. **The docs are true.**
+    - `grep -rnE "contract T012|T012 \(contract\)|until T014, T009, T012" CLAUDE.md README.md docs/process .claude/skills`
+      prints nothing.
+    - `make help` lists `contracts` and `contract-check`.
+    - The package README covers the items listed under In scope.
+
+18. **Regenerating is one documented command, and its output depends only on the API code.**
+    T014 may be the one to regenerate, by running this command and committing only its output,
+    so it must work for someone who has never read this brief.
+    - `packages/api-contracts/README.md` has a "Regenerate" section. It names exactly one
+      command, `make contracts`, and says three things:
+      - it needs no database, no local stack and no `.env`;
+      - it rewrites only `openapi.json` and `src/schema.ts`;
+      - a route or model change in `apps/api` is committed together with its output.
+    - Without the stack: `sandbox-exec -p '(version 1)(allow default)(deny network-outbound (remote ip))' /usr/bin/make contracts; echo "exit=$?"`
+      in a worktree with no `.env` (AC 11) prints `exit=0`. Afterwards `git status --porcelain`
+      prints nothing. T014's `apps/api` changes are not on this branch yet, so the output must
+      equal the committed files.
+    - It writes nothing outside the two files: `make contracts && git status --porcelain --ignored packages/api-contracts`
+      lists no new file (the temp directory belongs to `check`, not `generate`, and is removed).
+    - The output depends only on the app's routes and models:
+      - The determinism and no-path/no-timestamp checks of AC 3 hold.
+      - `make contracts` run from a second worktree or a fresh clone of this branch, at a
+        different path, produces the same `shasum -a 256` for both files. If a second checkout
+        is not practical, P2 (two different output directories) is the evidence, and the build
+        log says so.
+      - AC 11's poisoned-environment run gives identical bytes.
+
+### Files likely touched
+Owned by T012 under the T012 ∥ T014 split: `packages/api-contracts/`, the Makefile targets
+below, and the `contract` line of `scripts/verify.sh`.
+
+- `packages/api-contracts/package.json` (new), `packages/api-contracts/tsconfig.json` (new),
+  `packages/api-contracts/README.md`
+- `packages/api-contracts/openapi.json` (generated, committed)
+- `packages/api-contracts/src/schema.ts` (generated, committed),
+  `packages/api-contracts/src/index.ts`, `packages/api-contracts/src/index.test.ts`
+- `packages/api-contracts/scripts/contracts.py`
+- `packages/api-contracts/tests/test_contracts.py`, and `packages/api-contracts/tests/conftest.py`
+  if it needs fixtures (for example, restoring logging state)
+- `Makefile`: `contracts` and `contract-check` targets, `.PHONY`, `PY_PATHS`, the `verify`
+  help text, the help column width
+- `scripts/verify.sh`: the one `contract check` line
+- `pnpm-lock.yaml`
+- `pyproject.toml`: `testpaths` only
+- `.prettierignore`, `eslint.config.mjs`: the generated paths only
+- `.pre-commit-config.yaml`: `--no-warn-ignored` on the eslint hook, only if AC 13 needs it
+- `CLAUDE.md` (Commands and line 83), `README.md` ("Running it" table: the `make verify` row
+  and one new row), `docs/process/testing.md` ("What exists now"), `.claude/rules/api.md`
+  (line 21), `.claude/skills/verify/SKILL.md` (only if a line becomes untrue),
+  `docs/references/python-api-stack.md` (openapi-typescript lines)
+- `tasks/T012-contract-pipeline.md`
+
+Shared lines that T014 will probably also edit:
+- `CLAUDE.md` line 83, the `README.md` `make verify` row, the `testing.md` "What exists now"
+  sentence, and possibly `pyproject.toml`. T014 likely touches its `[dependency-groups]` and
+  `[tool.importlinter]`, not `testpaths`.
+- Each task edits only its own words. Whoever merges second runs `git merge origin/main` and
+  keeps both tasks' changes.
+
+Not touched: anything under `apps/`, `supabase/`, `uv.lock`, `.env.example`,
+`pnpm-workspace.yaml` (it already includes `packages/*`), `tsconfig.base.json`, `package.json`
+(root; the generator is a package devDependency, not a root one).
+
+### Test plan
+Layers (`docs/process/testing.md`):
+- **Contract**: this task creates it, as the `contract-check` stage.
+- **Unit**: pytest in `packages/api-contracts/tests`, and vitest/tsc in the package.
+
+Not applicable: integration, tenant isolation, replay, e2e, eval.
+
+**pytest** (`packages/api-contracts/tests/test_contracts.py`). These call the entry point's
+functions in-process. Load the script with `importlib` or `runpy`; pytest runs with
+`--import-mode=importlib`. Any case that builds an app must leave global logging handlers and
+`os.environ` as it found them. `create_app` calls `configure_logging`, and these tests run in
+the same session as `apps/api/tests`.
+
+| # | Case | Must show |
+|---|---|---|
+| P1 | Determinism | `render_spec` of two separately built default apps returns identical strings. Each ends in exactly one `\n` and equals `json.dumps(json.loads(s), indent=2, sort_keys=True, ensure_ascii=False) + "\n"` |
+| P2 | Generate into two temp directories | Both files are byte-identical across the two directories, which proves no output path or time is embedded |
+| P3 | Hermetic env | With `APP_ENV=junk`, `LOG_LEVEL=NOPE` and `DATABASE_URL=junk` in `os.environ` (monkeypatch), and `aibos_api.core.settings.ENV_FILE` pointed at a temp `.env` holding `LOG_LEVEL=NOPE`, the rendered spec equals the one from a clean environment. Afterwards `os.environ` is unchanged |
+| P4 | No network | With `socket.socket.connect` and `socket.create_connection` patched to raise, export succeeds |
+| P5 | Variant app, drift | A factory that returns `create_app(...)` plus an extra test-only route (for example `GET /contract-probe`) makes `check(committed_dir=<temp copy of the package files>, factory=variant)` return non-zero. Its output has diffs for **both** files that mention `/contract-probe`. The temp copy's bytes are unchanged afterwards |
+| P6 | Envelope carried through | A variant route declaring `responses={422: {"model": ErrorEnvelope}}` (from `aibos_api.core.errors`) yields a spec whose `components.schemas` has `ErrorEnvelope` and `ErrorBody`, with `code` listing the five `ErrorCode` values. The generated TS for it contains `ErrorEnvelope` |
+| P7 | Generation failure | A factory that raises gives a non-zero result, the error in the output, and no "in sync" text. A generator command that fails (for example, an unreachable generator path injected through the function's parameters) also gives a non-zero result |
+| P8 | Tampered and missing committed files | On a temp copy, a one-byte change to `openapi.json`, a one-byte change to `schema.ts`, a removed trailing newline, and a deleted `schema.ts` each give a non-zero result and the right file name in the output (`missing:` for the deletion) |
+| P9 | In sync | `check` against a temp copy made by `generate` returns 0 and prints the "in sync" line |
+
+**vitest + tsc** (`packages/api-contracts/src/index.test.ts`)
+- `expectTypeOf` assertions on `/health` (AC 5). Vitest does not check types at runtime; tsc
+  does, because the file is in `tsconfig.json`'s `include`. AC 5's scratch check proves it.
+- Assert the **`status` property**, not the whole response object. T014 adds `database` to
+  `/health`, and a whole-object equality would break on that merge for no gain.
+- One `@ts-expect-error` on an unknown path.
+
+**The gate itself.** `make verify` running `contract-check` on the real tree is the "in sync"
+case. ACs 7 to 10 are the verifier's failure cases. Evidence follows `testing.md`'s format.
+
+### Review panel
+One round, all in parallel (`docs/process/workflow.md`, "The review panel").
+
+- `reviewer`: always.
+- `qa-reviewer`: required by the table. The task adds a `make verify` stage and the contract
+  test layer. The questions are whether every drift kind fails, whether the check can pass
+  while stale (for example, if it wrote into the package), and whether the type test is really
+  type-checked.
+- `security-reviewer`: not proposed. The diff touches no auth, RLS, secrets, crawling, uploads,
+  tools, webhooks or public endpoint, and the export starts no server. It does add one npm
+  devDependency tree. The supply-chain rule is covered by AC 1 (pinned, past the cooldown, no
+  exclusions, no build scripts). The orchestrator may add the reviewer if it wants that
+  dependency reviewed; that does not change scope.
+- `ux-reviewer`, `eval-engineer`: not applicable (no `ui` or `ai` tag).
+
+### Risks and invariants at stake
+- **T014 changes the factory and settings while this is built.** T014 makes `DATABASE_URL`
+  required and fail fast (T003 "Split to T014", AC 8), and adds an engine and module packages.
+  - The export must not need the stack or `.env`. It uses the placeholder `DATABASE_URL` in a
+    fixed environment, plus `load_settings(env_file=None)`.
+  - If T014 created the engine or connected inside `create_app`, rather than in the lifespan,
+    the export must still not connect. `create_async_engine` is lazy, and P4 fails if anything
+    opens a socket while the app is built.
+  - If T014 renames the variable or adds another required setting, whoever merges second
+    updates the fixed environment.
+  - `app.openapi()` does not run the lifespan. Never use `TestClient(app)` as a context manager
+    or start uvicorn in the export.
+- **Merge order with T014: whoever merges second regenerates.** T014 changes `/health`'s
+  OpenAPI shape: it adds a `database` field and a 503 response. If that 503 declares
+  `ErrorEnvelope` as its model, the envelope appears in the spec (P6 proves the pipeline
+  carries it). The procedure for the second merger:
+  1. `git fetch && git merge origin/main`, never a rebase.
+  2. `make setup` if the other task changed dependencies. This one adds `openapi-typescript`
+     to `pnpm-lock.yaml`.
+  3. `make contracts`. No stack is needed (AC 18).
+  4. Commit only `packages/api-contracts/openapi.json` and `packages/api-contracts/src/schema.ts`,
+     with the message saying they were regenerated after the merge.
+  5. `make verify` passes, and the verifier runs on that merged commit.
+  - **If T014 merges second**, it runs T012's `make contracts` and commits only its output; it
+    does not edit `packages/api-contracts` by hand. That is why the command must work exactly
+    as the package README documents it (AC 18).
+  - **If T012 merges second**, this branch does the same after merging `main`. ACs 2, 4 and 6
+    are then re-checked against the regenerated files. AC 4's `/health` expectations gain
+    `database` and the 503, and that is not a deviation.
+  - The type test asserts only `status`, so neither order breaks it. If T014 changes `status`
+    itself, the type test is updated in the same commit as the regenerated files.
+- **The check passing while stale.** If `check` ever wrote into the package, or compared a
+  regenerated file with itself, a stale contract would pass on the second run. AC 7's
+  "unchanged afterwards" step and P5/P8's "bytes unchanged" assertions guard this.
+- **Silent non-determinism.**
+  - openapi-typescript may embed a header, a version or a path.
+  - FastAPI's schema order may change when routers are reordered. `sort_keys` neutralises key
+    order, but not the order of array items, such as enum values or `required`.
+  - ACs 3 and P1/P2 catch the first. Anything non-deterministic the builder finds is reported,
+    not hidden by post-processing.
+- **`.d.ts` plus `skipLibCheck`** would leave the generated types unchecked. That is why it is
+  `src/schema.ts` (AC 5).
+- **ESLint warning on ignored files** under `--max-warnings 0` in the pre-commit hook (AC 13).
+- **Global state in pytest.** `create_app` reconfigures root logging, and P3 touches
+  `os.environ`. A leak here could break `apps/api/tests` depending on order.
+- **The spec describes declarations, not behaviour.** Today it omits the error envelope that
+  every error response actually uses. Once a route has parameters, FastAPI will advertise a 422
+  `HTTPValidationError` (`{detail: […]}`) that the API never returns, because the API returns
+  the envelope. Generated web types would then be wrong for errors. This is not fixable without
+  touching `apps/api` (Open question 1).
+- **No secrets in the spec.** The spec carries only route and model schemas. It has no
+  `servers` entry with local URLs and no settings values. The placeholder `DATABASE_URL` has no
+  password. `make secrets` (gitleaks) runs over the new files.
+- **Supply chain.** This is the first npm code-generation dependency. Transitive versions must
+  pass the cooldown (AC 1).
+- **Gate time.** `make test` gains a few generator runs (P2, P5, P6, P9), roughly one to two
+  seconds each. Record the time (AC 16).
+- Invariants (overview §6): none of the 14 is directly at stake. This task is the mechanism
+  behind `.claude/rules/api.md` ("regenerate `packages/api-contracts` in the same change") and
+  `.claude/rules/web.md` ("never hand-write a response type").
+
+### Read first
+- `CLAUDE.md`: hard rules, stack, commands.
+- `HANDOFF.md`, "Next": the T012 ∥ T014 file split.
+- `docs/product/product_plan.md` §10 (the API requirements line) and §14 (repository layout).
+- `docs/process/testing.md`: layers (Contract), evidence format.
+- `docs/process/workflow.md`: "Working in parallel", "The review panel", "Git rules".
+- `docs/process/definition_of_done.md`: "Every task".
+- `.claude/rules/api.md` and `.claude/rules/web.md`.
+- `docs/references/python-api-stack.md`: the OpenAPI and openapi-typescript lines. They came
+  through a summarising tool, so confirm against the installed version.
+- `apps/api/README.md` (the envelope and codes; `/openapi.json` is off), and
+  `apps/api/src/aibos_api/app.py`, `core/settings.py`, `core/errors.py`, `core/health.py`.
+  Read them; do not edit them.
+- `tasks/T003-api-skeleton.md`, "Split to T014": what T014 will change in the factory and
+  settings.
+- `Makefile`, `scripts/verify.sh`, `scripts/check-workspace-scripts.mjs`, `packages/ui/`
+  (package shape), `eslint.config.mjs`, `.prettierignore`, `.pre-commit-config.yaml`,
+  `tsconfig.base.json`.
+- `tasks/T004-web-skeleton.md`: the dependency-cooldown rules, and how they were evidenced.
+- External, opened 2026-11-28:
+  - https://openapi-ts.dev/cli lists the flags (`-o`, `--check`, `--redocly`, …). It looks for
+    a `redocly.yaml` in the project root (there is none), and says nothing about a header or
+    determinism, so AC 3 is the evidence.
+  - https://registry.npmjs.org/openapi-typescript gives `latest` 7.13.0 (2026-02-11), the peer
+    `typescript ^5.x` and the dependency list.
+
+### Open questions
+None for the owner: nothing is paid, and no account or secret is needed. Work can start now.
+These are for the orchestrator.
+
+1. **Follow-up for `apps/api`: make the spec tell the truth about errors.** The API should
+   declare `ErrorEnvelope` as the error response for every route, replacing FastAPI's default
+   422 `HTTPValidationError`, which the API never returns. It should also set
+   `generate_unique_id_function` for readable operation IDs
+   (`docs/references/python-api-stack.md`: "Default operationIds are ugly").
+   - This needs `apps/api`, which T012 may not touch.
+   - Options: fold it into T014 (it owns `apps/api` now), or add a board row that depends on
+     T012 and T014 and lands before T102/T107 consume error types.
+   - It does not block T012.
+2. **Same-line edits with T014** in `CLAUDE.md` line 83, the `README.md` `make verify` row and
+   `testing.md`'s "What exists now". This is expected; the second to merge keeps both. The
+   regeneration procedure for the second merger is in Risks ("whoever merges second
+   regenerates").
+3. **Tags.** I see no reason to add `schema`, `security` or `owner`. The new npm dependency is
+   a free open-source devDependency inside the cooldown rules. Confirm, or add
+   `security-reviewer` for the supply-chain angle.
+
+### Owner approval
+Needed? No. The task has no `schema`, `security`, `paid` or `owner` tag, changes no scope, and
+needs no account, money or secret. · Given on: —
+
+---
+
+## Build log — written by `builder`
+
+### What was built
+### Decisions and deviations from the brief
+### `make verify` output
+### Not done / open questions
+
+---
+
+## Review — written by the review panel (one round)
+
+One heading per panel agent (Code, Security, QA, UI/UX, Evals, …), each with its own table and
+verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` or `not fixed`).
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier`
+
+Per acceptance criterion: the command or steps, and the actual output.
+
+Definition-of-done lines not met:
+
+---
+
+## Outcome — written by the orchestrator
+
+- Merged as:
+- Follow-up tasks created:
+- Docs, rules or skills changed because of what we learned:
