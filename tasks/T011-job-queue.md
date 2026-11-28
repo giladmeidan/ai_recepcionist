@@ -983,9 +983,104 @@ Verdict: **changes needed.** There are 0 blockers, 2 major (#1, #2), 6 minor and
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Verified on branch `task/T011-job-queue`, head 58fff1d (code identical to cf6ea23; 58fff1d changes only review-table Status cells), 2026-11-28, Node 24, shared local stack (`make status` ends `STACK: up`). Every command below was run by the verifier, not copied from the build log. "main" = origin/main at 078e565.
 
-Definition-of-done lines not met:
+### `make verify`
+
+```
+$ source ~/.nvm/nvm.sh && nvm use 24 && time make verify
+== doctor == ... == lint == All checks passed! == typecheck == ok
+== test ==        217 passed, 1 warning in 20.51s   (vitest: api-contracts 2, ui 7, web 93 passed)
+== secrets ==     no leaks found
+== integration == 34 passed, 1 warning in 6.64s     (0 skipped; test_database 8 + test_job_queue 26)
+== tenant isolation ==  SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==     in sync (openapi.json, src/schema.ts)
+== LLM replay ==         SKIP LLM replay - not implemented yet, delivered by T104
+RESULT: pass
+make verify  22.89s user 3.65s system 69% cpu 37.969 total
+```
+- Whole wall time: 37.97 s. Skips are T009 and T104; they are not passes.
+- Integration stage (pytest only), measured here against a detached worktree of main 078e565: main 4.47 s and 4.53 s (8 tests); this branch 6.57 s and 6.48 s on a bare re-run, 6.64 s inside verify (34 tests). Growth about +2.0 s, limit 30 s.
+- `make test` is hermetic: the AC 12 case waits for a connection to port 1, which needs no Docker.
+
+### Per acceptance criterion
+
+1. **Decision recorded: PASS.**
+   - `docs/decisions/ADR-016-job-queue-procrastinate-dedicated-schema.md` is 52 lines; sections Status, Context, Decision, Consequences, Alternatives considered, Revisit when match the template's six.
+   - It names `procrastinate>=3.12,<3.13`, the `procrastinate` schema, `aibos_api.core.jobs` placement, enqueue in the caller's transaction, the `business_id` envelope, `BusinessScope`, identifiers-only payloads, the direct/session-mode note, "Revisit when", and fallback order (custom `SKIP LOCKED`, then PgQueuer).
+   - ADR-006 diff vs main: one hunk, the line under `## Status`: `-Accepted, 27 November 2026` / `+Superseded by ADR-016, 28 November 2026`.
+   - `grep -n "016\|006" docs/decisions/README.md`: row 006 says `Superseded by 016`; row 016 says `Accepted`.
+   - `docs/references/job-queue.md` line 3: `Last verified: 2026-11-28 (Procrastinate facts below marked "T011" were run against the installed 3.12.0, ...)`, and the T011 facts name the test or file that confirmed each.
+2. **One dependency, pinned: PASS.**
+   - `git diff origin/main...HEAD -- apps/api/pyproject.toml` is one added line, `+  "procrastinate>=3.12,<3.13",`.
+   - Diff names for root `pyproject.toml` and `apps/workers/pyproject.toml`: empty.
+   - `uv lock --check`: `Resolved 55 packages in 3ms`, exit 0.
+   - `grep -rn "psycopg_pool" apps tests` prints one line, a comment at `apps/api/tests/test_jobs.py:414`. There is no import.
+   - New lock packages and PyPI upload times (I fetched them from pypi.org; the lock commit was 2026-11-28 13:32 +0200): procrastinate 3.12.0 2026-11-19; psycopg-pool 3.3.3 2026-09-22; asgiref 3.13.0 2026-10-23; attrs 26.1.0 2026-03-19; croniter 7.0.0 2026-11-09; python-dateutil 4.0.0 2026-11-01. None is under 24 h old.
+3. **Only the adapter imports the library: PASS** (with the expected AC 10 bypass).
+   ```
+   apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py:28:import procrastinate
+   apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py:29:from procrastinate import retry as procrastinate_retry
+   tests/integration/test_job_queue.py:37:import procrastinate
+   ```
+4. **Enqueue rejects bad input (fake): PASS.** `pytest apps/api/tests/test_jobs.py apps/workers/tests -v`: 61 passed. The relevant cases are `test_a_missing_business_id_is_rejected_and_queues_nothing`, `test_a_business_id_string_is_rejected_even_when_it_is_a_valid_uuid`, `test_leaving_business_id_out_is_a_type_error_and_queues_nothing`, `test_a_payload_of_the_wrong_model_is_rejected`, `test_a_payload_that_fails_validation_is_rejected_without_echoing_it`, `test_a_definition_the_queue_was_not_built_with_is_unknown` and `test_a_known_name_with_a_different_definition_is_unknown`. I did not read each test body to confirm the "zero jobs afterwards" assertion; the test names say so.
+5. **Fake runs jobs with real semantics: PASS.** The same run passes `test_a_success_runs_once_with_the_payload_and_the_business`, `..._fails_once_then_succeeds_has_two_attempts`, `test_max_attempts_is_the_total_number_of_handler_calls`, `test_a_permanent_error_is_not_retried`, `test_the_handler_runs_inside_the_scope`, `test_the_scope_wraps_every_handler_call_and_exits_when_it_raises` and `test_a_scope_that_cannot_be_entered_means_the_handler_never_runs`.
+6. **Enqueue joins the caller's transaction: PASS.** `pytest tests/integration/test_job_queue.py -v` gives 26 passed in 2.23 s, with no skips. These pass: `test_a_job_enqueued_in_a_scope_exists_after_the_scope_commits`, `..._in_a_scope_that_raises_leaves_no_row`, `test_enqueue_leaves_the_search_path_as_it_found_it`, `test_a_failed_enqueue_leaves_the_transaction_usable_and_the_path_intact`. Known deviation 4 (the test engine is `create_engine`, not `pool_size=1`) is stated in the build log and accepted as evidenced by the never-opened adapter.
+7. **Worker runs the sample job: PASS.** `test_the_worker_runs_the_sample_job_end_to_end` passes.
+8. **Retry, then fail: PASS.** `test_a_job_that_fails_once_then_succeeds_has_two_attempts`, `test_max_attempts_is_the_total_number_of_handler_calls`, `test_a_permanent_error_is_not_retried` and `test_a_retry_wait_defers_the_next_attempt_without_sleeping` pass against real Postgres.
+9. **Unknown task name: PASS.** `test_a_job_with_no_handler_fails_once_and_does_not_stop_the_run` passes.
+10. **No valid `business_id`, no handler call: PASS.** Six parametrized raw-row cases pass: missing, not-a-uuid, null, number, wrong payload shape, payload missing. `test_a_queued_builtin_task_name_does_not_run_and_deletes_nothing` also passes.
+11. **Isolation and no leftovers: PASS.**
+    - `test_the_queue_schema_is_closed_to_the_api_roles` passes. It uses `has_schema_privilege` for `anon` and `authenticated` and `has_table_privilege` on the jobs table.
+    - Two shells at once (`pytest tests/integration/test_job_queue.py` x2, backgrounded and waited on): shell A `26 passed in 2.76s`, shell B `26 passed in 2.67s`.
+    - Afterwards (`docker exec supabase_db_ai_recepcionist psql -U postgres -At -c ...`; the first count was also 0 before):
+      ```
+      select count(*) from pg_namespace where nspname like 'aibos_jobs_test_%'   -> 0
+      ... relname like 'procrastinate%' in public (pg_class)                     -> 0
+      ... typname like 'procrastinate%' in public (pg_type)                      -> 0
+      ```
+    - `grep -rniE "drop schema" tests apps` prints one line: `tests/integration/test_job_queue.py:148: await maintenance.execute(f'drop schema "{name}" cascade')`, the fixture's generated name.
+12. **Password never leaks: PASS.** The unit tests pass (`test_the_password_is_not_in_the_adapters_repr_or_str`, `test_a_worker_that_cannot_connect_fails_fast_and_never_prints_the_password`). I also ran my own probe with `Settings(database_url="postgresql://u:pw-sentinel@127.0.0.1:1/db")`:
+    ```
+    repr/str leak: False
+    raised JobQueueUnavailable in 3.0s leak in text: False   (text, __cause__ and __context__)
+    leak in logs: False   (root logger at DEBUG)
+    ```
+13. **`make verify` passes and stays fast: PASS.** See the top section: `RESULT: pass`, integration 34 passed with 0 skipped, growth +2.0 s, and unit tests need no Docker.
+14. **Scope and the shared stack respected: PASS.** All three commands print nothing: the name-only diff outside the allowed list (the brief's pattern, which also allows `docs/decisions/` and `docs/references/job-queue.md`), the diff over `supabase/ scripts/ Makefile .github/ tests/integration/conftest.py modules app.py`, and the `make down|supabase stop|...` grep. I ran no `make down`, `supabase stop`, `db reset` or `migration up`.
+15. **Docs true: PASS.**
+    - `apps/api/README.md`: one hunk, `@@ -166,3 +166,12 @@`, 9 added lines, 0 removed, under a new final `## Job queue` heading.
+    - `apps/workers/README.md` has no "Placeholder" and says "The runnable process (`python -m aibos_workers`, `make worker`, ...) and the persistent queue schema ... come with T019."
+    - `docs/architecture/overview.md`: one line changed, the `JobQueuePort` row (now "Procrastinate 3.12 (ADR-016), in `aibos_api.core.jobs`").
+
+Result: 15 pass, 0 fail, 0 not verified.
+
+### Two things the brief did not list
+
+Run with a script using the fake queue and the sample definition:
+1. A Hebrew `note` ("שלום") for `sample.ping` is rejected with `ValidationError` (`String should match pattern '^[A-Za-z0-9_.-]{1,100}$'`). This is by design (S3: the sample payload is a label), but a Hebrew label can never be a note. Worth knowing before a real job copies the pattern. A 101-character note is also rejected.
+2. Enqueueing the same payload twice for the same business makes two jobs, both `succeeded` after 1 attempt each. There is no dedupe, which the brief puts out of scope. The nil UUID (`UUID(int=0)`) is accepted as a `business_id`. The brief does not forbid it, and it is a UUID, but no tenant can have it.
+
+### Observations, not failures
+
+- `make verify` and `uv run` both print a StarletteDeprecationWarning (one warning in each run); it is not from this task.
+- The build log says T011's integration stage grew about +2.0 s; the verifier measured the same (main 4.5 s, branch 6.5 s).
+- The brief's target was about 700 lines; the build log reports about 1,570 added lines excluding the lock and this file. The review panel and the builder already recorded this. I did not count lines.
+
+### Definition of done
+
+Applies: "Every task" and `spike`.
+- Every acceptance criterion shown working, with evidence: met (15 of 15 above).
+- `make verify` passes, output pasted: met.
+- New behaviour has tests: met. Unit 18+ (api), 3 (workers), 26 integration.
+- Review panel ran its one round, no open blocker or major: met on the file's own table; I did not re-audit the review. The verifier cannot tell whether the minor and nit items marked "not fixed: follow-up" (Code #7, S7, QA #9, #11) have board rows. The orchestrator must confirm they became rows, since the DoD says minor findings are fixed or turned into board rows.
+- Nothing outside the brief's scope changed: met (AC 14 greps empty; only the extra public names the build log lists).
+- No secrets, real customer data or commented-out code added: met (`make secrets` no leaks). I did not read every file for commented-out code.
+- Docs the change made untrue are updated: met for the files AC 15 covers.
+- Pull request merged with green CI, board row moved, Outcome section: not yet; this is the orchestrator's step.
+- `spike`: question answered with evidence (ADR-016 and the 26 integration cases): met. Decision in an ADR: met. Throwaway code not merged: met; the brief said to keep the port, fake, adapter and sample job.
+
+Definition-of-done lines not met: none, except the merge and Outcome steps that follow verification, and the follow-up rows noted above.
 
 ---
 
