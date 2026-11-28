@@ -619,9 +619,198 @@ the workflow table requires it for secrets and a public endpoint, not because of
 ## Build log — written by `builder`
 
 ### What was built
+Commits on `task/T014-api-db-session` (each ends with the Co-Authored-By line):
+- `698d68c` database session, `DATABASE_URL`, `/health` check, module packages, tests.
+- `c346d19` `make integration` target and the `integration` line of `scripts/verify.sh`.
+- `1bf3e72` docs (README, `apps/api/README.md`, CLAUDE.md line 82, testing.md, verify skill, api rules, overview §3).
+
+By file:
+- `apps/api/pyproject.toml`, `uv.lock`: `sqlalchemy[asyncio]>=2.1,<2.2` and `psycopg[binary]>=3.3,<3.4`. Resolved
+  (upload dates from `uv.lock`, all older than 24 h on 2026-11-28): sqlalchemy 2.1.9 (2026-11-16),
+  psycopg and psycopg-binary 3.3.9 (2026-11-12), greenlet 3.5.6 (2026-09-14, pulled by the `asyncio`
+  extra), tzdata 2026.6 (2026-10-28, pulled by psycopg). No other dependency.
+- `core/settings.py`: `database_url: SecretStr` (empty default with `validate_default=True`, so a missing
+  value reaches the validator and gets the "run make up" message). The validator strips, refuses empty,
+  malformed and non-`postgresql` URLs with fixed messages (`from None`, value never echoed), and
+  normalises to `postgresql+psycopg`. `Settings.engine_url` returns a SQLAlchemy `URL`.
+- `core/db.py` (new): `create_engine` (`hide_parameters=True`, `connect_timeout=3`),
+  `create_session_factory` (`expire_on_commit=False`), `session_scope` (`async with factory() as session,
+  session.begin()`), `get_session` dependency.
+- `app.py`: lifespan creates the engine and session factory on `app.state` and disposes of the engine at shutdown.
+- `core/health.py`: `check_database` dependency (`SELECT 1` through `session_scope`; `SQLAlchemyError`/`OSError`
+  become `AppError(database_unavailable, 503)` with fixed text; only the exception type is logged);
+  `HealthResponse` gains `database`; the 503 is declared in the route's `responses` (`ErrorEnvelope`) so
+  T012's OpenAPI export sees it.
+- `core/errors.py`: `ErrorCode.DATABASE_UNAVAILABLE`. `core/logs.py`: the core keys win; a reserved key in
+  `fields` is dropped (the simpler of the two options; the README says so).
+- `modules/`: `__init__.py` plus 12 packages, each with a docstring from overview §3.
+- Unit tests (`apps/api/tests`): `conftest.py` scrubs `DATABASE_URL` and has `make_settings`/`make_app`/`app`
+  fixtures (the `app` fixture overrides `check_database` so tests of other things need no database);
+  `test_settings.py` (14 DATABASE_URL cases plus the T003 tests updated), `test_health.py` (200 path with the
+  overridden check; 503 for a refused port; 503 within 5 s for a listener that accepts and never answers),
+  `test_db.py` (driver, `hide_parameters`, connect timeout, one engine in the lifespan and disposal, 12
+  modules import), `test_correlation_and_logs.py` (`fields` cannot overwrite core keys).
+- Integration (`tests/integration`, `.gitkeep` removed): `conftest.py` (`pytest_sessionstart` exits 1 with
+  host and port only when `DATABASE_URL` is unusable or Postgres cannot be reached in 3 s; per-test engine
+  fixture) and `test_database.py` (5 tests: real `/health`, commit, rollback, transaction-local no-leak,
+  hidden parameters). The commit/rollback/no-leak tests prove the same connection with `pg_backend_pid()`.
+- `Makefile` (`integration` block with its own `.PHONY`, plus `verify:` help words), `scripts/verify.sh` (one line).
+- Docs as listed above. Wall time of `make verify` (stack up, warm caches): 12.5 s; `make integration` alone: 1.8 s.
+
+Acceptance criteria, each run (stack up, Node 24):
+1. `pytest apps/api/tests -k "settings and database"`: 14 passed. The `grep` for secret key names in `apps/api/src`: nothing.
+2. `DATABASE_URL=` gives exit 1 with "DATABASE_URL is required. Run make up ..."; `mysql://...pw-sentinel...` gives exit 1,
+   "only postgresql:// and postgresql+psycopg:// are accepted", and `grep -c pw-sentinel` prints 0.
+3. `curl -si :8010/health`: `HTTP/1.1 200 OK`, `x-request-id`, body `{"status":"ok","database":"ok"}`; the access line has `"status": 200`.
+4. Server on 8011 with the port-1 URL: `503`, body `{"error":{"code":"database_unavailable",...,"request_id":...}}` equal to the header,
+   `grep -c pw-sentinel` prints 0 for the body and the log, every log line parses as JSON. A refused port answers in
+   milliseconds. The unit test with the never-answering listener passes (3.0 s, under the 5 s the test asserts).
+5. `pytest tests/integration`: 5 passed; the no-writes grep prints nothing.
+6. `pytest -k fields`: the forged-fields test passes.
+7. `make verify`: see below; `make integration` runs alone and `make help` lists it.
+8. Port 1 URL: unit `test` stage passes, integration says "cannot reach Postgres at 127.0.0.1:1 ... Run make up", `RESULT: fail at integration`.
+   Empty `DATABASE_URL`: "DATABASE_URL is not set ... Run make up", `RESULT: fail at integration`. Direct `pytest tests/integration` with the
+   port 1 URL: exit 1, same message, no "skipped". Note: `make verify` itself exits **2** (GNU/BSD make reports 2 when a recipe fails;
+   `verify.sh` exits 1). The brief says `exit=1`. This is the T003 gate's behaviour and unchanged here; the `RESULT:` line is the contract.
+9. Hostile `DATABASE_URL` with `LOG_LEVEL=ERROR`: 106 passed. `DATABASE_URL` is in the scrubbed keys.
+10. Both greps print nothing (after I reworded the Makefile help text, which first said "fails if it is down").
+11. 13 files, 12 packages, import line prints `ok`.
+12. README covers every item; the stale-words grep prints nothing; `verify.sh` has one changed line; the Makefile diff is the block plus the `verify:` help;
+    the forbidden-paths grep prints nothing; `README.md` diff has two hunks (API subsection, `make verify` row).
+13. Ship-time; not done here (see below).
+
+Every new test was seen to fail (red), then the code restored:
+- connect timeout removed: the never-answering test hung (killed after 40 s by my runner);
+- `hide_parameters` removed: `test_db` hide-parameters test and the integration hidden-parameters test failed;
+- `fields` let win: `test_logs_fields_cannot_overwrite_the_core_keys` failed;
+- `DATABASE_URL` not scrubbed (hostile value in the shell): two settings tests failed;
+- `hide_input_in_errors=False`: 6 settings tests failed (after I changed them to pass a plain string via the environment; with a `SecretStr` input they passed even then);
+- `session_scope` without its own transaction: the commit test failed;
+- the no-leak test with `set_config(..., false)`: failed;
+- the 503 handling removed: both unhealthy-database tests failed with an unhandled 500.
+
 ### Decisions and deviations from the brief
+- **Hidden-parameter integration test.** The brief's `select cast(:p as integer)` fails on the server with
+  `invalid input syntax for type integer: "<value>"`, so the error text carries the sentinel whatever `hide_parameters` says.
+  I use `select cast(:p as text) from "no_such_table_<uuid>"` instead: it fails for an unrelated reason and the value could only
+  appear through SQLAlchemy's `[parameters: ...]`. The test also asserts the table name is in the error, so it cannot fail for another cause.
+- **Pool size.** I did not use `pool_size=1, max_overflow=0`: the tests use `core.db.create_engine` exactly as the API does, and assert
+  the same connection by comparing `pg_backend_pid()` before and after (one engine, sequential use, so the pool reuses its one connection).
+- **Cleanup.** The commit test leaves a session-level setting on a pooled connection; disposing the engine closes it, so there is nothing to reset.
+- **The 200 path in unit tests** is shown by overriding the `check_database` dependency (the `app` fixture); the real 200 is the integration test and AC 3.
+- **Health-check design.** `check_database` is a route dependency (so it can be overridden); it calls `session_scope` directly, not `get_session`, so a
+  failure at commit or connect is caught in one place. I did not add an `asyncio.timeout`: psycopg 3.3.9's `connect_timeout` does cover a server
+  that accepts TCP and never answers (proved by the listener test, which hangs without it).
+- **Startup error shape.** A bad `DATABASE_URL` ends with a pydantic traceback ending in the fixed message. I did not wrap `load_settings` to hide the traceback (brief allowed either).
+- `ValidationError.errors()` (not `str()`) still contains the raw `input`; that is Pydantic's behaviour and nothing in the API prints it. The test covers `str` and `repr`.
+- `tests/integration/.gitkeep` removed. `pnpm install --frozen-lockfile` was run once in this worktree (no lockfile change) because `apps/web` had no `node_modules`.
+- Module docstrings wrap to two lines where the Responsibility text is over 88 columns (ruff E501); the brief said one line.
+- Size: about 1,000 inserted lines excluding `uv.lock` and the task file, over the brief's 580 estimate: most is test code and README text.
+
 ### `make verify` output
+Stack up, Node 24, after the last commit; `make verify` took 12.5 s in total (integration stage about 2 s). Blank lines and the
+`httpx` deprecation warning lines are removed; nothing else.
+
+```
+$ /usr/bin/make verify
+== doctor ==
+  ok    uv          uv 0.12.16 (Homebrew 2026-09-17 aarch64-apple-darwin)
+  ok    python      Python 3.12.14 (/Users/giladmeidan/ai_recepcionist/.claude/worktrees/t014-api-db-session-4d0b48/.venv/bin/python)
+  ok    node        v24.22.3
+  ok    pnpm        12.23.0
+  ok    gitleaks    8.30.1
+  ok    pre-commit  pre-commit 4.7.0
+  ok    docker      29.8.0 (daemon answers)
+  ok    supabase    3.4.0 (pinned in package.json)
+  ok    pre-commit-hook installed (/Users/giladmeidan/ai_recepcionist/.git/hooks/pre-commit)
+doctor: all required tools present
+== lint ==
+uv run --locked --all-packages ruff check .
+All checks passed!
+uv run --locked --all-packages ruff format --check .
+33 files already formatted
+pnpm --config.verify-deps-before-run=error exec eslint --max-warnings 0 .
+pnpm --config.verify-deps-before-run=error exec prettier --check .
+Checking formatting...
+All matched files use Prettier code style!
+== typecheck ==
+uv run --locked --all-packages mypy apps/api/src apps/workers/src apps/api/tests apps/workers/tests
+Success: no issues found in 31 source files
+pnpm --config.verify-deps-before-run=error -r run typecheck
+Scope: 2 of 3 workspace projects
+$ tsc --noEmit
+$ NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit
+Generating route types...
+✓ Types generated successfully
+== test ==
+uv run --locked --all-packages pytest
+============================= test session starts ==============================
+platform darwin -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t014-api-db-session-4d0b48
+configfile: pyproject.toml
+testpaths: apps/api/tests, apps/workers/tests
+plugins: platformdirs-4.14.9, anyio-4.16.0
+collected 106 items
+apps/api/tests/test_correlation_and_logs.py ............................ [ 26%]
+.................                                                        [ 42%]
+apps/api/tests/test_db.py ................                               [ 57%]
+apps/api/tests/test_errors.py ............                               [ 68%]
+apps/api/tests/test_health.py ....                                       [ 72%]
+apps/api/tests/test_package.py .                                         [ 73%]
+apps/api/tests/test_settings.py ..........................               [ 98%]
+apps/workers/tests/test_package.py ..                                    [100%]
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+======================== 106 passed, 1 warning in 3.64s ========================
+pnpm --config.verify-deps-before-run=error -r run test
+Scope: 2 of 3 workspace projects
+$ vitest run
+ RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t014-api-db-session-4d0b48/packages/ui
+ Test Files  2 passed (2)
+      Tests  7 passed (7)
+   Start at  12:03:43
+   Duration  115ms (import 52%, tests 22%, transform 17%, worker 8%)
+$ vitest run
+ RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t014-api-db-session-4d0b48/apps/web
+ Test Files  8 passed (8)
+      Tests  46 passed (46)
+   Start at  12:03:43
+   Duration  230ms (import 43%, transform 32%, tests 16%, worker 8%)
+== secrets ==
+gitleaks git --redact --no-banner .
+12:03PM INF 20 commits scanned.
+12:03PM INF scanned ~1376099 bytes (1.38 MB) in 231ms
+12:03PM INF no leaks found
+== integration ==
+uv run --locked --all-packages mypy tests/integration
+Success: no issues found in 2 source files
+uv run --locked --all-packages pytest tests/integration
+============================= test session starts ==============================
+platform darwin -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t014-api-db-session-4d0b48
+configfile: pyproject.toml
+plugins: platformdirs-4.14.9, anyio-4.16.0
+collected 5 items
+tests/integration/test_database.py .....                                 [100%]
+=============================== warnings summary ===============================
+.venv/lib/python3.12/site-packages/fastapi/testclient.py:1
+========================= 5 passed, 1 warning in 0.24s =========================
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+== contract check ==
+SKIP contract check - not implemented yet, delivered by T012
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+RESULT: pass
+/usr/bin/make verify  11.88s user 1.83s system 109% cpu 12.497 total
+```
+
 ### Not done / open questions
+- AC 13 (regenerate `packages/api-contracts` after T012) is ship-time and not done: T012 has not merged. `/health` now returns `database` and documents a 503.
+- Nothing pushed, no pull request opened.
+- For T005: CI must run `make up` before `make verify`.
+- `make verify` exits 2, not 1, on failure (see AC 8); not changed.
+- If a 500 happens inside the check (not a `SQLAlchemyError` or `OSError`), the traceback logged by the middleware contains the driver message (host and port, never the password).
 
 ---
 
