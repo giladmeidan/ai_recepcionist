@@ -901,7 +901,145 @@ Verdict: changes needed (0 blockers, 2 major, 4 minor, 1 note). The two new test
 
 Per acceptance criterion: the command or steps, and the actual output.
 
-Definition-of-done lines not met:
+Verified at head `b960514` (2026-11-28), by `verifier`, my own probe `aibos_t039_verify` (ports 44320-44329, own volumes,
+secrets in a scratch dir), the shared stack read-only, and CI run 46187399965. Hashes are the first 12 hex characters of
+`shasum`; every leak count is `grep -cFf` against a mode-600 scratch file of the probe's four per-machine values (deleted
+afterwards). The probe is a copy of `origin/main` (8d1ef69) plus this branch's `scripts/stack.sh`,
+`tests/integration/test_stack_surface.py` and `tests/integration/test_stack_script.py`. `make` returns 2 when the script
+exits 1; the script's own exit is quoted where it matters.
+
+Summary: 1, 2, 3, 4, 5, 6 (pre), 7, 8, 9, 11, 12 pass; 6 [post] and 10 not run (the orchestrator's); 0 fail; 0 unverified
+among the ones I was asked to run. One caveat on 11 (line count) and one probe artifact (below).
+
+**1 [now] PASS.** Shared stack (`ai_recepcionist`), read-only, no `make up`.
+- `make status` (make exit 2, script exit 1): `FAIL  db ... the JWT secret setting (app.settings.jwt_secret) is there;
+  supabase_admin's default grants to anon, authenticated, service_role are there; make up fixes this, no restart`,
+  `STACK: unhealthy - db`, `Run: make up (no restart needed)`. Every other line `ok`. Leaks 0.
+- `uv run --locked --all-packages pytest tests/integration/test_stack_surface.py -k "jwt_secret or supabase_admin"`: exit 1,
+  `2 failed, 3 deselected`. Messages: "A session reads app.settings.jwt_secret. The database is not hardened: run make up
+  (no restart needed)." and "supabase_admin's defaults in public still grant to the Data API roles for object types ['S',
+  'f', 'r']. The database is not hardened: run make up (no restart needed)." Leaks 0.
+- Before and after hashes identical: `ACL 0d1b26467e17  SET abb7f7679518  IDS 75365beba58c` (SET hash is over
+  `setdatabase, setrole, setconfig`).
+
+**2 [pre] PASS.** Probe first started by main's `stack.sh` (`make up` there: `STACK: up`, fresh volume).
+- E1: the setting equals the per-machine `AIBOS_STACK_JWT_SECRET` (`grep -cFf` of the setting: 1); as `aibos_api`
+  `readable=True`; 1 `pg_db_role_setting` row; `jwt_exp` 1 row. `supabase_admin|public|S/f/r` = `{postgres,anon,
+  authenticated,service_role}`. Both new tests fail on it. `status` from this branch: `FAIL db` naming both parts.
+- One `make up` from this branch (exit 0): `Stack is already running; not restarting it.`, `note  hardened the database:
+  removed the JWT secret setting and supabase_admin default grants`, `ok    db ... no JWT secret setting, no default
+  grants to anon, authenticated, service_role`, `STACK: up`. `IDS 30087a592ced` before and after.
+- As `aibos_api` (the probe's `DATABASE_URL`): `current_user` `aibos_api`, setting readable `False`; D1(a) count 0;
+  `jwt_exp` count 1; `supabase_admin|public|S|{postgres}`, `|f|{postgres}`, `|r|{postgres}`; `diff` of all other ACL rows
+  (without `supabase_admin` in `public`): identical, 28 rows before and after. Leaks in the output 0.
+- `.env` `cmp` identical. `supabase/.env.local` differed in one line: `AIBOS_STACK_SIGNING_KEYS_PATH` (a path, by
+  per-line hash) and 10 bytes shorter, because I started the probe with `AIBOS_SECRETS_DIR=.../vprobe/../vprobe-secrets`
+  and later runs used the normalised path. Not a script change; from then on both env files were `cmp` identical.
+
+**3 [pre] PASS.** Second `make up`: `Stack is already running`, `ok db`, `STACK: up`, exit 0, no hardening note, `IDS`
+and `ACL 47b8ff3a722f` unchanged, env files identical. Note: the brief's db-log line count is uninformative here
+(76 before and after; E4: `supabase_admin` has `log_statement=none`), so I used the builder's measure,
+`pg_stat_statements` calls of the four statements: 4 before, 4 after (4 per `harden_db` run).
+
+**4 [pre] PASS.**
+- 4a: `alter database postgres set "app.settings.jwt_secret" to 'x'` as `supabase_admin`; `make status`: `FAIL  db ... the JWT
+  secret setting (app.settings.jwt_secret) is there; make up fixes this, no restart`, `STACK: unhealthy - db`, exit 2 (script
+  1), setting count still 1 after it. `make up`: note, `ok db`, `STACK: up`, exit 0, count 0, `IDS` unchanged; pgss 4 -> 8.
+- 4b: `alter default privileges for role supabase_admin in schema public grant select on tables to anon`; `status`: `FAIL db`
+  naming "supabase_admin's default grants ... are there", row `supabase_admin|public|r|{postgres,anon}`; `make up` fixes it
+  (`|S|{postgres}`, `|f|{postgres}`, `|r|{postgres}`), `ACL 47b8ff3a722f`, `IDS` unchanged, pgss 8 -> 12, env files identical.
+  Leaks 0.
+
+**5 [pre] PASS** (setting put back before each; env files `cmp` identical after each).
+- (a) `AIBOS_SECRETS_DIR` = a copy with a different valid `AIBOS_STACK_SECRET_KEY`: `FAIL storage ... HTTP 400, expected 200`,
+  `FAIL db`, `STACK: unhealthy - storage, db`, script exit 1. Setting count still 1, pgss 12 -> 12 (`harden_db` did not run),
+  `IDS` unchanged. Copy deleted.
+- (b) scratch copy with `psql -U t039_nosuchrole`: `psql: error ... Peer authentication failed for user "t039_nosuchrole"`,
+  `STACK: fail - could not harden the database (the JWT secret setting, supabase_admin's default grants).` and
+  `.env and supabase/.env.local were not changed.`, exit 1; setting count still 1.
+- (c) scratch copy with `pg_db_role_settingX`: `status` `FAIL  db ... the check query failed`, `STACK: unhealthy - db`, exit 1;
+  `up`: the note (the fix still ran, setting count 0: review finding R4, left as is by the builder), `FAIL db ... the check
+  query failed`, `make up ran the hardening and the check still fails; see docs/runbooks/local-stack.md (the db line)`, exit 1.
+- Leaks in (a) to (c): 0.
+
+**6 [pre] PASS; [post] NOT RUN (the orchestrator's).** The builder's block, on the probe, as `supabase_admin` in `begin; ...
+rollback;`: table `anon/authenticated/service_role` `f f f`, `postgres` `t`; sequence `f f f`, `postgres` `t`; function
+`has_function_privilege` `t` for all four (PUBLIC's built-in EXECUTE, the residual); `proacl` entries naming the three
+roles 0; left behind in `pg_class` 0, in `pg_proc` 0.
+
+**7 [pre] PASS.** `make up`/`status`/`verify` outputs, 12 runs: 0 leaks. Probe db log since the stamp taken before the first
+T039 `make up`: 0; whole log: 0. `pg_stat_statements` (604 rows): 0. pytest output: 0. Code reading (`stack.sh`): the SQL
+reaches psql only through `$RUN_IN` on stdin; `harden_db`'s statements hold no value (also pinned by
+`test_harden_db_sends_only_the_fixed_statements`, which passed). E2 (CLI init leaves no copy): 0 log hits, 0 pgss hits on the
+fresh volumes, as the builder recorded. CI `make up` output: no value (CI is masked; I did not have its secrets, so I checked
+that `ok db` and the note appear and nothing else).
+
+**8 [pre] PASS.** Hardened probe: `test_stack_surface.py` 5 passed, `test_stack_script.py` 15 passed (in `make verify`).
+Code reading: both new surface tests use the `engine` fixture and assert `current_user == "aibos_api"`; no `admin_sql`, no DDL,
+no `grant`, no role created; the messages hold booleans, counts and object-type letters only. Red proof: on the fresh
+unhardened probe both fail; on the shared stack both fail (criterion 1).
+
+**9 [pre] PASS.**
+- Probe, `make verify` (exit 0): doctor, lint `All checks passed!`, typecheck, imports, test `500 passed, 1 warning` (python),
+  web 372, ui 12, api-contracts 5; secrets; integration `326 passed, 1 skipped, 1 warning`; `SKIP tenant isolation - not
+  implemented yet, delivered by T009` (SKIP, not a pass); contract-check; `SKIP LLM replay - not implemented yet, delivered by
+  T104` (SKIP, not a pass); build; `RESULT: pass`. The one skipped test is the HS256 one (T042). Leaks 0.
+- Probe artifact, not a T039 defect: the first `make verify` was `RESULT: fail at integration`, 1 failed, in main's
+  `test_ports_are_read_from_the_config` (`['44321', ...] == ['55321', ...]`). It replaces the literal `"port": 54321` and
+  expects `55321`, so it only passes when the stack's API port is 54321 or 55321, and my probe's is 44321. I changed that one
+  literal in my scratch copy of the test to `44321` (not in the repo) and re-ran: `RESULT: pass`. The shipped test is
+  unchanged by T039 (the diff only adds tests) and CI and the shared stack use 54321.
+- CI: `gh pr checks 32`: `verify pass 3m33s`, `GitGuardian Security Checks pass`. Run 46187399965 is on head
+  `b9605142f4c14a362b13639475b7b24b9aaceebb` (= this worktree's HEAD), conclusion `success`. `gh run view 46187399965 --log`:
+  `Starting the stack`, `note  hardened the database: removed the JWT secret setting and supabase_admin default grants`,
+  `ok    db ... no JWT secret setting, no default grants to anon, authenticated, service_role`, `STACK: up`; `500 passed`,
+  `326 passed, 1 skipped`, two SKIP lines as above, `RESULT: pass`; `test_stack_surface.py .....` and
+  `test_stack_script.py ...............` ran. (Two earlier runs: one `cancelled` after 22 s, one `success` on an earlier head.)
+
+**10 [post] NOT RUN (the orchestrator's).** Apply plan and the [post] checks are not mine to run.
+
+**11 PASS, with one caveat.** `git diff --stat origin/main...`: `docs/decisions/ADR-017-...md` (+2), `docs/references/
+rls-from-fastapi.md` (+1) (the two one-line edits the owner allowed, Q3), `docs/references/supabase-local.md`,
+`docs/runbooks/local-stack.md`, `scripts/stack.sh`, this task file, `tests/integration/test_stack_script.py` (+38, a new
+file in `tests/integration`) and `tests/integration/test_stack_surface.py`. `git diff --name-only | grep -E
+'migrations|config.jsonc|conftest|apps/|Makefile|\.github'`: nothing. Caveat: outside this file the change is 275 added
+plus 8 deleted = 283 lines, against "about 250 or fewer". I call that about 250 plus the owner-allowed one-liners and the
+fix pass; the orchestrator decides.
+
+**12 PASS.** `docs/references/supabase-local.md`: heading "Verified on the installed CLI (3.4.0, 2026-11-28, task T039 ...)"
+with E1 to E4, F5 and F6 corrected, residuals (line 73). `docs/runbooks/local-stack.md`: the `db` line section, "make up
+fixes it ... no restart", "Open sessions keep the old value until they reconnect", a "Closed (T039)" bullet. (E1 heading
+says the builder's ports 55320-55329; that is their probe, accurate.)
+
+**Fresh-start path (the lead's extra, criterion 2's other half) PASS.** Probe stopped with `supabase stop --no-backup`
+(project_id checked), secrets, `.env` and `supabase/.env.local` deleted, 0 containers and 0 volumes, then one `make up` from
+this branch (exit 0): secrets created, `Starting the stack`, the five migrations, `Waiting for health checks...`, `note
+hardened the database: ...` (printed once, before the report), all `ok`, `ok    db`, `STACK: up`. No "already running" line.
+As `aibos_api`: setting readable `False`, D1(a) count 0. Leaks in `make up` 0, db log 0, pgss 0. A following `make up`
+printed `ok db`, `STACK: up`, no note.
+
+**Two things the brief did not list, both on the probe.**
+1. Two `make up` started at once with the setting and a `grant select on tables to authenticated` put back: the second one
+   printed `Another make up or make down for this project is running (lock ...); waiting for it to finish.`, the first
+   hardened once (pgss 4 -> 8, one note), the second saw `ok db` and ran nothing; both exit 0; end state clean (setting 0,
+   `S/f/r` `{postgres}`).
+2. `sh scripts/stack.sh status` from `/tmp` (not the repo root): `STACK: fail - could not read project_id from
+   supabase/config.jsonc (run from the repo root)`, no Docker call.
+
+**Cleanup.** Probe stopped with `supabase stop --no-backup` (project_id `aibos_t039_verify` checked first); containers 0,
+volumes 0, networks 0 by name; scratch secrets, value files and the probe copy removed. Shared stack afterwards:
+`make status` `FAIL  db ...` and `STACK: unhealthy - db` only, `Run: make up (no restart needed)`; its 5 containers still
+running; `git status` of the worktree clean (I edited only this section).
+
+Not run, the orchestrator's: criterion 6 [post], criterion 10 and the Apply plan.
+
+Definition-of-done lines not met (at the time of this verification):
+- Review panel: the review verdict in the file is "changes needed (0 blockers, 2 major, 4 minor, 1 note)". The builder's Fix pass table marks each finding fixed or left on purpose (R4, N1 to N5); I did not see a re-review by the panel, so "no open blocker or major finding" is the orchestrator's to confirm.
+- Every acceptance criterion shown working: criteria 6 [post] and 10 are not yet shown (the orchestrator's Apply plan).
+- Nothing outside scope: met by file list; the 283 changed lines are above "about 250" (criterion 11 caveat).
+- Pull request merged with green CI, board row `done`, Outcome section: not yet (CI is green on the head; merge and Outcome are the orchestrator's).
+- `security`: `security-reviewer` findings S1 to S3 are recorded as fixed or re-decided by the owner (S1 residual, T041 widened); closing them is the orchestrator's call.
+- Met: `make verify` passes (probe and CI, two SKIPs reported as SKIP), new behaviour has tests that were seen red then green, no secret or commented-out code in the diff (leaks 0), docs updated.
 
 ---
 
@@ -912,3 +1050,52 @@ Definition-of-done lines not met:
 - Docs, rules or skills changed because of what we learned:
 
 Outcome draft (task session: proposed follow-up rows and `HANDOFF.md` lines go here):
+
+**Task session, 2026-11-28.** PR #32, head b960514, CI `verify` green:
+https://github.com/giladmeidan/ai_recepcionist/actions/runs/46187399965. The CI log shows the
+hardening note, `ok db`, `STACK: up` and `RESULT: pass`. `SKIP tenant isolation` (T009) and
+`SKIP LLM replay` (T104) are SKIPs, not passes.
+
+Status of the work:
+- **Review: one round, closed by the task session.** The panel was reviewer, security-reviewer
+  and qa-reviewer. It found 0 blockers and 3 majors: R1 (= S2), Q1 and Q2. The builder fixed all
+  of them in one fix pass, in 30ed0ef and 3191e3b.
+  - I read the fix diff against each major myself: the runbook query prints names only, the
+    commands are recorded, and the fresh-start path was run on a new probe. The Status column
+    above records each finding.
+  - Per the workflow, the panel did not run again.
+  - R4 (harden runs after a failed check query) is accepted on purpose.
+- **Owner decisions:** brief approved; residuals accepted; S1 re-decided on the corrected
+  premise. See "Owner approval".
+- **Verified:** criteria 1–9, 11 and 12, on a fresh probe of the verifier's own and in CI.
+- **Not done (orchestrator's):** the Apply plan and the [post] checks, criteria 6 [post] and 10.
+  The exact commands are in "Apply plan and [post] commands for the orchestrator". Run them in
+  this worktree right before the merge. The shared stack shows `FAIL db` until then, so a
+  `make verify` of this branch on the shared stack fails at integration before the Apply plan
+  and passes after it.
+- **Size:** 275 + / 8 − outside the task file, above the brief's "about 250". The difference is
+  the review-driven script tests (Q4) and the runbook recovery steps (R1/S2).
+
+Proposed board rows:
+- **T041, widened** (owner decision 2026-11-28, "Residual + widen T041"). Replace its
+  description with: "`supabase_admin`'s grants to `anon`, `authenticated` and `service_role` in
+  `graphql`, `graphql_public` and `supabase_functions`, on existing and future objects (default
+  privileges), plus `supabase_functions.hooks` and `.migrations` writable by `authenticated`
+  (T020 Q5, from a T006 note). `aibos_api` reaches all of them through `SET ROLE authenticated`,
+  not only through PostgREST (T039 S1). Revoke, with tests." Tag, dependencies and area are
+  unchanged, plus a dependency on T039.
+- **New, small, no tag** (optional): `test_ports_are_read_from_the_config` in
+  `tests/integration` hard-codes the API port. That fails `make verify` on any probe stack whose
+  ports differ (T039 verifier). Read the port from the config.
+
+Proposed `HANDOFF.md` lines:
+- T039 merged as #… The shared stack was hardened live with the Apply plan, with no restart.
+  `make status` now has a `db` line. A new volume (a new machine, CI, a wipe) is hardened by its
+  first `make up`, which prints `note  hardened the database: …`. On a volume created after
+  T020, restart the API and the worker after that first `make up`, because pooled sessions keep
+  the old setting until they reconnect.
+- Residuals (`docs/references/supabase-local.md`): PUBLIC EXECUTE on functions that
+  `supabase_admin` creates. `supabase_admin`'s defaults in `graphql`, `graphql_public` and
+  `supabase_functions` are now T041.
+- Conflict at merge: ADR-017's Status line and `docs/references/rls-from-fastapi.md` each got one
+  dated T039 line. T008 adds lines in the same places; keep both.
