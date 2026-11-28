@@ -3,9 +3,13 @@
 It validates exactly like the real adapter and runs jobs inline, retries included (the
 wait is ignored, the attempt count is honoured). It ignores the `session`, so it has no
 rollback semantics: transaction behaviour is proven against Postgres only.
+
+`unscoped` is the fake's default scope. It lives here and nowhere else, so a real worker
+cannot be started with it by default (T033).
 """
 
-from collections.abc import Iterable, Mapping
+from collections.abc import AsyncIterator, Iterable, Mapping
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
@@ -23,9 +27,23 @@ from aibos_api.core.jobs.port import (
     bindings_by_name,
     execute_job,
     should_retry,
-    unscoped,
     validate_enqueue,
 )
+
+
+@asynccontextmanager
+async def unscoped(business_id: UUID) -> AsyncIterator[AsyncSession]:
+    """The fake's default business scope: it sets nothing and reaches no database.
+
+    It yields a session with no engine behind it: any statement raises
+    `sqlalchemy.exc.UnboundExecutionError`, so a test that wants a database runs against
+    Postgres with `business_scope` (integration tests), not against the fake.
+    """
+    session = AsyncSession()
+    try:
+        yield session
+    finally:
+        await session.close()
 
 
 @dataclass

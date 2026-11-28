@@ -22,9 +22,9 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
-Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T019, T020, T021, T022, T028, T030.
+Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T019, T020, T021, T022, T028, T030, T033.
 
-In flight: nothing. T019 merged as #30, after its window on the restarted stack.
+In flight: T008 (businesses, migration; in this orchestrator session) and T039 (S10, pull request #32, linked session). T033 merged as #33.
 **Every checkout must contain T020 (merged as #29) before its next `make up`, `make down` or `make verify`**,
 then run `make up` and restart any API, worker or web server. T021 merged as pull request #25, T022 as #26, T030 as #27, T028 as #28, T020 as #29, T019 as #30.
 
@@ -152,34 +152,40 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   - A test never grants anything to `aibos_api` on the shared stack, because roles are
     cluster-wide. Use throwaway, uniquely named roles.
   - See ADR-018 and `docs/runbooks/job-queue.md`.
+- [x] T033 job business scope, pull request #33. A job handler reaches the database only through
+  `JobContext.session` from `business_scope(engine)` (`aibos_api.core.jobs.business`): one
+  transaction that refuses a switched role, starts with `apply_job_business`, refuses to commit an
+  aborted transaction, commits on return and rolls back on raise.
+  - `run_worker` and `worker.run` have no scope default; `unscoped` lives only in `fake.py`.
+  - A static walker (`apps/workers/tests/test_handler_imports.py`) keeps handler modules away from
+    `core.db`, identity, session makers and dynamic imports. `test_user_routes.py` now also scans
+    `apps/workers/src` and flags `business_scope(` outside `core/jobs/business.py`.
+  - A job has its business but no RLS principal, so it fails closed on tenant tables until T047.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
 
-1. Start nothing until the owner says so. T007 was split: the API half is merged; the web half is
-   T028 and password recovery is T029. T008 to T010 and T013 now wait for T028 (T008 needs
-   sign-in), and T027 waits for Phase 1.
-2. The proposed next batch, each task in its own worktree:
-   - **Owner-gated briefs.** These plan first, then bring the brief to the owner:
-     - T028 identity web (`security` `ui`; `apps/web`; Hebrew wording). Its draft criteria
-       W1–W12 are in `tasks/T007-identity.md` "Proposed split". It calls `GET /v1/me`.
-     - T019 queue migration and worker (`schema` `security`), now also the worker pool's
-       bypass-role check (T007 S3).
-     - T020 stack access surface (`security`).
-   - **Small, building straight away:** T021 (shallow-clone secret-scan guard), T022 (flaky
-     correlation-ID test), T030 (identity API resilience).
-3. File split for that batch:
-   - T020 owns `supabase/config.jsonc` and `scripts/stack.sh`; its restart is scheduled by the
-     orchestrator when no other session is running `make verify`. T029 also edits
-     `supabase/config.jsonc`, so it goes after T020.
-   - T019 owns `apps/workers`, `core/jobs` and the Makefile `worker` target. T021 owns only the
-     Makefile `secrets` line. T028 owns `apps/web`. T030 owns `modules/identity` and
-     `core/health.py`.
-4. Hold these until their file overlap clears:
-   - T024 (`apps/web`) until after T028;
-   - T025 (`core/jobs`, `core/db.py`) until after T019; T030 also touches `core/db.py`, so
-     one after the other;
-   - T023 and T026, which both edit the root `pyproject.toml`, one after the other.
+1. Start nothing until the owner says so. The batch (T019, T020, T021, T022, T028, T030) is merged,
+   and `main` at 2ebc1ed passes `make verify`.
+2. Every checkout must contain T020 and T019 before its next `make up`, `make down` or `make
+   verify`. The shared DB carries T019's queue migrations, and `aibos_api` is a member of
+   `aibos_queue`. After pulling `main`: `make setup`, then `make up`, then restart any dev server.
+3. Candidates for the next batch (the board's "Next up"):
+   - T039 (`security`, high priority): S10. On the T020-hardened stack, `app.settings.jwt_secret`
+     can hold the per-machine JWT secret, readable by every role. It owns `scripts/stack.sh`.
+   - T031 sign-up (`security` `ui`). Its Hebrew copy goes to the owner. It owns `apps/web`.
+   - T008 businesses (`schema` `security`, migration). It is the next Phase 0 exit step and is
+     unblocked now that T028 is done. T009, T010 and T013 follow it.
+   - T034, the runnable worker (`apps/workers`; T033 is done). T047, the job tenant principal,
+     after T008 and before the first job that reads tenant data.
+   - Small ones: T024 (`apps/web`, so not in parallel with T031), T025 (`core/jobs`, `core/db.py`:
+     not with T033 or T044), T032, T035, T036, T042, T044.
+4. File rules for parallel work:
+   - Migrations go one at a time (T008, T041, T043 and T045 all write one).
+   - `apps/web` is one owner at a time (T031, T024, T038).
+   - `core/db.py` is one owner at a time (T025, T036, T044).
+   - `scripts/stack.sh` is one owner at a time (T039, T040, T041).
+   - T023 and T026 both edit the root `pyproject.toml`.
 
 ## Architecture
 
@@ -333,6 +339,16 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
 
 ## Session History
 
+- **2026-11-28 (orchestrator session 3).** Ran T019, T020, T021, T022 and T030 as linked sessions,
+  and T028 in the orchestrator session itself. All six merged (#25–#30), plus docs PR #24.
+  - The owner approved the T028, T019 and T020 briefs, and the splits that created T031, T033 and
+    T034.
+  - T019's migration, applied to the shared DB mid-build, broke `make verify` on every branch. It
+    was reverted, and T019 then tested on throwaway roles with a window before its merge. The rule
+    is now in HANDOFF.
+  - T020 restarted the shared stack in an orchestrator window, with no wipe.
+  - T019's guard-test exemption was refused by T019's own permission check. The owner approved it
+    in the orchestrator session, and the orchestrator applied it.
 - **2026-11-28 (orchestrator session).** Ran T014 and T012 in parallel as linked sessions, then
   T015 and T005.
   - Merged #10 (T012), #12 (T014) and #14 (T015). T014 was split, creating T016. T012's
