@@ -512,8 +512,7 @@ Four commits on `task/T007-identity` (after the brief and approval commits):
 2. `0bf39e4` the token check and the route.
    - `modules/identity/_jwt.py` (new): `TokenVerifier` (ES256 only, header checks, PyJWT decode with
      `require`, `strict_aud`, `iss`, leeway, then `role`, `is_anonymous`, `sub` as a 36-character
-     UUID; claims allowlist), `JwksKeySource` (PyJWT `PyJWKClient`, 3 s timeout, 30 s refetch
-     cooldown, plus a 5 s back-off after a failed fetch), `KeySource` protocol (the swap point),
+     UUID; claims allowlist), `JwksKeySource` (first version on PyJWT's `PyJWKClient`; rewritten in the fix pass), `KeySource` protocol (the swap point),
      `TokenInvalid` (carries a loggable reason) and `KeysUnavailable`.
    - `modules/identity/service.py`: `get_current_user` (the one `UserContext` construction site),
      `get_user_session`, `UserSessionDep`, `create_token_verifier`. The check runs in a thread under a
@@ -567,16 +566,12 @@ prints nothing (exit 1), and a unit test does the same check.
 - **The whole check runs in a thread** (`asyncio.to_thread`), not only the key fetch, under a 4 s
   `asyncio.wait_for` deadline, so 503 comes within 5 s even if the fetch stalls (the thread itself
   may linger until its own 3 s timeout).
-- **An extra, small guard not in the brief:** after a failed JWKS fetch nothing is fetched for 5 s
-  (`_Client.fetch_data`). Without it, forged `kid`s while Auth is down would each wait for a timeout
-  in a thread. Tested by `test_token_a_failed_fetch_is_not_repeated_on_every_request`.
-- **Mapping of PyJWT's key errors:** a connection error or an unusable key set gives
-  `KeysUnavailable` (503); any other `PyJWKClientError` (unknown `kid` after the allowed refetch) is a
-  401. A JWKS document with no signing keys therefore gives 401, not 503. PyJWT gives no typed
-  exception to tell these apart, and string matching on its messages was worse.
-- **The key set is cached for PyJWT's default 300 s.** After that, with Auth down, even a known
-  `kid` gives 503 until Auth is back (PyJWT does not serve an expired set). Longer lifetimes would
-  keep a rotated-out key trusted longer. Left at the default; the owner may want it revisited at M4.
+- **Key source (rewritten in the fix pass, see below):** the first version wrapped PyJWT's
+  `PyJWKClient` with a 5 s back-off after a failed fetch. The review showed that only connection
+  errors were covered. The key source is now our own (`JwksKeySource`): every fetch failure is one
+  503 with the back-off (an empty key set gave 503 and a non-object body gave 401 before; both are
+  503 now), known keys are served from our own copy without waiting, and the copy lasts 300 s as
+  before (after that, with Auth down, even a known `kid` gives 503 until Auth is back).
 - **`UserContext` validation failure gives 401** (`BadClaims` in the log): a verified token whose
   allowlisted claims are larger than 8 KB or not JSON (for example a huge `app_metadata`) is not served.
 - **Criterion 16 wording:** `grep -rn "UserContext(" apps/api/src` shows two lines, the class
@@ -649,9 +644,6 @@ RESULT: pass
 - CI on the pull request (criterion 23, `gh pr checks`): not done, no push. Local `make verify` passes.
 - Two stages still print `SKIP` (tenant isolation T009, LLM replay T104); they are not passes.
 - "Wrong business" has no table until T008, as the brief says.
-- Not covered by a test: a JWKS document that is reachable but holds no signing keys (gives 401, see
-  Decisions). The key rotation path (a new `kid` appearing after the cooldown) is covered through the
-  counted fetch (one refetch allowed) but not against a real rotated key.
 - Proposed line for `.claude/rules/api.md` (not edited; for the orchestrator): "A route that serves a
   signed-in user takes `UserSessionDep` (identity) and declares `responses=AUTH_RESPONSES`; it never
   takes `SessionDep`, and `UserContext` is built only from a verified token. `tests/test_user_routes.py`
@@ -659,6 +651,66 @@ RESULT: pass
 - Follow-up worth a row: mapping a database outage on a user route to 503 (today `internal_error`,
   as the brief says is acceptable); a stale-key fallback in the key source if Auth outages longer
   than 5 minutes matter.
+
+### Fix pass
+
+Commits: `b5b0c25` (key source and token tests), `ca66425` (integration tests and the session
+scan), `85d32bb` (docs), and the commit that holds this subsection.
+
+| Finding | Fixed in | What changed |
+|---|---|---|
+| C1, S1, S2 | `b5b0c25` | `_jwt.py`: `PyJWKClient` is gone; `JwksKeySource` is our own. Any fetch or parse failure (refused, timeout, reset, HTTP error, redirect, not JSON, not an object, empty or no ES256 key, over 64 KiB) is one `KeysUnavailable` (503) with a 5 s back-off and no URL or body text kept. Known `kid`s are answered from our own copy without waiting; one fetch at a time, a caller that finds one running gets 503 at once; the fetch has a 2 s per-operation timeout, a 3 s total deadline and a 64 KiB cap. Tests in the new `test_identity_keys.py`: 13 bad-response kinds over a raw TCP server each give 503 and exactly 1 request for 20 lookups; 3 of them at the route (503, never 401 or 500); a trickling server plus a forged `kid` does not delay a known `kid` (under 0.1 s) nor queue a second unknown `kid`. |
+| Q1 | `ca66425` | `auth_users` deletes only addresses carrying this run's tag, sweeps only users older than 1 hour, and asserts on the same filter. Two runs at once both passed and left 0 users. |
+| Q2 | `b5b0c25` | `test_token_me_returns_what_the_database_says_not_what_the_token_says`: the fake row differs from the token; the SQL must hold `auth.uid()` and `auth.jwt()`. |
+| C2 | `b5b0c25` | `lifespan_seconds` and the class attribute are gone; cooldown and lifetime are module constants that the logic reads, and the tests assert on them and on behaviour (a fake clock; 0 cooldown fails the 50-kid test, `assert 51 <= 2` as before). |
+| C3 | `b5b0c25` | `str(UUID(sub)) != sub` refuses `----` plus hex, braces and upper case (cases added); the redundant `isascii()` is dropped (the shape regex allows only ASCII). |
+| C4 | `85d32bb` | `docs/plan/mvp_dev_plan.md` (risk row: ES256 only; T007 row narrowed; T028 and T029 rows added), `apps/web/README.md` (T007 to T028, four places). |
+| C5 | `85d32bb` | README says the guard covers the API's SQLAlchemy engine and that the worker's queue pool is not checked yet (T019). |
+| C6 | `85d32bb` | README says `SUPABASE_URL` must be the value `make up` writes (the issuer is matched exactly; `localhost` is a different issuer). |
+| Q3 | `b5b0c25` | Both case lists are one parametrized test each, with the expected logged reason; added: a 129-character `kid`, `aud: ["authenticated"]` (refused: a list is not accepted), numeric `kid`, upper-case `sub`, `0` and `"false"` for `is_anonymous`. Mutations run: `strict_aud` off, the `kid` length cap removed, the 5 s back-off removed, the loose `is_anonymous` test each turn a named test red. The empty-key-set case is in the bad-response table (503), which replaces the dropped `PyJWKSetError` mapping. |
+| Q4 | `b5b0c25` | Leeway boundary tests use 3 s inside and 2 s beyond, for `exp`, `iat` and `nbf`. |
+| Q5 | `b5b0c25` | `test_keys_a_server_that_never_answers_...`: a server that accepts and stays silent; 503 in under 3 s with the shipped constants, and the server sees the client close. Removing the socket timeout turns it red (the run took 12 s and failed). |
+| Q6 | `b5b0c25` | Auth down after a successful fetch (known `kid` still served for its 300 s, then 503), rotation after the cooldown (one more fetch), and the bad-body table. The empty-key-set claim in this log is corrected above. |
+| Q7 | `ca66425` | `me.status_code in (500, 503)`, `/health` exactly 503 `database_unavailable`, and a control app with the normal login through the same proxy returns `/health` 200. |
+| Q8 | `ca66425` | `sign_up` compares the token's `iat` to the host clock and fails with "clock skew ... restart Docker Desktop". Not exercised by a test (it needs a skewed Docker clock); it passes on this machine. |
+| Q9 | `b5b0c25`, `ca66425` | `BadClaims` (`app_metadata` over 8 KB gives 401 and logs `BadClaims`); lower-case and upper-case `bearer` accepted (RFC 7235), a trailing space is trimmed by the HTTP layer; two `Authorization` headers are refused (a code change, tested in three orders); the startup-refusal exception chain holds no URL or password; HS256 signed with the stack's real `JWT_SECRET` is in the integration file but **skips** here, because `make up` does not write `JWT_SECRET` and it is not in the environment (the skip says so). |
+| S4 | `ca66425` | `test_user_routes.py`: `session_scope(`, `session_factory` and `state.engine` may appear only in `core/db.py`, `core/health.py`, `app.py` and `modules/identity/service.py` (the scopes' definition, the one open route, the lifespan, the user scope); a planted file proves the scan can fail. |
+| S5 | `b5b0c25` | `is_anonymous` must be absent or exactly `false`; `true`, `0`, `"true"` and `"false"` are refused (tested). |
+| S3, S6, S7 | not for the builder | Board and brief notes, as the coordinator said. |
+
+One lint note: `_jwt.py` has one `# noqa: BLE001` on the `except Exception` around the fetch.
+That catch is the point of C1 (every failure is the same 503), so the broad catch is on purpose;
+the repository's ruff run flagged it.
+
+`make verify` after the fix pass:
+
+```
+$ make verify
+== doctor ==
+== lint ==
+All checks passed!
+== typecheck ==
+Success: no issues found in 53 source files
+== imports ==
+Contracts: 16 kept, 0 broken.
+== test ==
+======================= 415 passed, 1 warning in 38.06s ========================
+packages/api-contracts test:       Tests  5 passed (5)
+packages/ui test:       Tests  7 passed (7)
+apps/web test:       Tests  125 passed (125)
+== secrets ==
+== integration ==
+Success: no issues found in 5 source files
+================== 127 passed, 1 skipped, 1 warning in 12.37s ==================
+== tenant isolation ==
+SKIP tenant isolation - not implemented yet, delivered by T009
+== contract-check ==
+contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+== build ==
+RESULT: pass
+```
 
 ---
 
