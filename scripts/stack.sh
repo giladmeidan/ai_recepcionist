@@ -2,6 +2,7 @@
 # Local Supabase stack: up | down | status.   POSIX sh (macOS default), no host psql or jq.
 #
 #   up      start the stack if it is not healthy, sync the four local values into .env, report health
+#           (DATABASE_URL is the application role aibos_api, never the superuser; ADR-017)
 #   down    stop this project's containers; the data volumes are kept
 #   status  the health half of `up`: starts nothing, changes nothing
 #
@@ -18,6 +19,12 @@ ENV_FILE=${ENV_FILE:-.env}
 # Default local ports, as in supabase/config.jsonc (api, db, studio, mailpit web UI).
 PORTS="54321:api 54322:postgres 54323:studio 54324:mailpit"
 # Containers that must not be running: the services switched off in config.jsonc.
+# The login role the API connects as (created by the T006 migration, never by this script), and
+# the fixed password of this local stack. A committed local test value: it only works against the
+# loopback-only local database, and no migration holds it (migrations reach hosted at M4).
+# STACK_APP_ROLE exists so a test can point the script at a role that does not exist.
+APP_ROLE=${STACK_APP_ROLE:-aibos_api}
+APP_PASSWORD=aibos_api_local
 FORBIDDEN='realtime|edge_runtime|edge-runtime|analytics|logflare|vector|pooler|supavisor|imgproxy'
 
 cmd=${1:-}
@@ -379,11 +386,31 @@ file_mode() {
 
 SYNC_KEYS="SUPABASE_URL SUPABASE_PUBLISHABLE_KEY SUPABASE_SECRET_KEY DATABASE_URL"
 
+# Sets the local password of the application role, idempotently, and fails (STACK: fail, .env
+# untouched) when the role is missing. It never applies a migration itself: worktrees on different
+# branches share one database, so an auto-apply could push an unmerged migration into it. It never
+# falls back to the superuser URL either.
+ensure_app_role() {
+  case $APP_ROLE in
+    "" | [!a-z_]* | *[!a-z0-9_]*) fail "the application role name '$APP_ROLE' is not a plain lower-case identifier." ;;
+  esac
+  if ! run_to 10 "$TMP/role" docker exec "$DB_CONTAINER" psql -U postgres -d postgres -tAc "select 1 from pg_roles where rolname = '$APP_ROLE' and rolcanlogin"; then
+    fail "could not look up the application role $APP_ROLE in the database." "$ENV_FILE was not changed."
+  fi
+  if [ "$(tr -d ' \n' <"$TMP/role")" != 1 ]; then
+    fail "the application role $APP_ROLE does not exist yet, so $ENV_FILE was not changed. Apply the migrations, then run make up. Run: pnpm exec supabase migration up"
+  fi
+  if ! run_to 10 "$TMP/role" docker exec "$DB_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 -c "alter role \"$APP_ROLE\" password '$APP_PASSWORD'"; then
+    fail "could not set the password of the application role $APP_ROLE." "$ENV_FILE was not changed."
+  fi
+}
+
 sync_env() {
   SUPABASE_URL=$(sval API_URL)
   SUPABASE_PUBLISHABLE_KEY=$(sval PUBLISHABLE_KEY)
   SUPABASE_SECRET_KEY=$(sval SECRET_KEY)
-  DATABASE_URL=$(sval DB_URL)
+  # The CLI's DB_URL is the superuser's. Keep its host, port and database, swap the credentials.
+  DATABASE_URL=$(sval DB_URL | sed -E "s#^([a-z+]+://)[^@/]*@#\1$APP_ROLE:$APP_PASSWORD@#")
   if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_PUBLISHABLE_KEY" ] || [ -z "$SUPABASE_SECRET_KEY" ] || [ -z "$DATABASE_URL" ]; then
     fail "'supabase status -o env' did not give API_URL, PUBLISHABLE_KEY, SECRET_KEY and DB_URL." "$ENV_FILE was not changed."
   fi
@@ -515,6 +542,7 @@ cmd_up() {
 
   health_report || true
   if [ -z "$UNHEALTHY" ]; then
+    ensure_app_role
     sync_env
   fi
   final_line
