@@ -166,3 +166,12 @@ check them by hand.
 `make integration` runs `tests/integration` against the local Postgres. It is the integration
 stage of `make verify`. Run `make up` first. If `DATABASE_URL` is missing or Postgres cannot be
 reached, the run fails with "run make up"; it never skips. The tests write no rows and run no DDL.
+
+## Job queue
+
+Background work goes through `JobQueuePort` (ADR-016). The port, its in-memory fake and the Procrastinate adapter live in `aibos_api.core.jobs`, not in a module: `sources`, `onboarding` and `simulation` all enqueue and may not import each other. This is the one exception to "an adapter lives in the module that owns the integration".
+
+- `enqueue` needs the caller's `AsyncSession`, so the job is written in the caller's transaction and is lost if that transaction rolls back. The API process never opens a queue connection pool.
+- Every job carries a `business_id` (a `UUID`, from verified membership) and a Pydantic payload that holds identifiers, not content or secrets.
+- Tests use `InMemoryJobQueue` (`run_pending` runs jobs inline). Only `procrastinate_adapter.py` imports the `procrastinate` library.
+- The worker side (`aibos_workers`) and the persistent queue schema in the development database come with T019. `make integration` runs the adapter in a throwaway schema.
