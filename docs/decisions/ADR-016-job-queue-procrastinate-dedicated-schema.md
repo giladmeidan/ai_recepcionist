@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 28 November 2026. Supersedes ADR-006.
+Accepted, 28 November 2026; 'Worker role' and 'Open for T019' superseded by ADR-018. Supersedes ADR-006.
 
 ## Context
 
