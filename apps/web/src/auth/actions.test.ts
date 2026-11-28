@@ -65,6 +65,17 @@ describe("signInAction: success", () => {
     );
   });
 
+  // Hebrew has no locale prefix, so the path is sent as it is: `/.//evil.example` would be read by
+  // the browser as the protocol-relative `//evil.example`.
+  it.each(["/.//evil.example", "/./", "/a/./b", "/a//b"])(
+    "sends %j to /account in Hebrew, where there is no locale prefix to hide a bad path",
+    async (next) => {
+      expect(
+        await redirectTarget(() => signInAction(EMPTY, form({ ...ok, locale: "he", next }))),
+      ).toBe("/account");
+    },
+  );
+
   it("treats an unknown or missing locale as Hebrew", async () => {
     expect(await redirectTarget(() => signInAction(EMPTY, form({ ...ok, locale: "xx" })))).toBe(
       "/account",
