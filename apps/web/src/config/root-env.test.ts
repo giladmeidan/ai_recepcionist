@@ -32,6 +32,7 @@ describe("loadRootEnv", () => {
         "ANTHROPIC_API_KEY=fake-anthropic",
         "SUPABASE_SECRET_KEY=fake-supabase",
         "DATABASE_URL=postgres://fake",
+        "JWT_SECRET=fake-jwt",
       ].join("\n"),
     );
     const env: Record<string, string | undefined> = {};
@@ -40,9 +41,18 @@ describe("loadRootEnv", () => {
   });
 
   it("keeps secrets out of the default allowlist", () => {
-    for (const key of ["ANTHROPIC_API_KEY", "SUPABASE_SECRET_KEY", "DATABASE_URL"]) {
+    for (const key of ["SUPABASE_SECRET_KEY", "DATABASE_URL", "ANTHROPIC_API_KEY", "JWT_SECRET"]) {
       expect(ROOT_ENV_ALLOWLIST).not.toContain(key);
     }
+  });
+
+  it("allows exactly the keys the web app reads", () => {
+    expect(ROOT_ENV_ALLOWLIST).toEqual([
+      "APP_ENV",
+      "SUPABASE_URL",
+      "SUPABASE_PUBLISHABLE_KEY",
+      "API_BASE_URL",
+    ]);
   });
 
   it("is not an error when the file is missing, and loads nothing", () => {
