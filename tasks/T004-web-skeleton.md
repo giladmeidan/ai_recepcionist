@@ -1933,6 +1933,50 @@ Other notes from this round:
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
+- Merged as: PR #6 (squash), filled in after merge. No CI yet (T005); the evidence is local:
+  - review panel, one round: `reviewer` and `ux-reviewer`. 1 major and 11 minors, all fixed in one
+    pass; the orchestrator checked each fix against its finding.
+  - verifier: 21 of 21 criteria pass, including AC 21 added for the owner's telemetry decision.
+  - `make verify` gives `RESULT: pass` on f5106d3, run by this session's orchestrator and by the
+    parallel orchestrator. Four stages were `SKIP`, not passes: integration, tenant isolation,
+    contract check and LLM replay.
+- Owner decisions, 2026-11-28 (also under Open questions in the brief):
+  - The product name stays Latin, "AI Business OS", inside the Hebrew interface.
+  - The Hebrew shell wording is approved. `Metadata.title` is "AI Business OS – פקידת קבלה
+    דיגיטלית", `Error.retry` is "נסו שוב", and `Home.description` follows the title. Every other
+    key is as drafted.
+  - Locale URLs: Hebrew at `/`, English at `/en`, browser language ignored.
+  - Next.js telemetry is off (AC 21).
+  - No web font yet; system fonts.
+- Orchestrator decisions:
+  - T004 may edit `pnpm-workspace.yaml`, `allowBuilds` entries only; both entries are `false`.
+  - `docs/references/web-i18n-rtl.md` is corrected in this pull request (review Code #6).
+  - The AC 21 evidence method was amended. Telemetry debug mode prints events before Next checks
+    the disabled flag, so the check uses a hook that blocks fetches instead.
 - Follow-up tasks created:
+  - T005 now also adds `next build` to `make verify`. Until then the build is checked by hand
+    (AC 11).
+  - New row T015, web edge cases:
+    - `/%ZZ` returns 500.
+    - Paths the proxy skips (`/robots.txt`) get Next's empty 404 page.
+    - The locale switch drops the query string.
+    - vitest prints the next-intl timeZone `ENVIRONMENT_FALLBACK` warning.
+  - No row: revisit `experimental.globalNotFound` and `skipProxyUrlNormalize` on a Next upgrade.
+    This is recorded in `apps/web/README.md` and in HANDOFF.md.
+  - For T007:
+    - add the public Supabase values to `ROOT_ENV_ALLOWLIST` (`src/config/root-env.ts`);
+    - add the session refresh to `src/proxy.ts`. The proxy sees the raw incoming URL because of
+      `skipProxyUrlNormalize`.
+    - A page under `(shell)/` that calls `notFound()` answers 200.
 - Docs, rules or skills changed because of what we learned:
+  - `docs/references/web-i18n-rtl.md`, on Next 16.4.6 with next-intl 4.16.2:
+    - `next/root-params` replaces `setRequestLocale`;
+    - `-H 127.0.0.1` needs `skipProxyUrlNormalize`;
+    - `notFound()` inside a page sends an empty 404 page, so unmatched URLs use
+      `global-not-found`.
+  - Limits of the hard-coded-text guard are written in both READMEs: strings in variables,
+    unlisted prop names, `.ts` files.
+  - Process lesson: the size estimate (about 400 lines) was low. The build was about 1,000
+    authored lines, mostly tests and docs, and the builder reported this after building instead of
+    stopping first. A UI skeleton with guards should be estimated higher, or the planner should
+    name the split point up front.

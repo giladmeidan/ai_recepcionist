@@ -1,6 +1,6 @@
 # Handoff
 
-**Updated:** 28 November 2026 · **Phase:** 0 — Foundation (T001, T002 done; T003 and T004 next)
+**Updated:** 28 November 2026 · **Phase:** 0 — Foundation (T001, T002, T004 done; T003 in flight)
 
 ## Where things stand
 
@@ -17,8 +17,21 @@
   `SUPABASE_SECRET_KEY`, `DATABASE_URL` into the root `.env` without touching other lines.
   `make status` checks health; `make down` stops it, data kept. Supabase CLI 3.4.0 is pinned in
   `package.json` (config is `supabase/config.jsonc`). `make verify` does not need the stack yet.
+- **T004 (web skeleton), pull request #6.** `apps/web` is a Next.js 16 App Router app.
+  - Run it with `source ~/.nvm/nvm.sh && nvm use 24 && pnpm --filter @aibos/web dev`. Hebrew,
+    right-to-left, is at http://127.0.0.1:3000 and English at `/en`. It listens on loopback only.
+  - The page has a header with a language switch, and there are localized not-found, error and
+    loading states. The Hebrew wording was approved by the owner on 2026-11-28; the product name
+    stays Latin, "AI Business OS".
+  - Tailwind v4 and the shadcn Button come from `packages/ui` (`@aibos/ui`). Strings are in
+    `apps/web/messages/{he,en}.json`.
+  - `make verify` lints, type-checks and unit-tests both packages. Its guards fail on hard-coded
+    JSX text, missing or empty catalogue keys, unknown keys (`tsc`) and left/right-specific
+    classes. `next build` is not in the gate yet; T005 adds it.
+  - The web reads only allowlisted keys from the root `.env` (`APP_ENV` for now).
+  - Next.js telemetry is off by owner decision.
 - Python: uv workspace, packages `aibos_api` (`apps/api`) and `aibos_workers` (`apps/workers`,
-  depends on api). JS: pnpm workspace, `apps/web` is a placeholder T004 replaces.
+  depends on api). JS: pnpm workspace, `apps/web` (Next.js) and `packages/ui`.
 - Policy merged in pull request #1: real Claude API calls for testing use `claude-haiku-5-5`;
   larger models need the owner's yes per run (`CLAUDE.md` rule 7).
 - Process (merged in pull request #3): one review round per task for `reviewer`,
@@ -29,17 +42,16 @@
 
 ## Next
 
-1. **T003 (API skeleton) and T004 (web skeleton), in parallel.** The owner starts each in its own
-   chat: `continue-from-handoff`, then `next-task T003` (or `T004`). Each builder works in its own
-   git worktree on `task/T003-…` / `task/T004-…`.
+1. **T003 (API skeleton) is in flight** in its own worktree on `task/T003-…`. T004 merged first
+   (pull request #6), so T003 rebases over it.
    - Which shared root files each task owns is written under the Phase 0 table in `tasks/BOARD.md`.
      Both orchestrators edit `tasks/BOARD.md` and `HANDOFF.md`; whoever merges second rebases and
      keeps both rows.
    - Both share the one local Supabase stack. Never `make down` while the other task may be testing.
    - A new worktree has no `.env`; its first `make up` creates one with the Supabase values only.
    - Carried-over notes: the T003 and T004 board rows, and the Outcome sections of T001 and T002
-     (T003: pydantic mypy plugin, import-boundary check, read the root `.env`; T004: replace the
-     `apps/web` placeholder, eslint for Next and `.jsx`, read the root `.env`).
+     (T003: pydantic mypy plugin, import-boundary check, read the root `.env`). T004's notes are
+     done.
 2. T005 (CI) is tagged `owner`: confirm with the owner before it starts. It depends on T003 and T004.
 
 ## Open questions for the owner
@@ -66,3 +78,6 @@
 - The reference library in `docs/references/` came through a summarising tool; confirm a
   load-bearing detail before relying on it.
 - Spikes T006 (RLS from FastAPI) and T011 (job queue) may change ADR-003 and ADR-006.
+- The web app (T004) depends on two Next 16.4.6 workarounds in `apps/web/next.config.ts`:
+  `experimental.globalNotFound` (server-rendered 404) and `skipProxyUrlNormalize` (needed for
+  `-H 127.0.0.1`). Revisit both whenever Next is upgraded; see `apps/web/README.md`.

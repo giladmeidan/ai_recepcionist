@@ -74,3 +74,5 @@ The server listens on the loopback address only, so nobody else on the network c
 - `next.config.ts` sets `skipProxyUrlNormalize` because, with `-H 127.0.0.1`, Next otherwise sees
   next-intl's rewrite from `/` to `/he` as a request to another host and redirects `/` to itself.
   See `docs/references/web-i18n-rtl.md`.
+- When Next is upgraded, revisit `experimental.globalNotFound` and `skipProxyUrlNormalize`: check
+  whether each is still needed and still behaves the same.
