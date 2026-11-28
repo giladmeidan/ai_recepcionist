@@ -507,7 +507,28 @@ The owner approves:
    - the defaults in `graphql` and `graphql_public` (Open question 2);
    - E2, if it holds (Open question 4).
 
-· Given on: —
+· Given on: 2026-11-28, by the owner in the orchestrator session, relayed by the orchestrator.
+The owner's answers were:
+- (1): "Approve (Recommended)".
+- (2) and (3): "Yes to both (Recommended)".
+- (4): "Accept, record them (Recommended)". The residuals are recorded in this file, with no
+  board rows.
+
+The orchestrator's answers to the open questions (2026-11-28):
+- **Q1.** Yes, but **the orchestrator** runs the Apply plan on the shared stack, not the builder
+  or the verifier. It does so in a window right before the merge, so it does not overlap T008's
+  or T033's test runs. The builder writes the exact commands for the Apply plan and the [post]
+  checks (criteria 6 and 10) in the Build log. Everything else is proved on the probe stack. The
+  probe:
+  - must not reuse the shared stack's ports, containers or volumes;
+  - must leave the shared stack's `make status` untouched;
+  - must be removed afterwards.
+- **Q3.** Allowed, as two one-line edits:
+  - one dated line added to ADR-017's **Status** line, with no Decision text edited;
+  - one dated line in `docs/references/rls-from-fastapi.md`.
+
+  T008 adds lines in the same places. Keep these as separate lines; the orchestrator resolves
+  the conflict at merge. This is the only `docs/decisions` change allowed.
 
 ---
 
