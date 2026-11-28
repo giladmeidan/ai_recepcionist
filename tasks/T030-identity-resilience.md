@@ -668,41 +668,19 @@ Not done against a running API with a real token. Local Auth tokens exist only f
 
 ## Outcome — written by the orchestrator
 
-Draft by the T030 task session. The orchestrator owns the board, `HANDOFF.md`, row numbers and
-the merge; nothing below has been applied to `tasks/BOARD.md` or `HANDOFF.md`.
-
-- Merged as: (to be filled in by the orchestrator)
-- Follow-up tasks created: none yet. Proposed rows (numbers are the orchestrator's):
-  - **User-transaction deadline** (`security`, depends on T030): a wall-clock bound on a user
-    transaction, so a connection that goes silent mid-statement answers 503
-    `database_unavailable` within about 5 s, like `/health`'s 4 s check. Today only TCP keepalive
-    (about a minute) and `tcp_user_timeout` (Linux only) notice it; T008's `statement_timeout` is
-    server-side and does not help on a silent network. (Brief open question 2.)
-  - **Re-decide the stale-key cap for the hosted JWKS** (`security`, Phase 5 / M4, before the
-    hosted Auth goes live): `KEY_MAX_STALE_SECONDS = 3600` was accepted only because Auth is on
-    loopback before Phase 5. Whoever holds a stolen key has a reason to cause the outage. Could be
-    a risk row in `docs/plan/mvp_dev_plan.md` instead of a board row. (Security S3.)
-  - Minor, optional: an unknown `kid` on a stale copy waits behind a running fetch instead of an
-    instant 503 (QA Q6; behaviour predates T030, result is the same).
-- Notes for other briefs (not rows):
-  - T028: treat 503 `database_unavailable` from `/v1/me` exactly like `auth_unavailable`: show
-    the localized error state, never sign the user out.
-  - T008: a `statement_timeout` (57014) on a user route now answers 503 `database_unavailable`
-    (logged with `driver_error: QueryCanceled`).
-  - First route that writes: a connection lost during commit answers 503, but the commit may have
-    landed. Such a route needs its idempotency key before a client retries on that 503 (security
-    review note).
-  - Optional docs: add Supabase's signing-key rotation, revocation and cache facts (brief
-    "Decision") to `docs/references/supabase-local.md`; left out because T020 may edit it.
-- Docs, rules or skills changed because of what we learned: `apps/api/README.md` (access-token
-  paragraph with the stale-key rules, the cap and the restart lever; the `database_unavailable`
-  row; `GET /v1/me` may answer 503 `database_unavailable`). No rule or skill changed.
-- Proposed `HANDOFF.md` lines:
-  - T030 done: a database outage on a user route is 503 `database_unavailable` (narrow
-    classifier `core.db.is_database_unavailable`; 42501 and other bugs stay 500). While Auth is
-    down, a known signing key is served from a stale copy for up to 1 hour (wall and monotonic
-    clock), never an unknown `kid`; Auth answering "no usable key" drops the copy. Restarting the
-    API makes key lookups fail closed until Auth is back.
-  - Owner-visible trade: during an outage of our path to Auth, a key revocation can take up to
-    60 minutes to reach the API, instead of 5. Re-decide before hosted Auth (Phase 5).
-  - The clock-skew hint in `tests/integration/conftest.py` is now a tested pure function.
+- Merged as: pull request #27, squash-merged by the orchestrator. Before the merge it brought in `origin/main` (T021 #25, T022 #26), ran `make verify` itself on the merged head, and checked a green `verify` run on the final head.
+- What works now:
+  - A database outage on a user route answers 503 `database_unavailable`. The classifier `core.db.is_database_unavailable` is narrow: 42501 and other bugs stay 500.
+  - While Auth is down, a known signing key is served from a stale copy for up to `KEY_MAX_STALE_SECONDS` = 3600 s, by wall and monotonic clock. An unknown `kid` is never served that way. If Auth answers with no usable key, the copy is dropped.
+  - The clock-skew hint is a tested pure function.
+- Decision (brief item 2, accepted by `security-reviewer`, not an owner gate): during an outage of our path to Auth, a key revocation can take up to 60 minutes to reach the API, instead of 5. The decision is re-checked before hosted Auth goes live (T037).
+- Review: one round (`reviewer`, `security-reviewer`, `qa-reviewer`). No blockers or majors. The minors were fixed in one fix pass and are recorded in the Review tables.
+- Follow-up tasks created:
+  - T036: a wall-clock deadline on a user transaction (brief open question 2).
+  - T037: re-decide the stale-key cap before hosted Auth (Security S3).
+  - QA Q6 (an unknown `kid` on a stale copy waits behind a running fetch) gets no row. Its behaviour predates T030 and the outcome is the same.
+- Notes for other tasks:
+  - T008: a `statement_timeout` (57014) on a user route answers 503 `database_unavailable`.
+  - The first route that writes: a connection lost during commit answers 503, but the commit may have landed, so retries need its idempotency key.
+  - T028 already shows its error state for any non-200 from `/v1/me`, `database_unavailable` included.
+- Docs changed: `apps/api/README.md` (the stale-key rules, the `database_unavailable` row, and `GET /v1/me` 503).
