@@ -492,13 +492,53 @@ HTTP probes (status, `<html>`, h1), on `next start` and `next dev` unless noted:
 One heading per panel agent (Code, Security, QA, UI/UX, Evals, …), each with its own table and
 verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` or `not fixed`).
 
+Panel on commit 5b3419e: `reviewer`, `ux-reviewer`, `security-reviewer`, in parallel. Each agent
+returned its table and the orchestrator copied it here (condensed), so that no two agents edited
+this file at once.
+
 ### Code — `reviewer`
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| 1 | minor | `apps/web/src/proxy.ts:41` (deviation 2) | The static-file early return sets `x-next-intl-locale` only for `/en/…`, so on an unprefixed path a client-sent header picks the 404's language. The brief said to always set it. | `next start`: `curl -H 'x-next-intl-locale: en' /robots.txt` gives `lang="en"`. | |
+| 2 | minor | `apps/web/src/proxy.test.ts:41,50` | The build log says the unit test cannot pin deviation 1. It can: with `process.env.__NEXT_NO_MIDDLEWARE_URL_NORMALIZE` set (what `skipProxyUrlNormalize` defines), `NextRequest` keeps `127.0.0.1`. Today, reverting to `nextUrl.clone()` passes every test. | Change `proxy.ts:31` to `request.nextUrl.clone()`: 20/20 still pass. A test with the env set and asserting the rewrite host is `127.0.0.1:3000` fails on that change. | |
+| 3 | minor | `apps/web/src/app/[locale]/layout.tsx:16-19`, `apps/web/README.md:78` | The comment says `dynamicParams = false` limits only the first segment. In Next 16.4.6 it applies to the whole route (`next/dist/build/static-paths/app.js:708-711`): a future child page with its own `generateStaticParams` 404s every param it did not generate, and its own `dynamicParams = true` cannot undo it. | Read `static-paths/app.js:708-713`. | |
+| 4 | minor | `apps/web/README.md:83-84`, build log | Docs say the re-entry is a dev effect. The proxy runs **twice** per request for a one-segment static-file path under `next start` too; only the warning is dev-only. | A counter in `proxy` logs two calls for `/robots.txt` under `next start`, one for `/en/x.json`. | |
 
-Verdict:
+Deviations: 1 (`new URL(request.url)`) accepted — Host/X-Forwarded-* canary got nothing; 2
+rejected (#1); 3 (`//evil.example/%ZZ` 308, Next's duplicate-slash redirect, relative location)
+accepted — record AC 5's second bullet as amended; 4 (dev `/favicon.ico` empty 404) accepted;
+dev-only `MaxListenersExceededWarning` acceptable (once per request, does not grow).
+
+Verdict: ready for verification. 0 blocker, 0 major, 4 minor.
+
+### Security — `security-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | minor | `apps/web/src/proxy.ts:41` (read at `global-not-found.tsx:17`) | Same as Code #1: a client-sent locale header reaches global-not-found on Hebrew static-file paths; the comment on line 40 is wrong then. Small impact: only `he`/`en` accepted, 404 is `private, no-store`. | `curl -H 'x-next-intl-locale: en' /robots.txt` gives `lang="en" dir="ltr"`. | |
+| 2 | minor | `apps/web/src/proxy.ts:21`, `:38-43` | The comment makes "session refresh after the early returns" the pattern for T007, so dotted paths (`/en/orders/x.json`) skip it. Not exploitable today (no auth). | Carry into T007's brief: the proxy refresh is a convenience, not the gate; every protected page and route checks the session on the server. | |
+
+Checked with no finding: SSRF via Host / X-Forwarded-Host / Forwarded (canary logged nothing;
+`request.url` is Next's `initURL`, built from the configured host), path tricks (`//`, `\`,
+`%2F`, `%5C`, dot segments, `%00`, CRLF), header injection, 15 KB paths (404), 70 KB (431, server
+up), no ReDoS, `x-middleware-subrequest` bypass, the switch's query (re-encoded, no XSS).
+
+Verdict: ready. 0 blocker, 0 major, 2 minor.
+
+### UI/UX — `ux-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| 1 | note | `locale-switch.tsx:20-24`, `global-not-found.tsx:30` | Could not confirm the visible focus ring on the switch in the pane (synthetic Tab did not set `:focus-visible`); classes include `focus-visible:ring-3`. | Tab to the switch on `/en?x=1` in a real browser. | |
+| 2 | note | `proxy-paths.ts:24-28` | `/EN/%ZZ`, `/EN/x.json` get the Hebrew not-found (locales are case-sensitive, as in next-intl). Not worse than before. | `curl /EN/%ZZ`, read `<html lang>`. | |
+| 3 | note | `locale-switch.tsx` | Without JS / before hydration the switch href has no query (documented design; markup identical). | `curl /en?x=1` → `href="/"`. | |
+
+Checked: every new path class gives 404 with the right `lang`/`dir`, title and `h1` under
+`next start`; 375 px has no horizontal scroll and 44 px tap targets; switch markup identical
+before and after hydration (`sameMarkup: true`, same rect); no new strings.
+
+Verdict: ready. 0 blocker, 0 major, 0 minor, 3 notes.
 
 ---
 
