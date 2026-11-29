@@ -1,0 +1,739 @@
+# T010 — Audit module: append-only `audit_events`, and the first audit calls in `create_business`
+
+| | |
+|---|---|
+| Phase | 0 — Foundation (M0) |
+| Tags | `schema` |
+| Depends on | T008 (done); builds on T009 and T052 (done) |
+| Branch | `task/T010-audit-module` |
+| Status | see `tasks/BOARD.md` |
+
+---
+
+## Brief — written by `planner`
+
+This board row merges four parts. This brief covers all of them:
+
+- **T010's own part:** the `audit` module and an append-only `audit_events` table (dev plan: "a helper
+  every mutating service calls").
+- **From T008:** `identity.businesses.create_business` makes the first audit calls, for the business it
+  creates and for the owner membership.
+- **From T009:** register `audit_events` in `REGISTRY` (`tests/tenant-isolation/conftest.py`).
+- **From T052:** the table's own primary key gets a server default and stays out of `authenticated`'s
+  INSERT column grant (db-migration skill, step 3).
+
+### Goal
+
+Every business has a tamper-resistant history that starts on its first day. When an owner creates a
+business, one database transaction writes two `audit_events` rows: "business created" and "owner
+membership added". If the audit write fails, the business is rolled back. No user role can change or
+delete an audit row. A member of business B cannot read or write business A's events. Later modules call
+one typed function, `audit.record`, to record their own events.
+
+**Why it matters now.** `audit_events` is an M0 entity in product plan §9.1 ("Append-only security and
+change history"). It is the base of architecture invariant 13 ("Every approval, publish, rollback and
+booking has an `audit_events` row written in the same transaction"). T106 (the tool framework) depends on
+this task.
+
+It also widens the Phase 0 exit criterion "the tenant-isolation suite proves user B cannot read or change
+business A's rows by changing an ID" to the new table. It does not add an exit criterion of its own: no
+Phase 0 screen or route reads audit events.
+
+### Size
+
+Estimated changed lines, tests included:
+
+| Part | What | Lines |
+|---|---|---|
+| A | The migration (with its header comment) | 70 |
+| B | `modules/audit/service.py` (enums, payload rules, `record`) | 110 |
+| C | `create_business` calls, its unit test, the identity → audit import edge (contract, overview, legal-case test) | 60 |
+| D | Unit tests of `record` (`apps/api/tests/test_audit.py`) | 110 |
+| E | Integration tests of the migration and the create path (`tests/integration/test_audit_events.py`) | 230 |
+| F | Harness: the `REGISTRY` entry; the self-check's column-grant rule widened from the root to a short table list, plus plants | 90 |
+| G | The window gate (`REQUIRE_AUDIT_SCHEMA`) and its calls in `test_businesses.py` | 40 |
+| H | Docs: `testing.md`, overview §3 | 25 |
+
+**About 700 lines against a guide of about 400, so roughly 1.75×.** The orchestrator merged the four
+parts into one row on purpose, so this brief does not split it. Most of the overrun is tests.
+
+**Fallback seam, only if the builder sees it running much further over, and only after asking the
+orchestrator:** Part C plus its tests in E and the `test_businesses.py` gating in G become a new row,
+**T066** ("`create_business` writes its audit events; identity may import audit"). It would take the
+"From T008" part of this row. T010 would keep its own part and the "From T009" and "From T052" parts.
+T066 has no migration and would run after T010's window, when the table is already on the shared
+database, so it would need no gate at all. See Open question 3.
+
+### Facts this brief relies on
+
+- **The harness** (read 2026-11-29). Five facts, all in `tests/tenant-isolation/`:
+  - The matrix (`test_isolation_matrix.py`) needs SELECT for its positive controls. A reads its own row,
+    B's full select returns exactly `[business_b]`, and B's own insert is read back.
+  - `test_the_catalog_read_behind_the_guard_sees_real_grants` expects `authenticated` to hold exactly
+    `{SELECT, INSERT}` (read column-aware) on every registered table.
+  - `own_insert`'s cleanup deletes the business as `postgres`. The `target` fixtures in
+    `tests/integration/test_businesses.py` do the same. So any foreign key from a new table to
+    `businesses` must be `on delete cascade`, or every cleanup fails with 23503.
+  - The self-check (`test_schema_self_check.py`) reports two things on a non-root tenant table: a user
+    trigger (rule T6) and any column-level grant (rule T4). Only `public.businesses` may have column
+    grants (rule T4r, `root_column_findings`, `ROOT_INSERT_COLUMNS`).
+  - `pytest_sessionfinish` fails the run on any skip in that directory, unless the entry declares the
+    table absent on that target (`absent_on`).
+- **T008's shape and grant tests** filter to their own two tables (`OURS`, `OUR_TABLES`, `TABLES`), so a
+  new table in `public` does not turn them red. `migration_file()` globs `*_businesses.sql`. The new file
+  must not end that way.
+- **The unit test** `apps/api/tests/test_businesses.py::test_businesses_create_inserts_the_business_then_the_owner_membership`
+  asserts exactly three statements. It changes.
+- **The import contracts.** Overview §3 says identity "may import (none)" and audit "(none)". The root
+  `pyproject.toml` contract `module-identity` forbids `aibos_api.modules.audit`. `test_import_boundaries.py`
+  checks that the table and the contracts agree, and that the graph has no cycle. "identity → audit" adds
+  no cycle, because audit imports nothing.
+- **PostgreSQL 17 documentation, read 2026-11-29:**
+  - `now()` is "start of current transaction", and "their values do not change during the transaction"
+    (§9.9.5). So rows written in one transaction share one `now()`.
+  - CREATE POLICY: "`WITH CHECK` expressions are enforced before any other constraints". So a forged
+    business id is refused by the policy (42501), never by the foreign key (23503).
+  - CREATE POLICY: "If row-level security is enabled for a table, but no applicable policies exist, a
+    'default deny' policy is assumed".
+  - Column privileges, `RETURNING` and `has_any_column_privilege`: see T052's "Facts" (read the same
+    day). Naming a column without INSERT on it gives 42501 before any row or policy is read.
+- **Throwaway database.** `tests/support/throwaway_db.py` stubs `auth.uid()` with the real definition, so
+  `default auth.uid()` works there as it does on `businesses.created_by`. The migration has no
+  cluster-wide statement, so `CLUSTER_WIDE_PINS` does not change.
+- **The product plan** has no audit route (§10) and no audit screen. Nothing in Phase 0 reads
+  `audit_events`.
+
+### Design
+
+**The table** (one migration, `supabase/migrations/<ts>_audit_events.sql`). Create it with
+`pnpm exec supabase --agent no migration new audit_events` (Node 24). Its timestamp sorts after
+`20261129145405_drop_rls_probe_and_business_id_grant.sql`. The file starts with a header comment that
+says what each decision below is and why, in the style of T008's and T052's files.
+
+```sql
+create table public.audit_events (
+  id uuid primary key default gen_random_uuid(),          -- server-made (T052 pattern)
+  business_id uuid not null
+    references public.businesses (id) on delete cascade,  -- cascade: see Risks
+  actor_user_id uuid not null default auth.uid(),         -- server-made; no FK, like created_by
+  action text not null
+    constraint audit_events_action_check check (
+      char_length(action) <= 64 and action ~ '^[a-z][a-z_]*\.[a-z][a-z_]*$'),
+  target_type text not null
+    constraint audit_events_target_type_check check (
+      char_length(target_type) <= 64 and target_type ~ '^[a-z][a-z_]*$'),
+  target_id uuid not null,
+  payload jsonb not null default '{}'::jsonb
+    constraint audit_events_payload_check check (
+      jsonb_typeof(payload) = 'object' and octet_length(payload::text) <= 2048),
+  created_at timestamptz not null default now()           -- server-made
+);
+create index audit_events_business_id_created_at_idx
+  on public.audit_events (business_id, created_at);
+alter table public.audit_events enable row level security;
+alter table public.audit_events force row level security;
+-- policies: SELECT and INSERT only, `to authenticated`, membership by plain subquery (ADR-019 §1)
+create policy audit_events_select on public.audit_events for select to authenticated
+  using (business_id in (select m.business_id from public.business_members m
+                         where m.user_id = (select auth.uid())));
+create policy audit_events_insert on public.audit_events for insert to authenticated
+  with check (actor_user_id = (select auth.uid())
+              and business_id in (select m.business_id from public.business_members m
+                                  where m.user_id = (select auth.uid())));
+grant select on public.audit_events to authenticated;
+grant insert (business_id, action, target_type, target_id, payload)
+  on public.audit_events to authenticated;
+comment on table public.audit_events is '…';
+```
+
+The builder may change names and the exact SQL spelling. These decisions may not change:
+
+1. **Append-only through grants, not a trigger.** No UPDATE, DELETE or TRUNCATE grant, and no UPDATE or
+   DELETE policy. So every user role gets 42501 before any row is read. FORCE RLS with no policy is a
+   second wall (default deny).
+   - *Rejected: a `before update or delete` trigger.* The self-check reports user triggers on tenant
+     tables (rule T6), and the db-migration skill says "no business rules in triggers". It would add
+     protection only against `postgres` and superusers, who can drop the trigger anyway. It would also
+     block the `on delete cascade` from `businesses`.
+   - A privilege pin test (criterion 4) catches a future grant instead.
+2. **The server makes `id`, `actor_user_id` and `created_at`. A user names none of them.**
+   - `authenticated`'s INSERT is a column grant on the five other columns.
+   - `id`: the T052 pattern. Naming another business's event id gives the same 42501 as naming a fresh
+     one, so a held id reveals nothing.
+   - `actor_user_id`: `default auth.uid()`, so the actor is always the caller. The insert policy repeats
+     `actor_user_id = (select auth.uid())` as a second wall, and it also refuses a context with no
+     claims.
+   - `created_at`: `default now()`, so a user cannot backdate an event.
+   - *Rejected: a table-level INSERT grant with policy checks.* A policy cannot tell a defaulted `id`
+     from a chosen one, and `created_at = now()` in a policy is obscure.
+3. **No `updated_at`**, against step 3 of the db-migration skill. A row never changes, so the column
+   would always equal `created_at`. The migration comment says so.
+4. **`authenticated` gets SELECT, limited to members of the business** (the ADR-019 membership
+   subquery, no role check in RLS). This is the pattern of every tenant table, and the harness's matrix
+   needs it. No route reads audit events in this task.
+   - *Rejected: no SELECT at all (write-only).* It is the smaller privilege, but it needs a "no SELECT"
+     branch in the matrix and in its catalog guard, and later owner "history" (product plan §9.1) would
+     reopen it. See Open question 1.
+   - `record` does not use `RETURNING`, so the write path works either way.
+5. **`action` and `target_type` are checked by format in the database, and by enum in Python.**
+   - The format check is `noun.verb` / `noun`, lower case, at most 64 characters. `AuditAction` and
+     `AuditTarget` (Python `StrEnum`s) are the only source of values.
+   - *Rejected: a closed list in a check constraint* (as `businesses.category` has). Every later module
+     adds actions, and each would need a migration to alter the constraint, while migrations run one at
+     a time. A unit test pins every enum value to the same regex as the migration (criterion 11).
+6. **The payload is small, flat, and codes only.**
+   - Python (`record`) refuses, before any SQL:
+     - more than 8 keys;
+     - a key that does not match `^[a-z][a-z0-9_]{0,39}$`;
+     - a value that is not `str`, `int`, `bool` or `None` (refused: float, list, dict, bytes, UUID
+       objects; the caller passes `str(uuid)`);
+     - a `str` value that does not match `^[A-Za-z0-9_./:+-]{1,64}$`;
+     - compact JSON over 1,024 bytes.
+   - The `str` rule is what keeps text out. ASCII codes and ids only, so no spaces and no Hebrew. A
+     business name, an owner's or a customer's message, an email, a phone number or a sentence cannot
+     pass, and nor can most secrets of any useful length.
+   - The rule in the module docstring and the migration comment: **a payload never carries secrets,
+     tokens, names, contact details or any message text: only codes, ids, counts and flags.** A later
+     module that needs more widens the rule in its own task, reviewed by `security-reviewer`.
+   - The database is a backstop: the payload is an object of at most 2,048 bytes.
+   - An error names the rule and the key, never the value. `record` writes no log line, because the row
+     is the record.
+7. **`target_id uuid not null`.** Both events in this task have one. A later event with no uuid target
+   relaxes this in its own migration.
+8. **The foreign key is `on delete cascade`.** No path deletes a business in M0. If one ever does, its
+   history goes with it. Retention and deletion controls are M4 (product plan §11). See Risks and Open
+   question 2.
+
+**The Python API** (`apps/api/src/aibos_api/modules/audit/service.py`; `__init__.py` keeps its
+docstring):
+
+```python
+class AuditAction(StrEnum):
+    BUSINESS_CREATED = "business.created"
+    BUSINESS_MEMBER_ADDED = "business_member.added"
+
+class AuditTarget(StrEnum):
+    BUSINESS = "business"
+    USER = "user"
+
+AuditValue = str | int | bool | None
+
+class AuditPayloadError(ValueError): ...
+
+async def record(
+    session: AsyncSession,
+    *,
+    business_id: uuid.UUID,
+    action: AuditAction,
+    target_type: AuditTarget,
+    target_id: uuid.UUID,
+    payload: Mapping[str, AuditValue] | None = None,
+) -> None
+```
+
+- `record` takes the caller's session and never opens one, the same as `identity.businesses`. So the
+  event is in the caller's transaction, and RLS decides.
+- `action` and `target_type` are checked with `isinstance` against their enums at run time, so a plain
+  string is refused.
+- It runs one statement with bound parameters only: `insert into public.audit_events (business_id,
+  action, target_type, target_id, payload) values (…, cast(:payload as jsonb))`. The payload goes in as
+  compact JSON text in a parameter, never formatted into the SQL.
+- It has no actor argument. The actor is `auth.uid()` in the database, never an argument that could be
+  forged.
+- The module imports no other module (overview §3, unchanged for audit).
+
+**The first calls** (`identity/businesses.py`, `create_business` only). The order is:
+
+1. Insert the business, then the membership.
+2. `record(BUSINESS_CREATED, target BUSINESS / business_id, payload {"category": data.category.value,
+   "time_zone": data.time_zone})`.
+3. `record(BUSINESS_MEMBER_ADDED, target USER / user.user_id, payload {"role": "owner"})`.
+4. Read the view back, as today.
+
+The records must come after the membership insert, because the audit insert policy checks membership.
+They are in the same transaction (`UserSessionDep` commits once, before the response), so a failed audit
+write fails the request with 500 and nothing is kept. The name is not in the payload (rule 6). The
+docstring says what is recorded and why.
+
+**The import edge.** Make three changes:
+
+- In overview §3, the identity row's "May import" becomes `audit`.
+- In the root `pyproject.toml`, the `module-identity` contract drops `aibos_api.modules.audit` from
+  `forbidden_modules`, and its `name` becomes "identity may import only audit (overview §3)".
+- In `test_import_boundaries.py`, a legal case shows that `identity → audit` keeps every contract.
+
+The existing case `identity → brain` still breaks `module-identity`.
+
+**The harness** (two changes):
+
+- `REGISTRY` gets an `IsolationEntry` for `public.audit_events`:
+  - `key="business_id"`;
+  - `seed_row`: as `postgres`, one event per business, naming `actor_user_id`;
+  - `own_insert`: create a business `returning id`, then the user's owner membership, then one event
+    naming only the five granted columns;
+  - `forged_insert`: B inserts an event naming A's business (and a random one), granted columns only, so
+    the refusal is the policy's ("row-level security");
+  - `touch="created_at"`;
+  - `absent_on`: `frozenset({"real"})`, except under `CI` or `REQUIRE_AUDIT_SCHEMA`, where it is
+    `frozenset()`.
+- In the self-check, the root-only rule T4r becomes a rule for a short, literal map of tables that may
+  have column grants:
+  - The map is `{"public.businesses": ROOT_INSERT_COLUMNS, "public.audit_events": (…five…)}`.
+  - Each listed table has no table-level INSERT for `authenticated`, an exact column INSERT set, never
+    its server-made columns, no other column privilege for anyone, and nothing WITH GRANT OPTION.
+  - Column grants on any other relation stay a finding.
+  - The rule is still labelled T4r, and the existing root plants stay.
+  - T101 (the Brain tables) uses the same map.
+- No change to `test_isolation_matrix.py`. If the builder finds one is needed, say why in the Build log.
+
+**The window gate** (`tests/support/migration_window.py`). Add three things:
+
+- `audit_schema_required()`: `CI` or `REQUIRE_AUDIT_SCHEMA` is on;
+- `AUDIT_ABSENT = "the T010 migration is not applied to this database (a skip is not a pass)"`;
+- `require_audit_events(database)`: return if `to_regclass('public.audit_events')` is set; otherwise
+  skip, or fail where required.
+
+Use it in the `real` half of every test that needs the table:
+
+- the `real` half of the new `test_audit_events.py`;
+- in `tests/integration/test_businesses.py`, only the tests that create a business through the API on
+  `real`. Today these are `test_create_returns_the_view_and_writes_one_business_and_one_owner_row` and
+  `test_create_bad_input_is_422_and_writes_nothing`. The builder finds the full list by running the
+  integration stage.
+
+Do not gate the shared `target` fixture as a whole. T052 did that and went red at tenant-isolation, which
+needed a probe stack. Here the other `real` cases need no audit table, and must keep running.
+
+### In scope
+
+1. The migration above, and nothing else in it.
+2. `modules/audit/service.py`: `AuditAction`, `AuditTarget`, `AuditPayloadError` and `record`, with the
+   payload rules.
+3. In `create_business`: the two `record` calls, and the docstring.
+4. The identity → audit edge: overview §3, the `module-identity` contract, and a legal-case test.
+5. The `REGISTRY` entry, and the self-check's column-grant rule widened to the literal map, with plants.
+6. The window gate `REQUIRE_AUDIT_SCHEMA` and its uses.
+7. Tests: unit, integration (both targets) and tenant isolation, as the Test plan says.
+8. Docs: `docs/process/testing.md` (the tenant-isolation paragraphs, rule T4r, the new flag), overview
+   §3, and the migration's header comment.
+
+### Out of scope
+
+- **Applying the migration to the shared database.** The builder never runs `supabase migration up`,
+  `db reset`, `migration repair`, `make down` or any DDL against the shared stack, and grants nothing to
+  `aibos_api` or any other role. The orchestrator applies it in its merge window, right before the merge.
+- **Any audit read route, audit screen or export.** The product plan lists none (§10). No change to
+  `packages/api-contracts`.
+- Audit calls in any other place. No other mutation exists today: `/v1/me`, list and get are reads.
+- **Non-user actors.** Jobs (T047's principal), customers (T105, T106) and system events each relax
+  `actor_user_id` or add an actor kind in their own task.
+- A request or correlation id column, retention, archiving, deletion, partitioning, hash chaining or
+  signing of events (M4 or later; not in the plan).
+- Protection against `postgres`, `supabase_admin` or other superusers changing rows. They own the table.
+  That is the same residual as every table (ADR-017).
+- Any change to:
+  - `apps/api/src/aibos_api/core/db.py` and every identity file except `businesses.py` (T036 holds them);
+  - `core/jobs`, `apps/workers` and `tests/integration/test_worker_process.py` (T053);
+  - `apps/web` and `packages/ui` (T063);
+  - `Makefile`, `scripts/`, `.github/` and `uv.lock`;
+  - `tests/support/throwaway_db.py` (`CLUSTER_WIDE_PINS` stays as it is);
+  - `.claude/rules/` and the ADRs. Propose any rule text in the Outcome draft instead.
+- Restricting audit reads by role (for example owner and administrator only). ADR-019 §1 puts roles in
+  the API, and no reader exists yet.
+
+### Acceptance criteria
+
+**Definitions.**
+
+- "Both targets" means `throwaway` (a fresh database with every migration applied, through
+  `tests/support/throwaway_db.py`) and `real` (the shared database).
+- On the laptop before the window, `real` cases that need the table skip with `AUDIT_ABSENT`. Under `CI`,
+  or with `REQUIRE_AUDIT_SCHEMA=1`, they fail instead.
+- The `real` proof is the pull request's CI run (a fresh `supabase start`) and the orchestrator's window
+  run. Layers follow `docs/process/testing.md`.
+
+**The migration and the table**
+
+1. **New, last, narrow.** `test_the_t010_migration_is_new_last_and_narrow` (integration, reads files)
+   checks that:
+   - exactly one `*_audit_events.sql` exists, with a CLI-style name (`\d{14}_[a-z_]+\.sql`), sorting
+     after `20261129145405_drop_rls_probe_and_business_id_grant.sql`;
+   - with comments stripped, it creates exactly one table (`public.audit_events`), one index and two
+     policies;
+   - it has no `create function`, no `trigger`, no `role`, no `cascade` outside the foreign key, no
+     `to anon` and no `to public`;
+   - the fixture's scanner accepts it without a pin;
+   - `git diff origin/main -- tests/support/throwaway_db.py` is empty.
+
+   The Build log pastes the `migration new` command and its output.
+2. **Shape, on both targets.** `test_audit_events_shape` checks:
+   - the columns, types, nullability and defaults are exactly the eight in Design (`id`
+     `gen_random_uuid()`, `actor_user_id` `auth.uid()`, `payload` `'{}'::jsonb`, `created_at` `now()`),
+     and there is no `updated_at`;
+   - the primary key is `(id)`;
+   - the foreign key is `business_id → businesses(id) ON DELETE CASCADE`, and there is no foreign key on
+     `actor_user_id`;
+   - the index is `(business_id, created_at)`;
+   - the three check constraints, by name and definition.
+3. **RLS and policies, on both targets.** `test_audit_events_row_security_and_two_policies` checks:
+   - `relrowsecurity` and `relforcerowsecurity` are true, and the owner is `postgres`;
+   - `pg_policies` for the table is exactly `audit_events_insert|INSERT|{authenticated}|PERMISSIVE` and
+     `audit_events_select|SELECT|{authenticated}|PERMISSIVE`, with no UPDATE, DELETE or ALL policy;
+   - every `auth.uid()` in them is `(SELECT auth.uid())`, and neither mentions email or phone.
+4. **Grants are exact, on both targets.** `test_audit_events_grants_are_exact` checks:
+   - `relacl` is `{postgres=arwdDxtm/postgres,authenticated=r/postgres}`;
+   - the column ACLs are `authenticated=a/postgres` on exactly `business_id`, `action`, `target_type`,
+     `target_id` and `payload`, with nothing on `id`, `actor_user_id` or `created_at`;
+   - for `anon`, `service_role`, `authenticator`, `aibos_api` and `aibos_queue`, `has_table_privilege`
+     is false for SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES and TRIGGER, and
+     `has_any_column_privilege` is false for SELECT, INSERT, UPDATE and REFERENCES;
+   - there is no PUBLIC entry in any ACL;
+   - `authenticated` holds no UPDATE, DELETE, TRUNCATE, REFERENCES or TRIGGER.
+
+**Append-only and server-made columns (unhappy paths)**
+
+5. **Nobody can change or remove an event, on both targets.** `test_audit_events_are_append_only` uses
+   the API's engine and `user_session_scope`:
+   - as A (a member) on A's own event, `update … set payload = '{}'`, `update … set action = action`,
+     `delete` and `truncate public.audit_events` each give **42501**;
+   - as B on A's event, the same four give **42501**;
+   - as `aibos_api` with no context (`session_scope`), the same four give **42501**;
+   - A's rows, read back as `postgres` by id (md5 of each row), are unchanged.
+6. **The server makes `id`, the actor and the time, on both targets.**
+   `test_audit_events_server_made_columns`, as member A:
+   - an insert that names `id` with A's own existing event id, and one that names a fresh UUID, both give
+     **42501** with the same message;
+   - an insert that names `actor_user_id`, even A's own id, gives **42501**;
+   - an insert that names `created_at` gives **42501**;
+   - the control is an insert of only the five columns. It succeeds, and the row read as `postgres` has
+     `actor_user_id = A`, `created_at` equal to that transaction's `now()` (selected in the same
+     transaction) and a v4 `id`.
+7. **Cross-tenant, through the registry.** `make tenant-isolation` (CI unset) runs every matrix case for
+   `[throwaway-public.audit_events]` and passes:
+   - B cannot select A's events: positive control A sees its own row, and B sees only its own;
+   - B's insert naming A's business, or a random business, gives 42501 with "row-level security" in the
+     message (positive control: B inserts its own);
+   - update and delete give 42501;
+   - every operation with no context gives 42501.
+
+   On the laptop the `[real-public.audit_events]` cases skip with the declared marker, and the stage
+   passes. With `REQUIRE_AUDIT_SCHEMA=1` they **fail** while the table is absent. The Build log pastes
+   both runs.
+8. **Not a member, or no claims, on both targets.** `test_audit_events_need_membership`:
+   - a signed-in user who belongs to no business inserts an event naming A's business: 42501 for the
+     policy, and the user selects 0 rows;
+   - `authenticated` with no claims (the T008 fail-closed pattern) inserts: 42501, not 23502, because the
+     policy runs before NOT NULL; it selects 0 rows.
+9. **Database value checks, on both targets.** `test_audit_events_value_checks`, as member A through the
+   user path, each refused with **23514**:
+   - payload `'[]'`, `'"x"'` and `'null'`;
+   - a payload over 2,048 bytes;
+   - action `'Business.Created'`, `'business'`, `''`, and 65 characters in the right form;
+   - target type `'Business'`, `'a b'` and `''`.
+
+   A payload of exactly 2,048 bytes is accepted.
+
+**The Python API**
+
+10. **`record` checks before any SQL** (unit, `apps/api/tests/test_audit.py`, with a fake session that
+    records statements):
+    - Each of these raises `AuditPayloadError` and executes **no** statement:
+      - a plain `str` as `action` or `target_type`;
+      - 9 keys;
+      - keys `'Bad'`, `'a-b'`, `''` and 41 characters;
+      - values: a float, a list, a dict, bytes, a `uuid.UUID`, `''`, 65 characters, `'two words'`,
+        `'סלון'`, `'a\nb'`;
+      - a payload whose compact JSON is over 1,024 bytes.
+    - Each error's text names the key and the rule, and does not contain the refused value. The test
+      asserts `value not in str(exc)` for each string value.
+    - These are accepted: `None`, `{}`, `str` codes (`'Asia/Jerusalem'`, `'America/Argentina/Buenos_Aires'`,
+      `'hair_salon'`), `int`, `bool` and `None` values.
+    - For an accepted call, exactly one statement runs. It names exactly the five columns. Its parameters
+      hold the payload as compact JSON text, and the SQL text contains none of the payload's values.
+11. **The enums fit the database.** A unit test checks every `AuditAction` and `AuditTarget` value against
+    the regex and the 64-character limit. The integration shape test (criterion 2) checks the same regex
+    text in the migration's check definitions. A value that the database would refuse cannot ship.
+
+**The first audit calls**
+
+12. **Creating a business writes two events, in its own transaction, on both targets.**
+    `test_create_business_writes_two_audit_events` does a `POST /v1/businesses` as A. Then, as
+    `postgres`, the new business has exactly two `audit_events` rows:
+    - `business.created`, `business`, target = the business id, payload
+      `{"category": "hair_salon", "time_zone": "Asia/Jerusalem"}`, actor = A;
+    - `business_member.added`, `user`, target = A, payload `{"role": "owner"}`, actor = A.
+
+    Both `created_at` values equal `businesses.created_at` of that business. That shows one transaction
+    (`now()` is the transaction start). `payload::text` does not contain the business name. The response
+    body is unchanged (`make contract-check` passes, and `packages/api-contracts` has no diff).
+13. **A failed audit write rolls the business back, on both targets.**
+    `test_create_business_is_atomic_when_the_audit_write_fails`:
+    - The test monkeypatches the audit insert so that the database refuses it. For example, it patches
+      the module's SQL to name `id`, which gives 42501. A Python-side refusal does not count.
+    - `POST /v1/businesses` answers **500** `internal_error`.
+    - The captured log shows the failing statement starts `insert into public.audit_events`.
+    - As `postgres`, there are 0 businesses with that name, 0 memberships and 0 audit rows for the user's
+      businesses made in the test.
+    - The existing `test_create_is_atomic_when_the_membership_insert_fails` also asserts 0 audit rows,
+      and still passes.
+14. **The statement order** (unit, `apps/api/tests/test_businesses.py`). The fake session sees, in order:
+    the business insert (`returning id`), the membership insert, the `business.created` event, the
+    `business_member.added` event, and the read-back. The parameters are as in Design. The test
+    `…_never_answers_when_the_read_back_is_hidden` still passes.
+
+**Boundaries, harness, gate, gate run**
+
+15. **Import edge.**
+    - `make imports` passes.
+    - `test_import_boundaries.py` passes. The parity test reads `audit` in the identity row.
+    - A new legal case (`identity → audit`) keeps every contract.
+    - The existing `identity → brain` case still breaks only `module-identity`.
+    - A planted `audit → identity` import breaks `module-audit`. Add this case if none exists.
+16. **The self-check knows the table.**
+    - `test_the_schema_self_check_finds_nothing[throwaway]` passes, with `public.audit_events` in the
+      tenant set.
+    - Four new plants each give their own T4r finding: `grant insert (id)`, `grant insert (actor_user_id)`,
+      `grant insert on public.audit_events` (table-level) and `grant update (payload)`, all on
+      `public.audit_events` to `authenticated`, rolled back.
+    - The existing root plants still pass.
+    - `test_the_plants_left_nothing_behind` passes.
+17. **The gate.**
+    - A parametrized test covers `REQUIRE_AUDIT_SCHEMA` = `1`, `true`, `yes` (on) and `0`, `false`, empty
+      (off), plus `CI=true` (on).
+    - On the laptop before the window,
+      `uv run --locked --all-packages pytest tests/integration/test_audit_events.py tests/integration/test_businesses.py -rs`
+      shows the gated `real` cases as `SKIPPED … the T010 migration is not applied to this database (a skip is not a pass)`,
+      and no other new skip.
+    - The same command with `REQUIRE_AUDIT_SCHEMA=1` fails with that text.
+18. **The shared database was not touched.** At the end of the build and again at verification, as
+    `postgres` on the shared database:
+    - `select to_regclass('public.audit_events')` is null;
+    - `select max(version) from supabase_migrations.schema_migrations` is `20261129145405`.
+
+    Both outputs are pasted.
+19. **The gate run.**
+    - `make verify` passes on the branch (Node 24, `CI` unset). Its only `SKIP` is LLM replay, the
+      integration skips are the gated `real` cases of criterion 17, and tenant-isolation passes with only
+      the declared `real` absences.
+    - The pull request's CI run is green (`gh pr checks`, run URL in the task file). In CI every `real`
+      audit case runs (zero `AUDIT_ABSENT` skips: grep the CI log).
+20. **Docs match.**
+    - `docs/process/testing.md` describes the widened T4r (the literal map, the four plants), the
+      `REQUIRE_AUDIT_SCHEMA` flag, and the audit entry.
+    - Overview §3 says identity may import `audit`.
+    - The migration header records decisions 1–8 of Design.
+    - No doc claims an audit read route.
+
+### Files likely touched
+
+- `supabase/migrations/<ts>_audit_events.sql` (new, CLI-made)
+- `apps/api/src/aibos_api/modules/audit/service.py` (new), and `apps/api/src/aibos_api/modules/audit/__init__.py`
+  (docstring only, if at all)
+- `apps/api/src/aibos_api/modules/identity/businesses.py`: the import and `create_business` only
+- `apps/api/tests/test_audit.py` (new)
+- `apps/api/tests/test_businesses.py`: the create-order unit test only
+- `apps/api/tests/test_import_boundaries.py`: the legal case and, if missing, the `audit → identity` case
+- `tests/integration/test_audit_events.py` (new; its own `throwaway_db` fixture with prefix `t010_`, like
+  T008 and T009)
+- `tests/integration/test_businesses.py`: the gate in the create tests on `real`, and the extra
+  assertion in the membership-atomic test
+- `tests/support/migration_window.py`: the T010 gate
+- `tests/tenant-isolation/conftest.py`: the `REGISTRY` entry
+- `tests/tenant-isolation/test_schema_self_check.py`: the column-grant map, T4r, plants, docstring
+- `pyproject.toml` (root): the `module-identity` contract only
+- `docs/architecture/overview.md`: the §3 identity row only
+- `docs/process/testing.md`: the tenant-isolation and window-flag paragraphs
+
+**Overlap check for lane B.**
+
+- T036 may touch `apps/api/tests`. It must avoid `test_audit.py`, `test_businesses.py` and
+  `test_import_boundaries.py`, and T010 must avoid every other file in that directory.
+- T063 shares nothing with T010.
+- T053 (lane A) shares nothing with T010.
+- The root `pyproject.toml` is otherwise T064's. T064 is not in flight, and the change here is one
+  contract.
+
+### Test plan
+
+Layers come from `docs/process/testing.md`.
+
+- **Unit** (`make test`):
+  - `apps/api/tests/test_audit.py`: criteria 10 and 11;
+  - `apps/api/tests/test_businesses.py`: criterion 14;
+  - `apps/api/tests/test_import_boundaries.py`: criterion 15 (it is also in `make imports`).
+- **Integration** (`make integration`, both targets): `tests/integration/test_audit_events.py` for
+  criteria 1–6, 8, 9, 12 and 13, and the gate test of 17. On `throwaway` everything runs locally. On
+  `real` it is gated.
+  - Seed and read back as `postgres` (`target.sql`), by business id only, never "all rows".
+  - Cleanup deletes the run's businesses; the audit rows go by cascade.
+  - Two shells running at once must both pass. Isolate by id.
+- **Tenant isolation** (`make tenant-isolation`): the registry entry gives criterion 7, and the
+  self-check plants give criterion 16. Run with `CI` unset on the laptop (HANDOFF, Known Issues).
+- **Contract:** `make contract-check`, which must show no diff (criterion 12).
+- **No replay, e2e or eval:** no model call and no screen.
+- **Evidence:** the throwaway target is the local real-database proof. The `real` proof is the CI run
+  and the orchestrator's window run. That window run sets `REQUIRE_BUSINESS_SCHEMA=1
+  REQUIRE_QUEUE_SCHEMA=1 REQUIRE_RLS_PROBE_DROPPED=1 REQUIRE_AUDIT_SCHEMA=1`, with `CI` unset and
+  `JWT_SECRET` exported from `~/.config/aibos/stack-ai_recepcionist.env` (never printed), and must show
+  zero skips. A probe stack is not required. If the builder uses one, it is a separate project id and
+  ports, never the shared stack.
+- **Mutation spot checks.** In the Build log, show each test failing on its own, then revert:
+  - add `grant update on public.audit_events to authenticated` to a scratch copy of the migration:
+    criteria 4, 5 and the matrix guard fail;
+  - add `id` to the column grant: criteria 4, 6 and 16 fail;
+  - drop the `record` calls: criterion 12 fails;
+  - swap the order so `record` runs before the membership insert: the create test fails with 42501.
+
+### Review panel
+
+- `reviewer`: always. Brief met, scope (no read route, no extra calls), simplicity.
+- `security-reviewer`: required by workflow.md. The diff adds a tenant table, its RLS policies, its
+  grants and a column-grant rule in the harness. Its angle is tenant isolation, unforgeable actor and
+  time, the id oracle, whether the payload rule really keeps free text out, and append-only under every
+  role.
+- `qa-reviewer`: required because the task is tagged `schema`. Every criterion and unhappy path needs a
+  test that would fail, at the right layer. It also checks that the `real` gate fails under CI and does
+  not hide a skip, and that the new harness plants are not vacuous.
+
+### Risks and invariants at stake
+
+- **Invariant 1** (every tenant table has `business_id` and RLS): kept by the self-check on `throwaway`.
+- **Invariant 2** (B cannot read or write A's rows): kept by the matrix on the new entry.
+- **Invariant 3** (no bypass role on a user path): `record` uses the caller's `user_session_scope`
+  session only, and opens nothing.
+- **Invariant 13**, and the rule "`audit_events` is append-only" (`.claude/rules/database.md`): the
+  grants and the pin test (criteria 4 and 5).
+- **Risk: a policy cycle (42P17).** The audit policies read `business_members`, whose SELECT policy reads
+  only its own `user_id`, so there is no cycle (ADR-019 §1). Do not add a creator clause or a `businesses`
+  lookup to the audit policies.
+- **Risk: order in `create_business`.** An audit write before the membership insert is refused by the
+  policy. The mutation check in the Test plan covers it.
+- **Risk: other checkouts after the window.** After the orchestrator applies the migration, a checkout
+  without this branch sees `public.audit_events` on the shared database with no `REGISTRY` entry. Its
+  tenant-isolation self-check goes red (rule T7) until it brings in `main`. The merge-window steps
+  already say "tell each session to `git merge origin/main`". The Outcome draft should repeat it.
+- **Risk: leftover tolerance.** The `absent_on={"real"}` tolerance and the `REQUIRE_AUDIT_SCHEMA` gate
+  become dead once every database has the table. The Outcome draft proposes removing them in T047 (the
+  next migration task) or T049.
+- **Risk: a hidden 500 before the window.** On the laptop before the window, the API run against the
+  shared database answers 500 on `POST /v1/businesses`, because the table is missing. This is expected,
+  the same as T052. The gate makes the tests say so instead of failing. Nobody should run the web
+  sign-up-to-create flow from this branch against the shared stack.
+- **Risk: cascade and audit integrity.** `on delete cascade` means deleting a business deletes its
+  history. Only `postgres` can delete a business today. M4 retention and deletion work decides this
+  properly (Open question 2).
+- **Risk: payload rule too tight for later modules.** Widening it is a reviewed change in that task,
+  which is the intent.
+- **Size:** about 1.75× the guide. See Size and the fallback seam.
+
+### Read first
+
+- `CLAUDE.md`; `HANDOFF.md`, "Current Work" (lanes, the merge window, the file rules).
+- `docs/product/product_plan.md` §9.1, §9.4, §10, §11.
+- `docs/plan/mvp_dev_plan.md` (Phase 0).
+- `docs/architecture/overview.md` §3 and §6.
+- `docs/decisions/ADR-017-rls-app-role-and-transaction-auth-context.md` and
+  `docs/decisions/ADR-019-tenant-membership-policies.md`.
+- `.claude/skills/db-migration/SKILL.md` (step 3, T052's id pattern; step 6, the throwaway database)
+  and `.claude/rules/database.md`.
+- `.claude/rules/api.md`.
+- `docs/process/testing.md`, "Tenant-isolation harness", "The throwaway database (T052)" and "The window
+  flag (T052)".
+- `docs/process/workflow.md`, "The review panel" and "Working in parallel".
+- `docs/process/definition_of_done.md` (`schema`).
+- `docs/references/rls-from-fastapi.md` and `docs/references/supabase-local.md`.
+- `docs/references/import-linter.md`.
+- Patterns:
+  - `tasks/T052-drop-rls-probe.md` (Facts, Design, the window gate);
+  - `tasks/T008-businesses.md`;
+  - `tasks/T009-tenant-isolation.md` (the registry and its C2 fix);
+  - `supabase/migrations/20261128190330_businesses.sql` and
+    `supabase/migrations/20261129145405_drop_rls_probe_and_business_id_grant.sql`.
+- Code:
+  - `apps/api/src/aibos_api/modules/identity/businesses.py`;
+  - `tests/tenant-isolation/conftest.py`, `test_isolation_matrix.py` and `test_schema_self_check.py`
+    (`root_column_findings`, `tenant_findings`, `PLANTS`);
+  - `tests/support/throwaway_db.py` and `tests/support/migration_window.py`;
+  - `tests/integration/test_businesses.py` (`target`, `seed`, `refusal`, the atomic test);
+  - the root `pyproject.toml` (`[tool.importlinter]`) and `apps/api/tests/test_import_boundaries.py`.
+- No UI, so no design file applies.
+
+### Open questions
+
+Work can start on the recommended answers. None blocks the build.
+
+1. **(Owner, scope.) Who may read audit events in the database?** The plan is silent on reading in M0.
+   *Recommended, and built:* every member of the business may SELECT its events, through the membership
+   policy that every tenant table has. No route exposes them. The alternative is write-only: no SELECT
+   for anyone until an audit-history feature exists. That needs a "no SELECT" branch in the
+   tenant-isolation matrix, and is about 40 more lines.
+2. **(Owner, later.) Should deleting a business delete its audit history?** *Recommended for now:* yes
+   (`on delete cascade`, like `business_members`). Nothing can delete a business in M0, and test cleanup
+   needs it. The M4 retention and deletion work revisits it, together with the privacy-law review in
+   product plan §11.
+3. **(Orchestrator.) Size.** The work is about 700 lines. *Recommended:* keep one row, because the
+   orchestrator merged the parts on purpose. Use the seam (Part C to T066) only if the builder asks
+   during the build.
+
+### Owner approval
+
+Needed: yes. The task is tagged `schema` (a new table, RLS policies and grants). It also changes the
+architecture's may-import table (identity may import audit), which follows from the row's "From T008"
+part. It does not change scope. Open questions 1 and 2 are the owner's to confirm or flip. The build
+proceeds on the recommended answers. · Given on: —
+
+---
+
+## Build log — written by `builder`
+
+### What was built
+### Decisions and deviations from the brief
+### `make verify` output
+### Not done / open questions
+
+---
+
+## Review — written by the review panel (one round)
+
+One heading per panel agent (Code, Security, QA, UI/UX, Evals, …), each with its own table and
+verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` or `not fixed`).
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+### Security — `security-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+### QA — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier`
+
+Per acceptance criterion: the command or steps, and the actual output.
+
+Definition-of-done lines not met:
+
+---
+
+## Outcome — written by the orchestrator
+
+- Merged as:
+- Follow-up tasks created:
+- Docs, rules or skills changed because of what we learned:
