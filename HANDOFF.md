@@ -22,27 +22,33 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
-Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T019, T020, T021, T022, T028, T030, T033, T039, T008, T024, T044, T034, T009, T050.
+Done: T001, T002, T003, T004, T005, T006, T007, T008, T009, T011, T012, T014, T015, T016, T017,
+T018, T019, T020, T021, T022, T024, T028, T030, T033, T034, T039, T044, T050.
 
-In flight: nothing. T033 merged as #33, T039 as #32, T008 as #34.
-**The shared DB now carries T008's migration `20261128190330_businesses`** (applied in its window, 2026-11-28),
-and T039's hardening (applied live). Every checkout must contain T008 before its next `make verify`.
-**Every checkout must contain T020 (merged as #29) before its next `make up`, `make down` or `make verify`**,
-then run `make up` and restart any API, worker or web server. T021 merged as pull request #25, T022 as #26, T030 as #27, T028 as #28, T020 as #29, T019 as #30.
+In flight: nothing. The last batch (T009, T034, T024, T044, T050) merged as #35–#39, and `main`
+(94c46a9) passes `make verify` with zero SKIP stages except LLM replay (T104).
+**T052 is ready to start but not started** (see Next Steps 1).
 
-Last updated: 2026-11-28.
+The shared DB carries every merged migration up to T008's `20261128190330_businesses`. The batch
+added no migration. Every checkout must contain T020 (#29) before its next `make up`, `make down`
+or `make verify`, then run `make up` and restart any API, worker or web server.
+
+Last updated: 2026-11-29.
 
 ## Current Work
 
-The orchestrator runs task sessions under workflow.md "One orchestrator, several task sessions".
-Each session stops at an open pull request; the orchestrator verifies, merges and cleans up.
+Nothing is building. The orchestrator runs task sessions under workflow.md "One orchestrator,
+several task sessions": each session stops at an open pull request, and the orchestrator verifies,
+merges and cleans up.
 
-- **After T006: every other worktree and the main checkout must run `make up` after pulling
-  `main`.** `DATABASE_URL` is now the `aibos_api` app role (ADR-017). Until a checkout runs it,
-  `tests/integration/test_auth_context.py` stops the run with "run make up".
-- **The shared stack already has T006's three migrations**, applied 2026-11-28 with
-  `migration up`. A new migration from another branch, with an older timestamp, needs
-  `supabase migration up --include-all`.
+- **T052** (drop `rls_probe`, harden the throwaway-database fixture; split from T009 as Part B)
+  holds the next migration slot. Its draft criteria B1–B9 are in `tasks/T009-tenant-isolation.md`
+  "Part B". The owner's batch message (2026-11-28) named the `rls_probe` drop, so that destructive
+  migration is approved; it drops only T006's test-only schema. A session card for it is waiting
+  in the orchestrator session: the app refuses to start a session from an automated turn, so the
+  owner starts it with one click (or asks the orchestrator to).
+- The T009 task session could not be archived (the app keeps it as in use); archive it from the
+  sidebar. Its worktree and branch are already removed.
 
 ## Completed
 
@@ -193,6 +199,15 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   - User transactions have an 8 s `statement_timeout` again; 57014 answers 503.
   - Migration tests run on a throwaway database (`t008_*`); `real` cases need
     `REQUIRE_BUSINESS_SCHEMA=1` or CI to fail instead of skip.
+- [x] T024 one URL, one page, pull request #35. A URL that ends in a space (`/en/sign-in%20`,
+  with or without trailing slashes) or contains U+2028/U+2029 anywhere gets the localized 404:
+  next-intl's `new URL(...)` strips a trailing space and its `(.*)` stops at a line terminator, so
+  those spellings served a page under a second URL. Repeated slashes and backslashes already get
+  Next's own 308 (measured, no code). Dot segments are T054.
+- [x] T044 API engine bypass check on `session_user`, pull request #37. The engine's connect
+  guard refuses a login whose `session_user` differs from `current_user` (a role option in
+  `DATABASE_URL`, `PGOPTIONS` or a role setting), before the bypass-role check. The queue pool had
+  this since T019; sharing one check, plus ADMIN OPTION on a bypass role, is T055.
 - [x] T034 runnable worker, pull request #38 (shutdown and concurrency split to T053).
   `python -m aibos_workers` checks at startup that Postgres answers, that its login cannot bypass
   RLS and that the queue is installed (one line each, exit 1, no secret). It builds
@@ -224,31 +239,41 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
 
 ## Next Steps
 
-1. The owner picks the next batch. T008, T033 and T039 are merged, and `main` passes `make verify`.
-2. After pulling `main`: `make setup`, `make up` (it also writes `supabase/.env.local`, which a
-   manual `supabase migration up` in a worktree needs), then restart any dev server.
-3. Candidates (the board's "Next up"):
-   - T009, the tenant-isolation harness (`security`). It is the next Phase 0 exit step, now that
-     T008 gave the first tenant tables. Its row carries T008's notes: `businesses` has `id`, not
-     `business_id`; there is a `private` definer function.
-   - T010, audit (`schema`, migration). Its first call is in `create_business`.
-   - T046, the business web screens (`ui` `security`, `apps/web`). It needs the owner's Hebrew
-     wording, including the five category labels, and answers to W-Q1 to W-Q3. T013 waits for it
-     and for T031.
-   - T031, sign-up (`security` `ui`, `apps/web`). Its Hebrew copy goes to the owner. It is not in
-     parallel with T046.
-   - T034, the runnable worker (`apps/workers`). T047, the job tenant principal (migration), after
-     T008 and before the first job that reads tenant data.
-   - Small ones: T024, T025, T032, T035, T036, T042, T044, T048, T049, T050, T051.
-4. File rules for parallel work:
-   - Migrations go one at a time (T010, T041, T043, T045 and T047 all write one), and no
-     unmerged migration goes on the shared DB: test it on a throwaway database (T008's fixture in
-     `tests/integration/test_businesses.py`) and apply it in a window right before the merge.
-   - `apps/web` is one owner at a time (T031, T046, T024, T038).
-   - `core/db.py` is one owner at a time (T025, T036, T044).
-   - `core/jobs` is one owner at a time (T034, T047, T048, T025).
-   - `scripts/stack.sh` is one owner at a time (T040, T041).
-   - T023, T026 and T050 edit `pyproject.toml` or `uv.lock`.
+1. **Start T052** (`schema` `security`, the migration slot). Brief requirements: the T052 row and
+   T009's "Part B". Its migration is tested on a throwaway database and applied to the shared DB
+   only in the orchestrator's window right before the merge: `make up` in its worktree, `supabase
+   migration up`, then `REQUIRE_BUSINESS_SCHEMA=1 REQUIRE_QUEUE_SCHEMA=1
+   REQUIRE_RLS_PROBE_DROPPED=1 uv run --locked --all-packages pytest tests/tenant-isolation
+   tests/integration -rs` with zero skips (run with `CI` unset), `migration up` again, `make
+   verify`, merge.
+2. **Waiting on the owner** (none of these is the orchestrator's to decide):
+   - T046 (business web screens): the Hebrew wording, including the five category labels, and
+     answers to W-Q1 to W-Q3 (`tasks/T008-businesses.md` "Proposed split").
+   - T031 (sign-up): its Hebrew copy.
+   - GitGuardian incident 42404184, the `postgres:postgres` test URL in `test_auth_context.py`: mark
+     it as a test credential / false positive in the GitGuardian dashboard.
+   - The Anthropic API key in the root `.env` and a monthly spend limit, needed from T104.
+   - Optional wording note from T024's UX review: the Hebrew `NotFound.description` addresses the
+     reader in the plural (שביקשתם); the owner may prefer a singular or neutral form.
+3. After pulling `main`: `make setup`, `make up` (it writes `supabase/.env.local`, which a manual
+   `supabase migration up` in a worktree needs), then restart any dev server.
+4. Candidates for the next batch (the board's "Next up"): T010 (audit, migration; register
+   `audit_events` in the tenant-isolation `REGISTRY` if it holds business data), T047 (job tenant
+   principal, migration, after T052), T053 (worker shutdown and concurrency), T055 (shared role
+   guard, `security`), T057 (`businesses.id` existence oracle, migration), T062 (flaky job-queue
+   retry tests). Small ones: T025, T032, T035, T036, T042, T048, T049, T051, T054, T056, T058,
+   T059, T060, T061.
+5. File rules for parallel work:
+   - Migrations go one at a time (T052, T010, T041, T043, T045, T047, T057), and no unmerged
+     migration goes on the shared DB.
+   - A task that adds a tenant table registers it in `tests/tenant-isolation/conftest.py`
+     `REGISTRY`, or `make verify` goes red.
+   - `apps/web` is one owner at a time (T031, T046, T038, T054).
+   - `core/db.py` is one owner at a time (T025, T036, T055).
+   - `core/jobs` is one owner at a time (T047, T048, T053, T055, T025).
+   - `scripts/stack.sh` is one owner at a time (T040, T041). `Makefile` and `scripts/verify.sh`:
+     T058.
+   - T023 and T026 edit `pyproject.toml` or `uv.lock`.
 
 ## Architecture
 
@@ -263,19 +288,26 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
 - **Contracts:** a route or model change runs `make contracts` and commits the output in the
   same pull request.
 - **DB:** `DATABASE_URL` is the `aibos_api` login role (ADR-017). It cannot bypass RLS, owns
-  nothing and cannot create anything; its only membership is `authenticated` (SET, no inherit).
+  nothing and cannot create anything; its memberships are `authenticated` (SET, no inherit) and
+  `aibos_queue` (ADR-018). The engine refuses, on every new connection, a login that can bypass
+  RLS or runs as another role than it logged in as (T007, T044).
   - User data goes through `identity.user_session_scope`. Its first statement sets
     `role = authenticated` and the claims, all transaction-local. `session_scope` alone has no
     privilege on tenant tables.
-  - Three migrations are in place:
-    - the role, with default-privilege revokes in `public`;
-    - the test-only `rls_probe` schema, which T009 drops;
-    - the global revoke of PUBLIC EXECUTE on functions that `postgres` creates.
+  - Migrations in place: T006's three (the role with default-privilege revokes in `public`; the
+    test-only `rls_probe` schema, which T052 drops; the global revoke of PUBLIC EXECUTE on
+    functions `postgres` creates), T019's queue schema and `aibos_queue`, and T008's `businesses`
+    and `business_members` with `private.is_business_member`.
+  - Tenant tables are checked by `make verify`'s tenant-isolation stage (T009): register each in
+    `tests/tenant-isolation/conftest.py` `REGISTRY`.
   - Every new table and function grants explicitly (`.claude/rules/database.md`).
   - Integration tests reach owner-level setup only through the `admin_sql` fixture (`psql -U
     postgres` in the db container).
-- **Jobs** (from T011): `aibos_api.core.jobs` has `JobQueuePort`, the fake and the Procrastinate
-  adapter (ADR-016). There is no persistent queue schema yet (T019).
+- **Jobs:** `aibos_api.core.jobs` has `JobQueuePort`, the fake and the Procrastinate adapter
+  (ADR-016, ADR-018), queue schema `procrastinate` (T019). Handlers reach the database only through
+  `JobContext.session` from `business_scope` (T033). The process is `python -m aibos_workers` /
+  `make worker` (T034), which builds `open_business_scope(settings)`. A job has no RLS principal
+  yet, so it fails closed on tenant tables until T047.
 - **CI** (from T005): `.github/workflows/ci.yml`, one job on `ubuntu-24.04` with
   `contents: read`, no secrets, and actions pinned by SHA.
 
@@ -349,9 +381,8 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   `make up` writes (`http://127.0.0.1:54321`), not `localhost`.
 - **GitGuardian** (a third-party check, not required by branch protection) fails on every pull
   request whose diff touches T006's local test value, the `postgres:postgres` URL in
-  `test_auth_context.py`. The `scripts/stack.sh` password hit is gone since T020, because that
-  password is now per machine. The owner will mark the remaining hit as a test credential in the
-  GitGuardian dashboard (2026-11-28). Until then, ignore that hit and read any other.
+  `test_auth_context.py` (incident 42404184, a false positive). The owner marks it in the
+  GitGuardian dashboard. Until then, ignore that hit and read any other. T052 edits that file.
 - Adding a module, or changing the overview §3 may-import table, means changing the contracts in
   the root `pyproject.toml` in the same pull request; the parity test fails otherwise.
   `importlib` dynamic imports are not seen.
@@ -373,6 +404,11 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   incompatible with `cacheComponents`.
 - The proxy runs twice for one-segment static-file paths, so anything added there must be safe
   to run twice.
+- Job-queue retry tests in `tests/integration/test_job_queue.py` failed once (9 tests, job still
+  `todo`) under parallel load from several sessions, then passed on re-runs (T062). A red
+  `make verify` there is worth one re-run before suspecting the branch.
+- Under `CI=true` on the laptop, the tenant-isolation `real` self-check fails while other
+  worktrees' `aibos_jobs_test_*` schemas exist (by design, T009 Q7; T059).
 - Starlette prints a deprecation warning about `httpx` in the test client. It is harmless for now.
 
 ## Environment & Commands
@@ -386,9 +422,10 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   - `make up`: start the stack and write `.env`. A new worktree needs it before `make verify`.
   - `make status`: health of the stack, starts nothing.
   - `make down`: stop the stack, data kept. Never run it while another task may be testing.
-  - `make verify`: the gate. Stages: doctor, lint, typecheck, imports, test, secrets, integration, then
-    tenant isolation (SKIP until T009), contract-check, LLM replay (SKIP until T104), and build
-    (`next build`). CI runs the same gate on every pull request.
+  - `make verify`: the gate. Stages: doctor, lint, typecheck, imports, test, secrets, integration,
+    tenant-isolation (T009, run from `scripts/verify.sh` until T058), contract-check, LLM replay
+    (SKIP until T104), and build (`next build`). CI runs the same gate on every pull request.
+  - `make worker`: run the job worker with one `sample.ping` (needs `make up`; Ctrl-C stops it).
   - `make contracts`: regenerate the API types.
   - `make imports`: the import-boundary contracts (ADR-001, overview §3). It needs no stack or
     `.env`.
@@ -407,6 +444,18 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
 
 ## Session History
 
+- **2026-11-29 (orchestrator session 4).** Ran T009, T034, T024, T044 and T050 in parallel as
+  linked sessions under the owner's standing approval for that batch; all five merged (#35–#39).
+  - The orchestrator approved every brief and decided the open questions (each recorded in the
+    task file). It split T009 (Part B → T052) and T034 (shutdown and concurrency → T053).
+  - T034's board row asked for a guard-test exemption; the orchestrator refused it under the
+    owner's rule, and T034 found a design that needed none (guards only tightened).
+  - T024's before-fix measurement found a second alias (U+2028/U+2029 truncate next-intl's path);
+    the rule was widened.
+  - T009's first CI run failed on `supabase_migrations.seed_files`, which only a fresh stack has;
+    fixed by naming the CLI's two tables and checking that list against the installed CLI.
+  - New rows: T052–T062. No migration, no stack restart, nothing granted to `aibos_api`.
+  - T052 is not started: the app refuses to start a session from an automated turn.
 - **2026-11-28 (orchestrator session 3).** Ran T019, T020, T021, T022 and T030 as linked sessions,
   and T028 in the orchestrator session itself. All six merged (#25–#30), plus docs PR #24.
   - The owner approved the T028, T019 and T020 briefs, and the splits that created T031, T033 and
