@@ -493,9 +493,97 @@ Needed? yes (`security` tag) · Given on: 2026-11-29, relayed by the Lane B orch
 ## Build log — written by `builder`
 
 ### What was built
+
+- `core/db.py`: `TransactionDeadlineExceeded` (a `RuntimeError`, not an `OSError` or `TimeoutError`),
+  `DEADLINE_CLEANUP_SECONDS = 0.5`, `transaction_deadline(seconds, cleanup_seconds=None)` (two nested
+  `asyncio.timeout`s, turned into the typed error only when `inner.expired() or outer.expired()`, raised
+  `from None`), `is_database_unavailable` extended with the typed error. Module docstring updated.
+- `modules/identity/service.py`: `USER_TRANSACTION_DEADLINE_SECONDS = 4.0`; `user_session_scope` runs inside
+  `transaction_deadline`; `user_session_scope` and `get_user_session` docstrings fixed (limits stated:
+  one task, long work, ambiguous commit). `get_user_session` needed no new branch.
+- `modules/identity/_auth_context.py`: comment only (statement timeout is the server-side backstop).
+- Unit tests: `apps/api/tests/test_user_transaction_deadline.py` (new: criteria 1, 3 to 7), classifier row in
+  `test_db.py` (criterion 2), `POOLED_LIMIT_SECONDS` 8 to 5 in `test_identity_database_outage.py` (criterion 8).
+- Integration: `tests/integration/test_user_transaction_deadline.py` (new: criteria 9 to 13, 15).
+- Docs (Q1, allowed by the orchestrator): `apps/api/README.md` (new "Every user transaction has a deadline"
+  bullet, Timeouts keepalive sentence, T008 paragraph), `docs/references/rls-from-fastapi.md` line 44.
+
+### Measured timings (real constants: 4.0 s deadline + 0.5 s clean-up; assertion is under 5.0 s)
+
+Three runs of the integration file in a row, all 5 passed each time (22.8 s per run):
+
+| Scenario | Run 1 | Run 2 | Run 3 |
+|---|---|---|---|
+| 9 silent mid-statement, from request start | 4.54 s | 4.53 s | 4.53 s |
+| 9 same, from the freeze | 4.49 s | 4.48 s | 4.47 s |
+| 10 silent pooled connection (pre-ping) | 4.50 s | 4.50 s | 4.50 s |
+| 11 silent at commit, from the freeze | 4.50 s | 4.50 s | 4.50 s |
+| 12 not reused: 503 time | 4.51 s | 4.51 s | 4.51 s |
+| 12 checked out after / backend pid | 0 / 580905 to 580958 | 0 / 581790 to 582046 | 0 / 584733 to 584840 |
+| 13 healthy network, 6 s statement: 503 | 4.02 s | 4.01 s | 4.03 s |
+| 13 statement gone after the answer | 0.06 s | 0.05 s | 0.08 s |
+
+Unit, scaled constants (0.3 s + 0.2 s, limit 1.5 s): about 0.5 s. Criterion 8: slowest of 20 callers on a
+silent listener 4.01 s (limit now 5 s; one caller 3.01 s, the connect timeout).
+
+Bite check (criterion 9): with `identity/service.py` put back to `aa285eb` (no deadline), all five integration
+tests fail at the 25 s hard stop ("the scenario did not finish: a deadline is missing"); the file was restored
+with `git checkout HEAD -- ...` and the tree was clean after. The verifier can repeat it.
+
 ### Decisions and deviations from the brief
+
+- Criterion 9 uses `pg_sleep(3)`, not 2: the freeze comes after a `docker exec` poll of `pg_stat_activity` (up to
+  a few hundred ms), and a statement that ends before the freeze would give a 200. Criterion 13 keeps 6 s; its
+  "gone" check waits at most 1.0 s (stricter than the brief's 2 s): a 6 s statement that was not cancelled would
+  end 2 s after the answer, so a 2 s window could not tell.
+- Criterion 11 needs a 0.3 s settle after `proxy.freeze()` (`PROXY_SETTLE_SECONDS`). `FreezableProxy._pump` checks
+  its flag once per pass of a 0.1 s `select`, so a chunk that arrives during that wait is still forwarded; the
+  COMMIT and its answer went straight through (200). Not edited (conftest is off limits); noted for the owner of
+  conftest. Criteria 9, 10 and 12 are not affected (the first byte after the freeze arrives seconds later).
+- Criterion 12 builds its own pool-of-one engine (as `one_connection`, plus `pool_pre_ping`, `pool_timeout`,
+  `connect_timeout` like `create_engine`) and swaps it into `app.state.session_factory` after the lifespan starts;
+  it disposes it through `client.portal.call`.
+- The helper's cleanup argument is `None` by default and read from the module constant at call time, so unit tests
+  patch `db.DEADLINE_CLEANUP_SECONDS`; the unit route test (7) uses scaled values (0.3 s + 0.2 s, bound 1.5 s);
+  the real constants are measured only on the real network.
+- Criterion 1's third check (deadline not shorter than `/health`'s 4 s) is kept: it ties the two bounds together.
+- `asyncio.TimeoutError` is the same class as `TimeoutError` on Python 3.12 (ruff UP041), so no separate classifier
+  row for it; the bare `TimeoutError` row covers it.
+- `tests/integration` output: `FreezableProxy._pump` raises `ValueError: file descriptor cannot be a negative
+  integer` in a daemon thread when `stop()` closes sockets under a pump (pytest warning, in criterion 12's teardown
+  and in older tests too). Pre-existing, not changed.
+- No new dependency, no new stage, no role or grant, no rows written. `packages/api-contracts` unchanged.
+
 ### `make verify` output
+
+Run from this worktree, Node 24, `CI` unset, stack up (after `make setup`; the first run failed at lint only
+because `pnpm install` had not run in the new worktree):
+
+```
+== lint ==  All checks passed! / 85 files already formatted / eslint / prettier
+== typecheck ==  mypy and tsc: pass
+== imports ==  pass
+== test ==  771 passed, 1 warning in 65.15s (pytest); vitest: api-contracts 5, ui 12, web 699 passed
+== secrets-guard ==, == secrets ==  pass
+== integration ==  545 passed, 1 skipped, 3 warnings in 105.09s (0:01:45)
+== tenant-isolation ==  109 passed, 1 warning in 20.09s
+== contract-check ==  pass
+== LLM replay ==  SKIP LLM replay - not implemented yet, delivered by T104
+== build ==  pass
+RESULT: pass
+```
+
+The new integration file adds about 23 s to the integration stage.
+
 ### Not done / open questions
+
+- Nothing from the brief is left undone. Not pushed, not merged, board and handoff untouched.
+- Follow-ups for the Outcome draft (Q2): orphaned backend after a client deadline
+  (`idle_in_transaction_session_timeout`, `security`, before M4); ambiguous commit on a 503 (idempotency key for
+  `POST /v1/businesses`, `security`, check for an existing row); optional `/health` on `transaction_deadline`;
+  and a note for conftest's owner: `FreezableProxy` forwards one chunk after `freeze()` (see Decisions).
+- psycopg's own warnings on the second interruption were not seen in the captured output (checked for no SQL in
+  both stdout and stderr); not silenced.
 
 ---
 
