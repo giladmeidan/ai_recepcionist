@@ -801,14 +801,96 @@ Verdict: **changes needed** (no blocker). Q1 and Q2 are the two tests the brief 
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Two verifier runs were stopped before they wrote anything: the first for T010's merge window, the
+second because a wait loop hung on an empty output file. The checks below were run by the task
+session itself, in the foreground with bounded timeouts, on **ee50e5b** (the branch with
+`origin/main` 82f19c6 merged in, on the orchestrator's word, after T010's window). Node 24,
+`CI` unset, the shared stack up and not restarted, nothing granted to `aibos_api`.
 
-Definition-of-done lines not met:
+**Criteria 9 to 13 and 15: real silent connection** (`uv run --locked --all-packages pytest
+tests/integration/test_user_transaction_deadline.py -s -v`), two runs, **8 passed** in each
+(34.99 s and 34.86 s):
+
+| Test | Run 1 | Run 2 |
+|---|---|---|
+| 9 silent mid-statement (keys warmed) | 503 4.27 s from request start, 4.21 s from freeze | 4.26 s / 4.22 s |
+| 10 silent pooled connection (pre-ping) | 503 4.26 s | 4.26 s |
+| 11 silent at commit | 503 4.25 s from freeze | 4.25 s |
+| 12 not reused (pool of one, frozen) | 503 4.27 s, checked out 0, pid 841198 → 841215 | 4.26 s, pid 841294 → 841304 |
+| 12b healthy network, pool of one | invalidated True, pid 841217 → 841219 | invalidated True, pid 841306 → 841315 |
+| Q2 expiry outside a statement, silent | 503 4.50 s from freeze, checked out 0 | 4.50 s |
+| S3 expiry outside a statement, healthy | same pid 841225, user `aibos_api`, claims `''`, `statement_timeout` 0 | same pid 841321, same clean context |
+| 13 healthy network, 6 s statement | 503 4.03 s, statement gone 0.09 s after | 4.03 s, gone 0.20 s after |
+
+Every time is under the 5.0 s limit. The only warnings are the existing `FreezableProxy._pump`
+teardown thread warning (conftest, not this task) and Starlette's httpx deprecation.
+
+**The tests fail on the old code.** `git checkout 82f19c6 -- apps/api/src/aibos_api/core/db.py
+apps/api/src/aibos_api/modules/identity/service.py`, then the same file: **8 failed** in 148 s.
+Five hit the 25 s hard stop: mid-statement, pre-ping, commit, not reused, and outside a
+statement while silent. Three fail on their own assertions: outside a statement while healthy
+(10.07 s), the healthy pool of one (6.08 s), and the slow statement (6.05 s, `200 == 503`).
+Restored with `git checkout HEAD -- <files>`; `git status` is clean.
+
+**Criteria 1 to 8, unit tests** (`pytest apps/api/tests/test_user_transaction_deadline.py
+apps/api/tests/test_db.py apps/api/tests/test_identity_database_outage.py -s`): **90 passed**.
+- Scaled route 503s: 0.51 s on a statement, 0.71 s elsewhere and 0.51 s at commit (limit 1.5 s).
+- The 20 concurrent callers on a silent listener: slowest 4.08 s (limit 5 s).
+
+**Criterion 14, existing behaviour:** included in `make verify` below (integration 632 passed,
+1 skipped: the T052 window-flag case, not this task's).
+
+**Criterion 16, scope:** `git diff origin/main...HEAD --name-only` lists only these:
+- `apps/api/README.md` and `docs/references/rls-from-fastapi.md`
+- `core/db.py`, and `identity/_auth_context.py` and `identity/service.py`
+- `apps/api/tests/test_db.py`, `test_identity_database_outage.py` and `test_user_transaction_deadline.py`
+- `tests/integration/test_user_transaction_deadline.py`
+- this task file
+
+Nothing touches pyproject, `uv.lock`, the Makefile, `packages/api-contracts`, `businesses.py` or
+T010's test files. (`origin/main` has gained #59, docs, since the merge; the orchestrator brings it
+in.)
+
+**Criterion 17, `env -u CI /usr/bin/make verify`:** exit 0, `RESULT: pass`.
+- Doctor: all checks ok.
+- Lint and ruff: all checks passed.
+- Unit: 854 passed. Vitest: api-contracts 5, ui 107 and web 746 passed.
+- Integration: 632 passed and 1 skipped in 182 s. Tenant-isolation: 127 passed.
+- `SKIP LLM replay` (T104) is the only skip.
+
+Definition-of-done lines not met: none found. The pull request's CI run is still to come.
 
 ---
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
+- Merged as: (orchestrator fills in)
+- Follow-up tasks created: proposed rows for the orchestrator (draft; not yet on the board):
+  - **Orphaned backend after a client deadline** (`security`; after T036): set
+    `idle_in_transaction_session_timeout` transaction-locally in the context statement, or decide
+    another server-side bound, so a backend whose client gave up releases its locks. Before M4.
+  - **Ambiguous commit on a 503** (`security`; after T036 and T010; S6): `POST /v1/businesses` and
+    later mutations take an idempotency key, so a retry after a 503 during the commit creates
+    nothing twice. Check first whether an existing row covers it.
+  - **Connection churn on slow statements** (`security`; S5): every statement over 4 s now costs a
+    cancel connection plus a discarded pooled connection. Either set the user statement timeout
+    under the deadline (for example 3 s) or rate-limit user routes. It could join the
+    orphaned-backend row (same `_auth_context.py` area).
+  - **`FreezableProxy` quiescent freeze** (test infra; Q4): `freeze()` still forwards one chunk
+    (a 0.1 s `select` poll), so T036's commit test sleeps 0.3 s. Give the proxy a "frozen and
+    quiescent" signal in `tests/integration/conftest.py`. It could join T049 (shared-stack test
+    reliability).
+  - **Third-party logs that carry a host** (`security`; S2): T036 filters psycopg's `query
+    cancellation failed` in `core/db.py`. Write a general rule in `core/logs.py` for library logs
+    that may name a host or port.
+  - Optional, no tag: **`/health` on `transaction_deadline`**, replacing health's own-task pattern.
+  - Nice-to-have, no tag (Q8): **a concurrent real-network deadline case**: one stuck request next
+    to a healthy one.
+- Handoff lines (draft): "T036 merged: every user transaction (`UserSessionDep`) ends within about
+  4.5 s. A silent database answers 503 `database_unavailable` in under 5 s, measured on a real
+  frozen connection (4.03 to 4.50 s). `core.db.transaction_deadline` cancels at the deadline,
+  then again every 0.25 s until the block exits. A connection cancelled mid-statement is
+  invalidated; one that expires outside a statement on a healthy network is rolled back and
+  reused clean (tested)."
+
 - Docs, rules or skills changed because of what we learned:
