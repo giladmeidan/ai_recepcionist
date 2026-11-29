@@ -675,9 +675,85 @@ Verdict: `ready` (0 blocker, 0 major, 2 minor, 5 note).
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Verified by `verifier` on head 722f94c (code at 9c59510), Node 24, shared local Supabase stack untouched
+(nothing stopped or restarted). Own processes, all stopped afterwards: API `127.0.0.1:8263`, three
+`next start` (3263 normal; 3264 with `API_BASE_URL=http://127.0.0.1:8269`, a closed port; 3265 with
+`SUPABASE_URL=http://127.0.0.1:1`), a fourth (3266) for the error page, and a headless Chrome driven over
+the DevTools protocol by a throw-away Node script (in the scratchpad, not committed) so screenshots could
+be saved as files. I did not use the browser-pane tools: the pane tools return images but cannot save them to
+`tasks/evidence/`. Test account: `t063-verify-1@example.com`, created through the sign-up page (left in the
+shared local Auth). Screenshots are in `tasks/evidence/T063/` (the `ux/` subfolder is the reviewer's).
+
+**Result: 18 criteria. 16 pass, 0 fail, 2 pass with a caveat (AC 12 Hebrew wrap, AC 18 CI). 0 unverified.**
+AC 18's "CI is green on the pull request" cannot be checked yet: no pull request exists (not opened, as instructed).
+
+### `make verify` (`env -u CI /usr/bin/make verify`, Node 24, on 722f94c)
+```
+== doctor ==  ok
+== lint ==  ruff "All checks passed!", eslint --max-warnings 0, prettier: pass
+== typecheck ==  pass
+== imports ==  pass
+== test ==  757 passed, 1 warning (pytest)
+            packages/api-contracts  Tests 5 passed (5)
+            packages/ui             Test Files 4 passed, Tests 107 passed (107)
+            apps/web                Test Files 30 passed, Tests 746 passed (746)
+== secrets-guard ==  pass
+== secrets ==  pass
+== integration ==  540 passed, 1 skipped, 1 warning
+== tenant-isolation ==  109 passed, 1 warning
+== contract-check ==  in sync (openapi.json, src/schema.ts)
+== LLM replay ==  SKIP LLM replay - not implemented yet, delivered by T104
+== build ==  next build (Turbopack): Compiled successfully, 10 static pages
+RESULT: pass            (exit 0)
+```
+The only SKIP is LLM replay. The build ran from a warm Turbopack cache ("Compiled successfully in 309ms").
+I rebuilt cleanly after my temporary-throw build (see AC 16): `ls apps/web/.next/static/media/*.woff2 | wc -l` is 26.
+
+### Per criterion
+
+| AC | Result | Command or steps, and what I saw |
+|---|---|---|
+| 1 Tokens | pass | `pnpm --filter @aibos/ui exec vitest run src/styles/tokens.test.ts`: 1 file, 87 tests passed. Failure shown: `sed` changed `--primary: #3fb984` to `#3FB985` in `globals.css`; the run printed `× --primary is #3FB984` and `× the file's values equal the pinned ones...`, `AssertionError: expected '#3FB985' to be '#3FB984'`, `Tests 2 failed \| 85 passed`. Then `git checkout packages/ui/src/styles/globals.css`; `git status` clean. |
+| 2 Contrast | pass | Same file, same 87 passing tests (the contrast block is part of it). Ratios in the build log table (foreground/background 15.03 ... muted-foreground/muted 4.54, ring/card 6.47). The pin test above proves the ratios are computed from the shipped values. I did not recompute them by hand. |
+| 3 Weights, fonts | pass with a note | `grep -rnE "font-(thin\|extralight\|light\|semibold\|bold\|extrabold\|black)\b" apps/web/src packages/ui/src` prints one line: `apps/web/src/design-rules.test.ts:107: for (const bad of ["font-semibold", "font-bold", "font-light", "text-sm font-black"])`. That is the negative-case fixture of the rule's own test, not a usage; no component or page has one. So the brief's "prints nothing" is not literally true; the substance holds. `fonts.test.ts` is in the 209-test web run: `Test Files 11 passed, Tests 209 passed`. |
+| 4 No hex outside tokens | pass | `grep -rnE "#[0-9a-fA-F]{3,8}\b" apps/web/src packages/ui/src --include='*.ts' --include='*.tsx' --include='*.css' \| grep -v packages/ui/src/styles/globals.css`: hits only in `design-rules.test.ts:101-102` (the rule's own cases) and `tokens.test.ts` (the pinned values). No component, page or css file. `design-rules.test.ts` passes. |
+| 5 Focus ring | pass | Tests: `tokens.test.ts` (87 passed) and `design-rules.test.ts` (in the 209 passed). Browser, `he`, 1280 px, real `next start`, CDP `Tab` key events. Every stop: `outline` `2px solid rgb(63, 185, 132)`, `outline-offset` `2px`, `:focus-visible` true. Home: English switch, sign-in link, sign-up link (3 stops, then the browser UI). Sign-in: switch, `#email`, `#password`, submit button, cross link (the link is 17 px high with the ring hugging the word; the next Tab wraps to the switch). 404: switch, home link. Screenshots: `focus-home-tab1..3-link-he-1280.jpg`, `focus-sign-in-tab1-link`, `tab2-input-email`, `tab3-input-password`, `tab4-button`, `tab5-link`, `focus-404-tab1-link`, `tab2-link`. (The `link` in a name covers the `a` styled as a button and the cross link.) |
+| 6 Fonts | pass | `make build` pass (above); `ls apps/web/.next/static/media/*.woff2 \| wc -l` = 26; `grep -rl "fonts.googleapis.com\|fonts.gstatic.com" apps/web/.next/static` prints nothing (exit 1). No `next/font` warning in the verify build output (`grep -i font` on it: no lines). Browser, `body` computed `font-family`: `"IBM Plex Sans Hebrew", "IBM Plex Sans Hebrew Fallback", "IB...` in `he` and in `en` (all screens below). Account id `d013817f-...` computed `"IBM Plex Mono", "IBM Plex M...` in `he` and `en`, and it is the only leaf element with the Mono family. The family name is the real name, not a `__hash`, as the build log said. |
+| 7 Dark only | pass | On `home`, `sign-in`, `sign-up`, `404` (he and en, 390 and 1280), `account` (he, en, 390, 1280), `account-load-error` (4) and the error page (4): `colorScheme` `dark`, body background `rgb(23, 25, 26)`, `lang`/`dir` `he`/`rtl` and `en`/`ltr`, `scrollWidth == clientWidth` everywhere (no horizontal scroll). Every one of the 36 pages reported the same. |
+| 8 Button | pass | `packages/ui` suite 107 passed, which includes the updated `button.test.tsx`; `tsc` (verify typecheck) passes with the `@ts-expect-error` on `size="lg"`. Browser: submit button 44 px, `sm`-height controls not present on screens. |
+| 9 Input and Label | pass | `input.test.tsx` in the same 107. Browser: both inputs 44 px at 390 and 1280. |
+| 10 No copy change | pass | `git diff --exit-code 5a04099 -- apps/web/messages` exit 0. Also against `main`: exit 0 (messages did not move on `main` either). Base 5a04099 is `git merge-base HEAD main`; local `main` is ahead with other tasks, so every diff below is against 5a04099. `main` not merged in. |
+| 11 U3 | pass | Tests: `auth-screens.test.tsx` in the 209 passed. Real stack, sign-up submitted empty, `he`, 390: focus `#email`, alerts `["צריך להזין אימייל." (20 px), "" (0 px)]`, email `aria-invalid="true"`, email `aria-describedby` = the region holding the message. Screenshot `sign-up-he-390-empty-submit.jpg` (message under the email field, red border). Extra, taken email on sign-up (he): the message "כבר קיים חשבון עם האימייל הזה." is in the email region, email invalid, described by it. |
+| 12 U4 | pass with a caveat | Tests: in the 209 (R2 guard). Browser, `he`, 390, fresh pages, `getBoundingClientRect()`: sign-in alert heights `[0, 0]`, password bottom 343, button top 363, gap 20 px; sign-in email input 44, button 44. Sign-up: alerts `[0, 0]`, email bottom 255.5 to password label top 273.5 = 18 px, password input bottom 343, hint bottom 368.5, button top 388.5 = 20 px. Both regions `role="alert"`, `display: block`, class `text-small font-medium text-destructive not-empty:mt-1.5` (no min-h, no hiding). Screenshots `sign-in-he-390-fresh.jpg`, `sign-up-he-390-fresh.jpg`. `unavailable` at 320 px (a `next start` with a dead Auth URL, 3265): `en`, text "Sign-in is unavailable right now. Try again in a moment.", 2 lines (39 px, line height 19.5), 20 px to the button, no overlap, `scrollWidth 320`. **Caveat:** in `he` the same message ("ההתחברות לא זמינה כרגע. נסו שוב בעוד רגע.") fits on ONE line at 320 px (20 px high, 20 px to the button). The brief says it wraps onto two lines; true for `en` only. No overlap in either. Screenshots `sign-in-en-320-unavailable.jpg`, `sign-in-he-320-unavailable.jpg`. |
+| 13 U6 | pass | `focus-after-error.test.tsx` is in the 209 passed. Real stack, wrong password: `/sign-in`: url `/sign-in`, `document.activeElement.id` `password`, password `aria-describedby` = the alert region (text "האימייל או הסיסמה לא נכונים.", after the password input in the DOM), password `aria-invalid` null, email `aria-describedby` null, email value kept, password emptied, focus outline `rgb(63, 185, 132) solid 2px`. `/en/sign-in`: same, text "The email or password is not correct.". Screenshots `sign-in-he-390-wrong-password.jpg`, `sign-in-en-390-wrong-password.jpg`. The six non-field keys are covered by the unit test; `unavailable` also seen live (3265): it renders under the password. |
+| 14 U7 | pass | Page tests in the 209 passed. Browser `h1`: `24px/500` on home, sign-in, sign-up, 404, account, account load error and the error page, in both locales. Screenshots show the title, form and cross link in one card on sign-in and sign-up (`sign-in-*`, `sign-up-*`). |
+| 15 Shell | pass | `app-shell.tsx` read: `<span aria-hidden="true" className="size-6 ... rounded-md bg-primary">`, name `text-base font-medium`. `lang`/`dir` `he`/`rtl`, `en`/`ltr` (AC 7 list). `states.test.tsx` is in the 209 passed. |
+| 16 Screenshots | pass | See the list below. Account signed in with an email, load error from a second `next start` whose `API_BASE_URL` points at closed port 8269 (nothing shared was stopped). **Error page:** I temporarily added `if (rawNext === "boom") throw new Error(...)` to `apps/web/src/app/[locale]/sign-in/page.tsx`, ran `next build`, served it on 3266 and opened `/sign-in?next=boom` and `/en/sign-in?next=boom`: HTTP 500 with the error view ("משהו השתבש" / "Something went wrong", retry and home buttons 44 px). **The throw was reverted with `git checkout` and never committed**; `git status` shows no change to that file, `grep -rl "T063 temporary" apps/web/.next` is empty after a clean rebuild. A first attempt, a bare `throw` at the top of the page, failed `next build` (type error, then a prerender error) and was reverted too. |
+| 17 Nothing moved | pass | `git diff --stat 5a04099 HEAD -- apps/web/src/auth apps/web/src/api 'apps/web/src/proxy*' apps/web/next.config.ts apps/api apps/workers supabase tests Makefile scripts .github pnpm-lock.yaml '*package.json'` prints nothing (exit 0). Against `main` it would list other tasks' changes, so I used the base 5a04099. `grep -rn "rounded-\[min(" packages/ui/src`: one hit, `button.test.tsx:82`, the test asserting `not.toContain("rounded-[min(")`; no component uses it. |
+| 18 Gate | pass with a caveat | `make verify`: `RESULT: pass` with only `SKIP LLM replay` (output above). CI on the pull request: not verifiable, no pull request yet. |
+
+**Screenshot files** (`tasks/evidence/T063/`, jpeg, name = screen-locale-width):
+- `home-{he,en}-{390,1280}.jpg`, `sign-in-{he,en}-{390,1280}.jpg`, `sign-up-{he,en}-{390,1280}.jpg`
+- `account-{he,en}-{390,1280}.jpg` (signed in), `account-load-error-{he,en}-{390,1280}.jpg`
+- `404-{he,en}-{390,1280}.jpg` (`/no-such-page`, `/en/no-such-page`), `error-{he,en}-{390,1280}.jpg`
+- AC 5: `focus-home-tab1-link-he-1280.jpg`, `focus-home-tab2-link-he-1280.jpg`, `focus-home-tab3-link-he-1280.jpg`, `focus-sign-in-tab1-link-he-1280.jpg`, `focus-sign-in-tab2-input-email-he-1280.jpg`, `focus-sign-in-tab3-input-password-he-1280.jpg`, `focus-sign-in-tab4-button-he-1280.jpg`, `focus-sign-in-tab5-link-he-1280.jpg`, `focus-404-tab1-link-he-1280.jpg`, `focus-404-tab2-link-he-1280.jpg`
+- AC 11/12/13: `sign-up-he-390-empty-submit.jpg`, `sign-in-he-390-fresh.jpg`, `sign-up-he-390-fresh.jpg`, `sign-in-{he,en}-390-wrong-password.jpg`, `sign-in-{he,en}-320-unavailable.jpg`
+- The 390 px shots are 900 px tall or the page's height if taller; 1280 px shots likewise.
+
+### Two things the brief did not list
+1. **Signed-out `/account`.** `/account` with no session redirects to `/sign-in?next=%2Faccount`. Fine.
+2. **Sign-up with an email that exists, and a very long email at 320 px.** The taken-email message lands under the email field (AC 11 row). An 80-character email in the sign-in field at 320 px: `scrollWidth 320 / clientWidth 320`, no page overflow.
+
+### Not verified, and notes
+- Autofill (Chrome's dark autofill fill) was not tested: the headless Chrome had no saved credentials to autofill; the build log said the same. Forced-colours mode not tested.
+- A real finger or touch target at 320 px for the cross link (the `::after` area) was not tried; only the 44 px boxes of buttons and inputs were measured. I did measure the cross link: 17 px high, ring hugging the word.
+- Focus screenshots are of keyboard `Tab` through CDP key events in headless Chrome, not a hand-held keyboard.
+- Not a defect, noted for the orchestrator: R6 (dead `.focus-visible\:ring-2` CSS from test strings) is untouched; the ux-reviewer's open owner notes U3-U7 stand.
 
 Definition-of-done lines not met:
+- "Pull request merged with green CI ... board row moved to `done`; task file has its Outcome section": not met yet. No pull request, the Outcome section is empty. That is the orchestrator's step.
+- "No open blocker or major finding": met (0 blocker, 0 major; R1-R5, U1, U2 fixed; R6, R7, U3-U7 are notes, U3-U6 for the owner).
+- All other applicable lines (evidence in the task file, `make verify` pasted, tests for new behaviour, scope, no secrets, docs updated, `ui` lines: RTL and English, both widths, no hard-coded strings, empty/loading/error states, keyboard reachable with labelled fields) are met. "Matches its screen in `docs/design/`": the task file states no design exists for the auth, account, 404 and error screens; the tokens, fonts, header and buttons follow the design.
 
 ---
 
