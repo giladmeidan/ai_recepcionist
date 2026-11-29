@@ -1,4 +1,9 @@
-import { AuthApiError, AuthRetryableFetchError, AuthUnknownError } from "@supabase/supabase-js";
+import {
+  AuthApiError,
+  AuthRetryableFetchError,
+  AuthUnknownError,
+  AuthWeakPasswordError,
+} from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeCookieStore, redirectTarget, resetSsr, ssr, TEST_SUPABASE_ENV } from "./test-support";
 
@@ -12,8 +17,9 @@ vi.mock("next/headers", () => ({
   headers: async () => store.headers,
 }));
 
-import { AUTH_DOWN_HEADER } from "./auth-timeout";
-import { signInAction, signOutAction, type SignInState } from "./actions";
+import { AUTH_DOWN_HEADER, AuthTimeoutError } from "./auth-timeout";
+import { signInAction, signOutAction, signUpAction, type SignInState } from "./actions";
+import { MIN_PASSWORD_LENGTH } from "./password-rules";
 
 const EMPTY: SignInState = { email: "", error: null };
 
@@ -30,6 +36,7 @@ beforeEach(() => {
   for (const [k, v] of Object.entries(TEST_SUPABASE_ENV)) vi.stubEnv(k, v);
   vi.spyOn(console, "error").mockImplementation(() => {});
   ssr.signInWithPassword.mockResolvedValue({ data: {}, error: null });
+  ssr.signUp.mockResolvedValue({ data: { user: {}, session: {} }, error: null });
   ssr.signOut.mockResolvedValue({ error: null });
 });
 afterEach(() => {
@@ -98,6 +105,7 @@ describe("signInAction: success", () => {
     expect(ssr.signInWithPassword).toHaveBeenCalledTimes(1);
     await redirectTarget(() => signInAction(EMPTY, form({ ...ok, password: "a" })));
     expect(ssr.signInWithPassword).toHaveBeenCalledTimes(2);
+    expect(ssr.signUp).not.toHaveBeenCalled();
   });
 });
 
@@ -234,6 +242,265 @@ describe("signInAction: Auth errors", () => {
     ssr.signInWithPassword.mockRejectedValue(new Error("failed with password wrong"));
     await run();
     expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("wrong");
+  });
+});
+
+describe("signUpAction: success", () => {
+  const ok = {
+    email: " new@example.com ",
+    password: " twelve-chars ",
+    locale: "en",
+    next: "/account",
+  };
+  const run = (fields: Record<string, string | File> = ok) => signUpAction(EMPTY, form(fields));
+
+  it("signs up once with the trimmed email and the untrimmed password and no options, then redirects", async () => {
+    expect(await redirectTarget(() => run())).toBe("/en/account");
+    expect(ssr.signUp).toHaveBeenCalledTimes(1);
+    // No `options`: no `emailRedirectTo`, no `data` (so `user_metadata` stays empty).
+    expect(ssr.signUp.mock.calls[0]).toEqual([
+      { email: "new@example.com", password: " twelve-chars " },
+    ]);
+    expect(Object.keys(ssr.signUp.mock.calls[0]![0] as object)).toEqual(["email", "password"]);
+    expect(ssr.signInWithPassword).not.toHaveBeenCalled();
+  });
+
+  it("redirects to the Hebrew page without a prefix", async () => {
+    expect(await redirectTarget(() => run({ ...ok, locale: "he" }))).toBe("/account");
+  });
+
+  it("follows a safe next path", async () => {
+    expect(await redirectTarget(() => run({ ...ok, next: "/a/b" }))).toBe("/en/a/b");
+    expect(await redirectTarget(() => run({ ...ok, locale: "he", next: "/a/b" }))).toBe("/a/b");
+  });
+
+  it.each([
+    "//evil.example",
+    "https://evil.example",
+    "/%2F%2Fevil.example",
+    "/\\evil.example",
+    "javascript:alert(1)",
+    "/.//evil.example",
+    "",
+  ])("sends %j to the account page in both languages", async (next) => {
+    expect(await redirectTarget(() => run({ ...ok, next }))).toBe("/en/account");
+    expect(await redirectTarget(() => run({ ...ok, next, locale: "he" }))).toBe("/account");
+  });
+
+  it("treats an unknown locale as Hebrew", async () => {
+    expect(await redirectTarget(() => run({ ...ok, locale: "xx" }))).toBe("/account");
+  });
+
+  it("writes no cookie itself (the session cookie is the library's)", async () => {
+    await redirectTarget(() => run());
+    expect((store.current as ReturnType<typeof fakeCookieStore>).set).not.toHaveBeenCalled();
+  });
+});
+
+describe("signUpAction: the password length is checked before Auth", () => {
+  const base = { email: "a@example.com", locale: "en" };
+  const run = (password: string) => signUpAction(EMPTY, form({ ...base, password }));
+
+  it("is the length the Supabase config sets", () => {
+    expect(MIN_PASSWORD_LENGTH).toBe(8);
+  });
+
+  it.each(["1234567", "a", "      7", "ééééééé"])(
+    "refuses %j (under 8) with no Auth call",
+    async (password) => {
+      expect(await run(password)).toEqual({ email: "a@example.com", error: "weakPassword" });
+      expect(ssr.createServerClient).not.toHaveBeenCalled();
+      expect(ssr.signUp).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(["12345678", " 1234567", "1234567 ", "        "])(
+    "sends %j (8 characters, spaces count) to Auth",
+    async (password) => {
+      await redirectTarget(() => run(password));
+      expect(ssr.signUp).toHaveBeenCalledTimes(1);
+      expect(ssr.signUp.mock.calls[0]).toEqual([{ email: "a@example.com", password }]);
+    },
+  );
+
+  it("counts UTF-16 code units, like the browser's minLength (4 emoji are 8)", async () => {
+    await redirectTarget(() => run("😀😀😀😀"));
+    expect(ssr.signUp).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("signUpAction: input checks make no Auth call", () => {
+  const base = { email: "a@example.com", password: "long-enough", locale: "en" };
+  const file = new File(["x"], "x.txt");
+
+  it.each([
+    ["an empty email", { ...base, email: "" }, "emailRequired", ""],
+    ["a blank email", { ...base, email: "   " }, "emailRequired", ""],
+    ["a File as the email", { ...base, email: file }, "emailRequired", ""],
+    ["a missing email", { password: "long-enough" }, "emailRequired", ""],
+    ["an email with no @", { ...base, email: "a" }, "emailInvalid", "a"],
+    ["an email with nothing after @", { ...base, email: "a@" }, "emailInvalid", "a@"],
+    ["an email with nothing before @", { ...base, email: "@b" }, "emailInvalid", "@b"],
+    ["an email with two @", { ...base, email: "a@b@c" }, "emailInvalid", "a@b@c"],
+    [
+      "an email of 255 characters",
+      { ...base, email: `${"a".repeat(249)}@x.com` },
+      "emailInvalid",
+      `${"a".repeat(249)}@x.com`,
+    ],
+    ["an empty password", { ...base, password: "" }, "passwordRequired", "a@example.com"],
+    ["a File as the password", { ...base, password: file }, "passwordRequired", "a@example.com"],
+    ["a missing password", { email: "a@example.com" }, "passwordRequired", "a@example.com"],
+  ])("%s", async (_name, fields, error, email) => {
+    const state = await signUpAction(EMPTY, form(fields as Record<string, string | File>));
+    expect(state).toEqual({ email, error });
+    expect(ssr.createServerClient).not.toHaveBeenCalled();
+    expect(ssr.signUp).not.toHaveBeenCalled();
+  });
+
+  it("accepts a 254-character email", async () => {
+    const email = `${"a".repeat(248)}@x.com`;
+    expect(email).toHaveLength(254);
+    await redirectTarget(() => signUpAction(EMPTY, form({ ...base, email })));
+    expect(ssr.signUp).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("signUpAction: Auth answers", () => {
+  const fields = { email: "a@example.com", password: "a-secret-pw", locale: "en" };
+  const run = () => signUpAction(EMPTY, form(fields));
+  const answer = (error: unknown) => ssr.signUp.mockResolvedValue({ data: {}, error });
+  const cookieSet = () => (store.current as ReturnType<typeof fakeCookieStore>).set;
+
+  it.each(["user_already_exists", "email_exists"])("maps %s to emailTaken", async (code) => {
+    answer(new AuthApiError("User already registered", 422, code));
+    expect(await run()).toEqual({ email: "a@example.com", error: "emailTaken" });
+  });
+
+  it.each([
+    ["an AuthWeakPasswordError", () => new AuthWeakPasswordError("x", 422, ["length"])],
+    [
+      "an AuthWeakPasswordError with other reasons",
+      () => new AuthWeakPasswordError("x", 422, ["pwned", "characters"]),
+    ],
+    ["a weak_password API error", () => new AuthApiError("x", 422, "weak_password")],
+  ])("maps %s to weakPassword", async (_name, make) => {
+    answer(make());
+    expect((await run()).error).toBe("weakPassword");
+  });
+
+  it("maps email_address_invalid to emailInvalid", async () => {
+    answer(new AuthApiError("x", 400, "email_address_invalid"));
+    expect((await run()).error).toBe("emailInvalid");
+  });
+
+  it.each([
+    ["over_request_rate_limit", new AuthApiError("x", 429, "over_request_rate_limit")],
+    ["over_email_send_rate_limit", new AuthApiError("x", 429, "over_email_send_rate_limit")],
+    [
+      "over_email_send_rate_limit without a 429",
+      new AuthApiError("x", 400, "over_email_send_rate_limit"),
+    ],
+    ["a 429 with no code", new AuthApiError("x", 429, undefined)],
+    ["a 429 with an unknown code", new AuthApiError("x", 429, "something_new")],
+  ])("maps %s to rateLimited", async (_name, error) => {
+    answer(error);
+    expect((await run()).error).toBe("rateLimited");
+  });
+
+  it.each([
+    ["a retryable fetch error", () => new AuthRetryableFetchError("fetch failed", 0)],
+    ["a 503", () => new AuthApiError("x", 503, undefined)],
+    ["a 500 with a code", () => new AuthApiError("x", 500, "unexpected_failure")],
+    ["an AuthTimeoutError", () => new AuthTimeoutError("no answer")],
+  ])("maps %s to signUpUnavailable and logs it", async (_name, make) => {
+    answer(make());
+    expect((await run()).error).toBe("signUpUnavailable");
+    expect(console.error).toHaveBeenCalledTimes(1);
+  });
+
+  it("maps a thrown retryable error and a thrown timeout to signUpUnavailable", async () => {
+    ssr.signUp.mockRejectedValue(new AuthRetryableFetchError("fetch failed", 0));
+    expect((await run()).error).toBe("signUpUnavailable");
+    ssr.signUp.mockRejectedValue(new AuthTimeoutError("no answer"));
+    expect((await run()).error).toBe("signUpUnavailable");
+  });
+
+  it("says signUpUnavailable, without calling Auth, when the proxy found Auth down", async () => {
+    store.headers = new Headers({ [AUTH_DOWN_HEADER]: "1" });
+    expect(await run()).toEqual({ email: "a@example.com", error: "signUpUnavailable" });
+    expect(ssr.signUp).not.toHaveBeenCalled();
+  });
+
+  it("says signUpUnavailable, without calling Auth, when Supabase is not configured", async () => {
+    vi.stubEnv("SUPABASE_URL", "");
+    expect(await run()).toEqual({ email: "a@example.com", error: "signUpUnavailable" });
+    expect(ssr.signUp).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["signup_disabled", () => new AuthApiError("x", 422, "signup_disabled")],
+    ["validation_failed", () => new AuthApiError("x", 400, "validation_failed")],
+    ["an unknown code", () => new AuthApiError("x", 400, "something_new")],
+    ["an unknown error", () => new AuthUnknownError("x", new Error("y"))],
+  ])("maps %s to signUpGeneric and logs name, code and status only", async (_name, make) => {
+    answer(make());
+    expect((await run()).error).toBe("signUpGeneric");
+    expect(console.error).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(console.error).mock.calls[0]?.[0]).toMatch(
+      /^\[web\] sign-up failed: \w+ code=\S+ status=\S+$/,
+    );
+  });
+
+  it("maps a thrown plain Error to signUpGeneric", async () => {
+    ssr.signUp.mockRejectedValue(new Error("kaboom"));
+    expect((await run()).error).toBe("signUpGeneric");
+    expect(console.error).toHaveBeenCalledTimes(1);
+  });
+
+  it("maps success without a session (confirmations on) to signUpGeneric, and logs it", async () => {
+    ssr.signUp.mockResolvedValue({ data: { user: { id: "u" }, session: null }, error: null });
+    expect(await run()).toEqual({ email: "a@example.com", error: "signUpGeneric" });
+    expect(console.error).toHaveBeenCalledWith("[web] sign-up returned no session");
+  });
+
+  it("does not log a taken email, a weak password or a rate limit", async () => {
+    for (const error of [
+      new AuthApiError("x", 422, "user_already_exists"),
+      new AuthWeakPasswordError("x", 422, ["length"]),
+      new AuthApiError("x", 429, "over_request_rate_limit"),
+    ]) {
+      answer(error);
+      await run();
+    }
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a taken email", () => new AuthApiError("x", 422, "user_already_exists")],
+    ["an outage", () => new AuthRetryableFetchError("fetch failed", 0)],
+    ["an unknown code", () => new AuthApiError("x", 400, "something_new")],
+  ])(
+    "on %s: keeps the email, never returns or logs the password or the email, writes no cookie",
+    async (_name, make) => {
+      answer(make());
+      const state = await run();
+      expect(state.email).toBe("a@example.com");
+      expect(JSON.stringify(state)).not.toContain("a-secret-pw");
+      expect(Object.keys(state).sort()).toEqual(["email", "error"]);
+      const logged = JSON.stringify(vi.mocked(console.error).mock.calls);
+      expect(logged).not.toContain("a-secret-pw");
+      expect(logged).not.toContain("a@example.com");
+      expect(cookieSet()).not.toHaveBeenCalled();
+    },
+  );
+
+  it("never logs the password or the email, even when the thrown error holds them", async () => {
+    ssr.signUp.mockRejectedValue(new Error("failed for a@example.com with a-secret-pw"));
+    await run();
+    const logged = JSON.stringify(vi.mocked(console.error).mock.calls);
+    expect(logged).not.toContain("a-secret-pw");
+    expect(logged).not.toContain("a@example.com");
   });
 });
 

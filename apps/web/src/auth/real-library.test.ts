@@ -15,7 +15,7 @@ vi.mock("next/headers", () => ({
   headers: async () => store.headers,
 }));
 
-import { signInAction, signOutAction } from "./actions";
+import { signInAction, signOutAction, signUpAction } from "./actions";
 
 const KID = "11111111-aaaa-bbbb-cccc-222222222222";
 const USER = {
@@ -83,6 +83,7 @@ type Routes = {
   jwks?: () => Response;
   user?: () => Response;
   token?: () => Response;
+  signup?: () => Response;
   logout?: () => Response;
 };
 function stubAuth(routes: Routes = {}) {
@@ -102,6 +103,13 @@ function stubAuth(routes: Routes = {}) {
     if (url.includes("/auth/v1/token"))
       return (
         routes.token ??
+        (() => {
+          throw new TypeError("fetch failed");
+        })
+      )();
+    if (url.includes("/auth/v1/signup"))
+      return (
+        routes.signup ??
         (() => {
           throw new TypeError("fetch failed");
         })
@@ -283,5 +291,180 @@ describe("the server client reads and writes the session cookie (supabase-server
         name.startsWith("sb-127-auth-token") && value === "" && options.maxAge === 0,
     );
     expect(cleared.length).toBeGreaterThan(0);
+  });
+});
+
+describe("sign-up with the real library", () => {
+  const form = (fields: Record<string, string>) => {
+    const data = new FormData();
+    for (const [k, v] of Object.entries(fields)) data.set(k, v);
+    return data;
+  };
+  const fields = {
+    email: "a@example.com",
+    password: "twelve-chars",
+    locale: "en",
+    next: "/account",
+  };
+  const empty = { email: "", error: null };
+  const sessionAnswer = () =>
+    Response.json({
+      access_token: validToken(),
+      token_type: "bearer",
+      expires_in: 3600,
+      expires_at: now() + 3600,
+      refresh_token: "refresh-token-value",
+      user: USER,
+    });
+  type Written = [string, string, Record<string, unknown>][];
+  const written = () =>
+    (store.current as ReturnType<typeof fakeCookieStore>).set.mock.calls as unknown as Written;
+  const authError = (status: number, body: object) => () => Response.json(body, { status });
+
+  // The session cookie, and the PKCE verifier cookies `signUp` stores before it calls Auth (the
+  // library forces the PKCE flow, and keeps the verifier after a success). Anything else is new.
+  const SESSION = /^sb-127-auth-token(\.\d+)?$/;
+  const VERIFIER = /^sb-127-auth-token(-flows?(-[\w-]+)?)?-code-verifier$/;
+
+  it("signs up and writes the session cookie and only the PKCE verifier cookies, all HttpOnly, SameSite=Lax, Path=/", async () => {
+    stubAuth({ signup: sessionAnswer });
+    withCookie(null);
+    expect(await redirectTarget(() => signUpAction(empty, form(fields)))).toBe("/en/account");
+    const names = [...new Set(written().map(([name]) => name))].sort();
+    expect(names.filter((name) => !SESSION.test(name) && !VERIFIER.test(name))).toEqual([]);
+    expect(names.some((name) => SESSION.test(name))).toBe(true);
+    expect(names.filter((name) => VERIFIER.test(name))).toHaveLength(3);
+    for (const [name, value, options] of written()) {
+      expect(value.length, name).toBeGreaterThan(0);
+      expect(options, name).toMatchObject({ httpOnly: true, sameSite: "lax", path: "/" });
+    }
+    const first = written().find(([name]) => /auth-token(\.0)?$/.test(name));
+    expect(first?.[1]).toMatch(/^base64-/);
+  });
+
+  it("posts the email and the password to /signup, with nothing else", async () => {
+    stubAuth({ signup: sessionAnswer });
+    withCookie(null);
+    await redirectTarget(() => signUpAction(empty, form(fields)));
+    const call = vi
+      .mocked(fetch)
+      .mock.calls.find(([url]) => String(url).includes("/auth/v1/signup"));
+    expect(call).toBeTruthy();
+    const body = JSON.parse(String((call![1] as RequestInit).body));
+    expect(body).toMatchObject({ email: "a@example.com", password: "twelve-chars" });
+    expect(Object.keys(body).sort()).toEqual(expect.arrayContaining(["email", "password"]));
+    // auth-js sends an empty `data` object when no `options.data` is given: `user_metadata` stays empty.
+    expect(body.data ?? {}).toEqual({});
+    expect(body.gotrue_meta_security?.captcha_token).toBeUndefined();
+  });
+
+  const refusals = [
+    [
+      "a taken email (422 user_already_exists)",
+      authError(422, {
+        code: 422,
+        error_code: "user_already_exists",
+        msg: "User already registered",
+      }),
+      "emailTaken",
+    ],
+    [
+      "a taken email (422 email_exists)",
+      authError(422, {
+        code: 422,
+        error_code: "email_exists",
+        msg: "A user with this email address has already been registered",
+      }),
+      "emailTaken",
+    ],
+    [
+      "a weak password (422 weak_password with reasons)",
+      authError(422, {
+        code: 422,
+        error_code: "weak_password",
+        msg: "Password should be at least 8 characters.",
+        weak_password: { reasons: ["length"] },
+      }),
+      "weakPassword",
+    ],
+    [
+      "a weak password (422 weak_password without reasons)",
+      authError(422, { code: 422, error_code: "weak_password", msg: "Password is too weak" }),
+      "weakPassword",
+    ],
+    [
+      "an invalid email",
+      authError(400, {
+        code: 400,
+        error_code: "email_address_invalid",
+        msg: "Email address is invalid",
+      }),
+      "emailInvalid",
+    ],
+    [
+      "the rate limit",
+      authError(429, {
+        code: 429,
+        error_code: "over_request_rate_limit",
+        msg: "Request rate limit reached",
+      }),
+      "rateLimited",
+    ],
+    [
+      "sign-ups turned off",
+      authError(422, { code: 422, error_code: "signup_disabled", msg: "Signups not allowed" }),
+      "signUpGeneric",
+    ],
+    ["a 503 from Auth", authError(503, { msg: "down" }), "signUpUnavailable"],
+  ] as const;
+
+  it.each(refusals)("%s: the right key and no session cookie", async (_name, answer, key) => {
+    stubAuth({ signup: answer });
+    withCookie(null);
+    const state = await signUpAction(empty, form(fields));
+    expect(state).toEqual({ email: "a@example.com", error: key });
+    // `signUp` stores the PKCE verifier before it calls Auth, and `removePKCEVerifier` clears it
+    // after the error. Only verifier names are written, never a session cookie. The library clears
+    // the two newer verifier names and leaves the legacy one (`sb-127-auth-token-code-verifier`):
+    // a random value that is useless without an emailed code. Pinned here so a library upgrade that
+    // changes it shows up (the brief accepts the leftover, see Risks).
+    const last = new Map(written().map(([name, value, options]) => [name, { value, options }]));
+    expect(last.size).toBeGreaterThan(0);
+    for (const name of last.keys()) expect(name).toMatch(VERIFIER);
+    const notCleared = [...last].filter(([, { value }]) => value !== "").map(([name]) => name);
+    expect(notCleared).toEqual(["sb-127-auth-token-code-verifier"]);
+    for (const [name, { value, options }] of last) {
+      if (value === "") expect(options.maxAge, name).toBe(0);
+    }
+  });
+
+  it("gives signUpUnavailable when Auth cannot be reached", async () => {
+    stubAuth();
+    withCookie(null);
+    const state = await signUpAction(empty, form(fields));
+    expect(state).toEqual({ email: "a@example.com", error: "signUpUnavailable" });
+  });
+
+  it("sends a 7-character password nowhere", async () => {
+    const calls = stubAuth({ signup: sessionAnswer });
+    withCookie(null);
+    const state = await signUpAction(empty, form({ ...fields, password: "1234567" }));
+    expect(state).toEqual({ email: "a@example.com", error: "weakPassword" });
+    expect(calls).toEqual([]);
+    expect(written()).toEqual([]);
+  });
+
+  it("sign-in still sends weak_password to the generic message", async () => {
+    stubAuth({
+      token: authError(422, {
+        code: 422,
+        error_code: "weak_password",
+        msg: "x",
+        weak_password: { reasons: ["length"] },
+      }),
+    });
+    withCookie(null);
+    const state = await signInAction(empty, form(fields));
+    expect(state).toEqual({ email: "a@example.com", error: "generic" });
   });
 });

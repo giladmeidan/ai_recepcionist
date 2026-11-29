@@ -6,7 +6,8 @@ import { hasLocale } from "next-intl";
 import { redirect } from "../i18n/navigation";
 import { routing } from "../i18n/routing";
 import { safeNextPath } from "./next-path";
-import { describeAuthError } from "./supabase-client";
+import { MIN_PASSWORD_LENGTH } from "./password-rules";
+import { describeAuthError, isAuthOutage } from "./supabase-client";
 import { authKnownDown, createSupabaseServerClient } from "./supabase-server";
 
 // A key of the `AuthErrors` message group. The mapping holds keys, never text (the lint rule does
@@ -20,8 +21,23 @@ export type SignInErrorKey =
   | "unavailable"
   | "generic";
 
+// The keys sign-up uses. The messages that say "sign-in" are not reused on the sign-up page, so
+// the two "unavailable" and "generic" answers have their own keys.
+export type SignUpErrorKey =
+  | "emailRequired"
+  | "emailInvalid"
+  | "passwordRequired"
+  | "emailTaken"
+  | "weakPassword"
+  | "rateLimited"
+  | "signUpUnavailable"
+  | "signUpGeneric";
+
 // What the form shows after an attempt. The password is never sent back.
 export type SignInState = { email: string; error: SignInErrorKey | null };
+export type SignUpState = { email: string; error: SignUpErrorKey | null };
+// What either form holds. The actions take it (and ignore it) so one form component can run both.
+export type AuthFormState = { email: string; error: SignInErrorKey | SignUpErrorKey | null };
 
 // Codes that would tell a stranger whether an email has an account. They get the same message as a
 // wrong password.
@@ -47,16 +63,17 @@ const MAX_EMAIL_LENGTH = 254;
 
 // The server checks again whatever the browser checked: a form value can be anything, a `File`
 // included. Returns the email to show back, and the first problem if there is one.
+// Sign-in has no minimum password length (an account made under an older, looser rule must still be
+// able to sign in); sign-up adds its own check after this one.
 function checkInput(formData: FormData): {
   email: string;
   password: string;
-  problem?: SignInErrorKey;
+  problem?: "emailRequired" | "emailInvalid" | "passwordRequired";
 } {
   const rawEmail = formData.get("email");
   const rawPassword = formData.get("password");
   const email = typeof rawEmail === "string" ? rawEmail.trim() : "";
-  // Not trimmed: spaces may be part of a password. No minimum length: an account made under an
-  // older, looser rule must still be able to sign in.
+  // Not trimmed: spaces may be part of a password.
   const password = typeof rawPassword === "string" ? rawPassword : "";
 
   if (email === "") return { email, password, problem: "emailRequired" };
@@ -79,7 +96,7 @@ function localeOf(formData: FormData) {
 // key reaches the browser. Next compares the `Origin` header with the host for server actions, so a
 // form posted from another site is refused before this runs.
 export async function signInAction(
-  _previous: SignInState,
+  _previous: AuthFormState,
   formData: FormData,
 ): Promise<SignInState> {
   const { email, password, problem } = checkInput(formData);
@@ -100,6 +117,72 @@ export async function signInAction(
       console.error(`[web] sign-in failed: ${describeAuthError(failure)}`);
     }
     return { email, error: key };
+  }
+
+  // Outside the try: `redirect` works by throwing.
+  return redirect({ href: safeNextPath(formData.get("next")), locale: localeOf(formData) });
+}
+
+// What a sign-up error looks like to the person: a key, never Auth's text. A taken email is said
+// plainly: Auth answers the same to anyone who posts to `/auth/v1/signup` (Kong does not check the
+// key there), so hiding it here would gain nothing and leave an owner with an account without a
+// next step.
+function signUpErrorKey(error: unknown): SignUpErrorKey {
+  if (isAuthError(error)) {
+    switch (error.code) {
+      case "user_already_exists":
+      case "email_exists":
+        return "emailTaken";
+      case "weak_password":
+        return "weakPassword";
+      case "email_address_invalid":
+        return "emailInvalid";
+      case "over_request_rate_limit":
+      case "over_email_send_rate_limit":
+        return "rateLimited";
+    }
+    if (error.status === 429) return "rateLimited";
+  }
+  return isAuthOutage(error) ? "signUpUnavailable" : "signUpGeneric";
+}
+
+// Sign-up runs on the server for the same reasons as sign-in. With email confirmations off (as
+// locally) Auth answers with a session, which `@supabase/ssr` writes as the session cookie (through
+// `setAll`, `HttpOnly`), so the new owner is signed in at once. No `options`: no redirect URL and no
+// `user_metadata`. The minimum length is checked here, before Auth: the form's `noValidate` means
+// the browser does not stop a short password.
+export async function signUpAction(
+  _previous: AuthFormState,
+  formData: FormData,
+): Promise<SignUpState> {
+  const { email, password, problem } = checkInput(formData);
+  if (problem) return { email, error: problem };
+  if (password.length < MIN_PASSWORD_LENGTH) return { email, error: "weakPassword" };
+
+  const supabase = await createSupabaseServerClient();
+  if (!supabase || (await authKnownDown())) return { email, error: "signUpUnavailable" };
+
+  let failure: unknown;
+  let signedIn = false;
+  try {
+    const { data, error } = await supabase.auth.signUp({ email, password });
+    failure = error;
+    signedIn = data?.session != null;
+  } catch (error) {
+    failure = error;
+  }
+  if (failure) {
+    const key = signUpErrorKey(failure);
+    if (key === "signUpGeneric" || key === "signUpUnavailable") {
+      console.error(`[web] sign-up failed: ${describeAuthError(failure)}`);
+    }
+    return { email, error: key };
+  }
+  if (!signedIn) {
+    // Only when confirmations are turned on: the account exists but there is no session. There is
+    // no "check your email" screen yet, so this is an error for now.
+    console.error("[web] sign-up returned no session");
+    return { email, error: "signUpGeneric" };
   }
 
   // Outside the try: `redirect` works by throwing.

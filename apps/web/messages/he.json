@@ -14,7 +14,8 @@
   "Home": {
     "title": "ברוכים הבאים",
     "description": "המערכת בבנייה. בקרוב תוכלו להגדיר כאן את פקידת הקבלה הדיגיטלית של העסק.",
-    "signIn": "התחברות"
+    "signIn": "התחברות",
+    "signUp": "הרשמה"
   },
   "SignIn": {
     "pageTitle": "התחברות – AI Business OS",
@@ -22,7 +23,16 @@
     "email": "אימייל",
     "password": "סיסמה",
     "submit": "התחברות",
-    "submitting": "מתחברים…"
+    "submitting": "מתחברים…",
+    "noAccount": "אין לכם עדיין חשבון? <link>הרשמה</link>"
+  },
+  "SignUp": {
+    "pageTitle": "הרשמה – AI Business OS",
+    "title": "יצירת חשבון",
+    "submit": "יצירת חשבון",
+    "submitting": "יוצרים חשבון…",
+    "passwordHint": "לפחות {min} תווים.",
+    "haveAccount": "כבר יש לכם חשבון? <link>התחברות</link>"
   },
   "AuthErrors": {
     "invalidCredentials": "האימייל או הסיסמה לא נכונים.",
@@ -31,7 +41,11 @@
     "passwordRequired": "צריך להזין סיסמה.",
     "rateLimited": "יותר מדי ניסיונות. נסו שוב בעוד כמה דקות.",
     "unavailable": "ההתחברות לא זמינה כרגע. נסו שוב בעוד רגע.",
-    "generic": "לא הצלחנו להתחבר. נסו שוב."
+    "generic": "לא הצלחנו להתחבר. נסו שוב.",
+    "emailTaken": "כבר קיים חשבון עם האימייל הזה.",
+    "weakPassword": "הסיסמה צריכה להכיל לפחות {min} תווים.",
+    "signUpUnavailable": "ההרשמה לא זמינה כרגע. נסו שוב בעוד רגע.",
+    "signUpGeneric": "לא הצלחנו ליצור את החשבון. נסו שוב."
   },
   "Account": {
     "pageTitle": "החשבון שלי – AI Business OS",
