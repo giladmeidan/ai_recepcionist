@@ -23,7 +23,7 @@ function SwitchLink({ search }: { search: string }) {
       href={switchHref(pathname, search, target)}
       hrefLang={target}
       lang={target}
-      className={cn(buttonVariants({ variant: "outline" }))}
+      className={cn(buttonVariants({ variant: "secondary" }))}
     >
       {t(`names.${target}`)}
     </Link>

@@ -8,7 +8,7 @@ export function SignOutButton({ locale }: { locale: string }) {
   return (
     <form action={signOutAction}>
       <input type="hidden" name="locale" value={locale} />
-      <SubmitButton variant="outline" label={t("signOut")} pendingLabel={t("signingOut")} />
+      <SubmitButton variant="secondary" label={t("signOut")} pendingLabel={t("signingOut")} />
     </form>
   );
 }

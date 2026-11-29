@@ -43,6 +43,18 @@ describe("sign-in page", () => {
     },
   );
 
+  it("puts the title, the form and the cross link in one card", async () => {
+    const html = await render("en");
+    const card = /<main><div class="([^"]*)"><h1 class="([^"]*)"/.exec(html);
+    expect(card, "the card opens right after <main>, with the title first").toBeTruthy();
+    for (const expected of ["bg-card", "border", "rounded-xl"]) {
+      expect(card![1]!.split(" ")).toContain(expected);
+    }
+    expect(card![2]).toBe("text-2xl font-medium");
+    // The sentence with the link is the card's last child.
+    expect(html).toMatch(/<\/form><p class="[^"]*">.*<a [^>]*>[^<]*<\/a>[^<]*<\/p><\/div><\/main>/);
+  });
+
   it("passes a safe next path to the form", async () => {
     expect(await render("en", "/a/b")).toContain('name="next" value="/a/b"');
   });

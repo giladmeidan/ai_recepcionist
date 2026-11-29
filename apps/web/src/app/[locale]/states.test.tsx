@@ -74,9 +74,19 @@ describe.each(["he", "en"] as const)("error, not-found and loading states in %s"
 describe("global error", () => {
   it("renders its own document in Hebrew when it cannot tell the locale", () => {
     const html = renderToStaticMarkup(<GlobalError error={new Error("boom")} reset={() => {}} />);
-    expect(html).toContain('<html lang="he" dir="rtl">');
+    expect(html).toMatch(/<html lang="he" dir="rtl" class="[^"]*variable---font-plex-mono[^"]*">/);
     expect(html).toContain(he.Error.title);
     expect(html).toContain(he.Header.productName);
     expect(html).toContain('role="alert"');
+  });
+
+  it("has the app shell's mark and the design's title, and keeps the focus outline off the title only", () => {
+    const html = renderToStaticMarkup(<GlobalError error={new Error("boom")} reset={() => {}} />);
+    expect(html).toContain(
+      '<span aria-hidden="true" class="size-6 shrink-0 rounded-md bg-primary">',
+    );
+    expect(html).toContain('<span lang="en" class="text-base font-medium">');
+    expect(html).toMatch(/<h1 [^>]*class="text-2xl font-medium outline-none"/);
+    expect(html).toContain("bg-card");
   });
 });

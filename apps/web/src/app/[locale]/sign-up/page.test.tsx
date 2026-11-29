@@ -115,17 +115,27 @@ describe("sign-up page", () => {
     );
   });
 
-  it("gives the cross link a 44 px tap target and a focus ring with the design's offset, visible in forced colours", async () => {
+  it("puts the title, the form and the cross link in one card", async () => {
+    const html = await render("en");
+    const card = /<main><div class="([^"]*)"><h1 class="([^"]*)"/.exec(html);
+    expect(card, "the card opens right after <main>, with the title first").toBeTruthy();
+    for (const expected of ["bg-card", "border", "rounded-xl"]) {
+      expect(card![1]!.split(" ")).toContain(expected);
+    }
+    expect(card![2]).toBe("text-2xl font-medium");
+    // The sentence with the link is the card's last child.
+    expect(html).toMatch(/<\/form><p class="[^"]*">.*<a [^>]*>[^<]*<\/a>[^<]*<\/p><\/div><\/main>/);
+  });
+
+  it("gives the cross link a 44 px tap target, and leaves its focus ring to the global rule", async () => {
     const html = await render("en");
     const classes = /<a class="([^"]*)" href="\/en\/sign-in"/.exec(html)?.[1] ?? "";
     expect(classes).toContain("min-h-11");
-    expect(classes).toContain("focus-visible:ring-2");
-    expect(classes).toContain("focus-visible:ring-offset-2");
-    expect(classes).toContain("focus-visible:ring-offset-background");
-    // `outline-none` would leave nothing to draw in forced-colours mode.
-    expect(classes).toContain("outline-hidden");
-    expect(classes).not.toContain("outline-none");
+    // The 2 px emerald outline comes from `:focus-visible` in globals.css (it shows in forced-colours
+    // mode, and on a card). A class that hid it, or drew a ring with an offset colour, would be wrong.
+    expect(classes).not.toMatch(/outline-|ring/);
     expect(classes).toContain("text-primary");
+    expect(classes).toContain("hover:text-primary-hover");
   });
 
   it("is a 404 for a locale that does not exist", async () => {
