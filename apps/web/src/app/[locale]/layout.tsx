@@ -6,6 +6,7 @@ import { AppShell } from "../../components/app-shell";
 import { LocaleSwitch } from "../../components/locale-switch";
 import { getDirection } from "../../i18n/direction";
 import { routing } from "../../i18n/routing";
+import { fontVariables } from "../fonts";
 import "../globals.css";
 
 type Props = {
@@ -38,7 +39,7 @@ export default async function LocaleLayout({ children, params }: Props) {
   const t = await getTranslations({ locale, namespace: "Header" });
 
   return (
-    <html lang={locale} dir={getDirection(locale)}>
+    <html lang={locale} dir={getDirection(locale)} className={fontVariables}>
       <body className="flex min-h-dvh flex-col">
         <NextIntlClientProvider>
           <AppShell productName={t("productName")} headerEnd={<LocaleSwitch />}>

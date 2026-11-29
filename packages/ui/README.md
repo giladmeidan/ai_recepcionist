@@ -3,14 +3,21 @@
 Shared frontend components: shadcn/ui on Tailwind 4, imported by `apps/web` as `@aibos/ui`.
 
 - `src/components/button.tsx`: the shadcn `radix-nova` Button, copied from the shadcn registry by
-  hand and adapted: logical padding, 44 px tall on phones (compact from the `sm` breakpoint), and a
-  full-strength focus ring (about 6:1 on white). `buttonVariants` gives the same look to a link;
+  hand and adapted: logical padding, restyled to the owner's design (44 px tall at every width,
+  variants `default` (emerald), `secondary`, `outline`, `ghost`, `destructive`, `link`, sizes
+  `default`, `sm` 32 px and `icon`). It has no focus classes: the global rule draws the ring. `buttonVariants` gives the same look to a link;
   wrap it in `cn(...)` so a class you add wins over the base classes.
-- `src/components/input.tsx`, `label.tsx`: the shadcn `radix-nova` Input (same 44 px phone height and
-  full-strength focus ring as the Button, 16 px text on phones so iOS does not zoom) and a plain
-  `<label>` (no Radix dependency; tie it to its field with `htmlFor`).
-- `src/lib/utils.ts`: `cn`, which merges Tailwind classes (`px-2 px-4` gives `px-4`).
-- `src/styles/globals.css`: the theme tokens (neutral colours, radius). The web app imports it
+- `src/components/input.tsx`, `label.tsx`: the shadcn `radix-nova` Input (44 px at every width, the page-ground
+  fill, an invalid field turns its border red, 16 px text on phones so iOS does not zoom) and a plain
+  `<label>` (13 px, secondary text; no Radix dependency; tie it to its field with `htmlFor`).
+- `src/lib/utils.ts`: `cn`, which merges Tailwind classes (`px-2 px-4` gives `px-4`) and knows the
+  design's own steps (`text-small`, `rounded-tile`).
+- `src/styles/globals.css`: the theme tokens of the owner's dark design: colours (the only file
+  where a hex value may be written; `src/styles/tokens.test.ts` pins every value and the contrast
+  of every text pair), radii, the 13 px `text-small` step, the font stacks, `color-scheme: dark`
+  (dark only, no light theme) and the one global `:focus-visible` rule (2 px emerald outline, 2 px
+  offset). A component must not remove that outline (`outline-none`, `outline-hidden`) or draw a
+  ring instead; a test in `apps/web` fails on it. The web app imports it
   after `@import "tailwindcss"` and points `@source` at `src`, so these classes get generated.
 - `components.json`: `rtl: true`, so `shadcn add <component>` writes logical classes. Run the CLI
   from this folder, then check what it changed outside the package.

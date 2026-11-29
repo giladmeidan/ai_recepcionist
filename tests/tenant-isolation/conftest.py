@@ -166,9 +166,47 @@ def own_member(user: uuid.UUID) -> list[SqlAndParams]:
     ]
 
 
+AUDIT_INSERT = (
+    "insert into public.audit_events "
+    "(business_id, action, target_type, target_id, payload) "
+    "values (:business, 'business.created', 'business', :business, "
+    "cast('{}' as jsonb))"
+)
+
+
+def seed_audit(target: Target, business: uuid.UUID, owner: uuid.UUID) -> None:
+    # As `postgres`: one event per business, naming the actor (a user cannot).
+    target.sql(
+        "insert into public.audit_events "
+        "(business_id, actor_user_id, action, target_type, target_id) values "
+        f"('{business}', '{owner}', 'business.created', 'business', '{business}')"
+    )
+
+
+def forge_audit(
+    business: uuid.UUID, business_owner: uuid.UUID, attacker: uuid.UUID
+) -> SqlAndParams:
+    # Only the five granted columns, so the refusal is the policy's ("row-level
+    # security"): the attacker names a business it is not a member of.
+    return AUDIT_INSERT, {"business": business}
+
+
+def own_audit(user: uuid.UUID) -> list[SqlAndParams]:
+    # An event needs the user to be a member (ADR-019), so the user makes the business
+    # and the membership first, then one event naming the five granted columns.
+    return [*own_member(user), (AUDIT_INSERT, {})]
+
+
 REGISTRY: tuple[IsolationEntry, ...] = (
     IsolationEntry("public.businesses", "id", forge_business, own_business),
     IsolationEntry("public.business_members", "business_id", forge_member, own_member),
+    IsolationEntry(
+        "public.audit_events",
+        "business_id",
+        forge_audit,
+        own_audit,
+        seed_row=seed_audit,
+    ),
 )
 
 

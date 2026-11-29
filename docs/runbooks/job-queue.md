@@ -89,44 +89,96 @@ needs the local stack (`make up`) and the root `.env`.
 
 **Stop**
 
-Ctrl-C (SIGINT) or SIGTERM, once. The worker stops fetching, waits for the running job for up to
-`SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS` (20 s, under the common 30 s termination grace of container
-hosts), cancels what still runs, deletes its own row in `procrastinate_workers`, logs
-`worker stopped` and exits 0. A cancelled job is retried (back to `todo`) while its definition
-has attempts left and is `aborted` otherwise. Procrastinate's own default waits forever, so the
-bound is passed on every run (`shutdown_graceful_timeout`).
+Ctrl-C (SIGINT) or SIGTERM, once. The worker logs `Stop requested`, stops fetching, waits for
+the running job for up to `SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS` (20 s, under the common 30 s
+termination grace of container hosts), deletes its own row in `procrastinate_workers`, logs
+`worker stopped` and exits 0. Procrastinate's own default waits forever, so the bound is passed on
+every run (`shutdown_graceful_timeout`). What the runs show (T053, real child processes and real
+signals with a 1 to 3 s bound, `tests/integration/test_worker_process.py`):
 
-Not covered here, and not proven against a hung handler yet: a second signal during the wait,
-SIGKILL (a job left `doing`), and a database that vanishes while running. A follow-up task owns
-them. What is proven: an idle worker stops on one SIGINT or SIGTERM with exit 0 and no worker row
-left.
+- **A job that ends inside the bound finishes.** The worker logs `Waiting for job to finish`, the
+  job ends `succeeded` with its writes committed, and a job queued behind it stays `todo`: nothing
+  new is fetched after the signal.
+- **A job still running at the bound is cancelled and its work rolled back.** The worker logs
+  `1 jobs still running after graceful timeout. Aborting them`. The handler's transaction rolls
+  back with the cancel, so none of its writes are kept. The job goes back to `todo` (`attempts` 1)
+  while its definition has attempts left and ends `aborted` otherwise. The process still exits 0,
+  about the bound after the signal.
+- **A second Ctrl-C does not cut the wait short.** The wait goes on to the bound, the job is
+  cancelled and rolled back as above, the worker row is removed, then the process exits 130 with
+  `interrupted (SIGINT)` as its last line (no `worker stopped`).
+- **A second SIGTERM kills the process at once** (exit -15 from a shell; the library put the
+  default handler back after the first one). There is no `worker stopped`, the running job is left
+  `doing`, and the worker row stays. Send one SIGTERM and wait.
+- **SIGKILL** (or a crash, or a container host's kill after its grace period) also leaves the
+  running job `doing` and the worker row. Postgres rolls back the handler's open transaction. The
+  next worker start deletes only worker rows whose heartbeat is older than 30 s (the job's
+  `worker_id` then becomes NULL) and fetches only `todo` jobs, so **nothing retries a job left
+  `doing` yet**: it stays `doing` until stalled-job recovery exists (proposed row "Stalled-job
+  recovery (from T053)"). Find such jobs with the query in section 3 (`status = 'doing'`).
 
-A signal that arrives before `worker started` (the startup checks, up to 8 s for the preflight and up
-to 3 s for the pool, then Procrastinate's own registration of the worker, before its handlers are
-installed) is not a graceful stop. SIGINT reaches Python's own handler: the process ends, usually with exit
-130 and the line `interrupted (SIGINT)` (if it lands in the middle of a connection attempt it can
-instead end with exit 1 and one of the startup lines below; one such run was seen). SIGTERM terminates it (exit -15 from a shell). Nothing is
-held and no job has been fetched at that point, but a SIGTERM in the last instant can leave a row
-in `procrastinate_workers` that the next worker prunes after 30 s. A second Ctrl-C while the worker
-is already stopping also reaches Python's own handler: the worker still finishes stopping, then the
-process ends with exit 130 and the same line (the behaviour of a second signal is a follow-up).
+**A signal during startup.** A signal before `worker started` (the startup checks, up to 8 s for
+the preflight and up to 3 s for the pool, then Procrastinate's own registration of the worker,
+before its handlers are installed) is not a graceful stop. SIGINT reaches Python's own handler:
+the process always ends with exit 130 and the one line `interrupted (SIGINT)` (a cancel that a
+library turns into another error on its way out is still treated as the Ctrl-C). SIGTERM
+terminates it (exit -15 from a shell). Nothing is held and no job has been fetched at that point,
+but a SIGTERM in the last instant can leave a row in `procrastinate_workers` that the next worker
+prunes after 30 s. A Ctrl-C in the first second, while Python is still loading the code, prints
+Python's own `KeyboardInterrupt` traceback on stderr instead: run again.
 
-**Startup lines.** Every failure is one JSON line at `ERROR` on stdout, nothing on stderr, no
-traceback, and exit 1. The message is our own fixed text, or the class name of an unexpected
-error (an exception's own text can hold a URL). The checks run in this order:
+**While running** (T053, the same runs as above).
+
+- **A failure while running ends the worker with exit 1** and one line of ours at `ERROR` as its
+  last line, never `worker stopped`: a side task of the library that failed (it then stops and
+  returns as if stopped cleanly; the worker reads its `side_task_failed` record), a fetch that
+  failed, or the database gone. The lines are in the table below. Start the worker again once the
+  cause is fixed: the restart goes through the startup checks, which say plainly what is wrong.
+- **Terminated connections alone are survived.** The library's pool checks a connection before it
+  hands it out and its listener reconnects by itself, so a worker whose every backend was
+  terminated (a database restart that comes back at once, `pg_terminate_backend`) keeps running
+  and runs the next job on new connections. Each new connection goes through the bypass check.
+- **A login refused mid-run stops the worker at its next new connection.** If the login gains
+  BYPASSRLS (or the right to switch to a role that has it) while the worker runs, the next new
+  queue connection (the listener's, or one the pool adds) is refused. The worker then stops the
+  library's way (the running job is waited for up to the bound, then cancelled), logs the bypass
+  line and exits 1, however the run ended; no job is fetched on a refused connection.
+- **Residual: connections opened before the change.** Until the worker reaches a new queue
+  connection, it keeps working on the ones it already has. The queue pool's connections run as
+  `aibos_queue`, which has no bypass. The business scope's connections (the handlers' engine)
+  run as the login itself, not switched to another role, and Postgres checks BYPASSRLS on the
+  current role at each query, so an already open handler connection bypasses RLS from the
+  change until it ends. The handlers' engine refuses the login only at a new connection. No
+  tenant row is reachable that way today (the login has no right on a tenant table; ADR-017
+  Decision 3); a principal for jobs must keep it so (T047).
+- **A stale worker row can be left** when the worker cannot unregister (the database is gone, or
+  every connection is refused). The next start prunes it once its heartbeat is over 30 s old.
+- **Library lines show a class name and `task[id]`.** Procrastinate's and psycopg's own lines
+  carry the exception's class name in the `error` field and a job as `t053.probe[12]`, never an
+  exception's text, a traceback or a job's arguments. To see a traceback, reproduce the case in a
+  local test: the worker never prints one.
+
+**Startup and run lines.** Every failure ends with one JSON line of ours at `ERROR` as the last
+line on stdout, nothing on stderr, no traceback, and exit 1. A startup failure is that line
+alone. A failure while running comes after the library's own lines about it (for example
+`Side task listener failed with exception: ConnectorException, stopping worker`). The message is
+our own fixed text, or the class name of an unexpected error (an exception's own text can hold a
+URL). The startup checks run in this order:
 
 | Line (`message`) | Meaning and what to do |
 |---|---|
 | `DATABASE_URL is required. Run make up to start the local database.` (or another settings message: `SUPABASE_URL is required. ...`, `DATABASE_URL is not a valid postgresql:// URL.`) | The root `.env` is missing or wrong. Run `make up`, which writes it. |
 | `--enqueue-sample is for the local stack only: it needs APP_ENV=local set explicitly.` | The sample is not for a hosted database. Drop the flag or set `APP_ENV=local` in the environment or `.env`. No connection was tried. |
 | `cannot reach the database at 127.0.0.1:54322 (OperationalError). Run make up.` | Postgres is down, wrong port, or stalled (the check gives up after about 3 to 8 s). Names `host:port` only, never the user or the password. |
-| `the job queue could not be checked at 127.0.0.1:54322 (<ClassName>). Run make up.` | The database answered, but a check query failed (a statement timeout, a bad URL parameter). Read the class name; run `make up` if the stack was restarted. |
+| `the job queue could not be checked at 127.0.0.1:54322 (<ClassName>). Run make up.` | The database answered, but a check query failed (a statement timeout, a bad URL parameter). Read the class name; run `make up` if the stack was restarted. A server that accepts the connection and then answers nothing ends here with `(TimeoutError)` at the 8 s bound: the check hangs up its connection rather than cancelling the query. |
 | `The database login '<name>' can bypass Row-Level Security (it is a superuser, has BYPASSRLS, or can switch to a role that does). The API refuses to use it. Run make up: it points DATABASE_URL at the aibos_api role.` | `DATABASE_URL` is a privileged login. The worker never fetches a job on it. Point it at `aibos_api` (`make up`). |
 | `the job queue role 'aibos_queue' does not exist. Apply the queue migrations (docs/runbooks/job-queue.md section 1).` | The queue migrations are not applied. Section 1. |
 | `the database login cannot switch to the job queue role 'aibos_queue'. Apply the queue migrations (docs/runbooks/job-queue.md section 1).` | The login is not a member of `aibos_queue` (the role migration grants `aibos_api` the right to `SET ROLE`). Section 1. |
 | `the job queue is not installed: the schema 'procrastinate' has no procrastinate_jobs table. Apply the queue migrations (docs/runbooks/job-queue.md section 1).` | The schema migration is not applied. Section 1. |
 | `interrupted (SIGINT)` | Ctrl-C reached Python's own handler (see above). Run again. |
-| `the worker failed (<ClassName>)` | Anything unexpected (a dropped connection while running, a bug). Run again; if it repeats, read the code path of that class. |
+| `the worker stopped while running: its listener side task failed at 127.0.0.1:54322 (ConnectorException from OperationalError). Run make up, then start the worker again.` (or `its update_heartbeats side task`, or `its job queue connection` when the library itself raised) | While running: the database went away or stopped answering. Exit 1. Run `make up`, then start the worker again. A worker row may be left (pruned 30 s later). Read the class name: every exception out of the library gets this line, so a class that is not a connection error (a `TypeError`, say) is a bug, as in the last row. |
+| The bypass line above, after `worker started` | While running: the login gained a bypass and the worker's next new connection was refused. No job was fetched on it. Fix the login, then start again. |
+| `the worker failed (<ClassName>)` | Anything unexpected (a bug). Run again; if it repeats, read the code path of that class. |
 
 The bypass check runs twice: once in the startup check, with the line above, and again by the pool
 on every new connection (the second layer). The business scope's engine refuses a bypass login a

@@ -24,6 +24,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError, ErrorCode
+from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.identity.service import UserContext
 
 
@@ -163,7 +164,13 @@ async def create_business(
     `authenticated` cannot name `businesses.id` (T052), so a held UUID never reveals
     that a business exists. RETURNING hands the id back; it passes the SELECT policy
     through the creator clause (`created_by = auth.uid()`) before any membership
-    exists."""
+    exists.
+
+    Two audit events follow in the same transaction (T010, invariant 13):
+    `business.created` (payload: the category and the time zone, codes only, never the
+    name) and `business_member.added` (the owner membership, payload `role`). They come
+    after the membership insert because the audit insert policy checks membership. If an
+    audit write fails the request fails and nothing is kept."""
     business_id = (
         await session.execute(
             text(
@@ -187,6 +194,22 @@ async def create_business(
             "user_id": user.user_id,
             "role": _CREATOR_ROLE.value,
         },
+    )
+    await record(
+        session,
+        business_id=business_id,
+        action=AuditAction.BUSINESS_CREATED,
+        target_type=AuditTarget.BUSINESS,
+        target_id=business_id,
+        payload={"category": data.category.value, "time_zone": data.time_zone},
+    )
+    await record(
+        session,
+        business_id=business_id,
+        action=AuditAction.BUSINESS_MEMBER_ADDED,
+        target_type=AuditTarget.USER,
+        target_id=user.user_id,
+        payload={"role": _CREATOR_ROLE.value},
     )
     row = (
         await session.execute(

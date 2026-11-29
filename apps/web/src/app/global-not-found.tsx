@@ -9,6 +9,7 @@ import { catalogues } from "../i18n/messages";
 import { getPathname } from "../i18n/navigation";
 import { routing } from "../i18n/routing";
 import { LOCALE_HEADER } from "../proxy-paths";
+import { fontVariables } from "./fonts";
 import "./globals.css";
 
 // Rendered, on the server and with status 404, for a URL no route matches (`/anything`,
@@ -20,7 +21,7 @@ export default async function GlobalNotFound() {
   const other = routing.locales.find((candidate) => candidate !== locale) ?? locale;
 
   return (
-    <html lang={locale} dir={getDirection(locale)}>
+    <html lang={locale} dir={getDirection(locale)} className={fontVariables}>
       <head>
         <title>{messages.NotFound.pageTitle}</title>
       </head>
@@ -33,7 +34,7 @@ export default async function GlobalNotFound() {
               href={getPathname({ href: "/", locale: other })}
               hrefLang={other}
               lang={other}
-              className={cn(buttonVariants({ variant: "outline" }))}
+              className={cn(buttonVariants({ variant: "secondary" }))}
             >
               {messages.LocaleSwitch.names[other]}
             </Link>

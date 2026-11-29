@@ -15,14 +15,26 @@ import json
 import logging
 import os
 import socket
+import struct
 import subprocess
 import sys
+import threading
+import time
+import warnings
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
+import procrastinate
+import psycopg
 import pytest
-from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
+from aibos_api.core.db import UnsafeDatabaseRole
+from aibos_api.core.jobs.procrastinate_adapter import (
+    PREFLIGHT_TIMEOUT_SECONDS,
+    JobQueueUnavailable,
+    ProcrastinateJobQueue,
+    _QueueConnectionGuard,
+)
 from aibos_api.core.settings import Settings
 from aibos_workers import worker
 from pydantic import SecretStr
@@ -30,6 +42,9 @@ from pydantic import SecretStr
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SENTINEL = "pw-sentinel-t034"
 SUPABASE_URL = "http://127.0.0.1:54321"
+# psycopg 3.3.9 `AsyncConnection.wait`: after a cancelled query it waits this long for
+# the server to end it, then closes the connection.
+PSYCOPG_CANCEL_WAIT_SECONDS = 5
 
 
 def closed_port() -> int:
@@ -113,6 +128,312 @@ def test_an_unreachable_database_is_one_line_naming_host_port_and_make_up() -> N
     message = str(one_error_line(result)["message"])
     assert f"127.0.0.1:{port}" in message and "make up" in message
     assert "cannot reach" in message
+
+
+# T053 AC 6: a server that completes the handshake, then never answers --------------
+
+
+class SilentPostgres:
+    """A fake Postgres on `127.0.0.1:<port>`: it refuses SSL and GSS encryption (`N`),
+    answers a startup message with AuthenticationOk, a few `ParameterStatus`,
+    `BackendKeyData` and `ReadyForQuery`, then reads every query and never replies. A
+    cancel request is counted, then its connection closed, as a real server would,
+    or, with `cancel_stalls`, read and never answered (a frozen network). Each
+    connection has its own thread; all are daemons."""
+
+    PARAMETERS: ClassVar[dict[str, str]] = {
+        "server_version": "17.0",
+        "server_encoding": "UTF8",
+        "client_encoding": "UTF8",
+        "DateStyle": "ISO, MDY",
+        "TimeZone": "UTC",
+        "integer_datetimes": "on",
+        "standard_conforming_strings": "on",
+    }
+
+    def __init__(self, *, cancel_stalls: bool = False) -> None:
+        self.cancel_stalls = cancel_stalls
+        self.cancel_requests = 0
+        self.server = socket.create_server(("127.0.0.1", 0))
+        self.port = int(self.server.getsockname()[1])
+        self.connections: list[socket.socket] = []
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def close(self) -> None:
+        for sock in [self.server, *self.connections]:
+            sock.close()
+
+    def _accept(self) -> None:
+        while True:
+            try:
+                client, _ = self.server.accept()
+            except OSError:
+                return
+            self.connections.append(client)
+            threading.Thread(target=self._serve, args=(client,), daemon=True).start()
+
+    @staticmethod
+    def _read(client: socket.socket, size: int) -> bytes:
+        data = b""
+        while len(data) < size:
+            chunk = client.recv(size - len(data))
+            if not chunk:
+                raise OSError("closed")
+            data += chunk
+        return data
+
+    @staticmethod
+    def _message(kind: bytes, body: bytes) -> bytes:
+        return kind + struct.pack("!I", len(body) + 4) + body
+
+    def _serve(self, client: socket.socket) -> None:
+        try:
+            while True:  # SSLRequest / GSSENCRequest, then the startup message
+                (length,) = struct.unpack("!I", self._read(client, 4))
+                body = self._read(client, length - 4)
+                (code,) = struct.unpack("!I", body[:4])
+                if code in (80877103, 80877104):  # SSL or GSS encryption: refuse
+                    client.sendall(b"N")
+                    continue
+                if code == 80877102:  # CancelRequest
+                    self.cancel_requests += 1
+                    if self.cancel_stalls:
+                        while client.recv(65536):
+                            pass
+                    client.close()
+                    return
+                break
+            reply = self._message(b"R", struct.pack("!I", 0))  # AuthenticationOk
+            for name, value in self.PARAMETERS.items():
+                reply += self._message(b"S", f"{name}\0{value}\0".encode())
+            reply += self._message(b"K", struct.pack("!II", 4242, 2424))
+            reply += self._message(b"Z", b"I")
+            client.sendall(reply)
+            while client.recv(65536):  # read every query, answer nothing
+                pass
+        except OSError:
+            return
+
+
+@pytest.fixture
+def silent_postgres(request: pytest.FixtureRequest) -> Iterator[SilentPostgres]:
+    server = SilentPostgres(cancel_stalls=request.param == "cancel_stalls")
+    yield server
+    server.close()
+
+
+@pytest.mark.parametrize(
+    "silent_postgres", ["cancel_closes", "cancel_stalls"], indirect=True
+)
+def test_a_database_that_completes_the_handshake_then_never_answers_is_one_line_at_the_preflight_bound(  # noqa: E501 - the name AC 6 gives
+    silent_postgres: SilentPostgres,
+) -> None:
+    """The bound is real (8 s), not shortened. At the bound the preflight hangs up its
+    connection instead of cancelling the query: psycopg would answer a cancel by
+    sending a cancel request and waiting 5 s more (10 s when that request stalls too),
+    with one or two WARNING lines of its own (T053 build log, fix pass)."""
+    port = silent_postgres.port
+    url = f"{database_url(port)}?sslmode=disable&gssencmode=disable"
+    started = time.monotonic()
+    result = run_module(
+        "--drain",
+        env={"DATABASE_URL": url},
+        # Well past the bound, so an overrun fails on the assertion below, not here.
+        timeout=PREFLIGHT_TIMEOUT_SECONDS + 2 * PSYCOPG_CANCEL_WAIT_SECONDS + 5,
+    )
+    elapsed = time.monotonic() - started
+    assert result.returncode == 1
+    # Not earlier: the connect itself succeeded, so `connect_timeout` did not end it.
+    assert PREFLIGHT_TIMEOUT_SECONDS - 0.5 <= elapsed < PREFLIGHT_TIMEOUT_SECONDS + 3, (
+        elapsed
+    )
+    assert one_error_line(result)["message"] == (
+        f"the job queue could not be checked at 127.0.0.1:{port} (TimeoutError). "
+        "Run make up."
+    )
+    assert silent_postgres.cancel_requests == 0  # hung up, never cancelled
+
+
+# T053 fix pass (Code 4, QA 1, Security S1): `run_worker` maps a failure while
+# running, with no database: an adapter that counts as open and a library run replaced.
+
+
+@pytest.fixture
+def open_queue() -> ProcrastinateJobQueue:
+    queue = ProcrastinateJobQueue(
+        _settings(database_url=SecretStr(database_url(5))), []
+    )
+    queue._connector = procrastinate.PsycopgConnector(conninfo="")  # never used
+    queue._guard = _QueueConnectionGuard("aibos_queue")
+    return queue
+
+
+def connector_failure() -> procrastinate.exceptions.ConnectorException:
+    try:
+        try:
+            raise psycopg.OperationalError(f"postgresql://u:{SENTINEL}@h/db")
+        except psycopg.OperationalError as inner:
+            raise procrastinate.exceptions.ConnectorException("wrapped") from inner
+    except procrastinate.exceptions.ConnectorException as outer:
+        return outer
+
+
+def run_with(queue: ProcrastinateJobQueue, library_run: Any) -> BaseException | None:
+    """Run `queue.run_worker` with the library's run replaced; the error it raised."""
+
+    async def scenario() -> None:
+        await asyncio.wait_for(queue.run_worker([], None, wait=True), timeout=5)  # type: ignore[arg-type]
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(procrastinate.App, "run_worker_async", library_run)
+        try:
+            asyncio.run(scenario())
+        except BaseException as error:  # noqa: BLE001 - returned for the assertions
+            return error
+    return None
+
+
+RUN_LINE = (
+    "the worker stopped while running: {part} failed at 127.0.0.1:5 "
+    "(ConnectorException from OperationalError). "
+    "Run make up, then start the worker again."
+)
+
+
+def assert_no_text(error: BaseException | None) -> None:
+    assert error is not None
+    assert SENTINEL not in str(error) and SENTINEL not in repr(error)
+    assert error.__cause__ is None and error.__context__ is None
+
+
+def test_a_library_exception_while_running_is_one_line_with_class_names_only(
+    open_queue: ProcrastinateJobQueue,
+) -> None:
+    async def fails(self: object, **kwargs: object) -> None:
+        raise connector_failure()
+
+    error = run_with(open_queue, fails)
+    assert isinstance(error, JobQueueUnavailable)
+    assert str(error) == RUN_LINE.format(part="its job queue connection")
+    assert_no_text(error)
+
+
+def test_a_failed_side_task_then_a_normal_return_is_one_line_naming_the_task(
+    open_queue: ProcrastinateJobQueue,
+) -> None:
+    async def side_task_fails(self: object, **kwargs: object) -> None:
+        logging.getLogger("procrastinate.worker.worker").error(
+            "Side task listener failed",
+            exc_info=connector_failure(),
+            extra={"action": "side_task_failed", "task_name": "listener"},
+        )
+
+    error = run_with(open_queue, side_task_fails)
+    assert isinstance(error, JobQueueUnavailable)
+    assert str(error) == RUN_LINE.format(part="its listener side task")
+    assert_no_text(error)
+
+
+REFUSAL = "The database login 't053' can bypass Row-Level Security (test)."
+
+
+def test_a_refusal_during_a_run_that_returns_normally_is_still_the_refusal(
+    open_queue: ProcrastinateJobQueue,
+) -> None:
+    """Security S1: a drain that finishes on older connections, or a graceful stop,
+    after the guard refused a new one."""
+    guard = open_queue._guard
+    assert guard is not None
+
+    async def refused_then_returns(self: object, **kwargs: object) -> None:
+        guard.refusal = REFUSAL  # the guard's record, as `__call__` leaves it
+
+    error = run_with(open_queue, refused_then_returns)
+    assert isinstance(error, UnsafeDatabaseRole) and str(error) == REFUSAL
+
+
+def test_a_refusal_while_running_stops_the_library_run_gracefully(
+    open_queue: ProcrastinateJobQueue,
+) -> None:
+    """Security S1: the run is cancelled, which `Worker.run` answers with its graceful
+    stop; the refusal is raised after it."""
+    guard = open_queue._guard
+    assert guard is not None
+    seen: list[str] = []
+
+    def refuse() -> None:  # what `_QueueConnectionGuard.__call__` does on a refusal
+        guard.refusal = REFUSAL
+        guard.refused.set()
+
+    async def runs_until_cancelled(self: object, **kwargs: object) -> None:
+        asyncio.get_running_loop().call_later(0.05, refuse)
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            seen.append("graceful stop")
+            await asyncio.sleep(0.05)  # the library's wait for the running job
+            seen.append("stopped")
+            raise
+
+    error = run_with(open_queue, runs_until_cancelled)
+    assert seen == ["graceful stop", "stopped"]
+    assert isinstance(error, UnsafeDatabaseRole) and str(error) == REFUSAL
+
+
+def test_a_cancel_from_outside_reaches_the_library_run_and_is_not_mapped(
+    open_queue: ProcrastinateJobQueue,
+) -> None:
+    """A second Ctrl-C cancels the main task: the library's graceful stop must finish
+    before the cancel goes on (criterion 3), and it is never mapped to an error."""
+    seen: list[str] = []
+
+    async def runs(self: object, **kwargs: object) -> None:
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            seen.append("graceful stop")
+            await asyncio.sleep(0.05)  # the library's wait for the running job
+            seen.append("stopped")
+            raise
+
+    async def scenario() -> list[str]:
+        task = asyncio.ensure_future(open_queue.run_worker([], None, wait=True))  # type: ignore[arg-type]
+        await asyncio.sleep(0.05)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        return list(seen)  # read before `asyncio.run` cancels what is left
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(procrastinate.App, "run_worker_async", runs)
+        assert asyncio.run(scenario()) == ["graceful stop", "stopped"]
+
+
+# T053 fix pass (Security S5): a warning is a JSON line through the policy -----------
+
+
+def test_a_python_warning_is_a_json_log_line_not_stderr_text(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    clean_logging: None,
+) -> None:
+    monkeypatch.setenv("DATABASE_URL", database_url(1))
+    monkeypatch.setenv("SUPABASE_URL", SUPABASE_URL)
+
+    async def warns(*args: object, **kwargs: object) -> None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("always")
+            warnings.warn("t053 sample warning", RuntimeWarning, stacklevel=1)
+
+    monkeypatch.setattr(worker, "_serve", warns)
+    try:
+        assert worker.main([]) == 0
+    finally:
+        logging.captureWarnings(False)
+    out = capsys.readouterr()
+    assert out.err == ""
+    (line,) = [json.loads(text) for text in out.out.splitlines()]
+    assert line["logger"] == "py.warnings" and "t053 sample warning" in line["message"]
 
 
 # AC 12 -----------------------------------------------------------------------------
@@ -293,6 +614,11 @@ WORKER = REPO_ROOT / "apps/workers/src/aibos_workers/worker.py"
         ("is for the local stack only: it needs APP_ENV=local set", WORKER),
         ("interrupted (SIGINT)", WORKER),
         ("the worker failed (", WORKER),
+        # T053: the lines of a failure while running
+        ("the worker stopped while running: ", ADAPTER),
+        ("Run make up, then start the worker again.", ADAPTER),
+        ("side task", ADAPTER),
+        ("its job queue connection", ADAPTER),
     ],
 )
 def test_every_startup_line_the_runbook_quotes_is_in_the_code(

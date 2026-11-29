@@ -7,6 +7,7 @@ import { getDirection } from "../i18n/direction";
 import { localeFromPathname } from "../i18n/locale";
 import { catalogues } from "../i18n/messages";
 import { getPathname } from "../i18n/navigation";
+import { fontVariables } from "./fonts";
 import "./globals.css";
 
 // Shown when the `[locale]` layout itself fails, where `error.tsx` cannot help. It replaces the
@@ -17,7 +18,7 @@ export default function GlobalError({ reset }: { error: Error; reset: () => void
   const messages = catalogues[locale];
 
   return (
-    <html lang={locale} dir={getDirection(locale)}>
+    <html lang={locale} dir={getDirection(locale)} className={fontVariables}>
       <body className="flex min-h-dvh flex-col">
         <AppShell productName={messages.Header.productName}>
           <ErrorView

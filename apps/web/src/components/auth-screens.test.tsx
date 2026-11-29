@@ -26,6 +26,64 @@ function render(locale: "he" | "en", node: React.ReactNode) {
   );
 }
 
+// The two error regions of a form, in page order: the one under the email field, then the one under
+// the password field. Both are always in the page.
+type Region = { id: string; classes: string; text: string; at: number };
+function regionsOf(html: string): Region[] {
+  return [...html.matchAll(/<p id="([^"]+)" role="alert" class="([^"]*)">([^<]*)<\/p>/g)].map(
+    (match) => ({ id: match[1]!, classes: match[2]!, text: match[3]!, at: match.index }),
+  );
+}
+// The classes of an empty region that would hide it (it would leave the accessibility tree, and an
+// announcement into a region that was not there may be lost) or reserve space for a message: any
+// height, margin, padding or gap utility, and `hidden`, `invisible`, `sr-only`..., whatever variant
+// they sit behind (`empty:hidden`, `empty:min-h-5`, `sm:mt-2`, `*:min-h-5`). The one thing allowed is
+// the margin the message brings with it: `not-empty:mt-*`.
+const HIDES = /^(?:hidden|invisible|collapse|sr-only|opacity-0)$/;
+const RESERVES = /^-?(?:m[trblxyse]?|p[trblxyse]?|min-h|max-h|h|size|gap|space-y)-/;
+function reservesSpaceOrHides(classes: string): string[] {
+  return classes.split(/\s+/).filter((name) => {
+    const [utility, ...variants] = name.split(":").reverse();
+    if (HIDES.test(utility!)) return true;
+    return RESERVES.test(utility!) && !(variants.length === 1 && variants[0] === "not-empty");
+  });
+}
+
+describe("reservesSpaceOrHides", () => {
+  it("rejects hiding and reserved space, behind any variant", () => {
+    for (const bad of [
+      "hidden",
+      "empty:hidden",
+      "not-empty:hidden",
+      "sr-only",
+      "invisible",
+      "min-h-5",
+      "empty:min-h-5",
+      "*:min-h-5",
+      "sm:mt-2",
+      "empty:my-2",
+      "not-empty:sm:mt-2",
+      "py-2",
+      "gap-2",
+      "h-5",
+      "-mt-1",
+    ]) {
+      expect(reservesSpaceOrHides(`text-small ${bad}`), bad).toEqual([bad]);
+    }
+  });
+
+  it("accepts the message's own margin and ordinary text classes", () => {
+    expect(
+      reservesSpaceOrHides("text-small font-medium text-destructive not-empty:mt-1.5"),
+    ).toEqual([]);
+  });
+});
+
+const inputTag = (html: string, id: "email" | "password") =>
+  new RegExp(`<input[^>]*id="${id}"[^>]*>`).exec(html)![0];
+const describedBy = (tag: string) => /aria-describedby="([^"]*)"/.exec(tag)?.[1];
+const at = (html: string, pattern: RegExp) => html.search(pattern);
+
 beforeEach(() => {
   intlErrors.length = 0;
 });
@@ -55,21 +113,47 @@ describe.each(["he", "en"] as const)("sign-in form in %s", (locale) => {
     expect(html).toContain('name="next" value="/account"');
   });
 
-  it("has an empty alert region with room reserved, and no description, before an error", () => {
+  it("has two empty alert regions with no reserved space, and no description, before an error", () => {
     const html = render(locale, <SignInForm locale={locale} next="/account" />);
-    // Always in the page, so an error does not push the form around.
-    expect(html).toMatch(/<p id="[^"]+" role="alert" class="[^"]*min-h-5[^"]*"><\/p>/);
+    const regions = regionsOf(html);
+    expect(regions).toHaveLength(2);
+    for (const region of regions) {
+      expect(region.text).toBe("");
+      // An empty region takes no height: nothing reserved, no margin or gap that applies when empty.
+      expect(reservesSpaceOrHides(region.classes), region.classes).toEqual([]);
+    }
     expect(html).not.toContain("aria-describedby");
     expect(html).toMatch(/<p role="status" class="sr-only"><\/p>/);
   });
 
-  it.each([
-    ["invalidCredentials", false, false],
-    ["emailInvalid", true, false],
-    ["passwordRequired", false, true],
-  ] as const)(
-    "shows %s in an alert, keeps the email and empties the password",
-    (error, emailBad, passwordBad) => {
+  it("has no flex gap around its fields, which would be drawn around an empty region as well", () => {
+    const html = render(locale, <SignInForm locale={locale} next="/account" />);
+    expect(/<form[^>]*class="([^"]*)"/.exec(html)![1]).not.toMatch(/\b(flex|grid|gap-)/);
+  });
+
+  it("puts the email's message under the email field, before the password label", () => {
+    const html = render(
+      locale,
+      <SignInForm
+        locale={locale}
+        next="/account"
+        initialState={{ email: "", error: "emailRequired" }}
+      />,
+    );
+    const [emailRegion, lowerRegion] = regionsOf(html);
+    expect(emailRegion!.text).toBe(m.AuthErrors.emailRequired);
+    expect(lowerRegion!.text).toBe("");
+    expect(at(html, /<input[^>]*id="email"/)).toBeLessThan(emailRegion!.at);
+    expect(emailRegion!.at).toBeLessThan(at(html, /<label[^>]*for="password"/));
+    const email = inputTag(html, "email");
+    expect(describedBy(email)).toBe(emailRegion!.id);
+    expect(email).toContain('aria-invalid="true"');
+    expect(html).toMatch(new RegExp(`<form[^>]*aria-describedby="${emailRegion!.id}"`));
+  });
+
+  it.each(["invalidCredentials", "rateLimited", "unavailable", "generic"] as const)(
+    "puts %s under the password field, which it describes without being invalid",
+    (error) => {
       const html = render(
         locale,
         <SignInForm
@@ -78,14 +162,46 @@ describe.each(["he", "en"] as const)("sign-in form in %s", (locale) => {
           initialState={{ email: "a@example.com", error }}
         />,
       );
-      expect(html).toMatch(new RegExp(`<p[^>]*role="alert"[^>]*>${m.AuthErrors[error]}</p>`));
+      const [emailRegion, lowerRegion] = regionsOf(html);
+      expect(emailRegion!.text).toBe("");
+      expect(lowerRegion!.text).toBe(m.AuthErrors[error]);
+      expect(at(html, /<input[^>]*id="password"/)).toBeLessThan(lowerRegion!.at);
+      expect(lowerRegion!.at).toBeLessThan(at(html, /<button/));
+      const password = inputTag(html, "password");
+      expect(describedBy(password)).toBe(lowerRegion!.id);
+      expect(password).not.toContain('aria-invalid="');
+      expect(inputTag(html, "email")).not.toContain("aria-describedby");
+      expect(inputTag(html, "email")).not.toContain('aria-invalid="');
+      expect(html).toMatch(new RegExp(`<form[^>]*aria-describedby="${lowerRegion!.id}"`));
+    },
+  );
+
+  it.each([
+    ["emailRequired", true],
+    ["emailInvalid", true],
+    ["passwordRequired", false],
+  ] as const)(
+    "shows %s in an alert, keeps the email and empties the password",
+    (error, emailBad) => {
+      const html = render(
+        locale,
+        <SignInForm
+          locale={locale}
+          next="/account"
+          initialState={{ email: "a@example.com", error }}
+        />,
+      );
+      const [emailRegion, lowerRegion] = regionsOf(html);
+      expect((emailBad ? emailRegion : lowerRegion)!.text).toBe(m.AuthErrors[error]);
+      expect((emailBad ? lowerRegion : emailRegion)!.text).toBe("");
       expect(html).toContain('value="a@example.com"');
       expect(html).not.toMatch(/<input[^>]*type="password"[^>]*value=/);
-      const alertId = /<p id="([^"]+)" role="alert"/.exec(html)?.[1];
-      expect(alertId).toBeTruthy();
-      expect(html).toMatch(new RegExp(`<form[^>]*aria-describedby="${alertId}"`));
-      expect(/<input[^>]*id="email"[^>]*aria-invalid="true"/.test(html)).toBe(emailBad);
-      expect(/<input[^>]*id="password"[^>]*aria-invalid="true"/.test(html)).toBe(passwordBad);
+      const email = inputTag(html, "email");
+      const password = inputTag(html, "password");
+      expect(email.includes('aria-invalid="true"')).toBe(emailBad);
+      expect(password.includes('aria-invalid="true"')).toBe(!emailBad);
+      expect(email.includes("aria-describedby")).toBe(emailBad);
+      expect(describedBy(password)).toBe(emailBad ? undefined : lowerRegion!.id);
     },
   );
 });
@@ -136,12 +252,15 @@ describe.each(["he", "en"] as const)("sign-up form in %s", (locale) => {
     expect(hint).toContain("8");
     const hintId = new RegExp(`<p id="([^"]+)" class="[^"]*">${hint}</p>`).exec(html)?.[1];
     expect(hintId).toBeTruthy();
-    expect(html).toMatch(
-      new RegExp(`<input[^>]*id="password"[^>]*aria-describedby="${hintId}"(?![^>]*role)`),
-    );
-    expect(html).toMatch(/<p id="[^"]+" role="alert" class="[^"]*min-h-5[^"]*"><\/p>/);
+    expect(describedBy(inputTag(html, "password"))).toBe(hintId);
+    const regions = regionsOf(html);
+    expect(regions).toHaveLength(2);
+    for (const region of regions) {
+      expect(region.text).toBe("");
+      expect(reservesSpaceOrHides(region.classes), region.classes).toEqual([]);
+    }
     // The email field is not described by the hint.
-    expect(/<input[^>]*id="email"[^>]*aria-describedby/.test(html)).toBe(false);
+    expect(inputTag(html, "email")).not.toContain("aria-describedby");
   });
 
   it.each([
@@ -155,24 +274,33 @@ describe.each(["he", "en"] as const)("sign-up form in %s", (locale) => {
     ["signUpUnavailable", false, false],
     ["signUpGeneric", false, false],
   ] as const)(
-    "shows %s in an alert with the number 8, keeps the email, empties the password",
+    "shows %s under the right field, with the number 8, keeps the email, empties the password",
     (error, emailBad, passwordBad) => {
       const html = view({ email: "a@example.com", error });
       const text = m.AuthErrors[error].replace("{min}", "8");
-      expect(html).toMatch(new RegExp(`<p[^>]*role="alert"[^>]*>${text}</p>`));
+      const [emailRegion, lowerRegion] = regionsOf(html);
+      expect((emailBad ? emailRegion : lowerRegion)!.text).toBe(text);
+      expect((emailBad ? lowerRegion : emailRegion)!.text).toBe("");
       expect(html).toContain('value="a@example.com"');
       expect(html).not.toMatch(/<input[^>]*type="password"[^>]*value=/);
-      const alertId = /<p id="([^"]+)" role="alert"/.exec(html)?.[1];
-      expect(alertId).toBeTruthy();
-      expect(html).toMatch(new RegExp(`<form[^>]*aria-describedby="${alertId}"`));
-      expect(/<input[^>]*id="email"[^>]*aria-invalid="true"/.test(html)).toBe(emailBad);
-      expect(/<input[^>]*id="password"[^>]*aria-invalid="true"/.test(html)).toBe(passwordBad);
-      expect(/<input[^>]*id="email"[^>]*aria-describedby="[^"]*"/.test(html)).toBe(emailBad);
-      if (passwordBad) {
-        // The hint and the error, in that order.
-        expect(html).toMatch(
-          new RegExp(`<input[^>]*id="password"[^>]*aria-describedby="[^" ]+ ${alertId}"`),
-        );
+      const email = inputTag(html, "email");
+      const password = inputTag(html, "password");
+      const region = emailBad ? emailRegion! : lowerRegion!;
+      expect(html).toMatch(new RegExp(`<form[^>]*aria-describedby="${region.id}"`));
+      expect(email.includes('aria-invalid="true"')).toBe(emailBad);
+      expect(password.includes('aria-invalid="true"')).toBe(passwordBad);
+      expect(describedBy(email)).toBe(emailBad ? emailRegion!.id : undefined);
+      // The hint first, then the message, in that order. Never the email's region.
+      const hintId = new RegExp(`<p id="([^"]+)" class="[^"]*">${hint}</p>`).exec(html)![1]!;
+      expect(describedBy(password)).toBe(emailBad ? hintId : `${hintId} ${lowerRegion!.id}`);
+      // Position: email message after the email input and before the password label; the other
+      // after the password input and its hint, before the button.
+      if (emailBad) {
+        expect(at(html, /<input[^>]*id="email"/)).toBeLessThan(emailRegion!.at);
+        expect(emailRegion!.at).toBeLessThan(at(html, /<label[^>]*for="password"/));
+      } else {
+        expect(html.indexOf(hint)).toBeLessThan(lowerRegion!.at);
+        expect(lowerRegion!.at).toBeLessThan(at(html, /<button/));
       }
     },
   );
@@ -200,6 +328,23 @@ describe.each(["he", "en"] as const)("account screens in %s", (locale) => {
     expect(html).toMatch(new RegExp(`<button[^>]*>.*${m.Account.signOut}.*</button>`));
     expect(html).toContain(`name="locale" value="${locale}"`);
     expect(html).not.toContain(m.Account.noEmail);
+  });
+
+  it("has the design's page title: 24 px, weight 500", () => {
+    const html = render(locale, <AccountDetails locale={locale} me={{ id: ID, email: "a@b.c" }} />);
+    expect(html).toMatch(/<h1 class="text-2xl font-medium">/);
+    expect(render(locale, <AccountLoadError locale={locale} />)).toMatch(
+      /<h1 class="text-2xl font-medium">/,
+    );
+  });
+
+  it("shows the id in the mono font and the secondary actions as secondary buttons", () => {
+    const html = render(locale, <AccountDetails locale={locale} me={{ id: ID, email: null }} />);
+    expect(html).toMatch(/<bdi dir="ltr" class="font-mono[^"]*">/);
+    expect(html).toContain('data-variant="secondary"');
+    expect(render(locale, <AccountLoadError locale={locale} />)).toMatch(
+      /<a href="[^"]*" class="[^"]*bg-card[^"]*"/,
+    );
   });
 
   it("shows the no-email text when the account has no email", () => {

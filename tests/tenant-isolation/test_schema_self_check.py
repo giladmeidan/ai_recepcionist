@@ -12,10 +12,13 @@ accounted for; anything that is not is a finding, and the stage fails. Rules (se
   are always a finding: a view runs with its owner's rights unless it is
   `security_invoker`, so the first task that needs one teaches the harness the rule.
 - T1-T6 for every tenant table, F1-F3 for functions, Q for the queue, R for roles.
-  T4r is the root's column grant (T052): `authenticated` holds INSERT on the six columns
-  of `ROOT_INSERT_COLUMNS` and never on `id`, which the server makes; no other column
-  privilege for anyone, nothing WITH GRANT OPTION. Column grants on any other relation
-  stay a finding.
+  T4r is the column grant of the tables in `COLUMN_GRANT_TABLES`, a short literal map
+  (T052 made it for the root, T010 added `public.audit_events`): `authenticated` holds
+  INSERT on exactly the listed columns and never on a column the server makes (`id`;
+  for `audit_events` also `actor_user_id` and `created_at`); no other column privilege
+  for anyone, nothing WITH GRANT OPTION, no table-level INSERT. Column grants on any
+  other relation stay a finding. A task that adds a column to one of these tables, or a
+  table to the map, edits the literal on purpose (T101, the Brain tables, does).
 - T7 (registry): every tenant table has an isolation case, every case has a table.
 
 Why T2 is not "not owned by a login role" (board wording, T007 S7): `postgres` is
@@ -37,7 +40,7 @@ import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import pytest
 from aibos_api.core.settings import load_settings
@@ -83,6 +86,34 @@ ROOT_INSERT_COLUMNS = (
     "time_zone",
     "updated_at",
 )
+# T010: the same for `public.audit_events`. The server makes `id`, `actor_user_id` and
+# `created_at`, so a user names none of them.
+AUDIT_INSERT_COLUMNS = (
+    "action",
+    "business_id",
+    "payload",
+    "target_id",
+    "target_type",
+)
+
+
+class ColumnGrant(NamedTuple):
+    """T4r for one table: the exact column-level INSERT set of `authenticated`, and the
+    columns the server makes, which it never holds."""
+
+    insert: tuple[str, ...]
+    server_made: tuple[str, ...]
+
+
+# The only tables that may have column grants. A literal, so a new one is a reviewed
+# edit of this file (T101 adds the Brain tables). Column grants anywhere else are a
+# finding.
+COLUMN_GRANT_TABLES: dict[str, ColumnGrant] = {
+    TENANT_ROOT: ColumnGrant(ROOT_INSERT_COLUMNS, (TENANT_ROOT_KEY,)),
+    "public.audit_events": ColumnGrant(
+        AUDIT_INSERT_COLUMNS, ("id", "actor_user_id", "created_at")
+    ),
+}
 QUEUE_TABLES = frozenset(
     f"procrastinate.procrastinate_{name}"
     for name in ("jobs", "events", "periodic_defers", "workers")
@@ -482,14 +513,17 @@ def is_literal_true(clause: str | None) -> bool:
     return clause is not None and re.sub(r"[\s()]", "", clause).lower() == "true"
 
 
-def root_column_findings(rel: Mapping[str, Any]) -> list[str]:
-    """T4r, for `public.businesses` only (T052). `authenticated` holds no table-level
-    INSERT (a table grant would reopen `id`), holds column-level INSERT on exactly
-    `ROOT_INSERT_COLUMNS`, and nobody holds any other column privilege or anything WITH
+def column_grant_findings(rel: Mapping[str, Any], grant: ColumnGrant) -> list[str]:
+    """T4r, for a table of `COLUMN_GRANT_TABLES` (T052, widened by T010).
+
+    `authenticated` holds no table-level INSERT (a table grant would reopen the
+    server-made columns), holds column-level INSERT on exactly `grant.insert`, never on
+    `grant.server_made`, and nobody holds any other column privilege or anything WITH
     GRANT OPTION. The owner's own entries are not looked at."""
     name = qualified(rel)
     found = [
-        f"{name}: authenticated holds table-level INSERT, which includes id [T4r]"
+        f"{name}: authenticated holds table-level INSERT, which includes "
+        f"{', '.join(grant.server_made)} [T4r]"
         for grantee, privilege, _ in rel["acl"]
         if (grantee, privilege) == ("authenticated", "INSERT")
     ]
@@ -499,7 +533,7 @@ def root_column_findings(rel: Mapping[str, Any]) -> list[str]:
             found.append(
                 f"{name}: {grantee} holds {privilege} on column {column} [T4r]"
             )
-        elif column == TENANT_ROOT_KEY:
+        elif column in grant.server_made:
             found.append(
                 f"{name}: authenticated holds INSERT on column {column}, "
                 "which the server makes [T4r]"
@@ -514,10 +548,10 @@ def root_column_findings(rel: Mapping[str, Any]) -> list[str]:
         for column, grantee, privilege, _ in entries
         if (grantee, privilege) == ("authenticated", "INSERT")
     )
-    if inserted != sorted(ROOT_INSERT_COLUMNS):
+    if inserted != sorted(grant.insert):
         found.append(
             f"{name}: authenticated's column-level INSERT set drifted: {inserted}, "
-            f"expected {sorted(ROOT_INSERT_COLUMNS)} [T4r]"
+            f"expected {sorted(grant.insert)} [T4r]"
         )
     return found
 
@@ -564,8 +598,8 @@ def tenant_findings(rel: Mapping[str, Any]) -> list[str]:
             )
         if grantable:
             found.append(f"{name}: {grantee} holds {privilege} WITH GRANT OPTION [T4]")
-    if name == TENANT_ROOT:
-        found += root_column_findings(rel)
+    if name in COLUMN_GRANT_TABLES:
+        found += column_grant_findings(rel, COLUMN_GRANT_TABLES[name])
     elif rel["column_acl"]:
         columns = sorted({entry[0] for entry in rel["column_acl"]})
         found.append(f"{name}: column-level grants on {', '.join(columns)} [T4]")
@@ -1356,6 +1390,45 @@ PLANTS: dict[str, tuple[str, str]] = {
     "root: INSERT set drifts": (
         "revoke insert (category) on public.businesses from authenticated;",
         "public.businesses: authenticated's column-level INSERT set drifted",
+    ),
+    "audit: INSERT on id": (
+        "grant insert (id) on public.audit_events to authenticated;",
+        (
+            "public.audit_events: authenticated holds INSERT on column id, "
+            "which the server"
+        ),
+    ),
+    "audit: INSERT on actor_user_id": (
+        "grant insert (actor_user_id) on public.audit_events to authenticated;",
+        (
+            "public.audit_events: authenticated holds INSERT on column "
+            "actor_user_id, which the server makes [T4r]"
+        ),
+    ),
+    "audit: table-level INSERT": (
+        "grant insert on public.audit_events to authenticated;",
+        (
+            "public.audit_events: authenticated holds table-level INSERT, "
+            "which includes id"
+        ),
+    ),
+    "audit: UPDATE on a column": (
+        "grant update (payload) on public.audit_events to authenticated;",
+        "public.audit_events: authenticated holds UPDATE on column payload [T4r]",
+    ),
+    "audit: INSERT set drifts": (
+        "revoke insert (payload) on public.audit_events from authenticated;",
+        "public.audit_events: authenticated's column-level INSERT set drifted",
+    ),
+    "audit: INSERT with grant option": (
+        (
+            "grant insert (payload) on public.audit_events to authenticated "
+            "with grant option;"
+        ),
+        (
+            "public.audit_events: authenticated holds INSERT on column payload "
+            "WITH GRANT OPTION [T4r]"
+        ),
     ),
     "membership between api roles": (
         "grant authenticated to anon;",
