@@ -500,9 +500,281 @@ pin's laptop impact (Open questions 1) is a note for the owner, not a gate. · G
 ## Build log — written by `builder`
 
 ### What was built
+Five commits on `task/T023-tooling-gate`, on top of the brief (d019004). Nothing pushed.
+
+| Commit | Part | Files |
+|---|---|---|
+| e977770 | A, uv pin | `pyproject.toml` (`[tool.uv] required-version = "==0.12.16"`), `scripts/doctor.sh` |
+| 7bdd06c | B, worker import boundary | `pyproject.toml` (`root_packages`, `api-not-workers`, T016 comment), `apps/api/tests/test_import_boundaries.py`, `docs/architecture/overview.md`, `docs/references/import-linter.md`, `docs/references/README.md`, `apps/api/README.md` |
+| a279d13 | C, secrets guard check | `scripts/check-secrets-guard.sh` (new, executable), `Makefile` (`secrets-guard` target, `.PHONY`), `scripts/verify.sh` (`run_stage secrets-guard` before `secrets`) |
+| ab444ca | D, `make tenant-isolation` | `Makefile` (target, own `.PHONY`, `verify:` and `doctor:` help text, help column 17 to 18), `scripts/verify.sh` (`run_command_stage` and `tenant_isolation()` gone, header fixed) |
+| a5ab2bd | docs | `docs/process/testing.md`, `CLAUDE.md` (Commands only), `README.md` (lines 56, 58), `.claude/skills/verify/SKILL.md`, `docs/references/github-actions.md`, `docs/references/README.md` |
+
+- **Doctor (A).** It reads the pin from the `required-version` line of `pyproject.toml` with one
+  `sed`, and accepts only `==X.Y.Z`. It compares the pin with the second word of `uv --version`.
+  The `ok` line says the version matches the pin. A mismatch prints one `FAIL` line: the required
+  version, the found version, the pinned installer URL, the Homebrew note and "bump both in a
+  task". The Python check is then replaced by a `note` that names the cause. If the pin is missing
+  or loose, a `FAIL` line asks for an exact `==X.Y.Z` pin and the uv line becomes a `note`. The
+  "uv not found" hint now gives the pinned standalone installer, not `brew install uv`.
+- **Import test (B).** `Tree` copies both packages. `write` and `ensure` take a
+  `package="aibos_api"` argument, so a test can write into the worker copy. `python_files()`
+  counts both packages. New tests:
+  - `test_api_importing_the_worker_breaks_only_api_not_workers`, over 4 forms: import,
+    from-import, in a function, `TYPE_CHECKING`;
+  - `test_module_importing_the_worker_breaks_only_api_not_workers`, with the probe in
+    `modules/identity`;
+  - `test_worker_importing_a_private_module_breaks_only_private_modules`;
+  - `test_worker_importing_a_module_service_keeps_every_contract`, where files equal both copies
+    and dependencies equal the baseline + 1.
+
+  `test_real_tree_keeps_every_contract` now asserts `(17, 0)`, and that `Analyzed N files` equals
+  the real `.py` count of both packages. There are four new DRIFT cases: "worker root dropped",
+  "single root_package again", "api-not-workers removed" and "indirect allowed on
+  api-not-workers". The "root option" case got its new anchor. The file went from 36 to 54
+  tests; all pass.
+- **Guard check (C).** The script follows the brief step by step. It passes `-c init.defaultBranch=main`
+  to `git init`, so no hint goes to stderr. It also passes `--no-verify` to the fixture commits,
+  and resolves the temp dir with `pwd -P`. That matters for `GIT_CEILING_DIRECTORIES` on macOS,
+  where `/var` is a symlink to `/private/var`. The `make` it calls is `$MAKE`, which the recipe
+  passes the same way `verify:` does.
+
 ### Decisions and deviations from the brief
+1. **AC 19 probe body.** The brief's `assert False` fails ruff B011, so `make verify` stopped at
+   `lint` (`RESULT: fail at lint`, seen once). I used `raise AssertionError("T023 probe: …")`
+   instead. It is the same failing test, and it passes lint, so the run reaches the
+   tenant-isolation stage. Still untracked, deleted at once, and `git status --porcelain tests/` was empty.
+2. **One extra DRIFT case**, "single root_package again". It restores `root_package = "aibos_api"`
+   and gives `unexpected [tool.importlinter] options: ['root_package']`. This makes "`root_package`
+   must be absent" a tested rule. The other check, "root_packages must be [...]", catches the
+   same edit too.
+3. **The guard-check FAIL lines** give the exit code and the gitleaks call count together, for
+   example `make secrets exited 2 (expected 0) and called gitleaks 0 times (expected once; …)`.
+   So mutation d shows "no recorded call", and mutations a and b show both symptoms.
+4. **The `make help` column** went from 17 to 18 characters. `tenant-isolation` is 16 characters,
+   so at 17 it ran into its description.
+5. **`make setup` and `make up` were run once in this worktree.** It had no `node_modules` and no
+   `.env`. `.env` is git-ignored. `make up` only synced the four Supabase values; the shared stack
+   was already up.
+6. The doctor's pin `sed` reads the first `required-version` line in the root `pyproject.toml`.
+   That is the brief's "a `sed` match is enough". No member `pyproject.toml` has the key.
+
+### Evidence for the acceptance criteria (run 2026-11-29, Node 24, stack up, `CI` unset)
+**AC 1.** `grep -n 'required-version\|version: "0.12' pyproject.toml .github/workflows/ci.yml`
+gives `pyproject.toml:23:required-version = "==0.12.16"` and
+`.github/workflows/ci.yml:72:          version: "0.12.16"`. `uv lock --check` exits 0.
+`git diff origin/main -- uv.lock | wc -l` gives `0`.
+
+**AC 2.** With the pin set to `==0.0.1`: `uv run --locked --all-packages python -c pass` prints
+``error: Required uv version `==0.0.1` does not match the running version `0.12.16` `` and exits
+2. Reverted.
+
+**AC 3.** `make doctor` prints
+`ok    uv          0.12.16, matches the pin in pyproject.toml (uv 0.12.16 (Homebrew 2026-09-17 aarch64-apple-darwin))`
+and `doctor: all required tools present`, and exits 0.
+
+**AC 4.** A shim `uv` was put first on PATH. It answers `--version` with `uv 0.11.0 (shim)` and
+`exec`s the real uv for anything else. `make doctor` then exits non-zero (make exit 2):
+```
+  FAIL  uv 0.12.16 is required (the pin in pyproject.toml, same as CI), found 0.11.0. Fix: curl -LsSf https://astral.sh/uv/0.12.16/install.sh | sh (a Homebrew uv cannot be moved back to an older version: run brew uninstall uv first), or bump the pin in pyproject.toml and .github/workflows/ci.yml together, in a task
+  note  python      not checked: uv is not at the pinned version (see the uv FAIL line)
+  ...
+doctor: problems found (see FAIL lines above)
+```
+
+**AC 5.** With the pin set to `==0.0.1`, the only FAIL line is the uv one: `FAIL  uv 0.0.1 is
+required …, found 0.12.16. Fix: …`. Then comes
+`note  python      not checked: uv is not at the pinned version`. There is no Python FAIL line.
+`doctor: problems found`, make exit 2. Reverted.
+
+**AC 6.** With the line deleted, doctor prints `FAIL  uv pin: pyproject.toml [tool.uv] needs an
+exact required-version = "==X.Y.Z" pin, equal to setup-uv's version: in
+.github/workflows/ci.yml; found no required-version line`. With `">=0.12.16"`, the same line
+ends `found >=0.12.16`. Both runs end `doctor: problems found` with make exit 2. Reverted
+each time.
+
+**AC 7.** `grep -c '0\.12\.16' scripts/doctor.sh` gives `0`.
+
+**AC 8.** `make imports` gives `Analyzed 38 files, 46 dependencies.` and then
+`Contracts: 17 kept, 0 broken.`, exit 0. The `find … | wc -l` count is also `38`.
+
+**AC 9.** With `apps/api/src/aibos_api/core/probe.py` holding `import aibos_workers`, `make
+imports` fails (make `Error 1`):
+```
+Analyzed 39 files, 47 dependencies.
+...
+simulation may import only identity, audit, brain, snapshots, receptionist (overview §3) KEPT
+aibos_api does not import aibos_workers (ADR-001) BROKEN
+a module whose name starts with _ is imported only from inside its parent package KEPT
+
+Contracts: 16 kept, 1 broken.
+...
+aibos_api is not allowed to import aibos_workers:
+
+-   aibos_api.core.probe -> aibos_workers (l.1)
+```
+The other 16 contracts all read `KEPT`. After deleting the file: `Analyzed 38 files, 46
+dependencies.` and `Contracts: 17 kept, 0 broken.`
+
+**AC 10.** `uv run --locked --all-packages pytest apps/api/tests/test_import_boundaries.py -q`
+gives `54 passed in 7.20s`. Before the `pyproject.toml` change, the same file gave
+`18 failed, 36 passed`: the tests were written first.
+
+**AC 11.**
+- With the `api-not-workers` block deleted:
+  ```
+  E         Left contains one more item: "contract 'api-not-workers' is missing"
+  FAILED apps/api/tests/test_import_boundaries.py::test_config_matches_the_overview_table
+  14 failed, 40 passed
+  ```
+  Reverted.
+- With `root_package = "aibos_api"` restored:
+  ```
+  E         Left contains 2 more items, first extra item: "unexpected [tool.importlinter] options: ['root_package']"
+  FAILED apps/api/tests/test_import_boundaries.py::test_config_matches_the_overview_table
+  ```
+  The second item is the `root_packages must be …` line. `make imports` stops with
+  `The top level configuration must have include_external_packages=True when there are external
+  forbidden modules.` and make `Error 1`. Reverted.
+
+**AC 12.** `time make secrets-guard`:
+```
+ok   full clone: make secrets exited 0 and ran gitleaks once
+ok   shallow clone: make secrets exited 2, said the clone is shallow, gitleaks not run
+ok   not a repository: make secrets exited 2, could not confirm the history, gitleaks not run
+secrets-guard: pass
+make secrets-guard  0.12s user 0.14s system 37% cpu 0.689 total
+```
+
+**AC 13.** Each mutation was made in the working-tree `Makefile`, then the file was restored
+from a copy.
+- a. Shallow branch, `exit 1` → `true`. Exit 2:
+  ```
+  FAIL shallow clone: make secrets exited 0 (expected non-zero) and called gitleaks 1 times (expected never)
+         | secrets: this clone is shallow, so the history scan would be incomplete; ...
+         | gitleaks git --redact --no-banner .
+  secrets-guard: fail
+  ```
+- b. "Could not confirm" branch, `exit 1` → `true`. Exit 2:
+  ```
+  FAIL not a repository: make secrets exited 0 (expected non-zero) and called gitleaks 1 times (expected never)
+  secrets-guard: fail
+  ```
+- c. Both `if … fi` lines deleted. Exit 2, and both negative cases fail:
+  ```
+  FAIL shallow clone: make secrets exited 0 (expected non-zero) and called gitleaks 1 times (expected never)
+  FAIL not a repository: the output does not say 'could not confirm a full git history'
+         | make[1]: *** [secrets] Error 128
+  secrets-guard: fail
+  ```
+  In the not-a-repository case, the left-over `s=$(git rev-parse …)` line exits 128 by itself.
+  So only the message check catches it there.
+- d. `gitleaks` → `gitleaks-renamed`. Exit 2:
+  ```
+  FAIL full clone: make secrets exited 2 (expected 0) and called gitleaks 0 times (expected once; does the recipe still call gitleaks?)
+         | make[1]: gitleaks-renamed: No such file or directory
+  secrets-guard: fail
+  ```
+
+After the reverts, `make secrets-guard` passes again. The only diff in the `Makefile` is this
+task's own.
+
+**AC 14.**
+- After a run, `ls -d ${TMPDIR}/aibos-secrets-guard.*` finds nothing, and `git status
+  --porcelain` showed only the task's own edits.
+- Interrupted runs: a driver script waited until the fixture's `.git` existed, then signalled.
+  SIGINT gave `temp dir present before INT: 1`, `script exit after INT: 130`, `temp dirs left: 0`.
+  SIGTERM gave exit 143 and `temp dirs left: 0`.
+- `grep -nE 'https?://|git@|curl|wget' scripts/check-secrets-guard.sh` prints nothing (exit 1).
+
+**AC 15.** In the same `make verify` run, the `secrets` stage after `secrets-guard` prints
+`INF 72 commits scanned.` and `INF no leaks found`.
+
+**AC 16.** Not done. The branch is not pushed, so there is no CI run yet. The verifier adds the
+run URL.
+
+**AC 17.**
+- `make help` lists `tenant-isolation`.
+- `grep -n -A2 '^tenant-isolation:' Makefile` shows the target at line 109, followed by
+  `$(UV_RUN) mypy tests/tenant-isolation` and `$(UV_RUN) pytest tests/tenant-isolation -rs`.
+- Line 108 is `.PHONY: tenant-isolation`.
+- `make tenant-isolation` gives `107 passed, 1 warning` with no skips, exit 0.
+- With `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:1/postgres`, it exits 2 with
+  `integration: cannot reach Postgres at 127.0.0.1:1 (OperationalError). Run make up (the stack
+  must be running).` It does not skip.
+
+**AC 18.** `scripts/verify.sh` runs `run_stage integration`, then `run_stage tenant-isolation`,
+then `run_stage contract-check`. `grep -c 'run_command_stage\|tenant_isolation' scripts/verify.sh`
+gives `0`.
+
+**AC 19.** With the untracked probe (see deviation 1), `make verify` shows `== tenant-isolation ==`,
+then `1 failed, 107 passed, 1 warning`, then `RESULT: fail at tenant-isolation`. The probe was deleted at once.
+`git status --porcelain tests/` was empty.
+
+**AC 20.** See the `make verify` output below.
+
+**AC 21.** The `git grep … -- ':!tasks/'` prints only
+`HANDOFF.md:250:  - Stage runs through \`run_command_stage\` …`, which is the orchestrator's line.
+
+**AC 22.** `git diff --name-only origin/main...HEAD` lists:
+- `.claude/skills/verify/SKILL.md`, `CLAUDE.md`, `Makefile`, `README.md`;
+- `apps/api/README.md`, `apps/api/tests/test_import_boundaries.py`;
+- `docs/architecture/overview.md`, `docs/process/testing.md`, `docs/references/README.md`,
+  `docs/references/github-actions.md`, `docs/references/import-linter.md`;
+- `pyproject.toml`, `scripts/check-secrets-guard.sh`, `scripts/doctor.sh`, `scripts/verify.sh`;
+- `tasks/T023-tooling-gate.md`.
+
+All are in "Files likely touched". Nothing is under `tests/`, `supabase/`, `apps/web/`,
+`apps/workers/`, `apps/api/src/`, `.github/` or `scripts/stack.sh`.
+
 ### `make verify` output
+Run on 2026-11-29 at HEAD a5ab2bd, with a clean tree, Node 24, the stack up and `CI` unset. It took
+3 min 11 s. Trimmed by whole lines:
+```
+$ make verify
+== doctor ==
+doctor: all required tools present
+== lint ==
+All checks passed!
+== typecheck ==
+== imports ==
+Analyzed 38 files, 46 dependencies.
+Contracts: 17 kept, 0 broken.
+== test ==
+================== 756 passed, 1 warning in 61.60s (0:01:01) ===================
+packages/api-contracts test:       Tests  5 passed (5)
+packages/ui test:       Tests  12 passed (12)
+apps/web test:       Tests  501 passed (501)
+== secrets-guard ==
+ok   full clone: make secrets exited 0 and ran gitleaks once
+ok   shallow clone: make secrets exited 2, said the clone is shallow, gitleaks not run
+ok   not a repository: make secrets exited 2, could not confirm the history, gitleaks not run
+secrets-guard: pass
+== secrets ==
+5:01PM INF 72 commits scanned.
+5:01PM INF no leaks found
+== integration ==
+============= 428 passed, 1 skipped, 1 warning in 86.76s (0:01:26) =============
+== tenant-isolation ==
+======================= 107 passed, 1 warning in 22.20s ========================
+== contract-check ==
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+== build ==
+RESULT: pass
+```
+
 ### Not done / open questions
+- **AC 16 (CI) is not verified.** Nothing is pushed. The `== secrets-guard ==` lines on
+  `ubuntu-24.04` still need to be read from the pull request's `verify` run.
+- **One test in the integration stage is skipped.** That stage reports `1 skipped`. The skip
+  comes from existing `tests/integration` code (`pytest.skip` calls in `test_queue_schema.py`,
+  `test_businesses.py` and `test_identity.py`). This task does not touch that code, and the
+  `integration` target has no `-rs`, so I did not find out which test was skipped. It is not the
+  `SKIP` stage line AC 20 talks about, but the verifier may want to confirm that it is expected.
+- **The brief's Open question 1 stands for the owner.** After a `brew upgrade` to uv 0.13.x,
+  every uv-based target fails until uv 0.12.16 is installed again with the standalone installer,
+  or a task bumps the pin. The doctor's FAIL line names both fixes.
 
 ---
 
