@@ -319,6 +319,13 @@ describe("sign-up with the real library", () => {
   type Written = [string, string, Record<string, unknown>][];
   const written = () =>
     (store.current as ReturnType<typeof fakeCookieStore>).set.mock.calls as unknown as Written;
+  // Whatever the library wrote, none of it is a session cookie: only PKCE verifier names.
+  const expectNoSessionCookie = () => {
+    for (const [name] of written()) {
+      expect(name).not.toMatch(SESSION);
+      expect(name).toMatch(VERIFIER);
+    }
+  };
   const authError = (status: number, body: object) => () => Response.json(body, { status });
 
   // The session cookie, and the PKCE verifier cookies `signUp` stores before it calls Auth (the
@@ -342,7 +349,7 @@ describe("sign-up with the real library", () => {
     expect(first?.[1]).toMatch(/^base64-/);
   });
 
-  it("posts the email and the password to /signup, with nothing else", async () => {
+  it("posts exactly the keys auth-js sends for a plain sign-up: no redirect URL, no metadata, no captcha", async () => {
     stubAuth({ signup: sessionAnswer });
     withCookie(null);
     await redirectTarget(() => signUpAction(empty, form(fields)));
@@ -352,8 +359,17 @@ describe("sign-up with the real library", () => {
     expect(call).toBeTruthy();
     const body = JSON.parse(String((call![1] as RequestInit).body));
     expect(body).toMatchObject({ email: "a@example.com", password: "twelve-chars" });
-    expect(Object.keys(body).sort()).toEqual(expect.arrayContaining(["email", "password"]));
-    // auth-js sends an empty `data` object when no `options.data` is given: `user_metadata` stays empty.
+    // The exact set: an `options` passed by the action (a redirect URL, `data`) would change it.
+    expect(Object.keys(body).sort()).toEqual([
+      "code_challenge",
+      "code_challenge_method",
+      "data",
+      "email",
+      "gotrue_meta_security",
+      "password",
+    ]);
+    // auth-js sends an empty `data` object when no `options.data` is given. The web sends no
+    // metadata and reads none (local Auth fills some on its own).
     expect(body.data ?? {}).toEqual({});
     expect(body.gotrue_meta_security?.captcha_token).toBeUndefined();
   });
@@ -443,6 +459,15 @@ describe("sign-up with the real library", () => {
     withCookie(null);
     const state = await signUpAction(empty, form(fields));
     expect(state).toEqual({ email: "a@example.com", error: "signUpUnavailable" });
+    expectNoSessionCookie();
+  });
+
+  it("gives signUpGeneric and writes no session cookie when Auth answers with a user and no session (confirmations on)", async () => {
+    stubAuth({ signup: () => Response.json({ ...USER, email_confirmed_at: null }) });
+    withCookie(null);
+    const state = await signUpAction(empty, form(fields));
+    expect(state).toEqual({ email: "a@example.com", error: "signUpGeneric" });
+    expectNoSessionCookie();
   });
 
   it("sends a 7-character password nowhere", async () => {

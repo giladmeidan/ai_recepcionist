@@ -257,7 +257,7 @@ describe("signUpAction: success", () => {
   it("signs up once with the trimmed email and the untrimmed password and no options, then redirects", async () => {
     expect(await redirectTarget(() => run())).toBe("/en/account");
     expect(ssr.signUp).toHaveBeenCalledTimes(1);
-    // No `options`: no `emailRedirectTo`, no `data` (so `user_metadata` stays empty).
+    // No `options`: no `emailRedirectTo`, no `data` (the web sends no metadata; local Auth fills some on its own).
     expect(ssr.signUp.mock.calls[0]).toEqual([
       { email: "new@example.com", password: " twelve-chars " },
     ]);
@@ -289,11 +289,6 @@ describe("signUpAction: success", () => {
 
   it("treats an unknown locale as Hebrew", async () => {
     expect(await redirectTarget(() => run({ ...ok, locale: "xx" }))).toBe("/account");
-  });
-
-  it("writes no cookie itself (the session cookie is the library's)", async () => {
-    await redirectTarget(() => run());
-    expect((store.current as ReturnType<typeof fakeCookieStore>).set).not.toHaveBeenCalled();
   });
 });
 
@@ -370,7 +365,6 @@ describe("signUpAction: Auth answers", () => {
   const fields = { email: "a@example.com", password: "a-secret-pw", locale: "en" };
   const run = () => signUpAction(EMPTY, form(fields));
   const answer = (error: unknown) => ssr.signUp.mockResolvedValue({ data: {}, error });
-  const cookieSet = () => (store.current as ReturnType<typeof fakeCookieStore>).set;
 
   it.each(["user_already_exists", "email_exists"])("maps %s to emailTaken", async (code) => {
     answer(new AuthApiError("User already registered", 422, code));
@@ -400,6 +394,10 @@ describe("signUpAction: Auth answers", () => {
     [
       "over_email_send_rate_limit without a 429",
       new AuthApiError("x", 400, "over_email_send_rate_limit"),
+    ],
+    [
+      "over_request_rate_limit without a 429",
+      new AuthApiError("x", 400, "over_request_rate_limit"),
     ],
     ["a 429 with no code", new AuthApiError("x", 429, undefined)],
     ["a 429 with an unknown code", new AuthApiError("x", 429, "something_new")],
@@ -481,7 +479,7 @@ describe("signUpAction: Auth answers", () => {
     ["an outage", () => new AuthRetryableFetchError("fetch failed", 0)],
     ["an unknown code", () => new AuthApiError("x", 400, "something_new")],
   ])(
-    "on %s: keeps the email, never returns or logs the password or the email, writes no cookie",
+    "on %s: keeps the email, never returns or logs the password or the email",
     async (_name, make) => {
       answer(make());
       const state = await run();
@@ -491,7 +489,6 @@ describe("signUpAction: Auth answers", () => {
       const logged = JSON.stringify(vi.mocked(console.error).mock.calls);
       expect(logged).not.toContain("a-secret-pw");
       expect(logged).not.toContain("a@example.com");
-      expect(cookieSet()).not.toHaveBeenCalled();
     },
   );
 

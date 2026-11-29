@@ -119,7 +119,8 @@ The server listens on the loopback address only, so nobody else on the network c
   component (`sign-in-form.tsx`, `kind="sign-up"`), same input checks, same `next` rule, same
   deadlines. With email confirmations off (the local setting) Auth answers with a session, so the new
   owner is signed in at once and lands on `next` (default `/account`). It calls `signUp` with the
-  email and the password only: no `options`, so no redirect URL and an empty `user_metadata`.
+  email and the password only: no `options`, so no redirect URL. The web sends no metadata and reads none (local Auth fills
+  `raw_user_meta_data` with `email`, `email_verified`, `sub` and `phone_verified` on its own).
 - **Minimum password length.** `MIN_PASSWORD_LENGTH` (`src/auth/password-rules.ts`, 8) **must match
   `auth.minimum_password_length` in `supabase/config.jsonc`**. The sign-up form has `minLength` and a
   visible hint, and the action refuses a shorter password before it calls Auth. The form is
