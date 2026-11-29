@@ -34,6 +34,8 @@ reading a `make imports` failure.
   module's own descendants are covered too. Without `packages_with_private_modules` it applies to
   the whole root package. Listed packages must not themselves be private.
 - Each contract has an `id`; `--contract <id>` runs one. Duplicate ids are an error.
+- With no config argument, it reads `setup.cfg`, `.importlinter` or `pyproject.toml` from the
+  working directory; `make imports` names `pyproject.toml` so a stray file cannot replace it.
 
 ## Two root packages (T023)
 Read in the installed 2.17 source (`site-packages/importlinter`):
@@ -49,8 +51,6 @@ Read in the installed 2.17 source (`site-packages/importlinter`):
   private modules in all of the root packages are checked", and the checker walks every module in
   the graph. So the worker's imports of `aibos_api.**._*` are checked too.
 - `Analyzed N files` counts the Python files of every root package.
-- With no config argument, it reads `setup.cfg`, `.importlinter` or `pyproject.toml` from the
-  working directory; `make imports` names `pyproject.toml` so a stray file cannot replace it.
 
 ## Behaviour confirmed on 2.17
 - Summary line: `Contracts: N kept, M broken.` Exit 0 when all are kept, 1 when any is broken.

@@ -44,7 +44,10 @@ docs/        product · plan · architecture · decisions · process · referenc
 
 ## Running it
 
-Needs `uv`, Node 24 (see `.nvmrc`; `nvm use`), `pnpm` 12 and `gitleaks`. `make doctor` checks them.
+Needs `uv` at exactly the version pinned by `required-version` in `pyproject.toml` (the one CI
+installs; `make doctor` prints the installer command; Homebrew installs the latest uv, which
+fails the pin), Node 24 (see `.nvmrc`; `nvm use`), `pnpm` 12 and `gitleaks`. `make doctor`
+checks them.
 `make up` also needs Docker Desktop running.
 
 | Command | State |
