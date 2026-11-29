@@ -26,7 +26,7 @@ Done: T001–T009, T011, T012, T014–T024, T028, T030, T031, T033, T034, T035, 
 T052. Today's batch merged T023 (#47), T031 (#49) and T052 (#51), plus docs #45, #46, #48, #50, #52.
 `main` (6e72b66) passes `make verify` with only `SKIP LLM replay` (T104).
 
-In flight: lane B's T010 and T036 (see Current Work); T063 merged as #56 (c7bcd7d). T053 merged as #54 (e8f143f).
+In flight: lane B's T036 (see Current Work); T063 merged as #56 (c7bcd7d), T010 as #58 (82f19c6). T053 merged as #54 (e8f143f).
 
 The shared DB carries every merged migration up to T052's
 `20261129145405_drop_rls_probe_and_business_id_grant` (applied in the merge window, 2026-11-29).
@@ -36,7 +36,7 @@ code inserts `businesses.id` (42501 now) and its self-check expects `rls_probe.n
 Phase 0 exit path: T046 → T013. T046 waits on the owner's Hebrew wording and W-Q1–W-Q3; T063
 (design tokens, dark only) goes before it.
 
-Last updated: 2026-11-29, after T063 merged (#56).
+Last updated: 2026-11-29, after T010 merged (#58).
 
 ## Current Work
 
@@ -53,18 +53,18 @@ each other (the briefs' "Files likely touched" decide finally):
 
 | Task | What | Files it may touch | Notes |
 |---|---|---|---|
-| T010 | Audit module, append-only `audit_events` | `apps/api/src/aibos_api/modules/audit`, `supabase/migrations`, `modules/identity/businesses.py` (the one audit call in `create_business`), `tests/tenant-isolation/conftest.py` `REGISTRY`, its tests | `schema`; holds the **migration slot**. Apply T052's id pattern (board note). Lane B runs its merge window (below) |
 | T036 | User-transaction deadline (silent connection → 503 within ~5 s) | `apps/api/src/aibos_api/core/db.py`, `modules/identity` except `businesses.py`, `apps/api/tests` | `security`; must not touch `businesses.py` (T010) or `core/jobs` (T053) |
 
 Not now: T046 (owner wording), T038 and T029 (`apps/web` is free since T063 merged; one owner at a
-time), T025 and T049 (`core/jobs`, free now that T053 merged; check them against lane B's files), T047 (migration, after T010), T041 (if it takes the
-migration route, after T010; `tests/integration` overlaps).
+time), T025 and T049 (`core/jobs`, free now that T053 merged; check them against lane B's files), T047 (migration; the slot is free since T010), T041 (if it takes the
+migration route; `tests/integration` overlaps).
 
 **Rules between the two lanes:**
 - `tasks/BOARD.md` and `HANDOFF.md`: each lane edits only its own tasks' rows and lines, by a
   docs pull request from its own worktree, after `git merge origin/main`. Never rewrite the other
   lane's rows.
-- Migrations: one at a time, Lane B only (T010). Lane A has none.
+- Migrations: one at a time. T010's window is closed; the slot is free, and the next migration task
+  takes it with the owner's pick.
 - **Merge window:** before applying a migration to the shared DB, Lane B tells every running task
   session (T053's included; `ListAgents` shows them) to hold shared-stack runs, waits for each to
   confirm, runs the T052 window steps (Completed, T052), merges, then sends "window closed" and
@@ -306,12 +306,22 @@ the sidebar. Its worktree and branch are already removed.
   T031's form notes U3, U4, U6, U7 are fixed (error next to its field, focus to the first field on a
   non-field error). T046 builds on it and adds `Card` and the sidebar (board note). Test users left
   in local Auth: `t063-ux-review1@example.com`, `t063-verify-1@example.com`.
+- [x] T010 audit module, pull request #58. Append-only `public.audit_events`: RLS forced, SELECT for
+  members, a five-column INSERT grant (`id`, `actor_user_id`, `created_at` are server-made), no
+  UPDATE, DELETE or TRUNCATE grant, `on delete cascade` from `businesses` (owner, revisit at M4).
+  `aibos_api.modules.audit.record(session, ...)` is the one writer; `create_business` writes
+  `business.created` and `business_member.added` in the same transaction. Identity may import audit
+  (overview §3). Self-check rule T4r is a literal map of tables allowed column grants
+  (`COLUMN_GRANT_TABLES`: `businesses`, `audit_events`).
+  - Window (Lane B, 2026-11-29): applied `20261129165422_audit_events.sql`; the zero-skip run passed,
+    but plain `make verify` then failed: the registry's `absent_on={"real"}` tolerance means "must
+    be absent". Fixed on the branch before merge (2d96155). Rule in `.claude/rules/database.md`.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
 
-1. **Lane B:** T010 and T036 are building as task sessions (table in Current Work). T010's merge
-   follows the window steps. T063 merged (#56).
+1. **Lane B:** T036 is verifying in its task session (table in Current Work); it merged `main` in
+   after T010's window. T063 (#56) and T010 (#58) merged.
 2. **Waiting on the owner** (none of these is an orchestrator's to decide):
    - T046 (business web screens): the Hebrew wording, including the five category labels, and
      answers to W-Q1 to W-Q3 (`tasks/T008-businesses.md` "Proposed split").
@@ -332,7 +342,7 @@ the sidebar. Its worktree and branch are already removed.
 3. After pulling `main`: `make setup`, `make up` (it writes `.env` and `supabase/.env.local`), then
    restart any dev server.
 4. File rules for parallel work:
-   - Migrations go one at a time (T010, then T047, and T041 if it takes the migration route), and
+   - Migrations go one at a time (T047 next, and T041 if it takes the migration route), and
      no unmerged migration goes on the shared DB.
    - A task that adds a tenant table registers it in `tests/tenant-isolation/conftest.py`
      `REGISTRY`, and a role migration pins itself in `CLUSTER_WIDE_PINS`
@@ -366,7 +376,8 @@ the sidebar. Its worktree and branch are already removed.
     test-only `rls_probe` schema, dropped by T052; the global revoke of PUBLIC EXECUTE on
     functions `postgres` creates), T019's queue schema and `aibos_queue`, and T008's `businesses`
     and `business_members` with `private.is_business_member`, and T052's drop of `rls_probe` with
-    the column-level INSERT grant on `businesses` (no `id`).
+    the column-level INSERT grant on `businesses` (no `id`), and T010's `audit_events`
+    (`20261129165422`).
   - Tenant tables are checked by `make verify`'s tenant-isolation stage (T009): register each in
     `tests/tenant-isolation/conftest.py` `REGISTRY`.
   - Every new table and function grants explicitly (`.claude/rules/database.md`).
@@ -463,6 +474,10 @@ the sidebar. Its worktree and branch are already removed.
   the root `pyproject.toml` in the same pull request; the parity test fails otherwise.
   `importlib` dynamic imports are not seen.
 - Pre-deployment items (M4), no board row yet:
+  - Before the Data API is enabled anywhere, or audit text reaches a screen or a model prompt:
+    a role clause on the `audit_events` insert policy, or writes through a definer function (T010 S2).
+  - Retention and deletion: granting DELETE on `businesses` would let an owner erase the whole
+    audit history through the cascade; decide with the cascade question (T010 S3, owner Q2).
   - `HEAD /health` returns 405.
   - Trust a client `X-Request-ID` only from the web app or a proxy.
   - uvicorn `--no-server-header` and `nosniff`.
