@@ -9,7 +9,7 @@ The database half (the migration, its grants and policies, the create path) is
 import json
 import re
 import uuid
-from types import SimpleNamespace
+from types import MappingProxyType, SimpleNamespace
 from typing import Any
 
 import pytest
@@ -23,6 +23,8 @@ from aibos_api.modules.audit.service import (
 
 BUSINESS_ID = uuid.UUID("33333333-3333-4333-8333-333333333333")
 TARGET_ID = uuid.UUID("44444444-4444-4444-8444-444444444444")
+# A constant, so the parametrised test ids do not change from run to run.
+SOME_UUID = uuid.UUID("55555555-5555-4555-8555-555555555555")
 
 # The migration's own check text, so a value the database would refuse cannot ship.
 ACTION_FORMAT = re.compile(r"^[a-z][a-z_]*\.[a-z][a-z_]*$")
@@ -94,7 +96,7 @@ def refused_payloads() -> list[tuple[str, Any, str | None]]:
         [1],
         {"a": 1},
         b"x",
-        uuid.uuid4(),
+        SOME_UUID,
         "",
         "x" * 65,
         "two words",
@@ -112,16 +114,17 @@ def refused_payloads() -> list[tuple[str, Any, str | None]]:
             )
         )
     # More than 1,024 bytes of compact JSON can only come from integers (a key is at
-    # most 40 characters and a string value at most 64).
+    # most 40 characters and a string value at most 64). The exact edge is pinned below.
     cases.append(("too large", {f"k{i}": 10**300 for i in range(5)}, None))
     return cases
 
 
+REFUSED = refused_payloads()  # once: the ids below must be the same on every call
+
+
 @pytest.mark.anyio
 @pytest.mark.parametrize(
-    ("label", "payload", "refused"),
-    refused_payloads(),
-    ids=[case[0] for case in refused_payloads()],
+    ("label", "payload", "refused"), REFUSED, ids=[case[0] for case in REFUSED]
 )
 async def test_audit_record_refuses_a_bad_payload_before_any_sql(
     label: str, payload: Any, refused: str | None
@@ -168,11 +171,48 @@ async def test_audit_record_does_not_echo_a_bad_key_either() -> None:
         {"k": "a" * 64},
         {"id": "c0ffee00-0000-4000-8000-000000000000", "ratio": -2, "v": "a+b:c/d.e-f"},
         {f"key_{i}": i for i in range(8)},
+        {"k" * 40: 1},  # the longest key
+        MappingProxyType({"a": "b"}),  # a Mapping that is not a dict
     ],
 )
 async def test_audit_record_accepts_codes_ids_counts_and_flags(payload: Any) -> None:
     session = FakeSession()
     await call(session, payload)
+    assert len(session.statements) == 1
+
+
+def payload_of_bytes(size: int) -> dict[str, int]:
+    """A payload whose compact JSON is exactly `size` bytes: `{"n":` and `}` are 6."""
+    payload = {
+        "n": 10 ** (size - 7)
+    }  # 1 followed by `size - 7` zeros: `size - 6` digits
+    assert len(json.dumps(payload, separators=(",", ":"))) == size
+    return payload
+
+
+@pytest.mark.anyio
+async def test_audit_record_pins_both_sides_of_the_size_and_key_limits() -> None:
+    session = FakeSession()
+    await call(session, payload_of_bytes(1024))  # exactly the limit: accepted
+    assert len(session.statements) == 1
+    refused = FakeSession()
+    with pytest.raises(AuditPayloadError):
+        await call(refused, payload_of_bytes(1025))  # one byte over
+    assert refused.statements == []
+    with pytest.raises(AuditPayloadError):
+        await call(refused, {"k" * 41: 1})  # one character over
+    assert refused.statements == []
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("value", ["+972501234567", "Dana_Cohen", 972501234567])
+async def test_audit_record_is_a_format_guard_not_a_content_check(value: Any) -> None:
+    # PINNED ON PURPOSE (T010 security S1): a phone number or a transliterated name
+    # looks like a code and passes. The module docstring says so; callers and their
+    # reviewers carry the rest of the rule. If this ever starts failing, the rule got
+    # stricter: update the docstring with it.
+    session = FakeSession()
+    await call(session, {"v": value})
     assert len(session.statements) == 1
 
 

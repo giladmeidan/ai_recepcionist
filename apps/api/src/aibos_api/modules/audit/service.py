@@ -6,21 +6,28 @@ decides, and a failed audit write fails the request and keeps nothing (architect
 invariant 13). The actor is `auth.uid()` in the database, never an argument that
 could be forged; the database also makes the row's `id` and `created_at`.
 
-THE PAYLOAD RULE. A payload never carries secrets, tokens, names, contact details or any
-message text: only codes, ids, counts and flags. So `record` refuses, before any SQL:
+THE PAYLOAD RULE. A payload carries codes, ids, counts and flags, never secrets, tokens,
+names, contact details or message text. This module checks FORMAT, not meaning. `record`
+refuses, before any SQL:
 
 - more than 8 keys, or a key that is not `^[a-z][a-z0-9_]{0,39}$`;
 - a value that is not `str`, `int`, `bool` or `None` (a float, list, dict, bytes or UUID
   object is refused: the caller passes `str(uuid)`);
-- a `str` value that is not `^[A-Za-z0-9_./:+-]{1,64}$`. That is ASCII codes and ids: no
-  space, no Hebrew, so a business name, an email, a phone number or a sentence cannot
-  pass, and nor can most secrets of any useful length;
+- a `str` value that is not `^[A-Za-z0-9_./:+-]{1,64}$`: ASCII only, no space, no
+  Hebrew, no `@`, at most 64 characters;
 - compact JSON over 1,024 bytes (reachable only through large integers).
+
+WHAT THIS DOES NOT STOP. The format guard keeps sentences, Hebrew text and email
+addresses out. It does not keep out anything that looks like a code: a phone number
+(`+972501234567`, or an `int`), a transliterated name (`Dana_Cohen`) or a short token
+passes. So the rule is also a review rule: every caller passes only enum values, ids,
+counts and flags, and the reviewer of the task that adds a caller checks what goes in. A
+caller that needs more widens this module in its own task, reviewed by
+`security-reviewer`.
 
 An error names the rule and, for a value, the key; it never contains the refused value,
 and for a bad key it gives the key's position, not its text. `record` writes no log
-line: the row is the record. A later module that needs a wider payload widens this
-rule in its own task, reviewed by `security-reviewer`.
+line: the row is the record.
 
 This module imports no other module (overview section 3).
 """
@@ -96,7 +103,7 @@ def _compact(payload: Mapping[str, AuditValue] | None) -> str:
                 f"payload value of key {key} must match {_CODE.pattern}"
             )
     try:
-        compact = json.dumps(payload, separators=(",", ":"), ensure_ascii=True)
+        compact = json.dumps(dict(payload), separators=(",", ":"), ensure_ascii=True)
     except ValueError:  # an integer with too many digits to write out
         raise AuditPayloadError(f"payload is over {_MAX_BYTES} bytes") from None
     if len(compact.encode("ascii")) > _MAX_BYTES:

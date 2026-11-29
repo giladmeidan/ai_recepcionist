@@ -34,11 +34,13 @@
 --    characters. A closed list in a check constraint was rejected: every later module adds
 --    actions, and each would need a migration to alter it.
 --
--- 6. THE PAYLOAD IS SMALL AND CARRIES CODES ONLY. A payload never carries secrets, tokens,
---    names, contact details or any message text: only codes, ids, counts and flags. `record`
---    enforces the strict rule before any SQL (flat, at most 8 keys, ASCII codes). This check is
---    the backstop: a JSON object of at most 2,048 bytes.
---
+-- 6. THE PAYLOAD IS SMALL AND MEANT FOR CODES ONLY. It never carries secrets, tokens, names,
+--    contact details or any message text: only codes, ids, counts and flags. `record` checks
+--    the FORMAT before any SQL (flat, at most 8 keys, ASCII codes and ids, no spaces or
+--    non-ASCII). That is a format guard, not a content check: a phone number or a short token
+--    still looks like a code and passes, so every caller's reviewer must check what goes in.
+--    This check is the database's backstop only: a JSON object of at most 2,048 bytes.
+
 -- 7. `target_id uuid not null`. Both first events have a uuid target. A later event with none
 --    relaxes this in its own migration.
 --
