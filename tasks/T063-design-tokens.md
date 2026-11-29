@@ -556,6 +556,41 @@ RESULT: pass
 (The 1 skipped integration test and the warnings were there before this task.) The log was committed
 after this run, so the log commit itself is not part of the run.
 
+### Fix pass (review minors R1 to R5, U1, U2)
+Commit 9c59510. Allowed files only; no text, dependency or `main` change.
+- **R1**: `design-rules.test.ts` skips only the `outline-none` inside the `<h1 ref={heading} ...>`
+  class (`ERROR_HEADING`); every other `outline-none` in `error-view.tsx` fails. The exception test
+  counts matches with comments stripped and expects exactly one. The comment in `error-view.tsx` no
+  longer spells the class. Shown: adding `className="outline-none"` to the retry `Button` made both
+  tests fail; reverted.
+- **R2**: `auth-screens.test.tsx` uses `reservesSpaceOrHides()` for both forms: it rejects `hidden`,
+  `invisible`, `collapse`, `sr-only`, `opacity-0` and any height, margin, padding, gap or size utility
+  behind any variant (`empty:hidden`, `empty:min-h-5`, `sm:mt-2`, `*:min-h-5`), and allows only
+  `not-empty:mt-*`. It has its own cases. Shown: putting `empty:hidden` on the regions in
+  `sign-in-form.tsx` made 4 tests fail; reverted.
+- **R3**: `states.test.tsx` pins the `NotFoundView` `h1` to `text-2xl font-medium`.
+- **R4**: `FOCUS_REMOVED` also catches `outline-0`, `outline-transparent` and
+  `[outline:none]`, `[outline:0]`, `[outline-style:none]` (with any variant prefix), with positive and
+  negative cases.
+- **R5**: the comment in `tokens.test.ts` now says the ratios come from `TOKENS` and the first test of
+  the contrast block pins the file to `TOKENS`.
+- **U1**: `button.tsx` and `input.tsx` use `transition-[color,background-color,border-color]`. No other
+  source file has a transition class. `design-rules.test.ts` fails on `transition-colors`,
+  `transition-all` and a bare `transition` anywhere in `apps/web/src` and `packages/ui/src`; the button
+  and input tests assert the explicit list. Browser: computed `transition-property` of the submit
+  button, email and password is `color, background-color, border-color`.
+- **U2**: `AuthLink` is now inline (`relative mx-1`), so the global outline hugs the word, with the 44 px
+  tap target as an invisible `::after` (`after:-inset-y-3.5 after:-inset-x-1`). Browser, `he`, 1280 px:
+  the link is 17 px high, the `::after` box 45 x 50 px, the focused outline is `rgb(63, 185, 132) solid
+  2px`, offset 2 px, and the ring has a gap from the "?" (screenshot
+  `tasks/evidence/T063/ux/sign-in-he-1280-cross-link-focus-fixed.jpg`). The `sign-up` page test now
+  pins the inline classes and the `::after` target in place of `min-h-11`. I did not check the target
+  with a finger or at 320 px.
+- **`make verify`** (`env -u CI`, Node 24, run on 9c59510): doctor, lint, typecheck, imports pass;
+  pytest 757 passed; `packages/ui` 107 passed; `apps/web` 746 passed; secrets-guard and secrets pass;
+  integration 540 passed, 1 skipped; tenant-isolation 109 passed; contract-check in sync;
+  `SKIP LLM replay` (T104); `make build` pass. `RESULT: pass`.
+
 ### Not done / open questions
 - AC 16 screenshots, AC 5 Tab screenshots, AC 7 on every screen, AC 11 and 12 screenshots, AC 13 at
   `/en/sign-in`, and AC 18's "CI is green on the pull request" are for the verifier and the pull request.
@@ -575,11 +610,11 @@ after this run, so the log commit itself is not part of the run.
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| R1 | minor | `apps/web/src/design-rules.test.ts:64`, `:71` | The `error-view.tsx` exception covers the whole file, not the heading. The skip lets every `outline-none` in that file through, and the "one allowed exception" test counts raw text with `toBeGreaterThanOrEqual(1)`, because the new comment at `error-view.tsx:25` also says `outline-none`. A second one in that file is never caught, though the brief allows only the heading (D4, AC 5). | Add `outline-none` to the retry `<Button>` or the home `<a>` in `error-view.tsx`. `pnpm --filter @aibos/web test` still passes, and those two Tab-order controls lose the ring. Fix: count matches in `withoutComments(text)` and expect exactly 1, or skip only the match on the `<h1 ref={heading}` line. | |
-| R2 | minor | `apps/web/src/components/auth-screens.test.tsx:78`, `:215` | The empty-region guard only rejects bare `min-h-`/`h-`/`m*-`/`p*-`/`gap-`, anchored on whitespace. It misses the risk the brief names: a region hidden when empty (`hidden`, `empty:hidden`) leaves the accessibility tree (D6, T028). It also misses reserved space behind a variant (`empty:min-h-5`, `sm:mt-2`). | Change both regions' class in `sign-in-form.tsx:97`/`:126` to `empty:hidden text-small …` or `empty:min-h-5 …`. All tests pass. Fix: reject any class whose last segment is `hidden` or a size/spacing utility, unless its only variant is `not-empty:`. | |
-| R3 | minor | `apps/web/src/app/[locale]/states.test.tsx:58-71` | AC 14 says every page's `h1` is `text-2xl font-medium` and the page tests pin it. The 404's `h1` (`NotFoundView`, used by `[locale]/not-found` and `global-not-found`) is not pinned. Only the semibold/bold weight scan touches it. | In `not-found-view.tsx:19`, change the `h1` to `text-3xl` or drop `font-medium`. All tests pass. | |
-| R4 | note | `apps/web/src/design-rules.test.ts:20-21` | `FOCUS_REMOVED` catches `outline-none`, `outline-hidden` and `ring*`, as the brief lists. It does not catch the other ways to hide the outline: `outline-0`, `focus-visible:outline-0`, `outline-transparent`, `[outline:none]`. | Put `focus-visible:outline-0` on `AuthLink`. The scan passes and the ring is 0 px wide. Optional to widen. | |
-| R5 | note | `packages/ui/src/styles/tokens.test.ts:571-574` | The comment says the ratios are computed from the file's values, not from `TOKENS`, but `ratio()` reads `TOKENS`. `fromFile` is only used by the equality check. The result is right only because that check pins file = `TOKENS`. The comment should say so, or `ratio()` should use `fromFile`. | — (no wrong result today) | |
+| R1 | minor | `apps/web/src/design-rules.test.ts:64`, `:71` | The `error-view.tsx` exception covers the whole file, not the heading. The skip lets every `outline-none` in that file through, and the "one allowed exception" test counts raw text with `toBeGreaterThanOrEqual(1)`, because the new comment at `error-view.tsx:25` also says `outline-none`. A second one in that file is never caught, though the brief allows only the heading (D4, AC 5). | Add `outline-none` to the retry `<Button>` or the home `<a>` in `error-view.tsx`. `pnpm --filter @aibos/web test` still passes, and those two Tab-order controls lose the ring. Fix: count matches in `withoutComments(text)` and expect exactly 1, or skip only the match on the `<h1 ref={heading}` line. | fixed in 9c59510 |
+| R2 | minor | `apps/web/src/components/auth-screens.test.tsx:78`, `:215` | The empty-region guard only rejects bare `min-h-`/`h-`/`m*-`/`p*-`/`gap-`, anchored on whitespace. It misses the risk the brief names: a region hidden when empty (`hidden`, `empty:hidden`) leaves the accessibility tree (D6, T028). It also misses reserved space behind a variant (`empty:min-h-5`, `sm:mt-2`). | Change both regions' class in `sign-in-form.tsx:97`/`:126` to `empty:hidden text-small …` or `empty:min-h-5 …`. All tests pass. Fix: reject any class whose last segment is `hidden` or a size/spacing utility, unless its only variant is `not-empty:`. | fixed in 9c59510 |
+| R3 | minor | `apps/web/src/app/[locale]/states.test.tsx:58-71` | AC 14 says every page's `h1` is `text-2xl font-medium` and the page tests pin it. The 404's `h1` (`NotFoundView`, used by `[locale]/not-found` and `global-not-found`) is not pinned. Only the semibold/bold weight scan touches it. | In `not-found-view.tsx:19`, change the `h1` to `text-3xl` or drop `font-medium`. All tests pass. | fixed in 9c59510 |
+| R4 | note | `apps/web/src/design-rules.test.ts:20-21` | `FOCUS_REMOVED` catches `outline-none`, `outline-hidden` and `ring*`, as the brief lists. It does not catch the other ways to hide the outline: `outline-0`, `focus-visible:outline-0`, `outline-transparent`, `[outline:none]`. | Put `focus-visible:outline-0` on `AuthLink`. The scan passes and the ring is 0 px wide. Optional to widen. | fixed in 9c59510 |
+| R5 | note | `packages/ui/src/styles/tokens.test.ts:571-574` | The comment says the ratios are computed from the file's values, not from `TOKENS`, but `ratio()` reads `TOKENS`. `fromFile` is only used by the equality check. The result is right only because that check pins file = `TOKENS`. The comment should say so, or `ratio()` should use `fromFile`. | — (no wrong result today) | fixed in 9c59510 |
 | R6 | note | build output, `apps/web/.next/static/chunks/*.css` | Tailwind's `@source` scans the `apps/web/src` test files and comments. The shipped CSS therefore has unused `.focus-visible\:ring-2`, `.focus-visible\:ring-ring` and `.outline-hidden` rules, generated from strings in `design-rules.test.ts` and `sign-up/page.test.tsx`. No element uses them. This is dead CSS, not a behaviour bug. | `grep -o '\.focus-visible\\\\:ring-2' apps/web/.next/static/chunks/*.css` after `make build` | |
 | R7 | note | build log, "Not done" | These criteria still have no evidence and are left to the verifier: AC 5 Tab screenshots, AC 7 on every screen, AC 11 and AC 12 screenshots and the 320 px wrap, AC 13 at `/en/sign-in`, AC 16 screenshot set, AC 18 CI. This is not a code defect, and the criteria are not met until those are done. | — | |
 
@@ -624,8 +659,8 @@ with 20 px to the button and no overlap; the error text is `destructive` 13 px w
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| U1 | minor | `packages/ui/src/components/button.tsx:17`, `input.tsx:18` | `transition-colors` also animates `outline-color`. An unfocused element's outline colour is `currentcolor`, so on focus the 2 px ring fades in over 150 ms from the text colour to emerald: from near-black `#0D1F17` on the primary button (nearly invisible on the dark page) and from near-white on the inputs. It settles on `rgb(63, 185, 132)` but flashes a wrong-coloured ring first. | Any width, `he` or `en`. Tab onto the primary button or an input and read `getComputedStyle(document.activeElement).outlineColor` straight away: `rgb(13, 31, 23)` (button) or `rgb(233, 238, 235)` (input), then emerald after the transition. | open |
-| U2 | minor | `apps/web/src/components/auth-link.tsx:20` (cross link on the auth card) | The focus ring follows the 44 px tall `min-h-11` box, so it is a tall rectangle around a 14 px word and touches the "?" of the sentence before it; the underline sits inside the box. Reads as a lopsided ring, not a ring around the link. The 44 px tap target is right. | `he`, 1280 px, `/sign-in`, Tab to the last link. Screenshot `sign-in-he-1280-cross-link-focus.jpg`. | open |
+| U1 | minor | `packages/ui/src/components/button.tsx:17`, `input.tsx:18` | `transition-colors` also animates `outline-color`. An unfocused element's outline colour is `currentcolor`, so on focus the 2 px ring fades in over 150 ms from the text colour to emerald: from near-black `#0D1F17` on the primary button (nearly invisible on the dark page) and from near-white on the inputs. It settles on `rgb(63, 185, 132)` but flashes a wrong-coloured ring first. | Any width, `he` or `en`. Tab onto the primary button or an input and read `getComputedStyle(document.activeElement).outlineColor` straight away: `rgb(13, 31, 23)` (button) or `rgb(233, 238, 235)` (input), then emerald after the transition. | fixed in 9c59510 |
+| U2 | minor | `apps/web/src/components/auth-link.tsx:20` (cross link on the auth card) | The focus ring follows the 44 px tall `min-h-11` box, so it is a tall rectangle around a 14 px word and touches the "?" of the sentence before it; the underline sits inside the box. Reads as a lopsided ring, not a ring around the link. The 44 px tap target is right. | `he`, 1280 px, `/sign-in`, Tab to the last link. Screenshot `sign-in-he-1280-cross-link-focus.jpg`. | fixed in 9c59510 |
 | U3 | note | `apps/web/src/components/account-view.tsx:54` (`AccountLoadError`) | The load-error message is `text-muted-foreground`, the same grey as the helper line on other pages, so it does not look like an error (the design uses the danger colour for failures). The retry and sign-out buttons are clear, so the next step is clear. Not new in this task and the brief leaves the account page at tokens and title weight, so the owner decides. | Run `next start` with `API_BASE_URL` pointing at a closed port, sign in, open `/account`. Screenshot `account-load-error-he-390.jpg`. | open (owner) |
 | U4 | note | `apps/web/src/components/auth-card.tsx:10`, `app-shell.tsx` | At 1280 px the auth card is centred at 440 px inside the 768 px content column, while the header mark and name, and the home and account `h1`, sit on the column's start edge. The card's edge does not line up with anything above it. This is D7 (no design exists), so it is for the owner's look. | 1280 px, `/sign-in` and `/en/sign-in`. Screenshot `sign-in-en-1280.jpg`. | open (owner) |
 | U5 | note | the input fields on the card | The input border `#2C302F` on the `#1F2223` card is about 1.2:1 and the fill is `#17191A`, so the fields read as dark wells with a faint edge. They are usable (label above, fill difference, red border on error, emerald ring on focus). This is the brief's open question 3. | 390 px, `/sign-in`. Screenshot `sign-in-he-390-fresh.jpg`. | open (owner) |
