@@ -22,49 +22,70 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
-Done: T001, T002, T003, T004, T005, T006, T007, T008, T009, T011, T012, T014, T015, T016, T017,
-T018, T019, T020, T021, T022, T024, T028, T030, T033, T034, T039, T044, T050.
+Done: T001–T009, T011, T012, T014–T024, T028, T030, T031, T033, T034, T035, T039, T044, T050,
+T052. Today's batch merged T023 (#47), T031 (#49) and T052 (#51), plus docs #45, #46, #48, #50, #52.
+`main` (6e72b66) passes `make verify` with only `SKIP LLM replay` (T104).
 
-In flight: nothing. The last batch (T009, T034, T024, T044, T050) merged as #35–#39, and `main`
-(94c46a9) passes `make verify` with zero SKIP stages except LLM replay (T104).
-**T052 merged on 2026-11-29 (#51)**, with T023 (#47) and T031 (#49). T053 is the one task session still running.
+In flight: **T053** only (see Current Work). No open pull request yet.
 
 The shared DB carries every merged migration up to T052's
 `20261129145405_drop_rls_probe_and_business_id_grant` (applied in the merge window, 2026-11-29).
 **Every checkout must bring `main` in before its next `make verify` on the shared stack:** older
-code inserts `businesses.id` (42501 now) and its self-check expects `rls_probe.notes`. Every checkout must contain T020 (#29) before its next `make up`, `make down`
-or `make verify`, then run `make up` and restart any API, worker or web server.
+code inserts `businesses.id` (42501 now) and its self-check expects `rls_probe.notes`.
 
-The board was consolidated in #43 (2026-11-29): Phase 0 went from 34 open rows to 14. Small
-follow-ups were merged into rows for the same area and files, and rows no Phase 0 exit criterion
-needs moved to Phase 1 or "Hardening with a later deadline". The board's "Merged rows" line maps
-every old ID (for example T057 → T052), so an old ID in a task file or below still resolves.
+Phase 0 exit path: T046 → T013. T046 waits on the owner's Hebrew wording and W-Q1–W-Q3; T063
+(design tokens, dark only) goes before it.
 
-Last updated: 2026-11-29 (after #41, #42, #44 and #43: batch lessons, the docs-only CI fast path,
-the board consolidation).
+Last updated: 2026-11-29, after #52, while T053 verifies.
 
 ## Current Work
 
-Nothing is building. The orchestrator runs task sessions under workflow.md "One orchestrator,
-several task sessions": each session stops at an open pull request, and the orchestrator verifies,
-merges and cleans up.
+Two orchestrator chats may now run at the same time (owner request, 2026-11-29). Each runs its
+own **lane** of task sessions under workflow.md "One orchestrator, several task sessions": it
+starts the sessions, verifies, merges and cleans up its own tasks only.
 
-- **T053** (worker shutdown and concurrency) is in review in its own task session. It brings
-  `main` in after T052's window, then stops at a pull request.
-- **Running several chats and sessions at once.** Exactly one chat is the orchestrator: it
-  alone edits `tasks/BOARD.md` and `HANDOFF.md`, merges and cleans up. Every other chat is a task
-  session in its own worktree, or a read-only chat. Nobody works in the main checkout
-  (`/Users/giladmeidan/ai_recepcionist`), which stays on `main`; the orchestrator's own `docs/…`
-  branches get a worktree too (workflow.md "One task, one branch, one worktree"). On 2026-11-29
-  two chats in the main checkout switched its branch under each other, and a commit landed on
-  local `main`.
-- **A batch that can run now in parallel** (paths disjoint by the board's Touches column; the
-  briefs' "Files likely touched" decide finally): T052 (the only migration), T031 (`apps/web`;
-  its Hebrew copy goes to the owner), T049 (`tests/integration` job and stack tests, `core/jobs`),
-  T023 (`Makefile`, `scripts/`, `pyproject.toml`). Not with them: T025 and T053 (`core/jobs`,
-  with T049), T046 and T038 (`apps/web`, with T031), T010 and T047 (migrations, after T052).
-- The T009 task session could not be archived (the app keeps it as in use); archive it from the
-  sidebar. Its worktree and branch are already removed.
+**Lane A — the chat that ran today's batch.** It owns T053 and nothing else.
+- T053 (worker shutdown and concurrency): task session "T053: Worker shutdown and concurrency",
+  branch `task/T053-worker-shutdown`, worktree `.claude/worktrees/t053-worker-shutdown-ee7824`.
+  Review done: 3 majors (a job-payload leak in the log policy, a preflight bound of 13–18 s
+  instead of 8 s, an untested class-name line) and the minors fixed in ae9a39e and checked by
+  the session. `main` with T052 is merged in. The verifier is running every criterion against
+  real worker processes plus `make verify`; the pull request opens next. Lane A then merges it.
+- Files T053 holds: `apps/workers`, `apps/api/src/aibos_api/core/jobs`,
+  `tests/integration/test_worker_process.py`, `docs/runbooks/job-queue.md`.
+
+**Lane B — free for the new chat.** Start it with `continue-from-handoff`, then `next-task` per
+task, one task session and worktree each. Tasks that can start now, disjoint from T053 and from
+each other (the briefs' "Files likely touched" decide finally):
+
+| Task | What | Files it may touch | Notes |
+|---|---|---|---|
+| T010 | Audit module, append-only `audit_events` | `apps/api/src/aibos_api/modules/audit`, `supabase/migrations`, `modules/identity/businesses.py` (the one audit call in `create_business`), `tests/tenant-isolation/conftest.py` `REGISTRY`, its tests | `schema`; holds the **migration slot**. Apply T052's id pattern (board note). Lane B runs its merge window (below) |
+| T063 | Design tokens and app shell, dark only | `packages/ui`, `apps/web/src/app` (layout, `globals.css`), `apps/web` fonts | `ui`; owner decided dark only; before T046. Carries T031's layout notes (U3, U4, U6, U7) |
+| T036 | User-transaction deadline (silent connection → 503 within ~5 s) | `apps/api/src/aibos_api/core/db.py`, `modules/identity` except `businesses.py`, `apps/api/tests` | `security`; must not touch `businesses.py` (T010) or `core/jobs` (T053) |
+
+Not now: T046 (owner wording; after T063), T038 and T029 (`apps/web`, one owner at a time with
+T063), T025 and T049 (`core/jobs`, after T053), T047 (migration, after T010), T041 (if it takes the
+migration route, after T010; `tests/integration` overlaps).
+
+**Rules between the two lanes:**
+- `tasks/BOARD.md` and `HANDOFF.md`: each lane edits only its own tasks' rows and lines, by a
+  docs pull request from its own worktree, after `git merge origin/main`. Never rewrite the other
+  lane's rows.
+- Migrations: one at a time, Lane B only (T010). Lane A has none.
+- **Merge window:** before applying a migration to the shared DB, Lane B tells every running task
+  session (T053's included; `ListAgents` shows them) to hold shared-stack runs, waits for each to
+  confirm, runs the T052 window steps (Completed, T052), merges, then sends "window closed" and
+  tells each session to `git merge origin/main` before its next `make verify`.
+- `main` is protected: whoever merges second merges `origin/main` into its branch and waits for a
+  fresh green CI run. Regenerate `packages/api-contracts` if a route changed.
+- Nobody works in the main checkout (`/Users/giladmeidan/ai_recepcionist`); it stays on `main`.
+  Orchestrator `docs/…` branches get their own worktree too.
+- A worktree has no `.env` until `make up` runs in it; `make verify` fails at `integration` without
+  it. Use Node 24 (`nvm use`) for `make verify` and commits.
+
+The T009 task session could not be archived earlier (the app kept it as in use); archive it from
+the sidebar. Its worktree and branch are already removed.
 
 ## Completed
 
@@ -280,38 +301,35 @@ merges and cleans up.
 
 ## Next Steps
 
-1. **Merge T053** when its session stops at a pull request (bring `main` in, `make verify`, CI,
-   merge, bookkeeping). The migration slot is free: T010 (audit) is next, then T047. T063
-   (design tokens) goes before T046.
-2. **Waiting on the owner** (none of these is the orchestrator's to decide):
+1. **Lane A:** when T053's session stops at a pull request, check its evidence and the diffs to
+   gate files, `git merge origin/main`, `make verify` (Node 24, `CI` unset), green CI, merge,
+   bookkeeping (row T053 done, Outcome, HANDOFF line, any follow-ups into open rows), clean up
+   branch, worktree and session.
+2. **Lane B:** start T010, T063 and T036 as task sessions (table in Current Work). T010's merge
+   follows the window steps; T063 needs no owner input (dark only is decided).
+3. **Waiting on the owner** (none of these is an orchestrator's to decide):
    - T046 (business web screens): the Hebrew wording, including the five category labels, and
      answers to W-Q1 to W-Q3 (`tasks/T008-businesses.md` "Proposed split").
    - GitGuardian incident 42404184, the `postgres:postgres` test URL in `test_auth_context.py`: mark
      it as a test credential / false positive in the GitGuardian dashboard.
    - The Anthropic API key in the root `.env` and a monthly spend limit, needed from T104.
-   - Optional wording note from T024's UX review: the Hebrew `NotFound.description` addresses the
-     reader in the plural (שביקשתם); the owner may prefer a singular or neutral form.
-3. After pulling `main`: `make setup`, `make up` (it writes `supabase/.env.local`, which a manual
-   `supabase migration up` in a worktree needs), then restart any dev server.
-4. The board was consolidated on 2026-11-29: Phase 0 went from 34 open rows to 14 (the board's
-   "Merged rows" line maps every old ID). The exit path is now T046 → T013 (T031 merged as #49). Candidates for the
-   next batch (the board's "Next up"): T052 (now with T057; migration), T010 (audit, migration;
-   register `audit_events` in the tenant-isolation `REGISTRY` if it holds business data), T047
-   (job tenant security, now with T045 and T048; migration, after T052), T025 (role guard and
-   queue cleanups, now with T055 and T056), T049 (shared-stack test reliability, now with T059 and
-   T062), T023 (tooling and gate, now with T026, T032 and T058), T053, T036, T038 (now with T054),
-   T041 (now with T042), T029. T027 and T060 moved to Phase 1; T037, T040, T043, T051 and T061
-   are under "Hardening with a later deadline". T035 is done (evidence rule in `testing.md`).
+   - uv 0.13: the pin stays at 0.12.16 until the owner wants a bump (a task changes
+     `pyproject.toml` and `ci.yml` together).
+   - Optional wording: T024's `NotFound.description` addresses the reader in the plural
+     (שביקשתם); T031's sign-in/sign-up links are nouns (התחברות/הרשמה), a reviewer suggested verbs.
+4. After pulling `main`: `make setup`, `make up` (it writes `.env` and `supabase/.env.local`), then
+   restart any dev server.
 5. File rules for parallel work:
-   - Migrations go one at a time (T052, T010, T047, and T041 if it takes the migration route),
-     and no unmerged migration goes on the shared DB.
+   - Migrations go one at a time (T010, then T047, and T041 if it takes the migration route), and
+     no unmerged migration goes on the shared DB.
    - A task that adds a tenant table registers it in `tests/tenant-isolation/conftest.py`
-     `REGISTRY`, or `make verify` goes red.
-   - `apps/web` is one owner at a time (T031, T046, T038).
-   - `core/db.py` is one owner at a time (T025, T036).
-   - `core/jobs` is one owner at a time (T025, T047, T049, T053).
-   - `scripts/stack.sh`: T041. `Makefile`, `scripts/verify.sh`, `pyproject.toml` and `uv.lock`:
-     T023.
+     `REGISTRY`, and a role migration pins itself in `CLUSTER_WIDE_PINS`
+     (`tests/support/throwaway_db.py`), or `make verify` goes red.
+   - `apps/web` is one owner at a time (T063, T046, T038, T029).
+   - `core/db.py` is one owner at a time (T036, T025).
+   - `core/jobs` is one owner at a time (T053, then T025, T047, T049).
+   - `scripts/stack.sh`: T041. `Makefile`, `scripts/verify.sh`, root `pyproject.toml`, `uv.lock`:
+     T064 (later hardening).
 
 ## Architecture
 
@@ -486,6 +504,14 @@ merges and cleans up.
 - Open question for the owner: the Anthropic API key and a monthly spend limit, needed from T104.
 
 ## Session History
+
+- **2026-11-29 (orchestrator session 6).** Ran T052, T031, T023 and T053 as parallel task
+  sessions on the owner's pick. Merged T023 (#47), T031 (#49) and T052 (#51, with its migration
+  window on the shared DB; T053 held its runs). Merged the owner's design sync (#45) from another
+  chat and recorded "dark only" for T063 (#46). The owner approved T031's scope, copy and a
+  specific too-long-password message. New rows T064 (gate self-checks) and T065 (per-client Auth
+  limit, before hosting). At the end the owner asked for a second chat to run other tasks: the
+  handoff now splits the work into Lane A (T053) and Lane B (T010, T063, T036).
 
 - **2026-11-29 (orchestrator session 5).** The owner asked why Phase 0 had so many small rows.
   The orchestrator checked each open row against the code and the dev plan's exit criteria, and,
