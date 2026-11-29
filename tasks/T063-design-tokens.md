@@ -575,17 +575,66 @@ after this run, so the log commit itself is not part of the run.
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| R1 | minor | `apps/web/src/design-rules.test.ts:64`, `:71` | The `error-view.tsx` exception covers the whole file, not the heading. The skip lets every `outline-none` in that file through, and the "one allowed exception" test counts raw text with `toBeGreaterThanOrEqual(1)`, because the new comment at `error-view.tsx:25` also says `outline-none`. A second one in that file is never caught, though the brief allows only the heading (D4, AC 5). | Add `outline-none` to the retry `<Button>` or the home `<a>` in `error-view.tsx`. `pnpm --filter @aibos/web test` still passes, and those two Tab-order controls lose the ring. Fix: count matches in `withoutComments(text)` and expect exactly 1, or skip only the match on the `<h1 ref={heading}` line. | |
+| R2 | minor | `apps/web/src/components/auth-screens.test.tsx:78`, `:215` | The empty-region guard only rejects bare `min-h-`/`h-`/`m*-`/`p*-`/`gap-`, anchored on whitespace. It misses the risk the brief names: a region hidden when empty (`hidden`, `empty:hidden`) leaves the accessibility tree (D6, T028). It also misses reserved space behind a variant (`empty:min-h-5`, `sm:mt-2`). | Change both regions' class in `sign-in-form.tsx:97`/`:126` to `empty:hidden text-small …` or `empty:min-h-5 …`. All tests pass. Fix: reject any class whose last segment is `hidden` or a size/spacing utility, unless its only variant is `not-empty:`. | |
+| R3 | minor | `apps/web/src/app/[locale]/states.test.tsx:58-71` | AC 14 says every page's `h1` is `text-2xl font-medium` and the page tests pin it. The 404's `h1` (`NotFoundView`, used by `[locale]/not-found` and `global-not-found`) is not pinned. Only the semibold/bold weight scan touches it. | In `not-found-view.tsx:19`, change the `h1` to `text-3xl` or drop `font-medium`. All tests pass. | |
+| R4 | note | `apps/web/src/design-rules.test.ts:20-21` | `FOCUS_REMOVED` catches `outline-none`, `outline-hidden` and `ring*`, as the brief lists. It does not catch the other ways to hide the outline: `outline-0`, `focus-visible:outline-0`, `outline-transparent`, `[outline:none]`. | Put `focus-visible:outline-0` on `AuthLink`. The scan passes and the ring is 0 px wide. Optional to widen. | |
+| R5 | note | `packages/ui/src/styles/tokens.test.ts:571-574` | The comment says the ratios are computed from the file's values, not from `TOKENS`, but `ratio()` reads `TOKENS`. `fromFile` is only used by the equality check. The result is right only because that check pins file = `TOKENS`. The comment should say so, or `ratio()` should use `fromFile`. | — (no wrong result today) | |
+| R6 | note | build output, `apps/web/.next/static/chunks/*.css` | Tailwind's `@source` scans the `apps/web/src` test files and comments. The shipped CSS therefore has unused `.focus-visible\:ring-2`, `.focus-visible\:ring-ring` and `.outline-hidden` rules, generated from strings in `design-rules.test.ts` and `sign-up/page.test.tsx`. No element uses them. This is dead CSS, not a behaviour bug. | `grep -o '\.focus-visible\\\\:ring-2' apps/web/.next/static/chunks/*.css` after `make build` | |
+| R7 | note | build log, "Not done" | These criteria still have no evidence and are left to the verifier: AC 5 Tab screenshots, AC 7 on every screen, AC 11 and AC 12 screenshots and the 320 px wrap, AC 13 at `/en/sign-in`, AC 16 screenshot set, AC 18 CI. This is not a code defect, and the criteria are not met until those are done. | — | |
 
-Verdict:
+What I checked:
+- **Scope.** `git diff --stat 5a04099 f7e0e65` over `apps/web/messages`, `src/auth`, `src/api`, `proxy*`, `next.config.ts`, `apps/api`, `apps/workers`, `supabase`, `tests`, `Makefile`, `scripts`, `.github`, `pnpm-lock.yaml` and every `package.json` prints nothing. The `cn()` change is inside `packages/ui`.
+- **Strings and CSS.** No hard-coded strings: the mark is an empty `aria-hidden` span. Logical classes only (`physical-classes.test.ts` passes). Dark only, with no `.dark` and no `prefers-color-scheme` in the source.
+- **Token values.** Every token, radius and mapping matches the brief. I recomputed the contrast ratios from the hex values.
+- **`sign-in-form.tsx`, every error key in both forms.**
+  - Email errors fill the email region, set `aria-invalid` on the email and describe it.
+  - Password errors fill the lower region, set `aria-invalid` on the password and describe it after the hint.
+  - Non-field errors describe the password without `aria-invalid`.
+  - The form's `aria-describedby` follows the region that is showing, and focus follows the unchanged rule.
+  - Both regions are always rendered. `not-empty:mt-1.5` compiles to `:not(:empty)` in the built CSS.
+- **Tests that would fail.**
+  - The `next/font/google` alias exists, and `fonts.test.ts` mocks over it.
+  - `@ts-expect-error` on the removed sizes is checked by `tsc`, because `packages/ui/tsconfig.json` includes `src`. `tsc --noEmit` passes.
+  - tailwind-merge 3.7.1 `extendTailwindMerge` groups are right, and the `utils.test.ts` cases cover them.
+- **Test runs.** `pnpm --filter @aibos/ui test`: 105 passed. `pnpm --filter @aibos/web test`: 742 passed (Node 24, my run).
+- **Docs.** The docs match the code.
+
+Verdict: **ready for verification**. There are no blockers and no majors. R1 to R3 are minor test gaps the builder should close in the fix pass. They do not block the merge.
 
 ### UI/UX — `ux-reviewer`
 
+Method: the real app (`next build` output at the branch head, `next start` on 127.0.0.1, local Auth), the
+built-in browser at 390 px, 320 px, 1024 px and 1280 px, `he` and `en`. Screenshots are in
+`tasks/evidence/T063/ux/`. A test account `t063-ux-review1@example.com` was created in the shared local
+Auth to reach `/account` (test data, left in place).
+
+Checked and fine: dark ground `rgb(23, 25, 26)` and `color-scheme: dark` on home, sign-in, sign-up, both
+404s and `/account`; `lang`/`dir` right in both locales; body font starts with IBM Plex Sans Hebrew and the
+account id is monospace; `h1` is 24 px weight 500 everywhere; no horizontal scroll at 320, 390, 1280;
+every button, input and link is 44 px high; the 2 px emerald outline with a 2 px offset shows on the
+language switch, both inputs, the primary button, the secondary buttons (account), the sign-out button and
+the cross link; the fresh sign-in/sign-up form has both alert regions at 0 px and 20 px from the last field
+to the button; U3: an empty submit puts the email message right under the email (email focused,
+`aria-invalid`, described by the region); a 7-character password on sign-up puts the message under the hint
+and under the password (password focused, invalid, described by hint then message); a wrong password on
+sign-in puts the message under the password, password focused, described by the message, not invalid, email
+kept and not described; a long message at 320 px (the longest English one, injected) wraps to two lines
+with 20 px to the button and no overlap; the error text is `destructive` 13 px weight 500 (5.5:1 on the card).
+
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| U1 | minor | `packages/ui/src/components/button.tsx:17`, `input.tsx:18` | `transition-colors` also animates `outline-color`. An unfocused element's outline colour is `currentcolor`, so on focus the 2 px ring fades in over 150 ms from the text colour to emerald: from near-black `#0D1F17` on the primary button (nearly invisible on the dark page) and from near-white on the inputs. It settles on `rgb(63, 185, 132)` but flashes a wrong-coloured ring first. | Any width, `he` or `en`. Tab onto the primary button or an input and read `getComputedStyle(document.activeElement).outlineColor` straight away: `rgb(13, 31, 23)` (button) or `rgb(233, 238, 235)` (input), then emerald after the transition. | open |
+| U2 | minor | `apps/web/src/components/auth-link.tsx:20` (cross link on the auth card) | The focus ring follows the 44 px tall `min-h-11` box, so it is a tall rectangle around a 14 px word and touches the "?" of the sentence before it; the underline sits inside the box. Reads as a lopsided ring, not a ring around the link. The 44 px tap target is right. | `he`, 1280 px, `/sign-in`, Tab to the last link. Screenshot `sign-in-he-1280-cross-link-focus.jpg`. | open |
+| U3 | note | `apps/web/src/components/account-view.tsx:54` (`AccountLoadError`) | The load-error message is `text-muted-foreground`, the same grey as the helper line on other pages, so it does not look like an error (the design uses the danger colour for failures). The retry and sign-out buttons are clear, so the next step is clear. Not new in this task and the brief leaves the account page at tokens and title weight, so the owner decides. | Run `next start` with `API_BASE_URL` pointing at a closed port, sign in, open `/account`. Screenshot `account-load-error-he-390.jpg`. | open (owner) |
+| U4 | note | `apps/web/src/components/auth-card.tsx:10`, `app-shell.tsx` | At 1280 px the auth card is centred at 440 px inside the 768 px content column, while the header mark and name, and the home and account `h1`, sit on the column's start edge. The card's edge does not line up with anything above it. This is D7 (no design exists), so it is for the owner's look. | 1280 px, `/sign-in` and `/en/sign-in`. Screenshot `sign-in-en-1280.jpg`. | open (owner) |
+| U5 | note | the input fields on the card | The input border `#2C302F` on the `#1F2223` card is about 1.2:1 and the fill is `#17191A`, so the fields read as dark wells with a faint edge. They are usable (label above, fill difference, red border on error, emerald ring on focus). This is the brief's open question 3. | 390 px, `/sign-in`. Screenshot `sign-in-he-390-fresh.jpg`. | open (owner) |
+| U6 | note | wording, sign-up password | With a short password the hint "לפחות 8 תווים." and the error "הסיסמה צריכה להכיל לפחות 8 תווים." are stacked under the field and say the same thing. Wording is the owner's call, and the brief forbids a text change here. | `he`, `/sign-up`, 7-character password. Screenshot `sign-up-he-390-short-password.jpg`. | open (owner) |
+| U7 | note | not covered by this review | The error page (needs a temporary `throw`) and `global-error` were not rendered; the autofill background and forced-colours mode were not checked; the language switch is 44 px high in the header (the design's header buttons are 32 px; the build log records the choice, so no action). Tab order on the home page is the switch first, then the two page buttons, which is DOM order and fine. | n/a | open |
 
-Verdict:
+No `blocker` and no `major` found. U1 and U2 are small fixes in classes only; neither changes text.
+
+Verdict: `ready` (0 blocker, 0 major, 2 minor, 5 note).
 
 ---
 
