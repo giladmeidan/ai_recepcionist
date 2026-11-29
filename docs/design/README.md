@@ -1,0 +1,139 @@
+# Screen design
+
+The owner's screen designs for the owner dashboard, made in Claude Design. **Every task that builds
+or changes a screen follows them for layout, hierarchy, components and visual style.**
+
+- **Source of truth (visual):** the canvas "BizOS — AI Business OS screens",
+  <https://claude.ai/artifact/1YjakeWygshahXLs7rpmpP> (owner's account, private). Open it and press
+  Play to click through; every screen's sidebar links to the others.
+- **Copy in this repo:** [`screens/`](screens/) holds each artboard's source (`*.dc.html`) and the
+  canvas index (`canvas.json`), synced 2026-11-29 from canvas version `1795803148-1ffa`. Read the
+  markup for exact sizes, colours and structure. The files use the canvas runtime (`<x-dc>`,
+  `support.js`), so they are reference, not code to copy: rebuild them with `packages/ui`
+  components, Tailwind and next-intl.
+- **When the canvas changes,** re-sync `screens/` and this file in a docs pull request, and note
+  the new version above. If code and canvas disagree, the canvas wins on look; ask the owner if
+  the change looks unintended.
+
+## What the design does not decide
+
+The design is a picture of the product, not its scope. Where they disagree, this order wins:
+[product plan](../product/product_plan.md) and the task brief on **what** is built, the ADRs on
+**how**, the design on **how it looks**.
+
+- The screens show features beyond the MVP or beyond an ADR: cancelling and moving bookings
+  (ADR-014 allows availability and create only), WhatsApp, CRM, Outlook, voice settings, Arabic
+  and Russian, call recordings, cost per call. Build only what the brief asks; leave the rest out
+  rather than drawing it disabled, unless the brief says to show it as "coming soon".
+- **Copy:** the Hebrew in the screens is the owner's draft wording and a good starting point for
+  locale keys, but it still goes into `messages/he.json` and `messages/en.json` as keys, and new
+  or changed wording is marked for the owner (`.claude/rules/web.md`). No string is hard-coded.
+- **Demo data** (מספרת דנה, phone numbers, prices, counts, percentages) is illustrative. Never
+  ship it as fixed text; it comes from the API or the seed.
+- **Product name:** "BizOS" in the sidebar is the canvas's working name; use the name in the
+  locale files.
+- **Physical CSS:** the markup uses inline styles. Translate to logical Tailwind classes (`ms-`,
+  `pe-`, `start`, `end`); never copy `left`/`right`.
+
+## Visual style: "V1 soft charcoal"
+
+Dark theme only. Hebrew RTL first (`lang="he" dir="rtl"`). These values become the shared tokens
+in `packages/ui/src/styles/globals.css` (board row T063); until then, tasks use the token names
+below and add any missing token there rather than a hex value in a component.
+
+### Colour
+
+| Role | Token (shadcn name) | Value | Used for |
+|---|---|---|---|
+| Page ground | `--background` | `#17191A` | page background, input fill |
+| Card / panel | `--card` | `#1F2223` | cards, sidebar items, secondary buttons |
+| Raised surface | `--secondary` | `#262A2B` | agent chat bubbles |
+| Track / neutral chip | `--muted` | `#2A2E2D` | progress track, neutral pills (עובדה, הוחלפה) |
+| Border / input border | `--border`, `--input` | `#2C302F` | every 1 px border |
+| Text | `--foreground` | `#E9EEEB` | body and headings |
+| Secondary text | `--muted-foreground` | `#8E9692` | labels, descriptions, table meta |
+| Faint text | `--subtle-foreground` (new) | `#5B6460` | disabled text, placeholders |
+| Accent (emerald) | `--primary` | `#3FB984` | primary button, links, focus ring, active states, success |
+| Accent hover | `--primary-hover` (new) | `#5FD3A0` | link hover |
+| Text on accent | `--primary-foreground` | `#0D1F17` | label on the primary button |
+| Accent soft fill | `--accent` | `#1C3027` | selected toggle, icon tiles, "approved" pill |
+| Accent border | `--accent-border` (new) | `#2E7D5B` | selected toggle border, text selection |
+| Accent faint fill | `--accent-faint` (new) | `#23302A` | owner chat bubble, segmented control's selected item |
+| Warning | `--warning` (new) | `#D9A54A` on `#33291A` | "needs checking", draft, handed to a person, publish warning |
+| Danger | `--destructive` | `#E07A7A` on `#352020` | conflict, failure, missing, "before" values |
+| Info | `--info` (new) | `#79A9E0` on `#1D2838` | booking made, message taken, provider logos |
+
+Status pills are always text colour on its own soft fill (for example warning text `#D9A54A` on
+`#33291A`), never a solid colour with white text. Check contrast at 4.5:1 for 12–13 px text.
+
+### Type
+
+- Fonts: **IBM Plex Sans Hebrew** (Hebrew), **IBM Plex Sans** (Latin), **IBM Plex Mono**
+  (technical details, tool calls, IDs). Weights 400 and 500 only; headings use 500, never bold.
+- Sizes in use: page title 26 px (onboarding hero 32), card title 15–18, body 14, secondary 13,
+  meta and table 12, overline 11. Line height about 1.6 for multi-line Hebrew.
+- Numbers, phone numbers, times, URLs and Latin names sit inside Hebrew text with `dir="ltr"` (or
+  `<bdi>`) on the value.
+
+### Shape and spacing
+
+- Radius: 12 px cards, 8 px buttons, inputs and toggles, 10 px icon tiles, 4–6 px pills and
+  small chips, 3 px progress bars.
+- Card: `#1F2223` fill, 1 px `#2C302F` border, padding about 18–20 px (28–32 on the onboarding
+  form). Gaps of 20 px between cards, 32 px between page sections.
+- Controls are 44 px tall (buttons, inputs); toggles and chips 36 px.
+- Focus: 2 px emerald outline, 2 px offset, on every focusable element.
+- Icons: 16 px inline stroke icons, 1.5 stroke, round caps, no emoji. Directional icons mirror in
+  RTL.
+
+## Layout
+
+- **App shell** (every screen except onboarding): a sidebar nav of about 232 px on the start
+  side (right in Hebrew) with a border on its end side, then the content column.
+  - Sidebar top: product mark and name, then the business name and city.
+  - Group "תפעול יומי": סקירה, שיחות.
+  - Group "הקמה והגדרות": סוכן הקמה, מוח עסקי (with a count badge of pending items), הגדרות
+    מזכירה, חיבורים, סימולציה, פרסום.
+  - Sidebar bottom: receptionist status ("המזכירה פעילה") with the live and draft snapshot
+    versions ("גרסה חיה 12 · טיוטה 13 בעבודה").
+- **Page header:** title, one-line description in secondary text, actions at the end (primary
+  action last).
+- **Draft banner:** on configuration screens, a banner says the owner is editing draft N and the
+  receptionist answers from live version M until publish (ADR-005, snapshots).
+- **Onboarding** has no sidebar: centred column, max width 1120 px, step progress at the top.
+- Pages are fluid: designed at 1440 px, they must work at 375 px (the sidebar collapses, cards
+  stack, wide tables scroll inside their box).
+
+## Screens
+
+| # | Screen | File | Product area | Board tasks (today) |
+|---|---|---|---|---|
+| 0 | Flow map: setup state machine to screens | [Main](screens/Main.dc.html) | onboarding states | reference only |
+| 1 | Create business | [Onboarding](screens/Onboarding.dc.html) | WS-2, create business | T046 |
+| 2 | Setup workspace: agent chat + live Brain readiness + proposals | [Setup](screens/Setup.dc.html) | onboarding agent, sources | Phase 2 |
+| 3 | Business Brain and knowledge review: facts table, sources, conflict resolution | [Knowledge](screens/Knowledge.dc.html) | brain, proposals | T102 (plain forms first) |
+| 4 | Receptionist settings: tone, permissions, skills, languages, handoff rules | [Config](screens/Config.dc.html) | brain preferences, policy | Phase 2 |
+| 5 | Integrations: calendar, phone line, health checks | [Integrations](screens/Integrations.dc.html) | integrations | Phase 3 |
+| 6 | Simulation: scenarios, transcript with tool calls, checks, fix proposal | [Simulation](screens/Simulation.dc.html) | simulation | T107 (playground), Phase 2 |
+| 7 | Publish: gate checks, diff between versions, version history, rollback | [Publish](screens/Publish.dc.html) | snapshots | T103 |
+| 8 | Overview after launch: KPIs, Brain health, recent calls, improvement queue | [Overview](screens/Overview.dc.html) | dashboard | T046 (dashboard), later phases |
+| 9 | Call detail: call list, transcript with actions, outcome, metadata | [Calls](screens/Calls.dc.html) | conversations | Phase 3 |
+
+Screens not drawn yet (sign-in, sign-up, password recovery, account, business list, the
+customer chat): build them in the same style from these tokens and patterns, and say in the task
+file that no design exists so the owner can review the look.
+
+## Recurring patterns
+
+- **Fact row:** fact name, value, source and confidence ("ודאות גבוהה" / "כדאי לבדוק"), status
+  pill (מוצע, מאושר, סתירה, חסר פרט, הוחלף בגרסה N), one action (אישור, פתרון, השלמה).
+- **Conflict card:** both values side by side, each with its source and a quoted excerpt, the
+  chosen one marked, then "what happens after approval".
+- **Action in a transcript:** a line between bubbles saying what the receptionist did, a status
+  pill (הצליח / failure), and a collapsed "פרטים טכניים" with the tool call in IBM Plex Mono.
+- **Checklist with status:** gate checks and simulation checks, each with a pass / warning /
+  fail pill and a one-line reason.
+- **Readiness meter:** percentage with the threshold to publish, and per-category counts (6/6,
+  14/18).
+- **Segmented toggle:** options as 36 px buttons with `aria-pressed`; the selected one uses the
+  accent soft fill and border.
