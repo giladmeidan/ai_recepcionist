@@ -1054,6 +1054,32 @@ Verdict: **changes needed** (Q1). Q2 and Q3 are cheap, and the builder may take 
 
 ---
 
+### Fix pass — checked by the orchestrator
+
+One fix pass by the builder (2408843..d357254). The orchestrator read the diff against each
+finding below. The orchestrator also re-ran Q1's mutation on the working-tree `Makefile`
+(`!= "false"` → `-z`). `make secrets-guard` then exits 2 with
+`FAIL git cannot answer (older than 2.15, prints the option back): make secrets exited 0 … called gitleaks 1 times`.
+After the revert it prints `secrets-guard: pass`.
+
+| # | Result |
+|---|---|
+| Q1 (major) | fixed in 1476a6e: a new "git cannot answer" case with a fake `git` in two modes, `echo` and `fail`. It catches the `-z` mutation. |
+| Q2 | fixed in d43f9d3: a test pins `secrets-guard` → `secrets` and `integration` → `tenant-isolation` → `contract-check`, and checks both recipes. |
+| Q3 | deferred: a proposed follow-up row (Outcome draft). Risk is lower because uv enforces `required-version` itself. |
+| Q4, Q5, Q6, Q7 | notes, no change. Q7's AC 16 is covered by the PR's CI run. |
+| R1 | fixed in 1476a6e: `unset CDPATH`. |
+| R2 | fixed in 0ab4a5b: the Python check is also skipped when there is no exact pin. |
+| R3 | fixed in faaf97f: the bullet is back under its own heading. |
+| R4 | note, no change: it fails closed. |
+| R5 | fixed in faaf97f: `README.md` names the uv pin. |
+| S1 | fixed in 1476a6e: `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT` and `GIT_CONFIG` are unset, and the comment matches. |
+| S2 | fixed in 1476a6e: `trap 'exit 129' HUP`. |
+| S3 | fixed in 0ab4a5b: `--proto '=https' --tlsv1.2` added to the printed hint. There is no checksum alternative, and S3 marked that as optional. |
+| S4 | fixed in 1476a6e: quoted heredocs, with paths passed through environment variables. |
+| S5 | fixed in 1476a6e: `|| exit 1` added, and the physical path is resolved after the trap. |
+| S6 | note: the follow-up contract "`aibos_workers` does not import `aibos_api.app`" is proposed in the Outcome draft. |
+
 ## Verification — written by `verifier`
 
 Per acceptance criterion: the command or steps, and the actual output.
