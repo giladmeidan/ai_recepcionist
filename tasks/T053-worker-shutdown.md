@@ -1250,7 +1250,349 @@ Found in the fix pass, not by the panel: the policy was installed on every root 
 
 Per acceptance criterion: the command or steps, and the actual output.
 
-Definition-of-done lines not met:
+Verified on `task/T053-worker-shutdown` at `02f3470` (includes the orchestrator-approved merge
+`bd9b477` of `origin/main` at `ce5e313`), 2026-11-29, 18:33–18:47, Node v24.22.3, stack up
+(`make status` ended `STACK: up`). Working tree clean before and after every run.
+
+**Result: 19 criteria pass, 0 fail, 1 partly unverified (5(c), build-log only, not re-run).**
+
+### Shared database snapshot (criterion 19)
+
+Read-only script (`docker exec supabase_db_ai_recepcionist psql -U postgres -Atc ...`):
+`pg_roles` names, `pg_namespace` names, `pg_auth_members` rows involving `aibos_api`, md5 of
+`grantee.schema.table.privilege` from `information_schema.role_table_grants` for `aibos_api` and
+`aibos_queue` (my md5 formula differs from the builder's, so compare my before with my after
+only), and row counts of the real `procrastinate` tables.
+
+```
+before (18:33:19, before my first automated run)
+roles t019l_/t019q_/t034_: t019l_6e99356fc0,t019q_6e99356fc0
+schemas aibos_jobs_test_: aibos_jobs_test_a48c38efdb084b76b01853f3dfca158d
+aibos_api memberships: aibos_api<-postgres:truefalsefalse,aibos_queue<-aibos_api:falsefalsetrue,authenticated<-aibos_api:falsefalsetrue
+role_table_grants aibos_api/aibos_queue: md5 a267383c309fbd6bdcafa51a5d1ead81, 16 rows
+procrastinate jobs/workers/events: 4 0 12, max job id 477
+pytest processes: 0
+
+after (18:46:32, after my last automated run)
+roles t019l_/t019q_/t034_: t019l_6e99356fc0,t019q_6e99356fc0
+schemas aibos_jobs_test_: aibos_jobs_test_a48c38efdb084b76b01853f3dfca158d
+aibos_api memberships: aibos_api<-postgres:truefalsefalse,aibos_queue<-aibos_api:falsefalsetrue,authenticated<-aibos_api:falsefalsetrue
+role_table_grants aibos_api/aibos_queue: md5 a267383c309fbd6bdcafa51a5d1ead81, 16 rows
+procrastinate jobs/workers/events: 5 0 15, max job id 783
+pytest processes: 0
+```
+
+- The `t019l_6e99356fc0`/`t019q_6e99356fc0` pair and schema
+  `aibos_jobs_test_a48c38efdb084b76b01853f3dfca158d` were there before my first run and are
+  unchanged: the known pre-existing leftover, not from this task. Not dropped. No `t034_` role,
+  no other `t019l_`/`t019q_` role and no other `aibos_jobs_test_` schema before or after.
+- Memberships and the grants md5 are identical.
+- Real `procrastinate`: +1 job, +3 events, 0 workers. All of it is my own `make worker`
+  equivalent run (extra check 1 below), the accepted exception:
+  `select type, job_id from procrastinate.procrastinate_events where job_id=783` →
+  `deferred|783`, `started|783`, `succeeded|783`; job `783|sample.ping|succeeded|1`.
+  The job id sequence had moved from 477 to 782 with no rows left behind before that run. I
+  cannot attribute it (sequences do not roll back; another test or session may have deferred
+  and rolled back on the real schema). The row counts, which the criterion names, are unchanged
+  otherwise.
+
+### Part A
+
+AC1, AC2, AC3, AC4, AC5(a), AC5(b) (and QA 3's startup-SIGTERM pin): real children, real
+signals.
+```
+$ REQUIRE_QUEUE_SCHEMA=1 uv run pytest tests/integration/test_worker_process.py -v -rs -p no:cacheprovider | grep -E 'PASSED|FAILED|ERROR|SKIPPED|passed|failed'
+...
+tests/integration/test_worker_process.py::test_a_running_job_finishes_on_one_signal_and_nothing_new_is_fetched[SIGTERM] PASSED [ 47%]
+tests/integration/test_worker_process.py::test_a_running_job_finishes_on_one_signal_and_nothing_new_is_fetched[SIGINT] PASSED [ 50%]
+tests/integration/test_worker_process.py::test_a_hung_handler_is_cancelled_at_the_bound_and_its_work_rolled_back[max_attempts_1] PASSED [ 52%]
+tests/integration/test_worker_process.py::test_a_hung_handler_is_cancelled_at_the_bound_and_its_work_rolled_back[max_attempts_2] PASSED [ 55%]
+tests/integration/test_worker_process.py::test_a_second_signal_during_the_graceful_wait[SIGINT] PASSED [ 57%]
+tests/integration/test_worker_process.py::test_a_second_signal_during_the_graceful_wait[SIGTERM] PASSED [ 60%]
+tests/integration/test_worker_process.py::test_a_sigkilled_job_stays_doing_and_the_next_start_only_prunes_its_worker PASSED [ 63%]
+tests/integration/test_worker_process.py::test_sigint_while_startup_turns_the_cancel_into_another_error_is_still_130 PASSED [ 65%]
+tests/integration/test_worker_process.py::test_sigterm_during_startup_keeps_the_default_disposition PASSED [ 68%]
+tests/integration/test_worker_process.py::test_sigint_during_a_stalled_startup_connect_is_130[run_0] PASSED [ 71%]
+tests/integration/test_worker_process.py::test_sigint_during_a_stalled_startup_connect_is_130[run_1] PASSED [ 73%]
+tests/integration/test_worker_process.py::test_sigint_during_a_stalled_startup_connect_is_130[run_2] PASSED [ 76%]
+tests/integration/test_worker_process.py::test_sigint_during_a_stalled_startup_connect_is_130[run_3] PASSED [ 78%]
+tests/integration/test_worker_process.py::test_sigint_during_a_stalled_startup_connect_is_130[run_4] PASSED [ 81%]
+...
+============================= 38 passed in 49.05s ==============================
+real 49.81
+```
+The whole file: 38 passed, 0 skipped (the T034 cases also passed, among them
+`test_one_signal_stops_an_idle_worker_with_exit_zero[SIGTERM|SIGINT]`, which AC15 needs).
+
+- **AC1 pass, AC2 pass, AC3 pass, AC4 pass, AC5(a) pass, AC5(b) pass.**
+- **AC5(c) not re-run by me.** The 100-run loops are scratch work recorded in the Build log
+  (`{130: 100}` four times). (a) is the D2 proof and it passed. My 5-run flake loop below adds
+  25 more runs of (b), all 130.
+- **AC6 pass** (unit, the real 8 s bound, both variants):
+```
+$ uv run pytest apps/workers/tests apps/api/tests -q -p no:cacheprovider --durations=6 | tail -15
+...
+8.39s call     apps/workers/tests/test_worker_process.py::test_a_database_that_completes_the_handshake_then_never_answers_is_one_line_at_the_preflight_bound[cancel_stalls]
+8.36s call     apps/workers/tests/test_worker_process.py::test_a_database_that_completes_the_handshake_then_never_answers_is_one_line_at_the_preflight_bound[cancel_closes]
+...
+744 passed, 1 warning in 68.31s (0:01:08)
+```
+  Both are inside `[8 - 0.5, 8 + 3)`, so AC6 holds as written after the fix pass. Mutation V1
+  below turns both red.
+- **AC7 pass** (runbook §4, read against the passing tests' assertions):
+  - "A second Ctrl-C ... exits 130 with `interrupted (SIGINT)` as its last line (no
+    `worker stopped`)" matches the SIGINT case, which asserts `finish(bound + 5) == 130`, elapsed
+    `>= bound`, last message `interrupted (SIGINT)`, `aborted|1|null`, and 0 workers.
+  - "A second SIGTERM kills the process at once ... the running job is left `doing`, and the
+    worker row stays" matches the SIGTERM case: `-SIGTERM` within 1.0 s, `doing|0|set`, 1 worker.
+  - "SIGKILL ... the next worker start deletes only worker rows whose heartbeat is older than
+    30 s ... nothing retries a job left `doing` yet (proposed row ...)" matches the SIGKILL test:
+    `-SIGKILL`, `doing|0|set`, B with `--drain` exits 0 without `probe started` while 1 worker is
+    left, and the prune happens only after the aged heartbeat.
+  - "A signal during startup": "always ends with exit 130"; "SIGTERM terminates it (exit -15)",
+    now pinned by `test_sigterm_during_startup_keeps_the_default_disposition`. The "Not covered
+    here" paragraph is gone. The README's "Not here yet" is updated.
+
+### Part B
+
+```
+(same run as above)
+tests/integration/test_worker_process.py::test_two_workers_on_one_job_run_it_once PASSED [ 84%]
+tests/integration/test_worker_process.py::test_two_workers_drain_twelve_jobs_and_each_runs_once PASSED [ 86%]
+tests/integration/test_worker_process.py::test_a_failed_side_task_ends_the_worker_with_exit_one PASSED [ 89%]
+tests/integration/test_worker_process.py::test_a_login_refused_after_start_fetches_nothing_and_exits_one PASSED [ 92%]
+tests/integration/test_worker_process.py::test_terminated_queue_connections_are_replaced_and_the_worker_keeps_running PASSED [ 94%]
+tests/integration/test_worker_process.py::test_a_lost_queue_connection_ends_the_worker_with_exit_one PASSED [ 97%]
+tests/integration/test_worker_process.py::test_a_failing_job_logs_no_exception_text_and_no_arguments PASSED [100%]
+```
+- **AC8 pass, AC9 pass, AC10 pass, AC11 pass, AC12 pass** (the terminated-backends test pins
+  build deviation 2), **AC14 pass.**
+- **AC13 and AC15 pass** (unit; this run also had `DATABASE_URL` on a closed port, see AC17):
+```
+$ DATABASE_URL='postgresql://nobody:nothing@127.0.0.1:59999/postgres' uv run pytest apps/workers/tests/test_library_log_policy.py apps/workers/tests/test_worker_process.py -k "preflight_bound or ready_hook or start_text or policy or exception or record or call_string or warning or refusal or cancel or side_task or ConnectorException or run_worker" -v -p no:cacheprovider | grep -E 'PASSED|FAILED|ERROR|passed|failed'
+apps/workers/tests/test_library_log_policy.py::test_an_exception_record_keeps_its_class_name_and_loses_its_text[procrastinate.worker] PASSED [  3%]
+apps/workers/tests/test_library_log_policy.py::test_an_exception_text_inside_the_message_becomes_its_class_name[procrastinate.worker.worker] PASSED [  7%]
+apps/workers/tests/test_library_log_policy.py::test_an_exception_passed_as_a_format_argument_becomes_its_class_name[psycopg.pool] PASSED [ 11%]
+apps/workers/tests/test_library_log_policy.py::test_a_job_call_string_becomes_task_and_id[procrastinate.worker.worker] PASSED [ 15%]
+apps/workers/tests/test_library_log_policy.py::test_our_own_records_keep_their_message_and_lose_the_traceback[aibos_workers.t053] PASSED [ 19%]
+apps/workers/tests/test_library_log_policy.py::test_an_exception_whose_text_is_a_job_argument_does_not_break_the_call_string[procrastinate.worker] PASSED [ 23%]
+apps/workers/tests/test_library_log_policy.py::test_a_short_exception_text_leaves_ids_and_numbers_alone[procrastinate.worker] PASSED [ 26%]
+apps/workers/tests/test_library_log_policy.py::test_an_exception_as_the_message_itself_becomes_its_class_name[procrastinate.x] PASSED [ 30%]
+apps/workers/tests/test_library_log_policy.py::test_an_exception_inside_a_container_argument_becomes_its_class_name[procrastinate.x] PASSED [ 34%]
+apps/workers/tests/test_library_log_policy.py::test_an_exception_group_member_text_becomes_its_class_name[procrastinate.x] PASSED [ 38%]
+apps/workers/tests/test_library_log_policy.py::test_a_cause_text_in_the_message_becomes_its_class_name[procrastinate.x] PASSED [ 42%]
+apps/workers/tests/test_library_log_policy.py::test_mapping_arguments_lose_their_exception_text[procrastinate.x] PASSED [ 46%]
+apps/workers/tests/test_library_log_policy.py::test_the_policy_goes_once_on_our_json_handler_and_on_no_other PASSED [ 50%]
+apps/workers/tests/test_library_log_policy.py::test_the_ready_hook_fires_once_on_the_start_action_through_call_soon PASSED [ 53%]
+apps/workers/tests/test_library_log_policy.py::test_the_start_text_without_the_action_does_not_fire_it PASSED [ 57%]
+apps/workers/tests/test_library_log_policy.py::test_a_failed_side_task_is_recorded_by_name_and_class_only PASSED [ 61%]
+apps/workers/tests/test_worker_process.py::test_a_database_that_completes_the_handshake_then_never_answers_is_one_line_at_the_preflight_bound[cancel_closes] PASSED [ 65%]
+apps/workers/tests/test_worker_process.py::test_a_database_that_completes_the_handshake_then_never_answers_is_one_line_at_the_preflight_bound[cancel_stalls] PASSED [ 69%]
+apps/workers/tests/test_worker_process.py::test_a_library_exception_while_running_is_one_line_with_class_names_only PASSED [ 73%]
+apps/workers/tests/test_worker_process.py::test_a_failed_side_task_then_a_normal_return_is_one_line_naming_the_task PASSED [ 76%]
+apps/workers/tests/test_worker_process.py::test_a_refusal_during_a_run_that_returns_normally_is_still_the_refusal PASSED [ 80%]
+apps/workers/tests/test_worker_process.py::test_a_refusal_while_running_stops_the_library_run_gracefully PASSED [ 84%]
+apps/workers/tests/test_worker_process.py::test_a_cancel_from_outside_reaches_the_library_run_and_is_not_mapped PASSED [ 88%]
+apps/workers/tests/test_worker_process.py::test_a_python_warning_is_a_json_log_line_not_stderr_text PASSED [ 92%]
+apps/workers/tests/test_worker_process.py::test_serve_passes_the_bound_the_handlers_and_the_mode_to_run_worker[True] PASSED [ 96%]
+apps/workers/tests/test_worker_process.py::test_serve_passes_the_bound_the_handlers_and_the_mode_to_run_worker[False] PASSED [100%]
+====================== 26 passed, 28 deselected in 17.31s ======================
+```
+- **AC16 pass on the branch, ADR-016 sentence pending at merge by decision O3.**
+  - Runbook "While running" is present: exit 1 and one line; the next new connection is
+    refused; the stale row is pruned after 30 s; "Library lines show a class name and
+    `task[id]`".
+  - The table rows are covered by `test_every_startup_line_the_runbook_quotes_is_in_the_code`
+    (it passed, inside the 744 above), which has the `"the worker stopped while running: "`
+    fragment.
+  - `docs/references/job-queue.md` has the `action` fact (l.40), the side-task and
+    `check_connection` corrections (l.42) and the corrected "recovery path" line (l.31).
+  - `docs/decisions/ADR-016...md` l.23 still says "nothing here redacts them". Per O3 the
+    orchestrator applies the replacement in the Outcome draft at merge.
+
+### General
+
+- **AC17 pass.**
+  - Unit layer: `744 passed` (above).
+  - Integration: `make verify`'s integration stage gave `561 passed, 1 skipped`. The skip is the
+    old one, not new and not a queue case:
+    ```
+    $ REQUIRE_QUEUE_SCHEMA=1 uv run pytest tests/integration/test_identity.py -q -rs -p no:cacheprovider | grep -E 'SKIPPED|passed|failed'
+    SKIPPED [1] tests/integration/test_identity.py:125: JWT_SECRET is not in the environment or .env (make up does not write it; `supabase status -o env` prints it), so the stack's real secret is unknown
+    23 passed, 1 skipped, 1 warning in 1.54s
+    ```
+  - No stack needed for the unit layer: the whole worker unit layer and criteria 6, 13 and 15
+    pass with `DATABASE_URL` on a closed port, and the shared stack stayed up:
+    ```
+    $ (nc -z 127.0.0.1 59999 && echo "59999 OPEN" || echo "port 59999 closed") && DATABASE_URL='postgresql://nobody:nothing@127.0.0.1:59999/postgres' uv run pytest apps/workers/tests -q -p no:cacheprovider -rs | tail -4
+    port 59999 closed
+    ...
+    145 passed in 21.23s
+    ```
+    The criteria 6, 13 and 15 subset under the same URL: `26 passed` (AC13 block above).
+  - `make verify`: `RESULT: pass` (below).
+- **AC18 pass**, 5 runs in a row of the 21 new process tests (the 20 the builder named plus
+  `sigterm_during_startup`, added in the fix pass):
+```
+$ K="running_job_finishes or hung_handler or second_signal or sigkilled or turns_the_cancel or sigterm_during_startup or stalled_startup_connect or two_workers or failed_side_task or refused_after_start or terminated_queue or lost_queue or failing_job"; for i in 1 2 3 4 5; do REQUIRE_QUEUE_SCHEMA=1 uv run pytest tests/integration/test_worker_process.py -k "$K" -q -p no:cacheprovider | tail -1 || break; done
+21 passed, 17 deselected in 37.85s
+21 passed, 17 deselected in 37.62s
+21 passed, 17 deselected in 37.77s
+21 passed, 17 deselected in 37.71s
+21 passed, 17 deselected in 38.97s
+```
+  Because of the `| tail -1`, `|| break` sees tail's status. Every line shows the result anyway:
+  0 failures in 105 executions. The file's wall clock is `38 passed in 49.05s` (`real 49.81`).
+  T034's file was 15 s, so T053 adds about 34 s (the brief expected about 75 s).
+- **AC19 pass** for this task (snapshot above). The leftover pair and schema are pre-existing
+  and named, not this task's.
+- **AC20 pass.** Scope and guards:
+```
+$ git diff origin/main...HEAD --stat     # origin/main 5a04099, merge-base ce5e313 (the merged main)
+ .../aibos_api/core/jobs/procrastinate_adapter.py   |  407 +++++-
+ apps/workers/README.md                             |    4 +-
+ apps/workers/src/aibos_workers/worker.py           |   74 +-
+ apps/workers/tests/test_library_log_policy.py      |  345 +++++
+ apps/workers/tests/test_worker_process.py          |  330 ++++-
+ docs/references/job-queue.md                       |   20 +-
+ docs/runbooks/job-queue.md                         |  106 +-
+ tasks/T053-worker-shutdown.md                      | 1342 ++++++++++++++++++++
+ tests/integration/test_worker_process.py           |  738 ++++++++++-
+ 9 files changed, 3280 insertions(+), 86 deletions(-)
+== files in 0697734...HEAD not in origin/main...HEAD (i.e. from the merge):
+     106
+== forbidden paths in origin/main...HEAD:
+none
+== guard files vs origin/main:            (git diff origin/main -- test_handler_imports.py test_entrypoint.py __main__.py | wc -l)
+       0
+== EXEMPT:
+58:EXEMPT = frozenset({"worker.py"})
+== open_business_scope in apps/workers/src:
+apps/workers/src/aibos_workers/worker.py:4:`aibos_workers` that may build the database door (`open_business_scope`) and open the
+apps/workers/src/aibos_workers/worker.py:41:from aibos_api.core.jobs.business import open_business_scope
+apps/workers/src/aibos_workers/worker.py:112:    `open_business_scope(settings)` and calls `queue.run_worker` itself, because it
+apps/workers/src/aibos_workers/worker.py:263:    async with open_business_scope(settings) as scope:
+== __main__.py: (git diff 0697734 -- __main__.py | wc -l)
+       0
+```
+  All 9 files are in "Files likely touched". The 106 extra files in `0697734...HEAD` come from
+  the merged `main`. The forbidden-path grep covered `pyproject.toml`, `uv.lock`, migrations,
+  `conftest.py`, `core/db.py`, `core/logs.py`, `business.py`, `test_jobs.py`, `Makefile`,
+  `scripts/`, `BOARD.md`, `HANDOFF.md`, `apps/web`, `tests/support`, `tenant-isolation`, the two
+  seam test files and `docs/decisions`.
+
+### Mutations run by the verifier
+
+Each one: applied, the named tests run, then `git checkout -- <file>`. `git status --short` was
+empty after each.
+
+| # | Mutation (`procrastinate_adapter.py`) | Red line |
+|---|---|---|
+| V1 | `_stop_check`: `_hang_up(opened[0])` replaced by `pass` | AC6, both cases: `AssertionError: 14.401651458989363` / `assert 14.401651458989363 < (8 + 3)` and `AssertionError: 19.579273084003944` / `assert 19.579273084003944 < (8 + 3)`; `2 failed, 36 deselected in 34.59s` |
+| V2 | `run_worker`: `refused = guard is not None and guard.refusal is not None` replaced by `refused = False` | `FAILED ...::test_a_refusal_during_a_run_that_returns_normally_is_still_the_refusal` and `FAILED ...::test_a_refusal_while_running_stops_the_library_run_gracefully`, each `where False = isinstance(None, UnsafeDatabaseRole)`; `2 failed, 36 deselected` |
+| V3 | `LibraryRecordPolicy.filter`: the exception-text loop moved before the call-string loop (the pre-fix order) | `FAILED ...::test_an_exception_whose_text_is_a_job_argument_does_not_break_the_call_string[procrastinate.worker]`: `- Job crawl[5] ended with status: Error, lasted 0.001 s` / `+ Job crawl[5](payload={'url': 'ValueError', 'note': 't053-payload-sentinel'}) ended with status: Error, lasted 0.001 s`; `1 failed, 15 passed` |
+
+### Two things the brief did not list
+
+I ran the real entry against the real local stack, as a user would
+(`uv run python -m aibos_workers` with the root `.env`; scratch driver in my scratchpad that
+reads stdout and stderr and sends the signals).
+
+1. **`make worker` (`--enqueue-sample`), then Ctrl-C once the sample job ended.** Result: exit 0,
+   no stderr, every line JSON, no payload in any line:
+   ```
+   SIGINT at 0.56s after spawn
+   exit code: 0 after 0.62s
+      INFO procrastinate.blueprints | Adding tasks from blueprint |
+      INFO procrastinate.worker.worker | Starting worker on all queues |
+      INFO aibos_workers.worker | worker started |
+      INFO procrastinate.periodic | No periodic task found, periodic deferrer will not run. |
+      INFO procrastinate.worker.worker | Starting job sample.ping[783] |
+      INFO aibos_workers.sample | sample job ran |
+      INFO procrastinate.worker | Job sample.ping[783] ended with status: Success, lasted 0.003 s |
+      INFO procrastinate.worker.worker | Stop requested |
+      INFO procrastinate.worker.worker | Waiting for job to finish: worker: sample.ping[783] (started 0.004 s ago) |
+      INFO procrastinate.worker.worker | Stopped worker on all queues |
+      INFO aibos_workers.worker | worker stopped |
+   stderr lines: 0 []
+   ```
+   The library's `Waiting for job to finish` line shows `sample.ping[783]`, not the call
+   string (deviation 8 works on the real entry). The job is `783|sample.ping|succeeded|1`, and 0
+   worker rows are left.
+2. **An idle worker and an impatient double Ctrl-C** (two SIGINTs 0.05 s apart, right after
+   `worker started`). Result: exit 0 with `worker stopped`, not 130. The first stop finished
+   before the second signal mattered, which fits the runbook (the second Ctrl-C rule is about a
+   job still running). No stderr, and 0 worker rows left:
+   ```
+   two SIGINTs 0.05 s apart at 0.50s after spawn
+   exit code: 0 after 0.50s
+      INFO procrastinate.worker.worker | Stop requested |
+      INFO procrastinate.worker.worker | Stopped worker on all queues |
+      INFO aibos_workers.worker | worker stopped |
+   stderr lines: 0 []
+   ```
+   (The four startup lines are as in run 1 and are cut here by whole lines.)
+
+### `make verify`
+
+```
+$ source ~/.nvm/nvm.sh && nvm use && make verify     # node v24.22.3; summary lines grepped from the full output; gitleaks' ANSI colour and time prefix removed from "no leaks found"
+== doctor ==
+doctor: all required tools present
+== lint ==
+All checks passed!
+84 files already formatted
+== typecheck ==
+Success: no issues found in 64 source files
+== imports ==
+Contracts: 17 kept, 0 broken.
+== test ==
+================== 785 passed, 1 warning in 75.35s (0:01:15) ===================
+packages/api-contracts test:       Tests  5 passed (5)
+packages/ui test:       Tests  12 passed (12)
+apps/web test:       Tests  699 passed (699)
+== secrets-guard ==
+secrets-guard: pass
+== secrets ==
+no leaks found
+== integration ==
+============ 561 passed, 1 skipped, 1 warning in 119.45s (0:01:59) =============
+== tenant-isolation ==
+======================= 109 passed, 1 warning in 19.58s ========================
+== contract-check ==
+contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+== build ==
+✓ Compiled successfully in 429ms
+RESULT: pass
+make exit: 0
+```
+The LLM-replay `SKIP` is not a pass, and it is the only one. The integration skip is
+`test_identity.py:125` (JWT_SECRET), as above.
+
+### Definition of done
+
+- [x] Every acceptance criterion is shown working, with evidence above. Exception: 5(c) is
+  build-log evidence only; I did not re-run the 100-run loops.
+- [x] `make verify` passes on the branch (output above).
+- [x] New behaviour has tests, and the fix-pass fixes have tests that go red without them
+  (V1–V3 here, the rest in the Build log).
+- [x] The review panel ran its one round (code, QA, security). The fix-pass table shows every
+  blocker and major fixed, and the minors fixed or decided.
+- [x] Nothing outside the brief's scope changed (AC20). Deviations are in the Build log.
+- [x] No secrets, real customer data or commented-out code added (`make secrets`: no leaks
+  found).
+- [ ] **Docs made untrue are updated in the same pull request: not yet.** ADR-016 l.23 ("nothing
+  here redacts them") is untrue on this branch. Per O3 the orchestrator applies the replacement
+  from the Outcome draft at merge, so this line is met only once that edit is in the PR.
+- [ ] PR merged with green CI, board row `done`, Outcome section: the orchestrator's step, not
+  done yet.
+- Tag lines: the row has no tag. `security-reviewer` ran (Part B) and its findings are closed
+  per the fix-pass table (S6: no change, as decided).
+
+Definition-of-done lines not met: the ADR-016 sentence (pending the orchestrator's edit at
+merge, O3); and PR, CI, board and Outcome (the orchestrator's merge step).
 
 ---
 
