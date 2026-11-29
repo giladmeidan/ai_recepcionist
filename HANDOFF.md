@@ -33,7 +33,7 @@ The shared DB carries every merged migration up to T008's `20261128190330_busine
 added no migration. Every checkout must contain T020 (#29) before its next `make up`, `make down`
 or `make verify`, then run `make up` and restart any API, worker or web server.
 
-Last updated: 2026-11-29.
+Last updated: 2026-11-29 (after #41 and #42: batch lessons and the docs-only CI fast path).
 
 ## Current Work
 
@@ -327,6 +327,10 @@ merges and cleans up.
 
 ## Important Decisions
 
+- **Docs-only pull requests skip the full gate** (owner decision, 2026-11-29, PR #42).
+  `scripts/docs-only.sh` decides; CI then runs only the secret scan, and nobody runs `make
+  verify` locally. `docs/architecture/**` and `docs/runbooks/**` still get the full run, because
+  tests read them. Rule in workflow.md "Git rules".
 - **The orchestrator owns merging and the process** (owner rule, PR #11). It merges without
   asking the owner once the evidence meets the brief and the definition of done.
   - Task sessions run plan, build, review and verify, open the pull request, report and stop.
