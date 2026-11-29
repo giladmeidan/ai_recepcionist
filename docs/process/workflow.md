@@ -170,6 +170,14 @@ When the owner asks for tasks to run in parallel, each task runs as its own link
 session, started by the orchestrator, in its own worktree on its own `task/T###-slug` branch,
 running `next-task` for that task.
 
+**Two orchestrators, two lanes** (owner, 2026-11-29). The owner may run a second orchestrator chat.
+Each orchestrator owns a lane: the tasks it started, and only those. It merges, does the
+bookkeeping and cleans up for its own tasks; it edits only its own tasks' board rows and handoff
+lines, by a docs pull request from its own worktree after `git merge origin/main`. The lanes'
+tasks must have disjoint files, and at most one lane holds the migration slot. That lane runs the
+merge window: every running task session in either lane holds its shared-stack runs until "window
+closed", then brings `main` in. `HANDOFF.md` "Current Work" names the lanes and their tasks.
+
 **The orchestrator owns merging and the process; task sessions do not.** A task session runs plan,
 build, review and verify for its task, opens the pull request, reports its URL and evidence, and
 stops. It does not merge, does not bring `main` into its branch, does not resolve another task's
