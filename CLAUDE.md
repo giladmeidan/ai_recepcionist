@@ -75,6 +75,9 @@ docs/               product, plan, architecture, decisions, process, references,
 `make setup` (first time, safe to repeat) · `make verify` (the gate for every task) · `make doctor`
 · `make lint` · `make typecheck` · `make test` · `make secrets` · `make format` · `make` lists them all.
 `make imports` checks the import-boundary contracts (a stage of `make verify`; no stack needed).
+`make secrets-guard` proves the shallow-clone guard of `make secrets` still fails closed (a stage
+of `make verify`, just before `secrets`). `make integration` and `make tenant-isolation` are the
+stages that need the stack.
 `make contracts` regenerates `packages/api-contracts` (OpenAPI + TS types; no stack or `.env` needed);
 `make contract-check` fails if the committed files are stale (a stage of `make verify`).
 `make build` is `next build` of the web app, the last stage of `make verify`. CI runs
@@ -83,9 +86,11 @@ Local Supabase stack (needs Docker running): `make up` (start, idempotent, print
 writes the four local Supabase values into the root `.env`) · `make status` (health only, starts
 nothing) · `make down` (stop, data kept).
 Needs Node 24 (`nvm use`); commits run the pre-commit hook, so commit from a shell with Node 24.
+uv is pinned: `required-version` in the root `pyproject.toml` equals the version CI installs, uv
+refuses any other, and `make doctor` names the fix. Do not `brew upgrade uv`; a task bumps the pin.
 Not built yet — they say which task delivers them, exit 2, never report a pass: `make e2e` (T013)
 · `make eval` (real model, costs money, needs `EVAL_BUDGET_USD`; T108) · `make demo` (phase-demo).
-`make verify` prints `SKIP` for stages not built yet (tenant isolation T009, LLM replay T104);
+`make verify` prints `SKIP` for stages not built yet (LLM replay T104);
 a `SKIP` is not a pass for that stage. It needs the local stack: run `make up` first.
 
 ## Working here

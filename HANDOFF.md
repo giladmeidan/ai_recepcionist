@@ -103,7 +103,8 @@ merges and cleans up.
   `test_openapi.py` checks every operation. SSE routes still need an error declaration; that is
   a note on T105.
 - [x] T016 import-boundary check, pull request #20. `make imports`, a `make verify` stage between
-  typecheck and test, runs 16 import-linter contracts derived from the overview §3 table. A
+  typecheck and test, runs import-linter contracts derived from the overview §3 table (17 since T023:
+  the worker, `aibos_workers`, is analysed too, and `aibos_api` never imports it). A
   cross-module import the table doesn't allow ends the gate with `RESULT: fail at imports`.
   `test_import_boundaries.py` fails if the contracts, the table and the module folders drift
   apart.
@@ -247,12 +248,20 @@ merges and cleans up.
     an existence oracle. It is pinned by a test that goes red when T057 closes it.
   - On the laptop, run it with `CI` unset: under `CI=true` the `real` self-check fails while other
     worktrees' `aibos_jobs_test_*` schemas are live (by design; T059 looks into them).
-  - Stage runs through `run_command_stage` in `scripts/verify.sh` until T058 adds a make target.
+  - Run it alone with `make tenant-isolation` (T023).
 - [x] T050 tzdata declared, pull request #36. Business time-zone names are checked against the
   declared `tzdata` package's own `zones` list (`known_time_zones()` in
   `modules/identity/businesses.py`), never `zoneinfo.available_timezones()`, which adds the
   machine's zone files. `ZoneInfo()` rules still come from the system `TZPATH` first; a
   tzdata-backed loader is T061, before scheduling code.
+- [x] T023 tooling and gate hardening, pull request #47.
+  - `make doctor` fails unless uv is exactly the version pinned in `pyproject.toml`
+    (`required-version`, the same as CI's `0.12.16`). Do not `brew upgrade uv` until a task bumps
+    the pin in `pyproject.toml` and `ci.yml` together.
+  - `make secrets-guard`, a `make verify` stage that runs before `secrets`, proves the
+    shallow-clone guard still fails closed (shallow clone, not a repository, git that cannot answer).
+  - `make imports` analyses the worker; `aibos_api` must not import `aibos_workers`.
+  - `make tenant-isolation` runs that stage alone. Follow-ups are row T064.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps

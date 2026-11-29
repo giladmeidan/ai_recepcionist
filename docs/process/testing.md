@@ -8,14 +8,14 @@ Everything needed to verify a task must run on a laptop with no paid service.
 `make verify` is the gate for every task. It must stay under about five minutes so agents run it
 often. It runs, in order, and stops at the first failure:
 
-0. Doctor — uv, Python 3.12, Node 24, pnpm 12 and gitleaks are installed at the right versions
+0. Doctor — uv (exactly the version pinned by `required-version` in the root `pyproject.toml`, the one CI installs), Python 3.12, Node 24, pnpm 12 and gitleaks are installed at the right versions
 1. Format and lint — ruff (Python), eslint and prettier (web)
 2. Type checks — mypy (Python), `tsc --noEmit` (web)
 3. Import boundaries — import-linter contracts from the §3 may-import table (`make imports`)
 4. Unit tests — pytest, vitest
-5. Secret scan — gitleaks over the committed history (fails on a shallow clone; staged changes are scanned by the pre-commit hook)
+5. Secret scan — first `make secrets-guard`, which proves in throw-away fixture repositories (with a fake gitleaks) that `make secrets` still refuses a shallow clone, a directory that is not a repository, and a git that cannot answer (older than 2.15, or failing); then `make secrets`, gitleaks over the committed history (fails on a shallow clone; staged changes are scanned by the pre-commit hook)
 6. Integration tests against the local Supabase Postgres
-7. Tenant-isolation suite
+7. Tenant-isolation suite (`make tenant-isolation`)
 8. Contract check — the exported OpenAPI and the generated TypeScript types are up to date
 9. LLM replay tests — recorded model responses, no network
 10. Production build — `next build` of the web app (`make build`)
@@ -29,12 +29,12 @@ Other targets: `make e2e` (Playwright), `make eval` (real model, costs money, ca
 CI (`.github/workflows/ci.yml`, task T005) runs `make setup`, `make up` and `make verify` on
 every pull request to `main`, and on demand (`workflow_dispatch`); it adds no checks of its own.
 
-What exists now (tasks T001, T012, T014, T005, T016, T009): stages 0 to 8 and the build (stage 10) run for real, plus `make lint`, `make format`,
-`make typecheck`, `make imports`, `make test`, `make secrets`, `make doctor` and `make setup` (installs
-dependencies and the pre-commit hook). Stage 6 (integration, task T014) runs `make integration`:
-the tests in `tests/integration` against the local Postgres. Stage 7 (tenant isolation, task T009) runs `mypy tests/tenant-isolation` and then pytest on that directory; it is a
-command stage inside `scripts/verify.sh` for now (there is no `make tenant-isolation` yet), and prints
-`== tenant-isolation ==` and `RESULT: fail at tenant-isolation` like the others. The one other stage prints a
+What exists now (tasks T001, T012, T014, T005, T016, T009, T023): stages 0 to 8 and the build (stage 10) run for real, plus `make lint`, `make format`,
+`make typecheck`, `make imports`, `make test`, `make secrets-guard`, `make secrets`, `make doctor` and `make setup` (installs
+dependencies and the pre-commit hook). Every stage is a make target, so each runs alone. Stage 5 prints two headers,
+`== secrets-guard ==` and then `== secrets ==`. Stage 6 (integration, task T014) runs `make integration`:
+the tests in `tests/integration` against the local Postgres. Stage 7 (tenant isolation, task T009) runs `make tenant-isolation`:
+`mypy tests/tenant-isolation` and then pytest on that directory, which fails and never skips when Postgres is unreachable. The one other stage prints a
 `SKIP` line naming the task that delivers it: T104 (LLM replay); it replaces its line with the real stage. `make e2e` (T013), `make eval` (T108) and `make demo`
 (added by the `phase-demo` skill) print that they are not implemented and exit 2, so they can never
 read as a pass.
