@@ -2,9 +2,19 @@
 
 Everything here connects exactly as the API does (`load_settings()`, the engine from
 `aibos_api.core.db`) and so runs as `aibos_api`: a login role that cannot bypass
-Row-Level Security (ADR-017). The tests use the test-only table `rls_probe.notes`,
-random user ids and clean up their own rows, so they assume nothing about what is in
-the shared database. T009 moves them onto real tenant tables and drops `rls_probe`.
+Row-Level Security (ADR-017). The tests use random user ids and clean up their own rows,
+so they assume nothing about what is in the shared database.
+
+`public.businesses`, the tenant root, replaced T006's test-only probe schema (T052
+dropped it). It suits these tests because `created_by` has no foreign key, so a
+random UUID is a valid user: no sign-up is needed. A user makes a row with an insert
+that does not name `id` (the server makes it: `authenticated` cannot name it).
+`authenticated` has no DELETE, so cleanup goes through the admin path (`admin_sql`,
+`postgres`) in `finally`, by the `created_by` of the ids the test used. The update and
+delete halves of the old probe tests are the tenant-isolation matrix's now (42501, and
+the granted-branch guard). A test that creates a business as a user needs T052's
+migration on the database it runs on (`needs_t052`): before the merge window it skips on
+the shared database, and under `CI` or `REQUIRE_RLS_PROBE_DROPPED` it fails.
 """
 
 import asyncio
@@ -33,7 +43,10 @@ from sqlalchemy import URL, text
 from sqlalchemy.exc import DBAPIError, InvalidRequestError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 
+from tests.support.migration_window import require_t052
+
 pytestmark = pytest.mark.anyio
+AdminSql = Callable[[str], list[str]]
 
 APP_ROLE = "aibos_api"
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -86,6 +99,14 @@ def connects_as_a_role_that_cannot_bypass_rls() -> None:
     refuse_a_bypass_connection(load_settings().engine_url)
 
 
+@pytest.fixture(scope="session")
+def needs_t052() -> None:
+    """T052's migration is on the database these tests run on, or the test skips (fails
+    under `CI` / `REQUIRE_RLS_PROBE_DROPPED`): without it an insert that names no `id`
+    has nothing to fill it."""
+    require_t052(load_settings().engine_url.database or "postgres")
+
+
 @pytest.fixture
 async def factory(engine: AsyncEngine) -> SessionFactory:
     return create_session_factory(engine)
@@ -104,23 +125,36 @@ class Undo(Exception):
     was not: the shared database is never left changed by a failing test."""
 
 
-async def count_notes(session: AsyncSession) -> int:
-    result = await session.execute(text("select count(*) from rls_probe.notes"))
+async def count_businesses(session: AsyncSession) -> int:
+    result = await session.execute(text("select count(*) from public.businesses"))
     return int(result.scalar_one())
 
 
-async def add_note(session: AsyncSession, owner: uuid.UUID, body: str = "hi") -> None:
+async def business_names(session: AsyncSession) -> list[str]:
+    result = await session.execute(text("select name from public.businesses"))
+    return list(result.scalars().all())
+
+
+async def add_business(
+    session: AsyncSession, owner: uuid.UUID, name: str = "hi"
+) -> None:
+    """Insert a business whose `created_by` is `owner`. No `id`: the server makes it."""
     await session.execute(
-        text("insert into rls_probe.notes (owner_sub, body) values (:o, :b)"),
-        {"o": owner, "b": body},
+        text(
+            "insert into public.businesses (name, time_zone, category, created_by) "
+            "values (:n, 'UTC', 'other', :o)"
+        ),
+        {"o": owner, "n": name},
     )
 
 
-async def clean_up(factory: SessionFactory, *users: UserContext) -> None:
-    """Each user deletes their own notes (the policy allows nothing else)."""
-    for user in users:
-        async with user_session_scope(factory, user) as session:
-            await session.execute(text("delete from rls_probe.notes"))
+def clean_up(admin_sql: AdminSql, *users: UserContext) -> None:
+    """Delete what these users made, as `postgres` (`authenticated` has no DELETE)."""
+    ids = ", ".join(f"'{user.user_id}'" for user in users)
+    admin_sql(f"delete from public.businesses where created_by in ({ids})")
+    assert admin_sql(
+        f"select count(*) from public.businesses where created_by in ({ids})"
+    ) == ["0"]
 
 
 async def plain_state(factory: SessionFactory) -> dict[str, Any]:
@@ -141,13 +175,13 @@ async def plain_state(factory: SessionFactory) -> dict[str, Any]:
         ).one()
     state: dict[str, Any] = {"user": row[0], "pid": row[1], "settings": list(row[2:])}
     pids = [row[1]]
-    # Even if a role had been left set, the probe must still be denied...
+    # Even if a role had been left set, the tenant root must still be denied...
     with pytest.raises(DBAPIError) as probe:
         async with session_scope(factory) as session:
             pids.append(
                 (await session.execute(text("select pg_backend_pid()"))).scalar_one()
             )
-            await count_notes(session)
+            await count_businesses(session)
     assert denied(probe)
     # ...and a hand-made `authenticated` must not find a stale user behind it.
     async with session_scope(factory) as session:
@@ -156,7 +190,7 @@ async def plain_state(factory: SessionFactory) -> dict[str, Any]:
             (await session.execute(text("select pg_backend_pid()"))).scalar_one()
         )
         uid = (await session.execute(text("select auth.uid()"))).scalar_one()
-        rows = await count_notes(session)
+        rows = await count_businesses(session)
     state["pids"] = pids
     state["uid_as_authenticated"] = uid
     state["rows_as_authenticated"] = rows
@@ -415,84 +449,44 @@ async def test_bad_input_is_refused_before_any_sql(settings: Settings) -> None:
 # --- AC 9: RLS applies through the API's path -----------------------------------------
 
 
-async def test_a_user_sees_and_changes_only_their_own_rows(
-    factory: SessionFactory,
+async def test_a_user_sees_only_their_own_rows(
+    factory: SessionFactory, admin_sql: AdminSql, needs_t052: None
 ) -> None:
+    # Update and delete are not granted to `authenticated` (42501 for everyone): the
+    # tenant-isolation matrix covers them and guards the day one is granted.
     a, b = new_user(), new_user()
     try:
         async with user_session_scope(factory, a) as session:
-            await add_note(session, a.user_id, "mine")
-            assert await count_notes(session) == 1
+            await add_business(session, a.user_id, "mine")
+            assert await count_businesses(session) == 1
         async with user_session_scope(factory, b) as session:
-            assert await count_notes(session) == 0
-            updated = await session.execute(
-                text("update rls_probe.notes set body = 'hacked' where owner_sub = :o"),
-                {"o": a.user_id},
-            )
-            deleted = await session.execute(
-                text("delete from rls_probe.notes where owner_sub = :o"),
-                {"o": a.user_id},
-            )
-            assert updated.rowcount == 0  # type: ignore[attr-defined]
-            assert deleted.rowcount == 0  # type: ignore[attr-defined]
+            assert await count_businesses(session) == 0
         async with user_session_scope(factory, a) as session:
-            body = (
-                await session.execute(text("select body from rls_probe.notes"))
-            ).scalar_one()
-            assert body == "mine"  # unchanged
+            assert await business_names(session) == ["mine"]
         with pytest.raises(DBAPIError) as insert:
             async with user_session_scope(factory, b) as session:
-                await add_note(session, a.user_id)  # B writes a row owned by A
+                await add_business(session, a.user_id)  # B forges a row owned by A
         assert denied(insert)
         assert "row-level security" in str(insert.value.orig)
         async with user_session_scope(factory, a) as session:
-            assert await count_notes(session) == 1  # nothing was added for A
+            assert await count_businesses(session) == 1  # nothing was added for A
     finally:
-        await clean_up(factory, a, b)
-
-
-async def test_a_user_can_change_and_delete_their_own_row_but_not_hand_it_over(
-    factory: SessionFactory,
-) -> None:
-    a, b = new_user(), new_user()
-    try:
-        async with user_session_scope(factory, a) as session:
-            await add_note(session, a.user_id, "v1")
-            changed = await session.execute(
-                text("update rls_probe.notes set body = 'v2'")
-            )
-            assert changed.rowcount == 1  # type: ignore[attr-defined]
-        # The update policy's `with check`: A cannot give the row to B.
-        with pytest.raises(DBAPIError) as handover:
-            async with user_session_scope(factory, a) as session:
-                await session.execute(
-                    text("update rls_probe.notes set owner_sub = :b"),
-                    {"b": b.user_id},
-                )
-        assert denied(handover)
-        async with user_session_scope(factory, b) as session:
-            assert await count_notes(session) == 0
-        async with user_session_scope(factory, a) as session:
-            body = (
-                await session.execute(text("select body from rls_probe.notes"))
-            ).scalar_one()
-            assert body == "v2"  # own update worked; the hand-over changed nothing
-            deleted = await session.execute(text("delete from rls_probe.notes"))
-            assert deleted.rowcount == 1  # type: ignore[attr-defined]
-    finally:
-        await clean_up(factory, a, b)
+        clean_up(admin_sql, a, b)
 
 
 # --- AC 10: no context fails closed ---------------------------------------------------
 
 
-async def test_without_a_context_the_probe_is_denied(factory: SessionFactory) -> None:
+async def test_without_a_context_the_tenant_root_is_denied(
+    factory: SessionFactory,
+) -> None:
+    insert = (
+        "insert into public.businesses (name, time_zone, category, created_by) "
+        "values ('x', 'UTC', 'other', :o)"
+    )
     for sql, params in [
-        ("select * from rls_probe.notes", {}),
-        (
-            "insert into rls_probe.notes (owner_sub, body) values (:o, 'x')",
-            {"o": uuid.uuid4()},
-        ),
+        ("select * from public.businesses", {}),
+        (insert, {"o": uuid.uuid4()}),
     ]:
         with pytest.raises(DBAPIError) as excinfo:
             async with session_scope(factory) as session:
@@ -501,26 +495,28 @@ async def test_without_a_context_the_probe_is_denied(factory: SessionFactory) ->
 
 
 async def test_a_role_without_claims_sees_nothing_and_cannot_write(
-    factory: SessionFactory,
+    factory: SessionFactory, admin_sql: AdminSql, needs_t052: None
 ) -> None:
     victim = new_user()
     try:
         async with user_session_scope(factory, victim) as session:
-            await add_note(session, victim.user_id)
+            await add_business(session, victim.user_id)
         async with session_scope(factory) as session:
             await session.execute(
                 text("select set_config('role', 'authenticated', true)")
             )
-            assert await count_notes(session) == 0  # the victim's row is not visible
+            assert (
+                await count_businesses(session) == 0
+            )  # the victim's row is not visible
         with pytest.raises(DBAPIError) as excinfo:
             async with session_scope(factory) as session:
                 await session.execute(
                     text("select set_config('role', 'authenticated', true)")
                 )
-                await add_note(session, victim.user_id)
+                await add_business(session, victim.user_id)
         assert denied(excinfo)
     finally:
-        await clean_up(factory, victim)
+        clean_up(admin_sql, victim)
 
 
 # --- AC 11: nothing leaks to the next transaction on the same pooled connection -------
@@ -545,34 +541,34 @@ async def one_connection(settings: Settings) -> AsyncIterator[SessionFactory]:
 
 
 async def test_nothing_leaks_after_a_committed_scope(
-    one_connection: SessionFactory,
+    one_connection: SessionFactory, admin_sql: AdminSql, needs_t052: None
 ) -> None:
     a = new_user()
     try:
         async with user_session_scope(one_connection, a) as session:
             pid = (await session.execute(text("select pg_backend_pid()"))).scalar_one()
-            await add_note(session, a.user_id)
+            await add_business(session, a.user_id)
         state = await plain_state(one_connection)
         assert state["pid"] == pid  # the same backend: the pool really reused it
         assert_clean(state)
     finally:
-        await clean_up(one_connection, a)
+        clean_up(admin_sql, a)
 
 
 async def test_nothing_leaks_after_a_rolled_back_scope(
-    one_connection: SessionFactory,
+    one_connection: SessionFactory, needs_t052: None
 ) -> None:
     a = new_user()
     with pytest.raises(RuntimeError, match="boom"):
         async with user_session_scope(one_connection, a) as session:
             pid = (await session.execute(text("select pg_backend_pid()"))).scalar_one()
-            await add_note(session, a.user_id)
+            await add_business(session, a.user_id)
             raise RuntimeError("boom")
     state = await plain_state(one_connection)
     assert state["pid"] == pid
     assert_clean(state)
     async with user_session_scope(one_connection, a) as session:
-        assert await count_notes(session) == 0  # the insert was rolled back
+        assert await count_businesses(session) == 0  # the insert was rolled back
 
 
 async def test_nothing_leaks_after_a_scope_cancelled_by_a_timeout(
@@ -596,7 +592,7 @@ async def test_nothing_leaks_after_a_scope_cancelled_by_a_timeout(
 
 
 async def test_the_next_scope_sees_only_its_own_user(
-    one_connection: SessionFactory,
+    one_connection: SessionFactory, admin_sql: AdminSql, needs_t052: None
 ) -> None:
     a, b = new_user(), new_user()
     try:
@@ -604,14 +600,14 @@ async def test_the_next_scope_sees_only_its_own_user(
             pid_a = (
                 await session.execute(text("select pg_backend_pid()"))
             ).scalar_one()
-            await add_note(session, a.user_id, "a-note")
+            await add_business(session, a.user_id, "a-note")
         async with user_session_scope(one_connection, b) as session:
             pid_b = (
                 await session.execute(text("select pg_backend_pid()"))
             ).scalar_one()
-            await add_note(session, b.user_id, "b-note")
+            await add_business(session, b.user_id, "b-note")
             bodies = (
-                (await session.execute(text("select body from rls_probe.notes")))
+                (await session.execute(text("select name from public.businesses")))
                 .scalars()
                 .all()
             )
@@ -623,11 +619,11 @@ async def test_the_next_scope_sees_only_its_own_user(
         assert state["pid"] == pid_a
         assert_clean(state)
     finally:
-        await clean_up(one_connection, a, b)
+        clean_up(admin_sql, a, b)
 
 
 async def test_many_users_at_once_each_see_only_their_own_context(
-    settings: Settings,
+    settings: Settings, admin_sql: AdminSql, needs_t052: None
 ) -> None:
     """20 users through a pool of 5, overlapping: a context kept in a module-level or
     `contextvars` cache instead of the transaction would show one user another's id."""
@@ -643,11 +639,11 @@ async def test_many_users_at_once_each_see_only_their_own_context(
 
     async def one(user: UserContext) -> tuple[uuid.UUID, list[str]]:
         async with user_session_scope(factory, user) as session:
-            await add_note(session, user.user_id, str(user.user_id))
+            await add_business(session, user.user_id, str(user.user_id))
             await session.execute(text("select pg_sleep(0.05)"))
             uid = (await session.execute(text("select auth.uid()"))).scalar_one()
             bodies = (
-                (await session.execute(text("select body from rls_probe.notes")))
+                (await session.execute(text("select name from public.businesses")))
                 .scalars()
                 .all()
             )
@@ -659,7 +655,7 @@ async def test_many_users_at_once_each_see_only_their_own_context(
             assert uid == user.user_id
             assert bodies == [str(user.user_id)]
     finally:
-        await clean_up(factory, *users)
+        clean_up(admin_sql, *users)
         await created.dispose()
 
 
@@ -667,31 +663,31 @@ async def test_many_users_at_once_each_see_only_their_own_context(
 
 
 async def test_a_commit_inside_a_scope_does_not_keep_the_context(
-    one_connection: SessionFactory,
+    one_connection: SessionFactory, admin_sql: AdminSql, needs_t052: None
 ) -> None:
     a = new_user()
     try:
         with pytest.raises(InvalidRequestError):
             async with user_session_scope(one_connection, a) as session:
-                await add_note(session, a.user_id)
+                await add_business(session, a.user_id)
                 await session.commit()
-                await count_notes(session)  # refused: the transaction is closed
+                await count_businesses(session)  # refused: the transaction is closed
         # The property that matters: nothing of A's context is left on the connection.
         state = await plain_state(one_connection)
         assert_clean(state)
     finally:
-        await clean_up(one_connection, a)
+        clean_up(admin_sql, a)
 
 
 async def test_a_rollback_inside_a_scope_does_not_keep_the_context(
-    one_connection: SessionFactory,
+    one_connection: SessionFactory, needs_t052: None
 ) -> None:
     a = new_user()
     with pytest.raises(InvalidRequestError):
         async with user_session_scope(one_connection, a) as session:
-            await add_note(session, a.user_id)
+            await add_business(session, a.user_id)
             await session.rollback()
-            await count_notes(session)
+            await count_businesses(session)
     assert_clean(await plain_state(one_connection))
 
 
@@ -757,28 +753,28 @@ async def test_the_connection_cannot_change_its_session_authorization(
     assert denied(excinfo)
 
 
-async def test_turning_row_security_off_does_not_expose_the_probe(
-    factory: SessionFactory,
+async def test_turning_row_security_off_does_not_expose_the_tenant_root(
+    factory: SessionFactory, admin_sql: AdminSql, needs_t052: None
 ) -> None:
     victim = new_user()
     try:
         async with user_session_scope(factory, victim) as session:
-            await add_note(session, victim.user_id)
+            await add_business(session, victim.user_id)
         other = new_user()
         # As `authenticated` the policy would apply, so `row_security = off` makes the
         # query an error, not a bypass. (As `aibos_api` the privilege check is first.)
         with pytest.raises(DBAPIError) as excinfo:
             async with user_session_scope(factory, other) as session:
                 await session.execute(text("set local row_security = off"))
-                await count_notes(session)
+                await count_businesses(session)
         assert denied(excinfo)
         with pytest.raises(DBAPIError) as excinfo:
             async with session_scope(factory) as session:
                 await session.execute(text("set local row_security = off"))
-                await count_notes(session)
+                await count_businesses(session)
         assert denied(excinfo)
     finally:
-        await clean_up(factory, victim)
+        clean_up(admin_sql, victim)
 
 
 async def test_reset_role_inside_a_user_scope_goes_back_to_the_app_role(
@@ -789,7 +785,7 @@ async def test_reset_role_inside_a_user_scope_goes_back_to_the_app_role(
             await session.execute(text("reset role"))
             who = (await session.execute(text("select current_user"))).scalar_one()
             assert who == APP_ROLE
-            await count_notes(session)
+            await count_businesses(session)
     assert denied(excinfo)
 
 
@@ -799,13 +795,13 @@ async def test_reset_role_inside_a_user_scope_goes_back_to_the_app_role(
 # `Undo`, so the shared database (and the cluster-wide roles) are never left changed.
 DDL = [
     "create table public.{n} (x int)",
-    "create table rls_probe.{n} (x int)",
+    "create table private.{n} (x int)",
     "create schema {n}",
     "create role {n}",
-    "alter table rls_probe.notes disable row level security",
-    "alter table rls_probe.notes no force row level security",
-    "drop policy notes_select on rls_probe.notes",
-    "create policy {n} on rls_probe.notes for select using (true)",
+    "alter table public.businesses disable row level security",
+    "alter table public.businesses no force row level security",
+    "drop policy businesses_select on public.businesses",
+    "create policy {n} on public.businesses for select using (true)",
 ]
 
 
@@ -825,7 +821,7 @@ async def test_a_grant_to_anon_gives_anon_nothing(factory: SessionFactory) -> No
     # As `aibos_api` there is no privilege to pass on, so it raises. As `authenticated`
     # the table privilege has no grant option, so Postgres only warns ("no privileges
     # were granted") and does not raise: the property is that anon still has nothing.
-    grant = text("grant select on rls_probe.notes to anon")
+    grant = text("grant select on public.businesses to anon")
     with pytest.raises((DBAPIError, Undo)) as excinfo:
         async with session_scope(factory) as session:
             await session.execute(grant)
@@ -835,7 +831,7 @@ async def test_a_grant_to_anon_gives_anon_nothing(factory: SessionFactory) -> No
         async with user_session_scope(factory, new_user()) as session:
             await session.execute(grant)
             has = text(
-                "select has_table_privilege('anon', 'rls_probe.notes', 'select')"
+                "select has_table_privilege('anon', 'public.businesses', 'select')"
             )
             assert (await session.execute(has)).scalar_one() is False
             raise Undo
@@ -866,19 +862,19 @@ async def test_no_role_the_api_can_become_may_create_in_any_schema(
 # --- AC 15: nothing is exposed to the Data API roles ----------------------------------
 
 
-async def test_the_probe_and_default_privileges_expose_nothing_to_the_data_api_roles(
+async def test_the_root_and_default_privileges_expose_nothing_to_the_data_api_roles(
     factory: SessionFactory,
 ) -> None:
     async with user_session_scope(factory, new_user()) as session:
-        # as `authenticated` the probe is reachable, so the checks below mean something
-        assert await count_notes(session) == 0
+        # as `authenticated` the root is reachable, so the checks below mean something
+        assert await count_businesses(session) == 0
     async with session_scope(factory) as session:
         row = (
             await session.execute(
                 text(
-                    "select has_schema_privilege('anon', 'rls_probe', 'USAGE'), "
-                    "has_schema_privilege('service_role', 'rls_probe', 'USAGE'), "
-                    "has_schema_privilege('authenticated', 'rls_probe', 'USAGE')"
+                    "select has_schema_privilege('anon', 'private', 'USAGE'), "
+                    "has_schema_privilege('service_role', 'private', 'USAGE'), "
+                    "has_schema_privilege('authenticated', 'private', 'USAGE')"
                 )
             )
         ).one()
@@ -889,7 +885,7 @@ async def test_the_probe_and_default_privileges_expose_nothing_to_the_data_api_r
                 text(
                     "select c.oid from pg_class c join pg_namespace n "
                     "on n.oid = c.relnamespace "
-                    "where n.nspname = 'rls_probe' and c.relname = 'notes'"
+                    "where n.nspname = 'public' and c.relname = 'businesses'"
                 )
             )
         ).scalar_one()
@@ -903,6 +899,17 @@ async def test_the_probe_and_default_privileges_expose_nothing_to_the_data_api_r
             )
         ).one()
         assert tuple(privs) == (False, False)
+        # A column-level grant is not in `has_table_privilege`: ask about columns too.
+        column_privs = (
+            await session.execute(
+                text(
+                    "select has_any_column_privilege('anon', :t, :p), "
+                    "has_any_column_privilege('service_role', :t, :p)"
+                ),
+                {"t": table, "p": "select,insert,update,references"},
+            )
+        ).one()
+        assert tuple(column_privs) == (False, False)
         # The migration role really is `postgres`: the default-privilege checks below
         # read its rows, so they mean nothing if migrations ran as someone else.
         owner = (
@@ -910,7 +917,7 @@ async def test_the_probe_and_default_privileges_expose_nothing_to_the_data_api_r
                 text(
                     "select c.relowner::regrole::text from pg_class c "
                     "join pg_namespace n on n.oid = c.relnamespace "
-                    "where n.nspname = 'rls_probe' and c.relname = 'notes'"
+                    "where n.nspname = 'public' and c.relname = 'businesses'"
                 )
             )
         ).scalar_one()
