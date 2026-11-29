@@ -487,8 +487,9 @@ owner's design tokens). Everything is in `apps/web`, plus this file.
 - Tests: `actions.test.ts` (sign-up success, length, input checks, Auth answers, logs), `real-library.test.ts`
   (cookie writes, 422 bodies, request body), `auth-screens.test.tsx`, `pending-and-wiring.test.tsx`,
   the sign-in and new sign-up page tests, a new home page test, `messages.test.ts`; `test-support.ts` has the
-  `signUp` stub. T028's tests were not changed except that the `vi.mock` factory in `pending-and-wiring` also lists
-  `signUpAction` (the old tests pass without it).
+  `signUp` stub. No T028 test body was changed or removed. The import lines of `actions.test.ts`,
+  `real-library.test.ts`, `auth-screens.test.tsx` and `pending-and-wiring.test.tsx` gained new names, and the
+  `vi.mock` factory in `pending-and-wiring` also lists `signUpAction` (the old tests pass without it).
 
 No design exists for sign-up; built in the V1 style from the README's tokens and patterns so the owner can review
 the look. Token classes only (`text-primary` for the links with `hover:text-primary/80` and a 2 px
@@ -550,9 +551,27 @@ Auth rate limit was not reached (about 20 calls in 3 minutes).
 | Drop `authKnownDown()` in sign-up | 1 fails (`actions.test.ts`) |
 | Sign-in path uses a minimum of 8 | 17 fail (`actions.test.ts`, including T028's) |
 
+### Fix pass (after the review)
+
+`046474c` is the review panel's edits, committed as they were.
+
+| Finding | What | Commit |
+|---|---|---|
+| U1, U2 | `auth-link.tsx`: `ring-offset-2 ring-offset-background`, `outline-hidden` instead of `outline-none` (a transparent outline that forced-colours mode draws), `inline-flex min-h-11 items-center`; a page test pins the classes. No `packages/ui` change: `--background` already exists as the offset colour. | `e103f57` |
+| Q1 | `focus-after-error.test.tsx`: runs the form's focus effect with fake elements (no DOM environment and no new dependency: `Input` hands out spies, `useEffect` is collected). Email errors focus the email, the others the password, no error focuses nothing. Removing the focus line fails 14 of 16 tests, "always the password" fails 5. | `08a0a58` |
+| Q2 | Removed the two vacuous "no cookie" assertions on the mocked library. The real-library file now checks "only verifier names, no session cookie" for Auth unreachable and for a user with no session (confirmations on). | `1b35268` |
+| Q3 | `password-rules.test.ts` reads `supabase/config.jsonc` (read only) and compares `auth.minimum_password_length` with `MIN_PASSWORD_LENGTH`. | `a9eb64f` |
+| Q4 | `over_request_rate_limit` and `over_email_send_rate_limit` with status 400 are pinned (removing the `case` line fails 1 test). | `1b35268` |
+| C2 | README line and the two test comments now say the web sends no metadata and reads none (local Auth fills some on its own). | `1b35268` |
+| C3 | The request-body test is renamed and asserts the exact key set auth-js sends (`code_challenge`, `code_challenge_method`, `data`, `email`, `gotrue_meta_security`, `password`). | `1b35268` |
+| C6 | The "What was built" wording about T028's test files (above). | the commit of this log |
+| C1, Q5 (owner decision, added during the fix pass) | `AuthErrors.passwordTooLong` (he "הסיסמה ארוכה מדי. נסו סיסמה קצרה יותר." / en "Your password is too long. Try a shorter one."; **draft text, pending the owner**). `MAX_PASSWORD_BYTES = 72` in `password-rules.ts`. `signUpAction` refuses more than 72 UTF-8 bytes after the minimum check and before any Auth client. Backstop: Auth's 400 `validation_failed` with a message matching `/password.*longer/i` (checked on local Auth: `{"code":400,"error_code":"validation_failed","msg":"Password cannot be longer than 72 characters"}`); any other `validation_failed` stays `signUpGeneric`. The form marks the password field invalid and focuses it; no `maxLength` (counts characters). Sign-in has no maximum. Tests: 72 ASCII and 36 Hebrew letters reach Auth; 73 ASCII, 37 Hebrew letters (74 bytes), 36 Hebrew plus one ASCII and 100 000 characters do not (call count 0); backstop in `actions.test.ts` and `real-library.test.ts`; sign-in with 100 bytes still reaches `signInWithPassword`; key in both catalogues. "Would it fail": removing the byte check fails 5 tests. Real stack: 73 ASCII and 37 Hebrew letters show the new message with 0 users and no cookie; 36 Hebrew letters (72 bytes) signs up. | `4a58aba` |
+
+Not taken, as agreed: U3 to U7, S1 to S4, C4, C5, Q6 to Q8.
+
 ### `make verify` output
 
-Run on `caa648f` (the stack was up; the worktree had the temporary `.env` described above):
+Run on `4a58aba` (after the fix pass; the stack was up; the worktree had a temporary `.env`, since removed):
 
 ```
 == doctor ==  ... ok
@@ -560,7 +579,7 @@ Run on `caa648f` (the stack was up; the worktree had the temporary `.env` descri
 == typecheck ==  ok
 == imports ==  ok
 == test ==  python 745 passed, 1 warning
-            packages/api-contracts 5 passed; packages/ui 12 passed; apps/web 26 files, 660 passed
+            packages/api-contracts 5 passed; packages/ui 12 passed; apps/web 28 files, 699 passed
 == secrets ==  ok
 == integration ==  428 passed, 1 skipped, 1 warning
 == tenant-isolation ==  107 passed, 1 warning
@@ -571,7 +590,7 @@ SKIP LLM replay - not implemented yet, delivered by T104
 RESULT: pass
 ```
 
-(The full log is in my scratchpad: `.../scratchpad/verify.log`.) Only the LLM-replay stage is `SKIP`.
+(The log is in my scratchpad: `.../scratchpad/verify3.log`.) Only the LLM-replay stage is `SKIP`.
 
 ### Not done / open questions
 
