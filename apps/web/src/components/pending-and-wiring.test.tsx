@@ -19,10 +19,14 @@ vi.mock("react", async (original) => ({
     return [args[1], "SIGN-IN-ACTION"];
   },
 }));
-vi.mock("../auth/actions", () => ({ signInAction: vi.fn(), signOutAction: "SIGN-OUT-ACTION" }));
+vi.mock("../auth/actions", () => ({
+  signInAction: vi.fn(),
+  signUpAction: vi.fn(),
+  signOutAction: "SIGN-OUT-ACTION",
+}));
 
-import { signInAction } from "../auth/actions";
-import { SignInForm } from "./sign-in-form";
+import { signInAction, signUpAction } from "../auth/actions";
+import { SignInForm, SignUpForm } from "./sign-in-form";
 import { SignOutButton } from "./sign-out-button";
 import { SubmitButton } from "./submit-button";
 
@@ -99,6 +103,36 @@ describe.each(["he", "en"] as const)("the sign-in form in %s", (locale) => {
     const html = view();
     expect(html).not.toMatch(/<input[^>]*\sdisabled=""/);
     expect(html).not.toContain(`>${m.SignIn.submitting}</p>`);
+  });
+});
+
+describe.each(["he", "en"] as const)("the sign-up form in %s", (locale) => {
+  const m = catalogues[locale];
+  const view = () => render(locale, <SignUpForm locale={locale} next="/account" />);
+
+  it("is wired to the sign-up action, not the sign-in one, starting from an empty state", () => {
+    expect(view()).toMatch(/<form[^>]*action="SIGN-IN-ACTION"/);
+    expect(form.actionCalls[0]?.[0]).toBe(signUpAction);
+    expect(form.actionCalls[0]?.[0]).not.toBe(signInAction);
+    expect(form.actionCalls[0]?.[1]).toEqual({ email: "", error: null });
+  });
+
+  it("disables the button and both fields, and says so politely, while creating the account", () => {
+    form.pending = true;
+    const html = view();
+    expect(html.match(/<input[^>]*\sdisabled=""/g)).toHaveLength(2);
+    expect(html).toMatch(disabledAttribute);
+    expect(html).toMatch(new RegExp(`<p role="status" class="sr-only">${m.SignUp.submitting}</p>`));
+    expect(html).toMatch(
+      new RegExp(`<span class="col-start-1 row-start-1">${m.SignUp.submitting}</span>`),
+    );
+    expect(html).not.toContain(m.SignIn.submitting);
+  });
+
+  it("leaves the fields and the status line alone when nothing is running", () => {
+    const html = view();
+    expect(html).not.toMatch(/<input[^>]*\sdisabled=""/);
+    expect(html).not.toContain(`>${m.SignUp.submitting}</p>`);
   });
 });
 

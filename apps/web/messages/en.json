@@ -14,7 +14,8 @@
   "Home": {
     "title": "Welcome",
     "description": "The system is under construction. Soon you will set up your business's digital receptionist here.",
-    "signIn": "Sign in"
+    "signIn": "Sign in",
+    "signUp": "Sign up"
   },
   "SignIn": {
     "pageTitle": "Sign in – AI Business OS",
@@ -22,7 +23,16 @@
     "email": "Email",
     "password": "Password",
     "submit": "Sign in",
-    "submitting": "Signing in…"
+    "submitting": "Signing in…",
+    "noAccount": "No account yet? <link>Sign up</link>"
+  },
+  "SignUp": {
+    "pageTitle": "Sign up – AI Business OS",
+    "title": "Create your account",
+    "submit": "Create account",
+    "submitting": "Creating account…",
+    "passwordHint": "At least {min} characters.",
+    "haveAccount": "Already have an account? <link>Sign in</link>"
   },
   "AuthErrors": {
     "invalidCredentials": "The email or password is not correct.",
@@ -31,7 +41,12 @@
     "passwordRequired": "Enter your password.",
     "rateLimited": "Too many attempts. Try again in a few minutes.",
     "unavailable": "Sign-in is unavailable right now. Try again in a moment.",
-    "generic": "We could not sign you in. Try again."
+    "generic": "We could not sign you in. Try again.",
+    "emailTaken": "An account with this email already exists.",
+    "weakPassword": "Your password must be at least {min} characters.",
+    "passwordTooLong": "Your password is too long. Try a shorter one.",
+    "signUpUnavailable": "Sign-up is unavailable right now. Try again in a moment.",
+    "signUpGeneric": "We could not create your account. Try again."
   },
   "Account": {
     "pageTitle": "My account – AI Business OS",

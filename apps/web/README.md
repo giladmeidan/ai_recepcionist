@@ -26,19 +26,19 @@ The server listens on the loopback address only, so nobody else on the network c
 
 ## How it is put together
 
-| Path                                                                               | What it is                                                                                                                                                                                                 |
-| ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `src/i18n/routing.ts`                                                              | The locales (`he` default, `en`), as-needed prefix (`/` is Hebrew, `/en` is English), browser language ignored, no locale cookie.                                                                          |
-| `src/i18n/request.ts`, `navigation.ts`, `direction.ts`, `locale.ts`, `messages.ts` | Locale per request, locale-aware `Link` helpers, `dir` for a locale, locale from a header or a path (for files outside the provider), and the catalogues imported directly.                                |
-| `src/proxy.ts`, `proxy-paths.ts`, `proxy-session.ts`                               | The proxy (Next 16 calls `middleware` `proxy`): malformed-URL rewrite, static-file early return, then the session refresh and next-intl's routing. `proxy-paths.ts` holds the pure path logic; `proxy-session.ts` the refresh and the cookie copy. |
-| `messages/he.json`, `messages/en.json`                                             | Every user-facing string. Same keys in both; a test fails otherwise. `src/global.d.ts` types the keys, so an unknown key is a `tsc` error.                                                                 |
-| `src/app/[locale]/`                                                                | Layout (`<html lang dir>`), the shell page and `loading.tsx` under `(shell)/`, `not-found.tsx`, `error.tsx`.                                                                                               |
-| `src/app/global-not-found.tsx`, `global-error.tsx`                                 | Render outside the layout, with their own `<html lang dir>`: the 404 for a URL no route matches, and the failure of the layout itself.                                                                     |
-| `src/components/`                                                                  | `app-shell` (header and centred column), `locale-switch`, `not-found-view`, `error-view`; `sign-in-form`, `submit-button`, `sign-out-button`, `account-view` (T028).                                          |
-| `src/config/root-env.ts`, `server-env.ts`                                          | Reads the repo-root `.env` and copies only allowlisted keys (`APP_ENV`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `API_BASE_URL`) into the process; `server-env.ts` reads and checks them at request time. |
-| `src/auth/`                                                                        | `supabase-client.ts` (the server client and the cookie options), `supabase-server.ts` (over `next/headers`), `session.ts` (`requireUser`), `actions.ts` (sign-in, sign-out), `next-path.ts`, `test-support.ts` (test helpers only). |
-| `src/api/me.ts`                                                                    | `GET /v1/me`, typed by `@aibos/api-contracts`.                                                                                                                                                             |
-| `src/app/[locale]/sign-in/`, `account/`                                            | The sign-in page; the account page, its `layout.tsx` (the session check that runs before `loading.tsx`) and `loading.tsx`.                                                                                  |
+| Path                                                                               | What it is                                                                                                                                                                                                                                                                                |
+| ---------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `src/i18n/routing.ts`                                                              | The locales (`he` default, `en`), as-needed prefix (`/` is Hebrew, `/en` is English), browser language ignored, no locale cookie.                                                                                                                                                         |
+| `src/i18n/request.ts`, `navigation.ts`, `direction.ts`, `locale.ts`, `messages.ts` | Locale per request, locale-aware `Link` helpers, `dir` for a locale, locale from a header or a path (for files outside the provider), and the catalogues imported directly.                                                                                                               |
+| `src/proxy.ts`, `proxy-paths.ts`, `proxy-session.ts`                               | The proxy (Next 16 calls `middleware` `proxy`): malformed-URL rewrite, static-file early return, then the session refresh and next-intl's routing. `proxy-paths.ts` holds the pure path logic; `proxy-session.ts` the refresh and the cookie copy.                                        |
+| `messages/he.json`, `messages/en.json`                                             | Every user-facing string. Same keys in both; a test fails otherwise. `src/global.d.ts` types the keys, so an unknown key is a `tsc` error.                                                                                                                                                |
+| `src/app/[locale]/`                                                                | Layout (`<html lang dir>`), the shell page and `loading.tsx` under `(shell)/`, `not-found.tsx`, `error.tsx`.                                                                                                                                                                              |
+| `src/app/global-not-found.tsx`, `global-error.tsx`                                 | Render outside the layout, with their own `<html lang dir>`: the 404 for a URL no route matches, and the failure of the layout itself.                                                                                                                                                    |
+| `src/components/`                                                                  | `app-shell` (header and centred column), `locale-switch`, `not-found-view`, `error-view`; `sign-in-form` (the sign-in and sign-up forms, one component), `auth-link`, `submit-button`, `sign-out-button`, `account-view` (T028, T031).                                                    |
+| `src/config/root-env.ts`, `server-env.ts`                                          | Reads the repo-root `.env` and copies only allowlisted keys (`APP_ENV`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `API_BASE_URL`) into the process; `server-env.ts` reads and checks them at request time.                                                                              |
+| `src/auth/`                                                                        | `supabase-client.ts` (the server client and the cookie options), `supabase-server.ts` (over `next/headers`), `session.ts` (`requireUser`), `actions.ts` (sign-in, sign-up, sign-out), `password-rules.ts` (`MIN_PASSWORD_LENGTH`), `next-path.ts`, `test-support.ts` (test helpers only). |
+| `src/api/me.ts`                                                                    | `GET /v1/me`, typed by `@aibos/api-contracts`.                                                                                                                                                                                                                                            |
+| `src/app/[locale]/sign-in/`, `sign-up/`, `account/`                                | The sign-in and sign-up pages; the account page, its `layout.tsx` (the session check that runs before `loading.tsx`) and `loading.tsx`.                                                                                                                                                   |
 
 ## Rules these files rely on
 
@@ -113,9 +113,40 @@ The server listens on the loopback address only, so nobody else on the network c
   "unavailable" and `/account` shows its error state. `/` and `/en` do not depend on them.
   `API_BASE_URL` defaults to `http://127.0.0.1:8010`. `next build` needs no `.env`.
 
-### Try sign-in locally
+## Sign-up (T031)
 
-There is no sign-up page until T031. Start the stack (`make up`), the API and the web app:
+- **`signUpAction`** (`src/auth/actions.ts`) is a server action like `signInAction`: same form
+  component (`sign-in-form.tsx`, `kind="sign-up"`), same input checks, same `next` rule, same
+  deadlines. With email confirmations off (the local setting) Auth answers with a session, so the new
+  owner is signed in at once and lands on `next` (default `/account`). It calls `signUp` with the
+  email and the password only: no `options`, so no redirect URL. The web sends no metadata and reads none (local Auth fills
+  `raw_user_meta_data` with `email`, `email_verified`, `sub` and `phone_verified` on its own).
+- **Minimum password length.** `MIN_PASSWORD_LENGTH` (`src/auth/password-rules.ts`, 8) **must match
+  `auth.minimum_password_length` in `supabase/config.jsonc`**. The sign-up form has `minLength` and a
+  visible hint, and the action refuses a shorter password before it calls Auth. The form is
+  `noValidate`, so the browser does not block the submit: the action's check is the one that counts.
+  The maximum is `MAX_PASSWORD_BYTES` (72, Auth's bcrypt limit, counted in UTF-8 bytes, so a Hebrew letter
+  counts 2): the action refuses a longer password before it calls Auth (`passwordTooLong`), and maps Auth's
+  own 400 `validation_failed` "Password cannot be longer than…" the same way; any other `validation_failed`
+  stays generic. There is no `maxLength` on the field (it counts characters). Sign-in has no minimum and
+  no maximum. The constant is in its own file because a `"use server"` file may export
+  only async functions.
+- **Errors** (`AuthErrors.*`, keys only): `emailTaken` (`user_already_exists`, `email_exists`),
+  `weakPassword` (`weak_password`), `emailInvalid`, `rateLimited`, `signUpUnavailable` (an outage) and
+  `signUpGeneric` (anything else, and a success with no session, which only happens if confirmations
+  are turned on). A taken email is said plainly: Auth answers the same to anyone who posts to
+  `/auth/v1/signup`. The log line names the error, its code and status, never the email, the password
+  or Auth's message.
+- **Cookies.** `@supabase/ssr` forces the PKCE flow, so `signUp` also writes `-code-verifier`
+  cookies (`HttpOnly` like the rest). A successful sign-up leaves three of them; an error leaves the
+  legacy-named one. They hold a random value that is useless without an emailed code. `real-library.test.ts`
+  pins this.
+- **Links.** The sign-in page links to sign-up and the sign-up page to sign-in (one message with a
+  `<link>` tag, `t.rich`); both keep a non-default `next`. The home page has both buttons.
+
+### Try sign-up and sign-in locally
+
+Start the stack (`make up`), the API and the web app:
 
 ```sh
 make up
@@ -123,18 +154,9 @@ uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app --host
 pnpm --filter @aibos/web dev
 ```
 
-Make a throwaway user with one request to local Auth. The block runs in a subshell that loads
-`.env` for that one command; it prints nothing from it (`curl -s -o /dev/null` hides the answer, and
-`%{http_code}` is the only output). Use your own email and a long password:
-
-```sh
-( set -a; . ./.env; set +a
-  curl -s -o /dev/null -w '%{http_code}\n' -X POST "$SUPABASE_URL/auth/v1/signup" \
-    -H "apikey: $SUPABASE_PUBLISHABLE_KEY" -H 'content-type: application/json' \
-    -d '{"email":"me@example.com","password":"a-long-test-password"}' )   # 200 means it worked
-```
-
-Then open `http://127.0.0.1:3000/sign-in` (Hebrew) or `/en/sign-in`.
+Open `http://127.0.0.1:3000/sign-up` (Hebrew) or `/en/sign-up`, use your own email and a password of
+at least 8 characters. You land on the account page, signed in. Sign out, then use `/sign-in` or
+`/en/sign-in` to sign in again. (Local Auth sends no email, and sign-up needs no confirmation.)
 
 ## Routing details worth knowing
 

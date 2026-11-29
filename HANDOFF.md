@@ -103,7 +103,8 @@ merges and cleans up.
   `test_openapi.py` checks every operation. SSE routes still need an error declaration; that is
   a note on T105.
 - [x] T016 import-boundary check, pull request #20. `make imports`, a `make verify` stage between
-  typecheck and test, runs 16 import-linter contracts derived from the overview §3 table. A
+  typecheck and test, runs import-linter contracts derived from the overview §3 table (17 since T023:
+  the worker, `aibos_workers`, is analysed too, and `aibos_api` never imports it). A
   cross-module import the table doesn't allow ends the gate with `RESULT: fail at imports`.
   `test_import_boundaries.py` fails if the contracts, the table and the module folders drift
   apart.
@@ -247,12 +248,24 @@ merges and cleans up.
     an existence oracle. It is pinned by a test that goes red when T057 closes it.
   - On the laptop, run it with `CI` unset: under `CI=true` the `real` self-check fails while other
     worktrees' `aibos_jobs_test_*` schemas are live (by design; T059 looks into them).
-  - Stage runs through `run_command_stage` in `scripts/verify.sh` until T058 adds a make target.
+  - Run it alone with `make tenant-isolation` (T023).
 - [x] T050 tzdata declared, pull request #36. Business time-zone names are checked against the
   declared `tzdata` package's own `zones` list (`known_time_zones()` in
   `modules/identity/businesses.py`), never `zoneinfo.available_timezones()`, which adds the
   machine's zone files. `ZoneInfo()` rules still come from the system `TZPATH` first; a
   tzdata-backed loader is T061, before scheduling code.
+- [x] T023 tooling and gate hardening, pull request #47.
+  - `make doctor` fails unless uv is exactly the version pinned in `pyproject.toml`
+    (`required-version`, the same as CI's `0.12.16`). Do not `brew upgrade uv` until a task bumps
+    the pin in `pyproject.toml` and `ci.yml` together.
+  - `make secrets-guard`, a `make verify` stage that runs before `secrets`, proves the
+    shallow-clone guard still fails closed (shallow clone, not a repository, git that cannot answer).
+  - `make imports` analyses the worker; `aibos_api` must not import `aibos_workers`.
+  - `make tenant-isolation` runs that stage alone. Follow-ups are row T064.
+- [x] T031 sign-up, pull request #49. An owner signs up in Hebrew or English at `/sign-up` and lands
+  signed in on the account page. Messages for a taken email, the 8-character minimum and the
+  72-byte maximum (checked in bytes before Auth is called). Links between sign-in, sign-up and home.
+  Per-client Auth rate limit before hosting is row T065.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
@@ -268,7 +281,6 @@ merges and cleans up.
 2. **Waiting on the owner** (none of these is the orchestrator's to decide):
    - T046 (business web screens): the Hebrew wording, including the five category labels, and
      answers to W-Q1 to W-Q3 (`tasks/T008-businesses.md` "Proposed split").
-   - T031 (sign-up): its Hebrew copy.
    - GitGuardian incident 42404184, the `postgres:postgres` test URL in `test_auth_context.py`: mark
      it as a test credential / false positive in the GitGuardian dashboard.
    - The Anthropic API key in the root `.env` and a monthly spend limit, needed from T104.
@@ -277,7 +289,7 @@ merges and cleans up.
 3. After pulling `main`: `make setup`, `make up` (it writes `supabase/.env.local`, which a manual
    `supabase migration up` in a worktree needs), then restart any dev server.
 4. The board was consolidated on 2026-11-29: Phase 0 went from 34 open rows to 14 (the board's
-   "Merged rows" line maps every old ID). The exit path is T031 → T046 → T013. Candidates for the
+   "Merged rows" line maps every old ID). The exit path is now T046 → T013 (T031 merged as #49). Candidates for the
    next batch (the board's "Next up"): T052 (now with T057; migration), T010 (audit, migration;
    register `audit_events` in the tenant-isolation `REGISTRY` if it holds business data), T047
    (job tenant security, now with T045 and T048; migration, after T052), T025 (role guard and
