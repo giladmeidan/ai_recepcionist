@@ -31,6 +31,7 @@ import secrets
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -82,9 +83,18 @@ PROBE_POLICIES = {
 }
 PROBE_GRANTS = {("authenticated", p) for p in ("SELECT", "INSERT", "UPDATE", "DELETE")}
 # Objects owned by `postgres` or an API-reachable role that may exist in a
-# Supabase-managed schema (S1), checked read-only on the shared database: the CLI's
-# migration table, on both targets.
-MANAGED_ALLOWED = frozenset({"supabase_migrations.schema_migrations"})
+# Supabase-managed schema (S1), on both targets: the tables the Supabase CLI itself
+# creates in `supabase_migrations`. Source: the pinned CLI (3.4.0) runs
+# `CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (...)` when it
+# applies migrations and `... supabase_migrations.seed_files (path, hash)` the first
+# time it seeds. A fresh `supabase start` (CI) seeds, so it has both; an older laptop
+# volume may lack `seed_files`, so absence is fine. The list is checked against the
+# installed CLI binary by `test_the_cli_owned_allowlist_matches_the_installed_cli`,
+# so a laptop cannot hide a CLI change that only a fresh stack would show.
+CLI_MIGRATION_TABLES = frozenset(
+    {"supabase_migrations.schema_migrations", "supabase_migrations.seed_files"}
+)
+MANAGED_ALLOWED = CLI_MIGRATION_TABLES
 # The stub of Supabase's `auth` schema that T008's fixture makes in the throwaway
 # database, owned by `postgres` there only. On `real` those three belong to
 # supabase_auth_admin, so a `postgres`-owned one is a finding.
@@ -1012,6 +1022,39 @@ def test_a_postgres_owned_auth_object_is_a_finding_on_real_only(
     on_throwaway = inventory_from("throwaway", facts).classification_findings()
     assert [f for f in on_real if "auth.uid(): owned by postgres" in f]
     assert not [f for f in on_throwaway if "auth.uid()" in f]
+
+
+# The Supabase CLI's platform binary as pnpm installs it (one per platform; CI has the
+# linux one, a Mac the darwin one).
+CLI_BINARIES = (
+    "node_modules/.pnpm/@supabase+cli-*/node_modules/@supabase/cli-*/bin/supabase"
+)
+CLI_CREATES = re.compile(rb"CREATE TABLE IF NOT EXISTS (supabase_migrations\.[a-z_]+)")
+
+
+def test_the_cli_owned_allowlist_matches_the_installed_cli() -> None:
+    # The S1 allowlist for `supabase_migrations` is exactly what the installed CLI
+    # creates there, read from the binary itself. A CLI upgrade that adds a table fails
+    # here on every machine, not only on a fresh stack (T009: CI's fresh stack had
+    # `seed_files`, the laptop's older volume did not). Fails, never skips, when the
+    # binary is missing.
+    root = Path(__file__).resolve().parents[2]
+    binaries = sorted(root.glob(CLI_BINARIES))
+    assert binaries, f"no Supabase CLI binary at {CLI_BINARIES}; run make setup"
+    for binary in binaries:
+        created = {m.decode() for m in CLI_CREATES.findall(binary.read_bytes())}
+        assert created == CLI_MIGRATION_TABLES, (
+            f"{binary.relative_to(root)} creates {sorted(created)} in "
+            f"supabase_migrations; the allowlist is {sorted(CLI_MIGRATION_TABLES)}"
+        )
+
+
+def test_a_postgres_owned_table_beside_the_cli_tables_is_a_finding() -> None:
+    # The allowlist is by name, not the whole schema: a third postgres-owned table in
+    # `supabase_migrations` is a finding (rolled back).
+    plant = "create table supabase_migrations.t009_t (x int);"
+    found = real_inventory(plant).classification_findings()
+    assert [f for f in found if "supabase_migrations.t009_t: owned by postgres" in f]
 
 
 def test_the_throwaway_target_tolerates_nothing(

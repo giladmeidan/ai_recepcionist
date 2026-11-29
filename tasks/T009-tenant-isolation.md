@@ -925,6 +925,32 @@ Per finding:
 | S10 | follow-up | Not built. Proposed row: "T5 beyond the literal `true`: `using (1 = 1)` and `business_id is not null` pass; T101's granted-branch case must include 'B's update matches 0 rows'". |
 | S11 | recorded | See C1. |
 
+### CI fix (after the PR opened; written by the task session)
+
+CI run 46204068924 on head f413ae6 ended `RESULT: fail at tenant-isolation`: two `real`-target
+self-check tests found `supabase_migrations.seed_files: owned by postgres in a Supabase-managed
+schema [S1]`. Locally the same suite gave 105 passed.
+
+- **Why laptop and CI differed:** the Supabase CLI creates that table itself. The pinned CLI (3.4.0)
+  binary holds `CREATE TABLE IF NOT EXISTS supabase_migrations.schema_migrations (...)` (run when
+  it applies migrations) and `CREATE TABLE IF NOT EXISTS supabase_migrations.seed_files (path text
+  NOT NULL PRIMARY KEY, hash text NOT NULL)` (run the first time it seeds). CI's fresh `supabase
+  start` seeds, so it has both. The laptop's shared volume is older and lacks `seed_files`. The S1
+  allowlist was read only from the laptop, so it missed it.
+- **Fix:** `CLI_MIGRATION_TABLES` = exactly those two tables, by name, allowed on both targets
+  (absence is fine). Not the whole schema: `test_a_postgres_owned_table_beside_the_cli_tables_is_a_finding`
+  plants a third postgres-owned table in `supabase_migrations` (rolled back) and finds it. The S1
+  plants in `extensions` are unchanged and still red.
+- **So the laptop cannot hide it again:** `test_the_cli_owned_allowlist_matches_the_installed_cli`
+  reads the installed CLI binary (`node_modules/.pnpm/@supabase+cli-*/…/bin/supabase`) and asserts
+  the set of `CREATE TABLE IF NOT EXISTS supabase_migrations.*` statements equals the allowlist. It
+  fails, never skips, when no binary is found. With `seed_files` removed from the allowlist it fails
+  on the laptop: "… creates ['supabase_migrations.schema_migrations',
+  'supabase_migrations.seed_files'] in supabase_migrations; the allowlist is
+  ['supabase_migrations.schema_migrations']". A CLI upgrade that adds a table now fails on every
+  machine. Building the `throwaway` target with the CLI instead was not done: T008's fixture applies
+  migrations with psql, and switching it belongs to T052's fixture work.
+
 ---
 
 ## Review — written by the review panel (one round)
