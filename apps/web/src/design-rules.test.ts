@@ -17,8 +17,19 @@ const ERROR_VIEW = join(import.meta.dirname, "components/error-view.tsx");
 
 const HEX = /#[0-9a-fA-F]{8}\b|#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3,4}\b/g;
 const WEIGHT = /font-(?:thin|extralight|light|semibold|bold|extrabold|black)\b/g;
+// Every way to hide the global outline, with or without a variant prefix (`focus-visible:outline-0`
+// contains `outline-0`): the Tailwind utilities, an arbitrary `[outline:none]` or `[outline:0]`, and
+// a box-shadow ring in place of it.
 const FOCUS_REMOVED =
-  /outline-none|outline-hidden|(?:^|[\s"'`:])(?:focus-visible:|focus:)?ring(?:-[\w/[\]()-]+)?(?=[\s"'`]|$)/gm;
+  /outline-(?:none|hidden|0|transparent)(?![\w-])|\[outline(?:-width|-style|-color)?:(?:none|0|transparent)|(?:^|[\s"'`:])(?:focus-visible:|focus:)?ring(?:-[\w/[\]()-]+)?(?=[\s"'`]|$)/gm;
+// `transition-colors` and `transition-all` (and a bare `transition`, which is `all`) also animate
+// `outline-color`. An unfocused element's outline colour is its text colour, so on focus the ring
+// would fade in from that colour instead of showing emerald at once. List the properties instead:
+// `transition-[color,background-color,border-color]`.
+const TRANSITION_OF_OUTLINE = /(?<![\w-])transition(?:-all|-colors)?(?![\w[-])/g;
+// The heading `error-view.tsx` focuses by script keeps `outline-none` in its own class; nothing else
+// in that file may.
+const ERROR_HEADING = /(<h1 ref=\{heading\} tabIndex=\{-1\} className="[^"]*?)\s*outline-none/;
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -32,13 +43,16 @@ function withoutComments(text: string): string {
   return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 }
 
-function scan(pattern: RegExp, skip: (file: string, match: string) => boolean = () => false) {
+function scan(
+  pattern: RegExp,
+  prepare: (file: string, text: string) => string = (_, text) => text,
+) {
   return roots
     .flatMap(sourceFiles)
     .flatMap((file) =>
-      [...withoutComments(readFileSync(file, "utf8")).matchAll(pattern)]
-        .filter((match) => !skip(file, match[0]))
-        .map((match) => `${relative(repoRoot, file)}: "${match[0]}"`),
+      [...prepare(file, withoutComments(readFileSync(file, "utf8"))).matchAll(pattern)].map(
+        (match) => `${relative(repoRoot, file)}: "${match[0]}"`,
+      ),
     );
 }
 
@@ -51,25 +65,28 @@ describe("design rules (source scan)", () => {
   });
 
   it("writes no hex colour outside the token file", () => {
-    expect(scan(HEX, (file) => file === TOKEN_FILE)).toEqual([]);
+    expect(scan(HEX, (file, text) => (file === TOKEN_FILE ? "" : text))).toEqual([]);
   });
 
   it("uses font weights 400 and 500 only", () => {
     expect(scan(WEIGHT)).toEqual([]);
   });
 
-  it("removes no focus ring and draws no box-shadow one, except the heading focused by script", () => {
-    const found = scan(
-      FOCUS_REMOVED,
-      (file, match) => file === ERROR_VIEW && match === "outline-none",
+  it("removes no focus ring and draws no box-shadow one, except on the heading focused by script", () => {
+    const found = scan(FOCUS_REMOVED, (file, text) =>
+      file === ERROR_VIEW ? text.replace(ERROR_HEADING, "$1") : text,
     );
     expect(found).toEqual([]);
   });
 
   it("keeps the one allowed exception to the one heading", () => {
-    const text = readFileSync(ERROR_VIEW, "utf8");
-    expect(text.match(/outline-none/g)?.length).toBeGreaterThanOrEqual(1);
-    expect(text).toMatch(/<h1 ref=\{heading\} tabIndex=\{-1\} className="[^"]*outline-none"/);
+    const text = withoutComments(readFileSync(ERROR_VIEW, "utf8"));
+    expect(text.match(/outline-none/g)).toHaveLength(1);
+    expect(text).toMatch(ERROR_HEADING);
+  });
+
+  it("transitions no element's outline colour (no transition-colors, transition-all or bare transition)", () => {
+    expect(scan(TRANSITION_OF_OUTLINE)).toEqual([]);
   });
 
   it("uses no arbitrary radius clamp", () => {
@@ -104,8 +121,43 @@ describe("the scans catch what they are meant to", () => {
     ]) {
       expect(hits(FOCUS_REMOVED, bad), bad).toBeGreaterThan(0);
     }
-    for (const fine of ["string-case", "ringtone", "focus-visible:outline-2", "forcing"]) {
+    for (const bad of [
+      "outline-0",
+      "focus-visible:outline-0",
+      "sm:outline-transparent",
+      "[outline:none]",
+      "focus-visible:[outline:0]",
+      "[outline-style:none]",
+    ]) {
+      expect(hits(FOCUS_REMOVED, bad), bad).toBeGreaterThan(0);
+    }
+    for (const fine of [
+      "string-case",
+      "ringtone",
+      "focus-visible:outline-2",
+      "forcing",
+      "outline-offset-0",
+    ]) {
       expect(hits(FOCUS_REMOVED, fine), fine).toBe(0);
+    }
+  });
+
+  it("a transition that animates the outline colour, not one that lists its properties", () => {
+    for (const bad of [
+      "transition",
+      "transition-all",
+      "transition-colors",
+      "a transition-colors b",
+    ]) {
+      expect(hits(TRANSITION_OF_OUTLINE, bad), bad).toBe(1);
+    }
+    for (const fine of [
+      "transition-[color,background-color,border-color]",
+      "transition-opacity",
+      "transition-transform",
+      "translate-y-px",
+    ]) {
+      expect(hits(TRANSITION_OF_OUTLINE, fine), fine).toBe(0);
     }
   });
 });

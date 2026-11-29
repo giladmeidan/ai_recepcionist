@@ -4,6 +4,7 @@
 //  - restyled to the owner's design (docs/design/README.md): 44 px tall at every width, 8 px
 //    radius, the page-ground fill (the design's input on a card), 12 px inline padding;
 //  - text is 16 px on phones so iOS does not zoom into the field on focus, 14 px from `sm`;
+//  - the transition lists its properties (`transition-colors` would also animate the outline colour);
 //  - no focus or invalid ring: the global `:focus-visible` rule draws the focus ring, and an
 //    invalid field only turns its border red (a class that removed the outline would hide the ring).
 import * as React from "react";
@@ -15,7 +16,7 @@ function Input({ className, type, ...props }: React.ComponentProps<"input">) {
       type={type}
       data-slot="input"
       className={cn(
-        "h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base text-foreground transition-colors file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive sm:text-sm",
+        "h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base text-foreground transition-[color,background-color,border-color] file:inline-flex file:h-6 file:border-0 file:bg-transparent file:text-sm file:font-medium file:text-foreground placeholder:text-muted-foreground disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive sm:text-sm",
         className,
       )}
       {...props}

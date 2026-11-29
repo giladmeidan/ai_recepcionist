@@ -32,6 +32,12 @@ describe("Input", () => {
     expect(html).not.toMatch(/(^|[\s":])ring-|focus-visible:ring/);
   });
 
+  it("lists the properties it transitions, so the focus outline does not fade in from the text colour", () => {
+    const html = renderToStaticMarkup(<Input />);
+    expect(html).toContain("transition-[color,background-color,border-color]");
+    expect(html).not.toMatch(/transition-(colors|all)/);
+  });
+
   it("is 16 px on phones (iOS does not zoom) and 14 px from sm", () => {
     const html = renderToStaticMarkup(<Input />);
     expect(html).toContain("text-base");

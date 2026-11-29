@@ -150,7 +150,8 @@ function ratio(foreground: keyof typeof TOKENS, background: keyof typeof TOKENS)
   return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 }
 
-// The values in the css file are what ships, so the ratios are computed from them, not from TOKENS.
+// The ratios are computed from TOKENS. They are the shipped ratios because the first test of the
+// contrast block checks, with this function, that every value in the css file equals TOKENS.
 function fromFile(name: keyof typeof TOKENS): string {
   return root.get(`--${name}`)!;
 }

@@ -22,8 +22,9 @@ export function ErrorView({
   onRetry: () => void;
 }) {
   // The heading is focused by script (`tabIndex={-1}`, not in the Tab order) so a screen reader reads
-  // it; a ring around a title would look like a control, so it keeps `outline-none`. It is the one
-  // place the global focus rule is switched off (design-rules.test.ts allows it here only).
+  // it; a ring around a title would look like a control, so its class turns the outline off. It is
+  // the one place the global focus rule is switched off (design-rules.test.ts allows that class on
+  // this heading only, not on the buttons or the link below).
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus();

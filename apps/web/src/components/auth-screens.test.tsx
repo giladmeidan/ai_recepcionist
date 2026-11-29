@@ -34,6 +34,51 @@ function regionsOf(html: string): Region[] {
     (match) => ({ id: match[1]!, classes: match[2]!, text: match[3]!, at: match.index }),
   );
 }
+// The classes of an empty region that would hide it (it would leave the accessibility tree, and an
+// announcement into a region that was not there may be lost) or reserve space for a message: any
+// height, margin, padding or gap utility, and `hidden`, `invisible`, `sr-only`..., whatever variant
+// they sit behind (`empty:hidden`, `empty:min-h-5`, `sm:mt-2`, `*:min-h-5`). The one thing allowed is
+// the margin the message brings with it: `not-empty:mt-*`.
+const HIDES = /^(?:hidden|invisible|collapse|sr-only|opacity-0)$/;
+const RESERVES = /^-?(?:m[trblxyse]?|p[trblxyse]?|min-h|max-h|h|size|gap|space-y)-/;
+function reservesSpaceOrHides(classes: string): string[] {
+  return classes.split(/\s+/).filter((name) => {
+    const [utility, ...variants] = name.split(":").reverse();
+    if (HIDES.test(utility!)) return true;
+    return RESERVES.test(utility!) && !(variants.length === 1 && variants[0] === "not-empty");
+  });
+}
+
+describe("reservesSpaceOrHides", () => {
+  it("rejects hiding and reserved space, behind any variant", () => {
+    for (const bad of [
+      "hidden",
+      "empty:hidden",
+      "not-empty:hidden",
+      "sr-only",
+      "invisible",
+      "min-h-5",
+      "empty:min-h-5",
+      "*:min-h-5",
+      "sm:mt-2",
+      "empty:my-2",
+      "not-empty:sm:mt-2",
+      "py-2",
+      "gap-2",
+      "h-5",
+      "-mt-1",
+    ]) {
+      expect(reservesSpaceOrHides(`text-small ${bad}`), bad).toEqual([bad]);
+    }
+  });
+
+  it("accepts the message's own margin and ordinary text classes", () => {
+    expect(
+      reservesSpaceOrHides("text-small font-medium text-destructive not-empty:mt-1.5"),
+    ).toEqual([]);
+  });
+});
+
 const inputTag = (html: string, id: "email" | "password") =>
   new RegExp(`<input[^>]*id="${id}"[^>]*>`).exec(html)![0];
 const describedBy = (tag: string) => /aria-describedby="([^"]*)"/.exec(tag)?.[1];
@@ -75,7 +120,7 @@ describe.each(["he", "en"] as const)("sign-in form in %s", (locale) => {
     for (const region of regions) {
       expect(region.text).toBe("");
       // An empty region takes no height: nothing reserved, no margin or gap that applies when empty.
-      expect(region.classes).not.toMatch(/(^|\s)(min-h|h|mt|mb|my|py|pt|pb|gap)-/);
+      expect(reservesSpaceOrHides(region.classes), region.classes).toEqual([]);
     }
     expect(html).not.toContain("aria-describedby");
     expect(html).toMatch(/<p role="status" class="sr-only"><\/p>/);
@@ -212,7 +257,7 @@ describe.each(["he", "en"] as const)("sign-up form in %s", (locale) => {
     expect(regions).toHaveLength(2);
     for (const region of regions) {
       expect(region.text).toBe("");
-      expect(region.classes).not.toMatch(/(^|\s)(min-h|h|mt|mb|my|py|pt|pb|gap)-/);
+      expect(reservesSpaceOrHides(region.classes), region.classes).toEqual([]);
     }
     // The email field is not described by the hint.
     expect(inputTag(html, "email")).not.toContain("aria-describedby");

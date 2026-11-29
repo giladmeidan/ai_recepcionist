@@ -68,6 +68,8 @@ describe.each(["he", "en"] as const)("error, not-found and loading states in %s"
     expect(html).toContain(messages.NotFound.description);
     expect(html).toContain(messages.NotFound.home);
     expect(html).toContain(`href="${homeHref[locale]}"`);
+    // The design's page title: 24 px, weight 500 (also the title of `[locale]/not-found`).
+    expect(html).toMatch(/<h1 class="text-2xl font-medium">/);
   });
 });
 

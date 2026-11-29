@@ -67,6 +67,11 @@ describe("Button", () => {
     }
   });
 
+  it("lists the properties it transitions, so the focus outline does not fade in from the text colour", () => {
+    expect(buttonVariants()).toContain("transition-[color,background-color,border-color]");
+    expect(buttonVariants()).not.toMatch(/transition-(colors|all)/);
+  });
+
   it("no longer has the sizes nothing uses", () => {
     // @ts-expect-error "lg" was removed from the sizes
     buttonVariants({ size: "lg" });

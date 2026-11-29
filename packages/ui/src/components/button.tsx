@@ -6,6 +6,8 @@
 //  - imports point at this package;
 //  - restyled to the owner's design (docs/design/README.md): 44 px tall at every width, the
 //    variants mapped to its buttons, only the sizes the app uses;
+//  - the transition lists its properties: `transition-colors` also animates `outline-color`, so the
+//    focus ring would fade in from the text colour instead of showing emerald at once;
 //  - no focus classes: the global `:focus-visible` rule in styles/globals.css draws the ring, and a
 //    class that removed the outline here would hide it.
 import * as React from "react";
@@ -14,7 +16,7 @@ import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "../lib/utils";
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-lg border text-sm font-medium whitespace-nowrap transition-colors select-none active:translate-y-px disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-lg border text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color] select-none active:translate-y-px disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {

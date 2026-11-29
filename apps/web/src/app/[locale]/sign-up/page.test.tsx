@@ -127,10 +127,21 @@ describe("sign-up page", () => {
     expect(html).toMatch(/<\/form><p class="[^"]*">.*<a [^>]*>[^<]*<\/a>[^<]*<\/p><\/div><\/main>/);
   });
 
-  it("gives the cross link a 44 px tap target, and leaves its focus ring to the global rule", async () => {
+  it("keeps the cross link's 44 px tap target off its focus ring: inline, with a ::after target", async () => {
     const html = await render("en");
     const classes = /<a class="([^"]*)" href="\/en\/sign-in"/.exec(html)?.[1] ?? "";
-    expect(classes).toContain("min-h-11");
+    // Inline, so the global outline hugs the word, with room beside it for the neighbouring text.
+    expect(classes).not.toMatch(/(^|\s)(inline-flex|flex|block|inline-block|min-h-|h-)/);
+    expect(classes).toContain("mx-1");
+    // The 44 px target is an invisible pseudo-element, 14 px above and below the word.
+    for (const expected of [
+      "relative",
+      "after:absolute",
+      "after:-inset-y-3.5",
+      "after:-inset-x-1",
+    ]) {
+      expect(classes.split(" ")).toContain(expected);
+    }
     // The 2 px emerald outline comes from `:focus-visible` in globals.css (it shows in forced-colours
     // mode, and on a card). A class that hid it, or drew a ring with an offset colour, would be wrong.
     expect(classes).not.toMatch(/outline-|ring/);
