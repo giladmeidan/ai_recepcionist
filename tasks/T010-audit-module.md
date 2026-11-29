@@ -1186,7 +1186,19 @@ Definition-of-done lines not met: the merge, CI and Outcome line (pending); "app
 Draft by the T010 task session (Lane B). The Lane B orchestrator owns `tasks/BOARD.md`, `HANDOFF.md`
 and the merge window; nothing below has been applied to either file.
 
-- Merged as: (to be filled by the orchestrator)
+- Merged as: 82f19c6 (squash), 2026-11-29, https://github.com/giladmeidan/ai_recepcionist/pull/58.
+- Window, run by the Lane B orchestrator from the T010 worktree (Node 24, `CI` unset), with T036
+  holding its shared-stack runs (Lane A had no task session): merged `origin/main` (T063) in as
+  df8dc13; `make up`; `migration up` printed `Applying migration 20261129165422_audit_events.sql...`,
+  a second printed `Local database is up to date.`; the zero-skip run with the four `REQUIRE_*` flags
+  gave integration `624 passed, 1 skipped` (the JWT_SECRET test, T041) and tenant-isolation
+  `133 passed`. Plain `make verify` then failed at tenant-isolation (see "Found in the window");
+  after 2d96155 the orchestrator's `env -u CI make verify` ended `RESULT: pass` with only `SKIP LLM
+  replay` (integration `624 passed, 1 skipped`, tenant-isolation `127 passed`). CI `verify` green on
+  2d96155: https://github.com/giladmeidan/ai_recepcionist/actions/runs/46292581666.
+- Bookkeeping: row `done`; follow-ups as notes on T047, T106 and T101; the Data API and retention
+  items in HANDOFF's pre-deployment list; the proposed rule and the `absent_on` lesson in
+  `.claude/rules/database.md`.
 - Size: about 1,575 changed lines against the brief's 700 (about 265 production: migration, `service.py`,
   `create_business`; the rest tests and docs). Kept as one PR, as the owner approved.
 - **Merge-window notes:**
