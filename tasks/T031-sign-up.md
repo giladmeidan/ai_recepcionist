@@ -466,9 +466,121 @@ client-side length check (the server check before Auth is the one that counts).
 ## Build log — written by `builder`
 
 ### What was built
+
+Commits on `task/T031-sign-up`: `c4886db` (the build), `caa648f` (link colour and focus ring from the
+owner's design tokens). Everything is in `apps/web`, plus this file.
+
+- `src/auth/actions.ts`: `signUpAction`, `signUpErrorKey` (the mapping table of the brief), the
+  `SignUpErrorKey`, `SignUpState` and `AuthFormState` types. `checkInput` is unchanged for sign-in;
+  sign-up adds its length check right after it (see Decisions 1).
+- `src/auth/password-rules.ts` (new): `MIN_PASSWORD_LENGTH = 8`, with the pointer to `supabase/config.jsonc`.
+- `src/components/sign-in-form.tsx`: one `AuthForm` with `kind`; `SignInForm` and `SignUpForm` are thin
+  wrappers. Sign-up adds `autoComplete="new-password"`, `minLength`, the hint tied by `aria-describedby`
+  (plus the error id for a password error), `SignUp` submit and pending texts, `aria-invalid` and focus for
+  `emailTaken` and `weakPassword`.
+- `src/components/auth-link.tsx` (new): the locale-aware link used inside the `<link>` tag of the sentence;
+  it keeps a non-default safe `next`.
+- `src/app/[locale]/sign-up/page.tsx` (new), the sign-in page (link under the form), the home page (outline
+  sign-up button next to the sign-in one).
+- `messages/he.json`, `messages/en.json`: the 12 keys, text exactly as the owner approved.
+- `README.md` of the web app: files table, a Sign-up section, how to try it, the line about `MIN_PASSWORD_LENGTH`.
+- Tests: `actions.test.ts` (sign-up success, length, input checks, Auth answers, logs), `real-library.test.ts`
+  (cookie writes, 422 bodies, request body), `auth-screens.test.tsx`, `pending-and-wiring.test.tsx`,
+  the sign-in and new sign-up page tests, a new home page test, `messages.test.ts`; `test-support.ts` has the
+  `signUp` stub. T028's tests were not changed except that the `vi.mock` factory in `pending-and-wiring` also lists
+  `signUpAction` (the old tests pass without it).
+
+No design exists for sign-up; built in the V1 style from the README's tokens and patterns so the owner can review
+the look. Token classes only (`text-primary` for the links with `hover:text-primary/80` and a 2 px
+`ring-ring` focus ring, `text-muted-foreground`, `text-destructive`); no hex or arbitrary value
+(grep checked). Controls are the shared 44 px (`h-11`) ones. No edit to `packages/ui` or `globals.css`, and no new
+token was needed (`--primary-hover` was not used: hover is `primary/80`).
+
 ### Decisions and deviations from the brief
+
+1. **Length check outside `checkInput`.** The brief said to extend `checkInput` with an optional minimum.
+   I kept `checkInput` identical for both paths and made `signUpAction` check `password.length` right after it.
+   Same behaviour and order (email, empty password, then length); sign-in cannot be reached by the minimum by
+   construction (the sixth "would it fail" check proves the tests catch it anyway).
+2. **Taken email on a failed sign-up leaves one PKCE cookie.** Real library and real stack agree: on an error
+   `removePKCEVerifier` clears `...-flow-<id>-code-verifier` and `...-flows-code-verifier` (Max-Age=0) but not the
+   legacy `sb-127-auth-token-code-verifier`, which stays (HttpOnly, 400 days, random value, useless without an
+   emailed code). No session cookie is ever set on an error. The brief assumed the cleanup was complete; I pinned
+   the actual behaviour in `real-library.test.ts` (a library upgrade that changes it turns the test red). Not removed:
+   same reasoning as the brief's Risks.
+3. **`user_metadata` is not empty at Auth.** With no `options.data` the web sends `data: {}` (auth-js default), but
+   local Auth itself fills `raw_user_meta_data` with `email`, `email_verified`, `sub` and `phone_verified`. The web
+   adds nothing and reads nothing from it.
+4. **Cookie attribute case.** Next writes `SameSite=lax` (lowercase); same attribute, the brief's `Lax` wording
+   is case-insensitive.
+5. **The Hebrew copy** is the owner-approved table (approval line above), so no "pending owner" marker is left.
+6. No client-side length check, as the owner decided.
+7. The brief's "page title then one-line description" pattern from the design README was not applied: it would need new
+   copy, and the design does not change the approved copy.
+
+### Real-stack checks I ran (API on 8031, web `next start` on 3031; browser pane for the JS path)
+
+Test users `t031-r1-*@example.com`, all deleted: `select count(*) from auth.users where email like 't031-%'` gave 8
+before the delete and **0** after. I stopped my API and web processes (no listener on 8031, 3031, 3032) and removed the
+worktree's temporary `.env` (a copy of the root one without the `ANTHROPIC_API_KEY` line; values never printed).
+Auth rate limit was not reached (about 20 calls in 3 minutes).
+
+| Criterion | Result |
+|---|---|
+| 1 U1 | `/sign-up` with a new email: 303 to `/account`; `/account` shows the email and the id equal to `auth.users.id` (he, `dir="rtl"`). `/en/sign-up`: 303 to `/en/account`, `lang="en" dir="ltr"`, id matches. Also done with JavaScript in the browser pane: a 7-character password first, then a valid one; landed on `/account` with the email and id. |
+| 2 cookies | Sign-up response `set-cookie` lines: the session cookie plus the three `-code-verifier` cookies, all `Path=/; HttpOnly; SameSite=lax`. `document.cookie` in the page lists no `sb-` cookie. `grep -rn "createBrowserClient\|NEXT_PUBLIC_" apps/web/src` prints nothing. |
+| 3 `next` | `?next=/a/b` followed (`/en/a/b` in English); `?next=//evil.example` gives `/account`. Other cases are unit tests. |
+| 4 U2 | A second sign-up with a taken email shows the taken message in he and en, the email stays in the field, the password field has no value, no session cookie (only verifier cookies: two cleared, the legacy one left). **Local Auth answers a taken email with HTTP 422 `user_already_exists` ("User already registered")**, checked with a direct `POST /auth/v1/signup`. The sign-in link is on the page. |
+| 5 U3 | 7 characters at `/sign-up` and `/en/sign-up`: the message naming 8; `select count(*)` for that email gives 0; no cookie at all (no Auth call). Direct 7-character post to Auth: 422 `weak_password`, `reasons: ["length"]`, no user created (the body in the real-library test has the same shape). |
+| 6 unavailable | A web with `SUPABASE_URL=http://127.0.0.1:1` (port 3032, stopped afterwards) shows the unavailable message in he and en in 0.04 to 0.22 s. The log line is `[web] sign-up failed: AuthRetryableFetchError code=- status=0`. |
+| 7 other origin | `Origin: http://evil.example` with the real `Next-Action` id (a multipart post of the client format; the id is the one in the page): 500, 0 users, no `set-cookie`. The same post with `Origin: http://127.0.0.1:3031`: 200 with `x-action-redirect: /account` and the cookies; 1 user. The no-JavaScript form post from the evil origin is also 500 with 0 users. (Next only warns when there is no `Origin` header at all, as for any non-browser client.) |
+| 8 wrong user | A jar signed in as A (A's id on `/account`), then signing up B: 303 to `/account`, which shows B's email and id; A's id is not in the page. |
+| 9 | Sign-in with the sign-up's account: 303 to `/account`. A 6-character sign-in password reaches Auth (invalid credentials message). |
+| 10 links | HTML of `/`, `/en`: sign-in and sign-up links. `/sign-in` and `/en/sign-in` link to the sign-up page of the same locale, and the reverse. In the browser pane `/en/sign-in?next=/a/b` has `href="/en/sign-up?next=%2Fa%2Fb"`; clicking it reached the sign-up page, whose sign-in link keeps `next`. |
+| 11 partial | Tab from email: password, submit, then the sign-in link, with a visible ring (checked in the pane). Pending state caught in the pane: fields disabled, button shows the pending text. Focus returned to the password field after the weak-password error. Screenshots at 390 and 1280 px are the verifier's job and are not in `tasks/evidence/T031/`. |
+
+### "Would it fail?" checks (each applied once, tests run, then reverted; tree clean after)
+
+| Change | Result |
+|---|---|
+| Remove the length check | 5 tests fail (4 in `actions.test.ts`, 1 in `real-library.test.ts`) |
+| Trim the password | 5 fail (`actions.test.ts`) |
+| Raw `next` in `signUpAction` (no `safeNextPath`) | 7 fail (`actions.test.ts`) |
+| `user_already_exists` no longer `emailTaken` | 3 fail (2 in `actions.test.ts`, 1 in `real-library.test.ts`) |
+| Drop `authKnownDown()` in sign-up | 1 fails (`actions.test.ts`) |
+| Sign-in path uses a minimum of 8 | 17 fail (`actions.test.ts`, including T028's) |
+
 ### `make verify` output
+
+Run on `caa648f` (the stack was up; the worktree had the temporary `.env` described above):
+
+```
+== doctor ==  ... ok
+== lint ==  ruff: All checks passed!, eslint and prettier clean
+== typecheck ==  ok
+== imports ==  ok
+== test ==  python 745 passed, 1 warning
+            packages/api-contracts 5 passed; packages/ui 12 passed; apps/web 26 files, 660 passed
+== secrets ==  ok
+== integration ==  428 passed, 1 skipped, 1 warning
+== tenant-isolation ==  107 passed, 1 warning
+== contract-check ==  ok
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+== build ==  next build: /[locale]/sign-up is in the route list
+RESULT: pass
+```
+
+(The full log is in my scratchpad: `.../scratchpad/verify.log`.) Only the LLM-replay stage is `SKIP`.
+
 ### Not done / open questions
+
+- Screenshots (390 and 1280 px, he and en, the listed states) are not taken: the verifier's job per the run rules.
+- The leftover legacy PKCE cookie after an error (Decisions 2) and the three after a success are accepted, as in the brief. T029 may revisit.
+- The design README's "title plus one-line description" and the dark palette are not applied (new copy, and T063).
+- Proposed line for `docs/references/supabase-local.md`: "local Auth answers a taken email with 422 `user_already_exists`
+  and a 7-character password with 422 `weak_password` (`reasons: ["length"]`); `signUp` through `@supabase/ssr` leaves three
+  `-code-verifier` cookies after a success and one after an error".
 
 ---
 
