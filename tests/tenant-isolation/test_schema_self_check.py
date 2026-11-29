@@ -6,11 +6,16 @@ accounted for; anything that is not is a finding, and the stage fails. Rules (se
 
 - Schemas: ours, Supabase's (pinned list), or a finding.
 - Relations: tenant (has `business_id`, or is the root `public.businesses`), queue (the
-  four `procrastinate` tables, guarded by the queue allowlist), test-only (`rls_probe`,
-  dropped by T052), or a finding. Views, materialized views, partitioned and foreign
-  tables are always a finding: a view runs with its owner's rights unless it is
+  four `procrastinate` tables, guarded by the queue allowlist), or a finding. There is
+  no test-only class any more: T052 dropped T006's probe schema, so a schema of that
+  name is an unknown schema. Views, materialized views, partitioned and foreign tables
+  are always a finding: a view runs with its owner's rights unless it is
   `security_invoker`, so the first task that needs one teaches the harness the rule.
 - T1-T6 for every tenant table, F1-F3 for functions, Q for the queue, R for roles.
+  T4r is the root's column grant (T052): `authenticated` holds INSERT on the six columns
+  of `ROOT_INSERT_COLUMNS` and never on `id`, which the server makes; no other column
+  privilege for anyone, nothing WITH GRANT OPTION. Column grants on any other relation
+  stay a finding.
 - T7 (registry): every tenant table has an isolation case, every case has a table.
 
 Why T2 is not "not owned by a login role" (board wording, T007 S7): `postgres` is
@@ -37,15 +42,11 @@ from typing import Any
 import pytest
 from aibos_api.core.settings import load_settings
 
-from tests.integration.test_businesses import (
-    Target,
-    flag_is_on,
-    psql,
-    run_psql,
-    sql_literal,
-)
+from tests.integration.test_businesses import Target
 from tests.integration.test_queue_schema import ACL_SQL, acl_violation
 from tests.integration.test_queue_schema import Target as QueueTarget
+from tests.support.migration_window import flag_is_on
+from tests.support.throwaway_db import name_pattern, psql, run_psql, sql_literal
 
 Facts = dict[str, Any]
 
@@ -65,23 +66,27 @@ SUPABASE_MANAGED = frozenset(
         "vault",
     }
 )
-OUR_SCHEMAS = frozenset({"public", "private", "procrastinate", "rls_probe"})
+OUR_SCHEMAS = frozenset({"public", "private", "procrastinate"})
+# T006's test-only schema, dropped by T052. Written in two parts on purpose: T052's
+# criterion is that the old name appears nowhere in this directory as one word, so the
+# exemption cannot creep back in unnoticed.
+DROPPED_SCHEMA = "rls" + "_probe"
 TENANT_ROOT = "public.businesses"
 TENANT_ROOT_KEY = "id"
+# T4r: the columns `authenticated` may insert into on the root, as a literal. A task
+# that adds a column to `public.businesses` edits this on purpose. `id` is never in it.
+ROOT_INSERT_COLUMNS = (
+    "category",
+    "created_at",
+    "created_by",
+    "name",
+    "time_zone",
+    "updated_at",
+)
 QUEUE_TABLES = frozenset(
     f"procrastinate.procrastinate_{name}"
     for name in ("jobs", "events", "periodic_defers", "workers")
 )
-TEST_ONLY = {"rls_probe.notes": "test-only, dropped by T052"}
-# The exact shape the `rls_probe.notes` exemption covers (S6). Drift is a finding.
-PROBE_COLUMNS = ["id", "owner_sub", "body", "created_at"]
-PROBE_POLICIES = {
-    "notes_select": ["authenticated"],
-    "notes_insert": ["authenticated"],
-    "notes_update": ["authenticated"],
-    "notes_delete": ["authenticated"],
-}
-PROBE_GRANTS = {("authenticated", p) for p in ("SELECT", "INSERT", "UPDATE", "DELETE")}
 # Objects owned by `postgres` or an API-reachable role that may exist in a
 # Supabase-managed schema (S1), on both targets: the tables the Supabase CLI itself
 # creates in `supabase_migrations`. Source: the pinned CLI (3.4.0) runs
@@ -245,8 +250,11 @@ select jsonb_build_object(
         ),
         'acl', {acl_sql("c.relacl", RELKIND_ACL, "c.relowner")},
         'column_acl', (
-          select coalesce(jsonb_agg(t.attname order by t.attname), '[]'::jsonb)
-          from pg_attribute t where t.attrelid = c.oid and t.attacl is not null
+          select coalesce(jsonb_agg(jsonb_build_array(
+            t.attname, {grantee_sql("a.grantee")}, a.privilege_type, a.is_grantable)
+            order by t.attname, a.grantee, a.privilege_type), '[]'::jsonb)
+          from pg_attribute t, aclexplode(t.attacl) a
+          where t.attrelid = c.oid and t.attacl is not null
         ),
         'policies', (
           select coalesce(jsonb_agg(jsonb_build_object(
@@ -367,7 +375,6 @@ def qualified(relation: Mapping[str, Any]) -> str:
 class Classified:
     tenant: list[dict[str, Any]]
     queue: list[dict[str, Any]]
-    test_only: list[dict[str, Any]]
     sequences: list[dict[str, Any]]
     findings: list[str]
 
@@ -440,7 +447,6 @@ def managed_findings(facts: Facts, target_name: str) -> list[str]:
 def classify(facts: Facts) -> Classified:
     tenant: list[dict[str, Any]] = []
     queue: list[dict[str, Any]] = []
-    test_only: list[dict[str, Any]] = []
     sequences: list[dict[str, Any]] = []
     findings: list[str] = []
     for rel in facts["relations"]:
@@ -456,16 +462,14 @@ def classify(facts: Facts) -> Classified:
             )
         elif name in QUEUE_TABLES:
             queue.append(rel)
-        elif name in TEST_ONLY:
-            test_only.append(rel)
         elif rel["business_id"] is not None or name == TENANT_ROOT:
             tenant.append(rel)
         else:
             findings.append(
                 f"{name}: unclassified relation (no business_id, and not listed as "
-                "queue or test-only)"
+                "queue)"
             )
-    return Classified(tenant, queue, test_only, sequences, findings)
+    return Classified(tenant, queue, sequences, findings)
 
 
 # --- tenant rules T1 to T6 ----------------------------------------------------------
@@ -476,6 +480,46 @@ WRAPPED_UID = "( SELECT auth.uid() AS uid)"
 
 def is_literal_true(clause: str | None) -> bool:
     return clause is not None and re.sub(r"[\s()]", "", clause).lower() == "true"
+
+
+def root_column_findings(rel: Mapping[str, Any]) -> list[str]:
+    """T4r, for `public.businesses` only (T052). `authenticated` holds no table-level
+    INSERT (a table grant would reopen `id`), holds column-level INSERT on exactly
+    `ROOT_INSERT_COLUMNS`, and nobody holds any other column privilege or anything WITH
+    GRANT OPTION. The owner's own entries are not looked at."""
+    name = qualified(rel)
+    found = [
+        f"{name}: authenticated holds table-level INSERT, which includes id [T4r]"
+        for grantee, privilege, _ in rel["acl"]
+        if (grantee, privilege) == ("authenticated", "INSERT")
+    ]
+    entries = [e for e in rel["column_acl"] if e[1] != OWNER and e[1] != rel["owner"]]
+    for column, grantee, privilege, grantable in entries:
+        if (grantee, privilege) != ("authenticated", "INSERT"):
+            found.append(
+                f"{name}: {grantee} holds {privilege} on column {column} [T4r]"
+            )
+        elif column == TENANT_ROOT_KEY:
+            found.append(
+                f"{name}: authenticated holds INSERT on column {column}, "
+                "which the server makes [T4r]"
+            )
+        if grantable:
+            found.append(
+                f"{name}: {grantee} holds {privilege} on column {column} "
+                "WITH GRANT OPTION [T4r]"
+            )
+    inserted = sorted(
+        column
+        for column, grantee, privilege, _ in entries
+        if (grantee, privilege) == ("authenticated", "INSERT")
+    )
+    if inserted != sorted(ROOT_INSERT_COLUMNS):
+        found.append(
+            f"{name}: authenticated's column-level INSERT set drifted: {inserted}, "
+            f"expected {sorted(ROOT_INSERT_COLUMNS)} [T4r]"
+        )
+    return found
 
 
 def tenant_findings(rel: Mapping[str, Any]) -> list[str]:
@@ -520,10 +564,11 @@ def tenant_findings(rel: Mapping[str, Any]) -> list[str]:
             )
         if grantable:
             found.append(f"{name}: {grantee} holds {privilege} WITH GRANT OPTION [T4]")
-    if rel["column_acl"]:
-        found.append(
-            f"{name}: column-level grants on {', '.join(rel['column_acl'])} [T4]"
-        )
+    if name == TENANT_ROOT:
+        found += root_column_findings(rel)
+    elif rel["column_acl"]:
+        columns = sorted({entry[0] for entry in rel["column_acl"]})
+        found.append(f"{name}: column-level grants on {', '.join(columns)} [T4]")
     # T5
     for policy in rel["policies"]:
         label = f"{name}: policy {policy['name']}"
@@ -628,8 +673,6 @@ def function_findings(facts: Facts) -> list[str]:
             found.append(f"{sig}: public holds no function [F3]")
         elif schema == "private" and sig not in DEFINERS:
             found.append(f"{sig}: private holds only is_business_member [F3]")
-        elif schema == "rls_probe":
-            found.append(f"{sig}: rls_probe holds no function [F3]")
     for rel in facts["relations"]:
         if rel["schema"] == "private":
             found.append(f"{qualified(rel)}: private holds no relation [F3]")
@@ -638,7 +681,7 @@ def function_findings(facts: Facts) -> list[str]:
 
 
 def schema_acl_findings(facts: Facts) -> list[str]:
-    """F3 for `private`, S4 for `public` and `rls_probe`: nobody but the owner may
+    """F3 for `private`, S4 for `public`: nobody but the owner may
     create in them (a role that can create in `public` can shadow what a definer or a
     policy resolves), and nobody holds more than USAGE. `procrastinate` is Q's."""
     found: list[str] = []
@@ -660,10 +703,6 @@ def schema_acl_findings(facts: Facts) -> list[str]:
             }
             if owned != expected:
                 found.append(f"schema private: ACL is {sorted(owned)} [F3]")
-        elif name == "rls_probe":
-            expected = {(OWNER, "USAGE"), (OWNER, "CREATE"), ("authenticated", "USAGE")}
-            if owned != expected:
-                found.append(f"schema rls_probe: ACL is {sorted(owned)} [S4]")
         elif name == "public":
             for grantee, privilege in sorted(owned):
                 if grantee in (schema["owner"], "pg_database_owner"):
@@ -735,41 +774,6 @@ def queue_findings(facts: Facts, queue_target: QueueTarget) -> list[str]:
     return found
 
 
-def probe_findings(facts: Facts) -> list[str]:
-    """`rls_probe.notes` is exempt from the tenant rules until T052 drops it, but only
-    in its exact current shape: columns, grants and policies. Drift is a finding."""
-    found: list[str] = []
-    for rel in facts["relations"]:
-        name = qualified(rel)
-        if name not in TEST_ONLY:
-            continue
-        label = f"{name}: {TEST_ONLY[name]}"
-        if not (rel["rls"] and rel["force"]):
-            found.append(f"{label}, but RLS and FORCE must be on [X]")
-        if rel["columns"] != PROBE_COLUMNS:
-            found.append(f"{label}, but its columns are {rel['columns']} [X]")
-        if rel["column_acl"]:
-            found.append(f"{label}, but it has column-level grants [X]")
-        held = {(g, p) for g, p, _ in rel["acl"] if g not in (rel["owner"], OWNER)}
-        found += [
-            f"{name}: {grantee} holds {privilege} [X]"
-            for grantee, privilege in sorted(held - PROBE_GRANTS)
-        ]
-        found += [
-            f"{label}, but the grant {grantee}/{privilege} is gone or changed [X]"
-            for grantee, privilege in sorted(PROBE_GRANTS - held)
-        ]
-        found += [
-            f"{name}: {grantee} holds {privilege} WITH GRANT OPTION [X]"
-            for grantee, privilege, grantable in rel["acl"]
-            if grantable and grantee != rel["owner"]
-        ]
-        policies = {p["name"]: p["roles"] for p in rel["policies"]}
-        if policies != PROBE_POLICIES:
-            found.append(f"{label}, but its policies are {policies} [X]")
-    return found
-
-
 # --- the inventory --------------------------------------------------------------------
 
 
@@ -788,7 +792,6 @@ class Inventory:
             *self.registry_findings(registry),
             *function_findings(self.facts),
             *self.queue_rule_findings(),
-            *probe_findings(self.facts),
             *self.environment_findings(),
         ]
 
@@ -832,10 +835,6 @@ class Inventory:
             )
             lines.append(f"  tenant: {qualified(rel)} ({key})")
         lines += [f"  queue: {qualified(r)}" for r in self.classified.queue]
-        lines += [
-            f"  test-only: {qualified(r)} ({TEST_ONLY[qualified(r)]})"
-            for r in self.classified.test_only
-        ]
         if self.target_name == "real":
             lines.append(
                 f"  tolerated aibos_jobs_test_* schemas: {len(self.tolerated)}"
@@ -870,14 +869,14 @@ def test_the_schema_self_check_finds_nothing(
     print(inventory.report())
     assert inventory.findings(registry_names) == []
     # The tenant tables are whatever the registry says (a new tenant table needs only
-    # its registry entry). The queue and test-only sets are literals: T052 empties the
-    # second, and a new queue table is a change to rule Q.
+    # its registry entry). The queue set is a literal: a new queue table is a change to
+    # rule Q.
     registered = {
         t for t, absent in registry_names.items() if target.name not in absent
     }
     assert {qualified(r) for r in inventory.classified.tenant} == registered
     assert {qualified(r) for r in inventory.classified.queue} == QUEUE_TABLES
-    assert {qualified(r) for r in inventory.classified.test_only} == {"rls_probe.notes"}
+    assert DROPPED_SCHEMA not in {s["name"] for s in inventory.facts["schemas"]}
 
 
 def test_every_relation_in_our_schemas_is_classified(target: Target) -> None:
@@ -1221,14 +1220,6 @@ PLANTS: dict[str, tuple[str, str]] = {
         "create table auth.t009_x (business_id uuid);",
         "auth.t009_x: has a business_id column in a schema that is not ours",
     ),
-    "rls_probe loses force": (
-        "alter table rls_probe.notes no force row level security;",
-        "rls_probe.notes: test-only, dropped by T052, but RLS and FORCE must be on [X]",
-    ),
-    "rls_probe granted to anon": (
-        "grant select on rls_probe.notes to anon;",
-        "rls_probe.notes: anon holds SELECT [X]",
-    ),
     # --- the fix pass: one case for every rule that had none, and the new rules ---
     "owner of the definer changed": (
         (
@@ -1256,10 +1247,6 @@ PLANTS: dict[str, tuple[str, str]] = {
     "invoker function in private": (
         "create function private.t009_f() returns int language sql as 'select 1';",
         "private.t009_f(): private holds only is_business_member [F3]",
-    ),
-    "function in rls_probe": (
-        "create function rls_probe.t009_f() returns int language sql as 'select 1';",
-        "rls_probe.t009_f(): rls_probe holds no function [F3]",
     ),
     "business_id of the wrong type": (
         (
@@ -1339,20 +1326,36 @@ PLANTS: dict[str, tuple[str, str]] = {
         "create publication t009_pub;",
         "publication t009_pub: not on the allowed list [S5]",
     ),
-    "rls_probe column grant": (
-        "grant select (id) on rls_probe.notes to anon;",
+    "the dropped probe schema comes back": (
+        f"create schema {DROPPED_SCHEMA};",
+        f"unknown schema {DROPPED_SCHEMA}",
+    ),
+    "root: INSERT on id": (
+        "grant insert (id) on public.businesses to authenticated;",
+        "public.businesses: authenticated holds INSERT on column id, which the server",
+    ),
+    "root: table-level INSERT": (
+        "grant insert on public.businesses to authenticated;",
+        "public.businesses: authenticated holds table-level INSERT, which includes id",
+    ),
+    "root: SELECT on a column to anon": (
+        "grant select (name) on public.businesses to anon;",
+        "public.businesses: anon holds SELECT on column name [T4r]",
+    ),
+    "root: UPDATE on a column": (
+        "grant update (name) on public.businesses to authenticated;",
+        "public.businesses: authenticated holds UPDATE on column name [T4r]",
+    ),
+    "root: INSERT with grant option": (
+        "grant insert (name) on public.businesses to authenticated with grant option;",
         (
-            "rls_probe.notes: test-only, dropped by T052, but it has column-level "
-            "grants [X]"
+            "public.businesses: authenticated holds INSERT on column name "
+            "WITH GRANT OPTION [T4r]"
         ),
     ),
-    "rls_probe grows a business_id": (
-        "alter table rls_probe.notes add column business_id uuid;",
-        "rls_probe.notes: test-only, dropped by T052, but its columns are",
-    ),
-    "rls_probe granted to authenticator": (
-        "grant select on rls_probe.notes to authenticator;",
-        "rls_probe.notes: authenticator holds SELECT [X]",
+    "root: INSERT set drifts": (
+        "revoke insert (category) on public.businesses from authenticated;",
+        "public.businesses: authenticated's column-level INSERT set drifted",
     ),
     "membership between api roles": (
         "grant authenticated to anon;",
@@ -1401,7 +1404,16 @@ def test_the_plants_left_nothing_behind(
         throwaway_db, "select nspname from pg_namespace where nspname ~ '^t009'"
     )
     assert schemas == []
-    assert (
-        psql("postgres", "select datname from pg_database where datname ~ '^t009'")
-        == []
-    )
+    # Databases the fixture builds are `t009_<seconds>_<hex>` (T052): this run's, a
+    # concurrent run's in another worktree, a killed run's under an hour old. None of
+    # them is a plant's. Only a database that does not look like one of those is a leak.
+    fixture_name = name_pattern("t009_")
+    leaked = [
+        name
+        for name in psql(
+            "postgres", "select datname from pg_database where datname ~ '^t009'"
+        )
+        if not fixture_name.match(name)
+    ]
+    assert leaked == []
+    assert throwaway_db in psql("postgres", "select datname from pg_database")

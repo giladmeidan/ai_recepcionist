@@ -286,7 +286,7 @@ added as a module needs them, by this convention:
 - A port adapter lives in the module that owns the integration (ADR-008).
 - `aibos_api.core` is shared platform code. It imports no module and not `aibos_api.app`.
 
-`make imports` enforces the boundaries with import-linter (16 contracts under
+`make imports` enforces the boundaries with import-linter (17 contracts under
 `[tool.importlinter]` in the root `pyproject.toml`; a stage of `make verify`, no stack or `.env`
 needed):
 
@@ -295,7 +295,11 @@ needed):
   (tools -> snapshots -> brain): each step is checked by its own module's contract;
 - `aibos_api.core` imports no module and not `aibos_api.app`; no module imports `aibos_api.app`;
 - `aibos_api/__init__.py` and `modules/__init__.py` import no module, so they cannot relay one;
-- a file whose name starts with `_` is imported only from inside its own package.
+- a file whose name starts with `_` is imported only from inside its own package. The worker
+  (`aibos_workers`) is analysed too, so this holds for it: it calls a module's service, never
+  its `_` files;
+- `aibos_api` never imports `aibos_workers` (`api-not-workers`, ADR-001), directly or through a
+  chain.
 
 Imports under `TYPE_CHECKING`, relative imports and imports inside functions all count.
 `apps/api/tests/test_import_boundaries.py` also keeps the layout closed: the top of `aibos_api`

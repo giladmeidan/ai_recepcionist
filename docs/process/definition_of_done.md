@@ -37,6 +37,7 @@ confirms before merging.
 
 **`ui`**
 - [ ] `ux-reviewer` has reviewed it and its findings are closed.
+- [ ] Matches its screen in `docs/design/` (or the task file says no design exists for it).
 - [ ] Works in Hebrew RTL and English, phone and desktop widths; screenshots in the task file.
 - [ ] No hard-coded user-facing strings; both locale files updated.
 - [ ] Empty, loading and error states exist.

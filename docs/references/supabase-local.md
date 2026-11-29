@@ -74,6 +74,16 @@ Setting up, scripting, testing or running the local Supabase stack (Postgres, Au
 
 **Hosted parity (M4).** On a hosted project `supabase_admin`'s default privileges in `public` and the Data API toggle (Settings, API, "Enable Data API") are not ours to change from a migration, and the extra EXECUTE that functions created by `supabase_admin` give to PUBLIC cannot be revoked by `postgres`. `.claude/rules/database.md` (check the grants of anything an extension creates) stays the rule there; local PostgREST is off so this cannot be relied on locally.
 
+## Verified on the local stack (2026-11-29, task T031)
+
+- `signUp` through `@supabase/ssr` (PKCE forced) leaves three `-code-verifier` cookies after a
+  successful sign-up and refreshes the legacy one after a failed attempt.
+- Local Auth answers a taken email with 422 `user_already_exists` ("User already registered"), a
+  short password with 422 `weak_password` (`reasons: ["length"]`), and a password over 72 bytes
+  with 400 `validation_failed` ("Password cannot be longer than 72 characters"; the limit is in
+  bytes, so about 36 Hebrew letters).
+- It fills `raw_user_meta_data` with `email`, `email_verified`, `sub`, `phone_verified` on its own.
+
 ## Recommended approach for this project
 - Pin CLI via exact `version:` in `supabase/setup-cli@v3` (e.g. `3.4.0`), and the same in a dev dependency/Brewfile, so local and CI match.
 - Set `db.major_version` in config to the hosted project's actual major (check `SHOW server_version;`), not the template default.

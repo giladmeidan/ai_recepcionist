@@ -8,14 +8,14 @@ Everything needed to verify a task must run on a laptop with no paid service.
 `make verify` is the gate for every task. It must stay under about five minutes so agents run it
 often. It runs, in order, and stops at the first failure:
 
-0. Doctor — uv, Python 3.12, Node 24, pnpm 12 and gitleaks are installed at the right versions
+0. Doctor — uv (exactly the version pinned by `required-version` in the root `pyproject.toml`, the one CI installs), Python 3.12, Node 24, pnpm 12 and gitleaks are installed at the right versions
 1. Format and lint — ruff (Python), eslint and prettier (web)
 2. Type checks — mypy (Python), `tsc --noEmit` (web)
 3. Import boundaries — import-linter contracts from the §3 may-import table (`make imports`)
 4. Unit tests — pytest, vitest
-5. Secret scan — gitleaks over the committed history (fails on a shallow clone; staged changes are scanned by the pre-commit hook)
+5. Secret scan — first `make secrets-guard`, which proves in throw-away fixture repositories (with a fake gitleaks) that `make secrets` still refuses a shallow clone, a directory that is not a repository, and a git that cannot answer (older than 2.15, or failing); then `make secrets`, gitleaks over the committed history (fails on a shallow clone; staged changes are scanned by the pre-commit hook)
 6. Integration tests against the local Supabase Postgres
-7. Tenant-isolation suite
+7. Tenant-isolation suite (`make tenant-isolation`)
 8. Contract check — the exported OpenAPI and the generated TypeScript types are up to date
 9. LLM replay tests — recorded model responses, no network
 10. Production build — `next build` of the web app (`make build`)
@@ -29,12 +29,12 @@ Other targets: `make e2e` (Playwright), `make eval` (real model, costs money, ca
 CI (`.github/workflows/ci.yml`, task T005) runs `make setup`, `make up` and `make verify` on
 every pull request to `main`, and on demand (`workflow_dispatch`); it adds no checks of its own.
 
-What exists now (tasks T001, T012, T014, T005, T016, T009): stages 0 to 8 and the build (stage 10) run for real, plus `make lint`, `make format`,
-`make typecheck`, `make imports`, `make test`, `make secrets`, `make doctor` and `make setup` (installs
-dependencies and the pre-commit hook). Stage 6 (integration, task T014) runs `make integration`:
-the tests in `tests/integration` against the local Postgres. Stage 7 (tenant isolation, task T009) runs `mypy tests/tenant-isolation` and then pytest on that directory; it is a
-command stage inside `scripts/verify.sh` for now (there is no `make tenant-isolation` yet), and prints
-`== tenant-isolation ==` and `RESULT: fail at tenant-isolation` like the others. The one other stage prints a
+What exists now (tasks T001, T012, T014, T005, T016, T009, T023): stages 0 to 8 and the build (stage 10) run for real, plus `make lint`, `make format`,
+`make typecheck`, `make imports`, `make test`, `make secrets-guard`, `make secrets`, `make doctor` and `make setup` (installs
+dependencies and the pre-commit hook). Every stage is a make target, so each runs alone. Stage 5 prints two headers,
+`== secrets-guard ==` and then `== secrets ==`. Stage 6 (integration, task T014) runs `make integration`:
+the tests in `tests/integration` against the local Postgres. Stage 7 (tenant isolation, task T009) runs `make tenant-isolation`:
+`mypy tests/tenant-isolation` and then pytest on that directory, which fails and never skips when Postgres is unreachable. The one other stage prints a
 `SKIP` line naming the task that delivers it: T104 (LLM replay); it replaces its line with the real stage. `make e2e` (T013), `make eval` (T108) and `make demo`
 (added by the `phase-demo` skill) print that they are not implemented and exit 2, so they can never
 read as a pass.
@@ -71,30 +71,44 @@ migration applied) and `real` (the shared database). It has three parts.
   so is any `business_id` column: a view there would run as `postgres` and read every business. Every relation
   in our schemas is exactly one of: *tenant* (it has a `business_id` column, or it is the root
   `public.businesses`), *queue* (the four `procrastinate` tables, guarded by the queue allowlist of T019,
-  imported from `tests/integration/test_queue_schema.py`), *test-only* (`rls_probe.notes`, dropped by T052, in
-  its exact current shape: columns, grants, policies), a sequence (no grant beyond the owner), or a finding.
+  imported from `tests/integration/test_queue_schema.py`), a sequence (no grant beyond the owner), or a finding.
+  There is no test-only class: T006's `rls_probe` schema was dropped by T052, so a schema of that name is an
+  unknown schema.
   Views, materialized views, partitioned and foreign tables are always a finding until the harness is taught how
   to check them. Every tenant table must have RLS and `FORCE`, owner exactly `postgres` (no API-reachable role a
   member of it), `business_id uuid not null` with a foreign key to `businesses(id)` and an index that starts
   with it, grants only for `postgres` and `authenticated` (only SELECT, INSERT, UPDATE, DELETE; no column
-  grants; nothing `WITH GRANT OPTION`), policies only `to authenticated` that are not `true`, use
+  grants; nothing `WITH GRANT OPTION`; the one exception is rule T4r below), policies only `to authenticated` that are not `true`, use
   `(select auth.uid())` and mention no email or phone, and no triggers or rewrite rules. The `SECURITY DEFINER`
-  functions are exactly two. The ACLs of the `public`, `private` and `rls_probe` schemas allow no CREATE but the
+  functions are exactly two. The ACLs of the `public` and `private` schemas allow no CREATE but the
   owner's. No publication may publish a table of ours, and the role memberships among the API roles are
   pinned. Each rule has a mutation case that plants one violation in a rolled-back transaction and shows it is
   found. A persistent role setting for `aibos_api` or `aibos_queue` is a finding.
+  **Rule T4r, the root's column grant (T052).** `public.businesses` is the one relation that may have column
+  grants. `authenticated` holds no table-level INSERT on it, and its column-level INSERT set is exactly
+  `ROOT_INSERT_COLUMNS` (`name`, `time_zone`, `category`, `created_by`, `created_at`, `updated_at`), never `id`:
+  the server makes the id (`gen_random_uuid()`), so naming it is 42501 whether or not it exists and a held UUID
+  reveals nothing. No column privilege other than that INSERT, for anyone, and nothing `WITH GRANT OPTION`.
+  A task that adds a column to `businesses` edits the literal on purpose. A column grant on any other relation
+  is still a finding. Six plants (INSERT on `id`, a table-level INSERT, SELECT on a column for `anon`, UPDATE
+  on a column, a grant option, and a dropped column from the set) each give their own finding.
 - **The registry and the matrix.** Each tenant table has an entry in `REGISTRY` in
   `tests/tenant-isolation/conftest.py`. A tenant table without an entry, or an entry without a table, fails the
   build, so the task that adds a tenant table adds its entry in the same change, and nothing else in the
   harness: the entry says how to seed one row per business (`seed_row`, unless `seed` already does), which
   column the update case touches, how a user inserts their own row (the positive control) and how an attacker
-  forges a row that names another business. Every registered table runs the matrix as user B against business
+  forges a row that names another business. No test names `businesses.id` (a user cannot): `own_insert(user)`
+  takes no business id, its first statement creates a business and returns its id (`returning id`), later ones
+  use `:business`, and the matrix reads back and cleans up by that returned id. Each forge leg is refused by
+  the policy ("row-level security"), never by a missing privilege. Every registered table runs the matrix as user B against business
   A's rows, through the API's own engine and `user_session_scope` as `aibos_api`: select, insert (42501, also
   for a business that does not exist), update and delete, and every operation with no user context. A table that
   grants UPDATE or DELETE to `authenticated` fails the matrix until it adds the granted-branch case (B's update or
-  delete matches 0 rows; handing a row to A's business is refused by `with check`). One residual is pinned on
-  purpose: B inserting a `businesses` row that names A's business id gets 23505, not 42501, because `id` has no
-  default and a key check cannot be stopped by RLS; that test goes red when the oracle is closed. A skip in this
+  delete matches 0 rows; handing a row to A's business is refused by `with check`). The granted-branch guard reads
+  privileges column-aware (`has_any_column_privilege` for SELECT, INSERT and UPDATE, `has_table_privilege`
+  for DELETE and TRUNCATE), so a column-level UPDATE grant is seen. The residual that T009 pinned, B inserting
+  a `businesses` row that names A's business id (23505, an oracle for "this id names a business"), is closed
+  by T052: the test now shows 42501, with the same message, for A's id and for a fresh one. A skip in this
   directory fails the run, unless the entry declared the table absent from that target.
 - **The route walk.** Every route whose path has a parameter must be in `ROUTE_CASES`, and the case checks that
   B gets the same 404 for A's business as for a missing one.
@@ -104,6 +118,35 @@ are left out of the self-check; their names are printed, and with `CI` set they 
 the shared laptop stack flakes while another worktree runs the queue tests; the tolerance is for the laptop, and
 CI's own stack is private. A policy role
 other than `authenticated` (T047's job role) is an explicit one-line change to rule T5, not an exception.
+
+**The throwaway database (T052).** One module, `tests/support/throwaway_db.py`, builds it for every suite:
+`t008_*` for `tests/integration/test_businesses.py`, `t009_*` for this directory; each sweeps only its own stale
+databases, and one machine-wide lock serves both. Before it creates anything it scans every migration file
+(comments stripped, string literals kept) and **refuses** a cluster-wide statement: `create`, `alter` or `drop` of a
+role, user or group, role membership (`grant <role> to`, `revoke <role> from`), `grant` or `revoke` on a database, a
+parameter or a tablespace, database-level statements, tablespaces, subscriptions, replication slots, `reassign
+owned`, `drop owned`, comments and security labels on roles and databases, and a psql backslash command (`\connect`
+would run the rest of the file on another database). A file that holds one is refused unless its name and SHA-256
+are in `CLUSTER_WIDE_PINS` (today the two merged role migrations), so the task that adds a role (T047) pins its
+file on purpose. The file is read once: what was scanned and hashed is what is applied. After the migrations it
+compares a snapshot of every role's attributes, every role membership (the grantor is never filtered), every role
+and database setting, and the other shared catalogs (`pg_database`, `pg_parameter_acl`, `pg_shdescription`,
+`pg_shseclabel`, `pg_tablespace`), before and after. Setting values are compared by md5, so a failed comparison
+never prints one. A row is left out only when its role (or, for a membership, its member) or its database matches
+`^t[0-9]{3}` (other tests' throwaway roles and databases); a membership into a real role is never left out, and the
+count left out is printed. **Known limits:** the scanner cannot see SQL built at run time (concatenation,
+`format()`, `chr()`, escape strings, a quoted identifier containing the word `on`), and `create extension` can run
+an install script that creates roles; the snapshot is the second net for what it reads.
+
+**The window flag (T052).** The T052 migration reaches the shared database only in the orchestrator's merge
+window. Until then every `real` case of the businesses tests and of this directory, the `real` half of
+`test_rls_probe_is_gone` and the user-insert tests of `test_auth_context.py` skip with "the T052 migration is not
+applied to this database (a skip is not a pass)", and with `CI` or `REQUIRE_RLS_PROBE_DROPPED=1` they fail.
+One flag gates both halves of the migration (the schema drop and the `id` grant), and a database that has only
+one half fails instead of skipping. So before the window `make verify` on the shared database ends
+`RESULT: fail at tenant-isolation` (the harness fails the run on an undeclared skip); the green run comes from a
+probe stack or a fresh `make up` (CI). The gate is `tests/support/migration_window.py`; delete it when the
+migration has been on every database for good.
 
 ### Rules that keep the layers honest
 

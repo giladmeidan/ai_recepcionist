@@ -16,6 +16,9 @@ task tagged `schema` before you start.
      membership through `business_members`
    - `created_at`, `updated_at`; who-did-it columns where the product plan asks for provenance
    - `force row level security`; policies `to authenticated` using `(select auth.uid())`
+   - the table's own `id` has a server default (`gen_random_uuid()`) and is left out of
+     `authenticated`'s INSERT column grant, so a user can never choose it and a held UUID
+     reveals nothing (T052: `businesses`; the API reads it back with `RETURNING`)
    - explicit grants in the same migration: nothing is granted by default (ADR-017), so grant
      the table, its sequences and any function to the role that needs it (normally
      `authenticated`), never to `anon`. A function is executable by nobody until
@@ -29,7 +32,11 @@ task tagged `schema` before you start.
 5. If the change alters what the receptionist can know or do, update the snapshot schema in
    `packages/domain-schemas` and the snapshot compiler in the same task.
 6. Never apply an unmerged migration to the shared database: test it on a throwaway database
-   (the fixture in `tests/integration/test_businesses.py`). The orchestrator runs `supabase
+   (`tests/support/throwaway_db.py`, used by `tests/integration/test_businesses.py` and the
+   tenant-isolation harness). It refuses a migration that holds a cluster-wide statement (a
+   role, a role membership, a grant on a database or parameter, a psql backslash command)
+   unless the file is pinned by name and SHA-256 in `CLUSTER_WIDE_PINS`: a task that must
+   create a role pins its file on purpose. The orchestrator runs `supabase
    migration up` on the shared database in a window right before the merge (never a reset;
    other worktrees share it). The fresh-database proof is the pull request's CI run, whose
    `make up` is a new `supabase start`. Both must work.

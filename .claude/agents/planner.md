@@ -27,7 +27,9 @@ Copy `tasks/TEMPLATE.md` to `tasks/T###-slug.md` and fill the Brief section:
   `docs/process/workflow.md` ("The review panel"), with one line of reason each. Include every
   specialist the table requires for the task's tags and files.
 - Risks and the invariants from the architecture overview that this task could break.
-- Links to the docs a builder must read.
+- Links to the docs a builder must read. For a `ui` task, link `docs/design/README.md` and the
+  screen file under `docs/design/screens/` it builds (or say no design exists for it), and name
+  the parts of that screen the task leaves out because they are out of scope.
 
 ## Rules
 - A task must fit one builder session (about 400 changed lines). If it does not, split it and

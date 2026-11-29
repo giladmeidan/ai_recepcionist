@@ -13,6 +13,7 @@ export const ssr = {
   getClaims: vi.fn(),
   getSession: vi.fn(),
   signInWithPassword: vi.fn(),
+  signUp: vi.fn(),
   signOut: vi.fn(),
   options: undefined as ClientOptions | undefined,
   createServerClient: vi.fn((_url: string, _key: string, options: ClientOptions) => {
@@ -22,6 +23,7 @@ export const ssr = {
         getClaims: ssr.getClaims,
         getSession: ssr.getSession,
         signInWithPassword: ssr.signInWithPassword,
+        signUp: ssr.signUp,
         signOut: ssr.signOut,
       },
     };
@@ -32,7 +34,13 @@ export const ssr = {
 export const ssrModule = { createServerClient: ssr.createServerClient };
 
 export function resetSsr(): void {
-  for (const fn of [ssr.getClaims, ssr.getSession, ssr.signInWithPassword, ssr.signOut]) {
+  for (const fn of [
+    ssr.getClaims,
+    ssr.getSession,
+    ssr.signInWithPassword,
+    ssr.signUp,
+    ssr.signOut,
+  ]) {
     fn.mockReset();
   }
   ssr.createServerClient.mockClear();

@@ -3,34 +3,34 @@
 THE THROWAWAY DATABASE. The T008 migration is not applied to the shared local database
 before it is merged (workflow.md, "An unmerged migration never stays on the shared
 database"). So `throwaway_db` below makes a database `t008_<unix seconds>_<8 hex>` on
-the same Postgres cluster, stubs the part of Supabase's `auth` schema the migration and
-the API use (the real `auth.uid()` and `auth.jwt()` text, read from the shared
-database), applies every file in `supabase/migrations` in name order, each in one
-transaction, and drops the database at the end. The API's own engine connects to it as
-`aibos_api`, with real tokens from local Auth. Roles are cluster-wide, so the fixture
-asserts that the catalog rows of `aibos_api`, `aibos_queue`, `authenticated` and `anon`
-(and their memberships) are the same before and after the migrations ran a second time.
+the same Postgres cluster with the shared fixture (`tests/support/throwaway_db.py`,
+T052): it refuses cluster-wide statements in the migrations before it creates anything,
+stubs the part of Supabase's `auth` schema the migrations and the API use, applies every
+file in `supabase/migrations` in name order, each in one transaction, asserts that the
+cluster's roles, memberships and role settings are the same before and after, and drops
+the database at the end. The API's own engine connects to it as `aibos_api`, with real
+tokens from local Auth.
 
 TWO TARGETS. Most tests run on `throwaway` and on `real` (the shared database). Until
-the orchestrator applies the migration (the merge window), `real` cases SKIP, and a
+the orchestrator applies the migrations (the merge window), `real` cases SKIP, and a
 skip is not a pass. With `CI` set (GitHub sets it; its `make up` is a fresh `supabase
 start`) or `REQUIRE_BUSINESS_SCHEMA=1` they FAIL instead, so a migration that did not
-apply cannot hide behind a skip. `real` cases delete what they made (by the throwaway
-users, as `postgres`) before the users go.
+apply cannot hide behind a skip. T052's migration has its own flag,
+`REQUIRE_RLS_PROBE_DROPPED` (`tests/support/migration_window.py`): every `real` case
+waits for it too, because the API and these tests no longer name `businesses.id`. `real`
+cases delete what they made (by the throwaway users, as `postgres`) before the users go.
 
 Setup and checks that need the owner go through `docker exec ... psql -U postgres`, the
-same admin path as `conftest.py` (`conftest.py` cannot be imported from a test file, so
-the few lines are repeated here). Users are the two real users of `auth_users`.
-"""
+same admin path as `conftest.py`, which `tests/support/throwaway_db.py` repeats because
+a conftest cannot be imported from a test file. Users are the two real users of
+`auth_users`.
 
-import contextlib
-import fcntl
-import os
+`businesses.id` is made by the server (T052): `authenticated` holds INSERT on the other
+six columns and not on `id`, so a statement run as a user never names it. Statements
+that `postgres` runs (`seed`, `sqlstates`, the bulk insert) still do."""
+
 import re
-import secrets
 import statistics
-import subprocess
-import tempfile
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
@@ -61,14 +61,22 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from tests.support.migration_window import flag_is_on, require_t052
+from tests.support.throwaway_db import (
+    MIGRATIONS,
+    STALE_SECONDS,
+    name_pattern,
+    psql,
+    sql_literal,
+    sqlstates,
+    sweep_stale_databases,
+    throwaway_database,
+)
+
 pytestmark = pytest.mark.anyio
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
-MIGRATIONS = REPO_ROOT / "supabase/migrations"
 DB_PREFIX = "t008_"
-DB_NAME = re.compile(r"^t008_(\d+)_[0-9a-f]{8}$")
-STALE_SECONDS = 3600
-CLUSTER_ROLES = ("aibos_api", "aibos_queue", "authenticated", "anon")
+DB_NAME = name_pattern(DB_PREFIX)
 ABSENT = "the T008 migration is not applied to this database"
 
 CATEGORIES = ("hair_salon", "barbershop", "nail_studio", "beauty_salon", "other")
@@ -89,187 +97,21 @@ def bearer(user: AuthUser) -> dict[str, str]:
     return {"Authorization": f"Bearer {user.token}"}
 
 
-# --- the admin path to any database of the local cluster --------------------------
-
-
-def container() -> str:
-    config = (REPO_ROOT / "supabase/config.jsonc").read_text(encoding="utf-8")
-    project = re.search(r'"project_id"\s*:\s*"([^"]+)"', config)
-    assert project is not None
-    return f"supabase_db_{project.group(1)}"
-
-
-def run_psql(
-    database: str, sql: str, *, single_transaction: bool = False, strict: bool = True
-) -> subprocess.CompletedProcess[str]:
-    """`psql -U postgres` in the db container, on `database`; `sql` goes in on stdin.
-    `strict` stops at the first error; `single_transaction` wraps the script in one."""
-    args = ["docker", "exec", "-i", container()]
-    args += ["psql", "-U", "postgres", "-d", database, "-X", "-q", "-At"]
-    if strict:
-        args += ["-v", "ON_ERROR_STOP=1"]
-    else:
-        args += ["-v", "VERBOSITY=sqlstate"]
-    args += ["-1", "-f", "-"] if single_transaction else ["-f", "-"]
-    return subprocess.run(
-        args, input=sql, capture_output=True, text=True, timeout=120, check=False
-    )
-
-
-def psql(database: str, sql: str, *, single_transaction: bool = False) -> list[str]:
-    result = run_psql(database, sql, single_transaction=single_transaction)
-    assert result.returncode == 0, result.stderr
-    return result.stdout.splitlines()
-
-
-def sqlstates(database: str, cases: dict[str, str]) -> dict[str, str | None]:
-    """Run each statement on its own; report the SQLSTATE it raised (None: it worked).
-    The statements run as `postgres`, so only constraints can refuse them."""
-    script = "".join(f"\\warn case:{name}\n{sql};\n" for name, sql in cases.items())
-    result = run_psql(database, script, strict=False)
-    found: dict[str, str | None] = {}
-    current = ""
-    for line in result.stderr.splitlines():
-        if line.startswith("case:"):
-            current = line.removeprefix("case:")
-            found[current] = None
-        elif (error := re.search(r"ERROR:\s+(\w{5})\b", line)) is not None:
-            found[current] = error.group(1)
-    assert set(found) == set(cases), result.stderr
-    return found
-
-
-def sql_literal(value: str) -> str:
-    return "'" + value.replace("'", "''") + "'"
-
-
-# --- the throwaway database -------------------------------------------------------
-
-
-def cluster_roles_catalog() -> str:
-    """The cluster-wide rows a migration could change: the four roles and every
-    membership that involves one of them. Throwaway roles that other tests make and drop
-    (named `t0NN...`, such as `t007_...` and `t019l_...`) are left out, so a run beside
-    another worktree's tests compares only what a migration could have touched."""
-    names = ", ".join(sql_literal(name) for name in CLUSTER_ROLES)
-    other_tests = "'^t[0-9]{3}'"
-    roles = psql(
-        "postgres",
-        "select r.rolname, r.rolsuper, r.rolinherit, r.rolcreaterole, r.rolcreatedb, "
-        "r.rolcanlogin, r.rolreplication, r.rolbypassrls, r.rolconnlimit, "
-        f"r.rolvaliduntil, r.rolconfig from pg_roles r where r.rolname in ({names}) "
-        "order by 1",
-    )
-    members = psql(
-        "postgres",
-        "select r.rolname, m.rolname, g.rolname, a.admin_option, a.inherit_option, "
-        "a.set_option from pg_auth_members a "
-        "join pg_roles r on r.oid = a.roleid join pg_roles m on m.oid = a.member "
-        "join pg_roles g on g.oid = a.grantor "
-        f"where (r.rolname in ({names}) or m.rolname in ({names})) "
-        f"and r.rolname !~ {other_tests} and m.rolname !~ {other_tests} "
-        f"and g.rolname !~ {other_tests} order by 1, 2, 3",
-    )
-    settings = psql(
-        "postgres",
-        "select r.rolname, coalesce(d.datname, '*'), s.setconfig "
-        "from pg_db_role_setting s join pg_roles r on r.oid = s.setrole "
-        "left join pg_database d on d.oid = s.setdatabase "
-        f"where r.rolname in ({names}) order by 1, 2",
-    )
-    return "\n".join([*roles, "--", *members, "--", *settings])
-
-
-def stub_auth_sql() -> str:
-    """The part of Supabase's `auth` schema the migration and the API use: users table
-    (ids only), and the two helper functions with the real definitions."""
-    definitions = "\n".join(
-        "\n".join(
-            psql("postgres", f"select pg_get_functiondef('auth.{name}'::regproc)")
-        )
-        + ";"
-        for name in ("uid", "jwt")
-    )
-    return (
-        "create schema auth;\n"
-        "create table auth.users (id uuid primary key);\n"
-        f"{definitions}\n"
-        "grant usage on schema auth to authenticated;\n"
-        "grant execute on function auth.uid(), auth.jwt() to authenticated;\n"
-    )
-
-
-def sweep_stale_databases() -> None:
-    """Drop `t008_*` databases whose embedded time is over an hour old (killed run)."""
-    names = psql(
-        "postgres", "select datname from pg_database where datname like 't008\\_%'"
-    )
-    for name in names:
-        found = DB_NAME.match(name)
-        if found and time.time() - int(found.group(1)) > STALE_SECONDS:
-            psql("postgres", f'drop database if exists "{name}" with (force)')
-
-
-@contextlib.contextmanager
-def cluster_lock() -> Iterator[None]:
-    """One run at a time applies the migrations. Two runs on the same machine would
-    otherwise update the same role rows together ("tuple concurrently updated"), because
-    the earlier migrations hold cluster-wide statements (roles, memberships)."""
-    path = Path(tempfile.gettempdir()) / "aibos-t008-migrations.lock"
-    with path.open("w") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
-        try:
-            yield
-        finally:
-            fcntl.flock(handle, fcntl.LOCK_UN)
-
-
-def apply_migration(database: str, sql: str) -> None:
-    """One file in one transaction. A migration is re-runnable, so a clash with another
-    process that changes the same role row (another worktree's tests make and drop
-    roles) is retried instead of failing the run."""
-    for attempt in range(5):
-        result = run_psql(database, sql, single_transaction=True)
-        if result.returncode == 0:
-            return
-        if "tuple concurrently updated" not in result.stderr or attempt == 4:
-            raise AssertionError(result.stderr)
-        time.sleep(0.5)
+# --- the throwaway database ------------------------------------------------------
+# The admin path, the cluster snapshot, the scanner and the build live in
+# `tests/support/throwaway_db.py` (T052), shared with the tenant-isolation harness.
 
 
 @pytest.fixture(scope="session")
 def throwaway_db(auth_users: AuthUsers) -> Iterator[str]:
     """A fresh database with every migration applied; dropped at the end."""
-    sweep_stale_databases()
-    name = f"{DB_PREFIX}{int(time.time())}_{secrets.token_hex(4)}"
-    assert DB_NAME.match(name)
-    try:
-        with cluster_lock():
-            before = cluster_roles_catalog()
-            psql("postgres", f'create database "{name}"')
-            psql(name, stub_auth_sql(), single_transaction=True)
-            for path in sorted(MIGRATIONS.glob("*.sql")):
-                apply_migration(name, path.read_text(encoding="utf-8"))
-            users = ", ".join(f"('{u.id}')" for u in auth_users)
-            psql(name, f"insert into auth.users (id) values {users}")
-            # Roles and memberships are cluster-wide: applying the earlier migrations to
-            # a second database must have changed none of them.
-            assert cluster_roles_catalog() == before
+    with throwaway_database(
+        DB_PREFIX, MIGRATIONS, [user.id for user in auth_users]
+    ) as name:
         yield name
-    finally:
-        psql("postgres", f'drop database if exists "{name}" with (force)')
-        assert (
-            psql("postgres", f"select 1 from pg_database where datname = '{name}'")
-            == []
-        )
 
 
 # --- the two targets --------------------------------------------------------------
-
-
-def flag_is_on(name: str) -> bool:
-    """Any non-empty value other than `0` and `false` turns a flag on."""
-    return os.environ.get(name, "").strip().lower() not in ("", "0", "false")
 
 
 def schema_is_required() -> bool:
@@ -312,6 +154,8 @@ def target(
             if schema_is_required():
                 pytest.fail(ABSENT + " (CI or REQUIRE_BUSINESS_SCHEMA is set)")
             pytest.skip(ABSENT)
+        # T052's migration too: the API and these tests no longer name `businesses.id`.
+        require_t052(database)
     made = Target(request.param, database, settings_for(settings, database))
     ids = ", ".join(f"'{u.id}'" for u in auth_users)
     try:
@@ -400,16 +244,31 @@ def state(target: Target, business_ids: list[uuid.UUID]) -> list[str]:
     )
 
 
-async def refusal(
+async def refusal_detail(
     factory: SessionFactory, who: uuid.UUID, sql: str, /, **params: Any
-) -> str | None:
-    """Run `sql` as `user` in its own transaction; the SQLSTATE it raised, or None."""
+) -> tuple[str | None, str | None]:
+    """Run `sql` as `user` in its own transaction: the SQLSTATE and the database's own
+    message it raised, or `(None, None)` if it worked."""
     try:
         async with user_session_scope(factory, UserContext(user_id=who)) as session:
             await session.execute(text(sql), params)
     except DBAPIError as exc:
-        return str(getattr(exc.orig, "sqlstate", None))
-    return None
+        return str(getattr(exc.orig, "sqlstate", None)), str(exc.orig)
+    return None, None
+
+
+async def refusal(
+    factory: SessionFactory, who: uuid.UUID, sql: str, /, **params: Any
+) -> str | None:
+    """The SQLSTATE `sql` raised as `user`, or None."""
+    return (await refusal_detail(factory, who, sql, **params))[0]
+
+
+async def refusal_message(
+    factory: SessionFactory, who: uuid.UUID, sql: str, /, **params: Any
+) -> str | None:
+    """The database's own message `sql` raised as `user`, or None."""
+    return (await refusal_detail(factory, who, sql, **params))[1]
 
 
 async def read_ids(
@@ -468,7 +327,7 @@ def test_fresh_database_a_stale_throwaway_is_swept_and_a_recent_one_is_kept(
     for name in (stale, recent):
         psql("postgres", f'create database "{name}"')
     try:
-        sweep_stale_databases()
+        sweep_stale_databases(DB_PREFIX)
         left = psql(
             "postgres", "select datname from pg_database where datname like 't008\\_%'"
         )
@@ -485,7 +344,7 @@ def test_fresh_database_a_stale_throwaway_is_swept_and_a_recent_one_is_kept(
 
 COLUMNS = {
     "businesses": [
-        "id|uuid|NO|false",
+        "id|uuid|NO|true",
         "name|text|NO|false",
         "time_zone|text|NO|false",
         "category|text|NO|false",
@@ -531,11 +390,11 @@ def test_shape_columns_types_nullability_and_defaults(target: Target) -> None:
         "'public' and table_name = 'businesses' and column_name = 'created_by'"
     )
     assert default == ["auth.uid()"]
-    # `id` has no default: the API chooses it.
+    # `id` is made by the server (T052): `authenticated` cannot name it.
     assert target.sql(
         "select column_default from information_schema.columns where table_schema = "
         "'public' and table_name = 'businesses' and column_name = 'id'"
-    ) == [""]
+    ) == ["gen_random_uuid()"]
 
 
 def test_shape_checks_keys_indexes_and_foreign_keys(target: Target) -> None:
@@ -658,15 +517,60 @@ PRIVILEGES = (
 )
 
 
+ROOT_INSERT_COLUMNS = (
+    "category",
+    "created_at",
+    "created_by",
+    "name",
+    "time_zone",
+    "updated_at",
+)
+OWNER_ACL = "postgres=arwdDxtm/postgres"
+
+
 def test_grants_exactly_postgres_and_authenticated_select_insert(
     target: Target,
 ) -> None:
-    for table in TABLES:
+    # `business_members`: table-level SELECT and INSERT. `businesses` (T052):
+    # table-level SELECT only, and INSERT on every column except `id`.
+    expected = {
+        "businesses": {OWNER_ACL, "authenticated=r/postgres"},
+        "business_members": {OWNER_ACL, "authenticated=ar/postgres"},
+    }
+    for table, entries in expected.items():
         acl = target.sql(
             f"select relacl from pg_class where oid = 'public.{table}'::regclass"
         )
-        entries = set(acl[0].strip("{}").split(","))
-        assert entries == {"postgres=arwdDxtm/postgres", "authenticated=ar/postgres"}
+        assert set(acl[0].strip("{}").split(",")) == entries, table
+
+
+def test_grants_the_root_insert_is_a_column_grant_without_id(target: Target) -> None:
+    column_acls = target.sql(
+        "select attname, attacl from pg_attribute "
+        "where attrelid = 'public.businesses'::regclass and attnum > 0 "
+        "and not attisdropped and attacl is not null order by attname"
+    )
+    assert column_acls == [
+        f"{column}|{{authenticated=a/postgres}}" for column in ROOT_INSERT_COLUMNS
+    ]
+    # No column of `business_members` has an ACL of its own.
+    assert target.sql(
+        "select count(*) from pg_attribute "
+        "where attrelid = 'public.business_members'::regclass and attacl is not null"
+    ) == ["0"]
+    held = target.sql(
+        "select a.attname from pg_attribute a "
+        "where a.attrelid = 'public.businesses'::regclass and a.attnum > 0 "
+        "and not a.attisdropped and has_column_privilege("
+        "'authenticated', a.attrelid, a.attnum, 'INSERT') order by 1"
+    )
+    assert held == list(ROOT_INSERT_COLUMNS)
+    assert "id" not in held
+    assert target.sql(
+        "select has_table_privilege('authenticated', 'public.businesses', 'INSERT'), "
+        "has_any_column_privilege('authenticated', 'public.businesses', 'INSERT'), "
+        "has_column_privilege('authenticated', 'public.businesses', 'id', 'INSERT')"
+    ) == ["f|t|f"]
 
 
 def test_grants_nobody_else_has_any_privilege(target: Target) -> None:
@@ -685,15 +589,32 @@ def test_grants_nobody_else_has_any_privilege(target: Target) -> None:
         "order by 1, 2, 3"
     )
     assert granted == [
-        f"authenticated|{table}|{privilege}"
-        for table in sorted(TABLES)
-        for privilege in ("INSERT", "SELECT")
+        "authenticated|business_members|INSERT",
+        "authenticated|business_members|SELECT",
+        "authenticated|businesses|SELECT",
     ]
+    # `has_table_privilege` reads the table-level grant only: a column grant is not in
+    # it. `has_any_column_privilege` is true for a table-level or a column-level grant,
+    # so nobody but `authenticated` may hold any of these on either table.
+    column_privileges = ("SELECT", "INSERT", "UPDATE", "REFERENCES")
+    any_column = target.sql(
+        "select r.role, t.tbl, p.priv from "
+        f"(values {values(roles)}) as r(role) "
+        f"cross join (values {values(TABLES)}) as t(tbl) "
+        f"cross join (values {values(column_privileges)}) as p(priv) "
+        "where has_any_column_privilege(r.role, 'public.' || t.tbl, p.priv) "
+        "order by 1, 2, 3"
+    )
+    assert any_column == []
     for table in TABLES:
-        # PUBLIC is grantee 0 in the ACL.
+        # PUBLIC is grantee 0 in the ACL, and in every column ACL.
         assert target.sql(
             "select count(*) from pg_class c, aclexplode(c.relacl) a "
             f"where c.oid = 'public.{table}'::regclass and a.grantee = 0"
+        ) == ["0"]
+        assert target.sql(
+            "select count(*) from pg_attribute t, aclexplode(t.attacl) a "
+            f"where t.attrelid = 'public.{table}'::regclass and a.grantee = 0"
         ) == ["0"]
 
 
@@ -794,23 +715,33 @@ async def test_fail_closed_authenticated_without_claims_sees_and_inserts_nothing
         for table in TABLES:
             count = await session.execute(text(f"select count(*) from public.{table}"))
             assert count.scalar_one() == 0
-    for sql in (
+    # No `id` here: naming it would be refused for the privilege (T052), and this case
+    # is about the policy, which has no user to compare `created_by` with.
+    statements: list[tuple[str, dict[str, Any]]] = [
         (
-            "insert into public.businesses (id, name, time_zone, category, created_by) "
-            "values (:id, 'x', 'UTC', 'other', :user)"
+            (
+                "insert into public.businesses (name, time_zone, category, created_by) "
+                "values ('x', 'UTC', 'other', :user)"
+            ),
+            {"user": user_a.id},
         ),
         (
-            "insert into public.business_members (business_id, user_id, role) "
-            "values (:id, :user, 'owner')"
+            (
+                "insert into public.business_members (business_id, user_id, role) "
+                "values (:id, :user, 'owner')"
+            ),
+            {"id": business, "user": user_a.id},
         ),
-    ):
+    ]
+    for sql, params in statements:
         with pytest.raises(DBAPIError) as excinfo:
             async with session_scope(factory) as session:
                 await session.execute(
                     text("select set_config('role', 'authenticated', true)")
                 )
-                await session.execute(text(sql), {"id": business, "user": user_a.id})
+                await session.execute(text(sql), params)
         assert getattr(excinfo.value.orig, "sqlstate", None) == "42501"
+        assert "row-level security" in str(excinfo.value.orig), sql
 
 
 # --- criteria 6 to 8: isolation at the SQL level ----------------------------------
@@ -898,16 +829,21 @@ async def test_isolation_b_cannot_write_into_a_s_business_or_as_anyone_else(
         ),
         "business with created_by = a": (
             (
-                "insert into public.businesses "
-                "(id, name, time_zone, category, created_by) "
-                "values (:id, 'x', 'UTC', 'other', :creator)"
+                "insert into public.businesses (name, time_zone, category, created_by) "
+                "values ('x', 'UTC', 'other', :creator)"
             ),
-            {"id": uuid.uuid4(), "creator": user_a.id},
+            {"creator": user_a.id},
             "42501",
         ),
     }
     for label, (sql, params, expected) in cases.items():
         assert await refusal(factory, user_b.id, sql, **params) == expected, label
+    # The forge is refused by the policy, not by a missing privilege: it does not name
+    # `id` (naming it gives "permission denied for table", which would pass for the
+    # wrong reason), so the message is the policy's.
+    forged = cases["business with created_by = a"]
+    message = await refusal_message(factory, user_b.id, forged[0], **forged[1])
+    assert message is not None and "row-level security" in message, message
     for table, victim in (("businesses", "id"), ("business_members", "business_id")):
         for who, business in ((user_b.id, business_a), (user_b.id, business_b)):
             for sql in (
@@ -922,15 +858,18 @@ async def test_isolation_the_creator_inserts_a_business_and_their_own_membership
     target: Target, factory: SessionFactory, auth_users: AuthUsers
 ) -> None:
     user_a, user_b = auth_users
-    business = uuid.uuid4()
     async with user_session_scope(factory, UserContext(user_id=user_a.id)) as session:
-        await session.execute(
-            text(
-                "insert into public.businesses (id, name, time_zone, category) "
-                "values (:id, 'Mine', 'UTC', 'other')"
-            ),
-            {"id": business},
-        )
+        # The server makes the id, and RETURNING hands it back: it passes the SELECT
+        # policy through the `created_by` clause, before any membership exists.
+        business = (
+            await session.execute(
+                text(
+                    "insert into public.businesses (name, time_zone, category) "
+                    "values ('Mine', 'UTC', 'other') returning id"
+                )
+            )
+        ).scalar_one()
+        assert isinstance(business, uuid.UUID)
         # The creator can see it before any membership exists (the `created_by` clause).
         seen = await session.execute(
             text("select count(*) from public.businesses where id = :id"),
@@ -1043,7 +982,8 @@ async def test_create_returns_the_view_and_writes_one_business_and_one_owner_row
     assert response.status_code == 201, response.text
     view = response.json()
     assert set(view) == {"id", "name", "time_zone", "category", "role", "created_at"}
-    uuid.UUID(view["id"])
+    # The server made the id (`gen_random_uuid()`, T052): a v4 UUID.
+    assert uuid.UUID(view["id"]).version == 4
     assert view["name"] == "סלון דנה"
     assert view["time_zone"] == "Asia/Jerusalem"
     assert view["category"] == "hair_salon"

@@ -263,6 +263,7 @@ class FakeSession:
         return SimpleNamespace(
             all=lambda: rows,
             one_or_none=lambda: rows[0] if rows else None,
+            scalar_one=lambda: rows[0][0],
         )
 
 
@@ -277,32 +278,35 @@ def view_row(role: str = "owner") -> tuple[Any, ...]:
 async def test_businesses_create_inserts_the_business_then_the_owner_membership() -> (
     None
 ):
-    session = FakeSession([], [], [view_row()])
+    # The first statement answers with the id the database made (T052: `authenticated`
+    # cannot name `businesses.id`), and the next two use that id and no other.
+    session = FakeSession([(BUSINESS_ID,)], [], [view_row()])
     user = UserContext(user_id=USER_ID)
     data = CreateBusinessRequest.model_validate(good())
     view = await businesses.create_business(session, user, data)  # type: ignore[arg-type]
     first, second, third = (sql.lower() for sql, _ in session.statements)
     assert first.startswith("insert into public.businesses")
-    assert "returning" not in first
+    assert "returning id" in first
+    assert "(name, time_zone, category)" in first  # `id` is not a column of the insert
+    assert "id" not in session.statements[0][1]
+    assert set(session.statements[0][1]) == {"name", "time_zone", "category"}
     assert second.startswith("insert into public.business_members")
     assert "returning" not in second
     assert third.lstrip().startswith("select")
-    business_id = session.statements[0][1]["id"]
-    assert isinstance(business_id, uuid.UUID)
-    assert business_id.version == 4
     assert session.statements[1][1] == {
-        "business_id": business_id,
+        "business_id": BUSINESS_ID,
         "user_id": USER_ID,
         "role": "owner",
     }
-    assert session.statements[2][1]["id"] == business_id
+    assert session.statements[2][1]["id"] == BUSINESS_ID
+    assert view.id == BUSINESS_ID
     assert view.role is Role.OWNER
 
 
 @pytest.mark.anyio
 async def test_businesses_create_never_answers_when_the_read_back_is_hidden() -> None:
     # The policy hid the row that was just written: an error, never a guessed answer.
-    session = FakeSession([], [], [])
+    session = FakeSession([(BUSINESS_ID,)], [], [])
     data = CreateBusinessRequest.model_validate(good())
     with pytest.raises(RuntimeError):
         await businesses.create_business(

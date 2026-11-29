@@ -82,6 +82,50 @@ describe("identity messages", () => {
   });
 });
 
+// The strings for T031: the 12 the owner approved on 2026-11-29 (brief, open question 1) and
+// `AuthErrors.passwordTooLong`, drafted in the fix pass (pending the owner).
+const SIGN_UP_KEYS = [
+  "Home.signUp",
+  "SignIn.noAccount",
+  "SignUp.pageTitle",
+  "SignUp.title",
+  "SignUp.submit",
+  "SignUp.submitting",
+  "SignUp.passwordHint",
+  "SignUp.haveAccount",
+  "AuthErrors.emailTaken",
+  "AuthErrors.weakPassword",
+  "AuthErrors.passwordTooLong",
+  "AuthErrors.signUpUnavailable",
+  "AuthErrors.signUpGeneric",
+];
+
+describe("sign-up messages", () => {
+  it.each([
+    ["he", he],
+    ["en", en],
+  ])("%s has every sign-up key", (_locale, catalogue) => {
+    const keys = flatten(catalogue as Catalogue);
+    expect(SIGN_UP_KEYS.filter((key) => !keys.has(key))).toEqual([]);
+  });
+
+  it.each([
+    ["he", he],
+    ["en", en],
+  ])(
+    "%s: the length texts take {min}, and the link texts mark one <link>",
+    (_locale, catalogue) => {
+      const keys = flatten(catalogue as Catalogue);
+      for (const key of ["SignUp.passwordHint", "AuthErrors.weakPassword"]) {
+        expect(keys.get(key), key).toContain("{min}");
+      }
+      for (const key of ["SignUp.haveAccount", "SignIn.noAccount"]) {
+        expect(String(keys.get(key)).match(/<link>[^<]+<\/link>/g), key).toHaveLength(1);
+      }
+    },
+  );
+});
+
 describe("catalogueProblems", () => {
   it("names the key and the locale of a missing key, nested keys included", () => {
     const problems = catalogueProblems({

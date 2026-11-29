@@ -58,6 +58,42 @@ describe("sign-in page", () => {
     expect(await render("he", next)).toContain('name="next" value="/account"');
   });
 
+  describe.each([
+    ["he", "/sign-up"],
+    ["en", "/en/sign-up"],
+  ] as const)("the link to sign-up in %s", (locale, path) => {
+    const m = catalogues[locale];
+    const text = m.SignIn.noAccount.replace(/<\/?link>/g, "");
+    const link = m.SignIn.noAccount.match(/<link>(.*)<\/link>/)![1];
+
+    it("is a sentence with the words linked to sign-up", async () => {
+      const html = await render(locale);
+      expect(html).toMatch(new RegExp(`<a[^>]*href="${path}"[^>]*>${link}</a>`));
+      expect(html.replace(/<[^>]+>/g, "")).toContain(text);
+      expect(html.indexOf("</form>")).toBeLessThan(
+        html.search(new RegExp(`<a[^>]*href="${path}"`)),
+      );
+    });
+
+    it("carries a non-default safe next", async () => {
+      const html = await render(locale, "/a/b");
+      expect(html).toMatch(new RegExp(`<a[^>]*href="${path}\\?next=%2Fa%2Fb"`));
+    });
+
+    it.each(["//evil.example", "/.//evil.example", "https://evil.example", ""])(
+      "carries no next for %j",
+      async (next) => {
+        const html = await render(locale, next);
+        expect(html).toMatch(new RegExp(`<a[^>]*href="${path}"`));
+        expect(html).not.toContain("evil");
+      },
+    );
+
+    it("carries no next for /account", async () => {
+      expect(await render(locale, "/account")).toMatch(new RegExp(`<a[^>]*href="${path}"`));
+    });
+  });
+
   it("is a 404 for a locale that does not exist", async () => {
     await expect(render("xx")).rejects.toMatchObject({ digest: expect.stringContaining("404") });
   });
