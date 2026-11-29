@@ -1043,6 +1043,95 @@ commit;
 
 ---
 
+### Fix pass (after the review panel, one round)
+
+All in commit `aa90599` unless another is named (the commit that fills this subsection is the last one on the
+branch). The Review section is untouched. Nothing was disputed. Every major and minor is fixed; S5, S6, S7 and R7
+needed no code change.
+
+| # | What changed |
+|---|---|
+| R1, Q2 | `test_the_plants_left_nothing_behind` checks only databases that do not look like a fixture build (`name_pattern("t009_")`); another run's `t009_*` database, or a killed run's, no longer fails it. It also asserts this run's own database is still there. |
+| Q2, R2a | `test_a_planted_migration_raises_before_create_database_is_sent` no longer compares the cluster's `pg_database` list: it checks only `t052s_*` names and the planted role. |
+| R2b, Q3 | The same test wraps `throwaway_db.psql` and asserts that **nothing at all** was sent before the scan raised (`sent == []`). Mutation: moving `check_migrations` after `create database` goes red (below). |
+| R3 | The partly-applied test catches `(fail, skip)` and asserts the outcome is a `Failed` with "partly applied", for both `t052_state` and `require_t052`. Mutation: `pytest.fail` to `pytest.skip` in `t052_state` goes red. |
+| R4 | The snapshot compares setting names and an md5 of the values (roles' `rolconfig`, `pg_db_role_setting`), never a value. A test plants a role setting and asserts its value is not in the text. |
+| R5 | The sweep test uses prefixes of its own, `t052w_` and `t052x_`, so no real suite's sweep can touch them. |
+| R6 | `.claude/skills/db-migration/SKILL.md`: step 3 says the table's own `id` has a server default and is left out of `authenticated`'s INSERT column grant (T052); step 6 names `tests/support/throwaway_db.py` and the pin rule. |
+| R8 | `refusal_detail` returns `(sqlstate, message)`; `refusal` and `refusal_message` are one line each over it. (The matrix still calls both, so each forge leg runs twice; harmless, and a change to the matrix for no gain.) |
+| S1 | The scanner refuses `grant` or `revoke ... on database`, `on parameter` and `on tablespace`, `create`/`alter`/`drop subscription`, and `pg_create_*replication_slot` / `pg_drop_replication_slot`, with a CAUGHT case for each (and upper-case forms). The snapshot now reads `pg_database` (owner, ACL, allow-connection, connection limit), `pg_parameter_acl`, `pg_shdescription`, `pg_shseclabel` and `pg_tablespace`; rows for throwaway roles and databases are left out by the same `^t[0-9]{3}` name. |
+| S2 | A psql backslash command outside a string, quoted identifier, dollar body or comment is refused (`\connect`, `\c`, `\!`, `\i`, `\gexec`, mid-line too). A backslash inside a string, comment or identifier is not. |
+| S3 | A membership row is left out when its **member** matches, not its role, so a throwaway role granted INTO a real role (`grant t999_x to aibos_api`) stays visible. One exception, found when I tried it: PostgreSQL adds an implicit row for the creator of every role (the role, member `postgres`, grantor `supabase_admin`); leaving it visible would make every concurrent test that creates a `t0NN` role red in another session's fixture. That row, and only that one, is also left out. The unit test covers the kept and the left-out cases. |
+| S4 | `check_migrations` returns `Migration(path, sql)` read once (the SHA-256 is of the same bytes); the fixture applies `migration.sql`, never a second read. A test edits the file after the scan and shows the returned text is the scanned one. |
+| S5 | No code change (the brief's scanner cannot see dynamic SQL). The module docstring and `testing.md` now say "SQL built at run time (concatenation, `format()`, `chr()`, escape strings, a quoted identifier containing the word `on`)", and that `create extension` can run an install script that creates roles. See "Known limits" below. |
+| Q1 | (1) `test_the_fixture_fails_when_the_cluster_snapshot_changes_during_the_build` makes the second snapshot differ and shows `throwaway_database` raises and drops the database (mutation: the comparison replaced by `pass` goes red). (2) `test_the_snapshot_sees_each_kind_of_cluster_wide_change_and_prints_no_value` plants, under the fixture's lock and with `t052q_*` names, a role attribute, a membership with a grantor, a role setting, a role comment, a parameter ACL (as `supabase_admin`: `postgres` may not grant one), a scratch database with a comment, an ACL change and a database setting, and shows each in the unfiltered snapshot, none of it in the default one (but the parameter row, which names the role), no value anywhere; then removes it all. `cluster_snapshot(exclude)` takes the pattern; `NEVER` shows everything. Mutation: the settings query replaced by a fixed row goes red. |
+| Q4 | The flag table adds `CI=1`, `CI=true` with `REQUIRE_RLS_PROBE_DROPPED=0`, `CI=1` with `false`, `CI=false` with the flag on, `FALSE`, `False`, a blank value, `no` and `off`. `flag_is_on` is T008's rule, moved unchanged: only empty, `0` and `false` (any case) are off, so `no` and `off` turn the gate ON. Kept, documented in its docstring and pinned by the table (the docstring is also asserted). |
+| Q5 | `test_the_gate_is_called_where_the_real_database_is_used` scans the source: `require_t052(database)` is in the `real` branch of `target`, `needs_t052` calls `require_t052(real_database())`, `test_rls_probe_is_gone` calls it, and every `test_auth_context.py` test that calls `add_business` asks for `needs_t052`. |
+| Q6 | CAUGHT gains `security label on database`, upper-case `GRANT`/`REVOKE`, `revoke admin option for`. |
+| Q7 | `test_one_machine_wide_lock_serves_every_prefix` (a second process cannot take the fixed lock path while `cluster_lock()` holds it; the path is T008's; `cluster_lock` takes no prefix) and `test_apply_retries_a_clash_over_a_role_row_and_nothing_else` (two clashes then success; another error is not retried; five clashes give up). |
+| Q8 | `unmigrated_db` is built from the `PRIOR` literal list. The "every holder is pinned" assertion is now `holders <= pins`, plus "the two merged role migrations are pinned" and "T052's file holds nothing and is not pinned", so T047 pins a file without editing the test. (The partly-applied test still plants on the module's shared database and undoes it in `finally`; not changed.) |
+| Q9 | One paragraph in the matrix module docstring: no test runs an update or delete policy body until a table grants the privilege (T101's granted case). The name map above says the same: rows 1 and 2 lose that coverage, knowingly, because the privilege is refused before any policy is read. |
+| Q10 | `real_database()` in `migration_window.py` (the database `DATABASE_URL` names) is the one source for `needs_t052` and `test_rls_probe_is_gone[real]`. |
+
+Also fixed while doing it: `test_the_snapshot_sees_each_kind...` first compared the unfiltered text before and after, which
+other sessions' throwaway databases would also have turned red (the very flake being fixed); it now looks only at
+lines carrying its own tag.
+
+**Mutation evidence** (one-time red runs on `test_throwaway_db.py` and `test_rls_probe_dropped.py`, each restored
+with `git checkout HEAD -- tests/support`):
+
+```
+Q1a  comparison replaced by `pass`        FAILED test_the_fixture_fails_when_the_cluster_snapshot_changes_during_the_build
+Q1b  settings query a fixed row           FAILED test_the_snapshot_sees_each_kind_of_cluster_wide_change_and_prints_no_value
+R2b  scan moved after create database     FAILED test_a_planted_migration_raises_before_create_database_is_sent
+R3   t052_state skips, not fails          FAILED test_a_partly_applied_database_fails_and_never_skips
+S1   grant-on-database pattern removed    FAILED ...catches_each_cluster_wide_form[grant on a database] (5 cases)
+S2   meta-command scan removed            FAILED ...catches_each_cluster_wide_form[psql connect] (6 cases)
+```
+
+**Fresh evidence on a new probe stack** (project `aibos_t052_probe`, main `aaccc21` on a fresh volume, then this branch's
+code at `aa90599` overlaid; the commit after it only edits this file). `CI` unset.
+
+```
+$ pnpm exec supabase --agent no migration up        (the seeded business, membership and user: md5 identical before and after)
+Applying migration 20261129145405_drop_rls_probe_and_business_id_grant.sql...
+Local database is up to date.
+$ make verify
+== doctor ==  ok        == lint ==  All checks passed!     == typecheck ==  Success: no issues found in 63 source files
+== imports == Contracts: 16 kept, 0 broken.
+== test ==  745 passed (+ vitest 5, 12, 501)       == secrets ==  no leaks found
+== integration ==  540 passed, 1 skipped (the HS256 test, JWT_SECRET unset, T041)
+== tenant-isolation ==  109 passed
+== contract-check ==  in sync
+== LLM replay ==  SKIP LLM replay - not implemented yet, delivered by T104
+== build ==  next build ok
+RESULT: pass
+
+$ REQUIRE_BUSINESS_SCHEMA=1 REQUIRE_QUEUE_SCHEMA=1 REQUIRE_RLS_PROBE_DROPPED=1 JWT_SECRET=<from the probe's file, unprinted> \
+    uv run --locked --all-packages pytest tests/tenant-isolation tests/integration -rs      (CI unset)
+================== 650 passed, 1 warning in 124.59s (0:02:04) ==================      exit 0, no SKIPPED line
+```
+
+**The two flaky tests with a second shell at the same time**, both on the probe's cluster: shell A ran
+`test_a_planted_migration_raises_before_create_database_is_sent`, `test_the_plants_left_nothing_behind`,
+`test_the_snapshot_sees_each_kind_of_cluster_wide_change_and_prints_no_value`, the sweep test and the
+fails-when-the-snapshot-changes test five times in a row (`5 passed` every time), while shell B ran the whole of
+`tests/tenant-isolation` four times (`109 passed` every time). The zero-skip run above also overlapped three more
+tenant-isolation runs from a second shell (`109 passed` each) and passed. Before the fix the review reproduced these
+two tests failing in half the runs.
+
+**Known limits** (S5, stated plainly): the scanner reads text. SQL built at run time is invisible to it:
+concatenation, `format()`, `chr()`, escape strings (`E'\x63reate role x'`), `U&'...'` strings, a quoted identifier that
+contains the word `on` (it makes the membership test think there is an `on`), and a `create extension` whose install
+script creates roles. The snapshot is the second net, and it sees only what it reads: roles, memberships, role and
+database settings, `pg_database`, `pg_parameter_acl`, `pg_shdescription`, `pg_shseclabel`, `pg_tablespace`. A shared
+object it does not read (a subscription's row, a replication slot, an event trigger's effect) would pass both nets;
+the scanner names the first two forms. None is a plausible honest migration line today.
+
+**Not changed, by design:** S6 (`created_at` and `updated_at` stay insertable; tighten when an audit or ordering
+feature trusts them), S7 (the scanner case `alter user x password 'y'` is a one-character placeholder; left as is), R7 (criteria
+18 to 20 are the orchestrator's and CI's, as stated above). The one thing I could not do as asked: nothing was disputed.
+
 ---
 
 ## Review — written by the review panel (one round)
