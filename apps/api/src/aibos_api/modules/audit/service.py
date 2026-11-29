@@ -1,0 +1,134 @@
+"""Append-only history of a business: the one function every mutating service calls.
+
+`record` writes one `public.audit_events` row in the CALLER's transaction. It takes the
+caller's session (`UserSessionDep`, ADR-017) and never opens one, so Row-Level Security
+decides, and a failed audit write fails the request and keeps nothing (architecture
+invariant 13). The actor is `auth.uid()` in the database, never an argument that
+could be forged; the database also makes the row's `id` and `created_at`.
+
+THE PAYLOAD RULE. A payload never carries secrets, tokens, names, contact details or any
+message text: only codes, ids, counts and flags. So `record` refuses, before any SQL:
+
+- more than 8 keys, or a key that is not `^[a-z][a-z0-9_]{0,39}$`;
+- a value that is not `str`, `int`, `bool` or `None` (a float, list, dict, bytes or UUID
+  object is refused: the caller passes `str(uuid)`);
+- a `str` value that is not `^[A-Za-z0-9_./:+-]{1,64}$`. That is ASCII codes and ids: no
+  space, no Hebrew, so a business name, an email, a phone number or a sentence cannot
+  pass, and nor can most secrets of any useful length;
+- compact JSON over 1,024 bytes (reachable only through large integers).
+
+An error names the rule and, for a value, the key; it never contains the refused value,
+and for a bad key it gives the key's position, not its text. `record` writes no log
+line: the row is the record. A later module that needs a wider payload widens this
+rule in its own task, reviewed by `security-reviewer`.
+
+This module imports no other module (overview section 3).
+"""
+
+import json
+import re
+import uuid
+from collections.abc import Mapping
+from enum import StrEnum
+
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+
+class AuditAction(StrEnum):
+    """`noun.verb`, the format of the `audit_events_action_check` constraint. The only
+    source of `action` values: a later module adds its own here."""
+
+    BUSINESS_CREATED = "business.created"
+    BUSINESS_MEMBER_ADDED = "business_member.added"
+
+
+class AuditTarget(StrEnum):
+    """What `target_id` names, the format of the `audit_events_target_type_check`
+    constraint."""
+
+    BUSINESS = "business"
+    USER = "user"
+
+
+AuditValue = str | int | bool | None
+
+
+class AuditPayloadError(ValueError):
+    """The payload broke the rule in the module docstring. The text never holds the
+    refused value."""
+
+
+_MAX_KEYS = 8
+_MAX_BYTES = 1024
+_KEY = re.compile(r"[a-z][a-z0-9_]{0,39}")
+_CODE = re.compile(r"[A-Za-z0-9_./:+-]{1,64}")
+
+# Named columns only: the server makes `id`, `actor_user_id` and `created_at`.
+_INSERT_SQL = (
+    "insert into public.audit_events "
+    "(business_id, action, target_type, target_id, payload) "
+    "values (:business_id, :action, :target_type, :target_id, cast(:payload as jsonb))"
+)
+
+
+def _compact(payload: Mapping[str, AuditValue] | None) -> str:
+    """The payload as compact JSON text, or `AuditPayloadError`."""
+    if payload is None:
+        return "{}"
+    if not isinstance(payload, Mapping):
+        raise AuditPayloadError("payload must be a mapping of keys to codes")
+    if len(payload) > _MAX_KEYS:
+        raise AuditPayloadError(f"payload has more than {_MAX_KEYS} keys")
+    for position, (key, value) in enumerate(payload.items(), start=1):
+        if not isinstance(key, str) or _KEY.fullmatch(key) is None:
+            raise AuditPayloadError(
+                f"payload key #{position} must match {_KEY.pattern}"
+            )
+        if value is None or isinstance(value, bool | int):
+            continue
+        if not isinstance(value, str):
+            raise AuditPayloadError(
+                f"payload value of key {key} must be str, int, bool or None"
+            )
+        if _CODE.fullmatch(value) is None:
+            raise AuditPayloadError(
+                f"payload value of key {key} must match {_CODE.pattern}"
+            )
+    try:
+        compact = json.dumps(payload, separators=(",", ":"), ensure_ascii=True)
+    except ValueError:  # an integer with too many digits to write out
+        raise AuditPayloadError(f"payload is over {_MAX_BYTES} bytes") from None
+    if len(compact.encode("ascii")) > _MAX_BYTES:
+        raise AuditPayloadError(f"payload is over {_MAX_BYTES} bytes")
+    return compact
+
+
+async def record(
+    session: AsyncSession,
+    *,
+    business_id: uuid.UUID,
+    action: AuditAction,
+    target_type: AuditTarget,
+    target_id: uuid.UUID,
+    payload: Mapping[str, AuditValue] | None = None,
+) -> None:
+    """Write one event in the caller's transaction. Refuses a bad `action`,
+    `target_type` or payload before any SQL (`AuditPayloadError`). The insert policy
+    needs the caller to be a member of `business_id`, so a first event for a new
+    business comes after its membership insert."""
+    if not isinstance(action, AuditAction):
+        raise AuditPayloadError("action must be an AuditAction")
+    if not isinstance(target_type, AuditTarget):
+        raise AuditPayloadError("target_type must be an AuditTarget")
+    body = _compact(payload)
+    await session.execute(
+        text(_INSERT_SQL),
+        {
+            "business_id": business_id,
+            "action": action.value,
+            "target_type": target_type.value,
+            "target_id": target_id,
+            "payload": body,
+        },
+    )
