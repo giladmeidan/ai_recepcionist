@@ -1,7 +1,8 @@
 # import-linter (the API import-boundary check)
 
-Last verified: 2026-11-28 (task T016; the 2.17 docs at tag `v2.17` of
-`github.com/import-linter/import-linter`, PyPI metadata, and runs of the installed 2.17)
+Last verified: 2026-11-29 (task T023: the installed 2.17 source and runs with two root
+packages; task T016: the 2.17 docs at tag `v2.17` of `github.com/import-linter/import-linter`,
+PyPI metadata, and runs of the installed 2.17)
 
 ## Use this when
 Changing `[tool.importlinter]` in the root `pyproject.toml`, adding a module to `apps/api`, or
@@ -33,6 +34,21 @@ reading a `make imports` failure.
   module's own descendants are covered too. Without `packages_with_private_modules` it applies to
   the whole root package. Listed packages must not themselves be private.
 - Each contract has an `id`; `--contract <id>` runs one. Duplicate ids are an error.
+
+## Two root packages (T023)
+Read in the installed 2.17 source (`site-packages/importlinter`):
+- `application/use_cases.py:436-441`: `root_package` is turned into `root_packages =
+  [root_package]` and then dropped, so `root_packages` is the real setting and the two are
+  equivalent for one package. Here it is `root_packages = ["aibos_api", "aibos_workers"]`.
+- `contracts/forbidden.py:234-263`: a forbidden module outside every root package counts as
+  *external*, which is an error unless `include_external_packages = true`. So `api-not-workers`
+  needs `aibos_workers` in `root_packages`; with `root_package = "aibos_api"` alone, `make
+  imports` stops with "The top level configuration must have include_external_packages=True when
+  there are external forbidden modules."
+- `contracts/private_modules.py:32-35, 98-100`: without `packages_with_private_modules`, "the
+  private modules in all of the root packages are checked", and the checker walks every module in
+  the graph. So the worker's imports of `aibos_api.**._*` are checked too.
+- `Analyzed N files` counts the Python files of every root package.
 - With no config argument, it reads `setup.cfg`, `.importlinter` or `pyproject.toml` from the
   working directory; `make imports` names `pyproject.toml` so a stray file cannot replace it.
 
@@ -53,7 +69,7 @@ reading a `make imports` failure.
 - Package-level contracts cannot tell a module's read interface from its apply-change one, so
   the "(read)" and "(status)" qualifiers of overview §3 are reviewed by hand.
 - "Only `app.py` imports `router.py`" is a convention (a `protected` contract could check it).
-- Only `aibos_api` is analysed (`root_package = "aibos_api"`): not the tests, not
-  `apps/workers`. (`include_external_packages` only adds third-party packages to the graph.)
+- The tests are not analysed: only the two root packages, `aibos_api` and `aibos_workers`, are.
+  (`include_external_packages` only adds third-party packages to the graph.)
 - Dynamic imports (`importlib.import_module("aibos_api.modules.brain")`, `__import__`) are not
   seen.

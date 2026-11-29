@@ -8,10 +8,14 @@ Three things are guarded here:
 - an illegal import breaks exactly the contract it should, in every import form;
 - legal imports, including indirect chains, keep every contract.
 
-The violation and legal cases run `lint-imports` on a copy of `aibos_api` put first on
-PYTHONPATH. Without PYTHONPATH the installed (editable) package is analysed instead and
-every case would pass vacuously, so the legal cases also check that the copy's files and
-imports were seen.
+Both root packages are analysed (T023): `aibos_api` and the worker, `aibos_workers`,
+which `aibos_api` never imports and which reaches no module's private `_` files
+(ADR-001).
+
+The violation and legal cases run `lint-imports` on a copy of both packages put first
+on PYTHONPATH. Without PYTHONPATH the installed (editable) packages are analysed
+instead and every case would pass vacuously, so the legal cases also check that the
+copy's files and imports were seen.
 """
 
 from __future__ import annotations
@@ -32,6 +36,7 @@ REPO_ROOT = Path(__file__).resolve().parents[3]
 PYPROJECT = REPO_ROOT / "pyproject.toml"
 OVERVIEW = REPO_ROOT / "docs" / "architecture" / "overview.md"
 PACKAGE = REPO_ROOT / "apps" / "api" / "src" / "aibos_api"
+WORKER_PACKAGE = REPO_ROOT / "apps" / "workers" / "src" / "aibos_workers"
 LINT_IMPORTS = Path(sys.executable).parent / "lint-imports"
 
 MODULES = "aibos_api.modules"
@@ -44,7 +49,9 @@ SHAPE_HINT = (
 TOP_LEVEL = {"__init__.py", "app.py", "py.typed", "core", "modules"}
 # Free text: not compared. Every other option a contract sets must be expected.
 FREE_TEXT = {"id", "name", "broken_contract_guidance"}
-ROOT = {"root_package", "contracts"}
+ROOT = {"root_packages", "contracts"}
+# The order is fixed so the config has one spelling.
+ROOT_PACKAGES = ["aibos_api", "aibos_workers"]
 
 
 # --------------------------------------------------------------------------------------
@@ -110,6 +117,13 @@ def expected_contracts(table: dict[str, set[str]]) -> dict[str, dict[str, Any]]:
             "as_packages": False,
         },
         "private-modules": {"type": "private_modules"},
+        # T023, ADR-001: the worker calls module services; the API never imports the
+        # worker. allow_indirect_imports stays false (the default): no chain relays it.
+        "api-not-workers": {
+            "type": "forbidden",
+            "source_modules": ["aibos_api"],
+            "forbidden_modules": ["aibos_workers"],
+        },
     }
     for module, allowed in table.items():
         expected[f"module-{module}"] = {
@@ -188,8 +202,9 @@ def parity_problems(overview: str, pyproject: str, package: Path) -> list[str]:
         problems.append(
             f"unexpected [tool.importlinter] options: {sorted(set(config) - ROOT)}"
         )
-    if config.get("root_package") != "aibos_api":
-        problems.append("root_package must be 'aibos_api'")
+    if config.get("root_packages") != ROOT_PACKAGES:
+        got_roots = config.get("root_packages")
+        problems.append(f"root_packages must be {ROOT_PACKAGES!r}, not {got_roots!r}")
 
     expected = expected_contracts(table)
     actual = {str(c.get("id")): c for c in config.get("contracts", [])}
@@ -219,7 +234,7 @@ def test_config_matches_the_overview_table() -> None:
     table = parse_may_import_table(OVERVIEW.read_text())
     assert len(table) == 12, sorted(table)
     assert parity_problems(OVERVIEW.read_text(), PYPROJECT.read_text(), PACKAGE) == []
-    assert len(load_importlinter(PYPROJECT.read_text())["contracts"]) == 16
+    assert len(load_importlinter(PYPROJECT.read_text())["contracts"]) == 17
 
 
 # case: (what to change, an anchor found once, its replacement, the problem named).
@@ -259,9 +274,37 @@ DRIFT: dict[str, tuple[str, str, str, str]] = {
     ),
     "root option": (
         "pyproject",
-        'root_package = "aibos_api"',
-        'root_package = "aibos_api"\nexclude_type_checking_imports = true',
+        'root_packages = ["aibos_api", "aibos_workers"]',
+        (
+            'root_packages = ["aibos_api", "aibos_workers"]\n'
+            "exclude_type_checking_imports = true"
+        ),
         "unexpected [tool.importlinter] options: ['exclude_type_checking_imports']",
+    ),
+    # T023
+    "worker root dropped": (
+        "pyproject",
+        'root_packages = ["aibos_api", "aibos_workers"]',
+        'root_packages = ["aibos_api"]',
+        "root_packages must be ['aibos_api', 'aibos_workers'], not ['aibos_api']",
+    ),
+    "single root_package again": (
+        "pyproject",
+        'root_packages = ["aibos_api", "aibos_workers"]',
+        'root_package = "aibos_api"',
+        "unexpected [tool.importlinter] options: ['root_package']",
+    ),
+    "api-not-workers removed": (
+        "pyproject",
+        'id = "api-not-workers"',
+        'id = "api-not-workers-renamed"',
+        "contract 'api-not-workers' is missing",
+    ),
+    "indirect allowed on api-not-workers": (
+        "pyproject",
+        'forbidden_modules = ["aibos_workers"]',
+        'forbidden_modules = ["aibos_workers"]\nallow_indirect_imports = true',
+        "api-not-workers: unexpected option 'allow_indirect_imports'",
     ),
     "new top-level file": (
         "file",
@@ -392,7 +435,11 @@ def run_lint_imports(cwd: Path, config: Path, pythonpath: Path | None) -> LintRe
 
 @dataclass(frozen=True)
 class Tree:
-    """A copy of aibos_api and of the root pyproject.toml."""
+    """A copy of both root packages and of the root pyproject.toml.
+
+    `write`, `append` and `ensure` take a path inside a root package: aibos_api unless
+    `package` names aibos_workers.
+    """
 
     root: Path
 
@@ -400,6 +447,7 @@ class Tree:
     def copy_to(cls, root: Path) -> Tree:
         ignore = shutil.ignore_patterns("__pycache__")
         shutil.copytree(PACKAGE, root / "src" / "aibos_api", ignore=ignore)
+        shutil.copytree(WORKER_PACKAGE, root / "src" / "aibos_workers", ignore=ignore)
         shutil.copy(PYPROJECT, root / "pyproject.toml")
         return cls(root)
 
@@ -407,26 +455,35 @@ class Tree:
     def package(self) -> Path:
         return self.root / "src" / "aibos_api"
 
-    def write(self, relative: str, text: str) -> None:
+    def _path(self, relative: str, package: str) -> Path:
+        assert package in ROOT_PACKAGES, package
+        return self.root / "src" / package / relative
+
+    def write(self, relative: str, text: str, package: str = "aibos_api") -> None:
         """Add a new file. Overwriting real code would change the baseline counts."""
-        path = self.package / relative
+        path = self._path(relative, package)
         assert not path.exists(), f"{relative} exists in the real tree; rename the case"
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
 
     def append(self, relative: str, text: str) -> None:
-        path = self.package / relative
+        path = self._path(relative, "aibos_api")
         path.write_text(path.read_text() + text)
 
-    def ensure(self, relative: str) -> None:
+    def ensure(self, relative: str, package: str = "aibos_api") -> None:
         """Make an import target exist: keep the real file, or add an empty one."""
-        path = self.package / relative
+        path = self._path(relative, package)
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("")
 
     def python_files(self) -> int:
-        return sum(1 for _ in self.package.rglob("*.py"))
+        """Python files in both copies: what `Analyzed N files` must count."""
+        return sum(
+            1
+            for package in ROOT_PACKAGES
+            for _ in (self.root / "src" / package).rglob("*.py")
+        )
 
     def run(self) -> LintResult:
         return run_lint_imports(
@@ -459,12 +516,22 @@ def assert_only_broken(result: LintResult, broken: str) -> None:
     }, result.output
 
 
+def real_python_files() -> int:
+    return sum(
+        1
+        for package in (PACKAGE, WORKER_PACKAGE)
+        for path in package.rglob("*.py")
+        if "__pycache__" not in path.parts
+    )
+
+
 def test_real_tree_keeps_every_contract() -> None:
-    """AC 2: the repo itself, as `make imports` sees it."""
+    """AC 2: the repo itself, as `make imports` sees it, the worker included (T023)."""
     result = run_lint_imports(REPO_ROOT, PYPROJECT, None)
     assert result.returncode == 0, result.output
-    assert (result.kept, result.broken) == (16, 0), result.output
+    assert (result.kept, result.broken) == (17, 0), result.output
     assert result.status == dict.fromkeys(ALL_IDS, "KEPT"), result.output
+    assert result.files == real_python_files(), result.output
 
 
 IDENTITY_TO_BRAIN = {
@@ -560,6 +627,62 @@ def test_private_module_of_another_module_breaks_only_private_modules(
     )
 
 
+API_TO_WORKERS = {
+    "import": "import aibos_workers\n",
+    "from-import": "from aibos_workers import worker\n",
+    "in a function": "def probe() -> None:\n    import aibos_workers.worker\n",
+    "TYPE_CHECKING": (
+        "from typing import TYPE_CHECKING\n\n"
+        "if TYPE_CHECKING:\n    import aibos_workers\n"
+    ),
+}
+
+
+@pytest.mark.parametrize("form", list(API_TO_WORKERS))
+def test_api_importing_the_worker_breaks_only_api_not_workers(
+    tree: Tree, form: str
+) -> None:
+    """T023: aibos_api never imports aibos_workers (ADR-001), in every import form."""
+    tree.write("core/probe.py", API_TO_WORKERS[form])
+    result = tree.run()
+    assert_only_broken(result, "api-not-workers")
+    assert "aibos_api.core.probe -> aibos_workers" in result.output, result.output
+
+
+def test_module_importing_the_worker_breaks_only_api_not_workers(tree: Tree) -> None:
+    """T023: a module is part of aibos_api, so it may not import the worker either."""
+    tree.write("modules/identity/probe.py", "import aibos_workers\n")
+    result = tree.run()
+    assert_only_broken(result, "api-not-workers")
+    assert "aibos_api.modules.identity.probe -> aibos_workers" in result.output
+
+
+def test_worker_importing_a_private_module_breaks_only_private_modules(
+    tree: Tree,
+) -> None:
+    """T023: the worker calls a module's service, never its private `_` files."""
+    tree.ensure("modules/brain/_private.py")
+    tree.write("probe.py", "import aibos_api.modules.brain._private\n", "aibos_workers")
+    result = tree.run()
+    assert_only_broken(result, "private-modules")
+    assert "aibos_workers.probe -> aibos_api.modules.brain._private" in result.output
+
+
+def test_worker_importing_a_module_service_keeps_every_contract(
+    tree: Tree, baseline: LintResult
+) -> None:
+    """T023: the legal worker import. The counts prove the worker copy was analysed."""
+    tree.ensure("modules/brain/service.py")
+    tree.write("probe.py", "import aibos_api.modules.brain.service\n", "aibos_workers")
+    result = tree.run()
+    assert result.returncode == 0, result.output
+    assert (result.kept, result.broken) == (17, 0), result.output
+    assert result.status == dict.fromkeys(ALL_IDS, "KEPT"), result.output
+    assert result.files == tree.python_files(), result.output
+    assert baseline.dependencies is not None
+    assert result.dependencies == baseline.dependencies + 1, result.output
+
+
 def test_contract_naming_a_missing_module_is_an_error(tree: Tree) -> None:
     """AC 10: llm is a source (module-llm) and a forbidden target elsewhere: no pass."""
     shutil.rmtree(tree.package / "modules" / "llm")
@@ -610,7 +733,7 @@ def test_legal_imports_keep_every_contract(
         tree.write(relative, text)
     result = tree.run()
     assert result.returncode == 0, result.output
-    assert (result.kept, result.broken) == (16, 0), result.output
+    assert (result.kept, result.broken) == (17, 0), result.output
     assert result.status == dict.fromkeys(ALL_IDS, "KEPT"), result.output
     assert result.files == tree.python_files(), result.output
     assert baseline.dependencies is not None
