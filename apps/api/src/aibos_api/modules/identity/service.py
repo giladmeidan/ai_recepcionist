@@ -29,6 +29,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.db import (
     SessionFactory,
+    TransactionDeadlineExceeded,
     UnsafeDatabaseRole,
     is_database_unavailable,
     session_scope,
@@ -104,10 +105,17 @@ async def user_session_scope(
     """One transaction that runs as `context.user_id` (RLS applies), committed on a
     normal exit and rolled back on an exception. Do not commit or roll back inside.
 
-    The whole transaction, from opening the session to the commit, ends within
-    `USER_TRANSACTION_DEADLINE_SECONDS` (plus a short clean-up, see
-    `core.db.transaction_deadline`) or raises `core.db.TransactionDeadlineExceeded`, and
-    the connection it held is discarded, never reused. Limits:
+    The whole transaction, from opening the session to the commit or the rollback, ends
+    within `USER_TRANSACTION_DEADLINE_SECONDS` (plus at most two short gaps, see
+    `core.db.transaction_deadline`) or raises `core.db.TransactionDeadlineExceeded`.
+    What happens to the connection depends on where the deadline lands:
+    - inside a driver wait (a statement, the pre-ping, the commit): SQLAlchemy treats
+      the cancellation as a disconnect and invalidates the connection, so it is never
+      checked back in;
+    - in a wait that is not the database, on a healthy network: the transaction is
+      rolled back and the same connection goes back to the pool. That is safe because
+      the role, the claims and the statement timeout are transaction-local, so the
+      rollback clears them (a test pins it). Limits:
     - the deadline crosses the `yield`, so the scope must be entered and exited in one
       task (FastAPI does this for `UserSessionDep`; another caller that does not gets
       undefined behaviour);
@@ -209,9 +217,12 @@ async def get_user_session(
                 extra={"fields": {"error": type(exc).__name__}},
             )
         else:
-            fields = {"error": type(exc).__name__}
+            fields: dict[str, Any] = {"error": type(exc).__name__}
             if isinstance(exc, DBAPIError):
                 fields["driver_error"] = type(exc.orig).__name__
+            if isinstance(exc, TransactionDeadlineExceeded):
+                # 1: the first interruption was enough; more: a wait did not let go.
+                fields["interruptions"] = exc.interruptions
             _log.warning("database unavailable", extra={"fields": fields})
         raise AppError(
             ErrorCode.DATABASE_UNAVAILABLE, 503, "The database is unavailable."

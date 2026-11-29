@@ -60,17 +60,39 @@ _KEEPALIVE_ARGS = {
     "tcp_user_timeout": 30_000,  # milliseconds; Linux only, ignored elsewhere
 }
 
-# How long the driver may spend cancelling a query, after a deadline expired, before it
-# is interrupted again and its connection is closed. psycopg answers a cancelled query
-# by opening a new connection to ask the server to cancel it, then waits for the query
-# to end: on a silent network that is about 5 s plus 5 s. A second interruption makes it
-# close the connection at once. A deadline plus this must stay under the 5 s a caller
-# is promised (4 s + 0.5 s in identity).
-DEADLINE_CLEANUP_SECONDS = 0.5
+# The gap between the interruptions that follow a deadline. psycopg answers the first
+# interruption of a wait by opening a new connection to ask the server to cancel the
+# query, then waits for the query to end: on a silent network that is about 5 s plus
+# 5 s. A second interruption makes it close the connection at once. The worst case is
+# an expiry outside a statement (the rollback is then the first database wait to meet a
+# silent network), which needs a third: deadline + 2 gaps, which must stay under the 5 s
+# a caller is promised (4 s + 2 * 0.25 s in identity).
+DEADLINE_CLEANUP_SECONDS = 0.25
 
 SessionFactory = async_sessionmaker[AsyncSession]
 
 _log = logging.getLogger("aibos_api.db")
+
+
+class CancelFailureFilter(logging.Filter):
+    """Keeps the host and port out of psycopg's own warning. When its cancel request
+    cannot connect (it opens a new connection to the server), psycopg logs `query
+    cancellation failed: <libpq text>`, and the libpq text names the host and port. The
+    deadline makes that path common, so the text after the colon is dropped. The other
+    messages of the cancel path hold no host."""
+
+    _PREFIX = "query cancellation failed"
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.getMessage().startswith(self._PREFIX):
+            record.msg, record.args = self._PREFIX, ()
+        return True
+
+
+def _filter_psycopg_cancel_warning() -> None:
+    logger = logging.getLogger("psycopg")
+    if not any(isinstance(f, CancelFailureFilter) for f in logger.filters):
+        logger.addFilter(CancelFailureFilter())
 
 
 class UnsafeDatabaseRole(RuntimeError):
@@ -84,7 +106,14 @@ class TransactionDeadlineExceeded(RuntimeError):
     """A transaction outlasted its deadline (`transaction_deadline`). Not a
     `TimeoutError` or an `OSError`, so a generic `except` for those cannot take it by
     accident, and `is_database_unavailable` can name it without calling every timeout
-    an outage. The message never holds SQL, parameters or a host."""
+    an outage. The message never holds SQL, parameters or a host. `interruptions` is how
+    many times the block was interrupted before it ended: 1 means the first one was
+    enough, more means a wait did not let go (a silent network, or a body that swallows
+    cancellations), which is what tells a stalled database from slow work."""
+
+    def __init__(self, message: str, interruptions: int = 0) -> None:
+        super().__init__(message)
+        self.interruptions = interruptions
 
 
 @dataclass(frozen=True)
@@ -211,6 +240,7 @@ def create_engine(settings: Settings) -> AsyncEngine:
         connect_args={"connect_timeout": CONNECT_TIMEOUT_SECONDS, **_KEEPALIVE_ARGS},
     )
     guard_against_bypass_role(engine)
+    _filter_psycopg_cancel_warning()
     return engine
 
 
@@ -222,26 +252,34 @@ def create_session_factory(engine: AsyncEngine) -> SessionFactory:
 async def transaction_deadline(
     seconds: float, cleanup_seconds: float | None = None
 ) -> AsyncIterator[None]:
-    """End the block within `seconds` plus `cleanup_seconds` of wall-clock time, or
-    raise `TransactionDeadlineExceeded`. Meant to wrap a whole transaction: waiting for
-    a pooled connection, the pre-ping, connecting, every statement and the commit.
+    """End the block within about `seconds` of wall-clock time, or raise
+    `TransactionDeadlineExceeded`. Meant to wrap a whole transaction: waiting for a
+    pooled connection, the pre-ping, connecting, every statement, the commit and the
+    rollback. `cleanup_seconds` (default `DEADLINE_CLEANUP_SECONDS`) is the gap between
+    interruptions.
 
-    Two stages, standard library only, as two nested `asyncio.timeout`s:
-    1. At `seconds` the pending await is cancelled. On a reachable server the driver
-       asks it to cancel the query, which stops it cleanly.
-    2. If the driver is still cleaning up `cleanup_seconds` later (a silent network: its
-       cancel request goes nowhere too), it is interrupted again, which makes psycopg
-       close the connection at once instead of waiting about 10 s.
-    One timeout would answer after about 14 s on a silent network.
+    At `seconds` the task is cancelled, and then cancelled again every
+    `cleanup_seconds` until the block exits (level-triggered, as `anyio.fail_after`
+    does; standard library only). Why more than once: psycopg answers the first
+    cancellation of a wait by asking the server to cancel the query on a new connection
+    and waiting for it, about 10 s on a silent network, and answers a second one by
+    closing the connection at once. When the first cancellation lands in a statement,
+    two are enough. When it lands in a wait that is not the database (a provider call),
+    the rollback that follows is the first database wait to meet the silence, so it
+    needs the second and a third. Keeping on is what holds the bound for every path.
 
-    A connection interrupted this way is discarded: SQLAlchemy treats a cancellation
-    inside a statement as a disconnect and invalidates it, so it is never checked back
-    in with the transaction's role and claims still set. Do not "rescue" it with a
-    shielded rollback.
+    A connection interrupted inside a statement, the pre-ping or the commit is
+    discarded: SQLAlchemy treats a cancellation there as a disconnect and invalidates
+    it, so it is never checked back in with the transaction's role and claims still
+    set. Do not "rescue" it with a shielded rollback. A deadline that lands outside the
+    database, on a healthy network, rolls the transaction back and the connection goes
+    back to the pool clean: the context is transaction-local, so the rollback clears it.
 
-    Only a deadline that this block caused becomes `TransactionDeadlineExceeded`: a
-    `TimeoutError` the body raises itself, a cancellation from outside and an outer
-    `asyncio.timeout` that is shorter pass through unchanged.
+    Only a cancellation that this block sent becomes `TransactionDeadlineExceeded`. A
+    `TimeoutError` the body raises itself (even after it swallowed a cancel), a
+    cancellation from outside and an enclosing `asyncio.timeout` that fired first pass
+    through unchanged, because the block counts its own cancellations and gives them
+    back (`Task.uncancel`) before it decides.
 
     Limits. The block crosses a `yield` when used from an async generator, which is
     correct only when it is entered and exited in one task (FastAPI does this for a
@@ -249,17 +287,43 @@ async def transaction_deadline(
     cut at the deadline too: long work belongs on the job queue. A deadline that falls
     during the commit leaves the outcome unknown: the server may still commit.
     """
-    extra = DEADLINE_CLEANUP_SECONDS if cleanup_seconds is None else cleanup_seconds
+    gap = DEADLINE_CLEANUP_SECONDS if cleanup_seconds is None else cleanup_seconds
+    task = asyncio.current_task()
+    if task is None:
+        raise RuntimeError("transaction_deadline needs to run inside a task")
+    loop = asyncio.get_running_loop()
+    baseline = task.cancelling()
+    interruptions = 0
+    timer: asyncio.TimerHandle
+
+    def interrupt() -> None:
+        nonlocal interruptions, timer
+        interruptions += 1
+        task.cancel()
+        timer = loop.call_later(gap, interrupt)
+
+    def stop() -> bool:
+        """Stop interrupting and give the cancellations back. True when none of the
+        cancellation requests still pending came from outside."""
+        timer.cancel()
+        for _ in range(interruptions):
+            task.uncancel()
+        return interruptions > 0 and task.cancelling() <= baseline
+
+    timer = loop.call_later(seconds, interrupt)
     try:
-        async with asyncio.timeout(seconds + extra) as outer:
-            async with asyncio.timeout(seconds) as inner:
-                yield
-    except TimeoutError:
-        if inner.expired() or outer.expired():
+        yield
+    except asyncio.CancelledError:
+        if stop():
             raise TransactionDeadlineExceeded(
-                f"transaction deadline of {seconds:g} s exceeded"
+                f"transaction deadline of {seconds:g} s exceeded", interruptions
             ) from None
         raise
+    except BaseException:
+        stop()
+        raise
+    else:
+        stop()
 
 
 @asynccontextmanager

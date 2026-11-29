@@ -10,6 +10,8 @@ behaviour on a real network is in `tests/integration/test_user_transaction_deadl
 
 import asyncio
 import json
+import logging
+import threading
 import time
 from collections.abc import Callable
 from types import SimpleNamespace
@@ -43,7 +45,11 @@ from sqlalchemy import text
 
 
 def test_deadline_constants_fit_the_five_second_promise() -> None:
-    assert USER_TRANSACTION_DEADLINE_SECONDS + DEADLINE_CLEANUP_SECONDS < 5
+    # Worst case: the first interruption lands outside the database (the rollback is
+    # then the first database await to meet a silent network), so the driver needs a
+    # second one and the block ends on the third: deadline + 2 * gap.
+    worst = USER_TRANSACTION_DEADLINE_SECONDS + 2 * DEADLINE_CLEANUP_SECONDS
+    assert worst < 5
     assert DEADLINE_CLEANUP_SECONDS > 0
 
 
@@ -74,6 +80,8 @@ def test_deadline_exceeded_is_an_outage_but_is_not_an_os_or_timeout_error() -> N
 
 DEADLINE = 0.2
 CLEANUP = 0.1
+# A wall-clock bound with room for a loaded runner; the flags above are the real check.
+SLACK_SECONDS = 5.0
 
 
 def run(coro: Callable[[], Any]) -> Any:
@@ -111,15 +119,24 @@ def test_deadline_the_bodys_own_exception_comes_out_unchanged() -> None:
 
 
 def test_deadline_a_body_blocked_on_an_await_raises_after_the_deadline() -> None:
+    interrupted: list[str] = []
+
     async def body() -> float:
         started = time.perf_counter()
         with pytest.raises(TransactionDeadlineExceeded):
             async with transaction_deadline(DEADLINE, CLEANUP):
-                await asyncio.sleep(10)
+                try:
+                    await asyncio.sleep(10)
+                except asyncio.CancelledError:
+                    interrupted.append("first")
+                    raise
         return time.perf_counter() - started
 
     elapsed = run(body)
-    assert DEADLINE <= elapsed < DEADLINE + CLEANUP  # the first stage is enough
+    # Absolute slack for a loaded runner; "the first stage was enough" is the flag:
+    # the body never saw a second interruption.
+    assert DEADLINE <= elapsed < SLACK_SECONDS
+    assert interrupted == ["first"]
 
 
 def test_deadline_a_body_that_swallows_the_first_cancel_is_interrupted_again() -> None:
@@ -136,14 +153,41 @@ def test_deadline_a_body_that_swallows_the_first_cancel_is_interrupted_again() -
                     try:
                         await asyncio.sleep(10)  # the driver's cancel attempt
                     except asyncio.CancelledError:
-                        seen.append("second")  # the second stage reached the clean-up
+                        seen.append("second")  # reached the clean-up
                         raise
                     raise
         return time.perf_counter() - started
 
     elapsed = run(body)
     assert seen == ["first", "second"]
-    assert DEADLINE + CLEANUP <= elapsed < DEADLINE + CLEANUP + 0.5
+    assert DEADLINE + CLEANUP <= elapsed < SLACK_SECONDS
+
+
+def test_deadline_keeps_interrupting_until_the_block_exits() -> None:
+    # The first interruption lands in the body's own await (not the database), then the
+    # unwinding (a rollback) is itself stuck and needs a second and a third.
+    seen: list[str] = []
+
+    async def body() -> float:
+        started = time.perf_counter()
+        with pytest.raises(TransactionDeadlineExceeded) as excinfo:
+            async with transaction_deadline(DEADLINE, CLEANUP):
+                try:
+                    await asyncio.sleep(10)
+                except asyncio.CancelledError:
+                    seen.append("first")
+                    for name in ("second", "third"):
+                        try:
+                            await asyncio.sleep(10)
+                        except asyncio.CancelledError:
+                            seen.append(name)
+                    raise
+        assert excinfo.value.interruptions >= 3
+        return time.perf_counter() - started
+
+    elapsed = run(body)
+    assert seen == ["first", "second", "third"]
+    assert DEADLINE + 2 * CLEANUP <= elapsed < SLACK_SECONDS
 
 
 def test_deadline_the_error_is_not_chained_to_the_cancellation() -> None:
@@ -185,6 +229,43 @@ def test_deadline_a_cancel_from_outside_the_task_is_still_a_cancel() -> None:
     asyncio.run(main())
 
 
+def test_deadline_a_cancel_from_outside_during_the_clean_up_is_still_a_cancel() -> None:
+    # A client disconnect or a shutdown that arrives after the deadline fired, while the
+    # body is still cleaning up: it must not be turned into a 503.
+    async def main() -> None:
+        async def victim() -> None:
+            async with transaction_deadline(0.1, 5):
+                try:
+                    await asyncio.sleep(10)
+                except asyncio.CancelledError:
+                    await asyncio.sleep(10)  # the clean-up, which swallowed the first
+
+        task = asyncio.create_task(victim())
+        await asyncio.sleep(0.3)  # the deadline has fired by now
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert task.cancelled()
+
+    asyncio.run(main())
+
+
+def test_deadline_a_timeout_error_after_a_swallowed_cancel_is_not_a_deadline() -> None:
+    # R5: the body swallows the deadline's cancel, then raises a TimeoutError of its
+    # own (a provider timed out in its clean-up). Only a cancellation that this block
+    # sent becomes TransactionDeadlineExceeded, so this stays a TimeoutError.
+    async def body() -> None:
+        async with transaction_deadline(DEADLINE, CLEANUP):
+            try:
+                await asyncio.sleep(10)
+            except asyncio.CancelledError:
+                raise TimeoutError("a provider timed out in clean-up") from None
+
+    with pytest.raises(TimeoutError) as excinfo:
+        run(body)
+    assert not isinstance(excinfo.value, TransactionDeadlineExceeded)
+
+
 def test_deadline_an_outer_timeout_shorter_than_the_deadline_keeps_its_own_error() -> (
     None
 ):
@@ -205,9 +286,11 @@ SQL_SENTINEL = "t036-sql-sentinel"
 PARAM_SENTINEL = "t036-param-sentinel"
 FAST_DEADLINE = 0.3
 FAST_CLEANUP = 0.2
-# The scaled bound: the deadline, its clean-up and margin. The real constants are
+# The scaled bound: the deadline plus two gaps, with margin. The real constants are
 # measured on a real network in tests/integration/test_user_transaction_deadline.py.
 FAST_LIMIT = 1.5
+# A missing bound fails the test at this hard stop instead of waiting out a 60 s fake.
+HARD_STOP_SECONDS = 8
 
 
 @pytest.fixture(scope="module")
@@ -225,20 +308,42 @@ class _Keys:
         return self.key
 
 
+async def _driver_wait(owner: "StuckSession") -> None:
+    """Wait the way psycopg does on a silent network: the first interruption starts a
+    clean-up (a cancel request that goes nowhere), the second ends it."""
+    try:
+        await asyncio.sleep(60)
+    except asyncio.CancelledError:
+        owner.interruptions += 1
+        try:
+            await asyncio.sleep(60)
+        except asyncio.CancelledError:
+            owner.interruptions += 1
+            raise
+        raise
+
+
 class _Transaction:
+    def __init__(self, session: "StuckSession") -> None:
+        self.session = session
+
     async def __aenter__(self) -> Self:
         return self
 
     async def __aexit__(self, *_: object) -> None:
-        return None
+        if self.session.exit_stuck:  # the commit or the rollback meets the silence
+            await _driver_wait(self.session)
 
 
 class StuckSession:
-    """A stand-in `AsyncSession` whose route statement never returns and, like psycopg
-    on a silent network, swallows the first cancellation to attempt its own clean-up."""
+    """A stand-in `AsyncSession` on a network that went silent. With `statement_stuck`
+    the route's statement never returns; with `exit_stuck` the commit (normal exit) or
+    the rollback (an exception) never returns. Both wait like the driver does."""
 
-    def __init__(self) -> None:
-        self.cancelled_twice = False
+    def __init__(self, *, statement_stuck: bool = False, exit_stuck: bool = False):
+        self.statement_stuck = statement_stuck
+        self.exit_stuck = exit_stuck
+        self.interruptions = 0
 
     async def __aenter__(self) -> Self:
         return self
@@ -247,28 +352,51 @@ class StuckSession:
         return None
 
     def begin(self) -> _Transaction:
-        return _Transaction()
+        return _Transaction(self)
 
     async def execute(self, statement: Any, params: Any = None) -> Any:
-        if "set_config" in str(statement):
-            return SimpleNamespace()
-        try:
-            await asyncio.sleep(60)
-        except asyncio.CancelledError:
-            try:
-                await asyncio.sleep(60)  # the cancel request that goes nowhere
-            except asyncio.CancelledError:
-                self.cancelled_twice = True
-                raise
-            raise
+        if "set_config" not in str(statement) and self.statement_stuck:
+            await _driver_wait(self)
         return SimpleNamespace()
 
 
-def test_deadline_a_user_route_whose_statement_never_returns_is_503_in_time(
+# (id, the session's silence, the route). The route is `/v1/probe-<route>`.
+ROUTE_CASES = [
+    pytest.param({"statement_stuck": True}, "statement", 2, id="statement"),
+    # The deadline lands in the route's own await (not the database); the rollback that
+    # follows meets the silent network, and it is the driver's first interruption there.
+    pytest.param({"exit_stuck": True}, "elsewhere", 2, id="not-a-statement"),
+    # The commit on exit: a deadline that sat inside `session_scope` would not cover it.
+    pytest.param({"exit_stuck": True}, "quick", 2, id="commit"),
+]
+
+
+def _bounded(fn: Callable[[], None]) -> None:
+    failure: list[BaseException] = []
+
+    def target() -> None:
+        try:
+            fn()
+        except BaseException as exc:  # noqa: BLE001 - re-raised below
+            failure.append(exc)
+
+    runner = threading.Thread(target=target, daemon=True)
+    runner.start()
+    runner.join(HARD_STOP_SECONDS)
+    assert not runner.is_alive(), "the user route was not bounded"
+    if failure:
+        raise failure[0]
+
+
+@pytest.mark.parametrize(("faults", "route", "interruptions"), ROUTE_CASES)
+def test_deadline_a_user_route_on_a_silent_database_is_503_in_time(
     make_settings: Callable[..., Settings],
     signing_key: ec.EllipticCurvePrivateKey,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
+    faults: dict[str, bool],
+    route: str,
+    interruptions: int,
 ) -> None:
     monkeypatch.setattr(service, "USER_TRANSACTION_DEADLINE_SECONDS", FAST_DEADLINE)
     monkeypatch.setattr(db, "DEADLINE_CLEANUP_SECONDS", FAST_CLEANUP)
@@ -292,21 +420,38 @@ def test_deadline_a_user_route_whose_statement_never_returns_is_503_in_time(
         headers={"kid": KID},
     )
 
-    @app.get("/v1/probe-stuck", responses=AUTH_RESPONSES)
-    async def probe_stuck(session: UserSessionDep) -> dict[str, int]:
+    @app.get("/v1/probe-statement", responses=AUTH_RESPONSES)
+    async def probe_statement(session: UserSessionDep) -> dict[str, int]:
         await session.execute(
             text(f"select pg_sleep(9), '{SQL_SENTINEL}', :p"), {"p": PARAM_SENTINEL}
         )
         return {"ok": 1}
 
-    stuck = StuckSession()
-    with TestClient(app, raise_server_exceptions=False) as client:
-        app.state.session_factory = lambda: stuck
-        started = time.perf_counter()
-        response = client.get(
-            "/v1/probe-stuck", headers={"Authorization": f"Bearer {token}"}
-        )
-        elapsed = time.perf_counter() - started
+    @app.get("/v1/probe-elsewhere", responses=AUTH_RESPONSES)
+    async def probe_elsewhere(session: UserSessionDep) -> dict[str, int]:
+        await session.execute(text(f"select 1, '{SQL_SENTINEL}'"))
+        await asyncio.sleep(60)  # a provider call, not the database
+        return {"ok": 1}
+
+    @app.get("/v1/probe-quick", responses=AUTH_RESPONSES)
+    async def probe_quick(session: UserSessionDep) -> dict[str, int]:
+        await session.execute(text(f"select 1, '{SQL_SENTINEL}'"))
+        return {"ok": 1}
+
+    stuck = StuckSession(**faults)
+    answer: dict[str, Any] = {}
+
+    def scenario() -> None:
+        with TestClient(app, raise_server_exceptions=False) as client:
+            app.state.session_factory = lambda: stuck
+            started = time.perf_counter()
+            answer["response"] = client.get(
+                f"/v1/probe-{route}", headers={"Authorization": f"Bearer {token}"}
+            )
+            answer["elapsed"] = time.perf_counter() - started
+
+    _bounded(scenario)
+    response, elapsed = answer["response"], answer["elapsed"]
     assert response.status_code == 503, response.text
     assert response.json() == {
         "error": {
@@ -316,15 +461,43 @@ def test_deadline_a_user_route_whose_statement_never_returns_is_503_in_time(
         }
     }
     assert FAST_DEADLINE <= elapsed < FAST_LIMIT
-    assert stuck.cancelled_twice  # the second stage reached the stuck clean-up
+    # The driver-like wait was interrupted until it let go: its clean-up saw a second.
+    assert stuck.interruptions == interruptions
     out = capsys.readouterr().out
     with capsys.disabled():
-        print(f"T036 scaled 503 after {elapsed:.2f} s (limit {FAST_LIMIT} s)")
-    lines = [json.loads(x) for x in out.splitlines() if x]
+        print(f"T036 scaled 503 ({route}) after {elapsed:.2f} s (limit {FAST_LIMIT} s)")
+    lines = [json.loads(x) for x in out.splitlines() if x.startswith("{")]
     (outage,) = [x for x in lines if x["message"] == "database unavailable"]
     assert outage["logger"] == "aibos_api.identity"
     assert outage["error"] == "TransactionDeadlineExceeded"
+    assert outage["interruptions"] >= 2  # more than one means the wait did not let go
     assert not any("exception" in x for x in lines)  # no traceback line at all
     for secret in (SQL_SENTINEL, PARAM_SENTINEL, "pg_sleep", "Traceback"):
         assert secret not in out
         assert secret not in response.text
+
+
+# --- S2: psycopg's own warning must not carry the host -------------------------------
+
+
+def test_deadline_psycopgs_cancel_failure_warning_loses_the_host_and_port(
+    make_settings: Callable[..., Settings], caplog: pytest.LogCaptureFixture
+) -> None:
+    # psycopg logs "query cancellation failed: <libpq text>" when its cancel request
+    # cannot connect, and the libpq text names the host and port. `create_engine`
+    # installs a filter that keeps the first part only.
+    db.create_engine(make_settings())
+    logger = logging.getLogger("psycopg")
+    with caplog.at_level(logging.WARNING, logger="psycopg"):
+        logger.warning(
+            "query cancellation failed: %s",
+            'connection to server at "127.0.0.1", port 54322 failed: refused',
+        )
+        logger.warning("cancellation timeout expired")  # no host: unchanged
+    assert caplog.messages == [
+        "query cancellation failed",
+        "cancellation timeout expired",
+    ]
+    # Installed once, not once per engine.
+    db.create_engine(make_settings())
+    assert sum(isinstance(f, db.CancelFailureFilter) for f in logger.filters) == 1
