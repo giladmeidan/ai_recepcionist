@@ -209,10 +209,10 @@ async def test_audit_record_runs_one_statement_naming_five_columns() -> None:
     assert isinstance(params["payload"], str)
     assert " " not in params["payload"]
     assert json.loads(params["payload"]) == payload
-    for value in ("hair_salon", "Asia/Jerusalem"):
-        assert value not in sql
-    for value in (BUSINESS_ID, TARGET_ID):
-        assert str(value) not in sql
+    for code in ("hair_salon", "Asia/Jerusalem"):
+        assert code not in sql
+    for made in (BUSINESS_ID, TARGET_ID):
+        assert str(made) not in sql
 
 
 @pytest.mark.anyio
