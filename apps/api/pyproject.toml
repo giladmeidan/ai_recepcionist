@@ -12,6 +12,8 @@ dependencies = [
   "pyjwt[crypto]>=2.15,<2.16",
   "sqlalchemy[asyncio]>=2.1,<2.2",
   "starlette>=1.10,<2",
+  # CalVer IANA data: no upper bound, so rule updates arrive by a relock; uv.lock pins the exact version.
+  "tzdata>=2026.6",
   "uvicorn>=0.54,<0.55",
 ]
 

@@ -8,7 +8,11 @@ view, the create statements, the one-statement context with its timeout (17) and
 
 import json
 import uuid
+import zoneinfo
+from collections.abc import Iterator
 from datetime import UTC, datetime
+from importlib import metadata
+from importlib.resources import files
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -20,6 +24,7 @@ from aibos_api.modules.identity.businesses import (
     Category,
     CreateBusinessRequest,
     Role,
+    known_time_zones,
     require_role,
 )
 from aibos_api.modules.identity.service import UserContext
@@ -171,6 +176,73 @@ def test_businesses_input_errors_echo_no_input() -> None:
             CreateBusinessRequest.model_validate(body)
         for error in excinfo.value.errors():
             assert secret not in error["msg"]
+
+
+# --- T050: the zone names come from the declared `tzdata` package ----------
+
+
+@pytest.fixture
+def tz_state() -> Iterator[None]:
+    """`reset_tzpath` and the `@cache` are process-wide: always put both back."""
+    saved = zoneinfo.TZPATH
+    known_time_zones.cache_clear()
+    try:
+        yield
+    finally:
+        zoneinfo.reset_tzpath(to=saved)
+        known_time_zones.cache_clear()
+
+
+def test_businesses_zones_aibos_api_declares_tzdata() -> None:
+    # tzdata is installed transitively anyway (via a database or date package), so
+    # only the distribution metadata shows whether `aibos-api` itself declares it.
+    declared = [
+        r for r in metadata.requires("aibos-api") or [] if r.startswith("tzdata")
+    ]
+    assert declared, "aibos-api must list tzdata in [project].dependencies"
+    rest = declared[0].removeprefix("tzdata")
+    assert rest, "tzdata is declared without a version operator"
+    assert rest[0] in "<>=!~", declared
+
+
+@pytest.mark.usefixtures("tz_state")
+def test_businesses_zones_a_zone_file_on_the_machine_does_not_widen_the_set(
+    tmp_path: Path,
+) -> None:
+    zone = tmp_path / "Mars" / "Olympus_Mons"
+    zone.parent.mkdir()
+    zone.write_bytes(files("tzdata.zoneinfo").joinpath("UTC").read_bytes())
+    zoneinfo.reset_tzpath(to=[str(tmp_path)])
+    known_time_zones.cache_clear()
+    # Control: the stdlib scan does see the machine's file (the setup is meaningful).
+    assert "Mars/Olympus_Mons" in zoneinfo.available_timezones()
+    assert "Mars/Olympus_Mons" not in known_time_zones()
+    with pytest.raises(ValidationError):
+        CreateBusinessRequest.model_validate(good(time_zone="Mars/Olympus_Mons"))
+    assert "Asia/Jerusalem" in known_time_zones()
+
+
+@pytest.mark.usefixtures("tz_state")
+def test_businesses_zones_the_set_is_tzdatas_own_list() -> None:
+    zoneinfo.reset_tzpath(to=[])  # the stdlib's tzdata-only mode
+    known_time_zones.cache_clear()
+    names = known_time_zones()
+    assert names == frozenset(zoneinfo.available_timezones())
+    assert len(names) > 400
+    assert all(1 <= len(name) <= 64 for name in names)
+    assert "" not in names
+
+
+@pytest.mark.usefixtures("tz_state")
+def test_businesses_zones_a_missing_tzdata_raises_and_never_falls_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def no_tzdata(*_: Any) -> Any:
+        raise ModuleNotFoundError("tzdata")
+
+    monkeypatch.setattr(businesses, "files", no_tzdata)
+    with pytest.raises(ModuleNotFoundError):
+        known_time_zones()
 
 
 # --- a fake session for the service ---------------

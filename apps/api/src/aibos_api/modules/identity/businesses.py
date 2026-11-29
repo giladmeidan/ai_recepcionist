@@ -11,8 +11,8 @@ import uuid
 from datetime import datetime
 from enum import StrEnum
 from functools import cache
+from importlib.resources import files
 from typing import Annotated, Any
-from zoneinfo import available_timezones
 
 from pydantic import (
     AfterValidator,
@@ -53,8 +53,14 @@ _NAME_MAX = 120
 
 @cache
 def known_time_zones() -> frozenset[str]:
-    """The IANA names this machine's `zoneinfo` knows (scanned once; it reads disk)."""
-    return frozenset(available_timezones())
+    """The IANA names in the declared `tzdata` package (read once), not the machine's.
+
+    `zoneinfo.available_timezones()` adds every zone file under the system `TZPATH`, so
+    it differs between a laptop, CI and a container. `tzdata`'s own `zones` list, pinned
+    by `uv.lock`, is the same everywhere. If the package is missing this raises.
+    """
+    text = files("tzdata").joinpath("zones").read_text(encoding="utf-8")
+    return frozenset(line for line in text.splitlines() if line)
 
 
 # Unicode categories a name must not contain: `Cc` (control characters, newline and tab

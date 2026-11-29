@@ -1,6 +1,6 @@
 # Python API stack: FastAPI + Pydantic v2 + SQLAlchemy 2 async + psycopg 3 + uv
 
-Last verified: 2026-11-28 (the openapi-typescript lines, by running it in T012; the FastAPI OpenAPI lines, by reading the 0.165.0 source in T017)
+Last verified: 2026-11-28 (the openapi-typescript lines, by running it in T012; the FastAPI OpenAPI lines, by reading the 0.165.0 source in T017; the time-zone lines, by reading the CPython 3.12.14 source and measuring in T050)
 
 ## Use this when
 Scaffolding or changing the Python backend (API, DB layer, SSE, TS client generation, lint/type-check tooling).
@@ -31,6 +31,9 @@ Scaffolding or changing the Python backend (API, DB layer, SSE, TS client genera
 - openapi-fetch usage: `createClient<paths>({ baseUrl })`, returns `{data, error, response}`; its docs do not mention streaming/SSE. [openapi-fetch docs](https://openapi-ts.dev/openapi-fetch/)
 - ruff latest 0.17.6 (2026-11-19). mypy latest 2.4.1 (2026-10-28). pyright latest 1.1.414 (2026-09-10). ty latest 0.0.112 (2026-11-26), classifier Beta, 0.0.x versioning. [PyPI ruff](https://pypi.org/project/ruff/), [PyPI mypy](https://pypi.org/project/mypy/), [PyPI pyright](https://pypi.org/project/pyright/), [PyPI ty](https://pypi.org/project/ty/)
 - Pydantic mypy plugin: `[tool.mypy] plugins = ["pydantic.mypy"]` plus `[tool.pydantic-mypy]` (init_forbid_extra, init_typed, warn_required_dynamic_aliases). [Pydantic mypy docs](https://pydantic.dev/docs/validation/latest/integrations/dev-tools/mypy/)
+- Time zones (Python 3.12 `zoneinfo`): the module "does not directly provide time zone data, and instead pulls time zone information from the system time zone database or the first-party PyPI package tzdata, if available". `ZoneInfo(key)` "first searches the directories specified in `TZPATH` for a file matching `key`, and on failure looks for a match in the tzdata package". `available_timezones()` is documented as "all the valid keys for IANA time zones available anywhere on the time zone path" and does not say whether tzdata's names are included. [zoneinfo, Python 3.12](https://docs.python.org/3.12/library/zoneinfo.html)
+- In the CPython 3.12.14 source (`zoneinfo._tzpath.available_timezones`, read with `inspect.getsource` in T050), `available_timezones()` is a UNION: tzdata's `zones` resource first (skipped on `ImportError`/`FileNotFoundError`), then an `os.walk` of every `TZPATH` directory, adding every file that starts with `TZif` (except `right/`, `posix/` and `posixrules`). Any zone file on the machine widens the set; with no tzdata and no system files it is empty. Measured on a Mac with tzdata 2026.6: both sources give the same 598 names, by coincidence. [CPython 3.12 zoneinfo source](https://github.com/python/cpython/blob/3.12/Lib/zoneinfo/_tzpath.py)
+- tzdata: "The `tzdata.zones` file is a newline-delimited file listing all the IANA keys"; the IANA version is `tzdata.IANA_VERSION` (2026.6 is `2026f`). tzdata 2026.6 was uploaded 2026-10-28. [tzdata docs](https://tzdata.python.org/en/latest/)
 
 ## Recommended approach for this project
 - Pin Python 3.12 via uv (`requires-python = ">=3.12"`), managed with `uv sync`/`uv run`; commit `uv.lock`.
@@ -55,6 +58,7 @@ Scaffolding or changing the Python backend (API, DB layer, SSE, TS client genera
   warn_required_dynamic_aliases = true
   ```
   (ruff keys per [ruff config docs](https://docs.astral.sh/ruff/configuration/); rule set chosen by us, not an official default.)
+- Time zone names: validate against tzdata's own list, read with `importlib.resources.files("tzdata").joinpath("zones")`, never `zoneinfo.available_timezones()` (it also scans the machine's `TZPATH`). Declare `tzdata` in `apps/api/pyproject.toml` (no upper bound; `uv.lock` pins the exact version, so IANA rule updates arrive by a relock). `ZoneInfo(name)` still searches `TZPATH` before tzdata, so the names are the same everywhere but the rules may not be; code that converts times (scheduling) needs a tzdata-backed loader (follow-up, not built in T050).
 
 ## Gotchas
 - Windows dev: psycopg async fails on ProactorEventLoop; set a Selector loop (e.g. run uvicorn with `--loop` options or `asyncio.set_event_loop_policy(WindowsSelectorEventLoopPolicy())`). Not an issue on Linux/macOS/Docker.
