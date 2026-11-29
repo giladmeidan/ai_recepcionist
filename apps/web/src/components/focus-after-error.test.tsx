@@ -22,9 +22,24 @@ vi.mock("react", async (original) => ({
 }));
 vi.mock("@aibos/ui", async (original) => ({
   ...(await original<typeof import("@aibos/ui")>()),
-  Input: ({ name, ref }: { name: "email" | "password"; ref?: { current: unknown } }) => {
+  Input: ({
+    name,
+    ref,
+    ...rest
+  }: {
+    name: "email" | "password";
+    ref?: { current: unknown };
+    "aria-invalid"?: boolean;
+    "aria-describedby"?: string;
+  }) => {
     if (ref) ref.current = { focus: dom.focus[name] };
-    return <input name={name} />;
+    return (
+      <input
+        name={name}
+        aria-invalid={rest["aria-invalid"]}
+        aria-describedby={rest["aria-describedby"]}
+      />
+    );
   },
 }));
 vi.mock("../auth/actions", () => ({ signInAction: vi.fn(), signUpAction: vi.fn() }));
@@ -34,7 +49,7 @@ import { SignInForm, SignUpForm } from "./sign-in-form";
 function afterError(Form: typeof SignInForm | typeof SignUpForm, error: string | null) {
   dom.state = { email: "a@example.com", error };
   dom.effects.length = 0;
-  renderToStaticMarkup(
+  const html = renderToStaticMarkup(
     <NextIntlClientProvider locale="en" messages={en} timeZone="Asia/Jerusalem">
       <Form locale="en" next="/account" />
     </NextIntlClientProvider>,
@@ -42,7 +57,15 @@ function afterError(Form: typeof SignInForm | typeof SignUpForm, error: string |
   // Mount: the form's effect runs once (it only notes that the first answer is not an error to
   // focus on), then again when the state changes.
   for (const effect of [...dom.effects, ...dom.effects]) effect();
+  return html;
 }
+
+// The field focus lands in must be described by the message the person was just told about.
+function fieldTag(html: string, name: "email" | "password") {
+  return new RegExp(`<input[^>]*name="${name}"[^>]*>`).exec(html)![0];
+}
+const alertIds = (html: string) =>
+  [...html.matchAll(/<p id="([^"]+)" role="alert"/g)].map((match) => match[1]!);
 
 beforeEach(() => {
   dom.focus.email.mockClear();
@@ -90,4 +113,45 @@ describe("focus after an error on the sign-up form only", () => {
       expect(dom.focus.email).not.toHaveBeenCalled();
     },
   );
+});
+
+// U6: after an error that is about neither field, focus goes to the password field (the action
+// always empties it), and that field is described by the message under it. It is not invalid: it is
+// not the one at fault. The email field has no description.
+describe.each([
+  ["sign-in", SignInForm, ["invalidCredentials", "rateLimited", "unavailable", "generic"]],
+  ["sign-up", SignUpForm, ["rateLimited", "signUpUnavailable", "signUpGeneric"]],
+] as const)("the password field after a non-field error on the %s form", (_name, Form, errors) => {
+  it.each(errors)(
+    "%s describes the focused password field and does not mark it invalid",
+    (error) => {
+      const html = afterError(Form, error);
+      const [, lowerRegion] = alertIds(html);
+      expect(dom.focus.password).toHaveBeenCalledTimes(1);
+      expect(fieldTag(html, "password")).toMatch(
+        new RegExp(`aria-describedby="([^"]* )?${lowerRegion}"`),
+      );
+      expect(fieldTag(html, "password")).not.toContain("aria-invalid");
+      expect(fieldTag(html, "email")).not.toContain("aria-describedby");
+      expect(fieldTag(html, "email")).not.toContain("aria-invalid");
+    },
+  );
+});
+
+describe("the fields after a field error", () => {
+  it("an email error describes the email field only, and the password field is not described by it", () => {
+    const html = afterError(SignUpForm, "emailTaken");
+    const [emailRegion, lowerRegion] = alertIds(html);
+    expect(fieldTag(html, "email")).toContain(`aria-describedby="${emailRegion}"`);
+    expect(fieldTag(html, "password")).not.toContain(emailRegion!);
+    expect(fieldTag(html, "password")).not.toContain(lowerRegion!);
+  });
+
+  it("a password error describes and invalidates the password field only", () => {
+    const html = afterError(SignInForm, "passwordRequired");
+    const [, lowerRegion] = alertIds(html);
+    expect(fieldTag(html, "password")).toContain(`aria-describedby="${lowerRegion}"`);
+    expect(fieldTag(html, "password")).toContain('aria-invalid="true"');
+    expect(fieldTag(html, "email")).not.toContain("aria-describedby");
+  });
 });
