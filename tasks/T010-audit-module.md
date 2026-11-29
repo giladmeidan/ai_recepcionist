@@ -680,7 +680,7 @@ Work can start on the recommended answers. None blocks the build.
 Needed: yes. The task is tagged `schema` (a new table, RLS policies and grants). It also changes the
 architecture's may-import table (identity may import audit), which follows from the row's "From T008"
 part. It does not change scope. Open questions 1 and 2 are the owner's to confirm or flip. The build
-proceeds on the recommended answers. · Given on: —
+proceeds on the recommended answers. · Given on: 2026-11-29, relayed by the Lane B orchestrator: approved as one PR (no T066 split); Q1 "Yes, all members"; Q2 "Cascade for now" (revisit at M4); file-scope flags (a)–(e) confirmed (T036 stays out of `test_audit.py`, `test_businesses.py`, `test_import_boundaries.py`; T010 stays out of every other file in `apps/api/tests`).
 
 ---
 
