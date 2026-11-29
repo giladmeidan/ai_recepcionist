@@ -82,7 +82,7 @@ describe("focus after an error on the sign-up form only", () => {
     expect(dom.focus.password).not.toHaveBeenCalled();
   });
 
-  it.each(["weakPassword", "signUpUnavailable", "signUpGeneric"])(
+  it.each(["weakPassword", "passwordTooLong", "signUpUnavailable", "signUpGeneric"])(
     "%s puts focus on the password field",
     (error) => {
       afterError(SignUpForm, error);

@@ -82,7 +82,8 @@ describe("identity messages", () => {
   });
 });
 
-// The 12 strings for T031 (brief, open question 1; the owner approved the draft on 2026-11-29).
+// The strings for T031: the 12 the owner approved on 2026-11-29 (brief, open question 1) and
+// `AuthErrors.passwordTooLong`, drafted in the fix pass (pending the owner).
 const SIGN_UP_KEYS = [
   "Home.signUp",
   "SignIn.noAccount",
@@ -94,6 +95,7 @@ const SIGN_UP_KEYS = [
   "SignUp.haveAccount",
   "AuthErrors.emailTaken",
   "AuthErrors.weakPassword",
+  "AuthErrors.passwordTooLong",
   "AuthErrors.signUpUnavailable",
   "AuthErrors.signUpGeneric",
 ];

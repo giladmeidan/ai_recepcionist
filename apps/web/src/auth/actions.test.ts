@@ -19,7 +19,7 @@ vi.mock("next/headers", () => ({
 
 import { AUTH_DOWN_HEADER, AuthTimeoutError } from "./auth-timeout";
 import { signInAction, signOutAction, signUpAction, type SignInState } from "./actions";
-import { MIN_PASSWORD_LENGTH } from "./password-rules";
+import { MAX_PASSWORD_BYTES, MIN_PASSWORD_LENGTH } from "./password-rules";
 
 const EMPTY: SignInState = { email: "", error: null };
 
@@ -106,6 +106,12 @@ describe("signInAction: success", () => {
     await redirectTarget(() => signInAction(EMPTY, form({ ...ok, password: "a" })));
     expect(ssr.signInWithPassword).toHaveBeenCalledTimes(2);
     expect(ssr.signUp).not.toHaveBeenCalled();
+  });
+
+  it("does not enforce a maximum either (a 100-byte password goes to Auth)", async () => {
+    await redirectTarget(() => signInAction(EMPTY, form({ ...ok, password: "a".repeat(100) })));
+    await redirectTarget(() => signInAction(EMPTY, form({ ...ok, password: "א".repeat(60) })));
+    expect(ssr.signInWithPassword).toHaveBeenCalledTimes(2);
   });
 });
 
@@ -324,6 +330,50 @@ describe("signUpAction: the password length is checked before Auth", () => {
   });
 });
 
+describe("signUpAction: the password size is checked before Auth", () => {
+  const base = { email: "a@example.com", locale: "en" };
+  const run = (password: string) => signUpAction(EMPTY, form({ ...base, password }));
+
+  it("is Auth's bcrypt limit, in UTF-8 bytes", () => {
+    expect(MAX_PASSWORD_BYTES).toBe(72);
+  });
+
+  it.each([
+    ["73 ASCII characters", "a".repeat(73)],
+    ["37 Hebrew letters (74 bytes)", "א".repeat(37)],
+    ["a very long password", "a".repeat(100_000)],
+  ])("refuses %s with no Auth call", async (_name, password) => {
+    expect(await run(password)).toEqual({ email: "a@example.com", error: "passwordTooLong" });
+    expect(ssr.createServerClient).not.toHaveBeenCalled();
+    expect(ssr.signUp).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["72 ASCII characters", "a".repeat(72)],
+    ["36 Hebrew letters (72 bytes, a letter counts 2)", "א".repeat(36)],
+  ])("sends %s to Auth", async (_name, password) => {
+    await redirectTarget(() => run(password));
+    expect(ssr.signUp).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts bytes, not characters: 36 Hebrew letters plus one ASCII letter is 73 bytes", async () => {
+    expect((await run("א".repeat(36) + "a")).error).toBe("passwordTooLong");
+    expect(ssr.signUp).not.toHaveBeenCalled();
+  });
+
+  it("checks the minimum first, and a missing password is still passwordRequired", async () => {
+    expect((await run("1234567")).error).toBe("weakPassword");
+    expect((await run("")).error).toBe("passwordRequired");
+  });
+
+  it("does not return or log the long password", async () => {
+    const long = "a".repeat(80);
+    const state = await run(long);
+    expect(JSON.stringify(state)).not.toContain(long);
+    expect(console.error).not.toHaveBeenCalled();
+  });
+});
+
 describe("signUpAction: input checks make no Auth call", () => {
   const base = { email: "a@example.com", password: "long-enough", locale: "en" };
   const file = new File(["x"], "x.txt");
@@ -381,6 +431,28 @@ describe("signUpAction: Auth answers", () => {
   ])("maps %s to weakPassword", async (_name, make) => {
     answer(make());
     expect((await run()).error).toBe("weakPassword");
+  });
+
+  it("maps Auth's own too-long answer (400 validation_failed, a password-length message) to passwordTooLong", async () => {
+    answer(
+      new AuthApiError("Password cannot be longer than 72 characters", 400, "validation_failed"),
+    );
+    expect(await run()).toEqual({ email: "a@example.com", error: "passwordTooLong" });
+    expect(console.error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["another validation_failed message", "Unable to validate email address: invalid format"],
+    ["a validation_failed with no message about the password", "x"],
+    ["a longer-than message that is not about the password", "Email cannot be longer than 5"],
+  ])("keeps %s generic", async (_name, message) => {
+    answer(new AuthApiError(message, 400, "validation_failed"));
+    expect((await run()).error).toBe("signUpGeneric");
+  });
+
+  it("does not take a too-long message under another code for passwordTooLong", async () => {
+    answer(new AuthApiError("Password cannot be longer than 72 characters", 400, "something_new"));
+    expect((await run()).error).toBe("signUpGeneric");
   });
 
   it("maps email_address_invalid to emailInvalid", async () => {

@@ -44,6 +44,7 @@
     "generic": "We could not sign you in. Try again.",
     "emailTaken": "An account with this email already exists.",
     "weakPassword": "Your password must be at least {min} characters.",
+    "passwordTooLong": "Your password is too long. Try a shorter one.",
     "signUpUnavailable": "Sign-up is unavailable right now. Try again in a moment.",
     "signUpGeneric": "We could not create your account. Try again."
   },

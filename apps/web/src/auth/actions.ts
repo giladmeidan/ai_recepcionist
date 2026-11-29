@@ -6,7 +6,7 @@ import { hasLocale } from "next-intl";
 import { redirect } from "../i18n/navigation";
 import { routing } from "../i18n/routing";
 import { safeNextPath } from "./next-path";
-import { MIN_PASSWORD_LENGTH } from "./password-rules";
+import { MAX_PASSWORD_BYTES, MIN_PASSWORD_LENGTH } from "./password-rules";
 import { describeAuthError, isAuthOutage } from "./supabase-client";
 import { authKnownDown, createSupabaseServerClient } from "./supabase-server";
 
@@ -29,6 +29,7 @@ export type SignUpErrorKey =
   | "passwordRequired"
   | "emailTaken"
   | "weakPassword"
+  | "passwordTooLong"
   | "rateLimited"
   | "signUpUnavailable"
   | "signUpGeneric";
@@ -129,6 +130,11 @@ export async function signInAction(
 // next step.
 function signUpErrorKey(error: unknown): SignUpErrorKey {
   if (isAuthError(error)) {
+    // Auth's own answer for a password over 72 bytes (the action checks before it asks, so this is
+    // the backstop). Narrow on purpose: any other `validation_failed` stays generic.
+    if (error.code === "validation_failed" && /password.*\blonger\b/i.test(error.message)) {
+      return "passwordTooLong";
+    }
     switch (error.code) {
       case "user_already_exists":
       case "email_exists":
@@ -158,6 +164,9 @@ export async function signUpAction(
   const { email, password, problem } = checkInput(formData);
   if (problem) return { email, error: problem };
   if (password.length < MIN_PASSWORD_LENGTH) return { email, error: "weakPassword" };
+  if (new TextEncoder().encode(password).length > MAX_PASSWORD_BYTES) {
+    return { email, error: "passwordTooLong" };
+  }
 
   const supabase = await createSupabaseServerClient();
   if (!supabase || (await authKnownDown())) return { email, error: "signUpUnavailable" };

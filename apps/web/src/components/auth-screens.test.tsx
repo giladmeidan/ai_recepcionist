@@ -149,6 +149,7 @@ describe.each(["he", "en"] as const)("sign-up form in %s", (locale) => {
     ["emailInvalid", true, false],
     ["emailRequired", true, false],
     ["weakPassword", false, true],
+    ["passwordTooLong", false, true],
     ["passwordRequired", false, true],
     ["rateLimited", false, false],
     ["signUpUnavailable", false, false],

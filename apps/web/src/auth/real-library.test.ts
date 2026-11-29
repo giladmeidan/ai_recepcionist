@@ -409,6 +409,24 @@ describe("sign-up with the real library", () => {
       "weakPassword",
     ],
     [
+      "a password over 72 bytes (400 validation_failed)",
+      authError(400, {
+        code: 400,
+        error_code: "validation_failed",
+        msg: "Password cannot be longer than 72 characters",
+      }),
+      "passwordTooLong",
+    ],
+    [
+      "another validation_failed",
+      authError(400, {
+        code: 400,
+        error_code: "validation_failed",
+        msg: "Unable to validate email address: invalid format",
+      }),
+      "signUpGeneric",
+    ],
+    [
       "an invalid email",
       authError(400, {
         code: 400,

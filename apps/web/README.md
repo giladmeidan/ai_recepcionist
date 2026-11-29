@@ -125,7 +125,11 @@ The server listens on the loopback address only, so nobody else on the network c
   `auth.minimum_password_length` in `supabase/config.jsonc`**. The sign-up form has `minLength` and a
   visible hint, and the action refuses a shorter password before it calls Auth. The form is
   `noValidate`, so the browser does not block the submit: the action's check is the one that counts.
-  Sign-in has no minimum. The constant is in its own file because a `"use server"` file may export
+  The maximum is `MAX_PASSWORD_BYTES` (72, Auth's bcrypt limit, counted in UTF-8 bytes, so a Hebrew letter
+  counts 2): the action refuses a longer password before it calls Auth (`passwordTooLong`), and maps Auth's
+  own 400 `validation_failed` "Password cannot be longer than…" the same way; any other `validation_failed`
+  stays generic. There is no `maxLength` on the field (it counts characters). Sign-in has no minimum and
+  no maximum. The constant is in its own file because a `"use server"` file may export
   only async functions.
 - **Errors** (`AuthErrors.*`, keys only): `emailTaken` (`user_already_exists`, `email_exists`),
   `weakPassword` (`weak_password`), `emailInvalid`, `rateLimited`, `signUpUnavailable` (an outage) and

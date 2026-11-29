@@ -141,7 +141,10 @@ function AuthForm({
       state.error === "emailRequired" ||
       state.error === "emailInvalid" ||
       state.error === "emailTaken",
-    password: state.error === "passwordRequired" || state.error === "weakPassword",
+    password:
+      state.error === "passwordRequired" ||
+      state.error === "weakPassword" ||
+      state.error === "passwordTooLong",
     describedBy: errorId,
   };
 
