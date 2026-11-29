@@ -1,0 +1,87 @@
+#!/bin/sh
+# `make start` (T067): start the local stack, then the API and the web app together in this
+# terminal. Ctrl-C stops both servers; the stack keeps running (`make down` stops it).
+# POSIX sh (macOS default).
+
+cd "$(dirname "$0")/.." || exit 1
+
+API_PORT=8010
+WEB_PORT=3000
+
+die() {
+  printf 'start: %s\n' "$1" >&2
+  exit 1
+}
+node_major() {
+  node -v 2>/dev/null | sed -E 's/^v([0-9]+).*/\1/'
+}
+
+# The web app needs Node 24. A fresh terminal may be on another version, so ask nvm for it.
+if [ "$(node_major)" != 24 ]; then
+  nvm_sh="${NVM_DIR:-$HOME/.nvm}/nvm.sh"
+  # shellcheck disable=SC1090
+  [ -s "$nvm_sh" ] && . "$nvm_sh" && nvm use 24 >/dev/null
+  [ "$(node_major)" = 24 ] || die "Node 24 is needed; run: nvm install 24 && nvm use 24"
+fi
+
+for port in "$API_PORT" "$WEB_PORT"; do
+  if lsof -nP -iTCP:"$port" -sTCP:LISTEN >/dev/null 2>&1; then
+    die "port $port is already in use (is the app already running?); see: lsof -nP -iTCP:$port -sTCP:LISTEN"
+  fi
+done
+
+sh scripts/stack.sh up
+stack_status=$?
+[ "$stack_status" = 130 ] && exit 130
+[ "$stack_status" = 0 ] || die "the local stack did not start; see the reason above"
+
+# `uv run` and `pnpm run` start the real servers as child processes, so stop the whole tree.
+# Known limit: if `uv` or `pnpm` itself is killed, its children can outlive it.
+STOP_SECONDS=10
+list_tree() {
+  for child in $(pgrep -P "$1"); do
+    list_tree "$child"
+  done
+  echo "$1"
+}
+any_alive() {
+  for pid in "$@"; do
+    kill -0 "$pid" 2>/dev/null && return 0
+  done
+  return 1
+}
+api_pid=
+web_pid=
+stop_servers() {
+  trap '' INT TERM HUP
+  pids=$(for root in $api_pid $web_pid; do list_tree "$root"; done)
+  # shellcheck disable=SC2086
+  kill $pids 2>/dev/null
+  waited=0
+  # shellcheck disable=SC2086
+  while [ "$waited" -lt "$STOP_SECONDS" ] && any_alive $pids; do
+    sleep 1
+    waited=$((waited + 1))
+  done
+  # Force whatever ignored the polite stop, so this command never hangs.
+  # shellcheck disable=SC2086
+  kill -9 $pids 2>/dev/null
+  wait
+}
+trap 'stop_servers; exit 0' INT TERM HUP
+
+uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app \
+  --host 127.0.0.1 --port "$API_PORT" &
+api_pid=$!
+pnpm --config.verify-deps-before-run=error --filter @aibos/web --fail-if-no-match run dev -p "$WEB_PORT" &
+web_pid=$!
+
+printf '\nstart: web http://127.0.0.1:%s  api http://127.0.0.1:%s/health  (Ctrl-C stops both)\n\n' \
+  "$WEB_PORT" "$API_PORT"
+
+# If either server exits, stop the other one and fail.
+while kill -0 "$api_pid" 2>/dev/null && kill -0 "$web_pid" 2>/dev/null; do
+  sleep 1
+done
+stop_servers
+die "a server stopped; its output is above"

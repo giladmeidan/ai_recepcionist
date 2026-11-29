@@ -54,6 +54,7 @@ checks them.
 |---|---|
 | `make setup` | Works. Installs Python and JS dependencies (including the pinned Supabase CLI) and the git pre-commit hook. Safe to repeat. |
 | `make up` | Works. Starts the local Supabase stack (Postgres, Auth, Storage, a mail catcher; no Studio, no Data API), makes this machine's own secrets in `~/.config/aibos` on the first run, fills the four Supabase lines of `.env`, and prints one health line per service ending in `STACK: up`. Safe to repeat. The first run downloads a few GB of Docker images. |
+| `make start` | Works. Runs `make up`, then the API (`http://127.0.0.1:8010`) and the web app in dev mode (`http://127.0.0.1:3000`) in this terminal. Ctrl-C stops both servers; the stack keeps running. It refuses to start when either port is taken, and picks Node 24 through nvm if needed. Web changes reload by themselves; restart it after API changes. |
 | `make status` | Works. The health report of `make up`, without starting anything. |
 | `make down` | Works. Stops the stack. Your local data is kept; `make up` brings it back. |
 | `make verify` | Works. Doctor, lint, type checks, the import-boundary check, unit tests, the secret-scan guard check and the secret scan, the integration tests, the tenant-isolation suite, the contract check and the production build of the web app. The LLM replay stage prints `SKIP` until T104 delivers it. It needs the stack: run `make up` first, or it fails at integration. |

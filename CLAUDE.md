@@ -83,7 +83,8 @@ stages that need the stack.
 `make build` is `next build` of the web app, the last stage of `make verify`. CI runs
 `make setup`, `make up` and `make verify` on every pull request to `main` (`.github/workflows/ci.yml`).
 Local Supabase stack (needs Docker running): `make up` (start, idempotent, prints health and
-writes the four local Supabase values into the root `.env`) · `make status` (health only, starts
+writes the four local Supabase values into the root `.env`) · `make start` (`make up`, then the
+API on port 8010 and the web app on port 3000; Ctrl-C stops both) · `make status` (health only, starts
 nothing) · `make down` (stop, data kept).
 Needs Node 24 (`nvm use`); commits run the pre-commit hook, so commit from a shell with Node 24.
 uv is pinned: `required-version` in the root `pyproject.toml` equals the version CI installs, uv
