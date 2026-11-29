@@ -463,7 +463,8 @@ client-side length check (the server check before Auth is the one that counts).
 
 Added after review (finding C1), 2026-11-29: the owner asked to "add a specific message for
 too-long passwords" (relayed by the orchestrator session) and approved its copy, "Approve as
-drafted" (owner's words in the orchestrator session, relayed quoted):
+drafted" (owner's words in the orchestrator session, relayed quoted), and confirmed by the owner
+in the T031 task session with the same words, "Approve as drafted":
 
 | Key | `he` (approved) | `en` (approved) |
 |---|---|---|
@@ -1095,16 +1096,56 @@ no blocker or major, and the minor findings are fixed or accepted as marked ther
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+Draft by the T031 task session. The orchestrator owns merging, `tasks/BOARD.md` and `HANDOFF.md`;
+these are proposed lines for it.
 
-Proposed lines (planner's draft, for the orchestrator to use or drop):
-- Board row T031 → `done`, with: "sign-up at `/sign-up` and `/en/sign-up`, signed in at once;
-  taken-email and 8-character messages; links between sign-in, sign-up and home".
-- `HANDOFF.md`: "T031 done: an owner can sign up in Hebrew or English; next on the exit path is
-  T046".
-- `docs/references/supabase-local.md` (owned outside this task), one line: "`signUp` through
-  `@supabase/ssr` (PKCE forced) leaves three `-code-verifier` cookies after a successful
-  sign-up; local Auth answers a taken email with `<code seen in criterion 4>`".
-- If the owner wants the verifier cookies removed, a small follow-up next to T029.
+- Merged as: (orchestrator fills in)
+- Pull request: see the PR for `task/T031-sign-up`; CI `verify` run URL: (orchestrator fills in)
+- Follow-up tasks created: none on the board (proposed below).
+- Docs, rules or skills changed because of what we learned: none in this pull request (proposed
+  doc line below).
+- `packages/ui` / `globals.css` edits for T063 to reconcile: **none**. T031 uses existing token
+  classes only (`text-primary`, `ring-ring`, `ring-offset-background`, `text-muted-foreground`,
+  `buttonVariants({ variant: "outline" })`); no token was added.
+- `main` was merged in once, by orchestrator-approved exception (5fdb930, docs-only #45 design
+  sync).
+
+Proposed board row change:
+- T031 → `done`: "sign-up at `/sign-up` and `/en/sign-up`, signed in at once; taken-email,
+  8-character minimum and 72-byte maximum messages; links between sign-in, sign-up and home".
+
+Proposed follow-ups (new rows or additions to open rows):
+- **Rate limit per client (S1, `security`, before hosting / M4):** the web calls Auth from its
+  own address and forwards no client IP, so Auth's 30 sign-ins and sign-ups per 5 minutes per IP
+  is one global bucket: one client can lock every owner out of sign-up and sign-in for 5 minutes,
+  repeatedly, and create accounts with no captcha. Forward the real client IP to Auth (trusted
+  proxy header), limit sign-up and sign-in per client, consider a captcha. Also check whether the
+  gateway (Kong) or the hosting proxy should guard `/auth/v1/signup` directly (S2), and that the
+  hosting proxy overwrites `x-forwarded-host` (S4, as T028 note 6). Natural home: a pre-hosting
+  security row; nothing on the board tracks this today.
+- **To T063 (form layout, add to its row):** U3 the one error line sits below the password hint,
+  far from the email field on an email error; U4 about 56 px of reserved empty space above the
+  submit button; U6 after a non-field error (unavailable, rate-limited, generic) focus lands in
+  the empty password field; U7 dark palette, 500-weight 26 px title, card/panel.
+- **To T029 (password recovery, add to its row):** the PKCE verifier cookies `@supabase/ssr`
+  leaves (three after a successful sign-up, the legacy one refreshed after a failed attempt; C4,
+  S3, N2) — keep the flow id on the redirect URL; remove leftovers if T029 touches that code.
+- **To T013 or T038 (verifier note N1):** the language-switch link keeps a hostile `?next=` in its
+  own href (the next page re-checks it and lands on `/account`; T028 behaviour, not a redirect).
+  Decide whether the switcher should carry only a safe `next`.
+- **Owner copy note (ux-reviewer, optional):** the link text "התחברות"/"הרשמה" is a noun; a verb
+  ("התחברו"/"הירשמו") reads more as a call to action. The owner approved the nouns; raise only if
+  the owner wants to revisit.
+
+Proposed `HANDOFF.md` line:
+- "T031 done: an owner can sign up in Hebrew or English at `/sign-up` and lands signed in on the
+  account page; next on the exit path is T046. Open from T031: per-client Auth rate limit before
+  hosting (proposed row)."
+
+Proposed `docs/references/supabase-local.md` line (owned outside this task):
+- "`signUp` through `@supabase/ssr` (PKCE forced) leaves three `-code-verifier` cookies after a
+  successful sign-up and refreshes the legacy one after a failed attempt. Local Auth answers a
+  taken email with 422 `user_already_exists` ("User already registered"), a short password with
+  422 `weak_password` (`reasons: ["length"]`), and a password over 72 bytes with 400
+  `validation_failed` ("Password cannot be longer than 72 characters"); it fills
+  `raw_user_meta_data` with `email`, `email_verified`, `sub`, `phone_verified` on its own."
