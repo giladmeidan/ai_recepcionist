@@ -9,7 +9,7 @@ UV_RUN := uv run --locked --all-packages
 PNPM := pnpm --config.verify-deps-before-run=error
 PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests
 
-.PHONY: help setup doctor lint format typecheck imports test secrets contracts contract-check verify up down status worker e2e eval demo
+.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status worker e2e eval demo
 
 help: ## Show this list
 	@echo "Targets:"
@@ -58,6 +58,12 @@ secrets: ## gitleaks scan of committed history
 	if [ "$$s" = "true" ]; then echo "secrets: this clone is shallow, so the history scan would be incomplete; run: git fetch --unshallow (in CI keep fetch-depth: 0 on actions/checkout)" >&2; exit 1; \
 	elif [ "$$s" != "false" ]; then echo "secrets: could not confirm a full git history (not a git repository, or git failed or is older than 2.15); scan not run" >&2; exit 1; fi
 	gitleaks git --redact --no-banner .
+
+# T023: proves the shallow-clone guard above still fails closed. It runs `make secrets` from
+# this Makefile in throw-away fixture repositories, with a fake gitleaks that records each call;
+# the real gitleaks never runs here. A separate target, so `make secrets` stays the scan alone.
+secrets-guard: ## Regression check of the make secrets shallow-clone guard (T021); a stage of make verify
+	@MAKE="$(MAKE)" sh scripts/check-secrets-guard.sh
 
 contracts: ## Regenerate packages/api-contracts from the API
 	$(UV_RUN) python packages/api-contracts/scripts/contracts.py generate

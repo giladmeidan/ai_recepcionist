@@ -44,6 +44,7 @@ run_stage lint
 run_stage typecheck
 run_stage imports
 run_stage test
+run_stage secrets-guard
 run_stage secrets
 run_stage integration
 run_command_stage tenant-isolation tenant_isolation
