@@ -759,9 +759,19 @@ Definition-of-done lines not met:
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+- Merged as: c7bcd7d (squash), 2026-11-29, https://github.com/giladmeidan/ai_recepcionist/pull/56.
+- The Lane B orchestrator merged `origin/main` (T053, #54/#55) into the branch as 8b32a4d, ran
+  `make setup` and `env -u CI make verify` there (Node 24): `RESULT: pass` with only `SKIP LLM
+  replay` (web 746, ui 107, integration `561 passed, 1 skipped`, tenant-isolation 109). CI `verify`
+  green on 8b32a4d: https://github.com/giladmeidan/ai_recepcionist/actions/runs/46289552028.
+  The orchestrator read the diff summary, `fonts.ts`, the layout change and screenshots
+  (`sign-in-he-390-wrong-password.jpg`, `home-he-1280.jpg`).
+- Follow-up tasks created: none. The sidebar and the shared `Card` component are a note on T046.
+  The offline font build becomes a row only if the owner wants offline builds.
+- For the owner (HANDOFF "Waiting on the owner"): the brief's open questions 1–5 stand at their
+  defaults, and ux notes U3, U4, U6, until the owner reviews the screenshots.
+- Docs, rules or skills changed because of what we learned: HANDOFF Known Issues records that
+  `make build` needs network for Google Fonts.
 
 **Planner's draft of proposed rows (for the orchestrator to accept, change or drop):**
 - **App shell sidebar** (`ui`, after T063; best folded into T046, whose dashboard is the first
