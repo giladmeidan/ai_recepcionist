@@ -26,7 +26,7 @@ Done: T001–T009, T011, T012, T014–T024, T028, T030, T031, T033, T034, T035, 
 T052. Today's batch merged T023 (#47), T031 (#49) and T052 (#51), plus docs #45, #46, #48, #50, #52.
 `main` (6e72b66) passes `make verify` with only `SKIP LLM replay` (T104).
 
-In flight: lane B's T010, T063 and T036 (see Current Work). T053 merged as #54 (e8f143f).
+In flight: lane B's T010 and T036 (see Current Work); T063 merged as #56 (c7bcd7d). T053 merged as #54 (e8f143f).
 
 The shared DB carries every merged migration up to T052's
 `20261129145405_drop_rls_probe_and_business_id_grant` (applied in the merge window, 2026-11-29).
@@ -36,7 +36,7 @@ code inserts `businesses.id` (42501 now) and its self-check expects `rls_probe.n
 Phase 0 exit path: T046 → T013. T046 waits on the owner's Hebrew wording and W-Q1–W-Q3; T063
 (design tokens, dark only) goes before it.
 
-Last updated: 2026-11-29, after T053 merged (#54).
+Last updated: 2026-11-29, after T063 merged (#56).
 
 ## Current Work
 
@@ -54,11 +54,10 @@ each other (the briefs' "Files likely touched" decide finally):
 | Task | What | Files it may touch | Notes |
 |---|---|---|---|
 | T010 | Audit module, append-only `audit_events` | `apps/api/src/aibos_api/modules/audit`, `supabase/migrations`, `modules/identity/businesses.py` (the one audit call in `create_business`), `tests/tenant-isolation/conftest.py` `REGISTRY`, its tests | `schema`; holds the **migration slot**. Apply T052's id pattern (board note). Lane B runs its merge window (below) |
-| T063 | Design tokens and app shell, dark only | `packages/ui`, `apps/web/src/app` (layout, `globals.css`), `apps/web` fonts | `ui`; owner decided dark only; before T046. Carries T031's layout notes (U3, U4, U6, U7) |
 | T036 | User-transaction deadline (silent connection → 503 within ~5 s) | `apps/api/src/aibos_api/core/db.py`, `modules/identity` except `businesses.py`, `apps/api/tests` | `security`; must not touch `businesses.py` (T010) or `core/jobs` (T053) |
 
-Not now: T046 (owner wording; after T063), T038 and T029 (`apps/web`, one owner at a time with
-T063), T025 and T049 (`core/jobs`, free now that T053 merged; check them against lane B's files), T047 (migration, after T010), T041 (if it takes the
+Not now: T046 (owner wording), T038 and T029 (`apps/web` is free since T063 merged; one owner at a
+time), T025 and T049 (`core/jobs`, free now that T053 merged; check them against lane B's files), T047 (migration, after T010), T041 (if it takes the
 migration route, after T010; `tests/integration` overlaps).
 
 **Rules between the two lanes:**
@@ -300,12 +299,19 @@ the sidebar. Its worktree and branch are already removed.
     text, a traceback or job arguments (`LibraryRecordPolicy`).
   - The preflight hangs up a silent server at the 8 s bound. `tests/integration/test_worker_process.py`
     takes about 50 s (38 tests).
+- [x] T063 design tokens and app shell, pull request #56. The dark V1 palette (shadcn names plus
+  `subtle-foreground`, `primary-hover`, `accent-*`, `warning`, `info`), radii, IBM Plex Sans Hebrew /
+  Sans / Mono through `next/font/google`, the global 2 px emerald focus rule, and restyled `Button`,
+  `Input`, `Label` live in `packages/ui`. Every existing screen picks them up with no copy change;
+  T031's form notes U3, U4, U6, U7 are fixed (error next to its field, focus to the first field on a
+  non-field error). T046 builds on it and adds `Card` and the sidebar (board note). Test users left
+  in local Auth: `t063-ux-review1@example.com`, `t063-verify-1@example.com`.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
 
-1. **Lane B:** run T010, T063 and T036 as task sessions (table in Current Work). T010's merge
-   follows the window steps; T063 needs no owner input (dark only is decided).
+1. **Lane B:** T010 and T036 are building as task sessions (table in Current Work). T010's merge
+   follows the window steps. T063 merged (#56).
 2. **Waiting on the owner** (none of these is an orchestrator's to decide):
    - T046 (business web screens): the Hebrew wording, including the five category labels, and
      answers to W-Q1 to W-Q3 (`tasks/T008-businesses.md` "Proposed split").
@@ -314,6 +320,13 @@ the sidebar. Its worktree and branch are already removed.
    - The Anthropic API key in the root `.env` and a monthly spend limit, needed from T104.
    - uv 0.13: the pin stays at 0.12.16 until the owner wants a bump (a task changes
      `pyproject.toml` and `ci.yml` together).
+   - T063's look (`tasks/evidence/T063/`): the auth card, header mark, account, 404 and error
+     screens have no canvas design, so the owner reviews the screenshots. Open defaults: `h1` 24 px
+     (canvas) not 26; `subtle-foreground` only for disabled text (2.89:1); the 1 px input border is
+     about 1.2:1 on a card. ux notes U3 (account load error in muted text), U4 (auth card centred
+     at 1280 px), U6 (short-password hint and error say the same thing; wording).
+   - Offline font build: `make build` downloads IBM Plex from Google Fonts. If offline builds
+     matter, a row vendors the OFL woff2 files with `next/font/local`.
    - Optional wording: T024's `NotFound.description` addresses the reader in the plural
      (שביקשתם); T031's sign-in/sign-up links are nouns (התחברות/הרשמה), a reviewer suggested verbs.
 3. After pulling `main`: `make setup`, `make up` (it writes `.env` and `supabase/.env.local`), then
@@ -324,7 +337,7 @@ the sidebar. Its worktree and branch are already removed.
    - A task that adds a tenant table registers it in `tests/tenant-isolation/conftest.py`
      `REGISTRY`, and a role migration pins itself in `CLUSTER_WIDE_PINS`
      (`tests/support/throwaway_db.py`), or `make verify` goes red.
-   - `apps/web` is one owner at a time (T063, T046, T038, T029).
+   - `apps/web` is one owner at a time (T046, T038, T029).
    - `core/db.py` is one owner at a time (T036, T025).
    - `core/jobs` is one owner at a time (T025, T047, T049, T066).
    - `scripts/stack.sh`: T041. `Makefile`, `scripts/verify.sh`, root `pyproject.toml`, `uv.lock`:
@@ -432,6 +445,9 @@ the sidebar. Its worktree and branch are already removed.
 
 ## Known Issues
 
+- `make build` (and so `make verify` and CI) needs network to fonts.googleapis.com and
+  fonts.gstatic.com: `next/font/google` downloads IBM Plex at build time and self-hosts it, so the
+  browser never calls Google (T063).
 - GitHub auto-merge is turned off for this repository ("Auto merge is not allowed"), so "merge
   when green" needs a second look at CI after it finishes. Turning it on is the owner's call
   (Settings → General → Pull Requests → Allow auto-merge).
