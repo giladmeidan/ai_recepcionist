@@ -27,10 +27,12 @@ T018, T019, T020, T021, T022, T024, T028, T030, T033, T034, T039, T044, T050.
 
 In flight: nothing. The last batch (T009, T034, T024, T044, T050) merged as #35–#39, and `main`
 (94c46a9) passes `make verify` with zero SKIP stages except LLM replay (T104).
-**T052 is ready to start but not started** (see Next Steps 1).
+**T052 merged on 2026-11-29 (#51)**, with T023 (#47) and T031 (#49). T053 is the one task session still running.
 
-The shared DB carries every merged migration up to T008's `20261128190330_businesses`. The batch
-added no migration. Every checkout must contain T020 (#29) before its next `make up`, `make down`
+The shared DB carries every merged migration up to T052's
+`20261129145405_drop_rls_probe_and_business_id_grant` (applied in the merge window, 2026-11-29).
+**Every checkout must bring `main` in before its next `make verify` on the shared stack:** older
+code inserts `businesses.id` (42501 now) and its self-check expects `rls_probe.notes`. Every checkout must contain T020 (#29) before its next `make up`, `make down`
 or `make verify`, then run `make up` and restart any API, worker or web server.
 
 The board was consolidated in #43 (2026-11-29): Phase 0 went from 34 open rows to 14. Small
@@ -47,12 +49,8 @@ Nothing is building. The orchestrator runs task sessions under workflow.md "One 
 several task sessions": each session stops at an open pull request, and the orchestrator verifies,
 merges and cleans up.
 
-- **T052** (drop `rls_probe`, harden the throwaway-database fixture; split from T009 as Part B)
-  holds the next migration slot. Its draft criteria B1–B9 are in `tasks/T009-tenant-isolation.md`
-  "Part B". The owner's batch message (2026-11-28) named the `rls_probe` drop, so that destructive
-  migration is approved; it drops only T006's test-only schema. A session card for it is waiting
-  in the orchestrator session: the app refuses to start a session from an automated turn, so the
-  owner starts it with one click (or asks the orchestrator to).
+- **T053** (worker shutdown and concurrency) is in review in its own task session. It brings
+  `main` in after T052's window, then stops at a pull request.
 - **Running several chats and sessions at once.** Exactly one chat is the orchestrator: it
   alone edits `tasks/BOARD.md` and `HANDOFF.md`, merges and cleans up. Every other chat is a task
   session in its own worktree, or a read-only chat. Nobody works in the main checkout
@@ -266,18 +264,25 @@ merges and cleans up.
   signed in on the account page. Messages for a taken email, the 8-character minimum and the
   72-byte maximum (checked in bytes before Auth is called). Links between sign-in, sign-up and home.
   Per-client Auth rate limit before hosting is row T065.
+- [x] T052 drop `rls_probe`, fixture hardening and the `businesses.id` oracle, pull request #51
+  (with T057). `rls_probe` is gone. `businesses.id` defaults to `gen_random_uuid()`, `authenticated`'s
+  INSERT grant is column-level without `id`, and the API reads the id back with `RETURNING`; naming
+  an id gives 42501 whether or not it exists.
+  - The throwaway-database fixture is `tests/support/throwaway_db.py`. Before it creates a database it
+    refuses cluster-wide statements outside `CLUSTER_WIDE_PINS`, so a migration that creates or alters
+    a role (T047) pins its file by name and SHA-256. The window gate is
+    `tests/support/migration_window.py`.
+  - Merge window pattern: the orchestrator holds other sessions' shared-stack runs, applies the
+    migration, runs the `REQUIRE_*` zero-skip suite (export `JWT_SECRET` from
+    `~/.config/aibos/stack-ai_recepcionist.env`, never printed), runs `make verify`, merges, then
+    tells sessions to bring `main` in.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
 
-1. **Start T052** (`schema` `security`, the migration slot). Brief requirements: the T052 row
-   (Part 1 from T052, Part 2 from T057) and T009's "Part B". Part 2 is the column-level INSERT
-   grant on `public.businesses` without `id`; T009's pinned 23505 oracle test flips to 42501. Its migration is tested on a throwaway database and applied to the shared DB
-   only in the orchestrator's window right before the merge: `make up` in its worktree, `supabase
-   migration up`, then `REQUIRE_BUSINESS_SCHEMA=1 REQUIRE_QUEUE_SCHEMA=1
-   REQUIRE_RLS_PROBE_DROPPED=1 uv run --locked --all-packages pytest tests/tenant-isolation
-   tests/integration -rs` with zero skips (run with `CI` unset), `migration up` again, `make
-   verify`, merge.
+1. **Merge T053** when its session stops at a pull request (bring `main` in, `make verify`, CI,
+   merge, bookkeeping). The migration slot is free: T010 (audit) is next, then T047. T063
+   (design tokens) goes before T046.
 2. **Waiting on the owner** (none of these is the orchestrator's to decide):
    - T046 (business web screens): the Hebrew wording, including the five category labels, and
      answers to W-Q1 to W-Q3 (`tasks/T008-businesses.md` "Proposed split").
@@ -328,9 +333,10 @@ merges and cleans up.
     `role = authenticated` and the claims, all transaction-local. `session_scope` alone has no
     privilege on tenant tables.
   - Migrations in place: T006's three (the role with default-privilege revokes in `public`; the
-    test-only `rls_probe` schema, which T052 drops; the global revoke of PUBLIC EXECUTE on
+    test-only `rls_probe` schema, dropped by T052; the global revoke of PUBLIC EXECUTE on
     functions `postgres` creates), T019's queue schema and `aibos_queue`, and T008's `businesses`
-    and `business_members` with `private.is_business_member`.
+    and `business_members` with `private.is_business_member`, and T052's drop of `rls_probe` with
+    the column-level INSERT grant on `businesses` (no `id`).
   - Tenant tables are checked by `make verify`'s tenant-isolation stage (T009): register each in
     `tests/tenant-isolation/conftest.py` `REGISTRY`.
   - Every new table and function grants explicitly (`.claude/rules/database.md`).
@@ -419,7 +425,7 @@ merges and cleans up.
 - **GitGuardian** (a third-party check, not required by branch protection) fails on every pull
   request whose diff touches T006's local test value, the `postgres:postgres` URL in
   `test_auth_context.py` (incident 42404184, a false positive). The owner marks it in the
-  GitGuardian dashboard. Until then, ignore that hit and read any other. T052 edits that file.
+  GitGuardian dashboard. Until then, ignore that hit and read any other.
 - Adding a module, or changing the overview §3 may-import table, means changing the contracts in
   the root `pyproject.toml` in the same pull request; the parity test fails otherwise.
   `importlib` dynamic imports are not seen.

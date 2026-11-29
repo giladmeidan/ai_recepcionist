@@ -1432,6 +1432,19 @@ Definition of done (`docs/process/definition_of_done.md`):
 - Follow-up tasks created:
 - Docs, rules or skills changed because of what we learned:
 
+- Merged as: ce5e313 (squash), 2026-11-29, https://github.com/giladmeidan/ai_recepcionist/pull/51.
+- Window, run by the orchestrator from the T052 worktree (Node 24, `CI` unset), with T053 holding its
+  shared-stack runs: merged `origin/main` in (f88b7cc); `make up`; `migration up` printed
+  `Applying migration 20261129145405_drop_rls_probe_and_business_id_grant.sql...`; the zero-skip run
+  (`REQUIRE_BUSINESS_SCHEMA=1 REQUIRE_QUEUE_SCHEMA=1 REQUIRE_RLS_PROBE_DROPPED=1`, `JWT_SECRET` exported
+  from the per-machine file without printing it) gave `650 passed` with 0 skipped; a second
+  `migration up` printed `Local database is up to date.`; `make verify` ended `RESULT: pass` with only
+  `SKIP LLM replay` (integration `540 passed, 1 skipped`: the HS256 test without `JWT_SECRET`, T041).
+  CI `verify` green on f88b7cc: https://github.com/giladmeidan/ai_recepcionist/actions/runs/46281134586.
+- Board, as done by the orchestrator: T052 `done`; the oracle note on T010, T047 and T101; the
+  `CLUSTER_WIDE_PINS` note on T047; QA Q9 on T101. ADR-017's Consequences bullet stays as written
+  (accepted ADRs are not edited; the Status line already points to T052).
+
 ### Outcome draft — from the T052 task session (the orchestrator edits and owns this)
 
 PR: see the pull request for `task/T052-drop-rls-probe`. Board row: set T052 to `done` at merge.
