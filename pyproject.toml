@@ -17,6 +17,10 @@ dev = [
 
 [tool.uv]
 package = false
+# T023: the exact uv that CI installs (.github/workflows/ci.yml, setup-uv `version:`). uv
+# refuses to run any other version; `make doctor` reads this line and names the fix. Bump
+# both places together, in a task.
+required-version = "==0.12.16"
 
 [tool.uv.workspace]
 members = ["apps/api", "apps/workers"]

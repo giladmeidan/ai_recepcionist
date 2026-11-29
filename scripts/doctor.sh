@@ -5,6 +5,19 @@
 REQUIRED_NODE_MAJOR=24
 REQUIRED_PNPM_MAJOR=12
 REQUIRED_PYTHON=3.12
+# The uv version is not written here: its one source is the `required-version = "==X.Y.Z"`
+# line of the root pyproject.toml ([tool.uv]), which must equal `version:` of setup-uv in
+# .github/workflows/ci.yml. uv itself refuses to run at any other version.
+UV_PIN=$(sed -n -E 's/^required-version[[:space:]]*=[[:space:]]*"([^"]*)".*$/\1/p' pyproject.toml 2>/dev/null | head -n 1)
+UV_PIN_VERSION=
+case "$UV_PIN" in
+  ==*) printf '%s' "${UV_PIN#==}" | grep -Eq '^[0-9]+[.][0-9]+[.][0-9]+$' && UV_PIN_VERSION=${UV_PIN#==} ;;
+esac
+if [ -n "$UV_PIN_VERSION" ]; then
+  UV_INSTALL="curl -LsSf https://astral.sh/uv/$UV_PIN_VERSION/install.sh | sh"
+else
+  UV_INSTALL="see https://docs.astral.sh/uv/getting-started/installation/"
+fi
 
 failed=0
 fail() {
@@ -26,7 +39,7 @@ major() {
 # 1. Presence: name every missing tool, with an install hint.
 missing=0
 if ! have uv; then
-  fail "uv not found. Install: brew install uv  (https://docs.astral.sh/uv/)"
+  fail "uv not found. Install the pinned version: $UV_INSTALL  (not brew install uv: Homebrew installs the latest uv, which fails the pin)"
   missing=1
 fi
 if ! have node; then
@@ -43,13 +56,33 @@ if ! have gitleaks; then
 fi
 
 # 2. Versions, for the tools that are present.
+if [ -z "$UV_PIN_VERSION" ]; then
+  fail "uv pin: pyproject.toml [tool.uv] needs an exact required-version = \"==X.Y.Z\" pin, equal to setup-uv's version: in .github/workflows/ci.yml; found ${UV_PIN:-no required-version line}"
+fi
 if have uv; then
-  ok uv "$(uv --version 2>/dev/null)"
-  py=$(uv python find "$REQUIRED_PYTHON" 2>/dev/null)
-  if [ -n "$py" ]; then
-    ok python "$("$py" --version 2>&1) ($py)"
+  # `uv --version` does not check the pin, so it answers even when uv is the wrong version.
+  uv_line=$(uv --version 2>/dev/null)
+  uv_v=$(printf '%s\n' "$uv_line" | sed -n 's/^uv \([^ ]*\).*$/\1/p')
+  uv_wrong=0
+  if [ -z "$UV_PIN_VERSION" ]; then
+    printf '  note  %-11s %s (not compared: no exact pin, see the FAIL line)\n' uv "${uv_line:-no version}"
+  elif [ "$uv_v" = "$UV_PIN_VERSION" ]; then
+    ok uv "$uv_v, matches the pin in pyproject.toml ($uv_line)"
   else
-    fail "Python $REQUIRED_PYTHON not found by uv. Install: uv python install $REQUIRED_PYTHON"
+    uv_wrong=1
+    fail "uv $UV_PIN_VERSION is required (the pin in pyproject.toml, same as CI), found ${uv_v:-nothing}. Fix: $UV_INSTALL (a Homebrew uv cannot be moved back to an older version: run brew uninstall uv first), or bump the pin in pyproject.toml and .github/workflows/ci.yml together, in a task"
+  fi
+  if [ "$uv_wrong" -ne 0 ]; then
+    # A wrong uv refuses every command that reads pyproject.toml, uv python find included, so
+    # its Python FAIL would name the wrong cause.
+    printf '  note  %-11s not checked: uv is not at the pinned version (see the uv FAIL line)\n' python
+  else
+    py=$(uv python find "$REQUIRED_PYTHON" 2>/dev/null)
+    if [ -n "$py" ]; then
+      ok python "$("$py" --version 2>&1) ($py)"
+    else
+      fail "Python $REQUIRED_PYTHON not found by uv. Install: uv python install $REQUIRED_PYTHON"
+    fi
   fi
 fi
 
