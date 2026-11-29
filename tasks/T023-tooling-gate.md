@@ -782,11 +782,122 @@ RESULT: pass
 
 ### Code — `reviewer`
 
+Reviewed `git diff origin/main...4cab2ad` against the brief (Parts A to D, AC 1 to 22), overview
+§3 and §6, and ADR-001. No blocker, no major. 3 minor, 2 notes. I did not repeat the security
+and QA findings below (S1 `GIT_CONFIG_PARAMETERS`, S2 SIGHUP, Q1 old-git case, Q5 the quoting in
+the doctor's `sed`). I agree with them.
+
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| R1 | minor | `scripts/check-secrets-guard.sh:14` | `repo=$(cd "$(dirname "$0")/.." && pwd -P)`. `dirname "$0"` is the relative `scripts`, because the Makefile calls `sh scripts/check-secrets-guard.sh`. So `cd` looks it up through `CDPATH`, and when a `CDPATH` entry is used, `cd` prints the new directory to stdout. `$repo` then holds two lines, `-f "$makefile"` names a file that does not exist, and the gate goes red for a reason unrelated to the guard. It fails closed, but anyone who exports `CDPATH` (a common bashrc line) cannot pass `make verify`. | `CDPATH=.:/tmp MAKE=make dash scripts/check-secrets-guard.sh` (the same under `bash`) gives `FAIL full clone: make secrets exited 2 …` and `make: /Users/…/t023-tooling-gate-14dbf2⏎/Users/…/Makefile: No such file or directory`. Fix: `CDPATH= cd -- …`, or `unset CDPATH` at the top. |
+| R2 | minor | `scripts/doctor.sh:67-86` | The brief says the Python check is skipped with a note when uv refuses to run, so that no misleading Python FAIL appears. The skip covers only the "exact pin, wrong uv" branch. With a loose pin that the running uv does not meet (or a two-part `==0.12`), `uv_wrong` stays 0. Then `uv python find` runs, uv refuses it, and the doctor prints a second, wrong FAIL. The same false cause AC 5 was written to stop. | In a scratch dir with `[project] name="x" version="0"` and `[tool.uv] required-version = ">=0.13"`, `dash <repo>/scripts/doctor.sh` prints the correct `FAIL  uv pin: … found >=0.13`. It also prints `FAIL  Python 3.12 not found by uv. Install: uv python install 3.12`, which is false. Fix: skip the Python check whenever `UV_PIN_VERSION` is empty too (the uv line is already a `note` there). |
+| R3 | minor | `docs/references/import-linter.md:38-53` | The new `## Two root packages (T023)` heading went in above the last bullet of the previous section. The bullet "With no config argument, it reads `setup.cfg`, `.importlinter` or `pyproject.toml` …" now sits under "Two root packages", where it does not belong. The doc says something the brief did not intend. | `sed -n 36,53p docs/references/import-linter.md`: the config-file bullet is the last item under the T023 heading. Fix: move the bullet back above the heading. |
+| R4 | note | `scripts/doctor.sh:11` | The `sed` takes the first `required-version` line anywhere in the root `pyproject.toml`, in any table, not just the one under `[tool.uv]`. Nothing else uses that key today. A later `[tool.<x>] required-version = "==…"` placed above `[tool.uv]` would be read as the uv pin. | A scratch `pyproject.toml` with `[tool.x] required-version = ">=1"` and then `[tool.uv] required-version = "==0.12.16"`: the doctor prints `FAIL uv pin: … found >=1`. It fails closed, so this is a note only. |
+| R5 | note | `README.md:52` | "Needs `uv`, Node 24 …": this line does not say uv must be the pinned version. Line 58 does say it ("`make doctor` fails unless uv is exactly the version pinned"), so this is not wrong. But someone who reads only line 52 will still `brew install uv` and get 0.13.x. The brief listed only lines 56 and 58, so this line is outside the brief. | — |
 
-Verdict:
+**What I checked and found sound** (run myself in this worktree, Node 20 in my shell, so only the
+doctor's Node and pnpm lines failed. They are unrelated to this task):
+- **Part A.**
+  - `uv lock --check` passes, and `git diff origin/main...4cab2ad -- uv.lock` is empty.
+  - `grep -c '0\.12\.16' scripts/doctor.sh` prints `0`.
+  - Under `dash`, the doctor prints `ok uv 0.12.16, matches the pin in pyproject.toml`.
+  - With a `uv 0.11.0 (shim)` first on PATH, it prints one uv FAIL (the pinned installer URL, the Homebrew note, bump both), then `note python not checked`, then `doctor: problems found`, exit 1.
+  - With `'==0.12.16'`, `==0.12` or `>=…`, it prints the "exact `==X.Y.Z`" FAIL.
+- **Part B.**
+  - `make imports` gives `Contracts: 17 kept, 0 broken.`
+  - `pytest apps/api/tests/test_import_boundaries.py -q` gives `54 passed`.
+  - The worker cases cannot pass vacuously: the probe lives only in the PYTHONPATH copy, and `files` and `dependencies` are compared against both copies.
+  - `allow_indirect_imports` is left at its default. With two roots, every chain out of `aibos_api` reaches `aibos_workers` on a direct edge, so the setting changes nothing at runtime. The parity test pins it.
+  - No file under `apps/workers` or `apps/api/src` changed.
+- **Part C.**
+  - `make secrets-guard` passes in 0.8 s. It also passes under `dash`, `/bin/sh` and `bash` directly.
+  - SIGINT and SIGTERM (sent with SIGINT not ignored) give exit 130 and 143, and no dir is left, under all three shells.
+  - Mutations a, b and d, run on scratch copies of the `Makefile` and the script, each give the expected `FAIL` line and `secrets-guard: fail`.
+  - The shim's PATH is set only for the child `make` inside `$(…)`. `verify.sh` runs `secrets` as its own process.
+  - `MAKEFLAGS=` is cleared for the child, and `-f` points at the working-tree `Makefile`.
+  - The `secrets` recipe is unchanged.
+  - The `grep` for URLs and network commands prints nothing.
+  - The script uses no `sed -i`, `mktemp --tmpdir` or `readlink -f`. `GIT_CEILING_DIRECTORIES` is set on the `pwd -P` path.
+- **Part D.**
+  - `grep -n -A2 '^tenant-isolation:' Makefile` shows the two `UV_RUN` lines. The target has its own `.PHONY` line.
+  - `make tenant-isolation` gives `107 passed`.
+  - With `DATABASE_URL=…@127.0.0.1:1/…`, it gives `Run make up …` and make exits 2. It never skips.
+  - `verify.sh` has no `run_command_stage` or `tenant_isolation`, and the stage order matches AC 20.
+  - `make help` under GNU Make 3.81 lists `secrets-guard` and `tenant-isolation`, and the 18-character column fits.
+- **Docs and scope.**
+  - The AC 21 `git grep` finds only `HANDOFF.md` lines.
+  - `git diff --name-only` holds only files from "Files likely touched", with no new dependency or env var.
+  - `origin/main` has moved by one docs-only commit (#45), and `git merge-tree` against it is clean.
+  - No invariant in overview §6 is touched. The module-boundary one is made stronger.
+- **Not checked by me:** AC 16 (the CI run on `ubuntu-24.04`; the branch is not pushed) and a full `make verify` (mutation c, AC 19 and AC 20 are left to the verifier).
+
+Verdict: **ready for verification** from the code side. R1 to R3 are small fixes the builder should take in this pull request. None of them blocks the merge. The panel's overall verdict still depends on QA's Q1.
+
+### Security — security-reviewer
+
+Reviewed `git diff origin/main...4cab2ad`. Focus: the secret-scan gate, the new import contract and
+the uv pin and doctor change. No blocker, no major.
+
+| # | Severity | Where | Attack or scenario | Fix direction |
+|---|---|---|---|---|
+| S1 | minor | `scripts/check-secrets-guard.sh:27-31` | The comment says "no outer git environment can redirect them", but `GIT_CONFIG_PARAMETERS` and `GIT_CONFIG_COUNT`/`GIT_CONFIG_KEY_n`/`GIT_CONFIG_VALUE_n` are still inherited, and they beat `GIT_CONFIG_GLOBAL=/dev/null`. Proved: `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=true sh scripts/check-secrets-guard.sh` gives `FAIL setup: could not build the fixture repository`. `GIT_CONFIG_PARAMETERS="'core.fsmonitor'='touch …/FSMONITOR_RAN; false'"` runs the command and the check still passes. Only the caller's own environment can do this, so it is not a trust-boundary break. But the brief's promise ("no user hook, signing or identity setting can then touch the fixtures") is not kept. | Add `GIT_CONFIG_PARAMETERS GIT_CONFIG_COUNT GIT_CONFIG` to the `unset` list (once `GIT_CONFIG_COUNT` is unset, the `KEY_n`/`VALUE_n` pairs are ignored). |
+| S2 | minor | `scripts/check-secrets-guard.sh:23-25` | INT and TERM clean up: tested under `dash` and `bash` with job control, exit 130 and 143, no dir left. **SIGHUP is not trapped.** A closed terminal or a dropped ssh session leaves `aibos-secrets-guard.*` (with its `shim/gitleaks`) under `$TMPDIR`. Proved: `kill -HUP` gives exit 129 and the dir is still there. It is harmless, because the dir is on no PATH and holds no secret, but AC14's "leaves nothing behind" holds only for INT and TERM. | `trap 'exit 129' HUP` (maybe also `QUIT`). |
+| S3 | minor | `scripts/doctor.sh:16-17`, used at `:42` and `:73` | The hint `curl -LsSf https://astral.sh/uv/<pin>/install.sh \| sh` is only printed, never run. Its version is checked against `^[0-9]+[.][0-9]+[.][0-9]+$` before it goes into the string, so `pyproject.toml` cannot inject a command into it (read and confirmed). It is the vendor's documented, versioned installer over HTTPS. But it tells the owner to pipe remote code to `sh` with no checksum step. CI's uv (`require-checksums: true`) and gitleaks (`sha256sum -c`) are both checksum-checked, so the laptop path is the one weaker link. `-L` with no `--proto` also lets a redirect leave HTTPS. | Acceptable as a hint. To harden it, print `curl --proto '=https' --tlsv1.2 -LsSf …`, and add the checked alternative: download the release archive and its `.sha256` from the GitHub release, then `shasum -a 256 -c`. |
+| S4 | note | `scripts/check-secrets-guard.sh:35-39` | The heredoc writes `$calls` (which comes from `$TMPDIR`) into the shim inside double quotes, unescaped. A `$TMPDIR` that contains `"` breaks the shim (proved: `FAIL full clone … unexpected EOF`). One that contains `$(…)` would run that text whenever the shim runs. Only the caller controls `TMPDIR`, and the failure is closed (the positive control fails). | Use a quoted heredoc (`<<'EOF'`). The shim can find its log from `"$(dirname "$0")/../gitleaks-calls"`, or take the path from an exported variable. |
+| S5 | note | `scripts/check-secrets-guard.sh:22` | `tmp=$(cd "$tmp" && pwd -P)` has no failure branch. If it ever failed, `tmp` would be empty, and the fixtures would go to `/shim`, `/full`, … . The trap's `rm -rf ""` is then a no-op, so nothing wrong is ever deleted, but the mktemp dir would leak. In practice this cannot happen, because mktemp has just made the dir. | `\|\| exit 1` after it, like the mktemp line. |
+| S6 | note | `pyproject.toml` `api-not-workers` contract | It is a sound static boundary: `make imports` gives `Analyzed 38 files … Contracts: 17 kept, 0 broken`, and indirect imports stay forbidden. It is not a security control. `importlib.import_module("aibos_workers")` and the test files are not analysed (documented in the pyproject comment). The worker can still import any non-`_` `aibos_api` module, `aibos_api.app` included. | No change needed now. The planner's optional follow-up contract ("`aibos_workers` does not import `aibos_api.app`") is worth having. |
+
+**What I tested, and found sound:**
+- **The fake gitleaks cannot stand in for the real scan.**
+  - `PATH="$tmp/shim:$PATH"` is set only in the environment of the child `make` inside the `$(…)` (line 58), and it is never exported.
+  - `verify.sh` runs `secrets-guard` and `secrets` as separate `make` processes.
+  - The shim's dir is deleted on exit.
+  - Run in sequence, `make secrets-guard` and then `make secrets` printed `INF 79 commits scanned.` and `INF no leaks found` from the real `/opt/homebrew/bin/gitleaks`.
+  - CI's docs-only path runs `make secrets` alone and never touches the guard.
+- **The real `secrets` recipe is unchanged.** The `Makefile` diff adds only the comment, the `secrets-guard` target and `tenant-isolation`. Lines 56-60 are byte-identical to `origin/main`.
+- **MAKEFLAGS.** `MAKEFLAGS=in make secrets-guard` still runs every case and passes: the recipe line holds `$(MAKE)`, and the script clears `MAKEFLAGS` for its child. Outer `-i`/`-k`/`-n` cannot reach the fixture runs.
+- **cwd and Makefile.** `-f` is the absolute `$repo/Makefile`, resolved from `$0` with `pwd -P`. `-C` points at the fixture. The Makefile has no `include` or `$(shell)` that the fixture's cwd could affect.
+- **Fail-closed.** A missing shim, a shim that cannot run, or a broken heredoc all make the positive control fail (0 calls recorded). They never make a negative case pass.
+- **Temp dir and cleanup.**
+  - `rm -rf "$tmp"` only ever gets the mktemp result (or the empty string, see S5). The trap is set only after mktemp succeeded, and nothing reassigns `tmp`.
+  - The macOS `/var` to `/private/var` symlink is resolved, so `GIT_CEILING_DIRECTORIES` works.
+  - No dir was left after normal runs, or after INT or TERM.
+- **uv pin.** `required-version = "==0.12.16"` is an exact pin, the same as CI, and `uv.lock` is unchanged. A toolchain pin is a small supply-chain gain.
+
+Verdict: **ready**. S1 to S3 are cheap hardening the builder may take in this pull request. None of them blocks the merge.
+
+### Tests — qa-reviewer
+
+Reviewed `git diff origin/main...4cab2ad` against the brief's ACs and Test plan and `docs/process/testing.md`.
+1 major, 2 minor, 4 notes.
+
+| # | Severity | Where | What is missing or weak | Input that slips through |
+|---|---|---|---|---|
+| Q1 | major | `scripts/check-secrets-guard.sh:102-117` (the case for `Makefile:59`) | The "not a repository" case only makes `git rev-parse --is-shallow-repository` print **nothing**. The guard fails closed because it is an allowlist (`!= "false"`), and none of the three cases tells that apart from a denylist. The guard's own message names "git failed or is older than 2.15" (T021 QA 4: old git prints the option back), and no case covers it. **Proved on a scratch copy** of `Makefile` and the script: with `elif [ "$$s" != "false" ]` changed to `elif [ -z "$$s" ]`, the script prints all three `ok` lines and `secrets-guard: pass`, exit 0. Then, in a repo, with a PATH `git` shim that answers `rev-parse` with `--is-shallow-repository`, the mutated `make secrets` runs gitleaks and exits 0. The unmutated recipe refuses correctly. | That "simplification" of the guard (`-z` in place of `!= "false"`), on a laptop or runner whose git prints anything other than `true` or `false`. The scan then runs on a history nobody confirmed. Fix direction: add a fourth case, "git cannot answer". Use a `git` shim on the child's PATH (it answers `rev-parse` with `--is-shallow-repository` and execs the real git otherwise). Assert a non-zero exit, the `could not confirm` message and no gitleaks call. |
+| Q2 | minor | `scripts/verify.sh:26` and `:29` | Nothing automated pins the new wiring. The repo already has the pattern: `test_gate_runs_imports_between_typecheck_and_test` (`apps/api/tests/test_import_boundaries.py:364`) parses `^run_stage (\S+)$` and asserts the order. Nothing asserts that `secrets-guard` comes right before `secrets`, or that `tenant-isolation` sits between `integration` and `contract-check`. AC 18 and AC 20 are one-time greps and pastes. | Delete `run_stage secrets-guard` (or move it after `secrets`). `make verify` still ends `RESULT: pass` and every test stays green. The check this task exists for (T021 QA 3) quietly leaves the gate. The same goes for a deleted `run_stage tenant-isolation`. |
+| Q3 | minor | `scripts/doctor.sh:8-20, 59-87` | The pin cases (AC 4: wrong uv; AC 5: skipping the Python check; AC 6: missing or loose pin) are proved only by a one-time manual paste. That is the pattern T021 QA 2 and QA 3 flagged, and Part C replaces it for the secrets guard. They can be automated the same way: a `uv` shim on PATH and a fixture dir with its own `pyproject.toml` (the doctor reads `pyproject.toml` from cwd). The risk is lowered because uv enforces `required-version` itself on every `uv run`, so a doctor regression loses the diagnosis, not the pin. | Change `[ "$uv_v" = "$UV_PIN_VERSION" ]` to always true, or drop the `uv_wrong` skip so the misleading Python FAIL comes back. Every check stays green. |
+| Q4 | note | `scripts/check-secrets-guard.sh:77-83` | The positive control counts gitleaks calls but ignores their arguments. `gitleaks version`, or `gitleaks dir .` in place of `gitleaks git …`, would pass it. That is outside the guard's job, and the real `secrets` stage shows the real scan. But AC 15 (real `INF … commits scanned`) is checked by eye in the verify output, not asserted. | — |
+| Q5 | note | `scripts/doctor.sh:11` | The `sed` matches only an unindented `required-version = "…"` with double quotes. An indented key or single quotes (both valid TOML, both enforced by uv) gives "found no required-version line". It fails closed, but the message is wrong. | — |
+| Q6 | note | `apps/api/tests/test_import_boundaries.py` DRIFT "indirect allowed on api-not-workers" | Parity only, and that is enough. With exactly two root packages, any chain out of `aibos_api` enters `aibos_workers` on its first edge, so `allow_indirect_imports` cannot change the runtime result. There is no runtime case to add. | — |
+| Q7 | note | AC 16, AC 17 (`127.0.0.1:1`), AC 19 | These are manual gate-wiring proofs. That is acceptable, because automating them would be circular. AC 16 (the CI run on `ubuntu-24.04`, where `/bin/sh` is dash) is still open for the verifier. | — |
+
+**What I checked and found sound:**
+- `uv run --locked --all-packages pytest apps/api/tests/test_import_boundaries.py -q` gives `54 passed`. `make imports` gives `Analyzed 38 files, 46 dependencies.` and `Contracts: 17 kept, 0 broken.`, and the `find … | wc -l` count is `38`.
+- The worker cases cannot pass vacuously.
+  - The private-import probe exists only in the PYTHONPATH copy, so it breaks only if the copy is analysed.
+  - The legal worker case asserts files equal to both copies and dependencies equal to baseline + 1.
+  - `test_real_tree_keeps_every_contract` now asserts the file count of both real packages.
+  - `assert_only_broken` derives `len(ALL_IDS) - 1` and needs a parsed summary, so a lint-imports config error cannot pass as "broken".
+  - The parity check compares the exact options of `api-not-workers` and the exact `root_packages` list. The DRIFT harness asserts each anchor occurs exactly once.
+- `make secrets-guard`: 3 `ok` lines, `secrets-guard: pass`, 0.71 s.
+- Mutations. I ran Q1's on a scratch copy; it survives. The builder ran AC 13 a to d, and they are caught. I reasoned through these without running them, and each is caught: `exit 1` to `exit 0` in a branch (by the exit code); a hard-coded `s=false` (both negative cases fail); a recipe that calls gitleaks by absolute path (the positive control fails).
+- The script under `dash` (CI's `/bin/sh`) passes. SIGINT gives 130 and SIGTERM gives 143, with no `aibos-secrets-guard.*` dir left under a private `TMPDIR`.
+- The doctor with a `uv` shim:
+  - `0.11.0` gives the FAIL line and the Python `note`;
+  - `0.12.16.1` also fails, so the comparison is an exact string match, not a prefix.
+- `make tenant-isolation` cannot pass empty. pytest exits 5 when it collects nothing and 4 when the path is missing. A renamed target makes `run_stage` fail with "No rule".
+
+Verdict: **changes needed** (Q1). Q2 and Q3 are cheap, and the builder may take them in this pull request.
 
 ---
 
