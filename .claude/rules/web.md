@@ -5,6 +5,10 @@ paths:
 ---
 # Web rules
 
+- Screens follow the owner's design: read `docs/design/README.md` and the screen's file in
+  `docs/design/screens/` before building one. Match its layout, components, colours, type and
+  spacing through the shared tokens in `packages/ui` (never a hex value in a component). The
+  design decides the look, not the scope: build only what the brief asks.
 - Hebrew is the default locale and it is right-to-left. Build and check every screen in RTL first.
 - No hard-coded user-facing text. Every string is in both locale files (`he`, `en`) via next-intl.
 - Use logical CSS (`ms-`, `me-`, `ps-`, `pe-`, `start`, `end`), never `left`/`right`/`ml-`/`mr-`.

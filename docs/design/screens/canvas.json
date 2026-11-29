@@ -1,0 +1,139 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-11-27T17:58:00Z"
+ },
+ "title": "BizOS — AI Business OS screens",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 260,
+   "w": 1440,
+   "h": 820,
+   "title": "מפת התהליך"
+  },
+  "Onboarding.dc.html": {
+   "x": 0,
+   "y": 1460,
+   "w": 1440,
+   "h": 1000,
+   "title": "1 · יצירת עסק",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Setup.dc.html": {
+   "x": 1520,
+   "y": 1460,
+   "w": 1440,
+   "h": 1000,
+   "title": "2 · סביבת הקמה",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Knowledge.dc.html": {
+   "x": 3040,
+   "y": 1460,
+   "w": 1440,
+   "h": 1100,
+   "title": "3 · מוח עסקי וסקירת ידע",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Config.dc.html": {
+   "x": 0,
+   "y": 2680,
+   "w": 1440,
+   "h": 1360,
+   "title": "4 · הגדרות מזכירה",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Integrations.dc.html": {
+   "x": 1520,
+   "y": 2680,
+   "w": 1440,
+   "h": 1360,
+   "title": "5 · חיבורים",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Simulation.dc.html": {
+   "x": 3040,
+   "y": 2680,
+   "w": 1440,
+   "h": 1360,
+   "title": "6 · סימולציה",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Publish.dc.html": {
+   "x": 0,
+   "y": 4160,
+   "w": 1440,
+   "h": 1100,
+   "title": "7 · פרסום",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Overview.dc.html": {
+   "x": 1520,
+   "y": 4160,
+   "w": 1440,
+   "h": 1100,
+   "title": "8 · סקירה אחרי ההשקה",
+   "expand": "fill",
+   "is_interactive": true
+  },
+  "Calls.dc.html": {
+   "x": 3040,
+   "y": 4160,
+   "w": 1440,
+   "h": 1100,
+   "title": "9 · פרטי שיחה",
+   "expand": "fill",
+   "is_interactive": true
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "Onboarding.dc.html",
+  "Setup.dc.html",
+  "Knowledge.dc.html",
+  "Config.dc.html",
+  "Integrations.dc.html",
+  "Simulation.dc.html",
+  "Publish.dc.html",
+  "Overview.dc.html",
+  "Calls.dc.html"
+ ],
+ "notes": {
+  "flow": {
+   "x": 0,
+   "y": 0,
+   "text": "Flow map",
+   "kind": "title1",
+   "maxW": 1440
+  },
+  "screens": {
+   "x": 0,
+   "y": 1180,
+   "text": "Screens · setup → configure → test → publish → operate",
+   "kind": "title1",
+   "maxW": 4480
+  },
+  "style": {
+   "x": 1520,
+   "y": 260,
+   "text": "Style: V1 soft charcoal (#17191A ground, #1F2223 cards, emerald #3FB984), IBM Plex Sans Hebrew / Sans / Mono. Every screen's sidebar links to the others — press Play to click through.",
+   "w": 420,
+   "size": "m",
+   "fill": "green"
+  }
+ },
+ "designSystems": []
+}
