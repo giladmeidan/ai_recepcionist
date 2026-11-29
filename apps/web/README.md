@@ -15,7 +15,7 @@ From the repo root, with Node 24 (`nvm use`):
 
 ```sh
 pnpm --filter @aibos/web dev      # http://127.0.0.1:3000 (Hebrew), http://127.0.0.1:3000/en
-pnpm --filter @aibos/web build    # production build
+pnpm --filter @aibos/web build    # production build (downloads the IBM Plex fonts from Google Fonts: needs network)
 pnpm --filter @aibos/web start    # serve the build on 127.0.0.1:3000
 ```
 
@@ -23,6 +23,10 @@ Next.js telemetry is off (owner decision, 2026-11-28): every `next` script in `p
 
 The server listens on the loopback address only, so nobody else on the network can reach it.
 `make verify` runs lint, `tsc` and the unit tests for this package, and its last stage, `build`, runs `next build` (`make build`).
+
+`next build` downloads the three IBM Plex families (`src/app/fonts.ts`) from `fonts.googleapis.com` and
+`fonts.gstatic.com` once and serves them from our own host, so the browser never calls Google. A
+build with no network fails; `next dev` falls back to a local font after 3 s.
 
 ## How it is put together
 
@@ -34,7 +38,7 @@ The server listens on the loopback address only, so nobody else on the network c
 | `messages/he.json`, `messages/en.json`                                             | Every user-facing string. Same keys in both; a test fails otherwise. `src/global.d.ts` types the keys, so an unknown key is a `tsc` error.                                                                                                                                                |
 | `src/app/[locale]/`                                                                | Layout (`<html lang dir>`), the shell page and `loading.tsx` under `(shell)/`, `not-found.tsx`, `error.tsx`.                                                                                                                                                                              |
 | `src/app/global-not-found.tsx`, `global-error.tsx`                                 | Render outside the layout, with their own `<html lang dir>`: the 404 for a URL no route matches, and the failure of the layout itself.                                                                                                                                                    |
-| `src/components/`                                                                  | `app-shell` (header and centred column), `locale-switch`, `not-found-view`, `error-view`; `sign-in-form` (the sign-in and sign-up forms, one component), `auth-link`, `submit-button`, `sign-out-button`, `account-view` (T028, T031).                                                    |
+| `src/components/`                                                                  | `app-shell` (header with the mark and name, and a centred column), `auth-card`, `locale-switch`, `not-found-view`, `error-view`; `sign-in-form` (the sign-in and sign-up forms, one component), `auth-link`, `submit-button`, `sign-out-button`, `account-view` (T028, T031).                                                    |
 | `src/config/root-env.ts`, `server-env.ts`                                          | Reads the repo-root `.env` and copies only allowlisted keys (`APP_ENV`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `API_BASE_URL`) into the process; `server-env.ts` reads and checks them at request time.                                                                              |
 | `src/auth/`                                                                        | `supabase-client.ts` (the server client and the cookie options), `supabase-server.ts` (over `next/headers`), `session.ts` (`requireUser`), `actions.ts` (sign-in, sign-up, sign-out), `password-rules.ts` (`MIN_PASSWORD_LENGTH`), `next-path.ts`, `test-support.ts` (test helpers only). |
 | `src/api/me.ts`                                                                    | `GET /v1/me`, typed by `@aibos/api-contracts`.                                                                                                                                                                                                                                            |

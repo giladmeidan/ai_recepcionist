@@ -17,7 +17,7 @@ export function AccountDetails({
   const t = useTranslations("Account");
   return (
     <main>
-      <h1 className="text-2xl font-semibold">{t("title")}</h1>
+      <h1 className="text-2xl font-medium">{t("title")}</h1>
       <dl className="mt-6 grid gap-x-8 gap-y-4 sm:grid-cols-[max-content_1fr]">
         <dt className="text-muted-foreground">{t("email")}</dt>
         <dd>
@@ -50,14 +50,14 @@ export function AccountLoadError({ locale }: { locale: AppLocale }) {
   const t = useTranslations("Account");
   return (
     <main>
-      <h1 className="text-2xl font-semibold">{t("title")}</h1>
+      <h1 className="text-2xl font-medium">{t("title")}</h1>
       <p role="alert" className="mt-2 text-muted-foreground">
         {t("loadError")}
       </p>
       <div className="mt-6 flex flex-wrap gap-3">
         <a
           href={getPathname({ href: "/account", locale })}
-          className={cn(buttonVariants({ variant: "outline" }))}
+          className={cn(buttonVariants({ variant: "secondary" }))}
         >
           {t("retry")}
         </a>

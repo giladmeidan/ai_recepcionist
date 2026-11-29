@@ -8,12 +8,25 @@ queue: a static test (`test_entrypoint.py`) keeps every other module away from b
 the database is reachable, that its login cannot bypass Row-Level Security and that the
 queue is installed (`ProcrastinateJobQueue.preflight`), then runs jobs until the first
 SIGINT or SIGTERM (Procrastinate's handlers), waits for the running job up to
-`SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS`, and exits 0. Every failure is one JSON line at
-ERROR, built from our own fixed text or an exception's class name (never an exception's
-text, which can hold a URL), and a non-zero exit code.
+`SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS`, and exits 0. Every failure ends with one JSON line
+of ours at ERROR as the last line, built from our own fixed text or an exception's class
+name (never an exception's text, which can hold a URL), and a non-zero exit code. A
+failure while running (a side task, a lost connection, a login refused at a new
+connection) is the same: exit 1, never `worker stopped` (T053); the library's own lines
+about it come first. Those lines show an exception's class name and `task[id]`, never
+exception text, a traceback or a job's arguments, and Python warnings are logged as
+JSON lines too, not printed on stderr.
 
 Exit codes: 0 stopped or drained, 1 any startup or run failure, 130 Ctrl-C that reached
 Python's own handler (during startup, or a second one while stopping), 2 a bad flag.
+
+A Ctrl-C during startup is always 130 (T053): `asyncio.run` turns it into a cancel of
+the main task, and whatever error that cancel turns into on the way out of a library is
+treated as the cancel (`_serve`). SIGTERM during startup keeps its default disposition
+(the process is terminated, -15): nothing is held and no job has been fetched yet. After
+`worker started` the first signal is graceful. A second SIGINT keeps the graceful wait,
+then exits 130; a second SIGTERM kills the process at once and can leave the running
+job `doing` (docs/runbooks/job-queue.md section 4).
 """
 
 import argparse
@@ -33,6 +46,7 @@ from aibos_api.core.jobs.procrastinate_adapter import (
     SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS,
     WORKER_CONCURRENCY,
     ProcrastinateJobQueue,
+    install_library_record_policy,
 )
 from aibos_api.core.logs import configure_logging
 from aibos_api.core.settings import Settings, load_settings
@@ -134,11 +148,13 @@ def run_process(
     schema: str = DEFAULT_SCHEMA,
     queue_role: str = QUEUE_ROLE,
     shutdown_timeout: float = SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS,
+    handlers: Sequence[Binding[Any]] = HANDLERS,
 ) -> int:
     """Settings, logging, the run and the error mapping; returns the exit code.
 
-    The keyword arguments are for test children (a throwaway schema, queue role and
-    shutdown bound): `main` passes none of them, so the command line has no such flag.
+    The keyword arguments are for test children (a throwaway schema, queue role,
+    shutdown bound and handler table): `main` passes none of them, so the command line
+    has no such flag.
     """
     configure_logging("INFO")
     try:
@@ -147,6 +163,11 @@ def run_process(
         logger.error(_settings_message(error))
         return EXIT_FAILED
     configure_logging(settings.log_level)
+    # Warnings become log records (`py.warnings`) instead of stderr text, and every
+    # record goes through the policy from here on: library records lose exception text,
+    # tracebacks and job arguments, ours lose tracebacks (T053, D5 and fix pass).
+    logging.captureWarnings(True)
+    install_library_record_policy()
     try:
         # The sample is for a local stack that says so: APP_ENV defaults to "local",
         # so a hosted deployment that never set it must not pass this check.
@@ -161,6 +182,7 @@ def run_process(
                 schema=schema,
                 queue_role=queue_role,
                 shutdown_timeout=shutdown_timeout,
+                handlers=handlers,
             )
         )
     except KeyboardInterrupt:
@@ -198,10 +220,44 @@ async def _serve(
     schema: str,
     queue_role: str,
     shutdown_timeout: float,
+    handlers: Sequence[Binding[Any]] = HANDLERS,
 ) -> None:
-    """The run step: check, open, optionally enqueue the sample, run, close."""
+    """The run step: check, open, optionally enqueue the sample, run, close.
+
+    A Ctrl-C reaches this task as a cancel (`asyncio.run`). Should any library turn that
+    cancel into another error on its way out, the error is re-raised as the cancel, so
+    the process still ends with 130 (T053, D2). A pending cancel from outside is what
+    `cancelling()` counts; `asyncio.timeout` takes its own cancel back before it raises
+    `TimeoutError`, so a real timeout is never mistaken for an interrupt.
+    """
+    try:
+        await _run(
+            settings,
+            options,
+            schema=schema,
+            queue_role=queue_role,
+            shutdown_timeout=shutdown_timeout,
+            handlers=handlers,
+        )
+    except Exception:
+        task = asyncio.current_task()
+        if task is not None and task.cancelling() > 0:
+            raise asyncio.CancelledError from None
+        raise
+
+
+async def _run(
+    settings: Settings,
+    options: Options,
+    *,
+    schema: str,
+    queue_role: str,
+    shutdown_timeout: float,
+    handlers: Sequence[Binding[Any]],
+) -> None:
+    definitions = tuple(binding.definition for binding in handlers)
     queue = ProcrastinateJobQueue(
-        settings, DEFINITIONS, schema=schema, queue_role=queue_role
+        settings, definitions, schema=schema, queue_role=queue_role
     )
     await queue.preflight()
     async with open_business_scope(settings) as scope:
@@ -217,13 +273,13 @@ async def _serve(
             await queue.open()
             started = {
                 "schema": schema,
-                "jobs": sorted(d.name for d in DEFINITIONS),
+                "jobs": sorted(d.name for d in definitions),
                 "mode": "drain" if options.drain else "serve",
                 "concurrency": WORKER_CONCURRENCY,
                 "shutdown_timeout_seconds": shutdown_timeout,
             }
             await queue.run_worker(
-                HANDLERS,
+                handlers,
                 scope,
                 wait=not options.drain,
                 install_signal_handlers=True,
