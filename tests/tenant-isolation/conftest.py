@@ -3,7 +3,10 @@
 The fixtures are re-exported from the integration tests, never copied, so the harness
 runs on the same two targets as T008: `throwaway` (a fresh database with every migration
 applied) and `real` (the shared `postgres` database). Users A and B are the two real
-users of `auth_users`.
+users of `auth_users`. The throwaway database is built by the shared fixture
+(`tests/support/throwaway_db.py`) under this suite's own prefix, `t009_`: the
+re-exported `target` fixture asks for `throwaway_db` by name, so it gets the one defined
+here.
 
 THE ISOLATION REGISTRY. `tests/tenant-isolation` has a hyphen, so no module here can be
 imported by another. Shared things are therefore fixtures or hooks in this file:
@@ -21,16 +24,21 @@ A new tenant table is added here, in the same change as its migration. The entry
 how to seed one row for a business (`seed_row`, unless T008's `seed` already does),
 which column the update case touches, how a user inserts their own row (`own_insert`,
 the positive control) and how an attacker forges a row that names another business.
-"""
+
+`authenticated` cannot name `public.businesses.id` (T052), so `own_insert(user)` takes
+no business id: its first statement creates a business and returns its id (`returning
+id`), and every later statement may use `:business` for it. The matrix reads the row
+back, and cleans it up, by that returned id."""
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from typing import Any
 
 import pytest
 
 from tests.integration.conftest import (
+    AuthUser,
     admin_sql,
     anyio_backend,
     auth_users,
@@ -42,8 +50,10 @@ from tests.integration.test_businesses import (
     factory,
     http,
     target,
-    throwaway_db,
 )
+from tests.support.throwaway_db import MIGRATIONS, throwaway_database
+
+DB_PREFIX = "t009_"
 
 __all__ = [
     "admin_sql",
@@ -58,6 +68,17 @@ __all__ = [
 ]
 
 
+@pytest.fixture(scope="session")
+def throwaway_db(auth_users: tuple[AuthUser, AuthUser]) -> Iterator[str]:
+    """A fresh database `t009_*` with every migration applied; dropped at the end. The
+    same build as T008's (`throwaway_database`), with this suite's own prefix, so a
+    sweep here never touches the T008 tests' databases."""
+    with throwaway_database(
+        DB_PREFIX, MIGRATIONS, [user.id for user in auth_users]
+    ) as name:
+        yield name
+
+
 DECLARED_ABSENT = "declared absent in the registry"
 SqlAndParams = tuple[str, dict[str, Any]]
 
@@ -70,9 +91,10 @@ class IsolationEntry:
       for every other table).
     - `forged_insert(business, business_owner, attacker)`: the insert the attacker would
       try, a row that names that business and its owner.
-    - `own_insert(business, user)`: the statements, in order, that let `user` create
-      their own row for a business that does not exist yet (the positive control for
-      the attack above: "refused" must not mean "nobody can insert").
+    - `own_insert(user)`: the statements, in order, that let `user` create their own
+      row for a business that does not exist yet (the positive control for the attack
+      above: "refused" must not mean "nobody can insert"). The first creates a business
+      and returns its id; later ones may use `:business`.
     - `seed_row(target, business, owner)`: called, as `postgres`, for each of the two
       seeded businesses after T008's `seed` (which writes `businesses` and
       `business_members` only). It must leave exactly one row for the business. None
@@ -86,7 +108,7 @@ class IsolationEntry:
     table: str
     key: str
     forged_insert: Callable[[uuid.UUID, uuid.UUID, uuid.UUID], SqlAndParams]
-    own_insert: Callable[[uuid.UUID, uuid.UUID], list[SqlAndParams]]
+    own_insert: Callable[[uuid.UUID], list[SqlAndParams]]
     seed_row: Callable[[Target, uuid.UUID, uuid.UUID], None] | None = None
     touch: str = "created_at"
     absent_on: frozenset[str] = field(default_factory=frozenset)
@@ -96,13 +118,15 @@ def forge_business(
     business: uuid.UUID, business_owner: uuid.UUID, attacker: uuid.UUID
 ) -> SqlAndParams:
     # A business has no business_id: "naming" one means claiming its owner as the
-    # creator. A fresh id with the attacker as creator would simply be allowed.
+    # creator. The statement names no `id` (T052: naming it is refused for the
+    # privilege, and this leg must be refused by the policy), so the creator is the only
+    # thing that can make it fail.
     return (
         (
-            "insert into public.businesses (id, name, time_zone, category, created_by) "
-            "values (:id, 'x', 'UTC', 'other', :creator)"
+            "insert into public.businesses (name, time_zone, category, created_by) "
+            "values ('x', 'UTC', 'other', :creator)"
         ),
-        {"id": uuid.uuid4(), "creator": business_owner},
+        {"creator": business_owner},
     )
 
 
@@ -119,25 +143,25 @@ def forge_member(
 
 
 BUSINESS_INSERT = (
-    "insert into public.businesses (id, name, time_zone, category, created_by) "
-    "values (:id, 'mine', 'UTC', 'other', :user)"
+    "insert into public.businesses (name, time_zone, category) "
+    "values ('mine', 'UTC', 'other') returning id"
 )
 
 
-def own_business(business: uuid.UUID, user: uuid.UUID) -> list[SqlAndParams]:
-    return [(BUSINESS_INSERT, {"id": business, "user": user})]
+def own_business(user: uuid.UUID) -> list[SqlAndParams]:
+    return [(BUSINESS_INSERT, {})]
 
 
-def own_member(business: uuid.UUID, user: uuid.UUID) -> list[SqlAndParams]:
+def own_member(user: uuid.UUID) -> list[SqlAndParams]:
     # A membership needs a business the user created (ADR-019), so the user makes both.
     return [
-        *own_business(business, user),
+        *own_business(user),
         (
             (
                 "insert into public.business_members (business_id, user_id, role) "
                 "values (:business, :user, 'owner')"
             ),
-            {"business": business, "user": user},
+            {"user": user},
         ),
     ]
 

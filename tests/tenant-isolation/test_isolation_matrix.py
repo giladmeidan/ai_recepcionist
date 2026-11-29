@@ -14,7 +14,17 @@ tells its task to add the granted-branch case first (B's update or delete matche
 rows, and handing a row over to A's business is refused by `with check`). T101 is the
 first.
 
-A residual, pinned on purpose: see `test_pinned_b_naming_a_s_business_id_on_insert_...`.
+The residual that T009 pinned, B naming A's business id on insert (23505, an oracle for
+"this id names a business"), is closed by T052: `authenticated` cannot name
+`public.businesses.id` at all, so the answer is 42501 whether or not the id exists. See
+`test_b_cannot_name_a_business_id_so_a_s_id_and_a_fresh_one_both_get_42501`.
+No test runs an UPDATE or DELETE policy body any more (T052 moved the T006 tests off
+the probe table, whose policies allowed both): no table grants either privilege, so
+they are refused for the privilege (42501) before any policy is read. The `using` and
+`with check` of an update or delete policy are first tested by the granted-branch case
+of the first task that grants one (T101).
+Because naming `id` is refused for the privilege before any policy runs, no forged
+insert here names it: each forge leg is refused by the policy ("row-level security").
 """
 
 import inspect
@@ -40,9 +50,11 @@ from tests.integration.test_businesses import (
     bearer,
     read_ids,
     refusal,
+    refusal_message,
     seed,
     state,
 )
+from tests.support.throwaway_db import psql, run_psql
 
 pytestmark = pytest.mark.anyio
 
@@ -66,7 +78,7 @@ class Entry(Protocol):
         self,
     ) -> Callable[[uuid.UUID, uuid.UUID, uuid.UUID], SqlAndParams]: ...
     @property
-    def own_insert(self) -> Callable[[uuid.UUID, uuid.UUID], list[SqlAndParams]]: ...
+    def own_insert(self) -> Callable[[uuid.UUID], list[SqlAndParams]]: ...
     @property
     def seed_row(
         self,
@@ -131,6 +143,27 @@ def granted_write_failures(held: dict[str, set[str]]) -> list[str]:
     ]
 
 
+# SELECT, INSERT and UPDATE can be held per column (T052: `authenticated` holds INSERT
+# on the root's columns and not on the table), and `has_table_privilege` says no to a
+# column grant, so the guard reads those three with `has_any_column_privilege` (true for
+# a table or a column grant). DELETE and TRUNCATE exist only on the table.
+COLUMN_LEVEL = ("SELECT", "INSERT", "UPDATE")
+
+
+def held_sql(table: str, privilege: str) -> str:
+    """The guard's own query: is `privilege` held by `authenticated` on `table`, whole
+    or in part, and does the table exist."""
+    function = (
+        "has_any_column_privilege"
+        if privilege in COLUMN_LEVEL
+        else "has_table_privilege"
+    )
+    return (
+        f"select to_regclass('{table}') is not null and "
+        f"{function}('authenticated', '{table}', '{privilege}')"
+    )
+
+
 def held_by_authenticated(
     target: Target, tables: list[str], privileges: tuple[str, ...] = WRITE_PRIVILEGES
 ) -> dict[str, set[str]]:
@@ -138,11 +171,7 @@ def held_by_authenticated(
         table: {
             privilege
             for privilege in privileges
-            if target.sql(
-                f"select to_regclass('{table}') is not null and "
-                f"has_table_privilege('authenticated', '{table}', '{privilege}')"
-            )
-            == ["t"]
+            if target.sql(held_sql(table, privilege)) == ["t"]
         }
         for table in tables
     }
@@ -176,6 +205,24 @@ def test_the_catalog_read_behind_the_guard_sees_real_grants(
         target, [entry.table], ("SELECT", "INSERT", "TRUNCATE")
     )
     assert held == {entry.table: {"SELECT", "INSERT"}}
+
+
+def test_the_guard_sees_a_column_level_update_grant(throwaway_db: str) -> None:
+    # `has_table_privilege` says no to `grant update (name)`; the guard's own SQL must
+    # say yes. Planted and read in one transaction, rolled back.
+    query = held_sql("public.businesses", "UPDATE")
+    plant = "grant update (name) on public.businesses to authenticated;"
+    planted = run_psql(throwaway_db, f"begin;\n{plant}\n{query};\nrollback;\n")
+    assert planted.returncode == 0, planted.stderr
+    assert planted.stdout.splitlines() == ["t"]
+    assert psql(throwaway_db, query) == ["f"]  # nothing was kept
+    table_level = psql(
+        throwaway_db,
+        "begin;\n" + plant + "\n"
+        "select has_table_privilege('authenticated', 'public.businesses', 'UPDATE');\n"
+        "rollback;\n",
+    )
+    assert table_level == ["f"]  # the table-level function alone would have missed it
 
 
 # --- criteria 13 to 15, 17: the matrix --------------------------------------------
@@ -221,11 +268,17 @@ async def test_b_cannot_insert_into_a_s_business(
     before = snapshot(target, entry, [business_a, business_b])
     # The positive control: B can insert its own row. Without it, 42501 below could be
     # a revoked INSERT grant or a `with check (false)` policy that stops everybody.
-    mine = uuid.uuid4()
+    # The id is made by the server: the first statement returns it, later ones use it.
+    mine: uuid.UUID | None = None
     try:
         async with user_session_scope(factory, UserContext(user_id=user_b.id)) as db:
-            for sql, params in entry.own_insert(mine, user_b.id):
-                await db.execute(text(sql), params)
+            for sql, params in entry.own_insert(user_b.id):
+                result = await db.execute(
+                    text(sql), params if mine is None else {**params, "business": mine}
+                )
+                if mine is None:
+                    mine = result.scalar_one()
+        assert mine is not None and mine not in (business_a, business_b)
         assert await read_ids(
             factory,
             user_b.id,
@@ -233,7 +286,8 @@ async def test_b_cannot_insert_into_a_s_business(
             id=mine,
         ) == [mine]
     finally:
-        target.sql(f"delete from public.businesses where id = '{mine}'")
+        if mine is not None:
+            target.sql(f"delete from public.businesses where id = '{mine}'")
     cases = {
         "A's business": (business_a, user_a.id),
         # The same refusal, not a foreign-key or unique error: the answer does not tell
@@ -243,24 +297,23 @@ async def test_b_cannot_insert_into_a_s_business(
     for label, (business, owner) in cases.items():
         sql, params = entry.forged_insert(business, owner, user_b.id)
         assert await refusal(factory, user_b.id, sql, **params) == "42501", label
+        # By the policy, not by a missing privilege: a forge that named `id` would be
+        # "permission denied for table" and pass for the wrong reason.
+        message = await refusal_message(factory, user_b.id, sql, **params)
+        assert message is not None and "row-level security" in message, (label, message)
     assert snapshot(target, entry, [business_a, business_b]) == before
 
 
-async def test_pinned_b_naming_a_s_business_id_on_insert_gets_23505_a_residual_oracle(
+async def test_b_cannot_name_a_business_id_so_a_s_id_and_a_fresh_one_both_get_42501(
     target: Target, factory: SessionFactory, auth_users: AuthUsers
 ) -> None:
-    """PINNED RESIDUAL (security review S11): this asserts today's behaviour, and goes
-    red when the oracle is closed. Closing it flips the expected 23505 to 42501; then
-    update this case and delete the residual from the task file.
-
-    `businesses.id` has no default, so `authenticated` chooses the id on insert. The
-    policy `created_by = (select auth.uid())` passes for B, so the primary key decides:
-    B learns that an id it already holds names a business (23505), where a random id
-    just succeeds. RLS cannot stop a key check. It is not exploitable today: ids come
-    from `uuid4()` on the server (`identity/businesses.py`), no route takes an id from
-    the client, and PostgREST is off. It becomes a real oracle the day any path accepts
-    a client id. Future row: "authenticated cannot choose public.businesses.id on
-    insert" (a server-side default, or a definer function).
+    """THE ORACLE IS CLOSED (T009 security review S11, closed by T052). Before, `id` had
+    no default and `authenticated` chose it: the policy `created_by = auth.uid()` passed
+    for B, so the primary key decided, and B learned that an id it held named a business
+    (23505) where a random id just succeeded. Now `authenticated` holds INSERT on every
+    column but `id`: naming it is refused before any row or policy is looked at, so the
+    answer cannot depend on whether the id exists. The control: without `id` the same
+    insert works, and RETURNING hands back a new id that is not A's.
     """
     user_a, user_b = auth_users
     business_a, business_b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
@@ -270,16 +323,32 @@ async def test_pinned_b_naming_a_s_business_id_on_insert_gets_23505_a_residual_o
         "values (:id, 'x', 'UTC', 'other', :creator)"
     )
     taken = {"id": business_a, "creator": user_b.id}
-    assert await refusal(factory, user_b.id, sql, **taken) == "23505"
-    # The control: with a fresh id the same insert is allowed, so the 23505 above is
-    # the key and not a policy.
-    fresh = uuid.uuid4()
+    fresh = {"id": uuid.uuid4(), "creator": user_b.id}
+    messages = []
+    for params in (taken, fresh):
+        assert await refusal(factory, user_b.id, sql, **params) == "42501"
+        messages.append(await refusal_message(factory, user_b.id, sql, **params))
+    assert messages[0] == messages[1]  # the same words, whether the id exists or not
+    assert messages[0] is not None
+    assert "permission denied for table businesses" in messages[0]
+    # The control: no `id`, `returning id`: it works, and the new id is not A's.
+    made: list[uuid.UUID] = []
     try:
-        assert (
-            await refusal(factory, user_b.id, sql, id=fresh, creator=user_b.id) is None
-        )
+        async with user_session_scope(factory, UserContext(user_id=user_b.id)) as db:
+            made.append(
+                (
+                    await db.execute(
+                        text(
+                            "insert into public.businesses (name, time_zone, category) "
+                            "values ('x', 'UTC', 'other') returning id"
+                        )
+                    )
+                ).scalar_one()
+            )
+        assert made[0] not in (business_a, business_b)
     finally:
-        target.sql(f"delete from public.businesses where id = '{fresh}'")
+        for business in made:
+            target.sql(f"delete from public.businesses where id = '{business}'")
     assert state(target, [business_a, business_b]) == before
 
 
@@ -332,10 +401,10 @@ async def test_without_a_context_every_operation_is_refused(
     assert snapshot(target, entry, [business_a, business_b]) == before
 
 
-# Cases that are not per table: the route walk's case and the one pinned residual.
+# Cases that are not per table: the route walk's case and the closed id oracle.
 NOT_PER_TABLE = {
     "test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one",
-    "test_pinned_b_naming_a_s_business_id_on_insert_gets_23505_a_residual_oracle",
+    "test_b_cannot_name_a_business_id_so_a_s_id_and_a_fresh_one_both_get_42501",
 }
 
 

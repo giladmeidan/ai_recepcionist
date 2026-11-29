@@ -4,6 +4,8 @@
 
 Accepted, 28 November 2026. Replaces the "Recommended approach" in `docs/references/rls-from-fastapi.md` (a `SECURITY DEFINER` helper in every policy). Builds on ADR-017 (role, context, grants).
 
+T052, 29 November 2026: `businesses.id` defaults to `gen_random_uuid()` and `authenticated`'s INSERT grant leaves out `id`; the API reads it back with `RETURNING` (the creator clause lets the creator see the row). Naming an id is 42501 whether or not the business exists, so a held UUID reveals nothing.
+
 ## Context
 
 T008 adds the first two tenant tables: `businesses` (the tenant root, with `id`, not `business_id`) and `business_members` (who belongs, in which role: `owner`, `administrator`, `operator`, `viewer`; product plan WS-3). Every Brain table in T101 will copy the pattern. Facts found on the local stack (PG 17.12): a policy that reads a table whose policy reads the first one fails at run time with 42P17 "infinite recursion detected in policy", even when the two policies are for different commands; table owners that are `BYPASSRLS` (`postgres`) skip RLS, so a `SECURITY DEFINER` function owned by `postgres` reads a table unfiltered. Local email confirmation is off, so anyone can sign up as any address (T007 S6).
