@@ -495,9 +495,9 @@ Needed? yes (`security` tag) · Given on: 2026-11-29, relayed by the Lane B orch
 ### What was built
 
 - `core/db.py`: `TransactionDeadlineExceeded` (a `RuntimeError`, not an `OSError` or `TimeoutError`),
-  `DEADLINE_CLEANUP_SECONDS = 0.5`, `transaction_deadline(seconds, cleanup_seconds=None)` (two nested
-  `asyncio.timeout`s, turned into the typed error only when `inner.expired() or outer.expired()`, raised
-  `from None`), `is_database_unavailable` extended with the typed error. Module docstring updated.
+  `DEADLINE_CLEANUP_SECONDS = 0.25` (the gap between interruptions), `transaction_deadline(seconds,
+  cleanup_seconds=None)` (first built as two nested `asyncio.timeout`s; replaced in the fix pass, see below),
+  `is_database_unavailable` extended with the typed error. Module docstring updated.
 - `modules/identity/service.py`: `USER_TRANSACTION_DEADLINE_SECONDS = 4.0`; `user_session_scope` runs inside
   `transaction_deadline`; `user_session_scope` and `get_user_session` docstrings fixed (limits stated:
   one task, long work, ambiguous commit). `get_user_session` needed no new branch.
@@ -508,27 +508,104 @@ Needed? yes (`security` tag) · Given on: 2026-11-29, relayed by the Lane B orch
 - Docs (Q1, allowed by the orchestrator): `apps/api/README.md` (new "Every user transaction has a deadline"
   bullet, Timeouts keepalive sentence, T008 paragraph), `docs/references/rls-from-fastapi.md` line 44.
 
-### Measured timings (real constants: 4.0 s deadline + 0.5 s clean-up; assertion is under 5.0 s)
+### Fix pass (review panel round 1)
 
-Three runs of the integration file in a row, all 5 passed each time (22.8 s per run):
+**R1 / S1 / Q2: option (a), keep interrupting until the block exits.** The two nested `asyncio.timeout`s
+(4.0 s and 4.5 s) gave 14.5 s when the first cancel landed in a wait that is not the database: the rollback
+then met the silent network, and the second cancel was the first interruption psycopg saw on it (it ran its
+whole 5 s + 5 s clean-up), with no third. `transaction_deadline` is now a `call_later` timer that cancels the
+task at `seconds` and every `DEADLINE_CLEANUP_SECONDS` (0.25 s) after, until the block exits. It counts its own
+cancellations, gives them back with `Task.uncancel()` and only then decides: a `CancelledError` becomes
+`TransactionDeadlineExceeded` when it sent at least one and no cancellation request from outside remains.
+Worst case 4.0 + 2 * 0.25 = 4.5 s (statement path: 4.25 s). The gap went from 0.5 to 0.25 s so that three
+interruptions still fit under 5 s; the unit test asserts `deadline + 2 * gap < 5`.
+Why (a) and not (b), invalidate the connection when the deadline fires: (b) has to run inside the scope's
+`except CancelledError`, before the rollback, and needs the session's connection without opening one (a
+cancel during checkout has none). `AsyncSession.invalidate()` closes the session, so the `session.begin()`
+context then fails on exit ("closed transaction"), which would hide the deadline behind another error;
+`session.connection()` may open a connection on the silent network. That is more coupling to SQLAlchemy
+internals than a timer in one helper. (a) also covers every other unwinding step (a provider client's own close),
+not only the rollback. The cost: a body that unwinds slowly on a healthy network is interrupted repeatedly, and an
+interruption in the middle of a rollback invalidates that connection (safe, never leaks).
+Bonus: R5 is closed structurally. A `TimeoutError` the body raises itself (even after it swallowed the cancel)
+stays a `TimeoutError`, because only a `CancelledError` is converted. A unit test pins it.
+S4: `TransactionDeadlineExceeded.interruptions` and a log field `interruptions` (1: the first was enough; 2 or
+more: a wait did not let go; 3 or more: the outside-a-statement path on a silent network).
+
+**R2.** The docstrings (`service.py`, `core/db.py`) and the README now say what happens: inside a driver wait the
+connection is invalidated and never checked in; outside the database on a healthy network the transaction is rolled
+back and the same connection goes back clean (a test pins it).
+
+**Q1.** The pool-of-one tests now watch the pool's own events (`checkout`, `checkin`, `invalidate` on the
+engine's pool, class `OneConnection`). Criterion 12 asserts the expired connection was invalidated and not checked
+in; a new test, stage 1 alone on a HEALTHY network (`pg_sleep(6)`, pool of one), asserts the same plus a different
+backend pid afterwards. Mutant run: a pytest plugin (`-p t036_mutant`, kept in the scratchpad, not in the repo) that
+sets `sqlalchemy.util.is_exit_exception = lambda e: False` before the tests: `PYTHONPATH=<scratchpad> uv run
+--locked --all-packages pytest -p t036_mutant tests/integration/test_user_transaction_deadline.py`. Result: six of
+eight tests red, including both pool-of-one tests on their own assertion ("invalidated False", same backend pid
+715806 -> 715806); the plain fix is green (8 passed).
+
+**S3.** New test, expiry outside a statement on a healthy network, pool of one: the same backend is handed out
+again (pid 726719 -> 726719), with `current_user = aibos_api`, empty claims, `statement_timeout = 0`, and user B's
+request on that backend sees only B's `sub`. Pool events: not invalidated, checked in.
+
+**Q2.** New test, `select 1`, freeze, `await asyncio.sleep(10)`: 503 in 4.50 s from the freeze, checked out 0, the
+connection invalidated, a new pid after the thaw, log `interruptions >= 3`, under a hard stop. Red on the previous
+HEAD (`18d4510`): 14.51 s, `assert 14.51 < 5.0` (run by putting the two source files back to HEAD with
+`git checkout HEAD -- ...`, then restoring them from a copy).
+
+**R3.** Unit test: an outside `task.cancel()` after the deadline fired, while the body is cleaning up, comes out
+as `CancelledError` (and `task.cancelled()`). It already passed on the old code: it pins existing behaviour, as the
+reviewer said.
+
+**R4 / Q6.** The helper timing assertions are `deadline <= elapsed < 5.0` plus flags (the body saw one interruption /
+two / three), not 0.1 s of slack.
+
+**Q3.** The unit route test is parametrized (statement, not-a-statement, commit) with a fake whose `begin()` exit and
+`execute` wait like the driver (first interruption swallowed, second ends it), runs under a hard stop (8 s thread
+join) and asserts how many interruptions the fake saw. Mutant: `user_session_scope` with the deadline inside
+`session_scope` turns the `not-a-statement` and `commit` cases red (run once by editing `service.py`, restored from a
+copy). `not-a-statement` and `commit` also hit the hard stop on the previous HEAD.
+
+**Q4.** Kept the 0.3 s settle; the comment in the test says why it can only cause a false red: a pump thread that
+holds longer than the settle forwards the COMMIT and its answer, the response is 200, and `assert_unavailable`
+fails. A 200 can only mean the network was not silent, never that a bound was missed.
+
+**Q5.** Criterion 9 warms the token keys with one `GET /v1/me` before it starts the clock; the number printed and
+asserted (< 5.0 s) is from the request start of the probe, not loosened.
+
+**S2 / Q9.** Fixed inside `core/db.py`, not `core/logs.py`: `CancelFailureFilter` on the `psycopg` logger, installed
+once by `create_engine`, keeps only `query cancellation failed` when psycopg's cancel request cannot connect (the
+libpq text after it names the host and port). Unit test with `caplog`; `assert_clean_log` now also forbids
+`127.0.0.1` and `port <proxy port>` in stdout and stderr. The other psycopg cancel warnings hold no host and are
+unchanged. A general rule in `core/logs.py` (a filter for any third-party logger that carries a host) stays a
+possible follow-up.
+
+**Q7.** Bite check on pre-change code (`identity/service.py` from `aa285eb`): four of the five original integration
+tests fail at the 25 s hard stop; criterion 13 fails fast on `assert 200 == 503` after about 6 s (on a healthy network
+the old code waits for the 6 s statement to finish). The first Build log said all five hit the hard stop; that was
+wrong.
+
+### Measured timings after the fix pass (real constants: 4.0 s deadline, 0.25 s gap; assertion under 5.0 s)
+
+Three runs of the integration file in a row, 8 passed each time (34.5 to 34.7 s per run):
 
 | Scenario | Run 1 | Run 2 | Run 3 |
 |---|---|---|---|
-| 9 silent mid-statement, from request start | 4.54 s | 4.53 s | 4.53 s |
-| 9 same, from the freeze | 4.49 s | 4.48 s | 4.47 s |
-| 10 silent pooled connection (pre-ping) | 4.50 s | 4.50 s | 4.50 s |
-| 11 silent at commit, from the freeze | 4.50 s | 4.50 s | 4.50 s |
-| 12 not reused: 503 time | 4.51 s | 4.51 s | 4.51 s |
-| 12 checked out after / backend pid | 0 / 580905 to 580958 | 0 / 581790 to 582046 | 0 / 584733 to 584840 |
-| 13 healthy network, 6 s statement: 503 | 4.02 s | 4.01 s | 4.03 s |
-| 13 statement gone after the answer | 0.06 s | 0.05 s | 0.08 s |
+| 9 silent mid-statement, from request start (keys warm) | 4.26 s | 4.26 s | 4.26 s |
+| 9 same, from the freeze | 4.21 s | 4.21 s | 4.21 s |
+| 10 silent pooled connection (pre-ping) | 4.25 s | 4.26 s | 4.25 s |
+| 11 silent at commit, from the freeze | 4.25 s | 4.25 s | 4.25 s |
+| 12 not reused: 503 time | 4.25 s | 4.25 s | 4.26 s |
+| 12 checked out after / invalidated / pid | 0 / yes / 726090 to 726603 | 0 / yes / 729064 to 729673 | 0 / yes / 731928 to 732426 |
+| Q1 healthy, pool of one: invalidated / pid | yes / 726612 to 726705 | yes / 729682 to 730296 | yes / 732435 to 733033 |
+| Q2 expiry outside a statement, silent, from the freeze | 4.50 s | 4.50 s | 4.50 s |
+| S3 expiry outside a statement, healthy: pid, user, claims, timeout | 726719 same, aibos_api, empty, 0 | 730831 same | 733229 same |
+| 13 healthy network, 6 s statement: 503 | 4.02 s | 4.02 s | 4.02 s |
+| 13 statement gone after the answer | 0.05 s | 0.05 s | 0.05 s |
 
-Unit, scaled constants (0.3 s + 0.2 s, limit 1.5 s): about 0.5 s. Criterion 8: slowest of 20 callers on a
-silent listener 4.01 s (limit now 5 s; one caller 3.01 s, the connect timeout).
-
-Bite check (criterion 9): with `identity/service.py` put back to `aa285eb` (no deadline), all five integration
-tests fail at the 25 s hard stop ("the scenario did not finish: a deadline is missing"); the file was restored
-with `git checkout HEAD -- ...` and the tree was clean after. The verifier can repeat it.
+Unit, scaled constants (0.3 s deadline, 0.2 s gap, limit 1.5 s): statement 0.51 s, outside a statement 0.70 s,
+commit 0.51 s. Criterion 8: slowest of 20 callers on a silent listener 4.01 s (limit 5 s).
 
 ### Decisions and deviations from the brief
 
@@ -540,10 +617,10 @@ with `git checkout HEAD -- ...` and the tree was clean after. The verifier can r
   its flag once per pass of a 0.1 s `select`, so a chunk that arrives during that wait is still forwarded; the
   COMMIT and its answer went straight through (200). Not edited (conftest is off limits); noted for the owner of
   conftest. Criteria 9, 10 and 12 are not affected (the first byte after the freeze arrives seconds later).
-- Criterion 12 builds its own pool-of-one engine (as `one_connection`, plus `pool_pre_ping`, `pool_timeout`,
-  `connect_timeout` like `create_engine`) and swaps it into `app.state.session_factory` after the lifespan starts;
-  it disposes it through `client.portal.call`.
-- The helper's cleanup argument is `None` by default and read from the module constant at call time, so unit tests
+- The pool-of-one tests build their own engine (`OneConnection`: as `one_connection`, plus `pool_pre_ping`,
+  `pool_timeout`, `connect_timeout` like `create_engine`, and pool event listeners) and swap it into
+  `app.state.session_factory` after the lifespan starts; they dispose it through `client.portal.call`.
+- The helper's gap argument is `None` by default and read from the module constant at call time, so unit tests
   patch `db.DEADLINE_CLEANUP_SECONDS`; the unit route test (7) uses scaled values (0.3 s + 0.2 s, bound 1.5 s);
   the real constants are measured only on the real network.
 - Criterion 1's third check (deadline not shorter than `/health`'s 4 s) is kept: it ties the two bounds together.
@@ -556,34 +633,46 @@ with `git checkout HEAD -- ...` and the tree was clean after. The verifier can r
 
 ### `make verify` output
 
-Run from this worktree, Node 24, `CI` unset, stack up (after `make setup`; the first run failed at lint only
-because `pnpm install` had not run in the new worktree):
+Run after the fix pass from this worktree, Node 24, `CI` unset, stack up:
 
 ```
 == lint ==  All checks passed! / 85 files already formatted / eslint / prettier
 == typecheck ==  mypy and tsc: pass
 == imports ==  pass
-== test ==  771 passed, 1 warning in 65.15s (pytest); vitest: api-contracts 5, ui 12, web 699 passed
+== test ==  777 passed, 1 warning in 63.76s (pytest); vitest: api-contracts 5, ui 12, web 699 passed
 == secrets-guard ==, == secrets ==  pass
-== integration ==  545 passed, 1 skipped, 3 warnings in 105.09s (0:01:45)
-== tenant-isolation ==  109 passed, 1 warning in 20.09s
+== integration ==  548 passed, 1 skipped, 2 warnings in 115.55s (0:01:55)
+== tenant-isolation ==  109 passed, 1 warning in 20.14s
 == contract-check ==  pass
 == LLM replay ==  SKIP LLM replay - not implemented yet, delivered by T104
 == build ==  pass
 RESULT: pass
 ```
 
-The new integration file adds about 23 s to the integration stage.
+The new integration file adds about 35 s to the integration stage (the first build: 771 unit, 545 integration, 23 s).
 
 ### Not done / open questions
 
-- Nothing from the brief is left undone. Not pushed, not merged, board and handoff untouched.
-- Follow-ups for the Outcome draft (Q2): orphaned backend after a client deadline
-  (`idle_in_transaction_session_timeout`, `security`, before M4); ambiguous commit on a 503 (idempotency key for
-  `POST /v1/businesses`, `security`, check for an existing row); optional `/health` on `transaction_deadline`;
-  and a note for conftest's owner: `FreezableProxy` forwards one chunk after `freeze()` (see Decisions).
-- Whether psycopg's own warnings on the second interruption appear was not checked; the tests assert only that
-  stdout and stderr hold no sentinel, `pg_sleep`, password or URL. Nothing is silenced.
+- Nothing from the brief or the fix pass is left undone. Not pushed, not merged, board and handoff untouched.
+- Follow-ups for the Outcome draft:
+  - orphaned backend after a client deadline (`idle_in_transaction_session_timeout`, `security`, before M4);
+  - ambiguous commit on a 503: idempotency key for `POST /v1/businesses` (`security`; check for an existing row)
+    (S6: a "try again" after a 503 during the commit can create a second business for the same owner, within one
+    tenant);
+  - S5, connection churn: a user who can make a statement run over 4 s now costs one cancel connection plus one
+    discarded pooled connection and a fresh connect per request; before this task the 8 s 57014 kept the
+    connection. No rate limit on user routes yet. Options: a statement timeout under the deadline (for example 3 s,
+    as the brief's rejected alternative) or a per-user rate limit (`security`, when the first route with a
+    user-controlled slow query lands);
+  - Q8, a concurrent real-network case (one stuck request next to a healthy one on another pooled connection);
+    nice-to-have, an expiry on one connection is isolated by construction;
+  - optional `/health` on `transaction_deadline` (no tag): health's own-task pattern could use the helper, now that it
+    interrupts until the block exits;
+  - a general log rule in `core/logs.py` for a third-party logger that carries a host (`core/logs.py` is outside this
+    task's paths; the psycopg cancel warning itself is handled in `core/db.py`);
+  - for conftest's owner: `FreezableProxy` forwards one chunk after `freeze()` (see Decisions), so a "frozen and
+    quiescent" signal would remove the 0.3 s settle.
+- Disputed: nothing. Q3's hint that a `wait_for` hard stop would do: a thread join is used, as in the integration file.
 
 ---
 
@@ -594,11 +683,119 @@ verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` o
 
 ### Code — `reviewer`
 
+Reviewed `git diff origin/main...HEAD` at `18d4510`. While I worked, another session left a short-lived
+uncommitted edit in this worktree's `identity/service.py`, which moved the deadline inside `session_scope`. Two of my
+early probe runs hung for about 50 s because of it. Every number below comes from an exported copy of HEAD's
+`apps/api/src` (`git archive HEAD`, put first on `PYTHONPATH`). Scratch probes (read-only: `select`, `pg_sleep`, no
+rows, no roles) are `/private/tmp/claude-501/-Users-giladmeidan-ai-recepcionist--claude-worktrees-t036-txn-deadline-a08984/b16aa9cb-a9be-464e-952e-f5fb784b8b71/scratchpad/probe/gap.py`
+and `.../scratchpad/probe/reuse.py`. They call HEAD's `user_session_scope` through `conftest.FreezableProxy`.
+
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| R1 | major | `apps/api/src/aibos_api/core/db.py:222-260` (two stages, both timed from the start of the block); `apps/api/README.md:98` ("The worst case is 4.5 s"); `core/db.py:225` docstring ("End the block within `seconds` plus `cleanup_seconds`") | **The 4.5 s bound holds only when stage 1 lands inside a driver wait.** If stage 1 cancels a non-database await in the route body (a provider call, `asyncio.sleep`, any other await), the body unwinds and `session.begin().__aexit__` sends `ROLLBACK`. On a silent network that `ROLLBACK` hangs. Stage 2 at 4.5 s is then the **first** interruption psycopg sees on that wait, so it runs its whole clean-up (cancel request 5 s, then a 5 s wait), and no third interruption comes. The result is 14.5 s, the same as the one-timeout design the brief rejected. The docstring and README promise "the whole transaction" within 4.5 s, and the brief's Goal says "every user transaction". The design's two stages assume the first cancel always reaches the driver. No route in the code today awaits non-database work inside `UserSessionDep`, so this is latent. It is the first thing a later route will hit, and the brief already proposes reusing the helper for `/health`. Fix direction: either keep interrupting until the block exits (re-arm a cancel every `cleanup` after stage 2, with the `uncancel` bookkeeping), or invalidate the session's connection instead of rolling back when the deadline fired. Or, at minimum, state the limit exactly in the docstring and README and add a test that pins whatever is chosen. Same root cause as security S1. | `PYTHONPATH=<head>/apps/api/src .venv/bin/python scratchpad/probe/gap.py nondb` (body: `select 1`, `proxy.freeze()`, `await asyncio.sleep(30)`) → `TransactionDeadlineExceeded after 14.51 s` twice, with psycopg logging `cancellation timeout expired` at about +5 s and `query not terminated after cancellation` at about +10 s. Control `gap.py late_stmt` (stage 1 lands in a statement) → `4.50 s` four times out of four. | fixed in 494c961 (option a: interrupt every 0.25 s until the block exits) |
+| R2 | minor | `apps/api/src/aibos_api/modules/identity/service.py:109-110` ("the connection it held is discarded, never reused"); `apps/api/README.md:98-100` | **The docstring claims more than the code does.** The connection is discarded only when the cancel lands inside a driver call. When stage 1 lands outside a statement on a healthy network, SQLAlchemy rolls back and checks the **same** backend back into the pool. That is safe, because the `role`, the claims and `statement_timeout` are transaction-local and the rollback clears them. But the docstring tells the next reader that reuse cannot happen, and isolation rests on the rollback, not on a discard. Correct both texts. Security S3 asks for the test that pins this path. | `scratchpad/probe/reuse.py` (pool of one, `select pg_backend_pid()`, then `await asyncio.sleep(10)` in the body, no freeze) → `raised TransactionDeadlineExceeded`, `pid before 688366 after (688366, 'aibos_api', '')`: the same backend is reused, with the context cleared. | fixed in 494c961 (service.py, core/db.py, README) |
+| R3 | minor | `apps/api/tests/test_user_transaction_deadline.py` (criterion 6 cases) | **One unhappy path that criterion 6 names is untested.** "A cancellation from outside the task comes out as `CancelledError`" is tested only before any deadline has expired (`transaction_deadline(5, 1)`, cancelled at 50 ms). The case that needs the `uncancel` counting is a client disconnect or shutdown that arrives **during stage 1's clean-up**, after `inner` has expired. Reading Python 3.12's `Timeout.__aexit__` and the helper, it comes out as `CancelledError` (inner's `uncancel()` returns 1, so there is no conversion; outer never expired), which is correct. Nothing pins it, though, so a later "simplification" of the `except TimeoutError` branch could turn a client disconnect into a 503 without any test failing. Add a case where the body swallows the first cancel, keeps awaiting, and `task.cancel()` arrives from another task before `seconds + cleanup`; assert `CancelledError` and `task.cancelled()`. | Not failing today: a missing test, from reading the code. | fixed in 494c961 (unit test added; it already passed, it pins existing behaviour) |
+| R4 | minor | `apps/api/tests/test_user_transaction_deadline.py:122` | **A timing assertion that can flake on a loaded CI runner.** `assert DEADLINE <= elapsed < DEADLINE + CLEANUP` leaves 0.1 s for the event loop to wake and unwind after the 0.2 s timer. The other helper tests allow 0.5 s of slack (line 146). A CI pause of more than 100 ms fails this test even when the code is right. Either loosen the upper bound (the test's point is "stage 1 was enough": assert the body never saw a second cancel), or scale the values up. | A CPU-starved run, for example `stress`, or a parallel `make verify` on a 2-core runner. I have not reproduced it locally: it passed in my run. | fixed in 494c961 |
+| R5 | note | `apps/api/src/aibos_api/core/db.py:258` | **A body's own `TimeoutError` can be read as a deadline.** `inner.expired() or outer.expired()` counts a body's own `TimeoutError` as a deadline if stage 1 already fired and the body swallowed that cancel. This is a narrow corner with no route today. Recorded so nobody relies on "only a deadline this block caused" literally. It overlaps security S4. | From reading the code. | fixed in 494c961 (structural: only a CancelledError is converted; unit test) |
 
-Verdict:
+What I checked and found sound:
+
+- **Criteria 1 to 8:** each one maps to a unit test that would fail if the behaviour broke.
+  - Constants: the sum is under 5, the deadline is under the 8 s statement timeout and not under `/health`'s 4 s.
+  - Classifier: the `TransactionDeadlineExceeded` row. The existing `TimeoutError` and `OSError` rows are still `False`. It is not an `OSError` subclass.
+  - The helper: untouched result and own exception; stage 1 alone; stage 2 reaching the clean-up; `cancelling() == 0`; not chained; the body's own `TimeoutError`; an external cancel; a shorter outer timeout.
+  - The FastAPI route: exact body, scaled bound, `cancelled_twice`, a single log line naming the class, no sentinels.
+  - `POOLED_LIMIT_SECONDS = 5`, and the slowest of the 20 is printed.
+  - My run of `test_user_transaction_deadline.py`, `test_db.py` and `test_identity_database_outage.py` against HEAD: **84 passed** in 15.0 s.
+- **Criteria 9 to 13 and 15:** these are in the new integration file.
+  - It waits on `pg_stat_activity` and events, not fixed sleeps, except the documented 0.3 s proxy settle.
+  - It has hard stops.
+  - Criterion 12 uses a pool of one, checks `checkedout() == 0`, a new pid and `/v1/me` 200.
+  - Criterion 13's "gone" window is 1 s, which is tighter than the brief's 2 s and properly so.
+  - My run against HEAD: **5 passed** in 22.97 s, mid-statement 4.53 s from the request and 4.48 s from the freeze.
+  - The `ValueError: file descriptor cannot be a negative integer` warning comes from `FreezableProxy` and was already there before this task.
+- **Order of the two context managers in `user_session_scope`:** the deadline is outermost, so the commit and rollback are inside it.
+  - The transient reorder described above hung for about 50 s in my probe, so the order matters.
+  - Criterion 11 (silent at commit) would catch a reorder at the hard stop.
+- **Cancellation semantics on Python 3.12:** I traced both stages through `Timeout.__aexit__`.
+  - Stage 1 alone: inner converts the cancel.
+  - Stage 2: inner sees `uncancel() == 1` and passes the cancel through, then outer converts it.
+  - An external cancel and a shorter enclosing timeout both pass through.
+- **psycopg 3.3.9 `AsyncConnection.wait`:** a second interruption calls `finish()` and re-raises. A successful server cancel swallows `QueryCanceled` and re-raises the original cancel, which is why criterion 13 logs `TransactionDeadlineExceeded` and not `QueryCanceled`.
+- **SQLAlchemy 2.1.9:** an exit exception invalidates the connection on the statement, commit and pre-ping paths (`_checkin_failed` invalidates). `AsyncSession.__aexit__` runs `close()` shielded, but after the unshielded rollback, so it does no network work on an invalidated connection.
+- **Scope:** `git diff --name-only origin/main...HEAD` lists only the allowed paths, plus the two docs Q1 allowed.
+  - No change to `pyproject.toml`, `uv.lock`, `Makefile` or `packages/api-contracts`.
+  - No new dependency, environment variable, role or grant.
+  - No edits to other modules' tables.
+- **Logs:** our code logs only class names. The message is `transaction deadline of 4 s exceeded`, raised `from None`. Security S2 covers psycopg's own warning, which carries the host.
+- **Not run by me:** `make verify` (the verifier's stage), and the bite check against `main`.
+
+Verdict: **changes needed**. R1 is a gap in the bound the task exists to provide: the docstring, the README and the brief's Goal all promise more than the code delivers. Either fix it, or have the orchestrator explicitly accept it as a documented limit with a follow-up row. R2 to R4 are small fixes. No blocker: no invariant is breached, and I found no path that returns a connection to the pool with a user's context still set.
+
+### Security — security-reviewer
+
+Reviewed `git diff origin/main...HEAD` at `18d4510`. I ran it against an exported copy of HEAD's
+`apps/api/src` because the worktree had an uncommitted edit to `identity/service.py` that I did
+not make: it moves `transaction_deadline` inside `session_scope`. I did not touch that edit.
+Scratch probe: `/private/tmp/claude-501/-Users-giladmeidan-ai-recepcionist--claude-worktrees-t036-txn-deadline-a08984/b16aa9cb-a9be-464e-952e-f5fb784b8b71/scratchpad/scripts/probe.py`.
+It uses the real stack through its own freezable proxy, a pool of one, HEAD's `user_session_scope`
+and random user ids. It reads only `current_setting`, and it writes no rows and creates no roles.
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| S1 | minor | `apps/api/src/aibos_api/core/db.py:254-258` | **The bound breaks (14.5 s, not 4.5 s) when stage 1 fires outside a statement.** If stage 1 lands while the route awaits something that is not the database, the rollback in `session.begin().__aexit__` is the first database await to meet a silent network. Stage 2 is then the first interruption psycopg sees on that `ROLLBACK`. psycopg does its full cancel (5 s) and wait (5 s), and nothing interrupts it again. The connection is invalidated (new pid afterwards), so nothing leaks. This is availability only: the web's "503 within 5 s" contract fails. No route today awaits non-database work inside `UserSessionDep`, so nothing reaches it yet. | `probe.py <worktree> nondb_silent`: body `select 1`, freeze, `await asyncio.sleep(10)` → `TransactionDeadlineExceeded after 14.5 s`, psycopg logs `cancellation timeout expired` and `query not terminated after cancellation`, `checkedout: 0`, new pid after thaw. | fixed in 494c961 |
+| S2 | minor | `apps/api/src/aibos_api/core/db.py:254` (path that triggers it), `core/logs.py` (root handler) | **A deadline path puts the database host and port in the JSON logs.** Every expiry during an active statement makes psycopg send a cancel request on a new connection. If that connection is refused or fails fast (for example, the existing flow is silent but the port rejects new connections), psycopg logs `query cancellation failed: <libpq message>` at WARNING. The root JSON handler prints it. The brief forbids the host in logs. No user, password or SQL appears. `/health`'s cancel already has this path; T036 adds it to every user route. | `probe.py <worktree> refuse_cancel` (freeze plus close the proxy listener during `pg_sleep(3)`) → `{"logger": "psycopg", "message": "query cancellation failed: cancellation failed: connection to server at \"127.0.0.1\", port 51059 failed: ... Connection refused"}`, `host in logs: True port in logs: True`. Criterion 15's `assert_clean_log` checks for the password and `postgresql://`, not the host, so it cannot catch this. | fixed in 494c961 (filter in core/db.py, unit test, host and port forbidden in the integration log check; core/logs.py untouched) |
+| S3 | minor | `tests/integration/test_user_transaction_deadline.py` (missing case) | **Test gap on the one path where a connection that hit the deadline is reused.** Every integration case expires inside a statement, so the connection is invalidated (criterion 12: new pid). When stage 1 fires outside a statement on a healthy network, SQLAlchemy rolls back and checks the **same** backend back in. Here "no cross-tenant leak" rests on that rollback undoing the transaction-local `role`, claims and `statement_timeout`. I checked it and it holds, but nothing pins it. Fix direction: add an integration case that pins it (pool of one: expiry in `asyncio.sleep`, then the same pid with `current_user = aibos_api` and empty claims, then user B sees only B's `sub`). | `probe.py <worktree> nondb_healthy` → `A raised TransactionDeadlineExceeded 4.01`, `checkedout: 0`, then `after, no ctx: (664380, 'aibos_api', '', '', '0')` on the same pid 664380, and user B gets only B's `sub`. Safe today. Only a test would catch a regression, for example a later `reset_on_return=None` or a shielded "rescue". | fixed in 494c961 (integration test, healthy network, pool of one) |
+| S4 | note | `apps/api/src/aibos_api/core/db.py:257-258`, `modules/identity/service.py:215` | **Any expiry reads as "database unavailable".** Every expiry becomes `TransactionDeadlineExceeded`, which is 503 `database_unavailable`: slow non-database work, a hung app-level lock or await (a bug), or the body's own `TimeoutError` raised after it swallowed stage 1's cancellation (`inner.expired()` is then True). The log line cannot tell these apart from a silent database. The classification itself stays narrow: a bare `TimeoutError`, `OSError`, an external cancel and a shorter outer timeout pass through (unit tests and my reading of 3.12 `Timeout.__aexit__` agree). Fix direction: optional log field (`stage: 1/2`, or whether the session's connection was invalidated) so a bug is visible. | Reasoning and the unit tests. Not exploitable. | fixed in 494c961 (log field `interruptions`) |
+| S5 | note | `modules/identity/service.py:119-124`, `_auth_context.py` | **Connection churn on slow statements.** An authenticated user who can make a statement run over 4 s on a healthy network now costs one cancel connection plus one discarded pooled connection and a fresh connect (with the T044 role check) per request. Before this change, the 8 s 57014 kept the connection. There is no rate limit on user routes yet. The brief's alternative (statement timeout below the deadline, for example 3 s) avoids the churn. | Criterion 13's numbers show the cancel and the discard. Not exploitable with today's routes (none has a user-controlled slow query). | not fixed: follow-up row in the Build log (statement timeout under the deadline, or a rate limit) |
+| S6 | note | `modules/identity/service.py:119-124` | **Ambiguous commit and orphaned backend, as briefed.** A 503 at commit can still commit server-side (the held `COMMIT` is delivered on thaw). `POST /v1/businesses` has no idempotency key, so a "try again" after a 4.5 s 503 can create a second business for the same owner. That is within one tenant, not cross-tenant. Make sure both proposed follow-up rows (idempotency key; `idle_in_transaction_session_timeout`) are filed. | Brief, Risks. | not fixed: follow-up rows in the Build log (idempotency key, `idle_in_transaction_session_timeout`) |
+
+**What I checked and found sound, with evidence:**
+- **A connection never returns to the pool with a user's role or claims set.** I traced every path in SQLAlchemy 2.1.9 and psycopg 3.3.9:
+  - A cancel during a statement, pre-ping, the context statement, commit or rollback: `_handle_dbapi_exception` treats it as `is_exit_exception`, which sets `_is_disconnect` and invalidates.
+  - psycopg's `wait` always re-raises the interruption, and `finish()`es on the second one.
+  - A failure in the pool's reset on return: `_finalize_fairy` calls `_checkin_failed`, which invalidates.
+  - A normal check-in either rolled back first (`transaction_was_reset`) or runs rollback-on-return.
+  - `AsyncSession.__aexit__` runs `close()` through `_run_to_completion` (shielded). It runs after the transaction's own (unshielded) commit or rollback, so it does no network work on an invalidated connection, and the request does not return before the check-in.
+  - The real-network results agree: criterion 12 (new pid, `checkedout() == 0`) and S3's probe (same pid, clean state).
+- **Route code that swallows the cancellation.** If a statement was interrupted, the connection is already invalidated. The next use or the commit raises `PendingRollbackError` (a 500, fail-closed) and does not silently reconnect without the context. If the cancel landed outside a statement, the route keeps its own transaction on its own connection: the bound is lost, but nothing leaks. `TransactionDeadlineExceeded` is raised in the dependency's teardown, so route code cannot catch it.
+- **Cancellation across the `yield`.** In FastAPI 0.165, the function-scope `AsyncExitStack` and the endpoint run in one coroutine (`routing.py:159,196`). `RequestContextMiddleware` is plain ASGI, not `BaseHTTPMiddleware`. The only callers are `UserSessionDep` routes in `identity/router.py`.
+- **Logs from our code.** `get_user_session` logs class names only. The exception message is `transaction deadline of 4 s exceeded` and is raised `from None`. `hide_parameters=True` is unchanged.
+- **Tests at HEAD (exported copy).** `test_user_transaction_deadline.py`, `test_db.py` and `test_identity_database_outage.py`: 84 passed. `tests/integration/test_user_transaction_deadline.py`: 5 passed in 22.8 s (4.53 / 4.50 / 4.50 / 4.50 / 4.02 s, pid 669560 → 669820).
+
+Verdict: **ready** from security. No blocker or major. S1 to S3 are minor: fix them in this task or file them as follow-ups. S1 is a bound problem, not a leak. S3 is the only tenant-isolation-relevant one, and it is a missing regression test, not a defect.
+
+### Tests — qa-reviewer
+
+Reviewed `git diff origin/main...HEAD` at `18d4510`. Source files were only touched temporarily for
+mutation runs (reverted with `git checkout -- <file>`; `git status` was clean afterwards apart from this
+file). If the security reviewer saw an uncommitted `identity/service.py` edit, that was mine (the
+"deadline inside `session_scope`" mutant below). Two scratch test files were created in `tests/integration`
+and deleted again.
+
+| # | Severity | Where | What is missing or weak | Input that slips through | Status |
+|---|---|---|---|---|---|
+| Q1 | major | `tests/integration/test_user_transaction_deadline.py:301-308` (criterion 12) | **"Not reused" is not proven.** `checkedout() == 0` is also true when a connection is checked back in (it counts connections out, not discarded ones), and `pid_after != pid_before` is also true when the old connection was physically closed. Here psycopg `finish()`es the connection on the second interruption, so the next request needs a new connection whatever SQLAlchemy does. Mutant: `sqlalchemy.util.is_exit_exception = lambda e: False` (a cancellation is no longer a disconnect, so the connection is returned to the pool). Under it the test's `checked_out == 0` and `pid_after != pid_before` assertions both still pass, with `pool_pre_ping=True` and also with it off; the test goes red only on the incidental log assertion (`OperationalError` instead of `TransactionDeadlineExceeded`). | The only path where invalidation is the sole barrier is stage 1 only on a healthy network (the cancel works, the connection stays usable). No test checks that. Scratch run, pool of one, `pg_sleep(6)` route then `probe-pid`: unmutated `503 664490 -> 664493 different`; mutated `503 664517 -> 664517 same`. Criterion 13 uses the default pool and never checks a pid, so it stays green. Add to criterion 13 (or a sixth test): a pool-of-one engine, no freeze, the 6 s statement, then `probe-pid` must give a different pid; and assert directly on the pool (`checkedin() == 0`, or an `invalidate` pool event seen once, or `DBAPIConnection.closed`), not on `checkedout()`. Overlaps S3 (security), but the claim that criterion 12 "proves" it is the gap. | fixed in 494c961 (pool events; mutant run described in the Build log) |
+| Q2 | major | `tests/integration/test_user_transaction_deadline.py` (missing case) | **No test of an expiry outside a statement on a silent network.** Every real-network case expires inside a statement, pre-ping or commit, so stage 1 always lands on an await psycopg is already running. S1 (security) shows the bound is 14.5 s when stage 1 lands in non-database work and the rollback is the first database await to meet the silent socket. The brief's "unhappy path" list (commit, pre-ping, external cancel) does not name it, but criterion 11's own design (a route that waits, then commits) is one edit away from it. It is also the case the helper's docstring warns about. | Probe route: `select 1`, then the test freezes, then `await asyncio.sleep(10)`. Expect 503 in under 5 s. Today it is about 14.5 s (S1's probe). If S1 is fixed, this test is the regression guard; if S1 is accepted as a limit, the limit should be pinned by a test or a documented xfail-style assertion, not left silent. | fixed in 494c961 (new test, red on the previous HEAD at 14.51 s) |
+| Q3 | minor | `apps/api/tests/test_user_transaction_deadline.py:206-278` (criterion 7) | The unit route test passes under a mutant that puts the deadline **inside** `session_scope` (so the commit/rollback is outside the bound): all 13 unit tests green. Only integration 11 caught it (red). That is acceptable under the brief's layering (`StuckSession.__aexit__` is a no-op), but the unit test cannot be cited as proof of "covers the commit". Also no hard stop: with the single-stage mutant the fake sleeps 60 s before the test fails (10 s for the helper test). Bounded, not a hang. | Mutant order swap in `identity/service.py:user_session_scope`: unit 13 passed, integration 11 and 12 red. A one-line `@pytest.mark.timeout` is not available (no plugin); a `wait_for`/thread hard stop around the client call would do. | fixed in 494c961 (parametrized route test with a hard stop; red under the reorder mutant) |
+| Q4 | minor | `tests/integration/test_user_transaction_deadline.py:228-236` (criterion 11, `PROXY_SETTLE_SECONDS = 0.3`) | A fixed sleep after the freeze, against the proxy's `select(..., 0.1)` poll. Failure direction is a false **red** (COMMIT forwarded, answer 200), never a false green, so it cannot hide a bug. Margin is 3x the 0.1 s poll; a descheduled pump thread on a 2-vCPU CI runner with Docker running could exceed it. The brief's flake guard says "never fixed sleeps"; the deviation is explained in the build log and is the least bad option without editing `conftest.py` (off limits). | Heavy CI load: a pump thread held for more than 0.3 s after `freeze()`. Cheap hardening without editing `conftest.py`: have the test assert the proxy really went silent before releasing, for example by sending nothing and checking `proxy`'s upstream byte flow is idle through two `pg_stat_activity` reads, or retry the scenario once on a 200. Otherwise leave it and record the flake risk in the Outcome (the owner of `conftest.py` should add a "frozen and quiescent" signal; it is already in the build log's note). | fixed in 494c961 (documented in the test: a false red only) |
+| Q5 | minor | `tests/integration/test_user_transaction_deadline.py:187` (criterion 9, `elapsed < 5.0` from request start) | The 5.0 s limit is measured from the request start, but the deadline starts after the token check. A cold app (`create_app` per test, so a new verifier fetches the keys from local Auth on its first request) adds a variable amount before the 4.0 s clock starts. Measured here: 4.53 s to 4.54 s, so 0.46 s of margin, of which about 0.04 s is overhead. A slow CI runner (key fetch, TestClient thread start, JSON log writes) can eat 0.3 s of it. The assertion is the product promise, so do not loosen it; but if it ever flakes, the cause is that overhead, not the deadline. Criteria 10 and 11 measure with warm keys / from the freeze and have more room. | Slow runner with a cold key fetch of 400 ms or more. Optional hardening: warm the keys with one `GET /v1/me` before the scenario (as criterion 10 does), so the number measures the deadline. | fixed in 494c961 (keys warmed before timing) |
+| Q6 | minor | `apps/api/tests/test_user_transaction_deadline.py:100-106` | `DEADLINE <= elapsed < DEADLINE + CLEANUP` is 0.2 s to 0.3 s: a 100 ms upper margin on wall-clock time, unpinned. A GC pause or a busy CI core can push `asyncio.sleep(0.2)` past 0.3 s. A false red only. The sibling swallow test has 0.5 s of slack and is fine. Use `DEADLINE + CLEANUP + 0.2`, or assert that stage 2 did not fire (a flag set in the body's `except CancelledError` that must stay unset), which is what the assertion is really for. | Loaded runner: a loop stall over 100 ms. | fixed in 494c961 |
+| Q7 | minor | `tasks/T036-txn-deadline.md` Build log, "Bite check" | The claim "all five integration tests fail at the 25 s hard stop" on pre-change code is not exact. I repeated it (`service.py` from `aa285eb`): four fail at the hard stop (25.0 s each), but criterion 13 fails fast on `assert 200 == 503` after 6.06 s, because on a healthy network the old code just waits for the 6 s statement to finish. The test still bites; the log should say so. | Re-run the bite check; read `--durations=0`. | fixed in the Build log of this pass |
+| Q8 | note | `tests/integration/test_user_transaction_deadline.py` | No concurrent real-network case (one stuck request next to a healthy one on another pooled connection, or two stuck at once). Criterion 8's 20-caller unit test covers the silent listener only. Not in the brief's criteria; an expiry on one connection is isolated by construction, so this is a nice-to-have. | Not applicable today. | not fixed: follow-up row in the Build log (nice-to-have) |
+| Q9 | note | `tests/integration/test_user_transaction_deadline.py:278` | `assert_clean_log` forbids the password, `postgresql://`, SQL and sentinels in stdout+stderr, but not the database host or port. S2 (security) shows psycopg's `query cancellation failed: ... connection to server at "127.0.0.1", port N failed` reaches the JSON log when the cancel connection is refused. Criterion 15 as written ("no database URL") is arguably met; if S2 is fixed, add `proxy`'s port and host to `forbidden` so it stays fixed. | Cancel connection refused during a freeze. | fixed in 494c961 (host and port forbidden in `assert_clean_log`) |
+
+**What I checked and found sound.**
+- **Coverage map.** Criteria 1, 2 -> `test_deadline_constants_*`, `test_deadline_exceeded_is_an_outage_*`, plus the classifier row in `test_db.py`. 3 to 6 -> eight helper tests (own result and own exception unchanged, blocked await, swallowed first cancel with `["first","second"]`, not chained, own `TimeoutError`, external `task.cancel()`, shorter outer timeout), each ending with `cancelling() == 0`. 7 -> the route test (exact 503 body, `cancelled_twice`, log class, no SQL/param/`pg_sleep`/traceback). 8 -> `POOLED_LIMIT_SECONDS = 5`. 9 to 13 and 15 -> the five integration tests. 14 -> the existing files, which I ran: `test_user_statement_timeout.py`, `test_identity.py`, `test_auth_context.py`: 129 passed, 1 skipped (the skip is the T052 window-flag case, not this task's).
+- **The suites pass here.** Unit (`test_user_transaction_deadline.py`, `test_db.py`, `test_identity_database_outage.py`): 84 passed. Integration file: 5 passed in 23.0 s with 4.53 / 4.50 / 4.50 / 4.51 / 4.03 s, statement gone 0.07 s after the answer in 13.
+- **Real network is silent, not closed.** `FreezableProxy.freeze()` stops forwarding and keeps sockets open, and new connections (psycopg's cancel request) are accepted and held. The 4.50 s figures (4.0 s + 0.5 s) show stage 2 acts; the single-stage mutant (`seconds + extra + 100`) gives 14.0 s on tests 9, 10, 11 and 12 (all red) and leaves 13 green (healthy, cancel works), and unit helper test 5 red. So stage 2 is pinned at both layers.
+- **Do the tests bite on the pre-change code?** Yes: `service.py` from `aa285eb` -> 5 failed (four at the 25 s hard stop, one on `200 == 503`), 106 s total. The "deadline inside `session_scope`" mutant: integration 11 and 12 red. The 20-caller test with old `service.py`: `slowest of 20: 6.02 s`, `assert 6.02 < 5` red, so the tightened limit is a real check.
+- **Hard stops.** `run_bounded` wraps every real-network scenario in a daemon thread with a 25 s join, and the inner joins (`HARD_STOP_SECONDS - 5` and `- 10`) are shorter than the outer. A broken bound costs at most 25 s per test (about 100 s for the file), under the stage's five minutes. Same pattern as `test_database.py`.
+- **Shared-stack safety.** Each test makes its own proxy (fixture), its own unique sentinel, and an `aibos_api` connection with RLS on; `pg_stat_activity` filters on sentinel and `pid <> pg_backend_pid()`, so concurrent worktrees do not interfere. No rows written, no role or grant, `auth_users` reused. Criterion 12 disposes its own engine in a `finally`.
+- **Gate.** `pyproject` uses `--import-mode=importlib`, so the two files that share a basename (`apps/api/tests/` and `tests/integration/`) do not collide; `make test` collects `apps/api/tests` (testpaths) and `make integration` runs `pytest tests/integration`. No `SKIP` is introduced by this task.
+- **Timing margins.** The real-constant margin is 0.5 s (4.5 s against 5.0 s) and the three recorded runs show spread under 0.02 s, so the deadline itself is stable; Q5 is about the overhead outside it. The 0.3 s settle can only produce a false red (Q4). Criterion 13's 1 s "gone" window against a statement that would end 2.0 s after the answer separates "cancelled" from "ran on" with a 1 s margin each way.
+
+Verdict: **changes needed** (no blocker). Q1 and Q2 are the two tests the brief asks for in spirit ("not reused", every unhappy path) that do not yet discriminate. Q3 to Q9 are minor or notes.
 
 ---
 
