@@ -14,8 +14,13 @@ been sent, so a commit there could fail after the client already got a 200.
 table, so user data goes through `identity.user_session_scope`, not `session_scope`.
 Every new connection is refused when it runs as another role than it logged in as
 (T044) or when its login can bypass Row-Level Security.
+
+`transaction_deadline` bounds a whole transaction in wall-clock time, so a database that
+goes silent (no reset, no close: packets just stop) answers in bounded time. The
+user-transaction scope in `identity` runs inside it (T036).
 """
 
+import asyncio
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, suppress
@@ -55,6 +60,14 @@ _KEEPALIVE_ARGS = {
     "tcp_user_timeout": 30_000,  # milliseconds; Linux only, ignored elsewhere
 }
 
+# How long the driver may spend cancelling a query, after a deadline expired, before it
+# is interrupted again and its connection is closed. psycopg answers a cancelled query
+# by opening a new connection to ask the server to cancel it, then waits for the query
+# to end: on a silent network that is about 5 s plus 5 s. A second interruption makes it
+# close the connection at once. A deadline plus this must stay under the 5 s a caller
+# is promised (4 s + 0.5 s in identity).
+DEADLINE_CLEANUP_SECONDS = 0.5
+
 SessionFactory = async_sessionmaker[AsyncSession]
 
 _log = logging.getLogger("aibos_api.db")
@@ -65,6 +78,13 @@ class UnsafeDatabaseRole(RuntimeError):
     runs as another role than it logged in as (`session_user` differs from
     `current_user`). The message names the role and says what to do; it never holds the
     URL or the password."""
+
+
+class TransactionDeadlineExceeded(RuntimeError):
+    """A transaction outlasted its deadline (`transaction_deadline`). Not a
+    `TimeoutError` or an `OSError`, so a generic `except` for those cannot take it by
+    accident, and `is_database_unavailable` can name it without calling every timeout
+    an outage. The message never holds SQL, parameters or a host."""
 
 
 @dataclass(frozen=True)
@@ -199,6 +219,50 @@ def create_session_factory(engine: AsyncEngine) -> SessionFactory:
 
 
 @asynccontextmanager
+async def transaction_deadline(
+    seconds: float, cleanup_seconds: float | None = None
+) -> AsyncIterator[None]:
+    """End the block within `seconds` plus `cleanup_seconds` of wall-clock time, or
+    raise `TransactionDeadlineExceeded`. Meant to wrap a whole transaction: waiting for
+    a pooled connection, the pre-ping, connecting, every statement and the commit.
+
+    Two stages, standard library only, as two nested `asyncio.timeout`s:
+    1. At `seconds` the pending await is cancelled. On a reachable server the driver
+       asks it to cancel the query, which stops it cleanly.
+    2. If the driver is still cleaning up `cleanup_seconds` later (a silent network: its
+       cancel request goes nowhere too), it is interrupted again, which makes psycopg
+       close the connection at once instead of waiting about 10 s.
+    One timeout would answer after about 14 s on a silent network.
+
+    A connection interrupted this way is discarded: SQLAlchemy treats a cancellation
+    inside a statement as a disconnect and invalidates it, so it is never checked back
+    in with the transaction's role and claims still set. Do not "rescue" it with a
+    shielded rollback.
+
+    Only a deadline that this block caused becomes `TransactionDeadlineExceeded`: a
+    `TimeoutError` the body raises itself, a cancellation from outside and an outer
+    `asyncio.timeout` that is shorter pass through unchanged.
+
+    Limits. The block crosses a `yield` when used from an async generator, which is
+    correct only when it is entered and exited in one task (FastAPI does this for a
+    dependency and its route). A body that does long work that is not the database is
+    cut at the deadline too: long work belongs on the job queue. A deadline that falls
+    during the commit leaves the outcome unknown: the server may still commit.
+    """
+    extra = DEADLINE_CLEANUP_SECONDS if cleanup_seconds is None else cleanup_seconds
+    try:
+        async with asyncio.timeout(seconds + extra) as outer:
+            async with asyncio.timeout(seconds) as inner:
+                yield
+    except TimeoutError:
+        if inner.expired() or outer.expired():
+            raise TransactionDeadlineExceeded(
+                f"transaction deadline of {seconds:g} s exceeded"
+            ) from None
+        raise
+
+
+@asynccontextmanager
 async def session_scope(factory: SessionFactory) -> AsyncIterator[AsyncSession]:
     """One transaction: commit on a normal exit, roll back on an exception."""
     async with factory() as session, session.begin():
@@ -229,7 +293,9 @@ def is_database_unavailable(exc: BaseException) -> bool:
     work.
 
     Deliberately narrow, so a bug does not read as "try again later":
-    - a failed connect, a lost connection and a full pool are unavailable;
+    - a failed connect, a lost connection, a full pool and a transaction that outlasted
+      its deadline (`TransactionDeadlineExceeded`) are unavailable; a bare
+      `TimeoutError` is not (a provider's timeout is not a database outage);
     - an `OperationalError` is unavailable only with no SQLSTATE (a client-side failure)
       or a SQLSTATE of class 08, 53 or 57. psycopg also files `serialization_failure`,
       `deadlock_detected` and `lock_not_available` under `OperationalError`: those are
@@ -239,7 +305,9 @@ def is_database_unavailable(exc: BaseException) -> bool:
       not invalidate, and anything that is not from the database (a bare `OSError`, a
       `ConnectionError` from some provider) are not.
     """
-    if isinstance(exc, UnsafeDatabaseRole | PoolTimeoutError):
+    if isinstance(
+        exc, UnsafeDatabaseRole | PoolTimeoutError | TransactionDeadlineExceeded
+    ):
         return True
     if not isinstance(exc, DBAPIError):
         return False
