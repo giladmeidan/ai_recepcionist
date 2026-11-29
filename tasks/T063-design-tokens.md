@@ -774,3 +774,28 @@ Definition-of-done lines not met:
 - **Offline font build** (only if the owner answers open question 4 "yes, offline matters"):
   vendor the IBM Plex woff2 files (OFL) and switch to `next/font/local`, or use pinned
   `@fontsource` packages that pass the pnpm release-age rule.
+
+**Task session's Outcome draft (for the Lane B orchestrator; BOARD.md and HANDOFF.md not edited):**
+- Review: one round. `reviewer` 0 blocker, 0 major, 3 minor (R1–R3) and 2 notes (R4, R5) fixed in
+  9c59510; R6 (unused focus-ring CSS generated from test strings) and R7 (evidence, done by the
+  verifier) stay notes. `ux-reviewer` 0 blocker, 0 major, 2 minor (U1, U2) fixed in 9c59510;
+  U3–U7 stay notes for the owner (below).
+- Fold into existing rows rather than new ones:
+  - T046: the app shell sidebar (planner's first row above) and the shared `Card` component
+    (second row), since T046 builds the first screen inside the shell.
+- For the owner (no row until they answer): the brief's open questions 1–5 stand with their
+  defaults: `h1` 24 px (the README said 26; corrected to the canvas); `subtle-foreground` used for
+  disabled text only (2.89:1); the 1 px input border is about 1.2:1 on a card (question 3, also
+  ux U5); `make build` needs network for Google Fonts at build time (an offline font row only if
+  the owner wants it); the auth card and the header mark have no design, so the owner reviews the
+  screenshots in `tasks/evidence/T063/`. ux notes: the account load error shows its message in
+  muted text rather than the error colour (U3); at 1280 px the auth card is centred while other
+  page titles sit at the column's start edge (U4); on sign-up a short password shows the hint and
+  an error that say the same thing (U6, wording, carried from T031 U5).
+- Test data left in the shared local Auth: `t063-ux-review1@example.com`,
+  `t063-verify-1@example.com`.
+- Proposed HANDOFF lines: "T063 merged: the dark V1 tokens, IBM Plex fonts (next/font/google,
+  build-time download), the global 2 px emerald focus rule and the restyled Button/Input/Label are
+  in `packages/ui`; T046 builds on them and adds `Card` and the sidebar. `apps/web` is free for the
+  next owner (T046, T038, T029)." and "`make build` needs network to fonts.googleapis.com and
+  fonts.gstatic.com."
