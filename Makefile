@@ -13,7 +13,7 @@ PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests pack
 
 help: ## Show this list
 	@echo "Targets:"
-	@grep -E '^[a-z0-9_-]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/^([a-z0-9_-]+):.*## (.*)$$/  \1|\2/' | awk -F'|' '{ printf "  %-17s %s\n", $$1, $$2 }'
+	@grep -E '^[a-z0-9_-]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/^([a-z0-9_-]+):.*## (.*)$$/  \1|\2/' | awk -F'|' '{ printf "  %-18s %s\n", $$1, $$2 }'
 
 setup: ## Install Python and JS dependencies and the git pre-commit hook (idempotent)
 	@sh scripts/doctor.sh
@@ -21,7 +21,7 @@ setup: ## Install Python and JS dependencies and the git pre-commit hook (idempo
 	pnpm install --frozen-lockfile
 	uv run --locked pre-commit install
 
-doctor: ## Check that uv, Python 3.12, Node 24, pnpm 12, gitleaks and pre-commit are present
+doctor: ## Check that uv (at the version pinned in pyproject.toml), Python 3.12, Node 24, pnpm 12, gitleaks and pre-commit are present
 	@sh scripts/doctor.sh
 
 lint: ## ruff check + format check, eslint, prettier check
@@ -71,7 +71,7 @@ contracts: ## Regenerate packages/api-contracts from the API
 contract-check: ## Fail if the committed OpenAPI or TS types are stale
 	$(UV_RUN) python packages/api-contracts/scripts/contracts.py check
 
-verify: ## The gate for every task: doctor, lint, typecheck, imports, test, secrets, integration (needs make up), contract check, SKIP lines, build
+verify: ## The gate for every task: doctor, lint, typecheck, imports, test, secrets-guard, secrets, integration and tenant-isolation (need make up), contract-check, SKIP lines, build
 	@MAKE="$(MAKE)" sh scripts/verify.sh
 
 # T005: the last stage of `make verify`. `next build` catches what lint, tsc and the unit tests
@@ -101,6 +101,14 @@ worker: ## Run the job worker with one sample job (needs make up; Ctrl-C stops i
 integration: ## Integration tests against the local Postgres (needs make up; fails if Postgres is unreachable)
 	$(UV_RUN) mypy tests/integration
 	$(UV_RUN) pytest tests/integration
+
+# T009: the tenant-isolation stage of `make verify` (a make target since T023). Like
+# `make integration`: mypy first (`make typecheck` does not cover tests/), then pytest, which
+# fails and never skips when Postgres is down; -rs prints the reason of any skip.
+.PHONY: tenant-isolation
+tenant-isolation: ## Tenant-isolation suite against the local Postgres (needs make up; fails, never skips, if Postgres is unreachable)
+	$(UV_RUN) mypy tests/tenant-isolation
+	$(UV_RUN) pytest tests/tenant-isolation -rs
 
 e2e: ## Playwright end-to-end tests (not implemented, delivered by T013)
 	@echo "not implemented yet - delivered by T013"
