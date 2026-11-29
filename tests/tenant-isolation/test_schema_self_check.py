@@ -46,7 +46,7 @@ from tests.integration.test_businesses import Target
 from tests.integration.test_queue_schema import ACL_SQL, acl_violation
 from tests.integration.test_queue_schema import Target as QueueTarget
 from tests.support.migration_window import flag_is_on
-from tests.support.throwaway_db import psql, run_psql, sql_literal
+from tests.support.throwaway_db import name_pattern, psql, run_psql, sql_literal
 
 Facts = dict[str, Any]
 
@@ -1404,12 +1404,16 @@ def test_the_plants_left_nothing_behind(
         throwaway_db, "select nspname from pg_namespace where nspname ~ '^t009'"
     )
     assert schemas == []
-    # This suite's own throwaway database is `t009_*` too (T052): it is the only one.
-    assert (
-        psql(
-            "postgres",
-            f"select datname from pg_database where datname ~ '^t009' "
-            f"and datname <> {sql_literal(throwaway_db)}",
+    # Databases the fixture builds are `t009_<seconds>_<hex>` (T052): this run's, a
+    # concurrent run's in another worktree, a killed run's under an hour old. None of
+    # them is a plant's. Only a database that does not look like one of those is a leak.
+    fixture_name = name_pattern("t009_")
+    leaked = [
+        name
+        for name in psql(
+            "postgres", "select datname from pg_database where datname ~ '^t009'"
         )
-        == []
-    )
+        if not fixture_name.match(name)
+    ]
+    assert leaked == []
+    assert throwaway_db in psql("postgres", "select datname from pg_database")

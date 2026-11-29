@@ -11,22 +11,33 @@ at the end. Each caller has its own prefix (`t008_` in `test_businesses.py`, `t0
 the tenant-isolation harness) and sweeps only its own stale databases. One machine-wide
 lock serves them all.
 
-PREVENT, NOT DETECT (T052, B6). Roles, role memberships, role settings and database
-settings are cluster-wide: applying a migration to a second database would change them
-for every database, the shared one included. Before this module creates any database it
-scans every migration file for such statements (`check_migrations`). A file that holds
-one is refused unless its name and SHA-256 are in `CLUSTER_WIDE_PINS`, which today is
-the two merged migrations that create the roles. A new migration that must create or
-alter a role pins its file on purpose, in the task that adds it. The scanner reads SQL
-with comments stripped and string literals kept, so `execute 'create role ...'` counts.
-It cannot see a statement built by string concatenation: the snapshot below is the
-second net.
+PREVENT, NOT DETECT (T052, B6). Roles, role memberships, role and database settings,
+database ACLs, parameter ACLs, tablespaces, subscriptions and replication slots are
+cluster-wide: applying a migration to a second database would change them for every
+database, the shared one included. Before this module creates any database it scans
+every migration file for such statements (`check_migrations`). A file that holds one is
+refused unless its name and SHA-256 are in `CLUSTER_WIDE_PINS`, which today is the two
+merged migrations that create the roles. A new migration that must create or alter a
+role pins its file on purpose, in the task that adds it. The scanner reads SQL with
+comments stripped and string literals kept, so `execute 'create role ...'` counts, and
+it refuses a psql backslash command (`\\connect` would run the rest of the file on
+another database). The file is read once: the text that was scanned and hashed is the
+text that is applied. KNOWN LIMIT: it cannot see SQL built at run time (concatenation,
+`format()`, `chr()`, escape strings such as `E'\\x63reate role x'`, a quoted identifier
+that contains the word `on`). The snapshot below is the second net, and it does not see
+what it does not read.
 
 THE SNAPSHOT (B7). `cluster_snapshot` reads every role's attributes, every
-`pg_auth_members` row (the grantor is never filtered) and every `pg_db_role_setting`
-row. Rows are left out only when their role or member matches `EXCLUDED_ROLE`, the names
-of the throwaway roles that other tests make and drop (`t0NN...`), so a run beside
-another worktree's tests compares only what a migration could have touched.
+`pg_auth_members` row (the grantor is never filtered), every `pg_db_role_setting` row,
+and the other shared catalogs: `pg_database` (owner, ACL, connection settings),
+`pg_parameter_acl`, `pg_shdescription`, `pg_shseclabel` and `pg_tablespace`. Setting
+values are compared by md5, so a failed comparison never prints a value (an unhardened
+stack holds `app.settings.jwt_secret` there). Rows are left out only by `EXCLUDED_ROLE`,
+the names of the throwaway roles and databases that other tests make and drop
+(`t0NN...`): a role row by its role, a membership row by its MEMBER only (a membership
+INTO a real role stays visible; the implicit creator row of a throwaway role is the one
+exception), a setting, database or comment row by its name. The grantor is never
+filtered.
 
 This module is plain Python plus `psql` through `docker exec` into the db container (the
 admin path, as `conftest.py`'s `admin_sql`). No credential is involved.
@@ -41,13 +52,15 @@ import subprocess
 import tempfile
 import time
 import uuid
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NamedTuple
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MIGRATIONS = REPO_ROOT / "supabase/migrations"
 STALE_SECONDS = 3600
+LOCK_PATH = Path(tempfile.gettempdir()) / "aibos-t008-migrations.lock"
 
 # Throwaway roles that tests create and drop: `t006_`, `t007_`, `t019_`, `t033r_`,
 # `t044_`. The one pattern by which the snapshot leaves a row out, and only by role or
@@ -128,21 +141,29 @@ class ClusterWideStatement(Exception):
     """A migration holds a statement that changes the cluster, not one database."""
 
 
-def strip_sql_comments(sql: str) -> str:
-    """`--` and (nested) `/* */` comments removed. String literals ('...', E'...'),
-    quoted identifiers and dollar-quoted bodies are copied as they are, comment markers
-    inside them included: a dollar-quoted body may be run by `execute`, so a `--` there
-    is never trusted to hide text."""
-    out: list[str] = []
+def _segments(sql: str) -> list[tuple[str, str]]:
+    """`sql` cut into `(kind, text)`: `code`, `comment` (`--` and nested `/* */`) and
+    `string` (single-quoted, E'...' with backslash escapes, double-quoted identifiers,
+    dollar-quoted bodies). Together they are the whole text, in order."""
+    out: list[tuple[str, str]] = []
+    code: list[str] = []
+
+    def emit(kind: str, text: str) -> None:
+        if code:
+            out.append(("code", "".join(code)))
+            code.clear()
+        out.append((kind, text))
+
     i, n = 0, len(sql)
     while i < n:
         char = sql[i]
         if char == "-" and sql.startswith("--", i):
             end = sql.find("\n", i)
-            i = n if end == -1 else end
-            out.append(" ")
+            end = n if end == -1 else end
+            emit("comment", sql[i:end])
+            i = end
         elif char == "/" and sql.startswith("/*", i):
-            depth, i = 1, i + 2
+            start, depth, i = i, 1, i + 2
             while i < n and depth:
                 if sql.startswith("/*", i):
                     depth, i = depth + 1, i + 2
@@ -150,7 +171,7 @@ def strip_sql_comments(sql: str) -> str:
                     depth, i = depth - 1, i + 2
                 else:
                     i += 1
-            out.append(" ")
+            emit("comment", sql[start:i])
         elif char in "'\"":
             escaped = (
                 char == "'"
@@ -169,22 +190,32 @@ def strip_sql_comments(sql: str) -> str:
                         break
                 else:
                     j += 1
-            out.append(sql[i : j + 1])
+            emit("string", sql[i : j + 1])
             i = j + 1
         elif char == "$":
             tag = re.match(r"\$(?:[^\W\d]\w*)?\$", sql[i:])
             end = sql.find(tag.group(0), i + len(tag.group(0))) if tag else -1
             if tag is None or end == -1:
-                out.append(char)
+                code.append(char)
                 i += 1
             else:
                 stop = end + len(tag.group(0))
-                out.append(sql[i:stop])
+                emit("string", sql[i:stop])
                 i = stop
         else:
-            out.append(char)
+            code.append(char)
             i += 1
-    return "".join(out)
+    if code:
+        out.append(("code", "".join(code)))
+    return out
+
+
+def strip_sql_comments(sql: str) -> str:
+    """`--` and (nested) `/* */` comments removed. String literals, quoted identifiers
+    and dollar-quoted bodies are copied as they are, comment markers inside them
+    included: a dollar-quoted body may be run by `execute`, so a `--` there is never
+    trusted to hide text."""
+    return "".join(" " if kind == "comment" else text for kind, text in _segments(sql))
 
 
 def normalize_sql(sql: str) -> str:
@@ -207,6 +238,14 @@ CLUSTER_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = tuple(
             "security label on a role or database",
             r"\bsecurity\s+label\b[^;]*?\bon\s+(?:role|database)\b",
         ),
+        # `pg_database`, `pg_parameter_acl` and `pg_tablespace` are shared catalogs: a
+        # grant on a database or a parameter changes it for every database.
+        (
+            "grant or revoke on a database, parameter or tablespace",
+            r"\b(?:grant|revoke)\b[^;]*?\bon\s+(?:database|parameter|tablespace)\b",
+        ),
+        ("subscription", r"\b(?:create|alter|drop)\s+subscription\b"),
+        ("replication slot", r"\bpg_(?:create_\w*|drop_)replication_slot\b"),
     )
 )
 # `grant <role> to <role>` and `revoke <role> from <role>`: a grant or revoke with no
@@ -216,6 +255,7 @@ MEMBERSHIP_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("role membership (revoke)", re.compile(r"\brevoke\b([^;]*?)\bfrom\b")),
 )
 _ON = re.compile(r"\bon\b")
+_META_COMMAND = re.compile(r"\\\S*")
 
 
 def _snippet(text: str, match: re.Match[str]) -> str:
@@ -226,7 +266,9 @@ def _snippet(text: str, match: re.Match[str]) -> str:
 
 
 def cluster_wide_matches(sql: str) -> list[str]:
-    """What in `sql` changes the cluster: each match as `label: text`."""
+    """What in `sql` changes the cluster, or escapes it: each match as `label: text`.
+    A psql backslash command outside a string, identifier, dollar body or comment is one
+    (the fixture applies files with psql, which runs it; the real CLI would not)."""
     text = normalize_sql(sql)
     found = [
         f"{label}: {_snippet(text, match)}"
@@ -237,32 +279,45 @@ def cluster_wide_matches(sql: str) -> list[str]:
         for match in pattern.finditer(text):
             if not _ON.search(match.group(1)):
                 found.append(f"{label}: {_snippet(text, match)}")
+    for kind, segment in _segments(sql):
+        if kind == "code":
+            found += [
+                f"psql meta-command: {match.group(0)[:40]}"
+                for match in _META_COMMAND.finditer(segment)
+            ]
     return found
 
 
-def sha256_of(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+class Migration(NamedTuple):
+    """One migration file as it was read, once: the text that was scanned and hashed is
+    the text that is applied."""
+
+    path: Path
+    sql: str
 
 
 def check_migrations(
     migrations_dir: Path, pins: dict[str, str] | None = None
-) -> list[Path]:
+) -> list[Migration]:
     """The migration files in name order, or `ClusterWideStatement` if one holds a
     cluster-wide statement and is not pinned by name and SHA-256. Nothing is created."""
     pinned = CLUSTER_WIDE_PINS if pins is None else pins
-    files = sorted(migrations_dir.glob("*.sql"))
+    found: list[Migration] = []
     problems: list[str] = []
-    for path in files:
-        matches = cluster_wide_matches(path.read_text(encoding="utf-8"))
-        if matches and pinned.get(path.name) != sha256_of(path):
+    for path in sorted(migrations_dir.glob("*.sql")):
+        data = path.read_bytes()  # one read: the hash and the scan see the same bytes
+        sql = data.decode("utf-8")
+        matches = cluster_wide_matches(sql)
+        if matches and pinned.get(path.name) != hashlib.sha256(data).hexdigest():
             problems.append(
                 f"{path.name}: cluster-wide statement(s) {matches}. If the task must "
                 "have it, pin the file by name and SHA-256 in CLUSTER_WIDE_PINS "
                 "(tests/support/throwaway_db.py) on purpose."
             )
+        found.append(Migration(path, sql))
     if problems:
         raise ClusterWideStatement("\n".join(problems))
-    return files
+    return found
 
 
 # --- B7: the cluster snapshot --------------------------------------------------------
@@ -274,54 +329,120 @@ class Snapshot:
     left_out: int
 
 
-def keep_row(role: str, member: str | None = None) -> bool:
-    """A row is left out only by its role, or by its member: never by its grantor."""
-    return not any(
-        name is not None and EXCLUDED_ROLE.match(name) for name in (role, member)
-    )
+NEVER = re.compile(r"(?!)")  # matches nothing: an unfiltered snapshot
+MEMBERS = "members"
+
+
+def keep_row(name: str, exclude: re.Pattern[str] = EXCLUDED_ROLE) -> bool:
+    """A row is left out only by the name it is about: its role, its member (for a
+    membership), its database. Never by its grantor."""
+    return not exclude.match(name)
 
 
 def filter_snapshot(
-    roles: Iterable[str], members: Iterable[str], settings: Iterable[str]
+    sections: Mapping[str, Iterable[str]], exclude: re.Pattern[str] = EXCLUDED_ROLE
 ) -> Snapshot:
-    """`psql -At` lines to a snapshot. Fields are `|` separated: a role row starts with
-    the role name, a membership row with `role|member|grantor`, a setting row with the
-    role."""
+    """`psql -At` lines to a snapshot. Fields are `|` separated. The first field names
+    what a row is about (a role, a setting's role, a database, a parameter). A
+    membership row is `role|member|grantor|...`: it is left out when its MEMBER is a
+    throwaway role, or when it is the implicit row PostgreSQL adds for the creator of a
+    throwaway role (that role, with `postgres` as the member). A membership INTO a real
+    role stays, whoever the throwaway role is, and the grantor is never looked at."""
     left_out = 0
-    kept: dict[str, list[str]] = {"roles": [], "members": [], "settings": []}
-    for kind, lines in (("roles", roles), ("members", members), ("settings", settings)):
+    parts: list[str] = []
+    for kind, lines in sections.items():
+        kept: list[str] = []
         for line in lines:
             fields = line.split("|")
-            member = fields[1] if kind == "members" else None
-            if keep_row(fields[0], member):
-                kept[kind].append(line)
+            if kind == MEMBERS:
+                hidden = not keep_row(fields[1], exclude) or (
+                    not keep_row(fields[0], exclude) and fields[1] == "postgres"
+                )
             else:
+                hidden = not keep_row(fields[0], exclude)
+            if hidden:
                 left_out += 1
-    text = "\n".join([*kept["roles"], "--", *kept["members"], "--", *kept["settings"]])
-    return Snapshot(text, left_out)
+            else:
+                kept.append(line)
+        parts.append(f"-- {kind}\n" + "\n".join(kept))
+    return Snapshot("\n".join(parts), left_out)
 
 
-def cluster_snapshot() -> Snapshot:
-    roles = psql(
-        "postgres",
+# What a setting list is: its names, and an md5 of the values. A comparison that fails
+# prints the names and a hash, never `app.settings.jwt_secret`'s value.
+def _settings_sql(column: str) -> str:
+    return (
+        f"coalesce((select string_agg(split_part(c, '=', 1), ',' order by c) "
+        f"from unnest({column}) c), ''), md5({column}::text)"
+    )
+
+
+def _about_sql(alias: str) -> str:
+    """The name of the shared object a `pg_shdescription` or `pg_shseclabel` row is
+    about, so the exclusion can see a throwaway role or database."""
+    return (
+        f"coalesce(r.rolname, d.datname, t.spcname, {alias}.objoid::text), "
+        f"{alias}.classoid::regclass"
+    )
+
+
+def _about_joins(alias: str) -> str:
+    return (
+        f"left join pg_roles r on {alias}.classoid = 'pg_authid'::regclass "
+        f"and r.oid = {alias}.objoid "
+        f"left join pg_database d on {alias}.classoid = 'pg_database'::regclass "
+        f"and d.oid = {alias}.objoid "
+        f"left join pg_tablespace t on {alias}.classoid = 'pg_tablespace'::regclass "
+        f"and t.oid = {alias}.objoid"
+    )
+
+
+SNAPSHOT_QUERIES: dict[str, str] = {
+    "roles": (
         "select r.rolname, r.rolsuper, r.rolinherit, r.rolcreaterole, r.rolcreatedb, "
         "r.rolcanlogin, r.rolreplication, r.rolbypassrls, r.rolconnlimit, "
-        "r.rolvaliduntil, r.rolconfig from pg_roles r order by 1",
-    )
-    members = psql(
-        "postgres",
+        f"r.rolvaliduntil, {_settings_sql('r.rolconfig')} from pg_roles r order by 1"
+    ),
+    MEMBERS: (
         "select r.rolname, m.rolname, g.rolname, a.admin_option, a.inherit_option, "
         "a.set_option from pg_auth_members a "
         "join pg_roles r on r.oid = a.roleid join pg_roles m on m.oid = a.member "
-        "join pg_roles g on g.oid = a.grantor order by 1, 2, 3",
-    )
-    settings = psql(
-        "postgres",
-        "select coalesce(r.rolname, '*'), coalesce(d.datname, '*'), s.setconfig "
+        "join pg_roles g on g.oid = a.grantor order by 1, 2, 3"
+    ),
+    "settings": (
+        "select coalesce(r.rolname, '*'), coalesce(d.datname, '*'), "
+        f"{_settings_sql('s.setconfig')} "
         "from pg_db_role_setting s left join pg_roles r on r.oid = s.setrole "
-        "left join pg_database d on d.oid = s.setdatabase order by 1, 2",
+        "left join pg_database d on d.oid = s.setdatabase order by 1, 2"
+    ),
+    "databases": (
+        "select d.datname, d.datdba::regrole, d.datacl, d.datallowconn, "
+        "d.datconnlimit, d.datistemplate from pg_database d order by 1"
+    ),
+    "parameters": "select parname, paracl from pg_parameter_acl order by 1",
+    "descriptions": (
+        f"select {_about_sql('s')}, md5(s.description) from pg_shdescription s "
+        f"{_about_joins('s')} order by 1, 2"
+    ),
+    "labels": (
+        f"select {_about_sql('s')}, s.provider, md5(s.label) from pg_shseclabel s "
+        f"{_about_joins('s')} order by 1, 2, 3"
+    ),
+    "tablespaces": (
+        "select spcname, spcowner::regrole, spcacl, spcoptions from pg_tablespace "
+        "order by 1"
+    ),
+}
+
+
+def cluster_snapshot(exclude: re.Pattern[str] = EXCLUDED_ROLE) -> Snapshot:
+    """Everything of the cluster that is not inside one database, as `postgres` (see the
+    module docstring). `exclude` is `EXCLUDED_ROLE`; a test passes `NEVER` to see
+    all."""
+    return filter_snapshot(
+        {kind: psql("postgres", query) for kind, query in SNAPSHOT_QUERIES.items()},
+        exclude,
     )
-    return filter_snapshot(roles, members, settings)
 
 
 def database_names() -> list[str]:
@@ -374,8 +495,7 @@ def cluster_lock() -> Iterator[None]:
     the earlier migrations hold cluster-wide statements (roles, memberships). One lock
     for every prefix. The file name is T008's, so a checkout that still has the old
     fixture waits on the same lock."""
-    path = Path(tempfile.gettempdir()) / "aibos-t008-migrations.lock"
-    with path.open("w") as handle:
+    with LOCK_PATH.open("w") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         try:
             yield
@@ -406,7 +526,7 @@ def throwaway_database(
     `migrations_dir` applied, dropped at the end. The migrations are scanned first
     (`check_migrations`): a cluster-wide statement that is not pinned raises before
     `create database`. The cluster snapshot must be the same before and after."""
-    files = check_migrations(migrations_dir)
+    migrations = check_migrations(migrations_dir)
     sweep_stale_databases(prefix)
     name = f"{prefix}{int(time.time())}_{secrets.token_hex(4)}"
     assert name_pattern(prefix).match(name)
@@ -419,8 +539,8 @@ def throwaway_database(
             )
             psql("postgres", f'create database "{name}"')
             psql(name, stub_auth_sql(), single_transaction=True)
-            for path in files:
-                apply_migration(name, path.read_text(encoding="utf-8"))
+            for migration in migrations:  # the text that was scanned, not a second read
+                apply_migration(name, migration.sql)
             users = ", ".join(f"('{user}')" for user in auth_user_ids)
             if users:
                 psql(name, f"insert into auth.users (id) values {users}")

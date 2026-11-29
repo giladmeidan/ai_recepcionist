@@ -123,14 +123,20 @@ other than `authenticated` (T047's job role) is an explicit one-line change to r
 `t008_*` for `tests/integration/test_businesses.py`, `t009_*` for this directory; each sweeps only its own stale
 databases, and one machine-wide lock serves both. Before it creates anything it scans every migration file
 (comments stripped, string literals kept) and **refuses** a cluster-wide statement: `create`, `alter` or `drop` of a
-role, user or group, role membership (`grant <role> to`, `revoke <role> from`), database-level statements,
-tablespaces, `reassign owned`, `drop owned`, comments and security labels on roles. A file that holds one is
-refused unless its name and SHA-256 are in `CLUSTER_WIDE_PINS` (today the two merged role migrations), so the
-task that adds a role (T047) pins its file on purpose. After the migrations it compares a snapshot of every
-role's attributes, every role membership (the grantor is never filtered) and every role setting before and after;
-a row is left out only when its role or member matches `^t[0-9]{3}` (other tests' throwaway roles), and the
-count left out is printed. The scanner cannot see a statement built by string concatenation: the snapshot is the
-second net.
+role, user or group, role membership (`grant <role> to`, `revoke <role> from`), `grant` or `revoke` on a database, a
+parameter or a tablespace, database-level statements, tablespaces, subscriptions, replication slots, `reassign
+owned`, `drop owned`, comments and security labels on roles and databases, and a psql backslash command (`\connect`
+would run the rest of the file on another database). A file that holds one is refused unless its name and SHA-256
+are in `CLUSTER_WIDE_PINS` (today the two merged role migrations), so the task that adds a role (T047) pins its
+file on purpose. The file is read once: what was scanned and hashed is what is applied. After the migrations it
+compares a snapshot of every role's attributes, every role membership (the grantor is never filtered), every role
+and database setting, and the other shared catalogs (`pg_database`, `pg_parameter_acl`, `pg_shdescription`,
+`pg_shseclabel`, `pg_tablespace`), before and after. Setting values are compared by md5, so a failed comparison
+never prints one. A row is left out only when its role (or, for a membership, its member) or its database matches
+`^t[0-9]{3}` (other tests' throwaway roles and databases); a membership into a real role is never left out, and the
+count left out is printed. **Known limits:** the scanner cannot see SQL built at run time (concatenation,
+`format()`, `chr()`, escape strings, a quoted identifier containing the word `on`), and `create extension` can run
+an install script that creates roles; the snapshot is the second net for what it reads.
 
 **The window flag (T052).** The T052 migration reaches the shared database only in the orchestrator's merge
 window. Until then every `real` case of the businesses tests and of this directory, the `real` half of

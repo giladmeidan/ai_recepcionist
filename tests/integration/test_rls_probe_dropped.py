@@ -7,6 +7,7 @@ fresh throwaway database, and on the shared database behind the window gate
 `real` half SKIPS, and a skip is not a pass. With `CI` or `REQUIRE_RLS_PROBE_DROPPED=1`
 it FAILS."""
 
+import re
 import shutil
 from collections.abc import Iterator
 from pathlib import Path
@@ -15,6 +16,8 @@ import pytest
 
 from tests.support.migration_window import (
     T052_ABSENT,
+    flag_is_on,
+    real_database,
     require_t052,
     t052_required,
     t052_state,
@@ -139,7 +142,7 @@ def test_rls_probe_is_gone(where: str, probe_free_db: str) -> None:
     if where == "throwaway":
         database = probe_free_db
     else:
-        database = "postgres"
+        database = real_database()  # the same source as `needs_t052`
         require_t052(database)  # skips before the window, fails under the flags
     assert_gone(database)
     assert psql(database, "select to_regnamespace('rls_probe') is null") == ["t"]
@@ -176,8 +179,21 @@ def test_the_checks_would_notice_a_left_over_schema(probe_free_db: str) -> None:
         ({"REQUIRE_RLS_PROBE_DROPPED": "0"}, False),
         ({"REQUIRE_RLS_PROBE_DROPPED": "false"}, False),
         ({"REQUIRE_RLS_PROBE_DROPPED": ""}, False),
+        ({"REQUIRE_RLS_PROBE_DROPPED": "FALSE"}, False),
+        ({"REQUIRE_RLS_PROBE_DROPPED": "False"}, False),
+        ({"REQUIRE_RLS_PROBE_DROPPED": "  "}, False),
+        # T008's `flag_is_on`, moved unchanged: only "", 0 and false turn a flag off, so
+        # any other word is on, `no` and `off` included. Pinned, not endorsed.
+        ({"REQUIRE_RLS_PROBE_DROPPED": "no"}, True),
+        ({"REQUIRE_RLS_PROBE_DROPPED": "off"}, True),
         ({"CI": "true"}, True),
+        ({"CI": "1"}, True),
         ({"CI": "false"}, False),
+        ({"CI": "FALSE"}, False),
+        # CI wins over a flag that says no, in either spelling.
+        ({"CI": "true", "REQUIRE_RLS_PROBE_DROPPED": "0"}, True),
+        ({"CI": "1", "REQUIRE_RLS_PROBE_DROPPED": "false"}, True),
+        ({"CI": "false", "REQUIRE_RLS_PROBE_DROPPED": "1"}, True),
         ({}, False),
     ],
 )
@@ -193,11 +209,12 @@ def test_the_window_gate_fails_where_it_is_required_and_only_there(
 
 @pytest.fixture(scope="module")
 def unmigrated_db(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
-    """Every migration except T052's: the shared database before the window."""
+    """The migrations that existed before T052's, and nothing later: the shared database
+    before the window. A later migration may rely on the server-made id or the column
+    grant, and must not break this fixture."""
     directory = tmp_path_factory.mktemp("migrations_without_t052")
-    for path in MIGRATIONS.glob("*.sql"):
-        if not path.name.endswith(SUFFIX):
-            shutil.copy(path, directory / path.name)
+    for name in PRIOR:
+        shutil.copy(MIGRATIONS / name, directory / name)
     with throwaway_database("t052a_", directory) as name:
         yield name
 
@@ -237,11 +254,52 @@ def test_a_partly_applied_database_fails_and_never_skips(
     for label, (plant, undo) in plants.items():
         try:
             psql(probe_free_db, plant)
-            with pytest.raises(pytest.fail.Exception) as failed:
-                t052_state(probe_free_db)
-            assert "partly applied" in str(failed.value), label
-            with pytest.raises(pytest.fail.Exception):  # not a skip, with no flag set
-                require_t052(probe_free_db)
+            # A skip must not get through: catch both, then insist on a failure.
+            for call in (t052_state, require_t052):
+                with pytest.raises(
+                    (pytest.fail.Exception, pytest.skip.Exception)
+                ) as outcome:
+                    call(probe_free_db)
+                assert isinstance(outcome.value, pytest.fail.Exception), (label, call)
+                assert "partly applied" in str(outcome.value), label
         finally:
             psql(probe_free_db, undo)
         assert t052_state(probe_free_db) == "applied", label
+
+
+# --- the gate is wired in (Q5) -----------------------------------------------------
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+def function_body(path: str, header: str) -> str:
+    """The source of the function that starts at `header`, up to the next top-level
+    statement. A source scan, like the repo's other guards: after the window the gate is
+    invisible, so only a scan shows that it is still called."""
+    source = (REPO / path).read_text(encoding="utf-8")
+    start = source.index(header)
+    end = source.find("\n\n\n", start)
+    return source[start : end if end != -1 else len(source)]
+
+
+def test_the_gate_is_called_where_the_real_database_is_used() -> None:
+    target = function_body("tests/integration/test_businesses.py", "def target(")
+    assert 'request.param == "throwaway"' in target
+    assert "require_t052(database)" in target.split("else:", 1)[1]
+    needs = function_body("tests/integration/test_auth_context.py", "def needs_t052(")
+    assert "require_t052(real_database())" in needs
+    gone = function_body(
+        "tests/integration/test_rls_probe_dropped.py", "def test_rls_p"
+    )
+    assert "require_t052(database)" in gone
+    # and every test that creates a business as a user asks for the fixture
+    context = (REPO / "tests/integration/test_auth_context.py").read_text("utf-8")
+    tests = re.split(r"(?m)^(?=(?:async )?def test_)", context)
+    makers = [t for t in tests if t.startswith(("def test_", "async def test_"))]
+    makers = [t for t in makers if "await add_business(" in t]
+    assert len(makers) >= 8
+    assert [t.split("(")[0] for t in makers if "needs_t052" not in t] == []
+
+
+def test_the_gate_flag_rule_is_t008s_and_documented() -> None:
+    assert flag_is_on.__doc__ is not None and "`no` and `off`" in flag_is_on.__doc__

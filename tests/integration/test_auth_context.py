@@ -43,7 +43,7 @@ from sqlalchemy import URL, text
 from sqlalchemy.exc import DBAPIError, InvalidRequestError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 
-from tests.support.migration_window import require_t052
+from tests.support.migration_window import real_database, require_t052
 
 pytestmark = pytest.mark.anyio
 AdminSql = Callable[[str], list[str]]
@@ -104,7 +104,7 @@ def needs_t052() -> None:
     """T052's migration is on the database these tests run on, or the test skips (fails
     under `CI` / `REQUIRE_RLS_PROBE_DROPPED`): without it an insert that names no `id`
     has nothing to fill it."""
-    require_t052(load_settings().engine_url.database or "postgres")
+    require_t052(real_database())
 
 
 @pytest.fixture

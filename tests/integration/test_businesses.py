@@ -244,29 +244,31 @@ def state(target: Target, business_ids: list[uuid.UUID]) -> list[str]:
     )
 
 
-async def refusal(
+async def refusal_detail(
     factory: SessionFactory, who: uuid.UUID, sql: str, /, **params: Any
-) -> str | None:
-    """Run `sql` as `user` in its own transaction; the SQLSTATE it raised, or None."""
+) -> tuple[str | None, str | None]:
+    """Run `sql` as `user` in its own transaction: the SQLSTATE and the database's own
+    message it raised, or `(None, None)` if it worked."""
     try:
         async with user_session_scope(factory, UserContext(user_id=who)) as session:
             await session.execute(text(sql), params)
     except DBAPIError as exc:
-        return str(getattr(exc.orig, "sqlstate", None))
-    return None
+        return str(getattr(exc.orig, "sqlstate", None)), str(exc.orig)
+    return None, None
+
+
+async def refusal(
+    factory: SessionFactory, who: uuid.UUID, sql: str, /, **params: Any
+) -> str | None:
+    """The SQLSTATE `sql` raised as `user`, or None."""
+    return (await refusal_detail(factory, who, sql, **params))[0]
 
 
 async def refusal_message(
     factory: SessionFactory, who: uuid.UUID, sql: str, /, **params: Any
 ) -> str | None:
-    """Like `refusal`, but the database's own message, or None if the statement
-    worked."""
-    try:
-        async with user_session_scope(factory, UserContext(user_id=who)) as session:
-            await session.execute(text(sql), params)
-    except DBAPIError as exc:
-        return str(exc.orig)
-    return None
+    """The database's own message `sql` raised as `user`, or None."""
+    return (await refusal_detail(factory, who, sql, **params))[1]
 
 
 async def read_ids(

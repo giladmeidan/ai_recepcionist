@@ -11,6 +11,7 @@ itself a failure (`t052_state` fails the test, it never skips)."""
 import os
 
 import pytest
+from aibos_api.core.settings import load_settings
 
 from tests.support.throwaway_db import psql
 
@@ -20,8 +21,16 @@ T052_ABSENT = (
 
 
 def flag_is_on(name: str) -> bool:
-    """Any non-empty value other than `0` and `false` turns a flag on."""
+    """T008's rule, moved here unchanged: only an empty value, `0` and `false` (any
+    case) turn a flag off. Every other word turns it on, `no` and `off` included, so
+    `REQUIRE_RLS_PROBE_DROPPED=no` is the strict setting. Pinned by a test."""
     return os.environ.get(name, "").strip().lower() not in ("", "0", "false")
+
+
+def real_database() -> str:
+    """The shared database the gated tests run on: the one the API's `DATABASE_URL`
+    names."""
+    return load_settings().engine_url.database or "postgres"
 
 
 def t052_required() -> bool:

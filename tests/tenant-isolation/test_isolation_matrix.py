@@ -18,6 +18,11 @@ The residual that T009 pinned, B naming A's business id on insert (23505, an ora
 "this id names a business"), is closed by T052: `authenticated` cannot name
 `public.businesses.id` at all, so the answer is 42501 whether or not the id exists. See
 `test_b_cannot_name_a_business_id_so_a_s_id_and_a_fresh_one_both_get_42501`.
+No test runs an UPDATE or DELETE policy body any more (T052 moved the T006 tests off
+the probe table, whose policies allowed both): no table grants either privilege, so
+they are refused for the privilege (42501) before any policy is read. The `using` and
+`with check` of an update or delete policy are first tested by the granted-branch case
+of the first task that grants one (T101).
 Because naming `id` is refused for the privilege before any policy runs, no forged
 insert here names it: each forge leg is refused by the policy ("row-level security").
 """
