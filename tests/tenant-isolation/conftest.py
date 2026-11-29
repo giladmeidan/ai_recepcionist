@@ -1,0 +1,179 @@
+"""Tenant-isolation harness (T009): shared fixtures and the isolation registry.
+
+The fixtures are re-exported from the integration tests, never copied, so the harness
+runs on the same two targets as T008: `throwaway` (a fresh database with every migration
+applied) and `real` (the shared `postgres` database). Users A and B are the two real
+users of `auth_users`.
+
+THE ISOLATION REGISTRY. `tests/tenant-isolation` has a hyphen, so no module here can be
+imported by another. Shared things are therefore fixtures or hooks in this file:
+
+- `REGISTRY` lists every tenant table and how to forge an insert that names a business.
+  `pytest_generate_tests` parametrizes any test with an `entry` argument over it, so a
+  registered table cannot skip the matrix.
+- `registry_names` gives the self-check the registered names, so a tenant table with no
+  entry, or an entry with no table, fails the build (rule T7). The self-check's
+  "finds nothing" test takes its tenant set from the registry too.
+- A skip in this directory fails the run (`pytest_sessionfinish`), unless the entry
+  declared the table absent from that target (`absent_on`): a skip is not a pass.
+
+A new tenant table is added here, in the same change as its migration. The entry says:
+how to seed one row for a business (`seed_row`, unless T008's `seed` already does),
+which column the update case touches, how a user inserts their own row (`own_insert`,
+the positive control) and how an attacker forges a row that names another business.
+"""
+
+import uuid
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from typing import Any
+
+import pytest
+
+from tests.integration.conftest import (
+    admin_sql,
+    anyio_backend,
+    auth_users,
+    settings,
+    stack_is_up,
+)
+from tests.integration.test_businesses import (
+    Target,
+    factory,
+    http,
+    target,
+    throwaway_db,
+)
+
+__all__ = [
+    "admin_sql",
+    "anyio_backend",
+    "auth_users",
+    "factory",
+    "http",
+    "settings",
+    "stack_is_up",
+    "target",
+    "throwaway_db",
+]
+
+
+DECLARED_ABSENT = "declared absent in the registry"
+SqlAndParams = tuple[str, dict[str, Any]]
+
+
+@dataclass(frozen=True)
+class IsolationEntry:
+    """One tenant table.
+
+    - `key`: the column that holds the business's id (`id` for the root, `business_id`
+      for every other table).
+    - `forged_insert(business, business_owner, attacker)`: the insert the attacker would
+      try, a row that names that business and its owner.
+    - `own_insert(business, user)`: the statements, in order, that let `user` create
+      their own row for a business that does not exist yet (the positive control for
+      the attack above: "refused" must not mean "nobody can insert").
+    - `seed_row(target, business, owner)`: called, as `postgres`, for each of the two
+      seeded businesses after T008's `seed` (which writes `businesses` and
+      `business_members` only). It must leave exactly one row for the business. None
+      means `seed` already does.
+    - `touch`: a column the update case sets to its own value.
+    - `absent_on`: the targets (`throwaway`, `real`) where the table may legitimately
+      not exist yet, such as a migration not applied to the shared database. The matrix
+      skips there, and says so.
+    """
+
+    table: str
+    key: str
+    forged_insert: Callable[[uuid.UUID, uuid.UUID, uuid.UUID], SqlAndParams]
+    own_insert: Callable[[uuid.UUID, uuid.UUID], list[SqlAndParams]]
+    seed_row: Callable[[Target, uuid.UUID, uuid.UUID], None] | None = None
+    touch: str = "created_at"
+    absent_on: frozenset[str] = field(default_factory=frozenset)
+
+
+def forge_business(
+    business: uuid.UUID, business_owner: uuid.UUID, attacker: uuid.UUID
+) -> SqlAndParams:
+    # A business has no business_id: "naming" one means claiming its owner as the
+    # creator. A fresh id with the attacker as creator would simply be allowed.
+    return (
+        (
+            "insert into public.businesses (id, name, time_zone, category, created_by) "
+            "values (:id, 'x', 'UTC', 'other', :creator)"
+        ),
+        {"id": uuid.uuid4(), "creator": business_owner},
+    )
+
+
+def forge_member(
+    business: uuid.UUID, business_owner: uuid.UUID, attacker: uuid.UUID
+) -> SqlAndParams:
+    return (
+        (
+            "insert into public.business_members (business_id, user_id, role) "
+            "values (:business, :user, 'owner')"
+        ),
+        {"business": business, "user": attacker},
+    )
+
+
+BUSINESS_INSERT = (
+    "insert into public.businesses (id, name, time_zone, category, created_by) "
+    "values (:id, 'mine', 'UTC', 'other', :user)"
+)
+
+
+def own_business(business: uuid.UUID, user: uuid.UUID) -> list[SqlAndParams]:
+    return [(BUSINESS_INSERT, {"id": business, "user": user})]
+
+
+def own_member(business: uuid.UUID, user: uuid.UUID) -> list[SqlAndParams]:
+    # A membership needs a business the user created (ADR-019), so the user makes both.
+    return [
+        *own_business(business, user),
+        (
+            (
+                "insert into public.business_members (business_id, user_id, role) "
+                "values (:business, :user, 'owner')"
+            ),
+            {"business": business, "user": user},
+        ),
+    ]
+
+
+REGISTRY: tuple[IsolationEntry, ...] = (
+    IsolationEntry("public.businesses", "id", forge_business, own_business),
+    IsolationEntry("public.business_members", "business_id", forge_member, own_member),
+)
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    """A skip in this directory fails the run, unless the entry declared the table
+    absent from that target. A stage that skips has not run (a skip is not a pass), and
+    `-rs` alone leaves the exit code at 0. Under CI or REQUIRE_BUSINESS_SCHEMA the
+    fixtures fail on their own; this makes the local run the same."""
+    reporter = session.config.pluginmanager.get_plugin("terminalreporter")
+    skipped = getattr(reporter, "stats", {}).get("skipped", [])
+    undeclared = [
+        report
+        for report in skipped
+        if "tenant-isolation" in report.nodeid
+        and DECLARED_ABSENT not in str(report.longrepr)
+    ]
+    if undeclared and exitstatus == 0:
+        print(f"\ntenant-isolation: {len(undeclared)} undeclared skip(s) fail the run:")
+        for report in undeclared:
+            print(f"  {report.nodeid}: {report.longrepr}")
+        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+
+
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+    if "entry" in metafunc.fixturenames:
+        metafunc.parametrize("entry", REGISTRY, ids=[e.table for e in REGISTRY])
+
+
+@pytest.fixture
+def registry_names() -> dict[str, frozenset[str]]:
+    """Registered table name -> the targets where it may be absent."""
+    return {entry.table: entry.absent_on for entry in REGISTRY}

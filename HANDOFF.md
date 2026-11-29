@@ -22,7 +22,7 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
-Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T019, T020, T021, T022, T028, T030, T033, T039, T008, T024, T044, T034.
+Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T019, T020, T021, T022, T028, T030, T033, T039, T008, T024, T044, T034, T009.
 
 In flight: nothing. T033 merged as #33, T039 as #32, T008 as #34.
 **The shared DB now carries T008's migration `20261128190330_businesses`** (applied in its window, 2026-11-28),
@@ -203,6 +203,18 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   - The shutdown bound is wired and spy-tested, **not yet shown against a hung handler** (T053).
   - Guards only tightened: `EXEMPT` is still `{"worker.py"}`. `apps/workers/tests/test_entrypoint.py`
     limits `open_business_scope` to `worker.py`, and `__main__.py` must stay one call.
+- [x] T009 tenant-isolation harness (Part A), pull request #39 (Part B split to T052). `make
+  verify` runs a real `tenant-isolation` stage (107 tests, about 19 s, zero skips). It fails when a
+  business-data table breaks the tenant rules, when anything in our schemas or the Supabase-managed
+  ones is unaccounted for (queue tables and T019's ACL allowlist included), or when user B reaches
+  business A's rows through the API's database path or a route.
+  - **A task that adds a tenant table must register it in `REGISTRY` in
+    `tests/tenant-isolation/conftest.py`**, or `make verify` goes red (T010, T047, T101).
+  - Residual: `authenticated` can choose `businesses.id` on insert, so a duplicate id gives 23505,
+    an existence oracle. It is pinned by a test that goes red when T057 closes it.
+  - On the laptop, run it with `CI` unset: under `CI=true` the `real` self-check fails while other
+    worktrees' `aibos_jobs_test_*` schemas are live (by design; T059 looks into them).
+  - Stage runs through `run_command_stage` in `scripts/verify.sh` until T058 adds a make target.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
