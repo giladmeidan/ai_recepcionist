@@ -30,7 +30,9 @@ if TYPE_CHECKING:
 # The statement timeout of a user transaction: the value Supabase gives `authenticated`
 # as a role setting, which does not apply after the switch to that role (T006). A
 # statement that hits it is a 57014 `QueryCanceled`, which `is_database_unavailable`
-# answers with a 503.
+# answers with a 503. It is enforced by the server, so it is the backstop: the client's
+# own transaction deadline (`service.USER_TRANSACTION_DEADLINE_SECONDS`, 4 s) is shorter
+# and ends the wait on a network that went silent, which this cannot.
 USER_STATEMENT_TIMEOUT = "8s"
 
 _SET_CONTEXT = text(
