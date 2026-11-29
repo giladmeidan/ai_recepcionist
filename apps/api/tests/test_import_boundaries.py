@@ -376,6 +376,36 @@ def test_gate_runs_imports_between_typecheck_and_test() -> None:
     assert "lint-imports pyproject.toml --no-cache" in recipe.group(1)
 
 
+def test_gate_runs_secrets_guard_and_tenant_isolation_in_place() -> None:
+    """T023: the guard check runs right before the real scan, and tenant isolation runs
+    between integration and the contract check, both as make targets."""
+    stages = re.findall(
+        r"^run_stage (\S+)$",
+        (REPO_ROOT / "scripts" / "verify.sh").read_text(),
+        re.MULTILINE,
+    )
+    assert stages.count("secrets-guard") == 1, stages
+    assert stages.index("secrets-guard") + 1 == stages.index("secrets"), stages
+    assert stages.count("tenant-isolation") == 1, stages
+    assert (
+        stages.index("integration")
+        < stages.index("tenant-isolation")
+        < stages.index("contract-check")
+    ), stages
+    makefile = (REPO_ROOT / "Makefile").read_text()
+    guard = re.search(r"^secrets-guard:.*\n\t(.+)$", makefile, re.MULTILINE)
+    assert guard is not None
+    assert "sh scripts/check-secrets-guard.sh" in guard.group(1)
+    isolation = re.search(
+        r"^tenant-isolation:.*\n\t(.+)\n\t(.+)$", makefile, re.MULTILINE
+    )
+    assert isolation is not None
+    assert isolation.groups() == (
+        "$(UV_RUN) mypy tests/tenant-isolation",
+        "$(UV_RUN) pytest tests/tenant-isolation -rs",
+    )
+
+
 # --------------------------------------------------------------------------------------
 # Running lint-imports
 # --------------------------------------------------------------------------------------
