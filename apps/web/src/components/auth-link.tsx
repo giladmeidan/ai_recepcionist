@@ -16,7 +16,7 @@ export function AuthLink({
   return (
     <Link
       href={next === DEFAULT_NEXT_PATH ? to : { pathname: to, query: { next } }}
-      className="rounded-sm font-medium text-foreground underline underline-offset-4 outline-none focus-visible:ring-3 focus-visible:ring-ring"
+      className="rounded-sm font-medium text-primary underline underline-offset-4 outline-none hover:text-primary/80 focus-visible:ring-2 focus-visible:ring-ring"
     >
       {children}
     </Link>
