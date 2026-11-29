@@ -29,9 +29,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.db import (
     SessionFactory,
+    TransactionDeadlineExceeded,
     UnsafeDatabaseRole,
     is_database_unavailable,
     session_scope,
+    transaction_deadline,
 )
 from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.core.settings import Settings
@@ -47,6 +49,14 @@ _log = logging.getLogger("aibos_api.identity")
 # The whole token check, including a fetch of the keys, ends inside this, so a caller
 # gets an answer within 5 s even when Auth stalls. The fetch itself times out sooner.
 VERIFY_DEADLINE_SECONDS = 4.0
+# The whole user transaction (waiting for a pooled connection, connecting, the context
+# statement, the route's statements, the commit) ends inside this, plus
+# `core.db.DEADLINE_CLEANUP_SECONDS`, so a database that goes silent answers 503 within
+# 5 s like `/health`. It starts after the token check, which has its own bound above.
+# Shorter than `USER_STATEMENT_TIMEOUT` (8 s), which stays as the server-side backstop:
+# the client gives up on a silent network first, and a statement timeout cannot end a
+# client's wait on a network that stopped answering.
+USER_TRANSACTION_DEADLINE_SECONDS = 4.0
 _UNAUTHENTICATED = "Authentication is required."
 _bearer = HTTPBearer(auto_error=False, bearerFormat="JWT")
 
@@ -93,8 +103,31 @@ async def user_session_scope(
     factory: SessionFactory, context: UserContext
 ) -> AsyncIterator[AsyncSession]:
     """One transaction that runs as `context.user_id` (RLS applies), committed on a
-    normal exit and rolled back on an exception. Do not commit or roll back inside."""
-    async with session_scope(factory) as session:
+    normal exit and rolled back on an exception. Do not commit or roll back inside.
+
+    The whole transaction, from opening the session to the commit or the rollback, ends
+    within `USER_TRANSACTION_DEADLINE_SECONDS` (plus at most two short gaps, see
+    `core.db.transaction_deadline`) or raises `core.db.TransactionDeadlineExceeded`.
+    What happens to the connection depends on where the deadline lands:
+    - inside a driver wait (a statement, the pre-ping, the commit): SQLAlchemy treats
+      the cancellation as a disconnect and invalidates the connection, so it is never
+      checked back in;
+    - in a wait that is not the database, on a healthy network: the transaction is
+      rolled back and the same connection goes back to the pool. That is safe because
+      the role, the claims and the statement timeout are transaction-local, so the
+      rollback clears them (a test pins it). Limits:
+    - the deadline crosses the `yield`, so the scope must be entered and exited in one
+      task (FastAPI does this for `UserSessionDep`; another caller that does not gets
+      undefined behaviour);
+    - a body that does long work that is not the database is cut at the deadline too:
+      long work goes to the job queue, handlers stay fast;
+    - a deadline that falls during the commit means the outcome is unknown, not that
+      nothing happened.
+    """
+    async with (
+        transaction_deadline(USER_TRANSACTION_DEADLINE_SECONDS),
+        session_scope(factory) as session,
+    ):
         await apply_user_context(session, context)
         yield session
 
@@ -162,10 +195,12 @@ async def get_user_session(
 
     A database that cannot be used is a 503 `database_unavailable`, wherever it shows:
     opening the scope (pool, connect, the role check, the context statement), a
-    statement the route runs, or the commit on exit. Which failures count is
-    `core.db.is_database_unavailable`; anything else is raised unchanged, so a bug or a
-    `permission denied` (ADR-017's fail-closed signal) stays a 500. `user_session_scope`
-    itself is not changed: other callers get the raw exception.
+    statement the route runs, or the commit on exit, and a transaction that outlasts its
+    deadline (`TransactionDeadlineExceeded`: a database that went silent). Which
+    failures count is `core.db.is_database_unavailable`; anything else is raised
+    unchanged, so a bug or a `permission denied` (ADR-017's fail-closed signal) stays a
+    500. `user_session_scope` maps nothing: other callers get the raw exception,
+    including `TransactionDeadlineExceeded`.
     """
     factory: SessionFactory = request.app.state.session_factory
     try:
@@ -182,9 +217,12 @@ async def get_user_session(
                 extra={"fields": {"error": type(exc).__name__}},
             )
         else:
-            fields = {"error": type(exc).__name__}
+            fields: dict[str, Any] = {"error": type(exc).__name__}
             if isinstance(exc, DBAPIError):
                 fields["driver_error"] = type(exc.orig).__name__
+            if isinstance(exc, TransactionDeadlineExceeded):
+                # 1: the first interruption was enough; more: a wait did not let go.
+                fields["interruptions"] = exc.interruptions
             _log.warning("database unavailable", extra={"fields": fields})
         raise AppError(
             ErrorCode.DATABASE_UNAVAILABLE, 503, "The database is unavailable."

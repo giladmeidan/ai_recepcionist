@@ -82,8 +82,34 @@ shutdown. Creating the engine opens no connection, so the app starts when the da
   connections and never replies, or stops replying on a connection that was already open, or many
   requests arrive at once. A check that times out is cancelled in the background; the driver then
   drops that connection and SQLAlchemy invalidates it, so it is never handed out again. TCP
-  keepalives and `tcp_user_timeout` (Linux) let the OS notice a dead peer. A host that resolves to
-  both `::1` and `127.0.0.1` can use the connect timeout twice; the 4-second bound still holds.
+  keepalives and `tcp_user_timeout` (Linux) let the OS notice a dead peer, but only a peer's kernel
+  that stops answering; a stalled middlebox or a paused server keeps answering the probes. A host
+  that resolves to both `::1` and `127.0.0.1` can use the connect timeout twice; the 4-second
+  bound still holds.
+- **Every user transaction has a deadline (T036).** `identity.user_session_scope` runs inside
+  `core.db.transaction_deadline`: the whole transaction (waiting for a pooled connection, the
+  pre-ping, connecting, the role check, the context statement, the route's statements, the commit
+  and the rollback) ends within `USER_TRANSACTION_DEADLINE_SECONDS = 4.0`, or the user route
+  answers 503 `database_unavailable` (`TransactionDeadlineExceeded`, which `is_database_unavailable`
+  counts as an outage; a bare `TimeoutError` is not). At 4 s the task is cancelled, and cancelled
+  again every `DEADLINE_CLEANUP_SECONDS = 0.25` until the block exits (standard library only). One
+  cancellation is not enough: psycopg answers the first cancellation of a wait by asking the server
+  to cancel the query on a new connection and waiting for it (about 5 s plus 5 s on a silent
+  network), and answers a second one by closing the connection at once. When the first lands in a
+  statement, the second ends it (4.25 s). When it lands in a wait that is not the database (a
+  provider call), the rollback that follows is the first database wait to meet the silence, so it
+  needs the second and a third (4.5 s, the worst case, under the 5 s promise). The log line carries
+  `interruptions` (1: the first was enough; more: a wait did not let go). A cancellation inside a
+  driver wait (a statement, the pre-ping, the commit) makes SQLAlchemy invalidate the connection, so
+  it is never checked back in with the old transaction's role and claims. A deadline that lands
+  outside the database on a healthy network rolls back and the same connection goes back to the
+  pool clean: the context is transaction-local, so the rollback clears it (a test pins both). The
+  scope must be entered and exited in one task (FastAPI does this); a route that does long
+  non-database work inside a user transaction is cut at 4 s, so long work goes to the job queue. A
+  deadline that falls during the commit leaves the outcome unknown: the server may still commit, so
+  a retried non-idempotent mutation can run twice. psycopg's own warning when its cancel request
+  cannot connect names the host and port, so `create_engine` installs a filter that keeps only
+  `query cancellation failed`.
 - **`pool_pre_ping`** is on, so a connection the server dropped (a restart) is replaced instead of
   failing the next check.
 - **One engine.** There is no admin or service-role engine.
@@ -125,7 +151,10 @@ verified token. A unit test walks every route and fails if one other than `GET /
 which does not apply after `set_config('role', ...)`. It is transaction-local, so the next
 transaction on the pooled connection is back to the login role's own value. A statement that hits it
 raises SQLSTATE 57014, which `is_database_unavailable` already treats as class 57, so a user route
-answers `503` `database_unavailable` and the log holds the driver error class and no SQL text.
+answers `503` `database_unavailable` and the log holds the driver error class and no SQL text. The
+client's transaction deadline (4 s, T036) is shorter, so the statement timeout is the server-side
+backstop: after the client gives up on a silent network, the server backend still ends the
+statement at 8 s.
 
 **The role check (T008).** `identity.businesses.require_role(session, business_id, allowed)` is what
 a later module's route calls to authorize by role (`owner`, `administrator`, `operator`, `viewer`).

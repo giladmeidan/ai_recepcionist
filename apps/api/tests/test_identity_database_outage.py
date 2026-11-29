@@ -47,7 +47,9 @@ SENTINEL = "pw-sentinel"
 DB_USER = "outageuser-sentinel"
 # Under /health's 5 s promise; a missing bound fails the test instead of hanging it.
 LIMIT_SECONDS = 5
-POOLED_LIMIT_SECONDS = 8  # 3 s pool wait plus 3 s connect, plus margin
+# The user-transaction deadline (4 s plus 0.5 s clean-up, T036) covers the pool wait and
+# the connect, so the 20 callers answer inside the same 5 s as one caller.
+POOLED_LIMIT_SECONDS = 5
 HARD_STOP_SECONDS = 15
 UNAVAILABLE_BODY = {
     "code": "database_unavailable",

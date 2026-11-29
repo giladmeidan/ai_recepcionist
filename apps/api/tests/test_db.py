@@ -352,6 +352,7 @@ CLASSIFIER_ROWS: list[tuple[str, Callable[[], BaseException], bool]] = [
     ),
     ("unsafe-database-role", lambda: db.UnsafeDatabaseRole("x"), True),
     ("pool-timeout", lambda: sqlalchemy.exc.TimeoutError("x"), True),
+    ("transaction-deadline", lambda: db.TransactionDeadlineExceeded("x"), True),
     ("40P01-deadlock", lambda: _wrapped(pg_errors.DeadlockDetected()), False),
     ("40001-serialization", lambda: _wrapped(pg_errors.SerializationFailure()), False),
     ("55P03-lock-not-available", lambda: _wrapped(pg_errors.LockNotAvailable()), False),
