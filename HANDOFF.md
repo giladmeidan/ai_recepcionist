@@ -204,7 +204,7 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   - Guards only tightened: `EXEMPT` is still `{"worker.py"}`. `apps/workers/tests/test_entrypoint.py`
     limits `open_business_scope` to `worker.py`, and `__main__.py` must stay one call.
 - [x] T009 tenant-isolation harness (Part A), pull request #39 (Part B split to T052). `make
-  verify` runs a real `tenant-isolation` stage (105 tests, about 19 s, zero skips). It fails when a
+  verify` runs a real `tenant-isolation` stage (107 tests, about 19 s, zero skips). It fails when a
   business-data table breaks the tenant rules, when anything in our schemas or the Supabase-managed
   ones is unaccounted for (queue tables and T019's ACL allowlist included), or when user B reaches
   business A's rows through the API's database path or a route.
