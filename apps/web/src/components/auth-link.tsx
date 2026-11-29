@@ -3,9 +3,11 @@ import { Link } from "../i18n/navigation";
 
 // The link between the sign-in and the sign-up page, for the `<link>` tag of the sentence under the
 // form. It keeps the person's `next` (already checked by `safeNextPath`), unless that is the
-// default, so the other page ends where this one would have. It is 44 px tall (a thumb on a phone),
-// and its focus ring has the design's 2 px offset. `outline-hidden`, not `outline-none`: it leaves a
-// transparent outline that forced-colours mode (Windows high contrast) still draws.
+// default, so the other page ends where this one would have. The link is inline, so its focus ring
+// (the global one: 2 px emerald outline, 2 px offset) hugs the word instead of a 44 px tall box that
+// touches the sentence before it; `mx-1` leaves room for the ring beside the neighbouring text. The
+// 44 px tap target (a thumb on a phone) is an invisible `::after` that reaches 14 px above and below
+// the word and 4 px to each side.
 export function AuthLink({
   to,
   next,
@@ -18,7 +20,7 @@ export function AuthLink({
   return (
     <Link
       href={next === DEFAULT_NEXT_PATH ? to : { pathname: to, query: { next } }}
-      className="inline-flex min-h-11 items-center rounded-sm font-medium text-primary underline underline-offset-4 outline-hidden hover:text-primary/80 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+      className="relative mx-1 rounded-sm font-medium text-primary underline underline-offset-4 after:absolute after:-inset-x-1 after:-inset-y-3.5 after:content-[''] hover:text-primary-hover"
     >
       {children}
     </Link>

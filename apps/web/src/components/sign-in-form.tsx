@@ -18,12 +18,32 @@ export type AuthFormKind = "sign-in" | "sign-up";
 
 const START: AuthFormState = { email: "", error: null };
 
-type Problems = { email: boolean; password: boolean; describedBy: string };
+// What is wrong, and where the message goes. The email's message sits under the email field. The
+// password's, and every error that is not about a field (wrong credentials, rate limit, the service
+// down), sit under the password field, just above the button: the password is where the person
+// types next, because the action always empties it.
+type Problems = {
+  email: boolean;
+  password: boolean;
+  /** An error that is about neither field. It is described to the password field, which is not invalid. */
+  other: boolean;
+  emailRegionId: string;
+  lowerRegionId: string;
+  emailMessage: string;
+  lowerMessage: string;
+};
 
-// The fields and the status line. They are a child of the form so that `useFormStatus` can read the
-// form's pending state: while the action runs the fields are disabled (a form value is read when the
-// form is submitted, so disabling afterwards loses nothing) and a polite status line says so for
-// screen readers.
+// The fields, the two error regions and the status line. They are a child of the form so that
+// `useFormStatus` can read the form's pending state: while the action runs the fields are disabled
+// (a form value is read when the form is submitted, so disabling afterwards loses nothing) and a
+// polite status line says so for screen readers.
+//
+// Both regions are always in the page, empty until there is an error: a live region that already
+// exists is announced reliably when its text is filled in, and one added with its text may not be.
+// An empty region has no height, margin or gap of its own (the form is a block, not a flex column
+// with a gap, because a gap would be drawn around an empty region too), so a fresh form has the
+// spacing of a form with no error slot; the message gets its margin only when it is there. They are
+// not hidden with `display: none`, which would take them out of the accessibility tree.
 function Fields({
   kind,
   defaultEmail,
@@ -44,18 +64,18 @@ function Fields({
   const hintId = useId();
   const isSignUp = kind === "sign-up";
 
-  // On sign-up the password field is always described by the hint, and by the error as well when
-  // the error is about the password.
+  // On sign-up the password field is always described by the hint, then by the message under it
+  // when that is about the password or about nothing in particular.
   const passwordDescribedBy = [
     isSignUp ? hintId : undefined,
-    problems.password ? problems.describedBy : undefined,
+    problems.password || problems.other ? problems.lowerRegionId : undefined,
   ]
     .filter(Boolean)
     .join(" ");
 
   return (
     <>
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-1.5">
         <Label htmlFor="email">{t("email")}</Label>
         <Input
           ref={emailRef}
@@ -68,11 +88,18 @@ function Fields({
           disabled={pending}
           defaultValue={defaultEmail}
           aria-invalid={problems.email || undefined}
-          aria-describedby={problems.email ? problems.describedBy : undefined}
+          aria-describedby={problems.email ? problems.emailRegionId : undefined}
         />
       </div>
+      <p
+        id={problems.emailRegionId}
+        role="alert"
+        className="text-small font-medium text-destructive not-empty:mt-1.5"
+      >
+        {problems.emailMessage}
+      </p>
 
-      <div className="flex flex-col gap-2">
+      <div className="mt-4.5 flex flex-col gap-1.5">
         <Label htmlFor="password">{t("password")}</Label>
         <Input
           ref={passwordRef}
@@ -88,11 +115,18 @@ function Fields({
           aria-describedby={passwordDescribedBy || undefined}
         />
         {isSignUp ? (
-          <p id={hintId} className="text-sm text-muted-foreground">
+          <p id={hintId} className="text-small text-muted-foreground">
             {signUp("passwordHint", { min: MIN_PASSWORD_LENGTH })}
           </p>
         ) : null}
       </div>
+      <p
+        id={problems.lowerRegionId}
+        role="alert"
+        className="text-small font-medium text-destructive not-empty:mt-1.5"
+      >
+        {problems.lowerMessage}
+      </p>
 
       {/* Read out, not shown: the button already shows the same text. */}
       <p role="status" className="sr-only">
@@ -132,24 +166,30 @@ function AuthForm({
     ? signUpAction
     : signInAction;
   const [state, formAction] = useActionState(action, initialState);
-  const errorId = useId();
+  const emailRegionId = useId();
+  const lowerRegionId = useId();
   const emailRef = useRef<HTMLInputElement>(null);
   const passwordRef = useRef<HTMLInputElement>(null);
 
+  const error = state.error;
+  const message = error ? errors(error, { min: MIN_PASSWORD_LENGTH }) : "";
+  const emailProblem =
+    error === "emailRequired" || error === "emailInvalid" || error === "emailTaken";
+  const passwordProblem =
+    error === "passwordRequired" || error === "weakPassword" || error === "passwordTooLong";
   const problems: Problems = {
-    email:
-      state.error === "emailRequired" ||
-      state.error === "emailInvalid" ||
-      state.error === "emailTaken",
-    password:
-      state.error === "passwordRequired" ||
-      state.error === "weakPassword" ||
-      state.error === "passwordTooLong",
-    describedBy: errorId,
+    email: emailProblem,
+    password: passwordProblem,
+    other: error !== null && !emailProblem && !passwordProblem,
+    emailRegionId,
+    lowerRegionId,
+    emailMessage: emailProblem ? message : "",
+    lowerMessage: emailProblem ? "" : message,
   };
 
   // The fields are disabled while the action runs, and a disabled field loses focus. After an error
-  // put it back where the person has to type: the email when that is the problem, else the password.
+  // put it back where the person has to type: the email when that is the problem, else the password
+  // (which every error empties, and which now also describes the message under it).
   const answered = useRef(false);
   useEffect(() => {
     if (!answered.current) {
@@ -163,8 +203,8 @@ function AuthForm({
     <form
       action={formAction}
       noValidate
-      aria-describedby={state.error ? errorId : undefined}
-      className="mt-6 flex max-w-sm flex-col gap-4"
+      aria-describedby={error ? (emailProblem ? emailRegionId : lowerRegionId) : undefined}
+      className="mt-6"
     >
       <input type="hidden" name="locale" value={locale} />
       <input type="hidden" name="next" value={next} />
@@ -177,13 +217,9 @@ function AuthForm({
         passwordRef={passwordRef}
       />
 
-      {/* Always in the page, with room reserved, so an error does not push the form around. A live
-          region that already exists is announced reliably when its text is filled in. */}
-      <p id={errorId} role="alert" className="min-h-5 text-sm font-medium text-destructive">
-        {state.error ? errors(state.error, { min: MIN_PASSWORD_LENGTH }) : ""}
-      </p>
-
-      <SubmitButton label={t("submit")} pendingLabel={t("submitting")} className="self-start" />
+      <div className="mt-5">
+        <SubmitButton label={t("submit")} pendingLabel={t("submitting")} />
+      </div>
     </form>
   );
 }

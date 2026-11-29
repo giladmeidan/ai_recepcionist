@@ -1,40 +1,88 @@
 /*
- * Theme for the shared UI. The web app imports this after `@import "tailwindcss"` (see
- * apps/web/src/app/globals.css). Neutral tokens in the shape shadcn/ui expects; no brand colours
- * yet, no dark mode (both are later choices for the owner).
+ * Theme for the shared UI: the owner's "V1 soft charcoal" design (docs/design/README.md). The web
+ * app imports this after `@import "tailwindcss"` (see apps/web/src/app/globals.css).
+ *
+ * This is the only file where a hex colour may be written; everything else uses the token names.
+ * Dark only (owner decision, 2026-11-29): no `.dark` class, no `prefers-color-scheme`, no light
+ * values. A light theme would be its own board row.
  */
 :root {
-  --radius: 0.625rem;
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.45 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.5 0 0);
+  color-scheme: dark;
+
+  --background: #17191a;
+  --foreground: #e9eeeb;
+  --card: #1f2223;
+  --card-foreground: #e9eeeb;
+  --secondary: #262a2b;
+  --secondary-foreground: #e9eeeb;
+  --muted: #2a2e2d;
+  --muted-foreground: #8e9692;
+  /* Disabled text only: 2.89:1 on the page ground, below the 4.5:1 readable text needs. */
+  --subtle-foreground: #5b6460;
+
+  --primary: #3fb984;
+  --primary-hover: #5fd3a0;
+  --primary-foreground: #0d1f17;
+
+  --accent: #1c3027;
+  --accent-foreground: #3fb984;
+  --accent-border: #2e7d5b;
+  --accent-faint: #23302a;
+
+  --destructive: #e07a7a;
+  --destructive-soft: #352020;
+  --warning: #d9a54a;
+  --warning-soft: #33291a;
+  --info: #79a9e0;
+  --info-soft: #1d2838;
+
+  --border: #2c302f;
+  --input: #2c302f;
+  --ring: #3fb984;
 }
 
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --color-primary: var(--primary);
-  --color-primary-foreground: var(--primary-foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
+  --color-subtle-foreground: var(--subtle-foreground);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent-border: var(--accent-border);
+  --color-accent-faint: var(--accent-faint);
   --color-destructive: var(--destructive);
+  --color-destructive-soft: var(--destructive-soft);
+  --color-warning: var(--warning);
+  --color-warning-soft: var(--warning-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --radius-sm: calc(var(--radius) * 0.6);
-  --radius-md: calc(var(--radius) * 0.8);
-  --radius-lg: var(--radius);
+
+  /* 4 px progress bars and small chips, 6 px pills, 8 px controls, 10 px icon tiles, 12 px cards. */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-tile: 10px;
+  --radius-xl: 12px;
+
+  /* The one step between Tailwind's text-xs (12 px) and text-sm (14 px): labels, hints, errors. */
+  --text-small: 0.8125rem;
+  --text-small--line-height: 1.5;
+
+  /* The variables come from next/font in apps/web/src/app/fonts.ts. */
+  --font-sans:
+    var(--font-plex-sans-hebrew), var(--font-plex-sans), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-plex-mono), ui-monospace, monospace;
 }
 
 @layer base {
@@ -42,6 +90,17 @@
     @apply border-border;
   }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background font-sans leading-[1.6] text-foreground;
+  }
+  /* One rule for every focusable element. An outline (not a box-shadow ring) still shows in
+     forced-colours mode, and its offset is transparent, so it looks the same on the page and on a
+     card. Components must not remove it: no outline-none, outline-hidden or focus-visible:ring. */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+  ::selection {
+    background: var(--accent-border);
+    color: var(--foreground);
   }
 }
