@@ -145,3 +145,4 @@ Phases 2–5 are sketched in the dev plan and get their rows here when each phas
 | T033 | Job business scope | 2026-11-28, pull request #33 |
 | T039 | Stack hardening as `supabase_admin` | 2026-11-28, pull request #32 |
 | T008 | Business workspace (migration and API) | 2026-11-28, pull request #34 |
+| T035 | Evidence files are unedited command output | 2026-11-29, pull request #43 |
