@@ -6,7 +6,7 @@ Route and exit criteria: [dev plan](../docs/plan/mvp_dev_plan.md) · Rules: [wor
 States: `todo` → `planned` → `building` → `review` → `verifying` → `done` · `blocked` (say why)
 Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
-**Current phase: 0 — Foundation** · **In progress:** none · **Next up (owner picks):** T009 (tenant-isolation harness; T008 done), T010 (audit; migration), T046 (business web, Hebrew copy to the owner), T034 (runnable worker), T031 (sign-up, Hebrew copy to the owner), T047 (job tenant principal; migration)
+**Current phase: 0 — Foundation** · **In progress:** none · **Next up:** T052 (drop `rls_probe`, fixture hardening; migration slot; ready, not started) · then the owner picks: T010 (audit; migration), T047 (job tenant principal; migration, after T052), T053 (worker shutdown and concurrency), T055 (shared role guard), T057 (`businesses.id` oracle; migration), T046 and T031 (Hebrew copy to the owner)
 
 ## Waiting on the owner
 
