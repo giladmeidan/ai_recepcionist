@@ -930,9 +930,254 @@ Verdict: changes needed. One major (Q1: three branch-time assertions that break 
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Verified on branch `task/T010-audit-module`, head `1c7f56f`, 2026-11-29. Node v24.22.3, `/usr/bin/make`, `CI` unset
+(`env -u CI`), shared stack up (`make up` ended `STACK: up`). Nothing was applied to the shared database; every
+table-dependent check ran on the throwaway fixture. Output below is copied from the runs, trimmed only by whole lines
+or by the `grep` shown.
 
-Definition-of-done lines not met:
+### The gate
+
+```
+$ env -u CI /usr/bin/make verify        (full log: 284 lines; stage lines via grep -nE '^(==|RESULT|SKIP|SKIPPED)|passed|failed|Contracts:|in sync|SKIP ')
+2:== doctor ==
+14:== lint ==
+16:All checks passed!
+24:== typecheck ==
+38:== imports ==
+66:Contracts: 17 kept, 0 broken.
+68:== test ==
+119:================== 806 passed, 1 warning in 60.23s (0:01:00) ===================
+132:packages/api-contracts test:       Tests  5 passed (5)
+139:packages/ui test:       Tests  12 passed (12)
+150:apps/web test:       Tests  699 passed (699)
+159:== secrets-guard ==
+167:== secrets ==
+173:== integration ==
+213:============ 575 passed, 29 skipped, 1 warning in 94.86s (0:01:34) =============
+215:== tenant-isolation ==
+238:SKIPPED [6] tests/tenant-isolation/test_isolation_matrix.py:96: public.audit_events is not on the real (declared absent in the registry)
+239:================== 127 passed, 6 skipped, 1 warning in 23.38s ==================
+241:== contract-check ==
+243:contract-check: in sync (openapi.json, src/schema.ts)
+245:== LLM replay ==
+246:SKIP LLM replay - not implemented yet, delivered by T104
+248:== build ==
+284:RESULT: pass
+```
+
+Skips, every one accounted for (`env -u CI pytest tests/integration -rs -q`, `575 passed, 29 skipped`):
+- 26 `real` cases of `tests/integration/test_audit_events.py` (12 single-line entries plus `SKIPPED [14] ...:532`, the
+  14 `test_audit_events_value_checks[real-*]` cases): "the T010 migration is not applied to this database (a skip is not a pass)".
+- 2 `real` cases of `test_businesses.py` (`SKIPPED [2] tests/support/migration_window.py:97`, same text): the two gated create tests.
+- 1 `tests/integration/test_identity.py:125`: "JWT_SECRET is not in the environment or .env ..." (pre-existing, T007).
+- tenant-isolation, 6: the declared `real` absences of `public.audit_events`.
+- Gate-level `SKIP`: only `SKIP LLM replay - not implemented yet, delivered by T104`.
+
+### Per criterion
+
+**AC1 New, narrow, one migration: PASS** (the "last" and "git diff" parts were moved by the fix pass, see below).
+```
+$ env -u CI uv run --locked --all-packages pytest tests/integration/test_audit_events.py -v   (grep PASSED)
+tests/integration/test_audit_events.py::test_the_t010_migration_is_new_and_narrow PASSED
+$ git diff origin/main -- tests/support/throwaway_db.py | wc -c
+0
+$ ls supabase/migrations | tail -3
+20261128190330_businesses.sql
+20261129145405_drop_rls_probe_and_business_id_grant.sql
+20261129165422_audit_events.sql
+```
+The test was renamed from the brief's `..._new_last_and_narrow` (fix pass Q1: it compares with the file before it, no longer asserts "last",
+so it stays true after later migrations). The `git diff origin/main` clause is the gate-time check above: empty (0 bytes), so it holds.
+The Build log pastes the `migration new` command and its output (read; it is there).
+
+**AC2 Shape, both targets: PASS on throwaway; `real` not verifiable locally** (skips with the `AUDIT_ABSENT` text; CI and the window run prove it).
+`test_audit_events_shape[throwaway] PASSED`, `[real] SKIPPED`; `test_every_enum_value_passes_the_checks_the_database_holds[throwaway] PASSED`.
+
+**AC3 RLS and two policies: PASS on throwaway; `real` not verifiable locally.** `test_audit_events_row_security_and_two_policies[throwaway] PASSED`, `[real] SKIPPED`.
+
+**AC4 Grants exact: PASS on throwaway; `real` not verifiable locally.** `test_audit_events_grants_are_exact[throwaway] PASSED`, `[real] SKIPPED`.
+
+**AC5 Append-only: PASS on throwaway; `real` not verifiable locally.** `test_audit_events_are_append_only[throwaway] PASSED`, `[real] SKIPPED`.
+(Fix pass R1: each UPDATE, DELETE and TRUNCATE leg now always rolls back, so on `real` an unscoped truncate cannot commit.)
+
+**AC6 Server-made columns: PASS on throwaway; `real` not verifiable locally.** `test_audit_events_server_made_columns[throwaway] PASSED`, `[real] SKIPPED`.
+
+**AC7 Cross-tenant through the registry: PASS** (throwaway), and the failing run with the flag is shown.
+```
+$ env -u CI uv run --locked --all-packages pytest tests/tenant-isolation -v -k "audit_events"   (grep 'audit_events|passed|failed')
+...test_a_table_that_grants_update_or_delete_needs_its_granted_case[throwaway-public.audit_events] PASSED
+...test_the_catalog_read_behind_the_guard_sees_real_grants[throwaway-public.audit_events] PASSED
+...test_b_cannot_select_a_s_rows[throwaway-public.audit_events] PASSED
+...test_b_cannot_insert_into_a_s_business[throwaway-public.audit_events] PASSED
+...test_update_and_delete_are_refused_while_not_granted[throwaway-public.audit_events] PASSED
+...test_without_a_context_every_operation_is_refused[throwaway-public.audit_events] PASSED
+(the six [real-public.audit_events] twins: SKIPPED)
+=========== 6 passed, 6 skipped, 121 deselected, 1 warning in 6.03s ============
+$ env -u CI REQUIRE_AUDIT_SCHEMA=1 uv run --locked --all-packages pytest tests/tenant-isolation -q -rf   (grep '^FAILED|passed|failed')
+FAILED ...test_isolation_matrix.py::test_a_table_that_grants_update_or_delete_needs_its_granted_case[real-public.audit_events]
+FAILED ...test_isolation_matrix.py::test_the_catalog_read_behind_the_guard_sees_real_grants[real-public.audit_events]
+FAILED ...test_isolation_matrix.py::test_b_cannot_select_a_s_rows[real-public.audit_events]
+FAILED ...test_isolation_matrix.py::test_b_cannot_insert_into_a_s_business[real-public.audit_events]
+FAILED ...test_isolation_matrix.py::test_update_and_delete_are_refused_while_not_granted[real-public.audit_events]
+FAILED ...test_isolation_matrix.py::test_without_a_context_every_operation_is_refused[real-public.audit_events]
+FAILED ...test_schema_self_check.py::test_the_schema_self_check_finds_nothing[real]
+FAILED ...test_schema_self_check.py::test_every_tenant_table_has_an_isolation_case[real]
+8 failed, 125 passed, 1 warning in 25.44s
+$ (same run, grep '^E ' | sort | uniq -c)
+      6 E       Failed: public.audit_events is registered but absent from real
+      2 E         Left contains one more item: 'public.audit_events: stale registry entry, no such tenant table [T7]'
+```
+The laptop run (flag unset) is the gate's `127 passed, 6 skipped` above.
+
+**AC8 Not a member, or no claims: PASS on throwaway; `real` not verifiable locally.** `test_audit_events_need_membership[throwaway] PASSED`, `[real] SKIPPED`.
+
+**AC9 Value checks: PASS on throwaway; `real` not verifiable locally.** 14 `test_audit_events_value_checks[throwaway-*] PASSED` (payload array, string, null, over 2048 bytes;
+action upper case, no dot, empty, trailing newline, 65 characters; target upper case, with a space, empty, trailing newline, 65 characters), the 14 `[real-*]` SKIPPED.
+`test_audit_events_value_checks_accept_the_edges[throwaway] PASSED` (2,048-byte payload accepted).
+
+**AC10 `record` checks before any SQL: PASS.**
+```
+$ env -u CI uv run --locked --all-packages pytest apps/api/tests/test_audit.py apps/api/tests/test_businesses.py apps/api/tests/test_import_boundaries.py -q
+191 passed, 1 warning in 8.40s
+```
+Also a probe of my own (see "Unlisted things").
+
+**AC11 Enums fit the database: PASS.** Unit enum test is in the 191 above; the integration half is
+`test_every_enum_value_passes_the_checks_the_database_holds[throwaway] PASSED`.
+
+**AC12 Two events, one transaction: PASS on throwaway; `real` not verifiable locally.** `test_create_business_writes_two_audit_events[throwaway] PASSED`, `[real] SKIPPED`.
+Contract unchanged:
+```
+$ /usr/bin/make contract-check
+contract-check: in sync (openapi.json, src/schema.ts)
+$ git status --short packages      (no output)
+```
+
+**AC13 Failed audit write rolls the business back: PASS on throwaway; `real` not verifiable locally. One departure from the brief, judged below.**
+`test_create_business_is_atomic_when_the_audit_write_fails[throwaway] PASSED` (500 `internal_error`, log shows `[SQL: insert into public.audit_events` and
+"permission denied for table audit_events", 0 businesses with the name, footprint (business, member, audit rows) equals the before-count);
+`test_create_business_rolls_back_the_first_event_when_the_second_fails[throwaway] PASSED`; the `[real]` twins SKIPPED.
+`test_create_is_atomic_when_the_membership_insert_fails[throwaway] PASSED` and `[real] PASSED` (still runs before the window).
+Departure (Build log, fix pass Q2): the last bullet ("the existing membership-atomic test also asserts 0 audit rows") was removed, because that test fails at
+the membership insert, before either audit write, so the assertion could not fail. I read the replacement. `create_and_expect_a_rollback` (audit_events test
+file, line 720) asserts 500, `internal_error`, the failing statement and its error text in the log, 0 businesses by name, and `footprint(audit, user) == before`
+for business, membership and audit rows. The Q3 test wraps `record` so the SQL is swapped for the refused one only on `business_member.added`, and
+asserts `written == [AuditAction.BUSINESS_CREATED]` (the first event's insert did run), then the same rollback check. So a half-kept history (the first event
+committed, or a savepoint per `record`) would fail it. That covers the intent of criterion 13's last bullet, and more. I did not run a mutation on it
+(no code changes allowed); the builder's mutation table covers the sibling test. Verdict: intent covered; the departure is recorded in the Build log.
+
+**AC14 Statement order (unit): PASS.** In the 191 above (`apps/api/tests/test_businesses.py`).
+
+**AC15 Import edge: PASS.**
+```
+$ env -u CI uv run --locked --all-packages pytest apps/api/tests/test_import_boundaries.py -v   (grep audit|identity)
+...test_config_matches_the_overview_table PASSED
+...test_identity_importing_brain_breaks_only_its_contract[import] PASSED   (and [from-import], [relative], [in a function], [TYPE_CHECKING])
+...test_each_module_contract_is_checked[audit] PASSED
+...test_legal_imports_keep_every_contract[identity imports audit.service] PASSED
+...test_real_tree_keeps_every_contract PASSED
+============================== 56 passed in 8.73s ==============================
+gate: Contracts: 17 kept, 0 broken.
+```
+Note: the brief asked for a planted `audit -> identity` case. The fix pass (R4) removed the explicit one as redundant;
+`test_each_module_contract_is_checked[audit]` covers it. I did not mutate to prove it.
+
+**AC16 The self-check knows the table: PASS.**
+```
+$ env -u CI uv run --locked --all-packages pytest tests/tenant-isolation/test_schema_self_check.py -v
+...test_the_schema_self_check_finds_nothing[throwaway] PASSED
+...test_each_planted_violation_is_found[audit: INSERT on id] PASSED
+...test_each_planted_violation_is_found[audit: INSERT on actor_user_id] PASSED
+...test_each_planted_violation_is_found[audit: table-level INSERT] PASSED
+...test_each_planted_violation_is_found[audit: UPDATE on a column] PASSED
+...test_each_planted_violation_is_found[audit: INSERT set drifts] PASSED
+...test_each_planted_violation_is_found[audit: INSERT with grant option] PASSED
+...test_each_planted_violation_is_found[root: INSERT on id] PASSED   (and the other root plants)
+...test_the_plants_left_nothing_behind PASSED
+======================== 89 passed, 1 warning in 9.25s ========================
+```
+The four named plants are there, plus two more from the fix pass (Q8). `test_the_schema_self_check_finds_nothing[real]` also passed here (no flag).
+
+**AC17 The gate: PASS.**
+```
+$ env -u CI uv run --locked --all-packages pytest tests/integration/test_audit_events.py tests/integration/test_businesses.py -v
+test_a_missing_audit_table_fails_where_it_is_required_and_only_there[env0..env8] PASSED (9 cases: 1, true, yes, 0, false, empty, CI=true, CI=false, none)
+98 passed, 28 skipped, 1 warning in 27.94s
+```
+The 28 skips are 26 audit `real` + 2 `test_businesses.py` `real` create cases, all "the T010 migration is not applied to this database (a skip is not a pass)",
+and no other new skip. (The 29th skip in the full integration stage is `test_identity.py:125`.)
+```
+$ env -u CI REQUIRE_AUDIT_SCHEMA=1 uv run ... pytest tests/integration/test_audit_events.py tests/integration/test_businesses.py -q -rfE
+2 failed, 98 passed, 1 warning, 26 errors in 36.41s
+(grep '^E +Failed' | sort | uniq -c)
+     28 E           Failed: the T010 migration is not applied to this database (a skip is not a pass) (CI or REQUIRE_AUDIT_SCHEMA is set)
+```
+The 2 failures are `test_businesses.py::test_create_returns_the_view_and_writes_one_business_and_one_owner_row[real]` and `test_create_bad_input_is_422_and_writes_nothing[real]`;
+the 26 errors are the audit file's `audit` fixture at setup. All 28 carry the gate text. `CI=true pytest tests/integration/test_audit_events.py -q` gave `37 passed, 1 warning, 26 errors` (fails, does not skip).
+
+**AC18 Shared database untouched: PASS** (read-only, run again at the end of verification).
+```
+$ docker exec supabase_db_ai_recepcionist psql -U postgres -d postgres -Atc "select to_regclass('public.audit_events') is null" -c "select max(version) from supabase_migrations.schema_migrations"
+t
+20261129145405
+```
+(`to_regclass('public.audit_events')` is null; max version is `20261129145405`.) No DDL or grants were run on it.
+
+**AC19 The gate run: local half PASS; CI half and window run PENDING.**
+Local half: `make verify` `RESULT: pass` above, `CI` unset, Node 24; only gate-level SKIP is LLM replay; integration skips are the gated `real` cases plus the pre-existing JWT one;
+tenant-isolation passes with only the six declared `real` absences. Pending: the pull request's CI run (`gh pr checks`, run URL, zero `AUDIT_ABSENT` skips in the CI log) and the
+orchestrator's window run with `REQUIRE_BUSINESS_SCHEMA=1 REQUIRE_QUEUE_SCHEMA=1 REQUIRE_RLS_PROBE_DROPPED=1 REQUIRE_AUDIT_SCHEMA=1`. Not verifiable until the PR exists and the migration is applied.
+
+**AC20 Docs match: PASS.** `docs/process/testing.md` lines 87-107 (rule T4r as a literal two-table map, twelve plants of which six on `audit_events`, the audit entry with `absent_on`),
+262-274 (the `REQUIRE_AUDIT_SCHEMA` flag and gate); overview §3 identity row: `| identity | ... | `businesses`, `business_members` | audit |` (diff shows `(none)` -> `audit`);
+the migration header records decisions 1 to 8 (read, `supabase/migrations/20261129165422_audit_events.sql`); a grep of `testing.md` and `overview.md` for an audit route or screen finds none.
+Nit (no effect): in the migration header a blank line sits between the end of decision 6 and the line "-- 7."
+
+### Scope check
+
+`git diff origin/main...HEAD --stat` (three-dot, against the merge base `5a04099`; `origin/main` has since moved on with T053, so a two-dot diff would show T053's files as deleted): 15 files.
+All are in the brief's "Files likely touched" plus the task file: the migration, `modules/audit/service.py`, `identity/businesses.py`, `apps/api/tests/test_audit.py`,
+`test_businesses.py`, `test_import_boundaries.py`, `tests/integration/test_audit_events.py`, `tests/integration/test_businesses.py`, `tests/support/migration_window.py`,
+`tests/tenant-isolation/conftest.py`, `tests/tenant-isolation/test_schema_self_check.py`, root `pyproject.toml`, `overview.md`, `testing.md`, and `tasks/T010-audit-module.md`.
+`tests/support/throwaway_db.py`, `Makefile`, `scripts/`, `.github/`, `uv.lock`, `packages/` and `apps/web` have no diff. Branch is not merged with `main`; it is behind it by T053 (merge happens at the PR).
+
+### Unlisted things a real user (or a later module) would do
+
+1. `record` with odd payloads, against a fake session (script in the scratchpad, no database):
+```
+value with trailing newline -> AuditPayloadError payload value of key k must match [A-Za-z0-9_./:+-]{1,64} statements 0
+NaN float -> AuditPayloadError payload value of key k must be str, int, bool or None statements 0
+bool value -> accepted, statements 1
+key with trailing newline -> AuditPayloadError payload key #1 must match [a-z][a-z0-9_]{0,39} statements 0
+plain str action -> AuditPayloadError action must be an AuditAction statements 0
+None payload -> accepted, statements 1
+value Hebrew -> AuditPayloadError payload value of key k must match [A-Za-z0-9_./:+-]{1,64} statements 0
+secret-like token -> accepted, statements 1
+```
+All refusals run before any SQL and none echoes the value. The last line is the known limit already stated in the module docstring and migration header (S1: a format guard, a short token that
+looks like a code passes). It is not a defect against the brief, but a later module that records a token-shaped value will pass `record`.
+2. Run the gate three ways on one laptop: unset, `REQUIRE_AUDIT_SCHEMA=1`, `CI=true`. Unset skips with the text, the other two fail with the same text and fail the matrix with "registered but absent from real". No silent pass in either mode.
+Both behave as designed. I found no failure.
+
+### Definition of done (`docs/process/definition_of_done.md`)
+
+- [x] Every criterion shown working with evidence: on throwaway, yes. `real` halves of AC2-6, 8, 9, 12, 13 and the CI half of AC19 are not verifiable before the window (listed above).
+- [x] `make verify` passes on the branch, output pasted.
+- [x] New behaviour has tests (unit, integration, tenant-isolation, plants).
+- [x] Review panel ran its one round; the fix pass table covers Q1-Q8, R1-R5, S1; S2-S4 deliberately went to the Outcome draft (the orchestrator decides). The Review section's Status column is the orchestrator's to fill: not checked by me.
+- [x] Nothing outside the brief's scope changed (scope check). Deviations in the Build log (Q2 for AC13 judged above; AC1 test rename; R4).
+- [x] No secrets or customer data added (pre-commit gitleaks and `make secrets` clean in the gate).
+- [x] Docs made untrue are updated (AC20).
+- [ ] PR merged with green CI, row moved to `done`, Outcome section: not met, pending (PR not opened by this run).
+- `schema`: [x] migration is in `supabase/migrations`; applies on a fresh database (throwaway shows it) and **[ ] on the current one: not verifiable until the orchestrator's window**. [x] Table has `business_id`, RLS, policies and an isolation test. [x] No Brain schema change.
+
+### Summary
+
+Criteria: 20. Pass on the evidence available locally: 1, 7, 10, 11, 14, 15, 16, 17, 18, 20, and the throwaway half of 2, 3, 4, 5, 6, 8, 9, 12, 13. Fail: none.
+Not verifiable locally (reason: the migration is not on the shared database by design): the `real` half of 2, 3, 4, 5, 6, 8, 9, 12, 13; the CI half of 19 and the window run (pending the PR's CI run and the orchestrator's window).
+`make verify`: `RESULT: pass`.
+
+Definition-of-done lines not met: the merge, CI and Outcome line (pending); "applies on the current database" (pending the window).
 
 ---
 
