@@ -257,23 +257,25 @@ merges and cleans up.
      reader in the plural (שביקשתם); the owner may prefer a singular or neutral form.
 3. After pulling `main`: `make setup`, `make up` (it writes `supabase/.env.local`, which a manual
    `supabase migration up` in a worktree needs), then restart any dev server.
-4. Candidates for the next batch (the board's "Next up"): T010 (audit, migration; register
-   `audit_events` in the tenant-isolation `REGISTRY` if it holds business data), T047 (job tenant
-   principal, migration, after T052), T053 (worker shutdown and concurrency), T055 (shared role
-   guard, `security`), T057 (`businesses.id` existence oracle, migration), T062 (flaky job-queue
-   retry tests). Small ones: T025, T032, T035, T036, T042, T048, T049, T051, T054, T056, T058,
-   T059, T060, T061.
+4. The board was consolidated on 2026-11-29: Phase 0 went from 34 open rows to 14 (the board's
+   "Merged rows" line maps every old ID). The exit path is T031 → T046 → T013. Candidates for the
+   next batch (the board's "Next up"): T052 (now with T057; migration), T010 (audit, migration;
+   register `audit_events` in the tenant-isolation `REGISTRY` if it holds business data), T047
+   (job tenant security, now with T045 and T048; migration, after T052), T025 (role guard and
+   queue cleanups, now with T055 and T056), T049 (shared-stack test reliability, now with T059 and
+   T062), T023 (tooling and gate, now with T026, T032 and T058), T053, T036, T038 (now with T054),
+   T041 (now with T042), T029. T027 and T060 moved to Phase 1; T037, T040, T043, T051 and T061
+   are under "Hardening with a later deadline". T035 is done (evidence rule in `testing.md`).
 5. File rules for parallel work:
-   - Migrations go one at a time (T052, T010, T041, T043, T045, T047, T057), and no unmerged
-     migration goes on the shared DB.
+   - Migrations go one at a time (T052, T010, T047, and T041 if it takes the migration route),
+     and no unmerged migration goes on the shared DB.
    - A task that adds a tenant table registers it in `tests/tenant-isolation/conftest.py`
      `REGISTRY`, or `make verify` goes red.
-   - `apps/web` is one owner at a time (T031, T046, T038, T054).
-   - `core/db.py` is one owner at a time (T025, T036, T055).
-   - `core/jobs` is one owner at a time (T047, T048, T053, T055, T025).
-   - `scripts/stack.sh` is one owner at a time (T040, T041). `Makefile` and `scripts/verify.sh`:
-     T058.
-   - T023 and T026 edit `pyproject.toml` or `uv.lock`.
+   - `apps/web` is one owner at a time (T031, T046, T038).
+   - `core/db.py` is one owner at a time (T025, T036).
+   - `core/jobs` is one owner at a time (T025, T047, T049, T053).
+   - `scripts/stack.sh`: T041. `Makefile`, `scripts/verify.sh`, `pyproject.toml` and `uv.lock`:
+     T023.
 
 ## Architecture
 

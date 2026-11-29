@@ -100,6 +100,13 @@ in flight, what was just finished, what is next, open questions for the owner. U
 
 - A task fits one builder session: one module or one screen, roughly up to 400 changed lines excluding generated files and fixtures. Bigger than that → the planner splits it.
 - Slice vertically where possible: schema + service + endpoint + test for one behaviour, rather than "all the tables" then "all the endpoints".
+- **Small findings do not become rows** (owner, 2026-11-29). A review or verification finding that
+  is a small change in files the task already touches (roughly under 50 lines) is fixed in the same
+  pull request. A finding that can wait is added to an open row for the same area and files, if one
+  exists, instead of a new row. A new row is for work of task size, or work whose deadline differs.
+  The board says which old IDs were merged into which row (Phase 0 went from 34 open rows to 14).
+- Rows that no phase exit needs, with a deadline such as "before M4", go under the board's
+  "Hardening with a later deadline", not in the current phase's table.
 - A `spike` task is time-boxed, ends in a decision written into an ADR, and its code is thrown away unless the brief says otherwise.
 
 ## Working in parallel
