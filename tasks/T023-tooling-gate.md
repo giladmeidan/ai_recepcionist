@@ -775,6 +775,159 @@ RESULT: pass
 - **The brief's Open question 1 stands for the owner.** After a `brew upgrade` to uv 0.13.x,
   every uv-based target fails until uv 0.12.16 is installed again with the standalone installer,
   or a task bumps the pin. The doctor's FAIL line names both fixes.
+- **Q3 is deferred (proposed follow-up, tags none).** The suggested row: "Script the doctor's
+  uv-pin cases (AC 4 to 6) like `make secrets-guard`". It would use a `uv` shim on PATH and a
+  fixture dir with its own `pyproject.toml`; the doctor reads `pyproject.toml` from cwd. Until
+  then those cases are proved only by the pasted runs, here and in the fix pass. uv still
+  enforces `required-version` itself on every `uv run`. So a doctor regression loses the
+  diagnosis, not the pin. S6, R4, Q4 and Q5 are deferred too, as the orchestrator said.
+
+### Fix pass (after the review panel, at 2408843)
+Six commits, run on 2026-11-29 with Node 24, the stack up and `CI` unset:
+
+| Commit | Findings |
+|---|---|
+| 1476a6e | Q1, R1, S1, S2, S4, and S5 (a note, taken because it is one line): `scripts/check-secrets-guard.sh` |
+| 0ab4a5b | R2, S3: `scripts/doctor.sh` |
+| faaf97f | R3: `docs/references/import-linter.md`; R5: `README.md` |
+| d43f9d3 | Q2: `apps/api/tests/test_import_boundaries.py` |
+| 04c0135 | Q1 follow-on: `docs/process/testing.md` stage 5 now names the new case |
+
+**Q1, the "git cannot answer" case (AC 13e).**
+- A second fake, `git`, goes first on PATH for this case only. It answers
+  `rev-parse --is-shallow-repository` in one of two ways. Mode `echo` prints the option back and
+  exits 0, as git older than 2.15 does. Mode `fail` prints nothing and exits 128. Every other
+  call goes to the real git.
+- The case runs in the full fixture, which case 1 scans. If the fake were not the git the recipe
+  calls, the real git would answer `false` and gitleaks would run. So the case cannot pass
+  vacuously.
+- `make secrets-guard` now prints five `ok` lines. AC 12 said three; there are now two more.
+- Before the fix, the mutation `elif [ "$$s" != "false" ]` → `elif [ -z "$$s" ]` passed. All
+  three old `ok` lines printed, then `secrets-guard: pass`, exit 0.
+- After the fix, the same mutation fails:
+  ```
+  ok   full clone: make secrets exited 0 and ran gitleaks once
+  ok   shallow clone: make secrets exited 2, said 'this clone is shallow', gitleaks not run
+  ok   not a repository: make secrets exited 2, said 'could not confirm a full git history', gitleaks not run
+  FAIL git cannot answer (older than 2.15, prints the option back): make secrets exited 0 (expected non-zero) and called gitleaks 1 times (expected never)
+  ok   git cannot answer (fails with no output): make secrets exited 2, said 'could not confirm a full git history', gitleaks not run
+  secrets-guard: fail
+  ```
+- Re-run of mutations a to d with the new script:
+  - a fails the shallow case only;
+  - b fails not-a-repository and both git-cannot-answer cases;
+  - c fails all four negative cases;
+  - d fails the full-clone control only.
+- After the reverts, `git diff --stat -- Makefile` is empty.
+- The unmutated script passes in 1.0 s under `sh` and also under `dash`, CI's `/bin/sh`: 5 `ok`
+  lines, then `secrets-guard: pass`.
+- `grep -nE 'https?://|git@|curl|wget' scripts/check-secrets-guard.sh` still prints nothing.
+
+**R1.** The script runs `unset CDPATH` first. `CDPATH=.:/tmp MAKE=make dash
+scripts/check-secrets-guard.sh` gives `secrets-guard: pass`, and so does the same under `bash`.
+Before the fix, the reviewer saw `FAIL full clone`. No other relative `cd` was added in this diff.
+`doctor.sh` and `verify.sh` have none.
+
+**R2.** The Python check is now also skipped, with a note, when the pin is not an exact `==X.Y.Z`.
+The reviewer's repro used a scratch dir with `required-version = ">=0.13"`. There,
+`dash scripts/doctor.sh` gives `FAIL  uv pin: … found >=0.13`, then
+`note  uv … (not compared: no exact pin…)`, then
+`note  python      not checked: no exact uv pin (see the uv pin FAIL line)`. There is no
+`Python 3.12 not found` line. `==0.12` gives the same three lines.
+
+**S1.** `GIT_CONFIG_PARAMETERS`, `GIT_CONFIG_COUNT` and `GIT_CONFIG` are now unset. Once the
+count is unset, git ignores the `GIT_CONFIG_KEY_n`/`VALUE_n` pairs; the comment now says exactly
+that.
+- `GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=true` gives
+  `secrets-guard: pass`. Before the fix it gave `FAIL setup`.
+- `GIT_CONFIG_PARAMETERS="'core.fsmonitor'='touch <scratch>/FSMONITOR_RAN; false'"` gives
+  `secrets-guard: pass`, and the marker file does not exist.
+
+**S2.** `trap 'exit 129' HUP` was added. The interrupt driver printed
+`temp dir present before HUP: 1`, `script exit after HUP: 129` and `temp dirs left: 0`.
+
+**S4.** Both fakes are written from quoted heredocs. They read `AIBOS_GUARD_CALLS`,
+`AIBOS_GUARD_REAL_GIT` and `AIBOS_GUARD_GIT_MODE` from the environment, so no path is pasted
+into them. A run with `TMPDIR` set to a dir named `td"q$(touch <scratch>/INJECTED)` gives
+`secrets-guard: pass`. `INJECTED` does not exist, and the dir is empty afterwards.
+
+**S5.** The physical path goes into a new variable, `tmp_physical`, with `|| exit 1`. If that
+step fails, `$tmp` still holds the mktemp path, so the EXIT trap still removes it.
+
+**S3.** The printed hint is now
+`curl --proto '=https' --tlsv1.2 -LsSf https://astral.sh/uv/0.12.16/install.sh | sh`. This
+covers both the mismatch line, shown below with the shim on PATH, and "uv not found". The
+checksum-verified alternative was not added. The finding listed it as optional hardening, and
+the orchestrator asked only for the flags.
+```
+  FAIL  uv 0.12.16 is required (the pin in pyproject.toml, same as CI), found 0.12.16.1. Fix: curl --proto '=https' --tlsv1.2 -LsSf https://astral.sh/uv/0.12.16/install.sh | sh (a Homebrew uv cannot be moved back …), or bump the pin …
+  note  python      not checked: uv is not at the pinned version (see the uv FAIL line)
+```
+The scratch shim now answers `0.12.16.1`; a reviewer had edited it. That also shows the
+comparison is an exact match. `make doctor` without the shim still gives
+`ok    uv          0.12.16, matches the pin`. `grep -c '0\.12\.16' scripts/doctor.sh` gives `0`.
+
+**R3.** The "With no config argument …" bullet is back as the last item of "Contract types
+used here", above `## Two root packages (T023)`. In `git diff origin/main` it is now an
+unchanged context line.
+
+**R5.** `README.md` "Running it" now says uv must be exactly the version pinned by
+`required-version`. It says `make doctor` prints the installer command, and that Homebrew
+installs the latest uv, which fails the pin.
+
+**Q2.** The new `test_gate_runs_secrets_guard_and_tenant_isolation_in_place` sits next to
+`test_gate_runs_imports_between_typecheck_and_test`. It checks the stage order in `verify.sh`:
+- `secrets-guard` appears once and directly before `secrets`;
+- `tenant-isolation` appears once, between `integration` and `contract-check`.
+
+It also checks both make recipes: `secrets-guard` runs `sh scripts/check-secrets-guard.sh`, and
+`tenant-isolation` runs exactly its two `$(UV_RUN)` lines. Three mutations of `verify.sh`, each
+reverted, all fail it:
+- `run_stage secrets-guard` deleted gives `assert 0 == 1`;
+- `secrets-guard` moved after `secrets` gives `assert (6 + 1) == 5`;
+- `run_stage tenant-isolation` deleted gives `assert 0 == 1`.
+
+The test file now has `55 passed`.
+
+**`make verify` after the fix pass.** At HEAD 04c0135, with a clean tree, Node 24, the stack up and `CI`
+unset. Trimmed by whole lines:
+```
+$ make verify
+== doctor ==
+doctor: all required tools present
+== lint ==
+All checks passed!
+== typecheck ==
+== imports ==
+Analyzed 38 files, 46 dependencies.
+Contracts: 17 kept, 0 broken.
+== test ==
+================== 757 passed, 1 warning in 60.85s (0:01:00) ===================
+packages/api-contracts test:       Tests  5 passed (5)
+packages/ui test:       Tests  12 passed (12)
+apps/web test:       Tests  501 passed (501)
+== secrets-guard ==
+ok   full clone: make secrets exited 0 and ran gitleaks once
+ok   shallow clone: make secrets exited 2, said 'this clone is shallow', gitleaks not run
+ok   not a repository: make secrets exited 2, said 'could not confirm a full git history', gitleaks not run
+ok   git cannot answer (older than 2.15, prints the option back): make secrets exited 2, said 'could not confirm a full git history', gitleaks not run
+ok   git cannot answer (fails with no output): make secrets exited 2, said 'could not confirm a full git history', gitleaks not run
+secrets-guard: pass
+== secrets ==
+5:17PM INF 90 commits scanned.
+5:17PM INF no leaks found
+== integration ==
+============= 428 passed, 1 skipped, 1 warning in 75.63s (0:01:15) =============
+== tenant-isolation ==
+======================= 107 passed, 1 warning in 20.81s ========================
+== contract-check ==
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+== build ==
+RESULT: pass
+```
+The integration stage still reports `1 skipped`, the same pre-existing skip as before (see Not
+done). AC 16, the CI run, is still open: the branch is not pushed.
 
 ---
 
