@@ -12,12 +12,23 @@ Two kinds of child process:
   can show (a login that can bypass RLS, a login that is not in the queue role);
 - the test child, `python -c CHILD`, which calls `run_process` (the same function `main`
   calls, so the same error mapping) with a throwaway schema, queue role and shutdown
-  bound. The command line has no such flags.
+  bound. The command line has no such flags;
+- the probe child (T053), `python -c PROBE_CHILD`: the same, with the probe job as its
+  handler table (`run_process(handlers=...)`). The probe sleeps, writes then hangs,
+  waits for a file or raises, and writes marks through its own session into a table in
+  the test's schema, so a test sees which work was committed.
+
+T053 adds real signals against running jobs (one, two, SIGKILL), a startup interrupt,
+two workers on one queue, and failures while running (a refused login, a lost
+connection). `alter role` and `pg_terminate_backend` run only on this file's per-test
+`t034_` logins, filtered by name.
 
 The password is only ever in a child's environment. Every child is killed in a `finally`
 and every wait has a timeout, so a hang fails the test instead of the run.
 """
 
+import asyncio
+import logging
 import os
 import secrets
 import signal
@@ -28,7 +39,8 @@ import time
 import uuid
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
-from typing import Any
+from pathlib import Path
+from typing import Any, Literal
 
 import procrastinate
 import pytest
@@ -36,6 +48,7 @@ from aibos_api.core import db
 from aibos_api.core.db import CONNECT_TIMEOUT_SECONDS
 from aibos_api.core.jobs import procrastinate_adapter
 from aibos_api.core.jobs.business import business_scope
+from aibos_api.core.jobs.port import Binding, JobContext, JobDefinition, JobId
 from aibos_api.core.jobs.procrastinate_adapter import (
     JobQueueNotInstalled,
     JobQueueUnavailable,
@@ -44,6 +57,8 @@ from aibos_api.core.jobs.procrastinate_adapter import (
 from aibos_api.core.settings import Settings, load_settings
 from aibos_workers.sample import PING, PingPayload
 from aibos_workers.worker import DEV_SAMPLE_BUSINESS_ID, HANDLERS
+from pydantic import BaseModel
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests.integration.conftest import REPO_ROOT, AdminSql, FreezableProxy
@@ -74,6 +89,97 @@ raise SystemExit(
     )
 )
 """
+# The probe child (T053): the same `run_process`, with the probe job as its handler
+# table (the `handlers` keyword; the command line has no such flag). With `swallow`, its
+# preflight turns the startup cancel into another error (AC 5a).
+PROBE_CHILD = """
+import sys
+from aibos_workers.worker import Options, run_process
+from tests.integration import test_worker_process as probe
+schema, role, timeout, drain, swallow = sys.argv[1:6]
+if swallow == "1":
+    probe.swallow_the_startup_cancel()
+raise SystemExit(
+    run_process(
+        Options(drain=drain == "1"),
+        schema=schema,
+        queue_role=role,
+        shutdown_timeout=float(timeout),
+        handlers=probe.probe_handlers(schema),
+    )
+)
+"""
+
+
+# --- the probe job (T053, D1) --------------------------------------------------------
+
+PROBE_LOGGER = logging.getLogger("t053.probe")
+MARKS = "t053_marks"
+
+
+class ProbePayload(BaseModel):
+    """What the probe does: `sleep` (then mark), `write_then_hang` (mark, then wait
+    forever), `gate` (wait for the file, then mark) or `raise`. The tag goes into the
+    mark; the error text of `raise` comes from the child's environment (`T053_ERROR`),
+    so it is in no job argument."""
+
+    mode: Literal["sleep", "write_then_hang", "gate", "raise"]
+    seconds: float = 0
+    gate: str = ""
+    tag: str = "t053"
+
+
+PROBE = JobDefinition(name="t053.probe", payload_model=ProbePayload, max_attempts=1)
+PROBE_RETRY = JobDefinition(
+    name="t053.probe_retry", payload_model=ProbePayload, max_attempts=2
+)
+
+
+def probe_handlers(schema: str) -> tuple[Binding[Any], ...]:
+    """The probe's bindings for a child that serves `schema`. Each mark is written
+    through the handler's own session, so it commits or rolls back with the job."""
+    assert schema.startswith("aibos_jobs_test_")
+    insert = text(
+        f'insert into "{schema}".{MARKS} (job_id, attempt, tag) '
+        "values (:job_id, :attempt, :tag)"
+    )
+
+    async def mark(context: JobContext, payload: ProbePayload) -> None:
+        values = {"job_id": context.job_id, "attempt": context.attempt}
+        await context.session.execute(insert, {**values, "tag": payload.tag})
+        PROBE_LOGGER.info("probe marked", extra={"fields": {"job_id": context.job_id}})
+
+    async def handle(context: JobContext, payload: ProbePayload) -> None:
+        PROBE_LOGGER.info("probe started", extra={"fields": {"job_id": context.job_id}})
+        if payload.mode == "sleep":
+            await asyncio.sleep(payload.seconds)
+            await mark(context, payload)
+        elif payload.mode == "write_then_hang":
+            await mark(context, payload)
+            await asyncio.Event().wait()
+        elif payload.mode == "gate":
+            while not Path(payload.gate).exists():
+                await asyncio.sleep(0.02)
+            await mark(context, payload)
+        else:
+            raise RuntimeError(os.environ.get("T053_ERROR", "t053 probe failed"))
+        PROBE_LOGGER.info("probe done", extra={"fields": {"job_id": context.job_id}})
+
+    return (Binding(PROBE, handle), Binding(PROBE_RETRY, handle))
+
+
+def swallow_the_startup_cancel() -> None:
+    """AC 5a, in the probe child only: a preflight that logs a marker, waits, and turns
+    its `CancelledError` into another error, the failure T034 saw (Q4)."""
+
+    async def preflight(self: ProcrastinateJobQueue) -> None:
+        PROBE_LOGGER.info("t053 preflight waiting")
+        try:
+            await asyncio.sleep(30)
+        except asyncio.CancelledError:
+            raise JobQueueUnavailable("t053 swallowed") from None
+
+    ProcrastinateJobQueue.preflight = preflight  # type: ignore[method-assign]
 
 
 # --- fixtures ------------------------------------------------------------------------
@@ -157,7 +263,7 @@ class Child:
     """A running process with its output collected by reader threads."""
 
     process: subprocess.Popen[str]
-    secrets_: list[str]
+    secrets_: list[str] = field(repr=False)  # never in a failure message (T053)
     stdout: list[str] = field(default_factory=list)
     stderr: list[str] = field(default_factory=list)
     started_at: float = field(default_factory=time.monotonic)
@@ -607,3 +713,629 @@ async def test_preflight_says_the_queue_could_not_be_checked_not_that_it_is_down
     with pytest.raises(JobQueueUnavailable, match="could not be checked") as raised:
         await queue.preflight()
     assert "cannot reach" not in str(raised.value)
+
+
+# --- T053: the probe child, its queue and its marks ----------------------------------
+
+
+def probe_argv(
+    schema: str,
+    queue_role: str,
+    *,
+    drain: bool,
+    bound: float = SHUTDOWN_SECONDS,
+    swallow: bool = False,
+) -> list[str]:
+    return [
+        sys.executable,
+        "-c",
+        PROBE_CHILD,
+        schema,
+        queue_role,
+        str(bound),
+        "1" if drain else "0",
+        "1" if swallow else "0",
+    ]
+
+
+@pytest.fixture
+def probe_queue(settings: Settings, queue_schema: QueueSchema) -> ProcrastinateJobQueue:
+    """Enqueues the probe jobs in the test's schema (never opened: enqueue only)."""
+    return ProcrastinateJobQueue(
+        settings,
+        [PROBE, PROBE_RETRY],
+        schema=queue_schema,
+        queue_role=queue_schema.queue_role,
+    )
+
+
+@pytest.fixture
+def marks(
+    admin_sql: AdminSql, queue_schema: QueueSchema, queue_roles: QueueRoles
+) -> str:
+    """The marks table in the test's own schema (D7), dropped with the schema. Only the
+    module's throwaway login may write it, the login the children's handlers use."""
+    assert queue_schema.startswith("aibos_jobs_test_")
+    assert queue_roles.login.startswith("t019l_")
+    admin_sql(
+        f'create table "{queue_schema}".{MARKS} '
+        "(job_id bigint, attempt int, tag text);\n"
+        f'grant select, insert on "{queue_schema}".{MARKS} to {queue_roles.login};'
+    )
+    return MARKS
+
+
+def marks_in(admin_sql: AdminSql, schema: str) -> list[str]:
+    """`job_id|attempt|tag` of every mark a handler committed, in job order."""
+    assert schema.startswith("aibos_jobs_test_")
+    return admin_sql(
+        "select job_id || '|' || attempt || '|' || tag "
+        f'from "{schema}".{MARKS} order by job_id, attempt'
+    )
+
+
+def job_state(admin_sql: AdminSql, schema: str, job_id: int) -> str:
+    """`status|attempts|worker` of one job; worker is `null` or `set`. A worker that
+    unregisters sets its jobs' `worker_id` to NULL (`ON DELETE SET NULL`)."""
+    assert schema.startswith("aibos_jobs_test_")
+    (row,) = admin_sql(
+        "select status || '|' || attempts || '|' || "
+        "case when worker_id is null then 'null' else 'set' end "
+        f'from "{schema}".procrastinate_jobs where id = {int(job_id)}'
+    )
+    return row
+
+
+async def queue_probe(
+    engine: AsyncEngine,
+    queue: ProcrastinateJobQueue,
+    payload: ProbePayload,
+    *,
+    definition: JobDefinition[ProbePayload] = PROBE,
+) -> JobId:
+    return await enqueue(engine, queue, definition, payload, business_id=uuid.uuid4())
+
+
+def messages_of(child: Child) -> list[str]:
+    return [line["message"] for line in child.json_lines()]
+
+
+def probe_job_ids(child: Child, message: str = "probe started") -> list[int]:
+    return [line["job_id"] for line in child.json_lines() if line["message"] == message]
+
+
+# --- T053 AC 1 (W4): a running job finishes on one signal ----------------------------
+
+
+@pytest.mark.parametrize(
+    "sig", [signal.SIGTERM, signal.SIGINT], ids=["SIGTERM", "SIGINT"]
+)
+async def test_a_running_job_finishes_on_one_signal_and_nothing_new_is_fetched(
+    sig: signal.Signals,
+    spawn: Callable[..., Child],
+    queue_schema: QueueSchema,
+    probe_queue: ProcrastinateJobQueue,
+    marks: str,
+    engine: AsyncEngine,
+    admin_sql: AdminSql,
+) -> None:
+    one_second = ProbePayload(mode="sleep", seconds=1)
+    first = await queue_probe(engine, probe_queue, one_second)
+    second = await queue_probe(engine, probe_queue, ProbePayload(mode="sleep"))
+    bound = 4.0  # the 1 s job ends well inside it, even on a loaded stack (QA 8)
+    child = spawn(
+        probe_argv(queue_schema, queue_schema.queue_role, drain=False, bound=bound)
+    )
+    child.wait_for_line("probe started")
+    child.process.send_signal(sig)  # no settling time: the job is running now
+    assert child.finish(bound + 5) == 0
+    child.assert_clean_output()
+    assert child.stderr == []
+    messages = messages_of(child)
+    assert probe_job_ids(child) == [first]  # job 2 was never fetched
+    assert any(m.startswith("Waiting for job to finish") for m in messages), messages
+    assert messages[-1] == "worker stopped"
+    assert job_state(admin_sql, queue_schema, first) == "succeeded|1|null"
+    assert job_state(admin_sql, queue_schema, second) == "todo|0|null"
+    assert marks_in(admin_sql, queue_schema) == [f"{first}|1|t053"]
+    assert workers_in(admin_sql, queue_schema) == 0
+
+
+# --- T053 AC 2 (W5): a hung handler is cancelled at the bound, its work rolled back ---
+
+
+@pytest.mark.parametrize(
+    ("definition", "expected"),
+    [(PROBE, "aborted|1"), (PROBE_RETRY, "todo|1")],
+    ids=["max_attempts_1", "max_attempts_2"],
+)
+async def test_a_hung_handler_is_cancelled_at_the_bound_and_its_work_rolled_back(
+    definition: JobDefinition[ProbePayload],
+    expected: str,
+    spawn: Callable[..., Child],
+    queue_schema: QueueSchema,
+    probe_queue: ProcrastinateJobQueue,
+    marks: str,
+    engine: AsyncEngine,
+    admin_sql: AdminSql,
+) -> None:
+    bound = 1.0
+    job = await queue_probe(
+        engine, probe_queue, ProbePayload(mode="write_then_hang"), definition=definition
+    )
+    child = spawn(
+        probe_argv(queue_schema, queue_schema.queue_role, drain=False, bound=bound)
+    )
+    # On the mark, so the insert happened before the bound whatever the load (QA 8).
+    child.wait_for_line("probe marked")
+    child.process.send_signal(signal.SIGTERM)
+    sent_at = time.monotonic()
+    code = child.finish(6)
+    elapsed = time.monotonic() - sent_at
+    assert code == 0
+    assert bound <= elapsed < 6, elapsed
+    assert child.stderr == []
+    messages = messages_of(child)
+    # The mark was written before the cancel, so its absence below is the rollback.
+    assert probe_job_ids(child, "probe marked") == [job]
+    assert any("jobs still running after graceful timeout" in m for m in messages)
+    assert "probe done" not in messages
+    assert job_state(admin_sql, queue_schema, job) == f"{expected}|null"
+    assert marks_in(admin_sql, queue_schema) == []
+    assert workers_in(admin_sql, queue_schema) == 0
+    # Last: the library logs the aborted job with the cancel's traceback (D5 strips it).
+    child.assert_clean_output()
+
+
+# --- T053 AC 3: a second signal during the graceful wait -----------------------------
+
+
+@pytest.mark.parametrize(
+    "sig", [signal.SIGINT, signal.SIGTERM], ids=["SIGINT", "SIGTERM"]
+)
+async def test_a_second_signal_during_the_graceful_wait(
+    sig: signal.Signals,
+    spawn: Callable[..., Child],
+    queue_schema: QueueSchema,
+    probe_queue: ProcrastinateJobQueue,
+    marks: str,
+    engine: AsyncEngine,
+    admin_sql: AdminSql,
+) -> None:
+    bound = 3.0
+    job = await queue_probe(engine, probe_queue, ProbePayload(mode="write_then_hang"))
+    child = spawn(
+        probe_argv(queue_schema, queue_schema.queue_role, drain=False, bound=bound)
+    )
+    child.wait_for_line("probe started")
+    child.process.send_signal(sig)
+    first_at = time.monotonic()
+    child.wait_for_line("Stop requested")
+    await asyncio.sleep(0.5)  # the criterion's delay: inside the graceful wait
+    child.process.send_signal(sig)
+    second_at = time.monotonic()
+    if sig == signal.SIGINT:
+        # asyncio's own handler is back: it cancels the main task, the library keeps
+        # waiting for the job up to the bound, then the cancel ends the run (130).
+        assert child.finish(bound + 5) == 130
+        assert time.monotonic() - first_at >= bound
+        assert child.stderr == []
+        messages = messages_of(child)
+        assert messages[-1] == "interrupted (SIGINT)"
+        assert "worker stopped" not in messages
+        assert any("jobs still running after graceful timeout" in m for m in messages)
+        assert job_state(admin_sql, queue_schema, job) == "aborted|1|null"
+        assert workers_in(admin_sql, queue_schema) == 0
+    else:
+        # The default disposition is back: the process is killed at once.
+        assert child.finish(5) == -signal.SIGTERM
+        assert time.monotonic() - second_at < 1.0
+        assert "worker stopped" not in messages_of(child)
+        assert job_state(admin_sql, queue_schema, job) == "doing|0|set"
+        assert workers_in(admin_sql, queue_schema) == 1
+    child.assert_clean_output()
+    assert marks_in(admin_sql, queue_schema) == []
+
+
+# --- T053 AC 4 (W8): SIGKILL, and what the next start sees ---------------------------
+
+
+async def test_a_sigkilled_job_stays_doing_and_the_next_start_only_prunes_its_worker(
+    spawn: Callable[..., Child],
+    queue_schema: QueueSchema,
+    probe_queue: ProcrastinateJobQueue,
+    marks: str,
+    engine: AsyncEngine,
+    admin_sql: AdminSql,
+) -> None:
+    job = await queue_probe(engine, probe_queue, ProbePayload(mode="write_then_hang"))
+    role = queue_schema.queue_role
+    first = spawn(probe_argv(queue_schema, role, drain=False))
+    # Killed once the mark is written, so its absence below means the kill undid it.
+    first.wait_for_line("probe marked")
+    first.process.kill()
+    assert first.finish(5) == -signal.SIGKILL
+    assert job_state(admin_sql, queue_schema, job) == "doing|0|set"
+    assert workers_in(admin_sql, queue_schema) == 1
+
+    second = spawn(probe_argv(queue_schema, role, drain=True))
+    assert second.finish(15) == 0
+    second.assert_clean_output()
+    assert "probe started" not in messages_of(second)
+    assert job_state(admin_sql, queue_schema, job) == "doing|0|set"
+    assert workers_in(admin_sql, queue_schema) == 1  # its heartbeat is under 30 s old
+
+    admin_sql(
+        f'update "{queue_schema}".procrastinate_workers '
+        "set last_heartbeat = now() - interval '1 minute'"
+    )
+    third = spawn(probe_argv(queue_schema, role, drain=True))
+    assert third.finish(15) == 0
+    third.assert_clean_output()
+    assert "probe started" not in messages_of(third)
+    assert workers_in(admin_sql, queue_schema) == 0  # pruned
+    assert job_state(admin_sql, queue_schema, job) == "doing|0|null"  # not recovered
+    assert marks_in(admin_sql, queue_schema) == []
+
+
+# --- T053 AC 5: SIGINT during startup is always 130 ----------------------------------
+
+
+def test_sigint_while_startup_turns_the_cancel_into_another_error_is_still_130(
+    spawn: Callable[..., Child], queue_schema: QueueSchema
+) -> None:
+    child = spawn(
+        probe_argv(queue_schema, queue_schema.queue_role, drain=True, swallow=True)
+    )
+    child.wait_for_line("t053 preflight waiting")
+    child.process.send_signal(signal.SIGINT)
+    assert child.finish(10) == 130
+    child.assert_clean_output()
+    assert child.stderr == []
+    messages = messages_of(child)
+    assert messages[-1] == "interrupted (SIGINT)"
+    assert "t053 swallowed" not in messages
+
+
+def test_sigterm_during_startup_keeps_the_default_disposition(
+    spawn: Callable[..., Child], queue_schema: QueueSchema
+) -> None:
+    """D3 (QA 3): no handler of ours for SIGTERM before `worker started`; nothing is
+    held and no job has been fetched, and the process is terminated (-15)."""
+    child = spawn(
+        probe_argv(queue_schema, queue_schema.queue_role, drain=True, swallow=True)
+    )
+    child.wait_for_line("t053 preflight waiting")
+    child.process.send_signal(signal.SIGTERM)
+    assert child.finish(10) == -signal.SIGTERM
+    child.assert_clean_output()
+    assert child.stderr == []
+    assert messages_of(child)[-1] == "t053 preflight waiting"
+
+
+STARTUP_SIGINT_AFTER_SECONDS = 1.0
+
+
+@pytest.mark.parametrize("run", range(5), ids=[f"run_{n}" for n in range(5)])
+def test_sigint_during_a_stalled_startup_connect_is_130(
+    run: int,
+    spawn: Callable[..., Child],
+    proxy: FreezableProxy,
+    settings_via: Callable[[int], Settings],
+) -> None:
+    port = proxy.start()
+    proxy.freeze()  # accepts the connection and says nothing, before the start
+    url = settings_via(port).database_url.get_secret_value()
+    child = spawn(REAL_ENTRY, database_url=url)
+    # The child is past its imports once it connects (a SIGINT during the imports is
+    # Python's own traceback, not our code: seen once in a cold run, T053 build log).
+    deadline = child.started_at + 15
+    while proxy.accepted == 0 and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert proxy.accepted >= 1, "the child never connected"
+    since_spawn = time.monotonic() - child.started_at
+    time.sleep(max(0.0, STARTUP_SIGINT_AFTER_SECONDS - since_spawn))
+    child.process.send_signal(signal.SIGINT)
+    assert child.finish(10) == 130
+    child.assert_clean_output()
+    assert child.stderr == []
+    (entry,) = child.json_lines()
+    assert (entry["level"], entry["message"]) == ("WARNING", "interrupted (SIGINT)")
+
+
+# --- T053 AC 8 and 9 (W6): two workers, each job run once ----------------------------
+
+
+async def test_two_workers_on_one_job_run_it_once(
+    spawn: Callable[..., Child],
+    queue_schema: QueueSchema,
+    probe_queue: ProcrastinateJobQueue,
+    marks: str,
+    engine: AsyncEngine,
+    admin_sql: AdminSql,
+    tmp_path: Path,
+) -> None:
+    gate = tmp_path / "gate"
+    payload = ProbePayload(mode="gate", gate=str(gate))
+    job = await queue_probe(engine, probe_queue, payload)
+    role = queue_schema.queue_role
+    holder = spawn(probe_argv(queue_schema, role, drain=False))
+    holder.wait_for_line("probe started")
+    other = spawn(probe_argv(queue_schema, role, drain=True))
+    assert other.finish(15) == 0
+    assert "worker started" in messages_of(other)  # a working worker on this queue
+    assert "probe started" not in messages_of(other)
+    gate.touch()
+    holder.wait_for_line("probe done")
+    holder.process.send_signal(signal.SIGTERM)
+    assert holder.finish(STOP_WITHIN_SECONDS) == 0
+    assert marks_in(admin_sql, queue_schema) == [f"{job}|1|t053"]
+    assert job_state(admin_sql, queue_schema, job) == "succeeded|1|null"
+    for child in (holder, other):
+        child.assert_clean_output()
+        assert child.stderr == []
+
+
+async def test_two_workers_drain_twelve_jobs_and_each_runs_once(
+    spawn: Callable[..., Child],
+    queue_schema: QueueSchema,
+    probe_queue: ProcrastinateJobQueue,
+    marks: str,
+    engine: AsyncEngine,
+    admin_sql: AdminSql,
+    tmp_path: Path,
+) -> None:
+    gate = tmp_path / "gate"
+    payload = ProbePayload(mode="gate", gate=str(gate))
+    jobs = [await queue_probe(engine, probe_queue, payload) for _ in range(12)]
+    role = queue_schema.queue_role
+    children = [spawn(probe_argv(queue_schema, role, drain=True)) for _ in range(2)]
+    for child in children:  # both take part before any job can end
+        child.wait_for_line("probe started")
+    gate.touch()
+    for child in children:
+        assert child.finish(30) == 0
+        child.assert_clean_output()
+        assert child.stderr == []
+    ran = [set(probe_job_ids(child, "probe done")) for child in children]
+    assert all(ran), ran  # each child ran at least one job
+    assert ran[0].isdisjoint(ran[1])
+    assert ran[0] | ran[1] == set(jobs)
+    assert marks_in(admin_sql, queue_schema) == [f"{job}|1|t053" for job in jobs]
+    assert jobs_in(admin_sql, queue_schema) == ["succeeded|1"] * 12
+
+
+# --- T053 AC 10 to 12 (W9): a failure while running ends the worker with exit 1 ------
+
+
+def queue_login(logins: Logins, queue_schema: QueueSchema) -> str:
+    """A per-test login with the module's throwaway queue role, as the real worker
+    login has `aibos_queue` (SET only)."""
+    login = logins.role("login nobypassrls")
+    logins.admin_sql(
+        f"grant {queue_schema.queue_role} to {login} with set true, inherit false"
+    )
+    return login
+
+
+def backends_of(admin_sql: AdminSql, login: str, *, listen_only: bool) -> list[str]:
+    """The pids of one per-test login's backends (optionally its LISTEN backend)."""
+    assert login.startswith("t034_")
+    listen = " and query ilike 'listen%'" if listen_only else ""
+    return admin_sql(
+        f"select pid from pg_stat_activity where usename = '{login}'{listen}"
+    )
+
+
+def terminate(admin_sql: AdminSql, login: str, pids: list[str]) -> None:
+    """End these backends, and only if they still belong to the per-test login."""
+    assert login.startswith("t034_") and pids
+    listed = ", ".join(str(int(pid)) for pid in pids)
+    admin_sql(
+        "select pg_terminate_backend(pid) from pg_stat_activity "
+        f"where usename = '{login}' and pid in ({listed})"
+    )
+
+
+def the_listen_backend(admin_sql: AdminSql, login: str) -> list[str]:
+    """Waits (bounded) for the worker's LISTEN backend; exactly one must exist."""
+    deadline = time.monotonic() + 10
+    pids = backends_of(admin_sql, login, listen_only=True)
+    while not pids and time.monotonic() < deadline:
+        time.sleep(0.1)
+        pids = backends_of(admin_sql, login, listen_only=True)
+    assert len(pids) == 1, f"expected one LISTEN backend, found {pids}"
+    return pids
+
+
+def refusal_for(login: str) -> str:
+    refusal = db.bypass_refusal(
+        db.RoleFacts(
+            login, is_superuser=False, bypasses_rls=True, can_set_bypass_role=True
+        )
+    )
+    assert refusal is not None
+    return refusal
+
+
+def test_a_failed_side_task_ends_the_worker_with_exit_one(
+    spawn: Callable[..., Child],
+    logins: Logins,
+    queue_schema: QueueSchema,
+    admin_sql: AdminSql,
+) -> None:
+    login = queue_login(logins, queue_schema)
+    child = spawn(
+        probe_argv(queue_schema, queue_schema.queue_role, drain=False),
+        database_url=logins.url_for(login),
+    )
+    child.wait_for_line("worker started")
+    listen = the_listen_backend(admin_sql, login)
+    admin_sql(f"alter role {login} bypassrls")
+    terminate(admin_sql, login, listen)  # the listener reconnects: the guard refuses
+    assert child.finish(15) == 1
+    child.assert_clean_output()
+    assert child.stderr == []
+    lines = child.json_lines()
+    last = lines[-1]
+    assert (last["level"], last["logger"]) == ("ERROR", "aibos_workers.worker")
+    assert lines[-1]["message"] == refusal_for(login)
+    messages = [line["message"] for line in lines]
+    assert "worker stopped" not in messages
+    assert (
+        "Side task listener failed with exception: UnsafeDatabaseRole, stopping worker"
+        in messages
+    )
+    # The pool's open connections still worked, so the worker unregistered.
+    assert workers_in(admin_sql, queue_schema) == 0
+
+
+async def test_a_login_refused_after_start_fetches_nothing_and_exits_one(
+    spawn: Callable[..., Child],
+    logins: Logins,
+    queue_schema: QueueSchema,
+    probe_queue: ProcrastinateJobQueue,
+    marks: str,
+    engine: AsyncEngine,
+    admin_sql: AdminSql,
+) -> None:
+    login = queue_login(logins, queue_schema)
+    child = spawn(
+        probe_argv(queue_schema, queue_schema.queue_role, drain=False),
+        database_url=logins.url_for(login),
+    )
+    child.wait_for_line("worker started")
+    the_listen_backend(admin_sql, login)
+    admin_sql(f"alter role {login} bypassrls")
+    terminate(admin_sql, login, backends_of(admin_sql, login, listen_only=False))
+    job = await queue_probe(engine, probe_queue, ProbePayload(mode="sleep"))
+    assert child.finish(20) == 1
+    child.assert_clean_output()
+    assert child.stderr == []
+    lines = child.json_lines()
+    assert lines[-1]["level"] == "ERROR"
+    assert lines[-1]["message"] == refusal_for(login)
+    assert "probe started" not in [line["message"] for line in lines]
+    assert job_state(admin_sql, queue_schema, job) == "todo|0|null"
+    assert marks_in(admin_sql, queue_schema) == []
+    # The unregister failed on the dead pool: the row stays until a start prunes it.
+    assert workers_in(admin_sql, queue_schema) == 1
+
+
+async def test_terminated_queue_connections_are_replaced_and_the_worker_keeps_running(
+    spawn: Callable[..., Child],
+    logins: Logins,
+    queue_schema: QueueSchema,
+    probe_queue: ProcrastinateJobQueue,
+    marks: str,
+    engine: AsyncEngine,
+    admin_sql: AdminSql,
+) -> None:
+    """What the run showed instead of the brief's expectation (T053 build log): the
+    library's pool checks a connection before handing it out
+    (`AsyncConnectionPool.check_connection`) and the listener reconnects by itself,
+    so a worker whose every backend was terminated keeps running and runs the next
+    job on new connections, each checked by the guard."""
+    login = queue_login(logins, queue_schema)
+    table, schema_ = f'"{queue_schema}".{MARKS}', f'"{queue_schema}"'
+    try:  # the grants inside, so the revoke runs whatever fails (QA 4)
+        admin_sql(
+            f"grant usage on schema {schema_} to {login};\n"
+            f"grant select, insert on {table} to {login};"
+        )
+        child = spawn(
+            probe_argv(queue_schema, queue_schema.queue_role, drain=False),
+            database_url=logins.url_for(login),
+        )
+        child.wait_for_line("worker started")
+        old = the_listen_backend(admin_sql, login)
+        terminate(admin_sql, login, backends_of(admin_sql, login, listen_only=False))
+        deadline = time.monotonic() + 10  # the listener's new connection
+        new = backends_of(admin_sql, login, listen_only=True)
+        while time.monotonic() < deadline and new in ([], old):
+            await asyncio.sleep(0.1)
+            new = backends_of(admin_sql, login, listen_only=True)
+        assert len(new) == 1 and new != old, (old, new)  # the listener reconnected
+        job = await queue_probe(engine, probe_queue, ProbePayload(mode="sleep"))
+        child.wait_for_line("probe done")
+        child.process.send_signal(signal.SIGTERM)
+        assert child.finish(STOP_WITHIN_SECONDS) == 0
+    finally:  # the login cannot be dropped while it holds a right in the schema
+        admin_sql(
+            f"revoke all on {table} from {login};\n"
+            f"revoke usage on schema {schema_} from {login};"
+        )
+    child.assert_clean_output()
+    assert child.stderr == []
+    assert child.json_lines()[-1]["message"] == "worker stopped"
+    assert job_state(admin_sql, queue_schema, job) == "succeeded|1|null"
+    assert marks_in(admin_sql, queue_schema) == [f"{job}|1|t053"]
+    assert workers_in(admin_sql, queue_schema) == 0
+
+
+def test_a_lost_queue_connection_ends_the_worker_with_exit_one(
+    spawn: Callable[..., Child],
+    queue_schema: QueueSchema,
+    proxy: FreezableProxy,
+    settings_via: Callable[[int], Settings],
+    admin_sql: AdminSql,
+) -> None:
+    """The database goes away while the worker runs: every connection through the
+    proxy is closed and no new one is accepted (terminated backends alone are
+    survived, above)."""
+    port = proxy.start()
+    url = settings_via(port).database_url.get_secret_value()
+    child = spawn(
+        probe_argv(queue_schema, queue_schema.queue_role, drain=False),
+        database_url=url,
+    )
+    child.wait_for_line("worker started")
+    proxy.stop()
+    assert child.finish(20) == 1
+    child.assert_clean_output()
+    assert child.stderr == []
+    lines = child.json_lines()
+    last = lines[-1]
+    assert (last["level"], last["logger"]) == ("ERROR", "aibos_workers.worker")
+    assert last["message"] == (
+        f"the worker stopped while running: its listener side task failed at "
+        f"127.0.0.1:{port} (ConnectorException from OperationalError). "
+        "Run make up, then start the worker again."
+    )
+    assert "worker stopped" not in [line["message"] for line in lines]
+    # The unregister failed with the database gone: the row stays until a start prunes
+    # it, 30 s after its last heartbeat.
+    assert workers_in(admin_sql, queue_schema) == 1
+
+
+# --- T053 AC 14: a failing job logs no exception text and no arguments ---------------
+
+
+async def test_a_failing_job_logs_no_exception_text_and_no_arguments(
+    spawn: Callable[..., Child],
+    queue_schema: QueueSchema,
+    probe_queue: ProcrastinateJobQueue,
+    marks: str,
+    engine: AsyncEngine,
+    admin_sql: AdminSql,
+) -> None:
+    error_text, payload_tag = "t053-error-sentinel", "t053-payload-sentinel"
+    job = await queue_probe(
+        engine, probe_queue, ProbePayload(mode="raise", tag=payload_tag)
+    )
+    child = spawn(
+        probe_argv(queue_schema, queue_schema.queue_role, drain=True),
+        env={"T053_ERROR": error_text},
+    )
+    assert child.finish(30) == 0
+    assert job_state(admin_sql, queue_schema, job) == "failed|1|null"
+    everything = "\n".join(child.stdout + child.stderr)
+    assert error_text not in everything and payload_tag not in everything
+    child.assert_clean_output()
+    assert child.stderr == []
+    lines = child.json_lines()
+    (started,) = [line for line in lines if line["message"].startswith("Starting job")]
+    assert started["message"] == f"Starting job t053.probe[{job}]"
+    (ended,) = [line for line in lines if "ended with status: Error" in line["message"]]
+    assert ended["message"].startswith(f"Job t053.probe[{job}] ended with status")
+    assert ended["error"] == "RuntimeError"
