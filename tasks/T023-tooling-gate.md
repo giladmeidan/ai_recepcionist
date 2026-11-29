@@ -1550,7 +1550,15 @@ has its Outcome section". Those are the orchestrator's merge steps.
 Draft by the T023 task session. The orchestrator owns `tasks/BOARD.md`, `HANDOFF.md`, the merge
 and "Merged as".
 
-- Merged as: (to be filled in) · PR https://github.com/giladmeidan/ai_recepcionist/pull/47
+- Merged as: d6e0f96 (squash), 2026-11-29 · PR https://github.com/giladmeidan/ai_recepcionist/pull/47
+- Orchestrator check before merge: read the diffs to `Makefile`, `scripts/verify.sh`, `scripts/doctor.sh`,
+  `scripts/check-secrets-guard.sh` and `pyproject.toml`; the uv pin `==0.12.16` equals `ci.yml`'s setup-uv
+  `version`. Merged `origin/main` in (349f8e9); `make verify` on the laptop (Node 24, `CI` unset) ended
+  `RESULT: pass` with only `SKIP LLM replay`; CI `verify` green on 349f8e9,
+  https://github.com/giladmeidan/ai_recepcionist/actions/runs/46279469623 (`428 passed, 1 skipped` in
+  integration, the same single skip as T009's run, so not from this task).
+- Board, as done by the orchestrator: T023 `done`; Q3 and S6 became one row, T064 ("Gate self-checks",
+  under "Hardening with a later deadline"); the uv 0.13 bump is not a row, it is the owner's call.
 - CI: `verify` green on code head 861b973, https://github.com/giladmeidan/ai_recepcionist/actions/runs/46277931504
   (ubuntu-24.04: `== secrets-guard ==` with its 5 `ok` lines, `Contracts: 17 kept, 0 broken.`,
   only `SKIP LLM replay`, `RESULT: pass`). The commits after it change only this task file.
