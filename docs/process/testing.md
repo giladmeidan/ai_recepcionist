@@ -189,6 +189,10 @@ $ uv run pytest tests/tenant-isolation -k services -q
 
 "Tests pass" without the command and output is treated as not verified.
 
+Evidence is unedited command output. Trim it only by whole lines or with `grep`, and show the
+`grep` in the command line; never shorten, reword or reorder what a command printed (T022: test
+IDs in an evidence file were shortened by hand, and the verifier caught it).
+
 ## Security checks that run from the start
 
 - Tenant isolation (above).

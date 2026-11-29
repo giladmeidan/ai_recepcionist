@@ -32,6 +32,10 @@ Copy `tasks/TEMPLATE.md` to `tasks/T###-slug.md` and fill the Brief section:
 ## Rules
 - A task must fit one builder session (about 400 changed lines). If it does not, split it and
   propose the new board rows.
+- A board row merged from several old rows (its text has "From T0xx" parts) gets one brief that
+  covers every part. Read each old ID's draft criteria in the task files the row names. If the
+  parts do not fit one session, propose splitting along the parts and say which old IDs each new
+  row takes.
 - Do not invent requirements. If the product plan is silent or contradicts the task, write the
   question under "Open questions" and say the task needs the owner.
 - Do not decide anything tagged `paid`, or anything that changes scope. Flag it.

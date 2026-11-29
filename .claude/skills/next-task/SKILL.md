@@ -37,7 +37,9 @@ runs again on the same task.
   the reviewer.
 - The builder disputes a blocker or major, cannot fix it, or the fix does not address it → stop
   and bring it to the owner.
-- Minors → fixed in the same fix pass or turned into board rows.
+- Minors → fixed in the same fix pass. One that can wait joins an open row for the same area, or
+  becomes a new row only if it is task-sized or has a different deadline (workflow.md "Sizing and
+  slicing").
 
 ## 4. Verify
 Start `verifier`. Set the row to `verifying`. A failed or unverified criterion goes back to the

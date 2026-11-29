@@ -6,6 +6,7 @@ confirms before merging.
 ## Every task
 
 - [ ] Every acceptance criterion in the brief is shown working, with evidence in the task file.
+  Evidence is unedited command output, trimmed only by whole lines or `grep` ([testing](testing.md) "Evidence format").
 - [ ] `make verify` passes on the branch, output pasted.
 - [ ] New behaviour has tests; a bug fix has a test that failed before the fix.
 - [ ] The review panel the task needed ran its one round. No open blocker or major finding from
