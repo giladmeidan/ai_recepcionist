@@ -68,8 +68,6 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from tests.support.migration_window import (
-    AUDIT_ABSENT,
-    audit_schema_required,
     flag_is_on,
     require_audit_events,
     require_t052,
@@ -978,21 +976,6 @@ def gate_on_the_audit_table(target: Target) -> None:
         require_audit_events(target.database)
 
 
-def audit_events_by(target: Target, user: AuthUser) -> int | None:
-    """The audit rows this user wrote, or None where the table is not there yet (`real`
-    before the merge window). Where it is required, its absence fails."""
-    if target.sql("select to_regclass('public.audit_events') is not null") != ["t"]:
-        if audit_schema_required():
-            pytest.fail(AUDIT_ABSENT + " (CI or REQUIRE_AUDIT_SCHEMA is set)")
-        return None
-    return int(
-        target.sql(
-            "select count(*) from public.audit_events "
-            f"where actor_user_id = '{user.id}'"
-        )[0]
-    )
-
-
 def counts(target: Target, user: AuthUser) -> tuple[int, int]:
     businesses_made = target.sql(
         f"select count(*) from public.businesses where created_by = '{user.id}'"
@@ -1149,7 +1132,6 @@ async def test_create_is_atomic_when_the_membership_insert_fails(
 ) -> None:
     user_a, _ = auth_users
     name = f"atomic-{uuid.uuid4().hex}"
-    audit_before = audit_events_by(target, user_a)
     # A role the policy refuses (it runs before the check constraint): the second
     # insert fails after the first one went in.
     monkeypatch.setattr(
@@ -1170,9 +1152,10 @@ async def test_create_is_atomic_when_the_membership_insert_fails(
     assert target.sql(
         f"select count(*) from public.businesses where name = '{name}'"
     ) == ["0"]
-    # T010: nor an audit event. Where the table is not on `real` yet there is nothing to
-    # count, unless it is required there (then its absence fails).
-    assert audit_events_by(target, user_a) == audit_before
+    # No audit assertion here (T010 review Q2): this fails at the membership insert,
+    # before either audit write, so "0 audit rows" could not fail. The audit rollbacks
+    # are in `test_audit_events.py`: `..._is_atomic_when_the_audit_write_fails` and
+    # `..._rolls_back_the_first_event_when_the_second_fails`.
 
 
 async def test_list_is_the_callers_businesses_in_order_and_empty_for_a_new_user(

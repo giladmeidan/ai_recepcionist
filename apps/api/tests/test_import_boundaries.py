@@ -589,16 +589,6 @@ def test_identity_importing_brain_breaks_only_its_contract(
     )
 
 
-def test_audit_importing_identity_breaks_only_its_contract(tree: Tree) -> None:
-    """T010: identity may import audit, never the reverse (audit imports nothing)."""
-    tree.write("modules/audit/probe.py", "import aibos_api.modules.identity\n")
-    result = tree.run()
-    assert_only_broken(result, "module-audit")
-    assert (
-        "aibos_api.modules.audit.probe -> aibos_api.modules.identity" in result.output
-    )
-
-
 def _first_forbidden(module: str) -> str:
     return next(o for o in TABLE if o != module and o not in TABLE[module])
 

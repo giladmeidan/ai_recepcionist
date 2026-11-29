@@ -20,9 +20,9 @@ id only, never "all rows": the shared database holds other runs' rows. Cleanup i
 
 import json
 import re
-import subprocess
 import uuid
 from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -34,6 +34,7 @@ from aibos_api.modules.audit.service import (
     AuditTarget,
     record,
 )
+from aibos_api.modules.identity import businesses
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
@@ -61,7 +62,6 @@ from tests.support.migration_window import (
 from tests.support.throwaway_db import (
     CLUSTER_WIDE_PINS,
     MIGRATIONS,
-    REPO_ROOT,
     check_migrations,
     cluster_wide_matches,
     normalize_sql,
@@ -156,11 +156,14 @@ def audit_migration() -> tuple[str, str]:
     return found[0].name, found[0].read_text(encoding="utf-8")
 
 
-def test_the_t010_migration_is_new_last_and_narrow() -> None:
+def test_the_t010_migration_is_new_and_narrow(tmp_path: Path) -> None:
+    # True for as long as the file exists: it is compared only with the migrations that
+    # sort before it, never "last" and never the set of pins (T052's test does the
+    # same). "The throwaway fixture is untouched" is a gate-time check, not a test: the
+    # task file's Verification runs `git diff origin/main` on `throwaway_db.py`.
     name, raw = audit_migration()
     assert re.fullmatch(r"\d{14}_[a-z_]+\.sql", name), name
     assert name > PREVIOUS_MIGRATION
-    assert [p.name for p in sorted(MIGRATIONS.glob("*.sql"))][-1] == name
     sql = normalize_sql(raw)
     assert re.findall(r"\bcreate\s+(?:unique\s+)?(table|index)\s+(\S+)", sql) == [
         ("table", "public.audit_events"),
@@ -173,28 +176,12 @@ def test_the_t010_migration_is_new_last_and_narrow() -> None:
     # `cascade` once, in the foreign key, and nowhere else (no `drop ... cascade`).
     assert re.findall(r"\bcascade\b", sql) == ["cascade"]
     assert "on delete cascade" in sql
-    # The fixture's scanner accepts the whole directory with the pins it already has
-    # (still only the two role migrations), and finds nothing cluster-wide in this file.
+    # Nothing cluster-wide in this file, it is not pinned, and the fixture's scanner
+    # accepts it with no pin at all (a directory holding only this file).
     assert cluster_wide_matches(raw) == []
-    assert sorted(CLUSTER_WIDE_PINS) == [
-        "20261128113044_app_role_and_default_privileges.sql",
-        "20261128164213_queue_role.sql",
-    ]
-    assert name in {m.path.name for m in check_migrations(MIGRATIONS)}
-
-
-def test_the_t010_migration_leaves_the_throwaway_fixture_untouched() -> None:
-    # Compared with the point this branch left `origin/main`, so a later change on main
-    # is not blamed on this branch. CI checks out the full history (`fetch-depth: 0`).
-    def git(*args: str) -> str:
-        done = subprocess.run(
-            ["git", *args], cwd=REPO_ROOT, capture_output=True, text=True, check=False
-        )
-        assert done.returncode == 0, (args, done.stderr)
-        return done.stdout.strip()
-
-    base = git("merge-base", "origin/main", "HEAD")
-    assert git("diff", base, "--", "tests/support/throwaway_db.py") == ""
+    assert name not in CLUSTER_WIDE_PINS
+    (tmp_path / name).write_text(raw, encoding="utf-8")
+    assert [m.path.name for m in check_migrations(tmp_path, pins={})] == [name]
 
 
 # --- criterion 2: shape -----------------------------------------------------------
@@ -377,6 +364,33 @@ def test_audit_events_grants_are_exact(audit: Target) -> None:
 
 # --- criterion 5: nobody changes or removes an event --------------------------------
 
+
+class RollBack(Exception):
+    """Raised on purpose after a statement that worked, so its scope rolls back."""
+
+
+async def rolled_back_sqlstate(
+    factory: SessionFactory, who: uuid.UUID | None, sql: str, /, **params: Any
+) -> str | None:
+    """The SQLSTATE `sql` raised as `who` (None: `aibos_api` with no user context), or
+    None if it worked. The transaction never commits: a statement that works is
+    rolled back, never kept."""
+    try:
+        if who is None:
+            async with session_scope(factory) as session:
+                await session.execute(text(sql), params)
+                raise RollBack
+        else:
+            async with user_session_scope(factory, UserContext(user_id=who)) as db:
+                await db.execute(text(sql), params)
+                raise RollBack
+    except DBAPIError as exc:
+        return str(getattr(exc.orig, "sqlstate", None))
+    except RollBack:
+        return None
+    raise AssertionError("unreachable")
+
+
 CHANGES = (
     "update public.audit_events set payload = '{}' where business_id = :business",
     "update public.audit_events set action = action where business_id = :business",
@@ -394,14 +408,16 @@ async def test_audit_events_are_append_only(
     seed_event(audit, business_b, user_b.id)
     before = [event_hashes(audit, business_a), event_hashes(audit, business_b)]
     assert len(before[0]) == len(before[1]) == 1
+    # Every statement runs in a transaction that is ALWAYS rolled back, so a regression
+    # that granted a privilege fails the test without committing: the unscoped
+    # `truncate` would otherwise empty the shared database's audit history (R1, Q7).
     for who in (user_a.id, user_b.id):  # A on its own event, B on A's
         for sql in CHANGES:
-            assert await refusal(factory, who, sql, business=business_a) == "42501", sql
+            found = await rolled_back_sqlstate(factory, who, sql, business=business_a)
+            assert found == "42501", (who, sql)
     for sql in CHANGES:  # `aibos_api` with no user context at all
-        with pytest.raises(DBAPIError) as excinfo:
-            async with session_scope(factory) as session:
-                await session.execute(text(sql), {"business": business_a})
-        assert getattr(excinfo.value.orig, "sqlstate", None) == "42501", sql
+        found = await rolled_back_sqlstate(factory, None, sql, business=business_a)
+        assert found == "42501", sql
     assert [event_hashes(audit, business_a), event_hashes(audit, business_b)] == before
 
 
@@ -630,7 +646,7 @@ def audit_rows_by_actor(target: Target, user: AuthUser) -> int:
     )
 
 
-def counts(target: Target, user: AuthUser) -> tuple[int, int, int]:
+def footprint(target: Target, user: AuthUser) -> tuple[int, int, int]:
     return (
         int(
             target.sql(
@@ -693,29 +709,26 @@ async def test_create_business_writes_two_audit_events(
     assert name not in created[4] + added[4]
 
 
-async def test_create_business_is_atomic_when_the_audit_write_fails(
+def refused_insert_sql() -> str:
+    """`record`'s SQL, changed so the DATABASE refuses it: naming `id` is 42501 (T052's
+    pattern). A Python-side refusal would not prove the rollback."""
+    return service._INSERT_SQL.replace("(business_id,", "(id, business_id,").replace(
+        "values (", "values (gen_random_uuid(), "
+    )
+
+
+async def create_and_expect_a_rollback(
     audit: Target,
     http: httpx.AsyncClient,
-    auth_users: AuthUsers,
-    monkeypatch: pytest.MonkeyPatch,
+    user: AuthUser,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
-    user_a, _ = auth_users
     name = f"atomic-audit-{uuid.uuid4().hex}"
-    before = counts(audit, user_a)
-    # The database refuses this insert: naming `id` is 42501 (T052's pattern). A
-    # Python-side refusal would not prove the rollback.
-    monkeypatch.setattr(
-        service,
-        "_INSERT_SQL",
-        service._INSERT_SQL.replace("(business_id,", "(id, business_id,").replace(
-            "values (", "values (gen_random_uuid(), "
-        ),
-    )
+    before = footprint(audit, user)
     response = await http.post(
         "/v1/businesses",
         json={"name": name, "time_zone": "UTC", "category": "other"},
-        headers=bearer(user_a),
+        headers=bearer(user),
     )
     assert response.status_code == 500, response.text
     assert response.json()["error"]["code"] == "internal_error"
@@ -725,7 +738,44 @@ async def test_create_business_is_atomic_when_the_audit_write_fails(
     assert audit.sql(
         f"select count(*) from public.businesses where name = {sql_literal(name)}"
     ) == ["0"]
-    assert counts(audit, user_a) == before  # no business, no membership, no audit row
+    assert footprint(audit, user) == before  # no business, member or audit row
+
+
+async def test_create_business_is_atomic_when_the_audit_write_fails(
+    audit: Target,
+    http: httpx.AsyncClient,
+    auth_users: AuthUsers,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    user_a, _ = auth_users
+    monkeypatch.setattr(service, "_INSERT_SQL", refused_insert_sql())
+    await create_and_expect_a_rollback(audit, http, user_a, capsys)
+
+
+async def test_create_business_rolls_back_the_first_event_when_the_second_fails(
+    audit: Target,
+    http: httpx.AsyncClient,
+    auth_users: AuthUsers,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # `business.created` is written, then `business_member.added` is refused by the
+    # database: the first row must go with the business and the membership. A change
+    # that gave each `record` its own savepoint or commit would leave half a history.
+    user_a, _ = auth_users
+    real_record = record
+    written: list[AuditAction] = []
+
+    async def second_event_is_refused(session: Any, **kwargs: Any) -> None:
+        if kwargs["action"] is AuditAction.BUSINESS_MEMBER_ADDED:
+            monkeypatch.setattr(service, "_INSERT_SQL", refused_insert_sql())
+        await real_record(session, **kwargs)
+        written.append(kwargs["action"])
+
+    monkeypatch.setattr(businesses, "record", second_event_is_refused)
+    await create_and_expect_a_rollback(audit, http, user_a, capsys)
+    assert written == [AuditAction.BUSINESS_CREATED]  # the first insert did run
 
 
 # --- criterion 17: the gate ---------------------------------------------------------

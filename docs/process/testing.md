@@ -93,10 +93,11 @@ migration applied) and `real` (the shared database). It has three parts.
   `payload` are the set). The server makes the id (`gen_random_uuid()`), so naming it is 42501 whether or not it
   exists and a held UUID reveals nothing. No column privilege other than that INSERT, for anyone, and nothing
   `WITH GRANT OPTION`. A task that adds a column to one of these tables, or a table to the map (T101, the Brain
-  tables), edits the literal on purpose. A column grant on any other relation is still a finding. Ten plants
+  tables), edits the literal on purpose. A column grant on any other relation is still a finding. Twelve plants
   (the six root ones: INSERT on `id`, a table-level INSERT, SELECT on a column for `anon`, UPDATE on a column, a
-  grant option, and a dropped column from the set; and four on `audit_events`: `grant insert (id)`,
-  `grant insert (actor_user_id)`, a table-level `grant insert`, and `grant update (payload)`) each give their own
+  grant option, and a dropped column from the set; and six on `audit_events`: `grant insert (id)`,
+  `grant insert (actor_user_id)`, a table-level `grant insert`, `grant update (payload)`, a dropped column from
+  the set, and a grant option) each give their own
   finding.
   **The audit entry (T010).** `public.audit_events` is registered with `absent_on=frozenset({"real"})`, so
   until the merge window its six `real` matrix cases skip with the declared marker and the stage passes; under
@@ -265,6 +266,10 @@ orchestrator's merge window. Until then every `real` case of `tests/integration/
 matrix cases with the registry's declared marker), and with `CI` or `REQUIRE_AUDIT_SCHEMA=1` they fail.
 The gate is `require_audit_events` in `tests/support/migration_window.py`, used in the `audit` fixture of
 `test_audit_events.py` and in `gate_on_the_audit_table` of `test_businesses.py`; the shared `target` fixture is
-not gated, so every other `real` case keeps running. The window run sets `REQUIRE_BUSINESS_SCHEMA=1
+not gated, so every other `real` case keeps running. That includes
+`test_create_is_atomic_when_the_membership_insert_fails[real]`: it fails at the membership insert, before either
+audit write, so it needs no audit table, runs before the window, and says nothing about audit (the audit rollbacks
+are in `test_audit_events.py`). `test_the_audit_entry_is_absent_on_real_only_where_the_table_may_be_missing` pins
+the registry's `absent_on` as empty under `CI` and `REQUIRE_AUDIT_SCHEMA`. The window run sets `REQUIRE_BUSINESS_SCHEMA=1
 REQUIRE_QUEUE_SCHEMA=1 REQUIRE_RLS_PROBE_DROPPED=1 REQUIRE_AUDIT_SCHEMA=1` and must show zero skips. Delete the gate
 and the `absent_on` tolerance when every database has the table.
