@@ -37,7 +37,7 @@ The design is a picture of the product, not its scope. Where they disagree, this
 
 ## Visual style: "V1 soft charcoal"
 
-Dark theme only. Hebrew RTL first (`lang="he" dir="rtl"`). These values become the shared tokens
+Dark theme only (owner decision, 2026-11-29: dark only for now; a light theme would be a new board row). Hebrew RTL first (`lang="he" dir="rtl"`). These values become the shared tokens
 in `packages/ui/src/styles/globals.css` (board row T063); until then, tasks use the token names
 below and add any missing token there rather than a hex value in a component.
 
