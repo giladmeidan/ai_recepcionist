@@ -24,6 +24,12 @@ Two sides, and an API process uses only the first:
 The queue connection is cross-tenant by nature (it fetches every business's jobs), so
 only a worker may open it. It logs in with `DATABASE_URL` (`aibos_api`) and switches
 role; code running as `aibos_api` could switch the same way (ADR-018, residual).
+
+T053: a failure while the worker runs (a side task that fails, a fetch that fails, a
+login refused at its next new connection) ends `run_worker` with one of our own errors
+instead of a library exception or a normal return. `LibraryRecordPolicy` is the worker
+process's rule for the library's log records: an exception's class name, never its
+text or traceback, and `task[id]` instead of a job's call arguments.
 """
 
 import asyncio
@@ -31,8 +37,11 @@ import contextlib
 import json
 import logging
 import math
+import os
 import re
-from collections.abc import Callable, Iterable
+import socket
+from collections import OrderedDict
+from collections.abc import Callable, Coroutine, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -104,6 +113,8 @@ SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS = 20.0
 # The whole `preflight` (connect, two queries) is bounded: two connect timeouts and a
 # little more, for a host name that resolves twice.
 PREFLIGHT_TIMEOUT_SECONDS = 2 * CONNECT_TIMEOUT_SECONDS + 2
+# After the bound, how long the check may take to end once its socket is shut.
+_HANG_UP_SECONDS = 1.0
 # The role that holds the queue's table rights (migration `queue_role`). The pool's
 # connections log in as `DATABASE_URL` and switch to it once, after the bypass check.
 QUEUE_ROLE = "aibos_queue"
@@ -241,6 +252,8 @@ class ProcrastinateJobQueue:
         )
         # The worker side: a fresh connector (and so a fresh pool) on every `open`.
         self._connector: procrastinate.PsycopgConnector | None = None
+        # The open pool's guard, kept so a refusal while running can be read (T053).
+        self._guard: _QueueConnectionGuard | None = None
 
     def __repr__(self) -> str:
         names = sorted(self._known)
@@ -337,6 +350,7 @@ class ProcrastinateJobQueue:
             await asyncio.gather(opening, refused, return_exceptions=True)
         if failure is None and guard.refusal is None:
             self._connector = connector
+            self._guard = guard
             return
         await _discard(connector)
         if guard.refusal is not None:
@@ -362,27 +376,32 @@ class ProcrastinateJobQueue:
         `open()` still refuses a bypass login on every connection (the second layer);
         this makes the cause plain instead of a timeout. It leaves nothing open.
         """
+        opened: list[psycopg.AsyncConnection[Any]] = []
+
+        async def check() -> tuple[str | None, tuple[bool, bool, bool] | None]:
+            async with await psycopg.AsyncConnection.connect(
+                **self._connect_args, autocommit=True
+            ) as connection:
+                opened.append(connection)
+                refusal = await _QueueConnectionGuard._refusal(connection)
+                if refusal is not None:
+                    return refusal, None
+                row = await (
+                    await connection.execute(
+                        _INSTALL_QUERY,
+                        {"schema": self._schema, "role": self._queue_role},
+                    )
+                ).fetchone()
+                return None, None if row is None else (row[0], row[1], row[2])
+
         refusal: str | None = None
         facts: tuple[bool, bool, bool] | None = None
         failure: BaseException | None = None
-        connected = False
         try:
-            async with asyncio.timeout(PREFLIGHT_TIMEOUT_SECONDS):
-                async with await psycopg.AsyncConnection.connect(
-                    **self._connect_args, autocommit=True
-                ) as connection:
-                    connected = True
-                    refusal = await _QueueConnectionGuard._refusal(connection)
-                    if refusal is None:
-                        row = await (
-                            await connection.execute(
-                                _INSTALL_QUERY,
-                                {"schema": self._schema, "role": self._queue_role},
-                            )
-                        ).fetchone()
-                        facts = None if row is None else (row[0], row[1], row[2])
+            refusal, facts = await _within(check(), opened, PREFLIGHT_TIMEOUT_SECONDS)
         except (psycopg.Error, TimeoutError, OSError) as error:
             failure = error
+        connected = bool(opened)
         if failure is not None:
             # Said outside the `except` block, with the class name only: libpq's text
             # can hold the user and the database name.
@@ -457,10 +476,23 @@ class ProcrastinateJobQueue:
         - `on_ready`: called once, on the event loop, when the worker runs with its
           signal handlers installed (a signal from then on is a graceful stop). The
           library registers the worker and prunes stalled ones first, two database
-          round trips before that point. It fires on the library's `Starting worker`
-          record (pinned 3.12), through `call_soon`, so it runs after the handlers are
-          in; if that text ever changed, the process would never log `worker started`.
+          round trips before that point. It fires on the library's start record, keyed
+          on its documented `action` attribute (`start_worker`, pinned 3.12; T053), not
+          on its text, through `call_soon`, so it runs after the handlers are in.
         - Concurrency is 1 (`WORKER_CONCURRENCY`).
+        - A failure while running ends the run (T053, D4): a side task that failed
+          (the library then stops and returns normally) or an exception out of the
+          library. It raises `JobQueueUnavailable`, naming `host:port`, the failing
+          part and class names, never an exception's text.
+        - A refused connection ends the run too: when the pool's guard refuses a new
+          connection while the worker runs (the login gained a bypass), the library's
+          run is cancelled, which is its own graceful stop (the running job is waited
+          for up to the bound, then cancelled; the worker unregisters). Whenever the
+          guard refused during the run, however the run ended, `db.UnsafeDatabaseRole`
+          is raised, before any other failure.
+        - A cancel from outside (a second Ctrl-C) is passed to the library's run,
+          which still finishes its graceful stop, and then re-raised. A cancel or
+          `KeyboardInterrupt` is never mapped.
         """
         if not (
             isinstance(shutdown_timeout, int | float)
@@ -479,23 +511,47 @@ class ProcrastinateJobQueue:
             app.tasks.clear()
             for binding in table.values():
                 self._register(app, binding, scope)
-            ready = _CallOnStart(on_ready) if on_ready is not None else None
-            if ready is not None:
-                _WORKER_LOGGER.addFilter(ready)
+            records = _WorkerRecords(on_ready)
+            guard = self._guard
+            _WORKER_LOGGER.addFilter(records)
             try:
-                await app.run_worker_async(
-                    wait=wait,
-                    listen_notify=wait,
-                    concurrency=WORKER_CONCURRENCY,
-                    shutdown_graceful_timeout=float(shutdown_timeout),
-                    install_signal_handlers=install_signal_handlers,
+                failure = await _run_until_refused(
+                    app.run_worker_async(
+                        wait=wait,
+                        listen_notify=wait,
+                        concurrency=WORKER_CONCURRENCY,
+                        shutdown_graceful_timeout=float(shutdown_timeout),
+                        install_signal_handlers=install_signal_handlers,
+                    ),
+                    guard,
                 )
             finally:
-                if ready is not None:
-                    _WORKER_LOGGER.removeFilter(ready)
+                _WORKER_LOGGER.removeFilter(records)
+            refused = guard is not None and guard.refusal is not None
+            if refused or failure is not None or records.side_task is not None:
+                # Raised outside any `except` block, so no library text is chained.
+                raise self._run_failure(records.side_task, failure)
         finally:
             if owns_pool:
                 await self.close()
+
+    def _run_failure(
+        self, side_task: tuple[str, str] | None, failure: Exception | None
+    ) -> Exception:
+        """What a failure while running is raised as (D4). Our own text only."""
+        guard = self._guard
+        if guard is not None and guard.refusal is not None:
+            # The login became unsafe while running: say so, whatever failed after.
+            return db.UnsafeDatabaseRole(guard.refusal)
+        if side_task is not None:
+            name, error = side_task
+            part = f"its {name} side task"
+        else:
+            part, error = "its job queue connection", _class_names(failure)
+        return JobQueueUnavailable(
+            f"the worker stopped while running: {part} failed at {self._where()} "
+            f"({error}). Run make up, then start the worker again."
+        )
 
     def _open_connector(self) -> procrastinate.PsycopgConnector:
         if self._connector is None:
@@ -574,22 +630,293 @@ async def _check_business_name(
 _WORKER_LOGGER = logging.getLogger("procrastinate.worker.worker")
 
 
-class _CallOnStart(logging.Filter):
-    """Calls `callback` once, on the next loop iteration after the library logs that its
-    worker is starting. That record is written in the same synchronous stretch that
-    installs the signal handlers, so a `call_soon` runs after they are in."""
+async def _run_until_refused(
+    run: Coroutine[Any, Any, None], guard: "_QueueConnectionGuard | None"
+) -> Exception | None:
+    """Run the library's worker until it returns, or until the guard refuses a new
+    connection; returns the library's exception, if any (T053, S1).
 
-    def __init__(self, callback: Callable[[], None]) -> None:
+    On a refusal the run is cancelled: `Worker.run` answers a cancel with its graceful
+    stop (it waits for the running job up to the bound, cancels it, unregisters) and
+    then re-raises it, so the run ends cancelled and the caller reports the refusal. A
+    cancel of this task from outside is passed on the same way, then re-raised.
+    """
+    runner = asyncio.ensure_future(run)
+    refused = asyncio.ensure_future(guard.refused.wait()) if guard else None
+    try:
+        try:
+            await asyncio.wait(
+                {runner} if refused is None else {runner, refused},
+                return_when=asyncio.FIRST_COMPLETED,
+            )
+        except asyncio.CancelledError:
+            runner.cancel()
+            await asyncio.wait({runner})
+            raise
+        if not runner.done():
+            runner.cancel()
+            await asyncio.wait({runner})
+    finally:
+        if refused is not None:
+            refused.cancel()
+            await asyncio.gather(refused, return_exceptions=True)
+    if runner.cancelled():
+        return None
+    error = runner.exception()
+    if error is None or isinstance(error, Exception):
+        return error
+    raise error
+
+
+async def _within[T](
+    work: Coroutine[Any, Any, T],
+    opened: list[psycopg.AsyncConnection[Any]],
+    seconds: float,
+) -> T:
+    """Run `work`, the preflight check; `TimeoutError` after `seconds` (T053).
+
+    At the bound the check's connection is hung up (its socket shut), not its query
+    cancelled. psycopg answers a cancel during a query by sending the server a cancel
+    request and waiting up to 5 s more for the query to end, with a WARNING line; 10 s
+    and two lines when the cancel request stalls too. A shut socket ends psycopg's wait
+    at once with an `OperationalError`, which is dropped: the bound is the failure. A
+    check still connecting (no query in flight) is cancelled. A cancel from outside (a
+    Ctrl-C) stops the check the same way, then is re-raised.
+    """
+    task = asyncio.ensure_future(work)
+    try:
+        done, _ = await asyncio.wait({task}, timeout=seconds)
+    except asyncio.CancelledError:
+        await _stop_check(task, opened)
+        raise
+    if not done:
+        await _stop_check(task, opened)
+        raise TimeoutError
+    return task.result()
+
+
+async def _stop_check(
+    task: "asyncio.Future[Any]", opened: list[psycopg.AsyncConnection[Any]]
+) -> None:
+    if opened:
+        _hang_up(opened[0])
+        await asyncio.wait({task}, timeout=_HANG_UP_SECONDS)
+    if not task.done():
+        task.cancel()
+    await asyncio.gather(task, return_exceptions=True)
+
+
+def _hang_up(connection: psycopg.AsyncConnection[Any]) -> None:
+    """Shut the connection's socket (on a duplicate of its descriptor, so the
+    descriptor psycopg holds stays valid until psycopg closes it)."""
+    with contextlib.suppress(Exception):
+        duplicate = os.dup(connection.pgconn.socket)
+        with socket.socket(fileno=duplicate) as sock:
+            sock.shutdown(socket.SHUT_RDWR)
+
+
+# The library's side-task names are fixed words; anything else is not echoed.
+_SIDE_TASK_NAME = re.compile(r"[a-z_]{1,40}")
+
+
+def _class_names(error: BaseException | None) -> str:
+    """`Outer from Cause`: the class names of an error and its direct cause."""
+    if error is None:
+        return "unknown error"
+    name = type(error).__name__
+    if error.__cause__ is not None:
+        name += f" from {type(error.__cause__).__name__}"
+    return name
+
+
+class _WorkerRecords(logging.Filter):
+    """Reads the library's worker records by their documented `action` attribute
+    (Procrastinate's logging docs: "You can match on this"; pinned 3.12).
+
+    - `start_worker`: calls `on_ready` once, on the next loop iteration. That record is
+      written in the same synchronous stretch that installs the signal handlers, so a
+      `call_soon` runs after they are in.
+    - `side_task_failed`: keeps the first one's task name and exception class names
+      (`_class_names`; the library then stops the worker and returns normally, which
+      would read as a clean stop). Never the exception's text.
+    """
+
+    def __init__(self, on_ready: Callable[[], None] | None) -> None:
         super().__init__()
-        self._callback: Callable[[], None] | None = callback
+        self._on_ready = on_ready
+        self.side_task: tuple[str, str] | None = None
 
     def filter(self, record: logging.LogRecord) -> bool:
-        if self._callback is not None and record.getMessage().startswith(
-            "Starting worker"
-        ):
-            callback, self._callback = self._callback, None
+        action = getattr(record, "action", None)
+        if action == "start_worker" and self._on_ready is not None:
+            callback, self._on_ready = self._on_ready, None
             asyncio.get_running_loop().call_soon(callback)
+        elif action == "side_task_failed" and self.side_task is None:
+            name = getattr(record, "task_name", None)
+            if not (isinstance(name, str) and _SIDE_TASK_NAME.fullmatch(name)):
+                name = "unnamed"
+            error = record.exc_info[1] if record.exc_info else None
+            self.side_task = (name, _class_names(error))
         return True
+
+
+# How many job call strings the policy remembers, to clean a later record of the same
+# job that does not carry the `job` extra (the library's "Waiting for job to finish").
+_CALL_STRINGS_KEPT = 256
+# An exception text shorter than this is not replaced in a message: "1" or "x" would
+# also match ids, durations and words (T053 fix pass, Code 1).
+_SHORTEST_TEXT_REPLACED = 6
+# How deep the policy looks into container arguments for exceptions.
+_ARGUMENT_DEPTH = 4
+
+
+class LibraryRecordPolicy(logging.Filter):
+    """The worker process's rule for log records (T034 S4, T053 D5 and fix pass).
+
+    Every record, our own `aibos_*` ones included: `exc_info`, `exc_text` and
+    `stack_info` are dropped, and the exception's class name goes into
+    `fields["error"]` (other fields are kept). Our own messages are otherwise unchanged:
+    they hold fixed text or a class name already.
+
+    Every other record (Procrastinate, psycopg, `psycopg.pool`, asyncio), in this order:
+
+    1. A job's call string (`task[id](key=value, ...)`, the payload included), learned
+       from the library's `job` extra, becomes `task[id]` in this and every later
+       record. Call strings go first, so an exception whose text is one of the job's
+       arguments cannot break the match.
+    2. Every exception the record carries (`exc_info`, the message itself, the
+       arguments and what they contain, an exception group's members, and the causes
+       and contexts of all of them) becomes its class name: in the arguments directly,
+       and as `str(exc)` or `repr(exc)` in the formatted message. A text shorter than
+       `_SHORTEST_TEXT_REPLACED` is left alone (it would also match ids and numbers).
+       An exception's text can hold a URL, a login or customer text.
+
+    The message is then frozen (`msg` set, `args` empty). Installed on the root
+    handlers by `install_library_record_policy` (the worker process only, O9).
+    Residual: an exception's text that a library has cut or rewritten before logging
+    it, and the reprs of a failed callback's arguments in asyncio's
+    `Exception in callback` line, are not recognised.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._calls: OrderedDict[str, str] = OrderedDict()
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.name.startswith("aibos_"):
+            _drop_traceback(record, None)
+            return True
+        errors = _carried_exceptions(record)
+        if isinstance(record.msg, BaseException):
+            record.msg = type(record.msg).__name__
+        record.args = _without_exceptions(record.args)
+        try:
+            message = record.getMessage()
+        except Exception:  # noqa: BLE001 - a bad format string: keep the bare text
+            message = str(record.msg)
+        self._learn(getattr(record, "job", None))
+        for call, short in sorted(
+            self._calls.items(), key=lambda item: len(item[0]), reverse=True
+        ):
+            message = message.replace(call, short)
+        for error in errors:
+            name = type(error).__name__
+            for text_ in (repr(error), str(error)):
+                if len(text_) >= _SHORTEST_TEXT_REPLACED and text_ != name:
+                    message = message.replace(text_, name)
+        _drop_traceback(record, errors[0] if errors else None)
+        record.msg, record.args = message, ()
+        return True
+
+    def _learn(self, job: object) -> None:
+        if not isinstance(job, dict):
+            return
+        call, name, job_id = job.get("call_string"), job.get("task_name"), job.get("id")
+        if isinstance(call, str) and isinstance(name, str):
+            self._calls[call] = f"{name}[{job_id}]"
+            self._calls.move_to_end(call)
+            while len(self._calls) > _CALL_STRINGS_KEPT:
+                self._calls.popitem(last=False)
+
+
+def _drop_traceback(record: logging.LogRecord, fallback: BaseException | None) -> None:
+    """Drop `exc_info`, `exc_text` and `stack_info`; put the class name of the
+    record's exception (or of `fallback`) into `fields["error"]`."""
+    kind: type[BaseException] | None = None
+    if record.exc_info and record.exc_info[0] is not None:
+        kind = record.exc_info[0]
+    elif fallback is not None:
+        kind = type(fallback)
+    if kind is not None:
+        fields = getattr(record, "fields", None)
+        kept = dict(fields) if isinstance(fields, dict) else {}
+        record.fields = {**kept, "error": kind.__name__}
+    record.exc_info, record.exc_text, record.stack_info = None, None, None
+
+
+def _exceptions_in(value: object, depth: int = 0) -> list[BaseException]:
+    """The exceptions in an argument: itself, or inside a list, tuple, set or dict."""
+    if isinstance(value, BaseException):
+        return [value]
+    if depth >= _ARGUMENT_DEPTH:
+        return []
+    if isinstance(value, dict):
+        items: Iterable[object] = [*value.keys(), *value.values()]
+    elif isinstance(value, list | tuple | set | frozenset):
+        items = value
+    else:
+        return []
+    return [error for item in items for error in _exceptions_in(item, depth + 1)]
+
+
+def _carried_exceptions(record: logging.LogRecord) -> list[BaseException]:
+    """The exceptions a record carries (`exc_info`, the message, the arguments and
+    their contents), with group members, causes and contexts."""
+    found: list[BaseException] = []
+    pending: list[BaseException] = []
+    if record.exc_info and isinstance(record.exc_info[1], BaseException):
+        pending.append(record.exc_info[1])
+    if isinstance(record.msg, BaseException):
+        pending.append(record.msg)
+    pending += _exceptions_in(record.args)
+    while pending:
+        error = pending.pop()
+        if any(error is seen for seen in found):
+            continue
+        found.append(error)
+        pending += [e for e in (error.__cause__, error.__context__) if e is not None]
+        if isinstance(error, BaseExceptionGroup):
+            pending += list(error.exceptions)
+    # Longest text first, so an exception whose text holds another's is replaced whole.
+    return sorted(found, key=lambda e: len(repr(e)), reverse=True)
+
+
+def _without_exceptions(args: Any) -> Any:
+    """The record's arguments with each exception replaced by its class name."""
+    if isinstance(args, dict):
+        return {
+            key: type(value).__name__ if isinstance(value, BaseException) else value
+            for key, value in args.items()
+        }
+    if isinstance(args, tuple):
+        return tuple(
+            type(value).__name__ if isinstance(value, BaseException) else value
+            for value in args
+        )
+    return args
+
+
+def install_library_record_policy() -> None:
+    """Put one `LibraryRecordPolicy` on the root's JSON handler (`configure_logging`'s,
+    marked `_aibos_json`), the worker process's only output. Not on any other handler:
+    the policy changes the record itself, so on a handler another program added (a
+    test runner's capture) it would change what that program sees. The worker process
+    calls it after `configure_logging`; calling it again adds nothing."""
+    for handler in logging.getLogger().handlers:
+        if not getattr(handler, "_aibos_json", False):
+            continue
+        if not any(isinstance(f, LibraryRecordPolicy) for f in handler.filters):
+            handler.addFilter(LibraryRecordPolicy())
 
 
 class _QueueConnectionGuard:
