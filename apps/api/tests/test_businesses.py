@@ -279,12 +279,15 @@ async def test_businesses_create_inserts_the_business_then_the_owner_membership(
     None
 ):
     # The first statement answers with the id the database made (T052: `authenticated`
-    # cannot name `businesses.id`), and the next two use that id and no other.
-    session = FakeSession([(BUSINESS_ID,)], [], [view_row()])
+    # cannot name `businesses.id`), and the next ones use that id and no other. T010:
+    # the two audit events come after the membership (the audit insert policy checks
+    # it) and before the read-back.
+    session = FakeSession([(BUSINESS_ID,)], [], [], [], [view_row()])
     user = UserContext(user_id=USER_ID)
     data = CreateBusinessRequest.model_validate(good())
     view = await businesses.create_business(session, user, data)  # type: ignore[arg-type]
-    first, second, third = (sql.lower() for sql, _ in session.statements)
+    first, second, third, fourth, fifth = (sql.lower() for sql, _ in session.statements)
+    assert len(session.statements) == 5
     assert first.startswith("insert into public.businesses")
     assert "returning id" in first
     assert "(name, time_zone, category)" in first  # `id` is not a column of the insert
@@ -292,13 +295,32 @@ async def test_businesses_create_inserts_the_business_then_the_owner_membership(
     assert set(session.statements[0][1]) == {"name", "time_zone", "category"}
     assert second.startswith("insert into public.business_members")
     assert "returning" not in second
-    assert third.lstrip().startswith("select")
     assert session.statements[1][1] == {
         "business_id": BUSINESS_ID,
         "user_id": USER_ID,
         "role": "owner",
     }
-    assert session.statements[2][1]["id"] == BUSINESS_ID
+    for event in (third, fourth):
+        assert event.startswith("insert into public.audit_events")
+    created, added = session.statements[2][1], session.statements[3][1]
+    assert created == {
+        "business_id": BUSINESS_ID,
+        "action": "business.created",
+        "target_type": "business",
+        "target_id": BUSINESS_ID,
+        "payload": '{"category":"hair_salon","time_zone":"Asia/Jerusalem"}',
+    }
+    assert added == {
+        "business_id": BUSINESS_ID,
+        "action": "business_member.added",
+        "target_type": "user",
+        "target_id": USER_ID,
+        "payload": '{"role":"owner"}',
+    }
+    # The name is data a person typed: it is never in the event.
+    assert "סלון" not in created["payload"] + added["payload"]
+    assert fifth.lstrip().startswith("select")
+    assert session.statements[4][1]["id"] == BUSINESS_ID
     assert view.id == BUSINESS_ID
     assert view.role is Role.OWNER
 
@@ -306,7 +328,7 @@ async def test_businesses_create_inserts_the_business_then_the_owner_membership(
 @pytest.mark.anyio
 async def test_businesses_create_never_answers_when_the_read_back_is_hidden() -> None:
     # The policy hid the row that was just written: an error, never a guessed answer.
-    session = FakeSession([(BUSINESS_ID,)], [], [])
+    session = FakeSession([(BUSINESS_ID,)], [], [], [], [])
     data = CreateBusinessRequest.model_validate(good())
     with pytest.raises(RuntimeError):
         await businesses.create_business(

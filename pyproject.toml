@@ -97,11 +97,10 @@ as_packages = false
 # init-files plus the test's layout check leave no non-module code for a chain to pass through.
 [[tool.importlinter.contracts]]
 id = "module-identity"
-name = "identity imports no other module (overview §3)"
+name = "identity may import only audit (overview §3)"
 type = "forbidden"
 source_modules = ["aibos_api.modules.identity"]
 forbidden_modules = [
-  "aibos_api.modules.audit",
   "aibos_api.modules.llm",
   "aibos_api.modules.brain",
   "aibos_api.modules.proposals",

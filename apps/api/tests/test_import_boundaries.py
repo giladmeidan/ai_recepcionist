@@ -743,6 +743,11 @@ LEGAL: dict[str, tuple[list[str], dict[str, str], int]] = {
         {"modules/brain/probe.py": "from aibos_api.modules.brain import _private\n"},
         1,
     ),
+    "identity imports audit.service": (
+        ["modules/audit/service.py"],
+        {"modules/identity/probe.py": "import aibos_api.modules.audit.service\n"},
+        1,
+    ),
     "identity imports core.db": (
         [],
         {"modules/identity/probe.py": "import aibos_api.core.db\n"},

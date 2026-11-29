@@ -76,7 +76,7 @@ only the modules in its right-hand column. Modules live in `aibos_api.modules`; 
 
 | Module | Responsibility | Key tables it owns | May import |
 |---|---|---|---|
-| identity | JWT verification, auth context, businesses (including profile), membership, roles | `businesses`, `business_members` | (none) |
+| identity | JWT verification, auth context, businesses (including profile), membership, roles | `businesses`, `business_members` | audit |
 | audit | Append-only record of security and change events | `audit_events` | (none) |
 | llm | Runs `LLMPort` calls; logs every call; prompt versions | `llm_calls` | (none) |
 | brain | Typed canonical business data; read and apply-change interfaces | `business_locations`, `services`, `business_hours`, `employees`, `policies`, `faqs`, `preferences`, `knowledge_facts` | identity, audit |
