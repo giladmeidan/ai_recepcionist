@@ -262,6 +262,10 @@ merges and cleans up.
     shallow-clone guard still fails closed (shallow clone, not a repository, git that cannot answer).
   - `make imports` analyses the worker; `aibos_api` must not import `aibos_workers`.
   - `make tenant-isolation` runs that stage alone. Follow-ups are row T064.
+- [x] T031 sign-up, pull request #49. An owner signs up in Hebrew or English at `/sign-up` and lands
+  signed in on the account page. Messages for a taken email, the 8-character minimum and the
+  72-byte maximum (checked in bytes before Auth is called). Links between sign-in, sign-up and home.
+  Per-client Auth rate limit before hosting is row T065.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
@@ -277,7 +281,6 @@ merges and cleans up.
 2. **Waiting on the owner** (none of these is the orchestrator's to decide):
    - T046 (business web screens): the Hebrew wording, including the five category labels, and
      answers to W-Q1 to W-Q3 (`tasks/T008-businesses.md` "Proposed split").
-   - T031 (sign-up): its Hebrew copy.
    - GitGuardian incident 42404184, the `postgres:postgres` test URL in `test_auth_context.py`: mark
      it as a test credential / false positive in the GitGuardian dashboard.
    - The Anthropic API key in the root `.env` and a monthly spend limit, needed from T104.
@@ -286,7 +289,7 @@ merges and cleans up.
 3. After pulling `main`: `make setup`, `make up` (it writes `supabase/.env.local`, which a manual
    `supabase migration up` in a worktree needs), then restart any dev server.
 4. The board was consolidated on 2026-11-29: Phase 0 went from 34 open rows to 14 (the board's
-   "Merged rows" line maps every old ID). The exit path is T031 → T046 → T013. Candidates for the
+   "Merged rows" line maps every old ID). The exit path is now T046 → T013 (T031 merged as #49). Candidates for the
    next batch (the board's "Next up"): T052 (now with T057; migration), T010 (audit, migration;
    register `audit_events` in the tenant-isolation `REGISTRY` if it holds business data), T047
    (job tenant security, now with T045 and T048; migration, after T052), T025 (role guard and

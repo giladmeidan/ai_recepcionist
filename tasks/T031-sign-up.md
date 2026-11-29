@@ -1099,8 +1099,14 @@ no blocker or major, and the minor findings are fixed or accepted as marked ther
 Draft by the T031 task session. The orchestrator owns merging, `tasks/BOARD.md` and `HANDOFF.md`;
 these are proposed lines for it.
 
-- Merged as: (orchestrator fills in)
-- Pull request: see the PR for `task/T031-sign-up`; CI `verify` run URL: (orchestrator fills in)
+- Merged as: 270e3c4 (squash), 2026-11-29, https://github.com/giladmeidan/ai_recepcionist/pull/49
+- Pull request #49. Orchestrator check: merged `origin/main` in (848c5f2, brings T023's gate); `make verify` on the
+  laptop (Node 24, `CI` unset) ended `RESULT: pass` with only `SKIP LLM replay`; CI `verify` green on 848c5f2,
+  https://github.com/giladmeidan/ai_recepcionist/actions/runs/46280210412. Read two screenshots
+  (`signup-he-390-password-too-long`, `signup-he-1280-empty`): RTL, approved copy, light palette until T063.
+- Board, as done by the orchestrator: T031 `done`; S1/S2/S4 became row T065 (hardening, before hosting);
+  the layout notes went to T063, the PKCE cookies to T029, N1 to T038; the reference line went to
+  `docs/references/supabase-local.md`. The noun-vs-verb link wording note was passed to the owner.
 - Follow-up tasks created: none on the board (proposed below).
 - Docs, rules or skills changed because of what we learned: none in this pull request (proposed
   doc line below).
