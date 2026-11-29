@@ -22,7 +22,7 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
-Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T019, T020, T021, T022, T028, T030, T033, T039, T008.
+Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T019, T020, T021, T022, T028, T030, T033, T039, T008, T024, T044, T034, T009.
 
 In flight: nothing. T033 merged as #33, T039 as #32, T008 as #34.
 **The shared DB now carries T008's migration `20261128190330_businesses`** (applied in its window, 2026-11-28),
@@ -148,7 +148,7 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
     transaction's marker.
   - The worker pool checks for a bypass role on every connection, then switches to `SET ROLE
     aibos_queue`. That is the one guard-test exemption, which the owner approved.
-  - There is no runnable worker yet: T034, after T033.
+  - The runnable worker came with T034 (see its entry below).
   - Tests that need the real queue schema skip locally when it is absent, and fail in CI and under
     `REQUIRE_QUEUE_SCHEMA=1`.
   - A test never grants anything to `aibos_api` on the shared stack, because roles are
@@ -160,8 +160,9 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   aborted transaction, commits on return and rolls back on raise.
   - `run_worker` and `worker.run` have no scope default; `unscoped` lives only in `fake.py`.
   - A static walker (`apps/workers/tests/test_handler_imports.py`) keeps handler modules away from
-    `core.db`, identity, session makers and dynamic imports. `test_user_routes.py` now also scans
-    `apps/workers/src` and flags `business_scope(` outside `core/jobs/business.py`.
+    `core.db`, identity, session makers and dynamic imports. `test_user_routes.py`'s `UserContext`
+    scan also covers `apps/workers/src`; its session scan (`business_scope(` outside
+    `core/jobs/business.py`) covers `apps/api/src` only (checked in T034).
   - A job has its business but no RLS principal, so it fails closed on tenant tables until T047.
 - [x] T039 stack hardening as `supabase_admin`, pull request #32. No database role can read a JWT
   secret from SQL any more: `make up` resets `app.settings.jwt_secret` and revokes
@@ -192,6 +193,28 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   - User transactions have an 8 s `statement_timeout` again; 57014 answers 503.
   - Migration tests run on a throwaway database (`t008_*`); `real` cases need
     `REQUIRE_BUSINESS_SCHEMA=1` or CI to fail instead of skip.
+- [x] T034 runnable worker, pull request #38 (shutdown and concurrency split to T053).
+  `python -m aibos_workers` checks at startup that Postgres answers, that its login cannot bypass
+  RLS and that the queue is installed (one line each, exit 1, no secret). It builds
+  `open_business_scope(settings)` and stops on SIGINT/SIGTERM with exit 0 (20 s bound,
+  concurrency 1).
+  - `make worker` enqueues and runs one `sample.ping` for `DEV_SAMPLE_BUSINESS_ID` until Ctrl-C.
+    Each run leaves one `succeeded` row in the shared `procrastinate` schema (accepted).
+  - The shutdown bound is wired and spy-tested, **not yet shown against a hung handler** (T053).
+  - Guards only tightened: `EXEMPT` is still `{"worker.py"}`. `apps/workers/tests/test_entrypoint.py`
+    limits `open_business_scope` to `worker.py`, and `__main__.py` must stay one call.
+- [x] T009 tenant-isolation harness (Part A), pull request #39 (Part B split to T052). `make
+  verify` runs a real `tenant-isolation` stage (107 tests, about 19 s, zero skips). It fails when a
+  business-data table breaks the tenant rules, when anything in our schemas or the Supabase-managed
+  ones is unaccounted for (queue tables and T019's ACL allowlist included), or when user B reaches
+  business A's rows through the API's database path or a route.
+  - **A task that adds a tenant table must register it in `REGISTRY` in
+    `tests/tenant-isolation/conftest.py`**, or `make verify` goes red (T010, T047, T101).
+  - Residual: `authenticated` can choose `businesses.id` on insert, so a duplicate id gives 23505,
+    an existence oracle. It is pinned by a test that goes red when T057 closes it.
+  - On the laptop, run it with `CI` unset: under `CI=true` the `real` self-check fails while other
+    worktrees' `aibos_jobs_test_*` schemas are live (by design; T059 looks into them).
+  - Stage runs through `run_command_stage` in `scripts/verify.sh` until T058 adds a make target.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
@@ -334,8 +357,13 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   - Allow-list `DATABASE_URL` query keys.
   - Require `sslmode=verify-full` outside `APP_ENV=local`.
   - Rate-limit `/health`, or keep its database check off the public edge.
+  - A transaction-mode pooler (hosted Supavisor) would bypass the once-per-connection role guard
+    (T044 review S3): record it in ADR-017's residuals when a hosted pooler is introduced.
 - `apps/web/next.config.ts` relies on two Next 16.4.6 workarounds: `experimental.globalNotFound`
   and `skipProxyUrlNormalize`. Revisit them on any Next upgrade.
+- The proxy relies on Next 16.4.6's 308 for `//` and `\` (it runs before the proxy, in
+  `resolve-routes.js` and `base-server.js`); recheck with `curl --path-as-is` on any Next upgrade
+  (T024 evidence).
 - `dynamicParams = false` in `[locale]/layout.tsx` covers the whole `[locale]` tree and is
   incompatible with `cacheComponents`.
 - The proxy runs twice for one-segment static-file paths, so anything added there must be safe

@@ -47,3 +47,4 @@ Follow the `db-migration` skill for every change here.
   migration from a branch whose timestamp is older than one already applied needs
   `supabase migration up --include-all`. A fresh-database proof is the pull request's CI run.
 - One migration-writing task at a time across the whole project.
+- Views, materialized views, partitioned tables and foreign tables in our schemas are findings of the tenant-isolation self-check (T009) until the harness is taught them. Rewrite rules on a tenant table are findings too.

@@ -21,11 +21,16 @@ task tagged `schema` before you start.
      `authenticated`), never to `anon`. A function is executable by nobody until
      `GRANT EXECUTE`. A `SECURITY DEFINER` function sets `search_path = ''`, lives outside
      `public`, and is granted only to the role that needs it
-4. Add an isolation test in `tests/tenant-isolation` for the new table: user B cannot select,
-   insert into, update or delete business A's rows. The suite fails the build if you forget.
+4. Register the new table in `REGISTRY` in `tests/tenant-isolation/conftest.py` (T009). The
+   isolation matrix then checks that user B cannot select, insert into, update or delete
+   business A's rows, and the schema self-check checks the tenant rules above. `make verify`
+   fails while a tenant table is missing from the registry. A table that grants UPDATE or
+   DELETE to `authenticated` also needs the matrix's granted branch (first built in T101).
 5. If the change alters what the receptionist can know or do, update the snapshot schema in
    `packages/domain-schemas` and the snapshot compiler in the same task.
-6. Apply on top of the current shared database with `supabase migration up` (never a reset;
+6. Never apply an unmerged migration to the shared database: test it on a throwaway database
+   (the fixture in `tests/integration/test_businesses.py`). The orchestrator runs `supabase
+   migration up` on the shared database in a window right before the merge (never a reset;
    other worktrees share it). The fresh-database proof is the pull request's CI run, whose
    `make up` is a new `supabase start`. Both must work.
 7. Update the seed data so `make demo` still works.
