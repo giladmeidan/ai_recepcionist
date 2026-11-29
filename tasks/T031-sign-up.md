@@ -593,9 +593,167 @@ orchestrator fills Status after the fix pass (`fixed in <commit>` or `not fixed`
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| C1 | minor | `apps/web/src/auth/actions.ts:139-147` (mapping), brief "Out of scope" (no maximum length) | A password longer than 72 bytes is refused by Auth as `validation_failed` ("Password cannot be longer than 72 characters"), which maps to `signUpGeneric` ("We could not create your account. Try again."). The person is told to retry something that can never succeed. Auth counts bytes, so about 37 Hebrew letters is already too long. The code does what the brief's table says, so this is a gap in the brief, not a deviation by the builder. The orchestrator decides: accept it, or add a follow-up (a `passwordTooLong` key, or a client/server maximum of 72 bytes). | Reproduced on local Auth: `POST /auth/v1/signup` with an 80-character password gives `400 {"error_code":"validation_failed","msg":"Password cannot be longer than 72 characters"}` (no user created, count 0). In the app, the same password at `/en/sign-up` shows `AuthErrors.signUpGeneric`. | |
+| C2 | minor | `apps/web/README.md:122`, `apps/web/src/auth/real-library.test.ts:356`, `apps/web/src/auth/actions.test.ts:260` | The docs and comments say `user_metadata` "stays empty". Build log Decision 3 found the opposite on the real stack: local Auth fills `raw_user_meta_data` with `email`, `email_verified`, `sub` and `phone_verified`. The true statement is "the web sends no metadata and reads none". CLAUDE.md: when a doc and the code disagree, fix the doc. | `select raw_user_meta_data from auth.users` for a fresh sign-up is not `{}`. | |
+| C3 | minor | `apps/web/src/auth/real-library.test.ts:345-355` | The test is named "posts the email and the password to /signup, with nothing else", but `toEqual(expect.arrayContaining(["email", "password"]))` passes with any extra keys, so it does not check "nothing else". Only `data` and the captcha token are checked separately. The unit test in `actions.test.ts:263` does pin `signUp`'s argument keys, so the behaviour is covered. The fix is to rename the test or assert the exact key set. | Make the action pass `options: { emailRedirectTo: "x" }`. This test still passes; only the `actions.test.ts` key check fails. | |
+| C4 | note | Criterion 6, "no cookie is written … except the PKCE cleanup"; `real-library.test.ts:443-452` | After a failed sign-up that reached Auth (taken email, weak password, 503), the legacy verifier cookie `sb-127-auth-token-code-verifier` stays set (a random value, `HttpOnly`, 400 days). This is a cookie write beyond "cleanup", so it differs from the letter of criterion 6. The builder recorded it (Decision 2) and pinned it in a test. Recorded here for the orchestrator's acceptance; security-reviewer owns the judgement. | Real-library refusal cases: `notCleared` equals `["sb-127-auth-token-code-verifier"]`. | |
+| C5 | note | Criterion 11; `tasks/evidence/T031/` | There are no screenshots yet. The build log hands them to the verifier, so the `ui` definition-of-done line is not met until verification. | `ls tasks/evidence/T031` shows nothing. | |
+| C6 | note | Build log "What was built", last bullet | The build log says T028's tests were unchanged "except the `vi.mock` factory". In fact the import lines of `actions.test.ts`, `real-library.test.ts`, `auth-screens.test.tsx` and `pending-and-wiring.test.tsx` also gained new names. Nothing was removed and no T028 test body changed, so criterion 9 holds in substance. Only the log's wording is off. | `git diff cc387a5..3d289cc -- 'apps/web/src/**/*.test.ts*' \| grep '^-[^-]'` shows only import lines being extended. | |
 
-Verdict:
+What I checked, beyond the findings:
+- **Scope.** All T031 commits (`c4886db`, `caa648f`, `3d289cc`) touch only `apps/web` and this task file. `CLAUDE.md`, `tasks/BOARD.md` and `docs/` come only from merge `5fdb930`. No new dependency, no new env var. `auth-link.tsx` is a new file outside the brief's list, but it has two users and is 24 lines, so it is acceptable.
+- **One form.** `sign-in-form.tsx` is one `AuthForm` with a `kind` prop. `SignInForm` and `SignUpForm` are thin wrappers. The `kind` differences match the brief: the action, `new-password`, `minLength`, a hint with `aria-describedby` (hint id plus error id), the `SignUp` submit and pending labels, `aria-invalid` and focus for `emailTaken`, `emailInvalid` and `weakPassword`, and `errors(key, { min })`. `noValidate` is kept. The two pages are near copies, which the brief asks for.
+- **`"use server"`.** `actions.ts` exports only async functions (`signInAction`, `signUpAction`, `signOutAction`) and types. `MIN_PASSWORD_LENGTH` is in `password-rules.ts`. `signUpErrorKey` and `AUTH_COOKIE` are not exported.
+- **Action order and logic.** The order is input check, then length (no client created), then client or `authKnownDown`, then `signUp({ email, password })` with no options, then error mapping or a no-session error, then the redirect outside the `try` through the same `safeNextPath`. The mapping matches the brief's table row by row. Only `signUpGeneric` and `signUpUnavailable` are logged, through `describeAuthError`. Sign-in's mapping and its lack of a minimum are unchanged. `signUp` uses the same server client with the timeout fetch.
+- **Length unit.** Auth counts bytes and the web counts UTF-16 units. Bytes are always at least units, so no password passes the web's 8 and then fails Auth's 8.
+- **Invariants §6.** No service-role key: it is the same server client with the publishable key (3). No hard-coded user-facing strings, and `he` and `en` both render (14). The others do not apply (no table, no model, no tool).
+- **Copy.** The 12 keys in `he.json` and `en.json` match the approved table exactly.
+- **Commands run.** `vitest run` in `apps/web`: 26 files, 660 passed. `tsc --noEmit`: clean. `eslint --max-warnings 0 apps/web`: clean. `prettier --check apps/web tasks/T031-sign-up.md`: clean. One direct 80-character probe to local Auth (C1). It created no user: `select count(*) … like 't031-rev-%'` gives 0.
+
+Verdict: **ready for verification**. There are no blockers and no majors. C1 to C3 are minor fixes or decisions for the orchestrator; C4 to C6 are notes.
+
+### Security — `security-reviewer`
+
+Reviewed at 3d289cc (`git diff cc387a5..3d289cc -- apps/web`). Real-stack probes ran on the existing build: `next start` on
+127.0.0.1:3033, with a temporary worktree `.env` that held only the web's allowlisted keys (values never printed). No API
+was started. The probes used the real `Next-Action` id of `signUpAction` from `.next/server/server-reference-manifest.json`
+and the client's multipart reply format (FormData fields `_1_*` before the root field `0`). I made 6 Auth calls. Test
+users were `t031-sec-*`. `delete` removed 3 rows, then `select count(*) … like 't031-sec-%'` gave **0**. I stopped the web
+and the helper server (no listener on 3033 or 8034) and removed the temporary `.env`.
+
+What I tested and found sound:
+- **Foreign `Origin` is refused by Next before the action runs.** `Origin: http://evil.example` and `Origin: null` each gave
+  `500`. The body is only `1:E{"digest":"1206162277"}`, there is no `set-cookie`, and 0 users were created. The server log
+  shows Next's own refusal: "`x-forwarded-host` header with value `127.0.0.1:3033` does not match `origin` header with value
+  `evil.example` … Aborting the action. ⨯ Error: Invalid Server Actions request." (`next/dist/server/app-render/action-handler.js:423-460`;
+  `null` is compared as the string `null`). The log does not contain the email or the password (grep count 0). The same post
+  with `Origin: http://127.0.0.1:3033` gave `200`, `x-action-redirect: /account;push` and 1 user, so the refusal is not an
+  artefact of a malformed request. That control post carried `next=//evil.example`, and the redirect is still `/account`.
+- **The password is never echoed.** It appears 0 times in the success response or the error responses (headers and RSC
+  body). The error state is `{"email":…,"error":"emailTaken"}` or `"signUpGeneric"`. The success body has no
+  `access_token`, `refresh_token`, `eyJ`, `base64-`, verifier, or `sb_publishable`/`sb_secret` string. Logs carry only
+  `describeAuthError` (for example `AuthApiError code=validation_failed status=400`).
+- **Enumeration stays where the owner accepted it.** The sign-in mapping (`errorKey`, `SAME_AS_WRONG_PASSWORD`) is
+  byte-for-byte unchanged, and sign-in has no minimum. The only new signal is `emailTaken` on sign-up, which is what Auth
+  itself answers on `/auth/v1/signup`. The length check runs before Auth and does not depend on the account, so it leaks
+  nothing. Auth's weak-password and over-72-byte checks run before its user lookup.
+- **8-character minimum before Auth.** The check comes after `checkInput` and before `createSupabaseServerClient()`. The
+  unit and real-library tests assert 0 `signUp` calls and 0 `fetch` calls for 7 characters.
+- **Over-72-byte passwords are refused, not truncated.** I sent 73 ASCII characters, and separately 37 Hebrew letters
+  (74 bytes). Each gave `validation_failed`, then `signUpGeneric`, and no user was created. So there is no silent bcrypt
+  truncation. The UX side is C1 and Q5; this review adds no new row for it.
+- **`next`.** Both pages and both actions use the single `safeNextPath`. `AuthLink` only gets the already-checked value
+  and sends it as a query object (encoded by the router). An array `next` gives the default.
+- **Cookies.** The success response sets `sb-127-auth-token`, the `-flow-<id>-`, `-flows-` and legacy `-code-verifier`
+  cookies. All are `Path=/; HttpOnly; SameSite=lax` with `Max-Age=34560000`. No `Secure` flag: plain HTTP locally, and
+  T028 defers it to Phase 5. `grep -rn "createBrowserClient\|NEXT_PUBLIC_" apps/web/src` prints nothing.
+- **3 s timeout covers `signUp`.** supabase-js passes `global.fetch` to the auth client (`SupabaseClient.ts:350-353`).
+  On the real build, pointed at a TCP server that accepts and never answers (`SUPABASE_URL=http://127.0.0.1:8034`),
+  `signUpAction` answered in **3.03 s** with `signUpUnavailable`. The log was `AuthRetryableFetchError code=- status=0`.
+- **Session replacement A to B.** In one cookie jar, A signed up, and the session cookie decoded to A's email. Then B
+  signed up, and the session cookie decoded to B's email (one `sb-127-auth-token`, no stale chunk). `signUp` does not call
+  `_removeSession`, so a failed sign-up leaves an existing session alone. That is fail-safe: nothing is granted.
+- **Server-only decisions.** The sign-up page makes no auth decision, and the account page still decides with
+  `getClaims()` (T028, unchanged). `server-reference-manifest.json` lists exactly three actions: `signInAction`,
+  `signUpAction` and `signOutAction`. `signUpErrorKey` is not exported, so it is not a public endpoint. The `locale`
+  hidden field goes through `hasLocale`.
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| S1 | minor | `apps/web/src/auth/actions.ts:154-190` (new unauthenticated endpoint); `supabase/config.jsonc` `auth.rate_limit.sign_in_sign_ups` | Every Auth call reaches Auth from the web server's own address, because no client IP is forwarded. So the "30 per 5 minutes per IP" limit is one bucket shared by every visitor. One attacker who posts 30 sign-ups (each creates an `auth.users` row, with no captcha) locks every real owner out of sign-up **and** sign-in for 5 minutes, and can repeat it. The brief cites "the shared rate limit applies" as part of the case for U2, but the limit is global, not per attacker. The issue was known since T028 ("at M4 the client IP must be forwarded"), but that note lives only in `tasks/T028-identity-web.md` Risks. Nothing in `docs/`, `BOARD.md` or `HANDOFF.md` tracks it, and T031 doubles the surface. Harmless locally; a real risk once hosted. | Reasoned from the code and config; not hammered, to protect the shared stack's limit. The web posts to Auth with no `X-Forwarded-For`, and `grep -rn "client IP\|X-Forwarded-For" docs tasks/BOARD.md` prints nothing. With a hosted web, 30 posts of the sign-up action from one machine make every other visitor's sign-in show `rateLimited`. **Fix direction:** no code change in T031. Record a durable follow-up (an M4 or hosting task, or a line in `docs/security/README.md`): forward the real client IP to Auth from a trusted hop and rate-limit the sign-up and sign-in actions per client IP at the web or edge. Optionally add a captcha before hosting. | |
+| S2 | note | `apps/web/src/auth/actions.ts:126-145` (U2) | The taken-email message is an enumeration oracle, accepted by the owner (Open question 3). I confirmed it adds nothing beyond Auth's own `/auth/v1/signup` answer (422 `user_already_exists`, Kong does not gate it, F7) and that sign-in did not change. When confirmations are turned on, Auth returns an obfuscated user instead, so `emailTaken` becomes unreachable and the no-session branch gives `signUpGeneric`. Before hosting, recheck whether Kong or the edge should gate `/auth/v1/signup` directly: until it does, hiding the message in the web would not help. | `POST /sign-up` (action) with a taken email gives `{"error":"emailTaken"}`, as Auth does. | |
+| S3 | note | `@supabase/ssr` PKCE storage (Decision 2, C4) | The leftover verifier cookies are acceptable. They hold a random verifier, are `HttpOnly`, and are worthless without an emailed code, and local Auth sends none. Two facts extend the build log. First, each **successful** sign-up adds another `-flow-<id>-code-verifier` cookie: after A then B in one jar there were two. The library caps them at 5 (`PKCE_MAX_CONCURRENT_FLOWS`), so cookie growth is bounded. Second, the legacy `-code-verifier` cookie is rewritten with a fresh 400-day value on every failed attempt. auth-js `signOut` calls `removeAllPKCEVerifiers`, so the client path of sign-out clears them; only T028's no-config fallback regex skips them. For T029: auth-js only reads the legacy key when an exchange has no flow id, so a stale verifier cannot be used against a flow that carries its id. Keep the flow id on T029's redirect URL. | The A-then-B jar above lists two `-flow-…-code-verifier` cookies, plus `-flows-` and the legacy one. | |
+| S4 | note | Next server-action CSRF check | Unchanged from T028 note 6, now covering three actions. A request with no `Origin` runs the action (a non-browser client, so not CSRF). Next trusts `x-forwarded-host` (`next start` sets it from `Host`). At hosting, the edge proxy must overwrite `x-forwarded-host` and never pass a client's value through. | Shown above: foreign and `null` Origin refused. | |
+
+Verdict: **ready**. 0 blockers, 0 majors, 1 minor (S1: track the shared Auth rate-limit bucket durably; no T031 code
+change), 3 notes.
+
+### UI/UX — `ux-reviewer`
+
+Reviewed at 3d289cc: `next start` on 127.0.0.1:3034 from the existing build (built 17:11, after the last
+code commit), built-in browser at 390 and 1280 px, `he` and `en`. No `.env` was loaded, so Auth was not
+reachable; the empty-email, 7-character-password and keyboard paths ran in the page. The taken-email,
+unavailable and pending states were judged from code and tests (the verifier screenshots them). Palette,
+fonts and the shared `button`/`input`/`label` are T063 and are not findings here.
+
+Checked and fine: `lang`/`dir` (`he`/`rtl`, `en`/`ltr`); email and password `dir="ltr"` with `text-align: start`;
+no horizontal scroll at 390 (scrollWidth 390); inputs and buttons 44 px (the home page's two buttons too, 79 and
+68 px wide, side by side, sign-in first at the start side); Tab order language switcher, email, password, submit,
+sign-in link, each with a visible ring; `role="alert"` region present from load and filled on error; focus goes to
+email on an email error and to password on a password error; `aria-invalid` and `aria-describedby` (hint id, plus
+error id on a password error) correct; `?next=` kept on the cross link in `en`; locale keys in both files, ICU
+`{min}` and `<link>` fine; token classes and logical classes only (grep clean).
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| U1 | minor | `src/components/auth-link.tsx:20` | The link's focus ring is `ring-2 ring-ring` with no offset; the design README says "2 px emerald outline, 2 px offset". The ring sits flush against the text and underline (it reads as a box hugging the word). Also `outline-none` removes the outline in forced-colours mode and the ring is a box-shadow, so in Windows high-contrast the focus is invisible (Tailwind's `outline-hidden` keeps a transparent outline for that mode). | `/sign-up` at 390 px: Tab four times to the link and zoom; computed `box-shadow` is `0 0 0 2px`, no offset. Windows high-contrast: no ring. | |
+| U2 | minor | `src/components/auth-link.tsx:20`, `sign-up/page.tsx:34`, `sign-in/page.tsx` | The inline link is the only way to reach the other page and on a phone it is 16.5 px tall by about 53 px wide (the design asks for 44 px controls; the WCAG 2.5.8 inline-text exemption applies, so this is not a failure). A salon owner on a phone with a thumb can miss it. | `/sign-up` at 390 px: `getBoundingClientRect()` of the link gives height 16.5. Could add vertical padding (for example `py-2 -my-2`) or put the sentence in a taller row. | |
+| U3 | minor | `src/components/sign-in-form.tsx:134-146` | One error line sits after the password field and its hint, for both fields. For an email error (empty, malformed, taken) the message appears below the password field, about 150 px from the email field it describes, with the password field and its hint between them; on a phone the person has to read down past an unrelated field. Focus and `aria-describedby` are right, so assistive tech is fine; the visual link is weak. | `/sign-up` at 390 px, submit empty: the message "צריך להזין אימייל." is under the password hint, the red border is on the email field above. | |
+| U4 | minor | `src/components/sign-in-form.tsx:134-146` | The reserved error line (`min-h-5`) plus two `gap-4` leaves about 56 px of empty space between the password hint and the button before any error. It looks like a missing element. A long error (rate-limited, unavailable) that wraps to two lines still shifts the button, so the reservation is not complete. | `/sign-up` at 390 px, fresh page: gap between "לפחות 8 תווים." and the button. With an error that wraps at 320 px, the button moves. | |
+| U5 | note | `src/components/sign-in-form.tsx:92-96`, `messages/*.json` | After a too-short password the hint ("לפחות 8 תווים.") and the error ("הסיסמה צריכה להכיל לפחות 8 תווים.") say the same thing one under the other. Not wrong, but the page repeats itself. Wording is the owner's call. | Submit a 7-character password. | |
+| U6 | note | `sign-in-form.tsx:117-125` | After a non-field error (unavailable, rate-limited, generic) focus moves to the password field, which is empty, although no field is at fault; the email is kept. Acceptable (the person retypes the password), but a screen-reader user hears the alert and then lands in a field that is not described by it. | Needs the Auth call to fail (the tests cover the focus); not shown in the pane. | |
+| U7 | note | for T063 | Page is light with the V1 dark palette not applied, the h1 is `font-semibold` (design: 500, never bold, 26 px), no 12 px card/panel around the form and no `--accent`/`--primary-hover` use. All are T063 items, listed so the owner knows what the restyle must cover for the auth pages. | `/sign-up` at 1280 px: the form is a bare column at the start edge of a wide empty page. | |
+
+Hebrew copy: no defect found (keys exist in both locales, the {min} and `<link>` markup render, sentence order
+reads right in RTL with the link inside the sentence). Owner's note only: the link text "התחברות" in "כבר יש לכם חשבון?
+התחברות" is a noun where a verb ("להתחבר") would be a call to action; the owner approved the draft, so this is not a
+requirement.
+
+Verdict: ready — no blocker or major; U1 to U4 are minor polish and may be taken in T063 if the owner prefers.
+
+### QA — `qa-reviewer`
+
+Reviewed at 3d289cc. `pnpm --filter web test` (Node 24): 26 files, 660 passed, the same count as the
+build log. New test files are collected by `include: src/**/*.test.{ts,tsx}` (the home page test and the
+sign-up page test are among the 26). I did not run `make verify` or touch the stack.
+
+What I checked and found sound:
+- **Mutations, each applied once and reverted (tree clean, `git status` shows only this task file).** Every
+  one went red except the two listed below. Length `<` to `<=` (5 fail); drop `email_exists` (2); drop the
+  `weak_password` case (6); drop the 429-status line (2); drop `email_address_invalid` (2); drop the no-session
+  check (1); stop trimming the email (4); log the email next to the error name (7); pass `options` to `signUp`
+  (5); run the length check before the empty-password check (3); drop the log line (9); drop `authKnownDown()`
+  (1); wire `SignUpForm` to `signInAction` (2); drop `minLength` (2); untie the hint from `aria-describedby` (6);
+  remove `noValidate` (4); drop `{min}` from the error text (4); sign-in pending text on sign-up (2); raw `next`
+  on the page (14); sign-up page links to itself (14); the link always carries `next` (24) or never (4);
+  `MIN_PASSWORD_LENGTH = 9` (12); home button loses `variant: "outline"` (2). The builder's six-row table is
+  consistent with what I saw.
+- **Call count 0 is really asserted**: the 7-character and input-check cases assert `ssr.signUp` not called and
+  also `ssr.createServerClient` not called; the real-library 7-character test asserts `fetch` got no call and
+  `set` was never called. The 8-character boundary, `" 1234567"`, `"1234567 "`, 8 spaces and 4 emoji
+  (UTF-16 units) are all asserted to reach Auth, so an off-by-one or a trim goes red.
+- **Real-library test covers the cookie writes and the bodies**: success names are the session cookie plus
+  exactly three verifier names, every write is `httpOnly`, `sameSite: "lax"`, `path: "/"`, the first session
+  chunk starts `base64-`; 422 `user_already_exists`, `email_exists`, `weak_password` (with and without
+  `reasons`), `email_address_invalid`, 429, `signup_disabled` and a 503 each give the right key, with only
+  verifier names written and the leftover legacy cookie pinned by name. The posted body is checked (no
+  `options`, empty `data`).
+- **Logs**: the mapping logs only `describeAuthError`; the tests check a log line shape by regex, and that a
+  thrown `Error` whose message holds the email and the password leaves neither in `console.error`.
+- **T028's tests are unchanged**: the only removed lines in test files are import lines and the `vi.mock`
+  factory in `pending-and-wiring.test.tsx` (one entry added); one pure addition to the T028 "success" test
+  (`signUp` not called). Sign-in's 6-character test and `weak_password` to `generic` still exist, the latter
+  also against the real library.
+- **Copy**: the twelve strings in both catalogues equal the owner-approved table.
+- **Shared-stack safety and reliability**: all unit tests, no database, no sleeps, no wall-clock reliance beyond
+  `now()` for JWT expiry (an hour of margin), `fetch` stubbed, no real provider calls.
+- Criteria 7 (Origin) and 8 (wrong user) are real-stack only. That is the right layer (they test Next's
+  server-action origin check and the cookie jar); the build log has the output. Criterion 11's screenshots are
+  not in `tasks/evidence/T031/` (build log says the verifier takes them).
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| Q1 | minor | `src/components/sign-in-form.tsx:117-125` (no test) | The brief and criterion 11 say focus goes back to the field at fault after an error. The `useEffect` that does it has no test: the form tests use `renderToStaticMarkup`, which never runs effects, and the build log's evidence is a manual browser-pane check. Both focus mutations survive all 660 tests. | Delete the line `if (state.error) (problems.email ? emailRef : passwordRef).current?.focus();`, or change it to always focus the password. `pnpm --filter web test` stays green. Fix: move the choice into a pure helper (error key to `"email"`, `"password"`) and unit-test it, or add a jsdom component test; or record the manual check in the Verification section. | |
+| Q2 | minor | `src/auth/actions.test.ts:419-476` (the "writes no cookie" assertions) | `cookieSet()` and `store.current.set` are asserted not called, but `@supabase/ssr` is mocked here, so nothing could ever call them. The assertion cannot fail and reads as if it proves the brief's "no cookie on error". The real proof is in `real-library.test.ts` (refusal cases and the 7-character case), which is good, but the real-library file has no cookie assertion for the "Auth cannot be reached" case (`gives signUpUnavailable when Auth cannot be reached`) or for success with `session: null`. | Make `signUpAction` write a cookie on any error path through the stub: no unit test goes red. In the real-library file, remove the `removePKCEVerifier` handling for a fetch failure: the unreachable test stays green because it only checks the returned state. Fix: add the same "only verifier names, no session cookie" check to the unreachable case, and drop or rename the vacuous unit assertions. | |
+| Q3 | minor | `src/auth/password-rules.ts:9`, `src/auth/actions.test.ts:304` | The brief's own risk is that `MIN_PASSWORD_LENGTH` and `auth.minimum_password_length` drift. The test only says `toBe(8)`, a second copy of the number. Changing `supabase/config.jsonc` to 10 (or the constant to 10 with the test) leaves everything green; only a comment and a README line guard it. | Set `minimum_password_length` to 10 in `supabase/config.jsonc`: no web test fails. A one-line test that reads `../../supabase/config.jsonc` and compares (vitest runs in `apps/web`, so the path is `../../supabase/config.jsonc`) would close it. Optional; the brief accepts the comment as the guard. | |
+| Q4 | minor | `src/auth/actions.ts:156-157` (mapping, tests `actions.test.ts:~385`) | `case "over_request_rate_limit":` is not pinned by any test: every rate-limit test uses status 429, so the status line catches it. Removing the case leaves 660 green. Equivalent in practice (Auth always sends 429 for it), so it only matters if someone later removes the status fallback. | Delete the `case "over_request_rate_limit":` line: all tests pass. Add `new AuthApiError("x", 400, "over_request_rate_limit")` to the rate-limit table. | |
+| Q5 | minor | `src/auth/actions.test.ts` and `real-library.test.ts` (missing case) | Oversized password is not tested. Email has a 254 limit and a 255 case, but a very long password (for example 100 000 characters, or over bcrypt's 72 bytes, which Auth refuses) goes straight to Auth. The brief excludes a maximum length, but the unhappy path "oversized input" has no test that says what the user sees: an Auth answer for it would land on `signUpGeneric` or on `weakPassword` ("at least 8 characters", which would be wrong text). | Post a 100 000-character password to the real stack and read the screen; no test pins it. Suggested: one real-library test with a 422 `weak_password` whose `reasons` is empty is already there; add the observed Auth answer for a 73-byte password to the build log, or note it as accepted. | |
+| Q6 | note | `src/messages.test.ts:85-125` | The test checks the twelve keys exist and that `{min}` and `<link>` appear, but not the approved text. A typo in the Hebrew would survive. I compared the strings by hand against the owner's table: all match. | Change `יצירת חשבון` to any other text in `he.json`: the suite stays green (page tests read the same catalogue, so they agree with the edit). | |
+| Q7 | note | `src/auth/real-library.test.ts:`refusals` block | The refusal test pins that the legacy `sb-127-auth-token-code-verifier` is left behind (`notCleared` equals that one name). That is intended (build log Decision 2) and will go red on a `@supabase/ssr` upgrade that cleans it up; the message in the test says so. Mentioned only so a future red there is read as "update the pin", not as a regression. | Upgrade `@supabase/ssr` past the version that clears all three names. | |
+| Q8 | note | `src/auth/actions.test.ts` (log checks) | Only `console.error` is spied. A change that logged the email through `console.warn`, `console.info` or `console.log` would not be seen. The code has no such call today. | Add `console.log(email)` to `signUpAction`: no test fails. | |
+
+Verdict: ready — no blocker or major. Q1 to Q5 are minor and may be taken or accepted; none leaves a
+guard from the brief's "would it fail" list unprotected (every item in that list went red when I broke it).
 
 ---
 
