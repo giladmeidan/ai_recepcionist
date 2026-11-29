@@ -22,7 +22,7 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
-Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T019, T020, T021, T022, T028, T030, T033, T039, T008, T024, T044, T034, T009.
+Done: T001, T002, T003, T004, T005, T006, T007, T011, T012, T014, T015, T016, T017, T018, T019, T020, T021, T022, T028, T030, T033, T039, T008, T024, T044, T034, T009, T050.
 
 In flight: nothing. T033 merged as #33, T039 as #32, T008 as #34.
 **The shared DB now carries T008's migration `20261128190330_businesses`** (applied in its window, 2026-11-28),
@@ -215,6 +215,11 @@ Each session stops at an open pull request; the orchestrator verifies, merges an
   - On the laptop, run it with `CI` unset: under `CI=true` the `real` self-check fails while other
     worktrees' `aibos_jobs_test_*` schemas are live (by design; T059 looks into them).
   - Stage runs through `run_command_stage` in `scripts/verify.sh` until T058 adds a make target.
+- [x] T050 tzdata declared, pull request #36. Business time-zone names are checked against the
+  declared `tzdata` package's own `zones` list (`known_time_zones()` in
+  `modules/identity/businesses.py`), never `zoneinfo.available_timezones()`, which adds the
+  machine's zone files. `ZoneInfo()` rules still come from the system `TZPATH` first; a
+  tzdata-backed loader is T061, before scheduling code.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps

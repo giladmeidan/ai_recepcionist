@@ -437,7 +437,8 @@ Definition-of-done lines not met:
 
 **Draft by the T050 task session.** The orchestrator owns the merge, the board and the handoff.
 
-- Merged as: (to be filled in by the orchestrator)
+- Merged as: pull request #36 (squash), by the orchestrator, 2026-11-29, after bringing in `main` at 86cfca5 (T024, T044, T034, T009).
+- Follow-up tasks created (orchestrator): T061 (tzdata-backed `ZoneInfo` loader, with the Q2 `pg_timezone_names` note).
 - Result: the names `POST /v1/businesses` accepts come from the declared `tzdata` package (2026.6,
   IANA 2026f, 598 names), not the machine's zone files. Review: 0 blockers, 0 majors, 1 minor and
   2 nits, all fixed in 1f0dfba. Verification: 8 of 8 criteria pass. `make verify`: `RESULT: pass`,
