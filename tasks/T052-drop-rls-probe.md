@@ -753,10 +753,295 @@ Decisions recorded from the orchestrator, not reopened:
 
 ## Build log — written by `builder`
 
+Branch `task/T052-drop-rls-probe`. Commits (oldest first, after the brief's `2cc8784`):
+
+- `00ed5d4` the migration, the API insert path (`returning id`) and its unit test.
+- `4777d54` the shared fixture `tests/support/throwaway_db.py` (scanner, snapshot), the window gate
+  `tests/support/migration_window.py`, and the new tests `test_throwaway_db.py` and `test_rls_probe_dropped.py`.
+- `4fdc502` the existing tests moved: `test_businesses.py`, `test_auth_context.py`, the tenant-isolation
+  conftest, matrix and self-check.
+- `e1d2ec5` the docs (`testing.md`, `rls-from-fastapi.md`, one Status line each in ADR-017 and ADR-019).
+- the commit that fills this log.
+
 ### What was built
+
+**Migration** (`supabase/migrations/20261129145405_drop_rls_probe_and_business_id_grant.sql`), made with the CLI:
+
+```
+$ pnpm exec supabase --agent no migration new drop_rls_probe_and_business_id_grant
+Created new migration at supabase/migrations/20261129145405_drop_rls_probe_and_business_id_grant.sql
+```
+
+Header comment, then exactly the six statements of the brief, in order: `drop table rls_probe.notes`,
+`drop schema rls_probe`, `alter ... column id set default gen_random_uuid()`,
+`revoke insert on public.businesses from authenticated`, the column `grant insert (name, time_zone, category,
+created_by, created_at, updated_at)`, and `comment on column public.businesses.id`. No `cascade`, no `if exists`,
+nothing cluster-wide. Never applied to the shared database (see "make verify output").
+
+**API** (`modules/identity/businesses.py`): the first insert is `insert into public.businesses (name, time_zone,
+category) values (...) returning id`, read with `scalar_one()`; the membership insert and the read-back use that id.
+`uuid.uuid4()` is gone. No route, model or contract change (`make contract-check`: in sync; `git diff --stat
+packages/api-contracts` is empty). Unit test `test_businesses_create_inserts_the_business_then_the_owner_membership`
+asserts `returning id`, no `id` parameter, and that the membership and the read-back use the id the fake returned.
+The fake session got `scalar_one`, and `test_businesses_create_never_answers_when_the_read_back_is_hidden` got the
+id row it now needs (its meaning is unchanged: the read-back is hidden, so it raises).
+
+**`tests/support/throwaway_db.py`** (B6 to B8): the admin path (`container`, `run_psql`, `psql`, `sqlstates`,
+`sql_literal`), `stub_auth_sql`, the lock, `apply_migration` and `throwaway_database(prefix, migrations_dir,
+auth_user_ids)`, a context manager. New:
+- `check_migrations`: scans every file before `create database`. `strip_sql_comments` removes `--` and nested `/* */`
+  comments and keeps string literals, quoted identifiers and dollar-quoted bodies (including an `E'...\\'...'`
+  escape string). Patterns: create/alter/drop of role, user or group; `grant X to` and `revoke X from` with no `on`
+  between (role membership); create/alter/drop database; `alter system`; `tablespace`; `reassign owned`; `drop
+  owned`; `comment on role|database`; `security label ... on role|database`. A refusal names the file and the
+  matched statement. `CLUSTER_WIDE_PINS` holds the two merged role migrations by name and SHA-256 (recomputed with
+  `sha256sum`: they equal the brief's values).
+- `cluster_snapshot`: every role's attributes, every `pg_auth_members` row, every `pg_db_role_setting` row, as
+  `postgres`. `filter_snapshot` leaves a row out only if its role or its member matches `^t[0-9]{3}`, never by
+  grantor, and the fixture prints how many were left out.
+
+**`tests/support/migration_window.py`**: `flag_is_on`, `t052_required`, `t052_state` (`applied`, `absent`, or a test
+failure "partly applied"), `require_t052`, `T052_ABSENT`.
+
+**Tests**
+- `tests/integration/test_rls_probe_dropped.py` (criteria 1 to 3): the file is new, last and narrow; `rls_probe` is gone
+  (eight catalog queries, on `throwaway` and on `real` behind the gate); the checks can fail (schema put back);
+  the flag table; a second throwaway built from every migration except T052's shows the gate skips, and fails under
+  `REQUIRE_RLS_PROBE_DROPPED=1` and under `CI=true`; a "partly applied" database (committed plants on the first
+  throwaway, undone in `finally`) fails and never skips.
+- `tests/integration/test_throwaway_db.py` (criteria 6 to 8): 29 forms the scanner catches, 12 it does not, comment
+  and string handling, every merged migration passes, only the two pinned files hold a cluster-wide statement, the
+  pins equal the hashes, a pinned file changed by one byte is refused, an unpinned file is refused with its name and
+  the statement, a planted file raises before `create database` (unchanged `pg_database` list, cluster snapshot and
+  `pg_roles`), the snapshot exclusion is by role and member only (a row whose grantor matches is kept), the per-prefix
+  sweep (a stale `t008_` is dropped, a stale `t009_` and a recent `t008_` are kept, and then the reverse).
+- `test_businesses.py`: grants (relacl, column ACLs, `has_any_column_privilege` for the five other roles on both
+  tables, `id` closed), the `id` default, insert legs without `id` that assert "row-level security", the v4 id, the
+  window gate in `target`, imports from the shared module. `test_auth_context.py`: see the map below.
+- Tenant isolation: conftest (`own_insert(user)`, own `t009_` fixture), matrix (renamed oracle test, column-aware
+  guard, a plant of `grant update (name)` read with the guard's own SQL), self-check (the exemption removed, rule T4r
+  and its six plants).
+
+**Test-name map for `test_auth_context.py`** (old to new):
+
+| Old | New |
+|---|---|
+| `test_a_user_sees_and_changes_only_their_own_rows` | `test_a_user_sees_only_their_own_rows` (read and forged-insert halves kept; the forge omits `id` and asserts "row-level security"; the update/delete half is removed, covered by the matrix's `test_update_and_delete_are_refused_while_not_granted` and the granted-branch guard) |
+| `test_a_user_can_change_and_delete_their_own_row_but_not_hand_it_over` | removed, covered by the matrix (`test_update_and_delete_are_refused_while_not_granted`, `test_a_table_that_grants_update_or_delete_needs_its_granted_case`, `test_the_guard_sees_a_column_level_update_grant`) |
+| `test_without_a_context_the_probe_is_denied` | `test_without_a_context_the_tenant_root_is_denied` |
+| `test_turning_row_security_off_does_not_expose_the_probe` | `test_turning_row_security_off_does_not_expose_the_tenant_root` |
+| `test_the_probe_and_default_privileges_expose_nothing_to_the_data_api_roles` | `test_the_root_and_default_privileges_expose_nothing_to_the_data_api_roles` (USAGE on `private`, no table or column privilege on `public.businesses` for `anon` or `service_role`, owner `postgres`) |
+| `test_the_connection_cannot_run_ddl_or_change_policies[...]` | same name; the cases are now `create table private.<n>`, disable RLS, no force, `drop policy businesses_select`, `create policy <n> on public.businesses ... using (true)`, plus the unchanged `public` table, schema and role |
+| `test_a_grant_to_anon_gives_anon_nothing` | same name, on `public.businesses` |
+| every other test | same name. Helpers `add_note` and `count_notes` became `add_business` and `count_businesses`; `clean_up` deletes by `created_by` as `postgres` through `admin_sql`, in `finally` |
+
+Tests that create a business as a user take the session fixture `needs_t052` (the gate). Lines 242 to 252 (the
+`postgres:postgres` test) are byte-identical to `origin/main` (compared as a function body, and
+`git diff origin/main -- tests/integration/test_auth_context.py | grep postgres:postgres` prints nothing).
+
+**Criterion 13, the grep** `grep -rn "insert into public.businesses (id" tests/`:
+
+```
+tests/integration/test_businesses.py:902   test_values_role_and_category_checks (sqlstates: runs as postgres)
+tests/integration/test_businesses.py:908   same, the good cases
+tests/integration/test_businesses.py:930   test_values_name_and_time_zone_checks (sqlstates: postgres)
+tests/integration/test_businesses.py:1394  the policy-cost bulk insert (throwaway.sql: postgres)
+tests/tenant-isolation/test_isolation_matrix.py:317  the renamed oracle test (names id on purpose, as authenticated)
+```
+`seed()` (postgres) writes the same statement over two lines, so the grep does not list it; `sqlstates` and
+`target.sql` also run as `postgres`.
+
 ### Decisions and deviations from the brief
+
+1. **"Sorts after every other file"** (criterion 1) is checked against the six migrations that existed before T052's
+   (a literal list), not against whatever the directory holds when the test runs: a later task's migration
+   sorts after T052's, and the test would turn red on its merge.
+2. **The oracle test is named** `test_b_cannot_name_a_business_id_so_a_s_id_and_a_fresh_one_both_get_42501`, shorter
+   than the brief's suggestion, because the suggested name made the `def` line 94 characters (ruff E501, 88). The
+   name is in `NOT_PER_TABLE` and in the module docstring.
+3. **`grep -rn rls_probe tests/tenant-isolation` prints nothing** (criterion 4) and criterion 4 also asks for a plant of
+   `create schema rls_probe`. The self-check assembles the name (`DROPPED_SCHEMA = "rls" + "_probe"`, with a comment
+   that says why) so both hold.
+4. **`test_the_plants_left_nothing_behind`** (T009) asserted that no database named `^t009` exists. The tenant-isolation
+   suite's own throwaway database is now `t009_*` (B8), so the query excludes that one name. Nothing else was relaxed.
+5. **The lock file keeps T008's name** (`aibos-t008-migrations.lock`): a checkout that still has the old fixture then
+   waits on the same lock as the new one.
+6. **The scanner is a little wider than the brief's list**: `security label ... on database` as well as on a role, and
+   it also matches `create user mapping` (a false positive that only costs a pin). A string built by concatenation is
+   invisible to it; the snapshot is the second net (the module docstring says so).
+7. **The window gate** is also a session fixture for `test_auth_context.py` (`needs_t052`), evaluated once.
+8. **The partly-applied check** commits its plants on this module's throwaway database and undoes them in `finally`
+   (a rolled-back plant cannot be seen from a second connection). The database is the module's own.
+9. Fixes forced by my own mistakes, for the record: a rewrapping script I wrote for the line-length check merged
+   some docstring ends into the next code line (six places, found by `py_compile`); all repaired by hand and
+   re-checked with ruff, mypy and the full runs below.
+10. **`docs/process/testing.md`** also gained two paragraphs (the throwaway fixture, the window flag). The
+    `db-migration` skill, step 6, still says "the fixture in `tests/integration/test_businesses.py`" and its step 3
+    does not mention the server-made id: `.claude/skills` is not in "Files likely touched", so I left it for the
+    orchestrator (the brief already proposes the one-line step 3 edit).
+11. Outside the list of files: none, except `tests/integration/test_rls_probe_dropped.py` and
+    `test_throwaway_db.py` (both listed) and the matrix's `psql`/`run_psql` import.
+
 ### `make verify` output
+
+**Pre-window, on the shared database (read-only for this task; nothing applied).** `select max(version) from
+supabase_migrations.schema_migrations` is `20261128190330` before and after every run below, `to_regnamespace('rls_probe')`
+is still not null, `relacl` of `public.businesses` is still `{postgres=arwdDxtm/postgres,authenticated=ar/postgres}`
+(read before the runs, and again after the last one).
+
+```
+$ env -u CI pytest tests/integration/test_rls_probe_dropped.py -rs -k is_gone
+.s
+SKIPPED [1] tests/support/migration_window.py:62: the T052 migration is not applied to this database (a skip is not a pass)
+1 passed, 1 skipped
+$ env -u CI REQUIRE_RLS_PROBE_DROPPED=1 pytest ... -k is_gone
+E  Failed: the T052 migration is not applied to this database (a skip is not a pass) (CI or REQUIRE_RLS_PROBE_DROPPED is set)
+FAILED tests/integration/test_rls_probe_dropped.py::test_rls_probe_is_gone[real]
+$ CI=true pytest ... -k is_gone        -> the same FAILED line
+$ env -u CI pytest tests/integration/test_businesses.py -k real -rs
+SKIPPED ... the T052 migration is not applied to this database (a skip is not a pass)   (every real case)
+$ env -u CI REQUIRE_RLS_PROBE_DROPPED=1 pytest tests/integration/test_businesses.py -k real
+10 passed, 23 errors   (each: Failed: the T052 migration is not applied ... (CI or REQUIRE_RLS_PROBE_DROPPED is set))
+$ env -u CI pytest tests/integration/test_auth_context.py -rs
+94 passed, 9 skipped   (the 9: "the T052 migration is not applied to this database (a skip is not a pass)")
+$ CI=true pytest tests/integration/test_auth_context.py -k a_user_sees_only
+E  Failed: the T052 migration is not applied to this database (a skip is not a pass) (CI or REQUIRE_RLS_PROBE_DROPPED is set)
+$ env -u CI pytest tests/tenant-isolation -rs
+tenant-isolation: 21 undeclared skip(s) fail the run:
+88 passed, 21 skipped, 1 warning       (exit code 1: the stage is red until the window, as the brief says)
+```
+
+**On the probe stack** (project `aibos_t052_probe`, ports 55320 to 55329, main's code on a fresh volume, then this
+branch's `HEAD` at `4fdc502` overlaid; the only commit after it touches docs). `CI` unset.
+
+```
+$ make verify
+== doctor ==      doctor: all required tools present
+== lint ==        All checks passed!
+== typecheck ==   Success: no issues found in 63 source files
+== imports ==     Contracts: 16 kept, 0 broken.
+== test ==        745 passed, 1 warning in 66.47s   (api, workers, contracts) + vitest: 5, 12 and 501 passed
+== secrets ==     no leaks found
+== integration == 497 passed, 1 skipped, 1 warning in 90.23s   (the one: the HS256 test, JWT_SECRET unset, T041)
+== tenant-isolation == 109 passed, 1 warning in 20.58s
+== contract-check == contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==  SKIP LLM replay - not implemented yet, delivered by T104
+== build ==       Compiled successfully (next build)
+RESULT: pass
+```
+
+(The `secrets` stage there scanned the probe copy's own repository; I also ran `make secrets` in this worktree: 84
+commits scanned, no leaks. No GitGuardian-style hit other than the known `postgres:postgres` lines, which I did not
+touch; nothing new appeared in gitleaks.)
+
+**The upgrade path (19a).** Main's code on a fresh volume (6 migrations applied by `make up`), one user, business and
+membership seeded as `postgres`, then the branch overlaid:
+
+```
+$ pnpm exec supabase --agent no migration up        (twice)
+Target: local stack (127.0.0.1:55322)
+Applying migration 20261129145405_drop_rls_probe_and_business_id_grant.sql...
+Local database is up to date.
+Target: local stack (127.0.0.1:55322)
+Local database is up to date.
+```
+md5 of each seeded row before and after (`select md5(t::text)`; the business row, its membership and the user id):
+`e3b30410b1490d725f788388c6a64654`, `b15bff3fcd8fbb2aada9ca39df71ce74`, `c4cccda6b43a57a53a41e4e21fefcc63`, identical
+before and after. `to_regnamespace('rls_probe') is not null` went from `t` to `f`; relacl after:
+`{postgres=arwdDxtm/postgres,authenticated=r/postgres}`, max migration version `20261129145405`.
+
+**Zero skips (19c)**, `CI` unset, `JWT_SECRET` read from `probe-secrets/stack-aibos_t052_probe.env` inside the command
+(never printed):
+
+```
+$ REQUIRE_BUSINESS_SCHEMA=1 REQUIRE_QUEUE_SCHEMA=1 REQUIRE_RLS_PROBE_DROPPED=1 JWT_SECRET=... \
+    uv run --locked --all-packages pytest tests/tenant-isolation tests/integration -rs
+================== 607 passed, 1 warning in 110.20s (0:01:50) ==================
+```
+No `SKIPPED` line (`grep -c SKIPPED` is 0): the HS256 test runs too.
+
+**Mutation evidence** (each a one-time red run, then restored with `git checkout`; the shared cluster's throwaway
+databases):
+- `grant insert on public.businesses to authenticated;` appended to the migration: red are
+  `test_b_cannot_name_a_business_id_so_a_s_id_and_a_fresh_one_both_get_42501[throwaway]`,
+  `test_the_schema_self_check_finds_nothing[throwaway]` and `test_every_tenant_table_follows_the_tenant_rules[throwaway]`
+  (rule T4r), and the three grants tests of `test_businesses.py`.
+- `returning id` taken out of the API: red are the unit test, `test_create_returns_the_view_and_writes_one_business_and_one_owner_row`,
+  `test_create_bad_input_is_422_and_writes_nothing` and `test_create_is_atomic_when_the_membership_insert_fails`.
+- the `drop owned` pattern removed from the scanner: red is `test_the_scanner_catches_each_cluster_wide_form[drop owned]`.
+
+**Recovery script (19d)**, tested on the probe after the zero-skip run (it ran in one transaction; the catalog facts it
+returned are identical to the shared database's, which is main's state: max version, `rls_probe` present with the
+same ACL, policies and columns, `relacl` `{postgres=arwdDxtm/postgres,authenticated=ar/postgres}`, no column ACL,
+no default and no comment on `id`; then main's `test_auth_context.py`, taken from `origin/main`, ran on the probe:
+`104 passed in 2.18s`; and `migration up` applied the migration again cleanly). The `rls_probe` table is rebuilt
+empty, which is what it held:
+
+```sql
+-- T052 recovery: put a database back to main's state (before 20261129145405) if the window
+-- has to be undone. Run as postgres: psql -U postgres -d postgres -X -v ON_ERROR_STOP=1 -f -
+-- It is the inverse of the migration, in the reverse order. It fails (and changes nothing, it is
+-- one transaction) if `rls_probe` already exists, so it cannot be run twice.
+begin;
+
+-- 1. The migration's version row goes first: with it gone, `migration up` applies the file again.
+delete from supabase_migrations.schema_migrations where version = '20261129145405';
+
+-- 2. `businesses`: no server default for id, no comment, the column grant replaced by the
+--    table-level INSERT of the T008 migration.
+comment on column public.businesses.id is null;
+alter table public.businesses alter column id drop default;
+revoke insert (name, time_zone, category, created_by, created_at, updated_at)
+  on public.businesses from authenticated;
+grant insert on public.businesses to authenticated;
+
+-- 3. `rls_probe`: the body of 20261128113045_rls_probe_harness.sql, as it was (0 rows).
+create schema rls_probe;
+grant usage on schema rls_probe to authenticated;
+
+create table rls_probe.notes (
+  id uuid primary key default gen_random_uuid(),
+  owner_sub uuid not null,
+  body text not null,
+  created_at timestamptz not null default now()
+);
+
+alter table rls_probe.notes enable row level security;
+alter table rls_probe.notes force row level security;
+
+create policy notes_select on rls_probe.notes for select to authenticated
+  using (owner_sub = (select auth.uid()));
+create policy notes_insert on rls_probe.notes for insert to authenticated
+  with check (owner_sub = (select auth.uid()));
+create policy notes_update on rls_probe.notes for update to authenticated
+  using (owner_sub = (select auth.uid()))
+  with check (owner_sub = (select auth.uid()));
+create policy notes_delete on rls_probe.notes for delete to authenticated
+  using (owner_sub = (select auth.uid()));
+
+grant select, insert, update, delete on rls_probe.notes to authenticated;
+
+commit;
+```
+
 ### Not done / open questions
+
+- **Criterion 20 (CI)** is not done: I did not push or open a pull request (session rules). The orchestrator's
+  push gives the fresh-database zero-skip proof (`CI=true` turns every gate into a failure).
+- **The shared database** was not touched, so the post-window run, the second `migration up` and the pass of
+  `make verify` there are the orchestrator's (Outcome expectations). Until then `make verify` on the shared stack
+  ends `RESULT: fail at tenant-isolation` (21 undeclared skips), as the brief says.
+- **HS256 skip**: in `make verify` (JWT_SECRET unset) the integration stage has one skipped test (T041); the zero-skip run
+  exports the probe's scratch secret and has none.
+- The probe's `make verify` ran at commit `4fdc502` (code); the later commits change docs and this file only. I did
+  not re-run it on the last commit.
+- Hygiene on the shared cluster (criterion 21): at my last check the only `t008_` database and `t019*` roles belong to
+  other worktrees' runs in progress (a `t031` pytest was running); none is mine. A final check is in the report.
+- `db-migration` skill step 3 and step 6 wording (see deviation 10).
+- Probe stack: stopped with `supabase stop --no-backup` in the copy (project id checked first), no container,
+  volume or network named `aibos_t052` is left, and nothing listens on 55320 to 55329.
+
+---
 
 ---
 
