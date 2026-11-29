@@ -115,6 +115,19 @@ describe("sign-up page", () => {
     );
   });
 
+  it("gives the cross link a 44 px tap target and a focus ring with the design's offset, visible in forced colours", async () => {
+    const html = await render("en");
+    const classes = /<a class="([^"]*)" href="\/en\/sign-in"/.exec(html)?.[1] ?? "";
+    expect(classes).toContain("min-h-11");
+    expect(classes).toContain("focus-visible:ring-2");
+    expect(classes).toContain("focus-visible:ring-offset-2");
+    expect(classes).toContain("focus-visible:ring-offset-background");
+    // `outline-none` would leave nothing to draw in forced-colours mode.
+    expect(classes).toContain("outline-hidden");
+    expect(classes).not.toContain("outline-none");
+    expect(classes).toContain("text-primary");
+  });
+
   it("is a 404 for a locale that does not exist", async () => {
     await expect(render("xx")).rejects.toMatchObject({ digest: expect.stringContaining("404") });
   });
