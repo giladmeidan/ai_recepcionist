@@ -456,7 +456,10 @@ Decisions this brief makes, so the owner can object:
 ### Owner approval
 
 Needed: yes. The task is tagged `security` and `ui`, and question 1 is Hebrew copy. Questions 2
-and 3 are small decisions with a recommendation. · Given on: —
+and 3 are small decisions with a recommendation. · Given on: 2026-11-29, in the T031 task
+session: "Approve as drafted" — scope, criteria, the copy table in question 1 as drafted, and the
+recommended answers to questions 2 (add the two keys) and 3 (say that an email is taken). No
+client-side length check (the server check before Auth is the one that counts).
 
 ---
 
