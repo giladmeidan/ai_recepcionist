@@ -1,6 +1,9 @@
 # CI (task T005): the same gate a laptop runs. This job only installs the pinned tools and calls
 # make targets (setup, up, verify); it holds no test logic of its own, so CI and the laptop
 # cannot drift apart. Facts behind every choice here: docs/references/github-actions.md.
+# Docs-only pull requests (scripts/docs-only.sh decides; owner decision 2026-11-29) skip the
+# stack and `make verify` and run only the secret scan, so the required `verify` check still
+# reports, quickly. workflow_dispatch always runs everything.
 name: CI
 
 on:
@@ -37,16 +40,33 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
+      # Base and head come in through env, never inline in the script (no expression injection).
+      - name: Docs-only change?
+        id: changes
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ -n "$BASE_SHA" ] && git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA" | sh scripts/docs-only.sh; then
+            echo "docs_only=true" >> "$GITHUB_OUTPUT"
+            echo "Docs-only pull request: only the secret scan runs."
+          else
+            echo "docs_only=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Set up Node (version from .nvmrc)
+        if: steps.changes.outputs.docs_only != 'true'
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
           package-manager-cache: false
 
       - name: Install pnpm (version from package.json packageManager)
+        if: steps.changes.outputs.docs_only != 'true'
         run: npm install -g "$(node -p "require('./package.json').packageManager")"
 
       - name: Set up uv
+        if: steps.changes.outputs.docs_only != 'true'
         uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           version: "0.12.16"
@@ -69,13 +89,20 @@ jobs:
           echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       - name: make setup
+        if: steps.changes.outputs.docs_only != 'true'
         run: make setup
 
       - name: make up
+        if: steps.changes.outputs.docs_only != 'true'
         run: make up
 
       - name: make verify
+        if: steps.changes.outputs.docs_only != 'true'
         run: make verify
+
+      - name: make secrets (docs-only pull requests)
+        if: steps.changes.outputs.docs_only == 'true'
+        run: make secrets
 
       # Container states and disk only. Never print .env, `supabase status` or the environment.
       # cancelled() covers the timeout-minutes limit, when these lines matter most.

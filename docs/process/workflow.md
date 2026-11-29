@@ -208,6 +208,14 @@ stays with the owner and:
 ## Git rules
 
 - `main` is always green. Nobody commits to `main` directly; everything arrives by pull request.
+- **Docs-only pull requests skip the full gate** (owner decision, 2026-11-29). When every changed
+  file is documentation that no test reads (`scripts/docs-only.sh` decides: `HANDOFF.md`,
+  `CLAUDE.md`, any `README.md`, `tasks/**`, `.claude/**/*.md`, and `docs/**` except
+  `docs/architecture/**` and `docs/runbooks/**`), CI skips the stack and `make verify` and runs
+  only the secret scan, so the required `verify` check passes in about a minute. Nobody runs
+  `make verify` locally for such a pull request either. Merge it once that check is green.
+  `apps/api/tests/test_docs_only.py` fails if a test starts reading a Markdown file the fast path
+  would skip.
 - **Branch protection on `main`** (owner decision, 2026-11-28; turned on right after T005 merged).
   It requires the `verify` check, from GitHub Actions only (`app_id` 15368), to pass on the latest
   commit. It also requires the branch to be up to date with `main` (`strict`), applies to admins
