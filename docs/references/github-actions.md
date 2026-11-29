@@ -1,7 +1,8 @@
 # GitHub Actions (CI for this repo)
 
-Last verified: 2026-11-28 (task T005; sources read through `gh api` on the `github/docs` source,
-the action repositories and this repo's own runs)
+Last verified: 2026-11-29 (task T023: the setup-uv and uv `required-version` paragraph; task
+T005: sources read through `gh api` on the `github/docs` source, the action repositories and this
+repo's own runs)
 
 ## Use this when
 Changing `.github/workflows/ci.yml`, adding a job or step (T013 adds `make e2e`), re-pinning an
@@ -82,8 +83,12 @@ action, or reasoning about what CI costs and what it can enforce on this plan.
   `8e5c6e5523dffc2dcf615bd995554c84c9feb4e577808a3fb8698a639d3f8d9c`** (in
   `src/download/checksum/known-checksums.json`), the same value as uv's own
   `uv-x86_64-unknown-linux-gnu.tar.gz.sha256` for 0.12.16. So the workflow sets
-  `require-checksums: true`. The repo has no uv `required-version`, so the version is set in the
-  workflow.
+  `require-checksums: true`. The workflow keeps an explicit `version: "0.12.16"`, because the
+  bundled checksum belongs to that version. Since T023 the root `pyproject.toml` also has
+  `[tool.uv] required-version = "==0.12.16"` ([uv settings](https://docs.astral.sh/uv/reference/settings/#required-version):
+  "If the version of uv does not meet the requirement at runtime, uv will exit with an error"),
+  and it must equal the workflow's `version`. `make doctor`, the first step of `make setup` in CI,
+  fails when they differ, so a bump changes both in one pull request.
 - **gitleaks:** the binary is MIT. `gitleaks/gitleaks-action` is not: "Since v2.0.0 of
   Gitleaks-Action, the license has changed from MIT to a license" that needs a key for
   organisations ([README, License Change](https://github.com/gitleaks/gitleaks-action#license-change)).
