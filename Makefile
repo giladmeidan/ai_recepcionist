@@ -9,7 +9,7 @@ UV_RUN := uv run --locked --all-packages
 PNPM := pnpm --config.verify-deps-before-run=error
 PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests
 
-.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status worker e2e eval demo
+.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo
 
 help: ## Show this list
 	@echo "Targets:"
@@ -88,6 +88,10 @@ down: ## Stop the local Supabase stack; your local data is kept
 
 status: ## Check the health of the local stack without starting anything
 	@sh scripts/stack.sh status
+
+# T067: the stack, the API and the web app (dev mode) in one terminal. The worker is `make worker`.
+start: ## Start the stack, the API and the web app together; Ctrl-C stops both servers
+	@sh scripts/start.sh
 
 # T034: the runnable worker. It enqueues one sample.ping for a fixed dev business, runs it
 # and keeps waiting for jobs; Ctrl-C stops it. Needs the local stack (`make up`).

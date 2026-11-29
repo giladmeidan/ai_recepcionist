@@ -321,6 +321,8 @@ the sidebar. Its worktree and branch are already removed.
   maps to 503; a bare `TimeoutError` does not. psycopg's `query cancellation failed` warning is
   filtered so it names no host. Follow-ups: T068 (server-side bounds), T069 (ambiguous commit), a
   note on T049. A deadline during COMMIT leaves the outcome unknown until T069.
+- [x] T067 `make start`, pull request #62 (owner request): `make up`, then the API on 8010 and the web dev server on
+  3000 in one terminal; Ctrl-C stops both, the stack keeps running (`scripts/start.sh`).
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
