@@ -22,7 +22,8 @@ orchestrator, several task sessions"). Other tasks run in parallel on the same s
 - Never merge. Never bring `main` into this branch. Never edit `tasks/BOARD.md` or `HANDOFF.md`:
   proposed rows and handoff lines go in this file's Outcome draft.
 - **Allowed paths only:** `apps/api/src/aibos_api/core/db.py`; `apps/api/src/aibos_api/modules/identity/**`
-  **except `businesses.py`**; `apps/api/tests/**`; one **new** file of this task's own under
+  **except `businesses.py`**; `apps/api/tests/**` **except `test_audit.py`, `test_businesses.py` and
+  `test_import_boundaries.py`** (T010 edits them; orchestrator, 2026-11-29); one **new** file of this task's own under
   `tests/integration/`; this task file.
 - **Never edit:** `apps/api/src/aibos_api/core/jobs/**`, `apps/workers`, `supabase/migrations`,
   `supabase/config*`, `scripts/stack.sh`, `tests/tenant-isolation`, `apps/web`, `packages/ui`,
@@ -477,9 +478,15 @@ Work can start around all of them. None is a product question for the owner.
 - **Optional: `/health` on the shared helper** (no tag): replace health's own-task pattern with
   `transaction_deadline`, if review finds the two-stage helper sound.
 
+### Orchestrator answers (take effect with the owner's yes)
+
+- Q1: fix both docs in this pull request (`apps/api/README.md` Timeouts bullet and T008 paragraph; `docs/references/rls-from-fastapi.md` line 44). These two files become allowed paths once approved.
+- Q2: follow-ups go in the Outcome draft as proposed rows.
+- Q3: "not reused after expiry" tested at the integration layer (criterion 12) is accepted.
+
 ### Owner approval
 
-Needed? yes (`security` tag) · Given on: —
+Needed? yes (`security` tag) · Given on: 2026-11-29, relayed by the Lane B orchestrator ("Approve T036 (Recommended)": build as briefed, both stale docs fixed in this PR, the 503-at-commit ambiguity becomes follow-up rows). Q1–Q3 answers above are in effect.
 
 ---
 
