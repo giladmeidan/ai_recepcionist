@@ -1221,28 +1221,30 @@ approved by the orchestrator for T052). Every finding is fixed here unless it sa
 
 | Finding | Decision | Status |
 |---|---|---|
-| Code 1 (major) call strings replaced after exception texts | Fix: call strings first, then exception texts; skip texts too short to be safe; unit case where the exception text is a payload value, and the `KeyError` short-text case | |
-| Code 2 (major) AC 6 preflight bound is 13–18 s, two or three lines | Fix in the adapter (in scope): close the connection at the deadline so AC 6 holds as written (8 s + 3, one line); test also the stalled-cancel variant | |
-| Code 3 (minor) docs disagree with the runs | Fix runbook :120, :153, `worker.py` docstring, references :29 | |
-| Code 4 / QA 1 (major) class name in the runtime line not tested | Fix: exact line in criterion 12; unit test of `run_worker` with `run_worker_async` raising `ConnectorException` from `OperationalError(SENTINEL)`, with and without a side task | |
-| Code 5 / QA 7 (minor) listener reconnect not asserted | Fix: assert a new LISTEN pid not in `old` | |
-| Code 6 / Security S3 (minor/note) policy misses `msg`-as-exception, containers, `ExceptionGroup` | Fix: treat `msg`, walk list/tuple/set/dict arguments and `ExceptionGroup.exceptions`; unit cases | |
-| Code 7 / Security S1 (note/minor) a refusal in a run that then ends normally is dropped; nothing acts on it while running | Fix: raise `UnsafeDatabaseRole` whenever the guard refused, also after a normal return; stop the worker when the guard refuses during a run, if Procrastinate allows it cleanly; test it. If stopping is not clean, say why and document the residual | |
-| Code 8 (note) library bugs reported as "job queue connection failed" | Fix the runbook table wording ("read the class name") | |
-| Security S2 (minor) residual stated for the queue pool only | Fix the runbook lines; the Outcome draft carries the job-principal requirement for T047 | |
-| Security S4 (note) `aibos_*` records keep `exc_info` | Fix: the worker strips `exc_info`/`stack_info` from `aibos_*` records too (class name into `fields.error`), messages unchanged | |
-| Security S5 (note) warnings bypass the policy | Fix: `logging.captureWarnings(True)` before the policy is installed | |
-| Security S6 (note) psycopg DEBUG libpq text | No change: psycopg pins its own logger at WARNING; recorded in the references | |
-| QA 2 (minor) cause walk and dict args untested | Fix: unit cases | |
-| QA 3 (minor) SIGTERM during startup -15 unpinned | Fix: a SIGTERM variant of 5(a) | |
-| QA 4 (minor) grants before `try:` | Fix | |
-| QA 5 (minor) `Lines` never restores logger levels | Fix | |
-| QA 6 (minor) AC 6 timing headroom | Fix with Code 2: upper-bound assert, larger subprocess timeout | |
-| QA 8 (minor) flake margins in criteria 1 and 2 | Fix: criterion 2 signals on `probe marked`; widen criterion 1's bound | |
-| QA 9 (note) child B `worker started` unchecked | Fix: assert it | |
-| QA 10, QA 11 (notes) | No change; the verifier takes a fresh criterion-19 snapshot | |
+| Code 1 (major) call strings replaced after exception texts | Fix: call strings first, then exception texts; skip texts too short to be safe; unit case where the exception text is a payload value, and the `KeyError` short-text case | fixed in ae9a39e (checked by the orchestrator against the fix diff) |
+| Code 2 (major) AC 6 preflight bound is 13–18 s, two or three lines | Fix in the adapter (in scope): close the connection at the deadline so AC 6 holds as written (8 s + 3, one line); test also the stalled-cancel variant | fixed in ae9a39e (checked by the orchestrator against the fix diff) |
+| Code 3 (minor) docs disagree with the runs | Fix runbook :120, :153, `worker.py` docstring, references :29 | fixed in ae9a39e (checked by the orchestrator against the fix diff) |
+| Code 4 / QA 1 (major) class name in the runtime line not tested | Fix: exact line in criterion 12; unit test of `run_worker` with `run_worker_async` raising `ConnectorException` from `OperationalError(SENTINEL)`, with and without a side task | fixed in ae9a39e (checked by the orchestrator against the fix diff) |
+| Code 5 / QA 7 (minor) listener reconnect not asserted | Fix: assert a new LISTEN pid not in `old` | fixed in ae9a39e (assertion added; no mutation run, it needs the library patched in the child) |
+| Code 6 / Security S3 (minor/note) policy misses `msg`-as-exception, containers, `ExceptionGroup` | Fix: treat `msg`, walk list/tuple/set/dict arguments and `ExceptionGroup.exceptions`; unit cases | fixed in ae9a39e (checked by the orchestrator against the fix diff) |
+| Code 7 / Security S1 (note/minor) a refusal in a run that then ends normally is dropped; nothing acts on it while running | Fix: raise `UnsafeDatabaseRole` whenever the guard refused, also after a normal return; stop the worker when the guard refuses during a run, if Procrastinate allows it cleanly; test it. If stopping is not clean, say why and document the residual | fixed in ae9a39e (checked by the orchestrator against the fix diff) |
+| Code 8 (note) library bugs reported as "job queue connection failed" | Fix the runbook table wording ("read the class name") | fixed in ae9a39e (checked by the orchestrator against the fix diff) |
+| Security S2 (minor) residual stated for the queue pool only | Fix the runbook lines; the Outcome draft carries the job-principal requirement for T047 | fixed in ae9a39e (checked by the orchestrator against the fix diff) |
+| Security S4 (note) `aibos_*` records keep `exc_info` | Fix: the worker strips `exc_info`/`stack_info` from `aibos_*` records too (class name into `fields.error`), messages unchanged | fixed in ae9a39e (checked by the orchestrator against the fix diff) |
+| Security S5 (note) warnings bypass the policy | Fix: `logging.captureWarnings(True)` before the policy is installed | fixed in ae9a39e (checked by the orchestrator against the fix diff) |
+| Security S6 (note) psycopg DEBUG libpq text | No change: psycopg pins its own logger at WARNING; recorded in the references | no change, as decided |
+| QA 2 (minor) cause walk and dict args untested | Fix: unit cases | fixed in ae9a39e (checked by the orchestrator against the fix diff) |
+| QA 3 (minor) SIGTERM during startup -15 unpinned | Fix: a SIGTERM variant of 5(a) | fixed in ae9a39e (checked by the orchestrator against the fix diff) |
+| QA 4 (minor) grants before `try:` | Fix | fixed in ae9a39e (checked by the orchestrator against the fix diff) |
+| QA 5 (minor) `Lines` never restores logger levels | Fix | fixed in ae9a39e (checked by the orchestrator against the fix diff) |
+| QA 6 (minor) AC 6 timing headroom | Fix with Code 2: upper-bound assert, larger subprocess timeout | fixed in ae9a39e (checked by the orchestrator against the fix diff) |
+| QA 8 (minor) flake margins in criteria 1 and 2 | Fix: criterion 2 signals on `probe marked`; widen criterion 1's bound | fixed in ae9a39e (checked by the orchestrator against the fix diff) |
+| QA 9 (note) child B `worker started` unchecked | Fix: assert it | fixed in ae9a39e (checked by the orchestrator against the fix diff) |
+| QA 10, QA 11 (notes) | No change; the verifier takes a fresh criterion-19 snapshot | no change, as decided |
 
 ---
+
+Found in the fix pass, not by the panel: the policy was installed on every root handler (pytest's capture handlers included); it now goes only on our `_aibos_json` handler (ae9a39e, test `test_the_policy_goes_once_on_our_json_handler_and_on_no_other`).
 
 ## Verification — written by `verifier`
 
