@@ -9,11 +9,11 @@ UV_RUN := uv run --locked --all-packages
 PNPM := pnpm --config.verify-deps-before-run=error
 PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests
 
-.PHONY: help setup doctor lint format typecheck imports test secrets contracts contract-check verify up down status worker e2e eval demo
+.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status worker e2e eval demo
 
 help: ## Show this list
 	@echo "Targets:"
-	@grep -E '^[a-z0-9_-]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/^([a-z0-9_-]+):.*## (.*)$$/  \1|\2/' | awk -F'|' '{ printf "  %-17s %s\n", $$1, $$2 }'
+	@grep -E '^[a-z0-9_-]+:.*## ' $(MAKEFILE_LIST) | sed -E 's/^([a-z0-9_-]+):.*## (.*)$$/  \1|\2/' | awk -F'|' '{ printf "  %-18s %s\n", $$1, $$2 }'
 
 setup: ## Install Python and JS dependencies and the git pre-commit hook (idempotent)
 	@sh scripts/doctor.sh
@@ -21,7 +21,7 @@ setup: ## Install Python and JS dependencies and the git pre-commit hook (idempo
 	pnpm install --frozen-lockfile
 	uv run --locked pre-commit install
 
-doctor: ## Check that uv, Python 3.12, Node 24, pnpm 12, gitleaks and pre-commit are present
+doctor: ## Check that uv (at the version pinned in pyproject.toml), Python 3.12, Node 24, pnpm 12, gitleaks and pre-commit are present
 	@sh scripts/doctor.sh
 
 lint: ## ruff check + format check, eslint, prettier check
@@ -59,13 +59,19 @@ secrets: ## gitleaks scan of committed history
 	elif [ "$$s" != "false" ]; then echo "secrets: could not confirm a full git history (not a git repository, or git failed or is older than 2.15); scan not run" >&2; exit 1; fi
 	gitleaks git --redact --no-banner .
 
+# T023: proves the shallow-clone guard above still fails closed. It runs `make secrets` from
+# this Makefile in throw-away fixture repositories, with a fake gitleaks that records each call;
+# the real gitleaks never runs here. A separate target, so `make secrets` stays the scan alone.
+secrets-guard: ## Regression check of the make secrets shallow-clone guard (T021); a stage of make verify
+	@MAKE="$(MAKE)" sh scripts/check-secrets-guard.sh
+
 contracts: ## Regenerate packages/api-contracts from the API
 	$(UV_RUN) python packages/api-contracts/scripts/contracts.py generate
 
 contract-check: ## Fail if the committed OpenAPI or TS types are stale
 	$(UV_RUN) python packages/api-contracts/scripts/contracts.py check
 
-verify: ## The gate for every task: doctor, lint, typecheck, imports, test, secrets, integration (needs make up), contract check, SKIP lines, build
+verify: ## The gate for every task: doctor, lint, typecheck, imports, test, secrets-guard, secrets, integration and tenant-isolation (need make up), contract-check, SKIP lines, build
 	@MAKE="$(MAKE)" sh scripts/verify.sh
 
 # T005: the last stage of `make verify`. `next build` catches what lint, tsc and the unit tests
@@ -95,6 +101,14 @@ worker: ## Run the job worker with one sample job (needs make up; Ctrl-C stops i
 integration: ## Integration tests against the local Postgres (needs make up; fails if Postgres is unreachable)
 	$(UV_RUN) mypy tests/integration
 	$(UV_RUN) pytest tests/integration
+
+# T009: the tenant-isolation stage of `make verify` (a make target since T023). Like
+# `make integration`: mypy first (`make typecheck` does not cover tests/), then pytest, which
+# fails and never skips when Postgres is down; -rs prints the reason of any skip.
+.PHONY: tenant-isolation
+tenant-isolation: ## Tenant-isolation suite against the local Postgres (needs make up; fails, never skips, if Postgres is unreachable)
+	$(UV_RUN) mypy tests/tenant-isolation
+	$(UV_RUN) pytest tests/tenant-isolation -rs
 
 e2e: ## Playwright end-to-end tests (not implemented, delivered by T013)
 	@echo "not implemented yet - delivered by T013"

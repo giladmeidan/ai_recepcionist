@@ -17,6 +17,10 @@ dev = [
 
 [tool.uv]
 package = false
+# T023: the exact uv that CI installs (.github/workflows/ci.yml, setup-uv `version:`). uv
+# refuses to run any other version; `make doctor` reads this line and names the fix. Bump
+# both places together, in a task.
+required-version = "==0.12.16"
 
 [tool.uv.workspace]
 members = ["apps/api", "apps/workers"]
@@ -53,11 +57,13 @@ exclude = ["*.md"]
 # The contracts mirror the may-import table of docs/architecture/overview.md section 3;
 # apps/api/tests/test_import_boundaries.py fails if the two drift apart. Adding a module or
 # changing the table means changing these contracts in the same pull request.
+# T023: the worker (aibos_workers) is analysed too. aibos_api never imports it
+# (api-not-workers), and private-modules also stops it reaching a module's `_` files.
 # Not checked here: the "(read)" and "(status)" qualifiers, router.py being imported only by
-# app.py, dynamic imports, and tests (only aibos_api is analysed). Imports under TYPE_CHECKING
+# app.py, dynamic imports, and tests (they are not analysed). Imports under TYPE_CHECKING
 # count.
 [tool.importlinter]
-root_package = "aibos_api"
+root_packages = ["aibos_api", "aibos_workers"]
 
 [[tool.importlinter.contracts]]
 id = "core"
@@ -305,6 +311,15 @@ forbidden_modules = [
 ]
 allow_indirect_imports = true
 broken_contract_guidance = "Allowed imports: the may-import table, docs/architecture/overview.md section 3."
+
+# ADR-001: the worker calls module services; the API never imports the worker. Indirect
+# imports stay forbidden (the default), so nothing in the graph can relay one.
+[[tool.importlinter.contracts]]
+id = "api-not-workers"
+name = "aibos_api does not import aibos_workers (ADR-001)"
+type = "forbidden"
+source_modules = ["aibos_api"]
+forbidden_modules = ["aibos_workers"]
 
 [[tool.importlinter.contracts]]
 id = "private-modules"

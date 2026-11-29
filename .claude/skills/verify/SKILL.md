@@ -5,9 +5,11 @@ description: Run the project's single quality gate (make verify) and report the 
 1. If Docker is running, bring the local stack up: `make up` (idempotent; ends `STACK: up`).
    The gate needs the stack: its integration stage fails (it never skips) when Postgres is
    unreachable, so `make verify` does not pass without Docker.
-2. Run `make verify` from the repo root, with Node 24 active. It runs doctor (tool versions), lint,
-   type checks, the import-boundary check, unit tests and the secret scan, then integration tests, the tenant-isolation suite,
-   the contract check, LLM replay tests and the production build, stopping at the first failure.
+2. Run `make verify` from the repo root, with Node 24 active. It runs doctor (tool versions, uv
+   at its pinned version), lint, type checks, the import-boundary check, unit tests, the
+   secret-scan guard check (`secrets-guard`) and the secret scan, then integration tests, the
+   tenant-isolation suite, the contract check, LLM replay tests and the production build,
+   stopping at the first failure. Every stage is a make target, so each can run alone.
    The last stage is `build` (`make build`, the production `next build` of the web app). Stages not built yet
    print `SKIP ... delivered by T###`; report them as skipped, never as passed.
 3. On failure: read the first error, fix the cause, run again. Do not skip, delete or loosen a
