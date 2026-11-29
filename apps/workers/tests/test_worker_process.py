@@ -15,14 +15,20 @@ import json
 import logging
 import os
 import socket
+import struct
 import subprocess
 import sys
+import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
-from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
+from aibos_api.core.jobs.procrastinate_adapter import (
+    PREFLIGHT_TIMEOUT_SECONDS,
+    ProcrastinateJobQueue,
+)
 from aibos_api.core.settings import Settings
 from aibos_workers import worker
 from pydantic import SecretStr
@@ -30,6 +36,9 @@ from pydantic import SecretStr
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SENTINEL = "pw-sentinel-t034"
 SUPABASE_URL = "http://127.0.0.1:54321"
+# psycopg 3.3.9 `AsyncConnection.wait`: after a cancelled query it waits this long for
+# the server to end it, then closes the connection.
+PSYCOPG_CANCEL_WAIT_SECONDS = 5
 
 
 def closed_port() -> int:
@@ -113,6 +122,131 @@ def test_an_unreachable_database_is_one_line_naming_host_port_and_make_up() -> N
     message = str(one_error_line(result)["message"])
     assert f"127.0.0.1:{port}" in message and "make up" in message
     assert "cannot reach" in message
+
+
+# T053 AC 6: a server that completes the handshake, then never answers --------------
+
+
+class SilentPostgres:
+    """A fake Postgres on `127.0.0.1:<port>`: it refuses SSL and GSS encryption (`N`),
+    answers a startup message with AuthenticationOk, a few `ParameterStatus`,
+    `BackendKeyData` and `ReadyForQuery`, then reads every query and never replies. A
+    cancel request is read and its connection closed, as a real server would, without
+    touching the query. Each connection has its own thread; all are daemons."""
+
+    PARAMETERS: ClassVar[dict[str, str]] = {
+        "server_version": "17.0",
+        "server_encoding": "UTF8",
+        "client_encoding": "UTF8",
+        "DateStyle": "ISO, MDY",
+        "TimeZone": "UTC",
+        "integer_datetimes": "on",
+        "standard_conforming_strings": "on",
+    }
+
+    def __init__(self) -> None:
+        self.server = socket.create_server(("127.0.0.1", 0))
+        self.port = int(self.server.getsockname()[1])
+        self.connections: list[socket.socket] = []
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def close(self) -> None:
+        for sock in [self.server, *self.connections]:
+            sock.close()
+
+    def _accept(self) -> None:
+        while True:
+            try:
+                client, _ = self.server.accept()
+            except OSError:
+                return
+            self.connections.append(client)
+            threading.Thread(target=self._serve, args=(client,), daemon=True).start()
+
+    @staticmethod
+    def _read(client: socket.socket, size: int) -> bytes:
+        data = b""
+        while len(data) < size:
+            chunk = client.recv(size - len(data))
+            if not chunk:
+                raise OSError("closed")
+            data += chunk
+        return data
+
+    @staticmethod
+    def _message(kind: bytes, body: bytes) -> bytes:
+        return kind + struct.pack("!I", len(body) + 4) + body
+
+    def _serve(self, client: socket.socket) -> None:
+        try:
+            while True:  # SSLRequest / GSSENCRequest, then the startup message
+                (length,) = struct.unpack("!I", self._read(client, 4))
+                body = self._read(client, length - 4)
+                (code,) = struct.unpack("!I", body[:4])
+                if code in (80877103, 80877104):  # SSL or GSS encryption: refuse
+                    client.sendall(b"N")
+                    continue
+                if code == 80877102:  # CancelRequest: nothing to cancel, hang up
+                    client.close()
+                    return
+                break
+            reply = self._message(b"R", struct.pack("!I", 0))  # AuthenticationOk
+            for name, value in self.PARAMETERS.items():
+                reply += self._message(b"S", f"{name}\0{value}\0".encode())
+            reply += self._message(b"K", struct.pack("!II", 4242, 2424))
+            reply += self._message(b"Z", b"I")
+            client.sendall(reply)
+            while client.recv(65536):  # read every query, answer nothing
+                pass
+        except OSError:
+            return
+
+
+@pytest.fixture
+def silent_postgres() -> Iterator[SilentPostgres]:
+    server = SilentPostgres()
+    yield server
+    server.close()
+
+
+def test_a_database_that_completes_the_handshake_then_never_answers_is_one_line_at_the_preflight_bound(  # noqa: E501 - the name AC 6 gives
+    silent_postgres: SilentPostgres,
+) -> None:
+    """The bound is real (8 s), not shortened. What the run showed (T053 build log):
+    at the bound psycopg cancels the query, then waits up to 5 s more for the server
+    to end it (`AsyncConnection.wait`) and logs one WARNING of its own before closing.
+    So the process ends about 13 s after the start, with that line before ours."""
+    port = silent_postgres.port
+    url = f"{database_url(port)}?sslmode=disable&gssencmode=disable"
+    started = time.monotonic()
+    result = run_module(
+        "--drain",
+        env={"DATABASE_URL": url},
+        timeout=PREFLIGHT_TIMEOUT_SECONDS + PSYCOPG_CANCEL_WAIT_SECONDS + 3,
+    )
+    elapsed = time.monotonic() - started
+    assert result.returncode == 1
+    # Not earlier: the connect itself succeeded, so `connect_timeout` did not end it.
+    assert elapsed >= PREFLIGHT_TIMEOUT_SECONDS - 0.5, elapsed
+    assert result.stderr == ""
+    assert SENTINEL not in result.stdout and "Traceback" not in result.stdout
+    assert "postgresql://" not in result.stdout
+    lines = [json.loads(line) for line in result.stdout.splitlines()]
+    assert [(line["level"], line["logger"], line["message"]) for line in lines] == [
+        (
+            "WARNING",
+            "psycopg",
+            "query not terminated after cancellation: closing connection",
+        ),
+        (
+            "ERROR",
+            "aibos_workers.worker",
+            (
+                f"the job queue could not be checked at 127.0.0.1:{port} "
+                "(TimeoutError). Run make up."
+            ),
+        ),
+    ]
 
 
 # AC 12 -----------------------------------------------------------------------------

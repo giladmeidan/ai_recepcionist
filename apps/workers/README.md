@@ -17,4 +17,4 @@ Python package `aibos_workers`, a uv workspace member that depends on `aibos_api
 
 ## Not here yet
 
-Concurrency above 1, the shutdown behaviour under a hung handler or a second signal, two workers on one job, a database that vanishes while running, and recovery of a job left `doing` after SIGKILL: a follow-up task. The worker's own database login (T043) and a tenant principal for jobs (ADR-017 Decision 8). The queue schema and the narrow `aibos_queue` role the worker switches to are T019 (ADR-018, `docs/runbooks/job-queue.md`).
+Concurrency above 1, two workers on one job, a database that vanishes while running: a follow-up task. Recovery of a job left `doing` by SIGKILL or a second SIGTERM (proposed row "Stalled-job recovery (from T053)"; what each signal does is in the runbook, section 4). The worker's own database login (T043) and a tenant principal for jobs (ADR-017 Decision 8). The queue schema and the narrow `aibos_queue` role the worker switches to are T019 (ADR-018, `docs/runbooks/job-queue.md`).

@@ -14,6 +14,14 @@ text, which can hold a URL), and a non-zero exit code.
 
 Exit codes: 0 stopped or drained, 1 any startup or run failure, 130 Ctrl-C that reached
 Python's own handler (during startup, or a second one while stopping), 2 a bad flag.
+
+A Ctrl-C during startup is always 130 (T053): `asyncio.run` turns it into a cancel of
+the main task, and whatever error that cancel turns into on the way out of a library is
+treated as the cancel (`_serve`). SIGTERM during startup keeps its default disposition
+(the process is terminated, -15): nothing is held and no job has been fetched yet. After
+`worker started` the first signal is graceful. A second SIGINT keeps the graceful wait,
+then exits 130; a second SIGTERM kills the process at once and can leave the running
+job `doing` (docs/runbooks/job-queue.md section 4).
 """
 
 import argparse
@@ -134,11 +142,13 @@ def run_process(
     schema: str = DEFAULT_SCHEMA,
     queue_role: str = QUEUE_ROLE,
     shutdown_timeout: float = SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS,
+    handlers: Sequence[Binding[Any]] = HANDLERS,
 ) -> int:
     """Settings, logging, the run and the error mapping; returns the exit code.
 
-    The keyword arguments are for test children (a throwaway schema, queue role and
-    shutdown bound): `main` passes none of them, so the command line has no such flag.
+    The keyword arguments are for test children (a throwaway schema, queue role,
+    shutdown bound and handler table): `main` passes none of them, so the command line
+    has no such flag.
     """
     configure_logging("INFO")
     try:
@@ -161,6 +171,7 @@ def run_process(
                 schema=schema,
                 queue_role=queue_role,
                 shutdown_timeout=shutdown_timeout,
+                handlers=handlers,
             )
         )
     except KeyboardInterrupt:
@@ -198,10 +209,44 @@ async def _serve(
     schema: str,
     queue_role: str,
     shutdown_timeout: float,
+    handlers: Sequence[Binding[Any]] = HANDLERS,
 ) -> None:
-    """The run step: check, open, optionally enqueue the sample, run, close."""
+    """The run step: check, open, optionally enqueue the sample, run, close.
+
+    A Ctrl-C reaches this task as a cancel (`asyncio.run`). Should any library turn that
+    cancel into another error on its way out, the error is re-raised as the cancel, so
+    the process still ends with 130 (T053, D2). A pending cancel from outside is what
+    `cancelling()` counts; `asyncio.timeout` takes its own cancel back before it raises
+    `TimeoutError`, so a real timeout is never mistaken for an interrupt.
+    """
+    try:
+        await _run(
+            settings,
+            options,
+            schema=schema,
+            queue_role=queue_role,
+            shutdown_timeout=shutdown_timeout,
+            handlers=handlers,
+        )
+    except Exception:
+        task = asyncio.current_task()
+        if task is not None and task.cancelling() > 0:
+            raise asyncio.CancelledError from None
+        raise
+
+
+async def _run(
+    settings: Settings,
+    options: Options,
+    *,
+    schema: str,
+    queue_role: str,
+    shutdown_timeout: float,
+    handlers: Sequence[Binding[Any]],
+) -> None:
+    definitions = tuple(binding.definition for binding in handlers)
     queue = ProcrastinateJobQueue(
-        settings, DEFINITIONS, schema=schema, queue_role=queue_role
+        settings, definitions, schema=schema, queue_role=queue_role
     )
     await queue.preflight()
     async with open_business_scope(settings) as scope:
@@ -217,13 +262,13 @@ async def _serve(
             await queue.open()
             started = {
                 "schema": schema,
-                "jobs": sorted(d.name for d in DEFINITIONS),
+                "jobs": sorted(d.name for d in definitions),
                 "mode": "drain" if options.drain else "serve",
                 "concurrency": WORKER_CONCURRENCY,
                 "shutdown_timeout_seconds": shutdown_timeout,
             }
             await queue.run_worker(
-                HANDLERS,
+                handlers,
                 scope,
                 wait=not options.drain,
                 install_signal_handlers=True,
