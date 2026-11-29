@@ -438,9 +438,134 @@ owner's objection, and the owner reviews the auth screens' look after merge (no 
 ## Build log — written by `builder`
 
 ### What was built
+Branch `task/T063-design-tokens`, four commits on top of the brief (62dac21, d15afb1, 42ade23,
+26014a5).
+
+- **Tokens** (`packages/ui/src/styles/globals.css`): the dark palette, radius tokens, the 13 px
+  `--text-small` step, `--font-sans` and `--font-mono`, `color-scheme: dark`, `body` styles,
+  `::selection` and the one global `:focus-visible` rule (2 px solid `var(--ring)`, offset 2 px).
+  No `.dark`, no `prefers-color-scheme`. `tokens.test.ts` (new) pins every value, the `@theme`
+  mapping, the radii, the focus rule and the contrast pairs.
+- **Components**: `button.tsx` (D8: six variants, sizes `default` 44 px, `sm` 32 px, `icon` 44 px, no
+  focus classes), `input.tsx` (44 px at every width, `bg-background`, `rounded-lg`, no ring),
+  `label.tsx` (13 px, `text-muted-foreground`, weight 400). `lib/utils.ts`: `cn` now knows
+  `text-small` and `rounded-tile` (see Decisions).
+- **Fonts**: `apps/web/src/app/fonts.ts` (three families, weights 400 and 500, `swap`, a `variable`
+  each); the variables go on `<html>` in `[locale]/layout.tsx`, `global-not-found.tsx` and
+  `global-error.tsx`. `fonts.test.ts`; `vitest.config.ts` aliases `next/font/google` to
+  `src/test-support/next-font-google.ts`.
+- **Shell and screens**: `app-shell.tsx` (24 px emerald `aria-hidden` mark, name `font-medium`);
+  every `h1` is `text-2xl font-medium`; secondary actions use `variant="secondary"` (home sign-up
+  link, both language switches, account retry, sign-out, 404 home, error retry and home);
+  `auth-card.tsx` (new) wraps title, form and cross link on sign-in and sign-up; `auth-link.tsx`
+  lost its ring classes.
+- **Form fixes** (`sign-in-form.tsx`): U3/U4 (two always-present `role="alert"` regions, email's under
+  the email input, the rest under the password and its hint, nothing reserved while empty) and U6
+  (a non-field error now describes the focused password field, which is not `aria-invalid`).
+- **Tests**: `design-rules.test.ts` (new: no hex outside the token file, weights, no removed or
+  faked focus ring, one exception for `error-view.tsx`'s heading), `button.test.tsx`,
+  `input.test.tsx`, `auth-screens.test.tsx`, `focus-after-error.test.tsx`, the page tests and
+  `states.test.tsx`.
+- **Docs**: `docs/design/README.md` (24 px title, tokens live, `subtle-foreground` for disabled text
+  only, soft-fill token names, what the shell is today), `docs/references/web-i18n-rtl.md` (IBM Plex
+  facts, dated 2026-11-29), `packages/ui/README.md`, `apps/web/README.md`.
+
 ### Decisions and deviations from the brief
+- **Block form, not a flex column with a gap (D6).** A flex or grid gap is drawn around an empty
+  region too, so the form is a plain block: the password field has `mt-4.5`, the button wrapper
+  `mt-5`, and each region gets its margin only with a message (`not-empty:mt-1.5`, which is not
+  `display: none`). The test asserts the form has no `flex`, `grid` or `gap-` class and the empty
+  regions have no height, margin or padding class.
+- **`SubmitButton` lost `self-start`** on the sign-in and sign-up forms (the form is a block now); the
+  button sits in a `mt-5` wrapper and keeps its natural width at the start side. Same look as before.
+- **`cn()` change (not in the brief's file list, inside `packages/ui`).** tailwind-merge reads
+  `text-small` as a text colour and silently dropped one of `text-small` and
+  `text-muted-foreground` on the label. `lib/utils.ts` now uses `extendTailwindMerge` with the
+  `small` font size and the `tile` radius, with a test.
+- **Hover on the `default` button also sets `hover:border-primary-hover`**, so the 1 px border does
+  not stay darker than the fill. The brief only says `hover:bg-primary-hover`.
+- **`link` variant keeps `underline` on hover**; `disabled:opacity-50` stays for every variant (the
+  brief does not ask for `subtle-foreground` on disabled buttons).
+- **Mark and shell**: the language switch stays the 44 px default size (not `sm`) in the header, so
+  the tap target does not shrink; it is `secondary`.
+- **Fonts** `font-family` of `body` computes to `"IBM Plex Sans Hebrew", "IBM Plex Sans Hebrew
+  Fallback", "IBM Plex Sans", ...` in this Next version (the family name, not a `__...` hash).
+- **AC 17 `git diff main`**: local `main` and `origin/main` are at 060d85c, ahead of the branch's base
+  5a04099 (the worker and procrastinate changes of other tasks landed since). `git diff main` therefore
+  lists those; against the branch base (`git diff --stat HEAD -- <same paths>` before my commits, and
+  `git diff --stat 5a04099 HEAD -- <same paths>` after) it prints nothing. `main` was not merged in.
+- Not done in this build (left for the verifier, per the orchestrator): the full screenshot set (AC 16,
+  `tasks/evidence/T063/`), the Tab-through screenshots (AC 5), computed-style checks on every screen
+  (AC 7), the 320 px `unavailable` wrap (AC 12), and the sign-up empty-submit screenshot (AC 11).
+
+**Contrast ratios** (from `tokens.test.ts`, WCAG 2.x; text pairs need 4.5, ring 3):
+
+| Pair | Ratio |
+|---|---|
+| foreground / background, card, secondary, accent-faint | 15.03, 13.65, 12.35, 11.71 |
+| muted-foreground / background, card, muted | 5.82, 5.28, 4.54 |
+| primary / background, card | 7.13, 6.47 |
+| primary-hover / background, card | 9.50, 8.63 |
+| primary-foreground / primary, primary-hover | 6.92, 9.23 |
+| accent-foreground / accent | 5.65 |
+| destructive / background, card, destructive-soft | 6.08, 5.52, 5.25 |
+| warning / warning-soft | 6.40 |
+| info / info-soft | 6.06 |
+| ring / background, card (3:1) | 7.13, 6.47 |
+
+**Evidence I gathered myself**
+- Test fails when it should: with `--primary: #3fb985` the token test failed (`--primary is #3FB984`
+  and the pinned-values check); restored.
+- `make build` (network available in this sandbox): passes, no `next/font` warning in the output.
+  `ls apps/web/.next/static/media/*.woff2 | wc -l` is 26; `grep -rl "fonts.googleapis.com\|fonts.gstatic.com"
+  apps/web/.next/static` prints nothing (exit 1).
+- `next start` on 127.0.0.1:3063 (port 3000 was taken by another session), `he`, 390 px, `/sign-in`:
+  `colorScheme` `dark`, body background `rgb(23, 25, 26)`, `lang="he" dir="rtl"`, body font starts with
+  IBM Plex Sans Hebrew; fresh form: both regions 0 px high; password input bottom 343 to button top
+  363 = 20 px; email input 44 px, button 44 px.
+- Same page after a wrong password (real local Auth, test email `t063-1-nobody@example.com`): the
+  message "האימייל או הסיסמה לא נכונים." is in the lower region (19.5 px), `document.activeElement.id`
+  is `password`, the password's `aria-describedby` is the lower region's id, `aria-invalid` is absent,
+  the email has no `aria-describedby`, the focus outline is `rgb(63, 185, 132) solid 2px`.
+  I did not repeat it at `/en/sign-in`.
+- Not tried: autofill (Chrome's dark autofill fill), the account page with a signed-in user (the API
+  was not running), the error page.
+
 ### `make verify` output
+Run from the branch tip (26014a5), `env -u CI make verify`, Node 24, shared stack up, network available:
+
+```
+$ make verify
+== doctor ==  ok
+== lint ==  ruff, eslint --max-warnings 0, prettier --check: pass
+== typecheck ==  mypy, tsc (ui, api-contracts, web): pass
+== imports ==  pass
+== test ==  pytest 757 passed, 1 warning
+            packages/api-contracts 5 passed; packages/ui 4 files, 105 passed;
+            apps/web 30 files, 742 passed
+== secrets-guard ==  pass
+== secrets ==  pass
+== integration ==  540 passed, 1 skipped, 1 warning
+== tenant-isolation ==  109 passed, 1 warning
+== contract-check ==  in sync
+== LLM replay ==  SKIP LLM replay - not implemented yet, delivered by T104
+== build ==  next build (Turbopack): compiled, 10 static pages, no next/font warning
+RESULT: pass
+```
+
+(The 1 skipped integration test and the warnings were there before this task.) The log was committed
+after this run, so the log commit itself is not part of the run.
+
 ### Not done / open questions
+- AC 16 screenshots, AC 5 Tab screenshots, AC 7 on every screen, AC 11 and 12 screenshots, AC 13 at
+  `/en/sign-in`, and AC 18's "CI is green on the pull request" are for the verifier and the pull request.
+- The brief's open questions 1 to 5 stand with their defaults (24 px titles; `subtle-foreground`
+  for disabled text only, 2.89:1; borders unchanged at 1.32:1 and 1.20:1; fonts need network at build
+  time; auth card and shell mark have no design, the owner reviews screenshots). A thing I noticed:
+  the 1 px border on the `bg-background` input inside a `bg-card` card is about 1.2:1 to the card, so
+  the field edge is faint; the fill difference (`#17191A` on `#1F2223`) carries it. That is open
+  question 3 again, not a new decision.
+- No user-facing text was added or changed; `apps/web/messages/*.json` is untouched.
 
 ---
 
