@@ -687,9 +687,132 @@ proceeds on the recommended answers. · Given on: 2026-11-29, relayed by the Lan
 ## Build log — written by `builder`
 
 ### What was built
+
+Branch `task/T010-audit-module`, four commits after the approval line (never applied to the shared database; not pushed).
+
+- `supabase/migrations/20261129165422_audit_events.sql` (new). Command and output:
+  ```
+  $ pnpm exec supabase --agent no migration new audit_events
+  Created new migration at supabase/migrations/20261129165422_audit_events.sql
+  ```
+  The table, the index, FORCE RLS, two policies (`audit_events_select`, `audit_events_insert`), `grant select` and a
+  five-column `grant insert`. The header records Design decisions 1 to 8. No `updated_at`, no trigger, no function.
+- `apps/api/src/aibos_api/modules/audit/service.py` (new): `AuditAction`, `AuditTarget`, `AuditValue`,
+  `AuditPayloadError`, `record`. `__init__.py` is unchanged.
+- `modules/identity/businesses.py`: the import, and two `record` calls in `create_business` after the membership insert
+  and before the read-back; docstring says what is recorded and why.
+- Import edge: `pyproject.toml` (`module-identity` drops `audit` from `forbidden_modules`, renamed "identity may import
+  only audit (overview §3)"), overview §3 identity row, a legal case `identity imports audit.service`, and an explicit
+  `audit -> identity` case in `test_import_boundaries.py`.
+- Harness: `REGISTRY` entry for `public.audit_events` in `tests/tenant-isolation/conftest.py` (`seed_row`,
+  `own_insert` = business + membership + one event, `forged_insert`, `touch="created_at"`, `absent_on` = `{"real"}`
+  unless `CI` or `REQUIRE_AUDIT_SCHEMA`). `test_schema_self_check.py`: rule T4r is now `column_grant_findings` over the
+  literal `COLUMN_GRANT_TABLES` (businesses and audit_events); four new plants. `test_isolation_matrix.py` is unchanged.
+- Window gate in `tests/support/migration_window.py` (`audit_schema_required`, `AUDIT_ABSENT`, `require_audit_events`),
+  used by the `audit` fixture of the new test file and by `gate_on_the_audit_table` in `tests/integration/test_businesses.py`.
+- Tests: `apps/api/tests/test_audit.py` (42 unit cases), the create-order unit test, `tests/integration/test_audit_events.py`
+  (criteria 1 to 6, 8, 9, 12, 13, 17), the gating and the extra audit-row assertion in `test_businesses.py`.
+- Docs: `docs/process/testing.md` (T4r map, the audit entry, `REQUIRE_AUDIT_SCHEMA`), overview §3.
+
+Criteria status: 1 to 17 and 19 (local part) each have a test that ran green on `throwaway` (and on `real` where the
+shared database has the table, i.e. not yet). 18 shown below. The CI half of 19 (PR run green, zero `AUDIT_ABSENT`
+skips in the CI log) cannot be shown from here: it is the orchestrator's after the PR is opened.
+
 ### Decisions and deviations from the brief
+
+- **Bad payload key: the error gives its position, not its text** ("payload key #2 must match ..."). A key is caller text
+  too, and naming it would echo whatever a caller put there. A bad value names its (valid-format) key and the rule, never
+  the value. Brief says "names the key and the rule"; this is the safer reading for keys that fail the key rule.
+- **The `record` SQL is the module constant `_INSERT_SQL`** (a `str`), read at call time, so criterion 13's test can patch
+  it to name `id` and get a database refusal (42501). The size rule (1,024 bytes) can only be reached through large
+  integers, because 8 keys of at most 40 characters and 64-character values total under 1,024; the unit test uses
+  `10**300` values, and an integer too long for Python to write (over 4,300 digits) is also an `AuditPayloadError`.
+- **Criterion 1's git clause** compares `tests/support/throwaway_db.py` with `git merge-base origin/main HEAD`, not with the
+  tip of `origin/main`, so a later change on main is not blamed on this branch. It fails (never skips) if `origin/main`
+  does not resolve; CI checks out with `fetch-depth: 0`.
+- **Criterion 2's FK and index definitions** are pinned as `pg_get_constraintdef` and `pg_indexes.indexdef` text from the
+  PostgreSQL 17 on this stack; the check regexes are compared as the exact pattern text, and every enum value is also run
+  against the regex read back from the live constraint (`test_every_enum_value_passes_the_checks_the_database_holds`).
+- **Criterion 9** has extra cases beyond the brief: a trailing newline in `action` and `target_type` (PostgreSQL's `$`
+  does not match before a trailing newline, so both are refused 23514), `target_type` of 65 characters, and a separate
+  test that the edges (exactly 2,048 bytes of payload; 64-character `action` and `target_type`) are accepted, with a check
+  that the arithmetic is not off by one.
+- **Extra test**: `record` against the database (a member writes one row with the caller as actor; a stranger gets 42501).
+- **Atomic membership test** (`test_create_is_atomic_when_the_membership_insert_fails`) also asserts the user's audit row
+  count is unchanged. On `real` with the table absent that assertion is skipped silently, and it FAILS under `CI` or
+  `REQUIRE_AUDIT_SCHEMA` (so under the flag that test is the third `real` failure besides the two gated create tests, as
+  it should be: it needs the table to be able to assert 0).
+- **T4r**: the finding text for a table-level INSERT now lists the table's server-made columns ("which includes id" for
+  businesses, "which includes id, actor_user_id, created_at" for audit_events), so the existing root plant text still matches.
+- **No change to `test_isolation_matrix.py`**, and the edit to `test_schema_self_check.py` was not refused by any permission check.
+- **Size.** About 1,575 inserted lines against the brief's 700 (two times, not 1.75). More than half is the new integration test
+  file (771 lines, formatted at 88 columns) and the unit file (273). I did not ask for the T066 seam: Part C is 25 lines of
+  source, and the tests it needs share fixtures with the rest. Say so if the reviewer would rather split.
+- **Skips that are not T010's.** `tests/integration/test_identity.py:125` skips locally with "JWT_SECRET is not in the
+  environment or .env" (T007, unrelated). It is the 28th integration skip below.
+
+**Mutation spot checks** (each on `throwaway`, then reverted with `git checkout`; the shared database untouched):
+
+| Mutation | Result |
+|---|---|
+| `grant update on public.audit_events to authenticated;` appended to the migration | 4 failed: `test_audit_events_grants_are_exact` (4), `test_audit_events_are_append_only` (5), and the matrix guards `test_a_table_that_grants_update_or_delete_needs_its_granted_case[throwaway-public.audit_events]` and `test_update_and_delete_are_refused_while_not_granted[throwaway-public.audit_events]` |
+| `id` added to the column grant | 6 failed: grants exact (4), `test_audit_events_server_made_columns` (6), `test_create_business_is_atomic_when_the_audit_write_fails` (13: the patched insert naming `id` now works, so it proves that test is not vacuous), and `test_the_schema_self_check_finds_nothing[throwaway]`, `test_every_tenant_table_follows_the_tenant_rules[throwaway]`, `test_the_plants_left_nothing_behind` (16) |
+| both `record` calls removed from `create_business` | `test_create_business_writes_two_audit_events[throwaway]`, `test_create_business_is_atomic_when_the_audit_write_fails[throwaway]` and the unit statement-order test (14) failed |
+| `record` calls moved before the membership insert | 4 integration failures (`test_create_business_writes_two_audit_events`, `test_create_returns_the_view_and_writes_one_business_and_one_owner_row`, `test_create_bad_input_is_422_and_writes_nothing`, `test_create_is_atomic_when_the_membership_insert_fails`), each with `new row violates row-level security policy for table "audit_events"` (42501) |
+
+**Criterion 7, both runs** (`make tenant-isolation` stage, `CI` unset):
+```
+SKIPPED [6] tests/tenant-isolation/test_isolation_matrix.py:96: public.audit_events is not on the real (declared absent in the registry)
+================== 119 passed, 6 skipped, 1 warning in 25.62s ==================
+$ REQUIRE_AUDIT_SCHEMA=1 pytest tests/tenant-isolation -q
+8 failed, 117 passed, 1 warning in 23.70s
+```
+The eight are the six `[real-public.audit_events]` matrix cases plus `test_the_schema_self_check_finds_nothing[real]` and
+`test_every_tenant_table_has_an_isolation_case[real]` (rule T7: a registered table absent on `real`).
+
+**Criterion 17** (`CI` unset): `pytest tests/integration/test_audit_events.py tests/integration/test_businesses.py -rs` gives
+`98 passed, 27 skipped`, every skip reading "the T010 migration is not applied to this database (a skip is not a pass)"
+(25 in the new file, 2 in `test_businesses.py`). With `REQUIRE_AUDIT_SCHEMA=1`: `3 failed, 97 passed, 25 errors`, every
+failure and error with "Failed: the T010 migration is not applied to this database (a skip is not a pass) (CI or
+REQUIRE_AUDIT_SCHEMA is set)" (the 25 are the `audit` fixture's failure at setup).
+
+**Criterion 18** (read-only queries as `postgres` on the shared database, at the end of the build):
+```
+select to_regclass('public.audit_events') is null      -> t   (the table is absent)
+select max(version) from supabase_migrations.schema_migrations -> 20261129145405
+```
+
 ### `make verify` output
+
+`CI` unset, Node 24, shared stack up. Stage lines (full run: `RESULT: pass`):
+```
+== lint ==       All checks passed!  /  86 files already formatted
+== typecheck ==  (mypy clean)
+== imports ==    Contracts: 17 kept, 0 broken.
+== test ==       801 passed, 1 warning in 63.30s   (+ web 699, ui 12, api-contracts 5)
+== secrets ==    (clean)
+== integration == 575 passed, 28 skipped, 1 warning in 95.96s
+== tenant-isolation == SKIPPED [6] ... public.audit_events is not on the real (declared absent in the registry)
+                       119 passed, 6 skipped, 1 warning in 25.62s
+== contract-check == in sync (openapi.json, src/schema.ts)
+== LLM replay ==  SKIP LLM replay - not implemented yet, delivered by T104
+== build ==       (next build ok)
+RESULT: pass
+```
+Skips: integration 28 = 25 (`test_audit_events.py` `real`) + 2 (`test_businesses.py` `real`: the two gated create tests) + 1
+(`test_identity.py:125`, JWT_SECRET, not T010's); tenant-isolation 6 (declared `real` absences of `audit_events`). `SKIP LLM
+replay` is the only gate-level SKIP line. `packages/api-contracts` has no diff.
+
 ### Not done / open questions
+
+- The CI half of criterion 19 (the PR's CI run, zero `AUDIT_ABSENT` skips in its log) and the window run with
+  `REQUIRE_AUDIT_SCHEMA=1`: the orchestrator's. Nothing was applied to the shared database.
+- Criterion 18 must be shown again at verification.
+- **For the Outcome draft:** after the orchestrator applies the migration, any other checkout without this branch sees
+  `public.audit_events` with no `REGISTRY` entry and its tenant-isolation self-check goes red (rule T7) until it merges
+  `origin/main`: tell each session. Propose removing the `REQUIRE_AUDIT_SCHEMA` gate and the `absent_on={"real"}` tolerance in T047
+  or T049 (the next migration task).
+- Size is about 2x the guide (see above); no seam taken.
 
 ---
 
