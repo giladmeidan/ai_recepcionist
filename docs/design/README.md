@@ -37,9 +37,11 @@ The design is a picture of the product, not its scope. Where they disagree, this
 
 ## Visual style: "V1 soft charcoal"
 
-Dark theme only (owner decision, 2026-11-29: dark only for now; a light theme would be a new board row). Hebrew RTL first (`lang="he" dir="rtl"`). These values become the shared tokens
-in `packages/ui/src/styles/globals.css` (board row T063); until then, tasks use the token names
-below and add any missing token there rather than a hex value in a component.
+Dark theme only (owner decision, 2026-11-29: dark only for now; a light theme would be a new board row). Hebrew RTL first (`lang="he" dir="rtl"`). These values are the shared tokens
+in `packages/ui/src/styles/globals.css` (T063): the only file where a hex value may be written.
+`packages/ui/src/styles/tokens.test.ts` pins every value below and checks the contrast of every pair
+of text and fill. Tasks use the token names and add any missing token there, never a hex value in a
+component (`apps/web/src/design-rules.test.ts` fails on one).
 
 ### Colour
 
@@ -52,16 +54,16 @@ below and add any missing token there rather than a hex value in a component.
 | Border / input border | `--border`, `--input` | `#2C302F` | every 1 px border |
 | Text | `--foreground` | `#E9EEEB` | body and headings |
 | Secondary text | `--muted-foreground` | `#8E9692` | labels, descriptions, table meta |
-| Faint text | `--subtle-foreground` (new) | `#5B6460` | disabled text, placeholders |
+| Faint text | `--subtle-foreground` | `#5B6460` | disabled text only (2.89:1 on the page ground, 2.62:1 on a card, below the 4.5:1 readable text needs; placeholders use `--muted-foreground`) |
 | Accent (emerald) | `--primary` | `#3FB984` | primary button, links, focus ring, active states, success |
-| Accent hover | `--primary-hover` (new) | `#5FD3A0` | link hover |
+| Accent hover | `--primary-hover` | `#5FD3A0` | link hover |
 | Text on accent | `--primary-foreground` | `#0D1F17` | label on the primary button |
-| Accent soft fill | `--accent` | `#1C3027` | selected toggle, icon tiles, "approved" pill |
-| Accent border | `--accent-border` (new) | `#2E7D5B` | selected toggle border, text selection |
-| Accent faint fill | `--accent-faint` (new) | `#23302A` | owner chat bubble, segmented control's selected item |
-| Warning | `--warning` (new) | `#D9A54A` on `#33291A` | "needs checking", draft, handed to a person, publish warning |
-| Danger | `--destructive` | `#E07A7A` on `#352020` | conflict, failure, missing, "before" values |
-| Info | `--info` (new) | `#79A9E0` on `#1D2838` | booking made, message taken, provider logos |
+| Accent soft fill | `--accent`, `--accent-foreground` (`#3FB984`, its text) | `#1C3027` | selected toggle, icon tiles, "approved" pill |
+| Accent border | `--accent-border` | `#2E7D5B` | selected toggle border, text selection |
+| Accent faint fill | `--accent-faint` | `#23302A` | owner chat bubble, segmented control's selected item |
+| Warning | `--warning`, `--warning-soft` | `#D9A54A` on `#33291A` | "needs checking", draft, handed to a person, publish warning |
+| Danger | `--destructive`, `--destructive-soft` | `#E07A7A` on `#352020` | conflict, failure, missing, "before" values |
+| Info | `--info`, `--info-soft` | `#79A9E0` on `#1D2838` | booking made, message taken, provider logos |
 
 Status pills are always text colour on its own soft fill (for example warning text `#D9A54A` on
 `#33291A`), never a solid colour with white text. Check contrast at 4.5:1 for 12–13 px text.
@@ -70,7 +72,8 @@ Status pills are always text colour on its own soft fill (for example warning te
 
 - Fonts: **IBM Plex Sans Hebrew** (Hebrew), **IBM Plex Sans** (Latin), **IBM Plex Mono**
   (technical details, tool calls, IDs). Weights 400 and 500 only; headings use 500, never bold.
-- Sizes in use: page title 26 px (onboarding hero 32), card title 15–18, body 14, secondary 13,
+- Sizes in use: page title 24 px (`h1`, weight 500, on all eight app screens; onboarding hero 32;
+  26 px is only the size of the KPI numbers), card title 15–18, body 14, secondary 13 (`text-small`),
   meta and table 12, overline 11. Line height about 1.6 for multi-line Hebrew.
 - Numbers, phone numbers, times, URLs and Latin names sit inside Hebrew text with `dir="ltr"` (or
   `<bdi>`) on the value.
@@ -87,6 +90,10 @@ Status pills are always text colour on its own soft fill (for example warning te
   RTL.
 
 ## Layout
+
+Built so far (T063): the app shell is the header only (a 24 px emerald mark, the product name at 16 px
+weight 500, the language switch at the end) and a centred column. The sidebar below comes with the
+first screen that sits inside it.
 
 - **App shell** (every screen except onboarding): a sidebar nav of about 232 px on the start
   side (right in Hebrew) with a border on its end side, then the content column.

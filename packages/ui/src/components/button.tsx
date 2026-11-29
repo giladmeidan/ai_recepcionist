@@ -4,41 +4,34 @@
 //  - `Slot` comes from @radix-ui/react-slot (the single package the component needs) instead of
 //    the `radix-ui` umbrella package;
 //  - imports point at this package;
-//  - default and lg sizes are 44 px tall below the `sm` breakpoint (phone tap targets), compact above;
-//  - the focus ring is the full ring colour, not 50% of it, to stay at 3:1 against white.
+//  - restyled to the owner's design (docs/design/README.md): 44 px tall at every width, the
+//    variants mapped to its buttons, only the sizes the app uses;
+//  - no focus classes: the global `:focus-visible` rule in styles/globals.css draws the ring, and a
+//    class that removed the outline here would hide it.
 import * as React from "react";
 import { Slot } from "@radix-ui/react-slot";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "../lib/utils";
 
 const buttonVariants = cva(
-  "group/button inline-flex shrink-0 items-center justify-center rounded-lg border border-transparent bg-clip-padding text-sm font-medium whitespace-nowrap transition-all outline-none select-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring active:not-aria-[haspopup]:translate-y-px disabled:pointer-events-none disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
+  "group/button inline-flex shrink-0 items-center justify-center rounded-lg border text-sm font-medium whitespace-nowrap transition-colors select-none active:translate-y-px disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
   {
     variants: {
       variant: {
-        default: "bg-primary text-primary-foreground hover:bg-primary/80",
-        outline:
-          "border-border bg-background hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground",
-        secondary:
-          "bg-secondary text-secondary-foreground hover:bg-[color-mix(in_oklch,var(--secondary),var(--foreground)_5%)] aria-expanded:bg-secondary aria-expanded:text-secondary-foreground",
+        default:
+          "border-primary bg-primary text-primary-foreground hover:border-primary-hover hover:bg-primary-hover",
+        secondary: "border-border bg-card text-foreground hover:bg-secondary",
+        outline: "border-border bg-transparent text-foreground hover:bg-card",
         ghost:
-          "hover:bg-muted hover:text-foreground aria-expanded:bg-muted aria-expanded:text-foreground",
-        destructive:
-          "bg-destructive/10 text-destructive hover:bg-destructive/20 focus-visible:border-destructive/40 focus-visible:ring-destructive/20",
-        link: "text-primary underline-offset-4 hover:underline",
+          "border-transparent bg-transparent text-muted-foreground hover:bg-card hover:text-foreground",
+        destructive: "border-border bg-transparent text-destructive hover:bg-destructive-soft",
+        link: "border-transparent bg-transparent text-primary underline-offset-4 hover:text-primary-hover hover:underline",
       },
       size: {
         default:
-          "h-11 gap-1.5 px-3 sm:h-8 sm:px-2.5 has-data-[icon=inline-end]:pe-2 has-data-[icon=inline-start]:ps-2",
-        xs: "h-6 gap-1 rounded-[min(var(--radius-md),10px)] px-2 text-xs in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pe-1.5 has-data-[icon=inline-start]:ps-1.5 [&_svg:not([class*='size-'])]:size-3",
-        sm: "h-7 gap-1 rounded-[min(var(--radius-md),12px)] px-2.5 text-[0.8rem] in-data-[slot=button-group]:rounded-lg has-data-[icon=inline-end]:pe-1.5 has-data-[icon=inline-start]:ps-1.5 [&_svg:not([class*='size-'])]:size-3.5",
-        lg: "h-11 gap-1.5 px-3 sm:h-9 sm:px-2.5 has-data-[icon=inline-end]:pe-2 has-data-[icon=inline-start]:ps-2",
-        icon: "size-11 sm:size-8",
-        "icon-xs":
-          "size-6 rounded-[min(var(--radius-md),10px)] in-data-[slot=button-group]:rounded-lg [&_svg:not([class*='size-'])]:size-3",
-        "icon-sm":
-          "size-7 rounded-[min(var(--radius-md),12px)] in-data-[slot=button-group]:rounded-lg",
-        "icon-lg": "size-11 sm:size-9",
+          "h-11 gap-2 px-4.5 has-data-[icon=inline-end]:pe-3.5 has-data-[icon=inline-start]:ps-3.5",
+        sm: "h-8 gap-1.5 px-3 text-small",
+        icon: "size-11",
       },
     },
     defaultVariants: {

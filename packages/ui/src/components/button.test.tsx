@@ -9,23 +9,71 @@ describe("Button", () => {
     expect(html).toContain(">Save</button>");
   });
 
+  it("is the design's primary button by default: 44 px at every width, emerald, hover lightens", () => {
+    const classes = buttonVariants();
+    for (const expected of [
+      "h-11",
+      "bg-primary",
+      "text-primary-foreground",
+      "border-primary",
+      "hover:bg-primary-hover",
+    ]) {
+      expect(classes).toContain(expected);
+    }
+    expect(classes).not.toMatch(/\bsm:h-/);
+  });
+
   it("applies the variant classes", () => {
-    const html = renderToStaticMarkup(<Button variant="outline">Save</Button>);
-    expect(html).toContain('data-variant="outline"');
+    const html = renderToStaticMarkup(<Button variant="secondary">Save</Button>);
+    expect(html).toContain('data-variant="secondary"');
+    expect(html).toContain("bg-card");
     expect(html).toContain("border-border");
+  });
+
+  it("maps the other variants to the design", () => {
+    expect(buttonVariants({ variant: "outline" })).toContain("bg-transparent");
+    expect(buttonVariants({ variant: "outline" })).toContain("border-border");
+    expect(buttonVariants({ variant: "ghost" })).toContain("text-muted-foreground");
+    expect(buttonVariants({ variant: "destructive" })).toContain("text-destructive");
+    expect(buttonVariants({ variant: "link" })).toContain("text-primary");
+    expect(buttonVariants({ variant: "link" })).toContain("hover:text-primary-hover");
   });
 
   it("exposes the same styles for non-button elements such as links", () => {
     expect(buttonVariants({ variant: "default" })).toContain("bg-primary");
   });
 
-  it("is 44 px tall on phones and compact from the sm breakpoint", () => {
-    const classes = buttonVariants({ size: "default" });
-    expect(classes).toContain("h-11");
-    expect(classes).toContain("sm:h-8");
+  it("has a 32 px small size and a 44 px square icon size, at every width", () => {
+    expect(buttonVariants({ size: "sm" })).toContain("h-8");
+    expect(buttonVariants({ size: "icon" })).toContain("size-11");
+    expect(buttonVariants({ size: "icon" })).not.toMatch(/\bsm:size-/);
   });
 
-  it("draws the focus ring in the full ring colour", () => {
-    expect(buttonVariants()).toContain("focus-visible:ring-ring ");
+  it("never removes or fakes the focus ring: the global :focus-visible rule draws it", () => {
+    for (const variant of [
+      "default",
+      "secondary",
+      "outline",
+      "ghost",
+      "destructive",
+      "link",
+    ] as const) {
+      for (const size of ["default", "sm", "icon"] as const) {
+        const classes = buttonVariants({ variant, size });
+        expect(classes, `${variant}/${size}`).not.toContain("outline-none");
+        expect(classes, `${variant}/${size}`).not.toContain("outline-hidden");
+        expect(classes, `${variant}/${size}`).not.toMatch(/(^|[\s:])ring-|focus-visible:ring/);
+      }
+    }
+  });
+
+  it("no longer has the sizes nothing uses", () => {
+    // @ts-expect-error "lg" was removed from the sizes
+    buttonVariants({ size: "lg" });
+    // @ts-expect-error "xs" was removed from the sizes
+    buttonVariants({ size: "xs" });
+    // @ts-expect-error "icon-sm" was removed from the sizes
+    buttonVariants({ size: "icon-sm" });
+    expect(buttonVariants({ size: "default" })).not.toContain("rounded-[min(");
   });
 });

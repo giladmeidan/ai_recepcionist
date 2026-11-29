@@ -15,16 +15,27 @@ describe("Input", () => {
     expect(html).toContain("required");
   });
 
-  it("is 44 px tall on phones and compact from the sm breakpoint", () => {
+  it("is 44 px tall at every width, with the design's radius and fill", () => {
     const html = renderToStaticMarkup(<Input />);
     expect(html).toContain("h-11");
-    expect(html).toContain("sm:h-8");
+    expect(html).not.toMatch(/\bsm:h-/);
+    expect(html).toContain("rounded-lg");
+    expect(html).toContain("bg-background");
+    expect(html).toContain("border-input");
   });
 
-  it("draws the focus ring in the full ring colour and marks invalid fields", () => {
+  it("marks invalid fields with the border, never a ring", () => {
     const html = renderToStaticMarkup(<Input />);
-    expect(html).toContain("focus-visible:ring-ring ");
     expect(html).toContain("aria-invalid:border-destructive");
+    expect(html).not.toContain("outline-none");
+    expect(html).not.toContain("outline-hidden");
+    expect(html).not.toMatch(/(^|[\s":])ring-|focus-visible:ring/);
+  });
+
+  it("is 16 px on phones (iOS does not zoom) and 14 px from sm", () => {
+    const html = renderToStaticMarkup(<Input />);
+    expect(html).toContain("text-base");
+    expect(html).toContain("sm:text-sm");
   });
 
   it("lets a class passed in win over the base classes", () => {
@@ -39,5 +50,12 @@ describe("Label", () => {
     expect(html).toContain("<label");
     expect(html).toContain('for="email"');
     expect(html).toContain(">Email</label>");
+  });
+
+  it("is the design's 13 px secondary-text label, weight 400", () => {
+    const html = renderToStaticMarkup(<Label>Email</Label>);
+    expect(html).toContain("text-small");
+    expect(html).toContain("text-muted-foreground");
+    expect(html).not.toContain("font-medium");
   });
 });
