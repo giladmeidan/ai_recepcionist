@@ -51,7 +51,6 @@ from tests.integration.test_businesses import (
     http,
     target,
 )
-from tests.support.migration_window import audit_schema_required
 from tests.support.throwaway_db import MIGRATIONS, throwaway_database
 
 DB_PREFIX = "t009_"
@@ -198,14 +197,6 @@ def own_audit(user: uuid.UUID) -> list[SqlAndParams]:
     return [*own_member(user), (AUDIT_INSERT, {})]
 
 
-# T010's migration reaches the shared database only in the orchestrator's merge window,
-# so on `real` the table may be absent until then. Under CI (a fresh `supabase start`)
-# or `REQUIRE_AUDIT_SCHEMA=1` it may not: the cases fail instead of skipping, and so
-# does the self-check's registry rule T7. Read when this file loads.
-AUDIT_ABSENT_ON: frozenset[str] = (
-    frozenset() if audit_schema_required() else frozenset({"real"})
-)
-
 REGISTRY: tuple[IsolationEntry, ...] = (
     IsolationEntry("public.businesses", "id", forge_business, own_business),
     IsolationEntry("public.business_members", "business_id", forge_member, own_member),
@@ -215,7 +206,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         forge_audit,
         own_audit,
         seed_row=seed_audit,
-        absent_on=AUDIT_ABSENT_ON,
     ),
 )
 

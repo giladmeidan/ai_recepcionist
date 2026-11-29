@@ -99,10 +99,11 @@ migration applied) and `real` (the shared database). It has three parts.
   `grant insert (actor_user_id)`, a table-level `grant insert`, `grant update (payload)`, a dropped column from
   the set, and a grant option) each give their own
   finding.
-  **The audit entry (T010).** `public.audit_events` is registered with `absent_on=frozenset({"real"})`, so
-  until the merge window its six `real` matrix cases skip with the declared marker and the stage passes; under
-  `CI` or `REQUIRE_AUDIT_SCHEMA=1` the set is empty, so they fail while the table is absent, and so does the
-  registry rule T7 on `real`. The matrix's guard that `authenticated` holds exactly `{SELECT, INSERT}`
+  **The audit entry (T010).** `public.audit_events` is registered with no `absent_on`, like the other two
+  entries: the table is on every database (applied to the shared one in T010's merge window), so its six `real`
+  matrix cases run everywhere. An `absent_on` target means the table must be absent there, not "may be": the
+  self-check's "finds nothing" test then expects it missing, so a tolerance left in after a window turns the
+  stage red. The matrix's guard that `authenticated` holds exactly `{SELECT, INSERT}`
   (read column-aware) is what keeps UPDATE, DELETE and TRUNCATE off the table; the table's own pin tests are in
   `tests/integration/test_audit_events.py`. No route or screen reads audit events.
 - **The registry and the matrix.** Each tenant table has an entry in `REGISTRY` in
@@ -259,17 +260,16 @@ IDs in an evidence file were shortened by hand, and the verifier caught it).
 
 Deferred to Phase 5: load tests, backup-restore drills, malware scanning, penetration testing.
 
-**The audit window flag (T010).** The T010 migration (`audit_events`) reaches the shared database only in the
-orchestrator's merge window. Until then every `real` case of `tests/integration/test_audit_events.py`, the two
-`real` tests of `test_businesses.py` that create a business through the API, and the six `real` matrix cases of
-`audit_events` skip with "the T010 migration is not applied to this database (a skip is not a pass)" (the
-matrix cases with the registry's declared marker), and with `CI` or `REQUIRE_AUDIT_SCHEMA=1` they fail.
+**The audit window flag (T010).** The T010 migration (`audit_events`) reached the shared database in the
+orchestrator's merge window. On a database without it, every `real` case of `tests/integration/test_audit_events.py`
+and the two `real` tests of `test_businesses.py` that create a business through the API skip with "the T010
+migration is not applied to this database (a skip is not a pass)", and with `CI` or `REQUIRE_AUDIT_SCHEMA=1` they
+fail. The tenant-isolation entry has no such tolerance (above), so a database without the table is red there.
 The gate is `require_audit_events` in `tests/support/migration_window.py`, used in the `audit` fixture of
 `test_audit_events.py` and in `gate_on_the_audit_table` of `test_businesses.py`; the shared `target` fixture is
 not gated, so every other `real` case keeps running. That includes
 `test_create_is_atomic_when_the_membership_insert_fails[real]`: it fails at the membership insert, before either
-audit write, so it needs no audit table, runs before the window, and says nothing about audit (the audit rollbacks
-are in `test_audit_events.py`). `test_the_audit_entry_is_absent_on_real_only_where_the_table_may_be_missing` pins
-the registry's `absent_on` as empty under `CI` and `REQUIRE_AUDIT_SCHEMA`. The window run sets `REQUIRE_BUSINESS_SCHEMA=1
-REQUIRE_QUEUE_SCHEMA=1 REQUIRE_RLS_PROBE_DROPPED=1 REQUIRE_AUDIT_SCHEMA=1` and must show zero skips. Delete the gate
-and the `absent_on` tolerance when every database has the table.
+audit write, so it needs no audit table, and says nothing about audit (the audit rollbacks are in
+`test_audit_events.py`). The window run sets `REQUIRE_BUSINESS_SCHEMA=1 REQUIRE_QUEUE_SCHEMA=1
+REQUIRE_RLS_PROBE_DROPPED=1 REQUIRE_AUDIT_SCHEMA=1` and must show zero skips. The integration gate can be deleted
+once no checkout predates the window.

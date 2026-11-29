@@ -1198,12 +1198,25 @@ and the merge window; nothing below has been applied to either file.
     `make verify`.
   - Before it is applied, `POST /v1/businesses` from this branch against the shared stack answers 500
     (table absent). Nobody should run the sign-up-to-create web flow from this branch before the window.
+  - **Found in the window and fixed on the branch.** The orchestrator applied the migration. On df8dc13, the
+    zero-skip run with all four flags passed, but plain `env -u CI make verify` failed at tenant-isolation:
+    `test_the_schema_self_check_finds_nothing[real]` listed `public.audit_events` as an extra table. An
+    `absent_on` target means "must be absent", not "may be absent", so the `{"real"}` tolerance turned red
+    once the table existed. Before the window, the review and the gate tests only proved that the tolerance
+    goes away under `CI` or the flag.
+    - Fix (task session, after df8dc13): the `REGISTRY` entry has no `absent_on`, and `AUDIT_ABSENT_ON` and
+      its import are gone.
+    - The Q6 test (`test_the_audit_entry_is_absent_on_real_only_where_the_table_may_be_missing`) is
+      removed, since there is no tolerance left to pin.
+    - `testing.md` now says what `absent_on` means.
+    - The integration gate (`REQUIRE_AUDIT_SCHEMA`, `require_audit_events`) is kept: it passes silently once
+      the table exists, and removing it would touch more files.
+    - Lesson for the next window task: a tolerance in the tenant-isolation registry must be removed in the
+      same change that applies the migration. Better still, prove it against the target the window produces.
 - **Proposed follow-ups** (notes on existing rows; no new row needed):
-  - **T047** (next migration task): remove T010's window tolerance once every database has the table:
-    the `absent_on={"real"}` branch of the `audit_events` `REGISTRY` entry (`AUDIT_ABSENT_ON`) and the
-    `REQUIRE_AUDIT_SCHEMA` gate in `tests/support/migration_window.py` and its uses (or keep the gate and
-    drop only the tolerance; the planner decides). If T047's job principal writes audit events, it
-    relaxes `actor_user_id default auth.uid()` in its own migration.
+  - **T047** (next migration task): optionally delete T010's integration gate (`REQUIRE_AUDIT_SCHEMA`,
+    `require_audit_events` and their uses) once no checkout predates the window. If T047's job principal
+    writes audit events, it relaxes `actor_user_id default auth.uid()` in its own migration.
   - **T106** (first customer-facing audit writes), from Security S1 and S2: the payload rule is a format
     guard only (ASCII codes, no spaces, no Hebrew); phone numbers, transliterated names and many token
     formats pass. Each new `record` caller passes enum values, ids, counts and flags only, and its

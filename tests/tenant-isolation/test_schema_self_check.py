@@ -33,7 +33,6 @@ transaction on the throwaway database and run the same inventory in that transac
 """
 
 import copy
-import importlib.util
 import json
 import re
 import secrets
@@ -930,38 +929,6 @@ def test_every_tenant_table_has_an_isolation_case(
 ) -> None:
     inventory = take_inventory(target)
     assert inventory.registry_findings(registry_names) == []
-
-
-@pytest.mark.parametrize(
-    ("env", "absent_on"),
-    [
-        ({}, frozenset({"real"})),
-        ({"CI": "false"}, frozenset({"real"})),
-        ({"REQUIRE_AUDIT_SCHEMA": "0"}, frozenset({"real"})),
-        ({"CI": "true"}, frozenset()),
-        ({"REQUIRE_AUDIT_SCHEMA": "1"}, frozenset()),
-        ({"REQUIRE_AUDIT_SCHEMA": "yes"}, frozenset()),
-    ],
-)
-def test_the_audit_entry_is_absent_on_real_only_where_the_table_may_be_missing(
-    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], absent_on: frozenset[str]
-) -> None:
-    # T010 review Q6: the line that turns a missing `audit_events` into a FAILURE under
-    # CI and in the merge window is read when `conftest.py` loads. This loads a second
-    # copy of it under each environment (a conftest cannot be imported by name: the
-    # directory has a hyphen) and reads the registry entry. Without this, making
-    # `absent_on` a constant `{"real"}` would hide the table behind a tolerated skip.
-    monkeypatch.delenv("CI", raising=False)
-    monkeypatch.delenv("REQUIRE_AUDIT_SCHEMA", raising=False)
-    for key, value in env.items():
-        monkeypatch.setenv(key, value)
-    path = Path(__file__).with_name("conftest.py")
-    spec = importlib.util.spec_from_file_location("t010_registry_probe", path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    (entry,) = [e for e in module.REGISTRY if e.table == "public.audit_events"]
-    assert entry.absent_on == absent_on
 
 
 def test_the_registry_check_reports_a_missing_and_a_stale_entry() -> None:
