@@ -84,14 +84,26 @@ migration applied) and `real` (the shared database). It has three parts.
   owner's. No publication may publish a table of ours, and the role memberships among the API roles are
   pinned. Each rule has a mutation case that plants one violation in a rolled-back transaction and shows it is
   found. A persistent role setting for `aibos_api` or `aibos_queue` is a finding.
-  **Rule T4r, the root's column grant (T052).** `public.businesses` is the one relation that may have column
-  grants. `authenticated` holds no table-level INSERT on it, and its column-level INSERT set is exactly
-  `ROOT_INSERT_COLUMNS` (`name`, `time_zone`, `category`, `created_by`, `created_at`, `updated_at`), never `id`:
-  the server makes the id (`gen_random_uuid()`), so naming it is 42501 whether or not it exists and a held UUID
-  reveals nothing. No column privilege other than that INSERT, for anyone, and nothing `WITH GRANT OPTION`.
-  A task that adds a column to `businesses` edits the literal on purpose. A column grant on any other relation
-  is still a finding. Six plants (INSERT on `id`, a table-level INSERT, SELECT on a column for `anon`, UPDATE
-  on a column, a grant option, and a dropped column from the set) each give their own finding.
+  **Rule T4r, the column grants (T052, widened by T010).** Two relations may have column grants, a short
+  literal map in the self-check (`COLUMN_GRANT_TABLES`, with the insert set of each in `ROOT_INSERT_COLUMNS` and
+  `AUDIT_INSERT_COLUMNS`): `public.businesses` and `public.audit_events`. On each, `authenticated` holds no
+  table-level INSERT, and its column-level INSERT set is exactly the listed one, never a column the server makes:
+  `id` on `businesses` (`name`, `time_zone`, `category`, `created_by`, `created_at`, `updated_at` are the set), and
+  `id`, `actor_user_id` and `created_at` on `audit_events` (`business_id`, `action`, `target_type`, `target_id`,
+  `payload` are the set). The server makes the id (`gen_random_uuid()`), so naming it is 42501 whether or not it
+  exists and a held UUID reveals nothing. No column privilege other than that INSERT, for anyone, and nothing
+  `WITH GRANT OPTION`. A task that adds a column to one of these tables, or a table to the map (T101, the Brain
+  tables), edits the literal on purpose. A column grant on any other relation is still a finding. Ten plants
+  (the six root ones: INSERT on `id`, a table-level INSERT, SELECT on a column for `anon`, UPDATE on a column, a
+  grant option, and a dropped column from the set; and four on `audit_events`: `grant insert (id)`,
+  `grant insert (actor_user_id)`, a table-level `grant insert`, and `grant update (payload)`) each give their own
+  finding.
+  **The audit entry (T010).** `public.audit_events` is registered with `absent_on=frozenset({"real"})`, so
+  until the merge window its six `real` matrix cases skip with the declared marker and the stage passes; under
+  `CI` or `REQUIRE_AUDIT_SCHEMA=1` the set is empty, so they fail while the table is absent, and so does the
+  registry rule T7 on `real`. The matrix's guard that `authenticated` holds exactly `{SELECT, INSERT}`
+  (read column-aware) is what keeps UPDATE, DELETE and TRUNCATE off the table; the table's own pin tests are in
+  `tests/integration/test_audit_events.py`. No route or screen reads audit events.
 - **The registry and the matrix.** Each tenant table has an entry in `REGISTRY` in
   `tests/tenant-isolation/conftest.py`. A tenant table without an entry, or an entry without a table, fails the
   build, so the task that adds a tenant table adds its entry in the same change, and nothing else in the
@@ -245,3 +257,14 @@ IDs in an evidence file were shortened by hand, and the verifier caught it).
 - Secret scanning in pre-commit and CI.
 
 Deferred to Phase 5: load tests, backup-restore drills, malware scanning, penetration testing.
+
+**The audit window flag (T010).** The T010 migration (`audit_events`) reaches the shared database only in the
+orchestrator's merge window. Until then every `real` case of `tests/integration/test_audit_events.py`, the two
+`real` tests of `test_businesses.py` that create a business through the API, and the six `real` matrix cases of
+`audit_events` skip with "the T010 migration is not applied to this database (a skip is not a pass)" (the
+matrix cases with the registry's declared marker), and with `CI` or `REQUIRE_AUDIT_SCHEMA=1` they fail.
+The gate is `require_audit_events` in `tests/support/migration_window.py`, used in the `audit` fixture of
+`test_audit_events.py` and in `gate_on_the_audit_table` of `test_businesses.py`; the shared `target` fixture is
+not gated, so every other `real` case keeps running. The window run sets `REQUIRE_BUSINESS_SCHEMA=1
+REQUIRE_QUEUE_SCHEMA=1 REQUIRE_RLS_PROBE_DROPPED=1 REQUIRE_AUDIT_SCHEMA=1` and must show zero skips. Delete the gate
+and the `absent_on` tolerance when every database has the table.
