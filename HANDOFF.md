@@ -26,7 +26,7 @@ Done: T001–T009, T011, T012, T014–T024, T028, T030, T031, T033, T034, T035, 
 T052. Today's batch merged T023 (#47), T031 (#49) and T052 (#51), plus docs #45, #46, #48, #50, #52.
 `main` (6e72b66) passes `make verify` with only `SKIP LLM replay` (T104).
 
-In flight: lane B's T036 (see Current Work); T063 merged as #56 (c7bcd7d), T010 as #58 (82f19c6). T053 merged as #54 (e8f143f).
+In flight: nothing in lane B; T063 merged as #56 (c7bcd7d), T010 as #58 (82f19c6), T036 as #60 (bade3db). T053 merged as #54 (e8f143f).
 
 The shared DB carries every merged migration up to T052's
 `20261129145405_drop_rls_probe_and_business_id_grant` (applied in the merge window, 2026-11-29).
@@ -36,7 +36,7 @@ code inserts `businesses.id` (42501 now) and its self-check expects `rls_probe.n
 Phase 0 exit path: T046 → T013. T046 waits on the owner's Hebrew wording and W-Q1–W-Q3; T063
 (design tokens, dark only) goes before it.
 
-Last updated: 2026-11-29, after T010 merged (#58).
+Last updated: 2026-11-29, after T036 merged (#60).
 
 ## Current Work
 
@@ -47,13 +47,8 @@ starts the sessions, verifies, merges and cleans up its own tasks only.
 **Lane A — the chat that ran today's batch.** Its only task, T053, merged as #54; it has nothing in
 flight. It takes no new task unless the owner asks.
 
-**Lane B — free for the new chat.** Start it with `continue-from-handoff`, then `next-task` per
-task, one task session and worktree each. Tasks that can start now, disjoint from T053 and from
-each other (the briefs' "Files likely touched" decide finally):
-
-| Task | What | Files it may touch | Notes |
-|---|---|---|---|
-| T036 | User-transaction deadline (silent connection → 503 within ~5 s) | `apps/api/src/aibos_api/core/db.py`, `modules/identity` except `businesses.py`, `apps/api/tests` | `security`; must not touch `businesses.py` (T010) or `core/jobs` (T053) |
+**Lane B — the second chat.** Its batch (T063, T010, T036) is merged; it has nothing in flight and
+takes no new task unless the owner asks.
 
 Not now: T046 (owner wording), T038 and T029 (`apps/web` is free since T063 merged; one owner at a
 time), T025 and T049 (`core/jobs`, free now that T053 merged; check them against lane B's files), T047 (migration; the slot is free since T010), T041 (if it takes the
@@ -316,12 +311,22 @@ the sidebar. Its worktree and branch are already removed.
   - Window (Lane B, 2026-11-29): applied `20261129165422_audit_events.sql`; the zero-skip run passed,
     but plain `make verify` then failed: the registry's `absent_on={"real"}` tolerance means "must
     be absent". Fixed on the branch before merge (2d96155). Rule in `.claude/rules/database.md`.
+- [x] T036 user-transaction deadline, pull request #60. Every user transaction (`UserSessionDep`)
+  ends within about 4.5 s: `core.db.transaction_deadline` cancels at 4 s, then again every 0.25 s
+  until the block exits (psycopg closes the connection on the second interrupt). A silent database
+  answers 503 `database_unavailable` in 4.03–4.50 s, measured through `FreezableProxy` on a real
+  frozen connection; the old code took 14.5 s or hit the 25 s test stop. A connection interrupted
+  in a driver wait is invalidated, never pooled with a user's context; one that expires outside a
+  statement on a healthy network is rolled back and reused clean (tested). `TransactionDeadlineExceeded`
+  maps to 503; a bare `TimeoutError` does not. psycopg's `query cancellation failed` warning is
+  filtered so it names no host. Follow-ups: T068 (server-side bounds), T069 (ambiguous commit), a
+  note on T049. A deadline during COMMIT leaves the outcome unknown until T069.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
 
-1. **Lane B:** T036 is verifying in its task session (table in Current Work); it merged `main` in
-   after T010's window. T063 (#56) and T010 (#58) merged.
+1. **Lane B:** its batch is done: T063 (#56), T010 (#58), T036 (#60). The owner picks the next
+   batch (open rows in Current Work's "Not now" list are free to start).
 2. **Waiting on the owner** (none of these is an orchestrator's to decide):
    - T046 (business web screens): the Hebrew wording, including the five category labels, and
      answers to W-Q1 to W-Q3 (`tasks/T008-businesses.md` "Proposed split").
@@ -348,7 +353,7 @@ the sidebar. Its worktree and branch are already removed.
      `REGISTRY`, and a role migration pins itself in `CLUSTER_WIDE_PINS`
      (`tests/support/throwaway_db.py`), or `make verify` goes red.
    - `apps/web` is one owner at a time (T046, T038, T029).
-   - `core/db.py` is one owner at a time (T036, T025).
+   - `core/db.py` is one owner at a time (T025, T068).
    - `core/jobs` is one owner at a time (T025, T047, T049, T066).
    - `scripts/stack.sh`: T041. `Makefile`, `scripts/verify.sh`, root `pyproject.toml`, `uv.lock`:
      T064 (later hardening).
@@ -474,6 +479,8 @@ the sidebar. Its worktree and branch are already removed.
   the root `pyproject.toml` in the same pull request; the parity test fails otherwise.
   `importlib` dynamic imports are not seen.
 - Pre-deployment items (M4), no board row yet:
+  - A general rule in `core/logs.py` for third-party library logs that may name a host or port
+    (T036 filters only psycopg's cancel warning; T036 security S2).
   - Before the Data API is enabled anywhere, or audit text reaches a screen or a model prompt:
     a role clause on the `audit_events` insert policy, or writes through a definer function (T010 S2).
   - Retention and deletion: granting DELETE on `businesses` would let an owner erase the whole
