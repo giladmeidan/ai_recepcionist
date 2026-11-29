@@ -14,7 +14,7 @@ case "$UV_PIN" in
   ==*) printf '%s' "${UV_PIN#==}" | grep -Eq '^[0-9]+[.][0-9]+[.][0-9]+$' && UV_PIN_VERSION=${UV_PIN#==} ;;
 esac
 if [ -n "$UV_PIN_VERSION" ]; then
-  UV_INSTALL="curl -LsSf https://astral.sh/uv/$UV_PIN_VERSION/install.sh | sh"
+  UV_INSTALL="curl --proto '=https' --tlsv1.2 -LsSf https://astral.sh/uv/$UV_PIN_VERSION/install.sh | sh"
 else
   UV_INSTALL="see https://docs.astral.sh/uv/getting-started/installation/"
 fi
@@ -72,10 +72,13 @@ if have uv; then
     uv_wrong=1
     fail "uv $UV_PIN_VERSION is required (the pin in pyproject.toml, same as CI), found ${uv_v:-nothing}. Fix: $UV_INSTALL (a Homebrew uv cannot be moved back to an older version: run brew uninstall uv first), or bump the pin in pyproject.toml and .github/workflows/ci.yml together, in a task"
   fi
+  # A uv that does not meet the pin refuses every command that reads pyproject.toml,
+  # uv python find included, so a Python FAIL would name the wrong cause. Without an exact pin
+  # the doctor cannot tell whether uv meets it, so it skips the check then too.
   if [ "$uv_wrong" -ne 0 ]; then
-    # A wrong uv refuses every command that reads pyproject.toml, uv python find included, so
-    # its Python FAIL would name the wrong cause.
     printf '  note  %-11s not checked: uv is not at the pinned version (see the uv FAIL line)\n' python
+  elif [ -z "$UV_PIN_VERSION" ]; then
+    printf '  note  %-11s not checked: no exact uv pin (see the uv pin FAIL line)\n' python
   else
     py=$(uv python find "$REQUIRED_PYTHON" 2>/dev/null)
     if [ -n "$py" ]; then
