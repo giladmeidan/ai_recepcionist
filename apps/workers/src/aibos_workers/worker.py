@@ -8,13 +8,14 @@ queue: a static test (`test_entrypoint.py`) keeps every other module away from b
 the database is reachable, that its login cannot bypass Row-Level Security and that the
 queue is installed (`ProcrastinateJobQueue.preflight`), then runs jobs until the first
 SIGINT or SIGTERM (Procrastinate's handlers), waits for the running job up to
-`SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS`, and exits 0. Every failure is one JSON line at
-ERROR, built from our own fixed text or an exception's class name (never an exception's
-text, which can hold a URL), and a non-zero exit code. A failure while running (a side
-task, a lost connection, a login refused at its next new connection) is the same: one
-line and exit 1, never `worker stopped` (T053). The library's own lines show an
-exception's class name and `task[id]`, never exception text, a traceback or a job's
-arguments.
+`SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS`, and exits 0. Every failure ends with one JSON line
+of ours at ERROR as the last line, built from our own fixed text or an exception's class
+name (never an exception's text, which can hold a URL), and a non-zero exit code. A
+failure while running (a side task, a lost connection, a login refused at a new
+connection) is the same: exit 1, never `worker stopped` (T053); the library's own lines
+about it come first. Those lines show an exception's class name and `task[id]`, never
+exception text, a traceback or a job's arguments, and Python warnings are logged as
+JSON lines too, not printed on stderr.
 
 Exit codes: 0 stopped or drained, 1 any startup or run failure, 130 Ctrl-C that reached
 Python's own handler (during startup, or a second one while stopping), 2 a bad flag.
@@ -162,8 +163,10 @@ def run_process(
         logger.error(_settings_message(error))
         return EXIT_FAILED
     configure_logging(settings.log_level)
-    # Library records (Procrastinate, psycopg) lose exception text, tracebacks and job
-    # arguments from here on (T053, D5); our own records are unchanged.
+    # Warnings become log records (`py.warnings`) instead of stderr text, and every
+    # record goes through the policy from here on: library records lose exception text,
+    # tracebacks and job arguments, ours lose tracebacks (T053, D5 and fix pass).
+    logging.captureWarnings(True)
     install_library_record_policy()
     try:
         # The sample is for a local stack that says so: APP_ENV defaults to "local",

@@ -11,6 +11,7 @@ import io
 import json
 import logging
 from collections.abc import Iterator
+from typing import Any
 
 import procrastinate
 import pytest
@@ -34,6 +35,12 @@ class Lines:
         handler.setFormatter(JsonFormatter())
         handler.addFilter(LibraryRecordPolicy())
         self.logger = logging.getLogger(name)
+        # Restored by `close`: these are the library's shared loggers.
+        self.saved = (
+            list(self.logger.handlers),
+            self.logger.propagate,
+            self.logger.level,
+        )
         self.logger.handlers[:] = [handler]
         self.logger.propagate = False
         self.logger.setLevel(logging.DEBUG)
@@ -45,8 +52,10 @@ class Lines:
         return self.stream.getvalue()
 
     def close(self) -> None:
-        self.logger.handlers[:] = []
-        self.logger.propagate = True
+        handlers, propagate, level = self.saved
+        self.logger.handlers[:] = handlers
+        self.logger.propagate = propagate
+        self.logger.setLevel(level)
 
 
 @pytest.fixture
@@ -137,12 +146,124 @@ def test_a_job_call_string_becomes_task_and_id(lines: Lines) -> None:
 
 
 @pytest.mark.parametrize("lines", ["aibos_workers.t053"], indirect=True)
-def test_our_own_records_pass_unchanged(lines: Lines) -> None:
+def test_our_own_records_keep_their_message_and_lose_the_traceback(
+    lines: Lines,
+) -> None:
+    """Security S4: a handler's own `exc_info` would print crawled or customer text."""
     lines.logger.error("our line %s", "kept", exc_info=failure())
+    lines.logger.info("plain %s", "line")
+    first, second = lines.entries()
+    assert first["message"] == "our line kept"
+    assert first["error"] == "RuntimeError"
+    assert "exception" not in first
+    assert ERROR_SENTINEL not in lines.text() and "Traceback" not in lines.text()
+    assert second["message"] == "plain line" and "error" not in second
+
+
+# --- fix pass: Code 1, Code 6 / Security S3, QA 2 ------------------------------------
+
+
+def crawl_job(job_id: int, **kwargs: Any) -> procrastinate.jobs.Job:
+    return procrastinate.jobs.Job(
+        id=job_id,
+        queue="default",
+        lock=None,
+        queueing_lock=None,
+        task_name="crawl",
+        task_kwargs=dict(kwargs),
+    )
+
+
+@pytest.mark.parametrize("lines", ["procrastinate.worker"], indirect=True)
+def test_an_exception_whose_text_is_a_job_argument_does_not_break_the_call_string(
+    lines: Lines,
+) -> None:
+    """Code 1: the call string goes first, so `ValueError(payload.url)` cannot change it
+    before it is matched."""
+    url = "https://shop.example/x"
+    job = crawl_job(5, payload={"url": url, "note": PAYLOAD_SENTINEL})
+    lines.logger.error(
+        f"Job {job.call_string} ended with status: Error, lasted 0.001 s",
+        exc_info=ValueError(url),
+        extra={"action": "job_error", "job": job.log_context()},
+    )
     (entry,) = lines.entries()
-    assert entry["message"] == "our line kept"
-    assert "RuntimeError" in str(entry["exception"])  # untouched: ours never do this
-    assert "error" not in entry
+    assert entry["message"] == "Job crawl[5] ended with status: Error, lasted 0.001 s"
+    assert entry["error"] == "ValueError"
+    assert PAYLOAD_SENTINEL not in lines.text() and url not in lines.text()
+
+
+@pytest.mark.parametrize("lines", ["procrastinate.worker"], indirect=True)
+def test_a_short_exception_text_leaves_ids_and_numbers_alone(lines: Lines) -> None:
+    job = crawl_job(11, payload={"note": PAYLOAD_SENTINEL})
+    lines.logger.error(
+        f"Job {job.call_string} ended with status: Error, lasted 0.001 s",
+        exc_info=KeyError(1),
+        extra={"action": "job_error", "job": job.log_context()},
+    )
+    (entry,) = lines.entries()
+    assert entry["message"] == "Job crawl[11] ended with status: Error, lasted 0.001 s"
+    assert entry["error"] == "KeyError"
+    assert PAYLOAD_SENTINEL not in lines.text()
+
+
+@pytest.mark.parametrize("lines", ["procrastinate.x"], indirect=True)
+def test_an_exception_as_the_message_itself_becomes_its_class_name(
+    lines: Lines,
+) -> None:
+    lines.logger.error(failure())
+    (entry,) = lines.entries()
+    assert entry["message"] == "RuntimeError"
+    assert ERROR_SENTINEL not in lines.text()
+
+
+@pytest.mark.parametrize("lines", ["procrastinate.x"], indirect=True)
+def test_an_exception_inside_a_container_argument_becomes_its_class_name(
+    lines: Lines,
+) -> None:
+    lines.logger.warning("errors: %s", [failure()])
+    lines.logger.warning("nested: %s", {"in": (failure(),)})
+    first, second = lines.entries()
+    assert first["message"] == "errors: [RuntimeError]"
+    assert second["message"] == "nested: {'in': (RuntimeError,)}"
+    assert ERROR_SENTINEL not in lines.text()
+
+
+@pytest.mark.parametrize("lines", ["procrastinate.x"], indirect=True)
+def test_an_exception_group_member_text_becomes_its_class_name(lines: Lines) -> None:
+    member = failure()
+    group = ExceptionGroup("several failures", [member])
+    lines.logger.error("%s / %s", group, member.args[0])
+    lines.logger.warning("eg: %r", group.exceptions)
+    first, second = lines.entries()
+    assert ERROR_SENTINEL not in lines.text()
+    assert first["message"] == "ExceptionGroup / RuntimeError"
+    assert second["message"] == "eg: (RuntimeError,)"
+
+
+@pytest.mark.parametrize("lines", ["procrastinate.x"], indirect=True)
+def test_a_cause_text_in_the_message_becomes_its_class_name(lines: Lines) -> None:
+    """QA 2a: only the outer exception is an argument; its cause's text is in the
+    message."""
+    try:
+        try:
+            raise ConnectionError(f"login t034_x {ERROR_SENTINEL}")
+        except ConnectionError as inner:
+            raise RuntimeError("outer failure") from inner
+    except RuntimeError as outer:
+        lines.logger.error("failed: %s (%s)", outer, str(outer.__cause__))
+    (entry,) = lines.entries()
+    assert entry["message"] == "failed: RuntimeError (ConnectionError)"
+    assert ERROR_SENTINEL not in lines.text()
+
+
+@pytest.mark.parametrize("lines", ["procrastinate.x"], indirect=True)
+def test_mapping_arguments_lose_their_exception_text(lines: Lines) -> None:
+    """QA 2b."""
+    lines.logger.warning("err %(e)s at %(where)s", {"e": failure(), "where": "here"})
+    (entry,) = lines.entries()
+    assert entry["message"] == "err RuntimeError at here"
+    assert ERROR_SENTINEL not in lines.text()
 
 
 @pytest.fixture
@@ -154,15 +275,19 @@ def clean_root() -> Iterator[None]:
     root.setLevel(level)
 
 
-def test_the_policy_goes_on_every_root_handler_once(clean_root: None) -> None:
+def test_the_policy_goes_once_on_our_json_handler_and_on_no_other(
+    clean_root: None,
+) -> None:
+    other = logging.NullHandler()  # a handler someone else added, as pytest's capture
+    logging.getLogger().addHandler(other)
     configure_logging("INFO")
     install_library_record_policy()
     install_library_record_policy()
-    root = logging.getLogger()
-    assert root.handlers
-    for handler in root.handlers:
-        policies = [f for f in handler.filters if isinstance(f, LibraryRecordPolicy)]
-        assert len(policies) == 1
+    ours = [h for h in logging.getLogger().handlers if getattr(h, "_aibos_json", False)]
+    assert len(ours) == 1
+    policies = [f for f in ours[0].filters if isinstance(f, LibraryRecordPolicy)]
+    assert len(policies) == 1
+    assert not other.filters
 
 
 # --- AC 15: the ready hook keys on the library's `action`, not on its text ----------

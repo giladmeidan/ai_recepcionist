@@ -822,10 +822,13 @@ async def test_a_running_job_finishes_on_one_signal_and_nothing_new_is_fetched(
     one_second = ProbePayload(mode="sleep", seconds=1)
     first = await queue_probe(engine, probe_queue, one_second)
     second = await queue_probe(engine, probe_queue, ProbePayload(mode="sleep"))
-    child = spawn(probe_argv(queue_schema, queue_schema.queue_role, drain=False))
+    bound = 4.0  # the 1 s job ends well inside it, even on a loaded stack (QA 8)
+    child = spawn(
+        probe_argv(queue_schema, queue_schema.queue_role, drain=False, bound=bound)
+    )
     child.wait_for_line("probe started")
     child.process.send_signal(sig)  # no settling time: the job is running now
-    assert child.finish(SHUTDOWN_SECONDS + 5) == 0
+    assert child.finish(bound + 5) == 0
     child.assert_clean_output()
     assert child.stderr == []
     messages = messages_of(child)
@@ -863,7 +866,8 @@ async def test_a_hung_handler_is_cancelled_at_the_bound_and_its_work_rolled_back
     child = spawn(
         probe_argv(queue_schema, queue_schema.queue_role, drain=False, bound=bound)
     )
-    child.wait_for_line("probe started")
+    # On the mark, so the insert happened before the bound whatever the load (QA 8).
+    child.wait_for_line("probe marked")
     child.process.send_signal(signal.SIGTERM)
     sent_at = time.monotonic()
     code = child.finish(6)
@@ -993,6 +997,22 @@ def test_sigint_while_startup_turns_the_cancel_into_another_error_is_still_130(
     assert "t053 swallowed" not in messages
 
 
+def test_sigterm_during_startup_keeps_the_default_disposition(
+    spawn: Callable[..., Child], queue_schema: QueueSchema
+) -> None:
+    """D3 (QA 3): no handler of ours for SIGTERM before `worker started`; nothing is
+    held and no job has been fetched, and the process is terminated (-15)."""
+    child = spawn(
+        probe_argv(queue_schema, queue_schema.queue_role, drain=True, swallow=True)
+    )
+    child.wait_for_line("t053 preflight waiting")
+    child.process.send_signal(signal.SIGTERM)
+    assert child.finish(10) == -signal.SIGTERM
+    child.assert_clean_output()
+    assert child.stderr == []
+    assert messages_of(child)[-1] == "t053 preflight waiting"
+
+
 STARTUP_SIGINT_AFTER_SECONDS = 1.0
 
 
@@ -1043,6 +1063,7 @@ async def test_two_workers_on_one_job_run_it_once(
     holder.wait_for_line("probe started")
     other = spawn(probe_argv(queue_schema, role, drain=True))
     assert other.finish(15) == 0
+    assert "worker started" in messages_of(other)  # a working worker on this queue
     assert "probe started" not in messages_of(other)
     gate.touch()
     holder.wait_for_line("probe done")
@@ -1217,11 +1238,11 @@ async def test_terminated_queue_connections_are_replaced_and_the_worker_keeps_ru
     job on new connections, each checked by the guard."""
     login = queue_login(logins, queue_schema)
     table, schema_ = f'"{queue_schema}".{MARKS}', f'"{queue_schema}"'
-    admin_sql(
-        f"grant usage on schema {schema_} to {login};\n"
-        f"grant select, insert on {table} to {login};"
-    )
-    try:
+    try:  # the grants inside, so the revoke runs whatever fails (QA 4)
+        admin_sql(
+            f"grant usage on schema {schema_} to {login};\n"
+            f"grant select, insert on {table} to {login};"
+        )
         child = spawn(
             probe_argv(queue_schema, queue_schema.queue_role, drain=False),
             database_url=logins.url_for(login),
@@ -1230,10 +1251,11 @@ async def test_terminated_queue_connections_are_replaced_and_the_worker_keeps_ru
         old = the_listen_backend(admin_sql, login)
         terminate(admin_sql, login, backends_of(admin_sql, login, listen_only=False))
         deadline = time.monotonic() + 10  # the listener's new connection
-        while time.monotonic() < deadline and backends_of(
-            admin_sql, login, listen_only=True
-        ) in ([], old):
+        new = backends_of(admin_sql, login, listen_only=True)
+        while time.monotonic() < deadline and new in ([], old):
             await asyncio.sleep(0.1)
+            new = backends_of(admin_sql, login, listen_only=True)
+        assert len(new) == 1 and new != old, (old, new)  # the listener reconnected
         job = await queue_probe(engine, probe_queue, ProbePayload(mode="sleep"))
         child.wait_for_line("probe done")
         child.process.send_signal(signal.SIGTERM)
@@ -1275,8 +1297,11 @@ def test_a_lost_queue_connection_ends_the_worker_with_exit_one(
     lines = child.json_lines()
     last = lines[-1]
     assert (last["level"], last["logger"]) == ("ERROR", "aibos_workers.worker")
-    message = last["message"]
-    assert f"127.0.0.1:{port}" in message and "start the worker again" in message
+    assert last["message"] == (
+        f"the worker stopped while running: its listener side task failed at "
+        f"127.0.0.1:{port} (ConnectorException from OperationalError). "
+        "Run make up, then start the worker again."
+    )
     assert "worker stopped" not in [line["message"] for line in lines]
     # The unregister failed with the database gone: the row stays until a start prunes
     # it, 30 s after its last heartbeat.

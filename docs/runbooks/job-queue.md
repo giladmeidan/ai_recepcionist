@@ -140,9 +140,17 @@ Python's own `KeyboardInterrupt` traceback on stderr instead: run again.
   and runs the next job on new connections. Each new connection goes through the bypass check.
 - **A login refused mid-run stops the worker at its next new connection.** If the login gains
   BYPASSRLS (or the right to switch to a role that has it) while the worker runs, the next new
-  connection is refused: the bypass line, exit 1, and no job is fetched on a refused connection.
-  Connections opened before the change keep working until they end (they run as `aibos_queue`,
-  which has no bypass, and a handler's own engine refuses the login at connect).
+  queue connection (the listener's, or one the pool adds) is refused. The worker then stops the
+  library's way (the running job is waited for up to the bound, then cancelled), logs the bypass
+  line and exits 1, however the run ended; no job is fetched on a refused connection.
+- **Residual: connections opened before the change.** Until the worker reaches a new queue
+  connection, it keeps working on the ones it already has. The queue pool's connections run as
+  `aibos_queue`, which has no bypass. The business scope's connections (the handlers' engine)
+  run as the login itself, not switched to another role, and Postgres checks BYPASSRLS on the
+  current role at each query, so an already open handler connection bypasses RLS from the
+  change until it ends. The handlers' engine refuses the login only at a new connection. No
+  tenant row is reachable that way today (the login has no right on a tenant table; ADR-017
+  Decision 3); a principal for jobs must keep it so (T047).
 - **A stale worker row can be left** when the worker cannot unregister (the database is gone, or
   every connection is refused). The next start prunes it once its heartbeat is over 30 s old.
 - **Library lines show a class name and `task[id]`.** Procrastinate's and psycopg's own lines
@@ -150,22 +158,25 @@ Python's own `KeyboardInterrupt` traceback on stderr instead: run again.
   exception's text, a traceback or a job's arguments. To see a traceback, reproduce the case in a
   local test: the worker never prints one.
 
-**Startup and run lines.** Every failure is one JSON line at `ERROR` on stdout, nothing on stderr,
-no traceback, and exit 1. The message is our own fixed text, or the class name of an unexpected
-error (an exception's own text can hold a URL). The startup checks run in this order:
+**Startup and run lines.** Every failure ends with one JSON line of ours at `ERROR` as the last
+line on stdout, nothing on stderr, no traceback, and exit 1. A startup failure is that line
+alone. A failure while running comes after the library's own lines about it (for example
+`Side task listener failed with exception: ConnectorException, stopping worker`). The message is
+our own fixed text, or the class name of an unexpected error (an exception's own text can hold a
+URL). The startup checks run in this order:
 
 | Line (`message`) | Meaning and what to do |
 |---|---|
 | `DATABASE_URL is required. Run make up to start the local database.` (or another settings message: `SUPABASE_URL is required. ...`, `DATABASE_URL is not a valid postgresql:// URL.`) | The root `.env` is missing or wrong. Run `make up`, which writes it. |
 | `--enqueue-sample is for the local stack only: it needs APP_ENV=local set explicitly.` | The sample is not for a hosted database. Drop the flag or set `APP_ENV=local` in the environment or `.env`. No connection was tried. |
 | `cannot reach the database at 127.0.0.1:54322 (OperationalError). Run make up.` | Postgres is down, wrong port, or stalled (the check gives up after about 3 to 8 s). Names `host:port` only, never the user or the password. |
-| `the job queue could not be checked at 127.0.0.1:54322 (<ClassName>). Run make up.` | The database answered, but a check query failed (a statement timeout, a bad URL parameter). Read the class name; run `make up` if the stack was restarted. A server that accepts the connection and then answers nothing ends here with `(TimeoutError)` after about 13 s: the 8 s bound, then psycopg's own 5 s wait for the cancelled query, and psycopg's `WARNING` line `query not terminated after cancellation: closing connection` just before this one. |
+| `the job queue could not be checked at 127.0.0.1:54322 (<ClassName>). Run make up.` | The database answered, but a check query failed (a statement timeout, a bad URL parameter). Read the class name; run `make up` if the stack was restarted. A server that accepts the connection and then answers nothing ends here with `(TimeoutError)` at the 8 s bound: the check hangs up its connection rather than cancelling the query. |
 | `The database login '<name>' can bypass Row-Level Security (it is a superuser, has BYPASSRLS, or can switch to a role that does). The API refuses to use it. Run make up: it points DATABASE_URL at the aibos_api role.` | `DATABASE_URL` is a privileged login. The worker never fetches a job on it. Point it at `aibos_api` (`make up`). |
 | `the job queue role 'aibos_queue' does not exist. Apply the queue migrations (docs/runbooks/job-queue.md section 1).` | The queue migrations are not applied. Section 1. |
 | `the database login cannot switch to the job queue role 'aibos_queue'. Apply the queue migrations (docs/runbooks/job-queue.md section 1).` | The login is not a member of `aibos_queue` (the role migration grants `aibos_api` the right to `SET ROLE`). Section 1. |
 | `the job queue is not installed: the schema 'procrastinate' has no procrastinate_jobs table. Apply the queue migrations (docs/runbooks/job-queue.md section 1).` | The schema migration is not applied. Section 1. |
 | `interrupted (SIGINT)` | Ctrl-C reached Python's own handler (see above). Run again. |
-| `the worker stopped while running: its listener side task failed at 127.0.0.1:54322 (ConnectorException from OperationalError). Run make up, then start the worker again.` (or `its update_heartbeats side task`, or `its job queue connection` when a fetch failed) | While running: the database went away or stopped answering. Exit 1. Run `make up`, then start the worker again. A worker row may be left (pruned 30 s later). |
+| `the worker stopped while running: its listener side task failed at 127.0.0.1:54322 (ConnectorException from OperationalError). Run make up, then start the worker again.` (or `its update_heartbeats side task`, or `its job queue connection` when the library itself raised) | While running: the database went away or stopped answering. Exit 1. Run `make up`, then start the worker again. A worker row may be left (pruned 30 s later). Read the class name: every exception out of the library gets this line, so a class that is not a connection error (a `TypeError`, say) is a bug, as in the last row. |
 | The bypass line above, after `worker started` | While running: the login gained a bypass and the worker's next new connection was refused. No job was fetched on it. Fix the login, then start again. |
 | `the worker failed (<ClassName>)` | Anything unexpected (a bug). Run again; if it repeats, read the code path of that class. |
 
