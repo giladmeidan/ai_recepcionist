@@ -159,21 +159,24 @@ async def create_business(
     session: AsyncSession, user: UserContext, data: CreateBusinessRequest
 ) -> BusinessView:
     """Insert the business and its `owner` membership in the caller's one transaction,
-    then read it back through the SELECT policy. The id is chosen here, so the insert
-    needs no RETURNING (which would have to pass the SELECT policy first)."""
-    business_id = uuid.uuid4()
-    await session.execute(
-        text(
-            "insert into public.businesses (id, name, time_zone, category) "
-            "values (:id, :name, :time_zone, :category)"
-        ),
-        {
-            "id": business_id,
-            "name": data.name,
-            "time_zone": data.time_zone,
-            "category": data.category.value,
-        },
-    )
+    then read it back through the SELECT policy. The database makes the id:
+    `authenticated` cannot name `businesses.id` (T052), so a held UUID never reveals
+    that a business exists. RETURNING hands the id back; it passes the SELECT policy
+    through the creator clause (`created_by = auth.uid()`) before any membership
+    exists."""
+    business_id = (
+        await session.execute(
+            text(
+                "insert into public.businesses (name, time_zone, category) "
+                "values (:name, :time_zone, :category) returning id"
+            ),
+            {
+                "name": data.name,
+                "time_zone": data.time_zone,
+                "category": data.category.value,
+            },
+        )
+    ).scalar_one()
     await session.execute(
         text(
             "insert into public.business_members (business_id, user_id, role) "
