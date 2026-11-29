@@ -13,7 +13,7 @@ often. It runs, in order, and stops at the first failure:
 2. Type checks — mypy (Python), `tsc --noEmit` (web)
 3. Import boundaries — import-linter contracts from the §3 may-import table (`make imports`)
 4. Unit tests — pytest, vitest
-5. Secret scan — first `make secrets-guard`, which proves in throw-away fixture repositories (with a fake gitleaks) that `make secrets` still refuses a shallow clone or a directory that is not a repository; then `make secrets`, gitleaks over the committed history (fails on a shallow clone; staged changes are scanned by the pre-commit hook)
+5. Secret scan — first `make secrets-guard`, which proves in throw-away fixture repositories (with a fake gitleaks) that `make secrets` still refuses a shallow clone, a directory that is not a repository, and a git that cannot answer (older than 2.15, or failing); then `make secrets`, gitleaks over the committed history (fails on a shallow clone; staged changes are scanned by the pre-commit hook)
 6. Integration tests against the local Supabase Postgres
 7. Tenant-isolation suite (`make tenant-isolation`)
 8. Contract check — the exported OpenAPI and the generated TypeScript types are up to date
