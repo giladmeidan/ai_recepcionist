@@ -51,6 +51,7 @@ from tests.integration.test_businesses import (
     http,
     target,
 )
+from tests.support.migration_window import audit_schema_required
 from tests.support.throwaway_db import MIGRATIONS, throwaway_database
 
 DB_PREFIX = "t009_"
@@ -166,9 +167,56 @@ def own_member(user: uuid.UUID) -> list[SqlAndParams]:
     ]
 
 
+AUDIT_INSERT = (
+    "insert into public.audit_events "
+    "(business_id, action, target_type, target_id, payload) "
+    "values (:business, 'business.created', 'business', :business, "
+    "cast('{}' as jsonb))"
+)
+
+
+def seed_audit(target: Target, business: uuid.UUID, owner: uuid.UUID) -> None:
+    # As `postgres`: one event per business, naming the actor (a user cannot).
+    target.sql(
+        "insert into public.audit_events "
+        "(business_id, actor_user_id, action, target_type, target_id) values "
+        f"('{business}', '{owner}', 'business.created', 'business', '{business}')"
+    )
+
+
+def forge_audit(
+    business: uuid.UUID, business_owner: uuid.UUID, attacker: uuid.UUID
+) -> SqlAndParams:
+    # Only the five granted columns, so the refusal is the policy's ("row-level
+    # security"): the attacker names a business it is not a member of.
+    return AUDIT_INSERT, {"business": business}
+
+
+def own_audit(user: uuid.UUID) -> list[SqlAndParams]:
+    # An event needs the user to be a member (ADR-019), so the user makes the business
+    # and the membership first, then one event naming the five granted columns.
+    return [*own_member(user), (AUDIT_INSERT, {})]
+
+
+# T010's migration reaches the shared database only in the orchestrator's merge window,
+# so on `real` the table may be absent until then. Under CI (a fresh `supabase start`)
+# or `REQUIRE_AUDIT_SCHEMA=1` it may not: the cases fail instead of skipping, and so
+# does the self-check's registry rule T7. Read when this file loads.
+AUDIT_ABSENT_ON: frozenset[str] = (
+    frozenset() if audit_schema_required() else frozenset({"real"})
+)
+
 REGISTRY: tuple[IsolationEntry, ...] = (
     IsolationEntry("public.businesses", "id", forge_business, own_business),
     IsolationEntry("public.business_members", "business_id", forge_member, own_member),
+    IsolationEntry(
+        "public.audit_events",
+        "business_id",
+        forge_audit,
+        own_audit,
+        seed_row=seed_audit,
+        absent_on=AUDIT_ABSENT_ON,
+    ),
 )
 
 

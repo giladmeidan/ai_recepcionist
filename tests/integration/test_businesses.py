@@ -20,6 +20,12 @@ apply cannot hide behind a skip. T052's migration has its own flag,
 waits for it too, because the API and these tests no longer name `businesses.id`. `real`
 cases delete what they made (by the throwaway users, as `postgres`) before the users go.
 
+T010's migration (`audit_events`) has its own flag, `REQUIRE_AUDIT_SCHEMA`: only the two
+tests that create a business through the API on `real` wait for it
+(`gate_on_the_audit_table` in their first line), because `create_business` now writes
+two audit events. The shared `target` fixture is not gated, so every other `real` case
+keeps running.
+
 Setup and checks that need the owner go through `docker exec ... psql -U postgres`, the
 same admin path as `conftest.py`, which `tests/support/throwaway_db.py` repeats because
 a conftest cannot be imported from a test file. Users are the two real users of
@@ -61,7 +67,13 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from tests.support.migration_window import flag_is_on, require_t052
+from tests.support.migration_window import (
+    AUDIT_ABSENT,
+    audit_schema_required,
+    flag_is_on,
+    require_audit_events,
+    require_t052,
+)
 from tests.support.throwaway_db import (
     MIGRATIONS,
     STALE_SECONDS,
@@ -959,6 +971,28 @@ def test_values_name_and_time_zone_checks(
 # --- criteria 9 to 13: the HTTP API -----------------------------------------------
 
 
+def gate_on_the_audit_table(target: Target) -> None:
+    """T010: a test that creates a business through the API needs `audit_events` on
+    `real`. Skips before the merge window; fails under CI or REQUIRE_AUDIT_SCHEMA."""
+    if target.name == "real":
+        require_audit_events(target.database)
+
+
+def audit_events_by(target: Target, user: AuthUser) -> int | None:
+    """The audit rows this user wrote, or None where the table is not there yet (`real`
+    before the merge window). Where it is required, its absence fails."""
+    if target.sql("select to_regclass('public.audit_events') is not null") != ["t"]:
+        if audit_schema_required():
+            pytest.fail(AUDIT_ABSENT + " (CI or REQUIRE_AUDIT_SCHEMA is set)")
+        return None
+    return int(
+        target.sql(
+            "select count(*) from public.audit_events "
+            f"where actor_user_id = '{user.id}'"
+        )[0]
+    )
+
+
 def counts(target: Target, user: AuthUser) -> tuple[int, int]:
     businesses_made = target.sql(
         f"select count(*) from public.businesses where created_by = '{user.id}'"
@@ -972,6 +1006,7 @@ def counts(target: Target, user: AuthUser) -> tuple[int, int]:
 async def test_create_returns_the_view_and_writes_one_business_and_one_owner_row(
     target: Target, http: httpx.AsyncClient, auth_users: AuthUsers
 ) -> None:
+    gate_on_the_audit_table(target)
     user_a, _ = auth_users
     body = {
         "name": "  סלון דנה  ",
@@ -1069,6 +1104,7 @@ BAD_CREATE: list[tuple[str, Any]] = [
 async def test_create_bad_input_is_422_and_writes_nothing(
     target: Target, http: httpx.AsyncClient, auth_users: AuthUsers
 ) -> None:
+    gate_on_the_audit_table(target)  # its good creates at the end write audit events
     user_a, _ = auth_users
     before = counts(target, user_a)
     # A lone surrogate cannot be encoded by the client library: send the JSON escape as
@@ -1113,6 +1149,7 @@ async def test_create_is_atomic_when_the_membership_insert_fails(
 ) -> None:
     user_a, _ = auth_users
     name = f"atomic-{uuid.uuid4().hex}"
+    audit_before = audit_events_by(target, user_a)
     # A role the policy refuses (it runs before the check constraint): the second
     # insert fails after the first one went in.
     monkeypatch.setattr(
@@ -1133,6 +1170,9 @@ async def test_create_is_atomic_when_the_membership_insert_fails(
     assert target.sql(
         f"select count(*) from public.businesses where name = '{name}'"
     ) == ["0"]
+    # T010: nor an audit event. Where the table is not on `real` yet there is nothing to
+    # count, unless it is required there (then its absence fails).
+    assert audit_events_by(target, user_a) == audit_before
 
 
 async def test_list_is_the_callers_businesses_in_order_and_empty_for_a_new_user(
