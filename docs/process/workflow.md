@@ -191,6 +191,19 @@ stays with the owner and:
   merging.
 - **Cleans up after each merge** as in the last bullet of the section above.
 - **Never starts a task tagged `owner`** (for example T005, CI) without the owner's yes.
+- **Starts every session in a turn the owner typed** (2026-11-29). The desktop app refuses to start
+  a session from a turn that a task notification or another session's message started. So when a
+  split creates a task that should run in the same batch (T009 → T052), it waits as a card for the
+  owner. Plan for it: when the owner hands over a batch, say up front that split-offs need their
+  click, or run them in the next batch.
+- **Does not rely on a task session's report arriving.** A session can open its pull request and
+  stop without the message reaching the orchestrator (T050). Before calling a batch stuck, list
+  the linked sessions and their pull requests.
+- **Waits for CI on the head it merges.** The orchestrator's bookkeeping push cancels the run the
+  task session started, so a session's "CI was running" never counts. A failure on the merged
+  head is the task's to fix (T009's first run failed on a table only a fresh stack has). A
+  `make verify` failure in tests the branch does not touch gets one re-run before it blocks the
+  merge, and a follow-up row if it repeats (T062).
 
 ## Git rules
 
