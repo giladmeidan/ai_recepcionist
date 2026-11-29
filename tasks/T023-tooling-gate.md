@@ -1547,27 +1547,44 @@ has its Outcome section". Those are the orchestrator's merge steps.
 
 ## Outcome — written by the orchestrator
 
-Draft by the planner. The orchestrator owns `tasks/BOARD.md`, `HANDOFF.md` and the merge, and
-replaces this draft.
+Draft by the T023 task session. The orchestrator owns `tasks/BOARD.md`, `HANDOFF.md`, the merge
+and "Merged as".
 
-- Merged as:
-- Proposed board changes (for the orchestrator):
+- Merged as: (to be filled in) · PR https://github.com/giladmeidan/ai_recepcionist/pull/47
+- CI: `verify` green on code head 861b973, https://github.com/giladmeidan/ai_recepcionist/actions/runs/46277931504
+  (ubuntu-24.04: `== secrets-guard ==` with its 5 `ok` lines, `Contracts: 17 kept, 0 broken.`,
+  only `SKIP LLM replay`, `RESULT: pass`). The commits after it change only this task file.
+- Proposed board changes:
   - Row T023 → `done` at merge.
-  - The "One owner at a time … `Makefile` and `scripts/verify.sh` (T023)" note in the board's
-    footer can be dropped at merge.
-  - Optional follow-up, tags none, Phase 1 or "later": "Worker contract: `aibos_workers` does not
-    import `aibos_api.app`" (the worker runs module services as a library, not the HTTP app;
-    ADR-001). Raise it only if the reviewer agrees it is worth a contract.
+  - Footer (`tasks/BOARD.md` lines 73-75): drop "`Makefile` and `scripts/verify.sh` (T023)" from
+    the one-owner-at-a-time note.
+  - New row (from QA Q3, minor, deferred): "Script the doctor's uv-pin cases. A
+    `scripts/check-doctor-pin.sh` (or an extension of an existing check) with a `uv` shim and a
+    fixture `pyproject.toml` covering wrong uv, a missing pin, a loose pin and the Python-check
+    skip (T023 AC 4-6). It replaces T023's one-time pasted evidence." Tags none. Depends on T023.
+    Files: `scripts/`, `Makefile`, `scripts/verify.sh`. Lower risk because uv enforces
+    `required-version` itself.
+  - New row, optional, Phase 1 or later (from planner and security S6): "Worker contract:
+    `aibos_workers` does not import `aibos_api.app` (ADR-001; the worker uses module services as
+    a library, not the HTTP app)". Tags none. Files: root `pyproject.toml`,
+    `apps/api/tests/test_import_boundaries.py`.
   - Possible later row: "Bump uv to 0.13.x: `pyproject.toml` `required-version` and `ci.yml`
-    `version` (with its bundled checksum) together".
+    `version` together (with its checksum)". This is the owner's call; see Open questions 1.
 - Proposed `HANDOFF.md` lines:
-  - Line 250 ("Stage runs through `run_command_stage` in `scripts/verify.sh` until T058 adds a make
-    target") becomes "Run it alone with `make tenant-isolation` (T023)".
-  - Lines 105-106 (T016, "runs 16 import-linter contracts") get a note: "17 since T023; the worker
-    (`aibos_workers`) is analysed too, `aibos_api` never imports it".
-  - Under Environment & Commands: "`make doctor` fails unless uv is exactly the version pinned in
-    `pyproject.toml` (`required-version`, same as CI). Do not `brew upgrade uv` until a task bumps
-    the pin." Also: "`make secrets-guard` (a `make verify` stage before `secrets`) proves the
-    shallow-clone guard still fails closed."
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+  - Line 250, "Stage runs through `run_command_stage` in `scripts/verify.sh` until T058 adds a make
+    target.", becomes "Run it alone with `make tenant-isolation` (T023)."
+  - Lines 105-106 (T016, "runs 16 import-linter contracts"): add "17 since T023. The worker
+    (`aibos_workers`) is analysed too, and `aibos_api` never imports it."
+  - Add a new T023 entry: "[x] T023 tooling and gate hardening, pull request #47.
+    - `make doctor` fails unless uv is exactly the version pinned in `pyproject.toml`
+      (`required-version`, the same as CI's `0.12.16`). Do not `brew upgrade uv` until a task
+      bumps the pin in `pyproject.toml` and `ci.yml` together.
+    - `make secrets-guard`, a `make verify` stage that runs before `secrets`, proves the
+      shallow-clone guard still fails closed. It covers a shallow clone, a directory that is not a
+      repository, and a git that cannot answer.
+    - `make imports` analyses the worker; `aibos_api` must not import `aibos_workers`.
+    - `make tenant-isolation` runs that stage alone."
+- Open for the owner: Open questions 1, the exact uv pin versus `brew upgrade`. The doctor's FAIL
+  line names both fixes. A uv 0.13.10 on PATH stops `make verify` at once with
+  `RESULT: fail at doctor`.
+- Docs, rules or skills changed because of what we learned: none beyond the task's own doc updates.
