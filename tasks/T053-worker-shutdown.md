@@ -1036,12 +1036,88 @@ The `SKIP` for LLM replay is not a pass. The integration skip is `test_identity.
 
 ### Not done / open questions
 
-- `preflight` against a silent server takes about 13 s and prints psycopg's warning (decision 1):
-  not fixed, proposed in the Outcome draft.
+- ~~`preflight` against a silent server takes about 13 s and prints psycopg's warning (decision 1)~~:
+  fixed in the fix pass (below); AC 6 now holds as written.
 - ADR-016's sentence (O3) is in the Outcome draft for the orchestrator; `docs/decisions` was not
   edited.
 - The second SIGTERM and the startup SIGTERM are unchanged and documented (O6, O8). Stalled-job
   recovery is not built (O5).
+
+### Fix pass
+
+After the one review round, on the branch with `origin/main` merged by the orchestrator
+(`bd9b477`). Code in `ae9a39e`; this log in the next commit. Per finding (the orchestrator's
+table, "Fix pass — orchestrator's decisions and status"):
+
+| Finding | What changed | Test, and the mutation that turns it red |
+|---|---|---|
+| Code 1 | `LibraryRecordPolicy.filter` learns and replaces call strings (longest first) **before** exception texts; a `str`/`repr` under 6 characters (`_SHORTEST_TEXT_REPLACED`) is not replaced | `test_an_exception_whose_text_is_a_job_argument_does_not_break_the_call_string`: exceptions first again gives `+ Job crawl[5](payload={'url': 'ValueError', 'note': 't053-payload-sentinel'}) ended ...`. `test_a_short_exception_text_leaves_ids_and_numbers_alone`: threshold 1 gives `+ Job crawl[KeyErrorKeyError] ended with status: Error, lasted 0.00KeyError s` |
+| Code 2, QA 6 | `preflight` runs its check as a task (`_within`); at the bound it shuts the connection's socket on a duplicated descriptor (`_hang_up`), waits up to 1 s for the check to end, then cancels it if needed. Still connecting at the bound: cancelled (no query in flight). A Ctrl-C does the same, then re-raises. No cancel request is ever sent | The criterion 6 test, now parametrized `cancel_closes`/`cancel_stalls`: `PREFLIGHT - 0.5 <= elapsed < PREFLIGHT + 3`, exactly one line, 0 cancel requests, subprocess timeout 23 s. Without `_hang_up`: `AssertionError: 14.38... assert 14.38 < (8 + 3)` and `19.36... assert 19.36 < (8 + 3)` |
+| Code 3 | Runbook "Startup and run lines" intro (our line is the last line; library lines come first while running), the "could not be checked" row (one line at 8 s), `worker.py` docstring, references (ready hook keyed on `action`; silent-server facts before and after the fix). Runbook l.120's "up to 8 s for the preflight" is now true and stays | docs |
+| Code 4, QA 1 | Criterion 12 asserts the exact line `... its listener side task failed at 127.0.0.1:<port> (ConnectorException from OperationalError). Run make up, then start the worker again.` New no-Docker unit tests of `run_worker` (`apps/workers/tests/test_worker_process.py`, `open_queue` fixture, `App.run_worker_async` replaced): a raised `ConnectorException` from `OperationalError(SENTINEL)` (the "its job queue connection" branch), a side task then a normal return, both exact lines, no sentinel in `str`/`repr`, no `__cause__`/`__context__` | `(error)` replaced by `()`: unit `- ... (ConnectorException from OperationalError). Run make up ...` / `+ ... (). Run make up ...`, and the integration test the same. `_class_names` printing the cause's text: unit red on the exact line |
+| Code 5, QA 7 | The terminated-backends test asserts one new LISTEN pid that is not the old one | Not mutated: making the listener not reconnect means patching Procrastinate inside the child; the assertion reads `pg_stat_activity` directly |
+| Code 6, S3 | `_carried_exceptions` takes `record.msg` when it is an exception (and the message becomes the class name), walks list/tuple/set/frozenset/dict arguments (keys and values, depth 4) and `BaseExceptionGroup.exceptions`, plus causes and contexts as before | `test_an_exception_as_the_message_itself_becomes_its_class_name` (`+ postgresql://u:t053-exception-sentinel@h/db` without the `msg` handling); `test_an_exception_inside_a_container_argument_becomes_its_class_name` (`+ errors: [RuntimeError('postgresql://u:t053-...')]` without the walk); `test_an_exception_group_member_text_becomes_its_class_name` (sentinel in the line without the group walk). Not covered, stated in the class docstring: a text a library cut or rewrote, asyncio's `Exception in callback` argument reprs |
+| Code 7, S1 | `_run_until_refused`: the library's run is a task of its own beside a wait on `guard.refused`. On a refusal the run is cancelled, which `Worker.run` answers with its graceful stop (the running job waited for up to the bound, then cancelled; the worker unregisters). `run_worker` raises `UnsafeDatabaseRole` whenever `guard.refusal` is set, however the run ended. A cancel from outside is passed to the run, which finishes its graceful stop, then re-raised (criterion 3 unchanged: 5 runs green) | `test_a_refusal_during_a_run_that_returns_normally_is_still_the_refusal` (without the check: `isinstance(None, UnsafeDatabaseRole)` false). `test_a_refusal_while_running_stops_the_library_run_gracefully` (without the wait: `isinstance(TimeoutError(), UnsafeDatabaseRole)` false, the run never stopped). `test_a_cancel_from_outside_reaches_the_library_run_and_is_not_mapped` (cancel not passed on: `assert [] == ['graceful stop', 'stopped']`). The stop is clean: it is the library's own documented cancel path, so no residual beyond the one in the S2 row |
+| Code 8 | The runtime row says every exception out of the library gets that line, so read the class name; a non-connection class is a bug | docs |
+| S2 | Runbook "Residual: connections opened before the change": the queue pool runs as `aibos_queue`; the business scope's connections run as the login, so an open one bypasses RLS from the change until it ends (no tenant right today, ADR-017 Decision 3). Outcome draft: the job-principal requirement for T047 | docs |
+| S4 | `aibos_*` records lose `exc_info`, `exc_text`, `stack_info` too (class name in `fields.error`); their messages are unchanged | `test_our_own_records_keep_their_message_and_lose_the_traceback` (replaces `test_our_own_records_pass_unchanged`): without it, `KeyError: 'error'` |
+| S5 | `run_process` calls `logging.captureWarnings(True)` before installing the policy | `test_a_python_warning_is_a_json_log_line_not_stderr_text`: without it, `ValueError: not enough values to unpack (expected 1, got 0)` (the warning went to stderr). The policy does not rewrite a warning's own text (it is a string, not an exception) |
+| S6 | No change; the references say psycopg pins its own logger at WARNING, so its DEBUG libpq text is never printed | docs |
+| QA 2 | `test_a_cause_text_in_the_message_becomes_its_class_name`, `test_mapping_arguments_lose_their_exception_text` | No cause walk: `+ failed: RuntimeError (login t034_x t053-exception-sentinel)`. Mapping args untouched: `+ err postgresql://u:t053-exception-sentinel@h/db at here` |
+| QA 3 | `test_sigterm_during_startup_keeps_the_default_disposition` (the swallow child, SIGTERM on its marker, -15, the marker the last line) | `signal.signal(SIGTERM, signal.default_int_handler)` in `run_process`: `assert 130 == -<Signals.SIGTERM: 15>` |
+| QA 4 | The grants of the terminated-backends test are inside its `try`, so the revoke in `finally` runs whatever fails | — |
+| QA 5 | `Lines` saves and restores the logger's handlers, `propagate` and level | — |
+| QA 8 | Criterion 1 runs with a 4 s bound (1 s job); criterion 2 sends SIGTERM on `probe marked` | — |
+| QA 9 | Criterion 8 asserts child B logged `worker started` | — |
+
+Found in this pass, not in the review: `install_library_record_policy` put the filter on **every**
+root handler. Under pytest those include its capture handlers, which live for the session, and
+the policy changes the record itself, so after a worker unit test two API tests that read
+`exception` from a log line failed (`test_logs_every_record_is_one_json_object`,
+`test_error_unexpected_exception_is_a_500_without_internals`: `KeyError: 'exception'`). That was
+latent since Part B (it bit once S4 touched `aibos_` records). The policy now goes only on our
+JSON handler (`_aibos_json`); `test_the_policy_goes_once_on_our_json_handler_and_on_no_other`
+covers it (installing on every handler again: `assert not [<...LibraryRecordPolicy object ...>]`).
+In the worker process our handler is the only one, so nothing changes there.
+
+**Runs after the fix pass**
+
+- `uv run pytest apps/workers/tests apps/api/tests`: `744 passed, 1 warning in 67.65s`. The two
+  criterion 6 cases now take about 8.4 s each instead of 13.4 s for one.
+- `REQUIRE_QUEUE_SCHEMA=1 uv run pytest tests/integration/test_worker_process.py`, five runs in a
+  row:
+
+```
+38 passed in 48.63s
+38 passed in 49.88s
+38 passed in 48.71s
+38 passed in 48.61s
+38 passed in 48.67s
+```
+
+- `make verify`:
+
+```
+$ make verify
+== doctor ==            ok
+== lint ==              ruff check: All checks passed! / ruff format: 84 files already formatted / eslint / prettier
+== typecheck ==         mypy: Success: no issues found in 64 source files / tsc: Done
+== imports ==           Contracts: 17 kept, 0 broken.
+== test ==              785 passed, 1 warning in 74.57s; api-contracts 5; ui 12; web 699
+== secrets-guard ==     secrets-guard: pass
+== secrets ==           no leaks found
+== integration ==       561 passed, 1 skipped, 1 warning in 119.61s
+== tenant-isolation ==  109 passed, 1 warning in 19.65s
+== contract-check ==    contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==        SKIP LLM replay - not implemented yet, delivered by T104
+== build ==             next build ok
+RESULT: pass
+```
+
+  The LLM-replay SKIP is not a pass. The one integration skip is
+  `tests/integration/test_identity.py:125` (JWT_SECRET not in the environment), the same as before
+  the fix pass; `REQUIRE_QUEUE_SCHEMA=1 uv run pytest tests/integration -rs` gave the same
+  `561 passed, 1 skipped`.
 
 ---
 
@@ -1206,17 +1282,19 @@ Definition-of-done lines not met:
      did outside the database was not.
    - Area: `apps/api/src/aibos_api/core/jobs`, `apps/workers`, `tests/integration`,
      `docs/runbooks/job-queue.md`. Not in parallel with T025, T047 or T049 (`core/jobs`).
-2. **Preflight: a silent server takes 13 s and two lines (from T053)**, or a line for the next
-   task that owns `core/jobs` if you judge it small ("Small findings do not become rows"). Tags `—`.
-   - Found by T053 criterion 6: against a server that completes the handshake and then answers
-     nothing, `preflight` ends after about 13.4 s, not 8 s, with psycopg's own WARNING
-     `query not terminated after cancellation: closing connection` before our line. psycopg 3.3.9
-     `AsyncConnection.wait` answers the cancel by sending a cancel request and waiting up to 5 s
-     more for the query.
-   - Likely fix: bound the check queries without cancelling the task inside psycopg's wait (for
-     example close the connection at the deadline), so it is one line at 8 s; then tighten
-     `test_a_database_that_completes_the_handshake_then_never_answers_is_one_line_at_the_preflight_bound`
-     back to the brief's bound and one line. The runbook row describes today's behaviour.
+2. ~~**Preflight: a silent server takes 13 s and two lines (from T053)**~~: withdrawn, fixed in
+   the fix pass (`ae9a39e`, Code 2). AC 6 holds as written.
+
+**Job principal requirement, for T047 (Security S2).** The business scope's connections run as
+the worker's login itself (`core/jobs/business.py`: "The role is not changed"), and Postgres
+checks BYPASSRLS on the current role at each query. If the login gains a bypass while a worker
+runs, an already open handler connection bypasses RLS until it ends; the handlers' engine refuses
+the login only at a new connection (the queue pool's connections run as `aibos_queue` and are not
+affected). Today no tenant row is reachable that way, because the login holds no right on a tenant
+table (ADR-017 Decision 3). T047 (a tenant principal for jobs, ADR-017 Decision 8) must keep it so:
+the principal is a role switched to per transaction (transaction-local, as the API's user sessions
+do with `set_config('role', 'authenticated', true)` in `identity/_auth_context.py`), so the login's own attributes never apply to tenant data; the login itself never gets a
+tenant right. Add it to T047's brief.
 
 **Lines for `HANDOFF.md`**
 
@@ -1229,8 +1307,10 @@ Definition-of-done lines not met:
   survived (the library's pool checks connections; the listener reconnects).
 - The worker's library log lines carry an exception's class name (`error`) and `task[id]`, never
   exception text, a traceback or job arguments (`LibraryRecordPolicy`, worker process only).
-- `tests/integration/test_worker_process.py` takes about 50 s now (37 tests), and `make test`
-  about 14 s more (the real 8 s preflight bound plus psycopg's 5 s).
+- `tests/integration/test_worker_process.py` takes about 50 s now (38 tests), and `make test`
+  about 17 s more (two cases of the real 8 s preflight bound).
+- The worker's preflight hangs up a silent server's connection at the 8 s bound (one line); a
+  login refused mid-run stops the worker gracefully with the bypass line and exit 1.
 
 **ADR-016 sentence (O3), for the orchestrator to apply at merge.** In
 `docs/decisions/ADR-016-job-queue-procrastinate-dedicated-schema.md` line 23 ("Payloads"),
