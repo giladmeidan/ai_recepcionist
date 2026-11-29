@@ -33,7 +33,13 @@ The shared DB carries every merged migration up to T008's `20261128190330_busine
 added no migration. Every checkout must contain T020 (#29) before its next `make up`, `make down`
 or `make verify`, then run `make up` and restart any API, worker or web server.
 
-Last updated: 2026-11-29 (after #41 and #42: batch lessons and the docs-only CI fast path).
+The board was consolidated in #43 (2026-11-29): Phase 0 went from 34 open rows to 14. Small
+follow-ups were merged into rows for the same area and files, and rows no Phase 0 exit criterion
+needs moved to Phase 1 or "Hardening with a later deadline". The board's "Merged rows" line maps
+every old ID (for example T057 → T052), so an old ID in a task file or below still resolves.
+
+Last updated: 2026-11-29 (after #41, #42, #44 and #43: batch lessons, the docs-only CI fast path,
+the board consolidation).
 
 ## Current Work
 
@@ -47,6 +53,18 @@ merges and cleans up.
   migration is approved; it drops only T006's test-only schema. A session card for it is waiting
   in the orchestrator session: the app refuses to start a session from an automated turn, so the
   owner starts it with one click (or asks the orchestrator to).
+- **Running several chats and sessions at once.** Exactly one chat is the orchestrator: it
+  alone edits `tasks/BOARD.md` and `HANDOFF.md`, merges and cleans up. Every other chat is a task
+  session in its own worktree, or a read-only chat. Nobody works in the main checkout
+  (`/Users/giladmeidan/ai_recepcionist`), which stays on `main`; the orchestrator's own `docs/…`
+  branches get a worktree too (workflow.md "One task, one branch, one worktree"). On 2026-11-29
+  two chats in the main checkout switched its branch under each other, and a commit landed on
+  local `main`.
+- **A batch that can run now in parallel** (paths disjoint by the board's Touches column; the
+  briefs' "Files likely touched" decide finally): T052 (the only migration), T031 (`apps/web`;
+  its Hebrew copy goes to the owner), T049 (`tests/integration` job and stack tests, `core/jobs`),
+  T023 (`Makefile`, `scripts/`, `pyproject.toml`). Not with them: T025 and T053 (`core/jobs`,
+  with T049), T046 and T038 (`apps/web`, with T031), T010 and T047 (migrations, after T052).
 - The T009 task session could not be archived (the app keeps it as in use); archive it from the
   sidebar. Its worktree and branch are already removed.
 
@@ -239,8 +257,9 @@ merges and cleans up.
 
 ## Next Steps
 
-1. **Start T052** (`schema` `security`, the migration slot). Brief requirements: the T052 row and
-   T009's "Part B". Its migration is tested on a throwaway database and applied to the shared DB
+1. **Start T052** (`schema` `security`, the migration slot). Brief requirements: the T052 row
+   (Part 1 from T052, Part 2 from T057) and T009's "Part B". Part 2 is the column-level INSERT
+   grant on `public.businesses` without `id`; T009's pinned 23505 oracle test flips to 42501. Its migration is tested on a throwaway database and applied to the shared DB
    only in the orchestrator's window right before the merge: `make up` in its worktree, `supabase
    migration up`, then `REQUIRE_BUSINESS_SCHEMA=1 REQUIRE_QUEUE_SCHEMA=1
    REQUIRE_RLS_PROBE_DROPPED=1 uv run --locked --all-packages pytest tests/tenant-isolation
@@ -449,6 +468,14 @@ merges and cleans up.
 - Open question for the owner: the Anthropic API key and a monthly spend limit, needed from T104.
 
 ## Session History
+
+- **2026-11-29 (orchestrator session 5).** The owner asked why Phase 0 had so many small rows.
+  The orchestrator checked each open row against the code and the dev plan's exit criteria, and,
+  on the owner's yes, consolidated the board (#43): 7 merged rows, 7 rows moved out of Phase 0,
+  T035 done as a docs rule. New rule in workflow.md "Sizing and slicing": a small finding is fixed
+  in the same pull request or joins an open row; a new row only if task-sized or with a different
+  deadline. A second chat in the main checkout merged #42 and #44 meanwhile; the branch switch
+  under this chat led to the worktree rule for orchestrator branches.
 
 - **2026-11-29 (orchestrator session 4).** Ran T009, T034, T024, T044 and T050 in parallel as
   linked sessions under the owner's standing approval for that batch; all five merged (#35–#39).

@@ -151,8 +151,10 @@ so tests must create their own tenants and never assume an empty database.
 
 Every task, parallel or not, is built on its own branch `task/T###-slug` in its own git worktree
 (under `.claude/worktrees/`). No two tasks share a branch or a worktree, and no task is built in
-the main checkout. The main checkout stays on `main`; the orchestrator uses it only to read, to run
-`make up`, and to make docs-only pull requests on their own `docs/…` branch.
+the main checkout. The main checkout stays on `main` and never switches branch: the orchestrator uses it only to
+read and to run `make up`. Its own docs-only pull requests (`docs/…` branches) get a worktree of
+their own too, because the owner may have more than one chat open in the main checkout, and a
+branch switch in one moves every other (2026-11-29: a commit landed on local `main` that way).
 
 - Create the worktree when the task starts (before the planner writes the brief), from the latest
   `origin/main`. If the tool names the branch with its own prefix, rename it to `task/T###-slug`
