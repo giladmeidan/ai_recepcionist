@@ -318,7 +318,8 @@ def test_deadline_a_user_route_whose_statement_never_returns_is_503_in_time(
     assert FAST_DEADLINE <= elapsed < FAST_LIMIT
     assert stuck.cancelled_twice  # the second stage reached the stuck clean-up
     out = capsys.readouterr().out
-    print(f"scaled 503 after {elapsed:.2f} s (limit {FAST_LIMIT} s)")
+    with capsys.disabled():
+        print(f"T036 scaled 503 after {elapsed:.2f} s (limit {FAST_LIMIT} s)")
     lines = [json.loads(x) for x in out.splitlines() if x]
     (outage,) = [x for x in lines if x["message"] == "database unavailable"]
     assert outage["logger"] == "aibos_api.identity"
