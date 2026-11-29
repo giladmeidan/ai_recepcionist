@@ -1598,9 +1598,15 @@ merge, O3); and PR, CI, board and Outcome (the orchestrator's merge step).
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+- Merged as: e8f143f (squash), 2026-11-29, https://github.com/giladmeidan/ai_recepcionist/pull/54.
+  Orchestrator check: no gate files in the diff; merged `origin/main` in (a44a3f5); `make verify`
+  (Node 24, `CI` unset) ended `RESULT: pass` with only `SKIP LLM replay`; CI `verify` green on
+  a44a3f5, https://github.com/giladmeidan/ai_recepcionist/actions/runs/46286218710. AC 5(c) (the
+  100-run startup SIGINT loop) is accepted on the Build log's evidence; the verifier did not re-run it.
+- Follow-up tasks created: T066 (stalled-job recovery, under "Hardening with a later deadline",
+  before the first crawl job). Security S2 (job principal) added to T047's row.
+- Docs, rules or skills changed because of what we learned: none beyond the task's own runbook and
+  reference updates.
 
 ### Outcome draft — task session (for the orchestrator)
 
