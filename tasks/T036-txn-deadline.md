@@ -582,8 +582,8 @@ The new integration file adds about 23 s to the integration stage.
   (`idle_in_transaction_session_timeout`, `security`, before M4); ambiguous commit on a 503 (idempotency key for
   `POST /v1/businesses`, `security`, check for an existing row); optional `/health` on `transaction_deadline`;
   and a note for conftest's owner: `FreezableProxy` forwards one chunk after `freeze()` (see Decisions).
-- psycopg's own warnings on the second interruption were not seen in the captured output (checked for no SQL in
-  both stdout and stderr); not silenced.
+- Whether psycopg's own warnings on the second interruption appear was not checked; the tests assert only that
+  stdout and stderr hold no sentinel, `pg_sleep`, password or URL. Nothing is silenced.
 
 ---
 
