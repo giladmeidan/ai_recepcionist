@@ -159,4 +159,4 @@ Phases 2–5 are sketched in the dev plan and get their rows here when each phas
 | T063 | Design tokens and app shell (dark only) | 2026-11-29, pull request #56 |
 | T010 | Audit module, append-only `audit_events` | 2026-11-29, pull request #58 |
 | T036 | User-transaction deadline | 2026-11-29, pull request #60 |
-| T067 | `make start` | 2026-11-29 |
+| T067 | `make start` | 2026-11-29, pull request #62 |
