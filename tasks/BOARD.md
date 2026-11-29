@@ -6,7 +6,7 @@ Route and exit criteria: [dev plan](../docs/plan/mvp_dev_plan.md) · Rules: [wor
 States: `todo` → `planned` → `building` → `review` → `verifying` → `done` · `blocked` (say why)
 Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
-**Current phase: 0 — Foundation** · **In progress:** T053 (worker shutdown), in its own task session · the migration slot is free (T052 merged) · **Next up:** the exit path T046 → T013 (T046 needs the owner's Hebrew wording and W-Q1–W-Q3 first), with T063 (design tokens) before T046 · then the owner picks: T010 (audit; migration), T047 (job tenant security; migration, after T010), T025 (role guard and queue cleanups; after T053), T049 (shared-stack test reliability)
+**Current phase: 0 — Foundation** · **In progress:** T053 (worker shutdown; lane A) · lane B (a second orchestrator chat) may start T010 (holds the migration slot), T063 and T036, see `HANDOFF.md` Current Work · **Next up:** the exit path T046 → T013 (T046 needs the owner's Hebrew wording and W-Q1–W-Q3 first), with T063 (design tokens) before T046 · then the owner picks: T010 (audit; migration), T047 (job tenant security; migration, after T010), T025 (role guard and queue cleanups; after T053), T049 (shared-stack test reliability)
 
 ## Waiting on the owner
 
