@@ -785,9 +785,263 @@ Decisions by the task session (2026-11-29), within the scope the orchestrator ga
 ## Build log — written by `builder`
 
 ### What was built
+
+One branch, O1 "no split": Part A in `e4776d7`, Part B in `ebff3c9`, this log in the next commit.
+About 1,400 changed lines (Part A 652+, Part B 752+), mostly process tests.
+
+**Part A (criteria 1 to 7)**
+- `apps/workers/src/aibos_workers/worker.py`: D1, the keyword-only `handlers` on `run_process`
+  and `_serve` (definitions derived from it; `main` passes nothing, no flag). D2: `_serve` wraps
+  the run (`_run`) in `except Exception` and re-raises as `asyncio.CancelledError` when
+  `current_task().cancelling() > 0`. Module docstring states the signal behaviour.
+- `tests/integration/test_worker_process.py`: the probe (`ProbePayload`, `t053.probe`
+  max_attempts 1, `t053.probe_retry` max_attempts 2; modes `sleep`, `write_then_hang`, `gate`,
+  `raise`; logs `probe started`, `probe marked`, `probe done` with the job id only), the
+  `PROBE_CHILD` program (imports `probe_handlers` from this module, so there is one definition),
+  the `marks` fixture (D7), `probe_queue`, `marks_in`, `job_state`, and criteria 1 to 5.
+  `Child.secrets_` is now `repr=False` (see decision 9).
+- `apps/workers/tests/test_worker_process.py`: `SilentPostgres` (a fake server, about 60 lines)
+  and criterion 6.
+- `docs/runbooks/job-queue.md` section 4 "Stop" and "A signal during startup" rewritten from the
+  runs, the "Not covered here" paragraph removed, the "could not be checked" row extended.
+  `docs/references/job-queue.md`: the T053 bullet group, line 31 corrected (O2).
+  `apps/workers/README.md` "Not here yet" (it stated the behaviours).
+
+**Part B (criteria 8 to 16)**
+- `apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py`: `_WorkerRecords` replaces
+  `_CallOnStart` (ready hook on `action == "start_worker"`, first `side_task_failed` kept as task
+  name and class names); `open()` keeps `self._guard`; `run_worker` maps a recorded side-task
+  failure or any `Exception` out of `run_worker_async` through `_run_failure` (D4);
+  `LibraryRecordPolicy`, `install_library_record_policy` and helpers (D5).
+- `worker.py`: `install_library_record_policy()` right after the second `configure_logging`.
+- `tests/integration/test_worker_process.py`: criteria 8 to 12 and 14, plus
+  `test_terminated_queue_connections_are_replaced_and_the_worker_keeps_running` (decision 2).
+- `apps/workers/tests/test_library_log_policy.py` (new): criterion 13 (five cases plus the
+  install), criterion 15 (two cases) and the side-task capture.
+- `apps/workers/tests/test_worker_process.py`: four new runbook fragments.
+- Docs: runbook "While running" and three table rows; references (the `action` fact, side
+  tasks, the pool check correction, the records that carry text, two workers).
+
+**Tests per criterion** (all pass; `make verify` below)
+
+| AC | Test | Result |
+|---|---|---|
+| 1 | `test_a_running_job_finishes_on_one_signal_and_nothing_new_is_fetched[SIGTERM\|SIGINT]` | pass |
+| 2 | `test_a_hung_handler_is_cancelled_at_the_bound_and_its_work_rolled_back[max_attempts_1\|max_attempts_2]` | pass (red on clean output only, in `e4776d7`, until D5) |
+| 3 | `test_a_second_signal_during_the_graceful_wait[SIGINT\|SIGTERM]` | pass; behaviour as the brief expected (decision 5) |
+| 4 | `test_a_sigkilled_job_stays_doing_and_the_next_start_only_prunes_its_worker` | pass |
+| 5a | `test_sigint_while_startup_turns_the_cancel_into_another_error_is_still_130` | pass |
+| 5b | `test_sigint_during_a_stalled_startup_connect_is_130[run_0..run_4]` | pass (decision 3) |
+| 5c | scratch loop, below | 400 runs |
+| 6 | `apps/workers/tests/test_worker_process.py::test_a_database_that_completes_the_handshake_then_never_answers_is_one_line_at_the_preflight_bound` | pass, pinned to the run (decision 1) |
+| 7 | runbook section 4, README | done |
+| 8 | `test_two_workers_on_one_job_run_it_once` | pass; sensitivity check red (below) |
+| 9 | `test_two_workers_drain_twelve_jobs_and_each_runs_once` | pass |
+| 10 | `test_a_failed_side_task_ends_the_worker_with_exit_one` | pass; worker rows after: 0 |
+| 11 | `test_a_login_refused_after_start_fetches_nothing_and_exits_one` | pass; worker rows after: 1 |
+| 12 | `test_a_lost_queue_connection_ends_the_worker_with_exit_one` (+ the terminated-backends test) | pass; worker rows after: 1 (decision 2) |
+| 13 | `test_library_log_policy.py` (5 cases + install) | pass |
+| 14 | `test_a_failing_job_logs_no_exception_text_and_no_arguments` | pass |
+| 15 | `test_the_ready_hook_fires_once_on_the_start_action_through_call_soon`, `test_the_start_text_without_the_action_does_not_fire_it`; T034's idle-signal tests | pass |
+| 16 | runbook "While running", table, fragments, references; ADR-016 sentence in the Outcome draft | done |
+| 17 to 20 | below | see below |
+
+**Mutations** (each applied, the named test run, reverted; the red line quoted)
+
+| AC | Mutation | Red line |
+|---|---|---|
+| 1 | `install_signal_handlers=False` in `_serve` | SIGTERM `assert -15 == 0`; SIGINT `assert 130 == 0` |
+| 2.1 | `shutdown_graceful_timeout=None` in `run_worker` | both cases `AssertionError: still running after 6 s: [...]` |
+| 2.2 | `business_scope`'s scope commits on `BaseException` (`business.py`, reverted with `git checkout`) | both cases `AssertionError: assert ['1\|1\|t053'] == []` (the mark is present) |
+| 5a | D2's `cancelling()` rule disabled | `assert 1 == 130`, 3 of 3 runs |
+| 6 | `asyncio.timeout(PREFLIGHT_TIMEOUT_SECONDS)` replaced by `contextlib.nullcontext()` | `subprocess.TimeoutExpired: ... timed out after 16 seconds` |
+| 8 (sensitivity) | the held job set back to `todo` through `admin_sql` before child B starts | `still running after 15 s`; B logged `Starting job t053.probe[1]` and `probe started` |
+| 10 | side-task capture removed from `_WorkerRecords` | `assert 0 == 1` (exit 0, `worker stopped`) |
+| 11 | `_QueueConnectionGuard.__call__` never refuses | `still running after 20 s`; the reconnected pool fetched and started the job (`Starting job t053.probe[1]`, `ended with status: Error`: the per-test login has no right on the marks table), so it was no longer `todo\|0` |
+| 12 | `raise failure or self._run_failure(...)` (the raw exception) | `assert ('127.0.0.1:59190' in 'the worker failed (ConnectorException)')` |
+| 13 | the `call_string` replacement skipped | case 4: `- Starting job t053.probe[7]` / `+ Starting job t053.probe[7](payload={'tag': 't053-payload-sentinel'}, business_id='b')` |
+| 14 | `install_library_record_policy()` removed from `run_process` | `assert ('t053-error-sentinel' not in ...)`; the output held the error sentinel (traceback) and the payload sentinel (`Starting job t053.probe[1](payload={'tag': 't053-payload-sentinel'...`) |
+| 15 | `action == "start_worker_x"` | T034 `test_one_signal_stops_an_idle_worker_with_exit_zero[SIGTERM\|SIGINT]`: `no 'worker started' line in 20 s`; unit: `assert [] == ['ready']` |
+
+**5(c), the startup SIGINT loop** (scratch, outside the repo: the real entry
+`python -m aibos_workers --drain` against a frozen `FreezableProxy`, counting exit codes):
+
+```
+before D2, SIGINT 1.0 s after the spawn:                         exit codes: {130: 100}
+before D2, after the first proxy connection, then 1.0 s:        exit codes: {130: 100}
+after D2,  SIGINT 1.0 s after the spawn:                         exit codes: {130: 100}
+after D2,  after the first proxy connection, then 1.0 s:        exit codes: {130: 100}
+```
+
+The "before" loops showed no exit 1; 5(a) is the proof of D2. Where the cancellation became
+another error: not found. By reading, psycopg 3.3.9 re-raises `CancelledError` from `connect`
+(`_NO_TRACEBACK`) and from a cancelled query (`AsyncConnection.wait`, after its own cancel
+attempt), and `asyncio.timeout` turns only its own expiry into `TimeoutError`; running showed 0
+in 200. One other outcome was seen once, in a 3-run trial on a cold cache before the loops: the
+child was still importing at 1.0 s (`KeyboardInterrupt` traceback inside `sqlalchemy/orm`, exit
+-2). Imports take 0.5 to 0.8 s here (5 timings).
+
 ### Decisions and deviations from the brief
+
+1. **Criterion 6 followed the run: the "8 s fallback" is about 13 s and two lines.** Against a
+   server that completes the handshake and then answers nothing, the preflight's
+   `asyncio.timeout` cancels the first query at 8 s; psycopg's `AsyncConnection.wait` then sends a
+   cancel request, waits up to 5 s more for the server to end the query, logs
+   `query not terminated after cancellation: closing connection` (WARNING, logger `psycopg`) and
+   closes. Run: exit 1 after 13.41 s, that line, then ours. The test pins exactly that: not before
+   `PREFLIGHT_TIMEOUT_SECONDS - 0.5`, a subprocess timeout of `8 + 5 + 3` s, and the two lines in
+   order. The brief's "within `PREFLIGHT_TIMEOUT_SECONDS + 3`" and "one line" do not hold. I did not
+   change `preflight` (not in the brief); a follow-up is proposed in the Outcome draft. The runbook
+   row says what happens. Cost: about 14 s in `make test`, not 9.
+2. **Criterion 12 followed the run: terminated backends are survived.** The brief read "the pool
+   is not given a `check`". Procrastinate's `PsycopgConnector` passes
+   `check=psycopg_pool.AsyncConnectionPool.check_connection`, and the listener reconnects. Run:
+   after every backend of the login was terminated, nothing was logged for 20 s, and
+   `pg_stat_activity` showed a new LISTEN backend at once and two new pool backends within 7 s.
+   So `test_terminated_queue_connections_are_replaced_and_the_worker_keeps_running` pins that
+   (the worker runs the next job, then stops with exit 0), and
+   `test_a_lost_queue_connection_ends_the_worker_with_exit_one` makes the database go away
+   instead: the child connects through the `proxy` fixture, and `proxy.stop()` closes every
+   connection and refuses new ones. The line is `the worker stopped while running: its listener
+   side task failed at 127.0.0.1:<port> (ConnectorException from OperationalError). Run make up,
+   then start the worker again.` One worker row is left (asserted). The terminated-backends test grants the per-test
+   login USAGE on the throwaway schema and INSERT/SELECT on the marks table, and revokes both in a
+   `finally`.
+3. **5(b): the SIGINT waits for the child's first proxy connection, then until 1.0 s after the
+   spawn.** A bare 1.0 s can land while the child is still importing (seen once, above), which is
+   Python's own traceback, not our code. The first connection to the proxy shows the child is in
+   the preflight connect. The loop was run both ways.
+4. **Signal points.** Criterion 2 sends SIGTERM on `probe started` as briefed and also asserts
+   that `probe marked` was logged, so "the mark is absent" proves the rollback. Criterion 4 sends
+   SIGKILL on `probe marked` instead of `probe started`, for the same reason (a kill before the
+   insert would make "mark absent" trivially true).
+5. **Criterion 3 matched the brief; no stop needed.** SIGINT twice: the wait lasted the bound,
+   the job ended `aborted|1`, no worker row, exit 130 with `interrupted (SIGINT)` last, no
+   `worker stopped`. SIGTERM twice: -15 within 1 s of the second signal, no `worker stopped`, the
+   job `doing|0` with its worker id set, one worker row.
+6. **`worker_id` is NULL after a clean stop.** Unregistering deletes the worker row and
+   `ON DELETE SET NULL` clears the job's `worker_id`, so `job_state` reads `succeeded|1|null` after
+   a clean stop and `...|set` only when the row is left.
+7. **Part A's commit has three tests red on clean output only.** The hung-handler cases and the
+   second-SIGINT case passed every behavioural assertion in `e4776d7`; their last assertion,
+   `assert_clean_output`, failed on the library's `Job ... ended with status: Aborted` line, which
+   carried the `CancelledError` traceback as `exc_info`. D5 strips it in `ebff3c9`. I moved that
+   check to the end of those tests so a run shows the behaviour first. The commit message says so.
+8. **D5 also cleans a call string in a record without the `job` extra.** The library's
+   `Waiting for job to finish: worker: {call_string} ...` has no `job` extra, so step 3 as briefed
+   would have left the payload in it (seen in the run). The policy remembers each call string it
+   learns from a `job` extra (the `Starting job` record comes first), up to 256, and replaces it in
+   every later record. Unit case 4 covers both.
+9. **`Child.secrets_` is `field(repr=False)`.** The mutation runs printed `secrets_=['bcc1cd8fced...`
+   (a throwaway login's random password, truncated) in pytest's assertion message. A tightening in
+   this file.
+10. **The runtime message.** `the worker stopped while running: <part> failed at <host:port>
+    (<classes>). Run make up, then start the worker again.`, where `<part>` is
+    `its <name> side task` or `its job queue connection`, and `<classes>` is `Outer` or
+    `Outer from Cause`. A bypass refusal during the run wins over either (`UnsafeDatabaseRole`).
+11. **Linter.** `# noqa: E501` on the criterion 6 test name, which is the brief's own name and
+    longer than 88 characters. Two test constants were renamed from `SECRET` to `ERROR_SENTINEL`
+    after gitleaks flagged `SECRET = "t053-..."` as a generic API key (a false positive).
+12. **The probe** lives in the integration module and the child imports it
+    (`from tests.integration import test_worker_process as probe`), so there is one copy. Its
+    logger is `t053.probe`, so its records pass through the library policy too (no exception, no
+    `job` extra: unchanged). The error text of `raise` mode comes from the child's environment
+    (`T053_ERROR`), so it is in no job argument and the two sentinels of criterion 14 are
+    independent.
+13. **Shared stack incident, mine, cleaned.** One development run of the terminated-backends test
+    (before the `finally` revoke) left the role `t034_f765659c`: the `logins` fixture could not drop
+    it while it held a grant on the marks table. After the module dropped its schema I dropped the
+    role by hand (`drop role t034_f765659c`; a `drop owned by` was refused for lack of privilege and
+    did nothing). The final snapshot shows no `t034_` role. A manual `lint-imports` run also left
+    `.import_linter_cache`, which `test_real_tree_keeps_every_contract` caught; I removed it.
+
+### No flake, wall clock, shared database
+
+Five runs in a row of the 20 new process tests (`-k "running_job_finishes or hung_handler or
+second_signal or sigkilled or turns_the_cancel or stalled_startup_connect or two_workers or
+failed_side_task or refused_after_start or terminated_queue or lost_queue or failing_job"`):
+
+```
+20 passed, 17 deselected in 39.84s
+20 passed, 17 deselected in 38.54s
+20 passed, 17 deselected in 38.12s
+20 passed, 17 deselected in 39.25s
+20 passed, 17 deselected in 40.57s
+```
+
+The whole file: `REQUIRE_QUEUE_SCHEMA=1 uv run pytest tests/integration/test_worker_process.py -rs`
+gave `37 passed in 54.09s` (`real 54.87`). T034's file was 15 s (13 tests, its review), so T053
+adds about 39 s (the brief expected about 75 s for both parts).
+
+`REQUIRE_QUEUE_SCHEMA=1 uv run pytest tests/integration -rs`: `448 passed, 1 skipped`. The skip
+is the existing `tests/integration/test_identity.py:125` (JWT_SECRET not in the environment), not
+new and not a queue case. The unit layer runs in `make verify`'s test stage: `759 passed` (all
+`testpaths`: `apps/api/tests`, `apps/workers/tests`, `packages/api-contracts/tests`). Criteria 6, 13 and 15 with
+`DATABASE_URL` pointed at a closed port: `10 passed in 13.97s`.
+
+**Shared database** (read as `postgres` with a read-only script in my scratchpad).
+Before was taken at 17:02, before my first automated run; after at 17:52, after my last.
+
+```
+before (17:02)
+roles t019l_/t019q_/t034_: none
+schemas aibos_jobs_test_: none
+aibos_api memberships: aibos_api<-postgres:truefalsefalse,aibos_queue<-aibos_api:falsefalsetrue,authenticated<-aibos_api:falsefalsetrue
+role_table_grants aibos_api/aibos_queue: md5 2265718245893984fefacc3ee1eead4d, 16 rows
+procrastinate jobs/workers/events: 4 0 12, max job id 477
+
+after (17:52)
+roles t019l_/t019q_/t034_: t019l_6e99356fc0,t019q_6e99356fc0
+schemas aibos_jobs_test_: aibos_jobs_test_a48c38efdb084b76b01853f3dfca158d
+aibos_api memberships: (identical)
+role_table_grants aibos_api/aibos_queue: md5 2265718245893984fefacc3ee1eead4d, 16 rows (identical)
+procrastinate jobs/workers/events: 4 0 12, max job id 477 (identical)
+```
+
+No `t034_` role is left, the `aibos_api` memberships and the grants md5 are identical, and the
+real `procrastinate` counts did not change (I ran no `make worker`). One `t019l_`/`t019q_` pair and
+one `aibos_jobs_test_` schema were present at 17:45 and still at 17:52, with no pytest process
+running at 17:52. I did not drop them, because I cannot show they are mine:
+- the schema holds no `t053_marks` table and no job, and it is one schema, while this file's
+  `SchemaPool` installs eight at a time and my tests create the marks table in theirs;
+- they appeared at the end of my full `REQUIRE_QUEUE_SCHEMA=1 uv run pytest tests/integration`
+  run (448 passed, no error in a teardown), while another worktree's pytest (`t031-sign-up`) and
+  another session's scratch probe (`pytest tests/integration`) were also running.
+
+The orchestrator should check whose they are before the merge window; they are throwaway names
+(`drop schema ... cascade`, then `drop role t019l_6e99356fc0; drop role t019q_6e99356fc0;`).
+
 ### `make verify` output
+
+Run after `ebff3c9` (the code of both parts; only this log changed since), Node 24, stack up:
+
+```
+$ make verify
+== doctor ==            ok uv, python 3.12.14, node v24.22.3, pnpm, gitleaks, pre-commit, docker, supabase 3.4.0, hook
+== lint ==              ruff check: All checks passed! / ruff format: 80 files already formatted / eslint / prettier: All matched files use Prettier code style!
+== typecheck ==         mypy: Success: no issues found in 64 source files / tsc (ui, api-contracts, web): Done
+== imports ==           Contracts: 16 kept, 0 broken.
+== test ==              759 passed, 1 warning in 77.28s; api-contracts 5 passed; ui 12 passed; web 501 passed
+== secrets ==           106 commits scanned ... no leaks found
+== integration ==       448 passed, 1 skipped, 1 warning in 130.27s
+== tenant-isolation ==  107 passed, 1 warning in 19.13s
+== contract-check ==    contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==        SKIP LLM replay - not implemented yet, delivered by T104
+== build ==             next build: Compiled successfully
+RESULT: pass
+```
+
+The `SKIP` for LLM replay is not a pass. The integration skip is `test_identity.py:125`
+(JWT_SECRET), present before this task.
+
 ### Not done / open questions
+
+- `preflight` against a silent server takes about 13 s and prints psycopg's warning (decision 1):
+  not fixed, proposed in the Outcome draft.
+- ADR-016's sentence (O3) is in the Outcome draft for the orchestrator; `docs/decisions` was not
+  edited.
+- The second SIGTERM and the startup SIGTERM are unchanged and documented (O6, O8). Stalled-job
+  recovery is not built (O5).
 
 ---
 
@@ -839,3 +1093,76 @@ Definition-of-done lines not met:
 ### Outcome draft — task session (for the orchestrator)
 
 *The task session drafts this; the orchestrator owns the board, `HANDOFF.md` and the merge.*
+
+**Proposed board rows**
+
+1. **Stalled-job recovery (from T053)** (O5). Tags `—`. Depends on T053. Before M1's crawl job
+   (product plan SA-3, "resumes after browser refresh or worker restart").
+   - Scope: retry jobs left `doing` by a crashed worker: SIGKILL, a second SIGTERM, a container
+     host's kill after its grace period, a database lost mid-job. T053 showed each leaves the job
+     `doing` for good: the next start only prunes worker rows whose heartbeat is over 30 s old
+     (`worker_id` becomes NULL) and `fetch_job` takes only `todo` jobs. Use Procrastinate's
+     heartbeat-based `job_manager.get_stalled_jobs()` and `retry_job()`
+     (https://procrastinate.readthedocs.io/en/stable/howto/production/retry_stalled_jobs.html).
+   - Decide in that row: where it runs (a periodic task inside our envelope, which has no
+     `business_id` today, or a worker-side sweep on a timer); how `max_attempts` bounds a job
+     that keeps crashing the worker (`retry_job` ignores it, and `procrastinate_retry_job_v2`
+     adds 1 to `attempts`); two workers recovering at once; a sweep at start misses a worker
+     restarted within 30 s (its old heartbeat is still fresh).
+   - Restate the at-least-once rule: a half-done handler runs again, so handlers must be
+     idempotent (ADR-016). Its writes were rolled back (T053 criterion 2 and 4), but anything it
+     did outside the database was not.
+   - Area: `apps/api/src/aibos_api/core/jobs`, `apps/workers`, `tests/integration`,
+     `docs/runbooks/job-queue.md`. Not in parallel with T025, T047 or T049 (`core/jobs`).
+2. **Preflight: a silent server takes 13 s and two lines (from T053)**, or a line for the next
+   task that owns `core/jobs` if you judge it small ("Small findings do not become rows"). Tags `—`.
+   - Found by T053 criterion 6: against a server that completes the handshake and then answers
+     nothing, `preflight` ends after about 13.4 s, not 8 s, with psycopg's own WARNING
+     `query not terminated after cancellation: closing connection` before our line. psycopg 3.3.9
+     `AsyncConnection.wait` answers the cancel by sending a cancel request and waiting up to 5 s
+     more for the query.
+   - Likely fix: bound the check queries without cancelling the task inside psycopg's wait (for
+     example close the connection at the deadline), so it is one line at 8 s; then tighten
+     `test_a_database_that_completes_the_handshake_then_never_answers_is_one_line_at_the_preflight_bound`
+     back to the brief's bound and one line. The runbook row describes today's behaviour.
+
+**Lines for `HANDOFF.md`**
+
+- T053 merged: the worker's runbook promises are proven with real processes and signals. One
+  signal finishes the running job; at the bound it is cancelled and rolled back; a second Ctrl-C
+  keeps the wait then exits 130; a second SIGTERM or SIGKILL leaves the job `doing` (nothing
+  retries it yet: row "Stalled-job recovery (from T053)"). Two workers never run one job twice.
+- A failure while the worker runs (a side task, the database gone, a login refused at its next new
+  connection) now exits 1 with one line, never "stopped, exit 0". Terminated backends alone are
+  survived (the library's pool checks connections; the listener reconnects).
+- The worker's library log lines carry an exception's class name (`error`) and `task[id]`, never
+  exception text, a traceback or job arguments (`LibraryRecordPolicy`, worker process only).
+- `tests/integration/test_worker_process.py` takes about 50 s now (37 tests), and `make test`
+  about 14 s more (the real 8 s preflight bound plus psycopg's 5 s).
+
+**ADR-016 sentence (O3), for the orchestrator to apply at merge.** In
+`docs/decisions/ADR-016-job-queue-procrastinate-dedicated-schema.md` line 23 ("Payloads"),
+replace
+
+> Procrastinate logs a job's arguments at INFO and a failure's exception text at ERROR, and
+> nothing here redacts them: the sample payload is a short label, and handlers raise no content
+> in messages.
+
+with
+
+> Procrastinate logs a job's arguments at INFO and a failure's exception text at ERROR; the
+> worker process strips exception text, tracebacks and call arguments from library log records
+> (T053); payloads still carry identifiers only.
+
+**O9 note (for the next task that owns `core/logs.py`, not a row).** The library log policy
+covers the worker process only (`install_library_record_policy` in `run_process`). The API
+process (uvicorn) logs third-party records through the same `JsonFormatter`, so a library
+exception there still prints its text and traceback. `LibraryRecordPolicy` lives in the adapter
+and can be installed on the API's root handlers as it is.
+
+**Other findings for the orchestrator**
+
+- The brief's reading "the pool is not given a `check`" was wrong (Procrastinate passes
+  `check_connection`); `docs/references/job-queue.md` now says so.
+- While I worked, other sessions' integration runs held many `aibos_jobs_test_` schemas at once
+  (41 at one moment); none were mine at the end (snapshot in the Build log).
