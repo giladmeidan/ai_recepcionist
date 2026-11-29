@@ -10,7 +10,11 @@ queue is installed (`ProcrastinateJobQueue.preflight`), then runs jobs until the
 SIGINT or SIGTERM (Procrastinate's handlers), waits for the running job up to
 `SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS`, and exits 0. Every failure is one JSON line at
 ERROR, built from our own fixed text or an exception's class name (never an exception's
-text, which can hold a URL), and a non-zero exit code.
+text, which can hold a URL), and a non-zero exit code. A failure while running (a side
+task, a lost connection, a login refused at its next new connection) is the same: one
+line and exit 1, never `worker stopped` (T053). The library's own lines show an
+exception's class name and `task[id]`, never exception text, a traceback or a job's
+arguments.
 
 Exit codes: 0 stopped or drained, 1 any startup or run failure, 130 Ctrl-C that reached
 Python's own handler (during startup, or a second one while stopping), 2 a bad flag.
@@ -41,6 +45,7 @@ from aibos_api.core.jobs.procrastinate_adapter import (
     SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS,
     WORKER_CONCURRENCY,
     ProcrastinateJobQueue,
+    install_library_record_policy,
 )
 from aibos_api.core.logs import configure_logging
 from aibos_api.core.settings import Settings, load_settings
@@ -157,6 +162,9 @@ def run_process(
         logger.error(_settings_message(error))
         return EXIT_FAILED
     configure_logging(settings.log_level)
+    # Library records (Procrastinate, psycopg) lose exception text, tracebacks and job
+    # arguments from here on (T053, D5); our own records are unchanged.
+    install_library_record_policy()
     try:
         # The sample is for a local stack that says so: APP_ENV defaults to "local",
         # so a hosted deployment that never set it must not pass this check.

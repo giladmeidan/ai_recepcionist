@@ -427,6 +427,11 @@ WORKER = REPO_ROOT / "apps/workers/src/aibos_workers/worker.py"
         ("is for the local stack only: it needs APP_ENV=local set", WORKER),
         ("interrupted (SIGINT)", WORKER),
         ("the worker failed (", WORKER),
+        # T053: the lines of a failure while running
+        ("the worker stopped while running: ", ADAPTER),
+        ("Run make up, then start the worker again.", ADAPTER),
+        ("side task", ADAPTER),
+        ("its job queue connection", ADAPTER),
     ],
 )
 def test_every_startup_line_the_runbook_quotes_is_in_the_code(

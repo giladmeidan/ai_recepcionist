@@ -127,9 +127,32 @@ but a SIGTERM in the last instant can leave a row in `procrastinate_workers` tha
 prunes after 30 s. A Ctrl-C in the first second, while Python is still loading the code, prints
 Python's own `KeyboardInterrupt` traceback on stderr instead: run again.
 
-**Startup lines.** Every failure is one JSON line at `ERROR` on stdout, nothing on stderr, no
-traceback, and exit 1. The message is our own fixed text, or the class name of an unexpected
-error (an exception's own text can hold a URL). The checks run in this order:
+**While running** (T053, the same runs as above).
+
+- **A failure while running ends the worker with exit 1** and one line of ours at `ERROR` as its
+  last line, never `worker stopped`: a side task of the library that failed (it then stops and
+  returns as if stopped cleanly; the worker reads its `side_task_failed` record), a fetch that
+  failed, or the database gone. The lines are in the table below. Start the worker again once the
+  cause is fixed: the restart goes through the startup checks, which say plainly what is wrong.
+- **Terminated connections alone are survived.** The library's pool checks a connection before it
+  hands it out and its listener reconnects by itself, so a worker whose every backend was
+  terminated (a database restart that comes back at once, `pg_terminate_backend`) keeps running
+  and runs the next job on new connections. Each new connection goes through the bypass check.
+- **A login refused mid-run stops the worker at its next new connection.** If the login gains
+  BYPASSRLS (or the right to switch to a role that has it) while the worker runs, the next new
+  connection is refused: the bypass line, exit 1, and no job is fetched on a refused connection.
+  Connections opened before the change keep working until they end (they run as `aibos_queue`,
+  which has no bypass, and a handler's own engine refuses the login at connect).
+- **A stale worker row can be left** when the worker cannot unregister (the database is gone, or
+  every connection is refused). The next start prunes it once its heartbeat is over 30 s old.
+- **Library lines show a class name and `task[id]`.** Procrastinate's and psycopg's own lines
+  carry the exception's class name in the `error` field and a job as `t053.probe[12]`, never an
+  exception's text, a traceback or a job's arguments. To see a traceback, reproduce the case in a
+  local test: the worker never prints one.
+
+**Startup and run lines.** Every failure is one JSON line at `ERROR` on stdout, nothing on stderr,
+no traceback, and exit 1. The message is our own fixed text, or the class name of an unexpected
+error (an exception's own text can hold a URL). The startup checks run in this order:
 
 | Line (`message`) | Meaning and what to do |
 |---|---|
@@ -142,7 +165,9 @@ error (an exception's own text can hold a URL). The checks run in this order:
 | `the database login cannot switch to the job queue role 'aibos_queue'. Apply the queue migrations (docs/runbooks/job-queue.md section 1).` | The login is not a member of `aibos_queue` (the role migration grants `aibos_api` the right to `SET ROLE`). Section 1. |
 | `the job queue is not installed: the schema 'procrastinate' has no procrastinate_jobs table. Apply the queue migrations (docs/runbooks/job-queue.md section 1).` | The schema migration is not applied. Section 1. |
 | `interrupted (SIGINT)` | Ctrl-C reached Python's own handler (see above). Run again. |
-| `the worker failed (<ClassName>)` | Anything unexpected (a dropped connection while running, a bug). Run again; if it repeats, read the code path of that class. |
+| `the worker stopped while running: its listener side task failed at 127.0.0.1:54322 (ConnectorException from OperationalError). Run make up, then start the worker again.` (or `its update_heartbeats side task`, or `its job queue connection` when a fetch failed) | While running: the database went away or stopped answering. Exit 1. Run `make up`, then start the worker again. A worker row may be left (pruned 30 s later). |
+| The bypass line above, after `worker started` | While running: the login gained a bypass and the worker's next new connection was refused. No job was fetched on it. Fix the login, then start again. |
+| `the worker failed (<ClassName>)` | Anything unexpected (a bug). Run again; if it repeats, read the code path of that class. |
 
 The bypass check runs twice: once in the startup check, with the line above, and again by the pool
 on every new connection (the second layer). The business scope's engine refuses a bypass login a

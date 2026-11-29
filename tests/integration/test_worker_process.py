@@ -1021,3 +1021,296 @@ def test_sigint_during_a_stalled_startup_connect_is_130(
     assert child.stderr == []
     (entry,) = child.json_lines()
     assert (entry["level"], entry["message"]) == ("WARNING", "interrupted (SIGINT)")
+
+
+# --- T053 AC 8 and 9 (W6): two workers, each job run once ----------------------------
+
+
+async def test_two_workers_on_one_job_run_it_once(
+    spawn: Callable[..., Child],
+    queue_schema: QueueSchema,
+    probe_queue: ProcrastinateJobQueue,
+    marks: str,
+    engine: AsyncEngine,
+    admin_sql: AdminSql,
+    tmp_path: Path,
+) -> None:
+    gate = tmp_path / "gate"
+    payload = ProbePayload(mode="gate", gate=str(gate))
+    job = await queue_probe(engine, probe_queue, payload)
+    role = queue_schema.queue_role
+    holder = spawn(probe_argv(queue_schema, role, drain=False))
+    holder.wait_for_line("probe started")
+    other = spawn(probe_argv(queue_schema, role, drain=True))
+    assert other.finish(15) == 0
+    assert "probe started" not in messages_of(other)
+    gate.touch()
+    holder.wait_for_line("probe done")
+    holder.process.send_signal(signal.SIGTERM)
+    assert holder.finish(STOP_WITHIN_SECONDS) == 0
+    assert marks_in(admin_sql, queue_schema) == [f"{job}|1|t053"]
+    assert job_state(admin_sql, queue_schema, job) == "succeeded|1|null"
+    for child in (holder, other):
+        child.assert_clean_output()
+        assert child.stderr == []
+
+
+async def test_two_workers_drain_twelve_jobs_and_each_runs_once(
+    spawn: Callable[..., Child],
+    queue_schema: QueueSchema,
+    probe_queue: ProcrastinateJobQueue,
+    marks: str,
+    engine: AsyncEngine,
+    admin_sql: AdminSql,
+    tmp_path: Path,
+) -> None:
+    gate = tmp_path / "gate"
+    payload = ProbePayload(mode="gate", gate=str(gate))
+    jobs = [await queue_probe(engine, probe_queue, payload) for _ in range(12)]
+    role = queue_schema.queue_role
+    children = [spawn(probe_argv(queue_schema, role, drain=True)) for _ in range(2)]
+    for child in children:  # both take part before any job can end
+        child.wait_for_line("probe started")
+    gate.touch()
+    for child in children:
+        assert child.finish(30) == 0
+        child.assert_clean_output()
+        assert child.stderr == []
+    ran = [set(probe_job_ids(child, "probe done")) for child in children]
+    assert all(ran), ran  # each child ran at least one job
+    assert ran[0].isdisjoint(ran[1])
+    assert ran[0] | ran[1] == set(jobs)
+    assert marks_in(admin_sql, queue_schema) == [f"{job}|1|t053" for job in jobs]
+    assert jobs_in(admin_sql, queue_schema) == ["succeeded|1"] * 12
+
+
+# --- T053 AC 10 to 12 (W9): a failure while running ends the worker with exit 1 ------
+
+
+def queue_login(logins: Logins, queue_schema: QueueSchema) -> str:
+    """A per-test login with the module's throwaway queue role, as the real worker
+    login has `aibos_queue` (SET only)."""
+    login = logins.role("login nobypassrls")
+    logins.admin_sql(
+        f"grant {queue_schema.queue_role} to {login} with set true, inherit false"
+    )
+    return login
+
+
+def backends_of(admin_sql: AdminSql, login: str, *, listen_only: bool) -> list[str]:
+    """The pids of one per-test login's backends (optionally its LISTEN backend)."""
+    assert login.startswith("t034_")
+    listen = " and query ilike 'listen%'" if listen_only else ""
+    return admin_sql(
+        f"select pid from pg_stat_activity where usename = '{login}'{listen}"
+    )
+
+
+def terminate(admin_sql: AdminSql, login: str, pids: list[str]) -> None:
+    """End these backends, and only if they still belong to the per-test login."""
+    assert login.startswith("t034_") and pids
+    listed = ", ".join(str(int(pid)) for pid in pids)
+    admin_sql(
+        "select pg_terminate_backend(pid) from pg_stat_activity "
+        f"where usename = '{login}' and pid in ({listed})"
+    )
+
+
+def the_listen_backend(admin_sql: AdminSql, login: str) -> list[str]:
+    """Waits (bounded) for the worker's LISTEN backend; exactly one must exist."""
+    deadline = time.monotonic() + 10
+    pids = backends_of(admin_sql, login, listen_only=True)
+    while not pids and time.monotonic() < deadline:
+        time.sleep(0.1)
+        pids = backends_of(admin_sql, login, listen_only=True)
+    assert len(pids) == 1, f"expected one LISTEN backend, found {pids}"
+    return pids
+
+
+def refusal_for(login: str) -> str:
+    refusal = db.bypass_refusal(
+        db.RoleFacts(
+            login, is_superuser=False, bypasses_rls=True, can_set_bypass_role=True
+        )
+    )
+    assert refusal is not None
+    return refusal
+
+
+def test_a_failed_side_task_ends_the_worker_with_exit_one(
+    spawn: Callable[..., Child],
+    logins: Logins,
+    queue_schema: QueueSchema,
+    admin_sql: AdminSql,
+) -> None:
+    login = queue_login(logins, queue_schema)
+    child = spawn(
+        probe_argv(queue_schema, queue_schema.queue_role, drain=False),
+        database_url=logins.url_for(login),
+    )
+    child.wait_for_line("worker started")
+    listen = the_listen_backend(admin_sql, login)
+    admin_sql(f"alter role {login} bypassrls")
+    terminate(admin_sql, login, listen)  # the listener reconnects: the guard refuses
+    assert child.finish(15) == 1
+    child.assert_clean_output()
+    assert child.stderr == []
+    lines = child.json_lines()
+    last = lines[-1]
+    assert (last["level"], last["logger"]) == ("ERROR", "aibos_workers.worker")
+    assert lines[-1]["message"] == refusal_for(login)
+    messages = [line["message"] for line in lines]
+    assert "worker stopped" not in messages
+    assert (
+        "Side task listener failed with exception: UnsafeDatabaseRole, stopping worker"
+        in messages
+    )
+    # The pool's open connections still worked, so the worker unregistered.
+    assert workers_in(admin_sql, queue_schema) == 0
+
+
+async def test_a_login_refused_after_start_fetches_nothing_and_exits_one(
+    spawn: Callable[..., Child],
+    logins: Logins,
+    queue_schema: QueueSchema,
+    probe_queue: ProcrastinateJobQueue,
+    marks: str,
+    engine: AsyncEngine,
+    admin_sql: AdminSql,
+) -> None:
+    login = queue_login(logins, queue_schema)
+    child = spawn(
+        probe_argv(queue_schema, queue_schema.queue_role, drain=False),
+        database_url=logins.url_for(login),
+    )
+    child.wait_for_line("worker started")
+    the_listen_backend(admin_sql, login)
+    admin_sql(f"alter role {login} bypassrls")
+    terminate(admin_sql, login, backends_of(admin_sql, login, listen_only=False))
+    job = await queue_probe(engine, probe_queue, ProbePayload(mode="sleep"))
+    assert child.finish(20) == 1
+    child.assert_clean_output()
+    assert child.stderr == []
+    lines = child.json_lines()
+    assert lines[-1]["level"] == "ERROR"
+    assert lines[-1]["message"] == refusal_for(login)
+    assert "probe started" not in [line["message"] for line in lines]
+    assert job_state(admin_sql, queue_schema, job) == "todo|0|null"
+    assert marks_in(admin_sql, queue_schema) == []
+    # The unregister failed on the dead pool: the row stays until a start prunes it.
+    assert workers_in(admin_sql, queue_schema) == 1
+
+
+async def test_terminated_queue_connections_are_replaced_and_the_worker_keeps_running(
+    spawn: Callable[..., Child],
+    logins: Logins,
+    queue_schema: QueueSchema,
+    probe_queue: ProcrastinateJobQueue,
+    marks: str,
+    engine: AsyncEngine,
+    admin_sql: AdminSql,
+) -> None:
+    """What the run showed instead of the brief's expectation (T053 build log): the
+    library's pool checks a connection before handing it out
+    (`AsyncConnectionPool.check_connection`) and the listener reconnects by itself,
+    so a worker whose every backend was terminated keeps running and runs the next
+    job on new connections, each checked by the guard."""
+    login = queue_login(logins, queue_schema)
+    table, schema_ = f'"{queue_schema}".{MARKS}', f'"{queue_schema}"'
+    admin_sql(
+        f"grant usage on schema {schema_} to {login};\n"
+        f"grant select, insert on {table} to {login};"
+    )
+    try:
+        child = spawn(
+            probe_argv(queue_schema, queue_schema.queue_role, drain=False),
+            database_url=logins.url_for(login),
+        )
+        child.wait_for_line("worker started")
+        old = the_listen_backend(admin_sql, login)
+        terminate(admin_sql, login, backends_of(admin_sql, login, listen_only=False))
+        deadline = time.monotonic() + 10  # the listener's new connection
+        while time.monotonic() < deadline and backends_of(
+            admin_sql, login, listen_only=True
+        ) in ([], old):
+            await asyncio.sleep(0.1)
+        job = await queue_probe(engine, probe_queue, ProbePayload(mode="sleep"))
+        child.wait_for_line("probe done")
+        child.process.send_signal(signal.SIGTERM)
+        assert child.finish(STOP_WITHIN_SECONDS) == 0
+    finally:  # the login cannot be dropped while it holds a right in the schema
+        admin_sql(
+            f"revoke all on {table} from {login};\n"
+            f"revoke usage on schema {schema_} from {login};"
+        )
+    child.assert_clean_output()
+    assert child.stderr == []
+    assert child.json_lines()[-1]["message"] == "worker stopped"
+    assert job_state(admin_sql, queue_schema, job) == "succeeded|1|null"
+    assert marks_in(admin_sql, queue_schema) == [f"{job}|1|t053"]
+    assert workers_in(admin_sql, queue_schema) == 0
+
+
+def test_a_lost_queue_connection_ends_the_worker_with_exit_one(
+    spawn: Callable[..., Child],
+    queue_schema: QueueSchema,
+    proxy: FreezableProxy,
+    settings_via: Callable[[int], Settings],
+    admin_sql: AdminSql,
+) -> None:
+    """The database goes away while the worker runs: every connection through the
+    proxy is closed and no new one is accepted (terminated backends alone are
+    survived, above)."""
+    port = proxy.start()
+    url = settings_via(port).database_url.get_secret_value()
+    child = spawn(
+        probe_argv(queue_schema, queue_schema.queue_role, drain=False),
+        database_url=url,
+    )
+    child.wait_for_line("worker started")
+    proxy.stop()
+    assert child.finish(20) == 1
+    child.assert_clean_output()
+    assert child.stderr == []
+    lines = child.json_lines()
+    last = lines[-1]
+    assert (last["level"], last["logger"]) == ("ERROR", "aibos_workers.worker")
+    message = last["message"]
+    assert f"127.0.0.1:{port}" in message and "start the worker again" in message
+    assert "worker stopped" not in [line["message"] for line in lines]
+    # The unregister failed with the database gone: the row stays until a start prunes
+    # it, 30 s after its last heartbeat.
+    assert workers_in(admin_sql, queue_schema) == 1
+
+
+# --- T053 AC 14: a failing job logs no exception text and no arguments ---------------
+
+
+async def test_a_failing_job_logs_no_exception_text_and_no_arguments(
+    spawn: Callable[..., Child],
+    queue_schema: QueueSchema,
+    probe_queue: ProcrastinateJobQueue,
+    marks: str,
+    engine: AsyncEngine,
+    admin_sql: AdminSql,
+) -> None:
+    error_text, payload_tag = "t053-error-sentinel", "t053-payload-sentinel"
+    job = await queue_probe(
+        engine, probe_queue, ProbePayload(mode="raise", tag=payload_tag)
+    )
+    child = spawn(
+        probe_argv(queue_schema, queue_schema.queue_role, drain=True),
+        env={"T053_ERROR": error_text},
+    )
+    assert child.finish(30) == 0
+    assert job_state(admin_sql, queue_schema, job) == "failed|1|null"
+    everything = "\n".join(child.stdout + child.stderr)
+    assert error_text not in everything and payload_tag not in everything
+    child.assert_clean_output()
+    assert child.stderr == []
+    lines = child.json_lines()
+    (started,) = [line for line in lines if line["message"].startswith("Starting job")]
+    assert started["message"] == f"Starting job t053.probe[{job}]"
+    (ended,) = [line for line in lines if "ended with status: Error" in line["message"]]
+    assert ended["message"].startswith(f"Job t053.probe[{job}] ended with status")
+    assert ended["error"] == "RuntimeError"

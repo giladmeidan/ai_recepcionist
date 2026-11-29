@@ -24,6 +24,12 @@ Two sides, and an API process uses only the first:
 The queue connection is cross-tenant by nature (it fetches every business's jobs), so
 only a worker may open it. It logs in with `DATABASE_URL` (`aibos_api`) and switches
 role; code running as `aibos_api` could switch the same way (ADR-018, residual).
+
+T053: a failure while the worker runs (a side task that fails, a fetch that fails, a
+login refused at its next new connection) ends `run_worker` with one of our own errors
+instead of a library exception or a normal return. `LibraryRecordPolicy` is the worker
+process's rule for the library's log records: an exception's class name, never its
+text or traceback, and `task[id]` instead of a job's call arguments.
 """
 
 import asyncio
@@ -32,6 +38,7 @@ import json
 import logging
 import math
 import re
+from collections import OrderedDict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -241,6 +248,8 @@ class ProcrastinateJobQueue:
         )
         # The worker side: a fresh connector (and so a fresh pool) on every `open`.
         self._connector: procrastinate.PsycopgConnector | None = None
+        # The open pool's guard, kept so a refusal while running can be read (T053).
+        self._guard: _QueueConnectionGuard | None = None
 
     def __repr__(self) -> str:
         names = sorted(self._known)
@@ -337,6 +346,7 @@ class ProcrastinateJobQueue:
             await asyncio.gather(opening, refused, return_exceptions=True)
         if failure is None and guard.refusal is None:
             self._connector = connector
+            self._guard = guard
             return
         await _discard(connector)
         if guard.refusal is not None:
@@ -457,10 +467,17 @@ class ProcrastinateJobQueue:
         - `on_ready`: called once, on the event loop, when the worker runs with its
           signal handlers installed (a signal from then on is a graceful stop). The
           library registers the worker and prunes stalled ones first, two database
-          round trips before that point. It fires on the library's `Starting worker`
-          record (pinned 3.12), through `call_soon`, so it runs after the handlers are
-          in; if that text ever changed, the process would never log `worker started`.
+          round trips before that point. It fires on the library's start record, keyed
+          on its documented `action` attribute (`start_worker`, pinned 3.12; T053), not
+          on its text, through `call_soon`, so it runs after the handlers are in.
         - Concurrency is 1 (`WORKER_CONCURRENCY`).
+        - A failure while running ends the run (T053, D4): a side task that failed
+          (the library then stops and returns normally) or an exception out of the
+          library. Either raises `db.UnsafeDatabaseRole` when the pool's guard refused
+          a new connection during the run (a login that gained a bypass), and
+          `JobQueueUnavailable` otherwise, naming `host:port`, the failing part and a
+          class name, never an exception's text. A cancel or `KeyboardInterrupt` is
+          never mapped.
         """
         if not (
             isinstance(shutdown_timeout, int | float)
@@ -479,9 +496,9 @@ class ProcrastinateJobQueue:
             app.tasks.clear()
             for binding in table.values():
                 self._register(app, binding, scope)
-            ready = _CallOnStart(on_ready) if on_ready is not None else None
-            if ready is not None:
-                _WORKER_LOGGER.addFilter(ready)
+            records = _WorkerRecords(on_ready)
+            _WORKER_LOGGER.addFilter(records)
+            failure: Exception | None = None
             try:
                 await app.run_worker_async(
                     wait=wait,
@@ -490,12 +507,34 @@ class ProcrastinateJobQueue:
                     shutdown_graceful_timeout=float(shutdown_timeout),
                     install_signal_handlers=install_signal_handlers,
                 )
+            except Exception as error:  # noqa: BLE001 - mapped below, class name only
+                failure = error
             finally:
-                if ready is not None:
-                    _WORKER_LOGGER.removeFilter(ready)
+                _WORKER_LOGGER.removeFilter(records)
+            if failure is not None or records.side_task is not None:
+                # Raised outside the `except` block, so no library text is chained.
+                raise self._run_failure(records.side_task, failure)
         finally:
             if owns_pool:
                 await self.close()
+
+    def _run_failure(
+        self, side_task: tuple[str, str] | None, failure: Exception | None
+    ) -> Exception:
+        """What a failure while running is raised as (D4). Our own text only."""
+        guard = self._guard
+        if guard is not None and guard.refusal is not None:
+            # The login became unsafe while running: say so, whatever failed after.
+            return db.UnsafeDatabaseRole(guard.refusal)
+        if side_task is not None:
+            name, error = side_task
+            part = f"its {name} side task"
+        else:
+            part, error = "its job queue connection", _class_names(failure)
+        return JobQueueUnavailable(
+            f"the worker stopped while running: {part} failed at {self._where()} "
+            f"({error}). Run make up, then start the worker again."
+        )
 
     def _open_connector(self) -> procrastinate.PsycopgConnector:
         if self._connector is None:
@@ -572,24 +611,155 @@ async def _check_business_name(
 
 
 _WORKER_LOGGER = logging.getLogger("procrastinate.worker.worker")
+# The library's side-task names are fixed words; anything else is not echoed.
+_SIDE_TASK_NAME = re.compile(r"[a-z_]{1,40}")
 
 
-class _CallOnStart(logging.Filter):
-    """Calls `callback` once, on the next loop iteration after the library logs that its
-    worker is starting. That record is written in the same synchronous stretch that
-    installs the signal handlers, so a `call_soon` runs after they are in."""
+def _class_names(error: BaseException | None) -> str:
+    """`Outer from Cause`: the class names of an error and its direct cause."""
+    if error is None:
+        return "unknown error"
+    name = type(error).__name__
+    if error.__cause__ is not None:
+        name += f" from {type(error.__cause__).__name__}"
+    return name
 
-    def __init__(self, callback: Callable[[], None]) -> None:
+
+class _WorkerRecords(logging.Filter):
+    """Reads the library's worker records by their documented `action` attribute
+    (Procrastinate's logging docs: "You can match on this"; pinned 3.12).
+
+    - `start_worker`: calls `on_ready` once, on the next loop iteration. That record is
+      written in the same synchronous stretch that installs the signal handlers, so a
+      `call_soon` runs after they are in.
+    - `side_task_failed`: keeps the first one's task name and exception class names
+      (`_class_names`; the library then stops the worker and returns normally, which
+      would read as a clean stop). Never the exception's text.
+    """
+
+    def __init__(self, on_ready: Callable[[], None] | None) -> None:
         super().__init__()
-        self._callback: Callable[[], None] | None = callback
+        self._on_ready = on_ready
+        self.side_task: tuple[str, str] | None = None
 
     def filter(self, record: logging.LogRecord) -> bool:
-        if self._callback is not None and record.getMessage().startswith(
-            "Starting worker"
-        ):
-            callback, self._callback = self._callback, None
+        action = getattr(record, "action", None)
+        if action == "start_worker" and self._on_ready is not None:
+            callback, self._on_ready = self._on_ready, None
             asyncio.get_running_loop().call_soon(callback)
+        elif action == "side_task_failed" and self.side_task is None:
+            name = getattr(record, "task_name", None)
+            if not (isinstance(name, str) and _SIDE_TASK_NAME.fullmatch(name)):
+                name = "unnamed"
+            error = record.exc_info[1] if record.exc_info else None
+            self.side_task = (name, _class_names(error))
         return True
+
+
+# How many job call strings the policy remembers, to clean a later record of the same
+# job that does not carry the `job` extra (the library's "Waiting for job to finish").
+_CALL_STRINGS_KEPT = 256
+
+
+class LibraryRecordPolicy(logging.Filter):
+    """The worker process's rule for every record not from our own `aibos_*` loggers
+    (Procrastinate, psycopg, `psycopg.pool`, asyncio). T034 S4, T053 D5.
+
+    1. `exc_info`, `exc_text` and `stack_info` are dropped; the exception's class name
+       goes into `fields["error"]` (other fields are kept).
+    2. Every exception in the record's arguments, and every `str(exc)` or `repr(exc)` of
+       an exception the record carries (its `exc_info`, its arguments, and their causes)
+       in the formatted message, becomes the class name. An exception's text can hold
+       a URL, a login or customer text.
+    3. A job's call string (`task[id](key=value, ...)`, the payload included), learned
+       from the library's `job` extra, becomes `task[id]` in this and every later
+       record.
+
+    The message is then frozen (`msg` set, `args` empty). Our own records pass
+    unchanged: they hold fixed text or a class name already. Installed on the root
+    handlers by `install_library_record_policy` (the worker process only, O9).
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._calls: OrderedDict[str, str] = OrderedDict()
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.name.startswith("aibos_"):
+            return True
+        errors = _carried_exceptions(record)
+        record.args = _without_exceptions(record.args)
+        try:
+            message = record.getMessage()
+        except Exception:  # noqa: BLE001 - a bad format string: keep the bare text
+            message = str(record.msg)
+        for error in errors:
+            name = type(error).__name__
+            for text_ in (repr(error), str(error)):
+                if text_ and text_ != name:
+                    message = message.replace(text_, name)
+        self._learn(getattr(record, "job", None))
+        for call, short in self._calls.items():
+            message = message.replace(call, short)
+        if record.exc_info and record.exc_info[0] is not None:
+            fields = getattr(record, "fields", None)
+            kept = dict(fields) if isinstance(fields, dict) else {}
+            record.fields = {**kept, "error": record.exc_info[0].__name__}
+        record.msg, record.args = message, ()
+        record.exc_info, record.exc_text, record.stack_info = None, None, None
+        return True
+
+    def _learn(self, job: object) -> None:
+        if not isinstance(job, dict):
+            return
+        call, name, job_id = job.get("call_string"), job.get("task_name"), job.get("id")
+        if isinstance(call, str) and isinstance(name, str):
+            self._calls[call] = f"{name}[{job_id}]"
+            self._calls.move_to_end(call)
+            while len(self._calls) > _CALL_STRINGS_KEPT:
+                self._calls.popitem(last=False)
+
+
+def _carried_exceptions(record: logging.LogRecord) -> list[BaseException]:
+    """The exceptions a record carries, with their causes and contexts."""
+    found: list[BaseException] = []
+    pending: list[BaseException] = []
+    if record.exc_info and isinstance(record.exc_info[1], BaseException):
+        pending.append(record.exc_info[1])
+    args = record.args
+    values = args.values() if isinstance(args, dict) else (args or ())
+    pending += [value for value in values if isinstance(value, BaseException)]
+    while pending:
+        error = pending.pop()
+        if any(error is seen for seen in found):
+            continue
+        found.append(error)
+        pending += [e for e in (error.__cause__, error.__context__) if e is not None]
+    # Longest text first, so an exception whose text holds another's is replaced whole.
+    return sorted(found, key=lambda e: len(repr(e)), reverse=True)
+
+
+def _without_exceptions(args: Any) -> Any:
+    """The record's arguments with each exception replaced by its class name."""
+    if isinstance(args, dict):
+        return {
+            key: type(value).__name__ if isinstance(value, BaseException) else value
+            for key, value in args.items()
+        }
+    if isinstance(args, tuple):
+        return tuple(
+            type(value).__name__ if isinstance(value, BaseException) else value
+            for value in args
+        )
+    return args
+
+
+def install_library_record_policy() -> None:
+    """Put one `LibraryRecordPolicy` on each root handler. The worker process calls it
+    after `configure_logging`; calling it again adds nothing."""
+    for handler in logging.getLogger().handlers:
+        if not any(isinstance(f, LibraryRecordPolicy) for f in handler.filters):
+            handler.addFilter(LibraryRecordPolicy())
 
 
 class _QueueConnectionGuard:
