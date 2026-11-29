@@ -793,9 +793,303 @@ guard from the brief's "would it fail" list unprotected (every item in that list
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Run on commit `6ef967a`, Node 24.22.3, shared stack already up (`make status` ended `STACK: up`; no container
+was started, stopped or restarted). Real stack: API `127.0.0.1:8035`, web `next start` on `127.0.0.1:3035`
+with `API_BASE_URL=http://127.0.0.1:8035`, a second web on `3036` with `SUPABASE_URL=http://127.0.0.1:1`.
+The worktree had no `.env`; I used a temporary copy of the root one without `ANTHROPIC_API_KEY` (never
+printed) and removed it afterwards. Test users `t031-ver-v1-*@example.com`, made by the sign-up itself.
+Browser-driven shots: headless Google Chrome driven over the DevTools protocol with
+`Emulation.setDeviceMetricsOverride` (width 390 with `mobile: true`, and 1280), not the browser pane, because
+the pane's screenshots cannot be saved to a file. Form posts for the non-screenshot checks are plain `curl`
+(the no-JavaScript form post) plus one real client-format Server Action post.
 
-Definition-of-done lines not met:
+**Verdict: 13 of 13 criteria pass, plus the fix-pass too-long password. 0 failed, 0 unverified.
+Findings: two notes, no blocker.**
+
+### AC13 `make verify`
+
+```
+$ make verify        (log: scratchpad/verify.log; lines below are `grep -nE` of it)
+2:== doctor ==
+14:== lint ==
+16:All checks passed!
+24:== typecheck ==
+38:== imports ==
+67:== test ==
+116:================== 745 passed, 1 warning in 61.95s (0:01:01) ===================
+128:packages/api-contracts test:  Test Files  1 passed (1)
+129:packages/api-contracts test:       Tests  5 passed (5)
+135:packages/ui test:  Test Files  3 passed (3)
+136:packages/ui test:       Tests  12 passed (12)
+146:apps/web test:  Test Files  28 passed (28)
+147:apps/web test:       Tests  699 passed (699)
+156:== secrets ==
+162:== integration ==
+197:============= 428 passed, 1 skipped, 1 warning in 72.35s (0:01:12) =============
+199:== tenant-isolation ==
+219:======================= 107 passed, 1 warning in 19.64s ========================
+225:== LLM replay ==
+226:SKIP LLM replay - not implemented yet, delivered by T104
+228:== build ==
+264:RESULT: pass
+```
+
+`contract-check` printed `contract-check: in sync (openapi.json, src/schema.ts)`. The build route list has
+`ƒ /[locale]/sign-up`. Only LLM replay is `SKIP`. Same counts as the builder's run: PASS.
+
+### AC1 U1, success (real stack, fresh jar each)
+
+```
+$ POST form at /sign-up, email t031-ver-v1-a@example.com, 13-char password
+HTTP/1.1 303 See Other
+Location: /account
+$ curl -b jar /account   ->  <html lang="he" dir="rtl">, email t031-ver-v1-a@example.com, id f788077a-b266-401d-97a2-7319004a90f6
+$ select id,email from auth.users where email='t031-ver-v1-a@example.com'
+f788077a-b266-401d-97a2-7319004a90f6|t031-ver-v1-a@example.com
+$ POST form at /en/sign-up, t031-ver-v1-b@example.com
+Location: /en/account
+$ curl -b jar /en/account -> <html lang="en" dir="ltr">, id 4d229559-fa7d-418b-bb7b-2e98f54920f2
+$ select ...: 4d229559-fa7d-418b-bb7b-2e98f54920f2|t031-ver-v1-b@example.com
+```
+
+Unit: `src/auth/actions.test.ts > signUpAction: success > signs up once with the trimmed email and the untrimmed
+password and no options, then redirects` passed (full web run: 699 passed). PASS.
+
+### AC2 session cookie
+
+```
+Set-Cookie: sb-127-auth-token-flow-aca1bf55...-code-verifier=<val>; Path=/; Max-Age=34560000; HttpOnly; SameSite=lax
+Set-Cookie: sb-127-auth-token-flows-code-verifier=<val>; Path=/; Max-Age=34560000; HttpOnly; SameSite=lax
+Set-Cookie: sb-127-auth-token-code-verifier=<val>; Path=/; Max-Age=34560000; HttpOnly; SameSite=lax
+Set-Cookie: sb-127-auth-token=<val>; Path=/; Max-Age=34560000; HttpOnly; SameSite=lax
+$ grep -rn "createBrowserClient\|NEXT_PUBLIC_" apps/web/src ; echo grep-exit=$?
+grep-exit=1            (no output)
+```
+
+All four have `HttpOnly`, `Path=/`, `SameSite=lax` (lowercase, same attribute as the brief's `Lax`: build log
+Decision 4). Unit: `real-library.test.ts > sign-up with the real library > signs up and writes the session
+cookie and only the PKCE verifier cookies, all HttpOnly, SameSite=Lax, Path=/` passed. PASS.
+
+### AC3 `next`
+
+Real stack, a fresh sign-up at each locale, `?next=<value>`, the `Location` header:
+
+```
+next=/account            /sign-up -> /account          /en/sign-up -> /en/account
+next=/a/b                /sign-up -> /a/b              /en/sign-up -> /en/a/b
+next=//evil.example      /sign-up -> /account          /en/sign-up -> /en/account
+next=https://evil.example         -> /account                      -> /en/account
+next=/.//evil.example             -> /account                      -> /en/account
+next=/%2F%2Fevil.example          -> /account                      -> /en/account
+next=/\evil.example (re-run with printf; the first run's echo had eaten the backslash)
+                                  -> /account                      -> /en/account
+next=javascript:alert(1)          -> /account                      -> /en/account
+```
+
+Unit: `actions.test.ts > signUpAction: success > sends "<value>" to the account page in both languages` for
+`//evil.example`, `https://evil.example`, `/%2F%2Fevil.example`, `/\\evil.example`, `/.//evil.example`: passed.
+PASS.
+
+### AC4 U2, email taken
+
+```
+$ sign up again as t031-ver-v1-a@example.com at /sign-up
+HTTP 200
+Set-Cookie: sb-127-auth-token-flow-97809f...-code-verifier=; Max-Age=0 ...
+Set-Cookie: sb-127-auth-token-flows-code-verifier=; Max-Age=0 ...
+Set-Cookie: sb-127-auth-token-code-verifier=<val>; Max-Age=34560000; HttpOnly   (legacy verifier, build log Decision 2)
+ALERT: כבר קיים חשבון עם האימייל הזה.
+  email input: value="t031-ver-v1-a@example.com";  password input has no value attribute;
+  jar has no sb-127-auth-token session cookie (grep -c 0);  sign-in link href="/sign-in"
+$ same at /en/sign-up
+ALERT: An account with this email already exists.      sign-in link href="/en/sign-in"
+```
+
+The code local Auth returns (build log, direct `POST /auth/v1/signup`): 422 `user_already_exists`. Unit:
+`maps user_already_exists to emailTaken` and `maps email_exists to emailTaken` passed. Screenshots:
+`signup-he-390-email-taken.png` and the other three. PASS.
+
+### AC5 U3, short or weak password
+
+```
+$ 7 chars '1234567' at /sign-up       ALERT: הסיסמה צריכה להכיל לפחות 8 תווים.   select count(*) ... = 0
+$ 7 chars '1234567' at /en/sign-up    ALERT: Your password must be at least 8 characters.   count = 0
+$ 8 chars '12345678' at /sign-up      Location: /account
+$ ' 1234567' at /en/sign-up           Location: /en/account   (the space counts)
+```
+
+Unit (names from `vitest --reporter=verbose`): `refuses "1234567" (under 8) with no Auth call`; `sends "12345678" (8
+characters, spaces count) to Auth`; `sends " 1234567" ...`; `maps a weak_password API error to weakPassword`;
+`real-library.test.ts > a weak password (422 weak_password with reasons) / (without reasons)`; `sends a
+7-character password nowhere`. Component: hint with 8 and `aria-describedby` and `minLength="8"` /
+`autocomplete="new-password"` are asserted in `auth-screens.test.tsx` (passed in the 699); in the shot
+`signup-en-1280-short-password.png` the hint "At least 8 characters." is visible under the field. PASS.
+
+### AC6 U4, same checks as sign-in
+
+Unit: the whole table is covered by `actions.test.ts` and `real-library.test.ts` (passed in the 699). Real
+stack: unavailable.
+
+```
+$ web on :3036 (SUPABASE_URL=http://127.0.0.1:1), sign-up post at /sign-up
+ALERT: ההרשמה לא זמינה כרגע. נסו שוב בעוד רגע.     total time 0.107 s (curl, whole script incl. page fetch)
+web2.log: [web] sign-up failed: AuthRetryableFetchError code=- status=0
+$ grep -c -E 'example\.com|passw0rd|spaced' web1.log web2.log api.log   -> 0, 0, 0   (no email or password in any log)
+```
+
+Same in `en` in the shots. PASS (under 5 s by a wide margin; logs hold no email or password).
+
+### AC7 another origin
+
+```
+$ no-JS form post, Origin: http://evil.example   HTTP 500, no Set-Cookie, select count(*) for t031-ver-v1-evil@... = 0
+$ same post, Origin: http://127.0.0.1:3035        Location: /account, count(*) = 1
+$ client-format Server Action post (Next-Action: 60ab1a3e..., id read from the page's JS chunk; body fields
+  _1_email, _1_password, _1_locale, _1_next, and 0=[{...},"$K1"], the shape I captured from a real browser submit)
+  Origin: http://evil.example   HTTP/1.1 500, no Set-Cookie, count(*) for t031-ver-v1-evil2@... = 0
+  Origin: http://127.0.0.1:3035 HTTP/1.1 200, x-action-redirect: /account;push, 4 Set-Cookie, user created (t031-ver-v1-good2)
+```
+
+(My first two attempts at the client format used the wrong field prefix and order and answered
+`emailRequired`; that was my script, not the app.) PASS.
+
+### AC8 wrong user
+
+```
+$ jar signed in as A (t031-ver-v1-a, id f788077a-...): page shows only t031-ver-v1-a@example.com
+$ sign up B (t031-ver-v1-wrongB) in the same jar: Location: /account
+$ curl -b jar /account: emails t031-ver-v1-wrongb@example.com, ids d024fe61-728d-4869-a815-936ff7b8ed64, A's id present: 0
+$ select ...: d024fe61-728d-4869-a815-936ff7b8ed64|t031-ver-v1-wrongb@example.com
+```
+
+PASS.
+
+### AC9 sign-in unchanged
+
+```
+$ sign-in with the sign-up's account (t031-ver-v1-a, correct password): 303 -> /account
+$ sign-in with 6-char password 'abcdef': HTTP 200, ALERT: האימייל או הסיסמה לא נכונים.   (reached Auth, no input refusal)
+$ git diff main...HEAD on the four T028 test files, removed lines only:
+-import { AuthApiError, AuthRetryableFetchError, AuthUnknownError } from "@supabase/supabase-js";   (and 6 other import/vi.mock lines)
+```
+
+The removed lines are the import lines and the one `vi.mock` factory, no test body. Unit: `real-library.test.ts >
+sign-in still sends weak_password to the generic message`; the sign-in 100-byte case and T028's tests passed in
+the 699. PASS.
+
+### AC10 U5, links
+
+Real stack, `href`s on the page (the language switcher's link also appears and is not counted):
+
+```
+/            href="/sign-in" href="/sign-up"        /en   href="/en/sign-in" href="/en/sign-up"
+/sign-in     href="/sign-up"                        /en/sign-in   href="/en/sign-up"
+/sign-up     href="/sign-in"                        /en/sign-up   href="/en/sign-in"
+/sign-in?next=/a/b      -> href="/sign-up?next=%2Fa%2Fb"
+/en/sign-up?next=/a/b   -> href="/en/sign-in?next=%2Fa%2Fb"
+/sign-in?next=//evil.example       -> cross link href="/sign-up"   (no next)
+/en/sign-up?next=https://evil.example -> cross link href="/en/sign-in" (no next)
+```
+
+Component/page tests: `sign-in page > the link to sign-up in he/en > carries no next for "//evil.example"` and
+the two siblings, the same for the sign-up page, and the home page test: passed. The shots show the links on the
+screen (`signup-he-390-email-taken.png`, `signin-he-390-sign-up-link.png`, `home-he-390.png`). PASS.
+
+### AC11 U6, `ui`
+
+All state shots below are 390 and 1280 px, `he` and `en`; every one reports `scrollWidth == clientWidth`
+(no horizontal scroll), `dir="rtl" lang="he"` or `dir="ltr" lang="en"`, and the alert text in the `role="alert"`
+node (printed by the script):
+
+```
+signup-he-390-email-taken   he/rtl alert "כבר קיים חשבון עם האימייל הזה."   sw=390 cw=390
+signup-en-1280-unavailable  en/ltr alert "Sign-up is unavailable right now. Try again in a moment."  sw=1280 cw=1280
+... 24 lines, one per file; every he line rtl/he, every en line ltr/en, sw == cw in all 24.
+```
+
+Screens looked at (read back as images): empty, email taken (email field ringed red, password empty, hint
+visible, error, sign-in link under the form), short password (focus on the password field), too long,
+unavailable, pending, home, sign-in, focus ring. Visible labels on both fields; the hint "לפחות 8 תווים." is
+shown before any error (`signup-*-empty.png`). The email stays left-to-right inside the Hebrew page. Tab order,
+measured with real Tab key events: `A:/en/sign-up (language switcher), email, password, BUTTON, A:/sign-in`: email,
+password, submit, then the sign-in link, with a visible ring (`signup-he-390-focus-ring-sign-in-link.png`,
+`signup-he-1280-focus-ring-sign-in-link.png`). Pending was caught by delaying the page's `fetch` by 8 s: fields
+disabled, button text "יוצרים חשבון…" greyed (`signup-he-390-pending.png`, `signup-en-1280-pending.png`); that
+run sent nothing to Auth (0 users). Home page with both buttons in `he` at both widths: `home-he-390.png`,
+`home-he-1280.png`. PASS.
+
+Screenshots in `tasks/evidence/T031/` (31 PNG, 732 KB):
+- `signup-{he,en}-{390,1280}-{empty,email-taken,short-password,password-too-long,field-error-empty-email,unavailable}.png` (24)
+- `signup-he-390-pending.png`, `signup-en-1280-pending.png`
+- `signup-he-390-focus-ring-sign-in-link.png`, `signup-he-1280-focus-ring-sign-in-link.png`
+- `home-he-390.png`, `home-he-1280.png`, `signin-he-390-sign-up-link.png`
+
+### AC12 copy
+
+`make verify` ran `messages.test.ts`, the hard-coded-string lint rule and the physical-class test: pass. I also
+compared all 12 approved keys plus `AuthErrors.passwordTooLong` in `he.json` and `en.json` against the Owner
+approval tables, character for character (printed with a script): all 13 match, and no "pending owner" marker
+is left. PASS.
+
+### Fix pass: too-long password (`AuthErrors.passwordTooLong`, `MAX_PASSWORD_BYTES = 72`)
+
+Real stack, both locales, jar fresh each; "users" is `select count(*)` of that email, "cookie" counts `sb-127`
+lines in the jar:
+
+```
+72 ASCII ('a' x 72)          /sign-up -> /account       /en/sign-up -> /en/account      user created, 4 cookies
+36 Hebrew letters (72 bytes) /sign-up -> /account       /en/sign-up -> /en/account      user created, 4 cookies
+73 ASCII                     he: ALERT הסיסמה ארוכה מדי. נסו סיסמה קצרה יותר.   en: ALERT Your password is too long. Try a shorter one.   users 0, cookies 0
+37 Hebrew letters (74 bytes) same two alerts, users 0, cookies 0
+36 Hebrew + 1 ASCII (73 B)   same two alerts, users 0, cookies 0
+```
+
+(The test emails with `A`/`H` in them are lowercased by Auth; I checked with `select email ... like
+'t031-ver-v1-long%'`: the four created are `longa72*` and `longh36*` for both locales, none for 73/37.)
+Unit: `refuses 73 ASCII characters with no Auth call`, `refuses 37 Hebrew letters (74 bytes) with no Auth call`,
+`sends 72 ASCII characters to Auth`, `sends 36 Hebrew letters (72 bytes, a letter counts 2) to Auth`, `counts
+bytes, not characters ...`, `maps Auth's own too-long answer ... to passwordTooLong`, `does not take a too-long
+message under another code for passwordTooLong`, `real-library ... a password over 72 bytes (400
+validation_failed)`, `focus ... passwordTooLong puts focus on the password field`: all passed. Shots:
+`signup-*-password-too-long.png`. PASS.
+
+### Two things the brief did not list
+
+1. **Same email in other case, `T031-VER-V1-A@Example.COM`** at `/en/sign-up`: HTTP 200, "An account with this
+   email already exists." No second user. Good.
+2. **Padded email and padded password.** Email `  t031-ver-v1-padded@example.com  `: signed up, row is
+   `t031-ver-v1-padded@example.com` (trimmed). Password `  spaced pw  ` (leading and trailing spaces): sign-up
+   303 to `/en/account`, then sign-in with the same padded string 303 to `/en/account`, so the untrimmed password is
+   kept consistently on both sides.
+
+### Notes (not failures)
+
+- N1: the language switcher on a sign-in or sign-up page keeps a hostile `next` in its own href
+  (`/sign-in?next=//evil.example` has a switcher `href="/en/sign-in?next=%2F%2Fevil.example"`). This is the
+  switcher, not T031's cross link; the receiving page re-checks `next` with `safeNextPath`, so it lands on
+  `/account`. I did not compare it with `main`; it looks like T028 behaviour. Not in T031's criteria.
+- N2: after a taken-email error the legacy `sb-127-auth-token-code-verifier` cookie (random, HttpOnly, 400 days)
+  stays, as the build log's Decision 2 says; no session cookie is set. Accepted in the brief's Risks.
+
+### Cleanup
+
+```
+$ kill listeners on 8035, 3035, 3036; Chrome (user-data dir t031chrome-*) killed
+$ lsof -nP -iTCP:8035 -iTCP:3035 -iTCP:3036 -iTCP:9335 -sTCP:LISTEN | wc -l      -> 0
+$ select count(*) from auth.users where email like 't031-%'        (before delete)  -> 31
+$ delete from auth.users where email like 't031-ver-%'             -> DELETE 31
+$ select count(*) from auth.users where email like 't031-%'        (after)          -> 0
+```
+
+The temporary `.env` in the worktree was removed. `git status` showed only `tasks/evidence/T031/` before this
+section was written.
+
+Definition-of-done lines not met: none that the verifier owns. Lines still open by design and not mine:
+"Pull request merged with green CI" and the Outcome section (the orchestrator's, after the merge). `ui`: "Matches
+its screen in docs/design" is met by the task file stating that no design exists for sign-up (Brief, Owner
+approval); the dark palette and fonts are row T063. "Every blocker or major closed": the Review section lists
+no blocker or major, and the minor findings are fixed or accepted as marked there. "Docs the change made untrue":
+`apps/web/README.md` was updated in the diff.
 
 ---
 
