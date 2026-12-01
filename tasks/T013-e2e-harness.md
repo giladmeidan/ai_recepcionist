@@ -1,0 +1,596 @@
+# T013 — E2E harness: Playwright, the Phase 0 journey, and the folded-in browser checks
+
+| | |
+|---|---|
+| Phase | 0 — Foundation (M0) |
+| Tags | `ui` |
+| Depends on | T008 (done: `POST /v1/businesses`), T012 (done: contracts), T031 (done: sign-up), T046 (done, #68: list and dashboard), T072 (done, #77: create page) |
+| Branch | `task/T013-e2e-harness` (cut from `origin/main` 9e35436) |
+| Status | see `tasks/BOARD.md` |
+
+---
+
+## Brief — written by `planner`
+
+This row merges five parts. Each part's draft criteria were read in its own task file:
+
+| Part | Source | What it asks |
+|---|---|---|
+| T013 | dev plan Phase 0; T001 review #7 (`tasks/T001-repo-tooling.md` l. 575, 722); T005 open question 3 | Playwright. One journey: sign up → create business → dashboard in Hebrew RTL. Prettier-check `tests/`. `make e2e` in CI. |
+| From T015 | `tasks/T015-web-edge-cases.md` l. 540, 750 (UX note 1) | The language switch shows a visible focus ring on Tab, checked with real key events. |
+| From T018 | `tasks/T018-web-followups.md` l. 376, 452 (UX nit 2) | Decide whether the Hebrew not-found page's Tab order is acceptable in RTL: the switch (visually left) comes before Home (visually right). |
+| From T024 | `tasks/T024-one-url-one-page.md` l. 513, 640, 783 | `/en//sign-in` → `/en/sign-in`. `/en/sign-in%20` and `/en/sign-in%E2%80%A8` are the localized 404 (`lang` en). `//evil.example` → 308 to `/evil.example`, which ends at the Hebrew 404. |
+| From T072 QA-1 | `tasks/T072-create-business-page.md` l. 911, 1062, 1242 | The full create-error round trip in a real browser. The API answers 503, and the name, the chosen time zone and the chosen category are all kept. |
+
+### Goal
+
+`make e2e` runs a Playwright suite in a real Chromium against a real API, a real web build and the
+local Supabase stack. The suite proves the Phase 0 journey works (sign up → create a business → see its
+dashboard in Hebrew, right-to-left) and pins the four folded-in browser behaviours. CI runs it on every
+pull request inside the required `verify` job. This is the last open piece of the Phase 0 exit
+criterion: "On a clean clone: `make up`, `make verify` and `make e2e` all pass, locally and in CI."
+It also covers the second exit criterion: "the owner signs up, creates a business and sees the dashboard
+in Hebrew, right-to-left".
+
+### Decisions this brief takes (with the simpler or rejected option named)
+
+1. **`make e2e` is its own target, not a stage of `make verify`. CI runs it as a step of the same
+   `verify` job, after `make verify`.**
+   - *Why:*
+     - `make verify` already takes about 7.5 min in CI (run 46726126513: the `make verify` step ran
+       19:26:33–19:34:03), over the "about five minutes" target in `testing.md`. A browser stage would
+       add a build, four servers and a browser on every laptop run, including API-only tasks.
+     - The documents already separate the two. The exit criterion lists `make verify` and `make e2e`
+       side by side. `testing.md` puts `make e2e` under "Other targets". `.claude/skills/verify/SKILL.md`
+       says "`make verify` does not run browser tests … Use `make e2e` for a `ui` task". The phase-demo
+       skill runs both.
+     - Branch protection requires the `verify` check (the job). A step inside that job is therefore
+       just as binding on merge as a verify stage.
+   - *Rejected:*
+     - e2e as stage 11 of `scripts/verify.sh` (one gate, but slower for every task, and every laptop
+       verify would need Chromium and four free ports).
+     - A separate CI job (it would need its own stack start, about 1 min more, and a second required
+       check).
+   - `scripts/verify.sh` is **not** changed. It has no `e2e` line today, so no `SKIP` disappears.
+2. **Servers: Playwright's `webServer` array starts everything. The web app runs as a production build
+   (`next start`), not `next dev`.** Four processes, all on `127.0.0.1`:
+   - **API:** `uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app`. Ready when
+     `/health` answers 200. `/health` answers 503 when the database is down, so a stopped stack fails
+     at start-up.
+   - **web:** `next start`. `API_BASE_URL` points at that API.
+   - **503 stub:** a ~20-line Node HTTP server. It answers `/v1/*` with 503 and the contract's
+     `ErrorEnvelope` shape, and anything else with 200 (readiness).
+   - **web-api-down:** a second `next start` of the same build, with `API_BASE_URL` pointing at the
+     stub.
+   - *Why `next start`:*
+     - Two instances of one build can run side by side. Two `next dev` servers in one app directory
+       are not something to rely on.
+     - It is what users get.
+     - T015 found that some behaviour differs between dev and start (the switch keeps the query after
+       hydration under `next start`).
+   - *Cost:* `make e2e` first runs `make build`, so it never tests a stale build. In CI that is a
+     second build after `make verify`'s. Measure it and record it; do not optimise it in this task.
+   - *Rejected:*
+     - Expecting servers already running (stale code, and port guessing).
+     - A hand-rolled `globalSetup` that spawns processes (it reimplements `webServer`: readiness,
+       process-group kill, logs).
+3. **The 503 for the round trip comes from the stub server, not from interception.** The create call
+   is a server action. `apps/web/src/business/actions.ts` calls `createBusiness`
+   (`apps/web/src/api/businesses.ts`) on the Next server, so `page.route()` never sees it. The web
+   reads `API_BASE_URL` from the process environment first: `loadRootEnv` in `next.config.ts` never
+   overrides a variable that is already set. A server started with `API_BASE_URL=<stub>` therefore
+   gets a real HTTP 503. `createBusiness` maps 503 to `unavailable`, and the action shows
+   `CreateBusiness.errorUnavailable` with the submitted values echoed back. The create page itself
+   calls no API (only `requireUser`, which is Supabase), so the form renders normally on that server.
+   *Rejected:* pointing `API_BASE_URL` at a closed port. That exercises the "no answer" branch, not the
+   503 branch the row names.
+4. **Sign-up needs no mail.** `supabase/config.jsonc` has `auth.email.enable_confirmations: false`
+   (read only, it is T029's file), so `signUpAction` gets a session at once and redirects to `next`
+   (default `/businesses`). Mailpit (54324) is not used. `?next=/businesses/new` passes `safeNextPath`.
+   The round-trip test uses it to land straight on the create page.
+5. **Ports:**
+   - `make e2e` picks four free loopback ports with a tiny Node helper and passes them to Playwright
+     as `E2E_API_PORT`, `E2E_WEB_PORT`, `E2E_STUB_PORT` and `E2E_WEB_DOWN_PORT`. A variable already
+     set wins.
+   - When the config is run directly, it falls back to fixed defaults away from `make start`'s 3000
+     and 8010 (for example 3100, 3101, 8110, 8111).
+   - Every `webServer` entry has `reuseExistingServer: false`. The docs say it "will throw if an
+     existing process is listening", so a clash fails loudly and the suite never tests somebody
+     else's server.
+   - The web servers get `API_BASE_URL` explicitly. Otherwise the root `.env`'s `127.0.0.1:8010`
+     could silently send the test to another worktree's `make start` API.
+   - *Rejected:* fixed ports only. Simpler, but two worktrees running `make e2e` at once would collide.
+6. **Users and cleanup follow `tests/integration/conftest.py` (`auth_users`, `run_admin_sql`).**
+   - Every user the suite makes is `e2e-<name>-<run>@example.com`. `<run>` is a random hex tag made in
+     `globalSetup` and passed to the tests through `process.env`, as Playwright documents.
+   - `globalTeardown` runs `docker exec -i supabase_db_<project_id> psql -U postgres` (the `project_id`
+     is read from `supabase/config.jsonc`). It first deletes
+     `public.businesses where created_by in (…this run's users…)`, because `businesses.created_by`
+     has no foreign key, so deleting a user would leave the business behind. Then it deletes this
+     run's `auth.users`. `business_members`, `audit_events` and `llm_calls` cascade. Finally it
+     asserts that zero rows are left.
+   - `globalSetup` sweeps `e2e-%` users and their businesses older than one hour (killed runs).
+   - No service-role or secret key is used anywhere. SQL is built only from the hex tag.
+   - The suite makes **two** sign-ups per run. Local Auth allows 30 sign-ups and sign-ins per 5 min
+     per IP (`auth.rate_limit.sign_in_sign_ups`), shared with the integration tests and other
+     worktrees.
+7. **Copy is read from the catalogues, never typed into a test.** A small helper loads
+   `apps/web/messages/he.json` and `en.json` (read only) and returns a string by key, filling `{x}`.
+   For rich-text keys (`Dashboard.title` has `<name></name>`) the helper substitutes the value and
+   drops the tags. Business names and emails are test data, not copy.
+8. **T018 Tab order: acceptable, and pinned by a test.** This is a recommendation for the panel and
+   the orchestrator, not the owner (see Open questions 1).
+   - On the Hebrew 404 the DOM order is the header (product name, which is not focusable, then the
+     language switch at the header's end, which is the left in RTL), then `main` (Home, at the start,
+     which is the right).
+   - Focus therefore follows the reading order of an RTL page: the header row from right to left,
+     then the next row from the right. That is the same order as every other page and the mirror of
+     the English page, which T024's ux-reviewer called "sensible".
+   - WCAG 2.4.3 asks for an order that preserves meaning. Changing it would mean a header that tabs
+     differently on one page only.
+   - The test records the decision. If the panel or the owner decides otherwise, that is an
+     `apps/web` follow-up row; T013 cannot edit `apps/web`.
+9. **Browser:**
+   - Chromium only, headless, `@playwright/test` pinned exactly (latest on npm is 1.65.2, read
+     2026-12-02), as a devDependency of the **root** `package.json`.
+   - `tests/e2e` is not a pnpm workspace package. `scripts/check-workspace-scripts.mjs` would then
+     demand a `test` script, which `make test` would run as a unit test.
+   - `make setup` runs `playwright install chromium`, which installs Chromium and the headless shell.
+     *Rejected:* `--only-shell`, which is smaller but breaks `--headed` and `--ui` debugging.
+   - CI installs the Linux libraries with `playwright install-deps chromium` in its own step.
+   - No browser cache. Playwright's CI page: "Caching browser binaries is not recommended". It also
+     matches `github-actions.md`'s "no caches" rule.
+   - `workers: 1`, `retries: 0`, `forbidOnly: true`.
+   - `list` reporter only. The HTML reporter writes `playwright-report/` full of JS that `eslint .`
+     would then lint, because ESLint's flat config does not read `.gitignore`.
+   - Traces `retain-on-failure` under `tests/e2e/test-results/`, which `.gitignore` already ignores.
+   - No CI artifact upload (no new action, and the "no artifacts" rule).
+
+### In scope
+
+1. **Harness** (`tests/e2e/`):
+   - `playwright.config.ts`: the four `webServer` entries from Decision 2, `cwd` the repo root,
+     start-up timeout about 120 s, `gracefulShutdown` SIGTERM. Ports and `baseURL`
+     (`http://127.0.0.1:<E2E_WEB_PORT>`) come from the environment, as in Decision 5.
+   - `tsconfig.json`: extends `../../tsconfig.base.json` and adds the `DOM` lib for
+     `page.evaluate`.
+   - Support modules: catalogue helper, sign-up helper, admin SQL with setup and teardown, the 503
+     stub, and the free-port helper.
+   - Four spec files, named `*.spec.ts` so vitest never picks them up.
+   - Delete `tests/e2e/.gitkeep`.
+2. **`Makefile`:**
+   - `e2e` replaces the "not implemented" recipe. In order it:
+     - checks that the stack is up (`sh scripts/stack.sh status`, quiet) and, if not, fails with a
+       line naming `make up`;
+     - checks that Playwright's Chromium is installed and, if not, fails with a line naming
+       `make setup`;
+     - runs `$(MAKE) build`;
+     - picks the free ports;
+     - runs `$(PNPM) exec playwright test -c tests/e2e/playwright.config.ts $(E2E_ARGS)`.
+     `E2E_ARGS` lets you run one test, for example `make e2e E2E_ARGS='-g journey'`.
+   - Update the `e2e` help text.
+   - `setup`: add `$(PNPM) exec playwright install chromium`.
+   - `typecheck`: add `$(PNPM) exec tsc -p tests/e2e`.
+3. **`.prettierignore`:** remove the `tests/` line. `tests/` holds only `.py` and `.gitkeep` files
+   today, so the only new prettier targets are the e2e TypeScript files. ESLint already lints
+   `tests/`.
+4. **`package.json`** (root) and **`pnpm-lock.yaml`:** add `@playwright/test` at an exact version. If
+   pnpm 12 asks to approve a build script for a Playwright package, add it to `allowBuilds` in
+   `pnpm-workspace.yaml` as `false` (browsers are installed explicitly) and say so in the build log.
+5. **`.github/workflows/ci.yml`:** two steps, both `if: steps.changes.outputs.docs_only != 'true'`:
+   - "Install Playwright's Linux libraries", after `make setup`;
+   - `make e2e`, after `make verify`.
+   No new `uses:`, no cache, no artifact, no secret, no `github.event.*` in `run:`. Update the header
+   comment.
+6. **The specs.** The acceptance criteria below give every assertion:
+   - `journey.spec.ts` (T013);
+   - `create-error.spec.ts` (T072 QA-1);
+   - `keyboard.spec.ts` (T015 focus ring, T018 Tab order);
+   - `urls.spec.ts` (T024).
+7. **Docs:**
+   - `docs/process/testing.md`:
+     - fix line 25 and lines 40–42 (no longer "not implemented");
+     - add an "End-to-end (T013)" section covering:
+       - what `make e2e` starts, and why it is not a verify stage;
+       - ports and `E2E_*_PORT`;
+       - the stub;
+       - users, prefix and cleanup;
+       - how to run one test and open a trace (`pnpm exec playwright show-trace …`);
+       - that a task touching `apps/web` or an API route the journey uses runs `make e2e` before
+         review;
+       - the CI step.
+   - New `docs/references/playwright.md`, holding the facts the brief relies on (below), with links
+     and today's date, plus its row in `docs/references/README.md`.
+   - `docs/references/github-actions.md`: the "Use this when" line (T013 now adds the step) and the
+     measured CI times in "Cost".
+   - Root `README.md`: the `make e2e` row and the `make setup` row (installs Chromium).
+   - `CLAUDE.md` line 93: `make e2e` is built.
+
+### Out of scope
+
+- Any change under `apps/web`, `apps/api`, `packages/` or `supabase/`, including test ids. T029 owns
+  `apps/web` and `supabase/config.jsonc` in this batch. All selectors are roles, labels, names and
+  `lang`/`dir`/`hreflang` attributes.
+- `scripts/verify.sh` and `scripts/doctor.sh` (Decision 1).
+- `docs/process/definition_of_done.md` and `workflow.md` (the orchestrator's). If the "run `make e2e`
+  for web tasks" rule belongs in the definition of done, propose it in the Outcome draft.
+- Phone-width and English-journey projects, Firefox and WebKit, screenshot baselines and visual
+  regression, accessibility scanners (axe), and a load layer.
+- Real-browser checks that other task files addressed to T013 but that are **not on the board row**.
+  They are proposed as a follow-up row in the Outcome draft:
+  - T046 QA-5: `/businesses/<random uuid>` is a real 404.
+  - T072 QA-7: `/businesses/new` signed out is a real 307.
+  - T072 QA-4: the double click creates one row, and a foreign `Origin` is refused.
+- T031 N1 and T038 (the switcher's `?next=`) and T054 (dot segments): T038's row.
+- Mail (Mailpit) and password recovery (T029).
+- Uploading traces or reports from CI, and caching browsers in CI.
+- `make demo` (phase-demo skill) and `make eval` (T108).
+- Any real model call. The journey touches no LLM code. CI has no `ANTHROPIC_API_KEY` and must pass.
+
+### Acceptance criteria
+
+Run from the task worktree with the shared stack up. **Never run `make down`.** "Catalogue `X.y`" means
+the string read from `apps/web/messages/<locale>.json` by the helper.
+
+**Harness**
+
+1. **The suite runs.** `make e2e`:
+   - builds the web app;
+   - starts the four servers;
+   - prints one line per test (at least 10 tests over the four spec files);
+   - prints `N passed`;
+   - exits 0 (`echo $?` → `0`).
+   The output no longer says "not implemented" and the exit is never 2.
+2. **A failing test fails the target.** Temporarily delete `key={state.timeZone}` in
+   `apps/web/src/components/create-business-form.tsx`. This is a local mutation only, never committed.
+   `make e2e E2E_ARGS='-g "round trip"'` then exits non-zero, and the failure shows the select's value
+   as `Asia/Jerusalem` instead of `Europe/London`. Restore the line and the same command passes.
+   `git status --short apps/web` is empty afterwards. This is T072 QA-1's missing guard, shown to bite.
+3. **No leftovers, pass or fail.**
+   - After AC 1's run and after AC 2's failing run, `lsof -nP -iTCP:<each of the four ports> -sTCP:LISTEN`
+     prints nothing.
+   - `docker exec -i supabase_db_ai_recepcionist psql -U postgres -At -c "select count(*) from auth.users where email like 'e2e-%'"`
+     prints `0`, unless another worktree's run is live at that moment; in that case show the count
+     for this run's tag.
+   - The same holds for `public.businesses` whose `created_by` is an `e2e-` user.
+   - The teardown's own zero-count assertion is visible in the output.
+   - Running `make e2e` twice in a row passes both times.
+4. **Port clash fails loudly.** Hold a port, for example `python3 -m http.server 3199 --bind 127.0.0.1 &`,
+   then run `E2E_WEB_PORT=3199 make e2e`. It exits non-zero with Playwright's "already used" error and
+   runs no test against that server. Stop the holder afterwards.
+5. **Missing browser names the fix.** `PLAYWRIGHT_BROWSERS_PATH=$(mktemp -d) make e2e` exits non-zero
+   with a line that names `make setup`. `make setup` installs Chromium, and a second `make setup` does
+   not download it again (output shown).
+6. **Lint, format and types cover `tests/e2e`.**
+   - `.prettierignore` no longer lists `tests/`.
+   - Mis-indent one line of a spec: `make lint` fails at prettier naming the file. Restore it.
+   - Add `const n: number = "x";` to a spec: `make typecheck` fails naming the file. Restore it.
+   - No copy is typed into a test: `grep -rnP '\p{Hebrew}' tests/e2e` matches only test-data names
+     (business names), each commented as test data.
+7. **`make verify` passes and is unchanged.** `make verify` ends `RESULT: pass` with no `SKIP` line.
+   `git diff origin/main -- scripts/verify.sh` is empty.
+8. **CI.** The pull request's `verify` job runs the "Install Playwright's Linux libraries" and
+   `make e2e` steps and is green. The `make e2e` step log shows the test list and `passed`. The run URL
+   and the step durations (setup, OS libraries, verify, e2e) go in the task file. The workflow diff
+   adds no `uses:`, `cache`, `secrets.` or `upload-artifact`. A docs-only pull request still skips
+   both steps (reasoned from the `if:` lines; no extra run needed).
+
+**The journey (T013)** — `journey.spec.ts`, Hebrew, desktop 1280 × 720
+
+9. **Sign up → create → dashboard.**
+   - **Home and sign-up.** Open `/`: `html` has `lang="he"` and `dir="rtl"`. Click the link named
+     catalogue `Home.signUp`; the URL is `/sign-up`. Fill the fields labelled `SignIn.email` and
+     `SignIn.password` with a fresh `e2e-journey-<run>@example.com` and a random password of at least
+     8 characters, then press the button named `SignUp.submit`.
+   - **The list.** The URL becomes `/businesses` with no locale prefix. The `h1` is `Businesses.title`,
+     the empty-state text `Businesses.empty` is visible, and a link named `Businesses.createCta` is
+     present. Click it.
+   - **The create page.** On `/businesses/new` the `h1` is `CreateBusiness.title`, and the select
+     labelled `CreateBusiness.timeZoneLabel` has the value `Asia/Jerusalem`. Fill the field labelled
+     `CreateBusiness.nameLabel` with a Hebrew test name carrying the run tag, check the radio labelled
+     `Categories.hair_salon`, then press the button named `CreateBusiness.submit`.
+   - **The dashboard.** The URL matches `/businesses/<uuid>` with no locale prefix, and
+     `page.reload()` answers 200.
+     - `html` has `lang="he"` and `dir="rtl"`, and `main` has computed `direction: rtl`.
+     - The `h1` text equals `Dashboard.title` with the name filled in.
+     - The page shows `Asia/Jerusalem`, `Categories.hair_salon` and `Businesses.roleOwner`.
+   - **Unhappy path inside the journey.** Before the valid submit, press `CreateBusiness.submit` with
+     the name empty. The URL stays `/businesses/new` and `CreateBusiness.errorNameRequired` is
+     visible. This is the empty-input case, and it is server-checked: the form is `noValidate`.
+
+**The create-error round trip (from T072 QA-1)** — `create-error.spec.ts`, on the web-api-down server
+
+10. **API 503 keeps everything.**
+    - **Setup.** Open `<web-api-down>/sign-up?next=/businesses/new` and sign up a fresh
+      `e2e-roundtrip-<run>@example.com`. The page lands on `/businesses/new`.
+    - **The submit.** Type a test name. Choose `Europe/London` in the time-zone select, which is not
+      the preselected zone, and check `Categories.nail_studio`, which is not the first category.
+      Press submit.
+    - **The result.** An element with `role="alert"` shows `CreateBusiness.errorUnavailable`, and the
+      URL is still `/businesses/new`.
+      - The name field's value equals the typed name.
+      - The select's value is `Europe/London`.
+      - The `nail_studio` radio is checked and the other four are not.
+    - **Wrong business or user.** No business exists for this user afterwards (the stub took the
+      call). Check with the teardown's SQL before deletion, or with a count in the test through the
+      admin helper.
+
+**Keyboard (from T015 and T018)** — `keyboard.spec.ts`
+
+11. **The focus ring on the language switch (T015).**
+    - **Which pages.** On `/` and on `/en?x=1`, press `Tab` (real key events via `page.keyboard`)
+      until the link with `hreflang` set to the other locale has focus, at most 5 presses.
+    - **The checks.** It is focused and matches `:focus-visible`. Its computed `outline-style` is
+      `solid`, `outline-width` is `2px` and `outline-offset` is `2px`. Its `outline-color` equals the
+      computed colour of the `--ring` token, resolved in the page rather than written in the test.
+    - **The hostile case.** A mouse click on the switch does not count as keyboard focus. Do not
+      assert it; it is browser policy.
+12. **The Tab order on the Hebrew 404 (T018).** Open `/e2e-missing-<run>`. The response is 404, with
+    `lang="he"` and `dir="rtl"`.
+    - The first `Tab` focuses the link named `LocaleSwitch.names.en`.
+    - The second focuses the link named `NotFound.home`.
+    - The switch's bounding box is to the left of Home's (`x` smaller), which records the RTL layout
+      the decision is about.
+    - A comment in the test cites Decision 8 and this task file.
+
+**URLs (from T024)** — `urls.spec.ts`
+
+For the redirect checks, use Playwright's `request` with `maxRedirects: 0` on full URLs
+(`http://127.0.0.1:<port>` + raw path; **never** a bare `//evil.example`, which a browser or `new URL`
+reads as another host). For the final page, use `page.goto`. The build log shows once, with
+`curl --path-as-is`, that the raw paths reach the server unchanged.
+
+13. **`/en//sign-in`.**
+    - `request`: status 308, with `location` `/en/sign-in`.
+    - Browser: the final URL is `/en/sign-in` with status 200, `lang="en"`, and the `h1` is the
+      English `SignIn.title`.
+14. **`/en/sign-in%20` and `/en/sign-in%E2%80%A8`.** Each answers 404 (the `goto` response status),
+    with `lang="en"`, `dir="ltr"`, the `h1` equal to the English `NotFound.title` and the `<title>`
+    equal to `NotFound.pageTitle`.
+15. **`//evil.example`.**
+    - `request`: status 308, with `location` exactly `/evil.example` (a path that does not start with
+      `//` and names no host).
+    - Browser: the final URL's origin is the web server's own origin and its path is `/evil.example`.
+      The status is 404, with `lang="he"` and `dir="rtl"`, and the `h1` is the Hebrew `NotFound.title`.
+
+**Clean clone and docs**
+
+16. **Clean clone.** In a fresh worktree of the branch head (`git worktree add …`), the commands
+    `make setup`, `make up`, `make verify` and `make e2e` all pass. Paste each command's last lines
+    and the total time of `make e2e`. `make up` is idempotent on the shared stack.
+17. **Scope fence.** `git diff --stat origin/main -- apps packages supabase scripts/verify.sh` is
+    empty.
+18. **Docs.** `testing.md` describes `make e2e` as built (AC: `grep -n "not implemented" docs/process/testing.md`
+    no longer matches `make e2e`). The new `docs/references/playwright.md` exists and is listed in
+    `docs/references/README.md`. The `make e2e` rows in `README.md` and `CLAUDE.md` say it works.
+
+### Facts the builder relies on (verified 2026-12-02; copy into `docs/references/playwright.md`)
+
+- `@playwright/test` latest is 1.65.2 (`npm view @playwright/test version`). It needs Node ≥ 20.
+- [webServer](https://playwright.dev/docs/test-webserver):
+  - An array of servers is supported.
+  - `url` is ready on "a 2xx, 3xx, 400, 401, 402, or 403". `port` is deprecated in favour of `url`.
+  - `reuseExistingServer: false` "will throw if an existing process is listening on the port or url".
+  - The default `timeout` is 60000.
+  - `env` defaults to `process.env` plus `PLAYWRIGHT_TEST=1`. `cwd` defaults to the config's
+    directory.
+  - `stdout` defaults to `ignore` and `stderr` to `pipe`.
+  - `gracefulShutdown` is SIGKILL of the process group unless set (for example
+    `{ signal: 'SIGTERM', timeout: 500 }`).
+- [CI](https://playwright.dev/docs/ci):
+  - Use `playwright install --with-deps`.
+  - "Caching browser binaries is not recommended", because restoring is as slow as downloading and OS
+    dependencies are not cacheable.
+  - Use `workers: 1` on CI.
+  - Headless is the default.
+- [Browsers](https://playwright.dev/docs/browsers):
+  - `install chromium`, `install-deps chromium` and `install --with-deps chromium` all exist.
+  - Headless uses a separate headless shell; `--only-shell` skips the full Chromium.
+  - The cache is `~/Library/Caches/ms-playwright` (macOS) or `~/.cache/ms-playwright` (Linux).
+  - `PLAYWRIGHT_BROWSERS_PATH` changes the location.
+  - Chromium is about 281 MB on macOS.
+- [Global setup](https://playwright.dev/docs/test-global-setup-teardown): `globalSetup` may set
+  `process.env` values that tests read.
+- **Not verified** (the builder confirms each and records it):
+  - whether `globalTeardown` runs after failing tests (AC 3 shows it);
+  - whether `install-deps` uses `sudo` by itself on the runner;
+  - whether two `next start` processes of one build run side by side cleanly;
+  - whether `request.get` sends `//evil.example` and `%E2%80%A8` unchanged (AC 13–15 build-log check).
+
+### Files likely touched
+
+- `tests/e2e/playwright.config.ts`, `tests/e2e/tsconfig.json`
+- `tests/e2e/support/messages.ts`, `tests/e2e/support/auth.ts`, `tests/e2e/support/admin-sql.ts`,
+  `tests/e2e/support/global-setup.ts`, `tests/e2e/support/global-teardown.ts`,
+  `tests/e2e/support/api-503-stub.mjs`, `tests/e2e/support/free-ports.mjs`
+- `tests/e2e/journey.spec.ts`, `tests/e2e/create-error.spec.ts`, `tests/e2e/keyboard.spec.ts`,
+  `tests/e2e/urls.spec.ts`; delete `tests/e2e/.gitkeep`
+- `Makefile`, `package.json`, `pnpm-lock.yaml`, `pnpm-workspace.yaml` (only if a build-script entry is
+  needed), `.github/workflows/ci.yml`
+- `.prettierignore` (one line) — outside the ownership list the orchestrator gave; see Open questions 2
+- `docs/process/testing.md`, `docs/references/playwright.md` (new), `docs/references/README.md`,
+  `docs/references/github-actions.md`, `README.md`, `CLAUDE.md` (one line) — the last five are
+  outside the given list; see Open questions 2
+- **Read only:** `apps/web/messages/he.json`, `apps/web/messages/en.json`, `supabase/config.jsonc`
+
+### Size
+
+About 420 to 480 changed lines without the lockfile:
+- config and support: about 200;
+- four specs: about 180;
+- Makefile, CI and package files: about 30;
+- docs: about 80.
+That is at the top of one session, so the builder stops and reports if it grows. **Fallback split, if
+needed:** this row keeps the harness, the journey and the round trip (T013 + T072 QA-1: AC 1–10 and
+16–18). A new row takes `keyboard.spec.ts` and `urls.spec.ts` (from T015, T018 and T024: AC 11–15),
+depending on T013. Do not split pre-emptively: the folded checks reuse the harness and are small.
+
+### Test plan
+
+- **Layer: end-to-end** (new). Real Chromium, real API, real Supabase Auth and Postgres, and
+  production web builds.
+  - Specs and their cases are as in AC 9–15.
+  - Unhappy paths covered:
+    - empty name (AC 9);
+    - API 503 (AC 10);
+    - the user who could not create gets no business (AC 10);
+    - malformed URLs and an off-host spelling (AC 13–15);
+    - port clash, missing browser and failing test (AC 2, 4, 5).
+  - "Wrong user / wrong business" is the tenant-isolation suite's job and stays there. Here the only
+    cross-user fact is that each test's user sees only its own data: the journey's list starts empty
+    even though other runs' users exist.
+- **Mutation evidence:** AC 2 (the select `key`). Optionally, also break one URL case by hand (for
+  example expect `lang="he"` on `/en/sign-in%20`) to show the spec is red, then restore it.
+- **Unit, integration, tenant isolation, contract and replay layers:** no change. `make verify` must
+  stay green (AC 7).
+- **No eval and no real model call.**
+- **The `ui` definition-of-done lines:** this task builds no screen. "Works in Hebrew RTL and English,
+  phone and desktop, screenshots" is not applicable. The verifier attaches the `make e2e` output
+  instead. Optionally, add one Playwright screenshot of the dashboard reached by the journey, saved
+  under `tasks/evidence/T013/`. "Keyboard reachable" is what AC 11–12 test.
+
+### Review panel
+
+- `reviewer`: always. It checks scope (no `apps/web`), simplicity (four servers, the stub, the port
+  helper) and the Makefile/CI diff.
+- `qa-reviewer`: required. The task adds a test layer. It checks that every spec would fail on the
+  bug it names (AC 2's mutation, and that the URL specs assert status and `lang` rather than just
+  "page loads"), and that cleanup and flakiness are handled (no sleeps, `retries: 0`).
+- `ux-reviewer`: required by the `ui` tag. It owns the T018 Tab-order recommendation (Decision 8), the
+  focus-ring assertion (AC 11) and the RTL assertions (AC 9, 12, 15), and checks that no copy is
+  invented.
+- `security-reviewer`: not required by the table, proposed for three reasons:
+  - The CI workflow change on a **public** repo that runs fork pull requests (new apt installs, no
+    secrets).
+  - The test-side `docker exec … psql -U postgres` cleanup path, with SQL built only from a hex tag.
+  - `//evil.example` (AC 15) is the only guard of the open-redirect behaviour after a Next upgrade
+    (`HANDOFF.md` Known Issues).
+
+### Risks and invariants at stake
+
+- **Invariant 3 (no service-role key on a user path):**
+  - The servers under test get only `API_BASE_URL` and the port added to the inherited environment.
+  - Never pass `SUPABASE_SECRET_KEY` or `DATABASE_URL` to a web server.
+  - Test cleanup uses the existing `docker exec` admin path, never the secret key.
+- **Invariant 14 (no hard-coded user-facing strings; `he` and `en` render):** the tests read the
+  catalogues and invent no Hebrew.
+- **Shared stack:**
+  - Never `make down`. Users are prefixed `e2e-` and tagged per run.
+  - Cleanup covers both businesses and users.
+  - The suite makes two sign-ups per run against the 30-per-5-min IP limit.
+  - T029 needs an orchestrator-scheduled stack restart (`supabase/config.jsonc`). Do not run
+    `make e2e` during that window. A restart mid-run shows up as a start-up or sign-up failure, not a
+    flaky pass.
+- **Coupling to parallel `apps/web` work:**
+  - T029 adds password recovery (the sign-in page gains a link). The journey uses sign-up, and the
+    selectors are roles and catalogue names.
+  - T073 (sidebar) may later change the shell around the dashboard and the 404. AC 12's order test
+    is the one most likely to need an update then, which is intended: it records a decision.
+- **Next 16.4.6 behaviour** (`skipProxyUrlNormalize`, `globalNotFound`, the 308 for `//`): AC 13–15
+  become the regression guard that `HANDOFF.md` asks for. The base URL must be `127.0.0.1`, not
+  `localhost` (the `next.config.ts` comment).
+- **Flakiness:**
+  - The server-action forms work before hydration (plain POST) as well as after, so a click before
+    hydration is still correct.
+  - Use web-first assertions (`toHaveURL`, `toHaveValue`, `toBeChecked`), never fixed sleeps.
+- **Stale build:** `make e2e` always runs `make build` first.
+- **CI time** grows by roughly a build, a browser download and the suite (estimate 2–3 min). CI is
+  free on this public repo. Record the measured numbers.
+- **ESLint and test output:** the `list` reporter only. If `playwright-report/` ever appears,
+  `eslint .` would lint it.
+
+### Read first
+
+- `CLAUDE.md`; `docs/process/testing.md` (all of "One command", "Evidence format"); `docs/process/workflow.md`
+  ("The review panel", "One orchestrator, several task sessions")
+- `docs/plan/mvp_dev_plan.md` Phase 0 exit criteria
+- `docs/references/github-actions.md` (the no-caches, no-artifacts rules, pinned actions, cost);
+  `docs/references/web-i18n-rtl.md` (Playwright lines 32–35, 58, 74; the T024 Gotchas lines)
+- The five source task files in the table at the top, at the line numbers given
+- `tests/integration/conftest.py` (`run_admin_sql`, `sign_up`, `auth_users`: the patterns to mirror)
+- `apps/web/README.md` ("Sign-in, sessions…", "Sign-up (T031)") for `next`, cookies, `API_BASE_URL`
+- `apps/web/src/business/actions.ts`, `apps/web/src/api/businesses.ts` (`createBusiness`),
+  `apps/web/src/components/create-business-form.tsx`, `apps/web/src/app/global-not-found.tsx`,
+  `apps/web/src/components/locale-switch.tsx`, `packages/ui/src/styles/globals.css` (`:focus-visible`)
+- `scripts/start.sh` (how the API and web are started today), `scripts/verify.sh`, `Makefile`
+- `docs/design/README.md`: no screen is built here. The screens this suite visits are sign-up (no
+  design), the businesses list (no design), create business (`docs/design/screens/Onboarding.dc.html`)
+  and the dashboard (`docs/design/screens/Overview.dc.html`, of which only the title and details card
+  exist). No assertion is about look beyond direction and the focus ring.
+
+### Open questions
+
+None blocks the build. Items 1 to 3 are for the orchestrator. Per `workflow.md`, Tab order is not one
+of the owner's items.
+
+1. **T018 Tab order (Decision 8).** Recommended: acceptable as is, pinned by AC 12. The ux-reviewer
+   confirms or disputes it in the one review round. If disputed, the orchestrator settles it. A
+   change would be an `apps/web` row after T029.
+2. **Files outside the ownership list given for this batch:** `.prettierignore` (required by the row's
+   "prettier-check `tests/`"), `README.md`, `CLAUDE.md` (one line),
+   `docs/references/playwright.md` (new), `docs/references/README.md` and
+   `docs/references/github-actions.md`. None is T029's (`apps/web`, `supabase/config.jsonc`). Confirm
+   that no other running session edits them.
+3. **Real-browser checks addressed to T013 in other task files but not on the board row** (T046 QA-5,
+   T072 QA-4 and QA-7). They are out of scope here; the follow-up row is proposed in the Outcome
+   draft.
+
+### Owner approval
+
+Not needed:
+- The tag is `ui` only. There is no `schema`, `security`, `paid` or `owner` tag and no scope change.
+- `@playwright/test` and its Chromium are free downloads that need no account.
+- CI minutes are free on this public repo, and the workflow gains no secret.
+- No Hebrew copy is added or changed.
+
+Given on: —
+
+---
+
+## Build log — written by `builder`
+
+### What was built
+### Decisions and deviations from the brief
+### `make verify` output
+### Not done / open questions
+
+---
+
+## Review — written by the review panel (one round)
+
+One heading per panel agent (Code, Security, QA, UI/UX, Evals, …), each with its own table and
+verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` or `not fixed`).
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier`
+
+Per acceptance criterion: the command or steps, and the actual output.
+
+Definition-of-done lines not met:
+
+---
+
+## Outcome — written by the orchestrator
+
+- Merged as:
+- Follow-up tasks created:
+- Docs, rules or skills changed because of what we learned:
+
+**Proposed by the planner (for the orchestrator to number and apply; not on the board):**
+- Follow-up row:
+  `| T0xx | Real-browser status checks addressed to T013 but not on its row: \`/businesses/<random uuid>\` is a real 404 (T046 QA-5); \`/businesses/new\` signed out is a real 307 to sign-in (T072 QA-7); a double click on create makes one business, and a create posted with a foreign \`Origin\` is refused (T072 QA-4) | \`ui\` | T013 | \`tests/e2e\` | todo |`
+- Proposed `HANDOFF.md` line once merged: "`make e2e` works (T013). It builds the web app, starts its
+  own API, web and a 503 stub on free ports, and runs Playwright Chromium. CI runs it in the `verify`
+  job after `make verify`. Run `make setup` once for the browser. Web tasks run `make e2e` before
+  review."
+- If the orchestrator agrees: add "`make e2e` passes, for a task that touches `apps/web` or an API
+  route the journey uses" to the `ui` block of `docs/process/definition_of_done.md`.
