@@ -9,6 +9,7 @@ from aibos_api.core.correlation import current_request_id
 
 _UVICORN = ("uvicorn", "uvicorn.error", "uvicorn.access")
 # `extra={"fields": {...}}` adds keys to the line but can never replace these.
+_NOISY = ("httpx", "httpcore", "httpx2", "httpcore2", "anthropic")
 _CORE_KEYS = frozenset({"ts", "level", "logger", "message", "request_id", "exception"})
 
 
@@ -57,8 +58,10 @@ def configure_logging(level: str) -> None:
     handler.setFormatter(JsonFormatter())
     root.addHandler(handler)
     root.setLevel(level)
-    # Outbound HTTP clients log the full URL, query string included, at INFO.
-    for noisy in ("httpx", "httpcore"):
+    # Outbound HTTP clients log the full URL, query string included, at INFO. `httpx2`
+    # is the client of the Anthropic SDK (and of starlette's TestClient once installed);
+    # the SDK itself logs whole request bodies (prompts, tool inputs) at DEBUG (T104).
+    for noisy in _NOISY:
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
     for name in _UVICORN:

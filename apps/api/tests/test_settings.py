@@ -150,19 +150,38 @@ def test_settings_a_rejected_value_is_not_printed_in_the_error(
     assert "pw-SENTINEL" not in repr(excinfo.value)
 
 
+# T104 changes this test on purpose: the word "anthropic" may appear in exactly these
+# three files and nowhere else. `modules/llm/settings.py` declares `ANTHROPIC_API_KEY`
+# (a SecretStr with no value of its own, checked in `apps/api/tests/llm`);
+# `modules/llm/_claude.py` is the only file that imports the SDK; `core/logs.py` names
+# the SDK's logger so that it can cap it (it logs whole prompts at DEBUG). Every other
+# file is still held to the old rule, and these three to it for every other word.
+_ANTHROPIC_ALLOWED = frozenset(
+    {"modules/llm/settings.py", "modules/llm/_claude.py", "core/logs.py"}
+)
+
+
 def test_settings_source_declares_no_secret_key_fields() -> None:
-    # The API has no use for these yet (invariant 3). A later task that adds one must
-    # change this test on purpose.
+    # The API has no use for these yet (invariant 3), except the files above.
     forbidden = re.compile(
         r"secret_key|publishable|anthropic|service_role", re.IGNORECASE
     )
     source_root = Path(core.__file__).resolve().parents[1]
     offenders = [
-        str(path.relative_to(source_root))
+        relative
         for path in source_root.rglob("*.py")
-        if forbidden.search(path.read_text())
+        if (relative := path.relative_to(source_root).as_posix())
+        and forbidden.search(path.read_text())
+        and relative not in _ANTHROPIC_ALLOWED
     ]
     assert offenders == []
+    # The exemption is only for that one word: these files hold none of the others.
+    other = re.compile(r"secret_key|publishable|service_role", re.IGNORECASE)
+    assert [
+        relative
+        for relative in sorted(_ANTHROPIC_ALLOWED)
+        if other.search((source_root / relative).read_text())
+    ] == []
 
 
 # --- DATABASE_URL: required, secret, normalised -------------------------------------
