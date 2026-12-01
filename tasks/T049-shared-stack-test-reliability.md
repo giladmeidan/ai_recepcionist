@@ -909,8 +909,8 @@ Definition-of-done lines not met (second pass): criterion 11 not met reliably (1
 ## Outcome — written by the orchestrator
 
 - Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+- Follow-up tasks created: T070 (queue retry clock fix in the adapter), T071 (optional sweep of dead runs' leftovers).
+- Docs, rules or skills changed because of what we learned: `docs/process/testing.md` (leak query, interrupt limits); HANDOFF's T062 "worth one re-run" line replaced by the clock-skew line.
 
 ### Draft from the T049 task session (for the orchestrator; BOARD and HANDOFF not edited)
 
