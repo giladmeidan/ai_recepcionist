@@ -1028,6 +1028,41 @@ after verification.
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+- Merged as: (lane A orchestrator fills in)
+- Follow-up tasks created: none.
+- Docs, rules or skills changed because of what we learned: `docs/process/testing.md` ("The clock"
+  bullet), `docs/references/job-queue.md` (the "five seconds" sentence), `docs/runbooks/job-queue.md`
+  (upgrade step 7: re-check the fetch order; a 1970 `scheduled_at` means "retried at once").
+
+### Draft from the T070 task session (for the lane A orchestrator; BOARD and HANDOFF not edited)
+
+Review: one round, `reviewer` (0 blocker, 0 major, 0 minor, 2 notes) and `qa-reviewer` (0 blocker,
+0 major, 2 minor, 3 notes); every minor and note fixed in one pass (`f820e1f`). Verification: 18 of
+18 criteria pass on `0fd4f18` (`4652744`), `make verify` `RESULT: pass` with the LLM-replay stage
+`SKIP` (T104), not a pass for that stage.
+
+- **Remove or narrow: removed.** After the fix no queue test needs the laptop and the database
+  clocks to agree: every retry in a drained run has no wait (stamped at the epoch), and the one
+  waited retry (`SLOW_JOB`) compares a host-clock stamp with the host clock. The guard, its wiring
+  test and `tests/integration/test_queue_clock.py` are gone; the mechanism test stays as the reason
+  for the epoch stamp. A +1 h worker-clock integration test replaces the guard and closes T049 review
+  Q3 (it pins the stored stamp) and Q5 (it does not depend on one clock reading per module).
+  `test_job_principal.py`'s drained retries (T047), which never had the guard, are covered too.
+- **Residual, no row:** a retry with a real wait is still stamped by the worker's clock, so a skew
+  of `s` seconds shifts that wait by `s` (a delay, never a hang). A database-side stamp would need a
+  change to Procrastinate's SQL.
+- **Board:** T070 → `done` with its pull request. No new rows.
+- **HANDOFF, Known Issue (the "queue clock skew" line) becomes:** "A retry with no wait is stamped
+  at the epoch (T070), so the Docker VM clock no longer affects the job-queue retry tests; a waited
+  retry still follows the worker's clock. A Docker VM clock drift now shows only in the token check
+  (`clock skew: the token was issued ...` in tests that sign up): restart Docker Desktop
+  (`make down`, `make up`). Leaked queue test schemas: the query in `docs/process/testing.md`
+  (T049)."
+- **HANDOFF, the T049 done-line:** "tests now fail with a "queue clock skew" message; the fix is
+  T070" becomes "fixed in T070 (no-wait retries stamped at the epoch; the guard removed)".
+- **HANDOFF, new done-line:** "T070 queue retry clock, pull request #N. A retry with no wait is
+  stamped 1970-01-01, so a drained worker retries it at once whatever the Docker VM clock says; the
+  adapter takes an injected `clock=` for waited retries. T049's `queue clock skew` guard is removed.
+  A Procrastinate upgrade must re-check that the fetch still orders by `priority, id` (runbook §2
+  step 7, pinned by a test)."
+
