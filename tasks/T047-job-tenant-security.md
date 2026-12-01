@@ -1267,8 +1267,8 @@ Definition-of-done lines not met: none that can be checked locally. Unmet until 
 ## Outcome — written by the orchestrator
 
 - Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+- Follow-up tasks created: T076 (job principal everywhere; delete `business_scope`'s `None` mode). Note added to T043 (ADR-020 Decision 6 trigger).
+- Docs, rules or skills changed because of what we learned: `.claude/rules/database.md` (job policy shape, no job grant by default); db-migration skill step 6 (`PINNED_ROLES`, mode B, cleanup by own names); `docs/process/testing.md` (T047 window flag, throwaway roles).
 
 ### Outcome draft — task session (for the orchestrator)
 
