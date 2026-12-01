@@ -27,7 +27,7 @@ T053, T063, T067, T068, T070, T076. Lane A's 2026-12-01 batches merged T049 (#64
 (#65, f8d7ef5), T068 (#69, 919faf6), T070 (#71, 8ad9166) and T076 (#76).
 `main` passes `make verify` with no SKIP stage: LLM replay runs since T104 (#73).
 
-In flight: lane A none. Lane B (second chat): T072 (see Current Work). Lane B merged T046 part A (#68, 1df4b09) and T104 (#73, 1203121).
+In flight: lane A none. Lane B (second chat): none. Lane B merged T046 part A (#68, 1df4b09), T104 (#73, 1203121) and T072 (#77, f5a4852).
 
 The shared DB carries every merged migration up to T047's three
 (`20261201144440_job_role`, `…442_job_principal`, `…443_procrastinate_enqueue_task_prefix`, applied
@@ -35,7 +35,7 @@ in lane A's window, 2026-12-01). **Every checkout must bring `main` in before it
 `make verify` on the shared stack:** older code fails the exact-membership tests, since `aibos_api`
 now has a third membership (`aibos_job`).
 
-Phase 0 exit path: T072 → T013. T046 was split on 2026-12-01 (owner): part A merged as #68, part B
+Phase 0 exit path: T013 (T072 done, #77). T046 was split on 2026-12-01 (owner): part A merged as #68, part B
 is T072 (create-business page), part C is T073 (app-shell sidebar). The Hebrew for all three is
 owner-approved (38 strings plus `Dashboard.errorTitle`; barbershop = מספרת גברים).
 
@@ -45,8 +45,8 @@ the Pilot and M4 Voice (Phases 4 and 5); T110 is dropped; T101, T105 and T106 ca
 notes; Phase 3 gains T314–T319. No code changed. Open owner question on the board: keep the web chat
 link (T308) beside WhatsApp?
 
-Last updated: 2026-12-01, after T076 merged (#76); lane B's T046 part A (#68) and T104 (#73)
-merged; WhatsApp-first plan change (#75).
+Last updated: 2026-12-01, after lane B's T072 merged (#77); earlier T076 (#76), T104 (#73), T046
+part A (#68) and the WhatsApp-first plan change (#75).
 
 ## Current Work
 
@@ -63,11 +63,12 @@ T049 owns `tests/integration` and `apps/api/tests`. T053 merged earlier as #54.
 
 **Lane B — the second chat, batch of 2026-12-01:** T046 part A merged (#68). T104 (`LLMPort`,
 owner yes 2026-12-01) merged (#73); lane B applied `20261201165423_llm_calls.sql` to the shared DB in
-its window (zero-skip tenant-isolation, 234 passed), and the migration slot is free. In flight: T072
-(create-business page) in the T046 session. Next in lane B: T073 (`apps/web`), then T013. Lane B's
-rows: T072–T075 and T080–T085 used, T077–T079 reserved for T072's follow-ups; lane A's from T090.
+its window (zero-skip tenant-isolation, 234 passed), and the migration slot is free. T072 (create-business
+page) merged (#77). Nothing in flight in lane B. Next for lane B, when the owner says go: T073
+(app-shell sidebar, `apps/web`), then T013 (E2E). Lane B's rows: T072–T075 and T077–T085 used;
+lane A's from T090.
 
-Not now: T038 and T029 (`apps/web` is lane B's until T072 and T073 merge; one owner at a
+Not now: T038 and T029 (`apps/web` is lane B's until T073 merges; one owner at a
 time), T025 and T049 (`core/jobs`, free now that T053 merged; check them against lane B's files), T047 (migration; the slot is free since T010), T041 (if it takes the
 migration route; `tests/integration` overlaps).
 
@@ -390,6 +391,14 @@ the sidebar. Its worktree and branch are already removed.
   button (make a business with `POST /v1/businesses`); until T073 no sidebar and no way back from a
   dashboard (owner accepted). Never put a `loading.tsx` or `<Suspense>` above `[id]`: every 404
   becomes 200 (`route-boundaries.test.ts`). Follow-ups T072–T075.
+- [x] T072 create-business page, pull request #77 (lane B). `/businesses/new` creates a business
+  (name; time zone with `Asia/Jerusalem` preselected and `UTC` offered; one of five categories)
+  through a server action that checks the session first and every input again with the API's
+  rules, then lands on the new dashboard. The list has a "יצירת עסק חדש" button in its empty and
+  list states. The Phase 0 journey sign up → create business → dashboard now works by hand; T013
+  automates it. No way back from the create page until T073; double submits are stopped only by the
+  disabled button until T069's idempotency key (the form must send it then). Never add
+  `serverActions.allowedOrigins`. Follow-ups T077–T079.
 - [x] T104 `LLMPort`, pull request #73 (lane B). Every model call goes through
   `aibos_api.modules.llm`: Claude adapter (Haiku 5.5 price table only; any other model is refused
   before sending), scripted fake, record/replay over the SDK's `http_client` (4 cassettes recorded
@@ -403,6 +412,11 @@ the sidebar. Its worktree and branch are already removed.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
+
+**Lane B** (2026-12-01): nothing in flight; all its worktrees and branches are removed. When the
+owner says go: T073 (app-shell sidebar; brief in `tasks/T046-business-workspace-web.md` part C,
+copy owner-approved), then T013 (E2E; T046 and T072 done). Each starts as its own task session in a
+fresh worktree from `origin/main`.
 
 1. **Lane A:** T068 (#69), T070 (#71) and T076 (#76) merged. The owner picks the next batch. Free
    now: T025 (`core/db.py` and `core/jobs`). T064 is free now that T104 merged (`Makefile`,
