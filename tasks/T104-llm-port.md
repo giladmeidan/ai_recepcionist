@@ -980,9 +980,67 @@ not cover); S3 and S4 may go to a follow-up row if the orchestrator prefers.
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Verified on merged head `56c53fc` (origin/main `8ad9166`, T070, merged cleanly), Node 24.22.3, local stack
+already up, no `make up`/`down`, no real call, `LLM_RECORD` never set, no `.env` read. An earlier full run on
+`97d2b1c` also passed; it was superseded by the T070 merge and re-run from the start.
 
-Definition-of-done lines not met:
+```
+$ make verify
+doctor ok | lint ok | typecheck ok | imports ok (llm imports no other module: KEPT)
+test            1034 passed, 1 skipped (api); api-contracts 5, ui 110, web 988 passed
+secrets-guard   pass; secrets: 157 commits scanned, no leaks found
+integration     769 passed, 1 skipped (includes tests/integration/test_llm_calls.py: 24 passed)
+tenant-isolation 222 passed, 12 skipped (all 12: "public.llm_calls is not on the real (declared absent in the registry)")
+contract-check  in sync
+llm-replay      34 passed, 1 skipped (the opt-in recording test), no SKIP line for the stage
+build           ok
+RESULT: pass
+```
+
+No failure in `t047j_*`, `t047l_*`, `t019l_*` or the queue-clock job; no re-run needed. Nothing of T104's runs near
+T068's 3 s statement / 5 s idle-in-transaction limits: the 24 `test_llm_calls.py` tests (own short transaction per
+sink write) finish in 10.5 s in total, and passed under those limits in the full run.
+
+After the run: `to_regclass('public.llm_calls') is null` on the shared DB = `t` (absent, as required); databases
+named `t104*`: 0. The shared DB's last migration is `20261201144443`; the T104 migration was not applied.
+
+| AC | Evidence | Result |
+|---|---|---|
+| 1 | `pytest apps/api/tests/llm -k request`: 17 passed (ValidationError on temperature/top_p/top_k/tool_choice, empty messages, max_tokens < 1) | pass |
+| 2 | `-k fake`: 4 passed (e.g. `test_fake_raises_queued_errors_in_order_then_exhausts`) | pass |
+| 3, 4 | `-k adapter`: 47 passed (request inspected on `httpx2.MockTransport`; key and base URL come from settings, not the environment) | pass |
+| 5 | `-k error`: 30 passed (parametrized outcomes, one record each, one HTTP request at `max_retries=0`) | pass |
+| 6 | `-k settings`: 11 passed | pass |
+| 7 | `-k cost`: 9 passed (literal `Decimal` expectations, the 100K tier) | pass |
+| 8 | `test_unknown_model_price_is_refused_before_anything_is_sent`, `test_error_unknown_model_sends_nothing` | pass |
+| 9 | `-k budget`: 16 passed incl. `test_budget_ten_concurrent_calls_never_hold_more_than_the_limit` | pass |
+| 10 | log-line field test in `apps/api/tests/llm` (inside the 146 passed of `pytest apps/api/tests/llm`: 146 passed, 1 skipped) | pass |
+| 11 | `test_no_sentinel_reaches_any_log_line_or_call_record_at_debug` passes: no sentinel in any captured log output or record at DEBUG | pass |
+| 12 | `test_sink_gets_the_record_the_log_line_shows`, `test_a_failing_sink_hides_neither_the_result_nor_the_error`, `test_a_failing_first_sink_still_lets_the_later_sinks_see_the_record` | pass |
+| 13 | `test_committed_cassettes_hold_no_key_and_no_auth_header`, `test_the_secret_scan_catches_each_planted_secret`, `test_the_secret_scan_reads_every_data_file_not_only_json`, record-transport test. By hand, counts per cassette (all 4): `x-api-key` 0, `authorization` 0, `sk-ant-` 0, `Bearer ` 0, `"source": "recorded"` 1 | pass |
+| 14 | `test_only_the_adapter_files_import_the_provider_sdk_or_httpx2` and `test_the_import_scan_finds_a_planted_import` pass. By hand: `grep -rnE '^\s*(import\|from)\s+(anthropic\|httpx2)' apps/api/src apps/workers/src` finds only `modules/llm/_claude.py` (anthropic, httpx2) and `modules/llm/recording.py` (httpx2) | pass |
+| 15 | Build log "Record/replay probe (AC 15)" section present (line 526): candidate, commands, SDK version, streamed case, reason. Read for presence, not re-run (no real call) | pass |
+| 16 | `env -u ANTHROPIC_API_KEY make llm-replay`: 34 passed, 1 skipped; guard tests (`test_the_guard_blocks_and_records_an_outside_connection`, `..._lets_loopback_through`, `..._fires_even_when_the_sdk_wraps_the_error`). Moved `plain_hebrew.json` away: `make llm-replay` gave `4 failed, 30 passed, 1 skipped` with `RecordingMissing: no recording in cassette 'plain_hebrew.json' for POST /v1/messages (key 87c8ce23)`; moved back, `git status` clean, 34 passed again | pass |
+| 17 | Not re-run (no real call, by instruction). Checked against the Build log: the four cassettes are alone in commit `e637d1e` (4 files changed, nothing else); all four `"source": "recorded"`, model `claude-haiku-5-5`; request ids `req_011ChbPnfv59752XSdd2wGBC`, `req_011ChbPnkLECkKregv4uQ8du`, `req_011ChbPns3YnsmeAShCRVzBB` in the cassettes match the log table, plus `req_011ChbPo7u24L6biFpqeV9mm` (the streamed probe); the table's 4 calls total $0.0001731 (< $0.10). Secret counts above are 0; the stage passes with the key removed. The log lines themselves I did not see; I rely on the table | pass (documentary) |
+| 18 | `make verify` ran `== llm-replay ==` for real, no SKIP line for it. The target is `env -u ANTHROPIC_API_KEY -u ANTHROPIC_BASE_URL -u ANTHROPIC_LOG -u LLM_RECORD ... pytest` and the autouse socket guard fails any non-loopback connect; the guard tests above prove it fires. Not proven by a call. Whether `.env` held a key I did not look (rule: no `.env` read) | pass |
+| S1 | `test_llm_calls_shape_row_security_and_policies`, `..._grants_are_exact_and_the_job_role_holds_nothing`, `..._the_migration_holds_no_content_column`, `..._the_server_makes_id_and_created_at` in `tests/integration/test_llm_calls.py`: 24 passed on a throwaway database; migration `20261201165423_llm_calls.sql` not on the shared DB (confirmed above) | pass |
+| S2 | `make tenant-isolation`: 222 passed, 12 skipped, the 12 are the declared `absent_on={"real"}` skips | pass on throwaway; real-DB run pending window |
+| S3 | `test_the_sink_writes_one_row_matching_the_log_line`, `test_a_call_without_a_business_writes_no_row_and_the_line_says_so` | pass |
+| S4 | `test_a_failing_database_keeps_the_result_and_logs_the_error` | pass |
+| S5 | `test_a_row_written_in_its_own_scope_survives_the_callers_rollback`, `test_the_sink_cannot_write_for_another_business` | pass |
+| S6 | `make verify` passes with the 12 llm_calls skips (above). The zero-skip run needs the migration applied and `absent_on` removed | pending window |
+
+Beyond the brief: (1) moved a cassette away mid-suite: named `RecordingMissing` failure, restored cleanly (above);
+(2) ran the llm suite on its own with the key unset: 146 passed, 1 skipped, and `make llm-replay` standalone: 34
+passed, so the stage does not depend on the verify run. Nothing unexpected.
+
+Criteria: 24 checked, 0 failed, 0 unverified. AC 17 is documentary (the real session is not repeatable by design);
+S2 and S6 are only fully proven after the window (pending window).
+
+Definition-of-done lines not met: none found for stage 1 and the stage 2 code. Not yet met until the window: the
+migration is not on the shared DB, `make tenant-isolation` still skips 12 and `absent_on={"real"}` is still in the
+registry (R10 in the Build log: the window commit must remove it, or CI fails
+`test_the_schema_self_check_finds_nothing`). Follow-up rows T080 to T085 are proposed in the Build log, not created.
 
 ---
 
