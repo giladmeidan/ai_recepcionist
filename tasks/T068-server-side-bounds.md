@@ -281,7 +281,273 @@ recorded for the owner in the pull request.
 
 ## Build log — written by `builder`
 
+The task session built this itself, tests first, on `task/T068-server-side-bounds` (build commit
+`2f8cb0e`).
+
+### What was built
+
+- `modules/identity/_auth_context.py`: the context statement has an eighth `set_config`,
+  `idle_in_transaction_session_timeout = :idle_timeout`, transaction-local. There are two
+  commented constants, `USER_STATEMENT_TIMEOUT = "3s"` (was `"8s"`) and
+  `USER_IDLE_IN_TRANSACTION_TIMEOUT = "5s"`, and the module docstring lists both bounds.
+- `modules/identity/service.py`: comments only. The deadline's comment now says the two bounds
+  sit on either side of it, and the scope's docstring says both timeouts are transaction-local.
+- `core/db.py`: unchanged. `is_database_unavailable` already answers 503 for 25P03 (probe 4,
+  criterion 7).
+- Tests:
+  - new `apps/api/tests/test_user_server_bounds.py` (criteria 1 and 2, 5 tests);
+  - new `tests/integration/test_user_server_bounds.py` (criteria 3 to 7, 9 to 11, 7 tests).
+- Updated tests:
+  - T036's unit relation test is removed (the relationship flipped; the new file pins it);
+  - `test_businesses.py`: three lines (7 to 8 `set_config` calls, `"8s"` to `"3s"`);
+  - T008's `test_user_statement_timeout.py`: `"8s"` to `"3s"`;
+  - T036's integration file: the probe route takes `statements=`. Its two healthy-network tests
+    run two statements, so the deadline still lands with the real constants (criterion 8).
+- Docs:
+  - `apps/api/README.md`: the T008 paragraph now covers both bounds and the aborted-transaction
+    limit;
+  - ADR-019 item 7: an amendment line;
+  - ADR-017: the status line names the new setting;
+  - `docs/references/rls-from-fastapi.md`: the 8 s value, the new setting, and the revert on
+    abort.
+
+### Red first (unchanged code, `71e0aa4` plus the new tests)
+
+- Unit: 5 failed (no `USER_IDLE_IN_TRANSACTION_TIMEOUT`, `"8s"`).
+- Integration: 5 failed, 2 passed.
+  - Criterion 3: `['8s', '0'] != ['3s', '5s']`.
+  - Criterion 4: `never happened: the server ended the orphan and its lock was released`.
+  - Criterion 5: the lock came free 8.10 s after the statement started (the 8 s timeout).
+  - Criterion 6: `503 4.01 s, invalidated True, backend pid 1472612 -> 1472736` (the churn).
+  - Criterion 7: no such constant.
+  - Criteria 9 and 10 passed on the old code as well: they are regression tests for T036's
+    deadline under concurrency (Q8), not for this change.
+
+### Green (timings printed by the tests, `-s`)
+
+```
+T068 orphan, live transaction: client gave up after 4.51 s; lock free 5.09 s after the last statement; backend gone
+T068 orphan mid-statement: client gave up after 4.25 s; lock free 3.06 s after the statement started; backend 'idle in transaction (aborted)' (holds no lock; T090)
+T068 healthy slow statement: 503 3.01 s, invalidated False, backend pid 1482269 -> 1482269
+T068 server ended a live transaction: 503, driver error IdleInTransactionSessionTimeout, backend pid 1482325 -> 1482349
+T068 beside: A 503 4.01 s on backend 1482350; 19 B requests answered 200 meanwhile, on backends [1482364]
+T068 two stuck at once: 503 after 4.27 s, 4.27 s
+T036 silent mid-statement: 503 4.28 s from the request start, 4.21 s from the freeze
+T036 silent pooled connection (pre-ping): 503 4.27 s
+T036 silent at commit: 503 4.25 s from the freeze
+T036 not reused: 503 4.26 s, checked out after 0, backend pid 1484214 -> 1484676
+T036 healthy network, pool of one: invalidated True, backend pid 1484695 -> 1485334
+T036 expiry outside a statement, silent: 503 4.51 s from the freeze, checked out 0
+T036 expiry outside a statement, healthy: same backend 1486190 -> 1486190, user aibos_api, claims '', statement_timeout 0
+T036 healthy network, slow statement: 503 4.04 s, statement gone 0.07 s after the answer
+```
+
+Affected files: unit `110 passed` (`test_user_server_bounds.py`, `test_user_transaction_deadline.py`,
+`test_businesses.py`); integration `18 passed` (`test_user_server_bounds.py`,
+`test_user_statement_timeout.py`, `test_user_transaction_deadline.py`).
+
+### Mutants (each restored afterwards; `git diff` clean against the build)
+
+- `USER_IDLE_IN_TRANSACTION_TIMEOUT = "0"` (no idle bound): criterion 4 fails with
+  `never happened: the server ended the orphan and its lock was released`.
+- `USER_STATEMENT_TIMEOUT = "8s"`: three tests fail: criterion 5 (the mid-statement orphan),
+  criterion 6 (the healthy slow statement) and the unit test
+  `test_the_statement_timeout_is_shorter_than_the_deadline`.
+
+### Decisions and deviations from the brief
+
+- **Criterion 4 does not assert "still held" right after the client gives up.** The client gives
+  up about 0.5 s before the server's 5 s timer, and an `admin_sql` round trip takes about 0.2 s, so
+  that check would race. The mutant run above is what shows the test bites.
+- **Criterion 5 polls the lock from a watcher thread during the client's wait.** The first version
+  polled only after the client returned, which made the number read 4.30 s instead of the real
+  3.06 s. It now also asserts that the lock came free before the client gave up.
+- **T036's criterion-13 test uses two 2.75 s statements, not 2.5 s.** Its check that "the server
+  cancelled it within 1 s of the answer" must tell the server's cancel apart from the second
+  statement's natural end. With 2.5 s that end would come about 1 s after the answer; with 2.75 s
+  it comes about 1.5 s after.
+- **`docs/references/rls-from-fastapi.md` was also updated.** It stated the old `'8s'` and is
+  added to the brief's allowed paths.
+- **`test_businesses.py`**: the three lines above, no other change. The orchestrator is told
+  (lane B's T104 edits the same file).
+
+### `make verify` output
+
+`env -u CI make verify` on `2f8cb0e` (Node 24, shared stack), exit 0:
+
+```
+All checks passed!
+================== 879 passed, 1 warning in 86.46s (0:01:26) ===================   (unit)
+packages/api-contracts test:       Tests  5 passed (5)
+packages/ui test:       Tests  107 passed (107)
+apps/web test:       Tests  746 passed (746)
+============ 747 passed, 1 skipped, 3 warnings in 281.87s (0:04:41) ============   (integration)
+================== 210 passed, 1 warning in 64.16s (0:01:04) ===================   (tenant-isolation)
+SKIP LLM replay - not implemented yet, delivered by T104
+RESULT: pass
+```
+
+After that run, `a2d12c9` (from lane B's coordination request) made two changes: it narrowed one
+comment edit in T036's integration file, and it dropped the `httpx.Response` annotation from the
+new integration file (T104's httpx2). Before the commit, `git merge-file` was run against a
+stand-in for T104's line edits (lines 107, 357, 502, 611 and 665 of that file): 0 conflicts.
+
+### Not done / open questions
+
+- Not done by decision: `/health` on `transaction_deadline` (Design 3) and a rate limit on user
+  routes (Design 2).
+- Follow-up row T090: the aborted-transaction orphan's slot, and a backend blocked writing to a
+  silent client.
+
 ## Review — written by the review panel (one round)
+
+### Tests — qa-reviewer
+
+Verdict: **ready** (0 blocker, 0 major, 6 minor, 3 note). Every criterion 1-11 has a test that
+goes red when the behaviour breaks; the timing tests are stable on the shared stack.
+
+What I checked and ran (after the builder's `make verify` finished with `RESULT: pass`, only
+`SKIP LLM replay`):
+- `tests/integration/test_user_server_bounds.py`, 7 tests, 2 runs alone: 7 passed both times.
+  Then 3 runs at once beside 12 CPU-burning processes: 7 passed in each. Timings stayed
+  put: orphan live txn lock free 5.03 to 5.40 s after the last statement; orphan
+  mid-statement 3.03 to 3.24 s; healthy slow statement 503 at 3.01 s; two stuck 4.27 s.
+  `admin_sql` costs about 0.05 s here (the file's comment says about 0.2 s, so the
+  margins are larger than the author counted). No leftover `aibos_api` backends with
+  a `t068-` or `t036-` sentinel in `pg_stat_activity` afterwards.
+- Mutants I ran on the three integration files (restored each time; `git diff` clean):
+
+  | Mutant | Result |
+  |---|---|
+  | `USER_STATEMENT_TIMEOUT = "0"` | 5 red: criterion 3, 5, 6 (new file) and both tests in `test_user_statement_timeout.py` |
+  | `USER_IDLE_IN_TRANSACTION_TIMEOUT = "4s"` | only criterion 3 red (the value pin); see Q6 |
+  | `is_database_unavailable` ignores `connection_invalidated` | criterion 7 red (a 500, not a 503) |
+
+  The builder's own idle-`"0"` and statement-`"8s"` mutants are in the Build log and
+  consistent with this.
+- Scratch variant of criterion 7 (route idles, then returns with no further statement,
+  so the `COMMIT` meets the ended backend): also a 503 with `IdleInTransactionSessionTimeout`.
+  Not committed (see Q4).
+- Gate: the new files are collected (`pytest tests/integration` and root `pytest` pick them
+  up; `make integration` runs mypy on `tests/integration` first). Hard stops (`run_bounded`
+  30 s, watcher join, `caller.join`) are on every real-network scenario; `finally` terminates
+  the orphan pids in criteria 4 and 5; criteria 9 and 10 leave no orphan (healthy network,
+  or the proxy's `stop()` closes the sockets and ends the aborted backends); `monkeypatch`
+  is used by the test alone (no fixture shares it), engines are disposed.
+- The `"interruptions" not in outages[0]` check in criterion 6 is not vacuous: the field is
+  logged only for `TransactionDeadlineExceeded` (`identity/service.py:227`).
+- T036 edits stay meaningful. 2 x 2.75 s with a 3 s statement timeout puts the deadline in
+  the second statement, and its natural end (about 1.5 s after the answer) is outside the 1 s
+  window of the server-cancel check (0.5 s of margin; the old 2.5 s would have had none).
+  The T036 file passes whole, including under the mutants above.
+
+| id | severity | location | finding | evidence |
+|---|---|---|---|---|
+| Q1 | minor | `tests/integration/test_user_server_bounds.py:370-395` (criterion 4) and `:469-472` (criterion 5) | Neither lock test has a positive control that the lock is held up to the server's timer. Criterion 4 never asserts the lock is held (declared deviation); criterion 5 has an upper bound on `after_start` but no lower bound. If a later edit stopped taking the lock (wrong key, statement reordered), criterion 5 would stay green with the lock "free" at about 0.3 s. Criterion 4 would still go red through `state == "gone"`. A cheap control with no race: assert `not lock_is_free(...)` once, before the freeze (criterion 4, via `asyncio.to_thread`), and `after_start > STATEMENT_TIMEOUT_SECONDS - 1` (criterion 5). | Read; the only mutant that exercises the lock path is a timing mutant. |
+| Q2 | minor | `:380` | The backend state is read once, right after the lock turns free. The lock release and the removal of the `pg_stat_activity` row are not atomic; a read in that window gives `idle in transaction` and a false red. It held 6 of 6 times (the `admin_sql` round trip is the cushion). Poll with `wait_until(... == "gone")` instead. | Read. |
+| Q3 | minor | `:393`, `:469` | Two tight margins, both inherent to T036's constants but worth knowing. Criterion 4: client answer 4.50 to 4.51 s against `LIMIT_SECONDS` 5.0, so 0.5 s of margin, and this is the two-interruption path. Criterion 5: `freed < client_ended` has about 1 s of margin (3.2 s against 4.25 s) and also needs the watcher to freeze before the server's 3 s timer, or the client sees the 57014 and `pytest.raises(TransactionDeadlineExceeded)` fails. Neither failed under 3 parallel runs plus 12 CPU burners, so I do not call it a flake; it is the first place a slower runner would show up. | Runs above (4.50 s, 4.51 s; 3.07 to 3.24 s). |
+| Q4 | minor | `:534-585` (criterion 7) | Only one shape of "server ended a live transaction": the next statement meets the dead backend. The `COMMIT`-meets-dead-backend shape (route idles, then returns), which the Design names as T069's narrowed ambiguity, has no test. It is a 503 today (I ran a scratch variant), so this is a pin, not a bug. A second route in `with_probes` and a parametrised test would pin it. | Scratch run: 1 passed, 503 with `IdleInTransactionSessionTimeout`; file removed. |
+| Q5 | minor | `:452-458` (criterion 5 scenario) | If `client_side` fails before `watcher.start()` (the first statement raises), `watcher.join` on a never-started thread raises `RuntimeError`, which hides the real error. Guard with `watcher.is_alive()` or start the thread before the scope. | Read. |
+| Q6 | minor | `:324-326`, with `apps/api/tests/test_user_server_bounds.py:48-52` | The "idle timeout never ends a live request's transaction" invariant is pinned only by arithmetic on constants (unit) and by the value pin (criterion 3). On the real stack, mutant `"4s"` leaves every integration test green except criterion 3 itself (the T036 "expiry outside a statement, healthy" test passed: the 4.0 s deadline still beats a 4 s timer that started after the context statement). The unit test does catch it (4 < 4.5), so the gap is covered by the gate; recorded so nobody reads criterion 3 as the margin test. Also `after == ["0", "0"]` hard-codes the login role's own values where T008's test captures `before`; it would fail falsely if a role setting ever appears. | Mutant run: 1 failed, 17 passed. |
+| Q7 | note | `tests/integration/test_user_transaction_deadline.py:229` (default `sleep_seconds: float = 3`) | The silent-network T036 tests that use the default now sleep exactly as long as the 3 s statement timeout. The proxy hides the end from the client either way, and the freeze lands about 0.1 s after the statement starts, so they are unchanged in meaning and passed. If a runner delayed the freeze past 3 s they would see a 57014 instead of the deadline, as they saw a 200 before. | Read; 18 passed. |
+| Q8 | note | Build log, `make verify output` | The section is still "(filled in below once the run ends)". The run passed (`RESULT: pass`, `SKIP LLM replay` only); the builder or orchestrator should paste it. | `verify1.log` line 282 and 320. |
+| Q9 | note | `apps/api/tests/test_user_server_bounds.py:28-41` | `test_the_bounds_have_their_decided_values` duplicates the pins in `test_businesses.py` and in `test_user_statement_timeout.py`: a legitimate re-tune of 3 s or 5 s now breaks four places. Intended (the values are decided), so no action. | Read. |
+
+### Security — security-reviewer
+
+Reviewed `git diff 71e0aa4..2f8cb0e` against ADR-017 Decision 2, ADR-019 item 7, T036 S5/S6, and
+the overview's invariants. I probed after `make verify` finished (`RESULT: pass`, only `SKIP LLM
+replay`), using the `aibos_api` login, a throwaway pool of one, and advisory locks. No roles were
+created. Every backend I left was terminated. Scripts: `sec_probe.py`, `sec_check.py` in the session
+scratchpad. No blocker or major findings.
+
+| id | severity | location | finding | evidence |
+|---|---|---|---|---|
+| S1 | minor | `modules/identity/_auth_context.py:47-55`; `apps/api/README.md` (T068 bullet); `docs/references/rls-from-fastapi.md:55`; `tests/integration/test_user_server_bounds.py` | **The aborted-orphan description is right for a top-level abort but wrong for an error inside a savepoint.** All three docs say an aborted orphan "holds no lock, only a connection slot". When the error is inside a savepoint, only the subtransaction aborts. The outer transaction keeps its locks, and its transaction-local settings survive, because they were set at nest level 1. So the 5 s idle timeout still ends it. User transactions do open savepoints: `ProcrastinateJobQueue.enqueue` runs `begin_nested()` inside the caller's transaction. The outcome is safe and bounded, but the docs state something false, and the lock-hold bound for a mid-statement orphan inside a savepoint is 3 s + 5 s = 8 s, not 3 s. **Fix:** amend the three texts ("a top-level abort releases the locks; inside a savepoint the outer transaction keeps them until the idle timeout, 5 s"). Optionally pin it with one integration case (lock, `begin_nested`, error, go silent → lock free within 5 s + slack). | Probe on the real context statement. Top-level `select 1/0`: lock free at 0.0 s, backend stays `idle in transaction (aborted)` (matches probe 2/3). `savepoint; select 1/0`, then silent: lock freed and backend gone at **5.01 s**. `savepoint; pg_sleep(10)`: 57014 at 3.02 s, then lock freed and backend gone at **5.02 s** after that. Savepoint rolled back, then idle: gone at 5.02 s. |
+| S2 | minor | `tests/integration/test_user_server_bounds.py:395-445` (criterion 6), `:281` | **The connection-reuse path that T068 makes the common one is not checked for context leftovers.** After a 57014, the connection now goes back to the pool and serves the next request. Criterion 6 asserts the same pid, but the request before and after both run as `auth_users[0]`, so a leftover role or claims would not show. The `/v1/t068-context` probe route (SessionDep: role, both timeouts) is defined but never called. The behaviour is correct (see evidence). The gap is a test gap on an isolation boundary, ADR-017 Decision 2. **Fix:** in criterion 6, after the 503, call `/v1/t068-context` and assert `aibos_api`, `0`, `0` on the same pid. Then call `/v1/t068-sub` as `auth_users[1]` and assert B's `sub` on that pid. Or delete the unused route. | Probe on the real `user_session_scope`, pool of one. User A: `pg_sleep(6)` → `OperationalError/QueryCanceled`, `connection_invalidated False`. The next transaction on the **same pid** read `current_user aibos_api`, `request.jwt.claims ''`, `claim.sub ''`, `statement_timeout 0`, idle timeout `0`. User B's scope on the same pid: `auth.uid()` = B. |
+| S3 | note | `core/jobs/procrastinate_adapter.py:274-300` (not in this diff) | **A 57014 can now be wrapped and lose its 503 classification.** Before T068, the 4 s deadline always fired before the 8 s timeout. Now a statement that waits more than 3 s (for example a lock wait) inside `enqueue` raises 57014 first, and `enqueue` wraps every non-refusal `DBAPIError` in `JobQueueUnavailable`. `is_database_unavailable` does not recognise that, so a route would answer 500 through the generic handler, not 503. This fails closed (no false success). No user route enqueues yet. **Fix direction:** the first task that enqueues from a user route maps `JobQueueUnavailable` to a 503, or `is_database_unavailable` learns it. Worth a line in that task's brief. | Read of `enqueue` and `core/errors.py` handlers. `grep` shows no `.enqueue(` caller in `apps/api/src`. |
+| S4 | note | Brief "Proposed follow-up rows" (T090) | **The T090 cases are characterised correctly. Three details are worth adding to the row.** (a) One more slot-only case: psycopg sends `BEGIN` as its own round trip before the context statement. A network that goes silent in that gap leaves `idle in transaction` with the session's idle timeout of 0. It holds no lock and no snapshot under READ COMMITTED. (b) The backend blocked writing to a silent client holds its locks and its snapshot (xmin horizon, which blocks vacuum). A cancel is not acted on while it is blocked in a client write, and it is not idle, so neither T068 bound applies. Its bound is TCP retransmission (`tcp_retries2`, about 15 min on Linux) or `tcp_user_timeout`, not keepalive. (c) The measured server defaults on this stack are below. No attacker path to either case: each needs a silent network between the API and the database, and a client closing its HTTP connection does not orphan a backend. Acceptable as a pre-deploy follow-up. | `pg_settings` on the local stack: `tcp_keepalives_idle 7200`, `_interval 75`, `_count 9` (about 2 h 11 min), `tcp_user_timeout 0`, `idle_in_transaction_session_timeout 0`, `transaction_timeout 0`. |
+
+**What I checked and found sound:**
+- **Isolation of the pooled connection.** Both new settings are `set_config(..., true)` bound
+  parameters in the single context statement, with no session-level path. `apply_user_context` has
+  one caller (`user_session_scope`). The worker cannot import it (`apps/workers/tests/test_handler_imports.py`).
+  The worker and job engines get neither bound. A setting that reverts at abort reverts to the
+  login's value, and only `ROLLBACK` can run in that state, so user A's role, claims or timeouts
+  cannot reach user B. Proven on the 57014 reuse path (S2 evidence). The idle timeout cannot fire on
+  an idle pooled connection, because the setting is 0 outside the transaction (criterion 3; my probe
+  read `0`/`0` after).
+- **Fail-closed classifier.** 25P03 is `InternalError`, so it is a 503 only through
+  `connection_invalidated`. SQLAlchemy 2.1.9's psycopg `is_disconnect` returns True when
+  `connection.closed or connection.broken`. libpq reads the FATAL message and then EOF, so the
+  connection is BAD before the exception surfaces. Criterion 7 pins it end to end
+  (`IdleInTransactionSessionTimeout`, invalidated, new pid). Nothing else changed in
+  `is_database_unavailable`. A 57014 is still class 57 → 503 (S3 is the one wrapper that hides it).
+- **Ambiguous commit narrowed.** A `COMMIT` that reaches the backend more than 5 s after its last
+  statement finds the session already ended and commits nothing. The client then gets a 503, which
+  is consistent, never a false success.
+- **Orphan threat (the lock case) closed.** Criterion 4 (lock free 5.09 s after the last statement,
+  backend gone) and the mutant (`"0"` → red) show it. Criterion 5 shows a mid-statement orphan
+  freeing its lock at 3.06 s. My probes reproduce both.
+- **S5 churn fix.** A healthy 57014 keeps the connection: `connection_invalidated False`, same pid
+  (criterion 6 and my P1). The remaining churn, where a statement starts more than 1 s in and runs
+  long, is correctly stated as residual, and no route has a user-controlled slow query.
+- **Logs.** The only new log content is the driver class name (`QueryCanceled`,
+  `IdleInTransactionSessionTimeout`) through the existing `get_user_session` path. Criterion 11's
+  `assert_nothing_sensitive` covers SQL, sentinel, password, URL, `127.0.0.1`, port and
+  `Traceback` on every new path.
+- **DoS.** The idle timeout can end a live request only when the event loop stalls for more than
+  about 0.5 s past the deadline. That gives a 503 (fail closed). The stall is the DoS, not this
+  setting. The 3 s statement limit is a product bound that matches the `api.md` rule that handlers
+  stay fast.
+
+### Code — reviewer
+
+Reviewed `git diff 71e0aa4..2f8cb0e` against the brief, `CLAUDE.md` and overview §6. Counts: 0
+blocker, 0 major, 1 minor, 3 note.
+
+| id | severity | location | finding | evidence |
+|---|---|---|---|---|
+| R1 | minor | `tests/integration/test_identity.py:429` (outside this task's allowed paths) | The T030 test `test_identity_a_connection_dropped_while_the_routes_statement_runs_is_503` runs `pg_sleep(3)`, which now equals the 3 s statement timeout. If `kill_connections()` misses the statement (or does nothing), the server now ends it with 57014 at 3 s and the route still answers 503, so the test passes without testing a dropped connection. Before T068 the same miss gave a 200 and the test failed. The brief's list of existing tests to update ("pin `"8s"`, the seven calls, or a 6 s statement on the deadline path") missed this one. Fix: a statement under 3 s (for example `pg_sleep(2.5)`), or assert the log's `driver_error` is not `QueryCanceled`. Since the file is outside the allowed paths, the orchestrator decides whether this task or a follow-up does it. | Mutant run with a scratch plugin that makes `FreezableProxy.kill_connections` a no-op, `-k dropped_while_the_routes_statement`: on this branch `1 passed in 3.65s` (the 57014 path). The same mutant with `USER_STATEMENT_TIMEOUT` patched back to `"8s"`: `1 failed`, `assert 200 == 503`, body `{"slept":"yes"}`. Unmutated: `1 passed in 0.66s`. |
+| R2 | note | `tasks/T068-server-side-bounds.md:32` (Brief) | The build stage changed the Brief's allowed-paths line to add `docs/references/rls-from-fastapi.md`, and the Build log reports it as "added to the brief's allowed paths". Updating that doc is right: it stated `'8s'`, and CLAUDE.md says to fix a doc that disagrees with the code. But the Brief is the planner's section, and the change appears there with no mark showing it was added during the build. | `git show 2f8cb0e:tasks/T068-server-side-bounds.md` line 32; Build log, "Decisions and deviations". |
+| R3 | note | `tests/integration/test_user_server_bounds.py:73-235` | `run_bounded`, `wait_until`, `report`, `assert_unavailable`, `Answer`/`call_in_thread`, `OneConnection` and `with_probes` are a third copy, with small API differences, of helpers in `test_user_transaction_deadline.py` (and partly in `test_identity.py`). The repo already does this: test files cannot import `conftest`, and `tests/support/` exists. Not merge-blocking, but the next real-network test file will make a fourth copy. | Compare `OneConnection.since_last_checkout` here with `after_last_checkout`/`checked_out` in `test_user_transaction_deadline.py`. |
+| R4 | note | `_auth_context.py:33-55`, `apps/api/README.md:148-167`, ADR-017/019, `rls-from-fastapi.md:55` | Checked and correct, no change needed. (a) 3 s < 4 s deadline and 5 s > 4 s + 2 × 0.25 s. The idle timer runs from the end of the backend's last statement. A live client on a healthy network sends its next statement or its ROLLBACK by the 4 s deadline at the latest, and the context statement is the first statement, so the real margin is about 1 s, not 0.5 s. A live request the idle timeout could end has already passed the deadline, so the bound never turns a would-be 200 into a 503 (apart from the blocked-loop case, which criterion 7 pins to 503). (b) Revert on abort: Postgres runs `AtEOXact_GUC` and releases locks in `AbortTransaction` at the error, not at `ROLLBACK`. Probes 2 and 3 match that, and the README, the code comment and the reference doc all state the limit (aborted orphan: slot only, T090). (c) Only `service.user_session_scope` calls `apply_user_context` in `src`, so jobs and `/health` get neither bound. (d) Both values are bound parameters, both `set_config` calls are `, true)`, and criterion 3 reads `0`/`0` on the same pid afterwards. (e) No stale `8s`/backstop wording is left in docs or src. Changed files are all within the allowed paths plus the `test_businesses.py` exception, which is the three lines only. | `grep` of `apply_user_context`/`statement_timeout`/`idle_in_transaction` across `apps docs tests .claude`. Unit tests re-run: `110 passed` (`test_user_server_bounds.py`, `test_user_transaction_deadline.py`, `test_businesses.py`). `make verify` on this branch (orchestrator's run): `RESULT: pass`. |
+
+Each criterion checked against code and tests: 1 and 2 (unit), 3 to 7 and 9 to 11 (the new
+integration file), 8 (T036's two healthy-network tests use two statements; the 2.75 s deviation is
+sound: the second statement would end naturally about 1.5 s after the answer, and its own 3 s
+timeout would fall after that natural end). 12: the verify log ends `RESULT: pass`. I found no
+blocker and no invariant breach. Verdict: **ready for verification**. R1 is a test-strength gap
+outside the allowed paths, for the orchestrator to route.
+
+### Fix pass — outcome per finding (task session, one pass, checked against the fix diff)
+
+No blocker or major on the panel. The minors were fixed in the same pass, `362dfb9`, except the ones
+marked below.
+
+| id | outcome |
+|---|---|
+| R1 | **fixed in 362dfb9.** `test_identity.py`'s probe now sleeps 2.5 s, under the statement timeout. It is a one-line edit at line 429, clear of T104's lines 413 and 462 in that file; the orchestrator is told. The reviewer's `nokill` mutant now fails with `assert 200 == 503`, body `{"slept":"yes"}` (on `2f8cb0e` it passed through the 57014). |
+| R2 | noted. The allowed-paths line was widened during the build and reported in the Build log's deviations. Left as is, with this note as the mark. |
+| R3 | not fixed. The helpers are copied a third time; a shared `tests/support` module for real-network tests would touch other tasks' files. Not proposed as a row: it is not task-sized on its own. |
+| S1 | **fixed in 362dfb9.** The three texts (`_auth_context.py` comment, `apps/api/README.md`, `rls-from-fastapi.md`) now say that an error inside a savepoint aborts only the savepoint, and that the idle timeout still ends that backend, so a lock is held up to 8 s. The optional test is not added; the security reviewer's probe (5.01 s and 5.02 s) is the evidence. |
+| S2 | **fixed in 362dfb9.** Criterion 6 now calls `/v1/t068-context` after the 503: same pid, `aibos_api`, `0`, `0`. It then calls `/v1/t068-sub` as user B, which answers B's `sub` on that pid. Run: `context after {'pid': 1581968, 'user': 'aibos_api', 'statement': '0', 'idle': '0'}, user B {'pid': 1581968, 'sub': 'd4b959fe-…'}`. |
+| S3 | note. A proposed follow-up row in the Outcome draft (T091). |
+| S4 | note. The details are added to the T090 row in the Outcome draft. |
+| Q1 | **fixed in 362dfb9.** Criteria 4 and 5 assert the lock is held before the server's timer: criterion 4 right after the lock statement, criterion 5 right after the freeze, mid-statement. |
+| Q2 | **fixed in 362dfb9.** Criterion 4 polls `backend_state == "gone"` (bound 2 s) instead of reading it once. |
+| Q3 | not fixed. The margins come from T036's constants (4.5 s against the 5 s promise); they held under the reviewer's load runs. |
+| Q4 | **fixed in 362dfb9.** Criterion 7 also covers the commit meeting the ended backend (`/v1/t068-idle-then-commit`): two 503 lines, both `IdleInTransactionSessionTimeout`, both invalidated. |
+| Q5 | **fixed in 362dfb9.** `assert watcher.ident is not None` before the join. |
+| Q6 | not fixed. The margin is pinned by the unit arithmetic (`5 > 4 + 2 × 0.25`), which the `"4s"` mutant fails, as the reviewer says. `after == ["0", "0"]` stays; a login role setting would be a deliberate change that should fail it. |
+| Q7 | note, no change. Harmless behind the frozen proxy. |
+| Q8 | fixed in the Build log (the `make verify` output section). |
+| Q9 | note, intended. |
+
+Fix-pass run (`-s`): `tests/integration/test_user_server_bounds.py` plus T030's dropped-connection
+test, `8 passed in 23.33s`. Timings: orphan lock free 5.07 s after the last statement; the
+mid-statement orphan's lock free 3.03 s after the statement started; healthy slow statement 503 at
+3.01 s on the same pid; beside 4.01 s; two stuck 4.27 s.
 
 ## Verification — written by `verifier`
 
