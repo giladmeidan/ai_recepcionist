@@ -911,3 +911,36 @@ Definition-of-done lines not met (second pass): criterion 11 not met reliably (1
 - Merged as:
 - Follow-up tasks created:
 - Docs, rules or skills changed because of what we learned:
+
+### Draft from the T049 task session (for the orchestrator; BOARD and HANDOFF not edited)
+
+- **Final gate (task session, head 9d6c43d, Node 24, shared stack):** `make verify` → test 854 passed
+  (vitest 5 / 107 / 746), integration 650 passed 1 skipped, tenant-isolation 127 passed,
+  contract-check in sync, LLM replay SKIP (T104, not a pass), build ok, `RESULT: pass`.
+- **Review:** one round (reviewer + qa-reviewer), one blocker (stuck-pump test timing), fixed in
+  65dfa84; minors fixed or recorded with reasons in the Review tables. Verification found criterion
+  11 failing twice (Ctrl-C inside an async test skipped all teardown; then an in-container `psql`
+  committing after the sweep); fixed in 559e2b0 and 392ad82, and 7 of 7 interrupted runs then left no
+  schema (Verification, third pass).
+- **Proposed follow-up rows:**
+  - **T070, no tag:** the adapter stamps a no-wait retry at a fixed past instant (for example the
+    epoch), so a database clock behind the worker's never delays it; unit test in
+    `apps/api/tests/test_jobs.py`; then narrow T049's clock guard (`queue_clock_in_step`) or remove
+    it. This closes review findings Q3 and Q5 (the guard reads the clocks once per module, so a drift
+    that starts mid-run still shows a bare `todo`). Area `core/jobs/procrastinate_adapter.py`,
+    `apps/api/tests`, `tests/integration/test_job_queue.py`. After T047; not in parallel with T025.
+  - **Optional, no tag (Open question 2):** an exact sweep of dead runs' queue schemas and their
+    `t019q_`/`t019l_` roles, by advisory-lock liveness. An interrupted run still leaves its two
+    throwaway roles per queue module.
+- **One-time cleanup for the orchestrator** (not a row), when `pgrep -fl pytest` shows nothing
+  anywhere, through the admin path: re-run the leak query in `docs/process/testing.md` first, drop
+  `aibos_jobs_test_a48c38efdb084b76b01853f3dfca158d`, then every role listed by
+  `select rolname from pg_roles where rolname ~ '^t019[ql]_'`. T049's interrupt experiments added
+  about 30 such role pairs.
+- **HANDOFF line to replace** ("Job-queue retry tests … worth one re-run"): "A job-queue test
+  failing with `queue clock skew` means the Docker VM clock is behind the laptop's: restart Docker
+  Desktop (`make down`, `make up`). Leaked queue test schemas: the query in
+  `docs/process/testing.md` (T049)." The `workflow.md` T062 sentence can then point at that.
+- **For whichever of T047/T049 merges second:** `install_queue_schema`, `maintenance_queue_schema`
+  and `SchemaPool` take a `run_tag` argument now; T047's branch still calls the two-argument forms
+  in `test_queue_role_guard.py`, `test_queue_schema.py` and `test_worker_process.py`.
