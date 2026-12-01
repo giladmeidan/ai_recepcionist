@@ -102,11 +102,21 @@ CLUSTER_WIDE_PINS: dict[str, str] = {
     "20261128164213_queue_role.sql": (
         "5c4c2d8e03560b39a32e3bd95e1149385b21991201832a1a0fb31721512d4805"
     ),
+    # T047: the role `aibos_job` and its membership in `aibos_api`. Pinned on purpose;
+    # any later edit of the file, review fixes included, needs a new hash here.
+    "20261201144440_job_role.sql": (
+        "b2b3a29b56524b46e2f18a376205c7069e9340ca4db61925907bb5d308c399ce"
+    ),
 }
 
 # The pinned role files whose roles an unmerged checkout must not create on the shared
-# cluster: file name -> the roles it creates. Empty until T047's role file is placed.
-PINNED_ROLES: dict[str, tuple[str, ...]] = {}
+# cluster: file name -> the roles it creates. The fixture applies such a file only where
+# its roles already exist (mode A); otherwise it leaves it out and stands in throwaway
+# roles (mode B, refused under CI or REQUIRE_JOB_ROLE). The two merged role migrations
+# are not here: their roles exist on every cluster the tests run on.
+PINNED_ROLES: dict[str, tuple[str, ...]] = {
+    "20261201144440_job_role.sql": ("aibos_job",),
+}
 
 JOB_ROLE = "aibos_job"
 JOB_LOGIN = "aibos_api"

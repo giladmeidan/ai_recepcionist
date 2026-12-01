@@ -1,5 +1,6 @@
 """The window gates for T052's migration (it drops `rls_probe` and closes
-`businesses.id`) and T010's (it creates `audit_events`).
+`businesses.id`), T010's (it creates `audit_events`) and T047's (the job role, its
+helper and policy, and the enqueue prefix refusal).
 
 The migration is applied to the shared database only by the orchestrator, in a window
 right before the merge. Until then a `real` case that needs it SKIPS, and a skip is not
@@ -36,13 +37,6 @@ def real_database() -> str:
     """The shared database the gated tests run on: the one the API's `DATABASE_URL`
     names."""
     return load_settings().engine_url.database or "postgres"
-
-
-def job_role_required() -> bool:
-    """True where an absent `aibos_job` is a failure, not a skip (and where the fixture
-    refuses to stand in throwaway roles): CI, and the merge window
-    (`REQUIRE_JOB_ROLE=1`)."""
-    return flag_is_on("CI") or flag_is_on("REQUIRE_JOB_ROLE")
 
 
 def t052_required() -> bool:
@@ -102,3 +96,74 @@ def require_audit_events(database: str) -> None:
     if audit_schema_required():
         pytest.fail(AUDIT_ABSENT + " (CI or REQUIRE_AUDIT_SCHEMA is set)")
     pytest.skip(AUDIT_ABSENT)
+
+
+# --- T047: the job role, the helper, the policy and the prefix refusal -------------
+
+T047_ABSENT = (
+    "the T047 migrations are not applied to this database (a skip is not a pass)"
+)
+
+# The four things T047's three migrations add to a database (the role file, the
+# principal file, the T045 file), by what each makes. `t047_state` asks for all four.
+_T047_PARTS = (
+    ("the role", "exists (select from pg_roles where rolname = {role})"),
+    ("the helper", "to_regprocedure('private.job_business_id()') is not null"),
+    (
+        "the policy",
+        (
+            "exists (select from pg_policies where schemaname = 'public' and "
+            "tablename = 'businesses' and policyname = 'businesses_select_job')"
+        ),
+    ),
+    (
+        "the prefix refusal",
+        (
+            "coalesce((select pg_get_functiondef(p.oid) like '%procrastinat[e]%' "
+            "from pg_proc p join pg_namespace n on n.oid = p.pronamespace "
+            "where n.nspname = 'procrastinate' "
+            "and p.proname = 'aibos_enqueue_v1'), false)"
+        ),
+    ),
+)
+
+
+def job_role_required() -> bool:
+    """True where an absent `aibos_job` is a failure, not a skip (and where the fixture
+    refuses to stand in throwaway roles): CI, and the merge window
+    (`REQUIRE_JOB_ROLE=1`)."""
+    return flag_is_on("CI") or flag_is_on("REQUIRE_JOB_ROLE")
+
+
+def t047_state(database: str, job_role: str = "aibos_job") -> str:
+    """`applied` (the job role, the helper, the policy and the prefix refusal are all
+    there) or `absent` (none is), read as `postgres`. Anything else fails the test: the
+    three files apply in order, so a database with only some of the four has been
+    changed by something else, and it never skips."""
+    query = ", ".join(
+        sql.replace("{role}", "'" + job_role + "'") for _name, sql in _T047_PARTS
+    )
+    found = psql(database, f"select {query}")[0].split("|")
+    if all(value == "t" for value in found):
+        return "applied"
+    if all(value == "f" for value in found):
+        return "absent"
+    shown = ", ".join(
+        f"{name}={value}"
+        for (name, _sql), value in zip(_T047_PARTS, found, strict=True)
+    )
+    pytest.fail(
+        f"the T047 migrations are partly applied to this database: {shown}. Something "
+        "else changed this database."
+    )
+
+
+def require_t047(database: str, job_role: str = "aibos_job") -> None:
+    """Return when T047's migrations are applied to `database`; otherwise skip, or fail
+    where `job_role_required()`. `job_role` is the role's name there (a throwaway
+    database built in mode B has a throwaway name)."""
+    if t047_state(database, job_role) == "applied":
+        return
+    if job_role_required():
+        pytest.fail(T047_ABSENT + " (CI or REQUIRE_JOB_ROLE is set)")
+    pytest.skip(T047_ABSENT)

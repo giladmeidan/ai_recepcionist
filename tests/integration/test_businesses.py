@@ -486,9 +486,12 @@ def test_shape_row_security_owner_and_the_five_policies(target: Target) -> None:
         "('businesses', 'business_members') order by 1"
     )
     assert flags == ["business_members|t|t|postgres", "businesses|t|t|postgres"]
+    # The users' policies. T047's job policy (`businesses_select_job`, `to` the job
+    # role) is pinned by `test_job_role.py` and the tenant-isolation self-check.
     policies = target.sql(
         "select tablename, policyname, cmd, roles::text, permissive from pg_policies "
-        f"where schemaname = 'public' and tablename in {OUR_TABLES} order by 1, 2"
+        f"where schemaname = 'public' and tablename in {OUR_TABLES} "
+        "and roles = '{authenticated}' order by 1, 2"
     )
     assert sorted(policies) == [
         "business_members|business_members_insert|INSERT|{authenticated}|PERMISSIVE",
@@ -551,7 +554,14 @@ def test_grants_exactly_postgres_and_authenticated_select_insert(
         acl = target.sql(
             f"select relacl from pg_class where oid = 'public.{table}'::regclass"
         )
-        assert set(acl[0].strip("{}").split(",")) == entries, table
+        # T047's job role holds SELECT on `businesses` (the real `aibos_job`, or the
+        # throwaway name of the fixture's mode B); `test_job_role.py` pins that entry.
+        found = {
+            entry
+            for entry in acl[0].strip("{}").split(",")
+            if not re.match(r"(aibos_job|t047j_[0-9a-f]{8})=", entry)
+        }
+        assert found == entries, table
 
 
 def test_grants_the_root_insert_is_a_column_grant_without_id(target: Target) -> None:
