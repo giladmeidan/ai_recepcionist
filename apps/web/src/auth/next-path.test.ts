@@ -2,9 +2,12 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_NEXT_PATH, safeNextPath } from "./next-path";
 
 describe("safeNextPath", () => {
-  it.each(["/account", "/", "/a/b-c_d.e~f", "/Account/2"])("keeps the local path %s", (value) => {
-    expect(safeNextPath(value)).toBe(value);
-  });
+  it.each(["/account", "/businesses", "/", "/a/b-c_d.e~f", "/Account/2"])(
+    "keeps the local path %s",
+    (value) => {
+      expect(safeNextPath(value)).toBe(value);
+    },
+  );
 
   it.each([
     ["a protocol-relative URL", "//evil.example"],
@@ -30,12 +33,12 @@ describe("safeNextPath", () => {
     ["a non-ASCII character", "/חשבון"],
     ["no leading slash", "account"],
     ["empty", ""],
-  ])("falls back to /account for %s", (_name, value) => {
+  ])("falls back to /businesses for %s", (_name, value) => {
     expect(safeNextPath(value)).toBe(DEFAULT_NEXT_PATH);
-    expect(DEFAULT_NEXT_PATH).toBe("/account");
+    expect(DEFAULT_NEXT_PATH).toBe("/businesses");
   });
 
   it.each([undefined, null, 5, ["/account"], {}])("falls back for a non-string (%j)", (value) => {
-    expect(safeNextPath(value)).toBe("/account");
+    expect(safeNextPath(value)).toBe("/businesses");
   });
 });
