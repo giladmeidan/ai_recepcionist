@@ -43,7 +43,11 @@ from sqlalchemy import URL, text
 from sqlalchemy.exc import DBAPIError, InvalidRequestError, OperationalError
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, create_async_engine
 
-from tests.support.migration_window import real_database, require_t052
+from tests.support.migration_window import (
+    job_role_required,
+    real_database,
+    require_t052,
+)
 
 pytestmark = pytest.mark.anyio
 AdminSql = Callable[[str], list[str]]
@@ -247,6 +251,11 @@ async def test_the_app_role_has_the_attributes_and_the_one_membership_adr_017_sa
                 text("select count(*) from pg_roles where rolname = 'aibos_queue'")
             )
         ).scalar_one()
+        job_role = (
+            await session.execute(
+                text("select count(*) from pg_roles where rolname = 'aibos_job'")
+            )
+        ).scalar_one()
         who = (await session.execute(text("select current_user"))).scalar_one()
     assert who == APP_ROLE  # the suite really runs as the app role
     assert tuple(attrs) == (False, False, False, False, False, False, True)
@@ -266,7 +275,16 @@ async def test_the_app_role_has_the_attributes_and_the_one_membership_adr_017_sa
     expected = [("authenticated", True, False, False)]
     if queue_role:
         expected.insert(0, ("aibos_queue", True, False, False))
-    assert sorted(tuple(m) for m in members) == expected
+    # T047 adds a third, the job role `aibos_job`, the same way (SET only). It follows
+    # the role: absent before the merge window, present in CI and after the window,
+    # where a missing one is a failure that names T047.
+    assert job_role or not job_role_required(), (
+        "the aibos_job role is missing: apply T047's migrations (CI or "
+        "REQUIRE_JOB_ROLE is set)"
+    )
+    if job_role:
+        expected.insert(0, ("aibos_job", True, False, False))
+    assert sorted(tuple(m) for m in members) == sorted(expected)
     assert tuple(owned) == (0, 0, 0)
 
 

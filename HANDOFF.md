@@ -44,8 +44,8 @@ Two orchestrator chats may now run at the same time (owner request, 2026-11-29).
 own **lane** of task sessions under workflow.md "One orchestrator, several task sessions": it
 starts the sessions, verifies, merges and cleans up its own tasks only.
 
-**Lane A — batch of 2026-12-01:** T047 (job tenant security; holds the migration slot and runs the
-merge window) in its own task session and worktree; T049 merged as #64.
+**Lane A — batch of 2026-12-01:** done: T049 (#64) and T047 (#65). The migration slot passed to
+lane B (T104's `llm_calls`) after T047's window.
 File split: T047 owns `core/jobs`, `supabase/migrations`, `tests/tenant-isolation`, `tests/support`;
 T049 owns `tests/integration` and `apps/api/tests`. T053 merged earlier as #54.
 
@@ -313,6 +313,19 @@ the sidebar. Its worktree and branch are already removed.
   - Window (Lane B, 2026-11-29): applied `20261129165422_audit_events.sql`; the zero-skip run passed,
     but plain `make verify` then failed: the registry's `absent_on={"real"}` tolerance means "must
     be absent". Fixed on the branch before merge (2d96155). Rule in `.claude/rules/database.md`.
+- [x] T047 job tenant security (with T045, T048), pull request #65 (ADR-020). Jobs have a tenant
+  principal: the NOLOGIN role `aibos_job` (granted to `aibos_api` with SET only), switched to per
+  transaction inside `business_scope`; `private.job_business_id()` returns the job's business only
+  with this transaction's marker (`aibos.job_xact`). Grants today: SELECT on its own `businesses` row,
+  and USAGE on `procrastinate` with EXECUTE on `aibos_enqueue_v1` (Q5). No audit events from jobs.
+  - A handler's session refuses `commit`, `rollback` and `close`; an end-of-attempt check fails and
+    rolls back a job that leaves its role, business, marker or transaction changed. It does not catch
+    a handler that tampers and restores (accepted residual until T043, ADR-020 Decision 6).
+  - `aibos_enqueue_v1` refuses a `procrastinate.`-prefixed task name (T045).
+  - The role file is pinned in `CLUSTER_WIDE_PINS` and `PINNED_ROLES`; the fixture tests it under
+    throwaway names until the role exists (mode B). Cleanup drops only a run's own names.
+  - `business_scope(engine)` without `job_role` still runs as the login, for `test_job_queue.py`
+    only (T076 removes it).
 - [x] T049 shared-stack test reliability (with T059, T062), pull request #64. The port test reads
   the API port from the config. Each run tags its `aibos_jobs_test_*` schemas and drops its own at
   teardown, including after a Ctrl-C (7 of 7 interrupted runs left none); a SIGKILL or second Ctrl-C

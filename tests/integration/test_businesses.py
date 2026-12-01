@@ -20,12 +20,6 @@ apply cannot hide behind a skip. T052's migration has its own flag,
 waits for it too, because the API and these tests no longer name `businesses.id`. `real`
 cases delete what they made (by the throwaway users, as `postgres`) before the users go.
 
-T010's migration (`audit_events`) has its own flag, `REQUIRE_AUDIT_SCHEMA`: only the two
-tests that create a business through the API on `real` wait for it
-(`gate_on_the_audit_table` in their first line), because `create_business` now writes
-two audit events. The shared `target` fixture is not gated, so every other `real` case
-keeps running.
-
 Setup and checks that need the owner go through `docker exec ... psql -U postgres`, the
 same admin path as `conftest.py`, which `tests/support/throwaway_db.py` repeats because
 a conftest cannot be imported from a test file. Users are the two real users of
@@ -67,11 +61,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from tests.support.migration_window import (
-    flag_is_on,
-    require_audit_events,
-    require_t052,
-)
+from tests.support.migration_window import flag_is_on, require_t052
 from tests.support.throwaway_db import (
     MIGRATIONS,
     STALE_SECONDS,
@@ -479,6 +469,26 @@ def test_shape_checks_keys_indexes_and_foreign_keys(target: Target) -> None:
     )
 
 
+JOB_ROLE_NAME = re.compile(r"aibos_job|t047j_[0-9a-f]{8}")
+
+
+def job_role_on(target: Target) -> str | None:
+    """The role T047's policy on `businesses` is `to` (the real `aibos_job`, or the
+    throwaway name of the fixture's mode B), or None where T047 is not applied (`real`
+    before the merge window). A throwaway database always has it; and the name must be
+    one of those two shapes, so a policy `to` anyone else is not read as the job's."""
+    rows = target.sql(
+        "select roles::text from pg_policies where schemaname = 'public' "
+        "and tablename = 'businesses' and policyname = 'businesses_select_job'"
+    )
+    if not rows:
+        assert target.name != "throwaway", "T047's policy is missing from the build"
+        return None
+    name = rows[0].strip("{}")
+    assert JOB_ROLE_NAME.fullmatch(name), rows
+    return name
+
+
 def test_shape_row_security_owner_and_the_five_policies(target: Target) -> None:
     flags = target.sql(
         "select relname, relrowsecurity, relforcerowsecurity, relowner::regrole "
@@ -490,12 +500,17 @@ def test_shape_row_security_owner_and_the_five_policies(target: Target) -> None:
         "select tablename, policyname, cmd, roles::text, permissive from pg_policies "
         f"where schemaname = 'public' and tablename in {OUR_TABLES} order by 1, 2"
     )
-    assert sorted(policies) == [
+    expected = [
         "business_members|business_members_insert|INSERT|{authenticated}|PERMISSIVE",
         "business_members|business_members_select|SELECT|{authenticated}|PERMISSIVE",
         "businesses|businesses_insert|INSERT|{authenticated}|PERMISSIVE",
         "businesses|businesses_select|SELECT|{authenticated}|PERMISSIVE",
     ]
+    # T047 adds one policy, `to` the job role. Exactly this row, exactly that table.
+    job = job_role_on(target)
+    if job is not None:
+        expected.append(f"businesses|businesses_select_job|SELECT|{{{job}}}|PERMISSIVE")
+    assert sorted(policies) == sorted(expected)
     # The brief says "five policies" but lists four; four is what the scope names.
     # Expressions span several lines: take each table's text as one string.
     for table in ("businesses", "business_members"):
@@ -551,7 +566,12 @@ def test_grants_exactly_postgres_and_authenticated_select_insert(
         acl = target.sql(
             f"select relacl from pg_class where oid = 'public.{table}'::regclass"
         )
-        assert set(acl[0].strip("{}").split(",")) == entries, table
+        # T047: the job role holds SELECT on `businesses` and nothing on the other.
+        wanted = set(entries)
+        job = job_role_on(target)
+        if job is not None and table == "businesses":
+            wanted.add(f"{job}=r/postgres")
+        assert set(acl[0].strip("{}").split(",")) == wanted, table
 
 
 def test_grants_the_root_insert_is_a_column_grant_without_id(target: Target) -> None:
@@ -969,13 +989,6 @@ def test_values_name_and_time_zone_checks(
 # --- criteria 9 to 13: the HTTP API -----------------------------------------------
 
 
-def gate_on_the_audit_table(target: Target) -> None:
-    """T010: a test that creates a business through the API needs `audit_events` on
-    `real`. Skips before the merge window; fails under CI or REQUIRE_AUDIT_SCHEMA."""
-    if target.name == "real":
-        require_audit_events(target.database)
-
-
 def counts(target: Target, user: AuthUser) -> tuple[int, int]:
     businesses_made = target.sql(
         f"select count(*) from public.businesses where created_by = '{user.id}'"
@@ -989,7 +1002,6 @@ def counts(target: Target, user: AuthUser) -> tuple[int, int]:
 async def test_create_returns_the_view_and_writes_one_business_and_one_owner_row(
     target: Target, http: httpx.AsyncClient, auth_users: AuthUsers
 ) -> None:
-    gate_on_the_audit_table(target)
     user_a, _ = auth_users
     body = {
         "name": "  סלון דנה  ",
@@ -1087,7 +1099,6 @@ BAD_CREATE: list[tuple[str, Any]] = [
 async def test_create_bad_input_is_422_and_writes_nothing(
     target: Target, http: httpx.AsyncClient, auth_users: AuthUsers
 ) -> None:
-    gate_on_the_audit_table(target)  # its good creates at the end write audit events
     user_a, _ = auth_users
     before = counts(target, user_a)
     # A lone surrogate cannot be encoded by the client library: send the JSON escape as

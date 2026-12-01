@@ -18,7 +18,9 @@ imported by another. Shared things are therefore fixtures or hooks in this file:
   entry, or an entry with no table, fails the build (rule T7). The self-check's
   "finds nothing" test takes its tenant set from the registry too.
 - A skip in this directory fails the run (`pytest_sessionfinish`), unless the entry
-  declared the table absent from that target (`absent_on`): a skip is not a pass.
+  declared the table absent from that target (`absent_on`), or it is T047's job case on
+  `real` before the migration window (the T047 text, accepted only while neither `CI`
+  nor `REQUIRE_JOB_ROLE` is set): a skip is not a pass.
 
 A new tenant table is added here, in the same change as its migration. The entry says:
 how to seed one row for a business (`seed_row`, unless T008's `seed` already does),
@@ -51,7 +53,16 @@ from tests.integration.test_businesses import (
     http,
     target,
 )
-from tests.support.throwaway_db import MIGRATIONS, throwaway_database
+from tests.support.migration_window import (
+    T047_ABSENT,
+    job_role_required,
+    require_t047,
+)
+from tests.support.throwaway_db import (
+    MIGRATIONS,
+    JobPrincipal,
+    throwaway_database_with_principal,
+)
 
 DB_PREFIX = "t009_"
 
@@ -69,14 +80,53 @@ __all__ = [
 
 
 @pytest.fixture(scope="session")
-def throwaway_db(auth_users: tuple[AuthUser, AuthUser]) -> Iterator[str]:
+def throwaway_build(
+    auth_users: tuple[AuthUser, AuthUser],
+) -> Iterator[tuple[str, JobPrincipal | None]]:
     """A fresh database `t009_*` with every migration applied; dropped at the end. The
     same build as T008's (`throwaway_database`), with this suite's own prefix, so a
-    sweep here never touches the T008 tests' databases."""
-    with throwaway_database(
+    sweep here never touches the T008 tests' databases. It also hands over the job
+    principal (T047): the real `aibos_job` and `aibos_api` where the role exists (mode
+    A), a throwaway pair where it does not (mode B; refused under CI or
+    REQUIRE_JOB_ROLE)."""
+    with throwaway_database_with_principal(
         DB_PREFIX, MIGRATIONS, [user.id for user in auth_users]
-    ) as name:
-        yield name
+    ) as built:
+        yield built
+
+
+@pytest.fixture(scope="session")
+def throwaway_db(throwaway_build: tuple[str, JobPrincipal | None]) -> str:
+    return throwaway_build[0]
+
+
+@pytest.fixture(scope="session")
+def throwaway_principal(
+    throwaway_build: tuple[str, JobPrincipal | None],
+) -> JobPrincipal:
+    principal = throwaway_build[1]
+    assert principal is not None, "the migrations hold no job role file"
+    return principal
+
+
+@pytest.fixture
+def job_role(target: Target, throwaway_principal: JobPrincipal) -> str:
+    """The job role's name on `target`, whether or not it exists there: a throwaway
+    name on `throwaway` (mode B) or `aibos_job`. The self-check needs only the name; it
+    finds out from the database whether the T047 objects are applied."""
+    return throwaway_principal.role if target.name == "throwaway" else "aibos_job"
+
+
+@pytest.fixture
+def job_principal(target: Target, throwaway_principal: JobPrincipal) -> JobPrincipal:
+    """The job principal of `target`, for the job cases. On `real` these cases wait for
+    T047's migrations (the window): until then they SKIP with the T047 text, which
+    `pytest_sessionfinish` accepts only while `job_role_required()` is false; under CI
+    or REQUIRE_JOB_ROLE they FAIL."""
+    if target.name == "throwaway":
+        return throwaway_principal
+    require_t047(target.database)
+    return JobPrincipal("A", "aibos_job", "aibos_api", None)
 
 
 DECLARED_ABSENT = "declared absent in the registry"
@@ -222,6 +272,9 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
         for report in skipped
         if "tenant-isolation" in report.nodeid
         and DECLARED_ABSENT not in str(report.longrepr)
+        # T047's job cases on `real` before the window: accepted by their exact text,
+        # and only while the job role is not required (they fail instead when it is).
+        and not (T047_ABSENT in str(report.longrepr) and not job_role_required())
     ]
     if undeclared and exitstatus == 0:
         print(f"\ntenant-isolation: {len(undeclared)} undeclared skip(s) fail the run:")
