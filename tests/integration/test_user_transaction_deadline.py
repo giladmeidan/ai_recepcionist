@@ -676,8 +676,8 @@ def test_deadline_a_slow_statement_on_a_healthy_network_is_503_and_the_server_ca
             response = client.get("/v1/probe-sleep", headers=bearer(auth_users[0]))
             numbers["elapsed"] = time.perf_counter() - started
             assert_unavailable(response)
-            # Stage 1 asked the server to cancel, and it did: the second statement does
-            # not run on until its own end (about 1.5 s after this answer).
+            # Stage 1 asked the server to cancel, and it did: the statement does not run
+            # on until its own end (the second one: about 1.5 s after this answer).
             ended = time.monotonic()
             wait_until(
                 lambda: active_count(admin_sql, sentinel) == 0,

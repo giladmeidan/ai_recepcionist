@@ -28,7 +28,6 @@ import uuid
 from collections.abc import Callable
 from typing import Any, Protocol
 
-import httpx
 import pytest
 from aibos_api.app import create_app
 from aibos_api.core import db
@@ -160,7 +159,7 @@ def assert_nothing_sensitive(
         assert text_ not in everything, text_
 
 
-def assert_unavailable(response: httpx.Response | None) -> None:
+def assert_unavailable(response: Any) -> None:
     assert response is not None
     assert response.status_code == 503, response.text
     assert response.json() == {
@@ -174,7 +173,9 @@ def assert_unavailable(response: httpx.Response | None) -> None:
 
 class Answer:
     def __init__(self) -> None:
-        self.response: httpx.Response | None = None
+        # No `httpx.Response` annotation: TestClient's response type changes with
+        # lane B's T104 (httpx2).
+        self.response: Any = None
         self.started = 0.0
         self.ended = 0.0
 
