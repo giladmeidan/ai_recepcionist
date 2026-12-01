@@ -215,10 +215,12 @@ describe("dashboard: metadata", () => {
     );
     const { generateMetadata } = await import("./page");
     for (const locale of ["he", "en"] as const) {
-      expect(await generateMetadata({ params: Promise.resolve({ locale }) })).toEqual({
+      expect(await generateMetadata({ params: Promise.resolve({ locale, id: ID }) })).toEqual({
         title: catalogues[locale].Dashboard.pageTitle,
       });
     }
-    expect(await generateMetadata({ params: Promise.resolve({ locale: "xx" }) })).toEqual({});
+    expect(await generateMetadata({ params: Promise.resolve({ locale: "xx", id: ID }) })).toEqual(
+      {},
+    );
   });
 });
