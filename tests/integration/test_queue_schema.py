@@ -4,8 +4,8 @@ SHARED-DATABASE RULE. Roles are cluster-wide, and other branches run their tests
 this database while this file runs. So nothing here creates the real `aibos_queue`
 role or the real `procrastinate` schema, or grants anything to the real `aibos_api`.
 The cases run on throwaway objects: a queue role `t019q_<hex>`, a login `t019l_<hex>`
-that plays `aibos_api`, and a schema `aibos_jobs_test_<hex>`, all installed from the
-migrations' own SQL text with the names switched (`switch_names` in
+that plays `aibos_api`, and a schema `aibos_jobs_test_<run tag><24 hex>`, all installed
+from the migrations' own SQL text with the names switched (`switch_names` in
 `test_job_queue.py`) and dropped when the module ends, even on failure.
 
 WINDOW TESTS. Cases parametrized `real` run the same checks against the real objects
@@ -131,13 +131,15 @@ def queue_roles(admin_sql: AdminSql) -> Iterator[QueueRoles]:
 
 
 @pytest.fixture(scope="module")
-def seam_schema(admin_sql: AdminSql, queue_roles: QueueRoles) -> Iterator[QueueSchema]:
+def seam_schema(
+    admin_sql: AdminSql, queue_roles: QueueRoles, queue_run_tag: str
+) -> Iterator[QueueSchema]:
     """One throwaway schema for the whole module, made from the migrations' own text.
 
     The cases that use it only read it or roll back, so they can share it. It is dropped
     when the module ends, even if a case failed.
     """
-    name = install_queue_schema(admin_sql, queue_roles)
+    name = install_queue_schema(admin_sql, queue_roles, queue_run_tag)
     try:
         yield name
     finally:

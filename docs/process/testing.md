@@ -208,6 +208,39 @@ one half fails instead of skipping. So before the window `make verify` on the sh
 probe stack or a fresh `make up` (CI). The gate is `tests/support/migration_window.py`; delete it when the
 migration has been on every database for good.
 
+**Queue test schemas and the clock (T049).** The queue tests make throwaway schemas on the shared database.
+
+- *Names and the run tag.* One pytest run has one tag (8 hex, printed as `queue test run tag: <tag>` with `-s`), and
+  every schema is `aibos_jobs_test_<tag><24 hex>`: still `^aibos_jobs_test_[0-9a-f]{32}$`, which the tenant-isolation
+  self-check tolerates. At the end of the session the run looks for its own tag only, drops what is left and fails,
+  naming how many: a leftover means a creator missed its `finally`. It never touches another run's names. A pool of
+  schemas drops the ones it already handed out when it installs its next batch, so a module holds at most one batch
+  (8) alive, plus the one or two a test installs by itself, not all of its schemas.
+- *Is a name a leak?* Only if it is listed while no `pytest` runs on the machine (an in-flight run holds up to one
+  batch per queue module). Read-only, from the repo root:
+  `pgrep -fl pytest`, then
+  `docker exec supabase_db_ai_recepcionist psql -U postgres -At -c "select nspname from pg_namespace where nspname ~ '^aibos_jobs_test_' order by 1"`
+  and `... "select rolname from pg_roles where rolname ~ '^t019[ql]_' order by 1"` (the project id comes from
+  `supabase/config.jsonc`). **Ctrl-C:** a `KeyboardInterrupt` that lands inside an async test kills anyio's runner,
+  and pytest then skips every remaining finalizer (its teardown does not catch `KeyboardInterrupt`), so the run-tag
+  check never runs. A `pytest_sessionfinish` wrapper in `tests/integration/conftest.py` drops this run's tagged
+  schemas anyway (no signal handler involved), so one Ctrl-C, also through `uv run`, leaves no schema with the run's
+  tag. The sweep waits (up to 10 s) for an install that was cut off: Ctrl-C stops the host's `docker exec`, but the
+  `psql` in the container goes on and commits afterwards, so it drops, then looks again until no other `psql` is busy
+  and nothing of the tag is left. It cannot drop the throwaway roles (their module fixtures were skipped): one Ctrl-C can leave two `t019q_*` /
+  `t019l_*` roles. **Known limit:** a run that is killed (SIGKILL, a closed terminal) or interrupted a second time
+  while the sweep runs leaves its schemas and its roles; nothing in-process can clean that. Drop them by exact name,
+  as `postgres`, once nothing runs (schemas first, then `drop role if exists` for each `t019l_*` and `t019q_*` name
+  the second query lists).
+- *The clock.* A job-queue retry assumes the laptop's clock and the Docker VM's database clock agree within the
+  adapter's `CLOCK_SKEW_SECONDS` (5 s): the adapter stamps a retry by the worker's clock, the database fetches by its
+  own, so a database clock more than 5 s behind leaves a retried job `todo` in a drained run. `test_job_queue.py`
+  checks the two clocks once per module and fails every test at setup with `queue clock skew: ... restart Docker
+  Desktop (make down, make up)` instead of a bare `todo`. That is the whole fix for now; the durable one is in the
+  adapter (proposed T070).
+- *The proxy.* `FreezableProxy.freeze()` returns only when nothing more will be forwarded (each pump parks, bounded at
+  2 s, then "did not go quiet"). A test needs no sleep after it.
+
 ### Rules that keep the layers honest
 
 - **Integration tests use the real database with RLS enabled** and connect the way the API does. A test that connects as a superuser proves nothing about isolation.

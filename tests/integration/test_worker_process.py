@@ -2,10 +2,11 @@
 
 Every case runs on throwaway objects from the T019 seam (`test_job_queue.py`, imported,
 not copied): a queue role and an API login (`t019q_` / `t019l_`), queue schemas
-(`aibos_jobs_test_<hex>`), and here a few more throwaway logins (`t034_<hex>`, random
-passwords, dropped in a `finally`). Nothing touches the real `aibos_queue`, `aibos_api`
-or `procrastinate`, except the two cases that must run the real entry point
-(`python -m aibos_workers`) and only read it: they never reach a fetch.
+(`aibos_jobs_test_<run tag><24 hex>`), and here a few more throwaway logins
+(`t034_<hex>`, random passwords, dropped in a `finally`). Nothing touches the real
+`aibos_queue`, `aibos_api` or `procrastinate`, except the two cases that must run the
+real entry point (`python -m aibos_workers`) and only read it: they never reach a
+fetch.
 
 Two kinds of child process:
 - the real entry, `python -m aibos_workers`, for what only the real command line
@@ -200,10 +201,10 @@ def queue_roles(admin_sql: AdminSql) -> Iterator[QueueRoles]:
 
 @pytest.fixture(scope="module")
 def schema_pool(
-    admin_sql: AdminSql, queue_roles: QueueRoles, job_role: str
+    admin_sql: AdminSql, queue_roles: QueueRoles, queue_run_tag: str, job_role: str
 ) -> Iterator[SchemaPool]:
     # `job_role` is requested so that it is dropped after the schemas that grant to it.
-    pool = SchemaPool(admin_sql, queue_roles)
+    pool = SchemaPool(admin_sql, queue_roles, queue_run_tag)
     try:
         yield pool
     finally:

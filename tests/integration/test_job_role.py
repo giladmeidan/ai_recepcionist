@@ -1415,10 +1415,12 @@ def seam_roles(admin_sql: AdminSql) -> Iterator[QueueRoles]:
 
 
 @pytest.fixture(scope="module")
-def seam_schema(admin_sql: AdminSql, seam_roles: QueueRoles) -> Iterator[QueueSchema]:
+def seam_schema(
+    admin_sql: AdminSql, seam_roles: QueueRoles, queue_run_tag: str
+) -> Iterator[QueueSchema]:
     """One throwaway queue schema: the migrations' own text, every later queue
     migration included (so the T045 file), with the names switched."""
-    name = install_queue_schema(admin_sql, seam_roles)
+    name = install_queue_schema(admin_sql, seam_roles, queue_run_tag)
     try:
         yield name
     finally:

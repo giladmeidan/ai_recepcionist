@@ -68,6 +68,7 @@ from tests.integration.test_job_queue import (
     enqueue,
     job_rows,
     login_settings,
+    queue_schema_name,
     queue_schema_sql,
     watching,
 )
@@ -123,14 +124,17 @@ class JobSchemaPool:
 
     BATCH = 6
 
-    def __init__(self, admin_sql: AdminSql, roles: QueueRoles, job_role: str) -> None:
+    def __init__(
+        self, admin_sql: AdminSql, roles: QueueRoles, job_role: str, run_tag: str
+    ) -> None:
         self._admin_sql, self._roles, self._job_role = admin_sql, roles, job_role
+        self._run_tag = run_tag  # T049: every queue test schema carries the run's tag
         self._made: list[str] = []
         self._free: list[QueueSchema] = []
 
     def take(self) -> QueueSchema:
         if not self._free:
-            names = [f"{PREFIX}{uuid.uuid4().hex}" for _ in range(self.BATCH)]
+            names = [queue_schema_name(self._run_tag) for _ in range(self.BATCH)]
             self._made += names
             self._admin_sql(
                 "\n".join(
@@ -155,9 +159,9 @@ class JobSchemaPool:
 
 @pytest.fixture(scope="module")
 def schema_pool(
-    admin_sql: AdminSql, queue_roles: QueueRoles, job_role: str
+    admin_sql: AdminSql, queue_roles: QueueRoles, job_role: str, queue_run_tag: str
 ) -> Iterator[JobSchemaPool]:
-    pool = JobSchemaPool(admin_sql, queue_roles, job_role)
+    pool = JobSchemaPool(admin_sql, queue_roles, job_role, queue_run_tag)
     try:
         yield pool
     finally:
