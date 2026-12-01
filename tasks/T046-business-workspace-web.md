@@ -610,6 +610,7 @@ listed): `Loading.label`, `NotFound.*`, `Error.*`, `Account.signOut`, `Account.s
 | A | `Dashboard.category` | תחום העסק | Business type | new |
 | A | `Dashboard.role` | התפקיד שלכם | Your role | T008 draft |
 | A | `Dashboard.loadError` | לא הצלחנו לטעון את פרטי העסק. | We couldn't load this business. | new |
+| A | `Dashboard.errorTitle` | סקירה | Overview | new (added after review, ux-reviewer UX-3: the dashboard error state's `h1`, names no business; owner approved 2026-12-01) |
 | B | `CreateBusiness.pageTitle` | עסק חדש – AI Business OS | New business – AI Business OS | T008 draft |
 | B | `CreateBusiness.title` | בואו נכיר את העסק שלכם | Tell us about your business | new (design's Onboarding title) |
 | B | `CreateBusiness.nameLabel` | שם העסק | Business name | T008 draft (design's label) |
@@ -689,6 +690,13 @@ Given on 2026-12-01, typed by the owner in the orchestrator session:
   `Categories.barbershop` in Hebrew is **מספרת גברים** (English stays "Barbershop"). Any further
   new text goes to the orchestrator.
 - Brief approved on: 2026-12-01 (Part A built in this task).
+- **New key after review** (2026-12-01, typed by the owner in the orchestrator session):
+  `Dashboard.errorTitle`, he "סקירה", en "Overview", the `h1` of the dashboard's error state
+  (ux-reviewer UX-3). Approved; added in the fix pass.
+- **Empty state before T072** (2026-12-01, orchestrator, owner's option (a)): between T046's
+  merge and T072's, a new sign-up's `/businesses` empty state says to create a first business but
+  has no create button (that is T072's `Businesses.createCta`). Accepted: local only, no real
+  users, T072 starts right after T046 merges. Don't hold the merge.
 
 ---
 
@@ -786,35 +794,172 @@ orchestrator fills Status after the fix pass (`fixed in <commit>` or `not fixed`
 
 ### Code — `reviewer`
 
-| # | Severity | Where | What is wrong | How to see it fail | Status |
-|---|---|---|---|---|---|
-| | | | | | |
+Method: read the brief (Part A, A1–A18), `CLAUDE.md`, the architecture overview, then `git diff 905b0aa..4645eef`
+(code reviewed at HEAD `4645eef` with `git show`, because other panel agents were running mutation checks in this
+worktree at the same time), then the build log last. Ran, under Node 24: `pnpm --filter web test` (36 files, 914
+passed), `pnpm --filter @aibos/ui test` (5 files, 110 passed), `make lint` (pass), `make typecheck` (pass), `make imports`
+(17 kept, 0 broken). The stack is held, so nothing touched it: no `make verify`, no `next build`, no API.
+`git diff --stat 905b0aa..4645eef -- apps/api apps/workers supabase tests packages/api-contracts Makefile scripts package.json pnpm-lock.yaml`
+prints nothing; no new dependency; no service-role use in `apps/web/src`.
 
-Verdict:
+Checked and found right (no finding): the id check runs before the session check and the API in both the `[id]`
+layout and the page (they render in parallel, so both checks are needed); `next` is built from the validated, lower-cased
+id; the API 404 for another user's business and for an unknown UUID give one `notFound()`; `loadBusiness` and
+`requireUser` are React-`cache`d with primitive arguments, so a thrown `notFound`/redirect is shared too; the shape guard
+checks every `BusinessView` field with `Object.hasOwn` (no prototype keys such as `toString` or `__proto__` pass); the
+log lines hold a status, a code and a request id, and mask the business id in the route; a body-read timeout becomes
+the error state; no `loading.tsx` above the `[id]` layout, and a later move of `businesses/` into a route group makes
+`route-boundaries.test.ts` fail loudly (ENOENT) rather than pass silently; `Card` plus `sm:p-8` gives the same class set
+as the old auth card; `getPathname` gives `/businesses...` in Hebrew and `/en/businesses...` in English; names are React
+text in `<bdi>`; no hard-coded strings; tests would fail on the mutations the brief names (checked by reading the
+assertions: `<bdi>` regex, `not.toHaveBeenCalled` on malformed ids, the counted per-request memo, the log scan).
+
+| ID | Severity | file:line | Finding | Evidence or reproduction | Suggested fix | Status |
+|---|---|---|---|---|---|---|
+| CR-1 | minor | `apps/web/README.md:162`; `:39`, `:41` | The README still says sign-up lands on the account page. The file table was not updated for the new files: the `src/app/[locale]/` row does not mention `businesses/`, and the `src/components/` row does not list `businesses-view` or `business-dashboard`. No row covers `src/business/` (`id.ts`, `labels.ts`, `load.ts`) or `src/test-support/`. The new "Businesses list and dashboard" section is correct, but CLAUDE.md says a doc that disagrees with the code is fixed in the same task. | `sed -n 160,163p apps/web/README.md`: "You land on the account page, signed in." With no `next`, sign-up now redirects to `/businesses` (`auth/actions.test.ts`, "sends %j to the businesses page in both languages"). | Change line 162 to "You land on your businesses page (`/businesses`), signed in." Add the new components to the `src/components/` row and `businesses/` to the `[locale]` row. Add one row for `src/business/` and `src/test-support/`. | |
+| CR-2 | minor | Task file, Build log, A9 row ("API log: see 'Real-stack log check' below") | The build log points to a "Real-stack log check" section that does not exist. So two claims have no real-stack evidence. (1) A9 (c): the API is not called for a malformed id ("no matching line in the API log"). (2) A8: layout plus page make one `GET /v1/businesses/{id}` per request. The unit test proves (2) only through a stand-in for `react.cache` (`dashboard.test.tsx:13-24`). It does not prove that Next's RSC render shares the cache between a layout and a page that render in parallel. | `grep -n "Real-stack log check" tasks/T046-business-workspace-web.md` finds only the reference in the A9 row. | Verifier, when the window opens: one dashboard request has exactly one `GET /v1/businesses/<id>` line in the API log; `not-a-uuid`, `123` and `%20` have none. Paste the counts. No code change, unless the count is 2. | |
+| CR-3 | minor | Task file, Build log, A17 row and "Decisions" (screenshots) | Test users on the shared stack do not follow the brief, and their cleanup is "pending". The brief says users are made with `psql` under the prefix `t046-` (`t046-a-…@example.com`) and deleted afterwards. The build log says they were made by sign-up through the page as `t046a_…`/`t046b_…`, and that the screenshots used more "throw-away users created through the sign-up page". No email is recorded. A cleanup that filters on `t046-` matches none of them. | Build log A17: "Users `t046a_...`, `t046b_...` made by sign-up through the page … cleanup pending". | Before the PR: list every email the build created in the build log. Delete their businesses first, then the users, as the brief says, and paste the `delete` row counts. | |
+| CR-4 | minor | `apps/web/src/business/labels.ts:13-14` | Dead exports. Nothing imports `RoleLabelKey` or the re-exported `Category`/`Role` types. The only importer (`businesses-view.tsx:4`, `business-dashboard.tsx:4`) takes `ROLE_LABEL_KEY`. | `grep -rnE 'RoleLabelKey\|business/labels' apps/web/src` returns only the definition and the two `ROLE_LABEL_KEY` imports. | Delete lines 13-14. The `import type { Category, Role }` stays only if it is used: `Role` is (in `satisfies`), `Category` is not. | |
+| CR-5 | minor | A9 criterion; Build log A9 row | A9 says the bodies of (a) another user's business, (b) a random UUID and (c) a malformed id are identical once the id is replaced. The builder found (c) differs from (a)/(b) in the order of two flight lines (`a:E{digest NEXT_HTTP_ERROR_FALLBACK;404}`, `c:E{...}`), because (c) resolves without the API call. (a) and (b), the pair that matters for not revealing a business, are byte-identical. The difference depends only on the form of the id, not on any business. The criterion's last sentence allows this, but only once the verifier lists the difference and shows it is not about the business. | Build log A9 row. | No code change. The verifier records this difference under A9's last sentence. Making (c) identical would mean calling the API for a malformed id, which A9 forbids. | |
+
+Not code findings, for the verifier: A12's real-stack mutation (status 200 with `businesses/loading.tsx`), A17's
+cleanup and A18 (`make verify`) are pending in the build log because the stack is held. The copy points (no heading on
+the dashboard error state, an empty-state sentence that asks for an action with no button until T072) are already
+UX-3 and UX-4; I agree with both and do not repeat them.
+
+Verdict: **ready for verification.** No blockers, no majors, 5 minors (CR-1 to CR-4 are small fixes; CR-5 needs no code
+change).
 
 ### Security — `security-reviewer`
 
-| # | Severity | Where | What is wrong | How to see it fail | Status |
-|---|---|---|---|---|---|
-| | | | | | |
+Scope: `git diff 905b0aa..4645eef`, Part A only. Method: read the code at `4645eef`. Ran the unit tests
+(`vitest run src/api src/business src/auth src/route-boundaries.test.ts` plus the businesses, sign-in and sign-up
+route tests, Node 24): 15 files, 461 passed, on a clean tree. An earlier run failed for a while because another
+reviewer's mutation edits to `businesses.ts` were in the shared worktree; the code at `4645eef` was unchanged.
+Wrote throw-away probes against `api/businesses.ts` in the scratchpad (not committed), including one with two
+local `http` servers. Did not touch the shared stack, so A9 and A10 on the real stack rest on the builder's
+evidence. **No blocker, no major, no minor.** Three notes. Each one is hardening with no attacker path today.
 
-Verdict:
+| # | Severity | Where | What is wrong | How to see it fail | Suggested fix | Status |
+|---|---|---|---|---|---|---|
+| S-1 | note | `apps/web/src/api/businesses.ts:79-84` (`describeEnvelope`; the same code is in `api/me.ts`) | `error.code` and `request_id` from the API body go into the log line unescaped, cut at 64 characters. A CR or LF in them would forge a second `[web]` line. Nobody can exploit this today: the API's codes are constants, and `resolve_request_id` (`apps/api/.../core/correlation.py:32`) only accepts `[A-Za-z0-9._-]{1,64}`. The web also never forwards a client header to the API. | Probe: a fake 500 with `code: "x\n[web] forged line"` logged `"...code=x\n[web] forged line request_id=r\r\nz"` as one argument with real newlines in it. | Keep a value only if it matches `^[A-Za-z0-9._-]{1,64}$`; otherwise log `-`. Do it once, in a helper shared with `me.ts`. Can wait for a later task. | |
+| S-2 | note | `apps/web/src/api/businesses.ts:157-159` (`getBusiness`, 200 branch) | The shape guard does not check that the returned `id` equals the requested `id`. A 200 for a different business is shown under this URL. The API is trusted and answers by `business_id` under RLS, so nobody can exploit this. It would only matter if the API had a routing or caching bug. | Probe: `getBusiness(token, ID)` with a fake 200 whose `id` is another UUID returned `{status:"ok", business:{id:"ffffffff-…"}}`. | Return `error` (and log it) when `business.id !== id`. It is one line and one test. | |
+| S-3 | note | `apps/web/src/api/businesses.ts:97-101` (`apiGet`) | `fetch` follows redirects (the default). The token is safe: undici drops `authorization` on a redirect to another origin. But a redirected answer would be accepted as the API's own answer. On a same-origin redirect the token goes along, which is expected. | Probe with two local servers: the "API" answered `307` to `http://localhost:<other>/steal`. The other server got `authorization: undefined`, and the client returned `{status:"ok", businesses:[]}` with that server's body. | Add `redirect: "error"` (the API has no redirecting routes the web uses), so a redirect becomes the error state. Optional. | |
+
+What I tested and found sound (no finding):
+
+- **Session check and redirects.** Both the list layout and the list page call `requireUser(locale, "/businesses")`, which is cached for the request. The `[id]` layout and page run the UUID check first, then `requireUser`, then the API. The `next` path is always `/businesses/<parseBusinessId(raw)>`: canonical, lower case, and it passes `safeNextPath`'s segment rule. It is never the request path. A 401 from the API with a valid Supabase session does not loop: the sign-in page shows the form to a signed-in user and does not redirect them. Changing `DEFAULT_NEXT_PATH` to `/businesses` leaves the path rules alone. `next-path.test.ts` still refuses `//evil.example`, `/.//evil.example` and `https://evil.example`.
+- **Token and caching.** The token is only in the `authorization` header of a server-only module (`import "server-only"`). Requests use `cache: "no-store"`. Every page reads cookies, so each render is per user (the builder's `next build` lists `ƒ /[locale]/businesses/[id]`). No logged argument ever holds the token or a business name: the 200-with-bad-shape lines are fixed text, and the route is logged with `{id}`. The tests cover this, and the builder's mutation test showed they catch a token being logged. Session-check code from earlier tasks (T028), which this diff does not change, logs only a description of the error.
+- **Shape guards.** `toBusinessView` checks every field, uses `Object.hasOwn` to look up the category and role tables (so `__proto__` or `constructor` do not pass), requires `id` to be a UUID, and returns a copy holding only the known fields. `toBusinessList` refuses the whole list if one item is bad. Links and `href`s use only the id once it has passed the guard.
+- **Indistinguishable 404s.** "Not yours" and "does not exist" both reach `notFound()` through the same `not_found` result. A malformed id reaches `notFound()` in both the layout and the page before the session check or any `fetch`, so the page is safe even if Next renders it alongside the layout. The unit tests (`dashboard.test.tsx` MALFORMED) cover this. In the builder's A9 bodies, A's business and a random UUID are byte-identical. The malformed bodies differ only in the order of the flight lines, and that difference reveals nothing about any business. A signed-out user with a malformed id gets a 404, which only reveals the id format.
+- **No loading boundary above the decision.** `route-boundaries.test.ts` walks `app/`, `[locale]/`, `businesses/` and everything under `businesses/` (including `[id]/`). The only `loading.tsx` in that tree is `(list)/loading.tsx`, which wraps the list page only, below its own session-check layout.
+- **No service-role key.** Grepping `apps/web/src` for `service_role`, `SERVICE_ROLE` and `SECRET_KEY` outside tests finds nothing. The web decides no access: it forwards the user's own token and shows the API's answer.
+- **Untrusted names.** Names are rendered only as React text: inside `<bdi>` in the list, and through `t.rich("title", { name: () => <bdi>{name}</bdi> })` on the dashboard. The name is a child of a chunk function, never part of the ICU message, so ICU syntax in a name is not parsed. There is no `dangerouslySetInnerHTML` in `apps/web/src` or `packages/ui/src`. The page title holds no name. The guard does not refuse bidi or control characters. A probe returned `ok` for `"‮abc\u0000"`. This is acceptable: the API's `_clean_name` refuses them on write, and `<bdi>` plus React escaping contain them on output.
+- **Dashboard error state.** It holds only `Dashboard.loadError`, a retry `<a>` to `/businesses/<validated id>`, and sign-out. It has no name and no API detail, and the page title is the generic one. The error state is the same whether the business is yours or not: it appears only when Auth or the API is down, and the API's 404 for a business that is not yours comes first. The `[locale]/error.tsx` boundary does not render `error.message`.
+
+Verdict: **ready** from security. 0 blockers, 0 majors, 0 minors, 3 notes (S-1 to S-3, optional hardening).
 
 ### QA — `qa-reviewer`
 
-| # | Severity | Where | What is wrong | How to see it fail | Status |
-|---|---|---|---|---|---|
-| | | | | | |
+Method: read the brief's test plan and Part A criteria, the diff `905b0aa..4645eef`, every new test file, and the build log last.
+Ran `apps/web` vitest (36 files, 914 tests) and `packages/ui` vitest (5 files, 110 tests): both green, same counts as the build log.
+Did not run `make verify`, `make lint`, `next build` or anything that touches the stack (held). Ran about 60 mutation checks on the
+sources and the message files, each restored with `git checkout -- <file>`; `git status` after them shows only this task file
+(edited by the other panel agents). Layers match `testing.md` and the brief: unit/component plus the structure test; no database
+rule or tenant-isolation test is needed (no API or SQL change); no Playwright (T013).
 
-Verdict:
+**Mutations that went red (the tests are real):** UUID check dropped in layout and in page (10 red each), raw id instead of the
+validated one (13), API 404 turned into the error state (2), API 401 not redirecting in `loadBusiness` and in the list page (4, 2),
+`AuthUnavailableError` rethrown (2), session path not lower-cased (12), `cache` removed from `loadBusiness` (2: the "one API
+call" test), locale check dropped (1), the layout ignoring the error result (4), list layout without `requireUser` (7), list `PATH`
+changed (3), body or token or raw error message added to a log line (2 each, in both calls), a field dropped from the shape guard
+(`created_at`, `time_zone`: 1 each), `no-store` or the timeout signal removed (2 each), 404 mapping removed (1), id guard in
+`getBusiness` removed (1), `bdi` removed or time zone not `dir="ltr"` (8), role label wrong (8), retry `href` wrong (1 to 2), sign-out
+removed (2), `role="alert"` or `role="status"` removed (2 each), `Card` padding changed (1), `Dashboard.title` losing `<name>` (5), an
+empty message (2). A12: `loading.tsx` added in `app/`, `[locale]/`, `businesses/`, `[id]/` (also as `.js`) goes red each time
+(1 to 2 tests); moving `businesses` out of `[locale]` makes `readdirSync` throw, also red.
+
+**Judgement on the points asked:**
+
+- **A6 (client layer for each failure cause, page for `{status:"error"}` only): enough.** The client test is `describe.each` over
+  both calls, so the list and the get each get 500, 503, 422, refused connection, timeout, non-JSON, `API_BASE_URL` not an origin, and
+  the shape cases (list: no `businesses`, null, not a list, unknown category, unknown role, non-UUID id, missing name, wrong-type name,
+  missing time zone, missing `created_at`, one bad item among good ones, a non-object item; get: null, a list body, unknown category,
+  unknown role, non-UUID id). The page maps the typed `error` result to the alert state in he and en, and both unions are closed
+  by `tsc`, so a cause cannot reach the page in some other shape. Two small holes are in QA-3 and QA-4. A test that runs the real
+  client against a fake `fetch` inside a page test would be neater, but would not catch anything the two halves miss.
+- **A9 (indistinguishable not-found): the unit layer is right, the byte comparison is real-stack only, as the brief says.**
+  `dashboard.test.tsx` proves, for layout and page, that the malformed table (8 values, including `%20`, `" "` and a trailing `\n`)
+  gives the 404 digest with zero session and API calls, that an API 404 gives the same digest, and that a bad locale does too.
+  Both routes end in `notFound()` from the same layout, so they share the one `[locale]/not-found.tsx`. The byte equality (14 bodies,
+  with two flight lines moved for the malformed ids) rests on the builder's real-stack run; the verifier must repeat it (QA-6).
+- **A12 (structure test): sound for what it names.** It covers `app/`, `[locale]/`, `businesses/`, `[id]/` and recurses under
+  `businesses/`, accepts only `(list)/loading.tsx`, and fails closed when a directory is missing. The builder's mutation is
+  confirmed (I ran four variants). Residual: QA-5.
+- **A7 (no token, no name in logs): sound.** The "never logs" case runs three failures per call (500 with a name and a list in the
+  body, a 200 with a bad shape that carries a name, a network error whose message holds `Bearer <token>` and a name) and asserts
+  `SECRET-SIGNATURE`, `Bearer` and `SECRET-NAME` are in none of `log.mock.calls`. All three log-the-secret mutations went red. Residual: QA-4.
+- **A13 (`T046_KEYS`): complete and correct, but weak on content.** The 20 keys equal the 20 added in both catalogues
+  (Businesses 9, Categories 5, Dashboard 6). It checks presence only. See QA-2.
+- **A2 (Card adoption): unit-level coverage is thin; evidence is real-stack.** See QA-1.
+- **A3 and A17 real-stack only:** matches the brief's test plan (A3 has the unit half: `next-path.test.ts`, both page tests, and
+  `auth/actions.test.ts` for sign-in and sign-up in both languages; the real-stack half is "ends on `/businesses`", which a unit
+  cannot show). A17 is real-stack by definition. The build log says A17 cleanup is pending: the verifier must confirm no `t046` user
+  or business is left.
+- **Build log's mutation checks:** four of the six listed ones were run; the two skipped (`formData` forwarding, API before
+  `requireUser` in an action) are Part B and have no code to mutate, which is correct. Their result lines match what I saw
+  (UUID check: 10 red; `loading.tsx`: 2 red; log token: 2 red; remove `bdi`: 2 red here, 2 in the log).
+
+| ID | Severity | file:line | Finding | Evidence | Suggested test | Status |
+|---|---|---|---|---|---|---|
+| QA-1 | minor | `apps/web/src/components/auth-card.tsx:8` | A2 has no unit guard for the classes the task changed. `AuthCard` now relies on `cn` merging `p-5` and `sm:p-8`, `mx-auto`, `w-full`, `max-w-110`; the sign-in and sign-up page tests only look for `bg-card`, `border`, `rounded-xl` and `data-slot="card"`. The only proof the padding, width and centring are unchanged is the builder's one-time computed-style diff (values listed in the build log, the diff output itself not pasted). | Removing ` sm:p-8`, ` max-w-110`, `mx-auto ` or ` w-full` from `AuthCard`: 914 of 914 tests still pass. (Changing `Card`'s `p-5` is caught by `card.test.tsx`.) | In `sign-in/page.test.tsx` (and sign-up), extend the card case: the class list contains `mx-auto`, `w-full`, `max-w-110`, `p-5` and `sm:p-8`. Verifier: re-run the computed-style table on `main` and on the branch, paste both. | |
+| QA-2 | minor | `apps/web/src/messages.test.ts:129-160` | The approved Hebrew copy is not pinned, and the page tests compare the page against the catalogue itself, so they cannot notice a wrong string. `T046_KEYS` checks that keys exist, and only `Categories.barbershop` is pinned. The owner approved the text and will check it from screenshots, but a later edit that puts English or the wrong word in `he.json` passes. | `he.json` `Businesses.title` set to "My businesses": all 914 pass. `Categories.other` set to "סלון שיער": all 914 pass. (An empty value and a missing `<name>` tag are caught.) | One loop over `T046_KEYS`: the Hebrew value contains a Hebrew letter (except the product name inside `pageTitle`), the English value has none, and the two differ. Pinning the exact owner-approved strings is stricter but fights the "edit the message files only" rule; the loop does not. | |
+| QA-3 | minor | `apps/web/src/api/businesses.ts:49-50`, `businesses.test.ts:151-161` | The shape guard's "known code" check is only tested with `clinic` and `admin`. An inherited property name passes if the own-property check is weakened. | `isOwn` changed to `key in table`: all 914 pass (`category: "constructor"`, `"toString"` or `"__proto__"` would then be accepted and rendered as a missing message). | Add `["a prototype key as category", { businesses: [view({ category: "constructor" })] }]` and `["... as role", ... "toString"]` to the list and get tables. | |
+| QA-4 | minor | `apps/web/src/api/businesses.test.ts:116-131`, `:166-176` | Three small log and guard holes. (a) The "never logs" case does not assert the business id stays out of the log; `logRoute` replaces it on purpose, nothing pins that. (b) The guard returns a copy of the six fields, but no test sends an extra field and checks it is dropped; `toEqual(view())` cannot tell a copy from the original. (c) The `code=-` / `request_id=-` fallback (a 502 with an HTML body or a JSON body without an envelope) and the 200 non-JSON log line content are not asserted: only the count of 1. | `logRoute` returning the full route: 914 pass. `return value as BusinessView;` in `toBusinessView`: 914 pass. | (a) `expect(logged()).not.toContain(ID)` in the "never logs" case; (b) a 200 body with `created_by: "u1"` and `email`, expect the result to equal `view()`; (c) a 502 with `<html>` returns `error` and one line containing `status=502 code=- request_id=-`. | |
+| QA-5 | minor | `apps/web/src/route-boundaries.test.ts:25-35` | A12 guards the file `loading.*`, not the thing that causes the 200. A `<Suspense>` in `[locale]/layout.tsx` or in a layout above `[id]` (or a loading file in a route group that a later task wraps around `businesses/`) starts the response before `notFound()` runs, with the same effect and no red test. The builder's note that "real-stack mutation pending" is the verifier's job; until it is run the 404 status has no automated guard other than this file. | Not run (a mutation here needs `next start`). By reading: the test lists only files named `loading.*` in four directories and under `businesses/`. | Add a scan: no `Suspense` import or `<Suspense` in `app/[locale]/layout.tsx`, `businesses/[id]/layout.tsx` or their parents; and a check that no `not-found.*` exists under `businesses/` (a dashboard-specific not-found page would make the three cases of A9 differ). T013 should carry the real status check (`/businesses/<random uuid>` is 404) as the brief says. Verifier: run the A12 real-stack mutation once and paste the 200. | |
+| QA-6 | minor | task file, Build log A9 row | The A9 row ends "API log: see 'Real-stack log check' below", and no such section exists in the build log. The brief's A9 (c) asks for "no matching line in the API log" for the malformed ids on the real stack; the build log has only the unit half of that. The byte comparison also departs from the brief's "three bodies identical": the malformed ids differ in the position of two flight lines, which the builder normalised away. The explanation is plausible (they resolve without waiting for an API call) and does not depend on the business, but it is the builder's word. | `grep -n "Real-stack log check" tasks/T046-business-workspace-web.md` finds only the pointer. | Verifier: for `not-a-uuid`, `123`, the hyphenless id, `%20`, curl as B, then show the API log has no `GET /v1/businesses/<that>` line; repeat the `sed`+`diff` and paste the output, listing the two flight lines as the only difference. | |
+| QA-7 | minor | `apps/web/src/app/[locale]/businesses/(list)/page.test.tsx:95-118` | "In the API's order" is weaker than it reads. The two businesses have ids `0a1b…` and `1111…` (ascending) and the same `created_at`, so a component that sorts by id, or by `created_at`, passes. A name sort fails only because the Hebrew name is first. | `businesses-view.tsx`: `[...businesses].sort((a, b) => a.id.localeCompare(b.id)).map(...)` and the same sorted by `created_at` descending: 914 pass. | Give the first business the larger id and the later `created_at`, so id order and time order both disagree with the API order. | |
+| QA-8 | minor | `businesses-view.tsx:25,28`, `business-dashboard.tsx:20` | The 120-character name fix (`wrap-anywhere`, `min-w-0`), which the builder found failing on the real stack (list 1241 px wide), has no unit guard. A15's check is real-stack only and runs once. | Removing `wrap-anywhere` from the list name, or from the dashboard `h1`, or `min-w-0` from the `li`: 914 pass. | A render test with a 120-character name asserting those classes are on the elements that hold it (cheap; the real measurement stays as the brief's). | |
+| QA-9 | note | `apps/web/src/business/load.ts:23`, `dashboard.test.tsx:12-27` | The "one API call per request" test uses a stand-in for React `cache` (a Map reset per test). It proves `loadBusiness` is the only caller and that its arguments are primitives; it cannot prove that Next shares the cache between a layout and a page. The build log has no real-stack count. | Removing `cache` is red (good), but the real-stack behaviour is assumed. | Verifier: one dashboard request, then count `GET /v1/businesses/<id>` lines in the API log: expect 1. | |
+| QA-10 | note | `apps/web/src/api/businesses.ts:63` | The client never checks that the returned `id` equals the requested one (A9 relies on the API for isolation, which is correct). A defensive `business.id === id` would turn an API bug into the error state rather than showing another business. Not required by the brief. | By reading; no test covers a 200 with a different id. | Optional: `getBusiness` returns `error` when the body's id differs from the requested id; one table row. | |
+| QA-11 | note | `dashboard.test.tsx:196` | The "no business name anywhere" assertion on the error state is vacuous: the mocked result is `{status:"error"}`, which carries no name, so `not.toContain("סלון דנה")` cannot fail. The real guarantee is the component taking no business. | By reading. | Optional: make the mocked session or load return a business first and then an error, or assert the error component's props type. | |
+| QA-12 | note | Build log A18, "make verify output" | `make verify` is not run yet ("pending: waits for the orchestrator's window closed"), so A18 (gate, `RESULT: pass`, boundary diff) and the stage list are unproven. `make lint` for A13 is also only claimed. The new test files are inside the `include` globs (`apps/web/src/**/*.test.{ts,tsx}`, `packages/ui`) and ran in my runs, so collection is fine. | I ran the two vitest suites only. | Verifier: `make verify` after the window, with the stage list; confirm only `SKIP LLM replay` is skipped and that the boundary `git diff --stat` prints nothing. | |
+
+Not found, checked: the 401, 404, 422 and 500 mappings; the id check order (before the session check and the API) in layout and page;
+`next` built from the lower-cased id; the Auth-unavailable state with no redirect and no API call in the list and the dashboard; the
+four roles and five categories each shown by label and never as a code; names as text (a `<img onerror>` name stays escaped); no
+service-role key in `apps/web/src`; no real network or model call in any new test (`fetch` is always a fake, the timeout is a rejected
+`TimeoutError`, no sleeps, no wall-clock dependence, no database); tests are independent (mocks reset in `beforeEach`).
+
+Verdict: ready. 0 blockers, 0 majors, 8 minors (QA-1 to QA-8), 4 notes (QA-9 to QA-12). The tests are real: every behaviour mutation
+that matters to a criterion went red. The minors are cheap hardening and verifier hand-offs; none is needed to merge, and QA-6 and
+QA-12 are evidence the verifier must produce.
 
 ### UI/UX — `ux-reviewer`
 
-| # | Severity | Where | What is wrong | How to see it fail | Status |
-|---|---|---|---|---|---|
-| | | | | | |
+Method: reviewed the diff, the builder's screenshots (he and en, 390 and 1280 px, every state) and the design
+(`docs/design/README.md`). Did not run the app (the shared stack is held); nothing was started, so there is nothing to clean up.
+No blockers and no majors. RTL, logical CSS, i18n parity, `<bdi>`, the LTR time zone, alerts, landmarks, the focus ring and
+the 44 px controls all check out in the screenshots and the code.
 
-Verdict:
+| ID | Severity | Screen and state | Finding | Evidence | Suggested fix |
+|---|---|---|---|---|---|
+| UX-1 | minor | List, Hebrew page with a Latin name (and English page with a Hebrew name) | The name is `<bdi className="block">`. A block `bdi` takes its own direction from its first strong character, so `text-align: start` resolves against that direction. In Hebrew, "Dana Nails" sits at the left edge of its card while "סלון דנה" and the category line below it sit at the right. In English the mirror happens. The two cards in one list line up differently, and the name does not line up with its own category line. | `tasks/evidence/T046/list-two-he-1280.jpg`, `list-two-he-390.jpg`, `list-two-en-1280.jpg`; `apps/web/src/components/businesses-view.tsx:28` | Keep `<bdi>` inline and put it inside a block that inherits the page direction, for example `<span className="block text-base font-medium wrap-anywhere"><bdi>{name}</bdi></span>`. Then every name starts at the page's start edge. Add a test that the block is not the `bdi`. |
+| UX-2 | minor | Dashboard, found state, 390 px | The details card is a `dl` with one uniform `gap-y-4` (16 px) between label and value and between one pair and the next. Stacked on a phone, "Time zone / Europe/London / Business type / Nail studio / Your role / Owner" is six evenly spaced lines. The label-value pairing is not visible. | `tasks/evidence/T046/dashboard-en-390.jpg`, `dashboard-he-390.jpg`; `apps/web/src/components/business-dashboard.tsx:24` | Wrap each `dt`/`dd` pair in a `div`: about 4 px between label and value, 16 px between pairs. Use `sm:grid-cols-[max-content_1fr]` with `display: contents` on the pair divs, or a subgrid, to keep the two-column layout from 640 px. |
+| UX-3 | minor | Dashboard, error state | No `h1`. It is the only error state of the three (list error, dashboard error, not-found) with no heading; a screen-reader user who navigates by headings finds none, and visually the page opens on an orphan sentence while the list error opens on a title. Judgement below: a heading is needed. | `tasks/evidence/T046/dashboard-error-he-390.jpg` against `list-error-he-390.jpg`; `business-dashboard.tsx:48-52` | Add `Dashboard.errorTitle` (he "סקירה", en "Overview"), once the owner approves it, as an `h1` above the alert, same classes as the list error. |
+| UX-4 | minor | List, empty state | The text says "start by creating your first one", but there is nothing to press: no button or link (the create form is T072, by design). A salon owner who signs up for the first time lands here and is told to act with no way to act. The same page is the default landing for every new user. | `tasks/evidence/T046/list-empty-he-390.jpg`; `businesses-view.tsx:20` | No code change needed in this PR if T072 lands before the owner tries it. Otherwise merge T072 first, or tell the owner this empty state is a dead end until then. Raise it in the Outcome. |
+| UX-5 | minor | Dashboard, all found states | There is no way back to the list. The header has the product name and the language switch only, and the dashboard has no link. The 404 and the error state do not link back either: the not-found button goes to the home page, and the error state offers retry and sign-out. Until the T073 sidebar lands, the only way back is the browser Back button. | `tasks/evidence/T046/dashboard-he-1280.jpg`, `dashboard-error-he-390.jpg` | Accept for this PR and record that T073 closes it, or add a "my businesses" link as a new owner-approved key. Not a requirement. |
+
+Observations for the owner (wording and content, not requirements):
+- The dashboard shows the time zone as a raw identifier (`Asia/Jerusalem`, `Europe/London`). A salon owner may prefer a friendly
+  name ("ישראל"), but that is a content decision; the build is correct for what the API returns.
+- The Hebrew role label "צוות" for `operator` is a broad word; "מפעיל/ה" would be literal. Owner's call (copy is approved, no change requested).
+- The loading state is one grey line at the top of an otherwise empty page, with no skeleton and no heading. It is fine for a
+  server-rendered page that answers fast; no finding.
+
+Verdict: ready, with five minors the owner can accept or send back. Judgement on the open copy point: a heading is
+needed (UX-3). Recommended wording `Dashboard.errorTitle`: he "סקירה", en "Overview". It matches the prefix of `Dashboard.title`
+and the page title, names no business (A11), and gives the state the same shape as the list error.
 
 ---
 
@@ -835,4 +980,8 @@ Definition-of-done lines not met:
   - T075 | Account and sign-out entry in the app shell (account page link and sign-out from the
     sidebar or header; today sign-out is only on `/account` and in error states) (T046 Q7) | `ui` |
     T046 | `apps/web` | todo
+- Known gap accepted (owner, 2026-12-01, option (a)): until T072 merges, the `/businesses` empty
+  state (the default landing of every new sign-up) has no create button; T072 starts right after
+  T046 merges. Also until T073: no way back from a dashboard to the list except the browser
+  (ux-reviewer UX-5).
 - Docs, rules or skills changed because of what we learned:
