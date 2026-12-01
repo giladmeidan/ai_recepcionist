@@ -5,7 +5,7 @@
 // That is why every segment must be a real name: no empty segment (`//`), no `.` or `..`, and no
 // segment that starts with a dot. Anything else (another origin, a scheme, an encoded slash, a
 // query, a fragment, a control character) gives the default.
-export const DEFAULT_NEXT_PATH = "/account";
+export const DEFAULT_NEXT_PATH = "/businesses";
 
 const SEGMENT = /^[A-Za-z0-9_~-][A-Za-z0-9._~-]*$/;
 

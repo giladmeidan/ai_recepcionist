@@ -73,10 +73,10 @@ describe("sign-up page", () => {
     ["an encoded double slash", "/%2F%2Fevil.example"],
     ["a list of values", ["/a", "/b"]],
     ["an empty one", ""],
-  ])("gives the form /account for %s", async (_name, next) => {
+  ])("gives the form /businesses for %s", async (_name, next) => {
     for (const locale of ["he", "en"]) {
       const html = await render(locale, next);
-      expect(html).toContain('name="next" value="/account"');
+      expect(html).toContain('name="next" value="/businesses"');
       expect(html).not.toContain("evil");
     }
   });
@@ -105,7 +105,13 @@ describe("sign-up page", () => {
       );
     });
 
-    it.each(["//evil.example", "/.//evil.example", "https://evil.example", "", "/account"])(
+    it("carries /account, which is no longer the default", async () => {
+      expect(await render(locale, "/account")).toMatch(
+        new RegExp(`<a[^>]*href="${path}\\?next=%2Faccount"`),
+      );
+    });
+
+    it.each(["//evil.example", "/.//evil.example", "https://evil.example", "", "/businesses"])(
       "carries no next for %j",
       async (next) => {
         const html = await render(locale, next);
@@ -117,7 +123,7 @@ describe("sign-up page", () => {
 
   it("puts the title, the form and the cross link in one card", async () => {
     const html = await render("en");
-    const card = /<main><div class="([^"]*)"><h1 class="([^"]*)"/.exec(html);
+    const card = /<main><div data-slot="card" class="([^"]*)"><h1 class="([^"]*)"/.exec(html);
     expect(card, "the card opens right after <main>, with the title first").toBeTruthy();
     for (const expected of ["bg-card", "border", "rounded-xl"]) {
       expect(card![1]!.split(" ")).toContain(expected);
