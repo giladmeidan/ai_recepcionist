@@ -126,12 +126,17 @@ def run_as_job(
     *,
     marker: str | None = None,
     role: str | None = None,
+    xid_first: bool = True,
 ) -> tuple[list[tuple[Any, ...]], str | None]:
     """One transaction as the scope runs it: the business (`None` sets nothing) with
     this transaction's own marker (or `marker`, a literal), then the role switch, then
     `sql`. Rolled back. Returns the rows and the SQLSTATE of the refusal (None when it
-    worked)."""
+    worked). `xid_first` assigns the transaction's id before anything else, as a real
+    job's transaction has one (`apply_job_business` takes it): without it the helper
+    says NULL for any marker and a copied or made-up one tests nothing (review R1)."""
     try:
+        if xid_first:
+            connection.execute("select pg_current_xact_id()")
         if business is not None:
             if marker is None:
                 connection.execute(OWN_MARKER_SQL, (str(business),))
@@ -294,7 +299,11 @@ def test_the_catalog_read_behind_the_job_guard_sees_real_grants(
     SELECT on the tenant root and nothing else (Q3)."""
     present_or_skip(target, entry)
     held = held_by_job(target, job_principal, entry.table, PRIVILEGES)
-    assert held == ({"SELECT"} if entry.table == "public.businesses" else set())
+    assert held == ({"SELECT"} if entry.table == "public.businesses" else set()), (
+        f"{entry.table}: the job role holds {sorted(held)}. A task that grants it more "
+        "(T101, T207) edits this expectation and JOB_GRANTS in "
+        "test_schema_self_check.py in the same change, and adds its matrix case"
+    )
 
 
 def test_the_guard_sees_a_planted_write_grant(
@@ -405,6 +414,16 @@ def test_the_marker_and_context_cases_each_see_no_row(
         # A made-up marker; no business at all; B's business with A's finished marker.
         assert run_as_job(
             connection, job_principal, business_a, probe, params, marker="999999999999"
+        ) == ([], None)
+        # The same with no transaction id assigned at all: still no row.
+        assert run_as_job(
+            connection,
+            job_principal,
+            business_a,
+            probe,
+            params,
+            marker="999999999999",
+            xid_first=False,
         ) == ([], None)
         assert run_as_job(connection, job_principal, None, probe, params) == ([], None)
         assert run_as_job(

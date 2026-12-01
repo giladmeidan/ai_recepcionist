@@ -1529,6 +1529,14 @@ PLANTS: dict[str, tuple[str, str]] = {
         f"create schema {DROPPED_SCHEMA};",
         f"unknown schema {DROPPED_SCHEMA}",
     ),
+    "owner of the job helper changed": (
+        (
+            "create role {owner} nologin; grant {owner} to postgres; "
+            "grant create on schema private to {owner}; "
+            "alter function private.job_business_id() owner to {owner};"
+        ),
+        "private.job_business_id(): owner is {owner} [F3]",
+    ),
     "root: INSERT on id": (
         "grant insert (id) on public.businesses to authenticated;",
         "public.businesses: authenticated holds INSERT on column id, which the server",
@@ -1702,6 +1710,17 @@ JOB_PLANTS: dict[str, tuple[str, str]] = {
             "from {job};"
         ),
         "procrastinate.aibos_enqueue_v1(text, jsonb): ACL is",
+    ),
+    "helper made grantable to the job role": (
+        (
+            "grant execute on function private.job_business_id() to {job} "
+            "with grant option;"
+        ),
+        "private.job_business_id(): {job} holds EXECUTE WITH GRANT OPTION [F3]",
+    ),
+    "helper not executable by the job role": (
+        "revoke execute on function private.job_business_id() from {job};",
+        "private.job_business_id(): ACL is",
     ),
     "job role made a member of authenticated": (
         "grant authenticated to {job};",

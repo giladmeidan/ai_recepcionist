@@ -794,15 +794,15 @@ def marks(
     job_role: str,
 ) -> str:
     """The marks table in the test's own schema (D7), dropped with the schema. Only the
-    module's throwaway login and its throwaway job role (T047: the children's handlers
-    run as it) may write it."""
+    module's throwaway job role may write it, NOT the throwaway login (T047): a child
+    whose handlers did not run as the job role could not write a mark at all. Each mark
+    records `current_user`, so a test can see who wrote it."""
     assert queue_schema.startswith("aibos_jobs_test_")
     assert queue_roles.login.startswith("t019l_")
     admin_sql(
         f'create table "{queue_schema}".{MARKS} '
-        "(job_id bigint, attempt int, tag text);\n"
-        f'grant select, insert on "{queue_schema}".{MARKS} '
-        f"to {queue_roles.login}, {job_role};"
+        "(job_id bigint, attempt int, tag text, who text default current_user);\n"
+        f'grant select, insert on "{queue_schema}".{MARKS} to {job_role};'
     )
     return MARKS
 
@@ -844,6 +844,33 @@ def messages_of(child: Child) -> list[str]:
 
 def probe_job_ids(child: Child, message: str = "probe started") -> list[int]:
     return [line["job_id"] for line in child.json_lines() if line["message"] == message]
+
+
+# --- T047 Q3: the worker process runs its handlers as the job role --------------------
+
+
+async def test_the_worker_process_runs_its_handlers_as_the_job_role(
+    spawn: Callable[..., Child],
+    queue_schema: QueueSchema,
+    probe_queue: ProcrastinateJobQueue,
+    marks: str,
+    job_role: str,
+    queue_roles: QueueRoles,
+    engine: AsyncEngine,
+    admin_sql: AdminSql,
+) -> None:
+    """The marks table is writable by the job role only, and each mark records
+    `current_user`: the real child process, started as the throwaway login, writes its
+    mark as the job role. A scope built without a role would fail at the insert."""
+    job = await queue_probe(engine, probe_queue, ProbePayload(mode="sleep"))
+    child = spawn(probe_argv(queue_schema, queue_schema.queue_role, drain=True))
+    assert child.finish(30) == 0
+    child.assert_clean_output()
+    assert job_state(admin_sql, queue_schema, job) == "succeeded|1|null"
+    assert admin_sql(
+        f'select who from "{queue_schema}".{MARKS} where job_id = {int(job)}'
+    ) == [job_role]
+    assert job_role != queue_roles.login
 
 
 # --- T053 AC 1 (W4): a running job finishes on one signal ----------------------------

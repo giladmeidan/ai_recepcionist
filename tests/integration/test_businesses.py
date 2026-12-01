@@ -469,6 +469,26 @@ def test_shape_checks_keys_indexes_and_foreign_keys(target: Target) -> None:
     )
 
 
+JOB_ROLE_NAME = re.compile(r"aibos_job|t047j_[0-9a-f]{8}")
+
+
+def job_role_on(target: Target) -> str | None:
+    """The role T047's policy on `businesses` is `to` (the real `aibos_job`, or the
+    throwaway name of the fixture's mode B), or None where T047 is not applied (`real`
+    before the merge window). A throwaway database always has it; and the name must be
+    one of those two shapes, so a policy `to` anyone else is not read as the job's."""
+    rows = target.sql(
+        "select roles::text from pg_policies where schemaname = 'public' "
+        "and tablename = 'businesses' and policyname = 'businesses_select_job'"
+    )
+    if not rows:
+        assert target.name != "throwaway", "T047's policy is missing from the build"
+        return None
+    name = rows[0].strip("{}")
+    assert JOB_ROLE_NAME.fullmatch(name), rows
+    return name
+
+
 def test_shape_row_security_owner_and_the_five_policies(target: Target) -> None:
     flags = target.sql(
         "select relname, relrowsecurity, relforcerowsecurity, relowner::regrole "
@@ -476,19 +496,21 @@ def test_shape_row_security_owner_and_the_five_policies(target: Target) -> None:
         "('businesses', 'business_members') order by 1"
     )
     assert flags == ["business_members|t|t|postgres", "businesses|t|t|postgres"]
-    # The users' policies. T047's job policy (`businesses_select_job`, `to` the job
-    # role) is pinned by `test_job_role.py` and the tenant-isolation self-check.
     policies = target.sql(
         "select tablename, policyname, cmd, roles::text, permissive from pg_policies "
-        f"where schemaname = 'public' and tablename in {OUR_TABLES} "
-        "and roles = '{authenticated}' order by 1, 2"
+        f"where schemaname = 'public' and tablename in {OUR_TABLES} order by 1, 2"
     )
-    assert sorted(policies) == [
+    expected = [
         "business_members|business_members_insert|INSERT|{authenticated}|PERMISSIVE",
         "business_members|business_members_select|SELECT|{authenticated}|PERMISSIVE",
         "businesses|businesses_insert|INSERT|{authenticated}|PERMISSIVE",
         "businesses|businesses_select|SELECT|{authenticated}|PERMISSIVE",
     ]
+    # T047 adds one policy, `to` the job role. Exactly this row, exactly that table.
+    job = job_role_on(target)
+    if job is not None:
+        expected.append(f"businesses|businesses_select_job|SELECT|{{{job}}}|PERMISSIVE")
+    assert sorted(policies) == sorted(expected)
     # The brief says "five policies" but lists four; four is what the scope names.
     # Expressions span several lines: take each table's text as one string.
     for table in ("businesses", "business_members"):
@@ -544,14 +566,12 @@ def test_grants_exactly_postgres_and_authenticated_select_insert(
         acl = target.sql(
             f"select relacl from pg_class where oid = 'public.{table}'::regclass"
         )
-        # T047's job role holds SELECT on `businesses` (the real `aibos_job`, or the
-        # throwaway name of the fixture's mode B); `test_job_role.py` pins that entry.
-        found = {
-            entry
-            for entry in acl[0].strip("{}").split(",")
-            if not re.match(r"(aibos_job|t047j_[0-9a-f]{8})=", entry)
-        }
-        assert found == entries, table
+        # T047: the job role holds SELECT on `businesses` and nothing on the other.
+        wanted = set(entries)
+        job = job_role_on(target)
+        if job is not None and table == "businesses":
+            wanted.add(f"{job}=r/postgres")
+        assert set(acl[0].strip("{}").split(",")) == wanted, table
 
 
 def test_grants_the_root_insert_is_a_column_grant_without_id(target: Target) -> None:

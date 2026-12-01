@@ -37,7 +37,8 @@ from aibos_api.core.jobs.business import apply_job_business
 from aibos_api.core.jobs.port import JobDefinition, JobRejected
 from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 from aibos_api.core.settings import load_settings
-from pydantic import BaseModel
+from pydantic import BaseModel, SecretStr
+from sqlalchemy import text
 
 from tests.integration.test_job_queue import (
     QueueRoles,
@@ -731,12 +732,20 @@ def helper_in_a_transaction(
     marker: str | None = None,
     own_marker: bool = False,
     savepoint: bool = False,
+    xid_first: bool = True,
 ) -> list[str | None]:
     """One transaction as the scope runs it (business and marker, then the role
     switch), then the helper's answer(s); always rolled back. `own_marker` is the
-    scope's own statement; `marker` a literal marker."""
+    scope's own statement; `marker` a literal marker.
+
+    `xid_first` assigns this transaction's id before anything else, as a real job's
+    transaction always has one (`apply_job_business` takes it): without it the helper
+    returns NULL for ANY marker, and a copied or made-up marker would test nothing
+    (review R1). Pass `False` only for the case "no transaction id assigned"."""
     answers: list[str | None] = []
     try:
+        if xid_first:
+            connection.execute("select pg_current_xact_id()")
         if own_marker:
             assert business is not None
             connection.execute(OWN_MARKER, (business,))
@@ -754,6 +763,48 @@ def helper_in_a_transaction(
     return answers
 
 
+def negative_answers(
+    connection: psycopg.Connection[Any], role: str
+) -> dict[str, str | None]:
+    """The helper's answer in each state that must give no business. All but `no_xid`
+    run in a transaction that HAS an id, so the comparison of the marker is reached."""
+    answers: dict[str, str | None] = {}
+    answers["none"] = helper_in_a_transaction(connection, role)[0]
+    # A business set at session level in an earlier transaction: its marker is old.
+    try:
+        connection.execute(
+            "select set_config('aibos.job_business_id', %s, false), "
+            "set_config('aibos.job_xact', pg_current_xact_id()::text, false)",
+            (A,),
+        )
+        connection.commit()
+        answers["session"] = helper_in_a_transaction(connection, role)[0]
+    finally:
+        connection.rollback()
+        connection.execute(
+            "select set_config('aibos.job_business_id', '', false), "
+            "set_config('aibos.job_xact', '', false)"
+        )
+        connection.commit()
+    # A marker copied from an earlier transaction (a real, once-assigned id).
+    old = connection.execute("select pg_current_xact_id()::text").fetchone()[0]  # type: ignore[index]
+    connection.rollback()
+    answers["copied"] = helper_in_a_transaction(
+        connection, role, business=A, marker=old
+    )[0]
+    answers["made_up"] = helper_in_a_transaction(
+        connection, role, business=A, marker="99999999999"
+    )[0]
+    answers["empty"] = helper_in_a_transaction(connection, role, business=A, marker="")[
+        0
+    ]
+    # No transaction id assigned: nothing here assigns one, so no marker can equal it.
+    answers["no_xid"] = helper_in_a_transaction(
+        connection, role, business=A, marker="1", xid_first=False
+    )[0]
+    return answers
+
+
 def test_the_helper_returns_the_business_only_with_this_transactions_marker(
     principal_db: tuple[str, JobPrincipal],
 ) -> None:
@@ -765,37 +816,57 @@ def test_the_helper_returns_the_business_only_with_this_transactions_marker(
         assert helper_in_a_transaction(
             connection, role, business=A, own_marker=True, savepoint=True
         ) == [A, A]
-        # No business at all.
-        assert helper_in_a_transaction(connection, role) == [None]
-        # A business set at session level in an earlier transaction: its marker is an
-        # old id, so the helper says nothing.
-        try:
-            connection.execute(
-                "select set_config('aibos.job_business_id', %s, false), "
-                "set_config('aibos.job_xact', pg_current_xact_id()::text, false)",
-                (A,),
+        assert negative_answers(connection, role) == dict.fromkeys(
+            ("none", "session", "copied", "made_up", "empty", "no_xid")
+        )
+
+
+@contextlib.contextmanager
+def helper_ignoring_the_marker_value(database: str) -> Iterator[None]:
+    """The reviewer's mutant (R1): a helper that returns the business whenever a
+    transaction id is assigned and a marker is set, whatever the marker's value. The
+    real definition is put back in `finally`."""
+    (original,) = [
+        "\n".join(
+            psql(
+                database,
+                "select pg_get_functiondef('private.job_business_id()'::regprocedure)",
             )
-            connection.commit()
-            assert helper_in_a_transaction(connection, role) == [None]
-        finally:
-            connection.rollback()
-            connection.execute(
-                "select set_config('aibos.job_business_id', '', false), "
-                "set_config('aibos.job_xact', '', false)"
-            )
-            connection.commit()
-        # A marker copied from an earlier transaction.
-        old = connection.execute("select pg_current_xact_id()::text").fetchone()[0]
-        connection.rollback()
-        assert helper_in_a_transaction(connection, role, business=A, marker=old) == [
-            None
-        ]
-        # A made-up marker, an empty one, and "no transaction id assigned" (nothing in
-        # these transactions assigns one, so no marker can equal it).
-        for marker in ("99999999999", "", "1"):
-            assert helper_in_a_transaction(
-                connection, role, business=A, marker=marker
-            ) == [None]
+        )
+    ]
+    mutant = (
+        "create or replace function private.job_business_id() "
+        "returns pg_catalog.uuid language sql stable set search_path = '' as $$ "
+        "select nullif(pg_catalog.current_setting('aibos.job_business_id', true), '')"
+        "::pg_catalog.uuid where "
+        "pg_catalog.pg_current_xact_id_if_assigned() is not null "
+        "and pg_catalog.current_setting('aibos.job_xact', true) <> '' $$;"
+    )
+    try:
+        psql(database, mutant)
+        yield
+    finally:
+        psql(database, original + ";")
+
+
+def test_the_negative_marker_cases_kill_a_helper_that_ignores_the_marker_value(
+    principal_db: tuple[str, JobPrincipal],
+) -> None:
+    """R1: each negative case must discriminate. With the mutant installed, a copied and
+    a made-up marker (in a transaction that has an id) return the business, and the
+    session-level case does too: the cases fail. The case with no id still gives NULL
+    (the mutant checks that), and with the real helper everything is NULL again."""
+    database, principal = principal_db
+    with login_connection(database, principal) as connection:
+        with helper_ignoring_the_marker_value(database):
+            leaked = negative_answers(connection, principal.role)
+        assert leaked["copied"] == A and leaked["made_up"] == A
+        assert leaked["session"] == A
+        assert leaked["no_xid"] is None and leaked["empty"] is None
+        assert negative_answers(connection, principal.role) == dict.fromkeys(
+            ("none", "session", "copied", "made_up", "empty", "no_xid")
+        )
+    check_helper_catalog(database, principal.role)  # the real definition is back
 
 
 def test_the_helper_raises_for_a_value_that_is_not_a_uuid_with_a_valid_marker(
@@ -919,7 +990,12 @@ POLICY_SQL = (
 
 def check_grants_and_policy(database: str, role: str, login: str) -> None:
     """AC 8, on `database` with the job role's real name there."""
-    assert psql(database, ACL_ENTRIES_SQL.format(role=role)) == JOB_ACL
+    assert psql(database, ACL_ENTRIES_SQL.format(role=role)) == JOB_ACL, (
+        "the job role's ACL entries are exactly T047's (SELECT on businesses, the "
+        "helper, the enqueue pair). A later task that grants it more (T101, or the "
+        "first job that reads another table, T207) edits JOB_ACL here and JOB_GRANTS "
+        "in test_schema_self_check.py in the same change"
+    )
     for table in TENANT_TABLES:
         held = psql(
             database,
@@ -928,7 +1004,10 @@ def check_grants_and_policy(database: str, role: str, login: str) -> None:
             "'REFERENCES', 'TRIGGER']) p order by p",
         )
         granted = [x.split("|")[0] for x in held if x.endswith("|t")]
-        assert granted == (["SELECT"] if table == "public.businesses" else []), table
+        assert granted == (["SELECT"] if table == "public.businesses" else []), (
+            f"{table}: the job role holds {granted}. A later task that grants it more "
+            "edits JOB_ACL here and JOB_GRANTS in test_schema_self_check.py"
+        )
     assert psql(database, POLICY_SQL) == [
         "{" + role + "}|SELECT|(id = ( SELECT private.job_business_id() AS "
         "job_business_id))|"
@@ -1170,7 +1249,119 @@ def test_the_shared_cluster_has_no_real_job_role_unless_the_window_made_it(
     assert int(real_role_count()) == real_job_role_before
 
 
-# === the real database, behind the window gate (AC 20) ============================
+# === the gated `real` checks (AC 20), written once and run twice ======================
+#
+# Every check below is a function of (database, principal). It runs on the shared
+# database behind the window gate (the real `aibos_job` and `aibos_api`) and, so that it
+# has executed once before the window, on the throwaway database of `principal_db`
+# (mode B: the throwaway pair; mode A: the real pair). The first version of the
+# `_ROLE_QUERY` check ran `set role aibos_api` as `postgres` and could never pass:
+# every probe here connects as the principal's login, as the API and the worker do.
+
+
+def check_role_shape(database: str, principal: JobPrincipal) -> None:
+    role = principal.role
+    assert psql(
+        database,
+        "select rolcanlogin, rolsuper, rolbypassrls, rolinherit, rolcreatedb, "
+        f"rolcreaterole, rolreplication from pg_roles where rolname = '{role}'",
+    ) == ["f|f|f|f|f|f|f"]
+    assert psql(
+        database,
+        "select m.rolname from pg_auth_members a join pg_roles r on r.oid = a.roleid "
+        f"join pg_roles m on m.oid = a.member where r.rolname = '{role}' order by 1",
+    ) == sorted([principal.login, "postgres"])
+    assert psql(
+        database,
+        "select count(*) from pg_db_role_setting s "
+        f"join pg_roles r on r.oid = s.setrole where r.rolname = '{role}'",
+    ) == ["0"]
+    assert psql(
+        database,
+        "select count(*) from pg_shdepend d join pg_roles r on r.oid = d.refobjid "
+        f"where r.rolname = '{role}' and d.deptype = 'o'",
+    ) == ["0"]
+
+
+def check_login_memberships(database: str, principal: JobPrincipal) -> None:
+    """The login's memberships, each SET only: `authenticated` and the job role, and
+    for the real `aibos_api` `aibos_queue` too (three in all)."""
+    expected = ["authenticated|t|f|f", f"{principal.role}|t|f|f"]
+    if principal.mode == "A":
+        expected.append("aibos_queue|t|f|f")
+    assert sorted(
+        psql(
+            database,
+            "select g.rolname, m.set_option, m.inherit_option, m.admin_option "
+            "from pg_auth_members m join pg_roles g on g.oid = m.roleid "
+            "join pg_roles r on r.oid = m.member "
+            f"where r.rolname = '{principal.login}'",
+        )
+    ) == sorted(expected)
+
+
+def check_login_finds_no_bypass(database: str, principal: JobPrincipal) -> None:
+    """`db._ROLE_QUERY`, on a connection that logs in as the login: the API's and the
+    worker's own startup check still finds no bypass role among what it can SET."""
+    with login_connection(database, principal) as connection:
+        row = connection.execute(_ROLE_QUERY).fetchone()
+        connection.rollback()
+    assert row == (principal.login, False, False, False)
+
+
+def check_builtin_refused(database: str, principal: JobPrincipal) -> None:
+    with login_connection(database, principal) as connection:
+        roles = [principal.role] + ([principal.login] if principal.mode == "A" else [])
+        for role in roles:
+            for name in REFUSED_NAMES:
+                assert enqueue_outcome(connection, role, name) == (None, "22023")
+
+
+def test_the_job_role_has_the_attributes_and_the_members_of_the_design(
+    principal_db: tuple[str, JobPrincipal],
+) -> None:
+    check_role_shape(*principal_db)
+
+
+def test_the_login_has_the_memberships_the_design_says(
+    principal_db: tuple[str, JobPrincipal],
+) -> None:
+    check_login_memberships(*principal_db)
+
+
+@pytest.mark.anyio
+async def test_the_login_still_finds_no_bypass_role_and_the_engine_guard_passes(
+    principal_db: tuple[str, JobPrincipal],
+) -> None:
+    database, principal = principal_db
+    check_login_finds_no_bypass(database, principal)
+    # The same decision through the API's own engine (it refuses a login that fails).
+    base = load_settings()
+    password = principal.password if principal.password else base.engine_url.password
+    url = base.engine_url.set(
+        database=database, username=principal.login, password=password
+    )
+    engine = create_engine(
+        base.model_copy(
+            update={
+                "database_url": SecretStr(url.render_as_string(hide_password=False))
+            }
+        )
+    )
+    try:
+        async with session_scope(create_session_factory(engine)) as session:
+            assert (await session.execute(text("select 1"))).scalar_one() == 1
+    finally:
+        await engine.dispose()
+
+
+def test_the_builtin_task_name_is_refused_to_the_job_role(
+    principal_db: tuple[str, JobPrincipal],
+) -> None:
+    check_builtin_refused(*principal_db)
+
+
+REAL_PRINCIPAL = JobPrincipal("A", "aibos_job", "aibos_api", None)
 
 
 @pytest.fixture
@@ -1185,53 +1376,15 @@ def real() -> str:
 def test_real_the_job_role_has_the_attributes_and_the_members_of_the_design(
     real: str,
 ) -> None:
-    assert psql(
-        real,
-        "select rolcanlogin, rolsuper, rolbypassrls, rolinherit, rolcreatedb, "
-        "rolcreaterole, rolreplication from pg_roles where rolname = 'aibos_job'",
-    ) == ["f|f|f|f|f|f|f"]
-    members = psql(
-        real,
-        "select m.rolname from pg_auth_members a join pg_roles r on r.oid = a.roleid "
-        "join pg_roles m on m.oid = a.member where r.rolname = 'aibos_job' "
-        "order by 1",
-    )
-    assert members == ["aibos_api", "postgres"]
-    assert psql(
-        real,
-        "select count(*) from pg_db_role_setting s "
-        "join pg_roles r on r.oid = s.setrole where r.rolname = 'aibos_job'",
-    ) == ["0"]
-    assert psql(
-        real,
-        "select count(*) from pg_shdepend d join pg_roles r on r.oid = d.refobjid "
-        "where r.rolname = 'aibos_job' and d.deptype = 'o'",
-    ) == ["0"]
+    check_role_shape(real, REAL_PRINCIPAL)
 
 
 def test_real_the_api_login_has_exactly_three_memberships(real: str) -> None:
-    assert sorted(
-        psql(
-            real,
-            "select g.rolname, m.set_option, m.inherit_option, m.admin_option "
-            "from pg_auth_members m join pg_roles g on g.oid = m.roleid "
-            "join pg_roles r on r.oid = m.member where r.rolname = 'aibos_api'",
-        )
-    ) == [
-        "aibos_job|t|f|f",
-        "aibos_queue|t|f|f",
-        "authenticated|t|f|f",
-    ]
+    check_login_memberships(real, REAL_PRINCIPAL)
 
 
 def test_real_the_api_login_still_finds_no_bypass_role(real: str) -> None:
-    """`db._ROLE_QUERY` (can the login SET to a role that bypasses RLS?), as
-    `aibos_api`: the API and the worker still start with the third membership."""
-    result = fixture.run_psql(
-        real, f"set role aibos_api;\n{_ROLE_QUERY};\n", strict=True
-    )
-    assert result.returncode == 0, result.stderr
-    assert result.stdout.splitlines() == ["aibos_api|f|f|f"]
+    check_login_finds_no_bypass(real, REAL_PRINCIPAL)
 
 
 def test_real_the_helper_the_grants_and_the_policy_are_as_in_the_design(
@@ -1242,10 +1395,7 @@ def test_real_the_helper_the_grants_and_the_policy_are_as_in_the_design(
 
 
 def test_real_the_builtin_task_name_is_refused(real: str) -> None:
-    with login_connection(real, JobPrincipal("A", "aibos_job", "aibos_api", None)) as c:
-        for name in REFUSED_NAMES:
-            assert enqueue_outcome(c, "aibos_job", name) == (None, "22023")
-            assert enqueue_outcome(c, "aibos_api", name) == (None, "22023")
+    check_builtin_refused(real, REAL_PRINCIPAL)
 
 
 # --- AC 19, second half: a seam schema (the check survived `switch_names`) ------------
