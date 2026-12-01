@@ -344,6 +344,11 @@ def check_queue_leftovers(admin_sql: AdminSql) -> Callable[[str], None]:
     return lambda tag: assert_no_queue_leftovers(admin_sql, tag)
 
 
+_RUN_TAGS: list[
+    str
+] = []  # tags made in this process whose end-of-run check has not run
+
+
 @pytest.fixture(scope="session")
 def queue_run_tag(admin_sql: AdminSql) -> Iterator[str]:
     """One tag per run (8 hex digits), part of every queue test schema's name.
@@ -355,8 +360,40 @@ def queue_run_tag(admin_sql: AdminSql) -> Iterator[str]:
     docs/process/testing.md finds them."""
     tag = secrets.token_hex(4)
     print(f"queue test run tag: {tag}")
+    _RUN_TAGS.append(tag)
     yield tag
-    assert_no_queue_leftovers(admin_sql, tag)
+    try:
+        assert_no_queue_leftovers(admin_sql, tag)
+    finally:
+        _RUN_TAGS.remove(tag)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> Iterator[None]:
+    """The sweep for a Ctrl-C that lands inside an async test (T049).
+
+    A `KeyboardInterrupt` raised inside an async test body kills anyio's runner task,
+    and the next async fixture teardown re-raises it. pytest does not catch that in
+    `teardown_exact`, so every remaining finalizer is skipped, the `queue_run_tag`
+    check above among them, and `_ensure_unconfigure` is skipped too (so there is no
+    `pytest_unconfigure` to rely on). This wrapper's `finally` runs whatever the
+    teardown did: it drops this run's schemas that are still there, by tag, as the
+    fixture's check does. It adds no signal handler. What it cannot do: the throwaway
+    roles (`t019q_*`, `t019l_*`, dropped by module fixtures that were skipped) stay,
+    and a second Ctrl-C during the sweep stops it."""
+    try:
+        return (yield)
+    finally:
+        for tag in list(_RUN_TAGS):
+            try:
+                left = drop_tagged_queue_schemas(run_admin_sql, tag)
+            except (AssertionError, OSError, subprocess.SubprocessError) as error:
+                print(
+                    f"queue test run {tag}: the sweep failed ({type(error).__name__})"
+                )
+            else:
+                print(f"queue test run {tag}: swept {len(left)} schema(s) left behind")
+            _RUN_TAGS.remove(tag)
 
 
 # --- T007: real users from local Auth ----------------------------------------------

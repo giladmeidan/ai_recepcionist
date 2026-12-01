@@ -175,9 +175,15 @@ migration has been on every database for good.
   `pgrep -fl pytest`, then
   `docker exec supabase_db_ai_recepcionist psql -U postgres -At -c "select nspname from pg_namespace where nspname ~ '^aibos_jobs_test_' order by 1"`
   and `... "select rolname from pg_roles where rolname ~ '^t019[ql]_' order by 1"` (the project id comes from
-  `supabase/config.jsonc`). **Known limit:** a run that is killed (SIGKILL, a closed terminal, a second Ctrl-C) leaves
-  its schemas and its two throwaway roles; nothing in-process can clean that. Drop them by exact name, as `postgres`,
-  once nothing runs.
+  `supabase/config.jsonc`). **Ctrl-C:** a `KeyboardInterrupt` that lands inside an async test kills anyio's runner,
+  and pytest then skips every remaining finalizer (its teardown does not catch `KeyboardInterrupt`), so the run-tag
+  check never runs. A `pytest_sessionfinish` wrapper in `tests/integration/conftest.py` drops this run's tagged
+  schemas anyway (no signal handler involved), so one Ctrl-C, also through `uv run`, leaves no schema with the run's
+  tag. It cannot drop the throwaway roles (their module fixtures were skipped): one Ctrl-C can leave two `t019q_*` /
+  `t019l_*` roles. **Known limit:** a run that is killed (SIGKILL, a closed terminal) or interrupted a second time
+  while the sweep runs leaves its schemas and its roles; nothing in-process can clean that. Drop them by exact name,
+  as `postgres`, once nothing runs (schemas first, then `drop role if exists` for each `t019l_*` and `t019q_*` name
+  the second query lists).
 - *The clock.* A job-queue retry assumes the laptop's clock and the Docker VM's database clock agree within the
   adapter's `CLOCK_SKEW_SECONDS` (5 s): the adapter stamps a retry by the worker's clock, the database fetches by its
   own, so a database clock more than 5 s behind leaves a retried job `todo` in a drained run. `test_job_queue.py`
