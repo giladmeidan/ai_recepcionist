@@ -539,8 +539,8 @@ Installed: `anthropic` 2.15.0, `httpx2` 2.17.0 (the references said 2.14.0).
   'tool_use.json' for POST /v1/messages (key e6b9792b)`.
 - Candidates B (vcrpy + pytest-recording) and C (respx + `alias_httpx`) were not tried: A met
   every requirement with no new dependency, which is why it won.
-- **The four cassettes now committed are hand-built stand-ins** (`"source": "handbuilt"`);
-  the real ones come from the one recording session (AC 17, not done).
+- The four cassettes were first hand-built stand-ins (`"source": "handbuilt"`, commit a95d323)
+  and were replaced by the one recording session (AC 17, below, commit e637d1e).
 
 ### Decisions and deviations from the brief
 
@@ -610,10 +610,37 @@ is absent from the shared database, `supabase_migrations.schema_migrations` has 
 read by any test; the socket guard covers the replay stage).
 ```
 
+### AC 17: the one recording session (orchestrator's go, 2026-12-01)
+
+Command: `LLM_RECORD=1 LLM_RUN_BUDGET_USD=1 uv run --locked --all-packages pytest
+apps/api/tests/llm/test_llm_replay.py -k test_record_cassettes -s -p no:cacheprovider`.
+Model `claude-haiku-5-5`, `max_retries=0`, `max_tokens` 1500 each. Every case check passed on
+the first run; no second session. One `llm call` line per port call (the streamed probe goes
+through the SDK helper, not the port, so it has no line):
+
+| purpose | input | output | cost USD | stop | provider request id |
+|---|---|---|---|---|---|
+| replay-plain | 65 | 55 | 0.000034 | end_turn | req_011ChbPnfv59752XSdd2wGBC |
+| replay-structured | 349 | 26 | 0.0000479 | end_turn | req_011ChbPnkLECkKregv4uQ8du |
+| replay-tool | 481 | 71 | 0.0000836 | tool_use | req_011ChbPns3YnsmeAShCRVzBB |
+| stream_probe (SDK stream) | settled by the test | | | | |
+
+`RECORDING SESSION: 4 real calls, total cost $0.0001731` (budget $1, limit in the test $0.10).
+
+After the session:
+- (a) `env -u ANTHROPIC_API_KEY make llm-replay` (the target also strips `ANTHROPIC_BASE_URL`
+  and `LLM_RECORD`; outside sockets blocked by the autouse guard): `27 passed, 1 skipped` (the
+  skip is the opt-in recording test).
+- (b) the cassette secret scan passes (inside the 27). Counts per cassette, all four: `x-api-key`
+  0, `authorization` 0, `sk-ant-` 0, `Bearer ` 0; `"source": "recorded"` on all four; request
+  `headers` entries 0; and the real key (and its last 8 characters), read through
+  `load_llm_settings()` and compared without printing, is in 0 of the cassettes.
+- (c) `make secrets`: `159 commits scanned ... no leaks found` (also the pre-commit gitleaks).
+- (d) 4 real calls, $0.0001731.
+- (e) the cassettes are alone in commit e637d1e.
+
 ### Not done / open questions
 
-- **AC 17: no real call has been made and no real cassette recorded.** The recording plan is
-  with the orchestrator.
 - The `REGISTRY` entry for `llm_calls` carries `absent_on={"real"}`; remove it in the change that
   the migration window applies (the entry says so).
 - Follow-up rows proposed (numbered from T080): (a) a job that calls a model needs a grant and a
