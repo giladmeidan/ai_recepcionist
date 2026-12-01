@@ -38,6 +38,13 @@ def real_database() -> str:
     return load_settings().engine_url.database or "postgres"
 
 
+def job_role_required() -> bool:
+    """True where an absent `aibos_job` is a failure, not a skip (and where the fixture
+    refuses to stand in throwaway roles): CI, and the merge window
+    (`REQUIRE_JOB_ROLE=1`)."""
+    return flag_is_on("CI") or flag_is_on("REQUIRE_JOB_ROLE")
+
+
 def t052_required() -> bool:
     """True where an unapplied T052 migration is a failure, not a skip: CI, and the
     merge window (`REQUIRE_RLS_PROBE_DROPPED=1`)."""
