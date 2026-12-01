@@ -12,12 +12,37 @@ from decimal import Decimal
 from aibos_api.modules.llm.budget import Budget
 from aibos_api.modules.llm.calls import CallSink
 from aibos_api.modules.llm.errors import LLMError, ScriptExhausted
-from aibos_api.modules.llm.port import Capabilities, LLMRequest
+from aibos_api.modules.llm.port import Capabilities, LLMRequest, ToolCall, Usage
 from aibos_api.modules.llm.runner import CallRunner, Reply
 
 DEFAULT_TEST_MODEL = "claude-haiku-5-5"
 
 type ScriptItem = Reply | LLMError
+
+DEFAULT_TEST_USAGE = Usage(input_tokens=10, output_tokens=5)
+
+
+def scripted_reply(
+    text: str = "",
+    *,
+    usage: Usage = DEFAULT_TEST_USAGE,
+    tool_calls: tuple[ToolCall, ...] = (),
+    stop_reason: str = "end_turn",
+    model: str | None = None,
+    request_id: str | None = None,
+    refusal_category: str | None = None,
+) -> Reply:
+    """A `Reply` for a test, with small made-up usage. Only the fake has this default:
+    a real backend must report what a call used."""
+    return Reply(
+        text=text,
+        usage=usage,
+        tool_calls=tool_calls,
+        stop_reason=stop_reason,
+        model=model,
+        request_id=request_id,
+        refusal_category=refusal_category,
+    )
 
 
 class _ScriptBackend:

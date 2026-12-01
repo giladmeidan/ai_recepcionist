@@ -12,7 +12,12 @@ from aibos_api.modules.llm._db_sink import (
     persisting_sinks,
 )
 from aibos_api.modules.llm.budget import PRICES, Budget, cost_usd
-from aibos_api.modules.llm.calls import CallSink, LLMCallRecord, LogCallSink
+from aibos_api.modules.llm.calls import (
+    CallSink,
+    CollectingSink,
+    LLMCallRecord,
+    LogCallSink,
+)
 from aibos_api.modules.llm.errors import (
     AuthenticationFailed,
     BudgetExceeded,
@@ -32,7 +37,7 @@ from aibos_api.modules.llm.errors import (
     SpendLimitReached,
     UnknownModelPrice,
 )
-from aibos_api.modules.llm.fake import ScriptedLLM
+from aibos_api.modules.llm.fake import ScriptedLLM, scripted_reply
 from aibos_api.modules.llm.port import (
     Capabilities,
     LLMPort,
@@ -57,6 +62,7 @@ __all__ = [
     "BudgetExceeded",
     "CallSink",
     "Capabilities",
+    "CollectingSink",
     "DatabaseCallSink",
     "InvalidOutput",
     "LLMCallRecord",
@@ -71,6 +77,7 @@ __all__ = [
     "ModelRefused",
     "Outcome",
     "OutputTruncated",
+    "PersistingCallSink",
     "ProviderOverloaded",
     "ProviderTimeout",
     "ProviderUnavailable",
@@ -94,4 +101,5 @@ __all__ = [
     "cost_usd",
     "load_llm_settings",
     "persisting_sinks",
+    "scripted_reply",
 ]

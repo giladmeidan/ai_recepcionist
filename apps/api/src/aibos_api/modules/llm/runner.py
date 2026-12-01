@@ -12,7 +12,7 @@ import asyncio
 import logging
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from decimal import Decimal
 from typing import Protocol
 
@@ -48,20 +48,19 @@ _ANSWERS: tuple[StopReason, ...] = ("end_turn", "tool_use", "stop_sequence")
 _CUT_OFF = ("max_tokens", "model_context_window_exceeded")
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class Reply:
     """What a provider call produced, before the port interprets it.
 
     `stop_reason` is the provider's own word (`refusal` and `max_tokens` included).
-    `model` None means "the model that was asked for".
+    `model` None means "the model that was asked for". `usage` is required: a backend
+    that cannot say what a call used must fail, not report a made-up cost.
     """
 
+    usage: Usage
     text: str = ""
     tool_calls: tuple[ToolCall, ...] = ()
     stop_reason: str = "end_turn"
-    usage: Usage = field(
-        default_factory=lambda: Usage(input_tokens=10, output_tokens=5)
-    )
     model: str | None = None
     request_id: str | None = None
     refusal_category: str | None = None
@@ -81,9 +80,26 @@ class _Attempt:
     reservation: Reservation | None = None
     reply: Reply | None = None
     cost: Decimal = Decimal(0)
+    latency_ms: int | None = None
+
+
+def _clip(value: str | None, limit: int) -> str | None:
+    """A provider-reported string cut to the `llm_calls` column bound; empty is None."""
+    return value[:limit] if value else None
 
 
 class CallRunner:
+    """The `LLMPort` of this package.
+
+    Cancellation: the only `await` between the reservation and the answer is the
+    backend call, so a cancellation always lands while a request may be in flight (a
+    cancel before the reservation cannot happen: nothing awaits there). Its usage is
+    unknown, so the reservation is settled as spent in full (the safe upper bound), one
+    record with outcome `cancelled` carries that amount, and the cancellation is
+    re-raised. A request cut at its deadline or by a client disconnect is the normal way
+    this happens, so it must count against the cap and be logged.
+    """
+
     def __init__(
         self,
         backend: Backend,
@@ -109,21 +125,27 @@ class CallRunner:
         started = time.perf_counter()
         attempt = _Attempt()
         try:
-            response = await self._attempt(request, model, attempt)
+            response = await self._attempt(request, model, attempt, started)
         except LLMError as error:
             await self._finish(request, model, attempt, started, error.outcome, error)
             raise
         except asyncio.CancelledError:
-            self._settle(attempt)
+            # Usage unknown: the reservation is spent. Sinks must not hide the cancel.
+            attempt.cost = (
+                attempt.reservation.amount if attempt.reservation else Decimal(0)
+            )
+            await self._finish(request, model, attempt, started, "cancelled", None)
             raise
         except Exception:
+            # A bug of ours (a backend that raised something that is not an `LLMError`).
+            # Whether anything was sent is unknown, so nothing is counted as spent.
             await self._finish(request, model, attempt, started, "internal_error", None)
             raise
         await self._finish(request, model, attempt, started, "ok", None, response)
         return response
 
     async def _attempt(
-        self, request: LLMRequest, model: str, attempt: _Attempt
+        self, request: LLMRequest, model: str, attempt: _Attempt, started: float
     ) -> LLMResponse:
         price_for(model)  # unknown model: refused before anything else happens
         attempt.reservation = self._budget.reserve(
@@ -132,7 +154,17 @@ class CallRunner:
         reply = await self._backend.send(request, model)
         attempt.reply = reply
         attempt.cost = cost_usd(model, reply.usage)
-        return _interpret(request, model, reply, attempt.cost)
+        attempt.latency_ms = _elapsed_ms(started)
+        problem: LLMError | None = None
+        try:
+            return _interpret(request, model, reply, attempt.cost, attempt.latency_ms)
+        except LLMError as error:
+            problem = error
+        # Raised outside the `except`: no `__context__` (a pydantic error could hold the
+        # model's text).
+        problem.usage = reply.usage
+        problem.cost_usd = attempt.cost
+        raise problem
 
     def _settle(self, attempt: _Attempt) -> None:
         if attempt.reservation is not None:
@@ -153,10 +185,15 @@ class CallRunner:
         usage = (
             reply.usage if reply is not None else Usage(input_tokens=0, output_tokens=0)
         )
+        latency = (
+            attempt.latency_ms
+            if attempt.latency_ms is not None
+            else _elapsed_ms(started)
+        )
         record = LLMCallRecord(
             provider=self._backend.provider,
             requested_model=model,
-            reported_model=(reply.model or model) if reply is not None else None,
+            reported_model=_clip(reply.model or model, 128) if reply else None,
             prompt_version=request.prompt_version,
             purpose=request.purpose,
             business_id=request.business_id,
@@ -166,19 +203,22 @@ class CallRunner:
             cache_read_tokens=usage.cache_read_tokens,
             cache_creation_tokens=usage.cache_creation_tokens,
             cost_usd=attempt.cost,
-            latency_ms=round((time.perf_counter() - started) * 1000),
+            latency_ms=latency,
             outcome=outcome,
-            stop_reason=reply.stop_reason if reply is not None else None,
-            provider_request_id=(
+            stop_reason=_clip(reply.stop_reason, 64) if reply else None,
+            provider_request_id=_clip(
                 reply.request_id
                 if reply is not None
-                else (error.provider_request_id if error is not None else None)
+                else (error.provider_request_id if error is not None else None),
+                128,
             ),
         )
         for sink in self._sinks:
             try:
                 await sink.record(record)
-            except Exception as sink_error:  # noqa: BLE001 - never hide the call
+            except (Exception, asyncio.CancelledError) as sink_error:  # noqa: BLE001
+                # A sink must never hide the call (or turn a cancel into a failure),
+                # and a failing sink must not starve the ones after it.
                 logger.error(
                     "llm call sink failed",
                     extra={
@@ -191,8 +231,12 @@ class CallRunner:
                 )
 
 
+def _elapsed_ms(started: float) -> int:
+    return round((time.perf_counter() - started) * 1000)
+
+
 def _interpret(
-    request: LLMRequest, model: str, reply: Reply, cost: Decimal
+    request: LLMRequest, model: str, reply: Reply, cost: Decimal, latency_ms: int
 ) -> LLMResponse:
     """Turn a provider reply into a response, or into the typed error it deserves."""
     stop = reply.stop_reason
@@ -209,19 +253,24 @@ def _interpret(
         )
     if stop not in _ANSWERS:
         raise InvalidOutput(
-            f"unexpected stop reason {stop!r}", provider_request_id=reply.request_id
+            f"unexpected stop reason {stop[:64]!r}",
+            provider_request_id=reply.request_id,
         )
     parsed = None
     if request.output_model is not None and not reply.tool_calls:
+        failed = False
         try:
             parsed = request.output_model.model_validate_json(reply.text)
         except ValidationError:
-            # The message never carries the text: it is customer or business data.
+            failed = True
+        if failed:
+            # Outside the `except`, and the message never carries the text: it is
+            # customer or business data.
             raise InvalidOutput(
                 "the structured output did not validate against "
                 f"{request.output_model.__name__}",
                 provider_request_id=reply.request_id,
-            ) from None
+            )
     return LLMResponse(
         text=reply.text,
         parsed=parsed,
@@ -231,4 +280,6 @@ def _interpret(
         model=reply.model or model,
         request_id=reply.request_id,
         cost_usd=cost,
+        latency_ms=latency_ms,
+        prompt_version=request.prompt_version,
     )

@@ -89,10 +89,22 @@ SECRET_PATTERNS = (
 )
 
 
+def data_files(root: Path) -> list[Path]:
+    """Every file under `root` that is not Python source or bytecode: a cassette in any
+    format (.json, .yaml, .jsonl, ...) or any data file next to the tests."""
+    return sorted(
+        path
+        for path in root.rglob("*")
+        if path.is_file()
+        and path.suffix not in (".py", ".pyc")
+        and "__pycache__" not in path.parts
+    )
+
+
 def secret_findings(root: Path) -> list[str]:
     findings: list[str] = []
-    for path in sorted(root.rglob("*.json")):
-        text = path.read_text(encoding="utf-8")
+    for path in data_files(root):
+        text = path.read_text(encoding="utf-8", errors="replace")
         findings += [
             f"{path.name}: {pattern.pattern}"
             for pattern in SECRET_PATTERNS
@@ -106,9 +118,11 @@ def test_committed_cassettes_hold_no_key_and_no_auth_header() -> None:
     assert cassettes, (
         "no cassettes: the replay stage must not pass with nothing to replay"
     )
-    assert secret_findings(LLM_TESTS / "cassettes") == []
+    assert secret_findings(LLM_TESTS) == []  # every data file under tests/llm
     for path in cassettes:
         document = json.loads(path.read_text(encoding="utf-8"))
+        # a stand-in is for the days before the recording session, never to be shipped
+        assert document["source"] == "recorded", path.name
         for entry in document["entries"]:
             assert "headers" not in entry["request"]
 
@@ -131,3 +145,15 @@ def test_the_secret_scan_catches_each_planted_secret(
     (tmp_path / "dirty.json").write_text(planted, encoding="utf-8")
     findings = secret_findings(tmp_path)
     assert findings and all(f.startswith("dirty.json") for f in findings)
+
+
+@pytest.mark.parametrize("name", ["case.yaml", "case.yml", "case.jsonl", "notes.txt"])
+def test_the_secret_scan_reads_every_data_file_not_only_json(
+    tmp_path: Path, name: str
+) -> None:
+    (tmp_path / "cassettes").mkdir()
+    (tmp_path / "cassettes" / name).write_text("x-api-key: k\n", encoding="utf-8")
+    (tmp_path / "helper.py").write_text(
+        "# sk-ant- is fine in source\n", encoding="utf-8"
+    )
+    assert secret_findings(tmp_path) == [f"{name}: x-api-key"]

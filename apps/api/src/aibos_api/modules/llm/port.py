@@ -79,14 +79,16 @@ class LLMRequest(_Frozen):
     the model.
     """
 
-    model: str | None = None
+    model: str | None = Field(default=None, min_length=1, max_length=128)
     max_tokens: int = Field(ge=1)
     system: tuple[SystemBlock, ...] = ()
     messages: tuple[Message, ...] = Field(min_length=1)
     tools: tuple[ToolSpec, ...] = ()
     output_model: type[BaseModel] | None = None
-    purpose: str = Field(min_length=1)
-    prompt_version: str = Field(min_length=1)
+    # Bounded like the `llm_calls` columns, so a request the port accepts is a row the
+    # database accepts.
+    purpose: str = Field(min_length=1, max_length=128)
+    prompt_version: str = Field(min_length=1, max_length=128)
     business_id: UUID | None = None
     conversation_id: UUID | None = None
 
@@ -118,7 +120,14 @@ StopReason = Literal["end_turn", "tool_use", "stop_sequence"]
 
 
 class LLMResponse(_Frozen):
-    """A completed call. `parsed` is set exactly when `output_model` was requested."""
+    """A completed call, with what a caller (the eval harness, T108) needs per call.
+
+    `parsed` is the validated `output_model` instance. It is set when `output_model`
+    was requested and the reply holds no tool call; a reply that calls a tool is not a
+    structured answer, so `parsed` is None then and nothing is validated.
+    `latency_ms` is the time to the provider's answer; `prompt_version` is the
+    request's.
+    """
 
     text: str
     parsed: BaseModel | None = None
@@ -128,6 +137,8 @@ class LLMResponse(_Frozen):
     model: str
     request_id: str | None = None
     cost_usd: Decimal
+    latency_ms: int = Field(ge=0)
+    prompt_version: str
 
 
 class Capabilities(_Frozen):

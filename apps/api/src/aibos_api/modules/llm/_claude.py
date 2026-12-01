@@ -16,6 +16,7 @@ the SDK never reads `ANTHROPIC_API_KEY` or `ANTHROPIC_BASE_URL` from the process
 environment.
 """
 
+import logging
 from collections.abc import Sequence
 from typing import Any, cast
 
@@ -46,8 +47,11 @@ from aibos_api.modules.llm.port import (
     ToolUseBlock,
     Usage,
 )
+from aibos_api.modules.llm.recording import RecordTransport, ReplayTransport
 from aibos_api.modules.llm.runner import CallRunner, Reply
 from aibos_api.modules.llm.settings import LLMSettings, load_llm_settings
+
+logger = logging.getLogger("aibos_api.modules.llm")
 
 DEFAULT_BASE_URL = "https://api.anthropic.com"
 DEFAULT_TIMEOUT_SECONDS = 120.0
@@ -74,6 +78,10 @@ class ClaudeBackend:
         transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
         key = api_key.get_secret_value() if isinstance(api_key, SecretStr) else api_key
+        if isinstance(transport, ReplayTransport | RecordTransport):
+            # A recorded error or a missing recording must cost exactly one entry: an
+            # SDK retry would consume the next ones.
+            max_retries = 0
         http_client = (
             anthropic.DefaultAsyncHttpxClient(transport=transport)
             if transport is not None
@@ -85,16 +93,28 @@ class ClaudeBackend:
             max_retries=max_retries,
             timeout=timeout_seconds,
             http_client=http_client,
+            # No tracing: a content mode set in the environment would put prompts in
+            # spans (no switch for content, by design).
+            open_telemetry=False,
         )
 
     async def aclose(self) -> None:
         await self._client.close()
 
     async def send(self, request: LLMRequest, model: str) -> Reply:
+        # Built before the `try`: a bug here is ours (the runner records
+        # `internal_error`), not a provider failure.
+        params = build_params(request, model)
+        translated: LLMError | None = None
         try:
-            message = await self._client.messages.create(**build_params(request, model))
+            message = await self._client.messages.create(**params)
         except Exception as error:  # noqa: BLE001 - every SDK failure is translated
-            raise translate_error(error) from None
+            translated = translate_error(error)
+        if translated is not None:
+            # Raised outside the `except`, so neither `__cause__` nor `__context__`
+            # reaches the SDK's error: its text holds the raw provider body and its
+            # `.response.request` holds the Authorization header.
+            raise translated
         return _to_reply(message)
 
 
@@ -164,6 +184,7 @@ def _to_reply(message: anthropic.types.Message) -> Reply:
     )
     usage = message.usage
     details = message.stop_details
+    _warn_if_not_priced(message)
     return Reply(
         text=text,
         tool_calls=calls,
@@ -178,6 +199,36 @@ def _to_reply(message: anthropic.types.Message) -> Reply:
         request_id=message._request_id,
         refusal_category=details.category if details is not None else None,
     )
+
+
+def _warn_if_not_priced(message: anthropic.types.Message) -> None:
+    """Cost is exact for what this adapter asks for (standard tier, 5-minute cache). If
+    the provider reports anything else, the price table would under-charge: say so (the
+    names of the fields only, never content)."""
+    usage = message.usage
+    unpriced: list[str] = []
+    if usage.service_tier not in (None, "standard"):
+        unpriced.append("service_tier")
+    if usage.speed not in (None, "standard"):
+        unpriced.append("speed")
+    if usage.inference_geo not in (None, "global", "not_available"):
+        unpriced.append("inference_geo")
+    if (
+        usage.cache_creation is not None
+        and usage.cache_creation.ephemeral_1h_input_tokens
+    ):
+        unpriced.append("ephemeral_1h_input_tokens")
+    if unpriced:
+        logger.warning(
+            "llm usage is not priced",
+            extra={
+                "fields": {
+                    "model": str(message.model),
+                    "provider_request_id": message._request_id,
+                    "unpriced": unpriced,
+                }
+            },
+        )
 
 
 def translate_error(error: BaseException) -> LLMError:

@@ -5,7 +5,10 @@ Every error that can end a call carries the stable `outcome` code that the call 
 and the provider request id: never a provider error body, a key or any prompt content.
 """
 
+from decimal import Decimal
 from typing import ClassVar, Literal
+
+from aibos_api.modules.llm.port import Usage
 
 Outcome = Literal[
     "ok",
@@ -24,6 +27,7 @@ Outcome = Literal[
     "recording_missing",
     "script_exhausted",
     "internal_error",
+    "cancelled",
 ]
 
 
@@ -44,6 +48,10 @@ class LLMError(Exception):
         self.status_code = status_code
         self.provider_request_id = provider_request_id
         self.retry_after_seconds = retry_after_seconds
+        # Set by the runner when the provider did answer (a refusal, a cut-off or an
+        # invalid output still used tokens and cost money).
+        self.usage: Usage | None = None
+        self.cost_usd: Decimal = Decimal(0)
 
 
 class LLMConfigurationError(Exception):

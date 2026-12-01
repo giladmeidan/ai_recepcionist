@@ -6,10 +6,11 @@ None of this reaches a network or needs a key: the fake and `Budget` are enough.
 import asyncio
 import json
 import logging
+import re
 from collections.abc import Callable
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Any, cast, get_args
 from uuid import uuid4
 
 import pytest
@@ -18,28 +19,33 @@ from aibos_api.modules.llm import (
     Budget,
     BudgetExceeded,
     Capabilities,
+    CollectingSink,
     InvalidOutput,
     LLMError,
     LLMPort,
     LLMRequest,
     LLMSettings,
     ModelRefused,
+    Outcome,
     OutputTruncated,
     ProviderUnavailable,
     Reply,
     ScriptedLLM,
     ScriptExhausted,
+    SessionScope,
     ToolCall,
     UnknownModelPrice,
     Usage,
     cost_usd,
     load_llm_settings,
+    persisting_sinks,
+    scripted_reply,
 )
 from aibos_api.modules.llm.budget import Reservation
 from aibos_api.modules.llm.runner import CallRunner
 from pydantic import SecretStr, ValidationError
 
-from .support import Booking, ListSink, make_request
+from .support import Booking, make_request
 
 pytestmark = pytest.mark.anyio
 
@@ -93,7 +99,7 @@ def test_request_is_frozen_and_needs_purpose_and_prompt_version() -> None:
 
 
 async def test_fake_returns_queued_replies_in_order_and_keeps_requests() -> None:
-    fake = ScriptedLLM([Reply(text="one"), Reply(text="two")])
+    fake = ScriptedLLM([scripted_reply(text="one"), scripted_reply(text="two")])
     first = make_request(purpose="a")
     second = make_request(purpose="b")
     assert (await fake.complete(first)).text == "one"
@@ -103,8 +109,10 @@ async def test_fake_returns_queued_replies_in_order_and_keeps_requests() -> None
 
 
 async def test_fake_raises_queued_errors_in_order_then_exhausts() -> None:
-    sink = ListSink()
-    fake = ScriptedLLM([ProviderUnavailable("down"), Reply(text="back")], sinks=[sink])
+    sink = CollectingSink()
+    fake = ScriptedLLM(
+        [ProviderUnavailable("down"), scripted_reply(text="back")], sinks=[sink]
+    )
     with pytest.raises(ProviderUnavailable):
         await fake.complete(make_request())
     assert (await fake.complete(make_request())).text == "back"
@@ -119,11 +127,11 @@ async def test_fake_raises_queued_errors_in_order_then_exhausts() -> None:
 
 
 async def test_fake_goes_through_the_same_cost_and_record_path() -> None:
-    sink = ListSink()
+    sink = CollectingSink()
     business, conversation = uuid4(), uuid4()
     fake = ScriptedLLM(
         [
-            Reply(
+            scripted_reply(
                 text="x",
                 usage=Usage(input_tokens=1000, output_tokens=200),
                 request_id="r1",
@@ -161,11 +169,11 @@ async def test_fake_goes_through_the_same_cost_and_record_path() -> None:
 async def test_fake_validates_structured_output_and_maps_stop_reasons() -> None:
     fake = ScriptedLLM(
         [
-            Reply(text='{"name": "דנה", "party_size": 4}'),
-            Reply(text='{"name": "דנה"}'),
-            Reply(text="cut", stop_reason="max_tokens"),
-            Reply(stop_reason="refusal", refusal_category="cyber"),
-            Reply(
+            scripted_reply(text='{"name": "דנה", "party_size": 4}'),
+            scripted_reply(text='{"name": "דנה"}'),
+            scripted_reply(text="cut", stop_reason="max_tokens"),
+            scripted_reply(stop_reason="refusal", refusal_category="cyber"),
+            scripted_reply(
                 tool_calls=(ToolCall(id="t1", name="book", input={"a": 1}),),
                 stop_reason="tool_use",
             ),
@@ -225,8 +233,8 @@ def test_cost_exactly_100k_prompt_tokens_is_still_the_standard_tier() -> None:
 
 
 async def test_unknown_model_price_is_refused_before_anything_is_sent() -> None:
-    sink = ListSink()
-    fake = ScriptedLLM([Reply(text="never sent")], sinks=[sink])
+    sink = CollectingSink()
+    fake = ScriptedLLM([scripted_reply(text="never sent")], sinks=[sink])
     with pytest.raises(UnknownModelPrice):
         await fake.complete(make_request(model="claude-sonnet-5-5"))
     assert fake.requests == [] and fake.remaining == 1  # the backend was not reached
@@ -247,9 +255,9 @@ async def test_unknown_model_price_is_refused_before_anything_is_sent() -> None:
 async def test_budget_refuses_a_call_that_would_pass_the_limit_and_sends_nothing() -> (
     None
 ):
-    sink = ListSink()
+    sink = CollectingSink()
     budget = Budget(Decimal("0.005"))
-    fake = ScriptedLLM([Reply(text="ok")], budget=budget, sinks=[sink])
+    fake = ScriptedLLM([scripted_reply(text="ok")], budget=budget, sinks=[sink])
     with pytest.raises(BudgetExceeded):
         await fake.complete(make_request(max_tokens=3000))  # reserves $0.0075
     assert fake.requests == []
@@ -263,7 +271,7 @@ async def test_budget_spent_equals_the_sum_of_costs() -> None:
         Usage(input_tokens=1000, output_tokens=200),
         Usage(input_tokens=5, output_tokens=7),
     ]
-    fake = ScriptedLLM([Reply(usage=u) for u in usages], budget=budget)
+    fake = ScriptedLLM([scripted_reply(usage=u) for u in usages], budget=budget)
     responses = [await fake.complete(make_request()) for _ in usages]
     assert budget.spent == sum((r.cost_usd for r in responses), Decimal(0))
     assert budget.spent == Decimal("0.0002") + Decimal("0.0000040")
@@ -282,7 +290,7 @@ async def test_budget_a_refused_reply_still_costs_what_it_used() -> None:
     budget = Budget(Decimal("1.00"))
     fake = ScriptedLLM(
         [
-            Reply(
+            scripted_reply(
                 stop_reason="max_tokens",
                 usage=Usage(input_tokens=1000, output_tokens=200),
             )
@@ -294,21 +302,23 @@ async def test_budget_a_refused_reply_still_costs_what_it_used() -> None:
     assert budget.spent == Decimal("0.0002")
 
 
-class _SlowBackend:
-    """Answers after a pause so concurrent calls overlap; counts what it is sent."""
+class _GatedBackend:
+    """Holds every call until a test opens the gate, so calls overlap by order, not by
+    wall clock; counts what it is sent."""
 
-    provider = "slow"
+    provider = "gated"
     capabilities = Capabilities(
         structured_output=True, tools=True, cache_hints=True, streaming=False
     )
 
     def __init__(self) -> None:
         self.sent = 0
+        self.gate = asyncio.Event()
 
     async def send(self, request: LLMRequest, model: str) -> Reply:
         self.sent += 1
-        await asyncio.sleep(0.02)
-        return Reply(text="ok")
+        await self.gate.wait()
+        return scripted_reply(text="ok")
 
 
 class _WatchedBudget(Budget):
@@ -326,15 +336,22 @@ class _WatchedBudget(Budget):
 
 
 async def test_budget_ten_concurrent_calls_never_hold_more_than_the_limit() -> None:
-    backend = _SlowBackend()
+    backend = _GatedBackend()
     budget = _WatchedBudget(Decimal("0.0075"))  # room for three $0.0025 reservations
-    sink = ListSink()
+    sink = CollectingSink()
     port = CallRunner(backend, default_model=HAIKU, budget=budget, sinks=[sink])
 
-    results = await asyncio.gather(
-        *(port.complete(make_request(max_tokens=1000)) for _ in range(10)),
-        return_exceptions=True,
-    )
+    tasks = [
+        asyncio.create_task(port.complete(make_request(max_tokens=1000)))
+        for _ in range(10)
+    ]
+    # Every task runs to its first suspension: three reserve and wait at the gate, the
+    # other seven are refused. Only then does the gate open.
+    while backend.sent < 3 or sum(t.done() for t in tasks) < 7:
+        await asyncio.sleep(0)
+    assert budget.reserved == Decimal("0.0075")
+    backend.gate.set()
+    results = await asyncio.gather(*tasks, return_exceptions=True)
     refused = [r for r in results if isinstance(r, BudgetExceeded)]
     done = [r for r in results if not isinstance(r, BaseException)]
     assert len(done) == 3 and len(refused) == 7
@@ -420,8 +437,8 @@ async def test_sink_gets_the_record_the_log_line_shows(
     from aibos_api.modules.llm import LogCallSink
 
     configure_logging("INFO")
-    sink = ListSink()
-    fake = ScriptedLLM([Reply(text="x")], sinks=[LogCallSink(), sink])
+    sink = CollectingSink()
+    fake = ScriptedLLM([scripted_reply(text="x")], sinks=[LogCallSink(), sink])
     await fake.complete(make_request(business_id=uuid4()))
     (line,) = [x for x in logged() if x["message"] == "llm call"]
     (record,) = sink.records
@@ -430,22 +447,77 @@ async def test_sink_gets_the_record_the_log_line_shows(
     }
 
 
-async def test_log_line_says_whether_a_row_is_persisted(
+async def test_the_log_sink_alone_says_nothing_is_persisted(
     logged: Callable[[], list[dict[str, object]]],
 ) -> None:
-    from aibos_api.modules.llm import LogCallSink
-
     configure_logging("INFO")
-    fake = ScriptedLLM(
-        [Reply(text="a"), Reply(text="b"), Reply(text="c")],
-        sinks=[LogCallSink(persisting=True)],
+    await ScriptedLLM([scripted_reply(text="a")]).complete(
+        make_request(business_id=uuid4())
     )
-    await fake.complete(make_request(business_id=uuid4()))
-    await fake.complete(make_request())  # no business: no row
-    plain = ScriptedLLM([Reply(text="d")])  # the default sink: nothing is persisted
-    await plain.complete(make_request(business_id=uuid4()))
+    (line,) = [x for x in logged() if x["message"] == "llm call"]
+    assert line["persisted"] is False
+
+
+class _FakeSession:
+    def __init__(self, scope: "_FakeScope") -> None:
+        self._scope = scope
+
+    async def execute(self, statement: object, params: dict[str, Any]) -> None:
+        if self._scope.fail:
+            raise RuntimeError("database is gone")
+        self._scope.rows.append(params)
+
+
+class _FakeScope:
+    """A session scope that counts how often it is opened and what is written."""
+
+    def __init__(self, *, fail: bool = False) -> None:
+        self.opened = 0
+        self.rows: list[dict[str, Any]] = []
+        self.fail = fail
+
+    def __call__(self) -> "_FakeScope":
+        return self
+
+    async def __aenter__(self) -> _FakeSession:
+        self.opened += 1
+        return _FakeSession(self)
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
+
+async def test_the_database_sink_opens_nothing_for_a_call_without_a_business(
+    logged: Callable[[], list[dict[str, object]]],
+) -> None:
+    configure_logging("INFO")
+    scope = _FakeScope()
+    port = ScriptedLLM(
+        [scripted_reply(text="a"), scripted_reply(text="b")],
+        sinks=persisting_sinks(cast(SessionScope, scope)),
+    )
+    await port.complete(make_request())  # no business
+    assert scope.opened == 0 and scope.rows == []  # not even opened
+    await port.complete(make_request(business_id=uuid4()))
+    assert scope.opened == 1 and len(scope.rows) == 1
     lines = [x for x in logged() if x["message"] == "llm call"]
-    assert [x["persisted"] for x in lines] == [True, False, False]
+    assert [x["persisted"] for x in lines] == [False, True]
+    assert not [x for x in logged() if x["message"] == "llm call sink failed"]
+
+
+async def test_a_failed_write_logs_persisted_false_and_the_error(
+    logged: Callable[[], list[dict[str, object]]],
+) -> None:
+    configure_logging("INFO")
+    broken = cast(SessionScope, _FakeScope(fail=True))
+    port = ScriptedLLM([scripted_reply(text="RESULT")], sinks=persisting_sinks(broken))
+    response = await port.complete(make_request(business_id=uuid4()))
+    assert response.text == "RESULT"
+    lines = logged()
+    (line,) = [x for x in lines if x["message"] == "llm call"]
+    assert line["persisted"] is False
+    (error,) = [x for x in lines if x["message"] == "llm call sink failed"]
+    assert error["level"] == "ERROR" and error["sink"] == "PersistingCallSink"
 
 
 class _BrokenSink:
@@ -458,7 +530,7 @@ async def test_a_failing_sink_hides_neither_the_result_nor_the_error(
 ) -> None:
     configure_logging("INFO")
     fake = ScriptedLLM(
-        [Reply(text="SECRET-REPLY"), ProviderUnavailable("down")],
+        [scripted_reply(text="SECRET-REPLY"), ProviderUnavailable("down")],
         sinks=[_BrokenSink()],
     )
     result = await fake.complete(make_request(purpose="p1", prompt_version="v9"))
@@ -479,3 +551,213 @@ async def test_llm_error_is_the_base_of_every_call_error() -> None:
     assert issubclass(BudgetExceeded, LLMError) and issubclass(
         ScriptExhausted, LLMError
     )
+
+
+# --- Q1: the cap counts what was already spent ---------------------------------------
+
+
+async def test_budget_counts_settled_spend_against_the_limit() -> None:
+    # Each call reserves $0.0025 (1000 tokens) and really costs $0.0006 (1000 in, 1000
+    # out). After two calls $0.0012 is spent; a third reservation alone ($0.0025) fits
+    # in $0.0034, but spent plus reservation ($0.0037) does not.
+    usage = Usage(input_tokens=1000, output_tokens=1000)
+    fake = ScriptedLLM(
+        [scripted_reply(usage=usage) for _ in range(3)],
+        budget=Budget(Decimal("0.0034")),
+    )
+    await fake.complete(make_request(max_tokens=1000))
+    await fake.complete(make_request(max_tokens=1000))
+    assert fake.budget.spent == Decimal("0.0012") and fake.budget.reserved == 0
+    with pytest.raises(BudgetExceeded):
+        await fake.complete(make_request(max_tokens=1000))
+    assert len(fake.requests) == 2 and fake.remaining == 1  # the third sent nothing
+
+
+# --- R1: a cancelled call is recorded and counts as spent ----------------------------
+
+
+async def test_cancelled_calls_each_leave_a_record_and_stop_at_the_cap() -> None:
+    backend = _GatedBackend()  # never opened: every call is cut off mid-flight
+    budget = Budget(Decimal("0.01"))  # room for four $0.0025 reservations
+    sink = CollectingSink()
+    port = CallRunner(backend, default_model=HAIKU, budget=budget, sinks=[sink])
+
+    cut_off = refused = 0
+    for _ in range(20):
+        try:
+            await asyncio.wait_for(port.complete(make_request(max_tokens=1000)), 0.001)
+        except TimeoutError:
+            cut_off += 1
+        except BudgetExceeded:
+            refused += 1
+    assert (cut_off, refused) == (4, 16)  # the cap stops what cancellation used to free
+    assert backend.sent == 4
+    assert budget.spent == Decimal("0.01") and budget.reserved == 0
+    assert (
+        sorted(r.outcome for r in sink.records)
+        == ["budget_exceeded"] * 16 + ["cancelled"] * 4
+    )
+    cancelled = [r for r in sink.records if r.outcome == "cancelled"]
+    assert all(r.cost_usd == Decimal("0.0025") for r in cancelled)  # the upper bound
+
+
+async def test_a_cancelled_task_is_still_cancelled_and_logged(
+    logged: Callable[[], list[dict[str, object]]],
+) -> None:
+    configure_logging("INFO")
+    backend = _GatedBackend()
+    port = CallRunner(backend, default_model=HAIKU, budget=Budget(Decimal(1)))
+    task = asyncio.create_task(port.complete(make_request()))
+    while backend.sent == 0:
+        await asyncio.sleep(0)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert task.cancelled()
+    (line,) = [x for x in logged() if x["message"] == "llm call"]
+    assert line["outcome"] == "cancelled" and line["input_tokens"] == 0
+    assert port.budget.reserved == 0 and port.budget.spent > 0
+
+
+async def test_a_cancel_while_a_sink_waits_still_ends_cancelled() -> None:
+    class SlowSink:
+        async def record(self, record: object) -> None:
+            await asyncio.sleep(10)
+
+    backend = _GatedBackend()
+    port = CallRunner(
+        backend, default_model=HAIKU, budget=Budget(Decimal(1)), sinks=[SlowSink()]
+    )
+    task = asyncio.create_task(port.complete(make_request()))
+    while backend.sent == 0:
+        await asyncio.sleep(0)
+    task.cancel()
+    await asyncio.sleep(0)
+    task.cancel()  # a second cancel lands inside the sink: no hang, still cancelled
+    with pytest.raises(asyncio.CancelledError):
+        await asyncio.wait_for(task, 1)
+
+
+# --- Q7: a backend bug is recorded as internal_error ---------------------------------
+
+
+class _BrokenBackend:
+    provider = "broken"
+    capabilities = Capabilities(
+        structured_output=True, tools=True, cache_hints=True, streaming=False
+    )
+
+    async def send(self, request: LLMRequest, model: str) -> Reply:
+        raise RuntimeError("a bug in the adapter")
+
+
+async def test_a_backend_bug_is_an_internal_error_and_frees_the_reservation() -> None:
+    sink = CollectingSink()
+    port = CallRunner(
+        _BrokenBackend(), default_model=HAIKU, budget=Budget(Decimal(1)), sinks=[sink]
+    )
+    with pytest.raises(RuntimeError, match="a bug"):
+        await port.complete(make_request())
+    (record,) = sink.records
+    assert record.outcome == "internal_error" and record.cost_usd == 0
+    assert port.budget.reserved == 0 and port.budget.spent == 0
+
+
+# --- Q8: a failing sink does not starve the next one ---------------------------------
+
+
+async def test_a_failing_first_sink_still_lets_the_later_sinks_see_the_record() -> None:
+    kept = CollectingSink()
+    fake = ScriptedLLM(
+        [scripted_reply(text="x")], sinks=[_BrokenSink(), _BrokenSink(), kept]
+    )
+    await fake.complete(make_request())
+    assert [r.outcome for r in kept.records] == ["ok"]
+
+
+# --- E2: what a caller (T108) can read without a sink --------------------------------
+
+
+async def test_the_response_and_the_errors_carry_latency_usage_and_cost() -> None:
+    usage = Usage(input_tokens=1000, output_tokens=200)
+    fake = ScriptedLLM(
+        [
+            scripted_reply(text="ok", usage=usage),
+            scripted_reply(stop_reason="refusal", usage=usage),
+            scripted_reply(stop_reason="max_tokens", usage=usage),
+            scripted_reply(text="not json", usage=usage),
+        ]
+    )
+    response = await fake.complete(make_request(prompt_version="p-7"))
+    assert response.prompt_version == "p-7"
+    assert isinstance(response.latency_ms, int) and response.latency_ms >= 0
+    for error_type in (ModelRefused, OutputTruncated):
+        with pytest.raises(error_type) as raised:
+            await fake.complete(make_request())
+        assert raised.value.usage == usage
+        assert raised.value.cost_usd == Decimal("0.0002")
+    with pytest.raises(InvalidOutput) as invalid:
+        await fake.complete(make_request(output_model=Booking))
+    assert invalid.value.usage == usage and invalid.value.cost_usd == Decimal("0.0002")
+    assert invalid.value.__cause__ is None and invalid.value.__context__ is None
+    # an error that came before any answer has no usage and costs nothing
+    assert ProviderUnavailable("x").usage is None
+    assert ProviderUnavailable("x").cost_usd == 0
+
+
+async def test_the_collecting_sink_is_in_the_module_and_keeps_order() -> None:
+    sink = CollectingSink()
+    fake = ScriptedLLM(
+        [scripted_reply(text="a"), ProviderUnavailable("down")], sinks=[sink]
+    )
+    await fake.complete(make_request(purpose="eval:case-1"))
+    with pytest.raises(ProviderUnavailable):
+        await fake.complete(make_request(purpose="eval:case-2"))
+    assert [(r.purpose, r.outcome) for r in sink.records] == [
+        ("eval:case-1", "ok"),
+        ("eval:case-2", "unavailable"),
+    ]
+
+
+def test_a_reply_without_usage_is_an_error_not_an_invented_cost() -> None:
+    with pytest.raises(TypeError):
+        Reply(text="x")  # type: ignore[call-arg]
+
+
+# --- S4: what the port accepts is what the table accepts -----------------------------
+
+
+def test_request_bounds_match_the_llm_calls_columns() -> None:
+    make_request(purpose="p" * 128, prompt_version="v" * 128, model="m" * 128)
+    for field in ("purpose", "prompt_version", "model"):
+        with pytest.raises(ValidationError):
+            make_request(**{field: "x" * 129})
+
+
+def test_every_outcome_satisfies_the_tables_outcome_check() -> None:
+    migration = (
+        Path(__file__).resolve().parents[4]
+        / "supabase/migrations/20261201165423_llm_calls.sql"
+    ).read_text(encoding="utf-8")
+    assert (
+        "outcome ~ '^[a-z][a-z_]*$'" in migration
+        and "char_length(outcome) <= 64" in migration
+    )
+    pattern = re.compile(r"^[a-z][a-z_]*$")
+    outcomes = get_args(Outcome)
+    assert "cancelled" in outcomes and "ok" in outcomes
+    assert all(pattern.fullmatch(o) and len(o) <= 64 for o in outcomes)
+
+
+async def test_provider_strings_are_cut_to_the_column_bounds() -> None:
+    sink = CollectingSink()
+    fake = ScriptedLLM(
+        [scripted_reply(model="m" * 500, request_id="r" * 500, stop_reason="s" * 500)],
+        sinks=[sink],
+    )
+    with pytest.raises(InvalidOutput):  # an unknown stop reason is not an answer
+        await fake.complete(make_request())
+    (record,) = sink.records
+    assert len(record.reported_model or "") == 128
+    assert len(record.provider_request_id or "") == 128
+    assert len(record.stop_reason or "") == 64

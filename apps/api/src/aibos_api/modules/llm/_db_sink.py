@@ -14,8 +14,9 @@ the cost row: the money was spent. A call with no `business_id` (a recording ses
 future system call) writes no row; its log line says `persisted: false`.
 
 If the write fails, this raises; `CallRunner` logs it at ERROR with the record's fields
-and still returns the model's result (or raises the call's own error). The JSON log line
-is kept either way.
+and still returns the model's result (or raises the call's own error).
+`PersistingCallSink` pairs the write with the JSON log line, so the line's `persisted`
+is what really happened.
 """
 
 from collections.abc import Callable
@@ -52,6 +53,31 @@ class DatabaseCallSink:
             await session.execute(_INSERT, record.model_dump())
 
 
+class PersistingCallSink:
+    """The database row and the log line, in one sink so the line tells the truth.
+
+    It writes the row first, then logs the line with `persisted` true only if a row was
+    written (a call with no business, or a failed write, says false). A failed write is
+    re-raised after the line is logged: the runner logs it at ERROR with the record's
+    fields and still returns the model's result.
+    """
+
+    def __init__(self, scope: SessionScope) -> None:
+        self._database = DatabaseCallSink(scope)
+
+    async def record(self, record: LLMCallRecord) -> None:
+        persisted = False
+        failure: Exception | None = None
+        try:
+            await self._database.record(record)
+            persisted = record.business_id is not None
+        except Exception as error:  # noqa: BLE001 - logged below, re-raised after
+            failure = error
+        LogCallSink.log(record, persisted=persisted)
+        if failure is not None:
+            raise failure
+
+
 def persisting_sinks(scope: SessionScope) -> tuple[CallSink, ...]:
-    """The log line (saying it is persisted) and the database row, in that order."""
-    return (LogCallSink(persisting=True), DatabaseCallSink(scope))
+    """What a caller wires to log every call and persist the ones with a business."""
+    return (PersistingCallSink(scope),)

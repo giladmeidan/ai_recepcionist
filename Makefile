@@ -50,7 +50,7 @@ imports: ## Import-boundary contracts (import-linter, overview section 3); a sta
 
 test: ## pytest and vitest (unit tests)
 	@node scripts/check-workspace-scripts.mjs
-	$(UV_RUN) pytest
+	env -u LLM_RECORD $(UV_RUN) pytest
 	$(PNPM) -r run test
 
 secrets: ## gitleaks scan of committed history
@@ -117,11 +117,12 @@ tenant-isolation: ## Tenant-isolation suite against the local Postgres (needs ma
 # T104: stage 9 of `make verify`. Replays the recorded cassettes through the real Claude
 # adapter, plus the static checks on the cassettes and the SDK import boundary. No key, no
 # network, no stack: the provider variables are removed from the environment so a key in
-# the shell can neither make a replay pass nor spend money. Recording is opt-in and is not
+# the shell can neither make a replay pass nor spend money (ANTHROPIC_LOG would make the
+# SDK log prompts). `make test` also drops LLM_RECORD, so it can never record. Recording is opt-in and is not
 # a target: see "Re-recording" in docs/process/testing.md.
 .PHONY: llm-replay
 llm-replay: ## LLM replay stage: recorded responses through the real adapter, no key, no network (a stage of make verify)
-	env -u ANTHROPIC_API_KEY -u ANTHROPIC_BASE_URL -u LLM_RECORD $(UV_RUN) pytest apps/api/tests/llm/test_llm_replay.py apps/api/tests/llm/test_llm_boundaries.py -rs
+	env -u ANTHROPIC_API_KEY -u ANTHROPIC_BASE_URL -u ANTHROPIC_LOG -u LLM_RECORD $(UV_RUN) pytest apps/api/tests/llm/test_llm_replay.py apps/api/tests/llm/test_llm_boundaries.py -rs
 
 e2e: ## Playwright end-to-end tests (not implemented, delivered by T013)
 	@echo "not implemented yet - delivered by T013"

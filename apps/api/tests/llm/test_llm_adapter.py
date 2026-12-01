@@ -5,6 +5,9 @@ what it made of a response shaped as the API docs show it.
 """
 
 import json
+import os
+import subprocess
+import sys
 from collections.abc import Callable
 from decimal import Decimal
 
@@ -15,6 +18,8 @@ from aibos_api.core.logs import configure_logging
 from aibos_api.modules.llm import (
     AuthenticationFailed,
     Budget,
+    BudgetExceeded,
+    CollectingSink,
     InvalidOutput,
     LLMConfigurationError,
     LLMError,
@@ -37,10 +42,11 @@ from aibos_api.modules.llm import (
     UnknownModelPrice,
     build_claude_port,
 )
+from aibos_api.modules.llm._claude import DEFAULT_MAX_RETRIES, DEFAULT_TIMEOUT_SECONDS
 from pydantic import BaseModel
 
 from .handbuilt import error_body, json_response, message_body, tool_use_block
-from .support import TEST_BASE_URL, TEST_KEY, Booking, ListSink, make_request
+from .support import TEST_BASE_URL, TEST_KEY, Booking, make_request
 from .wire import Wire, claude_port
 
 pytestmark = pytest.mark.anyio
@@ -309,6 +315,34 @@ ERROR_CASES: list[tuple[str, Callable[[], Answer], type[LLMError], str, bool]] =
         False,
     ),
     (
+        "403",
+        lambda: json_response(error_body("permission_error"), 403),
+        AuthenticationFailed,
+        "auth_error",
+        False,
+    ),
+    (
+        "502",
+        lambda: json_response(error_body("api_error"), 502),
+        ProviderUnavailable,
+        "unavailable",
+        False,
+    ),
+    (
+        "503",
+        lambda: json_response(error_body("api_error"), 503),
+        ProviderUnavailable,
+        "unavailable",
+        False,
+    ),
+    (
+        "504",
+        lambda: json_response(error_body("timeout_error"), 504),
+        ProviderUnavailable,
+        "unavailable",
+        False,
+    ),
+    (
         "529",
         lambda: json_response(error_body("overloaded_error"), 529),
         ProviderOverloaded,
@@ -350,7 +384,7 @@ async def test_error_is_typed_recorded_once_and_sent_once(
     costs_tokens: bool,
 ) -> None:
     wire = Wire(answer())
-    sink = ListSink()
+    sink = CollectingSink()
     port = claude_port(wire.transport, sinks=[sink], max_retries=0)
     with pytest.raises(error_type) as raised:
         await port.complete(make_request(output_model=Booking))
@@ -362,6 +396,9 @@ async def test_error_is_typed_recorded_once_and_sent_once(
     assert port.budget.reserved == 0
     # The key is never in an error or in a record, even if the provider echoed it.
     assert "KEY-SENTINEL" not in str(raised.value) + record.model_dump_json()
+    # Nothing the SDK raised hangs off the error: its text holds the provider's body and
+    # its request holds the Authorization header (S2).
+    assert raised.value.__cause__ is None and raised.value.__context__ is None
 
 
 async def test_error_details_status_retry_after_and_refusal_category() -> None:
@@ -494,7 +531,7 @@ async def test_no_sentinel_reaches_any_log_line_or_call_record_at_debug(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     configure_logging("DEBUG")
-    sink = ListSink()
+    sink = CollectingSink()
     tool = ToolSpec(
         name="lookup",
         description=SENTINELS["tool_description"],
@@ -585,3 +622,153 @@ def test_settings_factory_makes_one_budget_per_call() -> None:
     first, second = build_claude_port(settings), build_claude_port(settings)
     assert first.budget is not second.budget
     assert first.budget.limit == Decimal("0.3")
+
+
+# --- the cap through the adapter (Q1), retries and timeout (Q6), local bugs (R6) -----
+
+
+async def test_the_adapter_budget_counts_settled_spend() -> None:
+    answer = message_body(usage={"input_tokens": 1000, "output_tokens": 1000})
+    wire = Wire(*[json_response(answer) for _ in range(3)])
+    port = claude_port(wire.transport, budget=Budget(Decimal("0.0034")))
+    await port.complete(make_request(max_tokens=1000))
+    await port.complete(make_request(max_tokens=1000))
+    with pytest.raises(BudgetExceeded):
+        await port.complete(make_request(max_tokens=1000))
+    assert len(wire.requests) == 2  # the third was refused before any request
+
+
+async def test_the_real_defaults_are_two_sdk_retries_and_a_two_minute_timeout() -> None:
+    # `retry-after-ms` keeps the SDK's wait to a millisecond.
+    busy = json_response(error_body("api_error"), 500, headers={"retry-after-ms": "1"})
+    wire = Wire(busy, busy, busy)
+    settings = LLMSettings(anthropic_api_key=TEST_KEY)  # type: ignore[arg-type]
+    port = build_claude_port(settings, transport=wire.transport)  # no max_retries given
+    with pytest.raises(ProviderUnavailable):
+        await port.complete(make_request())
+    assert len(wire.requests) == 3  # the first try and two retries
+    assert DEFAULT_MAX_RETRIES == 2 and DEFAULT_TIMEOUT_SECONDS == 120.0
+
+
+async def test_a_bug_building_the_request_is_internal_not_unavailable() -> None:
+    wire = Wire()
+    sink = CollectingSink()
+    bad_tool = ToolSpec(
+        name="broken", description="x", input_schema={"type": "not-a-json-type"}
+    )
+    port = claude_port(wire.transport, sinks=[sink])
+    with pytest.raises(
+        AssertionError
+    ):  # transform_schema's own failure, not an LLMError
+        await port.complete(make_request(tools=(bad_tool,)))
+    assert wire.requests == []  # nothing was sent
+    assert [r.outcome for r in sink.records] == ["internal_error"]
+
+
+# --- E8: usage the price table cannot charge exactly ---------------------------------
+
+
+@pytest.mark.parametrize(
+    ("usage", "flag"),
+    [
+        ({"service_tier": "priority"}, "service_tier"),
+        ({"speed": "fast"}, "speed"),
+        ({"inference_geo": "us"}, "inference_geo"),
+        (
+            {
+                "cache_creation": {
+                    "ephemeral_5m_input_tokens": 0,
+                    "ephemeral_1h_input_tokens": 9,
+                }
+            },
+            "ephemeral_1h_input_tokens",
+        ),
+    ],
+)
+async def test_usage_that_would_be_under_charged_is_warned_about(
+    usage: dict[str, object],
+    flag: str,
+    logged: Callable[[], list[dict[str, object]]],
+) -> None:
+    configure_logging("INFO")
+    body = message_body(usage={"input_tokens": 10, "output_tokens": 5, **usage})
+    await claude_port(Wire(json_response(body)).transport).complete(make_request())
+    (warning,) = [x for x in logged() if x["message"] == "llm usage is not priced"]
+    assert warning["level"] == "WARNING" and warning["unpriced"] == [flag]
+    assert "שלום" not in json.dumps(warning, ensure_ascii=False)  # names only
+
+
+async def test_ordinary_usage_is_not_warned_about(
+    logged: Callable[[], list[dict[str, object]]],
+) -> None:
+    configure_logging("INFO")
+    body = message_body(
+        usage={
+            "input_tokens": 10,
+            "output_tokens": 5,
+            "service_tier": "standard",
+            "speed": "standard",
+            "inference_geo": "global",
+        }
+    )
+    await claude_port(Wire(json_response(body)).transport).complete(make_request())
+    assert not [x for x in logged() if x["message"] == "llm usage is not priced"]
+
+
+# --- S1: a prompt never reaches a log, even with ANTHROPIC_LOG=debug -----------------
+
+_SCRIPT = """
+import asyncio, os, sys
+from aibos_api.core.logs import configure_logging
+if os.environ["ORDER"] == "configure-first":
+    configure_logging("DEBUG")
+import httpx2
+from pydantic import SecretStr
+from aibos_api.modules.llm import (
+    LLMRequest, LLMSettings, Message, SystemBlock, build_claude_port)
+if os.environ["ORDER"] == "import-first":
+    configure_logging("DEBUG")
+
+def handler(request):
+    body = {
+        "id": "m", "type": "message", "role": "assistant",
+        "model": "claude-haiku-5-5",
+        "content": [{"type": "text", "text": "RESPONSE-SENTINEL"}],
+        "stop_reason": "end_turn", "stop_sequence": None,
+        "usage": {"input_tokens": 3, "output_tokens": 2},
+    }
+    return httpx2.Response(200, json=body, headers={"request-id": "req_x"})
+
+port = build_claude_port(
+    LLMSettings(anthropic_api_key=SecretStr("sk-ant-KEY-SENTINEL")),
+    transport=httpx2.MockTransport(handler), max_retries=0)
+asyncio.run(port.complete(LLMRequest(
+    max_tokens=10, purpose="p", prompt_version="v",
+    system=(SystemBlock(text="SYSTEM-SENTINEL"),),
+    messages=(Message(role="user", content="MESSAGE-SENTINEL"),))))
+"""
+
+
+@pytest.mark.parametrize("order", ["configure-first", "import-first"])
+def test_no_prompt_reaches_stdout_or_stderr_with_the_sdk_debug_switch_on(
+    order: str,
+) -> None:
+    env = {**os.environ, "ANTHROPIC_LOG": "debug", "ORDER": order}
+    done = subprocess.run(
+        [sys.executable, "-c", _SCRIPT],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr[-500:]
+    everything = done.stdout + done.stderr
+    assert '"llm call"' in done.stdout  # logging works, so the absence below means it
+    for sentinel in (
+        "SYSTEM-SENTINEL",
+        "MESSAGE-SENTINEL",
+        "RESPONSE-SENTINEL",
+        "KEY-SENTINEL",
+    ):
+        assert sentinel not in everything, sentinel

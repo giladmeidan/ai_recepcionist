@@ -30,7 +30,15 @@ import httpx2
 from aibos_api.modules.llm.errors import RecordingMissing
 
 CASSETTE_VERSION = 1
-ALLOWED_RESPONSE_HEADERS = ("content-type", "request-id")
+# None of these is a secret. `retry-after*` and `x-should-retry` steer how an error
+# is handled, so a recorded 429 replays as the live one behaved.
+ALLOWED_RESPONSE_HEADERS = (
+    "content-type",
+    "request-id",
+    "retry-after",
+    "retry-after-ms",
+    "x-should-retry",
+)
 # Dropped when a recorded response is rebuilt: the body is already decoded and measured.
 _REBUILD_DROPS = frozenset({"content-encoding", "content-length", "transfer-encoding"})
 
@@ -121,7 +129,30 @@ class ReplayTransport(httpx2.AsyncBaseTransport):
         raise RecordingMissing(
             f"no recording in cassette {self.cassette.name!r} for "
             f"{key['method']} {key['path']} (key {short_hash(key)})"
+            f"{self._differs_from_closest(key)}"
         )
+
+    def _differs_from_closest(self, key: dict[str, Any]) -> str:
+        """Names (never values) of the top-level body fields that differ from the
+        closest recording with the same method and path, to say why a request
+        changed."""
+        body = key["body"] if isinstance(key["body"], dict) else {}
+        best: list[str] | None = None
+        for entry in self._entries:
+            stored = entry["request"]
+            if (stored["method"], stored["path"]) != (key["method"], key["path"]):
+                continue
+            recorded = stored["body"] if isinstance(stored["body"], dict) else {}
+            differing = sorted(
+                name
+                for name in body.keys() | recorded.keys()
+                if body.get(name) != recorded.get(name)
+            )
+            if best is None or len(differing) < len(best):
+                best = differing
+        if not best:
+            return ""
+        return f"; differs from the closest recording in: {', '.join(best)}"
 
 
 class RecordTransport(httpx2.AsyncBaseTransport):
