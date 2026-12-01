@@ -14,6 +14,7 @@ import json
 import logging
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager
 from decimal import Decimal
 from typing import Any
 
@@ -28,13 +29,14 @@ from aibos_api.modules.llm import (
     LLMRequest,
     Message,
     ProviderUnavailable,
-    Reply,
     ScriptedLLM,
     Usage,
     persisting_sinks,
+    scripted_reply,
 )
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from tests.integration.test_businesses import (
     AuthUsers,
@@ -433,7 +435,7 @@ async def test_the_sink_writes_one_row_matching_the_log_line(
     configure_logging("INFO")
     port = ScriptedLLM(
         [
-            Reply(
+            scripted_reply(
                 text="PRIVATE-REPLY",
                 usage=Usage(input_tokens=1000, output_tokens=200, cache_read_tokens=50),
                 request_id="req_db",
@@ -484,11 +486,13 @@ async def test_a_call_without_a_business_writes_no_row_and_the_line_says_so(
     (business,) = seed(throwaway, Seed(user_a.id, "A"))
     configure_logging("INFO")
     port = ScriptedLLM(
-        [Reply(text="x")], sinks=persisting_sinks(own_scope(sessions, user_a.id))
+        [scripted_reply(text="x")],
+        sinks=persisting_sinks(own_scope(sessions, user_a.id)),
     )
     await port.complete(request_for(None, None))
     (line,) = [x for x in logged() if x["message"] == "llm call"]
     assert line["persisted"] is False and line["business_id"] is None
+    assert not [x for x in logged() if x["message"] == "llm call sink failed"]
     assert throwaway.sql("select count(*) from public.llm_calls") == ["0"]
     assert count(throwaway, business) == 0
 
@@ -504,7 +508,7 @@ async def test_a_failing_database_keeps_the_result_and_logs_the_error(
     configure_logging("INFO")
     # B is not a member of A's business, so the policy refuses the sink's insert.
     port = ScriptedLLM(
-        [Reply(text="PRIVATE-REPLY"), ProviderUnavailable("down")],
+        [scripted_reply(text="PRIVATE-REPLY"), ProviderUnavailable("down")],
         sinks=persisting_sinks(own_scope(sessions, user_b.id)),
     )
     response = await port.complete(request_for(business_a, None))
@@ -512,22 +516,28 @@ async def test_a_failing_database_keeps_the_result_and_logs_the_error(
     with pytest.raises(LLMError):
         await port.complete(request_for(business_a, None))
     lines = logged()
-    assert len([x for x in lines if x["message"] == "llm call"]) == 2  # kept
+    kept = [x for x in lines if x["message"] == "llm call"]
+    assert len(kept) == 2  # the JSON line is kept
+    assert [x["persisted"] for x in kept] == [False, False]  # and tells the truth
     errors = [x for x in lines if x["message"] == "llm call sink failed"]
     assert len(errors) == 2 and all(e["level"] == "ERROR" for e in errors)
-    assert errors[0]["sink"] == "DatabaseCallSink"
+    assert errors[0]["sink"] == "PersistingCallSink"
     assert errors[0]["purpose"] == "greet" and errors[0]["outcome"] == "ok"
     assert "PRIVATE" not in json.dumps(lines)
     assert count(throwaway, business_a) == 0
 
 
-async def test_the_row_survives_a_rolled_back_caller_transaction(
+async def test_a_row_written_in_its_own_scope_survives_the_callers_rollback(
     throwaway: Target, sessions: SessionFactory, auth_users: AuthUsers
 ) -> None:
+    """The property belongs to the scope the caller hands the sink (T105 wires the real
+    one): a scope that opens its own session keeps the row; one that hands back the
+    turn's own session loses it, as the second half shows."""
     user_a, _ = auth_users
     (business,) = seed(throwaway, Seed(user_a.id, "A"))
     port = ScriptedLLM(
-        [Reply(text="x")], sinks=[DatabaseCallSink(own_scope(sessions, user_a.id))]
+        [scripted_reply(text="x")],
+        sinks=[DatabaseCallSink(own_scope(sessions, user_a.id))],
     )
 
     class TurnFailed(Exception): ...
@@ -538,6 +548,22 @@ async def test_the_row_survives_a_rolled_back_caller_transaction(
             await port.complete(request_for(business, None))  # its own transaction
             raise TurnFailed  # the turn's transaction rolls back
     assert count(throwaway, business) == 1  # the money was spent: the row stays
+
+    # The contrast: a caller that wrongly hands the sink the turn's own session.
+    business_two = seed(throwaway, Seed(user_a.id, "A2"))[0]
+    with pytest.raises(TurnFailed):
+        async with user_session_scope(sessions, UserContext(user_id=user_a.id)) as turn:
+
+            @asynccontextmanager
+            async def the_turns_session() -> AsyncIterator[AsyncSession]:
+                yield turn
+
+            shared = ScriptedLLM(
+                [scripted_reply(text="x")], sinks=[DatabaseCallSink(the_turns_session)]
+            )
+            await shared.complete(request_for(business_two, None))
+            raise TurnFailed
+    assert count(throwaway, business_two) == 0  # lost with the turn: do not do this
 
 
 async def test_the_sink_cannot_write_for_another_business(
