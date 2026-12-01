@@ -234,12 +234,12 @@ migration has been on every database for good.
   while the sweep runs leaves its schemas and its roles; nothing in-process can clean that. Drop them by exact name,
   as `postgres`, once nothing runs (schemas first, then `drop role if exists` for each `t019l_*` and `t019q_*` name
   the second query lists).
-- *The clock.* A job-queue retry assumes the laptop's clock and the Docker VM's database clock agree within the
-  adapter's `CLOCK_SKEW_SECONDS` (5 s): the adapter stamps a retry by the worker's clock, the database fetches by its
-  own, so a database clock more than 5 s behind leaves a retried job `todo` in a drained run. `test_job_queue.py`
-  checks the two clocks once per module and fails every test at setup with `queue clock skew: ... restart Docker
-  Desktop (make down, make up)` instead of a bare `todo`. That is the whole fix for now; the durable one is in the
-  adapter (proposed T070).
+- *The clock.* The job queue has no clock guard (T070 removed T049's). The database fetches a job by its own `now()`,
+  so a retry with no wait is stamped at a fixed past instant, 1970-01-01, and runs again at once whatever the laptop's
+  and the Docker VM's clocks say (`test_job_queue.py` proves it with a worker clock an hour ahead). A retry with a wait
+  is still stamped by the worker's clock: a skew lengthens or shortens that wait by the skew, never hangs it. A Docker
+  VM clock drift now shows only in the token check (`clock skew: the token was issued ...`, the API's
+  `LEEWAY_SECONDS`, 10 s, in `tests/integration/conftest.py`); restart Docker Desktop (`make down`, `make up`).
 - *The proxy.* `FreezableProxy.freeze()` returns only when nothing more will be forwarded (each pump parks, bounded at
   2 s, then "did not go quiet"). A test needs no sleep after it.
 
