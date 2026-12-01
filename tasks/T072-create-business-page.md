@@ -1100,6 +1100,38 @@ Verdict: changes needed. QA-1 and QA-2 are cheap (about 30 lines of test, no pro
 two places where a one-line regression, the select `key` and the focus effect's dependency, leaves every
 unit test green. The minors can be done in the same pass or recorded as follow-ups for T013.
 
+### Fix pass check (task-session orchestrator, 2026-12-01)
+
+One review round. Blockers: none. Majors: QA-1 and QA-2 (test gaps, no product bug). All of them
+and the minors went to the builder in one fix pass. I read the fix diff (`ae7c8f8..470159d`)
+against each finding:
+
+| Finding | Result |
+|---|---|
+| QA-1 (major) select `key` unguarded | fixed in `470159d` (`create-business-select-key.test.tsx`; removing the key turns 5 tests red) |
+| QA-2 (major) focus effect deps unguarded | fixed in `470159d` (the mocked `useEffect` keeps its deps, asserted `[state]`; `[]` is red) |
+| QA-3 `allowedByPolicy` never exercised | fixed in `470159d` (exported; pure `buildTimeZoneOptions(raw)` tested on a hand-made list) |
+| QA-4 real-stack evidence as prose | verifier: raw command output |
+| QA-5 fields inside `<form>` | fixed in `470159d` |
+| QA-6 8 s timeout unasserted | fixed in `470159d` (`AbortSignal.timeout(8000)` spied for list, get, create; timed-out create gives `unavailable`) |
+| QA-7 `new/` placement unpinned | fixed in `470159d` (`route-boundaries.test.ts`) |
+| QA-8 CTA styling unasserted | fixed in `470159d` |
+| QA-9 raw invisible characters in tests | fixed in `470159d` (`\u` escapes) |
+| QA-10, QA-11 notes | no change; QA-11's zone-list-inside-`tzdata` check would cross into `apps/api` (out of T072's files) |
+| C-1 README | fixed in `470159d` |
+| C-2 unused `initialState` | fixed in `470159d` (removed) |
+| S-1 to S-4 notes | no change (S-3 is T069, S-4 is T051; never add `allowedOrigins`) |
+| UX-1 choice by colour only | fixed in `470159d` (`aria-hidden` check icon, `peer-checked:block`); verifier checks it in a browser, including the toggle re-wrap |
+| UX-2 disabled contrast (kit-wide) | follow-up row T079 (orchestrator 2026-12-01) |
+| UX-3 no-field error hidden by the keyboard | fixed in `470159d` (focus the name with `preventScroll`, scroll the message into view); verifier checks at 390 px |
+| UX-4 radios describedby | fixed in `470159d` |
+| UX-5 radios `required` | fixed in `470159d` (`noValidate` kept) |
+| UX-6 select alignment in he | fixed in `470159d` (`rtl:text-end rtl:[text-align-last:end]`, select keeps `dir="ltr"`); verifier checks in a browser (iOS Safari not available) |
+| UX-7 column width | declined (the Onboarding design's narrower form column) |
+| UX-8 toggle size and legend gap | fixed in `470159d` (`text-small`, `mb-2`) |
+| UX-9 language switch drops input | T075 |
+| UX-10 two stale screenshots | verifier retakes, together with the states changed by this pass |
+
 ---
 
 ## Verification — written by `verifier`
