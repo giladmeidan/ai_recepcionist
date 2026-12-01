@@ -726,6 +726,31 @@ lists them); I did not touch them: the orchestrator's cleanup.
 `make verify` after this commit: `854 passed`; integration `649 passed, 1 skipped in 197.45s`;
 tenant-isolation `127 passed`; contract-check in sync; LLM replay `SKIP` (T104); build ok; `RESULT: pass`.
 
+### Criterion 11, second fix (commit `392ad82`)
+
+The re-verification hypothesis holds. Direct proof (a `docker exec -i psql` running `begin; create schema ...;
+select pg_sleep(2); commit;`, the client killed by SIGINT 0.6 s in): the client exits at once, no schema is visible
+for 1.5 s, then the schema appears: the `psql` in the container goes on and commits after the host side is gone.
+Two details from the experiment: the committing statement's text carries no tag (the backend's `query` is
+`select pg_sleep(...)`), so matching `pg_stat_activity` by the tag cannot work; the sweep therefore waits on any
+other busy `psql` backend. The sweep (`sweep_queue_run` in `conftest.py`) now drops, then asks again until no other
+`psql` is busy and a listing finds nothing, twice in a row, bounded at 10 s (another session's busy `psql` can delay
+its end, never its drops). A committed test (`test_the_sweep_waits_for_an_install_that_outlives_its_client`) holds a
+slow install past the first listing: a plain drop returns `[]`, the sweep returns the schema; with the wait removed
+the test goes red.
+
+Evidence, the same harness (own process group, SIGINT to the group, `test_job_queue.py`), schemas of the run's tag
+counted every 0.4 s for 3 s after exit: 10 runs, at 5.3, 5.5 (x5), 5.7, 5.9 s direct and 5.5, 5.8 s through
+`uv run`: 0 left in every sample of every run; the sweep reported `swept 8` in 8 of them (it took 1.0 to 1.6 s) and
+the other two were interrupted outside an async test body. `make verify`: `854 passed`; integration `650 passed, 1
+skipped in 195.63s`; tenant-isolation `127 passed`; contract-check in sync; LLM replay `SKIP` (T104); build ok;
+`RESULT: pass`.
+
+Doc check: `docs/process/testing.md` said a pool keeps "at most one batch (8) alive"; that is true of the pool (the
+next batch's SQL drops the handed-out schemas first), and now says "plus the one or two a test installs by itself"
+(the seam test and the installer test in `test_job_queue.py`, and the module-wide schema in `test_queue_schema.py` /
+`test_queue_role_guard.py`).
+
 ### Not done / open questions
 
 - `make verify` is red at tenant-isolation until the `public.t047_planted_role_file_applied` table is dropped
