@@ -1,9 +1,11 @@
 """llm: Runs `LLMPort` calls; logs every call; prompt versions.
 
 The port, its types and errors, the scripted fake, the budget and the call record are
-re-exported here. Nothing outside this package imports the provider SDK (ADR-008).
+re-exported here. The Claude adapter is `build_claude_port`; nothing outside this
+package imports the provider SDK (ADR-008).
 """
 
+from aibos_api.modules.llm._claude import build_claude_port
 from aibos_api.modules.llm.budget import PRICES, Budget, cost_usd
 from aibos_api.modules.llm.calls import CallSink, LLMCallRecord, LogCallSink
 from aibos_api.modules.llm.errors import (
@@ -81,6 +83,7 @@ __all__ = [
     "ToolUseBlock",
     "UnknownModelPrice",
     "Usage",
+    "build_claude_port",
     "cost_usd",
     "load_llm_settings",
 ]

@@ -71,7 +71,7 @@ contracts: ## Regenerate packages/api-contracts from the API
 contract-check: ## Fail if the committed OpenAPI or TS types are stale
 	$(UV_RUN) python packages/api-contracts/scripts/contracts.py check
 
-verify: ## The gate for every task: doctor, lint, typecheck, imports, test, secrets-guard, secrets, integration and tenant-isolation (need make up), contract-check, SKIP lines, build
+verify: ## The gate for every task: doctor, lint, typecheck, imports, test, secrets-guard, secrets, integration and tenant-isolation (need make up), contract-check, llm-replay, build
 	@MAKE="$(MAKE)" sh scripts/verify.sh
 
 # T005: the last stage of `make verify`. `next build` catches what lint, tsc and the unit tests
@@ -113,6 +113,15 @@ integration: ## Integration tests against the local Postgres (needs make up; fai
 tenant-isolation: ## Tenant-isolation suite against the local Postgres (needs make up; fails, never skips, if Postgres is unreachable)
 	$(UV_RUN) mypy tests/tenant-isolation
 	$(UV_RUN) pytest tests/tenant-isolation -rs
+
+# T104: stage 9 of `make verify`. Replays the recorded cassettes through the real Claude
+# adapter, plus the static checks on the cassettes and the SDK import boundary. No key, no
+# network, no stack: the provider variables are removed from the environment so a key in
+# the shell can neither make a replay pass nor spend money. Recording is opt-in and is not
+# a target: see "Re-recording" in docs/process/testing.md.
+.PHONY: llm-replay
+llm-replay: ## LLM replay stage: recorded responses through the real adapter, no key, no network (a stage of make verify)
+	env -u ANTHROPIC_API_KEY -u ANTHROPIC_BASE_URL -u LLM_RECORD $(UV_RUN) pytest apps/api/tests/llm/test_llm_replay.py apps/api/tests/llm/test_llm_boundaries.py -rs
 
 e2e: ## Playwright end-to-end tests (not implemented, delivered by T013)
 	@echo "not implemented yet - delivered by T013"

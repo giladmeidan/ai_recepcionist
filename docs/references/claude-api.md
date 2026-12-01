@@ -1,6 +1,6 @@
 # Claude API (Anthropic Messages API) reference
 
-Last verified: 2026-11-27
+Last verified: 2026-12-01 (T104: installed SDK 2.15.0)
 
 ## Use this when
 Choosing Claude models, structured output, tool use, caching, streaming, limits or cost for the extraction and conversation workloads.
@@ -33,6 +33,9 @@ Choosing Claude models, structured output, tool use, caching, streaming, limits 
 - Errors: 529 `overloaded_error`, 504 `timeout_error`, 413 `request_too_large`; every response has a `request-id` header (SDK: `message._request_id`). [API errors](https://platform.claude.com/docs/en/api/errors)
 - Multilingual: Global-MMLU table (percent of English score, adaptive thinking at max effort) lists Spanish, French, German, Arabic, Hindi, Korean, Japanese etc. Hebrew is NOT listed. Haiku 5.5 trails the others (e.g. Arabic 96.6% vs Opus 5.5 99.3%). Docs advise: state the response language explicitly in the system prompt, use native script, and test your own languages. [Multilingual support](https://platform.claude.com/docs/en/build-with-claude/multilingual-support)
 - Free tier: pricing FAQ says only "New users receive free credits to test the API" (amount unstated); no ongoing free tier is documented. [Pricing](https://platform.claude.com/docs/en/about-claude/pricing)
+
+- Installed SDK 2.15.0: the key is sent as `Authorization: Bearer <key>` (not `x-api-key`). With an explicit `api_key=` the client does not read the credential environment variables; `base_url=` beats `ANTHROPIC_BASE_URL`; `ANTHROPIC_CUSTOM_HEADERS` is still read. `anthropic.transform_schema(schema)` is public and adds `additionalProperties: false` for structured output and strict tools. `APIStatusError` carries `.status_code`, `.request_id` and `.error_code` (`error.details.error_code`). The `anthropic._base_client` logger prints the whole request body at DEBUG. [SDK source, T104]
+- Haiku 5.5 thinks by default (adaptive, default effort `medium`) and thinking tokens count against `max_tokens`: give structured-output and tool calls a generous `max_tokens`, or a `max_tokens` stop reason will cut them off.
 
 ## Recommended approach for this project
 - Extraction (offline): `claude-opus-5-5` (docs' default pick) or `claude-sonnet-5-5` at half the price; use `messages.parse()` with a Pydantic model, explicit `max_tokens`, handle `stop_reason` in {`refusal`,`max_tokens`}. Run bulk re-extractions through the Batch API (50% off; not documented here beyond the pricing table).

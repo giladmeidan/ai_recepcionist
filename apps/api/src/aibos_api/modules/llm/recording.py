@@ -1,0 +1,172 @@
+"""Record and replay of the provider's HTTP traffic, under the real adapter.
+
+Replay sits in the SDK's own HTTP layer (`DefaultAsyncHttpxClient(transport=...)`), so a
+replay test exercises the adapter's real request building and response parsing, not a
+stored Python object. No patching, no extra dependency.
+
+A cassette is one UTF-8 JSON file (Hebrew stored literally, every string in NFC):
+
+    {"version": 1, "source": "recorded", "entries": [{"request": {}, "response": {}}]}
+
+* The request is stored as method, path (query included) and the JSON body. Matching
+  is on exactly those three, the body compared as parsed JSON (key order is irrelevant).
+  Any change to a request therefore makes replay fail loudly instead of silently
+  serving a stale answer (ADR-013); re-recording is a deliberate act.
+* **No request header is ever stored** (the API key travels in one). Response headers
+  are limited to `ALLOWED_RESPONSE_HEADERS`.
+* Entries are consumed in order: a second identical request needs a second entry.
+* A request with no entry raises `RecordingMissing`, naming the cassette and a short
+  hash of the match key, never the body.
+"""
+
+import hashlib
+import json
+import unicodedata
+from pathlib import Path
+from typing import Any
+
+import httpx2
+
+from aibos_api.modules.llm.errors import RecordingMissing
+
+CASSETTE_VERSION = 1
+ALLOWED_RESPONSE_HEADERS = ("content-type", "request-id")
+# Dropped when a recorded response is rebuilt: the body is already decoded and measured.
+_REBUILD_DROPS = frozenset({"content-encoding", "content-length", "transfer-encoding"})
+
+
+def _nfc(value: Any) -> Any:
+    if isinstance(value, str):
+        return unicodedata.normalize("NFC", value)
+    if isinstance(value, list):
+        return [_nfc(v) for v in value]
+    if isinstance(value, dict):
+        return {_nfc(k): _nfc(v) for k, v in value.items()}
+    return value
+
+
+def request_key(request: httpx2.Request) -> dict[str, Any]:
+    """What a request is matched on: method, path with query, and the JSON body."""
+    body: Any = None
+    if request.content:
+        try:
+            body = _nfc(json.loads(request.content))
+        except ValueError:
+            body = {
+                "unparseable_body_sha256": hashlib.sha256(request.content).hexdigest()
+            }
+    return {
+        "method": request.method.upper(),
+        "path": request.url.raw_path.decode("ascii"),
+        "body": body,
+    }
+
+
+def _canonical(key: dict[str, Any]) -> str:
+    return json.dumps(key, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def short_hash(key: dict[str, Any]) -> str:
+    return hashlib.sha256(_canonical(key).encode("utf-8")).hexdigest()[:8]
+
+
+def _entry_response(response: httpx2.Response, body: bytes) -> dict[str, Any]:
+    headers = {
+        name: response.headers[name]
+        for name in ALLOWED_RESPONSE_HEADERS
+        if name in response.headers
+    }
+    stored: dict[str, Any] = {"status": response.status_code, "headers": headers}
+    text = body.decode("utf-8")
+    if "json" in response.headers.get("content-type", ""):
+        try:
+            stored["json"] = _nfc(json.loads(text))
+            return stored
+        except ValueError:
+            pass
+    stored["text"] = unicodedata.normalize("NFC", text)
+    return stored
+
+
+def _rebuild(stored: dict[str, Any]) -> httpx2.Response:
+    if "json" in stored:
+        content = json.dumps(stored["json"], ensure_ascii=False).encode("utf-8")
+    else:
+        content = stored["text"].encode("utf-8")
+    return httpx2.Response(
+        stored["status"], headers=stored.get("headers", {}), content=content
+    )
+
+
+class ReplayTransport(httpx2.AsyncBaseTransport):
+    """Serves recorded responses; never touches the network."""
+
+    def __init__(self, cassette: Path) -> None:
+        self.cassette = cassette
+        self._entries: list[dict[str, Any]] = []
+        if cassette.exists():
+            data = json.loads(cassette.read_text(encoding="utf-8"))
+            self._entries = list(data["entries"])
+        self._used: set[int] = set()
+        self.requests_seen = 0
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests_seen += 1
+        key = request_key(request)
+        wanted = _canonical(key)
+        for index, entry in enumerate(self._entries):
+            if index not in self._used and _canonical(entry["request"]) == wanted:
+                self._used.add(index)
+                return _rebuild(entry["response"])
+        raise RecordingMissing(
+            f"no recording in cassette {self.cassette.name!r} for "
+            f"{key['method']} {key['path']} (key {short_hash(key)})"
+        )
+
+
+class RecordTransport(httpx2.AsyncBaseTransport):
+    """Forwards to `inner`, writes the cassette. Starts from an empty cassette."""
+
+    def __init__(
+        self,
+        cassette: Path,
+        inner: httpx2.AsyncBaseTransport,
+        *,
+        source: str = "recorded",
+    ) -> None:
+        self.cassette = cassette
+        self._inner = inner
+        self._source = source
+        self._entries: list[dict[str, Any]] = []
+        self.requests_seen = 0
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests_seen += 1
+        key = request_key(request)
+        response = await self._inner.handle_async_request(request)
+        body = await response.aread()
+        self._entries.append(
+            {"request": key, "response": _entry_response(response, body)}
+        )
+        self._write()
+        headers = [
+            (k, v)
+            for k, v in response.headers.items()
+            if k.lower() not in _REBUILD_DROPS
+        ]
+        return httpx2.Response(response.status_code, headers=headers, content=body)
+
+    def _write(self) -> None:
+        document = {
+            "version": CASSETTE_VERSION,
+            "source": self._source,  # "recorded", or "handbuilt" for a stand-in
+            "entries": self._entries,
+        }
+        text = json.dumps(document, ensure_ascii=False, indent=2, sort_keys=True)
+        self.cassette.parent.mkdir(parents=True, exist_ok=True)
+        temporary = self.cassette.with_suffix(".json.tmp")
+        temporary.write_text(text + "\n", encoding="utf-8")
+        temporary.replace(self.cassette)
+
+    async def aclose(self) -> None:
+        await self._inner.aclose()

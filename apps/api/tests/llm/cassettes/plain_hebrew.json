@@ -1,0 +1,54 @@
+{
+  "entries": [
+    {
+      "request": {
+        "body": {
+          "max_tokens": 1500,
+          "messages": [
+            {
+              "content": "שלום, מה שעות הפתיחה שלכם?",
+              "role": "user"
+            }
+          ],
+          "model": "claude-haiku-5-5",
+          "system": [
+            {
+              "text": "את עוזרת וירטואלית של סלון יופי. ענו בעברית, במשפט אחד.",
+              "type": "text"
+            }
+          ]
+        },
+        "method": "POST",
+        "path": "/v1/messages"
+      },
+      "response": {
+        "headers": {
+          "content-type": "application/json",
+          "request-id": "req_01HandBuilt"
+        },
+        "json": {
+          "content": [
+            {
+              "text": "אנחנו פתוחים בימים א׳ עד ה׳ בין 9:00 ל-19:00.",
+              "type": "text"
+            }
+          ],
+          "id": "msg_01HandBuilt",
+          "model": "claude-haiku-5-5",
+          "role": "assistant",
+          "stop_details": null,
+          "stop_reason": "end_turn",
+          "stop_sequence": null,
+          "type": "message",
+          "usage": {
+            "input_tokens": 120,
+            "output_tokens": 30
+          }
+        },
+        "status": 200
+      }
+    }
+  ],
+  "source": "handbuilt",
+  "version": 1
+}

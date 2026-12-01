@@ -1,0 +1,83 @@
+{
+  "entries": [
+    {
+      "request": {
+        "body": {
+          "max_tokens": 1500,
+          "messages": [
+            {
+              "content": "היי, אני דנה, אנחנו 4 אנשים ונרצה להגיע בשעה 18:30",
+              "role": "user"
+            }
+          ],
+          "model": "claude-haiku-5-5",
+          "output_config": {
+            "format": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "name": {
+                    "title": "Name",
+                    "type": "string"
+                  },
+                  "party_size": {
+                    "title": "Party Size",
+                    "type": "integer"
+                  },
+                  "time": {
+                    "title": "Time",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "name",
+                  "party_size",
+                  "time"
+                ],
+                "title": "TableRequest",
+                "type": "object"
+              },
+              "type": "json_schema"
+            }
+          },
+          "system": [
+            {
+              "text": "חלצו את פרטי ההזמנה מההודעה של הלקוח.",
+              "type": "text"
+            }
+          ]
+        },
+        "method": "POST",
+        "path": "/v1/messages"
+      },
+      "response": {
+        "headers": {
+          "content-type": "application/json",
+          "request-id": "req_01HandBuilt"
+        },
+        "json": {
+          "content": [
+            {
+              "text": "{\"name\": \"דנה\", \"party_size\": 4, \"time\": \"18:30\"}",
+              "type": "text"
+            }
+          ],
+          "id": "msg_01HandBuilt",
+          "model": "claude-haiku-5-5",
+          "role": "assistant",
+          "stop_details": null,
+          "stop_reason": "end_turn",
+          "stop_sequence": null,
+          "type": "message",
+          "usage": {
+            "input_tokens": 120,
+            "output_tokens": 30
+          }
+        },
+        "status": 200
+      }
+    }
+  ],
+  "source": "handbuilt",
+  "version": 1
+}

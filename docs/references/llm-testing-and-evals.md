@@ -1,6 +1,6 @@
 # LLM HTTP record/replay and eval harness options (Python, Anthropic SDK)
 
-Last verified: 2026-11-27
+Last verified: 2026-12-01 (T104 probe against anthropic 2.15.0 and httpx2 2.17.0)
 
 ## Use this when
 Choosing how to test Anthropic API calls in CI deterministically and free, and how to run paid evals on a Hebrew dataset on demand.
@@ -31,6 +31,11 @@ Choosing how to test Anthropic API calls in CI deterministically and free, and h
 - DeepEval 4.3.6: Apache-2.0, Python >=3.10, pytest-style (`deepeval test run`); metrics are LLM-as-judge (quickstart assumes OpenAI key); has an Anthropic client wrapper. [GitHub](https://github.com/confident-ai/deepeval), [PyPI deepeval](https://pypi.org/pypi/deepeval/json)
 - `unicodedata.normalize("NFC", s)` is the stdlib normalizer; canonically equivalent strings can compare unequal unless both sides are normalized. [Python docs](https://docs.python.org/3/library/unicodedata.html)
 
+- **T104 probe, 2026-12-01 (installed anthropic 2.15.0, httpx2 2.17.0):** record/replay done at the SDK's HTTP layer, with no new dependency and no patching: `AsyncAnthropic(http_client=DefaultAsyncHttpxClient(transport=T))`, where `T` is a replay transport (JSON cassette, match on method, path and canonical JSON body) or a record transport wrapping the real one. It replayed a non-streamed response, a `tool_use` response, an error status (429) and a streamed (SSE) response through `client.messages.stream`, and a request with no recording raised before any socket opened. vcrpy, pytest-recording and respx were not needed. See `apps/api/src/aibos_api/modules/llm/recording.py`.
+- The SDK 2.15 sends the key as `Authorization: Bearer <key>`, not `x-api-key`; a cassette scan must look for both. Our record transport stores no request header at all.
+- Hebrew is stored literally in JSON cassettes (`ensure_ascii=False`, NFC).
+- Logging: `httpx2` logs `HTTP Request: POST <url> "<status>"` at INFO, and `anthropic._base_client` logs the whole request body (`json_data`: system text, messages, tool descriptions) at DEBUG. Starlette's `TestClient` uses `httpx2` when it is installed, so adding `anthropic` also routes the test client's request lines through the `httpx2` logger.
+
 ## Recommended approach for this project
 - Pin `vcrpy>=9.4.2`, `pytest-recording>=0.15`; do NOT rely on plain respx unless you add a pytest plugin that calls `httpx2.alias_httpx()` first (copy the SDK's `tests/_alias_httpx.py` pattern, `-p` in pytest config). Prefer not using respx at all.
 - Default unit tests: a small `LLMClient` Protocol (`complete(messages, tools) -> LLMResponse`) with a `FakeLLM` returning scripted tool_use/text responses. Tests of tool dispatch, DB state, and Hebrew handling use FakeLLM: zero network, zero cassettes, no httpx dependency.
@@ -58,10 +63,8 @@ Choosing how to test Anthropic API calls in CI deterministically and free, and h
 - All listed Python tools are free/open source (vcrpy, pytest-recording, respx MIT; Inspect MIT; pydantic-evals MIT; DeepEval Apache-2.0); LLM-judge metrics add their own token cost.
 
 ## Not verified
-- Whether pytest-recording 0.15.0 plus vcrpy 9.4.2 actually records/replays SDK 2.14 streaming (SSE) calls end to end; no run was done. No known vcrpy httpx-SSE bug was found in a search, but that is absence of evidence.
+- Whether pytest-recording 0.15.0 plus vcrpy 9.4.2 actually records/replays SDK streaming (SSE) calls end to end; not tried, T104 chose the transport approach above.
 - Which vcrpy release first added `httpx2` patching (the changelog says 8.2.0 "httpx 2.x"; source confirms current support).
-- That the SDK sends the key in the `x-api-key` header (not opened on a fetched page) and that `filter_headers` covers it; confirm by inspecting a recorded cassette.
-- How YAML cassettes serialize Hebrew (escaped vs literal); vcrpy has JSON serializer option unconfirmed here.
 - Promptfoo exact license of the main repo post-acquisition (README says MIT; the 2026-03-09 OpenAI acquisition date and closing status come from a search summary only, not an opened page), and its minimum Node version.
 - Inspect AI: tool-call scoring, final-state scoring, multi-model compare and cost-limit flags (docs pages fetched did not cover them); latest release dates for Inspect, pydantic-evals, DeepEval.
 - The pydantic-evals version string: PyPI JSON reported 2.76.0 for that package name; its relation to pydantic-ai versions was not checked.

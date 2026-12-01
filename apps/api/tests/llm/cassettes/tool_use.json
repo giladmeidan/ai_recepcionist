@@ -1,0 +1,83 @@
+{
+  "entries": [
+    {
+      "request": {
+        "body": {
+          "max_tokens": 1500,
+          "messages": [
+            {
+              "content": "תקבעו לי תור לשלושה אנשים בשעה 10:00",
+              "role": "user"
+            }
+          ],
+          "model": "claude-haiku-5-5",
+          "system": [
+            {
+              "text": "קבעו תורים עם הכלי create_booking. קראו לכלי מיד, בלי לשאול שאלות.",
+              "type": "text"
+            }
+          ],
+          "tools": [
+            {
+              "description": "Books an appointment at the salon for the given number of people.",
+              "input_schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "people": {
+                    "type": "integer"
+                  },
+                  "time": {
+                    "description": "Start time, HH:MM",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "time",
+                  "people"
+                ],
+                "type": "object"
+              },
+              "name": "create_booking",
+              "strict": true
+            }
+          ]
+        },
+        "method": "POST",
+        "path": "/v1/messages"
+      },
+      "response": {
+        "headers": {
+          "content-type": "application/json",
+          "request-id": "req_01HandBuilt"
+        },
+        "json": {
+          "content": [
+            {
+              "id": "toolu_01HandBuilt",
+              "input": {
+                "people": 3,
+                "time": "10:00"
+              },
+              "name": "create_booking",
+              "type": "tool_use"
+            }
+          ],
+          "id": "msg_01HandBuilt",
+          "model": "claude-haiku-5-5",
+          "role": "assistant",
+          "stop_details": null,
+          "stop_reason": "tool_use",
+          "stop_sequence": null,
+          "type": "message",
+          "usage": {
+            "input_tokens": 120,
+            "output_tokens": 30
+          }
+        },
+        "status": 200
+      }
+    }
+  ],
+  "source": "handbuilt",
+  "version": 1
+}
