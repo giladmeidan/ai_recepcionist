@@ -2,9 +2,8 @@
 
 import { cookies } from "next/headers";
 import { isAuthError, isAuthRetryableFetchError } from "@supabase/supabase-js";
-import { hasLocale } from "next-intl";
 import { redirect } from "../i18n/navigation";
-import { routing } from "../i18n/routing";
+import { checkEmail, localeOf } from "./form-input";
 import { safeNextPath } from "./next-path";
 import { MAX_PASSWORD_BYTES, MIN_PASSWORD_LENGTH } from "./password-rules";
 import { describeAuthError, isAuthOutage } from "./supabase-client";
@@ -60,8 +59,6 @@ function errorKey(error: unknown): SignInErrorKey {
   return "generic";
 }
 
-const MAX_EMAIL_LENGTH = 254;
-
 // The server checks again whatever the browser checked: a form value can be anything, a `File`
 // included. Returns the email to show back, and the first problem if there is one.
 // Sign-in has no minimum password length (an account made under an older, looser rule must still be
@@ -71,26 +68,14 @@ function checkInput(formData: FormData): {
   password: string;
   problem?: "emailRequired" | "emailInvalid" | "passwordRequired";
 } {
-  const rawEmail = formData.get("email");
   const rawPassword = formData.get("password");
-  const email = typeof rawEmail === "string" ? rawEmail.trim() : "";
   // Not trimmed: spaces may be part of a password.
   const password = typeof rawPassword === "string" ? rawPassword : "";
 
-  if (email === "") return { email, password, problem: "emailRequired" };
-  const parts = email.split("@");
-  const wellFormed = parts.length === 2 && parts[0] !== "" && parts[1] !== "";
-  if (!wellFormed || email.length > MAX_EMAIL_LENGTH)
-    return { email, password, problem: "emailInvalid" };
+  const { email, problem } = checkEmail(formData.get("email"));
+  if (problem) return { email, password, problem };
   if (password === "") return { email, password, problem: "passwordRequired" };
   return { email, password };
-}
-
-// The locale the form was rendered in. It only picks the language of the redirect, so a forged
-// value is harmless; anything unknown is Hebrew.
-function localeOf(formData: FormData) {
-  const value = formData.get("locale");
-  return hasLocale(routing.locales, value) ? value : routing.defaultLocale;
 }
 
 // Sign-in runs on the server: the session cookie is set here, `HttpOnly`, and no Supabase code or

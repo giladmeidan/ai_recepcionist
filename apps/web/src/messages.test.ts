@@ -330,3 +330,41 @@ describe("catalogueProblems", () => {
     expect(catalogueProblems({ he: { a: "  " }, en: { a: "x" } })).toHaveLength(1);
   });
 });
+
+// The 9 strings of T029 part A, approved by the owner on 2026-12-02 (brief, "Owner approval"). Part B
+// adds its own 12. The sent text names the tag and the argument alike, `<email>{email}</email>`.
+const FORGOT_PASSWORD_KEYS = [
+  "ForgotPassword.pageTitle",
+  "ForgotPassword.title",
+  "ForgotPassword.intro",
+  "ForgotPassword.submit",
+  "ForgotPassword.submitting",
+  "ForgotPassword.sent",
+  "ForgotPassword.sentHelp",
+  "ForgotPassword.backToSignIn",
+  "AuthErrors.resetUnavailable",
+];
+
+describe("forgot-password messages", () => {
+  it.each([
+    ["he", he],
+    ["en", en],
+  ])("%s has every forgot-password key", (_locale, catalogue) => {
+    const keys = flatten(catalogue as Catalogue);
+    expect(FORGOT_PASSWORD_KEYS.filter((key) => !keys.has(key))).toEqual([]);
+  });
+
+  it.each([
+    ["he", he],
+    ["en", en],
+  ])(
+    "%s: the sent text marks the email, and the back link marks one <link>",
+    (_locale, catalogue) => {
+      const keys = flatten(catalogue as Catalogue);
+      expect(keys.get("ForgotPassword.sent")).toContain("<email>{email}</email>");
+      expect(
+        String(keys.get("ForgotPassword.backToSignIn")).match(/<link>[^<]+<\/link>/g),
+      ).toHaveLength(1);
+    },
+  );
+});

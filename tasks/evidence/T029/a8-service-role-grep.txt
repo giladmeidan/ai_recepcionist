@@ -1,0 +1,2 @@
+$ grep -rn "SUPABASE_SECRET_KEY\|SERVICE_ROLE\|sb_secret" apps/web/src (excluding *.test.*)
+(exit 1 of last grep stage; empty output above means no match)

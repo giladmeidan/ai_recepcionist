@@ -34,6 +34,16 @@
     "passwordHint": "לפחות {min} תווים.",
     "haveAccount": "כבר יש לכם חשבון? <link>התחברות</link>"
   },
+  "ForgotPassword": {
+    "pageTitle": "איפוס סיסמה – AI Business OS",
+    "title": "איפוס סיסמה",
+    "intro": "הזינו את האימייל של החשבון, ונשלח אליו קישור לבחירת סיסמה חדשה.",
+    "submit": "שליחת קישור",
+    "submitting": "שולחים…",
+    "sent": "אם קיים חשבון עם האימייל <email>{email}</email>, שלחנו אליו קישור לאיפוס הסיסמה. פתחו את הקישור בדפדפן הזה.",
+    "sentHelp": "לא הגיע אימייל? בדקו בתיקיית הספאם, או נסו שוב בעוד כמה דקות.",
+    "backToSignIn": "<link>חזרה להתחברות</link>"
+  },
   "AuthErrors": {
     "invalidCredentials": "האימייל או הסיסמה לא נכונים.",
     "emailRequired": "צריך להזין אימייל.",
@@ -46,7 +56,8 @@
     "weakPassword": "הסיסמה צריכה להכיל לפחות {min} תווים.",
     "passwordTooLong": "הסיסמה ארוכה מדי. נסו סיסמה קצרה יותר.",
     "signUpUnavailable": "ההרשמה לא זמינה כרגע. נסו שוב בעוד רגע.",
-    "signUpGeneric": "לא הצלחנו ליצור את החשבון. נסו שוב."
+    "signUpGeneric": "לא הצלחנו ליצור את החשבון. נסו שוב.",
+    "resetUnavailable": "איפוס הסיסמה לא זמין כרגע. נסו שוב בעוד רגע."
   },
   "Account": {
     "pageTitle": "החשבון שלי – AI Business OS",

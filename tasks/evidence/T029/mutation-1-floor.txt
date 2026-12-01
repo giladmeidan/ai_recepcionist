@@ -1,0 +1,8 @@
+     × a 200 2ms
+     × 429 over_email_send_rate_limit (the account limit) 1ms
+     × 500 unexpected_failure 0ms
+     × 500 as auth-js raises it (AuthRetryableFetchError, status 500) 0ms
+     × an AuthTimeoutError 0ms
+     × a 400 with an unknown code 0ms
+     × a thrown Error 0ms
+     × over_request_rate_limit 0ms

@@ -6,6 +6,7 @@ import { vi } from "vitest";
 type ClientOptions = {
   cookies: CookieMethodsServer;
   cookieOptions?: Record<string, unknown>;
+  auth?: { experimental?: { appendPkceFlowIdToRedirects?: boolean } };
   global?: { fetch?: unknown };
 };
 
@@ -15,6 +16,9 @@ export const ssr = {
   signInWithPassword: vi.fn(),
   signUp: vi.fn(),
   signOut: vi.fn(),
+  resetPasswordForEmail: vi.fn(),
+  exchangeCodeForSession: vi.fn(),
+  updateUser: vi.fn(),
   options: undefined as ClientOptions | undefined,
   createServerClient: vi.fn((_url: string, _key: string, options: ClientOptions) => {
     ssr.options = options;
@@ -25,6 +29,9 @@ export const ssr = {
         signInWithPassword: ssr.signInWithPassword,
         signUp: ssr.signUp,
         signOut: ssr.signOut,
+        resetPasswordForEmail: ssr.resetPasswordForEmail,
+        exchangeCodeForSession: ssr.exchangeCodeForSession,
+        updateUser: ssr.updateUser,
       },
     };
   }),
@@ -40,6 +47,9 @@ export function resetSsr(): void {
     ssr.signInWithPassword,
     ssr.signUp,
     ssr.signOut,
+    ssr.resetPasswordForEmail,
+    ssr.exchangeCodeForSession,
+    ssr.updateUser,
   ]) {
     fn.mockReset();
   }
