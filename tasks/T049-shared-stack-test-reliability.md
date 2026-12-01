@@ -615,9 +615,8 @@ Commits: `422d7b6` (A), `9fc6633` (D; this commit also carries the B fixtures `q
   `uv run pytest tests/integration -q -s`: `queue test run tag: 2dd491d3`, `646 passed, 1 skipped in 191.79s`.
   After: `pgrep` nothing; `... like 'aibos_jobs_test_2dd491d3%'` returned `0`; the full leak query lists only the same
   three old names.
-- **11** SIGINT after 6 s (pytest started with the default SIGINT handler: a background shell job ignores it,
-  my first two tries did nothing): `KeyboardInterrupt`, `48 passed in 8.10s`, exit 2; the leak query for the
-  run's tag (`46f42ddb`) returned no row, and no new `t019` role appeared.
+- **11** (first run, one lucky interrupt point; superseded by "Criterion 11 fix" below) SIGINT after 6 s:
+  `KeyboardInterrupt`, `48 passed in 8.10s`, exit 2; the leak query for the run's tag (`46f42ddb`) returned no row.
 - **12** `uv run pytest tests/tenant-isolation -q`: `125 passed, 2 failed`; the two failures are not this task's,
   see "Not done".
 - **14** `queue_clock_skew` tests: in step `None`, database 6 s behind a message with `+6`, `4 s margin`,
@@ -696,6 +695,36 @@ LLM replay:       SKIP - not implemented yet, delivered by T104 (not a pass)
 build:            ok
 RESULT: pass
 ```
+
+### Criterion 11 fix (commit `559e2b0`)
+
+The verifier's finding was right, and my earlier clean run hit a different point. A reproduction harness
+(a Python `Popen` in its own process group, SIGINT to the group or to the pid, with and without `uv run`, at
+5.0 to 6.6 s) left 8 tagged schemas whenever the interrupt landed in a Python statement of an async test body
+(inside `subprocess.run` of the admin path): 3 of 3 at 5.0 s. It was clean when it landed in the event loop's
+`select` (my first run) or in a sync fixture.
+
+Cause, from the traceback: `KeyboardInterrupt` raised inside an async test body kills anyio's runner task
+(asyncio re-raises `KeyboardInterrupt` out of the task). At session finish the next async fixture teardown
+re-raises it from the dead runner; pytest's `SetupState.teardown_exact` catches only `Exception`-derived
+outcomes, so the whole remaining teardown is skipped (the pool's `close()`, the `queue_roles` drop, the
+`queue_run_tag` check), and `wrap_session` then skips `_ensure_unconfigure()`, so `pytest_unconfigure` cannot be
+used either. It is not the process group: SIGINT to the `docker exec` child does not matter (the pool's own
+retry of `drop` is in `finally`), and `uv run` only changes the exit code to 130.
+
+Fix: a `pytest_sessionfinish` wrapper (`wrapper=True`) in `tests/integration/conftest.py`; its `finally` drops
+this run's tagged schemas through `drop_tagged_queue_schemas`, whatever the teardown did. Runs in the normal
+case cost nothing (the fixture removes its tag from the list after its own check). No signal handler.
+Evidence, same harness after the fix: SIGINT to the process group at 4.0, 4.5, 5.0 s (direct): `left 0`
+each; through `uv run` to the group at 5.0, 5.5, 6.0, 6.3 s and to the pid at 5.0, 5.5, 6.0, 6.3 s: `left 0`
+in all eight (exit 130 or 2). The same harness before the fix gave `left 8` at 5.0 s three times out of three.
+Limits (also in `docs/process/testing.md`): the throwaway roles (`t019q_*`, `t019l_*`) are still left, two per
+queue module in flight, because their module fixtures are skipped; a second Ctrl-C during the sweep stops it;
+SIGKILL leaves everything. My interrupt experiments left such roles on the shared database (the leak query
+lists them); I did not touch them: the orchestrator's cleanup.
+
+`make verify` after this commit: `854 passed`; integration `649 passed, 1 skipped in 197.45s`;
+tenant-isolation `127 passed`; contract-check in sync; LLM replay `SKIP` (T104); build ok; `RESULT: pass`.
 
 ### Not done / open questions
 
