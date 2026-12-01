@@ -205,7 +205,70 @@ None expected.
 
 ## Build log — written by the task session (builder role)
 
-(pending)
+The task session did the build itself; no separate `builder` was started.
+
+### What was built
+
+- **`business.py`:** `business_scope(engine, *, job_role: str)` is required, keyword-only, with no
+  default. A `job_role` that is not a `str` or not a plain identifier (so `None` too) is a
+  `ValueError` before any connection. Both `if job_role is not None` branches are gone, so every
+  scope switches role and runs the principal check. The module and function docstrings now
+  describe one mode only.
+- **`test_jobs.py` (unit):** new `test_the_job_role_is_a_required_keyword_with_no_default` (reads
+  the signature) and `test_a_scope_without_a_job_role_is_refused_before_any_connection`
+  (`TypeError` with no argument, `ValueError` for `None`). Deleted
+  `test_the_scope_without_a_job_role_is_the_scope_as_t033_built_it` and the `no principal`
+  parametrisation. The moved-transaction test runs with a role only. The two bypass-guard tests
+  pass `job_role`.
+- **`test_job_queue.py` (integration):**
+  - New helpers `create_job_role` / `drop_job_role` (`t047j_<10 hex>`, NOLOGIN, granted to a
+    `t019l_` login with SET only; the drop is regex-guarded and checked) and `job_grants_sql`
+    (the principal migration's USAGE + EXECUTE pair).
+  - `SchemaPool(..., job_role=...)` adds that pair to each schema. A module `job_role` fixture
+    feeds the pool and `job_scope`.
+  - Rewritten tests: the handler identity test (job role on the login's session, still `42501`
+    on the queue table); `writes` (granted to the job role only); the role-switch test (now
+    `JobPrincipalChanged` after one attempt, the write and the `SET` rolled back, and the next job
+    runs once on the same backend as the job role); the scope-that-cannot-open test (with
+    `job_role`).
+- **`test_job_principal.py`:** removed `none_scope` and the `principal`/`none` parametrised
+  `scope` fixture; the five tests take `principal_scope`. The `job_role` fixture and
+  `JobSchemaPool` use the shared helpers. `writes` is granted to the job role only.
+- **`test_worker_process.py`:** the signal-handler test passes `job_role`. Fix pass: the shared
+  helpers and `SchemaPool(job_role=...)` replace its own copies.
+- **Docs:** ADR-020 Decision 4 amended (dated), Decision 5 and the "Bad" consequence marked
+  (fix pass), `apps/workers/README.md` brought up to date (fix pass).
+
+### Tests first
+
+On the code at `49cc44a`, with the new unit tests in place:
+`uv run pytest apps/api/tests/test_jobs.py -k "required_keyword or without_a_job_role or cannot_commit or moved_during"`
+gave `2 failed, 4 passed`. The failures were
+`test_the_job_role_is_a_required_keyword_with_no_default` and
+`test_a_scope_without_a_job_role_is_refused_before_any_connection` ("DID NOT RAISE TypeError").
+After the `business.py` change, `make test` gave `886 passed` (api + workers, before the
+`origin/main` merge).
+
+### Commands (Node 24)
+
+- During the hold: `make lint` pass, `make typecheck` pass, `make imports` 17 kept / 0 broken,
+  `make test` pass. `uv run mypy` on the three integration files: no issues. They collected
+  131 tests.
+- After "window closed", `git merge origin/main` (`a4264d4`, brings T104 #73), `make setup` and
+  `make up`:
+  - `uv run mypy tests/integration`: "Success: no issues found in 22 source files".
+  - `uv run pytest tests/integration/test_job_queue.py tests/integration/test_job_principal.py tests/integration/test_worker_process.py`:
+    `131 passed, 1 warning in 87.47s`. The warning is the `SAWarning` "transaction already
+    deassociated" on `test_a_handler_cannot_end_its_transaction_by_any_route[the connection's rollback]`,
+    a test T076 did not change apart from dropping its `none` variant.
+  - `make verify` on `a4264d4`: `RESULT: pass`. See Verification for the fix-pass head.
+
+### Test count change
+
+`test_job_principal.py` collects 34 tests, against 50 on `origin/main`. The 16 that go are exactly
+the `[none-…]` variants (3 commit/rollback/close, 10 routes, the midway commit, the savepoint
+failure and the savepoint), and each keeps its principal twin. `test_job_queue.py` (58) and
+`test_worker_process.py` (39) collect the same numbers as on main.
 
 ## Review — written by the review panel (one round)
 
@@ -230,6 +293,7 @@ files", tsc pass), `make imports` (17 kept, 0 broken), `uv run pytest apps/api/t
    `grep -n "None. mode" docs/decisions/ADR-020-job-principal.md` finds this line next to the
    amendment that deletes the mode. Fix: amend the bullet in place with the same dated marker
    (struck through, "deleted by T076").
+   - **Fixed in `5e40158`:** the bullet is struck through with "Gone since T076 (2026-12-01)".
 2. **minor** `apps/workers/README.md:10`. It says `open_business_scope` "builds
    `business_scope(engine)`" and that "the session runs as `aibos_api`, which has no privilege on
    a tenant table … Row-Level Security does not yet apply to jobs (a job principal is ADR-017
@@ -238,6 +302,8 @@ files", tsc pass), `make imports` (17 kept, 0 broken), `uv run pytest apps/api/t
    code disagree, fix the doc as part of your task." The file is not in the brief's Owned list,
    so the orchestrator decides whether it goes into this PR or a follow-up row (T092+). To see it:
    read the line next to `business.py:21-30`.
+   - **Fixed in `5e40158`:** this PR fixes it. The README describes the job role, T047/ADR-020, T076
+     and `JobPrincipalChanged`, and "Not here yet" no longer lists the tenant principal.
 3. **minor** The task file's `## Build log` is still "(pending)". Nothing records that the unit
    tests were seen failing on the old code (Test plan: "tests first … see the unit ones fail"),
    and no command output backs the build (Hard rule 3). I checked independently that each new
@@ -246,6 +312,7 @@ files", tsc pass), `make imports` (17 kept, 0 broken), `uv run pytest apps/api/t
    `str | None`. `test_a_scope_without_a_job_role_is_refused_before_any_connection` fails
    because the old `business_scope(engine)` returns a scope and raises nothing. The record
    still belongs in the build log.
+   - **Fixed:** the build log below has the red run, the green run and the commands.
 4. **nit** `tests/integration/test_job_queue.py:1556-1571`
    (`test_the_handler_runs_as_the_job_role_and_cannot_read_the_queue`). The docstring says the
    job role "has USAGE on the queue schema but no right to its tables". The assertion `42501`
@@ -254,20 +321,29 @@ files", tsc pass), `make imports` (17 kept, 0 broken), `uv run pytest apps/api/t
    (`test_a_handler_enqueues_a_follow_up_for_its_own_business`) would catch it, so the suite
    stays sound. To pin the claim here, assert `has_schema_privilege(current_user, schema,
    'USAGE')` in the probe, or match "table" in the error.
+   - **Not fixed (nit):** the three follow-up tests fail if the USAGE grant goes. A third full
+     `make verify` was not worth the time for this.
 5. **nit** `tests/integration/test_job_queue.py:1847`
    (`test_a_role_switch_in_one_job_fails_it_and_never_reaches_the_next_one`). Design item (4)
    says "its writes and the `SET` rolled back", but the handler writes nothing, so the rollback
    of writes is never asserted for a session-level `set role`. `test_job_principal.py`'s
    `TAMPERS` cover only `set local role`. A cheap fix: insert into `writes` before the `set role`
    and assert `written(...) == []`.
+   - **Fixed in `5e40158`:** the handler inserts into `writes` before `set role`. The test
+     asserts `written(...) == []`.
 6. **nit** `tests/integration/test_worker_process.py:215-230` and `:239-250`. The module keeps its
    own copy of the job-role creation, which never asserts at drop that the role is gone, and its
    own copy of the two grants. It does not use `create_job_role` / `drop_job_role` /
    `job_grants_sql`. The brief only asked for the `job_role=` argument there, so this is
    follow-up material, not a defect.
+   - **Fixed in `5e40158`:** `job_role` uses `create_job_role` / `drop_job_role`. The schemas come
+     from `SchemaPool(..., job_role=...)`, which carries `job_grants_sql`. The module's own grant
+     step is gone.
 7. **nit** `docs/decisions/ADR-020-job-principal.md:17` (Decision 5). "in both modes" was
    removed in place without the dated marker that Decision 4 got. The text is accurate now, but
    the edit is unmarked.
+   - **Fixed in `5e40158`:** the text now says "(in both modes until T076 removed the `None`
+     mode, 2026-12-01)".
 
 #### Checked, nothing found
 
@@ -346,8 +422,69 @@ follow-ups. Criteria 5–9 and 11 still need the integration run after "window c
 
 ## Verification
 
-(pending)
+Run by the task session; no separate `verifier` was started. Shared stack, after "window
+closed" (T104 #73 merged), on head `5e40158` (fix pass on top of the merge `a4264d4`), Node 24.
+
+### `make verify` on `5e40158`
+
+```
+== lint ==            All checks passed! (ruff, ruff format, eslint, prettier)
+== typecheck ==       mypy: no issues; tsc pass
+== imports ==         Contracts: 17 kept, 0 broken.
+== test ==            1032 passed, 1 skipped (python); 5 + 110 + 988 passed (TS)
+== secrets-guard ==   pass
+== secrets ==         pass
+== integration ==     753 passed, 1 skipped, 1 warning in 250.39s
+== tenant-isolation == 234 passed in 56.38s
+== contract-check ==  pass
+== llm-replay ==      34 passed, 1 skipped (opt-in: LLM_RECORD=1 makes real calls)
+== build ==           pass
+RESULT: pass
+```
+
+The same gate also passed on `a4264d4`, before the fix pass: integration 753 passed, 1 skipped;
+tenant-isolation 234 passed. The one integration skip is the same as on `main` (T104's evidence
+also shows `1 skipped`). The warning is the `SAWarning` noted in the build log.
+
+### Criteria
+
+| # | Evidence |
+|---|---|
+| 1 | `test_the_job_role_is_a_required_keyword_with_no_default` passes (keyword-only, `Parameter.empty`, `str`); it failed on `49cc44a` |
+| 2 | `test_a_scope_without_a_job_role_is_refused_before_any_connection` passes (`TypeError` with no argument, `ValueError` for `None`); it failed on `49cc44a` |
+| 3 | `test_the_principal_scope_runs_its_statements_in_order` passes; the T033-order test is deleted; the misuse and moved-transaction unit tests take a role only (unit stage green) |
+| 4 | `grep -rn "business_scope(" apps tests`: every call passes `job_role=`. The exceptions are the planted scan strings, `test_queue_schema.py`'s own helper and the two deliberate refusals in `test_jobs.py` (reviewer check 1 agrees) |
+| 5 | `test_the_handler_runs_as_the_job_role_and_cannot_read_the_queue` passes on the shared stack |
+| 6 | All `test_job_queue.py` scope tests (S2–S5, swallowed error, two-business reuse, follow-ups) pass: 58/58 in the file |
+| 7 | `test_a_role_switch_in_one_job_fails_it_and_never_reaches_the_next_one` passes: `JobPrincipalChanged`, failed after 1 attempt, no row written, next job 1 attempt as `(job role, login)` on the same backend |
+| 8 | `test_job_principal.py` 34/34 and `test_worker_process.py` 39/39 pass; no `none` id is collected |
+| 9 | After both runs: `select count(*) from pg_roles where rolname ~ '^t047j_'` is 0 on the shared DB. `drop_job_role` asserts the drop per role, and both runs passed T049's end-of-run check for their own schema tag |
+| 10 | `business.py` docstrings, ADR-020 Decisions 4 and 5 and its "Bad" consequence, and `apps/workers/README.md` no longer describe a `None` mode or a job running as the login |
+| 11 | `make verify`: `RESULT: pass` on `5e40158` (above) |
+
+### Observed, not caused by this task
+
+The shared DB holds 48 `t019l_`/`t019q_` role pairs and 77 `aibos_jobs_test_` schemas under
+14 other run tags. These are interrupted runs from before T076. This task's runs left none of
+its own, and nothing was dropped by hand (T047 incident rule). T071 is the open row for sweeping
+dead runs' leftovers.
 
 ## Outcome — written by the orchestrator
 
-(pending)
+(The orchestrator writes "Merged as".)
+
+### Draft from the T076 task session (for the lane A orchestrator; BOARD and HANDOFF not edited)
+
+- **Board row T076:** `done` once merged, with "pull request #<N>".
+- **HANDOFF, under the T047 entry:** replace "`business_scope(engine)` without `job_role` still
+  runs as the login, for `test_job_queue.py` only (T076 removes it)" with: "T076 (#<N>):
+  `business_scope` requires `job_role` (keyword-only, no default; `None` is a `ValueError`), so no
+  handler transaction runs as the login. The queue tests run as a throwaway `t047j_` job role
+  (`create_job_role` / `drop_job_role` / `job_grants_sql` in `tests/integration/test_job_queue.py`,
+  `SchemaPool(job_role=...)`)."
+- **HANDOFF, lane A next:** `core/jobs` is free again (T025 may start).
+- **T071 (open row), an input:** the shared DB held 48 `t019l_`/`t019q_` pairs and 77 tagged
+  queue schemas from 14 dead run tags on 2026-12-01. They are not T076's.
+- **New follow-up rows:** none. The one open review nit is that the handler-identity test's
+  `42501` does not tell a missing USAGE apart from a table denial. The follow-up tests cover it,
+  so it is not worth a row.
