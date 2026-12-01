@@ -65,6 +65,7 @@ from tests.support.throwaway_db import (
     cluster_snapshot,
     cluster_wide_matches,
     database_names,
+    login_connection,
     normalize_sql,
     psql,
     throwaway_database_with_principal,
@@ -718,27 +719,6 @@ def principal_db(real_job_role_before: int) -> Iterator[tuple[str, JobPrincipal]
         yield name, principal
 
 
-@contextlib.contextmanager
-def login_connection(
-    database: str, principal: JobPrincipal
-) -> Iterator[psycopg.Connection[Any]]:
-    """A connection to `database` as the principal's login (`aibos_api` in mode A, the
-    throwaway login in mode B), the way the worker connects: the login holds no tenant
-    right, and `set local role <job role>` is how a transaction becomes the job. (As
-    `postgres` one cannot SET ROLE to it: the creator's row has no SET option.)"""
-    url = load_settings().engine_url
-    password = principal.password if principal.password is not None else url.password
-    with psycopg.connect(
-        host=url.host,
-        port=url.port,
-        user=principal.login,
-        password=password,
-        dbname=database,
-        connect_timeout=5,
-    ) as connection:
-        yield connection
-
-
 SET_BUSINESS = (
     "select set_config('aibos.job_business_id', %s, %s), "
     "set_config('aibos.job_xact', %s, %s)"
@@ -811,7 +791,7 @@ def test_the_helper_returns_the_business_only_with_this_transactions_marker(
             )
             connection.commit()
         # A marker copied from an earlier transaction.
-        old = connection.execute("select pg_current_xact_id()::text").fetchone()[0]  # type: ignore[index]
+        old = connection.execute("select pg_current_xact_id()::text").fetchone()[0]
         connection.rollback()
         assert helper_in_a_transaction(connection, role, business=A, marker=old) == [
             None

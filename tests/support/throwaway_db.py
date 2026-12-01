@@ -80,7 +80,7 @@ import uuid
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MIGRATIONS = REPO_ROOT / "supabase/migrations"
@@ -617,6 +617,29 @@ def drop_throwaway_job_roles(principal: JobPrincipal) -> None:
         for name in (principal.login, principal.role):
             apply_migration("postgres", f"drop role if exists {name};")
         assert roles_on_cluster((principal.login, principal.role)) == set()
+
+
+@contextlib.contextmanager
+def login_connection(database: str, principal: JobPrincipal) -> Iterator[Any]:
+    """A `psycopg` connection to `database` as the principal's login (`aibos_api` in
+    mode A, the throwaway login in mode B), the way the worker connects: the login holds
+    no tenant right, and `set local role <job role>` is how a transaction becomes the
+    job. (As `postgres` one cannot SET ROLE to the job role: the creator's row has no
+    SET option.) Host, port and, in mode A, the password come from `DATABASE_URL`."""
+    import psycopg  # lazy: the rest of this module is plain Python plus psql
+    from aibos_api.core.settings import load_settings
+
+    url = load_settings().engine_url
+    password = principal.password if principal.password is not None else url.password
+    with psycopg.connect(
+        host=url.host,
+        port=url.port,
+        user=principal.login,
+        password=password,
+        dbname=database,
+        connect_timeout=5,
+    ) as connection:
+        yield connection
 
 
 @contextlib.contextmanager
