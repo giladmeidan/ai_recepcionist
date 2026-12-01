@@ -88,11 +88,13 @@ class JobContext:
     """What a handler is told about the run. `attempt` counts from 1.
 
     `session` is the one door to the database: the session the business scope yielded,
-    inside the one transaction of this attempt. The scope commits it when the handler
-    returns and rolls it back when the handler raises, so a handler must not commit,
-    roll back or close it (a commit inside would split the work from the job's business
-    marker, and the next statement would fail), and must not switch its role (the
-    scope refuses the next job on that connection). A statement whose failure the
+    inside the one transaction of this attempt, which runs as the job principal
+    (`aibos_job`, T047) with the job's business set. The scope commits it when the
+    handler returns and rolls it back when the handler raises. A handler cannot commit,
+    roll back or close it: the session raises `business.HandlerSessionMisuse` before any
+    SQL is sent. It must not switch its role, change the job's business or clear its
+    marker either: the scope looks again before it commits, and fails the attempt
+    without a retry (`business.JobPrincipalChanged`). A statement whose failure the
     handler wants to survive goes in a savepoint (`session.begin_nested()`): a database
     error caught without one leaves the transaction aborted, and the scope then fails
     the attempt (`business.JobTransactionAborted`) instead of committing a silent
