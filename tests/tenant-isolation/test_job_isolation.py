@@ -29,9 +29,11 @@ from typing import Any, Protocol
 
 import psycopg
 import pytest
-from aibos_api.core.db import SessionFactory
-from aibos_api.core.jobs.business import apply_job_business
+from aibos_api.core.db import SessionFactory, create_engine
+from aibos_api.core.jobs.business import apply_job_business, business_scope
+from aibos_api.core.settings import load_settings
 from aibos_api.modules.identity.service import UserContext, user_session_scope
+from pydantic import SecretStr
 from sqlalchemy import text
 
 from tests.integration.test_businesses import AuthUsers, Seed, Target, seed, state
@@ -309,6 +311,50 @@ def test_the_guard_sees_a_planted_write_grant(
     assert planted.stdout.splitlines() == ["t"]
     nothing = run_psql(throwaway_db, f"{query};\n")
     assert nothing.stdout.splitlines() == ["f"]
+
+
+async def test_the_scope_itself_shows_a_job_exactly_its_own_business_row(
+    target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
+) -> None:
+    """The positive path of criterion 10 goes through `business_scope(engine,
+    job_role=...)` itself, on the target's database, as the principal's login: a job for
+    A reads `[A]` from `businesses`, a job for B reads `[B]`, and neither sees the
+    other, though both rows are there."""
+    user_a, user_b = auth_users
+    business_a, business_b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
+    base = load_settings()
+    password = (
+        job_principal.password
+        if job_principal.password is not None
+        else base.engine_url.password
+    )
+    url = base.engine_url.set(
+        database=target.database, username=job_principal.login, password=password
+    )
+    settings = base.model_copy(
+        update={"database_url": SecretStr(url.render_as_string(hide_password=False))}
+    )
+    engine = create_engine(settings)
+    try:
+        scope = business_scope(engine, job_role=job_principal.role)
+        for business in (business_a, business_b):
+            async with scope(business) as session:
+                who = (
+                    await session.execute(text("select current_user::text"))
+                ).scalar_one()
+                rows = (
+                    await session.execute(
+                        text(
+                            "select id from public.businesses "
+                            "where id in (:a, :b) order by id"
+                        ),
+                        {"a": business_a, "b": business_b},
+                    )
+                ).all()
+            assert who == job_principal.role
+            assert [row[0] for row in rows] == [business]
+    finally:
+        await engine.dispose()
 
 
 # --- criteria 11 and 12: the marker, the context, users and the login ---------------
