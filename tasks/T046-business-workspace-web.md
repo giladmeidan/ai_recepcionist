@@ -1057,9 +1057,76 @@ builder in one fix pass. I read the fix diff (`e1eefdf..65596d0`) against each f
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Part A only (A1–A18). Head `9fa2a04` (includes the merge of `origin/main` at `f53a543`). Node 24.22.3. Real stack: shared
+Supabase (`make up`, `STACK: up`), an API on 127.0.0.1:8156 (`uvicorn --factory aibos_api.app:create_app`, log kept), the
+web as `next start` on 3156 (API at 8156) and a second `next start` on 3157 pointing at closed port 8157. Users
+`t046v_a_*`, `t046v_b_*`, `t046v_c_*` made through the sign-up page; headless Chrome over CDP from scratchpad scripts (not
+committed). Raw outputs of the real-stack runs: `tasks/evidence/T046/verifier-real-stack.txt`.
 
-Definition-of-done lines not met:
+### `make verify` (on `9fa2a04`, after `make up`)
+
+```
+$ make verify
+== doctor ==  == lint ==  All checks passed!  == typecheck ==  == imports ==
+== test ==  875 passed, 1 warning (api);  packages/api-contracts 5 passed;  packages/ui 5 files, 110 passed;
+            apps/web 38 files, 988 passed
+== secrets-guard ==  == secrets ==
+== integration ==  740 passed, 1 skipped, 3 warnings in 239.51s
+== tenant-isolation ==  210 passed, 1 warning in 53.97s
+== contract-check ==
+== LLM replay ==  SKIP LLM replay - not implemented yet, delivered by T104
+== build ==
+RESULT: pass
+```
+
+Only SKIP is `LLM replay`. No stage failed, no re-run was needed.
+
+### Criteria
+
+| # | Result | Evidence |
+|---|---|---|
+| A1 | PASS | `make verify` test stage: `packages/ui` 5 files, 110 passed (includes `card.test.tsx`). |
+| A2 | PASS (baseline note) | Branch card, `main > div`, `data-slot="card"`, at 390 and 1280 in he and en, sign-in and sign-up (8 captures): radius 12px, border-top 1px `rgb(44, 48, 47)`, background `rgb(31, 34, 35)`, padding-top 20px (390) and 32px (1280), width 358 and 440. Identical to the builder's pre-change capture (`auth-before.json`, Card unused, same as `main`): script printed "identical ... : true, keys 8". I did not build `main` separately; the baseline is the builder's capture. Screenshots `sign-in-*`, `sign-up-*` unchanged. Auth page and action tests are in the 988 passing. |
+| A3 | PASS | Unit: in the 988 passing. Real stack: sign-up page he, sign-up page en, sign-in he, sign-in en each render `<input type="hidden" name="next" value="/businesses">`; sign-up he (no next) ended `/businesses`; sign-up en ended `/en/businesses`; sign-in he no next `/businesses`; sign-in en no next `/en/businesses`; `/sign-in?next=%2Faccount` renders `value="/account"` and ended `/account`. |
+| A4 | PASS | `curl -s -o /dev/null -w '%{http_code} location=%{redirect_url}'`: `/businesses` `307 /sign-in?next=%2Fbusinesses`; `/en/businesses` `307 /en/sign-in?next=%2Fbusinesses`. The auth-unavailable unit case is in the passing suite. |
+| A5 | PASS | Unit in the passing suite. `grep -n "paths\[\|components\[" apps/web/src/api/businesses.ts` gives lines 10, 12, 13, 14 (`paths["/v1/businesses"]...`, `paths["/v1/businesses/{business_id}"]...`, `components["schemas"]["Category"]`, `["Role"]`). |
+| A6 | PASS | Unit in the passing suite. Screens on the real stack, text read from the page: empty he "העסקים שלי / עדיין אין לכם עסק במערכת. מתחילים ביצירת העסק הראשון." and en "My businesses / You don't have a business here yet. Start by creating your first one."; list he/en with the Hebrew and Latin names in API order, `<bdi>` in each link, hrefs `/businesses/<id>` and `/en/businesses/<id>`, labels "סלון שיער · בעלים", "סטודיו לציפורניים · בעלים" / "Hair salon · Owner", "Nail studio · Owner"; error (API closed) `role="alert"` "לא הצלחנו לטעון את רשימת העסקים." / "We couldn't load your businesses.", a plain `<a href="/businesses">` "נסו שוב" / "Try again", sign-out button "התנתקות" / "Sign out", HTTP 200, URL unchanged. Loading: the builder's `list-loading-*` screenshots, not re-shot (`loading.tsx` was not touched by the fix pass). |
+| A7 | PASS (unit only) | In the passing suite (`api/businesses.test.ts`, `envelope.test.ts`). Not re-observed on the real stack. |
+| A8 | PASS | Real stack as A, one full page load per dashboard, `GET /v1/businesses/<id>` lines in the API log: 1 each for the Hebrew, Latin and 119-character business in he and en (6 loads, 6 lines, all `200`). Page text he "סקירה · Dana Nails", time zone in a `dir=ltr` element "Europe/London", "תחום העסק / סטודיו לציפורניים", "התפקיד שלכם / בעלים"; en "Overview · Dana Nails", "Time zone", "Business type / Nail studio", "Your role / Owner". `h1` innerHTML `סקירה · <bdi>Dana Nails</bdi>`. Four roles: unit tests in the suite. |
+| A9 | PASS, with one recorded difference | Signed in as B, he and en: A's business, a random UUID, `not-a-uuid`, `123`, UUID without hyphens, UUID plus one character, `%20`: all `404`, `text/html`, title "הדף לא נמצא – AI Business OS" / "Page not found", `noindex`. API log during the 14 requests: exactly 4 `GET /v1/businesses/<id>` lines (A's id and the random id, in each locale, all 404) and none for the five malformed ids. Bodies with the requested id replaced by `<ID>`: A's business vs random UUID byte-identical in he (sha256 24656cf0...) and en (43177d54...). The five malformed bodies have the same length as A's and equal A's **after removing two RSC flight lines** (`a:E{"digest":"NEXT_HTTP_ERROR_FALLBACK;404"}` and `c:E{...}`) from both; the only difference is where those two lines sit: at character 6790 (he) / 6800 (en) in the malformed bodies and at 12550 / 12872 in A's and the random UUID's (there the 404 resolves after the API call). The lines carry no business data. This is the CR-5 order difference; the effect is that a body can tell "id is well-formed" from "not", never whether a business exists. Full diff output in `verifier-real-stack.txt`. |
+| A10 | PASS | curl signed out: `/businesses/0a1b2c3d-4e5f-6789-abcd-ef0123456789` `307 /sign-in?next=%2Fbusinesses%2F0a1b2c3d-...-ef0123456789`; `/en/...` `307 /en/sign-in?next=...`; upper-case `0A1B...EF012345678F` gave `next=%2Fbusinesses%2F0a1b2c3d-4e5f-6789-abcd-ef012345678f` (raw header `location: /sign-in?next=%2Fbusinesses%2F0a1b...678f`, lower case); `not-a-uuid`, `/en/123`, `%20`, `/en/%20` signed out: `404`. The API 401 case is a unit test. |
+| A11 | PASS (real stack: network failure only) | Web with API at a closed port, signed in as C: dashboard he/en `role="alert"` "לא הצלחנו לטעון את פרטי העסק." / "We couldn't load this business.", retry `<a href="/businesses/<id>">`, sign-out button, one `h1` "סקירה" / "Overview" (fix pass UX-3), title "סקירה – AI Business OS", page contains neither "סלון דנה" nor "Dana", HTTP 200, URL unchanged. 503, 500, timeout, bad body: unit only, not re-run on the real stack. |
+| A12 | PASS | Unit in the suite. Mutation on the real stack: added `apps/web/src/app/[locale]/businesses/loading.tsx` (copy of the list's), `next build`, `next start`: B signed in, A's business, random UUID, `not-a-uuid`, and `/en/` A's business all became **HTTP 200** (the 404 page text, with the `role="status"` loading label in the body), and signed-out `/businesses/<uuid>` became `200` instead of `307`. `vitest run src/route-boundaries.test.ts` with it present: `13 tests | 2 failed` ("has no loading file directly in app/[locale]/businesses/", "keeps the list's loading state in a group of its own"). Reverted (`rm`), rebuilt, restarted: the same four requests give `404` x4 and signed-out gives `307`. `git status` shows no source change. |
+| A13 | PASS | `make lint` (in `make verify`) passed; `messages.test.ts` in the 988 passing. Copy check: the strings read from the screens match the Copy table exactly: `Businesses.title`, `empty`, `roleOwner`, `loadError`, `retry`, `Categories.hair_salon`, `nail_studio`, `Dashboard.title` ("סקירה · <name>"), `timeZone`, `category`, `role`, `loadError`, `errorTitle`, `pageTitle` (he and en). The other keys (roleAdministrator, roleOperator, roleViewer, barbershop, beauty_salon, other) are pinned by `messages.test.ts` (QA-2), not seen on a screen. |
+| A14 | PASS | `physical-classes.test.ts` and `design-rules.test.ts` are in the web suite, 38 files 988 passed. |
+| A15 | PASS | Fresh screenshots (this pass): `list-empty-*`, `list-two-*`, `list-error-*`, `dashboard-*`, `dashboard-error-*`, `dashboard-not-found-*` for he/en at 390 and 1280; `dashboard-long-name-he-390`, `dashboard-long-name-en-390`, `list-long-name-he-390`. `list-loading-*` is the builder's (state unchanged). At 375 px `scrollWidth === clientWidth` (375, 375) on: list empty (he, en), list with two (he, en), list with the 119-character name (he, en), list error (he, en), dashboard (he, en), dashboard with the 119-character name (he, en), dashboard error (he, en), dashboard not-found (he, en). |
+| A16 | PASS | He, 1280, list of three: Tab stops are the language switch, then the three business links in order; each `outline: solid 2px rgb(63, 185, 132)`, offset 2px, `:focus-visible` true; link text contains the name ("סלון דנה | סלון שיער | · | בעלים", "Dana Nails | ...", "שם ארוך מאוד ..."). Screenshots `focus-list-tab1..3-he-1280.jpg` (= business 1, 2, 3; re-shot, so the numbering differs from the builder's, which began at the language switch). The error-state stops (retry, sign-out): the builder's `focus-list-error-tab2..3-he-1280.jpg`, not re-shot. |
+| A17 | PASS | A (made with `POST /v1/businesses`, three businesses) signed in with no `next`: landed `/businesses`; list shows them; opened each dashboard (200). B signed in opening A's dashboard: 404 (A9). The error and session-survival step was done with C (same flow, two businesses): the web on the closed API port showed the list error state; the same browser then opened the normal server's `/businesses` and saw the two businesses without signing in again. |
+| A18 | PASS | `make verify` `RESULT: pass`, only `SKIP LLM replay`. `git diff --stat origin/main...HEAD -- apps/api apps/workers supabase tests packages/api-contracts Makefile scripts package.json pnpm-lock.yaml` prints nothing (origin/main is now `71e0aa4`; the three-dot diff is from merge-base `58f7bcf`). |
+
+Passed 18, failed 0, not verified 0. Qualifiers: A2's baseline is the builder's capture; A7 and the 503, 500, timeout and bad-body cases of A11 are unit-only.
+
+### CR-2 / QA-6 / QA-9 API-log counts
+
+From the API server log (`GET /v1/businesses/<id>` lines): per full dashboard request, 1 (6 loads of existing businesses as A, 1 line each; the 4 requests with valid UUIDs in the A9 pass as B, 1 line each, 404). For the malformed ids `not-a-uuid`, `123`, `%20` (he and en, as A and as B), the UUID without hyphens and the UUID plus one character (as B): 0 lines, status 404 each time.
+
+### Two things not in the brief
+
+1. Own business with an upper-case id and with a trailing slash, signed in: `/businesses/F7823348-5A73-...` showed the dashboard (200, "סקירה · Dana Nails") and stayed at the upper-case URL (no redirect to the canonical lower-case URL); `/businesses/<id>/` ended at the URL without the slash and showed the dashboard (200). Neither is a defect against the brief; the upper-case case is a note.
+2. Sign-out from the list error state: with the web on the closed API port, clicking "התנתקות" went to `/sign-in`, and `/businesses` on the normal server then gave `/sign-in?next=%2Fbusinesses`. Works.
+
+### Cleanup
+
+Servers on 8156, 3156, 3157 stopped (0 listeners); `apps/web/.next` removed; `git status` clean apart from this section and the evidence files. Test data deleted with `psql -U postgres` (businesses first):
+
+```
+before: users=3 businesses=5
+DELETE 5
+DELETE 3
+after: users=0 businesses(created_by t046v)=0 my-test-names-left=0
+```
+
+Definition-of-done lines not met (Part A, `ui`): none that the verifier owns. Not yet true because they belong to later stages: the pull request, green CI and the Outcome section. Known and accepted, not mine to fail: the empty state has no create button until T072 (owner option (a)), and there is no way back from the dashboard to the list until T073 (UX-5).
 
 ---
 
