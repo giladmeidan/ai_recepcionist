@@ -23,10 +23,11 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
 Done: T001–T012, T014–T024, T028, T030, T031, T033–T036, T039, T044, T047, T049, T050, T052,
-T053, T063, T067. Lane A's 2026-12-01 batch merged T049 (#64, edea212) and T047 (#65, f8d7ef5).
+T053, T063, T067, T068, T070. Lane A's 2026-12-01 batches merged T049 (#64, edea212), T047 (#65,
+f8d7ef5), T068 (#69, 919faf6) and T070 (#71).
 `main` passes `make verify` with only `SKIP LLM replay` (T104).
 
-In flight: lane A none. Lane B (second chat): T046 and T104 (see Current Work).
+In flight: lane A none. Lane B (second chat): T104 (see Current Work); T046 part A merged as #68 (1df4b09).
 
 The shared DB carries every merged migration up to T047's three
 (`20261201144440_job_role`, `…442_job_principal`, `…443_procrastinate_enqueue_task_prefix`, applied
@@ -34,10 +35,11 @@ in lane A's window, 2026-12-01). **Every checkout must bring `main` in before it
 `make verify` on the shared stack:** older code fails the exact-membership tests, since `aibos_api`
 now has a third membership (`aibos_job`).
 
-Phase 0 exit path: T046 → T013. The owner answered T046's W-Q1–W-Q3 on 2026-12-01 (preselect
-`Asia/Jerusalem`, land on `/businesses`, drafted Hebrew approved); T046 is free to start.
+Phase 0 exit path: T072 → T013. T046 was split on 2026-12-01 (owner): part A merged as #68, part B
+is T072 (create-business page), part C is T073 (app-shell sidebar). The Hebrew for all three is
+owner-approved (38 strings plus `Dashboard.errorTitle`; barbershop = מספרת גברים).
 
-Last updated: 2026-12-01, after T047 merged (#65).
+Last updated: 2026-12-01, after T070 merged (#71); lane B's T046 part A merged as #68.
 
 ## Current Work
 
@@ -45,15 +47,19 @@ Two orchestrator chats may now run at the same time (owner request, 2026-11-29).
 own **lane** of task sessions under workflow.md "One orchestrator, several task sessions": it
 starts the sessions, verifies, merges and cleans up its own tasks only.
 
-**Lane A — batch of 2026-12-01:** done: T049 (#64) and T047 (#65). The migration slot passed to
+**Lane A — second batch of 2026-12-01 (owner's pick):** done: T068 (#69) and T070 (#71). Nothing
+in flight; the owner picks the next batch (T076 is free now that T070 merged). Lane A's new rows
+start at T090 (T072–T089 are lane B's). First batch: T049 (#64) and T047 (#65). The migration slot passed to
 lane B (T104's `llm_calls`) after T047's window.
 File split: T047 owns `core/jobs`, `supabase/migrations`, `tests/tenant-isolation`, `tests/support`;
 T049 owns `tests/integration` and `apps/api/tests`. T053 merged earlier as #54.
 
-**Lane B — the second chat.** Its batch (T063, T010, T036) is merged; it has nothing in flight and
-takes no new task unless the owner asks.
+**Lane B — the second chat, batch of 2026-12-01:** T046 part A merged (#68). T104 (`LLMPort`,
+owner yes 2026-12-01) is in review in its own session and worktree and holds the migration slot
+for `llm_calls`; lane B runs that window right before T104 merges. Next in lane B: T072, then T073
+(`apps/web`), then T013. Lane B's new rows: T072–T075 used, T077–T089 reserved; lane A's from T090.
 
-Not now: T046 (owner wording), T038 and T029 (`apps/web` is free since T063 merged; one owner at a
+Not now: T038 and T029 (`apps/web` is lane B's until T072 and T073 merge; one owner at a
 time), T025 and T049 (`core/jobs`, free now that T053 merged; check them against lane B's files), T047 (migration; the slot is free since T010), T041 (if it takes the
 migration route; `tests/integration` overlaps).
 
@@ -327,13 +333,30 @@ the sidebar. Its worktree and branch are already removed.
     throwaway names until the role exists (mode B). Cleanup drops only a run's own names.
   - `business_scope(engine)` without `job_role` still runs as the login, for `test_job_queue.py`
     only (T076 removes it).
+- [x] T070 queue retry clock, pull request #71. A retry with no wait is stamped 1970-01-01, so a
+  drained worker retries it at once whatever the Docker VM clock says; the adapter takes an injected
+  `clock=` for waited retries. T049's `queue clock skew` guard and `test_queue_clock.py` are removed.
+  A Procrastinate upgrade must re-check that the fetch still orders by `priority, id` (runbook §2
+  step 7, pinned by a test).
+- [x] T068 server-side bounds behind the user-transaction deadline, pull request #69. The context
+  statement now also sets, transaction-local, `statement_timeout` 3 s (was 8 s; under the 4 s client
+  deadline) and `idle_in_transaction_session_timeout` 5 s (`modules/identity/_auth_context.py`).
+  - A single slow statement answers 503 at about 3.0 s and its pooled connection is kept (same
+    backend, clean context); before, the 4 s cancel cost a cancel connection and a discarded one.
+  - A backend whose client gave up at the deadline is ended by the server and frees its locks about
+    5.1 s after its last statement (measured on a frozen connection); before, until TCP keepalive.
+  - Limit: Postgres resets transaction-local settings at a statement error, so a backend left in an
+    aborted transaction holds no lock but keeps a connection slot until keepalive (T090). A 57014
+    inside `enqueue` would answer 500, not 503 (T091).
+  - New tests must keep statements under 3 s in user transactions; T036's healthy-network tests now
+    run two shorter sleeps.
 - [x] T049 shared-stack test reliability (with T059, T062), pull request #64. The port test reads
   the API port from the config. Each run tags its `aibos_jobs_test_*` schemas and drops its own at
   teardown, including after a Ctrl-C (7 of 7 interrupted runs left none); a SIGKILL or second Ctrl-C
   still leaks, and interrupted runs leave their `t019q_`/`t019l_` roles (T071). The T062 retry flake
   was a clock skew (adapter stamps no-wait retries with laptop time minus 5 s; a Docker VM clock
-  behind that never fetches them): tests now fail with a "queue clock skew" message; the fix is
-  T070. `FreezableProxy.freeze()` waits until quiescent. `install_queue_schema`,
+  behind that never fetches them): fixed in T070 (no-wait retries stamped at the epoch; the
+  guard removed). `FreezableProxy.freeze()` waits until quiescent. `install_queue_schema`,
   `maintenance_queue_schema` and `SchemaPool` take a `run_tag` argument.
 - [x] T036 user-transaction deadline, pull request #60. Every user transaction (`UserSessionDep`)
   ends within about 4.5 s: `core.db.transaction_deadline` cancels at 4 s, then again every 0.25 s
@@ -347,18 +370,29 @@ the sidebar. Its worktree and branch are already removed.
   note on T049. A deadline during COMMIT leaves the outcome unknown until T069.
 - [x] T067 `make start`, pull request #62 (owner request): `make up`, then the API on 8010 and the web dev server on
   3000 in one terminal; Ctrl-C stops both, the stack keeps running (`scripts/start.sh`).
+- [x] T046 business workspace web, part A, pull request #68 (lane B). Sign-in and sign-up with no
+  `next` land on `/businesses`; the list (empty, list, error states) and `/businesses/<id>`, a
+  read-only overview (time zone, category, role). Another user's id, a random UUID and a malformed
+  id give the same 404. Shared `Card` in `packages/ui`. Until T072 the empty state has no create
+  button (make a business with `POST /v1/businesses`); until T073 no sidebar and no way back from a
+  dashboard (owner accepted). Never put a `loading.tsx` or `<Suspense>` above `[id]`: every 404
+  becomes 200 (`route-boundaries.test.ts`). Follow-ups T072–T075.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
 
-1. **Lane A:** its batch is done: T049 (#64), T047 (#65). The owner picks the next batch. Free
-   now: T070 (queue retry clock), T076 (job principal everywhere), T025 (not beside T070 or T076,
-   all `core/jobs`). One-time cleanup when no pytest runs anywhere: about 30 `t019q_`/`t019l_`
+1. **Lane A:** T068 (#69) and T070 (#71) merged. The owner picks the next batch. Free now: T076
+   (job principal everywhere), then optionally T025 (not beside T076, both `core/jobs`). T064 waits for T104 (`Makefile`,
+   `scripts/verify.sh`). One-time cleanup when no pytest runs anywhere: about 30 `t019q_`/`t019l_`
    role pairs and schema `aibos_jobs_test_a48c38ef…` (queries in `tasks/T049-…md` Outcome).
 2. **Waiting on the owner** (none of these is an orchestrator's to decide):
    - GitGuardian incident 42404184, the `postgres:postgres` test URL in `test_auth_context.py`: mark
      it as a test credential / false positive in the GitGuardian dashboard.
-   - The Anthropic API key in the root `.env` and a monthly spend limit, needed from T104.
+   - GitGuardian incident 41732732, "Generic Password" at `tests/integration/test_job_role.py:377`
+     (T047's test; `"postgres"` is a database name, the password is random): mark it as a false
+     positive. It shows on every pull request that carries the line; not a required check.
+   - Anthropic: the key is in the root `.env` (2026-12-01). A monthly spend limit in the Anthropic
+     console is still the owner's to set; T104's runs are capped at $1 each in code.
    - uv 0.13: the pin stays at 0.12.16 until the owner wants a bump (a task changes
      `pyproject.toml` and `ci.yml` together).
    - T063's look (`tasks/evidence/T063/`): the auth card, header mark, account, 404 and error
@@ -529,9 +563,11 @@ the sidebar. Its worktree and branch are already removed.
   incompatible with `cacheComponents`.
 - The proxy runs twice for one-segment static-file paths, so anything added there must be safe
   to run twice.
-- A job-queue test failing with `queue clock skew` means the Docker VM clock is behind the laptop's:
-  restart Docker Desktop (`make down`, `make up`). The cause of the old T062 flake; the real fix is
-  T070. Leaked queue test schemas: the query in `docs/process/testing.md` (T049).
+- A retry with no wait is stamped at the epoch (T070), so the Docker VM clock no longer affects the
+  job-queue retry tests; a waited retry still follows the worker's clock. A Docker VM clock drift now
+  shows only in the token check (`clock skew: the token was issued ...` in tests that sign up):
+  restart Docker Desktop (`make down`, `make up`). Leaked queue test schemas: the query in
+  `docs/process/testing.md` (T049).
 - Under `CI=true` on the laptop, the tenant-isolation `real` self-check fails while other
   worktrees' `aibos_jobs_test_*` schemas exist (by design, T009 Q7; T059).
 - Starlette prints a deprecation warning about `httpx` in the test client. It is harmless for now.

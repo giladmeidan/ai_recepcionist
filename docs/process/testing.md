@@ -29,13 +29,15 @@ Other targets: `make e2e` (Playwright), `make eval` (real model, costs money, ca
 CI (`.github/workflows/ci.yml`, task T005) runs `make setup`, `make up` and `make verify` on
 every pull request to `main`, and on demand (`workflow_dispatch`); it adds no checks of its own.
 
-What exists now (tasks T001, T012, T014, T005, T016, T009, T023): stages 0 to 8 and the build (stage 10) run for real, plus `make lint`, `make format`,
+What exists now (tasks T001, T012, T014, T005, T016, T009, T023, T104): stages 0 to 10 run for real, plus `make lint`, `make format`,
 `make typecheck`, `make imports`, `make test`, `make secrets-guard`, `make secrets`, `make doctor` and `make setup` (installs
 dependencies and the pre-commit hook). Every stage is a make target, so each runs alone. Stage 5 prints two headers,
 `== secrets-guard ==` and then `== secrets ==`. Stage 6 (integration, task T014) runs `make integration`:
 the tests in `tests/integration` against the local Postgres. Stage 7 (tenant isolation, task T009) runs `make tenant-isolation`:
-`mypy tests/tenant-isolation` and then pytest on that directory, which fails and never skips when Postgres is unreachable. The one other stage prints a
-`SKIP` line naming the task that delivers it: T104 (LLM replay); it replaces its line with the real stage. `make e2e` (T013), `make eval` (T108) and `make demo`
+`mypy tests/tenant-isolation` and then pytest on that directory, which fails and never skips when Postgres is unreachable. Stage 9 (LLM replay, task T104) runs `make llm-replay`:
+the cassettes in `apps/api/tests/llm/cassettes` are replayed through the real Claude adapter with `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `LLM_RECORD` removed from
+the environment and outside connections blocked; it needs no key and makes no call, and fails if a cassette is missing or holds a key. Re-recording is opt-in, one session, Haiku only,
+under `LLM_RUN_BUDGET_USD`: `LLM_RECORD=1 uv run pytest apps/api/tests/llm/test_llm_replay.py -k test_record_cassettes -s`, then review the diff and commit it on its own. `make e2e` (T013), `make eval` (T108) and `make demo`
 (added by the `phase-demo` skill) print that they are not implemented and exit 2, so they can never
 read as a pass.
 
@@ -232,12 +234,12 @@ migration has been on every database for good.
   while the sweep runs leaves its schemas and its roles; nothing in-process can clean that. Drop them by exact name,
   as `postgres`, once nothing runs (schemas first, then `drop role if exists` for each `t019l_*` and `t019q_*` name
   the second query lists).
-- *The clock.* A job-queue retry assumes the laptop's clock and the Docker VM's database clock agree within the
-  adapter's `CLOCK_SKEW_SECONDS` (5 s): the adapter stamps a retry by the worker's clock, the database fetches by its
-  own, so a database clock more than 5 s behind leaves a retried job `todo` in a drained run. `test_job_queue.py`
-  checks the two clocks once per module and fails every test at setup with `queue clock skew: ... restart Docker
-  Desktop (make down, make up)` instead of a bare `todo`. That is the whole fix for now; the durable one is in the
-  adapter (proposed T070).
+- *The clock.* The job queue has no clock guard (T070 removed T049's). The database fetches a job by its own `now()`,
+  so a retry with no wait is stamped at a fixed past instant, 1970-01-01, and runs again at once whatever the laptop's
+  and the Docker VM's clocks say (`test_job_queue.py` proves it with a worker clock an hour ahead). A retry with a wait
+  is still stamped by the worker's clock: a skew lengthens or shortens that wait by the skew, never hangs it. A Docker
+  VM clock drift now shows only in the token check (`clock skew: the token was issued ...`, the API's
+  `LEEWAY_SECONDS`, 10 s, in `tests/integration/conftest.py`); restart Docker Desktop (`make down`, `make up`).
 - *The proxy.* `FreezableProxy.freeze()` returns only when nothing more will be forwarded (each pump parks, bounded at
   2 s, then "did not go quiet"). A test needs no sleep after it.
 
@@ -257,6 +259,13 @@ Three levels, cheapest first:
 1. **Scripted fake** — `LLMPort` fake returns what the test tells it to. For logic around the model: parsing, retries, tool dispatch, state changes. Runs in `make verify`.
 2. **Replay** — real responses recorded once and replayed. Catches prompt-building and schema drift. Runs in `make verify`. Re-record deliberately, in its own commit, and read the diff.
 3. **Evals** — the real model on a versioned dataset. Run with `make eval` before merging any task tagged `ai`, and at every phase end. Never in CI by default.
+
+**Avoid real calls where a fake or replay can check it** (owner, 2026-12-01). Every criterion that
+the fake, a replay, or a synthetic response served through the recorder's transport can prove is
+proved that way: error paths, costs, budgets, logging, retries. A real call is only for what
+nothing else can show (recording a cassette, an eval). Record each cassette once, in one recording
+session with the fewest calls that cover the cases, and ask the orchestrator before a second
+session. `make verify` and CI never need an API key.
 
 ### Eval dataset (in `packages/eval-datasets`)
 

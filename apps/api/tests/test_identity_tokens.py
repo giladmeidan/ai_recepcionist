@@ -17,6 +17,7 @@ from types import SimpleNamespace
 from typing import Any, Self
 
 import httpx
+import httpx2
 import jwt
 import pytest
 from aibos_api.core.settings import Settings
@@ -154,7 +155,7 @@ def bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-def assert_unauthenticated(response: httpx.Response) -> None:
+def assert_unauthenticated(response: httpx2.Response) -> None:
     assert response.status_code == 401, response.text
     assert response.headers["www-authenticate"] == "Bearer"
     error = response.json()["error"]

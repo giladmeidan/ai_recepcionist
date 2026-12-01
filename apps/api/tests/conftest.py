@@ -17,7 +17,17 @@ _ENV_KEYS = ("APP_ENV", "LOG_LEVEL", "DATABASE_URL", "SUPABASE_URL")
 UNREACHABLE_URL = "postgresql://u:pw-sentinel@127.0.0.1:1/db"
 # The URL the local stack uses; nothing in a unit test fetches from it.
 SUPABASE_TEST_URL = "http://127.0.0.1:54321"
-_LOGGERS = ("", "uvicorn", "uvicorn.error", "uvicorn.access", "httpx", "httpcore")
+_LOGGERS = (
+    "",
+    "uvicorn",
+    "uvicorn.error",
+    "uvicorn.access",
+    "httpx",
+    "httpcore",
+    "httpx2",
+    "httpcore2",
+    "anthropic",
+)
 
 
 @pytest.fixture(autouse=True)

@@ -80,7 +80,6 @@ from aibos_api.core.jobs.port import (
     PermanentJobError,
 )
 from aibos_api.core.jobs.procrastinate_adapter import (
-    CLOCK_SKEW_SECONDS,
     JobQueueUnavailable,
     ProcrastinateJobQueue,
     build_connect_kwargs,
@@ -463,73 +462,6 @@ def schema_pool(
         pool.close()
 
 
-# T049: the retry tests need the laptop's clock and the database's to agree ----------
-#
-# ROOT CAUSE of the "job left `todo`, attempts 1" flake (T062, T011 deviation 1):
-# `_RetryByDefinition.get_retry_decision` (core/jobs/procrastinate_adapter.py) stamps a
-# no-wait retry with the WORKER HOST's clock, `now - CLOCK_SKEW_SECONDS`, and
-# `procrastinate_fetch_job_v2` only fetches a job whose `scheduled_at <= now()` on the
-# DATABASE's clock. In a drained run (`wait=False`) the worker asks once more after the
-# retry is written, and if that fetch finds nothing the run ends, so the retried job is
-# left `todo`. That happens whenever the host is ahead of the database by more than
-# CLOCK_SKEW_SECONDS: the Docker Desktop VM's clock lags after the laptop sleeps. The
-# durable fix is in the adapter (stamp the retry at a fixed instant in the past), which
-# is code under `core/jobs`; this task may not touch it (T049 Open question 1). Until
-# then every module whose tests need a second attempt in a drained run checks the two
-# clocks once and fails with the cause and the remedy instead of a bare `todo`.
-# `test_queue_role_guard.py` and `test_worker_process.py` need no second attempt in a
-# drained run, so they have no guard.
-
-SKEW_MARGIN_SECONDS = CLOCK_SKEW_SECONDS - 1  # one second for the reading itself
-
-
-def queue_clock_skew(
-    host_before: float, db_now: float, host_after: float
-) -> str | None:
-    """The message to fail with when the host clock is ahead of the database clock by
-    more than the margin, or None. The readings are epoch seconds: the host's before
-    and after the query that read `db_now` (its midpoint is the host's reading)."""
-    ahead = (host_before + host_after) / 2 - db_now
-    if ahead <= SKEW_MARGIN_SECONDS:
-        return None
-    return (
-        f"queue clock skew: this machine's clock is {ahead:+.1f} s from the "
-        f"database's, past the {SKEW_MARGIN_SECONDS} s margin (a retry is stamped "
-        f"{CLOCK_SKEW_SECONDS} s back by this machine's clock and fetched by the "
-        "database's). A drained worker would not fetch a retried job again and would "
-        "leave it `todo`. The Docker VM clock is off: restart Docker Desktop "
-        "(make down, make up)."
-    )
-
-
-def host_clock() -> float:
-    """This machine's clock, as a function so a scratch run can move it."""
-    return time.time()
-
-
-def check_queue_clock(login: Settings, clock: Callable[[], float]) -> None:
-    """Fails, naming the cause, when the two clocks are too far apart.
-
-    One `clock_timestamp()` read on the test login's own connection (not through
-    `docker exec`, whose latency would blur it), between two readings of `clock`."""
-    with psycopg.connect(**connect_args(login), autocommit=True) as connection:
-        before = clock()
-        row = connection.execute(
-            "select extract(epoch from clock_timestamp())::float8"
-        ).fetchone()
-        after = clock()
-    assert row is not None
-    print(f"queue clock skew: {(before + after) / 2 - float(row[0]):+.2f} s")
-    message = queue_clock_skew(before, float(row[0]), after)
-    assert message is None, message
-
-
-@pytest.fixture(scope="module", autouse=True)
-def queue_clock_in_step(queue_roles: QueueRoles) -> None:
-    """Fails every test of the module, at setup, when the clocks are too far apart."""
-    check_queue_clock(login_settings(load_settings(), queue_roles), host_clock)
-
-
 @pytest.fixture
 def settings(queue_roles: QueueRoles) -> Settings:
     """Overrides conftest's: every test in this module logs in as the throwaway login,
@@ -590,15 +522,19 @@ async def queue_schema(schema_pool: SchemaPool) -> QueueSchema:
 async def make_queue(
     settings: Settings, queue_schema: QueueSchema
 ) -> AsyncIterator[Callable[..., ProcrastinateJobQueue]]:
-    """Adapters on the test schema. Each one is closed (its pool) afterwards."""
+    """Adapters on the test schema. Each one is closed (its pool) afterwards. Extra
+    keyword arguments (`clock=`) go to the adapter."""
     made: list[ProcrastinateJobQueue] = []
 
-    def build(definitions: list[JobDefinition[Any]]) -> ProcrastinateJobQueue:
+    def build(
+        definitions: list[JobDefinition[Any]], **extra: Any
+    ) -> ProcrastinateJobQueue:
         queue = ProcrastinateJobQueue(
             settings,
             definitions,
             schema=queue_schema,
             queue_role=queue_schema.queue_role,
+            **extra,
         )
         made.append(queue)
         return queue
@@ -957,20 +893,6 @@ async def test_a_success_runs_once_with_the_payload_and_the_business(
     assert isinstance(context.session, AsyncSession)
 
 
-async def test_the_clock_guard_is_wired_to_every_test_of_this_module(
-    request: pytest.FixtureRequest, queue_roles: QueueRoles
-) -> None:
-    """The guard is autouse (it is in this test's fixtures without being asked for) and
-    its check fails, naming the cause, when the host clock is 8 s ahead."""
-    assert "queue_clock_in_step" in request.fixturenames
-    login = login_settings(load_settings(), queue_roles)
-    with pytest.raises(
-        AssertionError, match="queue clock skew.*restart Docker Desktop"
-    ):
-        check_queue_clock(login, lambda: time.time() + 8)
-    check_queue_clock(login, time.time)  # and passes with the real clock
-
-
 async def test_a_job_scheduled_in_the_databases_future_is_not_fetched_in_a_drained_run(
     engine: AsyncEngine,
     queue: ProcrastinateJobQueue,
@@ -978,10 +900,11 @@ async def test_a_job_scheduled_in_the_databases_future_is_not_fetched_in_a_drain
     job_scope: BusinessScope,
     admin_sql: Callable[[str], list[str]],
 ) -> None:
-    """Why the clock guard exists. A retry stamped in the database's future (what a
-    database clock far behind the worker's does to the adapter's stamp) is not fetched
-    again in a drained run: the run ends and the job is `todo`, never handled. Nothing
-    of `aibos_api` is patched."""
+    """Why a retry with no wait is stamped at a fixed past instant (T070). A job whose
+    `scheduled_at` is in the database's future (what a stamp by the worker's clock
+    becomes when the database clock is behind it) is not fetched again in a drained
+    run: the run ends and the job is `todo`, never handled. Nothing of `aibos_api` is
+    patched."""
     handler = Calls()
     job_id = await enqueue(engine, queue, NOTE_JOB)
     admin_sql(
@@ -993,6 +916,77 @@ async def test_a_job_scheduled_in_the_databases_future_is_not_fetched_in_a_drain
     snapshot = await queue.job_status(job_id)
     assert (snapshot.status, snapshot.attempts) == (JobStatus.TODO, 0)
     assert handler.calls == []
+
+
+def an_hour_ahead() -> datetime:
+    """A worker clock one hour ahead of the real time: the direction that left a
+    retried job `todo` (T062), and far past any real drift of the Docker VM's clock."""
+    return datetime.now(UTC) + timedelta(hours=1)
+
+
+async def test_a_retry_with_no_wait_runs_at_once_whatever_the_worker_clock_says(
+    engine: AsyncEngine,
+    make_queue: Callable[..., ProcrastinateJobQueue],
+    job_scope: BusinessScope,
+) -> None:
+    """T070. The worker's clock is an hour ahead of the database's, and the retried job
+    still runs again in the same drained run: its stamp is a fixed instant every
+    database clock has passed, read back here as a literal (T049 Q3)."""
+    skewed = make_queue(ALL_JOBS, clock=an_hour_ahead)
+    await skewed.open()
+    handler = Calls(fail_times=1)
+    job_id = await enqueue(engine, skewed, NOTE_JOB)
+    await skewed.run_worker([Binding(NOTE_JOB, handler)], job_scope, wait=False)
+
+    snapshot = await skewed.job_status(job_id)
+    assert (snapshot.status, snapshot.attempts) == (JobStatus.SUCCEEDED, 2)
+    assert [c.attempt for c, _ in handler.calls] == [1, 2]
+    assert snapshot.scheduled_at == datetime(1970, 1, 1, tzinfo=UTC)
+
+
+async def test_a_retry_with_a_wait_still_follows_the_worker_clock(
+    engine: AsyncEngine,
+    make_queue: Callable[..., ProcrastinateJobQueue],
+    job_scope: BusinessScope,
+) -> None:
+    """T070's residual, pinned: a waited retry is stamped by the worker's clock, so a
+    worker an hour ahead stamps an hour-long wait about two hours from the real now
+    (a skew delays a waited retry; it never hangs one)."""
+    skewed = make_queue(ALL_JOBS, clock=an_hour_ahead)
+    await skewed.open()
+    handler = Calls(fail_times=99)
+    job_id = await enqueue(engine, skewed, SLOW_JOB)
+    await skewed.run_worker([Binding(SLOW_JOB, handler)], job_scope, wait=False)
+
+    snapshot = await skewed.job_status(job_id)
+    assert (snapshot.status, snapshot.attempts) == (JobStatus.TODO, 1)
+    assert len(handler.calls) == 1
+    assert snapshot.scheduled_at is not None
+    assert snapshot.scheduled_at > datetime.now(UTC) + timedelta(minutes=110)
+
+
+async def test_a_retry_stamped_at_the_epoch_does_not_jump_the_queue(
+    engine: AsyncEngine,
+    queue: ProcrastinateJobQueue,
+    queue_schema: QueueSchema,
+    job_scope: BusinessScope,
+    admin_sql: Callable[[str], list[str]],
+) -> None:
+    """T070: the fetch orders by `priority, id`, not `scheduled_at`, so a job stamped
+    1970-01-01 (what a retry with no wait gets) waits its turn behind an older job of
+    the same priority. A Procrastinate upgrade that orders by `scheduled_at` fails
+    this (runbook, upgrade step 7)."""
+    handler = Calls()
+    first = await enqueue(engine, queue, NOTE_JOB, Note(note="first"))
+    second = await enqueue(engine, queue, NOTE_JOB, Note(note="second"))
+    admin_sql(
+        f'update "{queue_schema}".procrastinate_jobs'
+        f" set scheduled_at = '1970-01-01T00:00:00Z' where id = {int(second)}"
+    )
+    await queue.run_worker([Binding(NOTE_JOB, handler)], job_scope, wait=False)
+
+    assert [payload.note for _, payload in handler.calls] == ["first", "second"]
+    assert [c.job_id for c, _ in handler.calls] == [first, second]
 
 
 async def test_a_job_that_fails_once_then_succeeds_has_two_attempts(

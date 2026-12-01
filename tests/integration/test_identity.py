@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import httpx
+import httpx2
 import jwt
 import pytest
 from aibos_api.app import create_app
@@ -382,7 +383,7 @@ def run_bounded(scenario: Callable[[], None], seconds: float = 25) -> None:
         raise failure[0]
 
 
-def assert_database_unavailable(response: httpx.Response) -> None:
+def assert_database_unavailable(response: httpx2.Response) -> None:
     assert response.status_code == 503, response.text
     assert response.json() == {
         "error": {
@@ -426,7 +427,8 @@ def with_probes(app: FastAPI, sqlstates: list[str | None]) -> FastAPI:
 
     @app.get("/v1/probe-slow")
     async def probe_slow(session: UserSessionDep) -> dict[str, str]:
-        await session.execute(text("select pg_sleep(3), 't030-mid-statement'"))
+        # Under T068's 3 s statement timeout, so only the dropped connection can end it.
+        await session.execute(text("select pg_sleep(2.5), 't030-mid-statement'"))
         return {"slept": "yes"}
 
     @app.get("/v1/probe-forbidden")
@@ -456,7 +458,7 @@ def test_identity_a_connection_dropped_while_the_routes_statement_runs_is_503(
 
     def scenario() -> None:
         with TestClient(app, raise_server_exceptions=False) as client:
-            answers: list[httpx.Response] = []
+            answers: list[httpx2.Response] = []
             caller = threading.Thread(
                 target=lambda: answers.append(
                     client.get("/v1/probe-slow", headers=bearer(user.token))

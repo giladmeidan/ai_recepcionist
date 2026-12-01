@@ -1,1 +1,105 @@
-"""llm: Runs `LLMPort` calls; logs every call; prompt versions."""
+"""llm: Runs `LLMPort` calls; logs every call; prompt versions.
+
+The port, its types and errors, the scripted fake, the budget and the call record are
+re-exported here. The Claude adapter is `build_claude_port`; nothing outside this
+package imports the provider SDK (ADR-008).
+"""
+
+from aibos_api.modules.llm._claude import build_claude_port
+from aibos_api.modules.llm._db_sink import (
+    DatabaseCallSink,
+    SessionScope,
+    persisting_sinks,
+)
+from aibos_api.modules.llm.budget import PRICES, Budget, cost_usd
+from aibos_api.modules.llm.calls import (
+    CallSink,
+    CollectingSink,
+    LLMCallRecord,
+    LogCallSink,
+)
+from aibos_api.modules.llm.errors import (
+    AuthenticationFailed,
+    BudgetExceeded,
+    InvalidOutput,
+    LLMConfigurationError,
+    LLMError,
+    ModelRefused,
+    Outcome,
+    OutputTruncated,
+    ProviderOverloaded,
+    ProviderTimeout,
+    ProviderUnavailable,
+    RateLimited,
+    RecordingMissing,
+    RequestRejected,
+    ScriptExhausted,
+    SpendLimitReached,
+    UnknownModelPrice,
+)
+from aibos_api.modules.llm.fake import ScriptedLLM, scripted_reply
+from aibos_api.modules.llm.port import (
+    Capabilities,
+    LLMPort,
+    LLMRequest,
+    LLMResponse,
+    Message,
+    SystemBlock,
+    TextBlock,
+    ToolCall,
+    ToolResultBlock,
+    ToolSpec,
+    ToolUseBlock,
+    Usage,
+)
+from aibos_api.modules.llm.runner import Reply
+from aibos_api.modules.llm.settings import LLMSettings, load_llm_settings
+
+__all__ = [
+    "PRICES",
+    "AuthenticationFailed",
+    "Budget",
+    "BudgetExceeded",
+    "CallSink",
+    "Capabilities",
+    "CollectingSink",
+    "DatabaseCallSink",
+    "InvalidOutput",
+    "LLMCallRecord",
+    "LLMConfigurationError",
+    "LLMError",
+    "LLMPort",
+    "LLMRequest",
+    "LLMResponse",
+    "LLMSettings",
+    "LogCallSink",
+    "Message",
+    "ModelRefused",
+    "Outcome",
+    "OutputTruncated",
+    "PersistingCallSink",
+    "ProviderOverloaded",
+    "ProviderTimeout",
+    "ProviderUnavailable",
+    "RateLimited",
+    "RecordingMissing",
+    "Reply",
+    "RequestRejected",
+    "ScriptExhausted",
+    "ScriptedLLM",
+    "SessionScope",
+    "SpendLimitReached",
+    "SystemBlock",
+    "TextBlock",
+    "ToolCall",
+    "ToolResultBlock",
+    "ToolSpec",
+    "ToolUseBlock",
+    "UnknownModelPrice",
+    "Usage",
+    "build_claude_port",
+    "cost_usd",
+    "load_llm_settings",
+    "persisting_sinks",
+    "scripted_reply",
+]
