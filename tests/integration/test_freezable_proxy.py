@@ -213,6 +213,32 @@ def test_freeze_after_the_connections_were_killed_does_not_wait_for_dead_pumps(
         client.close()
 
 
+STALL_SETTLE_SECONDS = 0.5  # no byte accepted for this long: the pump has stopped
+
+
+def stall_the_pump(client: socket.socket, server: RecordingServer) -> int:
+    """Send until the proxy's client-to-server pump is stuck in `sendall`; return the
+    bytes sent. The server stops reading, so its buffers and the proxy's fill. A full
+    client buffer alone proves nothing (the pump may still be draining it into buffers
+    that have room), so it keeps going until a whole settle interval accepts nothing:
+    only a pump blocked in `sendall` stops taking bytes from the client that long."""
+    server.reading.clear()
+    client.setblocking(False)
+    chunk = b"x" * 65536
+    sent = 0
+    last_progress = time.monotonic()
+    deadline = last_progress + 30
+    while time.monotonic() < deadline:
+        try:
+            sent += client.send(chunk)
+            last_progress = time.monotonic()
+        except BlockingIOError:
+            time.sleep(0.01)
+        if time.monotonic() - last_progress >= STALL_SETTLE_SECONDS:
+            return sent
+    raise AssertionError(f"could not stall the proxy after {sent} bytes")
+
+
 def test_a_pump_that_cannot_park_makes_freeze_fail_instead_of_hang(
     make_proxy: Callable[[tuple[str, int]], Any], server: RecordingServer
 ) -> None:
@@ -221,21 +247,10 @@ def test_a_pump_that_cannot_park_makes_freeze_fail_instead_of_hang(
     proxy = make_proxy(server.address)
     client = connect_warm(proxy.start(), server, 0)
     try:
-        # The server stops reading; send until the client's own send would block, which
-        # means the pump has stopped taking bytes from this socket.
-        server.reading.clear()
-        client.setblocking(False)
-        chunk = b"x" * 65536
-        sent = 0
-        blocked = False
-        while sent < 512 * 1024 * 1024 and not blocked:
-            try:
-                sent += client.send(chunk)
-            except BlockingIOError:
-                blocked = True
-        assert blocked, "could not stall the proxy"
-        time.sleep(0.3)  # the pump is now stuck in sendall
+        stall_the_pump(client, server)
+        started = time.monotonic()
         with pytest.raises(TimeoutError, match="did not go quiet"):
             proxy.freeze(quiesce_seconds=0.5)
+        assert time.monotonic() - started < 2  # bounded, not a hang
     finally:
         client.close()

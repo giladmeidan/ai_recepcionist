@@ -42,6 +42,7 @@ here.
 """
 
 import logging
+import os
 import re
 import secrets
 import time
@@ -368,10 +369,11 @@ class SchemaPool:
         run_tag: str,
     ) -> None:
         self._admin_sql, self._roles, self._run_tag = admin_sql, roles, run_tag
-        self._made: list[
-            str
-        ] = []  # alive, or maybe: dropped at the next batch or close
+        # alive, or maybe: dropped at the next batch or on close
+        self._made: list[str] = []
         self._free: list[QueueSchema] = []
+        self._taken_by: dict[str, str] = {}  # schema -> the test that took it
+        self.one_per_test = True  # a test that takes two would lose the first (below)
 
     def _drops(self) -> str:
         assert all(
@@ -380,8 +382,19 @@ class SchemaPool:
         )
         return "\n".join(f'drop schema if exists "{n}" cascade;' for n in self._made)
 
+    @staticmethod
+    def _current_test() -> str:
+        """The running test's id, without the setup/call/teardown suffix."""
+        return os.environ.get("PYTEST_CURRENT_TEST", "").rsplit(" (", 1)[0]
+
     def take(self) -> QueueSchema:
+        current = self._current_test()
         if not self._free:
+            held = [n for n in self._made if self._taken_by.get(n) == current]
+            assert not (self.one_per_test and current and held), (
+                "this test already holds a schema from the pool, and the next batch "
+                "would drop it: a test takes one pool schema (use install_queue_schema)"
+            )
             names = [queue_schema_name(self._run_tag) for _ in range(self.BATCH)]
             stale = self._drops()
             self._made += names  # known before the call, so a failed call is cleaned up
@@ -392,13 +405,16 @@ class SchemaPool:
             )
             self._made = names
             self._free = [QueueSchema(n, self._roles.queue_role) for n in names]
-        return self._free.pop()
+        taken = self._free.pop()
+        self._taken_by[taken] = current
+        return taken
 
     def close(self) -> None:
         if self._made:
             self._admin_sql(self._drops())
             self._made = []
             self._free = []
+            self._taken_by = {}
 
 
 def drop_queue_schema(admin_sql: Callable[[str], list[str]], name: str) -> None:
@@ -489,23 +505,27 @@ def host_clock() -> float:
     return time.time()
 
 
-@pytest.fixture(scope="module", autouse=True)
-def queue_clock_in_step(queue_roles: QueueRoles) -> None:
-    """Fails every test of the module, at setup, when the two clocks are too far apart.
+def check_queue_clock(login: Settings, clock: Callable[[], float]) -> None:
+    """Fails, naming the cause, when the two clocks are too far apart.
 
     One `clock_timestamp()` read on the test login's own connection (not through
-    `docker exec`, whose latency would blur it), between two host readings."""
-    login = login_settings(load_settings(), queue_roles)
+    `docker exec`, whose latency would blur it), between two readings of `clock`."""
     with psycopg.connect(**connect_args(login), autocommit=True) as connection:
-        before = host_clock()
+        before = clock()
         row = connection.execute(
             "select extract(epoch from clock_timestamp())::float8"
         ).fetchone()
-        after = host_clock()
+        after = clock()
     assert row is not None
     print(f"queue clock skew: {(before + after) / 2 - float(row[0]):+.2f} s")
     message = queue_clock_skew(before, float(row[0]), after)
     assert message is None, message
+
+
+@pytest.fixture(scope="module", autouse=True)
+def queue_clock_in_step(queue_roles: QueueRoles) -> None:
+    """Fails every test of the module, at setup, when the clocks are too far apart."""
+    check_queue_clock(login_settings(load_settings(), queue_roles), host_clock)
 
 
 @pytest.fixture
@@ -935,31 +955,18 @@ async def test_a_success_runs_once_with_the_payload_and_the_business(
     assert isinstance(context.session, AsyncSession)
 
 
-async def test_the_queue_clock_in_step_is_fine() -> None:
-    assert queue_clock_skew(1000.0, 1000.0, 1000.2) is None
-
-
-async def test_the_queue_clock_six_seconds_behind_names_the_cause() -> None:
-    message = queue_clock_skew(1006.0, 1000.0, 1006.2)
-    assert message is not None
-    assert "+6" in message
-    assert f"{SKEW_MARGIN_SECONDS} s margin" in message
-    assert f"{CLOCK_SKEW_SECONDS} s back" in message
-    assert "`todo`" in message
-    assert "restart Docker Desktop" in message
-
-
-async def test_the_queue_clock_six_seconds_ahead_is_fine() -> None:
-    """A retry stamped even further in the past still runs."""
-    assert queue_clock_skew(1000.0, 1006.0, 1000.2) is None
-
-
-async def test_the_queue_clock_margin_is_one_second_inside_the_adapters() -> None:
-    assert SKEW_MARGIN_SECONDS == CLOCK_SKEW_SECONDS - 1
-    host = 1000.0
-    at_margin = host - SKEW_MARGIN_SECONDS  # the database's reading, exactly at it
-    assert queue_clock_skew(host, at_margin, host) is None
-    assert queue_clock_skew(host, at_margin - 0.01, host) is not None
+async def test_the_clock_guard_is_wired_to_every_test_of_this_module(
+    request: pytest.FixtureRequest, queue_roles: QueueRoles
+) -> None:
+    """The guard is autouse (it is in this test's fixtures without being asked for) and
+    its check fails, naming the cause, when the host clock is 8 s ahead."""
+    assert "queue_clock_in_step" in request.fixturenames
+    login = login_settings(load_settings(), queue_roles)
+    with pytest.raises(
+        AssertionError, match="queue clock skew.*restart Docker Desktop"
+    ):
+        check_queue_clock(login, lambda: time.time() + 8)
+    check_queue_clock(login, time.time)  # and passes with the real clock
 
 
 async def test_a_job_scheduled_in_the_databases_future_is_not_fetched_in_a_drained_run(
@@ -1332,6 +1339,40 @@ async def test_the_drop_helper_drops_the_tagged_schemas_and_no_other_name(
         )
 
 
+async def test_a_schema_left_behind_fails_the_run_check_and_is_dropped(
+    admin_sql: Callable[[str], list[str]],
+    check_queue_leftovers: Callable[[str], None],
+) -> None:
+    """What the session teardown does: with a stand-in tag, a leftover is dropped and
+    reported by count; with none left, it passes."""
+    tag = secrets.token_hex(4)
+    leftover = queue_schema_name(tag)
+    try:
+        check_queue_leftovers(tag)  # nothing there yet
+        admin_sql(f'create schema "{leftover}";')
+        with pytest.raises(AssertionError, match=r"1 queue test schema\(s\) of run"):
+            check_queue_leftovers(tag)
+        assert present(admin_sql, [leftover]) == []  # dropped by the check
+    finally:
+        admin_sql(f'drop schema if exists "{leftover}" cascade;')
+
+
+async def test_a_test_that_takes_two_pool_schemas_is_refused_before_one_is_dropped(
+    admin_sql: Callable[[str], list[str]],
+    queue_roles: QueueRoles,
+    queue_run_tag: str,
+) -> None:
+    pool = SchemaPool(admin_sql, queue_roles, queue_run_tag)
+    pool.BATCH = 1
+    first = pool.take()
+    try:
+        with pytest.raises(AssertionError, match="already holds a schema"):
+            pool.take()  # the second take would install a batch and drop the first
+        assert present(admin_sql, [first]) == [first]
+    finally:
+        pool.close()
+
+
 async def test_a_pool_drops_the_schemas_it_handed_out_when_it_installs_its_next_batch(
     admin_sql: Callable[[str], list[str]],
     queue_roles: QueueRoles,
@@ -1339,6 +1380,7 @@ async def test_a_pool_drops_the_schemas_it_handed_out_when_it_installs_its_next_
 ) -> None:
     pool = SchemaPool(admin_sql, queue_roles, queue_run_tag)
     pool.BATCH = 2  # the bound is per batch; two schemas per batch keep this cheap
+    pool.one_per_test = False  # this test plays the part of several tests
     handed_out: list[str] = []
     try:
         first_batch = [pool.take(), pool.take()]

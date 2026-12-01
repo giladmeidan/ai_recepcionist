@@ -323,9 +323,7 @@ def test_ports_are_read_from_the_config(tmp_path: Path) -> None:
 
 
 def test_a_port_substitution_that_changes_nothing_fails_with_its_own_message() -> None:
-    without_port = re.sub(
-        r'("api":\s*\{)', r"\1\n    // no port here", CONFIG.read_text(), count=1
-    ).replace('"port": ', '"portx": ', 1)  # the api section's own port line
+    without_port = '{\n  "api": {\n    "enabled": false\n  },\n  "db": {"port": 1}\n}\n'
     with pytest.raises(AssertionError, match="api section of the config has no port"):
         with_api_port(without_port, 1234)
 

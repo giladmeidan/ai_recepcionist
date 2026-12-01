@@ -173,8 +173,8 @@ class FreezableProxy:
         """Stop forwarding, and return only when every live pump has seen the flag."""
         limit = self.QUIESCE_SECONDS if quiesce_seconds is None else quiesce_seconds
         deadline = time.monotonic() + limit
-        self._frozen.set()
-        with self._changed:
+        with self._changed:  # the flag changes only under the lock (see `_look`)
+            self._frozen.set()
             while self._pumps - self._parked:
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
@@ -223,8 +223,8 @@ class FreezableProxy:
 
     def _look(self, me: threading.Thread) -> bool:
         """Top of a pass: record whether this pump has seen the flag. True: frozen."""
-        frozen = self._frozen.is_set()
-        with self._changed:
+        with self._changed:  # read under the lock: a stale reading cannot park a pump
+            frozen = self._frozen.is_set()
             if frozen:
                 self._parked.add(me)
             else:
@@ -328,6 +328,22 @@ def drop_run_queue_schemas(admin_sql: AdminSql) -> Callable[[str], list[str]]:
     return lambda tag: drop_tagged_queue_schemas(admin_sql, tag)
 
 
+def assert_no_queue_leftovers(admin_sql: AdminSql, tag: str) -> None:
+    """Drop the schemas of the run `tag` that are still there, and fail naming how many:
+    a creator that missed its `finally` left them."""
+    left = drop_tagged_queue_schemas(admin_sql, tag)
+    assert not left, (
+        f"{len(left)} queue test schema(s) of run {tag} were left behind (a creator "
+        f"missed its finally); dropped now: {', '.join(left)}"
+    )
+
+
+@pytest.fixture(scope="session")
+def check_queue_leftovers(admin_sql: AdminSql) -> Callable[[str], None]:
+    """`assert_no_queue_leftovers` for test files, which cannot import this module."""
+    return lambda tag: assert_no_queue_leftovers(admin_sql, tag)
+
+
 @pytest.fixture(scope="session")
 def queue_run_tag(admin_sql: AdminSql) -> Iterator[str]:
     """One tag per run (8 hex digits), part of every queue test schema's name.
@@ -340,11 +356,7 @@ def queue_run_tag(admin_sql: AdminSql) -> Iterator[str]:
     tag = secrets.token_hex(4)
     print(f"queue test run tag: {tag}")
     yield tag
-    left = drop_tagged_queue_schemas(admin_sql, tag)
-    assert not left, (
-        f"{len(left)} queue test schema(s) of run {tag} were left behind (a creator "
-        f"missed its finally); dropped now: {', '.join(left)}"
-    )
+    assert_no_queue_leftovers(admin_sql, tag)
 
 
 # --- T007: real users from local Auth ----------------------------------------------
