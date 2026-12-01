@@ -45,6 +45,17 @@ test("urls: //evil.example answers 308 to a path on this site", async ({ request
   expect(response.headers()["location"]).toBe("/evil.example");
 });
 
+// The other spellings of the same attack. `/\evil.example` is read by a browser as `//evil.example`
+// (and the client's URL parser may rewrite it before it is sent), so only the `location` is pinned:
+// a path on this site, never `//` and never a host.
+for (const spelling of ["///evil.example", "/\\evil.example"]) {
+  test(`urls: ${spelling} never redirects off this site`, async ({ request }) => {
+    const response = await request.get(`${webUrl}${spelling}`, { maxRedirects: 0 });
+    expect(response.status()).toBe(308);
+    expect(response.headers()["location"]).toBe("/evil.example");
+  });
+}
+
 test("urls: //evil.example stays on this site and ends at the Hebrew 404", async ({ page }) => {
   const response = await page.goto(`${webUrl}//evil.example`);
   const landed = new URL(page.url());
@@ -54,4 +65,5 @@ test("urls: //evil.example stays on this site and ends at the Hebrew 404", async
   await expect(page.locator("html")).toHaveAttribute("lang", "he");
   await expect(page.locator("html")).toHaveAttribute("dir", "rtl");
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(he("NotFound.title"));
+  await expect(page).toHaveTitle(he("NotFound.pageTitle"));
 });

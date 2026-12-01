@@ -6,7 +6,8 @@ infrastructure/
 supabase/
 # Recorded model responses (T104): data captured from the provider, never reformatted by hand.
 # `tests/` used to be listed here; as a gitignore-style pattern it matched every `tests` folder at
-# any depth, and dropping it for tests/e2e (T013) made prettier see these two files.
+# any depth, and dropping it for tests/e2e (T013) made prettier see two of the four files in this
+# directory, so the whole directory is named.
 apps/api/tests/llm/cassettes/
 *.lock
 pnpm-lock.yaml

@@ -37,6 +37,8 @@ test("create error round trip: the API answers 503 and the form keeps everything
   }
   await expect(page.getByRole("radio", { name: he("Categories.nail_studio") })).toBeChecked();
 
-  // The stub took the call, so nothing was created for this user.
+  // The stub took the call, so no business was made for this user. This is a belt: with the stub
+  // the real API is never reached, so it says nothing about the real API's own 503 behaviour, and
+  // nothing about other users or businesses (tests/tenant-isolation covers those).
   expect(businessCountOf(email)).toBe(0);
 });

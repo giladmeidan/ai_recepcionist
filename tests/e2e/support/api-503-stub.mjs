@@ -18,7 +18,7 @@ const server = http.createServer((request, response) => {
     response.writeHead(503, { "content-type": "application/json" });
     response.end(
       JSON.stringify({
-        error: { code: "service_unavailable", message: "stub", request_id: "stub" },
+        error: { code: "database_unavailable", message: "stub", request_id: "stub" },
       }),
     );
     return;

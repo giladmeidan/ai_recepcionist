@@ -28,10 +28,15 @@ export function msg(locale: Locale, key: string, values: Record<string, string> 
     node = (node as Record<string, unknown>)[part];
   }
   if (typeof node !== "string") throw new Error(`message ${locale}:${key} is not a string`);
+  const value = (name: string): string => {
+    const found = values[name];
+    if (found === undefined) throw new Error(`message ${locale}:${key} needs a value for ${name}`);
+    return found;
+  };
   return node
-    .replace(/<(\w+)><\/\1>/g, (_, tag: string) => values[tag] ?? "")
+    .replace(/<(\w+)><\/\1>/g, (_, tag: string) => value(tag))
     .replace(/<(\w+)>(.*?)<\/\1>/g, "$2")
-    .replace(/\{(\w+)\}/g, (_, name: string) => values[name] ?? "");
+    .replace(/\{(\w+)\}/g, (_, name: string) => value(name));
 }
 
 export const he = (key: string, values?: Record<string, string>) => msg("he", key, values);

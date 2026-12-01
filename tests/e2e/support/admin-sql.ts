@@ -41,30 +41,45 @@ export function emailOf(name: string): string {
   return `${E2E_PREFIX}${name}-${runTag()}@example.com`;
 }
 
+// The exact shape `emailOf` makes. The cleanup matches this and nothing wider, so a hand-made
+// `e2e-...@gmail.com` account in the local stack is never touched.
+const RUN_EMAIL = "'^e2e-[a-z]+-[0-9a-f]{8}@example[.]com$'";
+
+export type Cleaned = { businesses: number; users: number; left: number };
+
 // Deletes the businesses first: `businesses.created_by` has no foreign key, so deleting a user
-// would leave its business behind. business_members, audit_events and llm_calls cascade.
-function deleteWhere(userFilter: string): void {
-  runAdminSql(`
-    delete from public.businesses where created_by in (select id from auth.users where ${userFilter});
-    delete from auth.users where ${userFilter};
-  `);
+// would leave its business behind (business_members, audit_events and llm_calls cascade). The
+// count of businesses still owned by these users is taken BEFORE the users go, when the link
+// still exists, and the count of users after. `left` is the sum of the two and must be 0.
+function deleteWhere(userFilter: string): Cleaned {
+  const rows = runAdminSql(`
+    with gone as (
+      delete from public.businesses
+        where created_by in (select id from auth.users where ${userFilter}) returning 1
+    ) select count(*) from gone;
+    select count(*) from public.businesses
+      where created_by in (select id from auth.users where ${userFilter});
+    with gone as (delete from auth.users where ${userFilter} returning 1) select count(*) from gone;
+    select count(*) from auth.users where ${userFilter};
+  `).map(Number);
+  const [businesses = NaN, businessesLeft = NaN, users = NaN, usersLeft = NaN] = rows;
+  return { businesses, users, left: businessesLeft + usersLeft };
 }
 
-// Users and businesses of one run, and of runs that were killed before they cleaned up.
+// Users and businesses of earlier runs that were killed before they cleaned up.
 export function sweepStale(): void {
-  deleteWhere(`email like '${E2E_PREFIX}%' and created_at < now() - interval '1 hour'`);
+  deleteWhere(`email ~ ${RUN_EMAIL} and created_at < now() - interval '1 hour'`);
 }
 
-export function cleanRun(tag: string): number {
-  deleteWhere(`email like '${E2E_PREFIX}%-${tag}@example.com'`);
-  const left = runAdminSql(`
-    select (select count(*) from auth.users where email like '${E2E_PREFIX}%-${tag}@example.com')
-         + (select count(*) from public.businesses where name like '%${tag}%');
-  `);
-  return Number(left[0]);
+// Deletes this run's users and businesses. SQL is built from the tag, so the tag is checked here,
+// whatever the caller did.
+export function cleanRun(tag: string): Cleaned {
+  if (!/^[0-9a-f]{8}$/.test(tag)) throw new Error("not a run tag");
+  return deleteWhere(`email ~ ${RUN_EMAIL} and email like '%-${tag}@example.com'`);
 }
 
-// Businesses created by (or members of) one test user, for the "nothing was created" check.
+// Businesses created by (or joined by) one test user: the create-error spec's "the stub took the
+// call" check.
 export function businessCountOf(email: string): number {
   if (!/^e2e-[a-z]+-[0-9a-f]{8}@example\.com$/.test(email)) throw new Error("not a test email");
   const rows = runAdminSql(`

@@ -10,20 +10,31 @@ const root = path.resolve(__dirname, "../..");
 const api = `http://127.0.0.1:${ports.api}`;
 const stub = `http://127.0.0.1:${ports.stub}`;
 const PNPM = ["pnpm", "--config.verify-deps-before-run=error", "--filter", "@aibos/web"];
+
+// The web servers must never see a secret from the caller's shell (the web app reads none; its
+// root .env loader is an allowlist, but a variable in the environment would bypass it). Playwright
+// merges `process.env` into every server's environment itself (`{ ...process.env, ...env }`), so
+// removing a key from `env` would do nothing. The command runs under `env -u KEY ...` instead,
+// which really unsets them: the fixed names of this project, anything under AIBOS_, and any name
+// that looks like a secret. The public SUPABASE_PUBLISHABLE_KEY is kept.
+const SECRET_NAMES = [
+  "SUPABASE_SECRET_KEY",
+  "DATABASE_URL",
+  "ANTHROPIC_API_KEY",
+  "GOOGLE_OAUTH_CLIENT_SECRET",
+];
+const looksSecret = (name: string) => /^AIBOS_|SECRET|PASSWORD|TOKEN|API_KEY/i.test(name);
+const unsetSecrets = [
+  ...new Set([...SECRET_NAMES, ...Object.keys(process.env).filter(looksSecret)]),
+]
+  .filter((name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name))
+  .map((name) => `-u ${name}`)
+  .join(" ");
+// API_BASE_URL is set explicitly: the root .env points at `make start`'s API.
 const startWeb = (port: number) =>
-  [...PNPM, "--fail-if-no-match", "run", "start", "-p", String(port)].join(" ");
+  `env ${unsetSecrets} ${[...PNPM, "--fail-if-no-match", "run", "start", "-p", String(port)].join(" ")}`;
 
-// Never reuse a server, so a port that is taken fails loudly instead of testing somebody else's
-// app. The web servers get API_BASE_URL explicitly: the root .env points at `make start`'s API.
-const envWith = (apiBaseUrl: string): Record<string, string> => ({
-  ...(Object.fromEntries(
-    Object.entries(process.env).filter(
-      (entry): entry is [string, string] => entry[1] !== undefined,
-    ),
-  ) as Record<string, string>),
-  API_BASE_URL: apiBaseUrl,
-});
-
+// Never reuse a server, so a port that is taken fails loudly instead of testing somebody else's app.
 const common = {
   cwd: root,
   reuseExistingServer: false,
@@ -65,13 +76,13 @@ export default defineConfig({
       ...common,
       command: startWeb(ports.web),
       url: `http://127.0.0.1:${ports.web}/`,
-      env: envWith(api),
+      env: { API_BASE_URL: api },
     },
     {
       ...common,
       command: startWeb(ports.webDown),
       url: `http://127.0.0.1:${ports.webDown}/`,
-      env: envWith(stub),
+      env: { API_BASE_URL: stub },
     },
   ],
 });
