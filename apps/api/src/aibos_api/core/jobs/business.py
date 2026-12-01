@@ -31,12 +31,13 @@ Without a `job_role` the scope is as T033 built it (no principal; the handler fa
 closed on every tenant table); only tests use that mode (`open_business_scope` always
 passes a role).
 
-Any role can set the business and marker settings, and `SET ROLE NONE` is open to every
-user, so a handler could change them inside its own transaction. Code cannot fence that
-in process. The scope instead looks again, after the handler returns and before it
-commits: the role must still be the job role, and the business and the marker still the
-scope's own, or the attempt is rolled back and failed without a retry
-(`JobPrincipalChanged`). A tampering or buggy handler's writes therefore never commit.
+Any role can set the business and marker settings, and a role reset (`SET LOCAL ROLE
+NONE`) is open to every user, so a handler could change them inside its own
+transaction. Code cannot fence that in process. The scope instead looks again, after
+the handler returns and before it commits: the role must still be the job role, and the
+business and the marker still the scope's own, or the attempt is rolled back and failed
+without a retry (`JobPrincipalChanged`). A tampering or buggy handler's writes
+therefore never commit.
 Its reads during the handler remain a residual (ADR-020).
 
 The session a handler is given refuses `commit`, `rollback` and `close`

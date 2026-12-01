@@ -304,5 +304,5 @@ the gated `real` checks of `tests/integration/test_job_role.py` and the `real` c
 they fail; the two exact-membership tests (`test_auth_context.py`, `test_queue_schema.py`) expect `aibos_api`'s
 third membership only once the role exists, and fail naming T047 where the flag is set. The window run sets
 `REQUIRE_BUSINESS_SCHEMA=1 REQUIRE_QUEUE_SCHEMA=1 REQUIRE_RLS_PROBE_DROPPED=1 REQUIRE_JOB_ROLE=1` and must show zero
-skips. T010's own flag (`REQUIRE_AUDIT_SCHEMA`) is gone: `audit_events` has been on the shared database since
+skips. T010's window gate for the audit table is gone: `audit_events` has been on the shared database since
 29 November 2026. The integration gate can be deleted once no checkout predates the window.
