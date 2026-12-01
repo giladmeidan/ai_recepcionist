@@ -263,6 +263,12 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   so `page.route()` never sees it, and only a server pointed at a failing API returns a real 503. The
   web servers get `API_BASE_URL` explicitly, so the root `.env` can never send a test to another
   worktree's `make start`.
+- **One run per worktree.** Run one `make e2e` at a time in a worktree, and not at the same time as
+  `make build` or `make verify` in it: they share `apps/web/.next` (a second build rewrites it under
+  a running `next start`, which then fails with "Could not find a production build") and
+  `tests/e2e/test-results/`. Runs in different worktrees are fine: ports and run tags are per run.
+  A run that is killed leaves its `e2e-` users until the next `make e2e` sweeps them (those older
+  than an hour).
 - **Ports.** `make e2e` exports `E2E_API_PORT`, `E2E_WEB_PORT`, `E2E_STUB_PORT` and
   `E2E_WEB_DOWN_PORT` (free ports picked by `tests/e2e/support/free-ports.mjs`); a variable already set
   wins. Running the config directly uses 8110, 3100, 8111 and 3101. A taken port fails loudly with
@@ -272,7 +278,7 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   teardown, which runs after failing tests too, deletes this run's businesses (`businesses.created_by`
   has no foreign key) and users through `docker exec ... psql -U postgres` (the same admin path as
   `tests/integration/conftest.py`; no service-role key anywhere), then asserts none are left and prints
-  `e2e cleanup: run <tag>: 0 users and 0 businesses left`. A run makes two sign-ups; local Auth allows
+  `e2e cleanup: run <tag>: removed <n> users and <n> businesses, 0 left`. A run makes two sign-ups; local Auth allows
   30 sign-ups and sign-ins per 5 minutes per IP, shared with the integration tests.
 - **Copy.** Tests read every user-facing string from `apps/web/messages/{he,en}.json`
   (`tests/e2e/support/messages.ts`) and invent none. Business names and emails are test data.

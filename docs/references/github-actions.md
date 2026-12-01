@@ -155,7 +155,8 @@ T013 adds two steps to the `verify` job, after `make setup` and after `make veri
 is not root and `sudo` exists) and `make e2e`. Chromium comes from `make setup`; there is no browser
 cache (Playwright's CI page: "Caching browser binaries is not recommended"), no artifact and no
 secret. Measured: `make verify` took about 7.5 min in run 46726126513 (before T013). The T013 step
-timings are in `tasks/T013-e2e-harness.md` (Build log, from the pull request's own run).
+timings: TO BE FILLED FROM THE PULL REQUEST'S OWN CI RUN (setup, OS libraries, `make verify`,
+`make e2e`, total); the orchestrator adds them here after CI.
 
 ## Not verified
 - Whether the runner VM accepts inbound connections on the ports Docker publishes on `0.0.0.0`.

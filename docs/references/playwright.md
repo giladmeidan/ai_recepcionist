@@ -24,8 +24,12 @@ Sources: [webServer](https://playwright.dev/docs/test-webserver), [CI](https://p
 
 - **`webServer` is an array.** Each entry has `command`, `url` (ready on a 2xx, 3xx, 400, 401, 402
   or 403; `port` is deprecated), `timeout` (default 60000), `cwd` (default: the config's directory),
-  `env` (default `process.env` plus `PLAYWRIGHT_TEST=1`), `stdout` (default `ignore`) and `stderr`
-  (default `pipe`).
+  `env`, `stdout` (default `ignore`) and `stderr` (default `pipe`).
+- **`env` is merged over the caller's environment, never a replacement.** Playwright 1.65.1
+  (`lib/runner/index.js`) starts a server with `{ ...DEFAULT_ENVIRONMENT_VARIABLES, ...process.env,
+  ...env }` (and `PLAYWRIGHT_TEST=1`). So `env` can add or override a variable but cannot remove one:
+  a key left out of `env` still reaches the server. To keep a secret from the web servers, the
+  command runs under `env -u NAME ...`, which unsets it (see "Observed" below).
 - **`reuseExistingServer: false`** makes Playwright throw if something already listens on the url.
   Observed: `Error: http://127.0.0.1:3199/ is already used, make sure that nothing is running on the
   port/url or set reuseExistingServer:true in config.webServer.` and no test ran.
@@ -45,7 +49,7 @@ Sources: [webServer](https://playwright.dev/docs/test-webserver), [CI](https://p
 
 ## Observed in this repo (T013)
 - **`globalTeardown` runs after failing tests.** The mutation run of the create-error test failed
-  and still printed `e2e cleanup: run <tag>: 0 users and 0 businesses left`. It does not run when a
+  and still printed `e2e cleanup: run <tag>: removed <n> users and <n> businesses, 0 left`. It does not run when a
   `webServer` fails to start (the port-clash run printed no cleanup line, and made no users).
 - **Two `next start` processes of one build run side by side cleanly** on different ports
   (`-p <port>` after `run start`; the script is `next start -H 127.0.0.1`).
@@ -57,6 +61,12 @@ Sources: [webServer](https://playwright.dev/docs/test-webserver), [CI](https://p
   the user is not root and `sudo` exists, it runs the apt commands as `sudo -- sh -c ...`. The CI
   step is therefore a plain `pnpm exec playwright install-deps chromium`. Its first run on a real
   runner is shown by the pull request's CI run.
+- **The web servers' environment is stripped of secrets.** `make e2e` starts them as `env -u
+  SUPABASE_SECRET_KEY -u DATABASE_URL -u ANTHROPIC_API_KEY -u GOOGLE_OAUTH_CLIENT_SECRET -u ... pnpm
+  ... start`, adding every variable under `AIBOS_` or named like a secret, password, token or API
+  key. Checked live: with `DATABASE_URL`, `SUPABASE_SECRET_KEY` and an `AIBOS_` variable exported, the
+  `next-server` processes' environments (`ps eww`) hold none of them, while the API server (which
+  needs its own settings) is left alone.
 - **A visually hidden radio cannot be `check()`ed.** The category toggles' radios are `sr-only`, so
   `locator.check()` waits for a hit target until the test times out. Click the label text instead
   and assert `toBeChecked()` on the radio (`chooseCategory` in `tests/e2e/support/auth.ts`).
@@ -77,6 +87,12 @@ Sources: [webServer](https://playwright.dev/docs/test-webserver), [CI](https://p
   and `node:console`.
 - Never put a bare `//host` in a test URL: a browser or `new URL` reads it as another host. Use a
   full `http://127.0.0.1:<port>//evil.example`.
+
+## Supply chain
+The browser revision is chosen by the Playwright version, and the npm package's integrity is checked
+by the lockfile. The Chromium download itself (from Playwright's CDN, over HTTPS) has no checksum
+pinned in this repo: it is trusted only through the Playwright version pin, unlike gitleaks in
+`ci.yml`, which has a SHA-256. Pinning the binary would need an owner decision.
 
 ## Cost
 Free: no account, no service. The first `make setup` downloads Chromium and its headless shell
