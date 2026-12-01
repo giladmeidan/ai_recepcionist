@@ -778,9 +778,58 @@ Verdict: changes needed (Q1 must be fixed: a committed test fails here and crite
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Head `3557267`, Node 24, shared stack (T047 was running its own pytest on the same stack during my runs).
 
-Definition-of-done lines not met:
+### `make verify` (this head)
+
+```
+doctor, lint (All checks passed), typecheck, imports: ok
+test:             854 passed, 1 warning in 79.31s (+ vitest 5 / 107 / 746)
+secrets-guard, secrets: ok
+integration:      649 passed, 1 skipped, 1 warning in 190.06s
+tenant-isolation: 127 passed, 1 warning in 26.15s
+contract-check:   in sync
+LLM replay:       SKIP - not implemented yet, delivered by T104 (not a pass)
+build:            ok
+RESULT: pass
+```
+
+### Criteria
+
+- 1: PASS. `grep -n '54321\|55321' tests/integration/test_stack_script.py` prints nothing.
+- 2: PASS. `pytest test_stack_script.py -k "ports or substitution" -q`: `2 passed`.
+- 3: UNVERIFIED by me (scratch tree with shifted ports and the old test from main not rerun; the builder's output is in the Build log).
+- 4: PASS through the committed test (`substitution` test is one of the 2 passed in 2).
+- 5: PASS. `uuid4().hex` appears only at test_job_queue.py:331 (the helper) and :720 (the allowed `missing_` name). `aibos_jobs_test_` elsewhere is prefix asserts, docstrings and the tenant-isolation regex, no other formatter.
+- 6, 7, 9, 16: PASS as committed tests inside `test_job_queue.py` (`55 passed`; the file's count dropped from 56 because the four pure clock tests moved to `test_queue_clock.py`).
+- 8: PASS through the committed `test_a_schema_left_behind_fails_the_run_check_and_is_dropped` (green). The scratch run was not repeated by me.
+- 10: PASS. `pgrep -fl pytest` before showed only T047's pytest. Leak query before: 9 names, none this run's. `uv run pytest tests/integration -q -s`: `queue test run tag: e344e3a3`, `649 passed, 1 skipped in 190.51s`. After: `count(*) ... like 'aibos_jobs_test_e344e3a3%'` returned `0`; the full leak query lists only `aibos_jobs_test_a48c38efdb084b76b01853f3dfca158d` (the old leftover; the others in "before" were T047's in-flight names and are gone).
+- 11: **FAIL, reproduced 3 of 3.** `uv run pytest tests/integration/test_job_queue.py -q -s`, one SIGINT to the pytest python process after 6 s (pids found with `pgrep -f "bin/pytest tests/integration/test_job_queue.py"`; the first try also signalled `uv`, so pytest got two, which I then redid with one). Result each time: `KeyboardInterrupt`, exit 130, and the leak query for the run's tag returned 8 rows (tags `1ddac661`, `2660e44a`, `e819400b`, 8 schemas each). The one-SIGINT run's traceback shows the interrupt landing in `test_a_test_that_takes_two_pool_schemas_is_refused_before_one_...` at `present(...)` -> `run_admin_sql` -> `subprocess.run`, with no session teardown output after it. The brief says to stop and report here, not add signal handling. I dropped those 24 schemas by exact name afterwards (my own debris); 3 pairs of `t019l_/t019q_` roles from those interrupted runs remain (cannot tell them from T047's in-flight ones, so left).
+- 12: PASS (inside `make verify`: tenant-isolation `127 passed`).
+- 13: not checked beyond a read; the comment and Build log exist (builder's claim). UNVERIFIED.
+- 14: PASS for the unit tests: `test_queue_clock.py` `4 passed in 0.10s`. The mutation check (constant replaced by `0`) was not rerun by me: UNVERIFIED.
+- 15: PASS through the committed wiring test (`queue clock skew: +8.00 s` printed by that test, passes). The scratch whole-module +8 s run was not rerun: UNVERIFIED.
+- 17: PASS. `git diff origin/main...HEAD -- tests/integration/test_job_queue.py | grep 'SUCCEEDED, 2\|FAILED, 2'` prints nothing (no expected value edited), and the tests pass.
+- 18: PASS. Five sequential runs of `test_job_queue.py`: `55 passed in 12.35s`, `12.29s`, `12.71s`, `12.36s`, `12.91s`. Two rounds of three concurrent runs: six times `55 passed` (14.27 s to 15.00 s). Skew printed `+0.00 s` in every run (plus the deliberate `+8.00 s` of the wiring test).
+- 19: PASS. The grep prints nothing; the file passes.
+- 20: PASS (committed tests in `test_freezable_proxy.py`: `5 passed in 10.30s`; run five more times: `5 passed` x5, 10.43 to 10.48 s).
+- 21: UNVERIFIED by me (old-proxy run not repeated; builder's output in the Build log).
+- 22: PASS: the four cases are in `test_freezable_proxy.py`, all green, including the stuck-pump case.
+- 23: PASS. `test_database.py`, `test_user_transaction_deadline.py` and the T033 caller: `17 passed, 1 warning in 46.05s`. `test_user_transaction_deadline.py` five times: `8 passed` x5 (34.82 to 35.00 s).
+- 24: PASS (`RESULT: pass`; the one `SKIP` is LLM replay, T104, not counted as a pass).
+- 25: PASS. `git diff origin/main...HEAD --stat` lists only `docs/process/testing.md`, this file and `tests/integration/*` (conftest, test_freezable_proxy, test_job_queue, test_queue_clock, test_queue_role_guard, test_queue_schema, test_stack_script, test_user_transaction_deadline, test_worker_process). The stat restricted to `apps/api/src supabase tests/support tests/tenant-isolation scripts Makefile apps/workers` is empty.
+- 26: PASS on a presence check only (leak query is at `docs/process/testing.md:176`); not read for untrue sentences. Note the doc's killed-run limit should say what 11 showed (see Finding).
+
+### Finding (criterion 11)
+
+A single SIGINT during `test_job_queue.py` leaves 8 tagged `aibos_jobs_test_<tag>...` schemas every time. The criterion was written so the verifier stops and reports. The fix (signal handling or a teardown that survives KeyboardInterrupt) is the builder's, or the doc must state the limit. A caller of the leak query will see these as leftovers of an interrupted run.
+
+### Two unlisted things tried
+
+1. Two SIGINTs (via `uv`) during the same file: pytest crashes inside `gc.collect()` in its own cleanup and leaves the same 8 schemas.
+2. Full `tests/integration` run while T047's pytest ran on the same stack: both passed, no cross-talk, no leftover for this run's tag.
+
+Definition-of-done lines not met: "tests prove the criteria / evidence for every acceptance criterion" is not met for criterion 11 (fails) and for 3, 13, 14 mutation, 15 scratch, 21 (not independently rerun).
 
 ---
 
