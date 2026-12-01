@@ -831,10 +831,187 @@ reached.
 
 ## Build log — written by `builder`
 
+Branch `task/T047-job-tenant-security`, nine commits after the brief (`86f38e9`), in the brief's
+order of work. All six steps are done. Not pushed, no pull request (orchestrator's rule).
+
+| Step | Commit | What |
+|---|---|---|
+| 1 | `e7572bf` | Fixture modes A and B and the guard (`tests/support/throwaway_db.py`, `migration_window.job_role_required`), tested with a planted pinned file, **before** the role file existed |
+| 2 | `40af9c5` | The three migrations, the pin (`CLUSTER_WIDE_PINS`, `PINNED_ROLES`), `t047_state` / `require_t047`, `test_job_role.py` (H1, H2, T045 in a seam, gated real checks) |
+| 3 | `460da93` | Self-check widening and 18 plants, `test_job_isolation.py`, tenant-isolation `conftest.py`, the two exact-membership tests, `acl_violation` |
+| 4 | `93e6d81` | `business.py` (role switch, wrapper session, end check, errors), `port.py` docstring, unit tests, `test_job_principal.py` (H3 and H2+H3) |
+| 5 | `ab97aea` | `worker.py` (`job_role`), `test_worker_process.py` (children run as a throwaway job role) |
+| 6 | `4d671e7` | T010's gate removed, ADR-020, Status notes on ADR-017 and ADR-018, `testing.md`, runbook |
+| fixes | `7e49a8c`, `893b99c`, `97ff4bc` | Local import in `test_queue_schema.py` (diff stays in two functions); matrix positive path through `business_scope`; a docstring phrase that the session-level-auth-state scanner flagged |
+
 ### What was built
+
+- **Migrations** (`supabase/migrations/20261201144440_job_role.sql`, `...144442_job_principal.sql`,
+  `...144443_procrastinate_enqueue_task_prefix.sql`). The role file copies `queue_role.sql`
+  statement for statement and is pinned (SHA-256 `b2b3a29b...c399ce`). The principal file holds the
+  helper `private.job_business_id()` (invoker, stable, `search_path=''`, `pg_catalog`-qualified),
+  `grant select on public.businesses`, the policy `businesses_select_job`, and the Q5 pair. The
+  T045 file is the `create or replace` with `task_name ~ '^procrastinat[e]\.'`.
+- **Fixture** (`tests/support/throwaway_db.py`): `PINNED_ROLES`, `JobPrincipal`,
+  `throwaway_database_with_principal` (yields name and principal; `throwaway_database` wraps it
+  and keeps its signature), `login_connection`, `JobRoleAbsent`. Mode A applies every file as
+  written; mode B leaves the pinned role file out, prints one line, makes `t047j_<hex>` and
+  `t047l_<hex>` and applies later files with the one word `aibos_job` replaced; both roles are
+  dropped after the database. Under `CI` or `REQUIRE_JOB_ROLE` mode B raises before `create
+  database`. `pins`, `pinned_roles` and `job_role` are keyword parameters (test-only).
+- **Scope** (`core/jobs/business.py`): `business_scope(engine, *, job_role=None)`,
+  `open_business_scope(settings, *, job_role=JOB_ROLE)`, `JOB_ROLE`, `JobPrincipalChanged`,
+  `HandlerSessionMisuse`, the wrapper `_HandlerSession`. `worker.run_process(..., job_role=...)`.
+- **Self-check and matrix**: T4, T5, F2, F3, S4, Q, S9 widened; `JOB_GRANTS`; `facts["job"]`
+  (role name, helper present); 18 plants each giving exactly one finding; pure tests on doctored
+  facts; `test_job_isolation.py` over `REGISTRY`.
+- **Docs**: ADR-020, Status notes (ADR-017, ADR-018), `docs/decisions/README.md`,
+  `docs/process/testing.md`, `docs/runbooks/job-queue.md`.
+
+### Acceptance criteria, with the tests that prove them
+
+| AC | Tests |
+|---|---|
+| 1 | `test_job_role.py`: `test_the_three_migrations_sort_after_the_audit_one_in_the_order_of_the_design`, `test_the_role_file_holds_the_statements_of_the_design_and_nothing_else`, `test_the_principal_file_holds_only_the_objects_of_the_design`, `test_the_prefix_file_holds_only_the_create_or_replace_and_no_grant` |
+| 2 | `test_the_role_file_is_pinned_and_a_changed_byte_is_refused`; the existing pin tests in `test_throwaway_db.py` pass unchanged |
+| 3, 4 | `test_h1_*` (attributes and membership, re-run, LOGIN role made beforehand, third member, BYPASSRLS role) |
+| 5 | `test_mode_b_builds_a_faithful_database_and_leaves_the_cluster_as_it_found_it` (planted, prints the line, snapshot equal, roles dropped), `test_the_real_migrations_build_a_faithful_database_and_never_make_the_real_role`, `test_the_shared_cluster_has_no_real_job_role_unless_the_window_made_it` |
+| 6 | `test_the_guard_refuses_mode_b_before_create_database_under_the_flags[REQUIRE_JOB_ROLE\|CI]`, `test_mode_a_applies_the_pinned_file_as_written_and_changes_nothing_cluster_wide`, `test_a_pinned_file_whose_roles_are_only_partly_there_is_refused`, `test_the_fixture_takes_test_only_pins_...` |
+| 7, 8 | `test_the_helper_returns_the_business_only_with_this_transactions_marker`, `test_the_helper_raises_for_a_value_that_is_not_a_uuid_...`, `test_the_helper_has_the_shape_the_design_says`, `test_the_job_role_holds_exactly_the_grants_and_the_policy_of_the_design`, `test_authenticated_has_the_same_grants_and_policies_as_before_this_task` (compared with a build without the three files) |
+| 9 | `test_schema_self_check.py`: `test_each_job_plant_gives_exactly_its_own_finding[...]` (18), `test_membership_findings_know_the_job_role`, the T4 and T5 doctored-facts tests |
+| 10 | `test_job_isolation.py`: `test_a_job_for_a_sees_only_a_s_rows_or_gets_42501`, `test_a_job_for_a_cannot_insert_update_or_delete_b_s_rows`, `test_the_scope_itself_shows_a_job_exactly_its_own_business_row`, the granted-branch guard tests (one on doctored data) |
+| 11, 12 | `test_the_marker_and_context_cases_each_see_no_row`, `test_a_user_transaction_ignores_the_job_settings`, `test_the_job_login_without_the_switch_gets_42501_...`, `test_the_job_login_holds_no_privilege_...` |
+| 13 | `test_a_handler_runs_as_the_job_role_and_the_next_transaction_as_the_login`; unit: `test_the_principal_scope_runs_its_statements_in_order`, `test_a_job_role_that_is_not_a_plain_identifier_...`, `test_open_business_scope_passes_the_job_role`, `test_run_process_passes_its_job_role_down_...` |
+| 14 | `test_a_job_reads_its_own_business_only_through_the_real_worker_loop` |
+| 15 | `test_a_handler_enqueues_a_follow_up_for_its_own_business_as_the_job_role`, `..._another_business_is_refused_...`, `test_an_enqueue_inside_a_user_session_is_still_refused`, `..._that_then_fails_is_discarded` |
+| 16 | `test_a_handler_cannot_commit_roll_back_or_close_its_session[principal\|none]`, `test_a_handler_that_commits_midway_leaves_no_row_and_fails_once`, the savepoint test; unit tests with no SQL |
+| 17 | `test_a_handler_that_changes_its_principal_is_rolled_back_and_failed_once` (4 tampers), `test_a_handler_that_changes_nothing_commits`, `test_a_session_level_role_switch_is_still_refused_for_the_next_job`. Mutation-checked: with the end check removed, the four tamper tests fail |
+| 18 | `test_job_queue.py` and `conftest.py` untouched and green; `test_worker_process.py` green (36 tests, children as the throwaway job role); `apps/workers/tests` green |
+| 19 | `test_the_enqueue_function_refuses_the_library_s_own_task_names`, `..._keeps_the_acl_of_the_first_version`, `test_the_seam_schema_keeps_the_bracketed_prefix_check_after_switch_names`, `test_the_adapter_turns_a_library_task_name_into_job_rejected_and_no_row` |
+| 20 | `test_real_*` in `test_job_role.py` (5 gated tests; skip before the window with the T047 text; fail under the flags: `test_the_window_gate_knows_applied_absent_and_partly_applied`) |
+| 21 | `test_the_app_role_has_the_attributes_and_the_one_membership_adr_017_says`, `test_the_api_login_may_set_role_to_the_queue_role_and_nothing_more` |
+| 22 | `git grep` of the four T010 names prints nothing outside `tasks/`; `pytest test_audit_events.py test_businesses.py -rs` = 116 passed, no skip |
+| 23 | `REGISTRY` untouched; no `absent_on=` in code. The job role has no INSERT on any table, so the T052 `businesses.id` oracle question does not arise (recorded) |
+| 24 | `git diff --stat origin/main...HEAD`: only the brief's files plus this task file; `test_job_queue.py` and `integration/conftest.py` not touched; `test_queue_schema.py` diff in the two functions only |
+| 25 | below (first bullet done; CI and window not mine) |
+
 ### Decisions and deviations from the brief
+
+1. **A leak of mine onto the shared cluster, found and fixed (finding).** Mode B runs the pinned
+   role file's text on the shared `postgres` database (roles are cluster-wide: there is nowhere
+   else). My first planted role file, in `test_job_role.py`, also held a `create table`, which
+   therefore landed in `postgres` as `public.t047_planted_role_file_applied`; it made T049's
+   tenant-isolation run report an "unclassified relation" (the orchestrator caught it and I was
+   told). Cause: a planted file that does more than make roles, applied by a fixture that, by
+   design, applies the role file to `postgres`. Fix: the plant makes its marker table only when
+   `current_database()` is a `t047f_` throwaway; the `planted_role` fixture drops the plant and
+   fails the test if it was ever on the shared database; an autouse fixture compares `t047`
+   roles and `t047` relations before and after every test; roles are dropped in `finally`. After
+   the fix the shared cluster had no `t047*` role, relation or database, and `aibos_job` count 0.
+2. **`test_businesses.py` was edited beyond the T010 deletions**: the exact policy list and the
+   exact `businesses` ACL assertion of T008 failed once the job role has a policy and a grant on
+   `businesses`. Both now ignore the job role's own entry (the policy `to` it, an ACL entry
+   matching `aibos_job` or `t047j_`); the entry itself is pinned by `test_job_role.py` and the
+   self-check. Not in the brief; the brief lists this file for the T010 gate only.
+3. **`test_schema_self_check.py` existing plant text**: the F3 plant "invoker function in
+   private" now expects "private holds only is_business_member and job_business_id" (the message
+   had to change). The brief's plant for `grant create on schema private` says S4; the code tags
+   `private`'s ACL finding F3 (as it always did), so the plant checks the text "schema private:
+   ACL is".
+4. **Where `JOB_GRANTS` lives**: in `test_schema_self_check.py` as the brief says. The job matrix
+   (a different file in a hyphenated directory, so no import) reads the catalog instead
+   (`has_any_column_privilege` etc.) for its granted-branch guard; T4 keeps the two in step.
+5. **`login_connection` is in `tests/support/throwaway_db.py`**, not in a test file, so both
+   directories can use it. As `postgres` one cannot `SET ROLE` to a role it created (the
+   creator's membership row has `SET false`), so every job-role probe connects as the principal's
+   login, like the worker.
+6. **Test children get the job role through the environment** (`T047_JOB_ROLE` in the child's
+   env, read by `CHILD` and `PROBE_CHILD`), not through `child_argv`'s signature, to keep the
+   edit small. `queue_login` (per-test `t034_` logins) also grants the job role.
+7. **`_serve` has `job_role` with a default** (`JOB_ROLE`), so `apps/workers/tests/test_worker_process.py`,
+   which calls `_serve` directly, needed no edit.
+8. **Existing `apply_job_business` test** (`"'role'" not in sql`) already covers "never names
+   `role`" and was not changed.
+9. **`pytest tests/integration` started in the background by a shell `&`** ignores SIGINT and
+   makes 7 signal tests fail; this is an artefact of how I started it, not of the code (they pass
+   in the foreground and in `make verify`). Noted for anyone who runs the suite that way.
+10. **Outcome draft** (the brief asks the task session for it) is at the end of this section, so
+    that no other section is edited.
+
 ### `make verify` output
+
+Shared stack, `CI` unset, before the window. `aibos_job` on the shared cluster:
+
+```
+$ select count(*) from pg_roles where rolname = 'aibos_job'      -- before make verify
+0
+$ select count(*) from pg_roles where rolname = 'aibos_job'      -- after make verify
+0
+(and: no t047 role, no t047 relation, no t047 database left)
+```
+
+```
+$ make verify
+== doctor ==  ok (uv 0.12.16, Python 3.12.14, Node v24.22.3, pnpm 12.23.0, gitleaks, pre-commit, docker, supabase 3.4.0)
+== lint ==  ruff, ruff format, eslint, prettier: pass
+== typecheck ==  mypy (strict) and tsc: pass
+== imports ==  pass
+== test ==  874 passed (pytest); vitest: api-contracts 5, ui 107, web 746 passed
+== secrets-guard ==, == secrets ==  pass
+== integration ==  684 passed, 6 skipped
+== tenant-isolation ==  186 passed, 21 skipped
+== contract-check ==  pass
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+== build ==  pass
+RESULT: pass
+```
+
+Every skip, by name:
+
+- integration (6): `test_job_role.py` 5 gated `real` checks, each "the T047 migrations are not applied
+  to this database (a skip is not a pass)" (T047); `test_identity.py:125` "JWT_SECRET is not in the
+  environment or .env" (older, known).
+- tenant-isolation (21): the `real` cases of `test_job_isolation.py`, all with the same T047 text
+  (accepted by `pytest_sessionfinish` only while `CI` and `REQUIRE_JOB_ROLE` are unset).
+
 ### Not done / open questions
+
+- **CI on the latest push (AC 25, second bullet)**: nothing was pushed, so there is no run URL.
+  Mode A (the real role, `CI` set) runs only there and in the window; I could not run it. The
+  gated `real` checks, the real-name self-check and job matrix, and `aibos_api`'s real three
+  memberships are therefore unproven until then (the brief's "cannot be proven" list).
+- **The window run (AC 25, third bullet)** and `make worker` as `aibos_job` are the orchestrator's.
+- Nothing from the brief was left out. `tests/integration/test_job_role.py` is 1,370 lines and
+  `test_job_principal.py` 750: well over the brief's size estimate; the brief expected that.
+- Open point for the reviewer: `test_businesses.py` edit (deviation 2) is outside the brief's
+  description of that file.
+
+### Outcome draft — task session (for the orchestrator)
+
+- **Window steps**: apply the three files with `supabase migration up` (never a reset); run the
+  suite with `REQUIRE_BUSINESS_SCHEMA=1 REQUIRE_QUEUE_SCHEMA=1 REQUIRE_RLS_PROBE_DROPPED=1
+  REQUIRE_JOB_ROLE=1` and expect zero skips (the 5 gated `real` checks, the `real` job matrix, the
+  `real` self-check with the T047 objects, `aibos_api` with three memberships); run `make verify`;
+  `make worker` with the sample and check the job ran as `aibos_job` (the log line, and
+  `pg_stat_activity` or `select current_user` in a probe during the run); then tell every session
+  to bring `main` in (older checkouts fail their exact-membership tests once `aibos_api` has
+  three memberships).
+- **Follow-up row, after T049**: move `tests/integration/test_job_queue.py` to principal mode
+  (`job_scope` with a throwaway job role granted to `t019l_`; the `writes` fixture grants it; the
+  handler-session test expects the job role; `test_a_role_switch_in_one_job...` first job would
+  now fail the end check; `test_a_scope_that_cannot_open...` passes `job_role`) and delete the
+  `job_role=None` mode of `business_scope`.
+- **Proposed `HANDOFF.md` lines**: T047 built on `task/T047-job-tenant-security` (nine commits); the
+  three migrations are unapplied on the shared database; `aibos_job` count 0 before and after
+  `make verify`; CI mode A and the window run are the remaining proof; the fixture now has modes A
+  and B (`docs/process/testing.md`).
+- **Proposed rule text**: `.claude/rules/database.md`, "Policies are `to authenticated`": add
+  "a job policy is `to aibos_job` only and exactly `<key> = (select private.job_business_id())`;
+  a user policy never names the helper or an `aibos.job_` setting (any role can set them)". The
+  db-migration skill, step 6: "a pinned role file is applied by the fixture only once its role
+  exists, and otherwise under throwaway names (mode B); a planted file in a test must make roles
+  only, because the fixture runs a role file on the shared `postgres` database".
 
 ---
 
