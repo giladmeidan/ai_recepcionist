@@ -338,6 +338,38 @@ def assert_no_queue_leftovers(admin_sql: AdminSql, tag: str) -> None:
     )
 
 
+def sweep_queue_run(admin_sql: AdminSql, tag: str, seconds: float = 10.0) -> list[str]:
+    """Drop the run `tag`'s schemas, waiting for an install that was cut off to finish.
+
+    When a Ctrl-C stops the host-side `docker exec`, the `psql` inside the container
+    keeps running and commits its schemas afterwards, so one listing and one drop can
+    miss them (T049, found on re-verification). This drops, then asks again until no
+    other `psql` backend is busy and a listing finds nothing, twice in a row, or
+    `seconds` have passed. A backend of another session that is busy delays the end,
+    never the drop. Returns every name it dropped."""
+    busy = (
+        "select count(*) from pg_stat_activity where application_name = 'psql' "
+        "and state <> 'idle' and pid <> pg_backend_pid()"
+    )
+    dropped: list[str] = []
+    quiet = 0
+    deadline = time.monotonic() + seconds
+    while True:
+        others = admin_sql(busy) != ["0"]
+        left = drop_tagged_queue_schemas(admin_sql, tag)
+        dropped += left
+        quiet = 0 if others or left else quiet + 1
+        if quiet >= 2 or time.monotonic() >= deadline:
+            return dropped
+        time.sleep(0.1)
+
+
+@pytest.fixture(scope="session")
+def sweep_run_queue_schemas(admin_sql: AdminSql) -> Callable[[str], list[str]]:
+    """`sweep_queue_run` for test files, which cannot import this module."""
+    return lambda tag: sweep_queue_run(admin_sql, tag)
+
+
 @pytest.fixture(scope="session")
 def check_queue_leftovers(admin_sql: AdminSql) -> Callable[[str], None]:
     """`assert_no_queue_leftovers` for test files, which cannot import this module."""
@@ -386,7 +418,7 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> Iterator[N
     finally:
         for tag in list(_RUN_TAGS):
             try:
-                left = drop_tagged_queue_schemas(run_admin_sql, tag)
+                left = sweep_queue_run(run_admin_sql, tag)
             except (AssertionError, OSError, subprocess.SubprocessError) as error:
                 print(
                     f"queue test run {tag}: the sweep failed ({type(error).__name__})"

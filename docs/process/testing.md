@@ -169,7 +169,7 @@ migration has been on every database for good.
   self-check tolerates. At the end of the session the run looks for its own tag only, drops what is left and fails,
   naming how many: a leftover means a creator missed its `finally`. It never touches another run's names. A pool of
   schemas drops the ones it already handed out when it installs its next batch, so a module holds at most one batch
-  (8) alive, not all of its schemas.
+  (8) alive, plus the one or two a test installs by itself, not all of its schemas.
 - *Is a name a leak?* Only if it is listed while no `pytest` runs on the machine (an in-flight run holds up to one
   batch per queue module). Read-only, from the repo root:
   `pgrep -fl pytest`, then
@@ -179,7 +179,9 @@ migration has been on every database for good.
   and pytest then skips every remaining finalizer (its teardown does not catch `KeyboardInterrupt`), so the run-tag
   check never runs. A `pytest_sessionfinish` wrapper in `tests/integration/conftest.py` drops this run's tagged
   schemas anyway (no signal handler involved), so one Ctrl-C, also through `uv run`, leaves no schema with the run's
-  tag. It cannot drop the throwaway roles (their module fixtures were skipped): one Ctrl-C can leave two `t019q_*` /
+  tag. The sweep waits (up to 10 s) for an install that was cut off: Ctrl-C stops the host's `docker exec`, but the
+  `psql` in the container goes on and commits afterwards, so it drops, then looks again until no other `psql` is busy
+  and nothing of the tag is left. It cannot drop the throwaway roles (their module fixtures were skipped): one Ctrl-C can leave two `t019q_*` /
   `t019l_*` roles. **Known limit:** a run that is killed (SIGKILL, a closed terminal) or interrupted a second time
   while the sweep runs leaves its schemas and its roles; nothing in-process can clean that. Drop them by exact name,
   as `postgres`, once nothing runs (schemas first, then `drop role if exists` for each `t019l_*` and `t019q_*` name

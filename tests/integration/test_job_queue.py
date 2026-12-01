@@ -45,6 +45,7 @@ import logging
 import os
 import re
 import secrets
+import threading
 import time
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator, Sequence
@@ -54,6 +55,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Self
 
+import anyio
 import procrastinate
 import psycopg
 import pytest
@@ -1371,6 +1373,34 @@ async def test_a_test_that_takes_two_pool_schemas_is_refused_before_one_is_dropp
         assert present(admin_sql, [first]) == [first]
     finally:
         pool.close()
+
+
+async def test_the_sweep_waits_for_an_install_that_outlives_its_client(
+    admin_sql: Callable[[str], list[str]],
+    sweep_run_queue_schemas: Callable[[str], list[str]],
+    drop_run_queue_schemas: Callable[[str], list[str]],
+) -> None:
+    """A Ctrl-C stops the host's `docker exec`, but the `psql` in the container goes on
+    and commits later. Here that `psql` is still running (a slow install of one
+    schema) when the sweep starts: a plain drop finds nothing, the sweep waits for the
+    commit and drops it."""
+    tag = secrets.token_hex(4)
+    schema = queue_schema_name(tag)
+    slow = threading.Thread(
+        target=admin_sql,
+        args=(f'begin; create schema "{schema}"; select pg_sleep(1.5); commit;',),
+    )
+    slow.start()
+    try:
+        await anyio.sleep(0.5)  # the install is running and has committed nothing
+        assert drop_run_queue_schemas(tag) == []  # one listing misses it
+        started = time.monotonic()
+        assert sweep_run_queue_schemas(tag) == [schema]
+        assert time.monotonic() - started >= 0.5  # it waited for the commit
+    finally:
+        slow.join()
+        admin_sql(f'drop schema if exists "{schema}" cascade;')
+    assert present(admin_sql, [schema]) == []
 
 
 async def test_a_pool_drops_the_schemas_it_handed_out_when_it_installs_its_next_batch(
