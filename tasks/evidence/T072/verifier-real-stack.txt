@@ -1,0 +1,642 @@
+# T072 verifier, real-stack raw output. Head: 887ebdb. Tue Dec  1 20:48:11 IST 2026
+
+$ make verify   (full output, unedited, make verify run once, exit 0)
+
+== doctor ==
+  ok    uv          0.12.16, matches the pin in pyproject.toml (uv 0.12.16 (Homebrew 2026-09-17 aarch64-apple-darwin))
+  ok    python      Python 3.12.14 (/Users/giladmeidan/ai_recepcionist/.claude/worktrees/t046-business-workspace-web-ff743e/.venv/bin/python)
+  ok    node        v24.22.3
+  ok    pnpm        12.23.0
+  ok    gitleaks    8.30.1
+  ok    pre-commit  pre-commit 4.7.0
+  ok    docker      29.8.0 (daemon answers)
+  ok    supabase    3.4.0 (pinned in package.json)
+  ok    pre-commit-hook installed (/Users/giladmeidan/ai_recepcionist/.git/hooks/pre-commit)
+doctor: all required tools present
+
+== lint ==
+uv run --locked --all-packages ruff check .
+All checks passed!
+uv run --locked --all-packages ruff format --check .
+118 files already formatted
+pnpm --config.verify-deps-before-run=error exec eslint --max-warnings 0 .
+pnpm --config.verify-deps-before-run=error exec prettier --check .
+Checking formatting...
+All matched files use Prettier code style!
+
+== typecheck ==
+uv run --locked --all-packages mypy apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests
+Success: no issues found in 90 source files
+pnpm --config.verify-deps-before-run=error -r run typecheck
+Scope: 3 of 4 workspace projects
+packages/api-contracts typecheck$ tsc --noEmit
+packages/ui typecheck$ tsc --noEmit
+packages/api-contracts typecheck: Done
+packages/ui typecheck: Done
+apps/web typecheck$ NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit
+apps/web typecheck: Generating route types...
+apps/web typecheck: ✓ Types generated successfully
+apps/web typecheck: Done
+
+== imports ==
+COLUMNS=120 uv run --locked --all-packages lint-imports pyproject.toml --no-cache --no-logo
+
+---------
+Contracts
+---------
+
+Analyzed 49 files, 79 dependencies.
+-----------------------------------
+
+core imports no module and not aibos_api.app KEPT
+modules do not import aibos_api.app KEPT
+aibos_api and aibos_api.modules __init__ files import no module KEPT
+identity may import only audit (overview §3) KEPT
+audit imports no other module (overview §3) KEPT
+llm imports no other module (overview §3) KEPT
+brain may import only identity, audit (overview §3) KEPT
+proposals may import only identity, audit, brain (overview §3) KEPT
+sources may import only identity, audit, llm, brain, proposals (overview §3) KEPT
+onboarding may import only identity, audit, llm, brain, proposals, sources (overview §3) KEPT
+snapshots may import only identity, audit, brain (overview §3) KEPT
+integrations may import only identity, audit (overview §3) KEPT
+tools may import only identity, audit, snapshots, integrations (overview §3) KEPT
+receptionist may import only identity, audit, llm, snapshots, tools (overview §3) KEPT
+simulation may import only identity, audit, brain, snapshots, receptionist (overview §3) KEPT
+aibos_api does not import aibos_workers (ADR-001) KEPT
+a module whose name starts with _ is imported only from inside its parent package KEPT
+
+Contracts: 17 kept, 0 broken.
+
+== test ==
+env -u LLM_RECORD uv run --locked --all-packages pytest
+============================= test session starts ==============================
+platform darwin -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t046-business-workspace-web-ff743e
+configfile: pyproject.toml
+testpaths: apps/api/tests, apps/workers/tests, packages/api-contracts/tests
+plugins: platformdirs-4.14.9, anyio-4.16.0
+collected 1035 items
+
+apps/api/tests/llm/test_llm_adapter.py ................................. [  3%]
+.........                                                                [  4%]
+apps/api/tests/llm/test_llm_boundaries.py ..................             [  5%]
+apps/api/tests/llm/test_llm_guards.py ......................             [  7%]
+apps/api/tests/llm/test_llm_port.py .................................... [ 11%]
+............                                                             [ 12%]
+apps/api/tests/llm/test_llm_replay.py ................s                  [ 14%]
+apps/api/tests/test_audit.py ........................................... [ 18%]
+.....                                                                    [ 18%]
+apps/api/tests/test_businesses.py ...................................... [ 22%]
+.................................................                        [ 27%]
+apps/api/tests/test_correlation_and_logs.py ............................ [ 29%]
+........................                                                 [ 32%]
+apps/api/tests/test_db.py .............................................. [ 36%]
+.........                                                                [ 37%]
+apps/api/tests/test_db_session_user.py .........                         [ 38%]
+apps/api/tests/test_docs_only.py ................                        [ 40%]
+apps/api/tests/test_errors.py ............                               [ 41%]
+apps/api/tests/test_health.py .....                                      [ 41%]
+apps/api/tests/test_identity_database_outage.py ................         [ 43%]
+apps/api/tests/test_identity_keys.py ................................... [ 46%]
+...........                                                              [ 47%]
+apps/api/tests/test_identity_tokens.py ................................. [ 50%]
+...................................                                      [ 54%]
+apps/api/tests/test_import_boundaries.py ............................... [ 57%]
+.........................                                                [ 59%]
+apps/api/tests/test_jobs.py ............................................ [ 63%]
+........................................................................ [ 70%]
+..........                                                               [ 71%]
+apps/api/tests/test_openapi.py ................                          [ 73%]
+apps/api/tests/test_package.py .                                         [ 73%]
+apps/api/tests/test_settings.py ........................................ [ 77%]
+................                                                         [ 78%]
+apps/api/tests/test_user_routes.py ..........                            [ 79%]
+apps/api/tests/test_user_server_bounds.py .....                          [ 80%]
+apps/api/tests/test_user_transaction_deadline.py ..............T036 scaled 503 (statement) after 0.51 s (limit 1.5 s)
+.T036 scaled 503 (elsewhere) after 0.71 s (limit 1.5 s)
+.T036 scaled 503 (quick) after 0.51 s (limit 1.5 s)
+..      [ 82%]
+apps/workers/tests/test_entrypoint.py ...........................        [ 84%]
+apps/workers/tests/test_handler_imports.py ............................. [ 87%]
+.........................                                                [ 89%]
+apps/workers/tests/test_library_log_policy.py ................           [ 91%]
+apps/workers/tests/test_package.py ..                                    [ 91%]
+apps/workers/tests/test_sample_job.py ........                           [ 92%]
+apps/workers/tests/test_worker_process.py .............................. [ 95%]
+........                                                                 [ 96%]
+packages/api-contracts/tests/test_contracts.py ......................... [ 98%]
+................                                                         [100%]
+
+================== 1034 passed, 1 skipped in 89.72s (0:01:29) ==================
+pnpm --config.verify-deps-before-run=error -r run test
+Scope: 3 of 4 workspace projects
+packages/api-contracts test$ vitest run
+packages/ui test$ vitest run
+packages/api-contracts test: 
+packages/api-contracts test:  RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t046-business-workspace-web-ff743e/packages/api-contracts
+packages/api-contracts test: 
+packages/ui test: 
+packages/ui test:  RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t046-business-workspace-web-ff743e/packages/ui
+packages/ui test: 
+packages/api-contracts test: 
+packages/api-contracts test:  Test Files  1 passed (1)
+packages/api-contracts test:       Tests  5 passed (5)
+packages/api-contracts test:    Start at  20:41:32
+packages/api-contracts test:    Duration  161ms (import 47%, transform 29%, worker 12%, tests 11%)
+packages/api-contracts test: 
+packages/api-contracts test: Done
+packages/ui test: 
+packages/ui test:  Test Files  5 passed (5)
+packages/ui test:       Tests  110 passed (110)
+packages/ui test:    Start at  20:41:32
+packages/ui test:    Duration  210ms (import 51%, tests 23%, transform 19%, worker 7%)
+packages/ui test: 
+packages/ui test: Done
+apps/web test$ vitest run
+apps/web test: 
+apps/web test:  RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t046-business-workspace-web-ff743e/apps/web
+apps/web test: 
+apps/web test: 
+apps/web test:  Test Files  44 passed (44)
+apps/web test:       Tests  1260 passed (1260)
+apps/web test:    Start at  20:41:32
+apps/web test:    Duration  2.02s (import 56%, transform 21%, tests 21%, worker 2%)
+apps/web test: 
+apps/web test:     Isolate  44 workers spawned · ~105ms startup each (spawn + environment, per file)
+apps/web test:              at least ~557ms faster with isolate: false — reuses workers across files instead of one per file
+apps/web test: 
+apps/web test: Done
+
+== secrets-guard ==
+ok   full clone: make secrets exited 0 and ran gitleaks once
+ok   shallow clone: make secrets exited 2, said 'this clone is shallow', gitleaks not run
+ok   not a repository: make secrets exited 2, said 'could not confirm a full git history', gitleaks not run
+ok   git cannot answer (older than 2.15, prints the option back): make secrets exited 2, said 'could not confirm a full git history', gitleaks not run
+ok   git cannot answer (fails with no output): make secrets exited 2, said 'could not confirm a full git history', gitleaks not run
+secrets-guard: pass
+
+== secrets ==
+gitleaks git --redact --no-banner .
+[90m8:41PM[0m [32mINF[0m [1m104 commits scanned.[0m
+[90m8:41PM[0m [32mINF[0m [1mscanned ~8056780 bytes (8.06 MB) in 1.76s[0m
+[90m8:41PM[0m [32mINF[0m [1mno leaks found[0m
+
+== integration ==
+uv run --locked --all-packages mypy tests/integration
+Success: no issues found in 22 source files
+uv run --locked --all-packages pytest tests/integration
+============================= test session starts ==============================
+platform darwin -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t046-business-workspace-web-ff743e
+configfile: pyproject.toml
+plugins: platformdirs-4.14.9, anyio-4.16.0
+collected 770 items
+
+tests/integration/test_audit_events.py ................................. [  4%]
+....................                                                     [  6%]
+tests/integration/test_auth_context.py ................................. [ 11%]
+......................................................................   [ 20%]
+tests/integration/test_businesses.py ................................... [ 24%]
+............................                                             [ 28%]
+tests/integration/test_database.py ........                              [ 29%]
+tests/integration/test_engine_bypass_session_user.py ......              [ 30%]
+tests/integration/test_freezable_proxy.py .....                          [ 30%]
+tests/integration/test_identity.py .....s..................              [ 34%]
+tests/integration/test_job_principal.py ................................ [ 38%]
+..................                                                       [ 40%]
+tests/integration/test_job_queue.py .................................... [ 45%]
+......................                                                   [ 48%]
+tests/integration/test_job_role.py ..................................... [ 52%]
+............                                                             [ 54%]
+tests/integration/test_llm_calls.py ........................             [ 57%]
+tests/integration/test_queue_role_guard.py ..........                    [ 58%]
+tests/integration/test_queue_schema.py ................................. [ 63%]
+........................................................................ [ 72%]
+.......................                                                  [ 75%]
+tests/integration/test_rls_probe_dropped.py ...........................  [ 78%]
+tests/integration/test_stack_script.py ................                  [ 81%]
+tests/integration/test_stack_surface.py .....                            [ 81%]
+tests/integration/test_throwaway_db.py ................................. [ 85%]
+...................................................                      [ 92%]
+tests/integration/test_user_server_bounds.py .T068 orphan, live transaction: client gave up after 4.50 s; lock free 5.07 s after the last statement; backend gone
+.T068 orphan mid-statement: client gave up after 4.25 s; lock free 3.05 s after the statement started; backend 'idle in transaction (aborted)' (holds no lock; T090)
+.T068 healthy slow statement: context after {'pid': 1871821, 'user': 'aibos_api', 'statement': '0', 'idle': '0'}, user B {'pid': 1871821, 'sub': 'fc3e0b7c-6b2f-4bc6-a290-d5cd91886486'}
+T068 healthy slow statement: 503 3.02 s, invalidated False, backend pid 1871821 -> 1871821
+.T068 server ended a live transaction: 503, driver error IdleInTransactionSessionTimeout, backend pid 1872187 -> 1872347
+.T068 beside: A 503 4.02 s on backend 1872354; 19 B requests answered 200 meanwhile, on backends [1872382]
+.T068 two stuck at once: 503 after 4.26 s, 4.26 s
+.                     [ 93%]
+tests/integration/test_user_statement_timeout.py ...                     [ 93%]
+tests/integration/test_user_transaction_deadline.py T036 silent mid-statement: 503 4.26 s from the request start, 4.21 s from the freeze
+.T036 silent pooled connection (pre-ping): 503 4.26 s
+.T036 silent at commit: 503 4.25 s from the freeze
+.T036 not reused: 503 4.26 s, checked out after 0, backend pid 1874814 -> 1875404
+.T036 healthy network, pool of one: invalidated True, backend pid 1875414 -> 1875522
+.T036 expiry outside a statement, silent: 503 4.50 s from the freeze, checked out 0
+.T036 expiry outside a statement, healthy: same backend 1875574 -> 1875574, user aibos_api, claims '', statement_timeout 0
+.T036 healthy network, slow statement: 503 4.02 s, statement gone 0.07 s after the answer
+.             [ 94%]
+tests/integration/test_worker_process.py ............................... [ 98%]
+........                                                                 [100%]
+
+=============================== warnings summary ===============================
+tests/integration/test_job_principal.py::test_a_handler_cannot_end_its_transaction_by_any_route[principal-the connection's rollback]
+tests/integration/test_job_principal.py::test_a_handler_cannot_end_its_transaction_by_any_route[none-the connection's rollback]
+  sys:1: SAWarning: transaction already deassociated from connection
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+============ 769 passed, 1 skipped, 2 warnings in 289.45s (0:04:49) ============
+
+== tenant-isolation ==
+uv run --locked --all-packages mypy tests/tenant-isolation
+Success: no issues found in 4 source files
+uv run --locked --all-packages pytest tests/tenant-isolation -rs
+============================= test session starts ==============================
+platform darwin -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t046-business-workspace-web-ff743e
+configfile: pyproject.toml
+plugins: platformdirs-4.14.9, anyio-4.16.0
+collected 234 items
+
+tests/tenant-isolation/test_isolation_matrix.py ........................ [ 10%]
+................................                                         [ 23%]
+tests/tenant-isolation/test_job_isolation.py ........................... [ 35%]
+.............................                                            [ 47%]
+tests/tenant-isolation/test_schema_self_check.py ....................... [ 57%]
+........................................................................ [ 88%]
+...........................                                              [100%]
+
+======================== 234 passed in 66.91s (0:01:06) ========================
+
+== contract-check ==
+uv run --locked --all-packages python packages/api-contracts/scripts/contracts.py check
+contract-check: in sync (openapi.json, src/schema.ts)
+
+== llm-replay ==
+env -u ANTHROPIC_API_KEY -u ANTHROPIC_BASE_URL -u ANTHROPIC_LOG -u LLM_RECORD uv run --locked --all-packages pytest apps/api/tests/llm/test_llm_replay.py apps/api/tests/llm/test_llm_boundaries.py -rs
+============================= test session starts ==============================
+platform darwin -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t046-business-workspace-web-ff743e
+configfile: pyproject.toml
+plugins: platformdirs-4.14.9, anyio-4.16.0
+collected 35 items
+
+apps/api/tests/llm/test_llm_replay.py ................s                  [ 48%]
+apps/api/tests/llm/test_llm_boundaries.py ..................             [100%]
+
+=========================== short test summary info ============================
+SKIPPED [1] apps/api/tests/llm/test_llm_replay.py:377: opt-in: LLM_RECORD=1 makes real calls
+======================== 34 passed, 1 skipped in 0.39s =========================
+
+== build ==
+pnpm --config.verify-deps-before-run=error --filter @aibos/web --fail-if-no-match run build
+$ NEXT_TELEMETRY_DISABLED=1 next build
+▲ Next.js 16.4.6 (Turbopack)
+✓ Running next.config.ts took 155ms
+- Experiments (use with caution):
+  ✓ globalNotFound
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 3.8s
+  Running TypeScript ...
+  Finished TypeScript in 3.1s ...
+  Collecting page data using 7 workers ...
+  Generating static pages using 7 workers (0/14) ...
+  Generating static pages using 7 workers (3/14) 
+  Generating static pages using 7 workers (6/14) 
+  Generating static pages using 7 workers (10/14) 
+✓ Generating static pages using 7 workers (14/14) in 185ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ƒ /_not-found
+├   /[locale]
+│ ├ ● /he
+│ └ ● /en
+├ ƒ /[locale]/account
+├ ƒ /[locale]/businesses
+├ ƒ /[locale]/businesses/[id]
+├ ƒ /[locale]/businesses/new
+├ ƒ /[locale]/sign-in
+└ ƒ /[locale]/sign-up
+
+
+ƒ Proxy (Middleware)
+
+●  (SSG)      prerendered as static HTML (uses generateStaticParams)
+ƒ  (Dynamic)  server-rendered on demand
+
+
+RESULT: pass
+exit 0
+
+$ curl -s -o /dev/null -w "%{http_code} %{redirect_url}
+" http://127.0.0.1:3182/businesses/new
+307 http://127.0.0.1:3182/sign-in?next=%2Fbusinesses%2Fnew
+
+$ curl -s -o /dev/null -w "%{http_code} %{redirect_url}
+" http://127.0.0.1:3182/en/businesses/new
+307 http://127.0.0.1:3182/en/sign-in?next=%2Fbusinesses%2Fnew
+
+$ curl -s -o /dev/null -w "%{http_code} %{redirect_url}
+" http://127.0.0.1:3183/businesses/new
+307 http://127.0.0.1:3183/sign-in?next=%2Fbusinesses%2Fnew
+
+$ cd /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t046-business-workspace-web-ff743e && grep -rn "SERVICE_ROLE\|service_role" apps/web/src; echo "grep exit $?"
+grep exit 1
+
+$ git diff --stat origin/main...HEAD -- apps/api apps/workers supabase tests packages/api-contracts Makefile scripts package.json pnpm-lock.yaml pyproject.toml uv.lock .env.example; echo "diff-stat lines above (none = empty)"
+diff-stat lines above (none = empty)
+
+# --- sign-up of test users (script s0) ---
+signed up t072v_a_1796150924@example.com /businesses
+signed up t072v_b_1796150924@example.com /businesses
+psql users: t072v_a_1796150924@example.com
+t072v_b_1796150924@example.com
+## s1 he: signed in A=t072v_a_1796150924@example.com; A business count before: 0
+## s1 he: signed in A=t072v_a_1796150924@example.com; A business count before: 0
+## s1 he: signed in A=t072v_a_1796150924@example.com; A business count before: 0
+list-empty he 1280: h1 = העסקים שלי | CTA text = יצירת עסק חדש | href = /businesses/new | dir = rtl lang=he
+list-empty he 375 overflow: {"sw":375,"cw":375}
+B13 list tab 1 {"tag":"A","id":"","name":null,"type":null,"value":null,"text":"English","ringOn":"A","outline":"solid 2px rgb(63, 185, 132) offset 2px"}
+B13 list tab 2 {"tag":"A","id":"","name":null,"type":null,"value":null,"text":"יצירת עסק חדש","ringOn":"A","outline":"solid 2px rgb(63, 185, 132) offset 2px"}
+B1 signed-in he /businesses/new: /businesses/new | h1 = בואו נכיר את העסק שלכם | has select[name=time_zone] = true
+B2/UX structure he: {"nameAttrs":{"required":true,"maxlength":120,"dir":"auto","ac":"organization"},"select":{"dir":"ltr","value":"Asia/Jerusalem","options":419,"fontSize":"14px","textAlign":"end","textAlignLast":"end","direction":"ltr"},"legend":"תחום העסק","legendMarginBottom":"8px","radios":[{"v":"hair_salon","checked":false,"label":"סלון שיער"},{"v":"barbershop","checked":false,"label":"מספרת גברים"},{"v":"nail_studio","checked":false,"label":"סטודיו לציפורניים"},{"v":"beauty_salon","checked":false,"label":"קוסמטיקה וטיפוח"},{"v":"other","checked":false,"label":"אחר"}],"toggleFontSize":"13px","toggleHeight":"36px","formNoValidate":true,"hiddenLocale":"he","h1":"בואו נכיר את העסק שלכם","title":"עסק חדש – AI Business OS","nameLabel":"שם העסק","zoneLabel":"אזור זמן","submit":"יצירת העסקיוצרים את העסק…"}
+UX-6 he: right edge of text area (name input, select), text-align: {"name":{"right":895,"left":385,"paddingRight":"12px","paddingLeft":"12px","textAlign":"start","dir":"auto"},"select":{"right":895,"left":385,"paddingRight":"12px","paddingLeft":"12px","textAlign":"end","dir":"ltr"}}
+B13 form tab 1 {"tag":"A","id":"","name":null,"type":null,"value":null,"text":"English","ringOn":"A","outline":"solid 2px rgb(63, 185, 132) offset 2px"}
+B13 form tab 2 {"tag":"INPUT","id":"business-name","name":"name","type":"text","value":null,"text":"","ringOn":"INPUT","outline":"solid 2px rgb(63, 185, 132) offset 2px"}
+B13 form tab 3 {"tag":"SELECT","id":"business-time-zone","name":"time_zone","type":"select-one","value":"Asia/Jerusalem","text":"Africa/AbidjanAfrica/AccraAfri","ringOn":"SELECT","outline":"solid 2px rgb(63, 185, 132) offset 2px"}
+B13 form tab 4 {"tag":"INPUT","id":"","name":"category","type":"radio","value":"hair_salon","text":"סלון שיער","ringOn":"LABEL(label)","outline":"solid 2px rgb(63, 185, 132) offset 2px"}
+B13 arrow keys (he, RTL), after each key: [{"key":"left","focusedValue":"barbershop","checked":"barbershop","outline":"solid 2px rgb(63, 185, 132) offset 2px"},{"key":"left","focusedValue":"nail_studio","checked":"nail_studio","outline":"solid 2px rgb(63, 185, 132) offset 2px"},{"key":"right","focusedValue":"barbershop","checked":"barbershop","outline":"solid 2px rgb(63, 185, 132) offset 2px"}]
+B13 tab after radio group: {"tag":"BUTTON","id":"","name":null,"type":"submit","value":null,"text":"יצירת העסקיוצרים את העסק…","ringOn":"BUTTON","outline":"solid 2px rgb(63, 185, 132) offset 2px"}
+form-fresh he overflow checks follow
+UX-1 he 390 toggle tops (none chosen): [389,389,433,433,433]
+UX-1 he 390 toggle tops, chosen hair_salon [389,389,433,433,433] | icon visible on chosen: block w=16 | others icons display: block,none,none,none,none
+UX-1 he 390 toggle tops, chosen barbershop [389,389,433,433,433] | icon visible on chosen: block w=16 | others icons display: none,block,none,none,none
+UX-1 he 390 toggle tops, chosen nail_studio [389,389,433,433,477] | icon visible on chosen: block w=16 | others icons display: none,none,block,none,none
+UX-1 he 390 toggle tops, chosen beauty_salon [389,389,433,433,477] | icon visible on chosen: block w=16 | others icons display: none,none,none,block,none
+UX-1 he 390 toggle tops, chosen other [389,389,433,433,477] | icon visible on chosen: block w=16 | others icons display: none,none,none,none,block
+form-fresh he 375 overflow: {"sw":375,"cw":375}
+# --- API log marker before s2: 18:52:01 POST count: 0
+## s2 he: validation states; A business count: 0
+he 1280 ALL ERRORS {"name":"","zone":"Asia/Jerusalem","cat":null,"active":"business-name","alerts":["צריך להזין את שם העסק.","","צריך לבחור את תחום העסק.",""]} invalid: ["name","category","category","category","category","category"]
+he 1280 NAME ERROR (zone Europe/London, nail_studio chosen, name empty) -> values after error {"name":"","zone":"Europe/London","cat":"nail_studio","active":"business-name","alerts":["צריך להזין את שם העסק.","","",""]} invalid: ["name"]
+he 1280 CATEGORY ERROR (name typed, zone Europe/London, no category) -> values after error {"name":"סלון Dana","zone":"Europe/London","cat":null,"active":"category","alerts":["","","צריך לבחור את תחום העסק.",""]} invalid: ["category","category","category","category","category"] | radios aria-invalid/describedby: true/y/req=true true/y/req=true true/y/req=true true/y/req=true true/y/req=true
+he 390 ALL ERRORS {"name":"","zone":"Asia/Jerusalem","cat":null,"active":"business-name","alerts":["צריך להזין את שם העסק.","","צריך לבחור את תחום העסק.",""]} invalid: ["name","category","category","category","category","category"]
+he 375 all-errors overflow: {"sw":375,"cw":375}
+he 390 NAME ERROR (zone Europe/London, nail_studio chosen, name empty) -> values after error {"name":"","zone":"Europe/London","cat":"nail_studio","active":"business-name","alerts":["צריך להזין את שם העסק.","","",""]} invalid: ["name"]
+he 390 CATEGORY ERROR (name typed, zone Europe/London, no category) -> values after error {"name":"סלון Dana","zone":"Europe/London","cat":null,"active":"category","alerts":["","","צריך לבחור את תחום העסק.",""]} invalid: ["category","category","category","category","category"] | radios aria-invalid/describedby: true/y/req=true true/y/req=true true/y/req=true true/y/req=true true/y/req=true
+he API POSTs seen so far from validation-only submits: (see api access log section later)
+## s2 en: validation states; A business count: 0
+en 1280 ALL ERRORS {"name":"","zone":"Asia/Jerusalem","cat":null,"active":"business-name","alerts":["Enter the business name.","","Choose the business type.",""]} invalid: ["name","category","category","category","category","category"]
+en 1280 NAME ERROR (zone Europe/London, nail_studio chosen, name empty) -> values after error {"name":"","zone":"Europe/London","cat":"nail_studio","active":"business-name","alerts":["Enter the business name.","","",""]} invalid: ["name"]
+en 1280 CATEGORY ERROR (name typed, zone Europe/London, no category) -> values after error {"name":"Dana Salon","zone":"Europe/London","cat":null,"active":"category","alerts":["","","Choose the business type.",""]} invalid: ["category","category","category","category","category"] | radios aria-invalid/describedby: true/y/req=true true/y/req=true true/y/req=true true/y/req=true true/y/req=true
+en 390 ALL ERRORS {"name":"","zone":"Asia/Jerusalem","cat":null,"active":"business-name","alerts":["Enter the business name.","","Choose the business type.",""]} invalid: ["name","category","category","category","category","category"]
+en 375 all-errors overflow: {"sw":375,"cw":375}
+en 390 NAME ERROR (zone Europe/London, nail_studio chosen, name empty) -> values after error {"name":"","zone":"Europe/London","cat":"nail_studio","active":"business-name","alerts":["Enter the business name.","","",""]} invalid: ["name"]
+en 390 CATEGORY ERROR (name typed, zone Europe/London, no category) -> values after error {"name":"Dana Salon","zone":"Europe/London","cat":null,"active":"category","alerts":["","","Choose the business type.",""]} invalid: ["category","category","category","category","category"] | radios aria-invalid/describedby: true/y/req=true true/y/req=true true/y/req=true true/y/req=true true/y/req=true
+en API POSTs seen so far from validation-only submits: (see api access log section later)
+## s3 he: unavailable path, web :3183 -> API :8179 (closed). A count before: 0
+he 1280: on http://127.0.0.1:3183/businesses/new
+## s3 en: unavailable path, web :3183 -> API :8179 (closed). A count before: 0
+en 1280: on http://127.0.0.1:3183/en/businesses/new
+## s3 he: unavailable path, web :3183 -> API :8179 (closed). A count before: 0
+he 1280: on http://127.0.0.1:3183/businesses/new
+he 1280 UNAVAILABLE values after error: {"name":"סלון Dana","zone":"Europe/London","cat":"barbershop","active":"business-name","alerts":["","","","השירות לא זמין כרגע. הפרטים שמילאתם נשמרו, נסו שוב בעוד רגע."]} form-region text: השירות לא זמין כרגע. הפרטים שמילאתם נשמרו, נסו שוב בעוד רגע.
+he 390: on http://127.0.0.1:3183/businesses/new
+he 390 UNAVAILABLE values after error: {"name":"סלון Dana","zone":"Europe/London","cat":"barbershop","active":"business-name","alerts":["","","","השירות לא זמין כרגע. הפרטים שמילאתם נשמרו, נסו שוב בעוד רגע."]} form-region text: השירות לא זמין כרגע. הפרטים שמילאתם נשמרו, נסו שוב בעוד רגע.
+he UX-3 before submit (390x568): {"scrollY":0,"innerHeight":568,"msgTop":469,"btnTop":489,"docHeight":594}
+he UX-3 after non-field error (390x568): {"scrollY":0,"innerHeight":568,"msgText":"השירות לא זמין כרגע. הפרטים שמילאתם נשמרו, נסו שוב בעוד רגע.","msgTop":487,"msgBottom":526,"inViewport":true,"active":"business-name"}
+## s3 en: unavailable path, web :3183 -> API :8179 (closed). A count before: 0
+en 1280: on http://127.0.0.1:3183/en/businesses/new
+en 1280 UNAVAILABLE values after error: {"name":"Dana Salon","zone":"Europe/London","cat":"barbershop","active":"business-name","alerts":["","","","The service is unavailable right now. Your details are still here; try again in a moment."]} form-region text: The service is unavailable right now. Your details are still here; try again in a moment.
+en 390: on http://127.0.0.1:3183/en/businesses/new
+en 390 UNAVAILABLE values after error: {"name":"Dana Salon","zone":"Europe/London","cat":"barbershop","active":"business-name","alerts":["","","","The service is unavailable right now. Your details are still here; try again in a moment."]} form-region text: The service is unavailable right now. Your details are still here; try again in a moment.
+en UX-3 before submit (390x568): {"scrollY":0,"innerHeight":568,"msgTop":469,"btnTop":489,"docHeight":594}
+en UX-3 after non-field error (390x568): {"scrollY":0,"innerHeight":568,"msgText":"The service is unavailable right now. Your details are still here; try again in a moment.","msgTop":487,"msgBottom":526,"inViewport":true,"active":"business-name"}
+# web3183 log lines (the closed-API web server), raw:
+[web] POST /v1/businesses did not answer: TypeError
+[web] POST /v1/businesses did not answer: TypeError
+[web] POST /v1/businesses did not answer: TypeError
+[web] POST /v1/businesses did not answer: TypeError
+[web] POST /v1/businesses did not answer: TypeError
+[web] POST /v1/businesses did not answer: TypeError
+[web] POST /v1/businesses did not answer: TypeError
+[web] POST /v1/businesses did not answer: TypeError
+[web] POST /v1/businesses did not answer: TypeError
+## s3 he: unavailable path, web :3183 -> API :8179 (closed). A count before: 0
+he UX-3 before submit (390x360): {"scrollY":0,"innerHeight":360,"msgTop":469,"btnTop":489,"docHeight":594}
+he UX-3 after non-field error (390x360): {"scrollY":166,"innerHeight":360,"msgText":"השירות לא זמין כרגע. הפרטים שמילאתם נשמרו, נסו שוב בעוד רגע.","msgTop":321,"msgBottom":360,"inViewport":true,"active":"business-name"}
+## s3 en: unavailable path, web :3183 -> API :8179 (closed). A count before: 0
+en UX-3 before submit (390x360): {"scrollY":0,"innerHeight":360,"msgTop":469,"btnTop":489,"docHeight":594}
+en UX-3 after non-field error (390x360): {"scrollY":166,"innerHeight":360,"msgText":"The service is unavailable right now. Your details are still here; try again in a moment.","msgTop":321,"msgBottom":360,"inViewport":true,"active":"business-name"}
+## s4 he: pending (stub 6 s delay) and API 422 time_zone (stub), web :3183 -> stub :8184
+he 1280 PENDING: {"buttonDisabled":true,"buttonText":"יוצרים את העסק…","fieldsDisabled":true,"status":"יוצרים את העסק…"}
+he 1280 after the stub's 503: {"name":"סלון Dana","zone":"Europe/London","cat":"nail_studio","active":"business-name","alerts":["","","","השירות לא זמין כרגע. הפרטים שמילאתם נשמרו, נסו שוב בעוד רגע."]}
+he 1280 API 422 on time_zone -> values + alerts + invalid + focus: {"name":"סלון Dana 422","zone":"Europe/London","cat":"nail_studio","active":"business-time-zone","alerts":["","צריך לבחור אזור זמן מהרשימה.","",""]} ["time_zone"]
+he 390 PENDING: {"buttonDisabled":true,"buttonText":"יוצרים את העסק…","fieldsDisabled":true,"status":"יוצרים את העסק…"}
+he 390 after the stub's 503: {"name":"סלון Dana","zone":"Europe/London","cat":"nail_studio","active":"business-name","alerts":["","","","השירות לא זמין כרגע. הפרטים שמילאתם נשמרו, נסו שוב בעוד רגע."]}
+he 390 API 422 on time_zone -> values + alerts + invalid + focus: {"name":"סלון Dana 422","zone":"Europe/London","cat":"nail_studio","active":"business-time-zone","alerts":["","צריך לבחור אזור זמן מהרשימה.","",""]} ["time_zone"]
+## s4 en: pending (stub 6 s delay) and API 422 time_zone (stub), web :3183 -> stub :8184
+en 1280 PENDING: {"buttonDisabled":true,"buttonText":"Creating the business…","fieldsDisabled":true,"status":"Creating the business…"}
+en 1280 after the stub's 503: {"name":"Dana Salon","zone":"Europe/London","cat":"nail_studio","active":"business-name","alerts":["","","","The service is unavailable right now. Your details are still here; try again in a moment."]}
+en 1280 API 422 on time_zone -> values + alerts + invalid + focus: {"name":"Dana Salon 422","zone":"Europe/London","cat":"nail_studio","active":"business-time-zone","alerts":["","Choose a time zone from the list.","",""]} ["time_zone"]
+en 390 PENDING: {"buttonDisabled":true,"buttonText":"Creating the business…","fieldsDisabled":true,"status":"Creating the business…"}
+en 390 after the stub's 503: {"name":"Dana Salon","zone":"Europe/London","cat":"nail_studio","active":"business-name","alerts":["","","","The service is unavailable right now. Your details are still here; try again in a moment."]}
+en 390 API 422 on time_zone -> values + alerts + invalid + focus: {"name":"Dana Salon 422","zone":"Europe/London","cat":"nail_studio","active":"business-time-zone","alerts":["","Choose a time zone from the list.","",""]} ["time_zone"]
+
+$ cat stub.log   (what the stub API on :8184 received: method, path, raw body of the web action)
+POST /v1/businesses {"name":"סלון Dana","time_zone":"Europe/London","category":"nail_studio"}
+POST /v1/businesses {"name":"סלון Dana 422","time_zone":"Europe/London","category":"nail_studio"}
+POST /v1/businesses {"name":"סלון Dana","time_zone":"Europe/London","category":"nail_studio"}
+POST /v1/businesses {"name":"סלון Dana 422","time_zone":"Europe/London","category":"nail_studio"}
+POST /v1/businesses {"name":"Dana Salon","time_zone":"Europe/London","category":"nail_studio"}
+POST /v1/businesses {"name":"Dana Salon 422","time_zone":"Europe/London","category":"nail_studio"}
+POST /v1/businesses {"name":"Dana Salon","time_zone":"Europe/London","category":"nail_studio"}
+POST /v1/businesses {"name":"Dana Salon 422","time_zone":"Europe/London","category":"nail_studio"}
+
+$ cat web3183b.log   (web :3183 console.error lines for those calls; the name, the zone and the stub message "SECRET-MSG" are not in them)
+✓ Running next.config.ts took 108ms
+[web] POST /v1/businesses failed: status=503 code=database_unavailable request_id=stub-1
+[web] POST /v1/businesses failed: status=422 code=validation_error request_id=stub-1
+[web] POST /v1/businesses failed: status=503 code=database_unavailable request_id=stub-1
+[web] POST /v1/businesses failed: status=422 code=validation_error request_id=stub-1
+[web] POST /v1/businesses failed: status=503 code=database_unavailable request_id=stub-1
+[web] POST /v1/businesses failed: status=422 code=validation_error request_id=stub-1
+[web] POST /v1/businesses failed: status=503 code=database_unavailable request_id=stub-1
+[web] POST /v1/businesses failed: status=422 code=validation_error request_id=stub-1
+
+$ grep -c "\"method\": \"POST\"" api.log   (real API :8182 POSTs after all validation-only and closed-port submits)
+0
+## s5: B7/B11 as A=t072v_a_1796150924@example.com. count before: 0
+he: zone preselected = Asia/Jerusalem | category checked = null
+count just before the double click: 0
+he landed on: /businesses/0bbf6982-c3e2-459a-a690-c571e35a86b0 | h1/text: סקירה · סלון Dana
+count after the double click (expect before+1): 1
+en landed on: /en/businesses/f2de493a-9284-4781-8b8e-74bb289ae7db | h1: Overview · Dana Nails
+UTC option present in select: true
+UTC business landed on: /businesses/e6959fda-e442-4ed8-8115-f553698752d7
+psql rows for A (id | name | time_zone | category | created_by_is_A | role):
+0bbf6982-c3e2-459a-a690-c571e35a86b0|סלון Dana|Asia/Jerusalem|hair_salon|t|owner
+f2de493a-9284-4781-8b8e-74bb289ae7db|Dana Nails|Europe/London|nail_studio|t|owner
+e6959fda-e442-4ed8-8115-f553698752d7|UTC Salon|UTC|other|t|owner
+list he: links = ["יצירת עסק חדש -> /businesses/new","סלון Danaסלון שיער·בעלים -> /businesses/<id>","Dana Nailsסטודיו לציפורניים·בעלים -> /businesses/<id>","UTC Salonאחר·בעלים -> /businesses/<id>"] | CTA count = 1
+list he 375 overflow: {"sw":375,"cw":375}
+list en: links = ["Create a business -> /en/businesses/new","סלון DanaHair salon·Owner -> /en/businesses/<id>","Dana NailsNail studio·Owner -> /en/businesses/<id>","UTC SalonOther·Owner -> /en/businesses/<id>"] | CTA count = 1
+list en 375 overflow: {"sw":375,"cw":375}
+## s6: user B=t072v_b_1796150924@example.com; B business count: 0
+B list he: h1 = העסקים שלי | main text = העסקים שלי |  | עדיין אין לכם עסק במערכת. מתחילים ביצירת העסק הראשון. |  | יצירת עסק חדש | mentions Dana/UTC: false
+B list en: h1 = My businesses | main text = My businesses |  | You don't have a business here yet. Start by creating your first one. |  | Create a business | mentions Dana/UTC: false
+B GET /businesses/0bbf6982-c3e2-459a-a690-c571e35a86b0 -> fetch status 404; page text: AI Business OS | English | הדף לא נמצא |  | הכתובת שביקשתם לא קיימת או שהועברה. |  | חזרה לדף הבית | leaks A's names: false
+B GET /en/businesses/f2de493a-9284-4781-8b8e-74bb289ae7db -> fetch status 404; page text: AI Business OS | עברית | Page not found |  | The address you asked for does not exist or has moved. |  | Back to home | leaks A's names: false
+B GET /businesses/e6959fda-e442-4ed8-8115-f553698752d7 -> fetch status 404; page text: AI Business OS | English | הדף לא נמצא |  | הכתובת שביקשתם לא קיימת או שהועברה. |  | חזרה לדף הבית | leaks A's names: false
+B14 captured action request: url = http://127.0.0.1:3182/businesses/new | header names = sec-ch-ua-platform,next-action,Referer,sec-ch-ua,sec-ch-ua-mobile,next-router-state-tree,User-Agent,Accept,Content-Type | Next-Action = 6025a15ab3c9b802f0063e674efb3d29fc6bd6329c | Origin =  | body bytes = 1279 | cookie names = sb-127-auth-token
+
+## B14 server-action origin check (headers incl. Cookie come from a file, not shown; body is the captured multipart of the real action)
+$ psql ... select count(*) from public.businesses where created_by = A   (before)
+4
+$ curl -s -i -X POST http://127.0.0.1:3182/businesses/new -H @b14-hdr.txt -H "Origin: http://evil.example" --data-binary @b14-body.bin | head -c 700
+HTTP/1.1 500 Internal Server Error
+link: <http://127.0.0.1:3182/businesses/new>; rel="alternate"; hreflang="he", <http://127.0.0.1:3182/en/businesses/new>; rel="alternate"; hreflang="en", <http://127.0.0.1:3182/businesses/new>; rel="alternate"; hreflang="x-default"
+x-middleware-rewrite: /he/businesses/new
+Vary: rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding
+Cache-Control: private, no-cache, no-store, max-age=0, must-revalidate
+Content-Type: text/x-component
+Date: Tue, 01 Dec 2026 19:00:06 GMT
+Connection: keep-alive
+Keep-Alive: timeout=5
+Transfer-Encoding: chunked
+
+0:{"a":"$@1","q":"","i":false,"b":"3mAs9XWVKEmC0D9Zmvlpc"}
+1:E{"dige
+$ psql ... count (after the evil-origin replay)
+4
+$ tail of web :3182 log
+    at async t (.next/server/chunks/ssr/[root-of-the-server]__12vafdtxeba46._.js:2:6022)
+    at async $ (.next/server/chunks/ssr/[root-of-the-server]__12vafdtxeba46._.js:4:1526) {
+  digest: '1557374886'
+}
+$ curl -s -i -X POST http://127.0.0.1:3182/businesses/new -H @b14-hdr.txt -H "Origin: http://127.0.0.1:3182" --data-binary @b14-body.bin | head -c 700
+HTTP/1.1 200 OK
+link: <http://127.0.0.1:3182/businesses/e165b1a6-5f06-4cca-b8bc-5317fe1773a5>; rel="alternate"; hreflang="he", <http://127.0.0.1:3182/en/businesses/e165b1a6-5f06-4cca-b8bc-5317fe1773a5>; rel="alternate"; hreflang="en", <http://127.0.0.1:3182/businesses/e165b1a6-5f06-4cca-b8bc-5317fe1773a5>; rel="alternate"; hreflang="x-default"
+x-middleware-rewrite: /he/businesses/e165b1a6-5f06-4cca-b8bc-5317fe1773a5?_rsc
+Vary: rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch, Accept-Encoding
+cache-control: private, no-cache, no-store, max-age=0, must-revalidate
+x-action-redirect: /businesses/e165b1a6-5f06-4cca-b8bc-5317fe1773a5;push
+content-type: text/x-c
+$ psql ... count (after the own-origin replay)
+5
+$ psql ... select name, time_zone, category from businesses of A order by created_at
+      name      |   time_zone    |  category   
+----------------+----------------+-------------
+ סלון Dana      | Asia/Jerusalem | hair_salon
+ Dana Nails     | Europe/London  | nail_studio
+ UTC Salon      | UTC            | other
+ Origin Browser | Europe/London  | other
+ Origin Browser | Europe/London  | other
+(5 rows)
+
+$ grep -n "Invalid Server Actions request\|x-forwarded-host\|Origin" web3182.log | head
+7:⨯ Error: Invalid Server Actions request.
+
+$ psql B11 rows direct
+                  id                  |      name      |   time_zone    |  category   | created_by_is_a | role  
+--------------------------------------+----------------+----------------+-------------+-----------------+-------
+ 0bbf6982-c3e2-459a-a690-c571e35a86b0 | סלון Dana      | Asia/Jerusalem | hair_salon  | t               | owner
+ f2de493a-9284-4781-8b8e-74bb289ae7db | Dana Nails     | Europe/London  | nail_studio | t               | owner
+ e6959fda-e442-4ed8-8115-f553698752d7 | UTC Salon      | UTC            | other       | t               | owner
+ 91392546-9d6a-4839-b423-2b09a98f1562 | Origin Browser | Europe/London  | other       | t               | owner
+ e165b1a6-5f06-4cca-b8bc-5317fe1773a5 | Origin Browser | Europe/London  | other       | t               | owner
+(5 rows)
+
+$ psql B isolation: businesses visible/created by B
+ b_businesses | b_memberships 
+--------------+---------------
+            0 |             0
+(1 row)
+
+## s8: Auth unavailable state (web :3183 with SUPABASE_URL at closed port 9, API :8182)
+he: createform fields present: false | alert: לא הצלחנו לטעון את הדף. נסו שוב בעוד רגע. | url: /businesses/new
+en: createform fields present: false | alert: We couldn't load this page. Try again in a moment. | url: /en/businesses/new
+## s9 extra user behaviours (not in the brief). A count: 5
+1. name starting with U+200F (RLM), pasted: {"name":"‏סלון Rlm","zone":"Asia/Jerusalem","cat":"hair_salon","active":"business-name","alerts":["השם יכול להכיל עד 120 תווים, ולפחות אות או ספרה אחת.","","",""]} | name codepoints kept: 200f,5e1,5dc | count after: 5
+2. 130-char paste: input holds 120 chars (maxlength 120)
+   created -> /businesses/3f1b95cc-bf1b-4f59-8db6-eb3ed09647ed | stored name length: 120 | count: 6
+3. Back after create -> url: /businesses/new | form values: {"name":"","zone":"Asia/Jerusalem","cat":null,"active":"BODY","alerts":["","","",""]}
+4. whitespace-only name: {"name":"   ","zone":"Asia/Jerusalem","cat":"other","active":"business-name","alerts":["צריך להזין את שם העסק.","","",""]} | count: 6
+B13 list tab1 (retaken): English | rgb(63, 185, 132) solid 2px
+## s10 en 390: UX-1/UX-6/UX-8 {"toggleFont":"13px","legendMb":"8px","selectAlign":"start","dir":"ltr"}
+en 390 toggle tops none: [389,389,389,433,433]
+en 390 chosen hair_salon [389,389,433,433,433] icons: block,none,none,none,none
+en 390 chosen barbershop [389,389,433,433,433] icons: none,block,none,none,none
+en 390 chosen nail_studio [389,389,433,433,477] icons: none,none,block,none,none
+en 390 chosen beauty_salon [389,389,389,433,433] icons: none,none,none,block,none
+en 390 chosen other [389,389,389,433,433] icons: none,none,none,none,block
+
+## CLEANUP
+$ counts before
+ users | businesses | members 
+-------+------------+---------
+     2 |          6 |       6
+(1 row)
+
+$ delete from public.businesses where created_by in (select id from auth.users where email like 't072v\_%');
+DELETE 6
+$ delete from auth.users where email like 't072v\_%';
+DELETE 2
+$ counts after
+ users | leftover_named_businesses | orphan_members 
+-------+---------------------------+----------------
+     0 |                         0 |              0
+(1 row)
+
+
+## Copy check: brief tables (Copy approved + loadError row) vs messages/he.json and en.json, exact string compare (script reads the task file)
+MATCH Businesses.createCta
+MATCH CreateBusiness.pageTitle
+MATCH CreateBusiness.title
+MATCH CreateBusiness.nameLabel
+MATCH CreateBusiness.timeZoneLabel
+MATCH CreateBusiness.categoryLabel
+MATCH CreateBusiness.submit
+MATCH CreateBusiness.pending
+MATCH CreateBusiness.errorNameRequired
+MATCH CreateBusiness.errorName
+MATCH CreateBusiness.errorTimeZone
+MATCH CreateBusiness.errorCategory
+MATCH CreateBusiness.errorUnavailable
+MATCH CreateBusiness.errorGeneric
+MATCH CreateBusiness.loadError
+15/15 keys match exactly
+
+$ pnpm --filter @aibos/web exec vitest run <the B1-B9/B12 test files>   (unit evidence per criterion)
+
+ RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/t046-business-workspace-web-ff743e/apps/web
+
+
+ Test Files  19 passed (19)
+      Tests  653 passed (653)
+   Start at  21:02:56
+   Duration  1.20s (import 49%, tests 32%, transform 17%, worker 2%)
+
+$ files in that run:
+apps/web/src/api/businesses.test.ts
+apps/web/src/app/[locale]/(shell)/page.test.tsx
+apps/web/src/app/[locale]/account/page.test.tsx
+apps/web/src/app/[locale]/businesses/(list)/page.test.tsx
+apps/web/src/app/[locale]/businesses/new/page.test.tsx
+apps/web/src/app/[locale]/sign-in/page.test.tsx
+apps/web/src/app/[locale]/sign-up/page.test.tsx
+apps/web/src/auth/actions.test.ts
+apps/web/src/auth/password-rules.test.ts
+apps/web/src/business/actions.test.ts
+apps/web/src/business/rules.test.ts
+apps/web/src/components/create-business-focus.test.tsx
+apps/web/src/components/create-business-form.test.tsx
+apps/web/src/components/create-business-select-key.test.tsx
+apps/web/src/components/pending-and-wiring.test.tsx
+apps/web/src/design-rules.test.ts
+apps/web/src/messages.test.ts
+apps/web/src/physical-classes.test.ts
+apps/web/src/route-boundaries.test.ts

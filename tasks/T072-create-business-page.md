@@ -1136,11 +1136,84 @@ against each finding:
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Head `887ebdb` (merge of origin/main `1203121` into `task/T072-create-business-page`), 2026-12-01. Raw, unedited output
+of every real-stack check, in order, is in `tasks/evidence/T072/verifier-real-stack.txt` (line numbers below are not
+used; search for the quoted `$` command line). Real stack: shared Supabase (not restarted), API on :8182 (`uv run uvicorn`),
+`next start` on :3182 (API :8182) and on :3183 (pointed at a closed port :8179, then a stub on :8184, then Supabase at a
+closed port :9). Browser: headless Chrome over CDP from uncommitted scratchpad scripts. Test users
+`t072v_a_1796150924@example.com` and `t072v_b_1796150924@example.com` (made through the sign-up page).
 
-Definition-of-done lines not met:
+### `make verify`
 
----
+```
+$ make verify          (full output is the first block of verifier-real-stack.txt)
+== doctor ==  ... doctor: all required tools present
+== lint ==       ruff check: All checks passed!; ruff format: 118 files already formatted; eslint, prettier: clean
+== typecheck ==, == imports ==   pass
+== test ==       1034 passed, 1 skipped in 89.72s (python);  packages/ui 110 passed;  apps/web Test Files 44 passed (44), Tests 1260 passed (1260)
+== secrets-guard ==, == secrets ==   pass
+== integration ==       769 passed, 1 skipped, 2 warnings in 289.45s (0:04:49)
+== tenant-isolation ==  234 passed in 66.91s (0:01:06)
+== contract-check ==    pass
+== llm-replay ==        34 passed, 1 skipped in 0.39s   (the skip is "opt-in: LLM_RECORD=1 makes real calls"; the stage ran, it is not a SKIP stage)
+== build ==             next build ok
+RESULT: pass
+```
+
+No `SKIP` stage line is printed (LLM replay now runs, T104). First run passed; no re-run, no clock-skew or throwaway-object failure.
+
+### Criteria
+
+| # | Result | Evidence |
+|---|---|---|
+| B1 | PASS | `curl -s -o /dev/null -w "%{http_code} %{redirect_url}"` signed out: `/businesses/new` -> `307 http://127.0.0.1:3182/sign-in?next=%2Fbusinesses%2Fnew`; `/en/businesses/new` -> `307 http://127.0.0.1:3182/en/sign-in?next=%2Fbusinesses%2Fnew`. Signed in, both locales: h1 "בואו נכיר את העסק שלכם" / "Tell us about your business" with `select[name=time_zone]`, 419 options, not the dashboard 404. Auth down (web :3183 with `SUPABASE_URL=http://127.0.0.1:9`, A's cookie): `200`, h1, `role="alert"` "לא הצלחנו לטעון את הדף. נסו שוב בעוד רגע." / "We couldn't load this page. Try again in a moment.", retry link `/businesses/new` ("נסו שוב") and `/en/businesses/new` ("Try again"), sign-out button, no `name="time_zone"` (grep count 0), no redirect; screenshots `form-auth-unavailable-{he,en}-{1280,390}.jpg`. Unit parts (requireUser called with `(locale, "/businesses/new")`, error state without form) are in `new/page.test.tsx`, green in the 19-file vitest run and in `make verify`. |
+| B2 | PASS | Browser DOM read (he): name input `required`, `maxlength=120`, `dir=auto`, `autocomplete=organization`; select `dir=ltr`, value `Asia/Jerusalem`, 419 options incl. `UTC` (`UTC option present in select: true`); legend "תחום העסק"; five radios in order hair_salon, barbershop, nail_studio, beauty_salon, other, none checked, labels from `Categories.*`; form `noValidate: true`; hidden `locale` = `he`; submit "יצירת העסק". Unit test of `timeZoneOptions` in `rules.test.ts` (green). |
+| B3 | PASS | Unit tables green (`actions.test.ts`, in `make verify`). Real stack: empty submit in he/en at 1280 and 390 gave the name and category errors together, API access log `grep -c '"method": "POST"' api.log` = `0` after all validation-only submits. |
+| B4 | PASS | Stub on :8184 printed the exact bodies it received: `POST /v1/businesses {"name":"סלון Dana","time_zone":"Europe/London","category":"nail_studio"}` (three keys, 8 times). Success redirects: he -> `/businesses/0bbf6982-...`, en -> `/en/businesses/f2de493a-...`. Unit allowlist and bad-201 cases in `actions.test.ts` (green). |
+| B5 | PASS | Real browser, 4 paths, he and en, 1280 and 390, typed name + zone + category kept in each: (a) 503 from a stub: errorUnavailable; (b) API closed port (:8179): `השירות לא זמין כרגע. הפרטים שמילאתם נשמרו, נסו שוב בעוד רגע.` / `The service is unavailable right now. Your details are still here; try again in a moment.`, values after: `{"name":"סלון Dana","zone":"Europe/London","cat":"barbershop"}` (QA-1: the chosen zone is kept, not reset to Asia/Jerusalem; same in en with "Dana Salon"); (c) API 422 with `loc ["body","time_zone"]` from the stub: `צריך לבחור אזור זמן מהרשימה.` / `Choose a time zone from the list.`, name `סלון Dana 422`, zone `Europe/London`, `nail_studio` kept, focus on `business-time-zone`, `aria-invalid` on `time_zone` only; (d) name error with zone `Europe/London` + `nail_studio` chosen and an empty name: values after = `{"name":"","zone":"Europe/London","cat":"nail_studio"}`. A real 422 from the real API cannot be provoked from the page, because the web checks the same rules first, so (c) uses the stub. The remaining mapping rows (401, 3xx, 500, no known loc ...) are unit-only (`businesses.test.ts`, `actions.test.ts`). |
+| B6 | PASS | Browser: all errors: `alerts ["צריך להזין את שם העסק.","","צריך לבחור את תחום העסק.",""]`, `aria-invalid` on `name` and the five radios, radios carry `aria-describedby` and `required`; focus after all-errors on `business-name`; category error alone -> focus `category` (first radio); time-zone error alone -> `business-time-zone`; unavailable -> `business-name`. Regions present and empty on a fresh form (`alerts ["","","",""]`). Unit focus tests green. |
+| B7 | PASS | Pending in browser (stub delaying 6 s), he and en, 1280 and 390: `{"buttonDisabled":true,"buttonText":"יוצרים את העסק…","fieldsDisabled":true,"status":"יוצרים את העסק…"}` / `Creating the business…`. Double click (two mouse press/release pairs at the button): `count just before the double click: 0`, `count after the double click (expect before+1): 1`. |
+| B8 | PASS | Web :3183 console lines, raw: `[web] POST /v1/businesses failed: status=503 code=database_unavailable request_id=stub-1`, `... status=422 code=validation_error request_id=stub-1`, and for the closed port `[web] POST /v1/businesses did not answer: TypeError`. The typed names, the zones and the stub's message text `SECRET-MSG` appear in none of those lines. The rest (token, `Bearer`, newline in `code`, 3xx, timeout, bad 201) is unit-only (`businesses.test.ts`). |
+| B9 | PASS | Browser, A with no business: one link `יצירת עסק חדש -> /businesses/new`; A with three: header-row link first, `CTA count = 1`, he and en (`Create a business -> /en/businesses/new`). B (empty): link present. Auth-down list error state has none (unit). |
+| B10 | PASS (one gap) | Screens retaken today in he and en at 390 and 1280: `list-empty`, `list-three`, `form-fresh`, `form-name-error`, `form-category-error`, `form-all-errors`, `form-unavailable`, `form-pending`, `dashboard`; extras listed below. `scrollWidth === clientWidth` at 375 px: he list-empty `{"sw":375,"cw":375}`, he fresh form, he and en all-errors form, he and en list with three businesses: all equal. **Not measured:** the en fresh form and the en empty list at 375 (the en all-errors form, a superset of the fresh form, does not overflow). Toggles wrap; the 419-option select does not widen the page. |
+| B11 | PASS | A signed in, empty list, CTA, `Asia/Jerusalem` preselected, `hair_salon`: landed on `/businesses/0bbf6982-c3e2-459a-a690-c571e35a86b0` ("סקירה · סלון Dana"). en: `Europe/London` + `nail_studio` -> `/en/businesses/f2de493a-...` ("Overview · Dana Nails"). UTC: `UTC` + `other` -> `/businesses/e6959fda-...`. psql: `סלון Dana\|Asia/Jerusalem\|hair_salon\|created_by_is_a t\|owner`; `Dana Nails\|Europe/London\|nail_studio\|t\|owner`; `UTC Salon\|UTC\|other\|t\|owner` (full table in the raw file). B: `B business count 0`, list empty in he and en with no A name; `GET` of A's three dashboard URLs as B: `404` (fetch status) in he and en, 404 page shows no A name; no cookie: `307 .../sign-in?next=...`. |
+| B12 | PASS | `make verify` RESULT: pass, no SKIP stage. `messages.test.ts`, `physical-classes.test.ts`, `design-rules.test.ts`, `route-boundaries.test.ts` in the 19-file vitest run: `Test Files 19 passed (19), Tests 653 passed (653)`; `make lint` inside verify passed. `grep -rn "SERVICE_ROLE\|service_role" apps/web/src` printed nothing (`grep exit 1`). `git diff --stat origin/main...HEAD -- apps/api apps/workers supabase tests packages/api-contracts Makefile scripts package.json pnpm-lock.yaml pyproject.toml uv.lock .env.example` printed nothing. Copy: a script compared the 14 approved rows and `CreateBusiness.loadError` in the brief with `he.json` and `en.json`: `15/15 keys match exactly`; the screens showed the same strings (errors, pending, unavailable, loadError). |
+| B13 | PASS | he, 1280, fresh `/businesses/new`, raw stops: Tab 1 `English` link, 2 `business-name`, 3 `business-time-zone`, 4 the category group (one stop, on the first radio `hair_salon`, ring on the `LABEL`), 5 submit button; every stop `outline: solid 2px rgb(63, 185, 132) offset 2px`. Arrow keys in RTL (focus and checked together): Left -> `barbershop`, Left -> `nail_studio`, Right -> `barbershop`; ring and checked look (green fill, check icon) in `focus-form-arrow-left1-he-1280.jpg`. List: Tab 1 `English`, Tab 2 the CTA, same ring. Shots: `focus-form-tab1..5-he-1280.jpg`, `focus-form-arrow-left1-he-1280.jpg`, `focus-list-tab1/2-he-1280.jpg`. |
+| B14 | PASS | Real `Next-Action` id `6025a15ab3c9b802f0063e674efb3d29fc6bd6329c` captured from the page's own action request, replayed with curl and A's cookie. Count before: `4`. `Origin: http://evil.example` -> `HTTP/1.1 500 Internal Server Error`, web log `⨯ Error: Invalid Server Actions request.`, count after: `4`. `Origin: http://127.0.0.1:3182` -> `HTTP/1.1 200 OK`, `x-action-redirect: /businesses/e165b1a6-...;push`, count after: `5`. |
+
+Criteria: 14 PASS (B10 with the gap noted), 0 FAIL, 0 unverified.
+
+### Fix-pass UX checks (real browser)
+
+| Item | Result | What I saw |
+|---|---|---|
+| UX-1 check icon | PASS | Only the chosen toggle's `svg` has `display: block` (16 px wide); the other four are `none`, in he and en (`icons: none,none,block,none,none`). Shots `form-chosen-other-he-390.jpg`, `form-chosen-barbershop-he-390.jpg`, `form-chosen-beauty_salon-en-390.jpg`, and every error shot with a choice. **Re-wrap: yes, at 390 px.** he: tops with none chosen `[389,389,433,433,433]`; choosing `nail_studio`, `beauty_salon` or `other` pushes the last toggle to a third row (`[389,389,433,433,477]`). en: none chosen `[389,389,389,433,433]`; choosing `hair_salon` moves the third toggle to row two (`[389,389,433,433,433]`), `nail_studio` makes a third row, `beauty_salon` and `other` go back to `[389,389,389,433,433]`. So the layout jumps by one row (44 px) when some choices are made on a phone. At 1280 px it does not. |
+| UX-3 message in view | PASS | web :3183 with the API at a closed port, viewport 390x360 (a phone with the keyboard up), page scrolled to the top, submit with Enter. Before: message region top 469 (below the 360 px fold), `scrollY 0`. After: `scrollY 166`, message `top 321 bottom 360`, `inViewport: true`, focus still on `business-name`; he and en. Shot `form-unavailable-short-{he,en}-390.jpg`. Not tried with a real iOS keyboard. |
+| UX-6 select text in he | PASS (note) | `text-align: end` and `text-align-last: end` computed on the select, `dir=ltr`; the zone name sits on the right side like the name field's text and the labels (`form-fresh-filled-he-1280.jpg`). Its text ends next to the chevron, so it starts about 12 to 20 px further in than the name text. Chrome only; iOS Safari not available. |
+| UX-8 sizes | PASS | `toggleFontSize: 13px`, `legendMarginBottom: 8px` (he and en); toggle height 36 px. |
+| UX-10 stale shots | PASS | `list-empty-he-1280.jpg` is now the empty list with the call to action; the arrow-key shot shows `מספרת גברים` focused with ring, check icon and green fill. |
+
+### Two things the brief did not list
+
+1. A name pasted with a leading RLM (U+200F): refused, with `השם יכול להכיל עד 120 תווים, ולפחות אות או ספרה אחת.`, input still holds the name incl. U+200F, no business created (count 5 -> 5). Matches the brief's rule and T077 (owner wants this stripped later); the message does not tell the owner that an invisible character is the cause.
+2. A 130-letter name pasted: the input keeps 120 (maxlength); submit creates a business with a stored name of length `120`. And Back after a successful create goes to `/businesses/new` with an empty form (`name ""`, zone `Asia/Jerusalem`, none checked), not a stale or resubmitting one. A whitespace-only name gives `צריך להזין את שם העסק.` and the input keeps the three spaces. All fine, no bug.
+
+### Screenshots (`tasks/evidence/T072/`, JPEG, all retaken today; 1.1 MB total)
+
+`list-empty-{he,en}-{390,1280}` (user B), `list-three-{he,en}-{390,1280}` (replace the old `list-two-*`, which are deleted), `form-fresh-{he,en}-{390,1280}`, `form-fresh-filled-he-1280`, `form-chosen-{other,barbershop}-he-390`, `form-chosen-beauty_salon-en-390`, `form-name-error-*`, `form-category-error-*`, `form-all-errors-*`, `form-unavailable-*`, `form-unavailable-short-{he,en}-390`, `form-pending-*`, `form-timezone-error-api422-{he,en}-1280`, `form-auth-unavailable-{he,en}-{390,1280}`, `dashboard-{he,en}-{390,1280}`, `dashboard-other-user-not-found-he-375`, `focus-form-tab1..5-he-1280`, `focus-form-arrow-left1-he-1280`, `focus-list-tab1/2-he-1280`. (`*` = he and en at 390 and 1280.) No horizontal scroll at 375 px except the two states not measured (B10).
+
+### Cleanup
+
+```
+counts before:  users 2 | businesses 6 | members 6
+delete from public.businesses where created_by in (... 't072v\_%')   DELETE 6
+delete from auth.users where email like 't072v\_%'                  DELETE 2
+counts after:   users 0 | leftover_named_businesses 0 | orphan_members 0
+```
+
+Stopped: API :8182, web :3182 and :3183, stub :8184, all Chrome instances (0 listeners left on those ports). `apps/web/.next` removed. Port notes: I used one extra port (:8184) for the stub, and `SUPABASE_URL` at :9 for the Auth-down state.
+
+Definition-of-done lines not met (for the orchestrator, none is a code failure): the pull request, CI run URL, board row and Outcome section are not done yet; "No open blocker or major finding / minor findings fixed or turned into board rows": UX-2 (T079), UX-7 (declined), UX-9 (T075) are follow-ups, the orchestrator confirms; "Matches its screen in `docs/design/`" I did not compare against the design canvas (the ux-reviewer did). Everything else that applies is met: tests for new behaviour, copy in both locale files, empty/loading(pending)/error states, labels and keyboard, no hard-coded strings (`make lint`), no secrets (`make secrets` passed).
 
 ## Outcome — written by the orchestrator
 
