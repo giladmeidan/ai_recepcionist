@@ -862,6 +862,20 @@ Definition-of-done lines not met: "tests prove the criteria / evidence for every
 
 ---
 
+### Second pass at head `458058d` (after the criterion 11 fix, commits 559e2b0 and 458058d)
+
+`make verify` on 458058d: `RESULT: pass`. test 854 passed (+ vitest 5 / 107 / 746); integration `649 passed, 1 skipped in 202.94s`; tenant-isolation `127 passed in 33.11s`; contract-check in sync; LLM replay `SKIP` (T104, not a pass); build ok. No `t047*` failure.
+
+- **11: PARTLY FIXED, still intermittent.** One SIGINT at 5.5 s to the pytest process of `test_job_queue.py`, 7 runs. Schemas left for the run's tag: run 1 `d94ab3de` 0 (swept 8); run 2 `8af6ca45` 0 (swept 8); run 3 `0f06c72a` **6 left** (the run printed `swept 6 schema(s) left behind`, yet the same 6-count was in the database right after exit and still there a minute later; I dropped them by exact name); run 4 `52cf80bb` 0 (no sweep line); run 5 `51ccab3a` 0 (swept 8); run 6 `5641d39c` 0 (swept 8); run 7 `d9e29681` 0 (swept 8). So 6 of 7 clean, 1 of 7 leaves schemas (before the fix: 3 of 3 left 8). Throwaway roles: 52 before, 58 after the first three runs (2 per interrupted run, the documented limit). I did not find why run 3 left schemas despite the sweep message (not investigated: the sweep may have dropped other names than the ones still present, or a child process created more afterwards). Since docs/process/testing.md says one Ctrl-C leaves no schema with the run's tag, that sentence is untrue for 1 run in 7 here.
+- **3: PASS.** Scratch tree (`/private/tmp/claude-501/scratch3`, every `54xxx` shifted to `44xxx`, the worktree config never touched, `git status` clean): new tests `2 passed`; the old test from `origin/main`: `AssertionError: assert ['44321', '44322', '44324'] == ['55321', '44322', '44324']`, `1 failed`.
+- **13: PASS.** The comment above `SKEW_MARGIN_SECONDS` in `test_job_queue.py` names `_RetryByDefinition.get_retry_decision`, the host-clock stamp, the database's fetch, the drained run and Open question 1. The code agrees: `procrastinate_adapter.py:228` `retry_at = datetime.now(UTC) + timedelta(seconds=wait or -CLOCK_SKEW_SECONDS)` (host clock), and procrastinate's `schema.sql:276` fetches `scheduled_at <= now()` (database clock).
+- **14 mutation: PASS.** With `if ahead <= SKEW_MARGIN_SECONDS:` temporarily replaced by `if ahead <= 0:` (reverted with `git checkout`): `test_in_step_is_fine` and `test_the_margin_is_exactly_one_second_inside_the_adapters` FAILED, `2 failed, 2 passed`.
+- **15: PASS.** Scratch copy of `test_job_queue.py` with `host_clock()` returning `time.time() + 8` (deleted afterwards): `55 errors in 1.11s`, every one at setup with `queue clock skew: this machine's clock is +8.0 s ... restart Docker Desktop`; no test body ran.
+- **21: PASS.** The new `test_freezable_proxy.py` with main's old `FreezableProxy` class pasted into `conftest.py` (reverted): fails, `AssertionError: connection 0: bytes crossed a frozen proxy: to the client b'down-1'; to the server b'up-1'` and `first freeze: bytes crossed a frozen proxy: ...` (I read the failures, not the summary line).
+- **26: PARTLY.** Read the T049 paragraph in `docs/process/testing.md`. Untrue or loose: (1) "one Ctrl-C, also through `uv run`, leaves no schema with the run's tag" fails for 1 run in 7 (criterion 11 above); (2) the paragraph says a module holds "at most one batch (8) alive" while criterion 9 says at most two batches; I did not check which the pool does. The role limit (two roles per interrupted run) and the SIGKILL limit match what I saw.
+
+Definition-of-done lines not met (second pass): criterion 11 not met reliably (1 of 7 interrupted runs left 6 tagged schemas); `testing.md` claim for Ctrl-C is not always true. Everything else listed above passes.
+
 ## Outcome — written by the orchestrator
 
 - Merged as:
