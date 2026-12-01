@@ -34,7 +34,10 @@ before and after each test.
 T033 adds the real business scope: the handler's session carries the job's business in
 its own transaction, commits and rolls back with the job, and a scope that cannot open
 is a retried failure that leaks no secret (the S2 to S5 sections at the end of this
-file).
+file). Since T076 that scope always has its job principal (ADR-020): every handler here
+runs as a throwaway job role `t047j_<hex>`, NOLOGIN, granted to the throwaway login with
+SET only (`create_job_role`), with the two grants the principal migration gives
+`aibos_job` on the queue schema (`job_grants_sql`). No handler runs as the login.
 
 This file imports `procrastinate` once, to put a job in the queue without the port
 (AC 10). `test_queue_schema.py` and `test_queue_role_guard.py` import the seam from
@@ -66,7 +69,11 @@ from aibos_api.core.db import (
     is_database_unavailable,
     session_scope,
 )
-from aibos_api.core.jobs.business import apply_job_business, business_scope
+from aibos_api.core.jobs.business import (
+    JobPrincipalChanged,
+    apply_job_business,
+    business_scope,
+)
 from aibos_api.core.jobs.port import (
     Binding,
     BusinessScope,
@@ -270,6 +277,45 @@ def drop_queue_roles(admin_sql: Callable[[str], list[str]], roles: QueueRoles) -
     )
 
 
+def create_job_role(admin_sql: Callable[[str], list[str]], login: str) -> str:
+    """A throwaway job role `t047j_<hex>`, in the shape the role migration gives
+    `aibos_job`: NOLOGIN, no attribute, granted to the throwaway `login` with SET only
+    (INHERIT and ADMIN false). Drop it with `drop_job_role`, after every schema that
+    granted it something."""
+    assert login.startswith("t019l_")
+    name = f"t047j_{secrets.token_hex(5)}"
+    try:
+        admin_sql(
+            f"create role {name} nologin nosuperuser nobypassrls nocreatedb "
+            "nocreaterole noreplication noinherit;\n"
+            f"grant {name} to {login} with inherit false;\n"
+            f"grant {name} to {login} with set true;\n"
+            f"grant {name} to {login} with admin false;"
+        )
+    except BaseException:
+        drop_job_role(admin_sql, name)
+        raise
+    return name
+
+
+def drop_job_role(admin_sql: Callable[[str], list[str]], name: str) -> None:
+    """Drop the throwaway job role `name`, and only a `t047j_` name; then check it is
+    gone."""
+    assert re.fullmatch(r"t047j_[0-9a-f]{10}", name)
+    admin_sql(f"drop role if exists {name};")
+    assert admin_sql(f"select count(*) from pg_roles where rolname = '{name}'") == ["0"]
+
+
+def job_grants_sql(schema: str, job_role: str) -> str:
+    """The principal migration's two grants to `aibos_job` on the queue schema (USAGE,
+    and EXECUTE on `aibos_enqueue_v1`), for a throwaway schema and job role."""
+    return (
+        f'grant usage on schema "{schema}" to {job_role};\n'
+        f'grant execute on function "{schema}".aibos_enqueue_v1(text, jsonb)'
+        f" to {job_role};\n"
+    )
+
+
 def login_settings(settings: Settings, roles: QueueRoles) -> Settings:
     """The real settings, but logging in as the throwaway login."""
     url = settings.engine_url.set(username=roles.login, password=roles.password)
@@ -368,8 +414,10 @@ class SchemaPool:
         admin_sql: Callable[[str], list[str]],
         roles: QueueRoles,
         run_tag: str,
+        job_role: str | None = None,
     ) -> None:
         self._admin_sql, self._roles, self._run_tag = admin_sql, roles, run_tag
+        self._job_role = job_role  # when given, every schema grants it `job_grants_sql`
         # alive, or maybe: dropped at the next batch or on close
         self._made: list[str] = []
         self._free: list[QueueSchema] = []
@@ -402,7 +450,11 @@ class SchemaPool:
             self._admin_sql(
                 stale
                 + "\n"
-                + "\n".join(queue_schema_sql(name, self._roles) for name in names)
+                + "\n".join(
+                    queue_schema_sql(name, self._roles)
+                    + (job_grants_sql(name, self._job_role) if self._job_role else "")
+                    for name in names
+                )
             )
             self._made = names
             self._free = [QueueSchema(n, self._roles.queue_role) for n in names]
@@ -451,11 +503,28 @@ def queue_roles(admin_sql: Callable[[str], list[str]]) -> Iterator[QueueRoles]:
 
 
 @pytest.fixture(scope="module")
+def job_role(
+    admin_sql: Callable[[str], list[str]], queue_roles: QueueRoles
+) -> Iterator[str]:
+    """The module's throwaway job role (T076). Requested by `schema_pool`, so it is
+    dropped after the schemas that grant to it and before the login."""
+    name = create_job_role(admin_sql, queue_roles.login)
+    try:
+        yield name
+    finally:
+        drop_job_role(admin_sql, name)
+
+
+@pytest.fixture(scope="module")
 def schema_pool(
-    admin_sql: Callable[[str], list[str]], queue_roles: QueueRoles, queue_run_tag: str
+    admin_sql: Callable[[str], list[str]],
+    queue_roles: QueueRoles,
+    queue_run_tag: str,
+    job_role: str,
 ) -> Iterator[SchemaPool]:
-    """The module's throwaway schemas, all dropped when it ends, even on failure."""
-    pool = SchemaPool(admin_sql, queue_roles, queue_run_tag)
+    """The module's throwaway schemas, all dropped when it ends, even on failure. Each
+    one grants the job role what `aibos_job` has on the real queue schema."""
+    pool = SchemaPool(admin_sql, queue_roles, queue_run_tag, job_role=job_role)
     try:
         yield pool
     finally:
@@ -555,9 +624,10 @@ async def queue(
 
 
 @pytest.fixture
-def job_scope(engine: AsyncEngine) -> BusinessScope:
-    """The real business scope, on the module's engine (the throwaway login)."""
-    return business_scope(engine)
+def job_scope(engine: AsyncEngine, job_role: str) -> BusinessScope:
+    """The real business scope, on the module's engine (the throwaway login): every
+    handler runs as the module's throwaway job role (T076)."""
+    return business_scope(engine, job_role=job_role)
 
 
 async def enqueue(
@@ -1483,18 +1553,21 @@ async def test_the_handler_runs_in_a_transaction_that_carries_the_job_business(
     assert marker_is_this_transaction is True
 
 
-async def test_the_handler_session_is_the_api_login_and_cannot_read_the_queue(
+async def test_the_handler_runs_as_the_job_role_and_cannot_read_the_queue(
     engine: AsyncEngine,
     queue: ProcrastinateJobQueue,
     queue_schema: QueueSchema,
     queue_roles: QueueRoles,
+    job_role: str,
     job_scope: BusinessScope,
 ) -> None:
+    """T076: the handler runs as the job role on the login's session, never as the
+    login; the job role has USAGE on the queue schema but no right to its tables."""
     seen = await observe_in_a_handler(engine, queue, queue_schema, job_scope)
     assert seen.probe is not None
     current, session_user = seen.probe[2], seen.probe[3]
-    assert current == session_user == queue_roles.login
-    assert queue_roles.login != queue_roles.queue_role
+    assert (current, session_user) == (job_role, queue_roles.login)
+    assert job_role not in (queue_roles.login, queue_roles.queue_role)
     assert seen.queue_table_sqlstate == "42501"  # permission denied
 
 
@@ -1519,19 +1592,19 @@ async def test_the_job_business_does_not_reach_the_next_transaction(
 @pytest.fixture
 def writes(
     queue_schema: QueueSchema,
-    queue_roles: QueueRoles,
+    job_role: str,
     admin_sql: Callable[[str], list[str]],
 ) -> str:
     """`t033_writes` in the test's own throwaway queue schema (dropped with it).
 
-    Only the throwaway login may write it: never `aibos_api`, a real role on the shared
-    stack."""
-    assert queue_roles.login.startswith("t019l_")
+    Only the throwaway job role may write it (handlers run as that role, T076): never
+    `aibos_api` or `aibos_job`, real roles on the shared stack."""
+    assert job_role.startswith("t047j_")
     table = f'"{queue_schema}".t033_writes'
     admin_sql(
         f"create table {table} (id bigint generated always as identity primary key,"
         " business_id uuid not null, attempt int not null);\n"
-        f"grant select, insert on {table} to {queue_roles.login};"
+        f"grant select, insert on {table} to {job_role};"
     )
     return table
 
@@ -1631,6 +1704,7 @@ async def test_a_scope_that_cannot_open_retries_the_job_and_leaks_no_secret(
     engine: AsyncEngine,
     queue: ProcrastinateJobQueue,
     queue_roles: QueueRoles,
+    job_role: str,
     proxy: Any,
     settings_via: Callable[[int], Settings],
     caplog: pytest.LogCaptureFixture,
@@ -1642,7 +1716,7 @@ async def test_a_scope_that_cannot_open_retries_the_job_and_leaks_no_secret(
     assert scope_settings.engine_url.password == queue_roles.password
     scope_engine = create_engine(scope_settings)
     errors: list[Exception] = []
-    watched = watching(business_scope(scope_engine), errors)
+    watched = watching(business_scope(scope_engine, job_role=job_role), errors)
 
     handler = Calls()
     job_id = await enqueue(engine, queue, TWICE_JOB)
@@ -1749,7 +1823,7 @@ async def test_a_handler_that_swallows_a_database_error_does_not_succeed(
         assert_no_secret(queue_roles.password, error, caplog)
 
 
-# T033: a role switch does not carry over to the next job ------------------
+# T033: a role switch does not carry over to the next job (T076: caught at the end) ----
 
 
 @pytest.fixture
@@ -1770,19 +1844,33 @@ def switch_role(
         admin_sql(f"drop role if exists {name};")
 
 
-async def test_a_role_switch_in_one_job_is_refused_for_the_next_one(
+async def test_a_role_switch_in_one_job_fails_it_and_never_reaches_the_next_one(
     engine: AsyncEngine,
     queue: ProcrastinateJobQueue,
     queue_roles: QueueRoles,
+    job_role: str,
     switch_role: str,
     job_scope: BusinessScope,
+    writes: str,
+    admin_sql: Callable[[str], list[str]],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """A session-level `set role` leaves the job role: the end-of-attempt check fails
+    the job without a retry (`JobPrincipalChanged`), and its rollback undoes the `SET`.
+    The next job runs on the same backend, as the job role, and the first job's write
+    is gone. (A handler that hides the
+    switch behind `set local role <job role>` passes the end check; the next job's
+    refusal of that connection is `test_job_principal.py`'s
+    `test_a_session_level_role_switch_is_still_refused_for_the_next_job`.)"""
     pids: dict[str, int] = {}
     later: list[tuple[str, str]] = []
     errors: list[Exception] = []
 
     async def switches(context: JobContext, payload: Note) -> None:
+        await context.session.execute(
+            text(f"insert into {writes} (business_id, attempt) values (:b, :a)"),
+            {"b": context.business_id, "a": context.attempt},
+        )
         await context.session.execute(text(f"set role {switch_role}"))
         pids["a"] = (
             await context.session.execute(text("select pg_backend_pid()"))
@@ -1803,14 +1891,17 @@ async def test_a_role_switch_in_one_job_is_refused_for_the_next_one(
     with caplog.at_level(logging.DEBUG):
         await queue.run_worker(handlers, watching(job_scope, errors), wait=False)
 
-    assert (await queue.job_status(first)).status == JobStatus.SUCCEEDED
-    # The first attempt of the next job was refused before its handler ran: it left no
-    # trace; the retry ran on a new connection, as the login itself.
+    snapshot = await queue.job_status(first)
+    assert (snapshot.status, snapshot.attempts) == (JobStatus.FAILED, 1)  # no retry
+    assert len(errors) == 1 and isinstance(errors[0], JobPrincipalChanged)
+    assert switch_role not in str(errors[0]) and job_role not in str(errors[0])
+    assert written(admin_sql, writes) == []  # its write rolled back with the switch
+    # The next job ran once, as the job role, on the very backend: nothing of the
+    # switch survived the first job's rollback.
     snapshot = await queue.job_status(second)
-    assert (snapshot.status, snapshot.attempts) == (JobStatus.SUCCEEDED, 2)
-    assert len(errors) == 1 and isinstance(errors[0], JobError)
-    assert later == [(queue_roles.login, queue_roles.login)]
-    assert pids["a"] != pids["b"]  # the switched connection was discarded
+    assert (snapshot.status, snapshot.attempts) == (JobStatus.SUCCEEDED, 1)
+    assert later == [(job_role, queue_roles.login)]
+    assert pids["a"] == pids["b"]
     assert_no_secret(queue_roles.password, errors[0], caplog)
 
 

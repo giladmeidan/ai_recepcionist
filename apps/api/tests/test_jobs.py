@@ -439,14 +439,16 @@ UNGUARDED_URL = "postgresql+psycopg://u:pw-sentinel@127.0.0.1:1/postgres"
 def test_the_business_scope_refuses_an_engine_without_the_bypass_guard() -> None:
     unguarded = create_async_engine(UNGUARDED_URL)  # lazy: no connection is made
     with pytest.raises(ValueError, match="bypass") as raised:
-        business_scope(unguarded)
+        business_scope(unguarded, job_role="aibos_job")
     assert "pw-sentinel" not in str(raised.value)
 
 
 def test_the_business_scope_accepts_the_engine_the_api_builds(
     make_settings: Callable[..., Settings],
 ) -> None:
-    assert callable(business_scope(create_engine(make_settings())))
+    assert callable(
+        business_scope(create_engine(make_settings()), job_role="aibos_job")
+    )
 
 
 # T034 AC 2: `open_business_scope` builds the scope on its own engine, disposes it ---
@@ -992,7 +994,26 @@ def test_a_job_role_that_is_not_a_plain_identifier_is_refused_before_any_connect
     assert bad not in str(raised.value) or bad == ""
     business_scope(engine, job_role="aibos_job")  # a plain identifier is accepted
     business_scope(engine, job_role="t047j_abcd1234")
-    business_scope(engine)  # None is today's scope
+
+
+# T076: no scope without a principal ---------------------------------------------------
+
+
+def test_the_job_role_is_a_required_keyword_with_no_default() -> None:
+    parameter = inspect.signature(business_scope).parameters["job_role"]
+    assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
+    assert parameter.default is inspect.Parameter.empty
+    assert parameter.annotation is str
+
+
+def test_a_scope_without_a_job_role_is_refused_before_any_connection(
+    make_settings: Callable[..., Settings],
+) -> None:
+    engine = create_engine(make_settings())
+    with pytest.raises(TypeError, match="job_role"):
+        business_scope(engine)  # type: ignore[call-arg]
+    with pytest.raises(ValueError, match="plain lower-case identifier"):
+        business_scope(engine, job_role=None)  # type: ignore[arg-type]
 
 
 class _Rows:
@@ -1108,22 +1129,6 @@ async def test_the_principal_scope_runs_its_statements_in_order(
     assert made.events == ["commit", "closed"]
 
 
-async def test_the_scope_without_a_job_role_is_the_scope_as_t033_built_it(
-    make_settings: Callable[..., Settings],
-    recorded: list[_RecordingHandlerSession],
-) -> None:
-    async with business_scope(create_engine(make_settings()))(BUSINESS):
-        pass
-    (made,) = recorded
-    assert statement_kinds(made) == [
-        "same role",
-        "apply_job_business",
-        "xact",
-        "probe",
-        "xact",
-    ]
-
-
 async def test_a_changed_role_business_or_marker_is_a_permanent_principal_error(
     make_settings: Callable[..., Settings],
     recorded: list[_RecordingHandlerSession],
@@ -1149,16 +1154,12 @@ def test_the_two_new_errors_are_permanent_and_never_retried() -> None:
 
 
 @pytest.mark.parametrize("name", ["commit", "rollback", "close"])
-@pytest.mark.parametrize("principal", [True, False], ids=["principal", "no principal"])
 async def test_a_handler_cannot_commit_roll_back_or_close_its_session(
     make_settings: Callable[..., Settings],
     recorded: list[_RecordingHandlerSession],
     name: str,
-    principal: bool,
 ) -> None:
-    scope = business_scope(
-        create_engine(make_settings()), job_role="aibos_job" if principal else None
-    )
+    scope = business_scope(create_engine(make_settings()), job_role="aibos_job")
     async with scope(BUSINESS) as session:
         before = len(cast(_RecordingHandlerSession, session).executed)
         with pytest.raises(HandlerSessionMisuse):
@@ -1173,18 +1174,17 @@ async def test_a_transaction_that_moved_during_the_handler_fails_the_attempt(
     recorded: list[_RecordingHandlerSession],
 ) -> None:
     """The backstop for a route the guards miss: the transaction id at the end is not
-    the one at the start (something committed it), in both modes."""
-    for role in ("aibos_job", None):
-        _RecordingHandlerSession.xids = ["100", "101"]
-        try:
-            with pytest.raises(HandlerSessionMisuse):
-                async with business_scope(
-                    create_engine(make_settings()), job_role=role
-                )(BUSINESS):
-                    pass
-        finally:
-            _RecordingHandlerSession.xids = None
-        assert recorded[-1].events == ["closed"]  # no commit
+    the one at the start (something committed it)."""
+    _RecordingHandlerSession.xids = ["100", "101"]
+    try:
+        with pytest.raises(HandlerSessionMisuse):
+            async with business_scope(
+                create_engine(make_settings()), job_role="aibos_job"
+            )(BUSINESS):
+                pass
+    finally:
+        _RecordingHandlerSession.xids = None
+    assert recorded[-1].events == ["closed"]  # no commit
 
 
 # T070: the retry stamp --------------------------------------------------------------
