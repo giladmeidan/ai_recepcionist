@@ -238,7 +238,7 @@ class _RetryByDefinition(procrastinate_retry.BaseRetryStrategy):
         # with the job left `todo` (T062, T049). So a retry with no wait is stamped
         # at a fixed past instant; Procrastinate's `RetryDecision` says a `retry_at`
         # in the past "may be retried immediately", and its SQL stores it verbatim.
-        # The fetch orders by `priority, id`, not `scheduled_at`, so the old stamp
+        # The fetch orders by `priority, id`, not `scheduled_at`, so the 1970 stamp
         # moves no job ahead of another; a Procrastinate upgrade must re-check that.
         # Residual: a retry with a real wait is still stamped by this clock, so a skew
         # of `s` seconds lengthens or shortens that wait by `s` (a delay, never a
