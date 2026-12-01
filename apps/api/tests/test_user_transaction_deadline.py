@@ -31,7 +31,7 @@ from aibos_api.core.db import (
 from aibos_api.core.health import CHECK_TIMEOUT_SECONDS
 from aibos_api.core.openapi import AUTH_RESPONSES
 from aibos_api.core.settings import Settings
-from aibos_api.modules.identity import _auth_context, service
+from aibos_api.modules.identity import service
 from aibos_api.modules.identity._jwt import TokenInvalid, TokenVerifier
 from aibos_api.modules.identity.service import (
     USER_TRANSACTION_DEADLINE_SECONDS,
@@ -53,11 +53,8 @@ def test_deadline_constants_fit_the_five_second_promise() -> None:
     assert DEADLINE_CLEANUP_SECONDS > 0
 
 
-def test_deadline_is_shorter_than_the_servers_statement_timeout() -> None:
-    # The client gives up first; `statement_timeout` is the server-side backstop.
-    timeout = _auth_context.USER_STATEMENT_TIMEOUT
-    assert timeout.endswith("s")
-    assert USER_TRANSACTION_DEADLINE_SECONDS < float(timeout.removesuffix("s"))
+# T068 flipped the relationship to the statement timeout (now shorter than the
+# deadline): `test_user_server_bounds.py` pins it.
 
 
 def test_deadline_is_not_shorter_than_the_health_check() -> None:

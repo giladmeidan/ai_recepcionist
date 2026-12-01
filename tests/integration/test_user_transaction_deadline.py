@@ -226,7 +226,8 @@ def with_probes(
     app: FastAPI,
     sentinel: str,
     *,
-    sleep_seconds: int = 3,
+    sleep_seconds: float = 3,
+    statements: int = 1,
     reached: threading.Event | None = None,
     release: threading.Event | None = None,
 ) -> FastAPI:
@@ -234,7 +235,10 @@ def with_probes(
 
     @app.get("/v1/probe-sleep")
     async def probe_sleep(session: UserSessionDep) -> dict[str, str]:
-        await session.execute(text(f"select pg_sleep({sleep_seconds}), '{sentinel}'"))
+        for _ in range(statements):
+            await session.execute(
+                text(f"select pg_sleep({sleep_seconds}), '{sentinel}'")
+            )
         return {"slept": "yes"}
 
     @app.get("/v1/probe-pid")
@@ -488,7 +492,11 @@ def test_deadline_a_slow_statement_on_a_healthy_network_invalidates_the_connecti
     # mutant `sqlalchemy.util.is_exit_exception = lambda e: False` this test is red.
     sentinel = f"t036-healthy-{uuid.uuid4().hex[:8]}"
     port = proxy.start()
-    app = with_probes(create_app(settings_via(port)), sentinel, sleep_seconds=6)
+    # T068: two statements, each under the 3 s statement timeout, together past the
+    # 4 s deadline, so the deadline (not the server's 57014) lands in the second one.
+    app = with_probes(
+        create_app(settings_via(port)), sentinel, sleep_seconds=2.5, statements=2
+    )
     pool = OneConnection(settings_via(port))
     numbers: dict[str, Any] = {}
 
@@ -635,7 +643,7 @@ def test_deadline_an_expiry_outside_a_statement_on_a_healthy_network_reuses_it_c
     assert context["pid"] == numbers["pid_before"]  # the reuse the next lines inspect
     assert context["user"] == "aibos_api"  # no `authenticated`
     assert context["claims"] == ""  # no claims of user A
-    assert context["timeout"] == "0"  # the login role's own value, not the user's 8s
+    assert context["timeout"] == "0"  # the login role's own value, not the user's 3s
     assert numbers["as_b"] == {"pid": context["pid"], "sub": str(b.id)}
     assert_clean_log(capsys, settings, (sentinel,), port)
 
@@ -653,8 +661,13 @@ def test_deadline_a_slow_statement_on_a_healthy_network_is_503_and_the_server_ca
 ) -> None:
     sentinel = f"t036-slow-{uuid.uuid4().hex[:8]}"
     port = proxy.start()
-    # Longer than the deadline (4 s), shorter than the 8 s statement timeout.
-    app = with_probes(create_app(settings_via(port)), sentinel, sleep_seconds=6)
+    # T068: two statements, each under the 3 s statement timeout, together past the
+    # 4 s deadline, so the deadline (not the server's 57014) lands in the second one.
+    # 2.75 s each: left alone, the second would end about 1.5 s after the answer, so
+    # the 1 s window below tells the server's cancel from its natural end.
+    app = with_probes(
+        create_app(settings_via(port)), sentinel, sleep_seconds=2.75, statements=2
+    )
     numbers: dict[str, float] = {}
 
     def scenario() -> None:
@@ -664,7 +677,7 @@ def test_deadline_a_slow_statement_on_a_healthy_network_is_503_and_the_server_ca
             numbers["elapsed"] = time.perf_counter() - started
             assert_unavailable(response)
             # Stage 1 asked the server to cancel, and it did: the statement does not run
-            # on until its own end (6 s after it started, 2 s after this answer).
+            # on until its own end (the second one: about 1.5 s after this answer).
             ended = time.monotonic()
             wait_until(
                 lambda: active_count(admin_sql, sentinel) == 0,
