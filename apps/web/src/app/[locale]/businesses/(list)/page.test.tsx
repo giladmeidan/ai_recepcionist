@@ -1,4 +1,5 @@
 import { AuthRetryableFetchError } from "@supabase/supabase-js";
+import { buttonVariants } from "@aibos/ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { redirectTarget } from "../../../../auth/test-support";
 import { catalogues, esc, html, ID, OTHER_ID, view } from "../../../../test-support/businesses";
@@ -82,14 +83,41 @@ describe.each(["he", "en"] as const)("businesses page states in %s", (locale) =>
     expect(session.requireUser).toHaveBeenCalledWith(locale, "/businesses");
   });
 
-  it("empty: the title and the empty text, with no list and no create button", async () => {
+  // T072: the call to action is a link to the create page: `Businesses.createCta`, exactly once.
+  const createLinks = (out: string) =>
+    [...out.matchAll(/<a [^>]*href="([^"]*\/businesses\/new)"[^>]*>(.*?)<\/a>/g)].map((m) => [
+      m[1],
+      m[2],
+    ]);
+
+  it("empty: the title, the empty text and the call to action under it, with no list", async () => {
     api.listBusinesses.mockResolvedValue({ status: "ok", businesses: [] });
     const out = html(locale, await page(locale));
     expect(out).toContain(`<h1 class="text-2xl font-medium">${m.Businesses.title}</h1>`);
     expect(out).toContain(esc(m.Businesses.empty));
     expect(out).not.toContain("<ul");
-    expect(out).not.toContain("<a ");
     expect(out).not.toContain("<button");
+    expect(createLinks(out)).toEqual([[`${prefix}/businesses/new`, m.Businesses.createCta]]);
+    // QA-8: it is the primary button, not a bare link.
+    expect(out).toContain(`<a class="${esc(buttonVariants())}" href="${prefix}/businesses/new">`);
+    expect(out.match(/<a /g)).toHaveLength(1);
+    // Under the empty text, not in a header row with the title.
+    expect(out.indexOf(esc(m.Businesses.empty))).toBeLessThan(out.indexOf("<a "));
+    expect(out).not.toMatch(/<div class="[^"]*justify-between[^"]*"><h1/);
+  });
+
+  it("list: the call to action is in the header row with the title, once", async () => {
+    api.listBusinesses.mockResolvedValue({ status: "ok", businesses: [view()] });
+    const out = html(locale, await page(locale));
+    expect(createLinks(out)).toEqual([[`${prefix}/businesses/new`, m.Businesses.createCta]]);
+    expect(out).toContain(`<a class="${esc(buttonVariants())}" href="${prefix}/businesses/new">`);
+    const header = /<div class="([^"]*)"><h1 [^>]*>([^<]*)<\/h1><a [^>]*href="([^"]*)"/.exec(out);
+    expect(header, "the h1 and the link are in one row").toBeTruthy();
+    expect(header![1]).toContain("justify-between");
+    expect(header![1]).toContain("flex-wrap");
+    expect(header![2]).toBe(m.Businesses.title);
+    expect(header![3]).toBe(`${prefix}/businesses/new`);
+    // The title comes first in the markup, so it is at the start, and the link at the end.
   });
 
   // Not sorted by id, name or created_at (ascending or descending), so a page that re-sorts fails.
@@ -121,7 +149,9 @@ describe.each(["he", "en"] as const)("businesses page states in %s", (locale) =>
   it("list: one link per business in the API's order (not re-sorted), labels from the catalogue", async () => {
     api.listBusinesses.mockResolvedValue({ status: "ok", businesses: unsorted });
     const out = html(locale, await page(locale));
-    const links = [...out.matchAll(/<a [^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/g)];
+    const links = [...out.matchAll(/<a [^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/g)].filter(
+      (l) => !l[1]!.endsWith("/businesses/new"),
+    );
     expect(links.map((l) => l[1])).toEqual([
       `${prefix}/businesses/${OTHER_ID}`,
       `${prefix}/businesses/${THIRD_ID}`,
@@ -196,6 +226,9 @@ describe.each(["he", "en"] as const)("businesses page states in %s", (locale) =>
     );
     expect(out).toMatch(new RegExp(`<button[^>]*>.*${m.Account.signOut}.*</button>`));
     expect(out).toContain(`name="locale" value="${locale}"`);
+    // The error state has no call to action.
+    expect(out).not.toContain("/businesses/new");
+    expect(out).not.toContain(m.Businesses.createCta);
   });
 
   it("error: Auth unavailable shows the same state from the page and from the layout, with no API call", async () => {

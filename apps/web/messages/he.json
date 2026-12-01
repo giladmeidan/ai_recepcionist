@@ -68,7 +68,8 @@
     "roleOperator": "צוות",
     "roleViewer": "צפייה בלבד",
     "loadError": "לא הצלחנו לטעון את רשימת העסקים.",
-    "retry": "נסו שוב"
+    "retry": "נסו שוב",
+    "createCta": "יצירת עסק חדש"
   },
   "Categories": {
     "hair_salon": "סלון שיער",
@@ -76,6 +77,22 @@
     "nail_studio": "סטודיו לציפורניים",
     "beauty_salon": "קוסמטיקה וטיפוח",
     "other": "אחר"
+  },
+  "CreateBusiness": {
+    "pageTitle": "עסק חדש – AI Business OS",
+    "title": "בואו נכיר את העסק שלכם",
+    "nameLabel": "שם העסק",
+    "timeZoneLabel": "אזור זמן",
+    "categoryLabel": "תחום העסק",
+    "submit": "יצירת העסק",
+    "pending": "יוצרים את העסק…",
+    "errorNameRequired": "צריך להזין את שם העסק.",
+    "errorName": "השם יכול להכיל עד {max} תווים, ולפחות אות או ספרה אחת.",
+    "errorTimeZone": "צריך לבחור אזור זמן מהרשימה.",
+    "errorCategory": "צריך לבחור את תחום העסק.",
+    "errorUnavailable": "השירות לא זמין כרגע. הפרטים שמילאתם נשמרו, נסו שוב בעוד רגע.",
+    "errorGeneric": "לא הצלחנו ליצור את העסק. נסו שוב.",
+    "loadError": "לא הצלחנו לטעון את הדף. נסו שוב בעוד רגע."
   },
   "Dashboard": {
     "pageTitle": "סקירה – AI Business OS",

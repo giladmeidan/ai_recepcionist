@@ -2,6 +2,7 @@ import "server-only";
 import type { components, paths } from "@aibos/api-contracts";
 import { getApiBaseUrl } from "../config/server-env";
 import { UUID_PATTERN } from "../business/id";
+import { CATEGORY_CODES, type Category } from "../business/rules";
 import { describeEnvelope } from "./envelope";
 
 // What `GET /v1/businesses` and `GET /v1/businesses/{id}` answer, from the generated contract:
@@ -10,18 +11,12 @@ export type BusinessList =
   paths["/v1/businesses"]["get"]["responses"]["200"]["content"]["application/json"];
 export type BusinessView =
   paths["/v1/businesses/{business_id}"]["get"]["responses"]["200"]["content"]["application/json"];
-export type Category = components["schemas"]["Category"];
+export type CreateBusinessBody = components["schemas"]["CreateBusinessRequest"];
+export type { Category };
 export type Role = components["schemas"]["Role"];
 
-// The codes the contract knows. `Record<..., true>` makes `tsc` fail when the contract gains a code
-// that is not listed here, so the shape guard cannot fall behind it.
-const CATEGORY_CODES = {
-  hair_salon: true,
-  barbershop: true,
-  nail_studio: true,
-  beauty_salon: true,
-  other: true,
-} satisfies Record<Category, true>;
+// The category codes are `CATEGORY_CODES` in `business/rules.ts`, which fails `tsc` when the contract
+// gains a code, so the shape guard cannot fall behind it. The same goes for the roles.
 const ROLE_CODES = {
   owner: true,
   administrator: true,
@@ -41,6 +36,23 @@ export type GetResult =
   | { status: "unauthenticated" }
   // 404: another user's business and an id that does not exist look the same, by design.
   | { status: "not_found" }
+  | { status: "error" };
+
+// The fields of the create form that the API can say are wrong, as the names of its request body.
+export const CREATE_FIELDS = { name: true, time_zone: true, category: true } as const;
+export type CreateField = keyof typeof CREATE_FIELDS;
+
+export type CreateResult =
+  // 201, and the body is a business in the contract's shape.
+  | { status: "ok"; business: BusinessView }
+  // 422: which of the three fields the API refused, in the form's order (empty when it named none
+  // that this client knows). Never the API's own text.
+  | { status: "invalid"; fields: CreateField[] }
+  | { status: "unauthenticated" }
+  // 503, no answer, or the timeout. Whether the create happened is not known, which is why the
+  // person's input is kept and a retry is theirs to make.
+  | { status: "unavailable" }
+  // Anything else, including a 3xx and a 201 whose body is not a business.
   | { status: "error" };
 
 const TIMEOUT_MS = 8000;
@@ -77,18 +89,36 @@ function toBusinessList(value: unknown): BusinessList | null {
   return { businesses };
 }
 
-type Answer = { status: number; body: unknown } | null;
+// What one call came to. `none`: no answer at all (no usable `API_BASE_URL`, a refused connection or
+// the timeout), logged by error class only. `redirect`: a 3xx, which is refused and logged with no
+// location.
+type Answer =
+  { kind: "answer"; status: number; body: unknown } | { kind: "redirect" } | { kind: "none" };
 
-// One GET to the API with the user's token. Null means the call itself failed (no answer, or no
-// usable `API_BASE_URL`); it is logged here by error class only. A log line holds a status, an error
-// code and a request id: never the token, and never a business name, which only the body holds.
-async function apiGet(route: string, accessToken: string, options: Options): Promise<Answer> {
+type Method = "GET" | "POST";
+
+// One call to the API with the user's token: a GET, or a POST with a JSON body. A log line holds a
+// method, a route, a status, an error code and a request id: never the token, and never a business
+// name or any other input, which only a body holds.
+async function apiRequest(
+  method: Method,
+  route: string,
+  accessToken: string,
+  options: Options,
+  body?: unknown,
+): Promise<Answer> {
   const baseUrl = getApiBaseUrl(options.env);
-  if (!baseUrl) return null;
+  if (!baseUrl) return { kind: "none" };
   const doFetch = options.fetch ?? fetch;
   try {
     const response = await doFetch(`${baseUrl}${route}`, {
-      headers: { authorization: `Bearer ${accessToken}`, accept: "application/json" },
+      method,
+      headers: {
+        authorization: `Bearer ${accessToken}`,
+        accept: "application/json",
+        ...(body === undefined ? {} : { "content-type": "application/json" }),
+      },
+      body: body === undefined ? undefined : JSON.stringify(body),
       cache: "no-store",
       // The API never redirects. A 3xx (something in the way) is not an answer: it is the error state,
       // and the user's token is not sent on to wherever it points.
@@ -97,16 +127,16 @@ async function apiGet(route: string, accessToken: string, options: Options): Pro
     });
     if (response.status >= 300 && response.status < 400) {
       console.error(
-        `[web] GET ${logRoute(route)} failed: status=${response.status} redirect refused`,
+        `[web] ${method} ${logRoute(route)} failed: status=${response.status} redirect refused`,
       );
-      return null;
+      return { kind: "redirect" };
     }
-    const body: unknown = await response.json().catch(() => null);
-    return { status: response.status, body };
+    const parsed: unknown = await response.json().catch(() => null);
+    return { kind: "answer", status: response.status, body: parsed };
   } catch (error) {
     const kind = error instanceof Error ? error.name : "unknown";
-    console.error(`[web] GET ${logRoute(route)} did not answer: ${kind}`);
-    return null;
+    console.error(`[web] ${method} ${logRoute(route)} did not answer: ${kind}`);
+    return { kind: "none" };
   }
 }
 
@@ -115,9 +145,13 @@ function logRoute(route: string): string {
   return route.startsWith("/v1/businesses/") ? "/v1/businesses/{id}" : route;
 }
 
-function logFailure(route: string, answer: { status: number; body: unknown }, why = ""): void {
+function logFailure(
+  method: Method,
+  route: string,
+  answer: { status: number; body: unknown },
+): void {
   console.error(
-    `[web] GET ${logRoute(route)} failed: status=${answer.status} ${describeEnvelope(answer.body)}${why}`,
+    `[web] ${method} ${logRoute(route)} failed: status=${answer.status} ${describeEnvelope(answer.body)}`,
   );
 }
 
@@ -128,8 +162,8 @@ export async function listBusinesses(
   options: Options = {},
 ): Promise<ListResult> {
   const route = "/v1/businesses";
-  const answer = await apiGet(route, accessToken, options);
-  if (answer === null) return { status: "error" };
+  const answer = await apiRequest("GET", route, accessToken, options);
+  if (answer.kind !== "answer") return { status: "error" };
   if (answer.status === 401) return { status: "unauthenticated" };
   if (answer.status === 200) {
     const list = toBusinessList(answer.body);
@@ -139,7 +173,7 @@ export async function listBusinesses(
     );
     return { status: "error" };
   }
-  logFailure(route, answer);
+  logFailure("GET", route, answer);
   return { status: "error" };
 }
 
@@ -153,8 +187,8 @@ export async function getBusiness(
 ): Promise<GetResult> {
   if (!UUID_PATTERN.test(id)) return { status: "error" };
   const route = `/v1/businesses/${id}`;
-  const answer = await apiGet(route, accessToken, options);
-  if (answer === null) return { status: "error" };
+  const answer = await apiRequest("GET", route, accessToken, options);
+  if (answer.kind !== "answer") return { status: "error" };
   if (answer.status === 401) return { status: "unauthenticated" };
   if (answer.status === 404) return { status: "not_found" };
   if (answer.status === 200) {
@@ -169,6 +203,47 @@ export async function getBusiness(
     );
     return { status: "error" };
   }
-  logFailure(route, answer);
+  logFailure("GET", route, answer);
+  return { status: "error" };
+}
+
+// The fields a 422 names, from `error.details[].loc` (`["body", "name"]`...). The API's own text
+// (`msg`) is never read, so it cannot reach the page or a log. Anything odd gives an empty list.
+function invalidFields(body: unknown): CreateField[] {
+  const details = (body as { error?: { details?: unknown } } | null)?.error?.details;
+  if (!Array.isArray(details)) return [];
+  const named = new Set<string>();
+  for (const item of details) {
+    const loc = (item as { loc?: unknown } | null)?.loc;
+    if (Array.isArray(loc) && loc[0] === "body" && isOwn(CREATE_FIELDS, loc[1])) named.add(loc[1]);
+  }
+  return (Object.keys(CREATE_FIELDS) as CreateField[]).filter((field) => named.has(field));
+}
+
+// Creates a business for the signed-in user. `body` must already be checked and built from checked
+// values only (the action does that): this sends exactly what it is given. Every failure is a
+// result, never a throw. No retry and no idempotency key (T008 Q3), so the caller must not send it
+// twice for one click.
+export async function createBusiness(
+  accessToken: string,
+  body: CreateBusinessBody,
+  options: Options = {},
+): Promise<CreateResult> {
+  const route = "/v1/businesses";
+  const answer = await apiRequest("POST", route, accessToken, options, body);
+  if (answer.kind === "none") return { status: "unavailable" };
+  if (answer.kind === "redirect") return { status: "error" };
+  if (answer.status === 201) {
+    const business = toBusinessView(answer.body);
+    if (business) return { status: "ok", business };
+    console.error(
+      `[web] POST ${route} answered 201 with a body that is not in the contract's shape`,
+    );
+    return { status: "error" };
+  }
+  logFailure("POST", route, answer);
+  if (answer.status === 401) return { status: "unauthenticated" };
+  if (answer.status === 422) return { status: "invalid", fields: invalidFields(answer.body) };
+  if (answer.status === 503) return { status: "unavailable" };
   return { status: "error" };
 }

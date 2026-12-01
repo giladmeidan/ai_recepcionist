@@ -1,0 +1,107 @@
+import { AuthRetryableFetchError } from "@supabase/supabase-js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { redirectTarget } from "../../../../auth/test-support";
+import { catalogues, esc, html } from "../../../../test-support/businesses";
+
+const session = vi.hoisted(() => ({ requireUser: vi.fn() }));
+vi.mock("../../../../auth/session", async (original) => ({
+  ...(await original<typeof import("../../../../auth/session")>()),
+  requireUser: session.requireUser,
+}));
+vi.mock("../../../../business/actions", () => ({ createBusinessAction: vi.fn() }));
+vi.mock("next-intl/server", () => ({ getTranslations: vi.fn() }));
+
+import { AuthUnavailableError, redirectToSignIn } from "../../../../auth/session";
+import { timeZoneOptions } from "../../../../business/rules";
+import NewBusinessPage from "./page";
+
+const page = (locale: string) => NewBusinessPage({ params: Promise.resolve({ locale }) });
+
+beforeEach(() => {
+  session.requireUser.mockReset();
+  session.requireUser.mockResolvedValue({ claims: {}, accessToken: "tok" });
+});
+
+describe("the create-business page: the session", () => {
+  it.each(["he", "en"] as const)(
+    "checks the session for its own constant path (%s)",
+    async (locale) => {
+      await page(locale);
+      expect(session.requireUser).toHaveBeenCalledTimes(1);
+      expect(session.requireUser).toHaveBeenCalledWith(locale, "/businesses/new");
+    },
+  );
+
+  it.each([
+    ["he", "/sign-in?next=%2Fbusinesses%2Fnew"],
+    ["en", "/en/sign-in?next=%2Fbusinesses%2Fnew"],
+  ])("signed out (%s): redirects to sign-in", async (locale, target) => {
+    session.requireUser.mockImplementation(() =>
+      redirectToSignIn(locale as "he", "/businesses/new"),
+    );
+    expect(await redirectTarget(() => page(locale))).toBe(target);
+  });
+
+  it("is a 404 for a locale that does not exist, and checks no session", async () => {
+    await expect(page("xx")).rejects.toMatchObject({ digest: expect.stringContaining("404") });
+    expect(session.requireUser).not.toHaveBeenCalled();
+  });
+
+  it("does not swallow other errors", async () => {
+    session.requireUser.mockRejectedValue(new AuthRetryableFetchError("x", 0));
+    await expect(page("en")).rejects.toBeInstanceOf(AuthRetryableFetchError);
+  });
+});
+
+describe.each(["he", "en"] as const)("the create-business page in %s", (locale) => {
+  const m = catalogues[locale];
+  const prefix = locale === "he" ? "" : "/en";
+
+  it("shows the title and one card holding the form, with the server's zone list", async () => {
+    const out = html(locale, await page(locale));
+    expect(out).toContain(`<h1 class="text-2xl font-medium">${esc(m.CreateBusiness.title)}</h1>`);
+    expect(out.match(/data-slot="card"/g)).toHaveLength(1);
+    expect(out.match(/<form\b/g)).toHaveLength(1);
+    expect(out).toContain(`name="locale" value="${locale}"`);
+    const offered = [...out.matchAll(/<option value="([^"]*)"/g)].map((match) => match[1]);
+    expect(offered).toEqual([...timeZoneOptions()]);
+    expect(offered).toContain("UTC");
+    expect(out).toContain('<option value="Asia/Jerusalem" selected="">');
+  });
+
+  it("Auth unavailable: the error state, with no create form, no redirect and no other check", async () => {
+    session.requireUser.mockRejectedValue(new AuthUnavailableError("down"));
+    const out = html(locale, await page(locale));
+    expect(out).toContain(`<h1 class="text-2xl font-medium">${esc(m.CreateBusiness.title)}</h1>`);
+    expect(out).toMatch(new RegExp(`<p role="alert"[^>]*>${esc(m.CreateBusiness.loadError)}</p>`));
+    expect(out).toMatch(
+      new RegExp(`<a href="${prefix}/businesses/new"[^>]*>${esc(m.Businesses.retry)}</a>`),
+    );
+    // The one form is the sign-out form.
+    expect(out.match(/<form\b/g)).toHaveLength(1);
+    expect(out).toMatch(new RegExp(`<button[^>]*>.*${esc(m.Account.signOut)}.*</button>`));
+    expect(out).toContain(`name="locale" value="${locale}"`);
+    expect(out).not.toContain("time_zone");
+    expect(out).not.toContain('name="category"');
+    expect(out).not.toContain('name="name"');
+    expect(session.requireUser).toHaveBeenCalledWith(locale, "/businesses/new");
+  });
+});
+
+describe("the create-business page: metadata", () => {
+  it("has the page title from CreateBusiness.pageTitle", async () => {
+    const { getTranslations } = await import("next-intl/server");
+    vi.mocked(getTranslations).mockImplementation(
+      (async ({ locale }: { locale: "he" | "en" }) =>
+        (key: string) =>
+          (catalogues[locale].CreateBusiness as Record<string, string>)[key]) as never,
+    );
+    const { generateMetadata } = await import("./page");
+    for (const locale of ["he", "en"] as const) {
+      expect(await generateMetadata({ params: Promise.resolve({ locale }) })).toEqual({
+        title: catalogues[locale].CreateBusiness.pageTitle,
+      });
+    }
+    expect(await generateMetadata({ params: Promise.resolve({ locale: "xx" }) })).toEqual({});
+  });
+});
