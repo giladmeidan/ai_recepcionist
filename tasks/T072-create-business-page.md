@@ -771,7 +771,19 @@ Needed: **yes**. The task is tagged `security`, and one copy key is new (Open qu
   strings … approved as drafted, final", with `Categories.barbershop` = "מספרת גברים"). W-Q1
   (`Asia/Jerusalem` preselected), a required category with no default, and no idempotency key were all
   approved on 2026-12-01.
-- `CreateBusiness.loadError`: **pending**. Given on: —
+- `CreateBusiness.loadError`: **approved as proposed** (he "לא הצלחנו לטעון את הדף. נסו שוב בעוד
+  רגע." / en "We couldn't load this page. Try again in a moment."), typed by the owner in the
+  orchestrator session, 2026-12-01. Used for the Auth-down alert instead of `Error.description`, and
+  pinned in `T072_KEYS`.
+- Open question 2 (owner, 2026-12-01, typed in the orchestrator session): follow-up row **T077**,
+  quietly strip invisible format marks (RLM/LRM, ZWJ and similar) from names in both the web and the
+  API, so a pasted name just works. T072 keeps today's rule and the approved error.
+- Orchestrator decisions (2026-12-01): Q3, the way back to the list from the create page goes
+  in **T073** (the sidebar's "כל העסקים" link shows on the create page too); T072 adds no link. Q4,
+  follow-up row **T078**, a friendlier time-zone picker (copy to the owner then). Q5, no new row:
+  **T069** (idempotency key for `POST /v1/businesses`) covers it, and the web form must send the key
+  once T069 lands. Q6, B13 and B14 confirmed. `UTC` in the list is fine provided a create with `UTC`
+  is proved to succeed (B11 or a unit test).
 
 ---
 
@@ -810,5 +822,15 @@ Definition-of-done lines not met:
 ## Outcome — written by the orchestrator
 
 - Merged as:
-- Follow-up tasks created:
+- Follow-up tasks created (proposed, for the orchestrator to add to the board):
+  - T077 | Names pasted with invisible format marks just work: strip RLM/LRM, ZWJ and similar
+    format characters quietly in both the web (create form) and the API (`_clean_name`), instead of
+    refusing them (T072 Q2, owner 2026-12-01) | `security` | T072 | `apps/api`, `apps/web` | todo
+  - T078 | Friendlier time-zone picker on the create-business page (today a native select of about
+    419 raw IANA names); copy goes to the owner (T072 Q4) | `ui` | T072 | `apps/web` | todo
+- Notes for existing rows:
+  - T073: the sidebar's "כל העסקים" link must also show on the create page (`/businesses/new`),
+    which today has no way back to the list except the browser (T072 Q3).
+  - T069: once the idempotency key for `POST /v1/businesses` lands, the web create form must send it
+    (T072 Q5; a timeout, a 503 during commit or a bad 201 can hide a create that succeeded).
 - Docs, rules or skills changed because of what we learned:
