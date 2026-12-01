@@ -294,15 +294,13 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         own_audit,
         seed_row=seed_audit,
     ),
-    # T104 stage 2. Absent from the shared database until the orchestrator's window
-    # applies `20261201165423_llm_calls.sql`; remove the tolerance with the window.
+    # T104 stage 2.
     IsolationEntry(
         "public.llm_calls",
         "business_id",
         forge_llm_call,
         own_llm_call,
         seed_row=seed_llm_call,
-        absent_on=frozenset({"real"}),
     ),
 )
 
