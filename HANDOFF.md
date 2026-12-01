@@ -27,7 +27,7 @@ T053, T063, T067, T068. Lane A's 2026-12-01 batches merged T049 (#64, edea212), 
 f8d7ef5) and T068 (#69).
 `main` passes `make verify` with only `SKIP LLM replay` (T104).
 
-In flight: lane A T070 (queue retry clock). Lane B (second chat): T046 and T104 (see Current Work).
+In flight: lane A T070 (queue retry clock). Lane B (second chat): T104 (see Current Work); T046 part A merged as #68 (1df4b09).
 
 The shared DB carries every merged migration up to T047's three
 (`20261201144440_job_role`, `…442_job_principal`, `…443_procrastinate_enqueue_task_prefix`, applied
@@ -35,10 +35,11 @@ in lane A's window, 2026-12-01). **Every checkout must bring `main` in before it
 `make verify` on the shared stack:** older code fails the exact-membership tests, since `aibos_api`
 now has a third membership (`aibos_job`).
 
-Phase 0 exit path: T046 → T013. The owner answered T046's W-Q1–W-Q3 on 2026-12-01 (preselect
-`Asia/Jerusalem`, land on `/businesses`, drafted Hebrew approved); T046 is free to start.
+Phase 0 exit path: T072 → T013. T046 was split on 2026-12-01 (owner): part A merged as #68, part B
+is T072 (create-business page), part C is T073 (app-shell sidebar). The Hebrew for all three is
+owner-approved (38 strings plus `Dashboard.errorTitle`; barbershop = מספרת גברים).
 
-Last updated: 2026-12-01, after T068 merged (#69).
+Last updated: 2026-12-01, after T068 merged (#69); lane B's T046 part A merged as #68.
 
 ## Current Work
 
@@ -53,10 +54,12 @@ lane B (T104's `llm_calls`) after T047's window.
 File split: T047 owns `core/jobs`, `supabase/migrations`, `tests/tenant-isolation`, `tests/support`;
 T049 owns `tests/integration` and `apps/api/tests`. T053 merged earlier as #54.
 
-**Lane B — the second chat.** Its batch (T063, T010, T036) is merged; it has nothing in flight and
-takes no new task unless the owner asks.
+**Lane B — the second chat, batch of 2026-12-01:** T046 part A merged (#68). T104 (`LLMPort`,
+owner yes 2026-12-01) is in review in its own session and worktree and holds the migration slot
+for `llm_calls`; lane B runs that window right before T104 merges. Next in lane B: T072, then T073
+(`apps/web`), then T013. Lane B's new rows: T072–T075 used, T077–T089 reserved; lane A's from T090.
 
-Not now: T046 (owner wording), T038 and T029 (`apps/web` is free since T063 merged; one owner at a
+Not now: T038 and T029 (`apps/web` is lane B's until T072 and T073 merge; one owner at a
 time), T025 and T049 (`core/jobs`, free now that T053 merged; check them against lane B's files), T047 (migration; the slot is free since T010), T041 (if it takes the
 migration route; `tests/integration` overlaps).
 
@@ -362,6 +365,13 @@ the sidebar. Its worktree and branch are already removed.
   note on T049. A deadline during COMMIT leaves the outcome unknown until T069.
 - [x] T067 `make start`, pull request #62 (owner request): `make up`, then the API on 8010 and the web dev server on
   3000 in one terminal; Ctrl-C stops both, the stack keeps running (`scripts/start.sh`).
+- [x] T046 business workspace web, part A, pull request #68 (lane B). Sign-in and sign-up with no
+  `next` land on `/businesses`; the list (empty, list, error states) and `/businesses/<id>`, a
+  read-only overview (time zone, category, role). Another user's id, a random UUID and a malformed
+  id give the same 404. Shared `Card` in `packages/ui`. Until T072 the empty state has no create
+  button (make a business with `POST /v1/businesses`); until T073 no sidebar and no way back from a
+  dashboard (owner accepted). Never put a `loading.tsx` or `<Suspense>` above `[id]`: every 404
+  becomes 200 (`route-boundaries.test.ts`). Follow-ups T072–T075.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
@@ -373,7 +383,11 @@ the sidebar. Its worktree and branch are already removed.
 2. **Waiting on the owner** (none of these is an orchestrator's to decide):
    - GitGuardian incident 42404184, the `postgres:postgres` test URL in `test_auth_context.py`: mark
      it as a test credential / false positive in the GitGuardian dashboard.
-   - The Anthropic API key in the root `.env` and a monthly spend limit, needed from T104.
+   - GitGuardian incident 41732732, "Generic Password" at `tests/integration/test_job_role.py:377`
+     (T047's test; `"postgres"` is a database name, the password is random): mark it as a false
+     positive. It shows on every pull request that carries the line; not a required check.
+   - Anthropic: the key is in the root `.env` (2026-12-01). A monthly spend limit in the Anthropic
+     console is still the owner's to set; T104's runs are capped at $1 each in code.
    - uv 0.13: the pin stays at 0.12.16 until the owner wants a bump (a task changes
      `pyproject.toml` and `ci.yml` together).
    - T063's look (`tasks/evidence/T063/`): the auth card, header mark, account, 404 and error

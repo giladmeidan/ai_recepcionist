@@ -1132,7 +1132,7 @@ Definition-of-done lines not met (Part A, `ui`): none that the verifier owns. No
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
+- Merged as: #68 (1df4b09), squash, 2026-12-01. CI `verify` green on head 1add18c (https://github.com/giladmeidan/ai_recepcionist/actions/runs/46702052225); the orchestrator's own `make verify` on 1add18c: `RESULT: pass`, only `SKIP LLM replay` (T104). GitGuardian flagged a "Generic Password" at `tests/integration/test_job_role.py:377` (T047's file, carried in by the merge of `main`): a false positive (`"postgres"` is a database name, the password is `secrets.token_hex`); GitGuardian is not a required check. Rows T072–T075 added to the board as proposed below.
 - Follow-up tasks created (proposed, for the orchestrator to add to the board). The split rows,
   numbered by the orchestrator (2026-12-01), take their brief from this file's Part B and Part C
   sections:
