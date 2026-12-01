@@ -61,7 +61,6 @@ from tests.integration.test_job_queue import (
     role_migration_text,
     switch_names,
 )
-from tests.support.migration_window import job_role_required
 
 pytestmark = pytest.mark.anyio
 
@@ -420,6 +419,8 @@ async def test_the_api_login_may_set_role_to_the_queue_role_and_nothing_more(
     engine: AsyncEngine, target: Target
 ) -> None:
     """AC 7. For `real` this is the real `aibos_api` membership: a window test."""
+    from tests.support.migration_window import job_role_required
+
     async with session_scope(create_session_factory(engine)) as session:
         grants = await rows(
             session,
