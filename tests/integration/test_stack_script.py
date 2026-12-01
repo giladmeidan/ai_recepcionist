@@ -274,21 +274,60 @@ def test_mask_replaces_the_per_machine_values_and_the_cli_key_shapes(
     assert cli_key not in out
 
 
+def with_api_port(config_text: str, port: int) -> str:
+    """The config text with only the `api` section's `port` line set to `port`.
+
+    Fails with its own message when that line is not there to change, so a substitution
+    that does nothing cannot pass for a test of the script (T049)."""
+    section = re.search(
+        r'^  "api":\s*\{.*?^  \},?$', config_text, re.DOTALL | re.MULTILINE
+    )
+    assert section is not None, "supabase/config.jsonc has no api section"
+    changed, count = re.subn(
+        r'^(\s*"port"\s*:\s*)\d+',
+        rf"\g<1>{port}",
+        section.group(0),
+        count=1,
+        flags=re.MULTILINE,
+    )
+    assert count == 1, "the api section of the config has no port line to change"
+    return config_text.replace(section.group(0), changed, 1)
+
+
+def unused_port(config_text: str, shipped: int) -> int:
+    """The shipped port plus a thousand (or the next free value): no other port in the
+    config, so a mix-up between sections shows."""
+    taken = {int(n) for n in re.findall(r'"\w*port"\s*:\s*(\d+)', config_text)}
+    port = shipped + 1000
+    while port in taken:
+        port += 1
+    return port
+
+
 def test_ports_are_read_from_the_config(tmp_path: Path) -> None:
+    shipped = load_config()
+    other = unused_port(CONFIG.read_text(), int(shipped["api"]["port"]))  # type: ignore[call-overload]
     config = tmp_path / "config.jsonc"
-    config.write_text(CONFIG.read_text().replace('"port": 54321', '"port": 55321'))
+    config.write_text(with_api_port(CONFIG.read_text(), other))
     out = run_shell(
         tmp_path,
         f"CONFIG={config}\n" + function_source("cfg_port"),
         "cfg_port api port; cfg_port db port; cfg_port local_smtp port",
         "",
     )
-    shipped = load_config()
     assert out.split() == [
-        "55321",
+        str(other),
         str(shipped["db"]["port"]),
         str(shipped["local_smtp"]["port"]),
     ]
+
+
+def test_a_port_substitution_that_changes_nothing_fails_with_its_own_message() -> None:
+    without_port = re.sub(
+        r'("api":\s*\{)', r"\1\n    // no port here", CONFIG.read_text(), count=1
+    ).replace('"port": ', '"portx": ', 1)  # the api section's own port line
+    with pytest.raises(AssertionError, match="api section of the config has no port"):
+        with_api_port(without_port, 1234)
 
 
 def test_the_config_keeps_the_access_surface_closed() -> None:
