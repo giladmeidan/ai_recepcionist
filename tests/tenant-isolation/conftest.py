@@ -247,6 +247,43 @@ def own_audit(user: uuid.UUID) -> list[SqlAndParams]:
     return [*own_member(user), (AUDIT_INSERT, {})]
 
 
+# T104: `public.llm_calls`, the cost record of a model call. Every column a user may
+# name (the server makes `id` and `created_at`); no content is ever stored in it.
+LLM_CALL_INSERT = (
+    "insert into public.llm_calls (business_id, provider, requested_model, "
+    "reported_model, prompt_version, purpose, input_tokens, output_tokens, "
+    "cache_read_tokens, cache_creation_tokens, cost_usd, latency_ms, outcome, "
+    "stop_reason, provider_request_id) "
+    "values (:business, 'scripted', 'claude-haiku-5-5', 'claude-haiku-5-5', 'v1', "
+    "'matrix', 10, 5, 0, 0, 0.0000025, 12, 'ok', 'end_turn', 'req_matrix')"
+)
+
+
+def seed_llm_call(target: Target, business: uuid.UUID, owner: uuid.UUID) -> None:
+    # As `postgres`: one call record per business.
+    target.sql(
+        "insert into public.llm_calls (business_id, provider, requested_model, "
+        "prompt_version, purpose, input_tokens, output_tokens, cache_read_tokens, "
+        "cache_creation_tokens, cost_usd, latency_ms, outcome) values "
+        f"('{business}', 'scripted', 'claude-haiku-5-5', 'v1', 'seed', 1, 1, 0, 0, "
+        "0.000001, 1, 'ok')"
+    )
+
+
+def forge_llm_call(
+    business: uuid.UUID, business_owner: uuid.UUID, attacker: uuid.UUID
+) -> SqlAndParams:
+    # Every granted column, so the refusal is the policy's ("row-level security"): the
+    # attacker names a business it is not a member of.
+    return LLM_CALL_INSERT, {"business": business}
+
+
+def own_llm_call(user: uuid.UUID) -> list[SqlAndParams]:
+    # A call record needs the user to be a member (any role, a viewer included), so the
+    # user makes the business and the membership first.
+    return [*own_member(user), (LLM_CALL_INSERT, {})]
+
+
 REGISTRY: tuple[IsolationEntry, ...] = (
     IsolationEntry("public.businesses", "id", forge_business, own_business),
     IsolationEntry("public.business_members", "business_id", forge_member, own_member),
@@ -256,6 +293,14 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         forge_audit,
         own_audit,
         seed_row=seed_audit,
+    ),
+    # T104 stage 2.
+    IsolationEntry(
+        "public.llm_calls",
+        "business_id",
+        forge_llm_call,
+        own_llm_call,
+        seed_row=seed_llm_call,
     ),
 )
 

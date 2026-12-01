@@ -20,7 +20,7 @@ import uuid
 from collections.abc import Callable
 from typing import Any, Protocol
 
-import httpx
+import httpx2
 import pytest
 from aibos_api.app import create_app
 from aibos_api.core import db
@@ -82,7 +82,7 @@ class Answer:
     """What one request returned, and when it started and ended (monotonic seconds)."""
 
     def __init__(self) -> None:
-        self.response: httpx.Response | None = None
+        self.response: httpx2.Response | None = None
         self.started = 0.0
         self.ended = 0.0
 
@@ -129,7 +129,7 @@ def active_count(admin_sql: AdminSql, sentinel: str) -> int:
     return int(count)
 
 
-def assert_unavailable(response: httpx.Response | None) -> None:
+def assert_unavailable(response: httpx2.Response | None) -> None:
     assert response is not None
     assert response.status_code == 503, response.text
     assert response.json() == {

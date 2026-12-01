@@ -17,7 +17,7 @@ from types import SimpleNamespace
 from typing import Any, Self, cast
 from uuid import UUID
 
-import httpx
+import httpx2
 import jwt
 import psycopg
 import pytest
@@ -107,7 +107,7 @@ def database_settings(make_settings: Callable[..., Settings], port: int) -> Sett
     return make_settings(database_url=SecretStr(url))
 
 
-def assert_unavailable(response: httpx.Response) -> None:
+def assert_unavailable(response: httpx2.Response) -> None:
     assert response.status_code == 503, response.text
     assert response.json() == {
         "error": {**UNAVAILABLE_BODY, "request_id": response.headers["x-request-id"]}
@@ -353,11 +353,11 @@ def _get(
     token: str,
     session: FakeSession,
     path: str = "/v1/probe-statement",
-) -> httpx.Response:
+) -> httpx2.Response:
     app = probe_app(app_on(make_settings(), signing_key))
     with TestClient(app, raise_server_exceptions=False) as client:
         app.state.session_factory = lambda: session
-        response: httpx.Response = client.get(path, headers=bearer(token))
+        response: httpx2.Response = client.get(path, headers=bearer(token))
     return response
 
 

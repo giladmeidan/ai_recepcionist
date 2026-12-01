@@ -43,7 +43,12 @@ pytestmark = pytest.mark.anyio
 
 SqlAndParams = tuple[str, dict[str, Any]]
 DECLARED_ABSENT = "declared absent in the registry"  # the marker conftest.py allows
-TABLES = ("public.businesses", "public.business_members", "public.audit_events")
+TABLES = (
+    "public.businesses",
+    "public.business_members",
+    "public.audit_events",
+    "public.llm_calls",
+)
 PRIVILEGES = ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES")
 WRITE_PRIVILEGES = ("INSERT", "UPDATE", "DELETE")
 

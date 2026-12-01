@@ -14,7 +14,17 @@ from types import ModuleType
 import pytest
 
 PACKAGE_DIR = Path(__file__).resolve().parents[1]
-_LOGGERS = ("", "uvicorn", "uvicorn.error", "uvicorn.access", "httpx", "httpcore")
+_LOGGERS = (
+    "",
+    "uvicorn",
+    "uvicorn.error",
+    "uvicorn.access",
+    "httpx",
+    "httpcore",
+    "httpx2",
+    "httpcore2",
+    "anthropic",
+)
 
 
 @contextmanager

@@ -29,13 +29,15 @@ Other targets: `make e2e` (Playwright), `make eval` (real model, costs money, ca
 CI (`.github/workflows/ci.yml`, task T005) runs `make setup`, `make up` and `make verify` on
 every pull request to `main`, and on demand (`workflow_dispatch`); it adds no checks of its own.
 
-What exists now (tasks T001, T012, T014, T005, T016, T009, T023): stages 0 to 8 and the build (stage 10) run for real, plus `make lint`, `make format`,
+What exists now (tasks T001, T012, T014, T005, T016, T009, T023, T104): stages 0 to 10 run for real, plus `make lint`, `make format`,
 `make typecheck`, `make imports`, `make test`, `make secrets-guard`, `make secrets`, `make doctor` and `make setup` (installs
 dependencies and the pre-commit hook). Every stage is a make target, so each runs alone. Stage 5 prints two headers,
 `== secrets-guard ==` and then `== secrets ==`. Stage 6 (integration, task T014) runs `make integration`:
 the tests in `tests/integration` against the local Postgres. Stage 7 (tenant isolation, task T009) runs `make tenant-isolation`:
-`mypy tests/tenant-isolation` and then pytest on that directory, which fails and never skips when Postgres is unreachable. The one other stage prints a
-`SKIP` line naming the task that delivers it: T104 (LLM replay); it replaces its line with the real stage. `make e2e` (T013), `make eval` (T108) and `make demo`
+`mypy tests/tenant-isolation` and then pytest on that directory, which fails and never skips when Postgres is unreachable. Stage 9 (LLM replay, task T104) runs `make llm-replay`:
+the cassettes in `apps/api/tests/llm/cassettes` are replayed through the real Claude adapter with `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `LLM_RECORD` removed from
+the environment and outside connections blocked; it needs no key and makes no call, and fails if a cassette is missing or holds a key. Re-recording is opt-in, one session, Haiku only,
+under `LLM_RUN_BUDGET_USD`: `LLM_RECORD=1 uv run pytest apps/api/tests/llm/test_llm_replay.py -k test_record_cassettes -s`, then review the diff and commit it on its own. `make e2e` (T013), `make eval` (T108) and `make demo`
 (added by the `phase-demo` skill) print that they are not implemented and exit 2, so they can never
 read as a pass.
 
