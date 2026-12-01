@@ -1,22 +1,23 @@
-# Architecture overview (v1.1)
+# Architecture overview (v1.2)
 
 For agents who need the system shape fast. Decisions and rationale are in `docs/decisions/`
 (ADR numbers are cited as ADR-0NN). Product scope: `docs/product/product_plan.md`; accepted
 changes from v1.0: `docs/product/plan_review_v1.0.md`.
 
-Scope: M0 Foundation, M1 Brain demo, M2 Text receptionist that books (M1 + M2 = MVP) run locally
-and free except LLM usage. M3 Voice and M4 Pilot are paid and not built yet.
+Scope: M0 Foundation, M1 Brain demo, M2 Receptionist that books, on WhatsApp (M1 + M2 = MVP) run
+locally and free except LLM usage. M3 Pilot and M4 Voice are paid and not built yet. Channels:
+ADR-011 and ADR-021 (WhatsApp first; voice is a later channel on the same core).
 Details marked "to be confirmed in Phase 0" are decided by spikes at the start of the project.
 
 ## 1. Runtime diagram
 
 ```text
-  Owner (browser)                     Customer (text chat, M1-M2)
+  Owner (browser)                     Customer (WhatsApp, M2)
         |                                       |
-        v                                       v
-+----------------------------+        (same web app / public chat route)
-|  apps/web  Next.js         |
-|  he (RTL) default, en      |
+        v                                       v  provider webhook (HTTPS, signed)
++----------------------------+        to apps/api `channels`; replies go out
+|  apps/web  Next.js         |        through MessagingPort from the worker
+|  he (RTL) default, en      |        (section 5 f)
 +------+---------------+-----+
        | sign-in       | HTTPS + SSE (Supabase JWT, or conversation token)
        v               v
@@ -43,7 +44,7 @@ Details marked "to be confirmed in Phase 0" are decided by spikes at the start o
           | job queue worker     |    LLMPort, StoragePort, CalendarPort)
           +----------------------+
 
-  - - - - - - - - - - - - - - - - M3 (not built) - - - - - - - - - - - - - - - -
+  - - - - - - - - - - - - - - - - M4 (not built) - - - - - - - - - - - - - - - -
   :  Caller --> Israeli phone number --> TelephonyPort --> LiveKit runtime      :
   :                                       apps/voice-agent (STTPort, TTSPort)   :
   :                                       |  authenticated HTTPS, one call/turn :
@@ -57,12 +58,13 @@ Details marked "to be confirmed in Phase 0" are decided by spikes at the start o
 | Process | May | May not |
 |---|---|---|
 | `apps/web` | Render UI; sign in through Supabase Auth; call the API with the user's JWT; stream replies over SSE. | Hold provider secrets; query Postgres tables directly; decide permissions. |
-| `apps/api` | Verify JWTs; set auth context per transaction (ADR-003); enforce roles; run business rules; call `LLMPort` and other ports; enqueue jobs; serve tools. | Use the service-role key for user requests; let a module read another module's tables; let model output write data. |
-| `apps/workers` | Run queued jobs (crawl, extract, simulate) under a business-scoped context; call module services and ports. | Serve HTTP to users; hold logic the API lacks; run without a `business_id`. |
-| `apps/voice-agent` (M3) | Handle audio, STT, TTS, turn-taking; call the API once per turn. | Access the database; contain business rules; call booking systems directly. |
+| `apps/api` | Verify JWTs; set auth context per transaction (ADR-003); enforce roles; run business rules; call `LLMPort` and other ports; enqueue jobs; serve tools; receive provider webhooks after verifying their signature (M2, ADR-021). | Use the service-role key for user requests; let a module read another module's tables; let model output write data. |
+| `apps/workers` | Run queued jobs (crawl, extract, simulate, WhatsApp turns and sends) under a business-scoped context; call module services and ports. | Serve HTTP to users; hold logic the API lacks; run without a `business_id`. |
+| `apps/voice-agent` (M4) | Handle audio, STT, TTS, turn-taking; call the API once per turn. | Access the database; contain business rules; call booking systems directly. |
 | Supabase local | Store data, enforce RLS, issue JWTs, store files. | Run application logic beyond RLS, constraints and the guard triggers. |
 | Claude API | Return text or schema-constrained output when asked. | Be authoritative; execute anything; see data from other businesses. |
 | Google Calendar | Answer free/busy; create the event. | Be treated as the source of business hours, services or durations. |
+| WhatsApp provider (M2) | Deliver customer messages to the webhook; send replies; report delivery status. | Choose the business (only the channel connection does); be trusted without a valid signature. |
 
 ## 3. Module map: `apps/api`
 
@@ -89,6 +91,11 @@ only the modules in its right-hand column. Modules live in `aibos_api.modules`; 
 | receptionist | Conversation core: turns, pinned snapshot, tool loop, escalation | `conversations`, `conversation_events` | identity, audit, llm, snapshots (read), tools |
 | simulation | Scenario generation, runs, assertions, reports | `scenarios`, `simulation_runs`, `simulation_results` | identity, audit, brain (read), snapshots, receptionist |
 
+Planned (ADR-021), not in the table until T315 adds its folder and contract in the same change:
+a `channels` module owning `channel_connections` and `channel_messages`, which may import
+identity, audit, integrations and receptionist. `receptionist` will own `contacts` (with their channel identities) and must
+never import `channels`, so the core stays channel-agnostic by contract, not by habit.
+
 ## 4. Ports
 
 | Port | Purpose | First adapter | Fake used in tests |
@@ -97,9 +104,10 @@ only the modules in its right-hand column. Modules live in `aibos_api.modules`; 
 | `StoragePort` | Store and fetch original files and derived artifacts | Supabase Storage | In-memory or temp-directory store |
 | `JobQueuePort` | Enqueue and run background jobs | Procrastinate 3.12 (ADR-016), in `aibos_api.core.jobs` | Synchronous in-process runner |
 | `CalendarPort` | Free/busy query and create event | Google Calendar | In-memory calendar with scripted busy times and failures |
-| `STTPort` (M3) | Speech to text | Chosen by the M3 benchmark (ADR-015) | Canned transcripts |
-| `TTSPort` (M3) | Text to speech | Chosen by the M3 benchmark | Records text, returns silent audio |
-| `TelephonyPort` (M3) | Inbound calls, transfer, forwarding | Chosen at M3 | Scripted call events |
+| `MessagingPort` (M2) | Send replies (text, choice lists), fetch media, verify webhook signatures, capability metadata | Chosen by the T314 spike; default candidate Meta's WhatsApp Cloud API | In-memory outbox, plus a simulator that posts signed webhook payloads |
+| `STTPort` (M4) | Speech to text | Chosen by the M4 benchmark (ADR-015) | Canned transcripts |
+| `TTSPort` (M4) | Text to speech | Chosen by the M4 benchmark | Records text, returns silent audio |
+| `TelephonyPort` (M4) | Inbound calls, transfer, forwarding | Chosen at M4 | Scripted call events |
 
 ## 5. Core data flows
 
@@ -153,6 +161,20 @@ only the modules in its right-hand column. Modules live in `aibos_api.modules`; 
    returns no success, and the receptionist offers other times or takes a message.
 6. Only after a confirmed event reference is the booking stored and the customer told it succeeded.
 
+**(f) A WhatsApp message (M2, planned in ADR-021)**
+
+1. The provider posts to the webhook. The API verifies the signature, then finds the business only
+   by mapping the provider account ID to its channel connection.
+2. Under that business's principal it stores the message once (unique provider message ID; a
+   duplicate stops here), resolves the contact by its channel identity, and enqueues a turn job keyed by
+   conversation, all in one transaction. It answers 200 quickly.
+3. The worker runs one turn at a time per conversation, folding in messages that arrived meanwhile,
+   through the same core as (d). A conversation idle longer than the gap starts a new one on the
+   then-active snapshot.
+4. The channel renders the structured reply (text, reply buttons or a list) and sends it through
+   `MessagingPort` with an idempotency key, only inside the customer-service window.
+5. Delivery status arrives on the same webhook and is recorded on the outbound message.
+
 ## 6. Invariants
 
 Each is testable, and a violating change must fail CI or a named test.
@@ -177,6 +199,11 @@ Each is testable, and a violating change must fail CI or a named test.
 12. Every model call goes through `LLMPort` and writes one log record; a call made for a business also writes an `llm_calls` row (provider, model, version, tokens, cost, latency).
 13. Every approval, publish, rollback and booking has an `audit_events` row written in the same transaction.
 14. No hard-coded user-facing strings in `apps/web`, and each screen renders in `he` (RTL) and `en`.
+15. The `receptionist` module imports no channel code; the core takes an inbound turn and returns a
+    structured reply with no channel markup (from T315: import contract and core tests).
+16. A provider webhook is processed only with a valid signature, and a provider message ID is
+    processed once: a duplicate or retried delivery never yields a second reply, tool call or
+    booking (from T316 and T317).
 
 ## 7. Glossary
 
@@ -187,6 +214,10 @@ Each is testable, and a violating change must fail CI or a named test.
 | Fact | A single piece of business knowledge held in the Brain, with provenance. |
 | Snapshot | An immutable compiled copy of the approved Brain and receptionist configuration, published for use. |
 | Conversation core | The channel-agnostic receptionist logic in the API that handles one turn at a time. |
+| Channel | A way customers reach the receptionist: playground, simulation, web chat, WhatsApp (M2), voice (M4). A business chooses which are enabled. |
+| Channel connection | A business's account on a channel provider (for example its WhatsApp number), with encrypted credentials and health. |
+| Contact | One customer of one business: channel identities (provider user IDs) plus an E.164 phone number when known; the same phone is the same person across channels. |
+| Structured reply | The core's channel-neutral output: plain-text parts and choice lists, rendered by each channel. |
 | Tool | A typed, server-validated action the receptionist can request, such as `create_booking`. |
 | Port | An interface the application depends on for an external capability, such as `CalendarPort`. |
 | Adapter | An implementation of a port for one provider, or a fake for tests. |

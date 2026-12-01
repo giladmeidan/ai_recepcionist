@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 27 November 2026
+Accepted, 27 November 2026; the voice runtime's timing ("M3 only") superseded by ADR-021 (voice is M4)
 
 ## Context
 

@@ -1,6 +1,9 @@
 # MVP development plan
 
-**Version:** 1.0 · **Date:** 27 November 2026 · **Source of scope:** [product plan v1.1](../product/product_plan.md)
+**Version:** 1.1 · **Date:** 1 December 2026 · **Source of scope:** [product plan v1.2](../product/product_plan.md)
+
+v1.1: WhatsApp is the MVP's customer channel; the pilot comes before voice (owner decision,
+2026-12-01; [ADR-021](../decisions/ADR-021-whatsapp-first-channel-model.md)).
 
 This is the ordered route to the MVP. It says what gets built, in what order, and how we know
 each phase is finished. Live status lives in [tasks/BOARD.md](../../tasks/BOARD.md); how a single
@@ -13,9 +16,9 @@ task moves from idea to merged lives in [docs/process/workflow.md](../process/wo
 | 0 Foundation | M0 | Sign up, create a business, RTL dashboard; local stack, CI, tenant isolation | Free |
 | 1 Walking skeleton | — | A hand-entered demo salon answers questions in Hebrew in a chat playground; evals run | LLM usage |
 | 2 Setup agent and knowledge | M1 Brain demo | Interview + website/file ingestion → reviewed, approved Business Brain | LLM usage |
-| 3 Receptionist that books | M2 = **MVP** | Text receptionist books into Google Calendar, passes simulations, is published with a share link | LLM usage |
-| 4 Voice | M3 | Hebrew phone calls through a real Israeli number | **Paid** |
-| 5 Pilot | M4 | Cloud deployment, monitoring, legal review, 2–3 real salons | **Paid** |
+| 3 Receptionist that books, on WhatsApp | M2 = **MVP** | Customers chat with the receptionist on WhatsApp; it books into Google Calendar, passes simulations, is published and rolled back by the owner | LLM usage |
+| 4 Pilot | M3 | Cloud deployment, monitoring, legal review, 2–3 real salons on WhatsApp | **Paid** |
+| 5 Voice | M4 | Hebrew phone calls through a real Israeli number, as a channel a business can enable | **Paid** |
 
 Rules for the whole route:
 
@@ -30,11 +33,11 @@ Rules for the whole route:
 |---|---|---|
 | Phase 0 | Create a private GitHub repository and push (needed for CI and pull requests) | Free |
 | Phase 1 | Anthropic API key in `.env`; set a monthly spend limit in the Anthropic console | Pay per use; development and evals are expected to stay small because tests replay recordings |
-| Phase 1 (optional) | Accounts for the free-tier voice sanity check (T110) | Free tiers |
 | Phase 3 | A Google Cloud project with an OAuth client in testing mode, and a test Google Calendar | Free |
+| Phase 3 | A Meta developer app with a WhatsApp test number, and a tunnel to the laptop, for the M2 demo only (T314 confirms what is needed) | Free inside Meta's 1,000 replies per number per month; TryCloudflare needs no account |
 | Every phase end | Run the demo, judge the Hebrew, approve or send back | — |
-| Phase 4 | Voice vendor accounts, an Israeli phone number | Paid |
-| Phase 5 | Cloud hosting, a lawyer for the privacy review, pilot salons | Paid |
+| Phase 4 | Cloud hosting, a lawyer for the privacy review, Meta business verification (and Tech Provider App Review if salons keep their numbers), a payment method on Meta for replies past the free tier, pilot salons and their WhatsApp numbers | Paid |
+| Phase 5 | Voice vendor accounts, an Israeli phone number | Paid |
 
 ## Findings from the reference research that shape tasks
 
@@ -49,9 +52,10 @@ a summarising tool, so the task that depends on one confirms it first.
 | The Anthropic Python SDK changed its HTTP layer, so some HTTP-mocking libraries no longer intercept it | T104 | Choose the record/replay tool by trying it against the installed SDK, including streaming |
 | Current Claude models reject forced tool choice and sampling parameters such as temperature | T104, T105 | Use structured outputs and strict tools; do not design around forcing a tool |
 | Hebrew is absent from Anthropic's published multilingual benchmarks | T108, T311 | Model choice is decided by our Hebrew evals, not by price or English results. Evals run on Haiku; a comparison run on Sonnet or Opus is approved by the owner in the task brief |
-| Google OAuth in testing mode: refresh tokens expire after 7 days, 100 test users; verification needed for more | T303, Phase 5 | Fine for the MVP; reconnect weekly in development; Google verification becomes a Phase 5 task |
-| LiveKit's turn-detection model does not cover Hebrew; Hebrew TTS choice is narrow | T110, Phase 4 | Use voice-activity or STT endpointing; benchmark before choosing |
-| LiveKit SIP needs a trunk without SIP REGISTER; no Israeli carrier is on its tested list | Phase 4 | Start with an international provider's +972 number; test call forwarding per carrier |
+| Google OAuth in testing mode: refresh tokens expire after 7 days, 100 test users; verification needed for more | T303, Phase 4 | Fine for the MVP; reconnect weekly in development; Google verification becomes a Phase 4 task |
+| LiveKit's turn-detection model does not cover Hebrew; Hebrew TTS choice is narrow | Phase 5 | Use voice-activity or STT endpointing; benchmark before choosing |
+| LiveKit SIP needs a trunk without SIP REGISTER; no Israeli carrier is on its tested list | Phase 5 | Start with an international provider's +972 number; test call forwarding per carrier |
+| WhatsApp (2026-12-01): replies in the 24-hour window are free only for 1,000 per number per month; webhooks may omit the phone number (business-scoped user IDs); duplicates and out-of-order delivery happen, retries last up to 7 days; 3 reply buttons and 10 list rows with short titles; keeping an existing number needs Tech Provider status | T314–T319, Phase 4 | Contacts keyed by channel identity with phone optional; store-once by message ID; text fallback for long Hebrew option names; number path decided by T314 |
 
 Task tags used below: `schema` (database change), `security`, `ai` (prompt or model behaviour),
 `ui`, `owner` (needs an owner action), `paid`, `spike` (time-boxed investigation that ends in a decision).
@@ -99,16 +103,15 @@ consumer before the setup agent is built to fill it.
 
 | ID | Task | Tags | Depends on |
 |---|---|---|---|
-| T101 | Brain schema v0: typed tables for profile, locations, hours and exceptions, services, employees, policies, FAQs, preferences; RLS; isolation tests; a realistic demo-salon seed | `schema` `security` | T009 |
+| T101 | Brain schema v0: typed tables for profile, locations, hours and exceptions, services, employees, policies, FAQs, preferences; RLS; isolation tests; a realistic demo-salon seed. Channel-neutral (ADR-021): no table or field describes one channel | `schema` `security` | T009 |
 | T102 | Brain API and plain edit forms. Owner-entered data is stored with source = owner, status = approved | `ui` | T101, T012 |
 | T103 | Snapshots: compile approved typed data into one immutable, versioned JSON document (schema in `packages/domain-schemas`); publish and roll back by moving a pointer | `schema` | T101 |
 | T104 | `LLMPort`: Claude adapter, scripted fake, record/replay for tests, `llm_calls` logging, a hard cost cap per run | `ai` `owner` | T003 |
-| T105 | Conversation core v0: `conversations` and `conversation_events`; a turn = pinned snapshot in context + structured reply; says "I don't know" instead of guessing | `ai` `schema` | T103, T104 |
-| T106 | Tool framework v0: contract registry (input/output schema, permission, idempotency, audit, simulation flag) with two tools — `take_message`, `handoff_to_human` (recorded as an escalation) | `ai` `security` | T105, T010 |
+| T105 | Conversation core v0: `conversations` and `conversation_events`; a turn = pinned snapshot in context + structured reply; says "I don't know" instead of guessing. The turn interface is the ADR-021 shape from day one: inbound turn with a channel kind (playground, simulation now) and an optional contact; reply = plain-text parts and choice lists, no markup | `ai` `schema` | T103, T104 |
+| T106 | Tool framework v0: contract registry (input/output schema, permission, idempotency, audit, simulation flag) with two tools — `take_message`, `handoff_to_human` (recorded as an escalation; the contract names no channel, and what a handoff does on a channel is decided outside the core) | `ai` `security` | T105, T010 |
 | T107 | Chat playground: streaming chat with the receptionist for a chosen snapshot, showing which facts and tools each reply used | `ui` | T105, T012 |
 | T108 | Eval harness v0: dataset format, runner, baseline file, `make eval`; about 30 Hebrew salon cases — known answers, unknown questions, out-of-policy requests, prompt injection, message taking | `ai` | T106 |
 | T109 | Skeleton demo and schema retro: demo script; list what the receptionist needed that the schema lacked or modelled badly; fix the schema now | `owner` | T107, T108 |
-| T110 | Optional voice sanity check, free tiers only: browser microphone → STT → conversation core → TTS on about 10 Hebrew utterances; a one-page go / no-go note | `spike` `owner` | T105 |
 
 **Exit criteria**
 - `make demo` seeds the demo salon, publishes a snapshot and opens the playground; the owner asks ten questions in Hebrew and judges the answers.
@@ -151,10 +154,14 @@ website and files, and proposes facts they review. Ends with the Brain demo.
 
 ---
 
-## Phase 3 — Receptionist that books (M2 = MVP)
+## Phase 3 — Receptionist that books, on WhatsApp (M2 = MVP)
 
-**Goal:** a published text receptionist that a real customer can use through a link, which books
-real appointments and fails safely.
+**Goal:** a published receptionist that a real customer reaches on WhatsApp, which books real
+appointments and fails safely. Everything is proven locally against the WhatsApp simulator and
+fakes; one real test number is used only in the demo.
+
+Order: T314 (the spike) comes first, before any WhatsApp code; T315 needs T105 and T106; T316 →
+T317 → T318 and T319. The booking tasks (T301–T305) run beside the channel tasks.
 
 | ID | Task | Tags |
 |---|---|---|
@@ -162,19 +169,26 @@ real appointments and fails safely.
 | T302 | `CalendarPort`, a fake calendar, and the availability engine as a pure function: business hours ∩ free/busy, service duration, `Asia/Jerusalem` and daylight-saving edges | — |
 | T303 | Google Calendar adapter: OAuth connect, encrypted token storage and refresh, free/busy, create event with an idempotent ID, health check | `security` `owner` |
 | T304 | Booking tools: `check_availability`, `create_booking` (server-side validation, idempotency, the customer is told "booked" only after Google confirms), `capture_lead` | `ai` `security` |
-| T305 | Conversation core v1: multi-turn booking (collect, confirm, execute), safe fallbacks to take-a-message when anything fails | `ai` |
-| T306 | Simulation: scenarios generated from the Brain, run against the fake calendar, asserted on tool calls and final state; results page with plain-language failure reasons | `ai` `ui` |
-| T307 | Publish flow: release gates (required facts approved, escalation path set, integration healthy, mandatory scenarios pass), owner approval, one-click rollback | `ui` |
+| T305 | Conversation core v1: multi-turn booking (collect, confirm, execute; offered slots as a choice list), safe fallbacks to take-a-message when anything fails | `ai` |
+| T306 | Simulation: scenarios generated from the Brain, run against the fake calendar, as plain text or through the WhatsApp simulator, asserted on tool calls and final state; results page with plain-language failure reasons | `ai` `ui` |
+| T307 | Publish flow: release gates (required facts approved, escalation path set, integrations and enabled channels healthy, mandatory scenarios pass), owner approval, one-click rollback | `ui` |
 | T308 | Customer chat link: a hosted, rate-limited chat page for the published receptionist | `ui` `security` |
-| T309 | Inbox and basic numbers: conversations, outcomes, messages and escalations, bookings, unanswered questions | `ui` |
+| T309 | Inbox and basic numbers: conversations (with channel and contact), outcomes, messages and escalations, bookings, unanswered questions | `ui` |
 | T310 | Improvement loop v0: repeated unanswered questions become suggested proposals in the review queue | `ai` |
-| T311 | Eval expansion: booking, several intents in one conversation, language switching; the same set run on two models to compare quality, latency and cost | `ai` |
+| T311 | Eval expansion: booking, several intents in one conversation, language switching, short WhatsApp-style messages and bursts; the same set run on two models to compare quality, latency and cost | `ai` |
 | T312 | MVP hardening: rate limits, error and empty states, translation completeness, accessibility pass, full security review | `security` |
-| T313 | MVP demo and owner acceptance | `owner` |
+| T313 | MVP demo and owner acceptance: a booking made from a phone on a real WhatsApp test number | `owner` |
+| T314 | Spike: WhatsApp provider and terms. Meta's current terms for a business AI receptionist; Cloud API direct or a provider; test-number limits; whether service replies are free; connecting many businesses' numbers (Embedded Signup); keeping a salon's existing number for the pilot; ends in an ADR and an updated `docs/references/whatsapp-cloud-api.md` | `spike` `owner` |
+| T315 | Channel model (ADR-021): the `channels` module (folder, import contract, overview section 3 row, `.claude/rules/api.md`), `contacts` and their channel identities in `receptionist`, `channel_connections`, `channel_messages`, the conversation idle gap; RLS and isolation tests; `MessagingPort` with its fake | `schema` `security` |
+| T316 | WhatsApp webhook: verification handshake, signature check, store once by provider message ID, find the business only through the channel connection and run under a business-scoped principal, enqueue the turn job; a local simulator that posts signed payloads (duplicates, out of order, bursts, after the window) | `security` |
+| T317 | WhatsApp turns and replies: one turn at a time per conversation, folding in messages that arrived meanwhile; render the structured reply (text, reply buttons, lists; Hebrew); idempotent send; delivery status; window guard; polite text-only reply to voice notes and images; the owner's own replies (coexistence echoes, if T314 picks it) pause the AI | `ai` |
+| T318 | WhatsApp adapter and connect: the adapter T314 picked; the owner connects a number (IDs and token stored encrypted), health check, channel card on the Integrations page; owner test from a real phone through a tunnel | `security` `ui` `owner` |
+| T319 | Handoff on WhatsApp: an escalation pauses the AI on that conversation; the customer is told a person will reply; the owner resumes the AI from the inbox | `ai` `ui` |
 
 **Exit criteria (MVP acceptance)**
 - A non-technical owner goes from sign-up to a published receptionist with no developer help.
-- A customer using the chat link books a slot and it appears in the real Google Calendar; a second attempt for the same slot is refused; a retried request never double-books.
+- A customer on WhatsApp books a slot and it appears in the real Google Calendar; a second attempt for the same slot is refused; a retried request never double-books. CI proves it on the simulator and fake calendar; the demo does it from a real phone.
+- A duplicated, retried or burst WhatsApp message never produces two replies or two bookings.
 - Unknown, sensitive and unsupported requests end in a message or handoff, never a guess.
 - Every tool action has an audit record; unauthorized actions = 0; cross-tenant leaks = 0.
 - Mandatory simulation pass rate ≥ 90%; booking success ≥ 98% of valid, available test bookings.
@@ -182,39 +196,45 @@ real appointments and fails safely.
 
 ---
 
-## Phase 4 — Voice (M3) · paid
+## Phase 4 — Pilot (M3) · paid
 
-Sketch only; broken down when Phase 3 ends. Every task here is `paid` and needs the owner's go-ahead.
-
-| ID | Task |
-|---|---|
-| T401 | Hebrew benchmark: 30–50 consented utterances, two STT and two TTS candidates, the Phase 3 eval set on two LLMs → provider decision (ADR-015) |
-| T402 | Voice runtime in `apps/voice-agent` on LiveKit Agents, calling the conversation core; latency budget; interruption handling |
-| T403 | `STTPort`, `TTSPort`, `TelephonyPort` and their first adapters |
-| T404 | Israeli number, SIP trunk, and a call-forwarding guide for owners |
-| T405 | Handoff by phone: dial the owner's mobile, fall back to taking a message |
-| T406 | Call records, transcripts, recording off by default, AI disclosure greeting |
-| T407 | Voice evals and real test calls |
-
-**Exit:** a real inbound Hebrew call completes a booking; a failed transfer ends in a message.
-
-## Phase 5 — Pilot (M4) · paid
+Sketch only; broken down when Phase 3 ends. Every task here is `paid` or needs an owner account, and needs the owner's go-ahead.
 
 | ID | Task |
 |---|---|
-| T501 | Choose and build cloud environments (staging and production) |
-| T502 | Deployment pipeline: staging → smoke tests → production, with rollback |
-| T503 | Monitoring: errors, LLM traces, uptime, cost per conversation |
-| T504 | Deferred security: MFA, malware scanning, PII redaction, backup and restore drill, load tests |
-| T505 | Legal and privacy review with a lawyer |
-| T507 | Google OAuth app verification so more than 100 calendar users can connect |
-| T506 | Onboard 2–3 salons; weekly feedback loop |
+| T401 | Choose and build cloud environments (staging and production); the WhatsApp webhook gets a stable public URL |
+| T402 | Deployment pipeline: staging → smoke tests → production, with rollback |
+| T403 | Monitoring: errors, LLM traces, uptime, cost per conversation, webhook failures and reply latency |
+| T404 | Deferred security: MFA, malware scanning, PII redaction, backup and restore drill, load tests |
+| T405 | Legal and privacy review with a lawyer, including Meta's WhatsApp terms and telling customers they are talking to an AI |
+| T406 | Google OAuth app verification so more than 100 calendar users can connect |
+| T407 | WhatsApp for real businesses: Meta business verification, connecting each salon's number (the path T314 chose), owner notifications outside the dashboard (IN-4) |
+| T408 | Onboard 2–3 salons on WhatsApp; weekly feedback loop |
+
+**Exit:** real salons' customers book on WhatsApp in the cloud deployment; the pilot metrics (product plan 13.2) are measured.
+
+## Phase 5 — Voice (M4) · paid
+
+Sketch only; broken down when Phase 4 ends. Every task here is `paid` and needs the owner's go-ahead. Voice is a second channel on the same Brain, snapshot, tools and contacts (ADR-021): a business chooses to enable it.
+
+| ID | Task |
+|---|---|
+| T501 | Hebrew benchmark: 30–50 consented utterances, two STT and two TTS candidates, the Phase 3 eval set on two LLMs → provider decision (ADR-015) |
+| T502 | Voice runtime in `apps/voice-agent` on LiveKit Agents, calling the conversation core; latency budget; interruption handling; spoken rendering of the structured reply |
+| T503 | `STTPort`, `TTSPort`, `TelephonyPort` and their first adapters; the phone number as a channel connection |
+| T504 | Israeli number, SIP trunk, and a call-forwarding guide for owners |
+| T505 | Handoff by phone: dial the owner's mobile, fall back to taking a message |
+| T506 | Call records, transcripts, recording off by default, AI disclosure greeting; caller ID matched to existing contacts |
+| T507 | Voice evals and real test calls |
+
+**Exit:** a real inbound Hebrew call completes a booking; a failed transfer ends in a message; the same business answers on WhatsApp and by phone from one snapshot.
 
 ## Backlog (not scheduled)
 
 - Cancellation and rescheduling with caller verification
 - Google Maps / Business Profile as a knowledge source
-- WhatsApp channel
+- Transcribing WhatsApp voice notes (reuses `STTPort` from Phase 5)
+- WhatsApp templates: reminders and outbound messages with consent
 - Multiple locations and routing
 - OCR for scanned documents; scheduled source refresh
 - Other calendars and booking systems

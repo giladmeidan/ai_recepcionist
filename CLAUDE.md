@@ -3,7 +3,8 @@
 A Hebrew-first platform. A setup agent interviews a business owner and reads their website and
 files to build a structured, approved **Business Brain**. An AI **receptionist** then answers
 customers from a published snapshot of it and performs typed actions such as booking.
-First vertical: salons and beauty. Built by one owner directing AI agents.
+First vertical: salons and beauty. Customers reach the receptionist on WhatsApp first; voice is a
+later channel on the same Brain (ADR-021). Built by one owner directing AI agents.
 
 **Current state:** see `HANDOFF.md` (what is in flight) and `tasks/BOARD.md` (every task's status).
 Start a session with the `continue-from-handoff` skill; end it with `create-handoff`.
@@ -51,7 +52,7 @@ Web: Next.js (App Router), TypeScript, Tailwind, shadcn/ui, next-intl (`he` defa
 API: Python 3.12, FastAPI, Pydantic v2, SQLAlchemy 2 async, psycopg 3, uv.
 Data: Supabase local (Postgres, Auth, Storage) via the Supabase CLI; SQL migrations in `supabase/migrations`.
 Jobs: Postgres-backed queue behind `JobQueuePort`. LLM: Claude behind `LLMPort`. CI: GitHub Actions.
-Not in use before Phase 5: Temporal, LangGraph, Redis, AWS, Terraform, Auth0, pgvector.
+Not in use before Phase 4 (Pilot): Temporal, LangGraph, Redis, AWS, Terraform, Auth0, pgvector.
 
 ## Layout
 
@@ -60,7 +61,7 @@ apps/web            Next.js app (owner dashboard, setup chat, playground, custom
 apps/api            FastAPI modular monolith: identity, brain, proposals, sources, onboarding,
                     snapshots, receptionist, tools, integrations, simulation, audit, llm
 apps/workers        Job-queue worker (crawl, extract, simulate)
-apps/voice-agent    LiveKit runtime — Phase 4, empty until then
+apps/voice-agent    LiveKit runtime — Phase 5 (Voice), empty until then
 packages/           api-contracts (generated types), domain-schemas (snapshot + tool schemas),
                     ui (shared components), eval-datasets (Hebrew eval cases)
 supabase/           Local stack config, migrations, seed

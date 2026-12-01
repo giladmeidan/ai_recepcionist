@@ -39,7 +39,13 @@ Phase 0 exit path: T072 → T013. T046 was split on 2026-12-01 (owner): part A m
 is T072 (create-business page), part C is T073 (app-shell sidebar). The Hebrew for all three is
 owner-approved (38 strings plus `Dashboard.errorTitle`; barbershop = מספרת גברים).
 
-Last updated: 2026-12-01, after T070 merged (#71); lane B's T046 part A merged as #68.
+**Plan change, 2026-12-01 (owner):** the MVP's customer channel is WhatsApp, not voice. Product plan
+v1.2, dev plan v1.1, ADR-021 and `docs/references/whatsapp-cloud-api.md` say what changed: M3 is now
+the Pilot and M4 Voice (Phases 4 and 5); T110 is dropped; T101, T105 and T106 carry channel-neutral
+notes; Phase 3 gains T314–T319. No code changed. Open owner question on the board: keep the web chat
+link (T308) beside WhatsApp?
+
+Last updated: 2026-12-01, after T070 merged (#71); lane B's T046 part A merged as #68; WhatsApp-first plan change.
 
 ## Current Work
 

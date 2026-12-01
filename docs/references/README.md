@@ -12,7 +12,8 @@ Last verified: 2026-11-27. Each file lists verified facts (with source links), a
 | [llm-testing-and-evals.md](llm-testing-and-evals.md) | Record/replay of LLM calls in pytest, eval harness options, cost cap, model comparison | 2026-11-27 |
 | [web-i18n-rtl.md](web-i18n-rtl.md) | Next.js + next-intl, Hebrew RTL, Tailwind logical props, shadcn RTL, fonts, Playwright, Supabase SSR auth | 2026-11-27 |
 | [google-calendar.md](google-calendar.md) | Calendar OAuth scopes, verification and testing mode, freebusy/insert, idempotency, time zones, quotas, push | 2026-11-27 |
-| [voice-livekit-hebrew.md](voice-livekit-hebrew.md) | LiveKit Agents, SIP, Cloud free tier, Hebrew STT/TTS providers, no-phone testing (M3) | 2026-11-27 |
-| [israel-telephony-and-privacy.md](israel-telephony-and-privacy.md) | Israeli DIDs and SIP, call forwarding, privacy law pointers (not legal advice) (M3/M4) | 2026-11-27 |
+| [whatsapp-cloud-api.md](whatsapp-cloud-api.md) | WhatsApp Cloud API: pricing and free tier, 24-hour window, webhooks (signature, retries, duplicates, user IDs), sending limits, AI policy, coexistence, Tech Provider, tunnels (M2) | 2026-12-01 |
+| [voice-livekit-hebrew.md](voice-livekit-hebrew.md) | LiveKit Agents, SIP, Cloud free tier, Hebrew STT/TTS providers, no-phone testing (M4 since v1.2; written as M3) | 2026-11-27 |
+| [israel-telephony-and-privacy.md](israel-telephony-and-privacy.md) | Israeli DIDs and SIP, call forwarding, privacy law pointers (not legal advice) (Voice and Pilot) | 2026-11-27 |
 | [github-actions.md](github-actions.md) | CI on GitHub Actions: pinned action SHAs and re-pinning, public repo (free standard runners; no payment method on the account), fork pull request safety, runner specs, branch protection availability, `pull_request` merge ref, `workflow_dispatch`, measured run time, uv `required-version` pin | 2026-11-29 |
 | [import-linter.md](import-linter.md) | The API import-boundary check (`make imports`): import-linter 2.17 provenance, `forbidden` and `private_modules` contracts, exit codes, output format, `PYTHONPATH` and cache gotchas, two root packages, limitations | 2026-11-29 |
