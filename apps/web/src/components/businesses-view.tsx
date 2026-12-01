@@ -8,7 +8,7 @@ import { SignOutButton } from "./sign-out-button";
 
 // What the businesses page shows, for the answer of `GET /v1/businesses`. Business names are free
 // text that may be Hebrew or Latin, so each sits in `<bdi>` and cannot reorder the text around it;
-// it wraps (`wrap-anywhere`) so a 120-character name never widens the page. The category and the role
+// it wraps (`wrap-anywhere` on its block) so a 120-character name never widens the page. The category and the role
 // are labels from the catalogue, never the raw codes.
 export function BusinessesList({ businesses }: { businesses: BusinessView[] }) {
   const t = useTranslations("Businesses");
@@ -25,7 +25,12 @@ export function BusinessesList({ businesses }: { businesses: BusinessView[] }) {
             <li key={business.id} className="min-w-0">
               <Link href={`/businesses/${business.id}`} className="block rounded-xl">
                 <Card className="transition-[background-color] hover:bg-secondary">
-                  <bdi className="block text-base font-medium wrap-anywhere">{business.name}</bdi>
+                  {/* The block inherits the page's direction, so a Latin name in Hebrew aligns to the
+                      start like the category line below it; the `<bdi>` inside only isolates the
+                      name's own text and stays inline. */}
+                  <span className="block text-base font-medium wrap-anywhere">
+                    <bdi>{business.name}</bdi>
+                  </span>
                   <span className="mt-1 flex flex-wrap gap-x-2 text-small text-muted-foreground">
                     <span>{categories(business.category)}</span>
                     <span aria-hidden="true">·</span>

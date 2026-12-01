@@ -177,23 +177,40 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
       expect(out).not.toContain("<b>");
       expect(out).toMatch(/<div data-slot="card" class="[^"]*rounded-xl[^"]*">/);
       expect(out).toContain('<bdi dir="ltr">Europe/London</bdi>');
+      // UX-2: each label/value pair is a `div` with a small gap inside it; the pairs sit in a larger one.
+      expect(out).toMatch(/<dl class="[^"]*\bgap-4\b[^"]*">/);
+      const pairs = [...out.matchAll(/<div class="([^"]*)"><dt[^>]*>(.*?)<\/dt><dd[^>]*>/g)];
+      expect(pairs.map((pair) => pair[2])).toEqual([
+        m.Dashboard.timeZone,
+        m.Dashboard.category,
+        m.Dashboard.role,
+      ]);
+      for (const pair of pairs) expect(pair[1]!.split(" ")).toContain("gap-1");
       expect(out).toContain(`>${m.Dashboard.timeZone}</dt>`);
       expect(out).toContain(`>${m.Dashboard.category}</dt><dd>${m.Categories.beauty_salon}</dd>`);
       expect(out).toContain(`>${m.Dashboard.role}</dt><dd>${m.Businesses[key]}</dd>`);
     },
   );
 
-  it("shows the error state when the API fails: alert, retry to this dashboard, sign-out, no business name", async () => {
-    api.getBusiness.mockResolvedValue({ status: "error" });
+  it("shows the error state when the API fails: title, alert, retry to this dashboard, sign-out, no business name", async () => {
+    // The result carries a business with a distinctive name that a page which read it on the error
+    // path would print (and that the page's own metadata and the session claims would never hold).
+    api.getBusiness.mockResolvedValue({
+      status: "error",
+      business: view({ name: "LEAKED-NAME-XYZ", time_zone: "Mars/Base" }),
+    });
     for (const element of [await layout(locale, ID), await page(locale, ID)]) {
       const out = html(locale, element);
+      expect(out).toContain(`<h1 class="text-2xl font-medium">${m.Dashboard.errorTitle}</h1>`);
       expect(out).toMatch(new RegExp(`<p role="alert"[^>]*>${esc(m.Dashboard.loadError)}</p>`));
       expect(out).toMatch(
         new RegExp(`<a href="${prefix}/businesses/${ID}"[^>]*>${m.Businesses.retry}</a>`),
       );
       expect(out).toMatch(new RegExp(`<button[^>]*>.*${m.Account.signOut}.*</button>`));
       expect(out).not.toContain("page body");
-      expect(out).not.toContain("סלון דנה");
+      expect(out).not.toContain("LEAKED-NAME-XYZ");
+      expect(out).not.toContain("Mars/Base");
+      expect(out).not.toContain("<bdi");
     }
   });
 

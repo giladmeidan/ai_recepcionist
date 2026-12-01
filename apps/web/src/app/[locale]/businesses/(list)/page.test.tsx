@@ -92,30 +92,79 @@ describe.each(["he", "en"] as const)("businesses page states in %s", (locale) =>
     expect(out).not.toContain("<button");
   });
 
-  it("list: one link per business in the API's order, name in <bdi>, labels from the catalogue", async () => {
-    api.listBusinesses.mockResolvedValue({
-      status: "ok",
-      businesses: [
-        view({ name: "סלון דנה", category: "barbershop", role: "owner" }),
-        view({ id: OTHER_ID, name: "Dana Nails", category: "nail_studio", role: "viewer" }),
-      ],
-    });
+  // Not sorted by id, name or created_at (ascending or descending), so a page that re-sorts fails.
+  const THIRD_ID = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+  const unsorted = [
+    view({
+      id: OTHER_ID,
+      name: "Zed Hair",
+      category: "nail_studio",
+      role: "viewer",
+      created_at: "2026-12-03T10:00:00Z",
+    }),
+    view({
+      id: THIRD_ID,
+      name: "Alpha Nails",
+      category: "other",
+      role: "operator",
+      created_at: "2026-12-01T10:00:00Z",
+    }),
+    view({
+      id: ID,
+      name: "סלון דנה",
+      category: "barbershop",
+      role: "owner",
+      created_at: "2026-12-02T10:00:00Z",
+    }),
+  ];
+
+  it("list: one link per business in the API's order (not re-sorted), labels from the catalogue", async () => {
+    api.listBusinesses.mockResolvedValue({ status: "ok", businesses: unsorted });
     const out = html(locale, await page(locale));
     const links = [...out.matchAll(/<a [^>]*href="([^"]*)"[^>]*>(.*?)<\/a>/g)];
     expect(links.map((l) => l[1])).toEqual([
-      `${prefix}/businesses/${ID}`,
       `${prefix}/businesses/${OTHER_ID}`,
+      `${prefix}/businesses/${THIRD_ID}`,
+      `${prefix}/businesses/${ID}`,
     ]);
-    expect(links[0]![2]).toContain("<bdi");
-    expect(links[0]![2]).toMatch(/<bdi[^>]*>סלון דנה<\/bdi>/);
-    expect(links[0]![2]).toContain(m.Categories.barbershop);
-    expect(links[0]![2]).toContain(m.Businesses.roleOwner);
-    expect(links[1]![2]).toMatch(/<bdi[^>]*>Dana Nails<\/bdi>/);
-    expect(links[1]![2]).toContain(m.Categories.nail_studio);
-    expect(links[1]![2]).toContain(m.Businesses.roleViewer);
+    expect(links[0]![2]).toMatch(/<bdi>Zed Hair<\/bdi>/);
+    expect(links[0]![2]).toContain(m.Categories.nail_studio);
+    expect(links[0]![2]).toContain(m.Businesses.roleViewer);
+    expect(links[1]![2]).toMatch(/<bdi>Alpha Nails<\/bdi>/);
+    expect(links[1]![2]).toContain(m.Categories.other);
+    expect(links[1]![2]).toContain(m.Businesses.roleOperator);
+    expect(links[2]![2]).toMatch(/<bdi>סלון דנה<\/bdi>/);
+    expect(links[2]![2]).toContain(m.Categories.barbershop);
+    expect(links[2]![2]).toContain(m.Businesses.roleOwner);
     expect(out).not.toContain(esc(m.Businesses.empty));
     // The codes are never shown as text.
-    expect(out).not.toMatch(/>(barbershop|nail_studio|viewer|owner)</);
+    expect(out).not.toMatch(/>(barbershop|nail_studio|other|viewer|owner|operator)</);
+  });
+
+  // UX-1: the name's block inherits the page direction (a Latin name in Hebrew aligns to the start,
+  // like the category line); the <bdi> only isolates its text and is inline (no `block`, no `dir`).
+  it("list: the name is an inline <bdi> inside a block that sets no direction", async () => {
+    api.listBusinesses.mockResolvedValue({ status: "ok", businesses: unsorted });
+    const out = html(locale, await page(locale));
+    for (const name of ["Zed Hair", "Alpha Nails", "סלון דנה"]) {
+      const match = out.match(new RegExp(`<span class="([^"]*)"><bdi>${name}</bdi></span>`));
+      expect(match, name).toBeTruthy();
+      expect(match![1]!.split(" ")).toContain("block");
+    }
+    expect(out).not.toMatch(/<bdi[^>]*(class|dir)=/);
+    expect(out).not.toContain("<span dir=");
+  });
+
+  // QA-8: a 120-character name with no space must wrap, not widen the page (measured at 1241 px
+  // before the fix). The list is a flex column (a grid track grows to its content), its items can
+  // shrink (`min-w-0`) and the name breaks anywhere.
+  it("list: keeps the classes that make a long name wrap", async () => {
+    api.listBusinesses.mockResolvedValue({ status: "ok", businesses: unsorted });
+    const out = html(locale, await page(locale));
+    expect(out).toMatch(/<ul class="[^"]*\bflex flex-col\b[^"]*">/);
+    expect(out).not.toMatch(/<ul class="[^"]*\bgrid\b/);
+    expect(out).toMatch(/<li class="[^"]*\bmin-w-0\b[^"]*">/);
+    expect(out).toMatch(/<span class="[^"]*\bwrap-anywhere\b[^"]*"><bdi>/);
   });
 
   it.each([
