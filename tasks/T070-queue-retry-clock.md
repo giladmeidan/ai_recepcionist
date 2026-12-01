@@ -659,9 +659,46 @@ the transaction on purpose); none comes from this change.
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| R1 | note | `apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py:241-242`; `docs/runbooks/job-queue.md` §2 | The comment says "a Procrastinate upgrade must re-check" that the fetch orders by `priority, id` and not by `scheduled_at`. That reminder exists only in this code comment. The upgrade checklist in runbook §2 (steps 1 to 6) does not name it, and no test pins the ordering, so the person doing an upgrade, who follows §2, gets no prompt. The impact is small: if a later fetch ordered by `scheduled_at`, epoch-stamped retries would run before older due jobs. That is a change of order, not a lost or hung job. The brief only asked for the comment, so this is not a defect of this task. | Read runbook §2: nothing there mentions `scheduled_at` ordering or the epoch stamp. Suggested follow-up (T090 onward, or the next upgrade task): add one step to §2 saying "check that `procrastinate_fetch_job_*` still does not order by `scheduled_at` (T070 epoch stamp)". | open |
+| R2 | note | `procrastinate_adapter.py:245-247` | The comment says "nothing of ours reads either" (the 1970 `scheduled` event and `scheduled_at`). That holds for behaviour: nothing reads the 1970 event, and the epoch `scheduled_at` decides nothing. But `ProcrastinateJobQueue.job_status` (around line 622) returns `scheduled_at` to operators, and runbook §3 shows it. The runbook line this task added covers the operator side, so only the comment's wording overstates. | `grep -n scheduled_at apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py` shows `job_status` selecting and returning the column. Possible wording: "nothing of ours decides on either; `job_status` and the runbook query show the 1970 date". | open |
 
-Verdict:
+What I checked and found correct:
+
+- **Every claim in the comment, checked against Procrastinate 3.12.0 in `.venv` and the migration:**
+  - `RetryDecision.__init__` keeps `retry_at` as given, and its docstring says a past value "may be retried immediately" (`retry.py`).
+  - `Worker._persist_job_status` passes `retry_decision.retry_at` on. `RetryDecision` has no `__bool__`, so the `if retry_decision:` check is always true.
+  - `JobManager.retry_job` sends `retry_at or utils.utcnow()`. An aware epoch `datetime` is truthy, so it passes through unchanged (`manager.py:568`).
+  - `procrastinate_retry_job_v2` sets `scheduled_at = retry_at` as given (migration line 445).
+  - `procrastinate_fetch_job_v2` filters on `scheduled_at <= now()` and orders by `priority DESC, id ASC` (lines 305-306). For a `mutex` lock, a waiting job counts as due once `scheduled_at <= now()`, so an epoch stamp behaves as `now − 5 s` did when the two clocks agreed.
+  - `procrastinate_finish_job_v1` leaves `scheduled_at` alone.
+  - The scheduled-events trigger fires on `todo` with a non-null `scheduled_at`, which produces the 1970 event.
+  - `delete_old_jobs` deletes a job only when it has no recent event, and the finish event is recent. Both stalled-job queries read `started` events or heartbeats, never `scheduled` ones.
+  - The worker path for a `CancelledError` (`worker.py` 334-345) still asks the strategy, so the epoch stamp on a shutdown abort is real behaviour.
+- **The stamp is correct and as simple as it can be.**
+  - Only `wait == 0` gets `RETRY_AT_ONCE`. Any wait above 0 keeps `clock() + wait`.
+  - `JobDefinition` rejects a negative `retry_wait_seconds` (`port.py:82`), so no third branch is needed.
+  - `_RetryByDefinition` is built only in `_register`.
+  - The clock parameter is keyword-only and defaults to `utc_now`. `git diff main...HEAD -- apps/workers` is empty (0 lines).
+- **Removing the guard is sound.**
+  - The only definition with a wait is `SLOW_JOB` (`grep -rn retry_wait_seconds tests apps/workers apps/api/tests`). Every other retried job in a drained run, including those in `test_job_principal.py`, now gets the epoch stamp.
+  - The test of a waited retry compares the host's clock with the host's clock.
+  - Criterion 10's grep prints nothing. `test_queue_clock.py` is gone. No file outside the historical task files names the guard.
+- **Criterion 12:** the diff of `test_job_queue.py` changes no existing `(status, attempts)` assertion and does not touch `test_a_retry_wait_defers_the_next_attempt_without_sleeping`.
+- **Docs.**
+  - The `testing.md` bullet matches the code. `LEEWAY_SECONDS` is 10 in `_jwt.py:46`, and the check is in `tests/integration/conftest.py`.
+  - The `references/job-queue.md` line 15 sentence and the runbook §3 line are accurate.
+  - Both files are in the diff under the orchestrator's yes to Open question 1.
+- **Scope and invariants.**
+  - The diff touches only the owned files plus those two approved docs. There is no migration, no dependency and no new env var.
+  - Nothing on the do-not-touch list changed.
+  - No tenant, RLS, model or secret path is involved. The fake is unchanged.
+- **Tests I ran myself:**
+  - `uv run pytest apps/api/tests/test_jobs.py -q` gave `125 passed`.
+  - `uv run pytest tests/integration/test_job_queue.py -q -k "runs_at_once_whatever_the_worker_clock or still_follows_the_worker_clock or scheduled_in_the_databases_future or retry"` gave `4 passed, 53 deselected`.
+  - Criterion 4's `grep` prints nothing.
+  - I did not repeat the red runs on the old formula. The `qa-reviewer` covers them.
+
+Verdict: **ready for verification.** I found 0 blockers, 0 majors, 0 minors and 2 notes. Neither note blocks the merge.
 
 ### Tests — `qa-reviewer`
 
