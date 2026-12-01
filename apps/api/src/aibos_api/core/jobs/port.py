@@ -92,9 +92,12 @@ class JobContext:
     (`aibos_job`, T047) with the job's business set. The scope commits it when the
     handler returns and rolls it back when the handler raises. A handler cannot commit,
     roll back or close it: the session raises `business.HandlerSessionMisuse` before any
-    SQL is sent. It must not switch its role, change the job's business or clear its
-    marker either: the scope looks again before it commits, and fails the attempt
-    without a retry (`business.JobPrincipalChanged`). A statement whose failure the
+    SQL is sent, and no statement or connection call may end the transaction. It must
+    not switch its role, change the job's business or clear its marker either: the scope
+    looks again before it commits, and fails the attempt without a retry
+    (`business.JobPrincipalChanged`) if it LEFT any of them changed. A handler that
+    changes them, acts and puts them back is not caught (a recorded residual, ADR-020
+    Decision 6). A statement whose failure the
     handler wants to survive goes in a savepoint (`session.begin_nested()`): a database
     error caught without one leaves the transaction aborted, and the scope then fails
     the attempt (`business.JobTransactionAborted`) instead of committing a silent

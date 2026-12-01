@@ -146,11 +146,13 @@ Python's own `KeyboardInterrupt` traceback on stderr instead: run again.
 - **Residual: connections opened before the change.** Until the worker reaches a new queue
   connection, it keeps working on the ones it already has. The queue pool's connections run as
   `aibos_queue`, which has no bypass. The handlers' engine logs in as `aibos_api` and every
-  handler transaction runs as `aibos_job` (T047, section 5), which has no bypass either, so
-  a login that gains BYPASSRLS while the worker runs does not reach a tenant row through a
-  handler connection already open: the handler's transaction is the job role's, not the
-  login's. (Closed for handler connections by T047; the engine still refuses the login at a
-  new connection.) The login itself holds no right on a tenant table (ADR-017 Decision 3).
+  handler transaction runs as `aibos_job` (T047, section 5), which has no bypass either. So a
+  login that gains BYPASSRLS while the worker runs does not reach a tenant row through a
+  handler connection already open, for a handler that keeps the job role. A handler that
+  resets its role (`set local role none`) is the login again for the rest of its transaction
+  and reads as the login, bypass included, until the end-of-attempt check rolls the attempt
+  back (ADR-020 Decision 6 residual). The handlers' engine refuses the login at a new
+  connection. The login itself holds no right on a tenant table (ADR-017 Decision 3).
 - **A stale worker row can be left** when the worker cannot unregister (the database is gone, or
   every connection is refused). The next start prunes it once its heartbeat is over 30 s old.
 - **Library lines show a class name and `task[id]`.** Procrastinate's and psycopg's own lines
@@ -203,11 +205,16 @@ later table grants more.
 - **Task names.** `aibos_enqueue_v1` refuses a name that starts with `procrastinate.` (the
   library's own built-in tasks) with the same fixed error, `job rejected` (22023). Job names
   are `domain.name` and never start with that word.
-- **A handler that fails with `JobPrincipalChanged`** changed its role, the job's business or
-  its marker inside its transaction; the attempt was rolled back and the job is failed, not
-  retried. Fix the handler. **`HandlerSessionMisuse`**: it called `commit`, `rollback` or
-  `close` on its session; the scope owns the transaction (use `begin_nested()` for a savepoint).
+- **A handler that fails with `JobPrincipalChanged`** left its role, the job's business or its
+  marker changed inside its transaction; the attempt was rolled back and the job is failed,
+  not retried. Fix the handler. **`HandlerSessionMisuse`**: it tried to end the transaction
+  (`commit`, `rollback`, `close`, `reset`, a `COMMIT` statement, a commit of the connection) or
+  the transaction id moved; the scope owns the transaction (use `begin_nested()` for a
+  savepoint).
 - **Residuals** (ADR-020): code on an `aibos_api` connection can switch to `aibos_job` and set
-  any business with its marker, until the worker has a login of its own (T043); and a handler
-  can read another business's rows that the job role may read, inside its own transaction,
-  before the end-of-attempt check rolls it back.
+  any business with its marker, until the worker has a login of its own (T043). The end check
+  reads the final state only: a handler that changes its role, business or marker, acts, and
+  restores them is not caught, and its writes (an enqueue for another business today, any
+  write the job role is granted later) commit with the job; reads while switched are unseen.
+  The owner accepted this on 2026-12-01 until T043; revisit before the first write grant to
+  the job role.

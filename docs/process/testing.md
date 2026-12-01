@@ -188,6 +188,15 @@ the real role must fail, not test a stand-in. `throwaway_database` yields the na
 also yields the principal (mode, role, login, password), and `login_connection` connects as its login. Tests plant
 a pinned file with test-only `pins`, `pinned_roles` and `job_role` parameters (`tests/integration/test_job_role.py`).
 A pinned file is never edited: a changed byte needs a new hash.
+The renamed role text runs inside the new throwaway database, never in the shared `postgres` one, and the
+login's password is set in a call of its own whose failure text is redacted. **Cleanup keys on a run's own
+names only.** No test, fixture, sweep or agent drops a role, database or object it did not make in its own run:
+the two mode-B roles carry the run's random tag and are dropped by it, a leftover check looks only at the names
+its own test made, and nothing sweeps `t047` roles (or any throwaway role) by pattern or by age. Why: during T047's
+review a reviewer dropped `t047l_19bf0782`, which was another session's live mode-B login (database `t009_...`),
+and that session's run failed. A run that is killed leaves its `t047j_<hex>` and `t047l_<hex>`; a person removes
+them by name once nothing uses them (`select usename from pg_stat_activity` shows a live one), with `drop role
+t047l_<hex>; drop role t047j_<hex>;` as `postgres`, never by a pattern.
 
 **The window flag (T052).** The T052 migration reaches the shared database only in the orchestrator's merge
 window. Until then every `real` case of the businesses tests and of this directory, the `real` half of
