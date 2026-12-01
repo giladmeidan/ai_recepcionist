@@ -91,8 +91,9 @@ uv is pinned: `required-version` in the root `pyproject.toml` equals the version
 refuses any other, and `make doctor` names the fix. Do not `brew upgrade uv`; a task bumps the pin.
 Not built yet — they say which task delivers them, exit 2, never report a pass: `make e2e` (T013)
 · `make eval` (real model, costs money, needs `EVAL_BUDGET_USD`; T108) · `make demo` (phase-demo).
-`make verify` prints `SKIP` for stages not built yet (LLM replay T104);
-a `SKIP` is not a pass for that stage. It needs the local stack: run `make up` first.
+`make verify` prints `SKIP` for a stage not built yet; a `SKIP` is not a pass for that stage.
+Stage 9, `make llm-replay`, replays recorded model responses through the real adapter with no
+key and no network. `make verify` needs the local stack: run `make up` first.
 
 ## Working here
 

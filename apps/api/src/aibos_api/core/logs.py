@@ -9,6 +9,7 @@ from aibos_api.core.correlation import current_request_id
 
 _UVICORN = ("uvicorn", "uvicorn.error", "uvicorn.access")
 # `extra={"fields": {...}}` adds keys to the line but can never replace these.
+_NOISY = ("httpx", "httpcore", "httpx2", "httpcore2", "anthropic")
 _CORE_KEYS = frozenset({"ts", "level", "logger", "message", "request_id", "exception"})
 
 
@@ -33,6 +34,20 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(payload, default=str, ensure_ascii=False)
 
 
+class _QuietLibraries(logging.Filter):
+    """Drops records below WARNING from the HTTP clients and the model SDK, whatever the
+    logger's own level is. Their loggers' levels can be raised after `configure_logging`
+    (the SDK does it when it is imported with `ANTHROPIC_LOG=debug`), and that SDK logs
+    whole request bodies, customer messages included, at DEBUG (T104)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.levelno >= logging.WARNING:
+            return True
+        return not any(
+            record.name == name or record.name.startswith(f"{name}.") for name in _NOISY
+        )
+
+
 class _StdoutHandler(logging.Handler):
     """Writes to whatever `sys.stdout` is at emit time (redirects, capture)."""
 
@@ -54,11 +69,14 @@ def configure_logging(level: str) -> None:
     for handler in [h for h in root.handlers if getattr(h, "_aibos_json", False)]:
         root.removeHandler(handler)
     handler = _StdoutHandler()
+    handler.addFilter(_QuietLibraries())
     handler.setFormatter(JsonFormatter())
     root.addHandler(handler)
     root.setLevel(level)
-    # Outbound HTTP clients log the full URL, query string included, at INFO.
-    for noisy in ("httpx", "httpcore"):
+    # Outbound HTTP clients log the full URL, query string included, at INFO. `httpx2`
+    # is the client of the Anthropic SDK (and of starlette's TestClient once installed);
+    # the SDK itself logs whole request bodies (prompts, tool inputs) at DEBUG (T104).
+    for noisy in _NOISY:
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
     for name in _UVICORN:

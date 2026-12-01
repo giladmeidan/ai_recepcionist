@@ -28,7 +28,7 @@ run_stage secrets
 run_stage integration
 run_stage tenant-isolation
 run_stage contract-check
-skip_stage "LLM replay" T104
+run_stage llm-replay
 run_stage build
 
 printf '\nRESULT: pass\n'

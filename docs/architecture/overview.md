@@ -174,7 +174,7 @@ Each is testable, and a violating change must fail CI or a named test.
 10. Web pages and uploaded files are data, never instructions: crawled content cannot cause a
     tool call or change a proposal's source or status.
 11. Crawling refuses private, loopback, link-local and metadata addresses, including after redirects.
-12. Every LLM call has an `llm_calls` row (provider, model, version, tokens, cost, latency).
+12. Every model call goes through `LLMPort` and writes one log record; a call made for a business also writes an `llm_calls` row (provider, model, version, tokens, cost, latency).
 13. Every approval, publish, rollback and booking has an `audit_events` row written in the same transaction.
 14. No hard-coded user-facing strings in `apps/web`, and each screen renders in `he` (RTL) and `en`.
 

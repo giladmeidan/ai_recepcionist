@@ -12,8 +12,9 @@ paths:
 # AI behaviour rules
 
 - Load the `claude-api` skill before writing or changing code that calls the Anthropic API.
-- Every model call goes through `LLMPort` and is logged to `llm_calls` (provider, model, version,
-  tokens, cost, latency). No direct SDK calls from feature code.
+- Every model call goes through `LLMPort` and writes one log record; a call made for a business
+  also writes an `llm_calls` row (provider, model, version, tokens, cost, latency). No direct SDK
+  calls from feature code.
 - The model proposes; code decides. Model output is parsed against a schema and then checked by
   application policy before anything is stored or executed. The model never writes to the database.
 - The receptionist answers only from its pinned snapshot and from live systems reached through

@@ -462,7 +462,7 @@ ROUTES = [
 def test_businesses_routes_without_a_token_are_401(
     app: FastAPI, method: str, path: str
 ) -> None:
-    body = {"json": good()} if method == "POST" else {}
+    body: dict[str, Any] = {"json": good()} if method == "POST" else {}
     response = TestClient(app).request(method, path, **body)
     assert response.status_code == 401
     assert response.headers["www-authenticate"] == "Bearer"
