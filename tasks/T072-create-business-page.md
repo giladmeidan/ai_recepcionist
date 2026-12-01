@@ -1223,7 +1223,7 @@ Definition-of-done lines not met (for the orchestrator, none is a code failure):
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
+- Merged as: #77 (f5a4852), squash, 2026-12-01. CI `verify` green on head aef8427 (https://github.com/giladmeidan/ai_recepcionist/actions/runs/46726126513); the orchestrator's own `make verify` on 027faa3 (aef8427 adds only #78's task-file line): `RESULT: pass`, no SKIP stage (web 1260, tenant-isolation 234). Rows T077–T079 added to the board; the notes below went into T013, T051, T069, T073 and T075.
 - Follow-up tasks created (proposed, for the orchestrator to add to the board):
   - T077 | Names pasted with invisible format marks just work: strip RLM/LRM, ZWJ and similar
     format characters quietly in both the web (create form) and the API (`_clean_name`), instead of
