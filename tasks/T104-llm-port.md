@@ -487,9 +487,141 @@ Work on stage 1 can start around all of them; 3 and 4 block stage 2 only.
 ## Build log — written by `builder`
 
 ### What was built
+
+Branch `task/T104-llm-port`. Six commits on top of the brief: the dependency and its knock-on
+fixes; slice 1 (port, fake, budget, sink); slice 2 (adapter, record/replay, verify stage);
+the annotation-only fix in `tests/integration`; `origin/main` merged (clean, no conflict);
+stage 2 (`llm_calls`).
+
+**Stage 1** (`apps/api/src/aibos_api/modules/llm/`):
+- `port.py`: `LLMPort` (one method, `complete`, plus a `capabilities` attribute), frozen
+  `extra="forbid"` request and response models. No field for `temperature`, `top_p`, `top_k`
+  or `tool_choice`; messages carry text, `tool_use` and `tool_result` blocks; tools are always
+  sent `strict: true`; `output_model` is a Pydantic class.
+- `errors.py`: `LLMError` and one subclass per outcome code (`budget_exceeded`,
+  `unknown_model_price`, `refused`, `truncated`, `invalid_output`, `rejected`, `auth_error`,
+  `rate_limited`, `spend_limit`, `overloaded`, `unavailable`, `timeout`, `recording_missing`,
+  `script_exhausted`, `internal_error`). Messages hold status and request id, never a body.
+- `budget.py`: price table (`claude-haiku-5-5` only), exact `Decimal` cost, the 100K-prompt
+  tier, `Budget` (reserve, settle, lock) .
+- `calls.py`: `LLMCallRecord`, `CallSink`, `LogCallSink` (one JSON line `llm call`).
+- `runner.py`: `CallRunner`, the one path every adapter shares (price check, reservation,
+  call, cost, stop-reason and schema validation, one record, sink isolation).
+- `fake.py`: `ScriptedLLM`. `settings.py`: `LLMSettings`.
+- `_claude.py` (the only `anthropic` import), `recording.py` (record and replay transports,
+  `httpx2` import), `_db_sink.py` (stage 2).
+- `make llm-replay` (stage 9), `scripts/verify.sh` runs it; `.env.example`, `CLAUDE.md`,
+  `docs/process/testing.md` (stage-9 text only), `README.md` (one sentence), the two reference
+  files.
+
+**Stage 2**: migration `supabase/migrations/20261201165423_llm_calls.sql` (made with the
+Supabase CLI), `_db_sink.py` (`DatabaseCallSink`, `persisting_sinks`), the REGISTRY entry
+(`absent_on={"real"}` until the window), the `COLUMN_GRANT_TABLES` entry of the schema
+self-check and the job matrix's `TABLES` literal, and `tests/integration/test_llm_calls.py`.
+
+Tests: `apps/api/tests/llm/` (89 pass, 1 opt-in recording test skipped), `tests/integration/
+test_llm_calls.py` (24, throwaway database only), the tenant-isolation suite with the new
+table (222 pass, 12 declared-absent skips on `real`).
+
+### Record/replay probe (AC 15)
+
+Installed: `anthropic` 2.15.0, `httpx2` 2.17.0 (the references said 2.14.0).
+- **Candidate A (chosen): transport-level record and replay under the real adapter**, with
+  `AsyncAnthropic(http_client=DefaultAsyncHttpxClient(transport=T))`; JSON cassettes, match on
+  method + path + canonical JSON body. No dependency, no patching.
+  Commands: `uv run pytest apps/api/tests/llm/test_llm_replay.py apps/api/tests/llm/
+  test_llm_boundaries.py -rs` (what `make llm-replay` runs). Results: replays a non-streamed
+  response, a `tool_use` response, a recorded 429 (typed `RateLimited` on replay) and a
+  streamed (SSE) response through `client.messages.stream` (`text_stream` equals the final
+  message text); a request with no recording raises `RecordingMissing` naming the cassette and
+  an 8-character key hash, before any socket opens (the socket guard fails the test otherwise).
+  Moving `tool_use.json` away makes `make llm-replay` fail with `no recording in cassette
+  'tool_use.json' for POST /v1/messages (key e6b9792b)`.
+- Candidates B (vcrpy + pytest-recording) and C (respx + `alias_httpx`) were not tried: A met
+  every requirement with no new dependency, which is why it won.
+- **The four cassettes now committed are hand-built stand-ins** (`"source": "handbuilt"`);
+  the real ones come from the one recording session (AC 17, not done).
+
 ### Decisions and deviations from the brief
+
+1. **The SDK sends the key as `Authorization: Bearer <key>`, not `x-api-key`** (SDK 2.15). AC 3's
+   test asserts the Bearer header; the cassette scan covers `x-api-key`, `authorization`,
+   `sk-ant-` and a bare `Bearer ` value, each with a planted case. References corrected.
+2. **Adding `anthropic` swaps `httpx` for `httpx2` under starlette's `TestClient`** (it prefers
+   `httpx2` when installed). Consequences, all fixed in the first commit with the orchestrator's
+   approval: `httpx2` logs `HTTP Request: POST <url>` at INFO and the SDK logger prints whole
+   request bodies at DEBUG (AC 11 failed; 8 existing log tests went red), so `core/logs.py`
+   caps `httpx`, `httpcore`, `httpx2`, `httpcore2` and `anthropic` at WARNING and both test
+   conftests list them for restore; the test client's response type changed, so 8 annotations
+   in 5 existing test files say `httpx2.Response` now (annotation only; the two files in
+   `tests/integration` in their own commit, with Lane A's yes).
+3. **`test_settings.py` guard** (it forbade the word `anthropic` anywhere in `apps/api/src`) now
+   exempts exactly three files: `modules/llm/settings.py` (declares the key),
+   `modules/llm/_claude.py` (imports the SDK) and `core/logs.py` (names the SDK logger to cap
+   it). They stay forbidden from the other words. Accepted by the orchestrator.
+4. **The key field is `SecretStr | None` with default `None`** (the brief said "no default"):
+   `LLMSettings()` must build in tests and in `make verify` with no key. The adapter refuses to
+   be built without it, naming `ANTHROPIC_API_KEY` and no value. A test asserts the field is a
+   `SecretStr`, the default is `None`, and the key is in no `repr`, `str`, `model_dump`,
+   `model_dump_json` or log line. Accepted by the orchestrator.
+5. **Shared path in `runner.py`, errors in `errors.py`** (the brief put both in `port.py`): `budget.py`
+   needs `Usage` from `port.py`, so the runner could not live there without a cycle.
+6. **Base URL is a constructor argument** of `build_claude_port` (default
+   `https://api.anthropic.com`), not an environment variable: the brief names no variable for
+   it. The SDK still reads `ANTHROPIC_CUSTOM_HEADERS`; nothing here sets it.
+7. **Reservation uses the highest output rate** of the model (Haiku's above-100K tier,
+   $2.50/MTok), so the output side can never pass the cap even when the prompt turns out long.
+8. A 400 whose message starts "You have reached your specified" (a limit the owner set in the
+   Console) maps to `spend_limit`; documented in the pricing page, but the wording can change.
+9. `LogCallSink` adds `persisted` (true only when a database sink is wired and the call has a
+   business), which is how a call without a business "says so" (stage 2, S3).
+10. `DatabaseCallSink` takes a session scope from its caller (the llm module may not import
+    identity), so the row is written in its own transaction under whatever RLS session the
+    caller binds (`user_session_scope`); a failed write is logged at ERROR by the runner.
+11. `llm_calls` has no `actor_user_id` (not in `LLMCallRecord`) and no FK on `conversation_id`
+    (no conversations table yet).
+12. Tests were written alongside the code, not strictly before it; each guard was proven
+    by a mutation (a budget that never reserves, a `temperature` on the wire, a granted
+    UPDATE on `llm_calls`, a planted import and planted secrets): the tests fail.
+13. Hold items honoured: nothing applied to the shared database (the migration is exercised on
+    throwaway databases only), no real call made, `.env` never read except through settings.
+
 ### `make verify` output
+
+```
+$ make verify    (Node 24; the stack was already up; no `make up`, so nothing was applied)
+== doctor ==
+== lint ==            All checks passed!
+== typecheck ==
+== imports ==         Contracts: 17 kept, 0 broken.
+== test ==            964 passed, 1 skipped (apps/web 746, packages/ui 107, api-contracts 5)
+== secrets-guard ==
+== secrets ==
+== integration ==     764 passed, 1 skipped, 2 warnings
+== tenant-isolation ==  222 passed, 12 skipped (public.llm_calls is not on the real: declared absent)
+== contract-check ==
+== llm-replay ==      27 passed, 1 skipped (the opt-in recording test)
+== build ==
+RESULT: pass
+
+`llm-replay` runs for real and there is no `SKIP` stage line. After the run: `public.llm_calls`
+is absent from the shared database, `supabase_migrations.schema_migrations` has no
+`20261201165423`, and no `t104_*` database is left. No real call was made (the key was never
+read by any test; the socket guard covers the replay stage).
+```
+
 ### Not done / open questions
+
+- **AC 17: no real call has been made and no real cassette recorded.** The recording plan is
+  with the orchestrator.
+- The `REGISTRY` entry for `llm_calls` carries `absent_on={"real"}`; remove it in the change that
+  the migration window applies (the entry says so).
+- Follow-up rows proposed (numbered from T080): (a) a job that calls a model needs a grant and a
+  policy for `aibos_job` on `llm_calls` (writes need the owner's yes first, ADR-020); (b) wire
+  the real port and the database sink in `app.py` and the worker when the first caller exists
+  (T105); (c) product spend policy per business (Open question 2); (d) a streaming method on the
+  port (T107); (e) `ANTHROPIC_CUSTOM_HEADERS` is read by the SDK from the environment: decide
+  whether the adapter should refuse it.
 
 ---
 
