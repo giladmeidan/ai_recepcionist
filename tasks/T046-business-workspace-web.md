@@ -1022,6 +1022,37 @@ Verdict: ready, with five minors the owner can accept or send back. Judgement on
 needed (UX-3). Recommended wording `Dashboard.errorTitle`: he "סקירה", en "Overview". It matches the prefix of `Dashboard.title`
 and the page title, names no business (A11), and gives the state the same shape as the list error.
 
+### Fix pass check (task-session orchestrator, 2026-12-01)
+
+One review round; no blocker or major from any panel agent. Every minor and note went to the
+builder in one fix pass. I read the fix diff (`e1eefdf..65596d0`) against each finding:
+
+| Finding | Result |
+|---|---|
+| UX-1 list name alignment | fixed in `04f377e` (block inherits page direction, inline `<bdi>` inside) |
+| UX-2 dashboard pairs | fixed in `04f377e` (one `div` per pair, `gap-1` inside, `gap-4` between) |
+| UX-3 dashboard error `h1` | fixed in `04f377e` (`Dashboard.errorTitle`, owner-approved he "סקירה" / en "Overview") |
+| UX-4 empty state with no create button | accepted by the owner (option (a)); recorded under Owner approval and in the Outcome draft |
+| UX-5 no way back from the dashboard | accepted until T073; recorded in the Outcome draft |
+| CR-1 README | fixed in `65596d0` |
+| CR-2 real-stack API call counts (A8, A9) | verifier |
+| CR-3 test-user emails and cleanup | fixed in `380ef12` (Build log lists both emails; cleanup counts pasted) |
+| CR-4 unused exports | fixed in `04f377e` |
+| CR-5 malformed-id body difference | verifier records it under A9 |
+| S-1 log injection | fixed in `9286829` (`api/envelope.ts` allowlist `^[A-Za-z0-9._-]{1,64}$`, else `-`; shared with `me.ts`) |
+| S-2 / QA-10 answer for another id | fixed in `9286829` (`business.id === id` or error) |
+| S-3 redirects | fixed in `9286829` (`redirect: "manual"`, any 3xx is the error result, tested 301/302/303/307/308); no follow-up row needed |
+| QA-1 AuthCard classes | fixed in `65596d0` |
+| QA-2 copy pinned | fixed in `04f377e` (`messages.test.ts` compares all 21 keys to the approved text) |
+| QA-3 prototype keys | fixed in `9286829` |
+| QA-4 log route, copy of six fields, `code=-` | fixed in `9286829` |
+| QA-5 Suspense / not-found above `[id]` | fixed in `65596d0` (structure test, mutation-checked) |
+| QA-6 / QA-9 real-stack evidence | verifier |
+| QA-7 API order | fixed in `04f377e` |
+| QA-8 wrap guard | fixed in `04f377e` |
+| QA-11 non-vacuous leak check | fixed in `04f377e` |
+| QA-12 `make verify` | builder ran it on the merge `f53a543`: `RESULT: pass`; the verifier re-runs it |
+
 ---
 
 ## Verification — written by `verifier`
