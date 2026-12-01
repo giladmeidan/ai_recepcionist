@@ -19,6 +19,7 @@ import inspect
 import re
 import secrets
 import shutil
+import subprocess
 import uuid
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -107,6 +108,10 @@ def test_an_absent_job_role_fails_where_it_is_required_and_only_there(
 # --- planted pinned role files (criteria 5 and 6) -------------------------------------
 
 
+def plant_table(role: str) -> str:
+    return f"{role}_applied"
+
+
 def planted_role_sql(role: str, *, grant_to_login: bool) -> str:
     """A role file of the shape `queue_role.sql` has. The mode-A variant grants nothing
     to a login: it is applied as written, so it must not touch the real `aibos_api`."""
@@ -125,12 +130,10 @@ def planted_role_sql(role: str, *, grant_to_login: bool) -> str:
         "  end if;\nend\n$$;\n"
         f"alter role {role} nologin nocreatedb nocreaterole noinherit;\n"
         f"{grant}"
-        # A marker of "this file ran on a throwaway database". Mode B runs the file's
-        # text on the shared `postgres` database (it is only roles there), so the marker
-        # is made only where the database name says it is a throwaway one.
-        "do $$ begin if current_database() like 't047f\\_%' then\n"
-        "  create table public.t047_planted_role_file_applied (x int);\n"
-        "end if; end $$;\n"
+        # A marker of "this file ran here", named by the planted role (so it is this
+        # run's own). Mode B runs the file's text in the NEW database (S3), mode A
+        # applies the file there as a migration: never in the shared `postgres`.
+        f"create table public.{plant_table(role)} (x int);\n"
     )
 
 
@@ -178,43 +181,31 @@ def t047_roles() -> set[str]:
     return set(psql("postgres", "select rolname from pg_roles where rolname ~ '^t047'"))
 
 
-PLANT = "public.t047_planted_role_file_applied"
-
-
-def t047_relations() -> list[str]:
-    """Every relation named `t047*`, in any schema of the shared `postgres` database."""
+def relations_named(name: str) -> list[str]:
+    """Relations called exactly `name`, in any schema of the shared `postgres` DB."""
     return psql(
         "postgres",
         "select n.nspname || '.' || c.relname from pg_class c join pg_namespace n "
-        "on n.oid = c.relnamespace where c.relname ~ '^t047' order by 1",
+        f"on n.oid = c.relnamespace where c.relname = '{name}'",
     )
 
 
 @pytest.fixture
 def planted_role() -> Iterator[str]:
-    """A unique planted role name; if a test made the role, it is dropped. The plant (a
-    table the planted file makes) must never exist on the shared database: it is
-    dropped here if it ever got there, and the test fails if it did."""
+    """A unique planted role name, dropped by that name if a test made it. The plant (a
+    table the planted file makes, named after the role) must never exist on the shared
+    database: the test fails if it does. Only names this test made are touched."""
     role = f"t047z_{secrets.token_hex(4)}"
     try:
         yield role
     finally:
         fixture.run_psql("postgres", f"drop role if exists {role}")
-        reached = PLANT in t047_relations()
-        fixture.run_psql("postgres", f"drop table if exists {PLANT}")
         assert role not in t047_roles()
-        assert not reached, "the planted file reached the shared database"
-
-
-@pytest.fixture(autouse=True)
-def no_t047_role_or_relation_is_left_by_a_test() -> Iterator[None]:
-    """Each test ends with the cluster's `t047` roles, and the shared database's `t047`
-    relations, as it began (the roles of another session's run are not ours to judge,
-    so this compares before and after)."""
-    roles, relations = t047_roles(), t047_relations()
-    yield
-    assert t047_roles() == roles
-    assert t047_relations() == relations
+        leaked = relations_named(plant_table(role))
+        fixture.run_psql(
+            "postgres", f'drop table if exists public."{plant_table(role)}"'
+        )
+        assert not leaked, "the planted file reached the shared database"
 
 
 def test_mode_b_builds_a_faithful_database_and_leaves_the_cluster_as_it_found_it(
@@ -235,17 +226,12 @@ def test_mode_b_builds_a_faithful_database_and_leaves_the_cluster_as_it_found_it
         assert re.fullmatch(r"t047j_[0-9a-f]{8}", principal.role)
         assert principal.login == principal.role.replace("t047j_", "t047l_")
         assert principal.password and len(principal.password) >= 32
-        # The planted role file was left out; the real planted role does not exist.
-        assert (
-            psql(
-                database, "select to_regclass('public.t047_planted_role_file_applied')"
-            )[0]
-            == ""
-        )
+        # The planted role file was left out as a migration; its renamed text ran in
+        # the NEW database (it made its marker there) and never in the shared one (S3).
+        table = plant_table(planted_role)
+        assert psql(database, f"select to_regclass('public.{table}')") == [table]
+        assert relations_named(table) == []
         assert fixture.roles_on_cluster([planted_role]) == set()
-        assert psql(
-            "postgres", "select to_regclass('public.t047_planted_role_file_applied')"
-        ) == [""]  # and the shared database was not touched
         # The throwaway roles exist, with the role file's shape (renamed).
         row = psql(
             "postgres",
@@ -303,12 +289,9 @@ def test_mode_a_applies_the_pinned_file_as_written_and_changes_nothing_cluster_w
         assert principal.password is None
         # Applied unmodified: the table the file creates is there, and the later file
         # granted the role (not a renamed one) its right.
-        assert (
-            psql(
-                database, "select to_regclass('public.t047_planted_role_file_applied')"
-            )[0]
-            == "t047_planted_role_file_applied"
-        )
+        table = plant_table(planted_role)
+        assert psql(database, f"select to_regclass('public.{table}')") == [table]
+        assert relations_named(table) == []
         assert psql(
             database,
             f"select has_table_privilege('{planted_role}', "
@@ -347,16 +330,15 @@ def test_the_guard_refuses_mode_b_before_create_database_under_the_flags(
 
     monkeypatch.setattr(fixture, "psql", spy_psql)
     monkeypatch.setattr(fixture, "run_psql", spy_run)
-    databases = database_names()
-    roles = t047_roles()
+    # Only the databases of this test's own prefix: other sessions come and go.
+    databases = [n for n in database_names() if n.startswith("t047f_")]
     with pytest.raises(JobRoleAbsent) as excinfo, planted.build("t047f_"):
         pytest.fail("the fixture must raise before it yields")
     assert planted_role in str(excinfo.value)
     monkeypatch.undo()
     lowered = " ".join(sent).lower()
     assert "create database" not in lowered and "create role" not in lowered
-    assert database_names() == databases
-    assert t047_roles() == roles
+    assert [n for n in database_names() if n.startswith("t047f_")] == databases
     assert fixture.roles_on_cluster([planted_role]) == set()
 
 
@@ -369,16 +351,30 @@ def test_a_pinned_file_whose_roles_are_only_partly_there_is_refused(
     other = f"{planted_role}x"
     planted.pinned_roles = {planted.role_file: (planted_role, other)}
     psql("postgres", f"create role {planted_role} nologin")
-    databases = database_names()
-    try:
-        with (
-            pytest.raises(JobRoleAbsent, match="only some of its roles"),
-            planted.build("t047f_"),
-        ):
-            pytest.fail("must not yield")
-    finally:
-        fixture.run_psql("postgres", f"drop role if exists {other}")
-    assert database_names() == databases
+    databases = [n for n in database_names() if n.startswith("t047f_")]
+    with (
+        pytest.raises(JobRoleAbsent, match="only some of its roles"),
+        planted.build("t047f_"),
+    ):
+        pytest.fail("must not yield")
+    assert [n for n in database_names() if n.startswith("t047f_")] == databases
+
+
+def test_a_failed_password_statement_never_puts_the_password_in_the_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """S5: psql quotes the failing statement; the error the fixture raises does not."""
+    secret = secrets.token_hex(16)
+
+    def failing(database: str, sql: str, **kwargs: Any) -> Any:
+        return subprocess.CompletedProcess(
+            [], 1, "", f"ERROR: boom\nLINE 1: alter role x password '{secret}';"
+        )
+
+    monkeypatch.setattr(fixture, "run_psql", failing)
+    with pytest.raises(AssertionError) as raised:
+        fixture.set_login_password("postgres", "t047l_x", secret)
+    assert secret not in str(raised.value) and "boom" in str(raised.value)
 
 
 def test_the_fixture_takes_test_only_pins_and_the_module_defaults_are_unchanged() -> (
@@ -574,9 +570,7 @@ def run_role_file(role: str, login: str) -> None:
 
 def make_login(login: str) -> None:
     with fixture.cluster_lock():
-        fixture.apply_migration(
-            "postgres", fixture.throwaway_login_sql(login, secrets.token_hex(16))
-        )
+        fixture.apply_migration("postgres", fixture.throwaway_login_sql(login))
 
 
 def role_rows(role: str, login: str) -> list[str]:

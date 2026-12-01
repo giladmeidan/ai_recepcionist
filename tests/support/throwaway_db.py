@@ -48,16 +48,26 @@ creates a database the fixture asks whether the pinned roles exist on the cluste
   file is applied as written, the pinned one as a no-op, and the job principal is
   `aibos_job`, logged in as `aibos_api`.
 - MODE B, they are absent (any checkout before the window): the pinned role file is LEFT
-  OUT, with one printed line naming it. The fixture makes two throwaway roles instead,
-  `t047j_<hex>` (the job role, made by running the role file's own text with
-  `aibos_job` -> `t047j_<hex>` and `aibos_api` -> `t047l_<hex>`) and `t047l_<hex>` (a
-  LOGIN with a random password that plays `aibos_api` for jobs), applies every later
-  file with `\baibos_job\b` -> `t047j_<hex>`, and drops both roles after the
-  database. The scanner and the pin see the original bytes: the only change is that
-  word substitution.
+  OUT of the migrations, with one printed line naming it. The fixture makes two
+  throwaway roles instead, `t047j_<hex>` (the job role, made by running the role file's
+  own text with `aibos_job` -> `t047j_<hex>` and `aibos_api` -> `t047l_<hex>`) and
+  `t047l_<hex>` (a LOGIN with a random password that plays `aibos_api` for jobs),
+  applies every later file with `\baibos_job\b` -> `t047j_<hex>`, and drops both roles
+  after the database. The scanner and the pin see the original bytes: the only change
+  is that word substitution. The renamed role text runs INSIDE the new throwaway
+  database, never in the shared `postgres` one (roles are cluster-wide, so any database
+  serves): if a pinned role file ever did more than make roles, the rest dies with the
+  database. The login's password is set in a call of its own whose failure text is
+  redacted.
 - Under `CI` or `REQUIRE_JOB_ROLE`, mode B is REFUSED (`JobRoleAbsent`) before `create
   database`, and nothing is created: a window or a CI run that lacks the role must fail,
   not quietly test a stand-in.
+
+CLEANUP KEYS ON OWN NAMES ONLY. No test, fixture or agent drops a role, database or
+object it did not make in its own run: the two mode-B roles carry the run's own random
+tag and are dropped by it, and nothing here sweeps `t047` roles by age or pattern (a run
+that is killed leaves its two roles; see `docs/process/testing.md` for the manual step).
+Another session's live run owns every other `t047` name.
 
 `throwaway_database_with_principal` yields the database name and the `JobPrincipal`
 (mode, job role, login, password); `throwaway_database` is the same build and yields the
@@ -589,16 +599,30 @@ def rename_job_names(
     return sql
 
 
-def throwaway_login_sql(login: str, password: str) -> str:
+def throwaway_login_sql(login: str) -> str:
     """A login that plays `aibos_api`: it may SET ROLE `authenticated` (SET only, no
-    inherit, no admin) and has no right of its own."""
+    inherit, no admin) and has no right of its own. It has no password yet: the password
+    is set by `set_login_password`, whose failure text is redacted (psql echoes the
+    failing statement)."""
     return (
         f"create role {login} login nosuperuser nobypassrls nocreatedb nocreaterole "
-        f"noreplication noinherit password '{password}';\n"
+        "noreplication noinherit;\n"
         f"grant authenticated to {login} with inherit false;\n"
         f"grant authenticated to {login} with set true;\n"
         f"grant authenticated to {login} with admin false;\n"
     )
+
+
+def set_login_password(database: str, login: str, password: str) -> None:
+    """`alter role ... password`, in a call of its own: if psql fails, its stderr (which
+    quotes the statement, so the password) never reaches an error message."""
+    sql = f"alter role {login} password '{password}';"
+    result = run_psql(database, sql, single_transaction=True)
+    if result.returncode != 0:
+        raise AssertionError(
+            f"setting the password of {login} failed: "
+            + result.stderr.replace(password, "***")
+        )
 
 
 def roles_on_cluster(names: Iterable[str]) -> set[str]:
@@ -722,16 +746,22 @@ def throwaway_database_with_principal(
                     for m in migrations
                     if m.path.name in left_out and job_role in left_out[m.path.name]
                 )
+            psql("postgres", f'create database "{name}"')
+            psql(name, stub_auth_sql(), single_transaction=True)
+            if principal is not None and principal.mode == "B":
+                # The renamed role file runs in the NEW database, not in the shared
+                # `postgres` one: roles are cluster-wide, so any database serves, and
+                # anything else such a file did would die with the database (S3).
                 made_roles = True  # known before the call, so a failed call is undone
                 apply_migration(
-                    "postgres",
-                    throwaway_login_sql(principal.login, principal.password)
+                    name,
+                    throwaway_login_sql(principal.login)
                     + rename_job_names(
                         role_file.sql, principal.role, principal.login, job_role
                     ),
                 )
-            psql("postgres", f'create database "{name}"')
-            psql(name, stub_auth_sql(), single_transaction=True)
+                assert principal.password is not None
+                set_login_password(name, principal.login, principal.password)
             for migration in migrations:  # the text that was scanned, not a second read
                 if migration.path.name in left_out:
                     continue

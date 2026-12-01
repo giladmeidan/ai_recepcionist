@@ -112,6 +112,9 @@ def job_role(admin_sql: AdminSql, queue_roles: QueueRoles) -> Iterator[str]:
         yield name
     finally:
         admin_sql(f"drop role if exists {name};")
+        assert (
+            psql("postgres", f"select 1 from pg_roles where rolname = '{name}'") == []
+        )
 
 
 class JobSchemaPool:
@@ -214,6 +217,9 @@ def other_role(queue_roles: QueueRoles, admin_sql: AdminSql) -> Iterator[str]:
         yield name
     finally:
         admin_sql(f"drop role if exists {name};")
+        assert (
+            psql("postgres", f"select 1 from pg_roles where rolname = '{name}'") == []
+        )
 
 
 @pytest.fixture
@@ -954,15 +960,3 @@ async def test_the_worker_opens_its_scope_with_the_job_role_it_was_given(
         handlers=worker.HANDLERS,
     )
     assert opened == ["t047j_abcd1234"]
-
-
-# --- the module leaves no role of its own ---------------------------------------------
-
-
-@pytest.fixture(scope="module", autouse=True)
-def roles_are_gone_after_the_module() -> Iterator[None]:
-    """Set up first, torn down last: by then every role the module made is dropped."""
-    names = "select rolname from pg_roles where rolname ~ '^t047'"
-    before = set(psql("postgres", names))
-    yield
-    assert set(psql("postgres", names)) - before == set(), "a t047 role was left behind"
