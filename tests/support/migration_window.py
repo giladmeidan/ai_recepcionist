@@ -1,6 +1,6 @@
 """The window gates for T052's migration (it drops `rls_probe` and closes
-`businesses.id`), T010's (it creates `audit_events`) and T047's (the job role, its
-helper and policy, and the enqueue prefix refusal).
+`businesses.id`) and T047's (the job role, its helper and policy, and the enqueue prefix
+refusal).
 
 The migration is applied to the shared database only by the orchestrator, in a window
 right before the merge. Until then a `real` case that needs it SKIPS, and a skip is not
@@ -9,10 +9,11 @@ that did not apply cannot hide behind a skip. One flag gates the whole migration
 parts, because they apply in one file: a database that has one half and not the other is
 itself a failure (`t052_state` fails the test, it never skips).
 
-T010's gate is simpler: one new table, so one question: is `public.audit_events` there.
-The same rule: until the window a `real` case that needs it SKIPS, and with `CI` or
-`REQUIRE_AUDIT_SCHEMA` set it FAILS. Remove both once every database has the table (the
-Outcome of T010 proposes T047 or T049)."""
+T047's gate (the job role, its helper and policy, the enqueue prefix refusal) asks four
+questions of one database and fails on a partly applied one (`t047_state`). The same
+rule: until the window a `real` case that needs it SKIPS, and with `CI` or
+`REQUIRE_JOB_ROLE` set it FAILS. T010's gate (`audit_events`) was removed by T047: the
+table has been on the shared database since 2026-11-29."""
 
 import os
 
@@ -75,27 +76,6 @@ def require_t052(database: str) -> None:
     if t052_required():
         pytest.fail(T052_ABSENT + " (CI or REQUIRE_RLS_PROBE_DROPPED is set)")
     pytest.skip(T052_ABSENT)
-
-
-AUDIT_ABSENT = (
-    "the T010 migration is not applied to this database (a skip is not a pass)"
-)
-
-
-def audit_schema_required() -> bool:
-    """True where a missing `audit_events` is a failure, not a skip: CI, and the merge
-    window (`REQUIRE_AUDIT_SCHEMA=1`)."""
-    return flag_is_on("CI") or flag_is_on("REQUIRE_AUDIT_SCHEMA")
-
-
-def require_audit_events(database: str) -> None:
-    """Return when `public.audit_events` exists on `database`; otherwise skip, or fail
-    where `audit_schema_required()`."""
-    if psql(database, "select to_regclass('public.audit_events') is not null") == ["t"]:
-        return
-    if audit_schema_required():
-        pytest.fail(AUDIT_ABSENT + " (CI or REQUIRE_AUDIT_SCHEMA is set)")
-    pytest.skip(AUDIT_ABSENT)
 
 
 # --- T047: the job role, the helper, the policy and the prefix refusal -------------

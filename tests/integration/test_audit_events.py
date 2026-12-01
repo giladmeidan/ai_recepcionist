@@ -6,12 +6,8 @@ self-check's column-grant rule are in `tests/tenant-isolation`.
 
 TWO TARGETS, as T008's tests: `throwaway` (a fresh database `t010_*` with every
 migration applied, built by `tests/support/throwaway_db.py`) and `real` (the shared
-database). T010's migration is not applied to the shared database before it is merged
-(workflow.md); the orchestrator applies it in the merge window. Until then every `real`
-case here SKIPS with "the T010 migration is not applied to this database (a skip is not
-a pass)", and with `CI` or `REQUIRE_AUDIT_SCHEMA=1` it FAILS
-(`tests/support/migration_window.py`). The gate is in the `audit` fixture, so it covers
-exactly the cases of this file that need the table.
+database). T010's migration has been applied to the shared database since 2026-11-29, so
+there is no window gate here any more (T047 removed it).
 
 Setup and read-backs go through `target.sql` (the admin path, `postgres`), by business
 id only, never "all rows": the shared database holds other runs' rows. Cleanup is the
@@ -53,12 +49,6 @@ from tests.integration.test_businesses import (
     seed,
     target,
 )
-from tests.support import migration_window
-from tests.support.migration_window import (
-    AUDIT_ABSENT,
-    audit_schema_required,
-    require_audit_events,
-)
 from tests.support.throwaway_db import (
     CLUSTER_WIDE_PINS,
     MIGRATIONS,
@@ -90,10 +80,7 @@ def throwaway_db(auth_users: AuthUsers) -> Iterator[str]:
 
 @pytest.fixture
 def audit(target: Target) -> Target:
-    """`target`, once the audit table is known to be there. On `real` before the merge
-    window this skips (fails under CI or REQUIRE_AUDIT_SCHEMA): a skip is not a pass."""
-    if target.name == "real":
-        require_audit_events(target.database)
+    """`target`: the audit table is on both targets (no window gate, T047)."""
     return target
 
 
@@ -776,46 +763,3 @@ async def test_create_business_rolls_back_the_first_event_when_the_second_fails(
     monkeypatch.setattr(businesses, "record", second_event_is_refused)
     await create_and_expect_a_rollback(audit, http, user_a, capsys)
     assert written == [AuditAction.BUSINESS_CREATED]  # the first insert did run
-
-
-# --- criterion 17: the gate ---------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("env", "required"),
-    [
-        ({"REQUIRE_AUDIT_SCHEMA": "1"}, True),
-        ({"REQUIRE_AUDIT_SCHEMA": "true"}, True),
-        ({"REQUIRE_AUDIT_SCHEMA": "yes"}, True),
-        ({"REQUIRE_AUDIT_SCHEMA": "0"}, False),
-        ({"REQUIRE_AUDIT_SCHEMA": "false"}, False),
-        ({"REQUIRE_AUDIT_SCHEMA": ""}, False),
-        ({"CI": "true"}, True),
-        ({"CI": "false"}, False),
-        ({}, False),
-    ],
-)
-def test_a_missing_audit_table_fails_where_it_is_required_and_only_there(
-    monkeypatch: pytest.MonkeyPatch, env: dict[str, str], required: bool
-) -> None:
-    monkeypatch.delenv("CI", raising=False)
-    monkeypatch.delenv("REQUIRE_AUDIT_SCHEMA", raising=False)
-    for key, value in env.items():
-        monkeypatch.setenv(key, value)
-    assert audit_schema_required() is required
-    # And the gate itself, on a database that answers "no table": a skip, or a failure.
-    monkeypatch.setattr(migration_window, "psql", lambda database, sql: ["f"])
-    expected: type[BaseException] = (
-        pytest.fail.Exception if required else pytest.skip.Exception
-    )
-    with pytest.raises(expected) as excinfo:
-        require_audit_events("anywhere")
-    assert AUDIT_ABSENT in str(excinfo.value)
-
-
-def test_the_gate_returns_where_the_table_exists(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv("CI", "true")
-    monkeypatch.setattr(migration_window, "psql", lambda database, sql: ["t"])
-    require_audit_events("anywhere")  # no skip, no failure, even under CI

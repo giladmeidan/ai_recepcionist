@@ -8,6 +8,8 @@ T039, 28 November 2026: the defaults owned by `supabase_admin` in `public` (Deci
 
 T052, 29 November 2026: `rls_probe` was dropped by T052 (migration `20261129145405_drop_rls_probe_and_business_id_grant`). The auth-context tests now run on `public.businesses`.
 
+T047, 1 December 2026: Decision 8 is confirmed for jobs by ADR-020. The job principal is the NOLOGIN role `aibos_job`, reached by the same transaction-local `set_config` pattern with a marker-checked business setting; the customer-chat principal stays proposed.
+
 ## Context
 
 ADR-003 required RLS to apply to API requests and left the mechanism to a Phase 0 spike. Facts found on the local stack: `postgres` has BYPASSRLS; `authenticator` can `SET ROLE service_role`, so it is not a safe login; `auth.uid()` reads the legacy `request.jwt.claim.sub` setting before `request.jwt.claims`; objects created in `public` were auto-granted to `anon`, `authenticated` and `service_role`, and a new function is executable by PUBLIC unless a global default says otherwise.

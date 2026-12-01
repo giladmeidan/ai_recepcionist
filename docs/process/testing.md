@@ -130,8 +130,31 @@ migration applied) and `real` (the shared database). It has three parts.
 On the `real` target only, schemas named exactly `aibos_jobs_test_<32 hex>` (left by other tests' queue seams)
 are left out of the self-check; their names are printed, and with `CI` set they are a finding. So `CI=true` on
 the shared laptop stack flakes while another worktree runs the queue tests; the tolerance is for the laptop, and
-CI's own stack is private. A policy role
-other than `authenticated` (T047's job role) is an explicit one-line change to rule T5, not an exception.
+CI's own stack is private.
+
+**The job principal (T047, ADR-020).** The rules above are widened for one more role, on purpose, each with a
+plant that gives exactly one finding. **T4:** the job role (`aibos_job`; a throwaway name in mode B, below) may
+hold only what `JOB_GRANTS` lists, today SELECT on `public.businesses`, and where the T047 objects are applied
+(the helper exists) it must hold it; the login (`aibos_api`) holding anything on a tenant table is still a
+finding. **T5:** a policy is `to` exactly `authenticated` or exactly the job role; a job policy must be exactly
+`<key> = (select private.job_business_id())` (`id` on the root, `business_id` elsewhere), with no `auth.uid()`,
+no `request.jwt`, no raw `aibos.job_` setting; a user policy that names the helper or an `aibos.job_` setting is a
+finding (any role can set them). **F2, F3, S4, Q, S9:** the enqueue function's ACL adds the job role's EXECUTE;
+`private` holds exactly `is_business_member` and `job_business_id` (the helper: invoker, `stable`,
+`search_path=""`, owner `postgres`, EXECUTE for `postgres` and the job role only), and `private`'s ACL adds the
+job role's USAGE; the job role may hold only USAGE on `procrastinate` and EXECUTE on `aibos_enqueue_v1` there
+(`acl_violation` takes `job_role`); `("aibos_job", "aibos_api")` is allowed in S9 and nothing else.
+**The job matrix** (`tests/tenant-isolation/test_job_isolation.py`) runs over `REGISTRY` through the same `entry`
+hook, so every tenant table is covered: a job for A, as the job role in a transaction that sets the business and
+its marker, sees only A's rows or gets 42501 where the role has no SELECT, gets 0 rows or 42501 for B's key, and
+gets 42501 for INSERT, UPDATE and DELETE; a table that gives the job role a write privilege fails until its task
+writes the granted-branch case. It also pins the marker cases (a session-level business from an earlier
+transaction, a copied marker, a made-up marker, no business, B with A's old marker: no row; a non-UUID: an
+error), a user transaction that also sets the job settings (still only the user's businesses), and the login
+without the switch (42501 everywhere). On `real` these cases wait for the T047 migrations: before the window they
+skip with "the T047 migrations are not applied to this database (a skip is not a pass)", which the harness
+accepts only while neither `CI` nor `REQUIRE_JOB_ROLE` is set; under either they fail, and a partly applied
+database fails instead of skipping (`t047_state`).
 
 **The throwaway database (T052).** One module, `tests/support/throwaway_db.py`, builds it for every suite:
 `t008_*` for `tests/integration/test_businesses.py`, `t009_*` for this directory; each sweeps only its own stale
@@ -141,8 +164,8 @@ role, user or group, role membership (`grant <role> to`, `revoke <role> from`), 
 parameter or a tablespace, database-level statements, tablespaces, subscriptions, replication slots, `reassign
 owned`, `drop owned`, comments and security labels on roles and databases, and a psql backslash command (`\connect`
 would run the rest of the file on another database). A file that holds one is refused unless its name and SHA-256
-are in `CLUSTER_WIDE_PINS` (today the two merged role migrations), so the task that adds a role (T047) pins its
-file on purpose. The file is read once: what was scanned and hashed is what is applied. After the migrations it
+are in `CLUSTER_WIDE_PINS` (the two merged role migrations and T047's `job_role` file), so the task that adds a
+role pins its file on purpose. The file is read once: what was scanned and hashed is what is applied. After the migrations it
 compares a snapshot of every role's attributes, every role membership (the grantor is never filtered), every role
 and database setting, and the other shared catalogs (`pg_database`, `pg_parameter_acl`, `pg_shdescription`,
 `pg_shseclabel`, `pg_tablespace`), before and after. Setting values are compared by md5, so a failed comparison
@@ -151,6 +174,20 @@ never prints one. A row is left out only when its role (or, for a membership, it
 count left out is printed. **Known limits:** the scanner cannot see SQL built at run time (concatenation,
 `format()`, `chr()`, escape strings, a quoted identifier containing the word `on`), and `create extension` can run
 an install script that creates roles; the snapshot is the second net for what it reads.
+
+**Modes A and B, `PINNED_ROLES` and `REQUIRE_JOB_ROLE` (T047).** An unmerged role must never reach the shared
+cluster, so a pinned role file whose role is not on the cluster yet is not applied as written. `PINNED_ROLES`
+maps such a file to its roles. Before it creates a database the fixture asks whether they exist. If they do
+(CI's fresh stack, the shared stack after the window: **mode A**) every file is applied as written and the job
+principal is `aibos_job`, logged in as `aibos_api`. If not (**mode B**) the file is left out, one line says so,
+and the fixture makes `t047j_<hex>` (by running the role file's own text with `aibos_job` and `aibos_api`
+renamed) and a `t047l_<hex>` login with a random password, applies every later file with the one word `aibos_job`
+replaced, and drops both roles after the database; both match `^t[0-9]{3}`, so the before/after snapshot is equal.
+Under `CI` or `REQUIRE_JOB_ROLE` mode B is refused before `create database`, creating nothing: a run that needs
+the real role must fail, not test a stand-in. `throwaway_database` yields the name; `throwaway_database_with_principal`
+also yields the principal (mode, role, login, password), and `login_connection` connects as its login. Tests plant
+a pinned file with test-only `pins`, `pinned_roles` and `job_role` parameters (`tests/integration/test_job_role.py`).
+A pinned file is never edited: a changed byte needs a new hash.
 
 **The window flag (T052).** The T052 migration reaches the shared database only in the orchestrator's merge
 window. Until then every `real` case of the businesses tests and of this directory, the `real` half of
@@ -260,16 +297,12 @@ IDs in an evidence file were shortened by hand, and the verifier caught it).
 
 Deferred to Phase 5: load tests, backup-restore drills, malware scanning, penetration testing.
 
-**The audit window flag (T010).** The T010 migration (`audit_events`) reached the shared database in the
-orchestrator's merge window. On a database without it, every `real` case of `tests/integration/test_audit_events.py`
-and the two `real` tests of `test_businesses.py` that create a business through the API skip with "the T010
-migration is not applied to this database (a skip is not a pass)", and with `CI` or `REQUIRE_AUDIT_SCHEMA=1` they
-fail. The tenant-isolation entry has no such tolerance (above), so a database without the table is red there.
-The gate is `require_audit_events` in `tests/support/migration_window.py`, used in the `audit` fixture of
-`test_audit_events.py` and in `gate_on_the_audit_table` of `test_businesses.py`; the shared `target` fixture is
-not gated, so every other `real` case keeps running. That includes
-`test_create_is_atomic_when_the_membership_insert_fails[real]`: it fails at the membership insert, before either
-audit write, so it needs no audit table, and says nothing about audit (the audit rollbacks are in
-`test_audit_events.py`). The window run sets `REQUIRE_BUSINESS_SCHEMA=1 REQUIRE_QUEUE_SCHEMA=1
-REQUIRE_RLS_PROBE_DROPPED=1 REQUIRE_AUDIT_SCHEMA=1` and must show zero skips. The integration gate can be deleted
-once no checkout predates the window.
+**The T047 window flag.** T047's three migrations (the job role, the principal's helper, grants and policy, and the
+enqueue prefix refusal) reach the shared database in the orchestrator's merge window. On a database without them
+the gated `real` checks of `tests/integration/test_job_role.py` and the `real` cases of the job matrix skip with
+"the T047 migrations are not applied to this database (a skip is not a pass)", and with `CI` or `REQUIRE_JOB_ROLE=1`
+they fail; the two exact-membership tests (`test_auth_context.py`, `test_queue_schema.py`) expect `aibos_api`'s
+third membership only once the role exists, and fail naming T047 where the flag is set. The window run sets
+`REQUIRE_BUSINESS_SCHEMA=1 REQUIRE_QUEUE_SCHEMA=1 REQUIRE_RLS_PROBE_DROPPED=1 REQUIRE_JOB_ROLE=1` and must show zero
+skips. T010's own flag (`REQUIRE_AUDIT_SCHEMA`) is gone: `audit_events` has been on the shared database since
+29 November 2026. The integration gate can be deleted once no checkout predates the window.
