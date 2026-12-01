@@ -223,3 +223,131 @@ describe("getBusiness", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 });
+
+// Fix pass: S-1, S-2, S-3, QA-3, QA-4.
+describe("redirects (S-3)", () => {
+  it("asks fetch not to follow redirects", async () => {
+    const fetcher = vi.fn(async () => json(200, { businesses: [] }));
+    await listBusinesses(TOKEN, { fetch: fetcher as unknown as typeof fetch, env: ENV });
+    await getBusiness(TOKEN, ID, { fetch: fetcher as unknown as typeof fetch, env: ENV });
+    for (const call of fetcher.mock.calls as unknown as [string, RequestInit][]) {
+      expect(call[1].redirect).toBe("manual");
+    }
+  });
+
+  it.each([301, 302, 303, 307, 308])(
+    "gives the error result for a %s, and logs no location and no token",
+    async (status) => {
+      const answer = () =>
+        new Response(null, { status, headers: { location: "http://evil.example/steal" } });
+      for (const result of [
+        await listBusinesses(TOKEN, { fetch: (async () => answer()) as typeof fetch, env: ENV }),
+        await getBusiness(TOKEN, ID, { fetch: (async () => answer()) as typeof fetch, env: ENV }),
+      ]) {
+        expect(result).toEqual({ status: "error" });
+      }
+      expect(log).toHaveBeenCalledTimes(2);
+      expect(String(log.mock.calls[0]![0])).toContain(`status=${status}`);
+      expect(logged()).not.toContain("evil.example");
+      expect(logged()).not.toContain("SECRET-SIGNATURE");
+    },
+  );
+
+  it("gives the error result when fetch itself refuses a redirect", async () => {
+    const refused = () => Promise.reject(new TypeError("fetch failed"));
+    expect(
+      await getBusiness(TOKEN, ID, { fetch: refused as unknown as typeof fetch, env: ENV }),
+    ).toEqual({
+      status: "error",
+    });
+  });
+});
+
+describe("the answer must be for the business that was asked for (S-2)", () => {
+  it("is an error when a 200 carries another business's id", async () => {
+    const other = view({ id: "11111111-1111-4111-8111-111111111111" });
+    const result = await getBusiness(TOKEN, ID, {
+      fetch: (async () => json(200, other)) as typeof fetch,
+      env: ENV,
+    });
+    expect(result).toEqual({ status: "error" });
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(logged()).not.toContain("SECRET-NAME");
+  });
+});
+
+describe("prototype keys are not codes (QA-3)", () => {
+  it.each(["constructor", "toString", "__proto__", "hasOwnProperty", "valueOf"])(
+    "refuses %s as a category and as a role",
+    async (word) => {
+      for (const over of [{ category: word }, { role: word }]) {
+        const list = await listBusinesses(TOKEN, {
+          fetch: (async () => json(200, { businesses: [view(over)] })) as typeof fetch,
+          env: ENV,
+        });
+        const one = await getBusiness(TOKEN, ID, {
+          fetch: (async () => json(200, view(over))) as typeof fetch,
+          env: ENV,
+        });
+        expect(list).toEqual({ status: "error" });
+        expect(one).toEqual({ status: "error" });
+      }
+    },
+  );
+});
+
+describe("the log line and the guard's output (QA-4, S-1)", () => {
+  it("masks the business id in the route of every line", async () => {
+    await getBusiness(TOKEN, ID, {
+      fetch: (async () => json(500, envelope("internal_error"))) as typeof fetch,
+      env: ENV,
+    });
+    await getBusiness(TOKEN, ID, {
+      fetch: (() => Promise.reject(new TypeError("x"))) as typeof fetch,
+      env: ENV,
+    });
+    await getBusiness(TOKEN, ID, {
+      fetch: (async () => json(200, { nope: 1 })) as typeof fetch,
+      env: ENV,
+    });
+    expect(log).toHaveBeenCalledTimes(3);
+    for (const call of log.mock.calls) {
+      expect(String(call[0])).toContain("/v1/businesses/{id}");
+    }
+    expect(logged()).not.toContain(ID);
+  });
+
+  it("logs dashes when the error body has no envelope", async () => {
+    await listBusinesses(TOKEN, { fetch: (async () => json(500, {})) as typeof fetch, env: ENV });
+    expect(String(log.mock.calls[0]![0])).toBe(
+      "[web] GET /v1/businesses failed: status=500 code=- request_id=-",
+    );
+  });
+
+  it("logs a code with a newline in it as a dash, on one line", async () => {
+    const forged = { error: { code: "x\n[web] forged line", request_id: "r\nq" } };
+    await getBusiness(TOKEN, ID, {
+      fetch: (async () => json(500, forged)) as typeof fetch,
+      env: ENV,
+    });
+    expect(log).toHaveBeenCalledTimes(1);
+    const line = String(log.mock.calls[0]![0]);
+    expect(line).not.toContain("\n");
+    expect(line).toBe("[web] GET /v1/businesses/{id} failed: status=500 code=- request_id=-");
+  });
+
+  it("returns a copy with the six contract fields only, for the list and for one business", async () => {
+    const extra = { created_by: "someone", secret: "x", __proto__: { polluted: true } };
+    const six = ["category", "created_at", "id", "name", "role", "time_zone"];
+    const one = await getBusiness(TOKEN, ID, {
+      fetch: (async () => json(200, { ...view(), ...extra })) as typeof fetch,
+      env: ENV,
+    });
+    const list = await listBusinesses(TOKEN, {
+      fetch: (async () => json(200, { businesses: [{ ...view(), ...extra }] })) as typeof fetch,
+      env: ENV,
+    });
+    expect(one.status === "ok" && Object.keys(one.business).sort()).toEqual(six);
+    expect(list.status === "ok" && Object.keys(list.businesses[0]!).sort()).toEqual(six);
+  });
+});

@@ -2,6 +2,7 @@ import "server-only";
 import type { components, paths } from "@aibos/api-contracts";
 import { getApiBaseUrl } from "../config/server-env";
 import { UUID_PATTERN } from "../business/id";
+import { describeEnvelope } from "./envelope";
 
 // What `GET /v1/businesses` and `GET /v1/businesses/{id}` answer, from the generated contract:
 // never a hand-written type.
@@ -76,14 +77,6 @@ function toBusinessList(value: unknown): BusinessList | null {
   return { businesses };
 }
 
-// The error code and request id of the API's error envelope, for the server log.
-function describeEnvelope(body: unknown): string {
-  const error = (body as { error?: { code?: unknown; request_id?: unknown } } | null)?.error;
-  const code = typeof error?.code === "string" ? error.code.slice(0, 64) : "-";
-  const requestId = typeof error?.request_id === "string" ? error.request_id.slice(0, 64) : "-";
-  return `code=${code} request_id=${requestId}`;
-}
-
 type Answer = { status: number; body: unknown } | null;
 
 // One GET to the API with the user's token. Null means the call itself failed (no answer, or no
@@ -97,8 +90,17 @@ async function apiGet(route: string, accessToken: string, options: Options): Pro
     const response = await doFetch(`${baseUrl}${route}`, {
       headers: { authorization: `Bearer ${accessToken}`, accept: "application/json" },
       cache: "no-store",
+      // The API never redirects. A 3xx (something in the way) is not an answer: it is the error state,
+      // and the user's token is not sent on to wherever it points.
+      redirect: "manual",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
+    if (response.status >= 300 && response.status < 400) {
+      console.error(
+        `[web] GET ${logRoute(route)} failed: status=${response.status} redirect refused`,
+      );
+      return null;
+    }
     const body: unknown = await response.json().catch(() => null);
     return { status: response.status, body };
   } catch (error) {
@@ -157,9 +159,13 @@ export async function getBusiness(
   if (answer.status === 404) return { status: "not_found" };
   if (answer.status === 200) {
     const business = toBusinessView(answer.body);
-    if (business) return { status: "ok", business };
+    // The answer must be for the business that was asked for, never another one (`id` is the checked,
+    // lower-case id, and the API answers ids in lower case).
+    if (business && business.id === id) {
+      return { status: "ok", business };
+    }
     console.error(
-      `[web] GET ${logRoute(route)} answered 200 with a body that is not in the contract's shape`,
+      `[web] GET ${logRoute(route)} answered 200 with a body that is not this business, or not in the contract's shape`,
     );
     return { status: "error" };
   }
