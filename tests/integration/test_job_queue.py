@@ -1,11 +1,13 @@
 """The Procrastinate adapter against the local Postgres, in a throwaway schema.
 
-Every test gets its own schema, `aibos_jobs_test_<uuid hex>`, with the queue installed
-in it and dropped afterwards, even when the test fails. Nothing persistent is created,
-nothing is touched in `public`, and parallel runs cannot see each other's jobs. The
-tests connect as `DATABASE_URL`, the unprivileged `aibos_api` role (T006), the way the
-API and the worker do, so they prove the queue mechanics and the real grants (T019,
-ADR-018), not Row-Level Security.
+Every test gets its own schema, `aibos_jobs_test_<run tag><24 hex>`, with the queue
+installed in it and dropped afterwards, even when the test fails. The run tag is one per
+pytest run (`queue_run_tag` in conftest.py): the session's teardown looks for this run's
+names, and only this run's, and fails if one is left (T049). Nothing persistent is
+created, nothing is touched in `public`, and parallel runs cannot see each other's
+jobs. The tests connect as `DATABASE_URL`, the unprivileged `aibos_api` role (T006),
+the way the API and the worker do, so they prove the queue mechanics and the real
+grants (T019, ADR-018), not Row-Level Security.
 
 THE MAINTENANCE SEAM: `maintenance_queue_schema` below is the only place that creates,
 installs and drops a queue schema. `aibos_api` cannot create a schema, so the seam goes
@@ -44,7 +46,7 @@ import re
 import secrets
 import time
 import uuid
-from collections.abc import AsyncIterator, Callable, Iterator
+from collections.abc import AsyncIterator, Callable, Iterator, Sequence
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -75,6 +77,7 @@ from aibos_api.core.jobs.port import (
     PermanentJobError,
 )
 from aibos_api.core.jobs.procrastinate_adapter import (
+    CLOCK_SKEW_SECONDS,
     JobQueueUnavailable,
     ProcrastinateJobQueue,
     build_connect_kwargs,
@@ -319,11 +322,19 @@ def queue_schema_sql(name: str, roles: QueueRoles) -> str:
     )
 
 
+def queue_schema_name(run_tag: str) -> str:
+    """THE NAME of a throwaway queue schema: no other code formats one. The prefix, the
+    run's tag (8 hex), 24 random hex digits: exactly `^aibos_jobs_test_[0-9a-f]{32}$`,
+    the shape the tenant-isolation self-check tolerates (T047, do not change it)."""
+    assert re.fullmatch(r"[0-9a-f]{8}", run_tag)
+    return f"{PREFIX}{run_tag}{uuid.uuid4().hex[:24]}"
+
+
 def install_queue_schema(
-    admin_sql: Callable[[str], list[str]], roles: QueueRoles
+    admin_sql: Callable[[str], list[str]], roles: QueueRoles, run_tag: str
 ) -> QueueSchema:
     """Create and install one throwaway queue schema, as `postgres`; return its name."""
-    name = f"{PREFIX}{uuid.uuid4().hex}"
+    name = queue_schema_name(run_tag)
     try:
         admin_sql(queue_schema_sql(name, roles))
     except BaseException:
@@ -340,34 +351,54 @@ class SchemaPool:
     a batch in one call and dropping the batch in one call keeps the integration stage
     inside its time budget. Every test still gets its own fresh schema, which nothing
     else has touched (workers fetch every job in a schema, so schemas are not shared).
+
+    The call that installs the next batch first drops every schema already handed out:
+    tests run one after another and a test's fixtures are torn down before the next
+    test's `take()`, so those schemas have no user left (a test must not hold two). At
+    most one batch is alive at a time, so a killed run leaves at most one batch per
+    module instead of all of the module's (T049).
     """
 
     BATCH = 8
 
     def __init__(
-        self, admin_sql: Callable[[str], list[str]], roles: QueueRoles
+        self,
+        admin_sql: Callable[[str], list[str]],
+        roles: QueueRoles,
+        run_tag: str,
     ) -> None:
-        self._admin_sql, self._roles = admin_sql, roles
-        self._made: list[str] = []
+        self._admin_sql, self._roles, self._run_tag = admin_sql, roles, run_tag
+        self._made: list[
+            str
+        ] = []  # alive, or maybe: dropped at the next batch or close
         self._free: list[QueueSchema] = []
+
+    def _drops(self) -> str:
+        assert all(
+            re.fullmatch(rf"{PREFIX}{self._run_tag}[0-9a-f]{{24}}", n)
+            for n in self._made
+        )
+        return "\n".join(f'drop schema if exists "{n}" cascade;' for n in self._made)
 
     def take(self) -> QueueSchema:
         if not self._free:
-            names = [f"{PREFIX}{uuid.uuid4().hex}" for _ in range(self.BATCH)]
+            names = [queue_schema_name(self._run_tag) for _ in range(self.BATCH)]
+            stale = self._drops()
             self._made += names  # known before the call, so a failed call is cleaned up
             self._admin_sql(
-                "\n".join(queue_schema_sql(name, self._roles) for name in names)
+                stale
+                + "\n"
+                + "\n".join(queue_schema_sql(name, self._roles) for name in names)
             )
+            self._made = names
             self._free = [QueueSchema(n, self._roles.queue_role) for n in names]
         return self._free.pop()
 
     def close(self) -> None:
         if self._made:
-            assert all(name.startswith(PREFIX) for name in self._made)
-            self._admin_sql(
-                "\n".join(f'drop schema if exists "{n}" cascade;' for n in self._made)
-            )
+            self._admin_sql(self._drops())
             self._made = []
+            self._free = []
 
 
 def drop_queue_schema(admin_sql: Callable[[str], list[str]], name: str) -> None:
@@ -378,14 +409,14 @@ def drop_queue_schema(admin_sql: Callable[[str], list[str]], name: str) -> None:
 
 @asynccontextmanager
 async def maintenance_queue_schema(
-    admin_sql: Callable[[str], list[str]], roles: QueueRoles
+    admin_sql: Callable[[str], list[str]], roles: QueueRoles, run_tag: str
 ) -> AsyncIterator[QueueSchema]:
     """THE MAINTENANCE SEAM: create, install and drop one throwaway queue schema.
 
     Runs on the admin path, as `postgres`, through `install_queue_schema`. It drops the
     schema it generated, and nothing else, in a `finally`.
     """
-    schema = install_queue_schema(admin_sql, roles)
+    schema = install_queue_schema(admin_sql, roles, run_tag)
     try:
         yield schema
     finally:
@@ -404,14 +435,77 @@ def queue_roles(admin_sql: Callable[[str], list[str]]) -> Iterator[QueueRoles]:
 
 @pytest.fixture(scope="module")
 def schema_pool(
-    admin_sql: Callable[[str], list[str]], queue_roles: QueueRoles
+    admin_sql: Callable[[str], list[str]], queue_roles: QueueRoles, queue_run_tag: str
 ) -> Iterator[SchemaPool]:
     """The module's throwaway schemas, all dropped when it ends, even on failure."""
-    pool = SchemaPool(admin_sql, queue_roles)
+    pool = SchemaPool(admin_sql, queue_roles, queue_run_tag)
     try:
         yield pool
     finally:
         pool.close()
+
+
+# T049: the retry tests need the laptop's clock and the database's to agree ----------
+#
+# ROOT CAUSE of the "job left `todo`, attempts 1" flake (T062, T011 deviation 1):
+# `_RetryByDefinition.get_retry_decision` (core/jobs/procrastinate_adapter.py) stamps a
+# no-wait retry with the WORKER HOST's clock, `now - CLOCK_SKEW_SECONDS`, and
+# `procrastinate_fetch_job_v2` only fetches a job whose `scheduled_at <= now()` on the
+# DATABASE's clock. In a drained run (`wait=False`) the worker asks once more after the
+# retry is written, and if that fetch finds nothing the run ends, so the retried job is
+# left `todo`. That happens whenever the host is ahead of the database by more than
+# CLOCK_SKEW_SECONDS: the Docker Desktop VM's clock lags after the laptop sleeps. The
+# durable fix is in the adapter (stamp the retry at a fixed instant in the past), which
+# is code under `core/jobs`; this task may not touch it (T049 Open question 1). Until
+# then every module whose tests need a second attempt in a drained run checks the two
+# clocks once and fails with the cause and the remedy instead of a bare `todo`.
+# `test_queue_role_guard.py` and `test_worker_process.py` need no second attempt in a
+# drained run, so they have no guard.
+
+SKEW_MARGIN_SECONDS = CLOCK_SKEW_SECONDS - 1  # one second for the reading itself
+
+
+def queue_clock_skew(
+    host_before: float, db_now: float, host_after: float
+) -> str | None:
+    """The message to fail with when the host clock is ahead of the database clock by
+    more than the margin, or None. The readings are epoch seconds: the host's before
+    and after the query that read `db_now` (its midpoint is the host's reading)."""
+    ahead = (host_before + host_after) / 2 - db_now
+    if ahead <= SKEW_MARGIN_SECONDS:
+        return None
+    return (
+        f"queue clock skew: this machine's clock is {ahead:+.1f} s from the "
+        f"database's, past the {SKEW_MARGIN_SECONDS} s margin (a retry is stamped "
+        f"{CLOCK_SKEW_SECONDS} s back by this machine's clock and fetched by the "
+        "database's). A drained worker would not fetch a retried job again and would "
+        "leave it `todo`. The Docker VM clock is off: restart Docker Desktop "
+        "(make down, make up)."
+    )
+
+
+def host_clock() -> float:
+    """This machine's clock, as a function so a scratch run can move it."""
+    return time.time()
+
+
+@pytest.fixture(scope="module", autouse=True)
+def queue_clock_in_step(queue_roles: QueueRoles) -> None:
+    """Fails every test of the module, at setup, when the two clocks are too far apart.
+
+    One `clock_timestamp()` read on the test login's own connection (not through
+    `docker exec`, whose latency would blur it), between two host readings."""
+    login = login_settings(load_settings(), queue_roles)
+    with psycopg.connect(**connect_args(login), autocommit=True) as connection:
+        before = host_clock()
+        row = connection.execute(
+            "select extract(epoch from clock_timestamp())::float8"
+        ).fetchone()
+        after = host_clock()
+    assert row is not None
+    print(f"queue clock skew: {(before + after) / 2 - float(row[0]):+.2f} s")
+    message = queue_clock_skew(before, float(row[0]), after)
+    assert message is None, message
 
 
 @pytest.fixture
@@ -841,6 +935,57 @@ async def test_a_success_runs_once_with_the_payload_and_the_business(
     assert isinstance(context.session, AsyncSession)
 
 
+async def test_the_queue_clock_in_step_is_fine() -> None:
+    assert queue_clock_skew(1000.0, 1000.0, 1000.2) is None
+
+
+async def test_the_queue_clock_six_seconds_behind_names_the_cause() -> None:
+    message = queue_clock_skew(1006.0, 1000.0, 1006.2)
+    assert message is not None
+    assert "+6" in message
+    assert f"{SKEW_MARGIN_SECONDS} s margin" in message
+    assert f"{CLOCK_SKEW_SECONDS} s back" in message
+    assert "`todo`" in message
+    assert "restart Docker Desktop" in message
+
+
+async def test_the_queue_clock_six_seconds_ahead_is_fine() -> None:
+    """A retry stamped even further in the past still runs."""
+    assert queue_clock_skew(1000.0, 1006.0, 1000.2) is None
+
+
+async def test_the_queue_clock_margin_is_one_second_inside_the_adapters() -> None:
+    assert SKEW_MARGIN_SECONDS == CLOCK_SKEW_SECONDS - 1
+    host = 1000.0
+    at_margin = host - SKEW_MARGIN_SECONDS  # the database's reading, exactly at it
+    assert queue_clock_skew(host, at_margin, host) is None
+    assert queue_clock_skew(host, at_margin - 0.01, host) is not None
+
+
+async def test_a_job_scheduled_in_the_databases_future_is_not_fetched_in_a_drained_run(
+    engine: AsyncEngine,
+    queue: ProcrastinateJobQueue,
+    queue_schema: QueueSchema,
+    job_scope: BusinessScope,
+    admin_sql: Callable[[str], list[str]],
+) -> None:
+    """Why the clock guard exists. A retry stamped in the database's future (what a
+    database clock far behind the worker's does to the adapter's stamp) is not fetched
+    again in a drained run: the run ends and the job is `todo`, never handled. Nothing
+    of `aibos_api` is patched."""
+    handler = Calls()
+    job_id = await enqueue(engine, queue, NOTE_JOB)
+    admin_sql(
+        f'update "{queue_schema}".procrastinate_jobs'
+        f" set scheduled_at = now() + interval '1 hour' where id = {int(job_id)}"
+    )
+    await queue.run_worker([Binding(NOTE_JOB, handler)], job_scope, wait=False)
+
+    snapshot = await queue.job_status(job_id)
+    assert (snapshot.status, snapshot.attempts) == (JobStatus.TODO, 0)
+    assert handler.calls == []
+
+
 async def test_a_job_that_fails_once_then_succeeds_has_two_attempts(
     engine: AsyncEngine,
     queue: ProcrastinateJobQueue,
@@ -1108,9 +1253,12 @@ async def test_the_seam_drops_its_schema_even_when_the_test_body_fails(
     engine: AsyncEngine,
     queue_roles: QueueRoles,
     admin_sql: Callable[[str], list[str]],
+    queue_run_tag: str,
 ) -> None:
     with pytest.raises(RuntimeError, match="test body failed"):
-        async with maintenance_queue_schema(admin_sql, queue_roles) as name:
+        async with maintenance_queue_schema(
+            admin_sql, queue_roles, queue_run_tag
+        ) as name:
             raise RuntimeError("test body failed")
     async with session_scope(create_session_factory(engine)) as session:
         left = (
@@ -1120,6 +1268,93 @@ async def test_the_seam_drops_its_schema_even_when_the_test_body_fails(
             )
         ).scalar_one()
     assert left == 0
+
+
+# T049: the run tag, the drop helper and the pool's bound ---------------------------
+
+TENANT_ISOLATION_SHAPE = re.compile(r"aibos_jobs_test_[0-9a-f]{32}")
+
+
+def present(admin_sql: Callable[[str], list[str]], names: Sequence[str]) -> list[str]:
+    """Which of these schema names exist right now."""
+    listed = ", ".join(f"'{n}'" for n in names)
+    return admin_sql(
+        f"select nspname from pg_namespace where nspname in ({listed}) order by 1"
+    )
+
+
+async def test_every_creator_names_its_schemas_with_the_run_tag_in_the_old_shape(
+    admin_sql: Callable[[str], list[str]],
+    queue_roles: QueueRoles,
+    queue_run_tag: str,
+    schema_pool: SchemaPool,
+) -> None:
+    """The names of the pool, the installer and the seam all start with this run's tag
+    and match what the tenant-isolation self-check tolerates, exactly."""
+    from_pool = schema_pool.take()
+    from_installer = install_queue_schema(admin_sql, queue_roles, queue_run_tag)
+    try:
+        async with maintenance_queue_schema(
+            admin_sql, queue_roles, queue_run_tag
+        ) as from_seam:
+            names = [str(from_pool), str(from_installer), str(from_seam)]
+        for name in names:
+            assert name.startswith(f"{PREFIX}{queue_run_tag}")
+            assert TENANT_ISOLATION_SHAPE.fullmatch(name)
+        assert len(set(names)) == 3
+    finally:
+        drop_queue_schema(admin_sql, from_installer)
+
+
+async def test_the_drop_helper_drops_the_tagged_schemas_and_no_other_name(
+    admin_sql: Callable[[str], list[str]],
+    drop_run_queue_schemas: Callable[[str], list[str]],
+) -> None:
+    """Three schemas: one with the helper's tag, one with another session's tag (in
+    flight) and a bare name from a checkout before T049. Only the first goes.
+
+    The tag is a stand-in: the helper takes any tag, and this run's real tag is the
+    one the pools' schemas in this module carry right now, which must stay."""
+    tag, other_tag = secrets.token_hex(4), secrets.token_hex(4)
+    assert tag != other_tag
+    tagged = queue_schema_name(tag)
+    another_session = queue_schema_name(other_tag)
+    bare = f"{PREFIX}{secrets.token_hex(16)}"  # 32 bare hex, as an older checkout made
+    assert not bare.startswith(f"{PREFIX}{tag}")
+    everything = [tagged, another_session, bare]
+    try:
+        admin_sql("\n".join(f'create schema "{name}";' for name in everything))
+        assert drop_run_queue_schemas(tag) == [tagged]
+        assert present(admin_sql, everything) == sorted([another_session, bare])
+    finally:
+        admin_sql(  # by exact name, the two decoys and (if the helper failed) the first
+            "\n".join(f'drop schema if exists "{name}" cascade;' for name in everything)
+        )
+
+
+async def test_a_pool_drops_the_schemas_it_handed_out_when_it_installs_its_next_batch(
+    admin_sql: Callable[[str], list[str]],
+    queue_roles: QueueRoles,
+    queue_run_tag: str,
+) -> None:
+    pool = SchemaPool(admin_sql, queue_roles, queue_run_tag)
+    pool.BATCH = 2  # the bound is per batch; two schemas per batch keep this cheap
+    handed_out: list[str] = []
+    try:
+        first_batch = [pool.take(), pool.take()]
+        handed_out += first_batch
+        assert present(admin_sql, first_batch) == sorted(first_batch)
+        second_batch = [pool.take(), pool.take()]  # the first call installs batch two
+        handed_out += second_batch
+        assert present(admin_sql, first_batch) == []  # their tests are over: gone
+        assert present(admin_sql, second_batch) == sorted(second_batch)
+        third = pool.take()
+        handed_out.append(third)
+        assert present(admin_sql, second_batch) == []
+        assert present(admin_sql, [third]) == [third]
+    finally:
+        pool.close()
+    assert present(admin_sql, handed_out) == []
 
 
 # T033 S2: the real scope puts the job's business in the handler's own transaction ----
