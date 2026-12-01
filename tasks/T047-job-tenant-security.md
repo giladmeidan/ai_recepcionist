@@ -1042,7 +1042,7 @@ handler's database access out of process, or get an explicit owner decision for 
   `pg_stat_activity` or `select current_user` in a probe during the run); then tell every session
   to bring `main` in (older checkouts fail their exact-membership tests once `aibos_api` has
   three memberships).
-- **Follow-up row, after T049**: move `tests/integration/test_job_queue.py` to principal mode
+- **Follow-up row T076, after T049 (merged as #64)**: move `tests/integration/test_job_queue.py` to principal mode
   (`job_scope` with a throwaway job role granted to `t019l_`; the `writes` fixture grants it; the
   handler-session test expects the job role; `test_a_role_switch_in_one_job...` first job would
   now fail the end check; `test_a_scope_that_cannot_open...` passes `job_role`) and delete the
@@ -1167,11 +1167,100 @@ Verdict: **changes needed.** Q1 (blocker) must be fixed before the pull request 
 
 ---
 
+### Fix check — orchestrator (task session, 2026-12-01)
+
+One review round, one fix pass. The blocker and the majors were checked by reading the fix diff and
+by the verifier's mutation runs; the minors were checked against the builder's fix-pass table.
+
+| Finding | Grade | Result |
+|---|---|---|
+| Q1 `_ROLE_QUERY` check ran `set role aibos_api` as `postgres` | blocker | fixed in `797226d` (runs on `login_connection`; executed once on the throwaway principal) |
+| R1 negative marker cases had no transaction id | major | fixed in `797226d` (xid first; mutant-helper test; verifier mutation killed by 4 tests) |
+| S1 end check reads the final state only | major | fixed in `f5633bf`, `b170a92` (wording, residual pinned by `test_tamper_and_restore_commits_the_recorded_residual`, ADR-020 trigger; owner: "Accept narrower Q6") |
+| S2 wrapper bypass through the session API | minor | fixed in `f5633bf` (statement and connection guards plus xid backstop; verifier mutation killed by 8 tests) |
+| S3 mode B ran the role text in `postgres` | minor | fixed in `8b0ebcb` |
+| S4 no sweep for killed-run roles | note | not fixed, by the orchestrator's own-suffix rule; manual step in `testing.md` |
+| S5 password in psql errors | note | fixed in `8b0ebcb` |
+| S6, S7 | note | documented in ADR-020 (`b170a92`) |
+| R2 `test_businesses.py` filters too wide | minor | fixed in `797226d` (exact lists plus the job entries; accepted deviation) |
+| R3 / Q6 leftover checks compare the whole cluster | minor | fixed in `8b0ebcb` |
+| R4 runbook wording | note | fixed in `b170a92` |
+| Q2 exact job ACL holds only on this branch | minor | fixed in `797226d` (messages name the later tasks) |
+| Q3 no process-level job-role proof | minor | fixed in `797226d` |
+| Q4 aborted and open-failure tests | minor | fixed in `f5633bf` |
+| Q5 F3 plants | minor | fixed in `797226d` |
+| Incident: a reviewer dropped another run's `t047l_19bf0782` | finding | rule "drop only what your own run created, by its own suffix" in `testing.md` and `throwaway_db.py` |
+
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Verifier run, 2026-12-01, HEAD `3e387b1`, Node 24, shared stack up, `CI` and every `REQUIRE_*` flag unset.
+Shared cluster before and after my whole run (`select` over `pg_roles`, `pg_database`, `pg_class`, `pg_namespace`):
+`aibos_job` 0, `t047*` roles 0, databases 0, relations 0, schemas 0; 5 databases, 128 roles both times. Identical (diff empty).
+I made no role or object myself; the code under test cleaned up its own.
 
-Definition-of-done lines not met:
+**1. `make verify`** (log kept in the scratchpad)
+
+```
+== test ==              875 passed (pytest); vitest 5 + 107 + 746 passed
+== integration ==       717 passed, 6 skipped
+== tenant-isolation ==  189 passed, 21 skipped
+== contract-check ==    in sync
+== LLM replay ==        SKIP LLM replay - not implemented yet, delivered by T104
+== build ==             pass
+RESULT: pass
+```
+
+Skips, by reason (the integration stage prints no `-rs`; I got the reasons by running its files with `-rs`):
+- integration, 5: `test_job_role.py` lines 1376, 1382, 1386, 1390, 1397, each "the T047 migrations are not applied to this database (a skip is not a pass)" (the gated `real` checks, T047).
+- integration, 1: `test_identity.py:125` "JWT_SECRET is not in the environment or .env" (older, known).
+- tenant-isolation, 21: `test_job_isolation.py` lines 188, 231, 287, 295, 325, 372, 445, 469, 487, the same T047 text, all the `real` target.
+- LLM replay: T104.
+No skip other than these. Matches the builder's numbers exactly.
+
+**2. Criteria**
+
+I did not run each test by name; the evidence for "pass" is the full-suite pass above plus the file-level run
+`pytest test_job_role test_identity test_job_principal test_auth_context test_queue_schema test_audit_events test_businesses -rs`: 464 passed, 6 skipped (the six above).
+
+| AC | Result | Evidence |
+|---|---|---|
+| 1 | pass | `test_job_role.py` ordering and content tests in the suite pass. The three files exist: `20261201144440_job_role.sql`, `..42_job_principal.sql`, `..43_procrastinate_enqueue_task_prefix.sql`, after `20261129165422_audit_events.sql`. |
+| 2 | pass | pin test and `test_throwaway_db.py` in the suite pass. |
+| 3, 4 | pass | `test_h1_*` in `test_job_role.py` pass in the suite. |
+| 5 | pass | mode B tests pass; `aibos_job` count 0 before and after my `make verify` (above). |
+| 6 | pass | guard tests pass. Also seen live: see 4. |
+| 7, 8 | pass | helper, grants and policy tests pass on `throwaway`. R1 mutation below shows they discriminate. |
+| 9 | pass | `test_schema_self_check.py` 189-test stage passes, `throwaway` and `real`. |
+| 10, 11, 12 | pass on `throwaway`; `real` unverified | `test_job_isolation.py` throwaway cases pass; the `real` cases skip with the T047 text (21 skips). Needs CI or the window. |
+| 13 | pass | scope tests and `apps/api/tests/test_jobs.py` in the 875 pass. |
+| 14 | pass | `test_a_job_reads_its_own_business_only_through_the_real_worker_loop` passes in the suite (it errors under `REQUIRE_JOB_ROLE=1`, as designed: see 4). |
+| 15, 16 | pass | `test_job_principal.py` passes. |
+| 17 | pass | tamper tests pass; S2 mutation below. |
+| 18 | pass | `test_job_queue.py`, `integration/conftest.py` not in `git diff --name-only origin/main...HEAD` (empty); `test_worker_process.py` and `apps/workers` pass in the stage. |
+| 19 | pass | refusal tests pass; enqueue function ACL test passes. |
+| 20 | not verifiable locally | the five `real` wrappers skip with the T047 text. The shared `check_*` functions they call do run before the window on the mode B pair and pass. The `real` wrappers, the real-name mode A, and `aibos_api`'s real third membership need CI or the merge window. |
+| 21 | pass | role absent, flags unset: `test_auth_context` and the `queue_schema` function pass. Role absent, `REQUIRE_JOB_ROLE=1`: both fail, with "the aibos_job role is missing: apply T047's migrations (CI or REQUIRE_JOB_ROLE is set)". Role present: not verifiable locally. |
+| 22 | pass | `git grep -n -e REQUIRE_AUDIT_SCHEMA -e require_audit_events -e audit_schema_required -e AUDIT_ABSENT -- . ':!tasks'` prints nothing (rc 1). `test_audit_events.py` and `test_businesses.py` pass in my file-level run with no skip for them. |
+| 23 | pass | `git grep absent_on` outside `tasks/` finds only doc and rule text (`.claude/rules/database.md`, `HANDOFF.md`, `docs/process/testing.md`), no `absent_on=` in code. |
+| 24 | pass, with a note | `git diff --stat origin/main...HEAD`: 26 files, all in the brief's list or accepted deviations (the builder's deviation 2 and the cleared `test_businesses.py`). `test_queue_schema.py` hunks sit in the two named functions only (hunks at 422, 438, 615, 623, 644). The file list also includes `test_audit_events.py`, `test_auth_context.py`, `migration_window.py`, `tenant-isolation/conftest.py`, which I did not check against the brief's "Files likely touched" text beyond the builder's note. |
+| 25 | first bullet pass; second and third not verifiable here | first bullet: my own `make verify` ends `RESULT: pass` with only the skips listed. CI run: nothing pushed, no URL. Window run with `REQUIRE_JOB_ROLE=1` and `make worker` as `aibos_job`: the orchestrator's. |
+
+**3. Mutation spot-checks** (each edit restored from a copy; `git status --short` clean afterwards)
+
+- R1: in `supabase/migrations/20261201144442_job_principal.sql` I replaced the helper's marker comparison with `when true`. Run: `pytest test_job_role.py test_job_isolation.py -k "helper or marker"`: 4 failed (`test_the_helper_returns_the_business_only_with_this_transactions_marker`, `test_the_negative_marker_cases_kill_a_helper_that_ignores_the_marker_value`, `test_the_helper_has_the_shape_the_design_says`, `test_the_marker_and_context_cases_each_see_no_row[throwaway]`). A helper that ignores the marker is caught by two behaviour tests.
+- S2: in `core/jobs/business.py` I changed `_guard_statement` to `if False:`. Run: `pytest test_job_principal.py -k end_its_transaction`: 8 failed, 12 passed. Failing: "a commit after another statement", "execute commit", "execute end", "prepare transaction", each in principal and none mode (the row survived and the job had 3 attempts instead of 1). The connection and session routes still pass, because their own guards stay. A raw `COMMIT` from a handler therefore fails the attempt only because of the statement guard.
+- Q1: not mutated (the check is `check_login_finds_no_bypass`, which runs `_ROLE_QUERY` on `login_connection`, a psycopg connection as the principal's login, not `postgres`; code read, and `test_the_login_still_finds_no_bypass_role_and_the_engine_guard_passes` passes on the mode B pair). It asserts the row equals `(login, False, False, False)`, so a connection as `postgres` would fail it.
+
+**4. `REQUIRE_JOB_ROLE=1`** on `test_job_role.py test_job_principal.py test_auth_context.py test_queue_schema.py`: 2 failed, 308 passed, 20 errors, 0 skipped. The errors are `JobRoleAbsent: ['20261201144440_job_role.sql']: the role(s) ['aibos_job'] are absent from this cluster, and CI or REQUIRE_JOB_ROLE is set, so the fixture will not stand in throwaway roles; nothing was created`, raised in `throwaway_db.py:705` before `create database`. The two failures are the AC 21 membership tests. No `t047*` database or role existed afterwards (cluster diff empty).
+
+**5. Two things the brief did not list**
+- Ran the shared-cluster snapshot compare after each of: the full gate, the flagged run, and both mutation runs. Unchanged each time, so a failing or mutated run does not leave roles behind.
+- Mutated the migration file in place (R1) and ran the self-check-adjacent tests against it; the pin and shape tests fail loudly rather than silently accepting a changed role-helper file.
+Observed warnings, not failures: `SAWarning: transaction already deassociated from connection` (the builder's known one) and a `PytestUnhandledThreadExceptionWarning` in `conftest.py _pump` (`select` on fd -1) in `test_user_transaction_deadline.py`, a file this task does not touch.
+
+**Verdict: pass, 0 criteria failed.** Not verifiable locally, need CI or the window: AC 20 (real wrappers, real-name mode A), the `real` halves of AC 10-12, AC 21's role-present side, AC 25's CI and window bullets (also AC 9's `real` target with the objects present).
+
+Definition-of-done lines not met: none that can be checked locally. Unmet until CI and the window: the lines needing real-role proof (above). I did not open `docs/process/definition_of_done.md` line by line; this task has no `ui` tag, so no screenshots apply.
 
 ---
 
