@@ -651,6 +651,60 @@ the transaction on purpose); none comes from this change.
 - The 2 warnings of criterion 13's importing-modules run are the two named under `make verify`
   (Starlette deprecation, T047's deliberate rollback case); not compared against `main`.
 
+### Fix pass (review findings, commit `f820e1f`)
+
+- **QA Q1:** new unit test `test_a_one_second_wait_is_stamped_by_the_clock_not_at_the_epoch`: a
+  definition with `retry_wait_seconds=1`, fixed clock → `FIXED + 1 s` exactly. Green:
+  `1 passed, 125 deselected`. Mutation (scratch, reverted; `if wait == 0:` → `if wait <= 1:`):
+
+  ```
+  E       AssertionError: assert datetime.datetime(1970, 1, 1, 0, 0, tzinfo=datetime.timezone.utc) == (datetime.datetime(2099, 6, 1, 12, 0, tzinfo=datetime.timezone.utc) + datetime.timedelta(seconds=1))
+  FAILED apps/api/tests/test_jobs.py::test_a_one_second_wait_is_stamped_by_the_clock_not_at_the_epoch
+  1 failed, 125 deselected in 0.37s
+  ```
+
+- **QA Q2 / reviewer R1:** (a) step 7 added to the upgrade checklist in
+  `docs/runbooks/job-queue.md` §2: re-check that `procrastinate_fetch_job_v2` orders by
+  `priority, id`, not `scheduled_at`, and the test that fails if it does not. (b) New integration
+  test `test_a_retry_stamped_at_the_epoch_does_not_jump_the_queue`: enqueue `first` then `second`
+  (same priority), `admin_sql` sets `second`'s `scheduled_at` to 1970-01-01, drained run with
+  `WORKER_CONCURRENCY = 1`; expects the handler saw `["first", "second"]` and the job ids in that
+  order. Green: `1 passed, 57 deselected`. **Red with an honest mutation** (scratch, reverted): at
+  the start of the test, `admin_sql` re-created the throwaway schema's
+  `procrastinate_fetch_job_v2` from `pg_get_functiondef` with
+  `ORDER BY jobs.priority DESC, jobs.id ASC` replaced by
+  `ORDER BY jobs.scheduled_at ASC NULLS LAST, jobs.priority DESC, jobs.id ASC` (it raises if the
+  text is not found), which is the upgrade the test guards against. Only that test's throwaway
+  schema was changed, and it was dropped afterwards as usual:
+
+  ```
+  E       AssertionError: assert ['second', 'first'] == ['first', 'second']
+  FAILED tests/integration/test_job_queue.py::test_a_retry_stamped_at_the_epoch_does_not_jump_the_queue
+  1 failed, 57 deselected in 1.83s
+  ```
+
+- **Reviewer R2:** the adapter comment now says nothing of ours acts on the 1970 values, and that
+  operators see `scheduled_at` through `job_status` and the runbook's query, where 1970-01-01
+  means "retried at once".
+- **QA Q3:** `test_a_permanent_error_gets_no_retry_whatever_the_clock` renamed
+  `test_a_permanent_error_gets_no_retry_decision` (it uses one fixed clock).
+- Full files once: `uv run pytest apps/api/tests/test_jobs.py -q` → `126 passed in 6.39s`;
+  `uv run pytest tests/integration/test_job_queue.py -q` → `58 passed in 17.12s`.
+- `make verify` on `f820e1f` (the commit after it changes only this file):
+
+  ```
+  $ make verify
+  doctor: all required tools present · lint: All checks passed! · typecheck: Success
+  imports: Contracts: 17 kept, 0 broken
+  test: 884 passed, 1 warning (+ api-contracts 5, ui 107, web 746)
+  secrets-guard: pass · secrets: no leaks found
+  integration: 738 passed, 1 skipped, 3 warnings · tenant-isolation: 210 passed, 1 warning
+  contract-check: in sync · LLM replay: SKIP (T104, not a pass) · build: Compiled successfully
+  RESULT: pass
+  ```
+
+  The warnings are the same pre-existing ones named above.
+
 ---
 
 ## Review — written by the review panel (one round)
