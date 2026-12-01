@@ -209,7 +209,140 @@ None expected.
 
 ## Review — written by the review panel (one round)
 
-(pending)
+### Code — `reviewer`
+
+Reviewed `git diff 49cc44a..ed47e84` (commit `ed47e84`) against the brief, CLAUDE.md, overview
+§6 and ADR-020. Integration tests were **not run** (shared-stack hold): the integration findings
+below are reasoned from the code and Postgres semantics. Run here, Node 24: `make lint` (ruff, ruff
+format, eslint, prettier: all pass), `make typecheck` (mypy "Success: no issues found in 90 source
+files", tsc pass), `make imports` (17 kept, 0 broken), `uv run pytest apps/api/tests/test_jobs.py`
+(124 passed), `make test` (passes). Note: mypy does not cover `tests/integration`, so a missing
+`job_role=` there would surface only as a runtime `TypeError`.
+
+**Counts:** 0 blocker, 0 major, 3 minor, 4 nit.
+
+#### Findings
+
+1. **minor** `docs/decisions/ADR-020-job-principal.md:34` (Consequences, "Bad"). It still says
+   "A `None` mode lives in `business_scope` until the follow-up." That contradicts the amended
+   Decision 4 and the code. Criterion 10 says "ADR-020 Decision 4". Its intent is that ADR-020
+   no longer describes a `None` mode, so this sentence fails it. To see it:
+   `grep -n "None. mode" docs/decisions/ADR-020-job-principal.md` finds this line next to the
+   amendment that deletes the mode. Fix: amend the bullet in place with the same dated marker
+   (struck through, "deleted by T076").
+2. **minor** `apps/workers/README.md:10`. It says `open_business_scope` "builds
+   `business_scope(engine)`" and that "the session runs as `aibos_api`, which has no privilege on
+   a tenant table … Row-Level Security does not yet apply to jobs (a job principal is ADR-017
+   Decision 8)". The README has been stale since T047, and now it states the exact opposite of
+   T076's guarantee: no handler transaction runs as the login. CLAUDE.md says "If a doc and the
+   code disagree, fix the doc as part of your task." The file is not in the brief's Owned list,
+   so the orchestrator decides whether it goes into this PR or a follow-up row (T092+). To see it:
+   read the line next to `business.py:21-30`.
+3. **minor** The task file's `## Build log` is still "(pending)". Nothing records that the unit
+   tests were seen failing on the old code (Test plan: "tests first … see the unit ones fail"),
+   and no command output backs the build (Hard rule 3). I checked independently that each new
+   unit test would fail on `49cc44a`. `test_the_job_role_is_a_required_keyword_with_no_default`
+   fails because the old default is `None`, not `Parameter.empty`, and the annotation is
+   `str | None`. `test_a_scope_without_a_job_role_is_refused_before_any_connection` fails
+   because the old `business_scope(engine)` returns a scope and raises nothing. The record
+   still belongs in the build log.
+4. **nit** `tests/integration/test_job_queue.py:1556-1571`
+   (`test_the_handler_runs_as_the_job_role_and_cannot_read_the_queue`). The docstring says the
+   job role "has USAGE on the queue schema but no right to its tables". The assertion `42501`
+   cannot tell those two apart, because a missing schema USAGE also gives `42501`. If
+   `job_grants_sql` stopped granting USAGE, this test would still pass. The follow-up tests
+   (`test_a_handler_enqueues_a_follow_up_for_its_own_business`) would catch it, so the suite
+   stays sound. To pin the claim here, assert `has_schema_privilege(current_user, schema,
+   'USAGE')` in the probe, or match "table" in the error.
+5. **nit** `tests/integration/test_job_queue.py:1847`
+   (`test_a_role_switch_in_one_job_fails_it_and_never_reaches_the_next_one`). Design item (4)
+   says "its writes and the `SET` rolled back", but the handler writes nothing, so the rollback
+   of writes is never asserted for a session-level `set role`. `test_job_principal.py`'s
+   `TAMPERS` cover only `set local role`. A cheap fix: insert into `writes` before the `set role`
+   and assert `written(...) == []`.
+6. **nit** `tests/integration/test_worker_process.py:215-230` and `:239-250`. The module keeps its
+   own copy of the job-role creation, which never asserts at drop that the role is gone, and its
+   own copy of the two grants. It does not use `create_job_role` / `drop_job_role` /
+   `job_grants_sql`. The brief only asked for the `job_role=` argument there, so this is
+   follow-up material, not a defect.
+7. **nit** `docs/decisions/ADR-020-job-principal.md:17` (Decision 5). "in both modes" was
+   removed in place without the dated marker that Decision 4 got. The text is accurate now, but
+   the edit is unmarked.
+
+#### Checked, nothing found
+
+- **Criterion 1–3.** `business.py:312`: `job_role: str`, keyword-only, no default. `isinstance`
+  plus `_IDENTIFIER.fullmatch` gives `ValueError` for `None` before the engine check and before
+  any connection. Both `if job_role is not None` branches are gone, so every scope runs switch
+  then principal check. The unit order test (`test_jobs.py:1106`) pins the principal order.
+  The T033-order test is deleted. The misuse and moved-transaction unit tests use a role only.
+- **Criterion 4.** `grep -rn -A2 "business_scope(" apps tests` lists every call. Each one passes
+  `job_role=`, except the planted scan strings (`test_user_routes.py:191`,
+  `test_entrypoint.py:114,117`), `test_queue_schema.py`'s own helper (`:756`, its own
+  definition), the deliberate `TypeError`/`ValueError` calls (`test_jobs.py:1014,1016`) and
+  `test_job_principal.py:935` (passes the function, never calls it). `open_business_scope`
+  always passes `job_role`.
+- **Criterion 5 (reasoned).** After `set_config('role', job_role, true)`, `current_user` is the
+  job role and `session_user` stays the login. The job role has `job_grants_sql`'s USAGE and no
+  table grant, so a select on `procrastinate_jobs` gives `42501`. Within the nit above, the
+  assertions would fail if the scope stopped switching.
+- **Criterion 6 (reasoned).** `writes` is granted to the job role only (`:1592-1609`). Follow-ups
+  go through `aibos_enqueue_v1`, and `job_grants_sql` matches
+  `20261201144442_job_principal.sql:61-62` exactly. The business, marker, swallowed-error,
+  permanent-error, retry and two-business tests touch nothing the job role lacks. I read every
+  `job_scope` user at `:903-1293` and `:1543-2000`; none reads a login-only object inside a
+  handler. `SCOPE_PROBE` uses only `current_setting`, `pg_current_xact_id`, `current_user`,
+  `session_user` and `pg_backend_pid`.
+- **Criterion 7, the Postgres reasoning.**
+  - The handler's `set role` checks membership against the session user (PG16+
+    `member_can_set_role(GetSessionUserId(), …)`), so the switch succeeds even with
+    `current_user` set to the job role. `switch_role` is granted to the login with `set true`.
+  - The scope's own end checks still run as the switched role: `select 1` works, as do
+    `pg_current_xact_id()` and the `_STILL_THE_JOB` built-ins. `_STILL_THE_JOB` then sees
+    `current_user ≠ job_role`, and `JobPrincipalChanged` (a `PermanentJobError`) fails the job
+    after one attempt.
+  - A `SET` (session-level) issued inside a transaction that is rolled back is reverted, and so
+    is the earlier local `set_config`. The connection therefore returns to the pool as the
+    login, and the next `_refuse_a_switched_role` passes.
+  - `pids["a"] == pids["b"]` is deterministic. The `engine` fixture is per test
+    (`conftest.py:117`), the two `enqueue` calls use one connection in sequence, procrastinate
+    uses its own psycopg pool, and the worker runs one job at a time. The same backend is the
+    only one in the pool, the same reasoning that
+    `test_each_job_gets_its_own_business_when_the_backend_is_reused` already relies on.
+  - If the `SET` survived, the second job would get `UnsafeJobConnection`: errors would be 2 and
+    attempts 2. The assertions would catch that.
+  - The discarded-connection path is still covered, in principal mode, by
+    `test_job_principal.py:778`.
+- **Scope-that-cannot-open (`:1703`).** The frozen proxy fails the connect before any role
+  statement, so passing `job_role` changes nothing it proves.
+- **Criterion 9 and throwaway hygiene.**
+  - `create_job_role` makes a `t047j_<10 hex>` role, NOLOGIN, with every attribute off, granted
+    only to an asserted `t019l_` login with INHERIT false, SET true, ADMIN false. Nothing is
+    granted to `aibos_api` or `aibos_job`.
+  - `drop_job_role` drops only a name matching `t047j_[0-9a-f]{10}` and asserts `count(*) = 0`
+    on the cluster-wide `pg_roles` (`admin_sql` is `psql -At`, so it returns `["0"]`).
+  - Fixture order: `schema_pool` requests `job_role`, so pytest tears down the schemas (and the
+    `writes` tables and grants inside them) first, then the role, then `queue_roles`. The
+    per-test `engine` is disposed before that. The same order holds in `test_job_principal.py`
+    through `JobSchemaPool`.
+  - The create-failure path drops its own name. A name collision is about 2^-40, and the
+    pattern predates this task.
+- **Lost coverage from deleting `none`.** I found none. The `None` mode differed only by
+  skipping the switch and the principal check. Every guard (wrapper methods, statement and
+  commit events, aborted and moved-transaction backstops) is shared code that the principal
+  runs still exercise. The check order (aborted, then moved, then principal) means a
+  moved-transaction case still reports `HandlerSessionMisuse` under the principal.
+- **No other module imports the changed fixtures.** `test_queue_schema`, `test_job_role`,
+  `test_queue_role_guard` and `test_worker_process` import only helpers from
+  `test_job_queue.py`, so the new `job_role` dependency of `schema_pool` reaches no other
+  module.
+- **Scope of the diff.** Only the brief's files changed. There is no migration, no dependency,
+  no env var and no stage. The Do-not-touch list is respected.
+- **Invariants (overview §6).** None breached. The change narrows the job path: no handler
+  transaction can run as the login.
+
+**Verdict:** ready for verification. Fix the three minors before merge, or record them as
+follow-ups. Criteria 5–9 and 11 still need the integration run after "window closed".
 
 ## Verification
 

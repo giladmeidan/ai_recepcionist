@@ -1851,11 +1851,14 @@ async def test_a_role_switch_in_one_job_fails_it_and_never_reaches_the_next_one(
     job_role: str,
     switch_role: str,
     job_scope: BusinessScope,
+    writes: str,
+    admin_sql: Callable[[str], list[str]],
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """A session-level `set role` leaves the job role: the end-of-attempt check fails
     the job without a retry (`JobPrincipalChanged`), and its rollback undoes the `SET`.
-    The next job runs on the same backend, as the job role. (A handler that hides the
+    The next job runs on the same backend, as the job role, and the first job's write
+    is gone. (A handler that hides the
     switch behind `set local role <job role>` passes the end check; the next job's
     refusal of that connection is `test_job_principal.py`'s
     `test_a_session_level_role_switch_is_still_refused_for_the_next_job`.)"""
@@ -1864,6 +1867,10 @@ async def test_a_role_switch_in_one_job_fails_it_and_never_reaches_the_next_one(
     errors: list[Exception] = []
 
     async def switches(context: JobContext, payload: Note) -> None:
+        await context.session.execute(
+            text(f"insert into {writes} (business_id, attempt) values (:b, :a)"),
+            {"b": context.business_id, "a": context.attempt},
+        )
         await context.session.execute(text(f"set role {switch_role}"))
         pids["a"] = (
             await context.session.execute(text("select pg_backend_pid()"))
@@ -1888,6 +1895,7 @@ async def test_a_role_switch_in_one_job_fails_it_and_never_reaches_the_next_one(
     assert (snapshot.status, snapshot.attempts) == (JobStatus.FAILED, 1)  # no retry
     assert len(errors) == 1 and isinstance(errors[0], JobPrincipalChanged)
     assert switch_role not in str(errors[0]) and job_role not in str(errors[0])
+    assert written(admin_sql, writes) == []  # its write rolled back with the switch
     # The next job ran once, as the job role, on the very backend: nothing of the
     # switch survived the first job's rollback.
     snapshot = await queue.job_status(second)
