@@ -59,6 +59,32 @@
     "loadError": "לא הצלחנו לטעון את פרטי החשבון.",
     "retry": "נסו שוב"
   },
+  "Businesses": {
+    "pageTitle": "העסקים שלי – AI Business OS",
+    "title": "העסקים שלי",
+    "empty": "עדיין אין לכם עסק במערכת. מתחילים ביצירת העסק הראשון.",
+    "roleOwner": "בעלים",
+    "roleAdministrator": "מנהל/ת",
+    "roleOperator": "צוות",
+    "roleViewer": "צפייה בלבד",
+    "loadError": "לא הצלחנו לטעון את רשימת העסקים.",
+    "retry": "נסו שוב"
+  },
+  "Categories": {
+    "hair_salon": "סלון שיער",
+    "barbershop": "מספרת גברים",
+    "nail_studio": "סטודיו לציפורניים",
+    "beauty_salon": "קוסמטיקה וטיפוח",
+    "other": "אחר"
+  },
+  "Dashboard": {
+    "pageTitle": "סקירה – AI Business OS",
+    "title": "סקירה · <name></name>",
+    "timeZone": "אזור זמן",
+    "category": "תחום העסק",
+    "role": "התפקיד שלכם",
+    "loadError": "לא הצלחנו לטעון את פרטי העסק."
+  },
   "NotFound": {
     "pageTitle": "הדף לא נמצא – AI Business OS",
     "title": "הדף לא נמצא",

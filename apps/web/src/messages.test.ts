@@ -126,6 +126,58 @@ describe("sign-up messages", () => {
   );
 });
 
+// The 20 strings of T046 Part A, approved by the owner on 2026-12-01 ("Copy for the owner" in the
+// task file; `Categories.barbershop` is "מספרת גברים"). T072 and T073 add their own keys.
+const T046_KEYS = [
+  "Businesses.pageTitle",
+  "Businesses.title",
+  "Businesses.empty",
+  "Businesses.roleOwner",
+  "Businesses.roleAdministrator",
+  "Businesses.roleOperator",
+  "Businesses.roleViewer",
+  "Businesses.loadError",
+  "Businesses.retry",
+  "Categories.hair_salon",
+  "Categories.barbershop",
+  "Categories.nail_studio",
+  "Categories.beauty_salon",
+  "Categories.other",
+  "Dashboard.pageTitle",
+  "Dashboard.title",
+  "Dashboard.timeZone",
+  "Dashboard.category",
+  "Dashboard.role",
+  "Dashboard.loadError",
+];
+
+describe("businesses and dashboard messages", () => {
+  it.each([
+    ["he", he],
+    ["en", en],
+  ])("%s has every T046 key", (_locale, catalogue) => {
+    const keys = flatten(catalogue as Catalogue);
+    expect(T046_KEYS.filter((key) => !keys.has(key))).toEqual([]);
+  });
+
+  it.each([
+    ["he", he],
+    ["en", en],
+  ])("%s: the dashboard title marks one <name> tag for the business name", (_locale, catalogue) => {
+    const title = String(flatten(catalogue as Catalogue).get("Dashboard.title"));
+    expect(title.match(/<name><\/name>/g)).toHaveLength(1);
+  });
+
+  it("has the five categories the API knows, and the owner's Hebrew for the barbershop", () => {
+    for (const catalogue of [he, en]) {
+      expect(Object.keys(catalogue.Categories).sort()).toEqual(
+        ["barbershop", "beauty_salon", "hair_salon", "nail_studio", "other"].sort(),
+      );
+    }
+    expect(he.Categories.barbershop).toBe("מספרת גברים");
+  });
+});
+
 describe("catalogueProblems", () => {
   it("names the key and the locale of a missing key, nested keys included", () => {
     const problems = catalogueProblems({
