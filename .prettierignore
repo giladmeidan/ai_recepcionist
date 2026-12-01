@@ -4,7 +4,10 @@ tasks/
 .claude/
 infrastructure/
 supabase/
-tests/
+# Recorded model responses (T104): data captured from the provider, never reformatted by hand.
+# `tests/` used to be listed here; as a gitignore-style pattern it matched every `tests` folder at
+# any depth, and dropping it for tests/e2e (T013) made prettier see these two files.
+apps/api/tests/llm/cassettes/
 *.lock
 pnpm-lock.yaml
 uv.lock

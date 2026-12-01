@@ -1,0 +1,38 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+// Copy comes from the web app's own catalogues, never from a test: a reworded message must not
+// break a test, and the tests must not invent text. Read only.
+export type Locale = "he" | "en";
+
+const DIR = path.resolve(__dirname, "../../../apps/web/messages");
+const cache = new Map<Locale, unknown>();
+
+function catalogue(locale: Locale): unknown {
+  let loaded = cache.get(locale);
+  if (loaded === undefined) {
+    loaded = JSON.parse(readFileSync(path.join(DIR, `${locale}.json`), "utf8")) as unknown;
+    cache.set(locale, loaded);
+  }
+  return loaded;
+}
+
+// `msg("he", "Dashboard.title", { name: "X" })`. `{x}` is filled from `values`. A rich-text tag with
+// no content, such as `<name></name>`, becomes its value; a tag with content keeps the content.
+export function msg(locale: Locale, key: string, values: Record<string, string> = {}): string {
+  let node: unknown = catalogue(locale);
+  for (const part of key.split(".")) {
+    if (typeof node !== "object" || node === null || !(part in node)) {
+      throw new Error(`no message ${locale}:${key}`);
+    }
+    node = (node as Record<string, unknown>)[part];
+  }
+  if (typeof node !== "string") throw new Error(`message ${locale}:${key} is not a string`);
+  return node
+    .replace(/<(\w+)><\/\1>/g, (_, tag: string) => values[tag] ?? "")
+    .replace(/<(\w+)>(.*?)<\/\1>/g, "$2")
+    .replace(/\{(\w+)\}/g, (_, name: string) => values[name] ?? "");
+}
+
+export const he = (key: string, values?: Record<string, string>) => msg("he", key, values);
+export const en = (key: string, values?: Record<string, string>) => msg("en", key, values);
