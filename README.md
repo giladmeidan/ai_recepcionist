@@ -26,14 +26,14 @@ Agents: read [CLAUDE.md](CLAUDE.md) first.
 |---|---|---|
 | M0 | Foundation: local stack, auth, business workspace, tenant isolation | Free |
 | M1 | Brain demo: interview + ingestion → approved Business Brain | LLM usage |
-| M2 | Text receptionist that books — **the MVP** | LLM usage |
-| M3 | Voice: Hebrew phone calls | Paid |
-| M4 | Pilot: cloud, monitoring, legal review, real salons | Paid |
+| M2 | Receptionist that books, for customers on WhatsApp — **the MVP** | LLM usage |
+| M3 | Pilot: cloud, monitoring, legal review, real salons on WhatsApp | Paid |
+| M4 | Voice: Hebrew phone calls, as a second channel on the same Brain | Paid |
 
 ## Layout
 
 ```
-apps/        web (Next.js) · api (FastAPI) · workers (job queue) · voice-agent (Phase 4)
+apps/        web (Next.js) · api (FastAPI) · workers (job queue) · voice-agent (Phase 5)
 packages/    api-contracts · domain-schemas · ui · eval-datasets
 supabase/    local stack config (config.jsonc), migrations, seed
 tests/       integration · tenant-isolation · e2e · load

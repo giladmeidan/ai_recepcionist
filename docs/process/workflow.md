@@ -17,7 +17,7 @@ Related: [agents.md](agents.md) (who the agents are) · [testing.md](testing.md)
      owner gate│           └── fix ─────┴────────────┘
    (tagged tasks)
                                          every phase end: 6 DEMO ── owner gate
-                                         from Phase 5:    7 DEPLOY ─ owner gate
+                                         from Phase 4:    7 DEPLOY ─ owner gate
 ```
 
 | # | Stage | Who | Input | Output | Gate to pass |
@@ -28,9 +28,9 @@ Related: [agents.md](agents.md) (who the agents are) · [testing.md](testing.md)
 | 4 | Verify | `verifier` | Branch | Evidence in the task file: commands run, output, screenshots for UI | Every acceptance criterion shown working, not just tested |
 | 5 | Ship | orchestrator | Reviewed, verified branch | Pull request merged to `main` with green CI; board and `HANDOFF.md` updated; ADR added if a decision was made. The orchestrator merges without the owner's approval once the evidence meets the brief and the definition of done | CI green on the pull request: `gh pr checks <N>` shows the `verify` job passing on the latest push (a `pull_request` run tests the merge with current `main`), and the run URL is in the task file. Read the run's stage list: a `SKIP` line is not a pass for that stage. A run that did not start (merge conflict, billing) is not green. A pull request runs its own `ci.yml`, `Makefile` and scripts, so read every diff to `.github/`, `Makefile`, `scripts/` and `.gitleaks*` before merging on green |
 | 6 | Demo | owner | `make demo` + the phase's exit criteria | Accepted, or a list of fixes that become tasks | Owner says the phase is done |
-| 7 | Deploy | orchestrator, owner approves | From Phase 5 only: staging → smoke tests → production | Release note, rollback point | Owner approves each production release |
+| 7 | Deploy | orchestrator, owner approves | From Phase 4 (Pilot) only: staging → smoke tests → production | Release note, rollback point | Owner approves each production release |
 
-Until Phase 5 there is no cloud. "Deployed" means `make demo` works on a clean clone of `main`.
+Until Phase 4 (Pilot) there is no cloud. "Deployed" means `make demo` works on a clean clone of `main`.
 
 ## Roles in one line each
 

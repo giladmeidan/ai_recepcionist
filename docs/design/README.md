@@ -22,9 +22,11 @@ The design is a picture of the product, not its scope. Where they disagree, this
 **how**, the design on **how it looks**.
 
 - The screens show features beyond the MVP or beyond an ADR: cancelling and moving bookings
-  (ADR-014 allows availability and create only), WhatsApp, CRM, Outlook, voice settings, Arabic
+  (ADR-014 allows availability and create only), CRM, Outlook, voice settings, Arabic
   and Russian, call recordings, cost per call. Build only what the brief asks; leave the rest out
   rather than drawing it disabled, unless the brief says to show it as "coming soon".
+- WhatsApp is MVP scope since ADR-021 (2026-12-01): the WhatsApp card on the Integrations screen
+  is built by T318; the inbox's WhatsApp conversations by T309 and T319.
 - **Copy:** the Hebrew in the screens is the owner's draft wording and a good starting point for
   locale keys, but it still goes into `messages/he.json` and `messages/en.json` as keys, and new
   or changed wording is marked for the owner (`.claude/rules/web.md`). No string is hard-coded.

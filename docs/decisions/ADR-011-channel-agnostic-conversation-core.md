@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 27 November 2026
+Accepted, 27 November 2026; the M3 voice line superseded by ADR-021 (WhatsApp first, voice at M4; adds the asynchronous channel shape)
 
 ## Context
 

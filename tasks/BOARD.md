@@ -3,7 +3,7 @@
 Live status of every task. Only the orchestrator edits the Status column.
 Route and exit criteria: [dev plan](../docs/plan/mvp_dev_plan.md) · Rules: [workflow](../docs/process/workflow.md)
 
-States: `todo` → `planned` → `building` → `review` → `verifying` → `done` · `blocked` (say why)
+States: `todo` → `planned` → `building` → `review` → `verifying` → `done` · `blocked` (say why) · `dropped` (say why)
 Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
 **Current phase: 0 — Foundation** · **In progress:** lane A (2026-12-01): none (T049 #64 and T047 #65 merged; migration slot passed to lane B for T104) · **Lane B** (2026-12-01): T046 part A merged (#68); T104 building (holds the migration slot for `llm_calls`) · **Next up:** the exit path T072 → T013 (T073 beside it) · then the owner picks: T025 (role guard and queue cleanups; after T047, `core/jobs`)
@@ -14,7 +14,9 @@ Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 |---|---|---|
 | GitHub repository, push `main` (first commit is made); made public 2026-11-28 so Actions runners are free | T005 (CI), pull requests | done 2026-11-27 |
 | Anthropic API key in root `.env` as `ANTHROPIC_API_KEY`, and a monthly spend limit | T104 onward (Phase 1) | key done 2026-12-01 (root `.env`; copied by the orchestrator into T104's worktree only); monthly spend limit not confirmed |
-| Product plan line 221 says "confirmed in ADR-006"; it is now ADR-016 (T011). Edit at the next product plan revision | product plan accuracy | open |
+| Product plan line 221 says "confirmed in ADR-006"; it is now ADR-016 (T011). Edit at the next product plan revision | product plan accuracy | done 2026-12-01 (product plan v1.2) |
+| WhatsApp-first (ADR-021, product plan v1.2): keep the public web chat link (T308, RC-6) in the MVP beside WhatsApp, or move it to Later? | Phase 3 scope | open |
+| A Meta developer app with a WhatsApp test number, for the M2 demo (free; T314 confirms) | T314, T318, T313 (Phase 3) | not needed yet |
 
 ## Phase 0 — Foundation
 
@@ -92,16 +94,16 @@ targets the other owns.
 
 | ID | Task | Tags | Depends on | Status |
 |---|---|---|---|---|
-| T101 | Brain schema v0 + RLS + demo-salon seed; from T009: register each table in the tenant-isolation `REGISTRY`; build the matrix's granted UPDATE/DELETE branch with the first table that grants them, including "B's update matches 0 rows"; widen rule T5 beyond the literal `true` (`using (1 = 1)` and `business_id is not null` pass today, T009 security S10) **From T052:** a tenant table whose own primary key a user may choose has the `businesses.id` oracle (23505 on another business's id): give the key a server default and leave it out of `authenticated`'s INSERT column grant (T052's pattern, db-migration skill step 3), or record why not. The first table with UPDATE/DELETE grants restores an executable update/delete policy test on the `aibos_api` path (lost with `rls_probe`, T052 QA Q9). **From T010 (security S4, optional):** an `APPEND_ONLY = {"public.audit_events"}` self-check rule (no UPDATE, DELETE or TRUNCATE grant for a non-owner, no UPDATE, DELETE or ALL policy) with one plant; a Brain table with column grants joins `COLUMN_GRANT_TABLES` (rule T4r) on purpose. | `schema` `security` | T009 | todo |
+| T101 | Brain schema v0 + RLS + demo-salon seed; **from ADR-021:** channel-neutral, no table or field describes one channel; from T009: register each table in the tenant-isolation `REGISTRY`; build the matrix's granted UPDATE/DELETE branch with the first table that grants them, including "B's update matches 0 rows"; widen rule T5 beyond the literal `true` (`using (1 = 1)` and `business_id is not null` pass today, T009 security S10) **From T052:** a tenant table whose own primary key a user may choose has the `businesses.id` oracle (23505 on another business's id): give the key a server default and leave it out of `authenticated`'s INSERT column grant (T052's pattern, db-migration skill step 3), or record why not. The first table with UPDATE/DELETE grants restores an executable update/delete policy test on the `aibos_api` path (lost with `rls_probe`, T052 QA Q9). **From T010 (security S4, optional):** an `APPEND_ONLY = {"public.audit_events"}` self-check rule (no UPDATE, DELETE or TRUNCATE grant for a non-owner, no UPDATE, DELETE or ALL policy) with one plant; a Brain table with column grants joins `COLUMN_GRANT_TABLES` (rule T4r) on purpose. | `schema` `security` | T009 | todo |
 | T102 | Brain API and plain edit forms | `ui` | T101, T012 | todo |
 | T103 | Snapshots: compile, publish, roll back | `schema` | T101 | todo |
 | T104 | `LLMPort`: Claude adapter, fake, record/replay, `llm_calls`, cost cap | `ai` `owner` | T003 | building |
-| T105 | Conversation core v0; from T017: if it adds the first streaming (SSE) route, decide that route's error declaration. FastAPI puts the app-level `default` `ErrorEnvelope` under the route's own media type, so `apps/api/tests/test_openapi.py` fails it: declare the JSON error body explicitly and update the checker and `.claude/rules/api.md` (T017 Code #2) | `ai` `schema` | T103, T104 | todo |
-| T106 | Tool framework v0: `take_message`, `handoff_to_human` **From T010 (security S1, S2):** `audit.record`'s payload check is a format guard only (ASCII codes, no spaces); phone numbers, transliterated names and many token formats pass. Each new `record` caller passes enum values, ids, counts and flags only, and its `security-reviewer` checks what goes in. Any member (a `viewer` included) can insert a well-formed event at the database; `record` is the only writer while PostgREST is off. | `ai` `security` | T105, T010 | todo |
+| T105 | Conversation core v0; **from ADR-021:** the turn interface takes a channel kind and an optional contact and returns a structured reply (plain-text parts, choice lists, no markup), see the dev plan row; from T017: if it adds the first streaming (SSE) route, decide that route's error declaration. FastAPI puts the app-level `default` `ErrorEnvelope` under the route's own media type, so `apps/api/tests/test_openapi.py` fails it: declare the JSON error body explicitly and update the checker and `.claude/rules/api.md` (T017 Code #2) | `ai` `schema` | T103, T104 | todo |
+| T106 | Tool framework v0: `take_message`, `handoff_to_human` (**from ADR-021:** the contract names no channel) **From T010 (security S1, S2):** `audit.record`'s payload check is a format guard only (ASCII codes, no spaces); phone numbers, transliterated names and many token formats pass. Each new `record` caller passes enum values, ids, counts and flags only, and its `security-reviewer` checks what goes in. Any member (a `viewer` included) can insert a well-formed event at the database; `record` is the only writer while PostgREST is off. | `ai` `security` | T105, T010 | todo |
 | T107 | Chat playground | `ui` | T105, T012 | todo |
 | T108 | Eval harness v0 and about 30 Hebrew salon cases | `ai` | T106 | todo |
 | T109 | Skeleton demo and schema retro | `owner` | T107, T108 | todo |
-| T110 | Optional: free-tier voice sanity check | `spike` `owner` | T105 | todo |
+| T110 | Optional: free-tier voice sanity check — dropped 2026-12-01 (ADR-021: WhatsApp first, voice moves to Phase 5) | `spike` `owner` | T105 | dropped |
 | T027 | Enforce the overview §3 "(read)" and "(status)" qualifiers and `router.py` imported only by `app.py`: forbidden contracts with `as_packages = false` on the named files and a `protected` contract (T016 Outcome; needs brain, sources and snapshots to have real files, Phase 1) (moved from Phase 0, 2026-11-29) | — | T016 | todo |
 | T060 | Tenant-isolation route walk beyond path parameters (T009 security S7): also walk query, body and header parameters typed `UUID` or named `*_id`, and list WebSocket and Mount routes instead of dropping them; moved from Phase 0 (2026-11-29): it matters once the Brain API adds routes with query and body IDs | `security` | T009, T102 | todo |
 
@@ -131,7 +133,8 @@ names its deadline; the phase that reaches it schedules the row.
 ## Later phases
 
 Phases 2–5 are sketched in the dev plan and get their rows here when each phase starts
-(`plan-phase` skill).
+(`plan-phase` skill). Since 2026-12-01 (ADR-021): Phase 3 is the MVP on WhatsApp (adds T314–T319),
+Phase 4 is the Pilot, Phase 5 is Voice.
 
 ## Done
 
