@@ -45,7 +45,7 @@ describe("sign-in page", () => {
 
   it("puts the title, the form and the cross link in one card", async () => {
     const html = await render("en");
-    const card = /<main><div class="([^"]*)"><h1 class="([^"]*)"/.exec(html);
+    const card = /<main><div data-slot="card" class="([^"]*)"><h1 class="([^"]*)"/.exec(html);
     expect(card, "the card opens right after <main>, with the title first").toBeTruthy();
     for (const expected of ["bg-card", "border", "rounded-xl"]) {
       expect(card![1]!.split(" ")).toContain(expected);
@@ -66,8 +66,8 @@ describe("sign-in page", () => {
     ["a scheme", "https://evil.example"],
     ["a list of values", ["/a", "/b"]],
     ["an empty one", ""],
-  ])("gives the form /account for %s", async (_name, next) => {
-    expect(await render("he", next)).toContain('name="next" value="/account"');
+  ])("gives the form /businesses for %s", async (_name, next) => {
+    expect(await render("he", next)).toContain('name="next" value="/businesses"');
   });
 
   describe.each([
@@ -101,8 +101,14 @@ describe("sign-in page", () => {
       },
     );
 
-    it("carries no next for /account", async () => {
-      expect(await render(locale, "/account")).toMatch(new RegExp(`<a[^>]*href="${path}"`));
+    it("carries /account, which is no longer the default", async () => {
+      expect(await render(locale, "/account")).toMatch(
+        new RegExp(`<a[^>]*href="${path}\\?next=%2Faccount"`),
+      );
+    });
+
+    it("carries no next for /businesses", async () => {
+      expect(await render(locale, "/businesses")).toMatch(new RegExp(`<a[^>]*href="${path}"`));
     });
   });
 

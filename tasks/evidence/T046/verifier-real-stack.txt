@@ -1,0 +1,326 @@
+# T046 verifier real-stack evidence (head 9fa2a04). API :8156, web :3156 (closed-API web :3157). Users t046v_*, deleted afterwards.
+
+## A4/A10 curl (signed out)
+/businesses -> 307 location=http://127.0.0.1:3156/sign-in?next=%2Fbusinesses
+/en/businesses -> 307 location=http://127.0.0.1:3156/en/sign-in?next=%2Fbusinesses
+/businesses/0a1b2c3d-4e5f-6789-abcd-ef0123456789 -> 307 location=http://127.0.0.1:3156/sign-in?next=%2Fbusinesses%2F0a1b2c3d-4e5f-6789-abcd-ef0123456789
+/en/businesses/0a1b2c3d-4e5f-6789-abcd-ef0123456789 -> 307 location=http://127.0.0.1:3156/en/sign-in?next=%2Fbusinesses%2F0a1b2c3d-4e5f-6789-abcd-ef0123456789
+/businesses/0A1B2C3D-4E5F-6789-ABCD-EF012345678F -> 307 location=http://127.0.0.1:3156/sign-in?next=%2Fbusinesses%2F0a1b2c3d-4e5f-6789-abcd-ef012345678f
+/en/businesses/0A1B2C3D-4E5F-6789-ABCD-EF012345678F -> 307 location=http://127.0.0.1:3156/en/sign-in?next=%2Fbusinesses%2F0a1b2c3d-4e5f-6789-abcd-ef012345678f
+/businesses/not-a-uuid -> 404 location=
+/en/businesses/123 -> 404 location=
+/businesses/%20 -> 404 location=
+/en/businesses/%20 -> 404 location=
+--- raw location header, upper-case id
+location: /sign-in?next=%2Fbusinesses%2F0a1b2c3d-4e5f-6789-abcd-ef012345678f
+
+## A3
+{
+ "signUpHeNextInput": "<input type=\"hidden\" name=\"next\" value=\"/businesses\">",
+ "signUpHe_A": "/businesses",
+ "signUpEnNextInput": "<input type=\"hidden\" name=\"next\" value=\"/businesses\">",
+ "signUpEn_B": "/en/businesses",
+ "signInHeNextInput": "<input type=\"hidden\" name=\"next\" value=\"/businesses\">",
+ "signInHe_A": "/businesses",
+ "signInEnNextInput": "<input type=\"hidden\" name=\"next\" value=\"/businesses\">",
+ "signInEn_A": "/en/businesses",
+ "signInNextAccountInput": "<input type=\"hidden\" name=\"next\" value=\"/account\">",
+ "signInNextAccount_A": "/account"
+}
+
+## A9 body comparison
+he A==random byte-identical: True sha256 24656cf0231ffe5a
+he A contains the two flight lines: True count 1
+he not_a_uuid equal to A after removing the two flight lines from both: True | has them: True | position 6790 vs A 12550
+he n123 equal to A after removing the two flight lines from both: True | has them: True | position 6790 vs A 12550
+he pct20 equal to A after removing the two flight lines from both: True | has them: True | position 6790 vs A 12550
+he no_hyphens equal to A after removing the two flight lines from both: True | has them: True | position 6790 vs A 12550
+he one_extra_char equal to A after removing the two flight lines from both: True | has them: True | position 6790 vs A 12550
+en A==random byte-identical: True sha256 43177d5414059892
+en A contains the two flight lines: True count 1
+en not_a_uuid equal to A after removing the two flight lines from both: True | has them: True | position 6800 vs A 12872
+en n123 equal to A after removing the two flight lines from both: True | has them: True | position 6800 vs A 12872
+en pct20 equal to A after removing the two flight lines from both: True | has them: True | position 6800 vs A 12872
+en no_hyphens equal to A after removing the two flight lines from both: True | has them: True | position 6800 vs A 12872
+en one_extra_char equal to A after removing the two flight lines from both: True | has them: True | position 6800 vs A 12872
+
+## A9 API log lines (GET /v1/businesses/<id>) and per-request counts as A
+GET /v1/businesses/069c8ce7-c2d1-411c-a307-2468e075afed 404
+GET /v1/businesses/c0ffee00-1111-4222-8333-444455556666 404
+GET /v1/businesses/069c8ce7-c2d1-411c-a307-2468e075afed 404
+GET /v1/businesses/c0ffee00-1111-4222-8333-444455556666 404
+count-he-hebrew {"status": 200, "apiGets": ["GET /v1/businesses/069c8ce7-c2d1-411c-a307-2468e075afed 200"]}
+count-he-latin {"status": 200, "apiGets": ["GET /v1/businesses/f7823348-5a73-4ee4-87dc-eb70124f5ecf 200"]}
+count-he-long {"status": 200, "apiGets": ["GET /v1/businesses/92db24d5-a28a-428b-9155-8414ad6e11d1 200"]}
+count-en-hebrew {"status": 200, "apiGets": ["GET /v1/businesses/069c8ce7-c2d1-411c-a307-2468e075afed 200"]}
+count-en-latin {"status": 200, "apiGets": ["GET /v1/businesses/f7823348-5a73-4ee4-87dc-eb70124f5ecf 200"]}
+count-en-long {"status": 200, "apiGets": ["GET /v1/businesses/92db24d5-a28a-428b-9155-8414ad6e11d1 200"]}
+malformed-he-not-a-uuid {"status": 404, "apiGets": []}
+malformed-/en-not-a-uuid {"status": 404, "apiGets": []}
+malformed-he-123 {"status": 404, "apiGets": []}
+malformed-/en-123 {"status": 404, "apiGets": []}
+malformed-he-%20 {"status": 404, "apiGets": []}
+malformed-/en-%20 {"status": 404, "apiGets": []}
+long-dash-he {"sw": 375, "cw": 375}
+long-list-he {"sw": 375, "cw": 375}
+notfound-he {"sw": 375, "cw": 375, "h1": "\u05d4\u05d3\u05e3 \u05dc\u05d0 \u05e0\u05de\u05e6\u05d0", "status": 404}
+long-dash-en {"sw": 375, "cw": 375}
+long-list-en {"sw": 375, "cw": 375}
+notfound-en {"sw": 375, "cw": 375, "h1": "Page not found", "status": 404}
+
+## A12 mutation (businesses/loading.tsx added)
+{"A_s_business(Bsignedin)":{"status":200,"has404Title":true,"loadingLabel":true,"len":15242},"random_UUID":{"status":200,"has404Title":true,"loadingLabel":true,"len":15242},"not-a-uuid":{"status":200,"has404Title":true,"loadingLabel":true,"len":14820},"enA_s_business":{"status":200,"has404Title":true,"loadingLabel":true,"len":15565}}
+ ❯ src/route-boundaries.test.ts (13 tests | 2 failed) 8ms
+     × has no loading file directly in app/[locale]/businesses/ 3ms
+     × keeps the list's loading state in a group of its own, away from the dashboard 1ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  src/route-boundaries.test.ts > no loading boundary above the dashboard's 404 decision > has no loading file directly in app/[locale]/businesses/
+ FAIL  src/route-boundaries.test.ts > no loading boundary above the dashboard's 404 decision > keeps the list's loading state in a group of its own, away from the dashboard
+ Test Files  1 failed (1)
+      Tests  2 failed | 11 passed (13)
+## A12 restored
+{"A_s_business(Bsignedin)":{"status":404,"has404Title":true,"loadingLabel":false,"len":12740},"random_UUID":{"status":404,"has404Title":true,"loadingLabel":false,"len":12740},"not-a-uuid":{"status":404,"has404Title":true,"loadingLabel":false,"len":12688},"enA_s_business":{"status":404,"has404Title":true,"loadingLabel":false,"len":13062}}
+
+## A2 branch card styles
+{"/sign-in @390": {"r": "12px", "bw": "1px", "bc": "rgb(44, 48, 47)", "bg": "rgb(31, 34, 35)", "pt": "20px", "w": 358}, "/sign-in @390 slot": "card", "/sign-in @1280": {"r": "12px", "bw": "1px", "bc": "rgb(44, 48, 47)", "bg": "rgb(31, 34, 35)", "pt": "32px", "w": 440}, "/sign-in @1280 slot": "card", "/en/sign-in @390": {"r": "12px", "bw": "1px", "bc": "rgb(44, 48, 47)", "bg": "rgb(31, 34, 35)", "pt": "20px", "w": 358}, "/en/sign-in @390 slot": "card", "/en/sign-in @1280": {"r": "12px", "bw": "1px", "bc": "rgb(44, 48, 47)", "bg": "rgb(31, 34, 35)", "pt": "32px", "w": 440}, "/en/sign-in @1280 slot": "card", "/sign-up @390": {"r": "12px", "bw": "1px", "bc": "rgb(44, 48, 47)", "bg": "rgb(31, 34, 35)", "pt": "20px", "w": 358}, "/sign-up @390 slot": "card", "/sign-up @1280": {"r": "12px", "bw": "1px", "bc": "rgb(44, 48, 47)", "bg": "rgb(31, 34, 35)", "pt": "32px", "w": 440}, "/sign-up @1280 slot": "card", "/en/sign-up @390": {"r": "12px", "bw": "1px", "bc": "rgb(44, 48, 47)", "bg": "rgb(31, 34, 35)", "pt": "20px", "w": 358}, "/en/sign-up @390 slot": "card", "/en/sign-up @1280": {"r": "12px", "bw": "1px", "bc": "rgb(44, 48, 47)", "bg": "rgb(31, 34, 35)", "pt": "32px", "w": 440}, "/en/sign-up @1280 slot": "card"}
+
+## screens/dashboard/list/error text + 375 scroll
+{
+ "cSignUp": "/businesses",
+ "empty-he": {
+  "text": "העסקים שלי\n\nעדיין אין לכם עסק במערכת. מתחילים ביצירת העסק הראשון.",
+  "scroll375": {
+   "sw": 375,
+   "cw": 375
+  },
+  "status": 200
+ },
+ "empty-en": {
+  "text": "My businesses\n\nYou don't have a business here yet. Start by creating your first one.",
+  "scroll375": {
+   "sw": 375,
+   "cw": 375
+  },
+  "status": 200
+ },
+ "two-he": {
+  "text": "העסקים שלי\nסלון דנה\nסלון שיער\n·\nבעלים\nDana Nails\nסטודיו לציפורניים\n·\nבעלים",
+  "scroll375": {
+   "sw": 375,
+   "cw": 375
+  },
+  "links": [
+   {
+    "href": "/businesses/de33ab88-cd78-4faa-8445-6302803cff03",
+    "text": "סלון דנה | סלון שיער | · | בעלים",
+    "bdi": true
+   },
+   {
+    "href": "/businesses/043e8302-fceb-4985-8bea-130095002699",
+    "text": "Dana Nails | סטודיו לציפורניים | · | בעלים",
+    "bdi": true
+   }
+  ],
+  "nameBlock": {
+   "bdiParent": "block text-base font-medium wrap-anywhere",
+   "bdiClass": "",
+   "bdiDir": null
+  }
+ },
+ "two-he-latin-align": {
+  "linkLeft": 16,
+  "linkRight": 359,
+  "nameLeft": 259.53125,
+  "nameRight": 338,
+  "dir": "rtl"
+ },
+ "two-en": {
+  "text": "My businesses\nסלון דנה\nHair salon\n·\nOwner\nDana Nails\nNail studio\n·\nOwner",
+  "scroll375": {
+   "sw": 375,
+   "cw": 375
+  },
+  "links": [
+   {
+    "href": "/en/businesses/de33ab88-cd78-4faa-8445-6302803cff03",
+    "text": "סלון דנה | Hair salon | · | Owner",
+    "bdi": true
+   },
+   {
+    "href": "/en/businesses/043e8302-fceb-4985-8bea-130095002699",
+    "text": "Dana Nails | Nail studio | · | Owner",
+    "bdi": true
+   }
+  ],
+  "nameBlock": {
+   "bdiParent": "block text-base font-medium wrap-anywhere",
+   "bdiClass": "",
+   "bdiDir": null
+  }
+ },
+ "two-en-latin-align": {
+  "linkLeft": 16,
+  "linkRight": 359,
+  "nameLeft": 37,
+  "nameRight": 115.46875,
+  "dir": "ltr"
+ },
+ "dash-he": {
+  "text": "סקירה · Dana Nails\nאזור זמן\nEurope/London\nתחום העסק\nסטודיו לציפורניים\nהתפקיד שלכם\nבעלים",
+  "title": "סקירה – AI Business OS",
+  "h1": "סקירה · <bdi>Dana Nails</bdi>",
+  "scroll375": {
+   "sw": 375,
+   "cw": 375
+  },
+  "pairs": [
+   {
+    "cls": "grid gap-1 sm:grid-cols-[9rem_1fr] sm:gap-x-8",
+    "dt": "אזור זמן",
+    "dd": "Europe/London"
+   },
+   {
+    "cls": "grid gap-1 sm:grid-cols-[9rem_1fr] sm:gap-x-8",
+    "dt": "תחום העסק",
+    "dd": "סטודיו לציפורניים"
+   },
+   {
+    "cls": "grid gap-1 sm:grid-cols-[9rem_1fr] sm:gap-x-8",
+    "dt": "התפקיד שלכם",
+    "dd": "בעלים"
+   }
+  ],
+  "ltr": [
+   "Europe/London"
+  ]
+ },
+ "dash-en": {
+  "text": "Overview · Dana Nails\nTime zone\nEurope/London\nBusiness type\nNail studio\nYour role\nOwner",
+  "title": "Overview – AI Business OS",
+  "h1": "Overview · <bdi>Dana Nails</bdi>",
+  "scroll375": {
+   "sw": 375,
+   "cw": 375
+  },
+  "pairs": [
+   {
+    "cls": "grid gap-1 sm:grid-cols-[9rem_1fr] sm:gap-x-8",
+    "dt": "Time zone",
+    "dd": "Europe/London"
+   },
+   {
+    "cls": "grid gap-1 sm:grid-cols-[9rem_1fr] sm:gap-x-8",
+    "dt": "Business type",
+    "dd": "Nail studio"
+   },
+   {
+    "cls": "grid gap-1 sm:grid-cols-[9rem_1fr] sm:gap-x-8",
+    "dt": "Your role",
+    "dd": "Owner"
+   }
+  ],
+  "ltr": [
+   "Europe/London"
+  ]
+ },
+ "listerr-he": {
+  "url": "/businesses",
+  "text": "העסקים שלי\n\nלא הצלחנו לטעון את רשימת העסקים.\n\nנסו שוב\nהתנתקות",
+  "alert": "לא הצלחנו לטעון את רשימת העסקים.",
+  "retry": "<a href=\"/businesses\" class=\"group/button inline-flex shrink-0 items-center justify-center rounded-lg border text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color] select-none active:translate-y-px disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 [&amp;_svg:not([class*='size-'])]:size-4 border-border bg-card text-foreground hover:bg-secondary h-11 gap-2 px-4.5 has-data-[icon=inline-end]:pe-3.5 has-data-[icon=inline-start]:ps-3.5\">נסו שוב</a>",
+  "signout": [
+   "התנתקות"
+  ],
+  "scroll375": {
+   "sw": 375,
+   "cw": 375
+  },
+  "status": 200
+ },
+ "dasherr-he": {
+  "url": "/businesses/de33ab88-cd78-4faa-8445-6302803cff03",
+  "title": "סקירה – AI Business OS",
+  "h1": "סקירה",
+  "h1count": 1,
+  "text": "סקירה\n\nלא הצלחנו לטעון את פרטי העסק.\n\nנסו שוב\nהתנתקות",
+  "alert": "לא הצלחנו לטעון את פרטי העסק.",
+  "retry": "<a href=\"/businesses/de33ab88-cd78-4faa-8445-6302803cff03\" class=\"group/button inline-flex shrink-0 items-center justify-center rounded-lg border text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color] select-none active:translate-y-px disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 [&amp;_svg:not([class*='size-'])]:size-4 border-border bg-card text-foreground hover:bg-secondary h-11 gap-2 px-4.5 has-data-[icon=inline-end]:pe-3.5 has-data-[icon=inline-start]:ps-3.5\">נסו שוב</a>",
+  "signout": [
+   "התנתקות"
+  ],
+  "bodyHasName": false,
+  "scroll375": {
+   "sw": 375,
+   "cw": 375
+  },
+  "status": 200
+ },
+ "listerr-en": {
+  "url": "/en/businesses",
+  "text": "My businesses\n\nWe couldn't load your businesses.\n\nTry again\nSign out",
+  "alert": "We couldn't load your businesses.",
+  "retry": "<a href=\"/en/businesses\" class=\"group/button inline-flex shrink-0 items-center justify-center rounded-lg border text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color] select-none active:translate-y-px disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 [&amp;_svg:not([class*='size-'])]:size-4 border-border bg-card text-foreground hover:bg-secondary h-11 gap-2 px-4.5 has-data-[icon=inline-end]:pe-3.5 has-data-[icon=inline-start]:ps-3.5\">Try again</a>",
+  "signout": [
+   "Sign out"
+  ],
+  "scroll375": {
+   "sw": 375,
+   "cw": 375
+  },
+  "status": 200
+ },
+ "dasherr-en": {
+  "url": "/en/businesses/de33ab88-cd78-4faa-8445-6302803cff03",
+  "title": "Overview – AI Business OS",
+  "h1": "Overview",
+  "h1count": 1,
+  "text": "Overview\n\nWe couldn't load this business.\n\nTry again\nSign out",
+  "alert": "We couldn't load this business.",
+  "retry": "<a href=\"/en/businesses/de33ab88-cd78-4faa-8445-6302803cff03\" class=\"group/button inline-flex shrink-0 items-center justify-center rounded-lg border text-sm font-medium whitespace-nowrap transition-[color,background-color,border-color] select-none active:translate-y-px disabled:pointer-events-none disabled:opacity-50 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 [&amp;_svg:not([class*='size-'])]:size-4 border-border bg-card text-foreground hover:bg-secondary h-11 gap-2 px-4.5 has-data-[icon=inline-end]:pe-3.5 has-data-[icon=inline-start]:ps-3.5\">Try again</a>",
+  "signout": [
+   "Sign out"
+  ],
+  "bodyHasName": false,
+  "scroll375": {
+   "sw": 375,
+   "cw": 375
+  },
+  "status": 200
+ },
+ "sessionSurvived": {
+  "url": "/businesses",
+  "text": "העסקים שלי\nסלון דנה\nסלון שיער\n·\nבעלים\nDana Nails\nסטודיו לציפורניים\n·\nבעלים"
+ }
+}
+
+## make verify stage lines
+== doctor ==
+== lint ==
+All checks passed!
+== typecheck ==
+== imports ==
+== test ==
+============================= test session starts ==============================
+=============================== warnings summary ===============================
+================== 875 passed, 1 warning in 78.67s (0:01:18) ===================
+packages/api-contracts test:  Test Files  1 passed (1)
+packages/api-contracts test:       Tests  5 passed (5)
+packages/ui test:  Test Files  5 passed (5)
+packages/ui test:       Tests  110 passed (110)
+apps/web test:  Test Files  38 passed (38)
+apps/web test:       Tests  988 passed (988)
+== secrets-guard ==
+== secrets ==
+== integration ==
+============================= test session starts ==============================
+=============================== warnings summary ===============================
+============ 740 passed, 1 skipped, 3 warnings in 239.51s (0:03:59) ============
+== tenant-isolation ==
+============================= test session starts ==============================
+=============================== warnings summary ===============================
+======================= 210 passed, 1 warning in 53.97s ========================
+== contract-check ==
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+== build ==
+RESULT: pass
