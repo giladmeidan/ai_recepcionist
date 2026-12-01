@@ -748,6 +748,24 @@ gets `open_telemetry=False`, which adds nothing to the body).
 One heading per panel agent (Code, Security, QA, UI/UX, Evals, …), each with its own table and
 verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` or `not fixed`).
 
+**Fix-pass status (task orchestrator, checked against the fix diff 55826e1..79cad0b):** every
+finding below is either fixed or deferred to a named row; none is `not fixed`. The per-finding table
+is in the Build log, "Fix pass after the review round".
+- Blocker R1: fixed in 679d87a. I read `runner.py`: a cancel during the backend call settles the
+  full reservation as spent *before* any await (`_finish` calls `_settle` first, synchronously),
+  writes one `cancelled` record, and re-raises; the $0.01 / 20-cancel probe is now a test.
+- Majors: Q1 fixed in 679d87a (`budget.py:136` checks `_spent + _reserved + amount`; dropping
+  `_spent` turns 3 tests red, per the builder's mutation run). E1 and E2 fixed in 679d87a.
+- S1: fixed in f1f5e7b (`core/logs.py` handler filter) and 679d87a (test, `ANTHROPIC_LOG` stripped).
+- Other minors: S2–S4, R2–R7, R11, R12, Q2–Q11, E5, E6, E8, E9 fixed in 679d87a/8680500; R8 in
+  ab8683b; R9 and E10 recorded in the Build log.
+- Deferred to proposed rows T080–T085 (Build log "Not done"): E3, E4/R13, E7, E11, N1–N4; R10 is the
+  orchestrator's migration window.
+- Residual note for T082 (wiring): under an anyio cancel scope, cancellation is re-delivered at
+  every await, so the database sink's write in `_finish` may itself be cancelled after a cancel. The
+  budget is already settled and the JSON log line is written; only the `llm_calls` row could be
+  lost. Check it when the first caller wires the database sink.
+
 ### Code — `reviewer`
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
