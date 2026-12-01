@@ -794,7 +794,15 @@ the merge, and only for the copy.
 
 ### Owner approval
 
-Needed: yes, for the `security` tag, open questions 1 to 3 and the Hebrew in Q4. · Given on: —
+Needed: yes, for the `security` tag, open questions 1 to 3 and the Hebrew in Q4. · Given on:
+2026-12-02. The owner typed "Approve all" in the orchestrator session ("Phase 0 original tasks"),
+relayed to this session. It covers the scope, Q1–Q3 as recommended and all 21 keys as written
+(part A and part B).
+
+**Orchestrator decision (2026-12-02): split.** This row (T029) is **part A only**: criteria A1–A10
+and C1–C5 as they apply to part A, and the 9 part A keys. Part B (B1–B9, the callback, the reset
+page, the sign-in link, the 12 part B keys, already owner-approved) becomes **T092**, which depends
+on T029 and needs no restart. The builder must not build part B in this branch.
 
 ---
 
