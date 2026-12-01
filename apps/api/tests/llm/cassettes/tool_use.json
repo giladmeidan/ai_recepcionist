@@ -48,12 +48,16 @@
       "response": {
         "headers": {
           "content-type": "application/json",
-          "request-id": "req_01HandBuilt"
+          "request-id": "req_011ChbPns3YnsmeAShCRVzBB"
         },
         "json": {
+          "container": null,
           "content": [
             {
-              "id": "toolu_01HandBuilt",
+              "caller": {
+                "type": "direct"
+              },
+              "id": "toolu_01RsSsrSfDXZd5NcPNSksy4C",
               "input": {
                 "people": 3,
                 "time": "10:00"
@@ -62,7 +66,8 @@
               "type": "tool_use"
             }
           ],
-          "id": "msg_01HandBuilt",
+          "diagnostics": null,
+          "id": "msg_011ChbPnsCEhCXRTZ9NwirCp",
           "model": "claude-haiku-5-5",
           "role": "assistant",
           "stop_details": null,
@@ -70,14 +75,26 @@
           "stop_sequence": null,
           "type": "message",
           "usage": {
-            "input_tokens": 120,
-            "output_tokens": 30
+            "cache_creation": {
+              "ephemeral_1h_input_tokens": 0,
+              "ephemeral_5m_input_tokens": 0
+            },
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "inference_geo": "global",
+            "input_tokens": 481,
+            "output_tokens": 71,
+            "output_tokens_details": {
+              "thinking_tokens": 0
+            },
+            "service_tier": "standard",
+            "speed": "standard"
           }
         },
         "status": 200
       }
     }
   ],
-  "source": "handbuilt",
+  "source": "recorded",
   "version": 1
 }
