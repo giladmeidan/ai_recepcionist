@@ -165,6 +165,9 @@ transaction deadline (4 s, plus at most two 0.25 s gaps, T036):
   and its locks are released. Limit: Postgres resets transaction-local settings when a statement
   error aborts the transaction, so a backend left in an aborted transaction is not ended by this.
   It holds no lock there, only a connection slot, until server-side TCP keepalive notices (T090).
+  An error inside a savepoint (`begin_nested`, as `enqueue` uses) aborts only the savepoint: the
+  outer transaction keeps its locks and this setting, so the server still ends that backend 5 s
+  after it went idle, and a lock is held for 8 s at most (3 s statement + 5 s idle).
 
 **The role check (T008).** `identity.businesses.require_role(session, business_id, allowed)` is what
 a later module's route calls to authorize by role (`owner`, `administrator`, `operator`, `viewer`).

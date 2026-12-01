@@ -278,6 +278,12 @@ def with_probes(app: FastAPI, sentinel: str) -> FastAPI:
         await session.execute(text(f"select 2, '{sentinel}'"))
         return {"read": "yes"}
 
+    @app.get("/v1/t068-idle-then-commit")
+    async def t068_idle_then_commit(session: UserSessionDep) -> dict[str, str]:
+        await session.execute(text(f"select 1, '{sentinel}'"))
+        await asyncio.sleep(0.6)  # longer than the patched idle timeout
+        return {"returned": "yes"}  # the commit on exit meets the ended backend
+
     @app.get("/v1/t068-context")
     async def t068_context(session: SessionDep) -> dict[str, Any]:
         row = (
@@ -361,6 +367,10 @@ def test_an_orphan_in_a_live_transaction_is_ended_by_the_server_and_frees_its_lo
                     )
                     numbers["pid"] = int(row.one()[0])
                     numbers["last_statement"] = time.monotonic()
+                    # Held while the transaction lives (the server's timer is 5 s away).
+                    numbers["held"] = not await asyncio.to_thread(
+                        lock_is_free, admin_sql, key
+                    )
                     await asyncio.to_thread(proxy.freeze)
                     await asyncio.sleep(10)  # a provider call, say
             numbers["client"] = time.perf_counter() - started
@@ -378,7 +388,13 @@ def test_an_orphan_in_a_live_transaction_is_ended_by_the_server_and_frees_its_lo
                 "the server ended the orphan and its lock was released",
                 seconds=IDLE_TIMEOUT_SECONDS + SERVER_SLACK_SECONDS + 5,
             )
-            numbers["state"] = backend_state(admin_sql, numbers["pid"])
+            # Polled: the row can outlive the lock by a moment.
+            wait_until(
+                lambda: backend_state(admin_sql, numbers["pid"]) == "gone",
+                "the server ended the orphan's session",
+                seconds=SERVER_SLACK_SECONDS,
+            )
+            numbers["state"] = "gone"
         finally:
             terminate(admin_sql, numbers.get("pid"))
 
@@ -391,8 +407,9 @@ def test_an_orphan_in_a_live_transaction_is_ended_by_the_server_and_frees_its_lo
         f"lock free {after_last:.2f} s after the last statement; backend "
         f"{numbers['state']}",
     )
+    assert numbers["held"]  # the orphan really held the lock ...
     assert numbers["client"] < LIMIT_SECONDS
-    assert after_last < IDLE_TIMEOUT_SECONDS + SERVER_SLACK_SECONDS
+    assert after_last < IDLE_TIMEOUT_SECONDS + SERVER_SLACK_SECONDS  # ... until then
     assert numbers["state"] == "gone"  # the server ended the session
     assert_nothing_sensitive(captured.out + captured.err, settings, (sentinel,), port)
 
@@ -418,6 +435,8 @@ def test_an_orphan_mid_statement_ends_at_the_statement_timeout_and_frees_its_loc
         try:
             wait_until(lambda: len(active_pids(admin_sql, sentinel)) == 1, "it ran")
             proxy.freeze()
+            # Held while the statement runs (the statement timeout is 3 s away).
+            numbers["held"] = not lock_is_free(admin_sql, key)
             numbers["freed"] = wait_until(
                 lambda: lock_is_free(admin_sql, key),
                 "the statement timeout aborted the orphan's transaction",
@@ -450,6 +469,7 @@ def test_an_orphan_mid_statement_ends_at_the_statement_timeout_and_frees_its_loc
     def scenario() -> None:
         try:
             asyncio.run(client_side())
+            assert watcher.ident is not None, "the scope ended before the statement"
             watcher.join(STATEMENT_TIMEOUT_SECONDS + SERVER_SLACK_SECONDS + 10)
             assert not watcher.is_alive(), "the watcher did not finish"
             if "watch_failed" in numbers:
@@ -467,8 +487,9 @@ def test_an_orphan_mid_statement_ends_at_the_statement_timeout_and_frees_its_loc
         f"free {after_start:.2f} s after the statement started; backend "
         f"{numbers['state']!r} (holds no lock; T090)",
     )
+    assert numbers["held"]  # the orphan really held the lock ...
     assert numbers["client"] < LIMIT_SECONDS
-    assert after_start < STATEMENT_TIMEOUT_SECONDS + SERVER_SLACK_SECONDS
+    assert after_start < STATEMENT_TIMEOUT_SECONDS + SERVER_SLACK_SECONDS  # ... till
     # The server released it on its own, while the client was still waiting.
     assert numbers["freed"] < numbers["client_ended"]
     assert_nothing_sensitive(captured.out + captured.err, settings, (sentinel,), port)
@@ -482,7 +503,10 @@ def test_a_slow_statement_on_a_healthy_network_ends_on_the_server_keeps_the_conn
     auth_users: AuthUsers,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    # The kept connection is now the common path after a 57014, so what it carries
+    # into the next request matters: nothing of user A, and user B sees only B.
     sentinel = f"t068-slow-{uuid.uuid4().hex[:8]}"
+    a, b = auth_users
     app = with_probes(create_app(settings), sentinel)
     pool = OneConnection(settings)
     numbers: dict[str, Any] = {}
@@ -491,16 +515,22 @@ def test_a_slow_statement_on_a_healthy_network_ends_on_the_server_keeps_the_conn
         with TestClient(app, raise_server_exceptions=False) as client:
             pool.install(app)
             try:
-                before = client.get("/v1/t068-pid", headers=bearer(auth_users[0]))
+                before = client.get("/v1/t068-pid", headers=bearer(a))
                 assert before.status_code == 200, before.text
                 numbers["pid_before"] = before.json()["pid"]
                 started = time.perf_counter()
-                slow = client.get("/v1/t068-slow", headers=bearer(auth_users[0]))
+                slow = client.get("/v1/t068-slow", headers=bearer(a))
                 numbers["elapsed"] = time.perf_counter() - started
                 assert_unavailable(slow)
                 numbers["invalidated"] = pool.since_last_checkout("invalidate")
                 numbers["checked_in"] = pool.since_last_checkout("checkin")
-                after = client.get("/v1/t068-pid", headers=bearer(auth_users[0]))
+                context = client.get("/v1/t068-context")  # no user context
+                assert context.status_code == 200, context.text
+                numbers["context"] = context.json()
+                as_b = client.get("/v1/t068-sub", headers=bearer(b))
+                assert as_b.status_code == 200, as_b.text
+                numbers["as_b"] = as_b.json()
+                after = client.get("/v1/t068-pid", headers=bearer(a))
                 assert after.status_code == 200, after.text
                 numbers["pid_after"] = after.json()["pid"]
             finally:
@@ -512,6 +542,11 @@ def test_a_slow_statement_on_a_healthy_network_ends_on_the_server_keeps_the_conn
     outages = [
         x for x in log_lines(captured.out) if x["message"] == "database unavailable"
     ]
+    report(
+        capsys,
+        f"healthy slow statement: context after {numbers['context']}, user B "
+        f"{numbers['as_b']}",
+    )
     report(
         capsys,
         f"healthy slow statement: 503 {numbers['elapsed']:.2f} s, invalidated "
@@ -526,6 +561,13 @@ def test_a_slow_statement_on_a_healthy_network_ends_on_the_server_keeps_the_conn
     assert not numbers["invalidated"]  # no discard ...
     assert numbers["checked_in"]  # ... it went back to the pool ...
     assert numbers["pid_after"] == numbers["pid_before"]  # ... and served the next one
+    assert numbers["context"] == {
+        "pid": numbers["pid_before"],  # the kept backend, handed out again ...
+        "user": "aibos_api",  # ... with no `authenticated`
+        "statement": "0",  # ... and the login role's own timeouts
+        "idle": "0",
+    }
+    assert numbers["as_b"] == {"pid": numbers["pid_before"], "sub": str(b.id)}
     assert_nothing_sensitive(captured.out + captured.err, settings, (sentinel,), None)
 
 
@@ -557,9 +599,17 @@ def test_a_live_client_whose_transaction_the_server_ended_answers_503(
                 ended = client.get(
                     "/v1/t068-idle-then-read", headers=bearer(auth_users[0])
                 )
-                monkeypatch.undo()
                 assert_unavailable(ended)
                 numbers["invalidated"] = pool.since_last_checkout("invalidate")
+                # The same, met by the commit on exit instead of a statement.
+                at_commit = client.get(
+                    "/v1/t068-idle-then-commit", headers=bearer(auth_users[0])
+                )
+                monkeypatch.undo()
+                assert_unavailable(at_commit)
+                numbers["invalidated_at_commit"] = pool.since_last_checkout(
+                    "invalidate"
+                )
                 after = client.get("/v1/t068-pid", headers=bearer(auth_users[0]))
                 assert after.status_code == 200, after.text
                 numbers["pid_after"] = after.json()["pid"]
@@ -579,9 +629,11 @@ def test_a_live_client_whose_transaction_the_server_ended_answers_503(
         f"{outages[0].get('driver_error') if outages else None}, backend pid "
         f"{numbers['pid_before']} -> {numbers['pid_after']}",
     )
-    assert len(outages) == 1, outages
-    assert outages[0]["driver_error"] == "IdleInTransactionSessionTimeout"
+    assert len(outages) == 2, outages  # the statement, then the commit
+    for outage in outages:
+        assert outage["driver_error"] == "IdleInTransactionSessionTimeout"
     assert numbers["invalidated"]
+    assert numbers["invalidated_at_commit"]
     assert numbers["pid_after"] != numbers["pid_before"]
     assert_nothing_sensitive(captured.out + captured.err, settings, (sentinel,), None)
 

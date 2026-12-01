@@ -51,7 +51,10 @@ USER_STATEMENT_TIMEOUT = "3s"
 # transaction-local setting reverts when a statement error aborts the transaction, so
 # a backend left in an aborted transaction is not ended by this. It holds no lock there
 # (the abort released them), only a connection slot until server-side TCP keepalive
-# notices (follow-up row T090).
+# notices (follow-up row T090). An error inside a savepoint (`begin_nested`, as the job
+# queue's `enqueue` uses) aborts only the savepoint: the outer transaction stays live
+# with its locks and this setting, so the server ends that backend after this timeout
+# too, which holds a lock up to the statement timeout plus this one (8 s).
 USER_IDLE_IN_TRANSACTION_TIMEOUT = "5s"
 
 _SET_CONTEXT = text(
