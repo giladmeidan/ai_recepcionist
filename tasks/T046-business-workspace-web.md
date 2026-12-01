@@ -600,7 +600,7 @@ listed): `Loading.label`, `NotFound.*`, `Error.*`, `Account.signOut`, `Account.s
 | A | `Businesses.loadError` | לא הצלחנו לטעון את רשימת העסקים. | We couldn't load your businesses. | T008 draft |
 | A | `Businesses.retry` | נסו שוב | Try again | new |
 | A | `Categories.hair_salon` | סלון שיער | Hair salon | new (owner's English) |
-| A | `Categories.barbershop` | ברברשופ | Barbershop | new (owner's English) |
+| A | `Categories.barbershop` | מספרת גברים | Barbershop | new (owner's English; Hebrew changed by the owner 2026-12-01) |
 | A | `Categories.nail_studio` | סטודיו לציפורניים | Nail studio | new (owner's English) |
 | A | `Categories.beauty_salon` | קוסמטיקה וטיפוח | Beauty / cosmetics | new (owner's English) |
 | A | `Categories.other` | אחר | Other | new (owner's English) |
@@ -631,8 +631,8 @@ listed): `Loading.label`, `NotFound.*`, `Error.*`, `Account.signOut`, `Account.s
 Count: 38 keys, 20 from the T008 draft list (all of it) and 18 new. Per part: A 20 (10 draft,
 10 new), B 14 (10 draft, 4 new; `Businesses.createCta` is a draft key first used in B), C 4 (all
 new). The form uses the A `Categories.*` labels too. Notes for the owner: role labels avoid gendered forms where Hebrew
-allows it ("צוות", "צפייה בלבד"); "מנהל/ת" uses the slash form. "ברברשופ" is the common loanword;
-"מספרת גברים" is the alternative.
+allows it ("צוות", "צפייה בלבד"); "מנהל/ת" uses the slash form. "ברברשופ" was drafted; the owner chose
+"מספרת גברים" (2026-12-01).
 
 ### Open questions
 
@@ -665,9 +665,9 @@ No shared root file (`Makefile`, `scripts/`, `package.json`, lockfiles) needs a 
 
 **Orchestrator decisions (2026-12-01):** Q2 yes, `DEFAULT_NEXT_PATH` stays shared and sign-up with
 no `next` lands on `/businesses` too (in A3). Q4 yes, the sidebar shows the category where the
-design shows the city; follow-up row T072. Q5 accepted, no streamed loading screen on the dashboard,
+design shows the city; follow-up row T074. Q5 accepted, no streamed loading screen on the dashboard,
 and A12's structure test stays. Q6 accepted, with the mismatch behaviour recorded under "Risks". Q7:
-follow-up row T073. The `dynamicParams` risk is proved first; any change to the root layout's
+follow-up row T075. The `dynamicParams` risk is proved first; any change to the root layout's
 `dynamicParams` goes to the orchestrator before it is made. Q1 (split) and Q3 (copy) are with the
 owner.
 
@@ -675,7 +675,20 @@ owner.
 
 Needed: **yes**. Tagged `security` (and `ui`); it proposes splitting the board row into three (a
 scope change); and the Hebrew wording is new (Open question 3). W-Q1–W-Q3 answered 2026-12-01
-(T008 file). · Split decision: — · Brief approved on: —
+(T008 file).
+
+Given on 2026-12-01, typed by the owner in the orchestrator session:
+
+- **Split decision:** yes, A/B/C. Part A stays **T046** (this file, this pull request). Part B
+  (create-business page) is **T072**, `ui` `security`, depends on T046; T013 depends on T072. Part C
+  (app-shell sidebar) is **T073**, `ui`, depends on T046; T013 does not depend on it. Each is built
+  later on its own branch and pull request; the Part B and Part C sections below are the draft for
+  those briefs. The Q4 follow-up (sidebar city) is T074 and the Q7 follow-up (account and sign-out
+  in the shell) is T075.
+- **Copy:** all 38 strings in "Copy for the owner" approved as drafted, final, with one change:
+  `Categories.barbershop` in Hebrew is **מספרת גברים** (English stays "Barbershop"). Any further
+  new text goes to the orchestrator.
+- Brief approved on: 2026-12-01 (Part A built in this task).
 
 ---
 
@@ -739,9 +752,9 @@ Definition-of-done lines not met:
 
 - Merged as:
 - Follow-up tasks created (proposed, for the orchestrator to add to the board):
-  - T072 | Sidebar shows the business's city once the Brain has an address (after T101); until
-    then it shows the category (T046 Q4) | `ui` | T101, T046 | `apps/web` | todo
-  - T073 | Account and sign-out entry in the app shell (account page link and sign-out from the
+  - T074 | Sidebar shows the business's city once the Brain has an address (after T101); until
+    then it shows the category (T046 Q4) | `ui` | T101, T073 | `apps/web` | todo
+  - T075 | Account and sign-out entry in the app shell (account page link and sign-out from the
     sidebar or header; today sign-out is only on `/account` and in error states) (T046 Q7) | `ui` |
     T046 | `apps/web` | todo
 - Docs, rules or skills changed because of what we learned:
