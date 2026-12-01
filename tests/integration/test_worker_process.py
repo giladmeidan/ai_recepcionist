@@ -77,6 +77,7 @@ pytestmark = pytest.mark.anyio
 SHUTDOWN_SECONDS = 2.0  # the children's bound: short, so nothing waits long
 STOP_WITHIN_SECONDS = 5
 CHILD = """
+import os
 import sys
 from aibos_workers.worker import Options, run_process
 schema, role, timeout, drain, sample = sys.argv[1:6]
@@ -85,6 +86,7 @@ raise SystemExit(
         Options(drain=drain == "1", enqueue_sample=sample == "1"),
         schema=schema,
         queue_role=role,
+        job_role=os.environ["T047_JOB_ROLE"],
         shutdown_timeout=float(timeout),
     )
 )
@@ -93,6 +95,7 @@ raise SystemExit(
 # table (the `handlers` keyword; the command line has no such flag). With `swallow`, its
 # preflight turns the startup cancel into another error (AC 5a).
 PROBE_CHILD = """
+import os
 import sys
 from aibos_workers.worker import Options, run_process
 from tests.integration import test_worker_process as probe
@@ -104,6 +107,7 @@ raise SystemExit(
         Options(drain=drain == "1"),
         schema=schema,
         queue_role=role,
+        job_role=os.environ["T047_JOB_ROLE"],
         shutdown_timeout=float(timeout),
         handlers=probe.probe_handlers(schema),
     )
@@ -195,12 +199,32 @@ def queue_roles(admin_sql: AdminSql) -> Iterator[QueueRoles]:
 
 
 @pytest.fixture(scope="module")
-def schema_pool(admin_sql: AdminSql, queue_roles: QueueRoles) -> Iterator[SchemaPool]:
+def schema_pool(
+    admin_sql: AdminSql, queue_roles: QueueRoles, job_role: str
+) -> Iterator[SchemaPool]:
+    # `job_role` is requested so that it is dropped after the schemas that grant to it.
     pool = SchemaPool(admin_sql, queue_roles)
     try:
         yield pool
     finally:
         pool.close()
+
+
+@pytest.fixture(scope="module")
+def job_role(admin_sql: AdminSql, queue_roles: QueueRoles) -> Iterator[str]:
+    """T047: a throwaway job role (`t047j_`), granted to the module's throwaway login
+    with SET only, as the migration grants `aibos_job` to `aibos_api`. The children run
+    every handler as it. Dropped after the schemas."""
+    name = f"t047j_{secrets.token_hex(5)}"
+    try:
+        admin_sql(
+            f"create role {name} nologin nosuperuser nobypassrls nocreatedb "
+            "nocreaterole noreplication noinherit;\n"
+            f"grant {name} to {queue_roles.login} with inherit false, set true;"
+        )
+        yield name
+    finally:
+        admin_sql(f"drop role if exists {name};")
 
 
 @pytest.fixture
@@ -211,15 +235,27 @@ def settings(queue_roles: QueueRoles) -> Settings:
 
 
 @pytest.fixture
-def queue_schema(schema_pool: SchemaPool) -> QueueSchema:
-    return schema_pool.take()
+def queue_schema(
+    schema_pool: SchemaPool, job_role: str, admin_sql: AdminSql
+) -> QueueSchema:
+    """One seam schema, with the principal migration's pair for the job role: USAGE on
+    it and EXECUTE on its enqueue function (the migration cannot make them in a seam
+    schema)."""
+    schema = schema_pool.take()
+    admin_sql(
+        f'grant usage on schema "{schema}" to {job_role};\n'
+        f'grant execute on function "{schema}".aibos_enqueue_v1(text, jsonb) '
+        f"to {job_role};"
+    )
+    return schema
 
 
 class Logins:
     """Throwaway logins (`t034_<hex>`, random passwords) made through `admin_sql`."""
 
-    def __init__(self, admin_sql: AdminSql) -> None:
+    def __init__(self, admin_sql: AdminSql, job_role: str) -> None:
         self.admin_sql = admin_sql
+        self.job_role = job_role  # T047: a per-test worker login may SET ROLE to it
         self.made: list[str] = []
         self.passwords: dict[str, str] = {}
         self.base = load_settings()
@@ -241,8 +277,8 @@ class Logins:
 
 
 @pytest.fixture
-def logins(admin_sql: AdminSql) -> Iterator[Logins]:
-    made = Logins(admin_sql)
+def logins(admin_sql: AdminSql, job_role: str) -> Iterator[Logins]:
+    made = Logins(admin_sql, job_role)
     try:
         yield made
     finally:
@@ -341,7 +377,7 @@ class Child:
 
 
 @pytest.fixture
-def spawn(settings: Settings) -> Iterator[Callable[..., Child]]:
+def spawn(settings: Settings, job_role: str) -> Iterator[Callable[..., Child]]:
     """Start a process with an explicit environment; every one is killed afterwards."""
     started: list[subprocess.Popen[str]] = []
 
@@ -358,6 +394,7 @@ def spawn(settings: Settings) -> Iterator[Callable[..., Child]]:
             "SUPABASE_URL": settings.supabase_url,
             "APP_ENV": "local",
             "LOG_LEVEL": "INFO",  # pinned: the root .env may set another
+            "T047_JOB_ROLE": job_role,  # the test children's job role (CHILD)
             **(env or {}),
         }
         process = subprocess.Popen(
@@ -751,16 +788,21 @@ def probe_queue(settings: Settings, queue_schema: QueueSchema) -> ProcrastinateJ
 
 @pytest.fixture
 def marks(
-    admin_sql: AdminSql, queue_schema: QueueSchema, queue_roles: QueueRoles
+    admin_sql: AdminSql,
+    queue_schema: QueueSchema,
+    queue_roles: QueueRoles,
+    job_role: str,
 ) -> str:
     """The marks table in the test's own schema (D7), dropped with the schema. Only the
-    module's throwaway login may write it, the login the children's handlers use."""
+    module's throwaway login and its throwaway job role (T047: the children's handlers
+    run as it) may write it."""
     assert queue_schema.startswith("aibos_jobs_test_")
     assert queue_roles.login.startswith("t019l_")
     admin_sql(
         f'create table "{queue_schema}".{MARKS} '
         "(job_id bigint, attempt int, tag text);\n"
-        f'grant select, insert on "{queue_schema}".{MARKS} to {queue_roles.login};'
+        f'grant select, insert on "{queue_schema}".{MARKS} '
+        f"to {queue_roles.login}, {job_role};"
     )
     return MARKS
 
@@ -1109,11 +1151,12 @@ async def test_two_workers_drain_twelve_jobs_and_each_runs_once(
 
 
 def queue_login(logins: Logins, queue_schema: QueueSchema) -> str:
-    """A per-test login with the module's throwaway queue role, as the real worker
-    login has `aibos_queue` (SET only)."""
+    """A per-test login with the module's throwaway queue role and job role, as the
+    real worker login has `aibos_queue` and `aibos_job` (SET only)."""
     login = logins.role("login nobypassrls")
     logins.admin_sql(
-        f"grant {queue_schema.queue_role} to {login} with set true, inherit false"
+        f"grant {queue_schema.queue_role} to {login} with set true, inherit false;\n"
+        f"grant {logins.job_role} to {login} with set true, inherit false;"
     )
     return login
 

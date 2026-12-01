@@ -22,6 +22,7 @@ import re
 import secrets
 import uuid
 from collections.abc import AsyncIterator, Callable, Iterator
+from contextlib import asynccontextmanager
 from typing import Any
 
 import pytest
@@ -672,6 +673,73 @@ async def test_a_job_reads_its_own_business_only_through_the_real_worker_loop(
         await scope_engine.dispose()
 
     assert seen == {BUSINESS: [BUSINESS], OTHER_BUSINESS: [OTHER_BUSINESS]}
+
+
+# --- criterion 13: the worker threads the job role to the scope ----------------------
+
+
+def test_run_process_passes_its_job_role_down_and_defaults_to_aibos_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from aibos_workers import worker
+
+    seen: list[dict[str, Any]] = []
+
+    async def serve(settings: Settings, options: Any, **kwargs: Any) -> None:
+        seen.append(kwargs)
+
+    monkeypatch.setattr(worker, "_serve", serve)
+    # No process-wide side effects from the call under test.
+    monkeypatch.setattr(worker, "configure_logging", lambda level: None)
+    monkeypatch.setattr(worker, "install_library_record_policy", lambda: None)
+    monkeypatch.setattr(logging, "captureWarnings", lambda capture: None)
+    assert worker.run_process(worker.Options(), job_role="t047j_abcd1234") == 0
+    assert worker.run_process(worker.Options()) == 0
+    assert [kwargs["job_role"] for kwargs in seen] == ["t047j_abcd1234", "aibos_job"]
+
+
+async def test_the_worker_opens_its_scope_with_the_job_role_it_was_given(
+    monkeypatch: pytest.MonkeyPatch, settings: Settings
+) -> None:
+    from aibos_workers import worker
+
+    opened: list[str] = []
+
+    class FakeQueue:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        async def preflight(self) -> None:
+            return None
+
+        async def open(self) -> None:
+            return None
+
+        async def close(self) -> None:
+            return None
+
+        async def run_worker(self, *args: Any, **kwargs: Any) -> None:
+            return None
+
+    @asynccontextmanager
+    async def open_scope(
+        settings: Settings, *, job_role: str = "aibos_job"
+    ) -> AsyncIterator[BusinessScope]:
+        opened.append(job_role)
+        yield business_scope  # type: ignore[misc]  # never called: run_worker is fake
+
+    monkeypatch.setattr(worker, "ProcrastinateJobQueue", FakeQueue)
+    monkeypatch.setattr(worker, "open_business_scope", open_scope)
+    await worker._run(
+        settings,
+        worker.Options(),
+        schema="x",
+        queue_role="q",
+        job_role="t047j_abcd1234",
+        shutdown_timeout=1.0,
+        handlers=worker.HANDLERS,
+    )
+    assert opened == ["t047j_abcd1234"]
 
 
 # --- the module leaves no role of its own ---------------------------------------------
