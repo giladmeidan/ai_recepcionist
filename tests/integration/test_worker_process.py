@@ -550,6 +550,7 @@ def test_one_signal_stops_an_idle_worker_with_exit_zero(
 async def test_the_adapter_passes_the_signal_handlers_the_bound_and_concurrency_one(
     queue: ProcrastinateJobQueue,
     engine: AsyncEngine,
+    job_role: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen: list[dict[str, Any]] = []
@@ -563,7 +564,7 @@ async def test_the_adapter_passes_the_signal_handlers_the_bound_and_concurrency_
     monkeypatch.setattr(procrastinate.App, "run_worker_async", spy)
     await queue.run_worker(
         HANDLERS,
-        business_scope(engine),
+        business_scope(engine, job_role=job_role),
         wait=False,
         install_signal_handlers=True,
         shutdown_timeout=7.5,

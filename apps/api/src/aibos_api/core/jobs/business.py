@@ -19,17 +19,15 @@ carries an older id (or none) and is refused.
 `aibos_api`, and a role switch there would give API code tenant reach with no user.
 
 THE JOB PRINCIPAL (T047, ADR-020; ADR-017 Decision 8). `business_scope` is the
-business scope a real worker runs every handler in (ADR-018 Decision 9). With a
-`job_role` it also switches the handler's transaction to that NOLOGIN role (`aibos_job`)
-with `set_config('role', ..., true)`, after `apply_job_business` and before the
-handler: the worker login's own attributes never apply to tenant rows, and Row-Level
-Security lets the role see a row only when the row's business is the job's business,
-set in the same transaction with that transaction's marker
-(`private.job_business_id()`). The switch is transaction-local, so the next transaction
-on the pooled connection runs as the login again, with no business and no marker.
-Without a `job_role` the scope is as T033 built it (no principal; the handler fails
-closed on every tenant table); only tests use that mode (`open_business_scope` always
-passes a role).
+business scope a real worker runs every handler in (ADR-018 Decision 9). It switches
+the handler's transaction to the NOLOGIN job role (`aibos_job`) with
+`set_config('role', ..., true)`, after `apply_job_business` and before the handler: the
+worker login's own attributes never apply to tenant rows, and Row-Level Security lets
+the role see a row only when the row's business is the job's business, set in the same
+transaction with that transaction's marker (`private.job_business_id()`). The switch is
+transaction-local, so the next transaction on the pooled connection runs as the login
+again, with no business and no marker. There is no scope without the role: `job_role`
+is a required argument, so no handler transaction runs as the login (T076).
 
 Any role can set the business and marker settings, and a role reset (`SET LOCAL ROLE
 NONE`) is open to every user, so a handler can change them inside its own transaction.
@@ -311,34 +309,31 @@ async def _refuse_a_changed_principal(
         )
 
 
-def business_scope(
-    engine: AsyncEngine, *, job_role: str | None = None
-) -> BusinessScope:
+def business_scope(engine: AsyncEngine, *, job_role: str) -> BusinessScope:
     """The business scope for a worker: one transaction per handler call, on `engine`.
 
     Per call it opens a session and, in the session's one transaction: checks that the
     connection still runs as its login (`UnsafeJobConnection` otherwise: a previous
     handler switched role, and the connection is discarded), runs `apply_job_business`,
-    with a `job_role` switches the transaction to that role (`set_config('role', ...,
-    true)`), and yields the session. When the handler returns it checks that the
-    transaction was not aborted (`JobTransactionAborted`: a handler that caught a
-    database error without a savepoint would otherwise be committed as a silent
-    ROLLBACK, its writes lost and the job marked done) and, with a `job_role`, that the
-    transaction is still the job's (`JobPrincipalChanged`), then commits. When the
+    switches the transaction to `job_role` (`set_config('role', ..., true)`), and yields
+    the session. When the handler returns it checks that the transaction was not aborted
+    (`JobTransactionAborted`: a handler that caught a database error without a
+    savepoint would otherwise be committed as a silent ROLLBACK, its writes lost and the
+    job marked done) and that the transaction is still the job's
+    (`JobPrincipalChanged`), then commits. When the
     handler raises, it rolls back (`db.session_scope`). The handler's work and the job's
     business marker therefore live and end in the same transaction, and nothing of the
     job's business, nor its role, reaches the next transaction on the pooled connection.
 
-    `job_role=None` is the scope as T033 built it: no principal, so the handler fails
-    closed on every tenant table. `open_business_scope` never uses it; it is there so
-    that the queue tests that predate the principal run unchanged (a follow-up moves
-    them to principal mode and removes it). A `job_role` that is not a plain lower-case
-    identifier is a `ValueError`, before any connection.
+    `job_role` is required and has no default (T076): there is no scope whose handler
+    runs as the login. The worker passes `JOB_ROLE` (through `open_business_scope`); a
+    test passes its throwaway name. A `job_role` that is not a plain lower-case
+    identifier (`None` included) is a `ValueError`, before any connection.
 
     A handler must not commit, roll back, close or reset the session it is given, nor
-    end its transaction by any statement (`HandlerSessionMisuse`, in both modes, and the
-    attempt fails if the transaction id moved), must not switch its role, and must use
-    a savepoint (`begin_nested`) around a statement whose failure it wants to survive.
+    end its transaction by any statement (`HandlerSessionMisuse`, and the attempt fails
+    if the transaction id moved), must not switch its role, and must use a savepoint
+    (`begin_nested`) around a statement whose failure it wants to survive.
 
     Refuses an engine that does not carry the bypass guard (`db.create_engine` adds it):
     a login that could bypass Row-Level Security must never serve a job. Raises
@@ -346,7 +341,7 @@ def business_scope(
     Pass the engine itself, not an `execution_options` copy of it. The caller owns the
     engine (and disposes it).
     """
-    if job_role is not None and not _IDENTIFIER.fullmatch(job_role):
+    if not isinstance(job_role, str) or not _IDENTIFIER.fullmatch(job_role):
         raise ValueError("job_role must be a plain lower-case identifier")
     if not event.contains(engine.sync_engine, "connect", db.refuse_bypass_role):
         raise ValueError(
@@ -367,8 +362,7 @@ def business_scope(
             try:
                 await _refuse_a_switched_role(session)
                 await apply_job_business(session, business_id)
-                if job_role is not None:
-                    await session.execute(_SWITCH_ROLE, {"role": job_role})
+                await session.execute(_SWITCH_ROLE, {"role": job_role})
                 started = (await session.execute(_XACT)).scalar_one()
                 sync_connection = (await session.connection()).sync_connection
                 assert sync_connection is not None
@@ -378,8 +372,7 @@ def business_scope(
                 info.pop(_HANDLER_RUNNING, None)
                 await _refuse_an_aborted_transaction(session)
                 await _refuse_a_moved_transaction(session, started)
-                if job_role is not None:
-                    await _refuse_a_changed_principal(session, job_role, business_id)
+                await _refuse_a_changed_principal(session, job_role, business_id)
             finally:
                 # Whatever happened, the scope ends the transaction now (commit, or
                 # rollback and close): its own calls are not the handler's.

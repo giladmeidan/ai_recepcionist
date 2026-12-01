@@ -63,9 +63,12 @@ from tests.integration.test_job_queue import (
     QueueRoles,
     QueueSchema,
     assert_no_secret,
+    create_job_role,
     create_queue_roles,
+    drop_job_role,
     drop_queue_roles,
     enqueue,
+    job_grants_sql,
     job_rows,
     login_settings,
     queue_schema_name,
@@ -100,22 +103,11 @@ def queue_roles(admin_sql: AdminSql) -> Iterator[QueueRoles]:
 def job_role(admin_sql: AdminSql, queue_roles: QueueRoles) -> Iterator[str]:
     """A throwaway job role, granted to the throwaway login with SET only (the shape the
     role migration gives `aibos_job` and `aibos_api`). Dropped after the schemas."""
-    name = f"t047j_{secrets.token_hex(5)}"
-    assert queue_roles.login.startswith("t019l_")
+    name = create_job_role(admin_sql, queue_roles.login)
     try:
-        admin_sql(
-            f"create role {name} nologin nosuperuser nobypassrls nocreatedb "
-            "nocreaterole noreplication noinherit;\n"
-            f"grant {name} to {queue_roles.login} with inherit false;\n"
-            f"grant {name} to {queue_roles.login} with set true;\n"
-            f"grant {name} to {queue_roles.login} with admin false;"
-        )
         yield name
     finally:
-        admin_sql(f"drop role if exists {name};")
-        assert (
-            psql("postgres", f"select 1 from pg_roles where rolname = '{name}'") == []
-        )
+        drop_job_role(admin_sql, name)
 
 
 class JobSchemaPool:
@@ -139,9 +131,7 @@ class JobSchemaPool:
             self._admin_sql(
                 "\n".join(
                     queue_schema_sql(name, self._roles)
-                    + f'grant usage on schema "{name}" to {self._job_role};\n'
-                    f'grant execute on function "{name}".aibos_enqueue_v1(text, jsonb)'
-                    f" to {self._job_role};\n"
+                    + job_grants_sql(name, self._job_role)
                     for name in names
                 )
             )
@@ -204,12 +194,6 @@ def principal_scope(engine: AsyncEngine, job_role: str) -> BusinessScope:
 
 
 @pytest.fixture
-def none_scope(engine: AsyncEngine) -> BusinessScope:
-    """The scope with no principal (T033's mode): handlers run as the login."""
-    return business_scope(engine)
-
-
-@pytest.fixture
 def other_role(queue_roles: QueueRoles, admin_sql: AdminSql) -> Iterator[str]:
     """Another throwaway role the login may SET ROLE to (a tamperer's target)."""
     name = f"t047r_{secrets.token_hex(5)}"
@@ -227,19 +211,14 @@ def other_role(queue_roles: QueueRoles, admin_sql: AdminSql) -> Iterator[str]:
 
 
 @pytest.fixture
-def writes(
-    queue_schema: QueueSchema,
-    queue_roles: QueueRoles,
-    job_role: str,
-    admin_sql: AdminSql,
-) -> str:
+def writes(queue_schema: QueueSchema, job_role: str, admin_sql: AdminSql) -> str:
     """A table in the test's own queue schema (dropped with it), writable by the job
-    role and the throwaway login (the scope without a principal runs as the login)."""
+    role only: every handler runs as it (T076)."""
     table = f'"{queue_schema}".t047_writes'
     admin_sql(
         f"create table {table} (id bigint generated always as identity primary key,"
         " business_id uuid not null, attempt int not null);\n"
-        f"grant select, insert on {table} to {job_role}, {queue_roles.login};"
+        f"grant select, insert on {table} to {job_role};"
     )
     return table
 
@@ -430,21 +409,14 @@ async def test_a_follow_up_from_a_handler_that_then_fails_is_discarded(
     assert await job_rows(engine, queue_schema, "test.note") == []
 
 
-# --- criterion 16: the wrapper session (both modes) -----------------------------------
-
-
-@pytest.fixture(params=["principal", "none"])
-def scope(
-    request: pytest.FixtureRequest,
-) -> BusinessScope:
-    return request.getfixturevalue(f"{request.param}_scope")  # type: ignore[no-any-return]
+# --- criterion 16: the wrapper session (T076: the principal is the only mode) -------
 
 
 @pytest.mark.parametrize("name", ["commit", "rollback", "close"])
 async def test_a_handler_cannot_commit_roll_back_or_close_its_session(
     engine: AsyncEngine,
     queue: ProcrastinateJobQueue,
-    scope: BusinessScope,
+    principal_scope: BusinessScope,
     name: str,
 ) -> None:
     refused: list[Exception] = []
@@ -458,7 +430,9 @@ async def test_a_handler_cannot_commit_roll_back_or_close_its_session(
         assert (await context.session.execute(text("select 1"))).scalar_one() == 1
 
     job_id = await enqueue(engine, queue, NOTE_JOB)
-    await queue.run_worker([Binding(NOTE_JOB, handler_of(body))], scope, wait=False)
+    await queue.run_worker(
+        [Binding(NOTE_JOB, handler_of(body))], principal_scope, wait=False
+    )
     assert len(refused) == 1
     assert (await queue.job_status(job_id)).status == JobStatus.SUCCEEDED
 
@@ -466,7 +440,7 @@ async def test_a_handler_cannot_commit_roll_back_or_close_its_session(
 async def test_a_handler_that_commits_midway_leaves_no_row_and_fails_once(
     engine: AsyncEngine,
     queue: ProcrastinateJobQueue,
-    scope: BusinessScope,
+    principal_scope: BusinessScope,
     writes: str,
     admin_sql: AdminSql,
 ) -> None:
@@ -479,7 +453,9 @@ async def test_a_handler_that_commits_midway_leaves_no_row_and_fails_once(
         raise RuntimeError("never reached")
 
     job_id = await enqueue(engine, queue, NOTE_JOB)
-    await queue.run_worker([Binding(NOTE_JOB, handler_of(body))], scope, wait=False)
+    await queue.run_worker(
+        [Binding(NOTE_JOB, handler_of(body))], principal_scope, wait=False
+    )
 
     assert written(admin_sql, writes) == []
     snapshot = await queue.job_status(job_id)
@@ -489,7 +465,7 @@ async def test_a_handler_that_commits_midway_leaves_no_row_and_fails_once(
 async def test_a_handler_that_uses_a_savepoint_around_a_failing_statement_succeeds(
     engine: AsyncEngine,
     queue: ProcrastinateJobQueue,
-    scope: BusinessScope,
+    principal_scope: BusinessScope,
     writes: str,
     admin_sql: AdminSql,
 ) -> None:
@@ -504,13 +480,15 @@ async def test_a_handler_that_uses_a_savepoint_around_a_failing_statement_succee
             pass
 
     job_id = await enqueue(engine, queue, NOTE_JOB)
-    await queue.run_worker([Binding(NOTE_JOB, handler_of(body))], scope, wait=False)
+    await queue.run_worker(
+        [Binding(NOTE_JOB, handler_of(body))], principal_scope, wait=False
+    )
 
     assert written(admin_sql, writes) == [f"{BUSINESS}|1"]
     assert (await queue.job_status(job_id)).status == JobStatus.SUCCEEDED
 
 
-# --- S2: every route that ends the transaction is refused (both modes) ----------------
+# --- S2: every route that ends the transaction is refused --------------------------
 
 ROUTES: dict[str, Callable[[Any], Any]] = {
     "execute commit": lambda session: session.execute(text("commit")),
@@ -542,7 +520,7 @@ async def _connection_rollback(session: Any) -> None:
 async def test_a_handler_cannot_end_its_transaction_by_any_route(
     engine: AsyncEngine,
     queue: ProcrastinateJobQueue,
-    scope: BusinessScope,
+    principal_scope: BusinessScope,
     writes: str,
     admin_sql: AdminSql,
     route: str,
@@ -559,7 +537,9 @@ async def test_a_handler_cannot_end_its_transaction_by_any_route(
 
     job_id = await enqueue(engine, queue, NOTE_JOB)
     await queue.run_worker(
-        [Binding(NOTE_JOB, handler_of(body))], watching(scope, errors), wait=False
+        [Binding(NOTE_JOB, handler_of(body))],
+        watching(principal_scope, errors),
+        wait=False,
     )
 
     assert written(admin_sql, writes) == []
@@ -571,7 +551,7 @@ async def test_a_handler_cannot_end_its_transaction_by_any_route(
 async def test_a_savepoint_still_works_and_rolls_back_to_itself(
     engine: AsyncEngine,
     queue: ProcrastinateJobQueue,
-    scope: BusinessScope,
+    principal_scope: BusinessScope,
     writes: str,
     admin_sql: AdminSql,
 ) -> None:
@@ -588,7 +568,9 @@ async def test_a_savepoint_still_works_and_rolls_back_to_itself(
         await context.session.execute(text("rollback work to s"))
 
     job_id = await enqueue(engine, queue, NOTE_JOB)
-    await queue.run_worker([Binding(NOTE_JOB, handler_of(body))], scope, wait=False)
+    await queue.run_worker(
+        [Binding(NOTE_JOB, handler_of(body))], principal_scope, wait=False
+    )
     assert written(admin_sql, writes) == [f"{BUSINESS}|1"]
     assert (await queue.job_status(job_id)).status == JobStatus.SUCCEEDED
 
