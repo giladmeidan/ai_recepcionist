@@ -736,6 +736,55 @@ exact order of `scripts/verify.sh`, which this task did not change.
 - **The `docs/references/playwright.md` "Not verified"** section lists the two facts that only the CI run
   can show.
 
+### Fix pass
+
+Two commits: `046b9ad` (tests and code) and `3579d3f` (docs). `make e2e` is now 13 tests (the two new
+ones are the `///evil.example` and `/\evil.example` request checks).
+
+| Finding | Fixed in | What changed |
+|---|---|---|
+| QA-1 | `046b9ad` | The journey selects `Europe/London` and the non-first category `barbershop`, and asserts both on the dashboard (and that `Asia/Jerusalem` and `hair_salon` are absent). The `Asia/Jerusalem` preselect on the create page is still checked. |
+| QA-3 | `046b9ad` | `deleteWhere` deletes the businesses, counts those still owned by this run's users while the users still exist, deletes the users, counts them again, and returns the deleted counts and `left`. The teardown prints `removed <n> users and <n> businesses, 0 left` and throws if `left` is not 0. |
+| QA-5 | `046b9ad` | The create-error comment now says the count is a belt for "the stub took the call" and covers neither the real API's 503 nor other users or businesses. |
+| QA-6 | `3579d3f` | `testing.md`: one `make e2e` per worktree, and not alongside `make build` or `make verify` in it; a killed run's users are swept by the next run. |
+| QA-7, UX nit | `046b9ad` | The `/en?x=1` case asserts the switch's `href` ends `?x=1`. |
+| S1, C4 | `046b9ad`, `3579d3f` | Playwright merges `process.env` into a server's environment (`{ ...process.env, ...env }`), so deleting a key from `env` would do nothing. The web servers' command now runs under `env -u NAME ...` for `SUPABASE_SECRET_KEY`, `DATABASE_URL`, `ANTHROPIC_API_KEY`, `GOOGLE_OAUTH_CLIENT_SECRET`, `AIBOS_*` and any name matching SECRET, PASSWORD, TOKEN or API_KEY. `envWith` and its cast are gone. `playwright.md` states the merge fact. Proof below. |
+| S2 | `046b9ad` | The stale sweep and the run cleanup match the exact `^e2e-[a-z]+-[0-9a-f]{8}@example[.]com$`. |
+| S3, C5 | `046b9ad` | `cleanRun` checks `/^[0-9a-f]{8}$/` itself. |
+| S4 | `046b9ad` | Two request tests: `///evil.example` and `/\evil.example` answer 308 with `location` `/evil.example`. The backslash may be rewritten by the client's URL parser before it is sent, so only the `location` is pinned (said in the comment). |
+| S5 | `3579d3f` | `playwright.md`, "Supply chain": the Chromium download is pinned only by the Playwright version. |
+| C1 | `3579d3f` | Same line as QA-6. |
+| C2 | `3579d3f` | `github-actions.md` now says in capitals that the CI timings are to be filled from the pull request's run. Left for the orchestrator. |
+| C3 | `046b9ad` | The stub sends `database_unavailable`, a valid `ErrorCode`. |
+| C6 | `046b9ad` | `messages.ts` throws on a missing value for a `{x}` or an empty rich tag. |
+| C7 | `046b9ad` | The `.prettierignore` comment says the whole directory is named. |
+| UX 1 | `046b9ad` | The 404 test presses Tab (at most 5) until the switch has focus, then asserts the next stop is Home; the `x` comparison stays. |
+| UX 2 | `046b9ad` | On the dashboard, the time zone element has `dir="ltr"` and computed `direction: ltr`. |
+| UX 3 | `046b9ad` | The `//evil.example` browser test asserts `<title>` equals `NotFound.pageTitle` (Hebrew). |
+| QA-2, QA-4, UX 5, QA-8, C2's numbers | not fixed here | Follow-ups and CI-dependent items, for the Outcome draft. |
+
+**Proof.**
+
+- QA-1 mutation: `apps/web/src/business/actions.ts` locally changed to send `time_zone: "Asia/Jerusalem",
+  category: "hair_salon"` (the file was copied aside and copied back; `git status --short apps/web` is empty).
+  `make e2e E2E_ARGS='-g journey'` exited 2:
+  `Error: expect(locator).toBeVisible() failed  Locator: locator('main').getByText('Europe/London', { exact: true })  Expected: visible ... element(s) not found`,
+  and the teardown still printed `e2e cleanup: run 4ef350b0: removed 1 users and 1 businesses, 0 left`.
+- S1: with `DATABASE_URL` (the real local value, not printed), `SUPABASE_SECRET_KEY=leak-secret`,
+  `AIBOS_PROBE`, `LEAKTOKEN` and `ANTHROPIC_API_KEY` exported, a temporary spec (deleted, not
+  committed) read `ps eww -ax` during the run. The processes carrying `API_BASE_URL=<api or stub>`
+  (the web servers' `pnpm`/`node` chain) held none of the names, while the uvicorn process did hold
+  `DATABASE_URL=` (the control: the probe can see a leak). The probe passed (`1 passed`).
+- Final `make e2e`, run alone (the one before the mutation; nothing else was running in this worktree):
+
+```
+Running 13 tests using 1 worker
+[WebServer] [web] POST /v1/businesses failed: status=503 code=database_unavailable request_id=stub
+  ✓ ... 13 tests ...
+e2e cleanup: run a2fe3dc9: removed 2 users and 1 businesses, 0 left
+  13 passed (5.9s)
+```
+
 ---
 
 ## Review — written by the review panel (one round)
