@@ -92,7 +92,8 @@ function toBusinessList(value: unknown): BusinessList | null {
 // What one call came to. `none`: no answer at all (no usable `API_BASE_URL`, a refused connection or
 // the timeout), logged by error class only. `redirect`: a 3xx, which is refused and logged with no
 // location.
-type Answer = { kind: "answer"; status: number; body: unknown } | { kind: "redirect" | "none" };
+type Answer =
+  { kind: "answer"; status: number; body: unknown } | { kind: "redirect" } | { kind: "none" };
 
 type Method = "GET" | "POST";
 

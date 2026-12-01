@@ -17,6 +17,9 @@ export const CATEGORY_CODES = {
   other: true,
 } satisfies Record<Category, true>;
 
+// The zone the form preselects (owner decision W-Q1). It is on the list `timeZoneOptions()` returns.
+export const DEFAULT_TIME_ZONE = "Asia/Jerusalem";
+
 export const CATEGORIES = Object.keys(CATEGORY_CODES) as Category[];
 
 // An own key only, so `constructor` and `__proto__` are not categories.

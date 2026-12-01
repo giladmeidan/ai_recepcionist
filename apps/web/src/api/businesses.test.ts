@@ -563,7 +563,6 @@ describe("createBusiness", () => {
         request_id: "req-123",
         details: [detail(["body", "name"], "SECRET-MSG SECRET-NAME Asia/Jerusalem")],
       },
-      name: "SECRET-NAME",
       ...view(),
     };
     await run(async () => json(422, poisoned));
