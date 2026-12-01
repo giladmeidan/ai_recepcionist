@@ -471,7 +471,8 @@ dead runs' leftovers.
 
 ## Outcome — written by the orchestrator
 
-(The orchestrator writes "Merged as".)
+- Merged as: pull request #76 (merged-as commit recorded after the merge).
+- Follow-up tasks created: none. Input for T071: 48 `t019l_`/`t019q_` pairs and 77 tagged queue schemas from 14 dead run tags on the shared DB (2026-12-01), none of them T076's.
 
 ### Draft from the T076 task session (for the lane A orchestrator; BOARD and HANDOFF not edited)
 

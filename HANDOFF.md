@@ -23,11 +23,11 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
 Done: T001–T012, T014–T024, T028, T030, T031, T033–T036, T039, T044, T047, T049, T050, T052,
-T053, T063, T067, T068, T070. Lane A's 2026-12-01 batches merged T049 (#64, edea212), T047 (#65,
-f8d7ef5), T068 (#69, 919faf6) and T070 (#71).
+T053, T063, T067, T068, T070, T076. Lane A's 2026-12-01 batches merged T049 (#64, edea212), T047
+(#65, f8d7ef5), T068 (#69, 919faf6), T070 (#71, 8ad9166) and T076 (#76).
 `main` passes `make verify` with no SKIP stage: LLM replay runs since T104 (#73).
 
-In flight: lane B (second chat): T072 (see Current Work). Lane B merged T046 part A (#68, 1df4b09) and T104 (#73, 1203121).
+In flight: lane A none. Lane B (second chat): T072 (see Current Work). Lane B merged T046 part A (#68, 1df4b09) and T104 (#73, 1203121).
 
 The shared DB carries every merged migration up to T047's three
 (`20261201144440_job_role`, `…442_job_principal`, `…443_procrastinate_enqueue_task_prefix`, applied
@@ -39,7 +39,7 @@ Phase 0 exit path: T072 → T013. T046 was split on 2026-12-01 (owner): part A m
 is T072 (create-business page), part C is T073 (app-shell sidebar). The Hebrew for all three is
 owner-approved (38 strings plus `Dashboard.errorTitle`; barbershop = מספרת גברים).
 
-Last updated: 2026-12-01, after T070 merged (#71); lane B's T046 part A merged as #68.
+Last updated: 2026-12-01, after T076 merged (#76); lane B's T046 part A (#68) and T104 (#73) merged.
 
 ## Current Work
 
@@ -47,8 +47,8 @@ Two orchestrator chats may now run at the same time (owner request, 2026-11-29).
 own **lane** of task sessions under workflow.md "One orchestrator, several task sessions": it
 starts the sessions, verifies, merges and cleans up its own tasks only.
 
-**Lane A — second batch of 2026-12-01 (owner's pick):** done: T068 (#69) and T070 (#71). Nothing
-in flight; the owner picks the next batch (T076 is free now that T070 merged). Lane A's new rows
+**Lane A — second batch of 2026-12-01 (owner's pick):** done: T068 (#69), T070 (#71) and T076
+(#76). Nothing in flight; the owner picks the next batch (`core/jobs` is free: T025 may start). Lane A's new rows
 start at T090 (T072–T089 are lane B's). First batch: T049 (#64) and T047 (#65). The migration slot passed to
 lane B (T104's `llm_calls`) after T047's window.
 File split: T047 owns `core/jobs`, `supabase/migrations`, `tests/tenant-isolation`, `tests/support`;
@@ -332,8 +332,13 @@ the sidebar. Its worktree and branch are already removed.
   - `aibos_enqueue_v1` refuses a `procrastinate.`-prefixed task name (T045).
   - The role file is pinned in `CLUSTER_WIDE_PINS` and `PINNED_ROLES`; the fixture tests it under
     throwaway names until the role exists (mode B). Cleanup drops only a run's own names.
-  - `business_scope(engine)` without `job_role` still runs as the login, for `test_job_queue.py`
-    only (T076 removes it).
+  - T076 (#76): `business_scope` requires `job_role` (keyword-only, no default; `None` is a
+    `ValueError`), so no handler transaction runs as the login. The queue tests run as a throwaway
+    `t047j_` job role (`create_job_role` / `drop_job_role` / `job_grants_sql` in
+    `tests/integration/test_job_queue.py`, `SchemaPool(job_role=...)`).
+- [x] T076 job principal everywhere, pull request #76. `business_scope`'s `job_role=None` mode is
+  deleted: `job_role` is required, so every handler transaction runs as the job role and gets the
+  end-of-attempt check. ADR-020 Decisions 4 and 5 amended.
 - [x] T070 queue retry clock, pull request #71. A retry with no wait is stamped 1970-01-01, so a
   drained worker retries it at once whatever the Docker VM clock says; the adapter takes an injected
   `clock=` for waited retries. T049's `queue clock skew` guard and `test_queue_clock.py` are removed.
@@ -392,10 +397,11 @@ the sidebar. Its worktree and branch are already removed.
 
 ## Next Steps
 
-1. **Lane A:** T068 (#69) and T070 (#71) merged. The owner picks the next batch. Free now: T076
-   (job principal everywhere), then optionally T025 (not beside T076, both `core/jobs`). T064 is free now that T104 merged (`Makefile`,
-   `scripts/verify.sh`). One-time cleanup when no pytest runs anywhere: about 30 `t019q_`/`t019l_`
-   role pairs and schema `aibos_jobs_test_a48c38ef…` (queries in `tasks/T049-…md` Outcome).
+1. **Lane A:** T068 (#69), T070 (#71) and T076 (#76) merged. The owner picks the next batch. Free
+   now: T025 (`core/db.py` and `core/jobs`). T064 is free now that T104 merged (`Makefile`,
+   `scripts/verify.sh`). One-time cleanup when no pytest runs anywhere: 48 `t019q_`/`t019l_`
+   role pairs and 77 `aibos_jobs_test_` schemas under 14 dead run tags (counted by T076 on
+   2026-12-01; queries in `tasks/T049-…md` Outcome; T071 automates it).
 2. **Waiting on the owner** (none of these is an orchestrator's to decide):
    - GitGuardian incident 42404184, the `postgres:postgres` test URL in `test_auth_context.py`: mark
      it as a test credential / false positive in the GitGuardian dashboard.
