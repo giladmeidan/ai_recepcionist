@@ -694,10 +694,88 @@ Given on 2026-12-01, typed by the owner in the orchestrator session:
 
 ## Build log — written by `builder`
 
+Part A only (criteria A1–A18), as the owner's split decision says. Part B is T072, Part C is T073.
+
 ### What was built
+
+Commits on `task/T046-business-workspace-web` (after `905b0aa`): `065b9f8` Card, `e917f18` default landing and
+auth card, `260ea76` list, dashboard, API client, messages, structure test, `169aff9` a test type fix, `10e6f46` list
+name wrapping and README. (Merge commit from `origin/main`, if any: see the end of this log.)
+
+- `packages/ui/src/components/card.tsx` (+ test, `index.ts`, `README.md`): the design's card, `data-slot="card"`,
+  `rounded-xl border border-border bg-card p-5`, `cn`-merged (A1).
+- `apps/web/src/components/auth-card.tsx`: `<Card className="mx-auto w-full max-w-110 sm:p-8">` (A2).
+- `apps/web/src/auth/next-path.ts`: `DEFAULT_NEXT_PATH = "/businesses"` (A3), with the tests that asserted the old
+  default (`next-path.test.ts`, the two page tests, `auth/actions.test.ts`).
+- `apps/web/src/business/id.ts`: `parseBusinessId` (canonical hyphenated UUID, returned lower case) and `UUID_PATTERN`.
+- `apps/web/src/api/businesses.ts`: `listBusinesses`, `getBusiness` (result unions, `no-store`, bearer token, 8 s timeout,
+  shape guard on every `BusinessView` field, log line with status, `error.code`, `request_id`, the route with the id
+  replaced, never the token or a name). Types come from `@aibos/api-contracts` (`paths[...]`, `components[...]`).
+- `apps/web/src/business/load.ts` (`loadBusiness`, React `cache`), `business/labels.ts` (role label key map).
+- `apps/web/src/app/[locale]/businesses/(list)/` `layout.tsx` (session check above `loading.tsx`), `page.tsx`,
+  `loading.tsx`; `businesses/[id]/` `layout.tsx` (id check, session, API, not-found, error state) and `page.tsx`.
+- `apps/web/src/components/businesses-view.tsx` (list, empty, error), `business-dashboard.tsx` (dashboard, error).
+- `apps/web/messages/he.json`, `en.json`: the 20 Part A keys, wording exactly as approved (`Categories.barbershop` =
+  "מספרת גברים"); `messages.test.ts` has `T046_KEYS`.
+- `apps/web/src/route-boundaries.test.ts` (A12), `apps/web/src/test-support/businesses.tsx` (test helper), `apps/web/README.md`.
+
+How each criterion is proved (unit tests: `pnpm --filter @aibos/web test`, 914 passed; real stack = a `next build` +
+`next start` on 3146 and an API on 8146, headless Chrome over CDP from a scratchpad script, not committed):
+
+| # | Result | Proof |
+|---|---|---|
+| A1 | pass | `card.test.tsx` (classes, `p-8` replaces `p-5`, attributes); `pnpm --filter @aibos/ui test` 110 passed. |
+| A2 | pass | Computed styles of the auth card at 390 and 1280 px, he and en, sign-in and sign-up, recorded before the change (Card unused, same as `main`) and after: `diff` identical (radius 12px, border-top 1px rgb(44, 48, 47), background rgb(31, 34, 35), padding-top 20px at 390 and 32px at 1280, width 358 and 440). Screenshots `sign-in-*`, `sign-up-*` in `tasks/evidence/T046/` match `tasks/evidence/T063/` by eye (compared sign-in he 1280). |
+| A3 | pass | `next-path.test.ts`, page tests (`value="/businesses"` for none, `//evil.example`, `/.//evil.example`, `https://evil.example`, empty; `/account` stays). Real stack: sign-in with no `next` ends on `/businesses` (he) and `/en/businesses` (en); `/sign-in?next=%2Faccount` ends on `/account`; sign-up with no `next` ends on `/businesses` (he) and `/en/businesses` (en). |
+| A4 | pass | `curl -s -o /dev/null -w "%{http_code} %{redirect_url}"`: `/businesses` 307 `/sign-in?next=%2Fbusinesses`; `/en/businesses` 307 `/en/sign-in?next=%2Fbusinesses`. Unit: Auth unavailable gives the error state and zero API calls (page and layout). |
+| A5 | pass | `api/businesses.test.ts`: one GET to `{API_BASE_URL}/v1/businesses`, `authorization: Bearer`, `accept`, `cache: "no-store"`, a timeout signal; page tests: an API 401 redirects to `/sign-in?next=%2Fbusinesses` (`/en/...`). Types: `grep -n "paths\[\|components\[" apps/web/src/api/businesses.ts` lists the `paths[...]` and `components["schemas"]` lines; no hand-written business interface. |
+| A6 | pass | Component/page tests in he and en for empty, list (two businesses, Hebrew and Latin names, API order, `<bdi>`, labels, `href` `/businesses/<id>` and `/en/businesses/<id>`), error (alert, retry `<a>`, sign-out button, no redirect) and `loading.test.tsx` (`role="status"`). The error causes (503, 500, network failure, timeout, non-JSON, no `businesses`, unknown category, unknown role, non-UUID id) are `api/businesses.test.ts` cases that give `{status:"error"}`, which the page maps to that state. |
+| A7 | pass | `api/businesses.test.ts`: one `console.error` per failure with `status=`, `code=`, `request_id=` (or the error class name); the token, `Bearer` and the business name are in no logged argument. Mutation: logging the token and the error object turns it red. |
+| A8 | pass | `dashboard.test.tsx`: `h1` "סקירה · <bdi>name</bdi>" (en "Overview · ..."), a `Card` with `<bdi dir="ltr">` time zone, category and role labels for all four roles; the name is escaped text; layout plus page of one request make one API call and one session check (a per-request `cache` stand-in in the test). |
+| A9 | pass | Real stack, signed in as B, `fetch` with B's cookie: A's business, a random UUID, `not-a-uuid`, `123`, a UUID without hyphens, a UUID plus one character, `%20`, in he and en: all HTTP 404, the `[locale]` not-found page. After replacing the requested id with `<ID>` the A's-business and random-UUID bodies are byte-identical. The malformed ones differ only in the position of two flight lines (`a:E{digest NEXT_HTTP_ERROR_FALLBACK;404}`, `c:E{...}`; they resolve without waiting for an API call) and `%2520` for the encoded `%20`; with those two lines removed and `%2520` normalised all 14 bodies are equal. Nothing else per-request (the build id `b` is the same for all). Unit: malformed ids never call the session check or the API (`dashboard.test.tsx`). API log: see "Real-stack log check" below. |
+| A10 | pass | curl signed out: `/businesses/0a1b...3c4d` 307 `/sign-in?next=%2Fbusinesses%2F0a1b2c3d-...`; the upper-case last character gave the lower-case `next` (`.../3c4d`); `/en/` likewise. Unit: an API 401 gives the same redirect; a malformed id while signed out is 404 (curl `not-a-uuid`, `123`, `%20` signed out: 404). |
+| A11 | pass | Real stack, web pointed at a closed API port (3147): dashboard error state (alert, retry, sign-out, no business name), HTTP 200, no redirect (screenshots `dashboard-error-*`). Unit for every failure kind via the client tests and the page tests. |
+| A12 | pass (unit); real-stack mutation pending, see below | `route-boundaries.test.ts`; mutation (copying `loading.tsx` to `businesses/`) turned two tests red, then reverted. |
+| A13 | pass | `messages.test.ts` (same keys, `T046_KEYS`, one `<name></name>` tag, barbershop wording); `make lint` pass. |
+| A14 | pass | `physical-classes.test.ts` and `design-rules.test.ts` are in the 914 passing. |
+| A15 | pass | Screenshots, he and en, 390 and 1280: `list-empty-*`, `list-two-*`, `list-error-*`, `list-loading-*` (a delaying stub API on a third port: the list showed "טוען…" with `role="status"` for 5 s), `dashboard-*`, `dashboard-not-found-*`, `dashboard-error-*`, `dashboard-long-name-he-390`. At 375 px `scrollWidth === clientWidth` (375, 375) on list (empty, list with a 120-character name, error), dashboard (with the 120-character name, error) and not-found, in he and en. A first run found the list at 1241 px wide with that name (a grid track grows to its content); fixed in `10e6f46` (flex column, `wrap-anywhere`) and re-measured. |
+| A16 | pass | List, he, 1280: Tab stops are the language switch, business 1, business 2 (screenshots `focus-list-tab1..3-he-1280.jpg`), each `outline: solid 2px rgb(63, 185, 132)`, offset 2px, `:focus-visible` true; the link text of each contains the business name. Error state: switch, retry link, sign-out button (`focus-list-error-tab2..3-he-1280.jpg`), same outline. |
+| A17 | pass (list, dashboard, A9, error, session survival); cleanup pending | Users `t046a_...`, `t046b_...` made by sign-up through the page. A's two businesses made with `curl`-style POST and A's token. A signed in with no `next`: `/businesses` listing both; opened the dashboard (name, time zone, category, role). B (signed in) opening A's dashboard: 404 (A9). With the web on a closed API port, the list showed the error state; the same browser then opened the normal server's `/businesses` and saw the list without signing in again. |
+| A18 | see `make verify` below | |
+
+Mutation checks run (each red, then restored with `git checkout`): drop the UUID check (10 tests red); add
+`businesses/loading.tsx` (2 red); log the token and the error in the API client (2 red); remove `<bdi>` from the list item
+(2 red). Not run: "forward `formData` to the POST body" and "call the API before `requireUser` in the action" (Part B, no
+action in Part A).
+
 ### Decisions and deviations from the brief
+
+- **dynamicParams: proved first, no change.** With a stub `[id]/page.tsx` that reads `cookies()`, `next build` lists
+  `ƒ /[locale]/businesses/[id]` (dynamic) and `next start` answers `/businesses/<uuid>` and `/en/businesses/<uuid>` with
+  200 and the id in the HTML, and `/nothing` with 404. The root layout's `dynamicParams` is untouched.
+- `apps/web/src/auth/actions.test.ts` also asserted the default landing (`/account`); its fallback assertions changed to
+  `/businesses` (the safe-`next` ones are unchanged). It is not in the brief's "Files likely touched" but is in `apps/web`
+  and is part of "default `next` assertions".
+- The sign-in and sign-up page tests that match the card markup now expect `data-slot="card"` (the `Card` adds it); they
+  also gained a "carries `/account`, which is no longer the default" case.
+- The dashboard's error state has **no `h1`**, because the approved copy has no title key for it that does not name the
+  business (A11 forbids a name there); it is a `main` with the alert, retry and sign-out. See open questions.
+- The dashboard error state's retry uses `Businesses.retry` (same wording as `Account.retry`), and the list and dashboard
+  error states use `Account.signOut` / `Account.signingOut`, as the brief says.
+- A test helper `src/test-support/businesses.tsx` (shared fixtures and `esc()` for React's `&#x27;`).
+- `Businesses.createCta` (Part B) is not added; the empty state and the list have no create link.
+- Screenshots are viewport-sized JPEGs (`captureBeyondViewport` shifted the layout in headless Chrome, so it is off). They
+  were taken against throw-away users created through the sign-up page.
+
 ### `make verify` output
+
+_(pending: waits for the orchestrator's "window closed")_
+
 ### Not done / open questions
+
+- Proposed new copy: none used; every string is in the approved Part A table. Possible, if the owner wants a heading on the
+  dashboard's error state: a key such as `Dashboard.errorTitle`, proposed he "סקירה" / en "Overview" (no business name).
+  Not added.
 
 ---
 
