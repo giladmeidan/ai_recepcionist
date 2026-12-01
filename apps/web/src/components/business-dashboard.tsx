@@ -17,7 +17,7 @@ export function BusinessDashboard({ business }: { business: BusinessView }) {
 
   return (
     <main>
-      <h1 className="text-2xl font-medium break-words">
+      <h1 className="text-2xl font-medium wrap-anywhere">
         {t.rich("title", { name: () => <bdi>{business.name}</bdi> })}
       </h1>
       <Card className="mt-6">
