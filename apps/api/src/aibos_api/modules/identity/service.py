@@ -53,9 +53,11 @@ VERIFY_DEADLINE_SECONDS = 4.0
 # statement, the route's statements, the commit) ends inside this, plus
 # `core.db.DEADLINE_CLEANUP_SECONDS`, so a database that goes silent answers 503 within
 # 5 s like `/health`. It starts after the token check, which has its own bound above.
-# Shorter than `USER_STATEMENT_TIMEOUT` (8 s), which stays as the server-side backstop:
-# the client gives up on a silent network first, and a statement timeout cannot end a
-# client's wait on a network that stopped answering.
+# The server-side bounds sit on either side of it (`_auth_context`, T068): the statement
+# timeout (3 s) is shorter, so a single slow statement ends on the server and the
+# connection is kept; the idle-in-transaction timeout (5 s) is longer, so it ends only a
+# backend whose client gave up. A statement timeout cannot end a client's wait on a
+# network that stopped answering; this deadline does.
 USER_TRANSACTION_DEADLINE_SECONDS = 4.0
 _UNAUTHENTICATED = "Authentication is required."
 _bearer = HTTPBearer(auto_error=False, bearerFormat="JWT")
@@ -114,7 +116,7 @@ async def user_session_scope(
       checked back in;
     - in a wait that is not the database, on a healthy network: the transaction is
       rolled back and the same connection goes back to the pool. That is safe because
-      the role, the claims and the statement timeout are transaction-local, so the
+      the role, the claims and both server-side timeouts are transaction-local, so the
       rollback clears them (a test pins it). Limits:
     - the deadline crosses the `yield`, so the scope must be entered and exited in one
       task (FastAPI does this for `UserSessionDep`; another caller that does not gets
