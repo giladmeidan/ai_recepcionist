@@ -30,6 +30,7 @@ from aibos_api.core.db import create_engine, create_session_factory, session_sco
 from aibos_api.core.jobs.business import (
     HandlerSessionMisuse,
     JobPrincipalChanged,
+    JobTransactionAborted,
     UnsafeJobConnection,
     business_scope,
 )
@@ -61,6 +62,7 @@ from tests.integration.test_job_queue import (
     Note,
     QueueRoles,
     QueueSchema,
+    assert_no_secret,
     create_queue_roles,
     drop_queue_roles,
     enqueue,
@@ -496,6 +498,218 @@ async def test_a_handler_that_uses_a_savepoint_around_a_failing_statement_succee
 
     assert written(admin_sql, writes) == [f"{BUSINESS}|1"]
     assert (await queue.job_status(job_id)).status == JobStatus.SUCCEEDED
+
+
+# --- S2: every route that ends the transaction is refused (both modes) ----------------
+
+ROUTES: dict[str, Callable[[Any], Any]] = {
+    "execute commit": lambda session: session.execute(text("commit")),
+    "execute end": lambda session: session.execute(text("end")),
+    "execute abort": lambda session: session.execute(text("abort")),
+    "execute rollback": lambda session: session.execute(text("rollback")),
+    "a commit after another statement": lambda session: session.execute(
+        text("select 1; commit")
+    ),
+    "prepare transaction": lambda session: session.execute(
+        text("prepare transaction 't047'")
+    ),
+    "session.reset()": lambda session: session.reset(),
+    "the transaction's commit": lambda session: session.get_transaction().commit(),
+    "the connection's commit": lambda session: _connection_commit(session),
+    "the connection's rollback": lambda session: _connection_rollback(session),
+}
+
+
+async def _connection_commit(session: Any) -> None:
+    await (await session.connection()).commit()
+
+
+async def _connection_rollback(session: Any) -> None:
+    await (await session.connection()).rollback()
+
+
+@pytest.mark.parametrize("route", sorted(ROUTES))
+async def test_a_handler_cannot_end_its_transaction_by_any_route(
+    engine: AsyncEngine,
+    queue: ProcrastinateJobQueue,
+    scope: BusinessScope,
+    writes: str,
+    admin_sql: AdminSql,
+    route: str,
+) -> None:
+    """The T033 verifier's probe 1 by every route the session API offers, not only
+    `session.commit()`: the row the handler wrote before it is gone, the job failed
+    once, and the error is the misuse error."""
+    insert = insert_row(writes)
+    errors: list[Exception] = []
+
+    async def body(context: JobContext) -> None:
+        await insert(context)
+        await ROUTES[route](context.session)
+
+    job_id = await enqueue(engine, queue, NOTE_JOB)
+    await queue.run_worker(
+        [Binding(NOTE_JOB, handler_of(body))], watching(scope, errors), wait=False
+    )
+
+    assert written(admin_sql, writes) == []
+    snapshot = await queue.job_status(job_id)
+    assert (snapshot.status, snapshot.attempts) == (JobStatus.FAILED, 1)
+    assert len(errors) == 1 and isinstance(errors[0], HandlerSessionMisuse), errors
+
+
+async def test_a_savepoint_still_works_and_rolls_back_to_itself(
+    engine: AsyncEngine,
+    queue: ProcrastinateJobQueue,
+    scope: BusinessScope,
+    writes: str,
+    admin_sql: AdminSql,
+) -> None:
+    """The guard reads `ROLLBACK TO SAVEPOINT` as a savepoint, not as the end."""
+    insert = insert_row(writes)
+
+    async def body(context: JobContext) -> None:
+        await insert(context)
+        savepoint = await context.session.begin_nested()
+        await insert(context)
+        await savepoint.rollback()  # `ROLLBACK TO SAVEPOINT`: allowed
+        await context.session.execute(text("savepoint s"))
+        await context.session.execute(text("rollback to savepoint s"))
+        await context.session.execute(text("rollback work to s"))
+
+    job_id = await enqueue(engine, queue, NOTE_JOB)
+    await queue.run_worker([Binding(NOTE_JOB, handler_of(body))], scope, wait=False)
+    assert written(admin_sql, writes) == [f"{BUSINESS}|1"]
+    assert (await queue.job_status(job_id)).status == JobStatus.SUCCEEDED
+
+
+# --- S1: tamper-and-restore commits (the recorded residual, ADR-020 Decision 6) ---
+
+
+async def test_tamper_and_restore_commits_the_recorded_residual(
+    engine: AsyncEngine,
+    queue: ProcrastinateJobQueue,
+    queue_schema: QueueSchema,
+    principal_scope: BusinessScope,
+) -> None:
+    """THIS TEST PINS A KNOWN WEAKNESS, on purpose. The end-of-attempt check reads the
+    final state only: a handler that sets another business with a fresh marker, enqueues
+    for it, and then restores its own business passes the check and commits, so a job
+    for another business exists. Owner decision 2026-12-01 ("accept narrower Q6"): it
+    stays until T043 (a worker login of its own); ADR-020 Decision 6 says when to
+    revisit. If this test starts failing, the behaviour changed: update ADR-020
+    Decision 6, the ADR-018 status note, the runbook and the docstrings of `business.py`
+    and `port.py` in the same change."""
+
+    async def body(context: JobContext) -> None:
+        session = context.session
+        await session.execute(
+            text(
+                "select set_config('aibos.job_business_id', :other, true), "
+                "set_config('aibos.job_xact', pg_current_xact_id()::text, true)"
+            ),
+            {"other": str(OTHER_BUSINESS)},
+        )
+        await queue.enqueue(
+            session, NOTE_JOB, business_id=OTHER_BUSINESS, payload=Note(note="x")
+        )
+        await session.execute(
+            text(
+                "select set_config('aibos.job_business_id', :own, true), "
+                "set_config('aibos.job_xact', pg_current_xact_id()::text, true)"
+            ),
+            {"own": str(context.business_id)},
+        )
+
+    job_id = await enqueue(engine, queue, EXTRA_JOB)
+    both = [Binding(EXTRA_JOB, handler_of(body)), Binding(NOTE_JOB, Calls())]
+    await queue.run_worker(both, principal_scope, wait=False)
+
+    assert (await queue.job_status(job_id)).status == JobStatus.SUCCEEDED
+    assert await job_rows(engine, queue_schema, "test.note") == [str(OTHER_BUSINESS)]
+
+
+# --- Q4: principal mode, a swallowed database error and a scope that cannot open ---
+
+
+async def test_a_swallowed_database_error_does_not_succeed_in_principal_mode(
+    engine: AsyncEngine,
+    queue: ProcrastinateJobQueue,
+    principal_scope: BusinessScope,
+    writes: str,
+    admin_sql: AdminSql,
+) -> None:
+    """The aborted-transaction check must run before the end check (which sends a
+    statement and would itself fail with 25P02): the error is `JobTransactionAborted`,
+    not a database error and not `JobPrincipalChanged`."""
+    insert = insert_row(writes)
+    errors: list[Exception] = []
+
+    async def body(context: JobContext) -> None:
+        await insert(context)
+        try:
+            await context.session.execute(text("select 1/0"))
+        except DBAPIError:
+            pass  # swallowed: the transaction is now aborted
+
+    job_id = await enqueue(engine, queue, NOTE_JOB)
+    await queue.run_worker(
+        [Binding(NOTE_JOB, handler_of(body))],
+        watching(principal_scope, errors),
+        wait=False,
+    )
+    snapshot = await queue.job_status(job_id)
+    assert snapshot.status == JobStatus.FAILED
+    assert snapshot.attempts == NOTE_JOB.max_attempts
+    assert written(admin_sql, writes) == []
+    assert len(errors) == NOTE_JOB.max_attempts
+    assert all(isinstance(error, JobTransactionAborted) for error in errors)
+
+
+@pytest.mark.parametrize("why", ["login cannot set the role", "role does not exist"])
+async def test_a_principal_scope_that_cannot_open_retries_the_job_and_leaks_no_secret(
+    engine: AsyncEngine,
+    queue: ProcrastinateJobQueue,
+    queue_roles: QueueRoles,
+    admin_sql: AdminSql,
+    caplog: pytest.LogCaptureFixture,
+    why: str,
+) -> None:
+    """The state a half-done window leaves: the login is not a member of the job role,
+    or the role is absent. The attempt fails before the handler runs, is retried by its
+    policy, leaks no password or URL, and the connection stays usable."""
+    unreachable = f"t047x_{secrets.token_hex(5)}"
+    made = why == "login cannot set the role"
+    if made:
+        admin_sql(f"create role {unreachable} nologin;")
+    errors: list[Exception] = []
+    ran: list[str] = []
+
+    async def body(context: JobContext) -> None:
+        ran.append("handler")
+
+    try:
+        bad_scope = business_scope(engine, job_role=unreachable)
+        job_id = await enqueue(engine, queue, NOTE_JOB)
+        with caplog.at_level(logging.DEBUG):
+            await queue.run_worker(
+                [Binding(NOTE_JOB, handler_of(body))],
+                watching(bad_scope, errors),
+                wait=False,
+            )
+    finally:
+        if made:
+            admin_sql(f"drop role if exists {unreachable};")
+    snapshot = await queue.job_status(job_id)
+    assert snapshot.status == JobStatus.FAILED
+    assert snapshot.attempts == NOTE_JOB.max_attempts  # retried, then failed
+    assert ran == [] and len(errors) == NOTE_JOB.max_attempts
+    assert all(isinstance(error, DBAPIError) for error in errors)
+    for error in errors:
+        assert_no_secret(queue_roles.password, error, caplog)
+    # The connection (the login) is still usable afterwards.
+    async with session_scope(create_session_factory(engine)) as session:
+        assert (await session.execute(text("select 1"))).scalar_one() == 1
 
 
 # --- criterion 17: the end-of-attempt check (principal mode) --------------------------

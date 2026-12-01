@@ -1013,10 +1013,24 @@ class _RecordingHandlerSession(business_module._HandlerSession):
         self.executed: list[tuple[str, dict[str, object]]] = []
         self.events: list[str] = []
 
+    xids: list[str] | None = None  # the answers to `pg_current_xact_id()`, if scripted
+
     async def execute(self, statement: Any, params: Any = None, **kwargs: Any) -> Any:
         self.executed.append((str(statement), dict(params or {})))
         sql = str(statement)
+        if sql == str(business_module._XACT) and self.xids:
+            return _Rows((self.xids.pop(0),))  # type: ignore[arg-type]
         return _Rows(self.row if "is not distinct from" in sql else (True,))
+
+    async def connection(self, **kwargs: Any) -> Any:  # type: ignore[override]
+        class _Sync:
+            def __init__(self) -> None:
+                self.info: dict[str, Any] = {}
+
+        class _Connection:
+            sync_connection = _Sync()
+
+        return _Connection()
 
     @asynccontextmanager
     async def begin(self) -> AsyncIterator[Self]:  # type: ignore[override]
@@ -1055,6 +1069,8 @@ def statement_kinds(session: _RecordingHandlerSession) -> list[str]:
             kinds.append("switch role")
         elif sql == "select 1":
             kinds.append("probe")
+        elif sql == str(business_module._XACT):
+            kinds.append("xact")
         elif "is not distinct from" in sql:
             kinds.append("still the job")
         else:
@@ -1068,14 +1084,16 @@ async def test_the_principal_scope_runs_its_statements_in_order(
 ) -> None:
     scope = business_scope(create_engine(make_settings()), job_role="aibos_job")
     async with scope(BUSINESS) as session:
-        seen = list(cast(_RecordingHandlerSession, session).executed)
-        assert [sql for sql, _ in seen][-1].count("set_config('role'") == 1
+        assert isinstance(session, _RecordingHandlerSession)
+        assert session.executed[2][0].count("set_config('role'") == 1
     (made,) = recorded
     assert statement_kinds(made) == [
         "same role",
         "apply_job_business",
         "switch role",
+        "xact",
         "probe",
+        "xact",
         "still the job",
     ]
     switch = made.executed[2]
@@ -1093,7 +1111,13 @@ async def test_the_scope_without_a_job_role_is_the_scope_as_t033_built_it(
     async with business_scope(create_engine(make_settings()))(BUSINESS):
         pass
     (made,) = recorded
-    assert statement_kinds(made) == ["same role", "apply_job_business", "probe"]
+    assert statement_kinds(made) == [
+        "same role",
+        "apply_job_business",
+        "xact",
+        "probe",
+        "xact",
+    ]
 
 
 async def test_a_changed_role_business_or_marker_is_a_permanent_principal_error(
@@ -1138,3 +1162,22 @@ async def test_a_handler_cannot_commit_roll_back_or_close_its_session(
         # No SQL was sent, and the session still works (the scope owns the transaction).
         assert len(cast(_RecordingHandlerSession, session).executed) == before
         await session.execute(text("select 1"))
+
+
+async def test_a_transaction_that_moved_during_the_handler_fails_the_attempt(
+    make_settings: Callable[..., Settings],
+    recorded: list[_RecordingHandlerSession],
+) -> None:
+    """The backstop for a route the guards miss: the transaction id at the end is not
+    the one at the start (something committed it), in both modes."""
+    for role in ("aibos_job", None):
+        _RecordingHandlerSession.xids = ["100", "101"]
+        try:
+            with pytest.raises(HandlerSessionMisuse):
+                async with business_scope(
+                    create_engine(make_settings()), job_role=role
+                )(BUSINESS):
+                    pass
+        finally:
+            _RecordingHandlerSession.xids = None
+        assert recorded[-1].events == ["closed"]  # no commit
