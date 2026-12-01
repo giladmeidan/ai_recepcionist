@@ -652,8 +652,9 @@ not met: only the post-merge ones above.
 
 Draft by the task session. The lane A orchestrator owns the merge, the board and `HANDOFF.md`.
 
-- Merged as: (to be filled in by the orchestrator).
-- Pull request: see the session report (opened from `task/T068-server-side-bounds`).
+- Merged as: pull request #69 (merged-as commit recorded after the merge).
+- Follow-up tasks created: T090 (server-side keepalive and write timeout), T091 (a 57014 inside `enqueue` answers 503).
+- Pull request: https://github.com/giladmeidan/ai_recepcionist/pull/69 (from `task/T068-server-side-bounds`).
 - Evidence:
   - `make verify` on `c7de4a4` (verifier): `RESULT: pass`, only `SKIP LLM replay`. Unit 879,
     integration 747 passed and 1 skipped, tenant-isolation 210.

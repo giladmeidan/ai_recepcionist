@@ -23,10 +23,11 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
 Done: T001–T012, T014–T024, T028, T030, T031, T033–T036, T039, T044, T047, T049, T050, T052,
-T053, T063, T067. Lane A's 2026-12-01 batch merged T049 (#64, edea212) and T047 (#65, f8d7ef5).
+T053, T063, T067, T068. Lane A's 2026-12-01 batches merged T049 (#64, edea212), T047 (#65,
+f8d7ef5) and T068 (#69).
 `main` passes `make verify` with only `SKIP LLM replay` (T104).
 
-In flight: lane A none. Lane B (second chat): T046 and T104 (see Current Work).
+In flight: lane A T070 (queue retry clock). Lane B (second chat): T046 and T104 (see Current Work).
 
 The shared DB carries every merged migration up to T047's three
 (`20261201144440_job_role`, `…442_job_principal`, `…443_procrastinate_enqueue_task_prefix`, applied
@@ -37,7 +38,7 @@ now has a third membership (`aibos_job`).
 Phase 0 exit path: T046 → T013. The owner answered T046's W-Q1–W-Q3 on 2026-12-01 (preselect
 `Asia/Jerusalem`, land on `/businesses`, drafted Hebrew approved); T046 is free to start.
 
-Last updated: 2026-12-01, after T047 merged (#65).
+Last updated: 2026-12-01, after T068 merged (#69).
 
 ## Current Work
 
@@ -45,7 +46,9 @@ Two orchestrator chats may now run at the same time (owner request, 2026-11-29).
 own **lane** of task sessions under workflow.md "One orchestrator, several task sessions": it
 starts the sessions, verifies, merges and cleans up its own tasks only.
 
-**Lane A — batch of 2026-12-01:** done: T049 (#64) and T047 (#65). The migration slot passed to
+**Lane A — second batch of 2026-12-01 (owner's pick):** T068 merged (#69); T070 in flight
+(`core/jobs` adapter, `test_jobs.py`, `test_job_queue.py`); T076 after T070. Lane A's new rows
+start at T090 (T072–T089 are lane B's). First batch: T049 (#64) and T047 (#65). The migration slot passed to
 lane B (T104's `llm_calls`) after T047's window.
 File split: T047 owns `core/jobs`, `supabase/migrations`, `tests/tenant-isolation`, `tests/support`;
 T049 owns `tests/integration` and `apps/api/tests`. T053 merged earlier as #54.
@@ -327,6 +330,18 @@ the sidebar. Its worktree and branch are already removed.
     throwaway names until the role exists (mode B). Cleanup drops only a run's own names.
   - `business_scope(engine)` without `job_role` still runs as the login, for `test_job_queue.py`
     only (T076 removes it).
+- [x] T068 server-side bounds behind the user-transaction deadline, pull request #69. The context
+  statement now also sets, transaction-local, `statement_timeout` 3 s (was 8 s; under the 4 s client
+  deadline) and `idle_in_transaction_session_timeout` 5 s (`modules/identity/_auth_context.py`).
+  - A single slow statement answers 503 at about 3.0 s and its pooled connection is kept (same
+    backend, clean context); before, the 4 s cancel cost a cancel connection and a discarded one.
+  - A backend whose client gave up at the deadline is ended by the server and frees its locks about
+    5.1 s after its last statement (measured on a frozen connection); before, until TCP keepalive.
+  - Limit: Postgres resets transaction-local settings at a statement error, so a backend left in an
+    aborted transaction holds no lock but keeps a connection slot until keepalive (T090). A 57014
+    inside `enqueue` would answer 500, not 503 (T091).
+  - New tests must keep statements under 3 s in user transactions; T036's healthy-network tests now
+    run two shorter sleeps.
 - [x] T049 shared-stack test reliability (with T059, T062), pull request #64. The port test reads
   the API port from the config. Each run tags its `aibos_jobs_test_*` schemas and drops its own at
   teardown, including after a Ctrl-C (7 of 7 interrupted runs left none); a SIGKILL or second Ctrl-C
@@ -351,9 +366,9 @@ the sidebar. Its worktree and branch are already removed.
 
 ## Next Steps
 
-1. **Lane A:** its batch is done: T049 (#64), T047 (#65). The owner picks the next batch. Free
-   now: T070 (queue retry clock), T076 (job principal everywhere), T025 (not beside T070 or T076,
-   all `core/jobs`). One-time cleanup when no pytest runs anywhere: about 30 `t019q_`/`t019l_`
+1. **Lane A:** T068 merged (#69); T070 in flight, then T076 (job principal everywhere), then
+   optionally T025 (not beside T070 or T076, all `core/jobs`). T064 waits for T104 (`Makefile`,
+   `scripts/verify.sh`). One-time cleanup when no pytest runs anywhere: about 30 `t019q_`/`t019l_`
    role pairs and schema `aibos_jobs_test_a48c38ef…` (queries in `tasks/T049-…md` Outcome).
 2. **Waiting on the owner** (none of these is an orchestrator's to decide):
    - GitGuardian incident 42404184, the `postgres:postgres` test URL in `test_auth_context.py`: mark
