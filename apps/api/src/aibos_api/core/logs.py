@@ -34,6 +34,20 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(payload, default=str, ensure_ascii=False)
 
 
+class _QuietLibraries(logging.Filter):
+    """Drops records below WARNING from the HTTP clients and the model SDK, whatever the
+    logger's own level is. Their loggers' levels can be raised after `configure_logging`
+    (the SDK does it when it is imported with `ANTHROPIC_LOG=debug`), and that SDK logs
+    whole request bodies, customer messages included, at DEBUG (T104)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if record.levelno >= logging.WARNING:
+            return True
+        return not any(
+            record.name == name or record.name.startswith(f"{name}.") for name in _NOISY
+        )
+
+
 class _StdoutHandler(logging.Handler):
     """Writes to whatever `sys.stdout` is at emit time (redirects, capture)."""
 
@@ -55,6 +69,7 @@ def configure_logging(level: str) -> None:
     for handler in [h for h in root.handlers if getattr(h, "_aibos_json", False)]:
         root.removeHandler(handler)
     handler = _StdoutHandler()
+    handler.addFilter(_QuietLibraries())
     handler.setFormatter(JsonFormatter())
     root.addHandler(handler)
     root.setLevel(level)
