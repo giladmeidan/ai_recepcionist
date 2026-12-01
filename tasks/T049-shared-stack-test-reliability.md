@@ -528,9 +528,149 @@ narrowed, not widened. · Given on: —
 ## Build log — written by `builder`
 
 ### What was built
+
+Test files and one docs paragraph only; nothing under `apps/api/src`, `supabase`, `tests/support`,
+`tests/tenant-isolation`, `scripts`, `Makefile` (`git diff d3516cd -- apps/api/src supabase tests/support
+tests/tenant-isolation` is empty).
+
+- **A** `test_stack_script.py`: `test_ports_are_read_from_the_config` reads the API port from `load_config()`,
+  rewrites only the `api` section's `port` line (`with_api_port`, shipped port + 1000 via `unused_port`) and
+  asserts one substitution happened; a second test shows the no-op case fails with its own message
+  ("the api section of the config has no port line to change"). No port literal is left in the file.
+- **B** `conftest.py`: session fixture `queue_run_tag` (8 hex, prints `queue test run tag: <tag>`; at teardown
+  lists, drops and fails on this run's names only), `drop_tagged_queue_schemas` + fixture
+  `drop_run_queue_schemas` (matches `^aibos_jobs_test_<tag>[0-9a-f]{24}$` and re-checks before each drop).
+  `test_job_queue.py`: `queue_schema_name(run_tag)` is the only formatter; `SchemaPool` drops what it already
+  handed out in the call that installs its next batch (so one batch, 8, is alive per module; it is stricter than
+  the brief's two) and asserts the tag before every drop. The other modules' fixtures pass the tag.
+  New tests: names of pool, installer and seam match the tag and the tenant-isolation shape; the drop helper with
+  a tagged, another-tag and a bare name; the pool's bound (`BATCH = 2` to keep it cheap).
+- **C** `test_job_queue.py`: `queue_clock_skew(host_before, db_now, host_after)` (margin
+  `CLOCK_SKEW_SECONDS - 1`, imported), module-scoped autouse `queue_clock_in_step` (one `clock_timestamp()` on
+  the test login's connection between two `host_clock()` readings; prints `queue clock skew: +0.00 s`), the root
+  cause as a comment block above it, five pure-function tests, and the mechanism test (job moved to the
+  database's `now() + 1 hour`, drained worker: handler never called, `todo`, 0 attempts; nothing patched).
+  `test_queue_role_guard.py` and `test_worker_process.py` have no guard: neither expects a second attempt in a
+  drained run (the role-guard run is refused before any fetch; the worker-process retry case is a cancelled
+  attempt, `todo|1`).
+- **D** `FreezableProxy` (conftest): each pump registers before it starts, marks itself parked when it sees the
+  flag at the top of a pass, and unregisters when it ends; `freeze(quiesce_seconds=2.0)` waits for every live
+  pump and raises `TimeoutError("the proxy did not go quiet ...")` otherwise; `thaw()` clears the parked set so a
+  second freeze waits again. `POLL_SECONDS` is 0.05 (was 0.1). Fixture `make_proxy(upstream)`. New
+  `test_freezable_proxy.py` (local recording server, no Postgres). `PROXY_SETTLE_SECONDS` and its sleep are gone
+  from the T036 commit test.
+- **Docs** `docs/process/testing.md`: "Queue test schemas and the clock (T049)" (leak query, tag, killed-run limit,
+  clock guard and remedy, the proxy).
+
+Public helper signatures that changed (for T047, in case its branch calls them): `install_queue_schema(admin_sql,
+roles, run_tag)`, `maintenance_queue_schema(admin_sql, roles, run_tag)`, `SchemaPool(admin_sql, roles, run_tag)`.
+`ACL_SQL`, `acl_violation` (untouched), `Target` and `tests.integration.test_queue_schema` are unchanged; I touched in
+`test_queue_schema.py` and `test_worker_process.py` only the module fixture that makes the schema and a docstring.
+
+Commits: `422d7b6` (A), `9fc6633` (D; this commit also carries the B fixtures `queue_run_tag` and
+`drop_run_queue_schemas` that live in the same `conftest.py`), `95cfce2` (B, C, docs).
+
 ### Decisions and deviations from the brief
+
+- **Root cause (criterion 13), as found.** `_RetryByDefinition.get_retry_decision` stamps a no-wait retry with the
+  worker host's `now - CLOCK_SKEW_SECONDS`; `procrastinate_fetch_job_v2` fetches `scheduled_at <= now()` on the
+  database's clock; a drained run (`wait=False`) ends when that fetch finds nothing, so with the host more than 5 s
+  ahead the retried job is left `todo`, attempts 1. Durable fix: stamp at a fixed past instant in the adapter
+  (Open question 1, proposed T070). The guard allows 4 s, one second for the reading itself.
+- The drop-helper test (criterion 7) uses a stand-in tag, not the run's real one: the helper takes a tag, and the
+  run's real tag is the one the module's pool schemas carry while the test runs (my first version used it and
+  dropped the pool's in-flight schemas, which is what the "this run only" rule is for). The bare decoy is
+  `aibos_jobs_test_` + `secrets.token_hex(16)`, so `grep 'uuid4().hex'` shows only the helper and the `missing_`
+  name (criterion 5).
+- The pool keeps one batch alive, not two (it drops the handed-out ones before installing the next); criterion 9's
+  test uses `BATCH = 2`.
+- `conftest.py` and `test_job_queue.py` each hold the prefix `aibos_jobs_test_` (conftest only to match, never to
+  format a name), because a test file cannot import conftest.
+- The clock tests that take no database are still async (the module's autouse `nothing_of_the_queue_in_public`
+  is async), and they run under the module's clock fixture.
+- Criterion 14's mutation (the constant replaced by a literal 0): the margin becomes `-1`, and the module's own
+  clock fixture then fails every test at setup with "past the -1 s margin", including the in-step case. So the
+  mutation is caught, but through the fixture before the pure-function test runs, not as a lone red test.
+- Criterion 22, "did not go quiet": a real test, not a scratch run (the server stops reading, the client fills the
+  buffers until the pump is stuck in `sendall`, `freeze(quiesce_seconds=0.5)` raises).
+- The proxy test file takes about 10 s (20 fresh connections x a 0.3 s silence window, plus the others).
+
+### Evidence (criteria)
+
+- **1, 2** `grep -n '54321\|55321' tests/integration/test_stack_script.py` prints nothing;
+  `uv run pytest tests/integration/test_stack_script.py -k "ports or substitution" -q` gives `2 passed`.
+- **3** Scratch tree in the scratchpad with every `54xxx` shifted to `44xxx` (`supabase/config.jsonc` of the
+  worktree was never edited, `make up` never run on it): new tests `2 passed`; the old test from `main`:
+  `AssertionError: assert ['44321', '44322', '44324'] == ['55321', '44322', '44324']`, `1 failed`.
+- **4** `test_a_port_substitution_that_changes_nothing_fails_with_its_own_message` (committed) shows it:
+  `the api section of the config has no port line to change`.
+- **6, 7, 9** `test_every_creator_names_its_schemas_...`, `test_the_drop_helper_drops_the_tagged_schemas_...`,
+  `test_a_pool_drops_the_schemas_it_handed_out_...` pass (`uv run pytest tests/integration/test_job_queue.py`:
+  `56 passed in 12.15s`).
+- **8** Scratch test that creates a tagged schema and leaves it: `ERROR at teardown of test_leaks_one`,
+  `AssertionError: 1 queue test schema(s) of run 4add706d were left behind (a creator missed its finally); dropped
+  now: aibos_jobs_test_4add706d...`; the leak query for the tag then returned `0`. Not committed.
+- **10** `pgrep -fl pytest`: nothing. Before: leak query listed `aibos_jobs_test_a48c38efdb084b76b01853f3dfca158d`,
+  roles `t019l_6e99356fc0`, `t019q_6e99356fc0` (the leftover from before; not touched). Run
+  `uv run pytest tests/integration -q -s`: `queue test run tag: 2dd491d3`, `646 passed, 1 skipped in 191.79s`.
+  After: `pgrep` nothing; `... like 'aibos_jobs_test_2dd491d3%'` returned `0`; the full leak query lists only the same
+  three old names.
+- **11** SIGINT after 6 s (pytest started with the default SIGINT handler: a background shell job ignores it,
+  my first two tries did nothing): `KeyboardInterrupt`, `48 passed in 8.10s`, exit 2; the leak query for the
+  run's tag (`46f42ddb`) returned no row, and no new `t019` role appeared.
+- **12** `uv run pytest tests/tenant-isolation -q`: `125 passed, 2 failed`; the two failures are not this task's,
+  see "Not done".
+- **14** `queue_clock_skew` tests: in step `None`, database 6 s behind a message with `+6`, `4 s margin`,
+  `5 s back`, `` `todo` ``, `restart Docker Desktop`; database 6 s ahead `None`; exactly at the margin `None`,
+  0.01 s past it a message. Mutation: see Decisions.
+- **15** Scratch copy of `test_job_queue.py` with `host_clock()` returning `time.time() + 8`: `56 errors in 1.15s`,
+  every one `AssertionError: queue clock skew: this machine's clock is +8.0 s from the database's, past the 4 s
+  margin ... leave it `todo`. The Docker VM clock is off: restart Docker Desktop (make down, make up).` (56 at setup,
+  no `todo` assertion). Not committed.
+- **16** The mechanism test passes. **17** No expected `(status, attempts)` value was edited.
+- **18** Five sequential runs: `56 passed in 11.99s`, `12.50s`, `12.04s`, `12.27s`, `12.64s`, each with
+  `queue clock skew: +0.00 s`. Two rounds of three concurrent runs: six times `56 passed` (13.39 to 13.80 s),
+  all `+0.00 s`. As the brief says, this shows no regression under load; the fix is shown by 14 to 16.
+- **19** the grep prints nothing. **20, 21** Against the old proxy (the new conftest's factory fixture, the old
+  proxy class): `connection 0: the server's bytes crossed a frozen proxy`, `assert b'down-1' == b''`; the
+  second-freeze case and the stuck-pump case also fail (`TypeError ... unexpected keyword argument
+  'quiesce_seconds'`); 3 failed, 2 passed. Against the new one: `5 passed in 10.05s`.
+  **22** four cases in `test_freezable_proxy.py` (no connection under 0.1 s; killed connections under 0.5 s;
+  freeze, thaw, freeze; the stuck pump).
+- **23** `test_database.py`, `test_user_transaction_deadline.py` and the T033 caller: `17 passed in 46.12s`; the
+  T036 file five more times: `8 passed` x5 (34.9 s each).
+- **25** `git diff --stat d3516cd` lists `tests/integration/*` and `docs/process/testing.md` (plus this file).
+
 ### `make verify` output
+
+Run from the worktree, Node 24, stack up (`make verify`, 5 min 16 s). The stages in order:
+
+```
+== doctor == ... == lint == (All checks passed) == typecheck == == imports == 
+== test ==  854 passed, 1 warning in 77.39s   (+ vitest: api-contracts 5, ui 107, web 746 passed)
+== secrets-guard == == secrets == 
+== integration ==  646 passed, 1 skipped, 1 warning in 187.88s
+== tenant-isolation ==  2 failed, 125 passed, 1 warning in 27.15s
+RESULT: fail at tenant-isolation
+```
+
+The two failures (`test_the_schema_self_check_finds_nothing[real]`,
+`test_every_relation_in_our_schemas_is_classified[real]`) are one finding on the shared database:
+`public.t047_planted_role_file_applied: unclassified relation`. It is a table another session (T047) left in
+`public` (`select relname from pg_class where relname like 't047%'` lists it, no pytest running); I may not touch
+it. The stages after tenant-isolation, run alone: `make contract-check` gives `contract-check: in sync`;
+`make build` completes. The LLM-replay `SKIP` line comes after tenant-isolation, so `make verify` did not reach it.
+So: not a `RESULT: pass`; every stage before the failure passed, and the failure is not caused by this diff.
+
 ### Not done / open questions
+
+- `make verify` is red at tenant-isolation until the `public.t047_planted_role_file_applied` table is dropped
+  (the orchestrator's or T047's cleanup). Re-run `make verify` after that; I expect `RESULT: pass`.
+- The leftover `aibos_jobs_test_a48c38efdb084b76b01853f3dfca158d` and the `t019l_6e99356fc0` / `t019q_6e99356fc0`
+  roles are still there (orchestrator's one-time cleanup, as in the brief); tenant-isolation tolerates the schema.
+- Open questions 1 (adapter retry stamp, proposed T070) and 2 (automatic sweep) are unchanged and still the
+  orchestrator's.
+- One integration test is skipped in the full run (`1 skipped`); it was not examined, and I did not change it.
 
 ---
 
