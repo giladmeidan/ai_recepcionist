@@ -90,8 +90,8 @@ nothing) · `make down` (stop, data kept).
 Needs Node 24 (`nvm use`); commits run the pre-commit hook, so commit from a shell with Node 24.
 uv is pinned: `required-version` in the root `pyproject.toml` equals the version CI installs, uv
 refuses any other, and `make doctor` names the fix. Do not `brew upgrade uv`; a task bumps the pin.
-Not built yet — they say which task delivers them, exit 2, never report a pass: `make e2e` (T013)
-· `make eval` (real model, costs money, needs `EVAL_BUDGET_USD`; T108) · `make demo` (phase-demo).
+`make e2e` (Playwright in a real Chromium; builds the web app and starts its own servers; needs `make up` and `make setup`; CI runs it after `make verify`).
+Not built yet — they say which task delivers them, exit 2, never report a pass: `make eval` (real model, costs money, needs `EVAL_BUDGET_USD`; T108) · `make demo` (phase-demo).
 `make verify` prints `SKIP` for a stage not built yet; a `SKIP` is not a pass for that stage.
 Stage 9, `make llm-replay`, replays recorded model responses through the real adapter with no
 key and no network. `make verify` needs the local stack: run `make up` first.
