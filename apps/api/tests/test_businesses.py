@@ -441,12 +441,12 @@ async def test_businesses_context_is_one_statement_with_a_bound_timeout() -> Non
     await _auth_context.apply_user_context(recorder, UserContext(user_id=USER_ID))  # type: ignore[arg-type]
     assert len(recorder.calls) == 1
     sql, params = recorder.calls[0]
-    assert sql.count("set_config(") == 7
+    assert sql.count("set_config(") == 8
     assert "set_config('statement_timeout', :timeout, true)" in sql
-    assert params["timeout"] == _auth_context.USER_STATEMENT_TIMEOUT == "8s"
+    assert params["timeout"] == _auth_context.USER_STATEMENT_TIMEOUT == "3s"
     assert json.loads(params["claims"])["sub"] == str(USER_ID)
     # Every set_config is transaction-local.
-    assert sql.count(", true)") == 7
+    assert sql.count(", true)") == 8
 
 
 # --- criterion 15: every new route is a user route ---------------

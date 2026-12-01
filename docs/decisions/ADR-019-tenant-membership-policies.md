@@ -18,7 +18,7 @@ T008 adds the first two tenant tables: `businesses` (the tenant root, with `id`,
 4. **No UPDATE or DELETE** grant or policy on either table in M0: "permission denied" for everyone. The task that adds such a path adds its grant and policy.
 5. **Authorize by `auth.uid()` only**, never by the `email` or `phone` claim (S6). A future invitation is matched by a server-issued token.
 6. **Roles.** `identity.businesses.require_role(session, business_id, allowed)` returns the caller's membership. Not a member: 404 `not_found` (never says the business exists). A member with a role outside `allowed`: 403 `forbidden`. No role hierarchy: the caller lists every allowed role.
-7. **Statement timeout.** The context statement also sets `statement_timeout` to 8 s, transaction-local; a cancelled statement is a 503 `database_unavailable`.
+7. **Statement timeout.** The context statement also sets `statement_timeout` to 8 s, transaction-local; a cancelled statement is a 503 `database_unavailable`. *(T068, 1 December 2026: lowered to 3 s, under the 4 s user-transaction deadline, and joined by a transaction-local `idle_in_transaction_session_timeout` of 5 s; see `apps/api/README.md`.)*
 
 ## Consequences
 
