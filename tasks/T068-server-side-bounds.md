@@ -551,4 +551,101 @@ mid-statement orphan's lock free 3.03 s after the statement started; healthy slo
 
 ## Verification — written by `verifier`
 
+Verified on head `c7de4a4`, branch `task/T068-server-side-bounds`, 1 December 2026, by running everything
+below on the shared local stack (no stack control commands used, no grants, nothing from `.env` printed).
+Pass, fail and unverified are my own observations; every table row shows the command and what it printed.
+Output below is copied from the runs; lines are dropped only by whole lines or by the `grep` shown.
+
+### `make verify` (AC12)
+
+```
+$ source ~/.nvm/nvm.sh && nvm use 24 && env -u CI make verify
+== doctor ==  == lint == (All checks passed!)  == typecheck ==  == imports ==
+== test ==
+================== 879 passed, 1 warning in 83.45s (0:01:23) ===================
+packages/api-contracts test:       Tests  5 passed (5)
+packages/ui test:       Tests  107 passed (107)
+apps/web test:       Tests  746 passed (746)
+== secrets-guard ==
+secrets-guard: pass
+== secrets ==
+INF no leaks found  (162 commits scanned)
+== integration ==
+============ 747 passed, 1 skipped, 3 warnings in 253.39s (0:04:13) ============
+== tenant-isolation ==
+======================= 210 passed, 1 warning in 51.09s ========================
+== contract-check ==
+contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+== build ==   (next build, completed)
+RESULT: pass
+```
+
+Not a pass for the LLM replay stage (SKIP, expected). The one skipped integration test is not named by
+`make verify` output (no `-rs` there); I did not chase it, and none of the T068/T036/T008/T030 tests
+below skipped (see the `-rA` run).
+
+### Per criterion
+
+| AC | Command | Result | Verdict |
+|---|---|---|---|
+| 1 | `uv run --locked --all-packages pytest apps/api/tests/test_user_server_bounds.py apps/api/tests/test_user_transaction_deadline.py -v -p no:randomly` | `test_the_bounds_have_their_decided_values`, `test_the_statement_timeout_is_shorter_than_the_deadline`, `test_the_idle_timeout_is_longer_than_the_whole_client_bound` PASSED; the old `..._shorter_than_the_servers_statement_timeout` test is gone from the file (list shows `test_deadline_constants_fit_the_five_second_promise` and others instead). `23 passed in 3.66s` | pass |
+| 2 | same run, plus `pytest apps/api/tests/test_user_server_bounds.py apps/api/tests/test_businesses.py -v -p no:randomly` | `test_the_context_statement_sets_both_bounds_transaction_local` PASSED, `test_a_patched_bound_reaches_the_statement` PASSED, `test_businesses_context_is_one_statement_with_a_bound_timeout` PASSED. `92 passed in 0.25s` | pass |
+| 3 | `pytest tests/integration/test_user_server_bounds.py::test_bounds_are_set_inside_the_scope_and_gone_after_it -s -p no:randomly -q`; and T008 `tests/integration/test_user_statement_timeout.py` | printed `pid, statement_timeout, idle timeout inside / after: {'inside': (1647350, '3s', '5s'), 'after': (1647350, '0', '0')}`, same pid inside and after, `1 passed in 0.17s`. T008: 3 tests PASSED (`test_timeout_is_set_inside_the_scope_and_gone_after_it`, `..._is_57014_and_is_database_unavailable`, `..._answers_503_and_logs_no_sql`) | pass |
+| 4 | `pytest tests/integration/test_user_server_bounds.py tests/integration/test_user_transaction_deadline.py tests/integration/test_user_statement_timeout.py "tests/integration/test_identity.py::test_identity_a_connection_dropped_while_the_routes_statement_runs_is_503" -v -s -p no:randomly -rs 2>&1 \| grep -E "T068\|T036\|PASSED\|FAILED\|ERROR\|SKIP\|passed\|failed\|skipped"` | `T068 orphan, live transaction: client gave up after 4.51 s; lock free 5.06 s after the last statement; backend gone` PASSED (client under 5 s, lock free inside 5 s + 2 s) | pass |
+| 5 | same run | `T068 orphan mid-statement: client gave up after 4.25 s; lock free 3.03 s after the statement started; backend 'idle in transaction (aborted)' (holds no lock; T090)` PASSED (inside 3 s + 2 s; backend state printed) | pass |
+| 6 | same run | `T068 healthy slow statement: 503 3.02 s, invalidated False, backend pid 1640901 -> 1640901` and `context after {'pid': 1640901, 'user': 'aibos_api', 'statement': '0', 'idle': '0'}, user B {'pid': 1640901, ...}` PASSED (503 before the 4 s deadline, same pid, not invalidated; the log-line assertions (`OperationalError`, `QueryCanceled`, no `TransactionDeadlineExceeded`) are inside the passing test, which I did not re-read line by line) | pass |
+| 7 | same run | `T068 server ended a live transaction: 503, driver error IdleInTransactionSessionTimeout, backend pid 1640905 -> 1640964` PASSED (503, new pid, no 500) | pass |
+| 8 | same run (T036 file) | 8 tests PASSED. `T036 healthy network, pool of one: invalidated True, backend pid 1644207 -> 1644748`; `T036 healthy network, slow statement: 503 4.02 s, statement gone 0.05 s after the answer`; `T036 silent mid-statement: 503 4.26 s from the request start, 4.21 s from the freeze`; `T036 silent pooled connection (pre-ping): 503 4.25 s`; `T036 silent at commit: 503 4.25 s from the freeze`; `T036 not reused: 503 4.26 s, checked out after 0, backend pid 1643737 -> 1644198`; `T036 expiry outside a statement, silent: 503 4.51 s from the freeze, checked out 0`; `T036 expiry outside a statement, healthy: same backend 1645120 -> 1645120, user aibos_api, claims '', statement_timeout 0` | pass |
+| 9 | same run | `T068 beside: A 503 4.01 s on backend 1640965; 19 B requests answered 200 meanwhile, on backends [1640987]` PASSED (A under 5 s, B on a different backend, 200s) | pass |
+| 10 | same run | `T068 two stuck at once: 503 after 4.27 s, 4.27 s` PASSED (both under 5 s; the two log lines and the thaw-then-200 are asserted inside the passing test) | pass |
+| 11 | same run (`assert_nothing_sensitive` is called at the end of every T068 scenario test: grep shows it at lines 414, 495, 571, 638, 698, 738) | all seven T068 integration tests PASSED, so the no-SQL / no-sentinel / no-password / no-URL / no-host-port / no-traceback assertions held | pass |
+| 12 | `env -u CI make verify` | `RESULT: pass`, only `SKIP LLM replay` (see above) | pass |
+
+Final full list of the run (`-rA -q`), all `PASSED`, `19 passed, 1 warning in 58.14s`: 7 tests of
+`test_user_server_bounds.py`, 8 of `test_user_transaction_deadline.py`, 3 of `test_user_statement_timeout.py`, and
+`test_identity.py::test_identity_a_connection_dropped_while_the_routes_statement_runs_is_503` (T030).
+Two earlier runs of the same set (one with `-v -s`, one with `-rA`) also gave `19 passed`, so no flake in three runs.
+
+### Unlisted checks (two things a real user would do, my own script)
+
+Script (scratchpad `extra_probe.py`): app engine, pool of one, `user_session_scope` with the real constants.
+
+```
+$ uv run --locked --all-packages python .../scratchpad/extra_probe.py
+extra1 single 2.7s statement: ok in 2.75s
+extra2 single 3.3s statement: OperationalError after 3.00s, driver=QueryCanceled
+extra3 two 1.5s statements after a timeout: ok 3.01s settings=('3s', '5s')
+```
+
+- A statement just under the new 3 s limit still works (2.7 s: ok); one just over is ended by the server at 3.00 s
+  with `QueryCanceled`.
+- The same pool-of-one connection is usable straight after the timeout: two 1.5 s statements (3 s in total, under
+  the 4 s deadline, each under 3 s) succeed and the settings still read `3s`/`5s` inside the scope.
+
+### Definition of done
+
+- [x] Every acceptance criterion shown working, with output (above).
+- [x] `make verify` passes on the branch (`RESULT: pass`, output above).
+- [x] New behaviour has tests (two new test files; the mutant runs are in the review section, not re-run by me).
+- [x] Review panel ran its one round (Review section: reviewer, security-reviewer, qa-reviewer; fix-pass outcomes
+      recorded; I did not re-judge the findings).
+- [x] Scope: `git diff --stat main...HEAD` lists only the brief's files plus `tests/integration/test_identity.py`
+      (one line, review R1, explained in the Review section and told to the orchestrator). `supabase/migrations`,
+      `Makefile`, `apps/web`, `core/jobs`, `core/health.py` untouched.
+- [x] No secrets: `make secrets` found no leaks; I saw no commented-out code in the diff stat's files (I did not
+      read the full diff).
+- [x] Docs the change made untrue are updated (`apps/api/README.md`, ADR-017, ADR-019, `docs/references/rls-from-fastapi.md` are in the diff).
+- [ ] Not mine to tick: pull request merged with green CI, board row moved to `done`, Outcome section (orchestrator,
+      after merge).
+- `security` tag: `security-reviewer` ran in the review round. "Wrong user / wrong business" authorization tests are
+      not part of this task's change (no new route or table); not exercised here.
+
+### Summary
+
+Criteria passed 12, failed 0, unverified 0 (AC6, AC10 and AC11 rest partly on assertions inside tests that I ran but
+did not re-read line by line; the printed timings and the PASSED results are what I observed). Definition-of-done lines
+not met: only the post-merge ones above.
+
 ## Outcome — written by the orchestrator
