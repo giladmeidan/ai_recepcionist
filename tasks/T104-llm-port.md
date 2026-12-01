@@ -1049,7 +1049,7 @@ registry (R10 in the Build log: the window commit must remove it, or CI fails
 *Draft by the T104 task session. The Lane B orchestrator owns the merge, `tasks/BOARD.md` and
 `HANDOFF.md`, and fills "Merged as".*
 
-- Merged as:
+- Merged as: #73 (1203121), squash, 2026-12-01. CI `verify` green on head d3a176f (https://github.com/giladmeidan/ai_recepcionist/actions/runs/46715038976); the orchestrator's own `make verify` on d3a176f: `RESULT: pass`, no SKIP stage (tenant-isolation 234 passed, llm-replay 34 passed + 1 opt-in skip). Window: the Lane B orchestrator applied `20261201165423_llm_calls.sql` with `supabase migration up` (a second run applied nothing), with lane A and T072 held. GitGuardian failed only on the known false positive 41732732 (T047's `test_job_role.py:377`). Rows T080–T085 added to the board.
 - Board row: T104 → `done` once merged.
 - Follow-up tasks created (proposed rows, numbered from T080 as the orchestrator assigned):
 
