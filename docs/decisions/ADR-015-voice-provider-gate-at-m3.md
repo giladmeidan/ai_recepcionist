@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 27 November 2026
+Accepted, 27 November 2026; the gate's timing superseded by ADR-021 (voice is M4; the optional early check is dropped)
 
 ## Context
 

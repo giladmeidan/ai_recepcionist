@@ -23,11 +23,11 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
 Done: T001–T012, T014–T024, T028, T030, T031, T033–T036, T039, T044, T047, T049, T050, T052,
-T053, T063, T067, T068, T070. Lane A's 2026-12-01 batches merged T049 (#64, edea212), T047 (#65,
-f8d7ef5), T068 (#69, 919faf6) and T070 (#71).
-`main` passes `make verify` with only `SKIP LLM replay` (T104).
+T053, T063, T067, T068, T070, T076. Lane A's 2026-12-01 batches merged T049 (#64, edea212), T047
+(#65, f8d7ef5), T068 (#69, 919faf6), T070 (#71, 8ad9166) and T076 (#76).
+`main` passes `make verify` with no SKIP stage: LLM replay runs since T104 (#73).
 
-In flight: lane A none. Lane B (second chat): T104 (see Current Work); T046 part A merged as #68 (1df4b09).
+In flight: lane A none. Lane B (second chat): T072 (see Current Work). Lane B merged T046 part A (#68, 1df4b09) and T104 (#73, 1203121).
 
 The shared DB carries every merged migration up to T047's three
 (`20261201144440_job_role`, `…442_job_principal`, `…443_procrastinate_enqueue_task_prefix`, applied
@@ -39,7 +39,14 @@ Phase 0 exit path: T072 → T013. T046 was split on 2026-12-01 (owner): part A m
 is T072 (create-business page), part C is T073 (app-shell sidebar). The Hebrew for all three is
 owner-approved (38 strings plus `Dashboard.errorTitle`; barbershop = מספרת גברים).
 
-Last updated: 2026-12-01, after T070 merged (#71); lane B's T046 part A merged as #68.
+**Plan change, 2026-12-01 (owner):** the MVP's customer channel is WhatsApp, not voice. Product plan
+v1.2, dev plan v1.1, ADR-021 and `docs/references/whatsapp-cloud-api.md` say what changed: M3 is now
+the Pilot and M4 Voice (Phases 4 and 5); T110 is dropped; T101, T105 and T106 carry channel-neutral
+notes; Phase 3 gains T314–T319. No code changed. Open owner question on the board: keep the web chat
+link (T308) beside WhatsApp?
+
+Last updated: 2026-12-01, after T076 merged (#76); lane B's T046 part A (#68) and T104 (#73)
+merged; WhatsApp-first plan change (#75).
 
 ## Current Work
 
@@ -47,17 +54,18 @@ Two orchestrator chats may now run at the same time (owner request, 2026-11-29).
 own **lane** of task sessions under workflow.md "One orchestrator, several task sessions": it
 starts the sessions, verifies, merges and cleans up its own tasks only.
 
-**Lane A — second batch of 2026-12-01 (owner's pick):** done: T068 (#69) and T070 (#71). Nothing
-in flight; the owner picks the next batch (T076 is free now that T070 merged). Lane A's new rows
+**Lane A — second batch of 2026-12-01 (owner's pick):** done: T068 (#69), T070 (#71) and T076
+(#76). Nothing in flight; the owner picks the next batch (`core/jobs` is free: T025 may start). Lane A's new rows
 start at T090 (T072–T089 are lane B's). First batch: T049 (#64) and T047 (#65). The migration slot passed to
 lane B (T104's `llm_calls`) after T047's window.
 File split: T047 owns `core/jobs`, `supabase/migrations`, `tests/tenant-isolation`, `tests/support`;
 T049 owns `tests/integration` and `apps/api/tests`. T053 merged earlier as #54.
 
 **Lane B — the second chat, batch of 2026-12-01:** T046 part A merged (#68). T104 (`LLMPort`,
-owner yes 2026-12-01) is in review in its own session and worktree and holds the migration slot
-for `llm_calls`; lane B runs that window right before T104 merges. Next in lane B: T072, then T073
-(`apps/web`), then T013. Lane B's new rows: T072–T075 used, T077–T089 reserved; lane A's from T090.
+owner yes 2026-12-01) merged (#73); lane B applied `20261201165423_llm_calls.sql` to the shared DB in
+its window (zero-skip tenant-isolation, 234 passed), and the migration slot is free. In flight: T072
+(create-business page) in the T046 session. Next in lane B: T073 (`apps/web`), then T013. Lane B's
+rows: T072–T075 and T080–T085 used, T077–T079 reserved for T072's follow-ups; lane A's from T090.
 
 Not now: T038 and T029 (`apps/web` is lane B's until T072 and T073 merge; one owner at a
 time), T025 and T049 (`core/jobs`, free now that T053 merged; check them against lane B's files), T047 (migration; the slot is free since T010), T041 (if it takes the
@@ -331,8 +339,13 @@ the sidebar. Its worktree and branch are already removed.
   - `aibos_enqueue_v1` refuses a `procrastinate.`-prefixed task name (T045).
   - The role file is pinned in `CLUSTER_WIDE_PINS` and `PINNED_ROLES`; the fixture tests it under
     throwaway names until the role exists (mode B). Cleanup drops only a run's own names.
-  - `business_scope(engine)` without `job_role` still runs as the login, for `test_job_queue.py`
-    only (T076 removes it).
+  - T076 (#76): `business_scope` requires `job_role` (keyword-only, no default; `None` is a
+    `ValueError`), so no handler transaction runs as the login. The queue tests run as a throwaway
+    `t047j_` job role (`create_job_role` / `drop_job_role` / `job_grants_sql` in
+    `tests/integration/test_job_queue.py`, `SchemaPool(job_role=...)`).
+- [x] T076 job principal everywhere, pull request #76. `business_scope`'s `job_role=None` mode is
+  deleted: `job_role` is required, so every handler transaction runs as the job role and gets the
+  end-of-attempt check. ADR-020 Decisions 4 and 5 amended.
 - [x] T070 queue retry clock, pull request #71. A retry with no wait is stamped 1970-01-01, so a
   drained worker retries it at once whatever the Docker VM clock says; the adapter takes an injected
   `clock=` for waited retries. T049's `queue clock skew` guard and `test_queue_clock.py` are removed.
@@ -377,14 +390,25 @@ the sidebar. Its worktree and branch are already removed.
   button (make a business with `POST /v1/businesses`); until T073 no sidebar and no way back from a
   dashboard (owner accepted). Never put a `loading.tsx` or `<Suspense>` above `[id]`: every 404
   becomes 200 (`route-boundaries.test.ts`). Follow-ups T072–T075.
+- [x] T104 `LLMPort`, pull request #73 (lane B). Every model call goes through
+  `aibos_api.modules.llm`: Claude adapter (Haiku 5.5 price table only; any other model is refused
+  before sending), scripted fake, record/replay over the SDK's `http_client` (4 cassettes recorded
+  once with `claude-haiku-5-5`, $0.0001731), a $1 per-process budget (`LLM_RUN_BUDGET_USD`), one
+  JSON `llm call` log line per call with no content, and `public.llm_calls` (member-insertable,
+  RLS) through a database sink. A cancelled call settles its full reservation and records
+  `cancelled`. Nothing calls the port yet: T105 is the first caller (T082 wires it); T080 must land
+  before any public chat. `anthropic` brings `httpx2`: Starlette's TestClient returns
+  `httpx2.Response`, and `core/logs.py` drops SDK and HTTP-client records below WARNING at the
+  handler (also with `ANTHROPIC_LOG=debug`). Follow-ups T080–T085.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
 
-1. **Lane A:** T068 (#69) and T070 (#71) merged. The owner picks the next batch. Free now: T076
-   (job principal everywhere), then optionally T025 (not beside T076, both `core/jobs`). T064 waits for T104 (`Makefile`,
-   `scripts/verify.sh`). One-time cleanup when no pytest runs anywhere: about 30 `t019q_`/`t019l_`
-   role pairs and schema `aibos_jobs_test_a48c38ef…` (queries in `tasks/T049-…md` Outcome).
+1. **Lane A:** T068 (#69), T070 (#71) and T076 (#76) merged. The owner picks the next batch. Free
+   now: T025 (`core/db.py` and `core/jobs`). T064 is free now that T104 merged (`Makefile`,
+   `scripts/verify.sh`). One-time cleanup when no pytest runs anywhere: 48 `t019q_`/`t019l_`
+   role pairs and 77 `aibos_jobs_test_` schemas under 14 dead run tags (counted by T076 on
+   2026-12-01; queries in `tasks/T049-…md` Outcome; T071 automates it).
 2. **Waiting on the owner** (none of these is an orchestrator's to decide):
    - GitGuardian incident 42404184, the `postgres:postgres` test URL in `test_auth_context.py`: mark
      it as a test credential / false positive in the GitGuardian dashboard.
@@ -407,7 +431,7 @@ the sidebar. Its worktree and branch are already removed.
 3. After pulling `main`: `make setup`, `make up` (it writes `.env` and `supabase/.env.local`), then
    restart any dev server.
 4. File rules for parallel work:
-   - Migrations go one at a time (T104's `llm_calls` next, lane B; T041 if it takes the migration route), and
+   - Migrations go one at a time (the slot is free since T104; T041 if it takes the migration route), and
      no unmerged migration goes on the shared DB.
    - A task that adds a tenant table registers it in `tests/tenant-isolation/conftest.py`
      `REGISTRY`, and a role migration pins itself in `CLUSTER_WIDE_PINS`
@@ -585,7 +609,7 @@ the sidebar. Its worktree and branch are already removed.
   - `make down`: stop the stack, data kept. Never run it while another task may be testing.
   - `make verify`: the gate. Stages: doctor, lint, typecheck, imports, test, secrets, integration,
     tenant-isolation (T009, run from `scripts/verify.sh` until T058), contract-check, LLM replay
-    (SKIP until T104), and build (`next build`). CI runs the same gate on every pull request.
+    (`make llm-replay`, T104: recorded responses through the real adapter, no key, sockets blocked), and build (`next build`). CI runs the same gate on every pull request.
   - `make worker`: run the job worker with one `sample.ping` (needs `make up`; Ctrl-C stops it).
   - `make contracts`: regenerate the API types.
   - `make imports`: the import-boundary contracts (ADR-001, overview §3). It needs no stack or
@@ -595,13 +619,14 @@ the sidebar. Its worktree and branch are already removed.
   127.0.0.1 --port 8010`.
 - Run the web: `pnpm --filter @aibos/web dev`, then open http://127.0.0.1:3000.
 - Required environment variables (names only): `APP_ENV`, `LOG_LEVEL`, `DATABASE_URL`,
-  `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`. `ANTHROPIC_API_KEY` is
-  needed from T104.
+  `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`. `ANTHROPIC_API_KEY` only to re-record
+  cassettes (`LLM_RECORD=1`, Haiku only, the owner's go); `LLM_RUN_BUDGET_USD` (default 1).
 - The root `.env` holds the owner's real `ANTHROPIC_API_KEY`. Agents never read, print or copy
-  values from it.
+  values from it; the one exception was the orchestrator copying that one line into T104's worktree
+  on the owner's typed word (2026-12-01), never printed.
 - Dependencies newer than pnpm's release-age cooldown are pinned back, not excepted.
 - `docs/references/` came through a summarising tool; confirm any detail you rely on.
-- Open question for the owner: the Anthropic API key and a monthly spend limit, needed from T104.
+- Open question for the owner: a monthly spend limit in the Anthropic console (the key is in place).
 
 ## Session History
 

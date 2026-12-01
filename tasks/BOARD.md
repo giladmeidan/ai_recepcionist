@@ -3,10 +3,10 @@
 Live status of every task. Only the orchestrator edits the Status column.
 Route and exit criteria: [dev plan](../docs/plan/mvp_dev_plan.md) · Rules: [workflow](../docs/process/workflow.md)
 
-States: `todo` → `planned` → `building` → `review` → `verifying` → `done` · `blocked` (say why)
+States: `todo` → `planned` → `building` → `review` → `verifying` → `done` · `blocked` (say why) · `dropped` (say why)
 Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
-**Current phase: 0 — Foundation** · **In progress:** lane A (2026-12-01): none (T049 #64 and T047 #65 merged; migration slot passed to lane B for T104) · **Lane B** (2026-12-01): T046 part A merged (#68); T104 building (holds the migration slot for `llm_calls`) · **Next up:** the exit path T072 → T013 (T073 beside it) · then the owner picks: T025 (role guard and queue cleanups; after T047, `core/jobs`)
+**Current phase: 0 — Foundation** · **In progress:** lane A (2026-12-01): none (T049 #64 and T047 #65 merged; migration slot passed to lane B for T104) · **Lane B** (2026-12-01): T046 part A merged (#68), T104 merged (#73, `llm_calls` applied; the migration slot is free); T072 building · **Next up:** the exit path T072 → T013 (T073 beside it) · then the owner picks: T025 (role guard and queue cleanups; after T047, `core/jobs`)
 
 ## Waiting on the owner
 
@@ -14,7 +14,9 @@ Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 |---|---|---|
 | GitHub repository, push `main` (first commit is made); made public 2026-11-28 so Actions runners are free | T005 (CI), pull requests | done 2026-11-27 |
 | Anthropic API key in root `.env` as `ANTHROPIC_API_KEY`, and a monthly spend limit | T104 onward (Phase 1) | key done 2026-12-01 (root `.env`; copied by the orchestrator into T104's worktree only); monthly spend limit not confirmed |
-| Product plan line 221 says "confirmed in ADR-006"; it is now ADR-016 (T011). Edit at the next product plan revision | product plan accuracy | open |
+| Product plan line 221 says "confirmed in ADR-006"; it is now ADR-016 (T011). Edit at the next product plan revision | product plan accuracy | done 2026-12-01 (product plan v1.2) |
+| WhatsApp-first (ADR-021, product plan v1.2): keep the public web chat link (T308, RC-6) in the MVP beside WhatsApp, or move it to Later? | Phase 3 scope | open |
+| A Meta developer app with a WhatsApp test number, for the M2 demo (free; T314 confirms) | T314, T318, T313 (Phase 3) | not needed yet |
 
 ## Phase 0 — Foundation
 
@@ -77,7 +79,7 @@ later deadline".
 Phase 0 exit path: T072 → T013 (T031 and T046 done) (the exit criteria in the dev plan). Migrations one at a time:
 T010, then T047 (T052 done) (and T041 if it takes the migration route). One owner at a time for
 `apps/web` (T031, T046, T072, T073, T075, T038, T029, T063), `core/db.py` (T025, T036), `core/jobs` (T025, T047, T049, T053), and
-`Makefile` and `scripts/verify.sh` (T064, T104). T049 can run beside the exit path.
+`Makefile` and `scripts/verify.sh` (T064). T049 can run beside the exit path.
 
 Earlier parallel groups: {T003, T004} · {T010, T011, T012} — only one of T008 and T010 writes a migration at a time.
 
@@ -92,16 +94,22 @@ targets the other owns.
 
 | ID | Task | Tags | Depends on | Status |
 |---|---|---|---|---|
-| T101 | Brain schema v0 + RLS + demo-salon seed; from T009: register each table in the tenant-isolation `REGISTRY`; build the matrix's granted UPDATE/DELETE branch with the first table that grants them, including "B's update matches 0 rows"; widen rule T5 beyond the literal `true` (`using (1 = 1)` and `business_id is not null` pass today, T009 security S10) **From T052:** a tenant table whose own primary key a user may choose has the `businesses.id` oracle (23505 on another business's id): give the key a server default and leave it out of `authenticated`'s INSERT column grant (T052's pattern, db-migration skill step 3), or record why not. The first table with UPDATE/DELETE grants restores an executable update/delete policy test on the `aibos_api` path (lost with `rls_probe`, T052 QA Q9). **From T010 (security S4, optional):** an `APPEND_ONLY = {"public.audit_events"}` self-check rule (no UPDATE, DELETE or TRUNCATE grant for a non-owner, no UPDATE, DELETE or ALL policy) with one plant; a Brain table with column grants joins `COLUMN_GRANT_TABLES` (rule T4r) on purpose. | `schema` `security` | T009 | todo |
+| T101 | Brain schema v0 + RLS + demo-salon seed; **from ADR-021:** channel-neutral, no table or field describes one channel; from T009: register each table in the tenant-isolation `REGISTRY`; build the matrix's granted UPDATE/DELETE branch with the first table that grants them, including "B's update matches 0 rows"; widen rule T5 beyond the literal `true` (`using (1 = 1)` and `business_id is not null` pass today, T009 security S10) **From T052:** a tenant table whose own primary key a user may choose has the `businesses.id` oracle (23505 on another business's id): give the key a server default and leave it out of `authenticated`'s INSERT column grant (T052's pattern, db-migration skill step 3), or record why not. The first table with UPDATE/DELETE grants restores an executable update/delete policy test on the `aibos_api` path (lost with `rls_probe`, T052 QA Q9). **From T010 (security S4, optional):** an `APPEND_ONLY = {"public.audit_events"}` self-check rule (no UPDATE, DELETE or TRUNCATE grant for a non-owner, no UPDATE, DELETE or ALL policy) with one plant; a Brain table with column grants joins `COLUMN_GRANT_TABLES` (rule T4r) on purpose. | `schema` `security` | T009 | todo |
 | T102 | Brain API and plain edit forms | `ui` | T101, T012 | todo |
 | T103 | Snapshots: compile, publish, roll back | `schema` | T101 | todo |
-| T104 | `LLMPort`: Claude adapter, fake, record/replay, `llm_calls`, cost cap | `ai` `owner` | T003 | building |
-| T105 | Conversation core v0; from T017: if it adds the first streaming (SSE) route, decide that route's error declaration. FastAPI puts the app-level `default` `ErrorEnvelope` under the route's own media type, so `apps/api/tests/test_openapi.py` fails it: declare the JSON error body explicitly and update the checker and `.claude/rules/api.md` (T017 Code #2) | `ai` `schema` | T103, T104 | todo |
-| T106 | Tool framework v0: `take_message`, `handoff_to_human` **From T010 (security S1, S2):** `audit.record`'s payload check is a format guard only (ASCII codes, no spaces); phone numbers, transliterated names and many token formats pass. Each new `record` caller passes enum values, ids, counts and flags only, and its `security-reviewer` checks what goes in. Any member (a `viewer` included) can insert a well-formed event at the database; `record` is the only writer while PostgREST is off. | `ai` `security` | T105, T010 | todo |
+| T104 | `LLMPort`: Claude adapter, fake, record/replay, `llm_calls`, cost cap | `ai` `owner` | T003 | done |
+| T080 | Per-business model spend policy (T104 Q2): a limit per business and period on top of the per-process `LLM_RUN_BUDGET_USD`. **Needed before any public chat (T104 N1):** today one customer of one business can exhaust the process's $1 budget and stop every tenant's receptionist until restart | `ai` `owner` | T104 | todo |
+| T081 | Job principal on `llm_calls`: a grant and policy for `aibos_job` so a job that calls a model can persist its cost row (writes need the owner's yes first, ADR-020); register it in the job matrix | `schema` `security` | T104 | todo |
+| T082 | Wire the real `LLMPort` and the database sink into `app.py` and the worker with the first caller (T105). N2: a public customer chat has no member session, so the sink needs its own principal there, never the service role. N4: decide whether a non-`LLMError` from a backend is wrapped so its text cannot reach a caller. Under an anyio cancel scope the sink's write after a cancel must not itself be cancelled | `ai` `security` | T104, T105 | todo |
+| T083 | Streaming on the port (with T107): a `stream()` method with its own budget, cost and record path; replay coverage for a mid-stream error event, a streamed `tool_use` and a streamed 4xx/5xx (T104 E3) | `ai` | T104 | todo |
+| T084 | Replay tooling v2: store responses verbatim and NFC-normalise only the match key (E4/R13; needs a re-record, owner's go); record one cassette at a time by name (E7); salon-domain Hebrew test data in one register (E11, or fold into T108) | `ai` | T104 | todo |
+| T085 | `ANTHROPIC_CUSTOM_HEADERS`: the SDK reads it from the environment; decide whether the adapter refuses or ignores it | `ai` `security` | T104 | todo |
+| T105 | Conversation core v0; **from ADR-021:** the turn interface takes a channel kind and an optional contact and returns a structured reply (plain-text parts, choice lists, no markup), see the dev plan row; from T017: if it adds the first streaming (SSE) route, decide that route's error declaration. FastAPI puts the app-level `default` `ErrorEnvelope` under the route's own media type, so `apps/api/tests/test_openapi.py` fails it: declare the JSON error body explicitly and update the checker and `.claude/rules/api.md` (T017 Code #2) | `ai` `schema` | T103, T104 | todo |
+| T106 | Tool framework v0: `take_message`, `handoff_to_human` (**from ADR-021:** the contract names no channel) **From T010 (security S1, S2):** `audit.record`'s payload check is a format guard only (ASCII codes, no spaces); phone numbers, transliterated names and many token formats pass. Each new `record` caller passes enum values, ids, counts and flags only, and its `security-reviewer` checks what goes in. Any member (a `viewer` included) can insert a well-formed event at the database; `record` is the only writer while PostgREST is off. | `ai` `security` | T105, T010 | todo |
 | T107 | Chat playground | `ui` | T105, T012 | todo |
 | T108 | Eval harness v0 and about 30 Hebrew salon cases | `ai` | T106 | todo |
 | T109 | Skeleton demo and schema retro | `owner` | T107, T108 | todo |
-| T110 | Optional: free-tier voice sanity check | `spike` `owner` | T105 | todo |
+| T110 | Optional: free-tier voice sanity check — dropped 2026-12-01 (ADR-021: WhatsApp first, voice moves to Phase 5) | `spike` `owner` | T105 | dropped |
 | T027 | Enforce the overview §3 "(read)" and "(status)" qualifiers and `router.py` imported only by `app.py`: forbidden contracts with `as_packages = false` on the named files and a `protected` contract (T016 Outcome; needs brain, sources and snapshots to have real files, Phase 1) (moved from Phase 0, 2026-11-29) | — | T016 | todo |
 | T060 | Tenant-isolation route walk beyond path parameters (T009 security S7): also walk query, body and header parameters typed `UUID` or named `*_id`, and list WebSocket and Mount routes instead of dropping them; moved from Phase 0 (2026-11-29): it matters once the Brain API adds routes with query and body IDs | `security` | T009, T102 | todo |
 
@@ -124,14 +132,15 @@ names its deadline; the phase that reaches it schedules the row.
 | T069 | Ambiguous commit on a 503 (from T036 security S6): a deadline during COMMIT answers 503 while the server may still commit, so a retry can create a second business; `POST /v1/businesses` and later mutations take an idempotency key (or decide another rule) so a retry after a 503 creates nothing twice. | `security` | before M4 | T036, T010 | `apps/api/src/aibos_api/modules/identity`, `supabase/migrations` if a key table, tests | todo |
 | T070 | Queue retry clock (from T049, review Q3/Q5): the Procrastinate adapter stamps a no-wait retry with the worker's clock minus 5 s, and the database fetches only jobs scheduled before its own clock, so a Docker VM clock more than 5 s behind leaves the retry `todo` for good; stamp it at a fixed past instant (for example the epoch), unit test in `apps/api/tests/test_jobs.py`, then narrow or remove T049's `queue_clock_in_step` guard | — | — | T047, T049 | `apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py`, `apps/api/tests`, `tests/integration/test_job_queue.py` | | done |
 | T071 | Optional: sweep dead runs' test leftovers (T049 Open question 2): an interrupted run still leaves its `t019q_`/`t019l_` throwaway roles (and a SIGKILL its queue schema); drop exactly the leftovers of runs that are no longer alive (advisory-lock liveness), never another live run's names (T047 incident rule) | — | — | T049 | `tests/integration/conftest.py`, `tests/support` | todo |
-| T076 | Job principal everywhere (from T047): move `tests/integration/test_job_queue.py` to the job principal (`business_scope(..., job_role=...)`) and delete `business_scope`'s `job_role=None` mode, so no job transaction runs as the login | — | — | T047, T049 | `apps/api/src/aibos_api/core/jobs/business.py`, `tests/integration/test_job_queue.py`, `apps/api/tests/test_jobs.py` | todo |
+| T076 | Job principal everywhere (from T047): move `tests/integration/test_job_queue.py` to the job principal (`business_scope(..., job_role=...)`) and delete `business_scope`'s `job_role=None` mode, so no job transaction runs as the login | — | — | T047, T049 | `apps/api/src/aibos_api/core/jobs/business.py`, `tests/integration/test_job_queue.py`, `apps/api/tests/test_jobs.py` | | done |
 | T074 | Sidebar shows the business's city once the Brain has an address (T046 Q4); until then it shows the category | `ui` | T101, T073 | `apps/web` | todo |
 | T090 | Server-side keepalive and write timeout for the API and worker logins (from T068 probes 2 and 3, security S4): three cases are bounded only by server-side TCP behaviour (local defaults `tcp_keepalives_idle 7200`, `_interval 75`, `_count 9`, about 2 h 11 min; `tcp_user_timeout 0`): a backend whose client vanished on a silent network while its transaction was aborted (a connection slot only, no locks); the gap between psycopg's `BEGIN` and the context statement (slot only); a backend blocked writing a large result to a silent client (holds its locks and its snapshot, a cancel is not acted on during a client write; bounded by `tcp_retries2`, about 15 min on Linux, or `tcp_user_timeout`). Set `tcp_keepalives_*` and `tcp_user_timeout` for the logins in the deploy configuration or as a role setting, then measure | `security` | before the Phase 5 deploy | T068 | `supabase/migrations` or deploy config, `docs/runbooks` | todo |
 | T091 | A 57014 inside `enqueue` must still answer 503 (from T068 security S3): `ProcrastinateJobQueue.enqueue` wraps every non-refusal `DBAPIError` in `JobQueueUnavailable`, which `is_database_unavailable` does not recognise; now that the user statement timeout (3 s) fires before the 4 s deadline, a lock wait over 3 s inside `enqueue` answers 500 instead of 503 (fails closed, wrong code). Map `JobQueueUnavailable` to the 503 or let the classifier see through it; or make it a line in the brief of the first task that enqueues from a user route | `security` | before the first user route that enqueues | T068 | `apps/api/src/aibos_api/core/jobs`, `core/db.py` | todo |
 ## Later phases
 
 Phases 2–5 are sketched in the dev plan and get their rows here when each phase starts
-(`plan-phase` skill).
+(`plan-phase` skill). Since 2026-12-01 (ADR-021): Phase 3 is the MVP on WhatsApp (adds T314–T319),
+Phase 4 is the Pilot, Phase 5 is Voice.
 
 ## Done
 
@@ -173,3 +182,4 @@ Phases 2–5 are sketched in the dev plan and get their rows here when each phas
 | T047 | Job tenant security (with T045, T048) | 2026-12-01, pull request #65 |
 | T068 | Server-side bounds behind the user-transaction deadline | 2026-12-01, pull request #69 |
 | T070 | Queue retry clock | 2026-12-01, pull request #71 |
+| T076 | Job principal everywhere | 2026-12-01, pull request #76 |

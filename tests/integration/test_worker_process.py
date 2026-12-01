@@ -67,7 +67,9 @@ from tests.integration.test_job_queue import (
     QueueRoles,
     QueueSchema,
     SchemaPool,
+    create_job_role,
     create_queue_roles,
+    drop_job_role,
     drop_queue_roles,
     enqueue,
     login_settings,
@@ -204,7 +206,8 @@ def schema_pool(
     admin_sql: AdminSql, queue_roles: QueueRoles, queue_run_tag: str, job_role: str
 ) -> Iterator[SchemaPool]:
     # `job_role` is requested so that it is dropped after the schemas that grant to it.
-    pool = SchemaPool(admin_sql, queue_roles, queue_run_tag)
+    # Each schema grants it the principal migration's pair (`job_grants_sql`).
+    pool = SchemaPool(admin_sql, queue_roles, queue_run_tag, job_role=job_role)
     try:
         yield pool
     finally:
@@ -216,16 +219,11 @@ def job_role(admin_sql: AdminSql, queue_roles: QueueRoles) -> Iterator[str]:
     """T047: a throwaway job role (`t047j_`), granted to the module's throwaway login
     with SET only, as the migration grants `aibos_job` to `aibos_api`. The children run
     every handler as it. Dropped after the schemas."""
-    name = f"t047j_{secrets.token_hex(5)}"
+    name = create_job_role(admin_sql, queue_roles.login)
     try:
-        admin_sql(
-            f"create role {name} nologin nosuperuser nobypassrls nocreatedb "
-            "nocreaterole noreplication noinherit;\n"
-            f"grant {name} to {queue_roles.login} with inherit false, set true;"
-        )
         yield name
     finally:
-        admin_sql(f"drop role if exists {name};")
+        drop_job_role(admin_sql, name)
 
 
 @pytest.fixture
@@ -236,19 +234,11 @@ def settings(queue_roles: QueueRoles) -> Settings:
 
 
 @pytest.fixture
-def queue_schema(
-    schema_pool: SchemaPool, job_role: str, admin_sql: AdminSql
-) -> QueueSchema:
+def queue_schema(schema_pool: SchemaPool) -> QueueSchema:
     """One seam schema, with the principal migration's pair for the job role: USAGE on
     it and EXECUTE on its enqueue function (the migration cannot make them in a seam
-    schema)."""
-    schema = schema_pool.take()
-    admin_sql(
-        f'grant usage on schema "{schema}" to {job_role};\n'
-        f'grant execute on function "{schema}".aibos_enqueue_v1(text, jsonb) '
-        f"to {job_role};"
-    )
-    return schema
+    schema; `SchemaPool` adds them)."""
+    return schema_pool.take()
 
 
 class Logins:
@@ -550,6 +540,7 @@ def test_one_signal_stops_an_idle_worker_with_exit_zero(
 async def test_the_adapter_passes_the_signal_handlers_the_bound_and_concurrency_one(
     queue: ProcrastinateJobQueue,
     engine: AsyncEngine,
+    job_role: str,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     seen: list[dict[str, Any]] = []
@@ -563,7 +554,7 @@ async def test_the_adapter_passes_the_signal_handlers_the_bound_and_concurrency_
     monkeypatch.setattr(procrastinate.App, "run_worker_async", spy)
     await queue.run_worker(
         HANDLERS,
-        business_scope(engine),
+        business_scope(engine, job_role=job_role),
         wait=False,
         install_signal_handlers=True,
         shutdown_timeout=7.5,
