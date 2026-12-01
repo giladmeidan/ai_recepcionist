@@ -9,6 +9,7 @@ Only the host and port are ever printed, never the password or the full URL.
 import contextlib
 import os
 import re
+import secrets
 import select
 import socket
 import subprocess
@@ -128,7 +129,18 @@ class FreezableProxy:
     `freeze()` makes it stop forwarding, so an established connection goes silent (a
     half-open or paused server); `kill_connections()` closes every connection (a
     restarted server). Nothing is written to the database through it.
+
+    `freeze()` returns only when nothing more will be forwarded (T049): each pump thread
+    marks itself parked when it sees the flag at the top of a pass, and `freeze()` waits
+    for every live pump, so the chunk a pump was still waiting for is forwarded before
+    `freeze()` returns and nothing after. A pump stuck in `sendall` cannot park: the
+    wait is bounded and then fails with "did not go quiet" instead of hanging. A closed
+    or killed connection's pumps unregister and never count. `thaw()` only clears the
+    flag.
     """
+
+    QUIESCE_SECONDS = 2.0
+    POLL_SECONDS = 0.05  # the longest a pump waits before it looks at the flag again
 
     def __init__(self, upstream: tuple[str, int]) -> None:
         self.upstream = upstream
@@ -137,6 +149,9 @@ class FreezableProxy:
         self._stop = threading.Event()
         self._server: socket.socket | None = None
         self._open: list[socket.socket] = []
+        self._pumps: set[threading.Thread] = set()  # live pumps, guarded by _changed
+        self._parked: set[threading.Thread] = set()  # those that saw the flag set
+        self._changed = threading.Condition()
 
     @staticmethod
     def free_port() -> int:
@@ -154,11 +169,26 @@ class FreezableProxy:
         threading.Thread(target=self._accept, args=(server,), daemon=True).start()
         return int(server.getsockname()[1])
 
-    def freeze(self) -> None:
-        self._frozen.set()
+    def freeze(self, quiesce_seconds: float | None = None) -> None:
+        """Stop forwarding, and return only when every live pump has seen the flag."""
+        limit = self.QUIESCE_SECONDS if quiesce_seconds is None else quiesce_seconds
+        deadline = time.monotonic() + limit
+        with self._changed:  # the flag changes only under the lock (see `_look`)
+            self._frozen.set()
+            while self._pumps - self._parked:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    still = len(self._pumps - self._parked)
+                    raise TimeoutError(
+                        f"the proxy did not go quiet within {limit} s: "
+                        f"{still} pump(s) are still forwarding"
+                    )
+                self._changed.wait(remaining)
 
     def thaw(self) -> None:
-        self._frozen.clear()
+        with self._changed:
+            self._frozen.clear()
+            self._parked.clear()  # a second freeze waits for every pump to look again
 
     def kill_connections(self) -> None:
         for sock in self._open:
@@ -184,25 +214,44 @@ class FreezableProxy:
             self.accepted += 1
             self._open.extend([client, upstream])
             for source, sink in ((client, upstream), (upstream, client)):
-                threading.Thread(
+                pump = threading.Thread(
                     target=self._pump, args=(source, sink), daemon=True
-                ).start()
+                )
+                with self._changed:  # known before it runs, so freeze() waits for it
+                    self._pumps.add(pump)
+                pump.start()
+
+    def _look(self, me: threading.Thread) -> bool:
+        """Top of a pass: record whether this pump has seen the flag. True: frozen."""
+        with self._changed:  # read under the lock: a stale reading cannot park a pump
+            frozen = self._frozen.is_set()
+            if frozen:
+                self._parked.add(me)
+            else:
+                self._parked.discard(me)
+            self._changed.notify_all()
+        return frozen
 
     def _pump(self, source: socket.socket, sink: socket.socket) -> None:
+        me = threading.current_thread()
         try:
             while not self._stop.is_set():
-                if self._frozen.is_set():
-                    time.sleep(0.05)  # hold the bytes, answer nothing
+                if self._look(me):
+                    time.sleep(self.POLL_SECONDS)  # hold the bytes, answer nothing
                     continue
-                readable, _, _ = select.select([source], [], [], 0.1)
+                readable, _, _ = select.select([source], [], [], self.POLL_SECONDS)
                 if readable:
                     data = source.recv(65536)
                     if not data:
                         return
                     sink.sendall(data)
-        except OSError:
+        except (OSError, ValueError):  # closed under us (kill_connections, stop)
             return
         finally:
+            with self._changed:
+                self._pumps.discard(me)
+                self._parked.discard(me)
+                self._changed.notify_all()
             for sock in (source, sink):
                 with contextlib.suppress(OSError):
                     sock.close()
@@ -218,6 +267,22 @@ def proxy(settings: Settings) -> Iterator[FreezableProxy]:
 
 
 @pytest.fixture
+def make_proxy() -> Iterator[Callable[[tuple[str, int]], FreezableProxy]]:
+    """`FreezableProxy` for test files, which cannot import this module: a proxy in
+    front of any upstream (a local test server, say), all stopped at the end of the
+    test."""
+    made: list[FreezableProxy] = []
+
+    def build(upstream: tuple[str, int]) -> FreezableProxy:
+        made.append(FreezableProxy(upstream))
+        return made[-1]
+
+    yield build
+    for each in made:
+        each.stop()
+
+
+@pytest.fixture
 def settings_via(settings: Settings) -> Callable[[int], Settings]:
     """The real settings, pointed at a proxy port instead of Postgres itself."""
 
@@ -227,6 +292,140 @@ def settings_via(settings: Settings) -> Callable[[int], Settings]:
         return settings.model_copy(update={"database_url": value})
 
     return build
+
+
+# --- T049: the run tag of the queue test schemas -------------------------------------
+
+QUEUE_SCHEMA_PREFIX = (
+    "aibos_jobs_test_"  # the queue tests' own prefix (test_job_queue.py)
+)
+
+
+def drop_tagged_queue_schemas(admin_sql: AdminSql, tag: str) -> list[str]:
+    """Drop the queue test schemas of the run `tag` and nothing else; return the names.
+
+    A name is this run's only when it is the prefix, exactly this tag, then 24 more hex
+    digits (the shape `queue_schema_name` makes). Another session's schemas (another
+    tag, which may be in flight) and the bare names an older checkout made never match.
+    The match is checked again before every drop."""
+    assert re.fullmatch(r"[0-9a-f]{8}", tag), "a run tag is 8 hex digits"
+    shape = re.compile(rf"{QUEUE_SCHEMA_PREFIX}{tag}[0-9a-f]{{24}}")
+    found = admin_sql(
+        "select nspname from pg_namespace "
+        f"where nspname ~ '^{QUEUE_SCHEMA_PREFIX}{tag}[0-9a-f]{{24}}$' order by 1"
+    )
+    assert all(shape.fullmatch(name) for name in found)
+    if found:
+        admin_sql(
+            "\n".join(f'drop schema if exists "{name}" cascade;' for name in found)
+        )
+    return found
+
+
+@pytest.fixture(scope="session")
+def drop_run_queue_schemas(admin_sql: AdminSql) -> Callable[[str], list[str]]:
+    """`drop_tagged_queue_schemas` for test files, which cannot import this module."""
+    return lambda tag: drop_tagged_queue_schemas(admin_sql, tag)
+
+
+def assert_no_queue_leftovers(admin_sql: AdminSql, tag: str) -> None:
+    """Drop the schemas of the run `tag` that are still there, and fail naming how many:
+    a creator that missed its `finally` left them."""
+    left = drop_tagged_queue_schemas(admin_sql, tag)
+    assert not left, (
+        f"{len(left)} queue test schema(s) of run {tag} were left behind (a creator "
+        f"missed its finally); dropped now: {', '.join(left)}"
+    )
+
+
+def sweep_queue_run(admin_sql: AdminSql, tag: str, seconds: float = 10.0) -> list[str]:
+    """Drop the run `tag`'s schemas, waiting for an install that was cut off to finish.
+
+    When a Ctrl-C stops the host-side `docker exec`, the `psql` inside the container
+    keeps running and commits its schemas afterwards, so one listing and one drop can
+    miss them (T049, found on re-verification). This drops, then asks again until no
+    other `psql` backend is busy and a listing finds nothing, twice in a row, or
+    `seconds` have passed. A backend of another session that is busy delays the end,
+    never the drop. Returns every name it dropped."""
+    busy = (
+        "select count(*) from pg_stat_activity where application_name = 'psql' "
+        "and state <> 'idle' and pid <> pg_backend_pid()"
+    )
+    dropped: list[str] = []
+    quiet = 0
+    deadline = time.monotonic() + seconds
+    while True:
+        others = admin_sql(busy) != ["0"]
+        left = drop_tagged_queue_schemas(admin_sql, tag)
+        dropped += left
+        quiet = 0 if others or left else quiet + 1
+        if quiet >= 2 or time.monotonic() >= deadline:
+            return dropped
+        time.sleep(0.1)
+
+
+@pytest.fixture(scope="session")
+def sweep_run_queue_schemas(admin_sql: AdminSql) -> Callable[[str], list[str]]:
+    """`sweep_queue_run` for test files, which cannot import this module."""
+    return lambda tag: sweep_queue_run(admin_sql, tag)
+
+
+@pytest.fixture(scope="session")
+def check_queue_leftovers(admin_sql: AdminSql) -> Callable[[str], None]:
+    """`assert_no_queue_leftovers` for test files, which cannot import this module."""
+    return lambda tag: assert_no_queue_leftovers(admin_sql, tag)
+
+
+_RUN_TAGS: list[
+    str
+] = []  # tags made in this process whose end-of-run check has not run
+
+
+@pytest.fixture(scope="session")
+def queue_run_tag(admin_sql: AdminSql) -> Iterator[str]:
+    """One tag per run (8 hex digits), part of every queue test schema's name.
+
+    At the end of the session it looks for schemas with this run's tag only: a creator
+    that missed its `finally` left one. It drops them and fails, naming how many. It
+    never lists or drops any other name, so another session's in-flight schemas are
+    safe. A run that is killed leaves its schemas behind: the query in
+    docs/process/testing.md finds them."""
+    tag = secrets.token_hex(4)
+    print(f"queue test run tag: {tag}")
+    _RUN_TAGS.append(tag)
+    yield tag
+    try:
+        assert_no_queue_leftovers(admin_sql, tag)
+    finally:
+        _RUN_TAGS.remove(tag)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> Iterator[None]:
+    """The sweep for a Ctrl-C that lands inside an async test (T049).
+
+    A `KeyboardInterrupt` raised inside an async test body kills anyio's runner task,
+    and the next async fixture teardown re-raises it. pytest does not catch that in
+    `teardown_exact`, so every remaining finalizer is skipped, the `queue_run_tag`
+    check above among them, and `_ensure_unconfigure` is skipped too (so there is no
+    `pytest_unconfigure` to rely on). This wrapper's `finally` runs whatever the
+    teardown did: it drops this run's schemas that are still there, by tag, as the
+    fixture's check does. It adds no signal handler. What it cannot do: the throwaway
+    roles (`t019q_*`, `t019l_*`, dropped by module fixtures that were skipped) stay,
+    and a second Ctrl-C during the sweep stops it."""
+    try:
+        return (yield)
+    finally:
+        for tag in list(_RUN_TAGS):
+            try:
+                left = sweep_queue_run(run_admin_sql, tag)
+            except (AssertionError, OSError, subprocess.SubprocessError) as error:
+                print(
+                    f"queue test run {tag}: the sweep failed ({type(error).__name__})"
+                )
+            else:
+                print(f"queue test run {tag}: swept {len(left)} schema(s) left behind")
+            _RUN_TAGS.remove(tag)
 
 
 # --- T007: real users from local Auth ----------------------------------------------

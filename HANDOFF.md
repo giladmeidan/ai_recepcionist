@@ -45,7 +45,7 @@ own **lane** of task sessions under workflow.md "One orchestrator, several task 
 starts the sessions, verifies, merges and cleans up its own tasks only.
 
 **Lane A — batch of 2026-12-01:** T047 (job tenant security; holds the migration slot and runs the
-merge window) and T049 (shared-stack test reliability), each in its own task session and worktree.
+merge window) in its own task session and worktree; T049 merged as #64.
 File split: T047 owns `core/jobs`, `supabase/migrations`, `tests/tenant-isolation`, `tests/support`;
 T049 owns `tests/integration` and `apps/api/tests`. T053 merged earlier as #54.
 
@@ -313,6 +313,14 @@ the sidebar. Its worktree and branch are already removed.
   - Window (Lane B, 2026-11-29): applied `20261129165422_audit_events.sql`; the zero-skip run passed,
     but plain `make verify` then failed: the registry's `absent_on={"real"}` tolerance means "must
     be absent". Fixed on the branch before merge (2d96155). Rule in `.claude/rules/database.md`.
+- [x] T049 shared-stack test reliability (with T059, T062), pull request #64. The port test reads
+  the API port from the config. Each run tags its `aibos_jobs_test_*` schemas and drops its own at
+  teardown, including after a Ctrl-C (7 of 7 interrupted runs left none); a SIGKILL or second Ctrl-C
+  still leaks, and interrupted runs leave their `t019q_`/`t019l_` roles (T071). The T062 retry flake
+  was a clock skew (adapter stamps no-wait retries with laptop time minus 5 s; a Docker VM clock
+  behind that never fetches them): tests now fail with a "queue clock skew" message; the fix is
+  T070. `FreezableProxy.freeze()` waits until quiescent. `install_queue_schema`,
+  `maintenance_queue_schema` and `SchemaPool` take a `run_tag` argument.
 - [x] T036 user-transaction deadline, pull request #60. Every user transaction (`UserSessionDep`)
   ends within about 4.5 s: `core.db.transaction_deadline` cancels at 4 s, then again every 0.25 s
   until the block exits (psycopg closes the connection on the second interrupt). A silent database
@@ -504,9 +512,9 @@ the sidebar. Its worktree and branch are already removed.
   incompatible with `cacheComponents`.
 - The proxy runs twice for one-segment static-file paths, so anything added there must be safe
   to run twice.
-- Job-queue retry tests in `tests/integration/test_job_queue.py` failed once (9 tests, job still
-  `todo`) under parallel load from several sessions, then passed on re-runs (T062). A red
-  `make verify` there is worth one re-run before suspecting the branch.
+- A job-queue test failing with `queue clock skew` means the Docker VM clock is behind the laptop's:
+  restart Docker Desktop (`make down`, `make up`). The cause of the old T062 flake; the real fix is
+  T070. Leaked queue test schemas: the query in `docs/process/testing.md` (T049).
 - Under `CI=true` on the laptop, the tenant-isolation `real` self-check fails while other
   worktrees' `aibos_jobs_test_*` schemas exist (by design, T009 Q7; T059).
 - Starlette prints a deprecation warning about `httpx` in the test client. It is harmless for now.
