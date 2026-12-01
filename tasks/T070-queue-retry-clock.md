@@ -445,9 +445,211 @@ Needed? No: no tag (`schema`, `security`, `paid`, `owner`) and no scope change. 
 ## Build log — written by `builder`
 
 ### What was built
+
+Commits on `task/T070-queue-retry-clock` (after the brief `a3083ef`): `9c4146e` (stamp, injected
+clock, tests, guard removed), `f40eabc` (docs), `366fc08` (comment wording), and the commit that
+adds this log.
+
+- `apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py`: `CLOCK_SKEW_SECONDS` deleted;
+  `RETRY_AT_ONCE = datetime(1970, 1, 1, tzinfo=UTC)`; `_RetryByDefinition(definition, clock)`
+  stamps `RETRY_AT_ONCE` when `retry_wait_seconds == 0`, else `clock() + wait`. A module function
+  `utc_now()` (aware UTC `datetime.now`) is the default clock. `ProcrastinateJobQueue.__init__`
+  gains keyword-only `clock: Callable[[], datetime] = utc_now`, passed to the static
+  `_register(app, binding, scope, clock)`. The comment at the stamp names the database's `now()`
+  in `procrastinate_fetch_job_v2`, why a fixed past instant (with `RetryDecision`'s own wording),
+  that the fetch orders by `priority, id` (an upgrade must re-check), the waited-retry residual
+  (a skew of `s` shifts a wait by `s`, a delay never a hang) and the cosmetic 1970 `scheduled`
+  event and `scheduled_at`.
+- `apps/api/tests/test_jobs.py`, section "T070: the retry stamp": no-wait stamp with clocks a day
+  ahead, a day behind and fixed at 2099-06-01 (parametrized, 3 cases); waited stamp `T + 3600 s`
+  on a fixed clock; `PermanentJobError` → `None`; last attempt of `TWICE_JOB` (`attempts=1`) →
+  `None`; `CancelledError` with attempts left → epoch; the clock parameter is keyword-only,
+  defaults to `utc_now`, and the adapter builds without it. Expectations are literals, never the
+  adapter's constant. The job stand-in is `cast(Any, SimpleNamespace(attempts=...))`; the file
+  still imports nothing from `procrastinate`.
+- `tests/integration/test_job_queue.py`: `make_queue`'s `build` passes `**extra` to the adapter;
+  `an_hour_ahead()` clock; new
+  `test_a_retry_with_no_wait_runs_at_once_whatever_the_worker_clock_says` (NOTE_JOB fails once,
+  drained run, `(SUCCEEDED, 2)`, attempts `[1, 2]`, `scheduled_at == datetime(1970, 1, 1,
+  tzinfo=UTC)`) and `test_a_retry_with_a_wait_still_follows_the_worker_clock` (SLOW_JOB,
+  `(TODO, 1)`, `scheduled_at > real now + 110 min`). Removed: the `CLOCK_SKEW_SECONDS` import,
+  the T049 root-cause block, `SKEW_MARGIN_SECONDS`, `queue_clock_skew`, `host_clock`,
+  `check_queue_clock`, the autouse `queue_clock_in_step` and
+  `test_the_clock_guard_is_wired_to_every_test_of_this_module`. The mechanism test's docstring
+  now explains the epoch stamp.
+- `tests/integration/test_queue_clock.py`: deleted.
+- Docs: `docs/process/testing.md` "*The clock.*" bullet rewritten;
+  `docs/references/job-queue.md` T011 retry fact (the "five seconds" clause replaced by the epoch
+  stamp and its reason); `docs/runbooks/job-queue.md` one line under the job query (1970
+  `scheduled_at`). The last two per the orchestrator's yes to Open question 1.
+
 ### Decisions and deviations from the brief
+
+- Names: the constant is `RETRY_AT_ONCE`; the default clock is a public module function
+  `utc_now` (so the unit test can assert the default is that function, not a lambda).
+- `_register` stays a static method and takes the clock as a fourth argument (the brief allowed
+  either).
+- `make_queue`'s pass-through is `**extra: Any` rather than a named `clock=` parameter, as the
+  brief's "extra keyword arguments" suggests.
+- The new integration tests build their own adapter with `make_queue(ALL_JOBS, clock=...)` and
+  open it, rather than using the `queue` fixture (which has the default clock).
+- No deviation in scope: only the owned files plus the two docs the orchestrator approved. No
+  migration, dependency, `make verify` stage, or file on the do-not-touch list changed
+  (`git diff main -- apps/workers` is empty).
+
+### Evidence per criterion
+
+**1, 3 — red on the old formula (clock already injected),**
+`uv run pytest apps/api/tests/test_jobs.py -q -k "retry_with_no_wait or retry_with_a_wait or permanent_error_gets_no_retry or last_attempt_gets_no_retry or shutdown_abort or clock_is_keyword_only"`:
+
+```
+E       AssertionError: assert datetime.datetime(2026, 12, 2, 17, 3, 57, 481950, tzinfo=datetime.timezone.utc) == datetime.datetime(1970, 1, 1, 0, 0, tzinfo=datetime.timezone.utc)
+E       AssertionError: assert datetime.datetime(2026, 11, 30, 17, 3, 57, 535274, tzinfo=datetime.timezone.utc) == datetime.datetime(1970, 1, 1, 0, 0, tzinfo=datetime.timezone.utc)
+E       AssertionError: assert datetime.datetime(2099, 6, 1, 11, 59, 55, tzinfo=datetime.timezone.utc) == datetime.datetime(1970, 1, 1, 0, 0, tzinfo=datetime.timezone.utc)
+E       assert datetime.datetime(2099, 6, 1, 11, 59, 55, tzinfo=datetime.timezone.utc) == datetime.datetime(1970, 1, 1, 0, 0, tzinfo=datetime.timezone.utc)
+FAILED apps/api/tests/test_jobs.py::test_a_retry_with_no_wait_is_stamped_at_the_epoch_whatever_the_clock[a-day-ahead]
+FAILED apps/api/tests/test_jobs.py::test_a_retry_with_no_wait_is_stamped_at_the_epoch_whatever_the_clock[a-day-behind]
+FAILED apps/api/tests/test_jobs.py::test_a_retry_with_no_wait_is_stamped_at_the_epoch_whatever_the_clock[fixed-2099]
+FAILED apps/api/tests/test_jobs.py::test_a_shutdown_abort_with_attempts_left_is_retried_at_the_epoch
+4 failed, 4 passed, 117 deselected in 0.40s
+```
+
+(The 4 that passed on the old formula are 2, the two `None` cases of 3 and 6: they do not depend
+on the no-wait stamp.) **Green** after the stamp change, same command:
+
+```
+8 passed, 117 deselected in 0.61s
+```
+
+**2** — `test_a_retry_with_a_wait_is_stamped_by_the_injected_clock`: clock fixed at
+2099-06-01 12:00 UTC, asserts `== FIXED + timedelta(seconds=3600)`; passes.
+
+**4** — `grep -rn "CLOCK_SKEW" apps tests docs --exclude-dir=node_modules --exclude-dir=.venv`
+prints nothing.
+
+**5** — the comment at the stamp in `procrastinate_adapter.py` (read in the diff).
+
+**6** — `test_the_clock_is_keyword_only_and_defaults_to_the_real_utc_time` builds
+`ProcrastinateJobQueue(make_settings(), [NOTE_JOB])` with no clock; `git diff main --
+apps/workers | wc -l` → `0`; `uv run pytest apps/api/tests/test_jobs.py -q` → `125 passed in
+6.46s`.
+
+**7 — red on the old formula (clock injected),**
+`uv run pytest tests/integration/test_job_queue.py -q -k "runs_at_once_whatever_the_worker_clock or still_follows_the_worker_clock"`:
+
+```
+E       AssertionError: assert (<JobStatus.TODO: 'todo'>, 1) == (<JobStatus.S...ucceeded'>, 2)
+E
+E         At index 0 diff: <JobStatus.TODO: 'todo'> != <JobStatus.SUCCEEDED: 'succeeded'>
+tests/integration/test_job_queue.py:1023: AssertionError
+FAILED tests/integration/test_job_queue.py::test_a_retry_with_no_wait_runs_at_once_whatever_the_worker_clock_says
+1 failed, 1 passed, 56 deselected in 1.18s
+```
+
+(The one that passed is the residual test of 9, which holds on both formulas by design.) **Green**
+after the stamp change and the guard's removal, same command:
+
+```
+2 passed, 55 deselected in 1.21s
+```
+
+**8 — mutation** (scratch, reverted; `RETRY_AT_ONCE` set to `datetime(1971, 1, 1, tzinfo=UTC)`),
+`uv run pytest apps/api/tests/test_jobs.py tests/integration/test_job_queue.py -q -k "retry_with_no_wait or shutdown_abort or runs_at_once_whatever_the_worker_clock"`:
+
+```
+E       AssertionError: assert datetime.datetime(1971, 1, 1, 0, 0, tzinfo=datetime.timezone.utc) == datetime.datetime(1970, 1, 1, 0, 0, tzinfo=datetime.timezone.utc)
+(the same line for each of the five)
+FAILED apps/api/tests/test_jobs.py::test_a_retry_with_no_wait_is_stamped_at_the_epoch_whatever_the_clock[a-day-ahead]
+FAILED apps/api/tests/test_jobs.py::test_a_retry_with_no_wait_is_stamped_at_the_epoch_whatever_the_clock[a-day-behind]
+FAILED apps/api/tests/test_jobs.py::test_a_retry_with_no_wait_is_stamped_at_the_epoch_whatever_the_clock[fixed-2099]
+FAILED apps/api/tests/test_jobs.py::test_a_shutdown_abort_with_attempts_left_is_retried_at_the_epoch
+FAILED tests/integration/test_job_queue.py::test_a_retry_with_no_wait_runs_at_once_whatever_the_worker_clock_says
+5 failed, 177 deselected in 1.52s
+```
+
+The file was restored from a copy; the constant reads 1970 again (committed state).
+
+**9** — `test_a_retry_with_a_wait_still_follows_the_worker_clock` passes (in the green run above).
+
+**10** — `tests/integration/test_queue_clock.py` deleted (in `9c4146e`);
+`grep -rn "queue_clock\|check_queue_clock\|host_clock\|SKEW_MARGIN\|queue clock skew" apps tests docs --exclude-dir=node_modules --exclude-dir=.venv`
+prints nothing.
+
+**11** — `uv run pytest tests/integration/test_job_queue.py -q -k scheduled_in_the_databases_future`
+→ `1 passed, 56 deselected in 0.92s`. Its body is unchanged (it updates `scheduled_at` with
+`admin_sql`, patches nothing in `aibos_api`); only the docstring changed.
+
+**12** — `git diff main -- tests/integration/test_job_queue.py`: the import line, the guard block,
+the `make_queue` pass-through, the wiring test removed, the mechanism docstring, and the two new
+tests with their clock helper. No existing `(status, attempts)` assertion and nothing in
+`test_a_retry_wait_defers_the_next_attempt_without_sleeping` changed.
+
+**13** — `uv run pytest tests/integration/test_job_queue.py -q`, five times in a row:
+
+```
+57 passed in 15.98s
+57 passed in 16.48s
+57 passed in 17.79s
+57 passed in 18.66s
+57 passed in 19.17s
+```
+
+`uv run pytest tests/integration/test_job_principal.py tests/integration/test_worker_process.py tests/integration/test_queue_schema.py tests/integration/test_queue_role_guard.py -q`:
+
+```
+227 passed, 2 warnings in 83.61s (0:01:23)
+```
+
+**14** — the new bullet is in `docs/process/testing.md`;
+`grep -n "CLOCK_SKEW\|queue clock skew\|proposed T070" docs/process/testing.md` prints nothing.
+
+**15** — done (orchestrator's yes): `docs/references/job-queue.md` no longer says "five seconds
+for more margin"; it states the epoch stamp and why. The runbook line is added too.
+
+**16** — `make lint`: `93 files already formatted` … `All matched files use Prettier code
+style!`; `make typecheck`: `Success: no issues found in 67 source files` … `apps/web typecheck:
+Done`.
+
+**18** — `git diff --stat main`: the adapter, `test_jobs.py`, `test_job_queue.py`,
+`test_queue_clock.py` (deleted), `docs/process/testing.md`, `docs/references/job-queue.md`,
+`docs/runbooks/job-queue.md` and this task file. Nothing else.
+
 ### `make verify` output
+
+Run on `366fc08` (the last code commit; the commit after it changes only this file), Node 24,
+shared stack up:
+
+```
+$ make verify
+== doctor ==            doctor: all required tools present
+== lint ==              All checks passed! ... All matched files use Prettier code style!
+== typecheck ==         Success: no issues found ...
+== imports ==           Contracts: 17 kept, 0 broken.
+== test ==              883 passed, 1 warning in 80.78s (0:01:20)
+                        api-contracts 5 passed · ui 107 passed · web 746 passed
+== secrets-guard ==     secrets-guard: pass
+== secrets ==           no leaks found
+== integration ==       737 passed, 1 skipped, 3 warnings in 259.71s (0:04:19)
+== tenant-isolation ==  210 passed, 1 warning in 59.38s
+== contract-check ==    contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==        SKIP LLM replay - not implemented yet, delivered by T104
+== build ==             Compiled successfully
+RESULT: pass
+```
+
+The LLM-replay stage is a `SKIP` (T104), not a pass. The warnings: Starlette's `httpx`
+test-client deprecation (every Python stage) and, in integration, `SAWarning: transaction already
+deassociated from connection` from two cases of T047's
+`test_job_principal.py::test_a_handler_cannot_end_its_transaction_by_any_route` (that test ends
+the transaction on purpose); none comes from this change.
+
 ### Not done / open questions
+
+- Nothing in the brief is left undone.
+- The waited-retry residual (a worker clock skew shifts a real wait by the skew) is documented,
+  not fixed, as the brief scopes it.
+- The 2 warnings of criterion 13's importing-modules run are the two named under `make verify`
+  (Starlette deprecation, T047's deliberate rollback case); not compared against `main`.
 
 ---
 
