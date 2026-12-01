@@ -41,8 +41,12 @@ build with no network fails; `next dev` falls back to a local font after 3 s.
 | `src/components/`                                                                  | `app-shell` (header with the mark and name, and a centred column), `auth-card`, `locale-switch`, `not-found-view`, `error-view`; `sign-in-form` (the sign-in and sign-up forms, one component), `auth-link`, `submit-button`, `sign-out-button`, `account-view` (T028, T031).             |
 | `src/config/root-env.ts`, `server-env.ts`                                          | Reads the repo-root `.env` and copies only allowlisted keys (`APP_ENV`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `API_BASE_URL`) into the process; `server-env.ts` reads and checks them at request time.                                                                              |
 | `src/auth/`                                                                        | `supabase-client.ts` (the server client and the cookie options), `supabase-server.ts` (over `next/headers`), `session.ts` (`requireUser`), `actions.ts` (sign-in, sign-up, sign-out), `password-rules.ts` (`MIN_PASSWORD_LENGTH`), `next-path.ts`, `test-support.ts` (test helpers only). |
-| `src/api/me.ts`, `src/api/businesses.ts`                                           | `GET /v1/me`; `GET /v1/businesses` and `GET /v1/businesses/{id}` (T046), typed by `@aibos/api-contracts`.                                                                                                                                                                                 |
+| `src/api/me.ts`, `businesses.ts`, `envelope.ts`                                    | `GET /v1/me`; `GET /v1/businesses` and `GET /v1/businesses/{id}` (T046), typed by `@aibos/api-contracts`; `envelope.ts` is the one place an API error code and request id are made safe to log (a plain token or `-`).                                                                    |
 | `src/app/[locale]/sign-in/`, `sign-up/`, `account/`                                | The sign-in and sign-up pages; the account page, its `layout.tsx` (the session check that runs before `loading.tsx`) and `loading.tsx`.                                                                                                                                                   |
+| `src/app/[locale]/businesses/`                                                     | T046: `(list)/` (the list page, its `layout.tsx` session check, `loading.tsx`) and `[id]/` (the dashboard: `layout.tsx` makes the id, session, 404 and error decisions, `page.tsx` shows it).                                                                                             |
+| `src/business/`                                                                    | T046: `id.ts` (`parseBusinessId`, the UUID check), `load.ts` (`loadBusiness`, one cached API call per request), `labels.ts` (role label keys).                                                                                                                                            |
+| `src/components/businesses-view.tsx`, `business-dashboard.tsx`                     | T046: the list (empty, list, error) and the dashboard (found, error).                                                                                                                                                                                                                     |
+| `src/route-boundaries.test.ts`, `src/test-support/`                                | The guard against a loading boundary or `<Suspense>` above the dashboard, and shared test fixtures.                                                                                                                                                                                       |
 
 ## Rules these files rely on
 
@@ -159,7 +163,7 @@ pnpm --filter @aibos/web dev
 ```
 
 Open `http://127.0.0.1:3000/sign-up` (Hebrew) or `/en/sign-up`, use your own email and a password of
-at least 8 characters. You land on the account page, signed in. Sign out, then use `/sign-in` or
+at least 8 characters. You land on your businesses page (empty at first), signed in; `/account` is the account page. Sign out, then use `/sign-in` or
 `/en/sign-in` to sign in again. (Local Auth sends no email, and sign-up needs no confirmation.)
 
 ## Businesses list and dashboard (T046)
