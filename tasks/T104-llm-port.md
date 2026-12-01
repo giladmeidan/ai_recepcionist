@@ -1046,6 +1046,43 @@ registry (R10 in the Build log: the window commit must remove it, or CI fails
 
 ## Outcome — written by the orchestrator
 
+*Draft by the T104 task session. The Lane B orchestrator owns the merge, `tasks/BOARD.md` and
+`HANDOFF.md`, and fills "Merged as".*
+
 - Merged as:
-- Follow-up tasks created:
+- Board row: T104 → `done` once merged.
+- Follow-up tasks created (proposed rows, numbered from T080 as the orchestrator assigned):
+
+| ID | Task | Tags | Depends on | Status |
+|---|---|---|---|---|
+| T080 | Per-business model spend policy (T104 Q2): a limit per business and period on top of the per-process `LLM_RUN_BUDGET_USD`. **Needed before any public chat (T104 N1):** today one customer of one business can exhaust the process's $1 budget and stop every tenant's receptionist until restart | `ai` `owner` | T104 | todo |
+| T081 | Job principal on `llm_calls`: a grant and policy for `aibos_job` so a job that calls a model can persist its cost row (writes need the owner's yes first, ADR-020); register it in the job matrix | `schema` `security` | T104 | todo |
+| T082 | Wire the real `LLMPort` and the database sink into `app.py` and the worker with the first caller (T105). N2: a public customer chat has no member session, so the sink needs its own principal there, never the service role. N4: decide whether a non-`LLMError` from a backend is wrapped so its text cannot reach a caller. Check that under an anyio cancel scope the sink's write after a cancel is not itself cancelled (the budget and log line already are safe) | `ai` `security` | T104, T105 | todo |
+| T083 | Streaming on the port (with T107): a `stream()` method with its own budget, cost and record path; replay coverage for a mid-stream error event, a streamed `tool_use` and a streamed 4xx/5xx (T104 E3) | `ai` | T104 | todo |
+| T084 | Replay tooling v2: store responses verbatim and NFC-normalise only the match key (E4/R13; needs a re-record, owner's go); record one cassette at a time by name (E7); salon-domain Hebrew test data in one register (E11, or fold into T108) | `ai` | T104 | todo |
+| T085 | `ANTHROPIC_CUSTOM_HEADERS`: the SDK reads it from the environment; decide whether the adapter refuses or ignores it | `ai` `security` | T104 | todo |
+
+  Not a row: when the conversations table lands, its task adds a composite FK
+  `(business_id, conversation_id)` on `llm_calls` (T104 N3). T108 owns the `purpose="eval:<case id>"`
+  convention for mapping a call record to an eval case (T104 E2).
+
 - Docs, rules or skills changed because of what we learned:
+  - `docs/architecture/overview.md` invariant 12 and `.claude/rules/ai.md`: "every model call goes
+    through `LLMPort` and writes one log record; a call made for a business also writes an
+    `llm_calls` row" (R8, orchestrator's wording).
+  - `docs/references/claude-api.md`, `docs/references/llm-testing-and-evals.md`: SDK 2.15 sends the
+    key as `Authorization: Bearer`; the SDK ships on `httpx2`, and Starlette's TestClient follows it.
+  - `docs/process/testing.md` stage 9, `CLAUDE.md`, `README.md`: `make llm-replay` is a real stage.
+
+- Proposed `HANDOFF.md` lines:
+  - T104 merged: every model call goes through `aibos_api.modules.llm` (`LLMPort`): Claude adapter
+    (Haiku 5.5 price table only; any other model is refused before sending), scripted fake,
+    record/replay over the SDK's `http_client` (4 cassettes recorded once with `claude-haiku-5-5`,
+    $0.0001731), a $1 per-process budget (`LLM_RUN_BUDGET_USD`), one JSON `llm call` log line per
+    call with no content, and `public.llm_calls` (member-insertable, RLS) through a database sink.
+  - Nothing calls the port yet; T105 is the first caller (T082 wires it). T080 must land before any
+    public chat.
+  - `make verify` stage 9 (`make llm-replay`) runs for real, needs no key, and blocks sockets.
+    Re-recording is `LLM_RECORD=1` plus naming the record test, Haiku only, with the owner's go.
+  - The `anthropic` dependency brings `httpx2`: Starlette's TestClient now returns `httpx2.Response`,
+    and `core/logs.py` drops SDK and HTTP-client records below WARNING at the handler.
