@@ -1239,4 +1239,25 @@ Definition-of-done lines not met (for the orchestrator, none is a code failure):
     which today has no way back to the list except the browser (T072 Q3).
   - T069: once the idempotency key for `POST /v1/businesses` lands, the web create form must send it
     (T072 Q5; a timeout, a 503 during commit or a bad 201 can hide a create that succeeded).
-- Docs, rules or skills changed because of what we learned:
+  - T013: the e2e journey now has its create step. Add the full error round trip as a Playwright
+    case (API 503 → name, chosen time zone and category all kept): the select-`key` bug it guards
+    shows only in a real browser (T072 QA-1).
+  - T075: the language switch is a plain link, so a half-filled create form is lost on switching
+    (T072 UX-9).
+  - T051: a signed-in user can call the create action in a loop; nothing limits the number of
+    businesses (T072 S-4).
+- Owner observations, no row proposed: every category toggle keeps room for the check mark (so a
+  choice never re-wraps the row on a phone), which leaves about 22 px of empty space at the end of
+  each unchosen toggle (`form-chosen-*-390.jpg`); the create column is narrower (576 px) than the
+  list (720 px), as in the Onboarding design (UX-7, declined). Never add `serverActions.allowedOrigins`
+  (security S-2).
+- Proposed HANDOFF lines:
+  - T072 merged: `/businesses/new` creates a business (name; time zone, `Asia/Jerusalem`
+    preselected, `UTC` offered; one of five categories) through a server action that checks the
+    session first and every input again with the API's rules, and lands on the new dashboard. The
+    list has a "יצירת עסק חדש" call to action in its empty and list states. The Phase 0 journey
+    sign up → create business → dashboard now works by hand; T013 automates it.
+  - The create page has no way back to the list until T073; double submits are stopped only by the
+    disabled button (T069 adds the idempotency key; the form must send it then).
+- Docs, rules or skills changed because of what we learned: `apps/web/README.md` (create route,
+  `createBusiness`, `api/envelope.ts` use, the shared request helper).
