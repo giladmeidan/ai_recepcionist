@@ -346,7 +346,7 @@ IDs in an evidence file were shortened by hand, and the verifier caught it).
 - Tool authorization tests: every tool rejects a call without the required permission, and every executed tool writes an audit record.
 - Secret scanning in pre-commit and CI.
 
-Deferred to Phase 5: load tests, backup-restore drills, malware scanning, penetration testing.
+Deferred to Phase 4 (Pilot): load tests, backup-restore drills, malware scanning, penetration testing.
 
 **The T047 window flag.** T047's three migrations (the job role, the principal's helper, grants and policy, and the
 enqueue prefix refusal) reach the shared database in the orchestrator's merge window. On a database without them

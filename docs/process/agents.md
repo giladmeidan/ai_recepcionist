@@ -53,7 +53,7 @@ software instead of reading it.
 | Test-first building, proving a bug before fixing | `agent-skills:test` |
 | A second, independent review of a risky diff | `/code-review`, `agent-skills:code-reviewer` |
 | Deep security pass before a milestone | `security-audit`, `agent-skills:security-auditor` |
-| Pre-launch checklist (from Phase 5) | `agent-skills:ship` |
+| Pre-launch checklist (from Phase 4, the pilot) | `agent-skills:ship` |
 | Web performance check before pilot | `agent-skills:webperf` |
 | Anything using the Anthropic API | `claude-api` — load it before writing or changing `LLMPort` code |
 | Looking at the running web app | the built-in browser tools; `/run` |
