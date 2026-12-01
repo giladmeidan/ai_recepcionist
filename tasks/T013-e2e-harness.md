@@ -745,11 +745,176 @@ verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` o
 
 ### Code — `reviewer`
 
+Reviewed `git diff origin/main...321f8a4`, all 28 files.
+
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| C1 | minor | `Makefile:138-141`, `docs/process/testing.md` "End-to-end (T013)" | Two `make e2e` runs in one worktree break each other, and so do `make e2e` and `make build`/`make verify`. `make build` rewrites `apps/web/.next` while the other run's `next start` is reading it, and Playwright deletes `tests/e2e/test-results/` (and the other run's traces with it) at the start of every run. The brief only covered runs in different worktrees (separate `.next`). The review panel does run in one shared worktree. Fix: one sentence in testing.md ("one `make e2e` or `make build` per worktree at a time"), or a `mkdir` lock in the recipe. | Observed in this review: I ran `make e2e` while another panel agent's `make e2e` was running in this worktree. Mine failed after the build with `[WebServer] Error: Could not find a production build in '…/apps/web/.next'` → `Process from config.webServer was not able to start`. Running Playwright on its own, without the rebuild, then passed `11 passed` with cleanup `0 users and 0 businesses left`. | |
+| C2 | minor | `docs/references/github-actions.md:153-158` | In scope 7 asks for the measured CI times in this file's "Cost" section. The new paragraph says instead that "the T013 step timings are in `tasks/T013-e2e-harness.md` (Build log …)", and the Build log has no timings (Not done, AC 8). The link points at numbers that do not exist, and nothing ensures they reach the reference doc. | `grep -n "step timings" docs/references/github-actions.md` gives a pointer. The task file has no setup, OS-libraries, verify or e2e durations. Fill in the numbers from the PR's run in github-actions.md itself (and in `playwright.md` "Not verified") before merge. | |
+| C3 | minor | `tests/e2e/support/api-503-stub.mjs:21` (comment l. 1-2) | The stub claims to answer with "the contract's ErrorEnvelope", but `code: "service_unavailable"` is not in the contract's `ErrorCode` enum (`validation_error, not_found, method_not_allowed, http_error, internal_error, database_unavailable, unauthenticated, auth_unavailable, forbidden`). The round trip passes only because `createBusiness` branches on the status alone (`apps/web/src/api/businesses.ts:247`). The brief (Decision 2) asked for the contract's shape. Use `database_unavailable`, which is what the real API sends on 503. | `python3 -c "import json;print(json.load(open('packages/api-contracts/openapi.json'))['components']['schemas']['ErrorCode']['enum'])"` does not list `service_unavailable`. Any later code that validates or logs the envelope's `code` against the contract would treat the stub's 503 as off-contract. | |
+| C4 | nit | `tests/e2e/playwright.config.ts:359-366`; `docs/references/playwright.md` (`env` fact) | `envWith` copies `process.env` into `env`, but Playwright 1.65.1 already merges it in: `lib/runner/index.js:943-947` launches with `{ ...DEFAULT_ENVIRONMENT_VARIABLES, ...process.env, ...this._options.env }`. So `env: { API_BASE_URL: api }` behaves the same. The copy is 8 lines with a type guard and a cast, and it does no work. The reference doc's "`env` (default `process.env` …)" implies that `env` replaces the inherited environment. It is merged over it. | Read the lines cited. Replacing `envWith(api)` with `{ API_BASE_URL: api }` changes no server's environment. | |
+| C5 | nit | `tests/e2e/support/global-teardown.ts:5-6` | The teardown passes `process.env.E2E_RUN` to `cleanRun` without `runTag()`'s hex check. Yet `admin-sql.ts:454` says SQL is built only from a tag "which `runTag()` makes from hex digits". This cannot happen today, because globalSetup always overwrites `E2E_RUN` before the teardown can run. It is a cheap guard on the one path that interpolates into `psql -U postgres`. | Not reachable today. Calling `cleanRun("x' or true --")` directly shows the unchecked interpolation. | |
+| C6 | nit | `tests/e2e/support/messages.ts:686,688` | A missing value becomes `""` without any error. If a test forgets `{ name }` on `Dashboard.title`, or a placeholder is renamed in the catalogue, the expected string quietly loses its value. With a substring locator (`getByText` without `exact`), that weakens the assertion instead of failing. Throw on a missing value. | `he("Dashboard.title")` returns `"סקירה · "` with no error. | |
+| C7 | nit | `.prettierignore:7-9` | The comment says the change made prettier see "these two files", but the entry ignores the whole directory, which holds four cassettes (two failed prettier and two pass). Say "this directory". | `git ls-files apps/api/tests/llm/cassettes` lists 4 files. | |
 
-Verdict:
+**Builder's deviations, judged.**
+- **Playwright 1.65.1 instead of 1.65.2:** accepted. The lockfile adds only `@playwright/test`, `playwright` and `playwright-core` 1.65.1, plus `next`'s optional peer entry. `pnpm-workspace.yaml` is unchanged, and the reason is in `playwright.md`.
+- **Narrowed `.prettierignore`:** correct and needed. Under any `tests/` folder, the only files prettier can format are the four cassettes and `tests/e2e/*`. `pnpm exec prettier --check .` gives `All matched files use Prettier code style!`.
+- **`ports.ts` and `check-browser.mjs`:** each has more than one user or keeps quoting out of the Makefile. Accepted.
+- **Six URL tests:** each asserts status plus `location`/`lang`/`dir`/`h1`. Accepted.
+- **About 740 lines against the brief's ~480:** mostly comments and docs. The only code the task did not need is C4.
+
+**Checked with no finding:**
+- **Scope fence:** `git diff --stat origin/main...321f8a4 -- apps packages supabase scripts/verify.sh` is empty. No new env var outside `E2E_*`/`E2E_RUN`, and no new action, cache, secret, artifact or `github.event` in `run:`. Both CI steps carry the `docs_only` `if:`, and `permissions: contents: read` is unchanged.
+- **Invariant 3:** no secret or service-role key anywhere. The web servers get only `API_BASE_URL` on top of the inherited environment. `apps/web/src/config/root-env.ts` loads allowlisted keys only, and the web source references no secret key. The `docker exec … psql -U postgres` path is used for cleanup and counting only, never for the behaviour under test.
+- **SQL inputs:** `businessCountOf` checks the email against a regex before using it.
+- **Cleanup:** businesses are deleted before users. After my run the database held 0 `e2e-%` users and 0 businesses whose `created_by` user no longer exists. All four ports were free afterwards (`lsof` printed nothing).
+- **Time zone in CI:** `DEFAULT_TIME_ZONE` is a constant in `create-business-form.tsx`, not the browser's zone, so the UTC runner sees `Asia/Jerusalem` as well.
+- **Locale:** Chromium runs with `--lang=en-US` and `/` still renders Hebrew, so CI matches the laptop.
+- **Auth rate limit:** the integration suite makes 2 sign-ups and e2e makes 2, well under the 30 per 5 min.
+- **Static checks:** `pnpm exec eslint --max-warnings 0 tests/e2e` and `pnpm exec tsc -p tests/e2e` both exit 0. `tsconfig.base.json` has `noEmit`, so the new tsc line writes no files.
+- **Suite run:** 11 tests on free ports gave `11 passed (5.6s)`, `e2e cleanup: run 565c1994: 0 users and 0 businesses left`.
+- **ACs against the specs:** AC 9-15 assertions match the brief line by line. AC 2's mutation guard is the select `key`.
+- **Not run by me:** AC 2, 4 and 5 (mutation, port clash, missing browser), to avoid colliding with the other panel agents' runs in this worktree (C1).
+- **Still open for the verifier, not code defects:** AC 8 (CI run and timings) and AC 16 (clean clone) are not done (Build log, Not done).
+
+Verdict: **ready for verification.** 0 blocker, 0 major, 3 minor, 4 nit.
+
+### UI/UX — `ux-reviewer`
+
+This task builds no screen, so the review is of what the specs pin. I ran `make e2e` on commit
+321f8a4 (11 passed, 5.9 s, "0 users and 0 businesses left") and looked at the real Hebrew and English
+404 pages from the existing build on a throwaway `next start` (port closed afterwards) at 375 and
+1280 px, pressing Tab. Screenshots: `tasks/evidence/T013/review/404-he-375-tab1.png`,
+`404-he-1280-tab1.png`, `404-he-1280-tab2.png`, `404-en-375-tab1.png` (and the `-tab2` of each).
+
+**1. Decision 8 (T018 Tab order on the Hebrew 404): confirmed, acceptable.**
+- Measured on the live page at 1280 px: language switch x=280 (left), Home x=872 (right); at 375 px
+  switch x=16, Home x=231. Tab 1 focuses the switch, Tab 2 focuses Home. The English page mirrors it
+  (switch x=284, Home x=16; Tab 1 is the switch).
+- Why it is right: in RTL the reading order is rows top to bottom, each row right to left. Row 1 is
+  the header (product name, not focusable, then the switch at the far left); row 2 is the content
+  (Home at the right). Focus visits exactly that order, so it follows reading order (WCAG 2.4.3) and
+  is the same on every page, in both locales. The only "jump" is the diagonal from the top-left
+  switch to the right-aligned Home button, which is what reading the page does too. Reordering
+  Home first would need a different header on one page, and would make the switch not first on
+  every other page. The focus ring is clearly visible on both (emerald on `#17191a`, about 7:1).
+- No change recommended. If an owner later wants a skip-to-content link (WCAG 2.4.1), that is a
+  separate `apps/web` row; it would sit before the switch on every page.
+
+| # | Severity | Where | What is wrong | How to see it | Status |
+|---|---|---|---|---|---|
+| 1 | minor | `tests/e2e/keyboard.spec.ts:60-66` | The 404 test pins "first Tab is the switch, second Tab is Home" with exact positions. A legitimate later improvement (a skip-to-content link, or any new focusable element in the header) would fail it, and the comment tells the next builder not to loosen it. The decision being recorded is "the switch comes before Home", not "the switch is the first focusable thing on the page". | Add any focusable element before the switch; the test fails although Decision 8 still holds. Suggest: Tab until the switch is focused (as `tabToSwitch` does in the same file), then assert the next focus stop is Home, and keep the `x` comparison. | |
+| 2 | minor | `tests/e2e/journey.spec.ts:49-56`, `tests/e2e/urls.spec.ts:19-23, 44-52` | The RTL checks are attribute and computed-`direction` checks. They would not catch the failures that matter most for Hebrew: a Latin run inside RTL text rendering in the wrong order. `toHaveText` compares logical text, so it passes with a broken bidi layout. The product has the isolation (`<bdi dir="ltr">` on the time zone in `business-dashboard.tsx:28`, `<bdi>` on the name, `dir="ltr"` on the email and password inputs in `sign-in-form.tsx:86,111`) but nothing pins it, and the journey's name is Hebrew, so it never exercises a Latin run in the `h1`. `main` computed `direction: rtl` is inherited from `html dir`, so it adds little beyond the `html` check. | Remove `dir="ltr"` from the time-zone `bdi`: the journey still passes. Suggest in the journey: the time-zone element's computed `direction` is `ltr` while its page is RTL, the email input has `dir="ltr"`, and one geometry check that the layout is mirrored (for example in the dashboard card, the `dt` is right of the `dd`, or the `h1`'s right edge is at the `main` content's right edge), the same kind of check the 404 test already makes with bounding boxes. | |
+| 3 | minor | `tests/e2e/urls.spec.ts:48-56` | The Hebrew 404 reached through `//evil.example` is checked for `lang`, `dir` and `h1`, but not the `<title>`. The English 404 checks `NotFound.pageTitle`. This page comes from a different path (`global-not-found.tsx`, where `html lang` and `dir` are set by hand), so it is the one most likely to have a wrong title or language of its own. | Add `toHaveTitle(he("NotFound.pageTitle"))` as the English spec does. | |
+| 4 | nit | `tests/e2e/keyboard.spec.ts:21-45` | The focus-ring check proves the ring is the page's `--ring` token, solid, 2 px, offset 2 px, and `:focus-visible` (it would fail if the global rule were removed or a component set `outline-none`). Good. Two small limits: (a) it compares to `--ring` only, so if the rule were pointed at another token that has the same colour the test would still pass; (b) the second case `/en?x=1` is named for the query string but never asserts the switch's `href` keeps it (`/?x=1`), which is the T015 behaviour that case exists to cover. | Optional: assert `href` ends with `?x=1` on the `/en?x=1` case after the Tab. Colour contrast of the ring is fine on the dark theme (the app is dark only), no action. | |
+| 5 | note | `tests/e2e/journey.spec.ts:54-55` | For the owner: the dashboard shows the raw IANA name `Asia/Jerusalem` (inside the `bdi`) to a Hebrew-speaking salon owner, and the journey pins that. It is correct data and not a bug in this task; whether a Hebrew label such as the city name is wanted is a product call for a later `apps/web` row. | Sign up, create a business, open its dashboard in Hebrew at any width. | |
+
+**2. The three checks asked for.**
+- *Focus ring (T015):* tests the right thing (real `Tab` key events through `page.keyboard`, then
+  `:focus-visible`, then computed outline against the resolved token). Findings 4 only.
+- *RTL assertions:* the journey's `lang`/`dir` on `/` and on the dashboard after a reload, plus
+  `main` direction, are correct but shallow (finding 2). The 404 Tab-order test is the one place a
+  real layout fact (switch left of Home) is asserted and it is accurate to the live page.
+- *URL specs' lang/dir:* correct and on the right element (`html`); they cover both locales and
+  the `ltr`/`rtl` pair. Finding 3 is the only gap.
+
+**3. No invented copy: confirmed.**
+- Every asserted user-facing string comes from `apps/web/messages/{he,en}.json` by key through
+  `support/messages.ts`; a missing key throws. `grep -rnP '\p{Hebrew}' tests/e2e` matches exactly one
+  line, `journey.spec.ts:10`, and its comment says "The name is test data … not copy".
+- The other literals are data, not copy: `Round trip <tag>` (marked `// test data`),
+  `Asia/Jerusalem`, `Europe/London`, `e2e-missing-<tag>`, the stub's `"stub"` message (never shown:
+  the web maps the 503 to `CreateBusiness.errorUnavailable`, which the test reads from the
+  catalogue). The Hebrew name could carry a slightly clearer `// test data` marker on the same line
+  as the string, but the comment directly above it is enough.
+- Hebrew wording pinned by these tests, for the owner only (not a requirement): the 503 message
+  "השירות לא זמין כרגע. הפרטים שמילאתם נשמרו, נסו שוב בעוד רגע." and the name-required message
+  read fine and say what to do next.
+
+Counts: blocker 0, major 0, minor 3, nit 1, note 1.
+
+Verdict: ready. Decision 8 is confirmed. The three minors are test-strength improvements; none
+blocks the merge.
+
+### Security — `security-reviewer`
+
+Reviewed `git diff origin/main...HEAD` at 321f8a4 against overview §6, ADR-003 and `docs/security/`.
+I ran `make e2e` alone on this worktree: 11 passed, "e2e cleanup: run ece38078: 0 users and 0
+businesses left". The probes are described below.
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| S1 | minor | `tests/e2e/playwright.config.ts:18-25` | `envWith` copies the whole `process.env` into both `next start` servers. Any `SUPABASE_SECRET_KEY`, `DATABASE_URL`, `ANTHROPIC_API_KEY` or `GOOGLE_OAUTH_CLIENT_SECRET` the caller's shell exports reaches the web process. That breaks the brief's rule ("Never pass `SUPABASE_SECRET_KEY` or `DATABASE_URL` to a web server", Risks) and goes around `apps/web/src/config/root-env.ts`, whose allowlist filters only the `.env` file. Neither CI nor `make e2e` exports these keys, and the web code reads neither, so this is minor, not major. (`scripts/start.sh` has the same existing behaviour, which is outside this task.) | Compile the config (`pnpm exec tsc --outDir <tmp> --module commonjs … tests/e2e/playwright.config.ts`), then load it with `DATABASE_URL=leak-db SUPABASE_SECRET_KEY=leak-secret NODE_PATH=$PWD/node_modules node -e '…print webServer[i].env…'`. Both `pnpm … run start` entries print `DATABASE_URL= leak-db SUPABASE_SECRET_KEY= leak-secret`. Fix: in `envWith`, delete a deny-list (`SUPABASE_SECRET_KEY`, `DATABASE_URL`, `ANTHROPIC_API_KEY`, `GOOGLE_OAUTH_CLIENT_SECRET`, `AIBOS_*`) before adding `API_BASE_URL`, and say so in the comment. | |
+| S2 | nit | `tests/e2e/support/admin-sql.ts:55` | The stale sweep `email like 'e2e-%' and created_at < now() - 1 hour` deletes any local auth user whose address starts with `e2e-`, plus every business that user created (members, `audit_events` and `llm_calls` cascade). An owner's hand-made `e2e-demo@gmail.com` dev account counts. Local stack only, and it mirrors the `t007-` sweep in `tests/integration/conftest.py`, hence nit. | `select 'e2e-demo@gmail.com' like 'e2e-%'` gives `t` on the local db. Fix: match the exact shape that `businessCountOf` already checks, `email ~ '^e2e-[a-z]+-[0-9a-f]{8}@example\.com$'` (`f` for that address). | |
+| S3 | nit | `tests/e2e/support/admin-sql.ts:58-63`, `support/global-teardown.ts:6-8` | `cleanRun(tag)` puts `tag` into SQL unchecked, and the teardown passes it the raw `process.env.E2E_RUN`. Today `globalSetup` always overwrites that value with 8 hex digits, so there is no path to exploit. But the guarantee "SQL is built only from the hex tag" (Decision 6) depends on the caller, not on the function. | `cleanRun("%")` becomes `email like 'e2e-%-%@example.com'` and deletes the users of every run in flight on the shared stack, and a `'` breaks out of the string. Fix: validate inside `cleanRun` with the same `/^[0-9a-f]{8}$/`. | |
+| S4 | nit | `tests/e2e/urls.spec.ts:39-57` | The open-redirect guard pins only `//evil.example`. The usual variants `/\evil.example` (browsers read `/\host` as `//host`) and `///evil.example` are not pinned, and a Next or proxy upgrade could break them on their own. They are safe today: against `make start` on :3000, `curl --path-as-is` gives `308 location: /evil.example` for both, and `/en//evil.example` gives `/en/evil.example`. | Optional: add both to the `request` test and assert on the raw `location` header (`new URL` turns `\` into `/`, so the response-URL check needs care for the backslash case). | |
+| S5 | nit | `Makefile:22` | `make setup` now downloads Chromium from Playwright's CDN over HTTPS. The browser revision is pinned by the npm package, whose integrity the lockfile checks, but the repo pins no checksum for the binary, unlike gitleaks in `ci.yml`. No action needed unless the owner wants parity. Record it in `docs/references/playwright.md`. | None: this is a supply-chain note. | |
+
+Checked and sound:
+
+- **(a) CI.** The trigger is `pull_request`, not `_target`. Workflow `permissions: contents: read`,
+  no job-level override. Checkout keeps `persist-credentials: false`. The new steps add no `uses:`,
+  `secrets.`, cache or artifact, and the new `run:` lines contain no `${{ }}`. `install-deps` uses
+  `sudo` on the throwaway runner. Pull request code already runs there through `make setup`, with
+  the same passwordless `sudo`, so no new privilege. Docs-only pull requests skip both steps.
+  Traces stay in `tests/e2e/test-results/`, which `.gitignore:53` ignores and nothing uploads.
+- **(b) Cleanup.** `execFileSync` takes an argument array (no shell), the SQL goes in on stdin, and
+  the container comes from `project_id`. The first match is line 7, `ai_recepcionist`. The
+  commented `my-firebase-project` at line 432 comes later, so it is not picked. `emailOf` and
+  `businessCountOf` validate their input. Deletion is limited to this run's tag, plus the 1-hour
+  sweep. A run takes about 1 to 2 minutes with the build, far under an hour, so the sweep cannot
+  hit a parallel live run. Cleanup also ran on a failing run: "0 users and 0 businesses left"
+  after 6 failures.
+- **(c) Invariant 3.** No service-role or secret key is used anywhere in `tests/e2e`. The API
+  server inherits its environment, and its `DATABASE_URL` is the `aibos_api` role, not the
+  superuser. The web servers get the root `.env` only through the allowlist. My shell exported
+  none of these keys, and CI exports none. The gap is S1.
+- **(d) Loopback only.** While the suite ran, `lsof -iTCP -sTCP:LISTEN` showed uvicorn, the stub
+  and both `next-server` processes on `127.0.0.1:<port>` only. `next start -H 127.0.0.1 -p N`
+  comes from `apps/web` `start`.
+- **(e) Open-redirect guard.** It asserts the request was sent raw (`response.url() === url`), the
+  status 308, and the exact `location: /evil.example`. The browser test asserts
+  `landed.origin === webUrl` and the path. A `Location: //evil.example` would fail both.
+- **(f) Dependency.** `@playwright/test` is pinned at exactly `1.65.1`. The lockfile integrity of
+  `@playwright/test`, `playwright` and `playwright-core` 1.65.1 equals `npm view … dist.integrity`.
+  None of the three has an install script, and `playwright` depends only on `playwright-core`. The
+  change to `next`'s peer key in the lockfile is cosmetic.
+
+Not a security finding, for QA and the orchestrator: my first `make e2e` overlapped another panel
+agent's `make e2e` in the same worktree. 6 of 11 tests failed (`dir="ltr"`, focus ring missing,
+category unchecked). The two runs shared `apps/web/.next` and `test-results/`. Run alone, all 11
+passed. If another reviewer saw failures around the same time, the cause may be this overlap.
+
+Counts: blocker 0, major 0, minor 1, nit 4.
+
+Verdict: ready. Nothing is exploitable. S1 is a one-line fix that makes the code match the brief's
+own invariant, and the builder should take it.
+
+### QA — `qa-reviewer`
+
+What I checked: read all 4 specs and the support code; ran `make e2e` 6 more times (all `11 passed`, 5 to 6 s each, no flake; teardown line printed each time, 0 `e2e-` users and 0 test businesses afterwards); ran mutations on a scratch edit of `apps/web` / `packages/ui` and restored with `git checkout` (`git status --short -- apps packages` empty). No `sleep`, `waitForTimeout`, `.only`, `skip` in `tests/e2e`; `retries: 0`, `workers: 1`, `forbidOnly`; assertions are web-first; `prettier --check tests/e2e`, `tsc -p tests/e2e` and `eslint tests/e2e` are clean; `PLAYWRIGHT_BROWSERS_PATH=<empty> make e2e` fails naming `make setup`; the only Hebrew in `tests/e2e` is the commented test-data name.
+
+Mutations that went red (so these guards bite):
+- `defaultChecked={state.category === code}` -> `{false}` (create form): `create-error` fails at `toBeChecked` (Expected checked, Received unchecked).
+- Dashboard shows `categories("other")`: `journey` fails (`Categories.hair_salon` not found).
+- `outline-offset: 2px` -> `0px` in `packages/ui` globals.css: both keyboard focus-ring tests fail at `toMatchObject` on `offset`.
+- `global-not-found.tsx` `dir="ltr"`: the Hebrew 404 Tab-order test and the `//evil.example` browser test both fail (Expected `rtl`, Received `ltr`).
+- `TRAILING_SPACE` and `LINE_TERMINATOR` in `proxy-paths.ts` made never-match: both `/en/sign-in%20` and `%E2%80%A8` tests fail (Expected 404, Received 200). The `/en//sign-in` and `//evil.example` redirect tests are Next's own behaviour, so I could not mutate them from `apps/web`.
+- The builder's own `key={state.timeZone}` mutation is accepted from the build log (I did not repeat it).
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| QA-1 | major | `tests/e2e/journey.spec.ts:27-28,37-38,49-50` | The journey creates the business with the two values that are already the defaults, so nothing proves that the chosen time zone and category reach the API and the dashboard. The zone is left at the preselected `Asia/Jerusalem` and the category is `hair_salon`. The only non-default values (`Europe/London`, `nail_studio`) are used in `create-error`, where the API is the 503 stub and nothing is ever stored. AC 9 says "the page shows `Asia/Jerusalem`, `Categories.hair_salon`", but a journey that cannot tell "the form value was saved" from "the default was saved" is not a guard on the create path. | In `apps/web/src/business/actions.ts` change the `createBusiness(accessToken, {...})` body to `time_zone: "Asia/Jerusalem", category: "hair_salon"` (ignore the form). I ran this: `make e2e` -> `11 passed`, exit 0. Fix: in the journey pick a non-default zone (for example `Europe/London`, as `create-error` does) and a non-first category, then assert both on the dashboard. | |
+| QA-2 | minor | `tests/e2e/journey.spec.ts` (whole), `docs/process/definition_of_done.md` | The "wrong user / wrong business" and signed-out cases that other task files addressed to T013 are not in the suite: signed-out `/businesses` and `/businesses/new` redirect to sign-in (T072 QA-7), `/businesses/<random uuid>` is a 404 (T046 QA-5), a second user cannot open the first user's `/businesses/<id>` (a second `signUp` is cheap: one more of the 30 per 5 min). The brief defers them to a proposed follow-up row that is only in the Outcome draft, not on `tasks/BOARD.md`. Also absent: an oversized name (> `NAME_MAX`) and a duplicate or short-password sign-up in a real browser (unit-covered only). | Open `/businesses/<uuid of another user's business>` while signed in as the other user: no e2e test notices a change from 404 to 200. The row must actually be created, or these go missing for good. | |
+| QA-3 | minor | `tests/e2e/support/admin-sql.ts:58-65`, `global-teardown.ts` | The teardown's "0 left" assertion is weaker than its message: it runs after the users are deleted, so it can only count `auth.users` of this tag and `businesses` whose `name` contains the tag. A business created by a run user with a name that lacks the tag, or an orphaned `audit_events` / `llm_calls` / `business_members` row, would print `0 users and 0 businesses left`. Today the delete order (businesses by `created_by`, then users) makes this correct, and the FKs cascade, so it is not a leak now. | Add a spec that creates a business named without `runTag()` and see the teardown still print `0`. Fix: count by `created_by` before the user delete, or assert on the rows the delete returned. | |
+| QA-4 | minor | `tests/e2e/support/admin-sql.ts:54-56`, `global-setup.ts` | A killed or Ctrl-C'd run (the teardown also does not run when a `webServer` fails to start, which is fine) leaves its `e2e-<name>-<tag>` users and businesses on the shared stack for up to one hour, and they are only swept when the next `make e2e` starts. AC 3's "count is 0" will be false for that hour and the sweep can delete a live run of another worktree that has run over one hour (not realistic at 6 s). I could not exercise SIGINT: the whole suite finishes in about 6 s, faster than I could send the signal after the tests start. | Start `make e2e`, `kill -INT` the playwright process mid-test, then `select count(*) from auth.users where email like 'e2e-%'` is non-zero until the next run. Acceptable as a decision; record it in `testing.md` ("a killed run leaves users until the next run, or run the sweep SQL"). | |
+| QA-5 | minor | `tests/e2e/create-error.spec.ts:40-41` | The closing "no business was created" check cannot fail for the bug it names. The web server's API is the stub that answers 503 to everything, so the real API is never called whether or not the web code is correct; `businessCountOf` is 0 by construction. The AC's intent (a 503 must not leave a half-made business) is a property of the real API, not of this test. | Point `webDown` at the real API instead of the stub: the alert assertion fails first, so the count line is never the one that catches it. Keep it as a belt, but do not count it as coverage of "wrong business or user". | |
+| QA-6 | nit | `tests/e2e/support/free-ports.mjs`, `docs/process/testing.md` | Two ports are picked, released, then used by Playwright, so another process can take one in between (rare; it then fails loudly through `reuseExistingServer: false`, not silently). Also two `make e2e` in the same worktree at once share `apps/web/.next` (the second `make build` overwrites the first's build under a running `next start`); the ports are per-run, the build is not. Document that parallel runs need separate worktrees. | Run `make e2e` twice at once in one worktree. | |
+| QA-7 | nit | `tests/e2e/keyboard.spec.ts:21-44` | The `/en?x=1` case is chosen to show that the switch keeps the query (T015), but the test asserts only the focus ring, not the switch's `href`. A regression that drops the query from the switch passes. The brief's AC 11 asks for the ring only, so this is outside the criterion; mention only so nobody reads the `?x=1` case as proof of the query behaviour. | Make the switch's `href` drop `?x=1`: the test stays green. | |
+| QA-8 | note | `.github/workflows/ci.yml`, AC 8 and AC 16 | Not verified by anyone yet: `playwright install-deps chromium` on a real runner (read from source only), the CI step durations, and the clean-clone run. `make verify` does not run any of `tests/e2e` (only `tsc`, ESLint and Prettier cover them), so the CI `make e2e` step is the only place a broken journey is caught; keep it required, and have the verifier see it green on the pull request, not assume it. The "run `make e2e` for a task that touches `apps/web`" rule is still only in the Outcome draft. | Open the PR's `verify` job log and look for the two new steps. | |
+
+Verdict: changes needed. One major (QA-1): the Phase 0 journey passes when the create action ignores the chosen zone and category. The rest of the suite bites on what it names. Cleanup, ports, teardown on failure, and flakiness are sound.
 
 ---
 
