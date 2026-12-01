@@ -64,6 +64,8 @@ Never through the API: job ids are sequential and the table has no business filt
 - From `psql` as `postgres`, in the local container:
   `docker exec -i supabase_db_ai_recepcionist psql -U postgres -c "select id, status, attempts, task_name, scheduled_at from procrastinate.procrastinate_jobs order by id desc limit 20"`.
   The arguments hold a business id and identifiers, never content.
+  A job whose last retry had no wait shows `scheduled_at` 1970-01-01 (T070: such a retry is
+  stamped at the epoch so it is due at once on any database clock).
 
 ## 4. Running the worker (T034)
 
