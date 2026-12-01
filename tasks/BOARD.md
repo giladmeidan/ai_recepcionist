@@ -6,7 +6,7 @@ Route and exit criteria: [dev plan](../docs/plan/mvp_dev_plan.md) · Rules: [wor
 States: `todo` → `planned` → `building` → `review` → `verifying` → `done` · `blocked` (say why)
 Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
-**Current phase: 0 — Foundation** · **In progress:** lane B (a second orchestrator chat): none (T063, T010, T036 merged) · **Next up:** the exit path T046 → T013 (T046 needs the owner's Hebrew wording and W-Q1–W-Q3 first; T063's tokens are in) · then the owner picks: T047 (job tenant security; migration; T010 done), T025 (role guard and queue cleanups; after T053), T049 (shared-stack test reliability)
+**Current phase: 0 — Foundation** · **In progress:** lane A (2026-12-01): T047 (job tenant security; holds the migration slot) and T049 (shared-stack test reliability) · **Next up:** the exit path T046 → T013 (T046's owner answers W-Q1–W-Q3 are in, 2026-12-01: `tasks/T008-businesses.md`; `apps/web` is free) · then the owner picks: T025 (role guard and queue cleanups; after T047, `core/jobs`)
 
 ## Waiting on the owner
 
