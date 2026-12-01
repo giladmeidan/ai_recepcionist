@@ -652,7 +652,7 @@ not met: only the post-merge ones above.
 
 Draft by the task session. The lane A orchestrator owns the merge, the board and `HANDOFF.md`.
 
-- Merged as: pull request #69 (merged-as commit recorded after the merge).
+- Merged as: pull request #69, 919faf6 (2026-12-01); CI https://github.com/giladmeidan/ai_recepcionist/actions/runs/46707187083
 - Follow-up tasks created: T090 (server-side keepalive and write timeout), T091 (a 57014 inside `enqueue` answers 503).
 - Pull request: https://github.com/giladmeidan/ai_recepcionist/pull/69 (from `task/T068-server-side-bounds`).
 - Evidence:

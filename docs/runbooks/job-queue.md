@@ -55,6 +55,11 @@ A minor upgrade is a schema task: a NEW migration, never an edit of a merged one
    add a test that the new file holds the new version's scripts.
 6. The ACL allowlist, the pin test and the function-shape test must pass. They fail on a new
    unpinned function, a missing grant or a grant to anyone else.
+7. Re-check that `procrastinate_fetch_job_v2` still orders by `priority, id` and not by
+   `scheduled_at`. A retry with no wait is stamped 1970-01-01 (T070), so a fetch ordered by
+   `scheduled_at` would run every retried job before older waiting ones.
+   `test_a_retry_stamped_at_the_epoch_does_not_jump_the_queue` in `test_job_queue.py` fails
+   if it does.
 
 ## 3. Reading a job's status (operations only)
 
@@ -64,6 +69,8 @@ Never through the API: job ids are sequential and the table has no business filt
 - From `psql` as `postgres`, in the local container:
   `docker exec -i supabase_db_ai_recepcionist psql -U postgres -c "select id, status, attempts, task_name, scheduled_at from procrastinate.procrastinate_jobs order by id desc limit 20"`.
   The arguments hold a business id and identifiers, never content.
+  A job whose last retry had no wait shows `scheduled_at` 1970-01-01 (T070: such a retry is
+  stamped at the epoch so it is due at once on any database clock).
 
 ## 4. Running the worker (T034)
 

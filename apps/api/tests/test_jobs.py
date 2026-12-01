@@ -15,7 +15,9 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Self, cast
 
 import pytest
@@ -49,7 +51,9 @@ from aibos_api.core.jobs.procrastinate_adapter import (
     SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS,
     JobQueueUnavailable,
     ProcrastinateJobQueue,
+    _RetryByDefinition,
     build_connect_kwargs,
+    utc_now,
 )
 from aibos_api.core.settings import Settings
 from pydantic import BaseModel, Field, SecretStr
@@ -1181,3 +1185,88 @@ async def test_a_transaction_that_moved_during_the_handler_fails_the_attempt(
         finally:
             _RecordingHandlerSession.xids = None
         assert recorded[-1].events == ["closed"]  # no commit
+
+
+# T070: the retry stamp --------------------------------------------------------------
+#
+# The database fetches a job by its own `now()`; the worker cannot read that clock. A
+# retry with no wait is stamped at a fixed instant every database clock has passed, so
+# any clock difference leaves it due at once. The expected instants are literals, not
+# the adapter's constant, so a changed constant fails here.
+
+FIXED = datetime(2099, 6, 1, 12, 0, tzinfo=UTC)
+
+
+def retry_at(
+    definition: JobDefinition[Any],
+    clock: Callable[[], datetime],
+    *,
+    attempts: int = 0,
+    error: BaseException | None = None,
+) -> datetime | None:
+    """The adapter's decision for a failed run. `attempts` counts the runs before the
+    one that failed, as Procrastinate's `job.attempts` does; the strategy reads only
+    that field of the job."""
+    decision = _RetryByDefinition(definition, clock).get_retry_decision(
+        exception=error or RuntimeError("boom"),
+        job=cast(Any, SimpleNamespace(attempts=attempts)),
+    )
+    return None if decision is None else decision.retry_at
+
+
+@pytest.mark.parametrize(
+    "clock",
+    [
+        lambda: datetime.now(UTC) + timedelta(days=1),
+        lambda: datetime.now(UTC) - timedelta(days=1),
+        lambda: FIXED,
+    ],
+    ids=["a-day-ahead", "a-day-behind", "fixed-2099"],
+)
+def test_a_retry_with_no_wait_is_stamped_at_the_epoch_whatever_the_clock(
+    clock: Callable[[], datetime],
+) -> None:
+    assert retry_at(NOTE_JOB, clock) == datetime(1970, 1, 1, tzinfo=UTC)
+
+
+def test_a_retry_with_a_wait_is_stamped_by_the_injected_clock() -> None:
+    """No real time is read and nothing sleeps: the clock is fixed."""
+    assert retry_at(SLOW_JOB, lambda: FIXED) == FIXED + timedelta(seconds=3600)
+
+
+def test_a_one_second_wait_is_stamped_by_the_clock_not_at_the_epoch() -> None:
+    """The smallest real wait: only a wait of exactly zero gets the epoch."""
+    one_second = JobDefinition(
+        name="test.one_second", payload_model=Note, retry_wait_seconds=1
+    )
+    assert retry_at(one_second, lambda: FIXED) == FIXED + timedelta(seconds=1)
+
+
+def test_a_permanent_error_gets_no_retry_decision() -> None:
+    assert retry_at(NOTE_JOB, lambda: FIXED, error=PermanentJobError("no")) is None
+
+
+def test_the_last_attempt_gets_no_retry() -> None:
+    """`TWICE_JOB` allows two calls; the second (one run before it) is the last."""
+    assert retry_at(TWICE_JOB, lambda: FIXED, attempts=1) is None
+
+
+def test_a_shutdown_abort_with_attempts_left_is_retried_at_the_epoch() -> None:
+    """A `CancelledError` (the worker stopping mid-job) is an ordinary failure."""
+    stamp = retry_at(NOTE_JOB, lambda: FIXED, error=asyncio.CancelledError())
+    assert stamp == datetime(1970, 1, 1, tzinfo=UTC)
+
+
+def test_the_clock_is_keyword_only_and_defaults_to_the_real_utc_time(
+    make_settings: Callable[..., Settings],
+) -> None:
+    """Every existing caller (the worker process, the integration fixtures) builds the
+    adapter without a clock and gets the real one."""
+    ProcrastinateJobQueue(make_settings(), [NOTE_JOB])  # builds with no clock
+    parameter = inspect.signature(ProcrastinateJobQueue).parameters["clock"]
+    assert parameter.kind is inspect.Parameter.KEYWORD_ONLY
+    assert parameter.default is utc_now
+    before = datetime.now(UTC)
+    now = utc_now()
+    assert now.tzinfo is UTC
+    assert before <= now <= datetime.now(UTC)
