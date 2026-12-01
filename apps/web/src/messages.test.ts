@@ -226,10 +226,9 @@ describe("approved T046 copy", () => {
   );
 });
 
-// The 14 strings of T072 (the create-business page): the copy rows marked B in T046's "Copy for the
-// owner", approved by the owner on 2026-12-01, final. `CreateBusiness.loadError` is proposed and not
-// approved yet, so it is not here; the page's Auth-unavailable line uses `Error.description` until
-// the owner says yes (then it joins this list with its approved text).
+// The 15 strings of T072 (the create-business page): the copy rows marked B in T046's "Copy for the
+// owner", approved by the owner on 2026-12-01, final, and `CreateBusiness.loadError` (the page's
+// Auth-unavailable line), approved by the owner after the build started.
 const T072_KEYS = [
   "Businesses.createCta",
   "CreateBusiness.pageTitle",
@@ -245,6 +244,7 @@ const T072_KEYS = [
   "CreateBusiness.errorCategory",
   "CreateBusiness.errorUnavailable",
   "CreateBusiness.errorGeneric",
+  "CreateBusiness.loadError",
 ];
 
 const APPROVED_T072: Record<string, [he: string, en: string]> = {
@@ -274,6 +274,10 @@ const APPROVED_T072: Record<string, [he: string, en: string]> = {
     "לא הצלחנו ליצור את העסק. נסו שוב.",
     "We couldn't create the business. Try again.",
   ],
+  "CreateBusiness.loadError": [
+    "לא הצלחנו לטעון את הדף. נסו שוב בעוד רגע.",
+    "We couldn't load this page. Try again in a moment.",
+  ],
 };
 
 describe("approved T072 copy", () => {
@@ -298,7 +302,7 @@ describe("approved T072 copy", () => {
     );
   });
 
-  it("has no CreateBusiness key beyond the approved ones (the pending loadError is not shipped)", () => {
+  it("has no CreateBusiness key beyond the approved ones", () => {
     for (const catalogue of [he, en]) {
       const keys = [...flatten(catalogue as Catalogue).keys()].filter((k) =>
         k.startsWith("CreateBusiness."),

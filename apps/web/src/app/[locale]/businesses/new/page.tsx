@@ -29,10 +29,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 function CreateBusinessUnavailable({ locale }: { locale: AppLocale }) {
   const t = useTranslations("CreateBusiness");
   const businesses = useTranslations("Businesses");
-  // The approved generic line, until the owner approves `CreateBusiness.loadError`. To switch, this
-  // line becomes `useTranslations("CreateBusiness")("loadError")` and the key goes in both catalogues
-  // and in `T072_KEYS` in `messages.test.ts`.
-  const loadError = useTranslations("Error")("description");
+  // Not `errorUnavailable`, which says "your details are still here": nothing has been typed yet.
+  const loadError = t("loadError");
   return (
     <main className="mx-auto w-full max-w-xl">
       <h1 className="text-2xl font-medium">{t("title")}</h1>

@@ -73,8 +73,7 @@ describe.each(["he", "en"] as const)("the create-business page in %s", (locale) 
     session.requireUser.mockRejectedValue(new AuthUnavailableError("down"));
     const out = html(locale, await page(locale));
     expect(out).toContain(`<h1 class="text-2xl font-medium">${esc(m.CreateBusiness.title)}</h1>`);
-    // Until the owner approves `CreateBusiness.loadError`, the approved generic line is used.
-    expect(out).toMatch(new RegExp(`<p role="alert"[^>]*>${esc(m.Error.description)}</p>`));
+    expect(out).toMatch(new RegExp(`<p role="alert"[^>]*>${esc(m.CreateBusiness.loadError)}</p>`));
     expect(out).toMatch(
       new RegExp(`<a href="${prefix}/businesses/new"[^>]*>${esc(m.Businesses.retry)}</a>`),
     );

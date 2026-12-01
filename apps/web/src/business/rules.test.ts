@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   CATEGORY_CODES,
+  DEFAULT_TIME_ZONE,
   checkName,
   isCategory,
   isKnownTimeZone,
@@ -154,5 +155,12 @@ describe("checkName", () => {
 
   it("does not echo the value in a problem", () => {
     expect(JSON.stringify(checkName("a\nSECRET"))).not.toContain("SECRET");
+  });
+});
+
+describe("DEFAULT_TIME_ZONE", () => {
+  it("is Asia/Jerusalem (owner decision W-Q1) and is on the list the form offers", () => {
+    expect(DEFAULT_TIME_ZONE).toBe("Asia/Jerusalem");
+    expect(timeZoneOptions()).toContain(DEFAULT_TIME_ZONE);
   });
 });

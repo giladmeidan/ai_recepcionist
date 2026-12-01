@@ -90,7 +90,11 @@ function Fields({
       <div className="mt-4.5 flex flex-col gap-1.5">
         <Label htmlFor="business-time-zone">{t("timeZoneLabel")}</Label>
         {/* IANA names are data, not copy: they are the same in every language. */}
+        {/* `key`: React does not move an uncontrolled select when its `defaultValue` changes, so after
+            an error the zone the person chose would be shown as the preselected one. A new key mounts
+            a fresh select with the returned zone (measured in a browser, T072). */}
         <select
+          key={state.timeZone}
           ref={zoneRef}
           id="business-time-zone"
           name="time_zone"

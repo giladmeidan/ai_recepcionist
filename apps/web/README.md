@@ -44,8 +44,9 @@ build with no network fails; `next dev` falls back to a local font after 3 s.
 | `src/api/me.ts`, `businesses.ts`, `envelope.ts`                                    | `GET /v1/me`; `GET /v1/businesses` and `GET /v1/businesses/{id}` (T046), typed by `@aibos/api-contracts`; `envelope.ts` is the one place an API error code and request id are made safe to log (a plain token or `-`).                                                                    |
 | `src/app/[locale]/sign-in/`, `sign-up/`, `account/`                                | The sign-in and sign-up pages; the account page, its `layout.tsx` (the session check that runs before `loading.tsx`) and `loading.tsx`.                                                                                                                                                   |
 | `src/app/[locale]/businesses/`                                                     | T046: `(list)/` (the list page, its `layout.tsx` session check, `loading.tsx`) and `[id]/` (the dashboard: `layout.tsx` makes the id, session, 404 and error decisions, `page.tsx` shows it).                                                                                             |
-| `src/business/`                                                                    | T046: `id.ts` (`parseBusinessId`, the UUID check), `load.ts` (`loadBusiness`, one cached API call per request), `labels.ts` (role label keys).                                                                                                                                            |
-| `src/components/businesses-view.tsx`, `business-dashboard.tsx`                     | T046: the list (empty, list, error) and the dashboard (found, error).                                                                                                                                                                                                                     |
+| `src/business/`                                                                    | T046: `id.ts` (`parseBusinessId`, the UUID check), `load.ts` (`loadBusiness`, one cached API call per request), `labels.ts` (role label keys). T072: `rules.ts` (category codes, `checkName`, the time-zone list), `actions.ts` (`createBusinessAction`).                                 |
+| `src/components/businesses-view.tsx`, `business-dashboard.tsx`                     | T046: the list (empty, list, error) and the dashboard (found, error). T072: the list's link to the create page.                                                                                                                                                                           |
+| `src/components/create-business-form.tsx`                                          | T072: the create-business form (client component), shown by `app/[locale]/businesses/new/page.tsx`.                                                                                                                                                                                       |
 | `src/route-boundaries.test.ts`, `src/test-support/`                                | The guard against a loading boundary or `<Suspense>` above the dashboard, and shared test fixtures.                                                                                                                                                                                       |
 
 ## Rules these files rely on
@@ -171,7 +172,7 @@ at least 8 characters. You land on your businesses page (empty at first), signed
 - **Routes:** `/businesses` (Hebrew) and `/en/businesses` list the businesses the API says the signed-in
   user belongs to (empty state, list, error; its `loading.tsx` shows `Loading.label`). `/businesses/<id>`
   is one business's dashboard: its name, time zone, category and the caller's role (the design's KPIs
-  come later). The create page is T072 (the empty state has no button yet) and the sidebar is T073.
+  come later). The create page is T072 (below) and the sidebar is T073.
 - **Default landing:** `DEFAULT_NEXT_PATH` (`src/auth/next-path.ts`) is `/businesses`, for sign-in and
   sign-up alike, and for a refused `next`.
 - **API client** (`src/api/businesses.ts`, `server-only`): `listBusinesses(token)` and
@@ -193,6 +194,48 @@ at least 8 characters. You land on your businesses page (empty at first), signed
   `dynamicParams = false`.
 - Category and role labels come from the catalogues by code (`Categories.*`, `Businesses.role*`), never
   the raw code. Business names are text inside `<bdi>`, and wrap (`wrap-anywhere`).
+
+## Create a business (T072)
+
+- **Route:** `/businesses/new` (Hebrew) and `/en/businesses/new`. It sits beside `(list)/` and `[id]/`,
+  not inside `(list)/` (that group's layout and `loading.tsx` would wrap it), and has no `loading.tsx`
+  and no layout, so the redirect `requireUser` throws is a real 307 and the static `new` segment wins
+  over `[id]`. The list links to it (`Businesses.createCta`): in the page header when there are
+  businesses, under the empty text when there are none. A signed-in owner enters a name, keeps or
+  changes the time zone (`Asia/Jerusalem` is preselected), picks one of five categories (required, no
+  default) and lands on the new business's dashboard.
+- **The action** (`src/business/actions.ts`, `createBusinessAction`, a server action, so Next refuses a
+  request from another origin) runs in this order: `requireUser` first; then every field is checked again
+  with `src/business/rules.ts` and every problem is returned together without calling the API; then
+  `POST /v1/businesses` through `createBusiness` (`src/api/businesses.ts`) with a body built from the
+  three checked values only (the rest of the `FormData` is never read, so `id`, `role` or Next's own
+  fields cannot be forwarded); then a redirect to `/businesses/<id>` with the id the API made. A 401 goes
+  to sign-in; 422 on a field, 503 / no answer / timeout, and anything else become a message key in the
+  returned state, never text. The typed name, the chosen zone and the chosen category come back in the
+  state, because React 19 resets the form when the action ends. No idempotency key: the button is
+  disabled while the request runs (T008 Q3).
+- **Rules** (`rules.ts`, a plain module, so the client form can import the category codes) mirror the
+  API's: the name must have no control, surrogate, format (`Cf`: bidi marks, zero-width characters),
+  line or paragraph separator character (checked before trimming, so a pasted RLM is refused), 1 to 120
+  code points after trimming (not UTF-16 units) and at least one letter or digit; the category is an own
+  key of `CATEGORY_CODES`; the zone is an exact member of `timeZoneOptions()`. If the API's rule changes,
+  change this file; the API still checks last and a refusal comes back as a 422 on that field.
+- **Time zones:** `timeZoneOptions()` is `Intl.supportedValuesOf("timeZone")` of the **server** (never the
+  browser: its ICU can differ, and the action checks against the server's list), filtered by the API's
+  policy (`UTC` or an `Area/Location` name; no `Etc/*` other than `Etc/UTC`; no `Factory`, `EST`), plus
+  `UTC`, which Node's list does not have (neither `UTC` nor `Etc/UTC`) and the API accepts. It uses ICU's
+  older names (`Asia/Calcutta`, `Europe/Kiev`), which the API accepts. The page computes it and passes
+  it to the form as a prop. If the API ever refuses a zone Node lists, the owner sees the time-zone
+  message and keeps what they typed.
+- **Form** (`create-business-form.tsx`, like `sign-in-form.tsx`): each field has an always-present
+  `role="alert"` region, empty until there is an error; a field in error is `aria-invalid` and described
+  by its region (for the category, the radios carry `aria-invalid` and the fieldset `aria-describedby`);
+  an error about no field is in the region above the button; focus goes to the first field in error.
+  The category is a radio group drawn as the design's segmented toggle: the radio is `sr-only`, so the
+  **label draws the focus ring** (`has-focus-visible:`) and the checked fill (`has-checked:`). Do not drop
+  those classes: the global `:focus-visible` outline would land on an invisible input.
+- **Logs:** the API client logs `POST /v1/businesses`, a status or error class, and the error code and
+  request id (`describeEnvelope`); never the token, the name, the zone or the API's `details`.
 
 ## Routing details worth knowing
 
