@@ -790,9 +790,117 @@ Needed: **yes**. The task is tagged `security`, and one copy key is new (Open qu
 ## Build log — written by `builder`
 
 ### What was built
+
+Commits on `task/T072-create-business-page` (mine): `fcd5b46` (copy, rules, API client), `538f1be` (page, form, action, call to action), `64e9231` (approved `loadError`, select fix, README, evidence). Tests first for each part (the red run was seen before the code, except the form markup tests, written together with the form).
+
+| File | Change |
+|---|---|
+| `apps/web/messages/he.json`, `en.json` | The 14 approved B rows, plus `CreateBusiness.loadError` (approved by the owner after the build started). |
+| `apps/web/src/messages.test.ts` | `T072_KEYS` (15) and `APPROVED_T072`, with "covers exactly", "is the approved text", `{max}` in `errorName`, and "no other `CreateBusiness` key". |
+| `apps/web/src/business/rules.ts` (+test) | `CATEGORY_CODES` (`satisfies Record<Category, true>`), `isCategory`, `NAME_MAX`, `checkName`, `timeZoneOptions`, `isKnownTimeZone`, `DEFAULT_TIME_ZONE`. |
+| `apps/web/src/business/actions.ts` (+test) | `createBusinessAction`: locale, `requireUser` first, every field checked, body from the three checked values, redirect, mapping. |
+| `apps/web/src/api/businesses.ts` (+test) | `apiGet` became `apiRequest(method, ...)`; `createBusiness`; `CATEGORY_CODES` now comes from `rules.ts` (one list). |
+| `apps/web/src/components/create-business-form.tsx` (+tests: structure, `create-business-focus.test.tsx`) | The form. |
+| `apps/web/src/app/[locale]/businesses/new/page.tsx` (+test) | The page and its Auth-unavailable state. No layout, no `loading.tsx`. |
+| `apps/web/src/components/businesses-view.tsx`, `(list)/page.test.tsx` | The call to action (header row with businesses, under the empty text with none, absent in the error state). |
+| `apps/web/README.md` | Route, action, rules, time-zone source and why `UTC` is appended, file rows, the top line. |
+| `tasks/evidence/T072/` | 40 JPEGs (viewport-sized, quality 55). |
+
+Criteria, and how each is proved (unit tests are in `apps/web`, run by `make verify`; real-stack runs were mine on API :8172, web :3172 (:3173 delaying stub API on :8173, :3174 closed API port :8179), headless Chrome over CDP from uncommitted scratchpad scripts):
+
+- **B1** curl signed out: `/businesses/new` 307 to `/sign-in?next=%2Fbusinesses%2Fnew`; `/en/businesses/new` 307 to `/en/sign-in?next=%2Fbusinesses%2Fnew`. Signed in: both 200 with the form (`name="time_zone"` present), not the dashboard's 404. Unit: Auth-unavailable state (h1, `role="alert"` with `CreateBusiness.loadError`, retry `<a href="/businesses/new">` / `/en/...`, sign-out button, no create form, no redirect), and `requireUser` called with `(locale, "/businesses/new")` (`new/page.test.tsx`).
+- **B2** `create-business-form.test.tsx` (he and en): labelled name input (`required`, `maxlength=120`, `dir=auto`, `autocomplete=organization`), labelled `<select name="time_zone" dir="ltr">` with `Asia/Jerusalem` selected, fieldset and legend with exactly five radios in order, none checked, submit, `noValidate`, hidden `locale`. `rules.test.ts` for `timeZoneOptions()` (contains `Asia/Jerusalem`, `Europe/London`, `UTC`; sorted, no duplicates; policy; length not pinned).
+- **B3** `actions.test.ts`: session first (and a redirect stops everything), the 25-row input table with zero API calls (counted fake `fetch`), all three at once, the three accepted names (120 Hebrew letters; trimmed `"  סלון Dana  "`; 119 letters plus an emoji = 120 code points), `UTC` and `Europe/London` reach the API.
+- **B4** body is exactly `name`, `time_zone`, `category`, with `id`, `role`, `created_by`, `business_id`, `$ACTION_KEY`, `next` in the form and none forwarded; a 201 redirects to `/businesses/<id>` / `/en/businesses/<id>` (`redirectTarget`); three bad 201 bodies give `errorGeneric`.
+- **B5** the whole mapping table in `actions.test.ts` (422 by `loc`, two, none, `details` null/missing, non-JSON; 401 redirect; 503, rejected fetch, `TimeoutError`; 500/404/409/301/302/307/308), with the typed values in the returned state. Form test renders from such a state. In the browser (React 19 reset): see "Decisions", the select bug this found.
+- **B6** `create-business-form.test.tsx` (`aria-invalid`, `aria-describedby`, always-present empty regions, non-field error above the button) and `create-business-focus.test.tsx` (name; time zone alone; category alone, first radio; name plus category; unavailable and generic go to the name; no error and the mount alone focus nothing). In the browser: the same focus targets and `aria-*` read back from the DOM, he and en, 1280 and 390.
+- **B7** `create-business-form.test.tsx` pending case (button, name, select, five radios disabled; status line; label), wiring to `createBusinessAction`. Real stack: a back-to-back double click (two press/release pairs, no pause) on submit gave one business (A's count 1 before, 2 after).
+- **B8** `businesses.test.ts`: one `console.error` per failed create (422, 401, 500, 503, 3xx, network, timeout, 201 with a bad body), exact line format, and across eight failures none of token, `Bearer`, name, zone, category or `details[].msg` appears; a code with a newline logs `-`. The action logs nothing of its own (`actions.test.ts`). Real logs: the web log showed only `[web] POST /v1/businesses failed: status=503 code=database_unavailable request_id=stub-1` and `did not answer: TypeError`.
+- **B9** `(list)/page.test.tsx`: empty (link under the empty text, only link on the page), list (link in the header row with the `h1`: `flex flex-wrap items-center justify-between`), error (no link); he and en; the other list tests pass (two assertions changed, see Deviations).
+- **B10** 40 screenshots in `tasks/evidence/T072/`, `<screen>-<state>-<locale>-<width>.jpg`: `list-empty`, `list-two`, `form-fresh`, `form-name-error`, `form-category-error`, `form-all-errors` (he and en, 390 and 1280, all errors with an unknown zone injected), `form-unavailable` (web on :3174, closed API, typed values still there), `form-pending` (stub on :8173 answering after 6 s), `dashboard` (after success), plus keyboard shots (B13) and `dashboard-other-user-not-found-he-375`. `scrollWidth === clientWidth` (375): form fresh, form with all errors, form with a 120-letter name, list with the call to action, empty list, in he and en. The five toggles wrap; the 419-option select does not widen the page. The Auth-unavailable page state is unit-only.
+- **B11** users A and B (below). A signed up, opened `/businesses` (empty), followed the call to action, created "סלון Dana" with the preselected `Asia/Jerusalem` and `hair_salon`, landed on `/businesses/760b7ac3-...`; `psql`: `סלון Dana|Asia/Jerusalem|hair_salon|owner`, `created_by` = A (true). English: "Dana Nails", `Europe/London`, `nail_studio`, same. B: empty list, neither business; GET of A's dashboard URL is 404 in he and en, and the 404 page shows none of A's names. **UTC (owner's second update):** a business created through the form with `UTC` and `other`: row `UTC Salon|UTC|other`. And `_known_zone("UTC")` in the API returns `UTC` (read with `uv run`, no change to the API).
+- **B12** see `make verify` below; `grep -rn "SERVICE_ROLE\|service_role" apps/web/src` prints nothing; `git diff --stat origin/main...HEAD -- apps/api apps/workers supabase tests packages/api-contracts Makefile scripts package.json pnpm-lock.yaml pyproject.toml uv.lock .env.example` prints nothing (checked at the end); `route-boundaries.test.ts` and `physical-classes.test.ts`, `design-rules.test.ts` pass unchanged.
+- **B13** (he, 1280): Tab order is language switch, name, time zone, the first toggle (the group is one stop), submit (`focus-form-tab1..5-he-1280.jpg`); each shows the 2 px emerald ring, and on the group the ring is on the toggle's label (computed: `outline: solid 2px`, offset 2px, with the checked fill `rgb(28,48,39)`). Arrow keys: from the first toggle (hair salon, visually rightmost) ArrowLeft goes to barbershop then nail studio, ArrowRight goes back (the choice moves with the focus). On the list, Tab 1 is the language switch and Tab 2 the call to action with the ring (`focus-list-tab1/2-he-1280.jpg`).
+- **B14** on the real stack as A: the real submit (action id from the request, 42 characters) created one business (4 to 5); the same multipart request replayed with `Origin: http://evil.example` gave **500** and the count stayed 5, and the web log has `Error: Invalid Server Actions request.`; the same replay with the page's own origin gave 200 with `x-action-redirect: /businesses/<new id>;push` and the count went to 6.
+
+Mutation checks (each applied, the full web suite run, then restored with the file back to its committed text; every one went red):
+
+| Mutation | Red in |
+|---|---|
+| forward `FormData` into the POST body | `actions.test.ts` (1 test: the exact keys) |
+| call the API before `requireUser` | `actions.test.ts` (57) |
+| drop the Cf/Zl/Zp check | `rules.test.ts`, `actions.test.ts` (12) |
+| `.length` instead of code points | `rules.test.ts`, `actions.test.ts` (2: the emoji case) |
+| drop the `UTC` append | `rules.test.ts`, `actions.test.ts`, `new/page.test.tsx` (5) |
+| remove `redirect: "manual"` from the POST | `businesses.test.ts` (2) |
+| log the name (201 bad body line) / log the token (no-answer line) | `businesses.test.ts` (1 / 3) |
+| drop `disabled` while pending (name; radios) | `create-business-form.test.tsx` (2 each) |
+| remove the call to action (list; empty) | `(list)/page.test.tsx` (2 each) |
+| change one approved Hebrew string | `messages.test.ts` (1) |
+
+Test users (made through the sign-up page): `t072_a_1796147725@example.com` and `t072_b_1796147725@example.com`. Cleanup (as `psql -U postgres`, businesses first):
+
+```
+before: users=2 businesses=6        (t072_ users; A's six businesses, B none)
+DELETE 6
+DELETE 2
+after:  users=0 businesses(t072_)=0 ; businesses in the stack: 0
+```
+
+Servers on 8172, 8173, 3172, 3173, 3174 and the Chrome debug ports 9372, 9373 were stopped (0 listeners). `apps/web/.next` is removed at the end.
+
 ### Decisions and deviations from the brief
+
+- **Real-browser bug found and fixed.** After an error, the select showed `Asia/Jerusalem` again although the state held `Europe/London`: React does not move an uncontrolled `<select>` when its `defaultValue` changes. The select now has `key={state.timeZone}`, which mounts a new select with the returned zone. Re-run in the browser: he and en, 1280 and 390, name `סלון Dana` / `Dana Nails`, zone `Europe/London`, category `nail_studio` all come back after a 503 and after a closed API. The unit tests (`renderToStaticMarkup`) cannot see this; the browser check is what proves it.
+- **Category invalid marker:** `aria-invalid="true"` is on the five radios, and the fieldset has `aria-describedby` (the brief's allowed option). The toggles turn their border red through `has-aria-invalid:`.
+- **`loadError`:** approved after the build started; the page uses `CreateBusiness.loadError` (one line, `const loadError = t("loadError")`), pinned in `T072_KEYS` and `APPROVED_T072`.
+- **Whitespace-only name:** `checkName` gives `required` for a value whose `trim()` is empty, before looking at characters, so `"\n"` or `"\t"` alone reads "Enter the business name" instead of the `Cc` refusal the API would give. A name with other control or `Cf` characters is `invalid`, in the API's order (`" ‏ "` is refused, not trimmed). Both are errors with no API call.
+- **B1 "no `<form>`":** the error state has the sign-out `<form>` (sign-out is a form), so the test asserts exactly one form (sign-out) and none of the create fields.
+- **B8 for a call with no answer:** the line is `did not answer: <ErrorClass>`, with no `code=`/`request_id=` (there is no envelope), as for GET. I kept the GET lines unchanged.
+- **Existing list tests (B9 "only additive"):** two assertions had to change, both because the page now has the link by design: the empty-state test said "no `<a`" (now: exactly the one create link), and the list-order test collected every `<a>` (now it ignores the link to `/businesses/new`).
+- **Shared code:** `localeOf` is copied (three lines) into `actions.ts`, not moved. `CATEGORY_CODES` moved to `rules.ts` and `api/businesses.ts` imports it. 422 with no known field, 3xx and other statuses all give `errorGeneric`; no `apps/web` file outside the brief's list was touched (`global.d.ts` needed no change).
+- **Focus test mechanism:** `create-business-focus.test.tsx` replaces `useRef` to hand out ref objects in call order (name, zone, first toggle, then the "answered" flag), because the `<select>` and radios are native and `Input` cannot be mocked for them. The order of the three `useRef` calls in the form is commented as relied on.
+- **Page layout:** `max-w-xl` centred column (576 px), not 440 px, so the five toggles take two rows instead of three at desktop width. No `NativeSelect` in `packages/ui`.
+- The git diff of the guarded paths is empty. No dependency, environment variable or migration was added.
+
 ### `make verify` output
+
+```
+$ make verify   (make up first: STACK: up)
+== doctor ==
+== lint ==
+All checks passed!
+== typecheck ==
+== imports ==
+== test ==
+================== 875 passed, 1 warning in 80.06s (0:01:20) ===================
+packages/api-contracts test:  Test Files  1 passed (1)
+packages/api-contracts test:       Tests  5 passed (5)
+packages/ui test:  Test Files  5 passed (5)
+packages/ui test:       Tests  110 passed (110)
+apps/web test:  Test Files  43 passed (43)
+apps/web test:       Tests  1242 passed (1242)
+== secrets-guard ==
+== secrets ==
+== integration ==
+============ 740 passed, 1 skipped, 3 warnings in 225.80s (0:03:45) ============
+== tenant-isolation ==
+======================= 210 passed, 1 warning in 48.75s ========================
+== contract-check ==
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+== build ==
+RESULT: pass
+```
+
+One `SKIP`: `LLM replay` (T104). No stage failed and none was re-run.
+
 ### Not done / open questions
+
+- Nothing from B1-B14 is open. The Auth-unavailable page state is proved by unit test only (optional in B10).
+- No new copy proposed: `CreateBusiness.loadError` is the only key beyond the 14 and it is approved.
+- Open for the reviewers, not decided here: the select is 419 raw IANA names (Open question 4, T078); the double-click proof is a synthetic back-to-back double click, and the single-use guard is the disabled button only (T008 Q3).
+- `Origin` replay used Node's `fetch` with the captured headers and cookie; a request with no `Origin` was not tried (the brief says it runs, as for any non-browser client).
 
 ---
 
