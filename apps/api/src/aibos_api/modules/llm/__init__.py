@@ -6,6 +6,11 @@ package imports the provider SDK (ADR-008).
 """
 
 from aibos_api.modules.llm._claude import build_claude_port
+from aibos_api.modules.llm._db_sink import (
+    DatabaseCallSink,
+    SessionScope,
+    persisting_sinks,
+)
 from aibos_api.modules.llm.budget import PRICES, Budget, cost_usd
 from aibos_api.modules.llm.calls import CallSink, LLMCallRecord, LogCallSink
 from aibos_api.modules.llm.errors import (
@@ -52,6 +57,7 @@ __all__ = [
     "BudgetExceeded",
     "CallSink",
     "Capabilities",
+    "DatabaseCallSink",
     "InvalidOutput",
     "LLMCallRecord",
     "LLMConfigurationError",
@@ -74,6 +80,7 @@ __all__ = [
     "RequestRejected",
     "ScriptExhausted",
     "ScriptedLLM",
+    "SessionScope",
     "SpendLimitReached",
     "SystemBlock",
     "TextBlock",
@@ -86,4 +93,5 @@ __all__ = [
     "build_claude_port",
     "cost_usd",
     "load_llm_settings",
+    "persisting_sinks",
 ]

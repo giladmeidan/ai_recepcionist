@@ -430,6 +430,24 @@ async def test_sink_gets_the_record_the_log_line_shows(
     }
 
 
+async def test_log_line_says_whether_a_row_is_persisted(
+    logged: Callable[[], list[dict[str, object]]],
+) -> None:
+    from aibos_api.modules.llm import LogCallSink
+
+    configure_logging("INFO")
+    fake = ScriptedLLM(
+        [Reply(text="a"), Reply(text="b"), Reply(text="c")],
+        sinks=[LogCallSink(persisting=True)],
+    )
+    await fake.complete(make_request(business_id=uuid4()))
+    await fake.complete(make_request())  # no business: no row
+    plain = ScriptedLLM([Reply(text="d")])  # the default sink: nothing is persisted
+    await plain.complete(make_request(business_id=uuid4()))
+    lines = [x for x in logged() if x["message"] == "llm call"]
+    assert [x["persisted"] for x in lines] == [True, False, False]
+
+
 class _BrokenSink:
     async def record(self, record: object) -> None:
         raise RuntimeError("database is gone")

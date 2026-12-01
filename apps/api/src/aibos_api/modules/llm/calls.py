@@ -54,6 +54,18 @@ class CallSink(Protocol):
 
 
 class LogCallSink:
+    """One JSON line per call. `persisting` says a database sink is wired next to this
+    one, so `persisted` is true exactly for a call that has a business (it only says a
+    row is written for it; a failed write is its own ERROR line)."""
+
+    def __init__(self, *, persisting: bool = False) -> None:
+        self._persisting = persisting
+
     async def record(self, record: LLMCallRecord) -> None:
         level = logging.INFO if record.outcome == "ok" else logging.WARNING
-        logger.log(level, "llm call", extra={"fields": record.log_fields()})
+        persisted = self._persisting and record.business_id is not None
+        logger.log(
+            level,
+            "llm call",
+            extra={"fields": {**record.log_fields(), "persisted": persisted}},
+        )

@@ -110,6 +110,25 @@ AUDIT_INSERT_COLUMNS = (
     "target_id",
     "target_type",
 )
+# T104: the same for `public.llm_calls`. The server makes `id` and `created_at`.
+LLM_CALL_INSERT_COLUMNS = (
+    "business_id",
+    "cache_creation_tokens",
+    "cache_read_tokens",
+    "conversation_id",
+    "cost_usd",
+    "input_tokens",
+    "latency_ms",
+    "outcome",
+    "output_tokens",
+    "prompt_version",
+    "provider",
+    "provider_request_id",
+    "purpose",
+    "reported_model",
+    "requested_model",
+    "stop_reason",
+)
 
 
 class ColumnGrant(NamedTuple):
@@ -128,6 +147,7 @@ COLUMN_GRANT_TABLES: dict[str, ColumnGrant] = {
     "public.audit_events": ColumnGrant(
         AUDIT_INSERT_COLUMNS, ("id", "actor_user_id", "created_at")
     ),
+    "public.llm_calls": ColumnGrant(LLM_CALL_INSERT_COLUMNS, ("id", "created_at")),
 }
 QUEUE_TABLES = frozenset(
     f"procrastinate.procrastinate_{name}"
