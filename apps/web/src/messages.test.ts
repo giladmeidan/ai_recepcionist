@@ -226,6 +226,88 @@ describe("approved T046 copy", () => {
   );
 });
 
+// The 14 strings of T072 (the create-business page): the copy rows marked B in T046's "Copy for the
+// owner", approved by the owner on 2026-12-01, final. `CreateBusiness.loadError` is proposed and not
+// approved yet, so it is not here; the page's Auth-unavailable line uses `Error.description` until
+// the owner says yes (then it joins this list with its approved text).
+const T072_KEYS = [
+  "Businesses.createCta",
+  "CreateBusiness.pageTitle",
+  "CreateBusiness.title",
+  "CreateBusiness.nameLabel",
+  "CreateBusiness.timeZoneLabel",
+  "CreateBusiness.categoryLabel",
+  "CreateBusiness.submit",
+  "CreateBusiness.pending",
+  "CreateBusiness.errorNameRequired",
+  "CreateBusiness.errorName",
+  "CreateBusiness.errorTimeZone",
+  "CreateBusiness.errorCategory",
+  "CreateBusiness.errorUnavailable",
+  "CreateBusiness.errorGeneric",
+];
+
+const APPROVED_T072: Record<string, [he: string, en: string]> = {
+  "Businesses.createCta": ["יצירת עסק חדש", "Create a business"],
+  "CreateBusiness.pageTitle": ["עסק חדש – AI Business OS", "New business – AI Business OS"],
+  "CreateBusiness.title": ["בואו נכיר את העסק שלכם", "Tell us about your business"],
+  "CreateBusiness.nameLabel": ["שם העסק", "Business name"],
+  "CreateBusiness.timeZoneLabel": ["אזור זמן", "Time zone"],
+  "CreateBusiness.categoryLabel": ["תחום העסק", "Business type"],
+  "CreateBusiness.submit": ["יצירת העסק", "Create business"],
+  "CreateBusiness.pending": ["יוצרים את העסק…", "Creating the business…"],
+  "CreateBusiness.errorNameRequired": ["צריך להזין את שם העסק.", "Enter the business name."],
+  "CreateBusiness.errorName": [
+    "השם יכול להכיל עד {max} תווים, ולפחות אות או ספרה אחת.",
+    "The name can have up to {max} characters and needs at least one letter or digit.",
+  ],
+  "CreateBusiness.errorTimeZone": [
+    "צריך לבחור אזור זמן מהרשימה.",
+    "Choose a time zone from the list.",
+  ],
+  "CreateBusiness.errorCategory": ["צריך לבחור את תחום העסק.", "Choose the business type."],
+  "CreateBusiness.errorUnavailable": [
+    "השירות לא זמין כרגע. הפרטים שמילאתם נשמרו, נסו שוב בעוד רגע.",
+    "The service is unavailable right now. Your details are still here; try again in a moment.",
+  ],
+  "CreateBusiness.errorGeneric": [
+    "לא הצלחנו ליצור את העסק. נסו שוב.",
+    "We couldn't create the business. Try again.",
+  ],
+};
+
+describe("approved T072 copy", () => {
+  it("covers exactly the T072 keys", () => {
+    expect(Object.keys(APPROVED_T072).sort()).toEqual([...T072_KEYS].sort());
+  });
+
+  it.each(Object.entries(APPROVED_T072))(
+    "%s is the approved text in he and en",
+    (key, [heText, enText]) => {
+      expect(flatten(he as Catalogue).get(key)).toBe(heText);
+      expect(flatten(en as Catalogue).get(key)).toBe(enText);
+    },
+  );
+
+  it.each([
+    ["he", he],
+    ["en", en],
+  ])("%s: the name error takes {max}", (_locale, catalogue) => {
+    expect(String(flatten(catalogue as Catalogue).get("CreateBusiness.errorName"))).toContain(
+      "{max}",
+    );
+  });
+
+  it("has no CreateBusiness key beyond the approved ones (the pending loadError is not shipped)", () => {
+    for (const catalogue of [he, en]) {
+      const keys = [...flatten(catalogue as Catalogue).keys()].filter((k) =>
+        k.startsWith("CreateBusiness."),
+      );
+      expect(keys.sort()).toEqual(T072_KEYS.filter((k) => k.startsWith("CreateBusiness.")).sort());
+    }
+  });
+});
+
 describe("catalogueProblems", () => {
   it("names the key and the locale of a missing key, nested keys included", () => {
     const problems = catalogueProblems({

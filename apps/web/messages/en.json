@@ -68,7 +68,8 @@
     "roleOperator": "Operator",
     "roleViewer": "Viewer",
     "loadError": "We couldn't load your businesses.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "createCta": "Create a business"
   },
   "Categories": {
     "hair_salon": "Hair salon",
@@ -76,6 +77,21 @@
     "nail_studio": "Nail studio",
     "beauty_salon": "Beauty / cosmetics",
     "other": "Other"
+  },
+  "CreateBusiness": {
+    "pageTitle": "New business – AI Business OS",
+    "title": "Tell us about your business",
+    "nameLabel": "Business name",
+    "timeZoneLabel": "Time zone",
+    "categoryLabel": "Business type",
+    "submit": "Create business",
+    "pending": "Creating the business…",
+    "errorNameRequired": "Enter the business name.",
+    "errorName": "The name can have up to {max} characters and needs at least one letter or digit.",
+    "errorTimeZone": "Choose a time zone from the list.",
+    "errorCategory": "Choose the business type.",
+    "errorUnavailable": "The service is unavailable right now. Your details are still here; try again in a moment.",
+    "errorGeneric": "We couldn't create the business. Try again."
   },
   "Dashboard": {
     "pageTitle": "Overview – AI Business OS",
