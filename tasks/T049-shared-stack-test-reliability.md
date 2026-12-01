@@ -901,6 +901,11 @@ Definition-of-done lines not met: "tests prove the criteria / evidence for every
 
 Definition-of-done lines not met (second pass): criterion 11 not met reliably (1 of 7 interrupted runs left 6 tagged schemas); `testing.md` claim for Ctrl-C is not always true. Everything else listed above passes.
 
+### Third pass at head `d7f3a28` (criteria 11 and 26 only; no `make verify`, as told)
+
+- **11: PASS.** One SIGINT at 5.5 s, 7 runs, the run's tagged schemas counted at exit and then once a second for 3 s (4 samples each): `e75a49af` 0,0,0,0 (exit 2, clean pytest stop, no sweep needed); `47411c91` same; `d32fb4ee` same; `c8626b20` same; `25bb94cc` 0,0,0,0 (exit 130, swept 8); `55abb297` 0,0,0,0 (exit 130, swept 8); `50da1230` 0,0,0,0 (exit 130, swept 9). Zero leftovers in 7 of 7 (previous head: 1 of 7 left 6). T047's pytest was running on the same stack during these runs. Roles were not counted this time.
+- **26: PASS.** Re-read the T049 paragraph at d7f3a28. The Ctrl-C sentence now matches what I saw (no tagged schema left, the sweep waits up to 10 s for a cut-off in-container `psql`, roles stay, SIGKILL and a second Ctrl-C are the stated limits); the pool sentence now says "one batch (8) ... plus the one or two a test installs by itself", consistent with criterion 9. I found no sentence this task made untrue. I did not re-measure the 10 s wait.
+
 ## Outcome — written by the orchestrator
 
 - Merged as:
