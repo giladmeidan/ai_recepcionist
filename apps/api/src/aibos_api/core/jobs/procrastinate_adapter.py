@@ -243,8 +243,9 @@ class _RetryByDefinition(procrastinate_retry.BaseRetryStrategy):
         # Residual: a retry with a real wait is still stamped by this clock, so a skew
         # of `s` seconds lengthens or shortens that wait by `s` (a delay, never a
         # hang). Cosmetic: a retry with no wait logs a `scheduled` event dated
-        # 1970-01-01 and leaves `scheduled_at` at that date; nothing of ours reads
-        # either.
+        # 1970-01-01 and leaves `scheduled_at` at that date. Nothing of ours acts on
+        # either; operators see that `scheduled_at` through `job_status` and the
+        # runbook's query, where 1970-01-01 means "retried at once".
         if wait == 0:
             retry_at = RETRY_AT_ONCE
         else:

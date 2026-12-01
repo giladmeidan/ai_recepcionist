@@ -1234,7 +1234,15 @@ def test_a_retry_with_a_wait_is_stamped_by_the_injected_clock() -> None:
     assert retry_at(SLOW_JOB, lambda: FIXED) == FIXED + timedelta(seconds=3600)
 
 
-def test_a_permanent_error_gets_no_retry_whatever_the_clock() -> None:
+def test_a_one_second_wait_is_stamped_by_the_clock_not_at_the_epoch() -> None:
+    """The smallest real wait: only a wait of exactly zero gets the epoch."""
+    one_second = JobDefinition(
+        name="test.one_second", payload_model=Note, retry_wait_seconds=1
+    )
+    assert retry_at(one_second, lambda: FIXED) == FIXED + timedelta(seconds=1)
+
+
+def test_a_permanent_error_gets_no_retry_decision() -> None:
     assert retry_at(NOTE_JOB, lambda: FIXED, error=PermanentJobError("no")) is None
 
 

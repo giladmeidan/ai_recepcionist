@@ -965,6 +965,30 @@ async def test_a_retry_with_a_wait_still_follows_the_worker_clock(
     assert snapshot.scheduled_at > datetime.now(UTC) + timedelta(minutes=110)
 
 
+async def test_a_retry_stamped_at_the_epoch_does_not_jump_the_queue(
+    engine: AsyncEngine,
+    queue: ProcrastinateJobQueue,
+    queue_schema: QueueSchema,
+    job_scope: BusinessScope,
+    admin_sql: Callable[[str], list[str]],
+) -> None:
+    """T070: the fetch orders by `priority, id`, not `scheduled_at`, so a job stamped
+    1970-01-01 (what a retry with no wait gets) waits its turn behind an older job of
+    the same priority. A Procrastinate upgrade that orders by `scheduled_at` fails
+    this (runbook, upgrade step 7)."""
+    handler = Calls()
+    first = await enqueue(engine, queue, NOTE_JOB, Note(note="first"))
+    second = await enqueue(engine, queue, NOTE_JOB, Note(note="second"))
+    admin_sql(
+        f'update "{queue_schema}".procrastinate_jobs'
+        f" set scheduled_at = '1970-01-01T00:00:00Z' where id = {int(second)}"
+    )
+    await queue.run_worker([Binding(NOTE_JOB, handler)], job_scope, wait=False)
+
+    assert [payload.note for _, payload in handler.calls] == ["first", "second"]
+    assert [c.job_id for c, _ in handler.calls] == [first, second]
+
+
 async def test_a_job_that_fails_once_then_succeeds_has_two_attempts(
     engine: AsyncEngine,
     queue: ProcrastinateJobQueue,

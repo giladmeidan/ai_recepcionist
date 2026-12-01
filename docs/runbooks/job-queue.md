@@ -55,6 +55,11 @@ A minor upgrade is a schema task: a NEW migration, never an edit of a merged one
    add a test that the new file holds the new version's scripts.
 6. The ACL allowlist, the pin test and the function-shape test must pass. They fail on a new
    unpinned function, a missing grant or a grant to anyone else.
+7. Re-check that `procrastinate_fetch_job_v2` still orders by `priority, id` and not by
+   `scheduled_at`. A retry with no wait is stamped 1970-01-01 (T070), so a fetch ordered by
+   `scheduled_at` would run every retried job before older waiting ones.
+   `test_a_retry_stamped_at_the_epoch_does_not_jump_the_queue` in `test_job_queue.py` fails
+   if it does.
 
 ## 3. Reading a job's status (operations only)
 
