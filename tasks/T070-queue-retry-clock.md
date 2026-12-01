@@ -772,7 +772,257 @@ Verdict: **ready** (0 blocker, 0 major, 2 minor, 3 notes). Each acceptance crite
 
 Per acceptance criterion: the command or steps, and the actual output.
 
-Definition-of-done lines not met:
+Run by the verifier on `task/T070-queue-retry-clock` at `0fd4f18`, worktree root, Node 24, the
+shared stack up (`make status` → `STACK: up`). No "hold shared-stack runs" was in force. Every
+scratch change below was reverted with `git checkout`, and `git status --short` was empty after
+each one.
+
+**Summary: 18 criteria — 18 pass, 0 fail, 0 unverified.** (15 applies: the orchestrator said yes
+to Open question 1.)
+
+| # | Result | Evidence (below) |
+|---|---|---|
+| 1 | pass | E1 green, E7 red on the old formula |
+| 2 | pass | E1 (`…stamped_by_the_injected_clock`, fixed clock, exact `T + 3600 s`) |
+| 3 | pass | E1 (permanent error, last attempt, `CancelledError` at the epoch) |
+| 4 | pass | E2 (grep prints nothing) |
+| 5 | pass | Read in `git diff main...HEAD -- …/procrastinate_adapter.py`: the comment names `now()` on the database's clock in `procrastinate_fetch_job_v2`, why a fixed past instant, the waited-retry residual ("a skew of `s` seconds lengthens or shortens that wait by `s` (a delay, never a hang)") and the 1970 `scheduled` event and `scheduled_at` |
+| 6 | pass | E1 (keyword-only, default `utc_now`, builds with no clock), E2 (`git diff main -- apps/workers` 0 lines), E3 (`126 passed`) |
+| 7 | pass | E4 green, E7 red: `(TODO, 1)` on the old formula |
+| 8 | pass | The test asserts `scheduled_at == datetime(1970, 1, 1, tzinfo=UTC)` (in the diff); E8: the 1971 constant turns it and criterion 1's tests red |
+| 9 | pass | E4 (`…still_follows_the_worker_clock`: `(TODO, 1)`, `scheduled_at > now + 110 min`) |
+| 10 | pass | E2 (file absent, grep prints nothing) |
+| 11 | pass | E4 passes; body read above: only `admin_sql` on the throwaway schema, no `monkeypatch`, docstring explains the epoch stamp |
+| 12 | pass | E5: the only `(status, attempts)` lines in the diff are two added ones; `retry_wait_defers` is not in the diff and passes (E4) |
+| 13 | pass | E6: 5 × `58 passed`, importing modules `227 passed` |
+| 14 | pass | E2 (`testing.md` grep prints nothing); the bullet (in the diff) says no guard, epoch stamp, waited retry follows the worker's clock, token check `LEEWAY_SECONDS` 10 s and the restart remedy |
+| 15 | pass | E2 (stale "five seconds for more margin" gone); line 15 now states the epoch stamp and its reason |
+| 16 | pass | `make verify` lint and typecheck stages (E9) |
+| 17 | pass | E9: `RESULT: pass`; LLM replay `SKIP` (T104), not a pass |
+| 18 | pass | E10: only owned files plus `docs/references/job-queue.md` and `docs/runbooks/job-queue.md` (orchestrator-approved); lane B's files untouched |
+
+**E1 — criteria 1, 2, 3, 6 (unit, green)**
+
+```
+$ uv run pytest apps/api/tests/test_jobs.py -k "epoch or stamped or permanent_error_gets or last_attempt_gets or keyword_only" -p no:cacheprovider -rA 2>&1 | grep -E "^PASSED|^FAILED"
+PASSED apps/api/tests/test_jobs.py::test_a_retry_with_no_wait_is_stamped_at_the_epoch_whatever_the_clock[a-day-ahead]
+PASSED apps/api/tests/test_jobs.py::test_a_retry_with_no_wait_is_stamped_at_the_epoch_whatever_the_clock[a-day-behind]
+PASSED apps/api/tests/test_jobs.py::test_a_retry_with_no_wait_is_stamped_at_the_epoch_whatever_the_clock[fixed-2099]
+PASSED apps/api/tests/test_jobs.py::test_a_retry_with_a_wait_is_stamped_by_the_injected_clock
+PASSED apps/api/tests/test_jobs.py::test_a_one_second_wait_is_stamped_by_the_clock_not_at_the_epoch
+PASSED apps/api/tests/test_jobs.py::test_a_permanent_error_gets_no_retry_decision
+PASSED apps/api/tests/test_jobs.py::test_the_last_attempt_gets_no_retry
+PASSED apps/api/tests/test_jobs.py::test_a_shutdown_abort_with_attempts_left_is_retried_at_the_epoch
+PASSED apps/api/tests/test_jobs.py::test_the_clock_is_keyword_only_and_defaults_to_the_real_utc_time
+```
+
+**E2 — criteria 4, 6, 10, 14, 15 (greps)**
+
+```
+$ grep CLOCK_SKEW
+exit 1
+$ ls test_queue_clock.py
+ls: tests/integration/test_queue_clock.py: No such file or directory
+$ grep guard names
+exit 1
+$ testing.md grep
+exit 1
+$ git diff main -- apps/workers | wc -l
+       0
+$ grep job-queue.md
+exit 1
+```
+
+The commands behind those labels, in order:
+`grep -rn "CLOCK_SKEW" apps tests docs --exclude-dir=node_modules --exclude-dir=.venv`;
+`ls tests/integration/test_queue_clock.py`;
+`grep -rn "queue_clock\|check_queue_clock\|host_clock\|SKEW_MARGIN\|queue clock skew" apps tests docs --exclude-dir=node_modules --exclude-dir=.venv`;
+`grep -n "CLOCK_SKEW_SECONDS\|queue clock skew\|proposed T070" docs/process/testing.md`;
+`git diff main -- apps/workers | wc -l`;
+`grep -n "five seconds for more margin" docs/references/job-queue.md`. Exit 1 from `grep` = no match.
+
+**E3 — criterion 6 (unit file in full)**
+
+```
+$ uv run pytest apps/api/tests/test_jobs.py -q -p no:cacheprovider 2>&1 | tail -3
+........................................................................ [ 57%]
+......................................................                   [100%]
+126 passed in 6.37s
+```
+
+**E4 — criteria 7, 9, 11, 12 (integration, green)**
+
+```
+$ uv run pytest tests/integration/test_job_queue.py -p no:cacheprovider -rA -k "runs_at_once_whatever_the_worker_clock or still_follows_the_worker_clock or scheduled_in_the_databases_future or does_not_jump_the_queue or retry_wait_defers" 2>&1 | grep -E "^PASSED|^FAILED|passed|failed"
+PASSED tests/integration/test_job_queue.py::test_a_job_scheduled_in_the_databases_future_is_not_fetched_in_a_drained_run
+PASSED tests/integration/test_job_queue.py::test_a_retry_with_no_wait_runs_at_once_whatever_the_worker_clock_says
+PASSED tests/integration/test_job_queue.py::test_a_retry_with_a_wait_still_follows_the_worker_clock
+PASSED tests/integration/test_job_queue.py::test_a_retry_stamped_at_the_epoch_does_not_jump_the_queue
+PASSED tests/integration/test_job_queue.py::test_a_retry_wait_defers_the_next_attempt_without_sleeping
+======================= 5 passed, 53 deselected in 0.92s =======================
+```
+
+**E5 — criterion 12 (no existing expectation edited)**
+
+```
+$ git diff main...HEAD -- tests/integration/test_job_queue.py | grep -E "^[-+].*(JobStatus\.|retry_wait_defers)"
++    assert (snapshot.status, snapshot.attempts) == (JobStatus.SUCCEEDED, 2)
++    assert (snapshot.status, snapshot.attempts) == (JobStatus.TODO, 1)
+```
+
+**E6 — criterion 13 (5 sequential runs, then the importing modules)**
+
+```
+$ for i in 1 2 3 4 5; do echo "run $i: $(uv run pytest tests/integration/test_job_queue.py -q -p no:cacheprovider 2>&1 | tail -1)"; done
+run 1: 58 passed in 15.88s
+run 2: 58 passed in 16.12s
+run 3: 58 passed in 15.65s
+run 4: 58 passed in 15.89s
+run 5: 58 passed in 16.08s
+$ uv run pytest tests/integration/test_job_principal.py tests/integration/test_worker_process.py tests/integration/test_queue_schema.py tests/integration/test_queue_role_guard.py -q -p no:cacheprovider 2>&1 | tail -1
+227 passed, 2 warnings in 74.11s (0:01:14)
+```
+
+**E7 — criteria 1, 3, 7 red on the old formula (verifier's own scratch revert, clock still injected)**
+
+The stamp replaced, by a script, with T049's formula on the injected clock:
+
+```
+$ git diff | grep '^[-+] '
+-        if wait == 0:
+-            retry_at = RETRY_AT_ONCE
+-        else:
+-            retry_at = self._clock() + timedelta(seconds=wait)
++        retry_at = self._clock() + timedelta(seconds=wait or -5)
+$ uv run pytest tests/integration/test_job_queue.py -q -p no:cacheprovider -k runs_at_once_whatever_the_worker_clock 2>&1 | grep -E "^E |^FAILED|passed|failed" | head -8
+E       AssertionError: assert (<JobStatus.TODO: 'todo'>, 1) == (<JobStatus.S...ucceeded'>, 2)
+E         
+E         At index 0 diff: <JobStatus.TODO: 'todo'> != <JobStatus.SUCCEEDED: 'succeeded'>
+E         Use -v to get more diff
+FAILED tests/integration/test_job_queue.py::test_a_retry_with_no_wait_runs_at_once_whatever_the_worker_clock_says
+1 failed, 57 deselected in 0.74s
+$ uv run pytest apps/api/tests/test_jobs.py -q -p no:cacheprovider -k "epoch" 2>&1 | grep -E "^FAILED|passed|failed"
+FAILED apps/api/tests/test_jobs.py::test_a_retry_with_no_wait_is_stamped_at_the_epoch_whatever_the_clock[a-day-ahead]
+FAILED apps/api/tests/test_jobs.py::test_a_retry_with_no_wait_is_stamped_at_the_epoch_whatever_the_clock[a-day-behind]
+FAILED apps/api/tests/test_jobs.py::test_a_retry_with_no_wait_is_stamped_at_the_epoch_whatever_the_clock[fixed-2099]
+FAILED apps/api/tests/test_jobs.py::test_a_shutdown_abort_with_attempts_left_is_retried_at_the_epoch
+4 failed, 1 passed, 121 deselected in 0.22s
+$ git checkout -- apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py; git status --short
+```
+
+(`git status --short` printed nothing.) Green on the restored head: E1 and E4.
+
+**E8 — criterion 8 mutation (constant moved to 1971, scratch, reverted)**
+
+```
+-RETRY_AT_ONCE = datetime(1970, 1, 1, tzinfo=UTC)
++RETRY_AT_ONCE = datetime(1971, 1, 1, tzinfo=UTC)
+FAILED tests/integration/test_job_queue.py::test_a_retry_with_no_wait_runs_at_once_whatever_the_worker_clock_says
+1 failed, 57 deselected in 0.81s
+FAILED apps/api/tests/test_jobs.py::test_a_retry_with_no_wait_is_stamped_at_the_epoch_whatever_the_clock[a-day-ahead]
+FAILED apps/api/tests/test_jobs.py::test_a_retry_with_no_wait_is_stamped_at_the_epoch_whatever_the_clock[a-day-behind]
+FAILED apps/api/tests/test_jobs.py::test_a_retry_with_no_wait_is_stamped_at_the_epoch_whatever_the_clock[fixed-2099]
+FAILED apps/api/tests/test_jobs.py::test_a_shutdown_abort_with_attempts_left_is_retried_at_the_epoch
+4 failed, 1 passed, 121 deselected in 0.21s
+$ git status --short
+```
+
+(Same two `pytest` commands as E7, each piped to `grep -E "^FAILED|passed|failed"`; `git status
+--short` printed nothing after `git checkout`.)
+
+**E9 — criteria 16, 17: `make verify` on `0fd4f18`** (log trimmed by whole lines with `grep`)
+
+```
+$ make verify
+== doctor ==
+doctor: all required tools present
+== lint ==
+All checks passed!
+== typecheck ==
+Success: no issues found in 67 source files
+== imports ==
+Contracts: 17 kept, 0 broken.
+== test ==
+================== 884 passed, 1 warning in 79.87s (0:01:19) ===================
+packages/api-contracts test:       Tests  5 passed (5)
+packages/ui test:       Tests  107 passed (107)
+apps/web test:       Tests  746 passed (746)
+== secrets-guard ==
+secrets-guard: pass
+== secrets ==
+INF no leaks found
+== integration ==
+============ 738 passed, 1 skipped, 3 warnings in 226.94s (0:03:46) ============
+== tenant-isolation ==
+======================= 210 passed, 1 warning in 46.95s ========================
+== contract-check ==
+contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==
+SKIP LLM replay - not implemented yet, delivered by T104
+== build ==
+✓ Compiled successfully in 346ms
+RESULT: pass
+```
+
+The LLM-replay stage is a `SKIP` (T104), not a pass. The warnings are the pre-existing
+`StarletteDeprecationWarning` and, in integration, two `SAWarning: transaction already
+deassociated from connection` in `test_job_principal.py`; the Build log names them as
+pre-existing, and I did not re-run `main` to confirm. The gitleaks line is shown without its ANSI
+colour codes and timestamp.
+
+**E10 — criterion 18 (scope) and lane B's files**
+
+```
+$ git diff --stat main...HEAD
+ .../aibos_api/core/jobs/procrastinate_adapter.py   |  50 +-
+ apps/api/tests/test_jobs.py                        |  89 +++
+ docs/process/testing.md                            |  12 +-
+ docs/references/job-queue.md                       |   2 +-
+ docs/runbooks/job-queue.md                         |   7 +
+ tasks/T070-queue-retry-clock.md                    | 783 +++++++++++++++++++++
+ tests/integration/test_job_queue.py                | 170 +++--
+ tests/integration/test_queue_clock.py              |  45 --
+ 8 files changed, 1008 insertions(+), 150 deletions(-)
+$ git diff --stat main...HEAD -- tests/integration/test_user_transaction_deadline.py tests/integration/test_identity.py apps/workers
+```
+
+(The second command printed nothing: neither lane B file nor `apps/workers` is touched. The merge
+base is `main` at `71e0aa4`.)
+
+**Two things the brief did not list (verifier's own, in a throwaway copy of the test file,
+`tests/integration/test_zz_verifier_scratch.py`, deleted afterwards, `git status` clean)**
+
+1. A worker clock an hour **behind** (the other direction), `NOTE_JOB` failing twice: the job
+   still ran three times in one drained run, and the stored stamp was the epoch.
+2. A job that always fails, on the +1 h clock (`TWICE_JOB`, `fail_times=99`): it ended `failed`
+   after exactly 2 calls, no hang and no extra run.
+
+```
+$ uv run pytest tests/integration/test_zz_verifier_scratch.py -p no:cacheprovider -q -s -k verifier 2>&1 | grep -E "BEHIND|ALWAYS-FAIL|passed|failed|^E "
+..........................................................BEHIND succeeded 3 1970-01-01 00:00:00+00:00
+.ALWAYS-FAIL failed 2 2
+60 passed in 16.28s
+```
+
+(`-k verifier` matched the module name too, so the 58 copied tests ran as well.)
+
+**Definition of done (every task; no tag applies)**
+
+- [x] Every acceptance criterion shown working, with evidence above.
+- [x] `make verify` passes on the branch, output pasted (E9).
+- [x] New behaviour has tests; the fix has tests that failed before it (E7).
+- [x] Review panel ran its one round: reviewer 0 blocker / 0 major, qa-reviewer 0 blocker /
+      0 major; the minors (Q1, Q2) and notes were handled in fix pass `f820e1f`.
+- [x] Nothing outside scope: E10; the two extra docs are under the orchestrator's yes.
+- [x] No secrets (`make secrets`: no leaks found), no real customer data, no commented-out code
+      seen in the diff.
+- [x] Docs made untrue are updated in the same branch (`testing.md`, `references/job-queue.md`,
+      `runbooks/job-queue.md`).
+- [ ] Pull request merged with green CI, board row `done`, Outcome section: not yet; the
+      orchestrator's step.
+
+Definition-of-done lines not met: only the merge line (PR, CI run, board row, Outcome), which is
+after verification.
 
 ---
 
