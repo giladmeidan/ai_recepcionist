@@ -559,6 +559,10 @@ with name and time zone, the signed-in user's businesses list (WS-2), business d
   list.* Today it is `/account`.
 - W-Q3. The Hebrew wording of every new key (drafted, marked for the owner).
 
+**Owner answers (2026-12-01):** W-Q1 yes: the time-zone field preselects `Asia/Jerusalem`.
+W-Q2: sign-in with no `next` lands on `/businesses` (the recommended empty state or list).
+W-Q3: the drafted Hebrew wording is approved as written, including the five category labels.
+
 **Draft acceptance criteria**
 
 - B1. `/[locale]/businesses` (Hebrew `/businesses`, English `/en/businesses`) calls `requireUser`,

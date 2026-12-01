@@ -33,8 +33,8 @@ The shared DB carries every merged migration up to T052's
 **Every checkout must bring `main` in before its next `make verify` on the shared stack:** older
 code inserts `businesses.id` (42501 now) and its self-check expects `rls_probe.notes`.
 
-Phase 0 exit path: T046 → T013. T046 waits on the owner's Hebrew wording and W-Q1–W-Q3; T063
-(design tokens, dark only) goes before it.
+Phase 0 exit path: T046 → T013. The owner answered T046's W-Q1–W-Q3 on 2026-12-01 (preselect
+`Asia/Jerusalem`, land on `/businesses`, drafted Hebrew approved); T046 is free to start.
 
 Last updated: 2026-11-29, after T036 merged (#60).
 
@@ -44,8 +44,10 @@ Two orchestrator chats may now run at the same time (owner request, 2026-11-29).
 own **lane** of task sessions under workflow.md "One orchestrator, several task sessions": it
 starts the sessions, verifies, merges and cleans up its own tasks only.
 
-**Lane A — the chat that ran today's batch.** Its only task, T053, merged as #54; it has nothing in
-flight. It takes no new task unless the owner asks.
+**Lane A — batch of 2026-12-01:** T047 (job tenant security; holds the migration slot and runs the
+merge window) and T049 (shared-stack test reliability), each in its own task session and worktree.
+File split: T047 owns `core/jobs`, `supabase/migrations`, `tests/tenant-isolation`, `tests/support`;
+T049 owns `tests/integration` and `apps/api/tests`. T053 merged earlier as #54.
 
 **Lane B — the second chat.** Its batch (T063, T010, T036) is merged; it has nothing in flight and
 takes no new task unless the owner asks.
@@ -330,8 +332,6 @@ the sidebar. Its worktree and branch are already removed.
 1. **Lane B:** its batch is done: T063 (#56), T010 (#58), T036 (#60). The owner picks the next
    batch (open rows in Current Work's "Not now" list are free to start).
 2. **Waiting on the owner** (none of these is an orchestrator's to decide):
-   - T046 (business web screens): the Hebrew wording, including the five category labels, and
-     answers to W-Q1 to W-Q3 (`tasks/T008-businesses.md` "Proposed split").
    - GitGuardian incident 42404184, the `postgres:postgres` test URL in `test_auth_context.py`: mark
      it as a test credential / false positive in the GitGuardian dashboard.
    - The Anthropic API key in the root `.env` and a monthly spend limit, needed from T104.
