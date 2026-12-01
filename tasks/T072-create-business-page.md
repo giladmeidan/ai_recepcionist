@@ -902,6 +902,31 @@ One `SKIP`: `LLM replay` (T104). No stage failed and none was re-run.
 - Open for the reviewers, not decided here: the select is 419 raw IANA names (Open question 4, T078); the double-click proof is a synthetic back-to-back double click, and the single-use guard is the disabled button only (T008 Q3).
 - `Origin` replay used Node's `fetch` with the captured headers and cookie; a request with no `Origin` was not tried (the brief says it runs, as for any non-browser client).
 
+### Fix pass
+
+One commit for all code and tests: `470159d`. Web unit tests 1260 passed (44 files; was 1242), ui 110 passed, `make lint`, `make typecheck` and `make imports` pass, `next build` passes, `apps/web/.next` removed. **`make verify` was not re-run**: the orchestrator's shared-stack hold (T104 migration window) came in during the pass, so the stack stages wait for "window closed". The stack-free stages above are the evidence for now.
+
+| Finding | Done | How, and the check |
+|---|---|---|
+| QA-1 | yes | `create-business-select-key.test.tsx` wraps the JSX runtime, records the `select` element's `key` and asserts it equals the state's zone (and differs between two zones). Mutation: remove `key={state.timeZone}` is red (5 tests). Listed for T013: the whole round trip (503 stub, then `select.value`, `input.value`, checked radio) as a Playwright case. |
+| QA-2 | yes | The mocked `useEffect` keeps its deps; `create-business-focus.test.tsx` asserts `deps` has one element that is the state object. Mutation `[state]` to `[]` is red (1). |
+| QA-3 | yes | `allowedByPolicy` is exported and tested on a hand-made list; and `timeZoneOptions` is now `buildTimeZoneOptions(Intl.supportedValuesOf("timeZone"))`, a pure function tested with names Node never lists (so the filter and the `UTC` append are covered). Mutations: drop the filter and drop the append are red. (Changing only the call in `timeZoneOptions` was green with the reviewer's one-liner alone, hence the pure function.) |
+| QA-5 | yes | Markup test: fields, `locale`, button, status line, five radios and four alert regions are inside `<form>…</form>`. Mutation (close the form before the fields) is red. |
+| QA-6 | yes | `AbortSignal.timeout` is spied and called with 8000 for list, get and create; and a create whose signal is already timed out gives `unavailable` with the line `did not answer: TimeoutError` and no name. Mutation `8000` to `80000` is red. |
+| QA-7 | yes | `route-boundaries.test.ts`: `businesses/new/page.tsx` exists, nothing at `(list)/new` or `[id]/new`, and `new/` has no layout, loading or template file. |
+| QA-8 | yes | `(list)/page.test.tsx` asserts the link's markup holds `buttonVariants()` in the empty and list states (he, en). Mutation `className=""` is red (4). |
+| QA-9 | yes | The 13 raw invisible characters in `actions.test.ts` and `rules.test.ts` are `\u` escapes now (`grep -P` finds none). |
+| C-1 | yes | README: the file-table row and the API client bullet name `createBusiness`, `POST /v1/businesses`, the shared `apiRequest` helper and the `invalid` and `unavailable` results. |
+| C-2 | yes | Removed the unused `initialState` prop (the tests use mocked `useActionState`, so nothing needed it). The form's start state is a local constant. |
+| UX-1 | yes | An `aria-hidden` 16 px check icon (stroke, `currentColor`) at the start of each toggle, shown with `peer-checked:block` (the radio is a `peer`). Test: five icons, `aria-hidden`, `hidden` plus `peer-checked:block`, radios are `peer`. Side effect to look at in the screenshots: the chosen toggle is about 22 px wider than before, so a row can re-wrap when the choice changes. |
+| UX-3 | yes | For an error that names no field, focus goes to the name with `focus({ preventScroll: true })` and the message region is `scrollIntoView({ block: "nearest" })`. Field errors focus as before (default scroll). Focus test: both calls for `errorUnavailable` and `errorGeneric`, and neither for a field error. Mutation (drop the scroll) is red (2). Not tried on a phone or the iOS Simulator. |
+| UX-4 | yes | Each radio gets `aria-describedby` to the category region when it is in error (test). |
+| UX-5 | yes | `required` on the five radios; the form keeps `noValidate`. Test, and a mutation (drop `required`) is red (2). |
+| UX-6 | partly proved | The select keeps `dir="ltr"` and has `rtl:text-end rtl:[text-align-last:end]`. Test: the classes. The built CSS has both rules (`[dir=rtl] *`), and a select under `html[dir=rtl]` has its own direction `ltr`, so its end is the right side. **Not looked at in a browser** (the hold stopped the stack run), and not tried on iOS Safari, which may ignore `text-align-last` on a closed select: the verifier should retake `form-fresh-he-*` (UX-10). |
+| UX-8 | yes | Toggle text is `text-small` (13 px) and the legend gap is `mb-2` (test). |
+
+Not done in this pass, as instructed: UX-2 (T079), UX-7 (declined), UX-9 (T075), S-1 to S-4, QA-10 and QA-11 (notes), QA-4 and UX-10 (the verifier's). The screenshots in `tasks/evidence/T072/` are from before this pass (the toggles have no check icon and 14 px text in them).
+
 ---
 
 ## Review — written by the review panel (one round)
@@ -1094,6 +1119,10 @@ Definition-of-done lines not met:
     refusing them (T072 Q2, owner 2026-12-01) | `security` | T072 | `apps/api`, `apps/web` | todo
   - T078 | Friendlier time-zone picker on the create-business page (today a native select of about
     419 raw IANA names); copy goes to the owner (T072 Q4) | `ui` | T072 | `apps/web` | todo
+  - T079 | Disabled and pending controls stay readable: the shared `Button`/`Input` disabled style
+    (`opacity-50`) drops a pending button's label to about 2.6:1; raise it to at least 4.5:1 across
+    the kit (sign-in, sign-up, create form) (T072 ux-reviewer UX-2; orchestrator 2026-12-01) | `ui` |
+    T072 | `packages/ui` | todo
 - Notes for existing rows:
   - T073: the sidebar's "כל העסקים" link must also show on the create page (`/businesses/new`),
     which today has no way back to the list except the browser (T072 Q3).
