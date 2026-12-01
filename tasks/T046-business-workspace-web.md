@@ -1,0 +1,728 @@
+# T046 — Business workspace web: businesses list, create-business page, dashboard, app-shell sidebar and a shared `Card`
+
+| | |
+|---|---|
+| Phase | 0 — Foundation (M0) |
+| Tags | `ui` `security` |
+| Depends on | T008 (done: `POST/GET /v1/businesses`, `GET /v1/businesses/{id}`), T028 (done: `requireUser`, `next`), T031 (done: sign-up), T063 (done: dark tokens, `Button`/`Input`/`Label`, `auth-card.tsx`) |
+| Branch | `task/T046-business-workspace-web` |
+| Status | see `tasks/BOARD.md` |
+
+---
+
+## Brief — written by `planner`
+
+### This brief proposes a split
+
+The board row (with the T063 note folded in) is too big for one builder session (workflow.md
+"Sizing and slicing": about 400 changed lines, not counting generated files and fixtures).
+Estimate, from the existing code patterns (`account/`, `sign-in-form.tsx`, `actions.ts`, `api/me.ts`):
+
+| Part | What | Code lines (estimate) | Tests (estimate) |
+|---|---|---|---|
+| **A** | Shared `Card` in `packages/ui`, `auth-card.tsx` onto it, sign-in's default landing `/businesses` (W-Q2), API client for list and get, the businesses list page (empty, list, loading, error), the dashboard page (found, not-found, error), messages | about 350 (+ about 70 lines of messages) | about 350 |
+| **B** | The create-business page: form (name, time zone, category), server action with the input checks, create call, error mapping, pending, the list's "create" call to action, messages | about 330 (+ about 40 lines of messages) | about 300 |
+| **C** | The app-shell sidebar on the dashboard, and moving the header out of the root layout so the dashboard can have the sidebar instead, messages | about 200 (+ about 15 lines of messages) | about 150 |
+
+Together that is about 880 lines of code and 800 of tests, over twice the limit.
+
+**Recommended:** three rows, built one after the other (all three are `apps/web`):
+
+- **T046 = Part A.** Draft criteria A1–A18 below.
+- **New row (Part B), "Create-business page"**, `ui` `security`, depends on T046. Criteria B1–B12.
+  T013 depends on it (the e2e journey creates a business).
+- **New row (Part C), "App-shell sidebar"**, `ui`, depends on T046. Criteria C1–C9. It does not
+  block T013 (the exit criterion is "sees the dashboard", not the sidebar). It touches only
+  `apps/web`, so it may run in parallel with T013 (`tests/e2e`), but an e2e selector that reads the
+  header on the dashboard would need a change when C lands; build C before T013 if you prefer one
+  e2e pass.
+
+Each part is a vertical slice that leaves `main` working: after A, a signed-in owner lands on
+`/businesses`, sees their businesses (made through the API) and opens a dashboard; after B, they can
+create one from the page; after C, the dashboard sits in the design's shell.
+
+**If the orchestrator keeps one row,** this brief stands as written and the builder builds A, B
+and C in that order, with one `make verify` and one pull request; expect about 880 lines of code.
+**If the split is accepted,** the builder of this task builds Part A only, and the orchestrator
+copies the Part B and Part C sections (scope, criteria, files, tests, copy rows) into the new task
+files. The orchestrator records the choice under "Owner approval" before the build starts.
+
+Everything below is written per part so that either choice works.
+
+### Goal
+
+A signed-in salon owner lands on their businesses page, creates a business with a name, an explicit
+time zone and a category, and sees that business's dashboard, in Hebrew right-to-left by default
+and in English, on a phone and a desktop. Another user who opens that dashboard's URL gets the same
+not-found page as for an id that does not exist. This is the screen half of the Phase 0 exit
+criterion "the owner signs up, creates a business and sees the dashboard in Hebrew, right-to-left"
+(T008 built the API half; T013 automates it) and the web side of product plan WS-2 (create and
+switch between workspaces) and WS-4 (name, category, time zone only).
+
+### Owner decisions this brief builds on (do not re-ask)
+
+- Category codes (T008, owner 2026-11-28): `hair_salon`, `barbershop`, `nail_studio`,
+  `beauty_salon`, `other`; required, no default. Owner's English names: "Hair salon", "Barbershop",
+  "Nail studio", "Beauty / cosmetics", plus "Other".
+- **W-Q1** (2026-12-01): the time-zone field preselects `Asia/Jerusalem`; the owner still sees it
+  and can change it.
+- **W-Q2** (2026-12-01): sign-in with no `next` lands on `/businesses` (the empty state or the list).
+- **W-Q3** (2026-12-01): "the drafted Hebrew wording is approved as written, including the five
+  category labels". **No Hebrew text existed when this was answered** (T008 listed key names only).
+  The wording is drafted in "Copy for the owner" below; the build proceeds with it, and the owner
+  confirms it from the screenshots (Open question 3).
+- No idempotency key on create (T008 Q3): the button is disabled while pending.
+
+### API facts the web must match (read from the code on `main`, 352df20)
+
+- `GET /v1/businesses` → 200 `{"businesses": [BusinessView, ...]}` ordered by `created_at`, then
+  `id`; 401; 503.
+- `GET /v1/businesses/{business_id}` → 200 `BusinessView`; 404 `not_found` for another user's
+  business and for a UUID that does not exist (same body apart from `request_id`); 422 for a
+  malformed id; 401; 503.
+- `POST /v1/businesses` → 201 `BusinessView`; 422 `validation_error` with `details[].loc` such as
+  `["body", "name"]`, `["body", "time_zone"]`, `["body", "category"]` (no input echoed); 401; 503.
+  Extra fields are refused (422).
+- `BusinessView`: `id` (UUID), `name`, `time_zone`, `category` (the five codes), `role` (`owner`,
+  `administrator`, `operator`, `viewer`), `created_at`. **No city, address or location field.**
+- The API's name rule (`apps/api/src/aibos_api/modules/identity/businesses.py`, `_clean_name`):
+  refuse any character in Unicode categories `Cc`, `Cs`, `Cf`, `Zl`, `Zp` (checked before trimming);
+  trim; 1 to 120 characters (code points); at least one letter or digit.
+- The API's time-zone rule (`_known_zone`): an exact, case-sensitive member of the `tzdata`
+  package's zone list, and either `UTC` or a name with a `/`, and not `Etc/*` other than `Etc/UTC`.
+- Types: `paths` and `components` from `@aibos/api-contracts` (`BusinessList`, `BusinessView`,
+  `Category`, `Role`, `CreateBusinessRequest`, `ErrorEnvelope`). No change to the contract.
+
+### In scope
+
+**Part A — list, dashboard, `Card`, default landing**
+
+1. **`Card` in `packages/ui`** (`src/components/card.tsx`, exported from `src/index.ts`): a `div`
+   with `data-slot="card"`, the design's card (`rounded-xl` = 12 px, `border border-border`,
+   `bg-card`, padding `p-5` = 20 px by default), `className` merged with `cn` so a caller's padding
+   wins. No text, no subcomponents (rejected: shadcn's full `Card`/`CardHeader`/`CardTitle`/
+   `CardContent` family; no screen needs them yet, and each is one class). README line in
+   `packages/ui/README.md`.
+2. **`auth-card.tsx` on `Card`**: it renders `<Card className="mx-auto w-full max-w-110 sm:p-8">`
+   (or the equivalent) and its comment drops "T046 adds a shared `Card`". Sign-in and sign-up look
+   exactly as before.
+3. **Default landing** (W-Q2): `DEFAULT_NEXT_PATH` in `apps/web/src/auth/next-path.ts` becomes
+   `/businesses`. It is shared, so sign-up with no `next` lands there too (Open question 2), and a
+   refused `next` falls back to it. The path rules of `safeNextPath` do not change.
+4. **API client** `apps/web/src/api/businesses.ts` (`server-only`), in the style of `api/me.ts`:
+   `listBusinesses(token)` and `getBusiness(token, id)`, each returning a result union (never
+   throwing): `ok` with the typed value, `unauthenticated` (401), `not_found` (404, get only),
+   `error` (anything else: 5xx, network failure, the 8 s timeout, non-JSON, a body not in the
+   contract's shape). `cache: "no-store"`, bearer token, `accept: application/json`. The shape guard
+   checks every field of `BusinessView`, including that `category` and `role` are known codes and
+   `id` is a UUID. A shared request helper with `me.ts` is allowed but not required; if `me.ts` is
+   changed, its tests pass unchanged.
+5. **Businesses list** `/[locale]/businesses` (Hebrew `/businesses`, English `/en/businesses`), in
+   the existing header frame: `requireUser` on the server before the loading state streams (the
+   `account/layout.tsx` pattern), then `GET /v1/businesses`. States: empty, list, loading, error (see
+   criteria). Each business is a link (a `Card`-styled row) to its dashboard showing its name in
+   `<bdi>`, its category label and the caller's role label. In Part A the empty state has no "create"
+   button (the page arrives in Part B); if the split is rejected, it has it from the start.
+6. **Dashboard** `/[locale]/businesses/[id]`, in the existing header frame (Part C moves it into the
+   sidebar shell): the `id` is checked as a UUID first; then `requireUser`; then
+   `GET /v1/businesses/{id}`, called once per request (layout and page share it through React
+   `cache`). Shows the page title "סקירה · <name>" (design, Overview screen), and a `Card` with the
+   time zone (`dir="ltr"`), the category label and the caller's role label. Not-found and error as
+   in the criteria. The decision that gives 404 runs in the segment's `layout.tsx`, above any loading
+   boundary (see Risks: a loading boundary turns `notFound()` into a 200).
+7. **Messages** for Part A (see "Copy for the owner"), a `T046_KEYS` list in `messages.test.ts`
+   like `IDENTITY_KEYS`, and `apps/web/README.md` (routes, the default landing, the API client).
+
+**Part B — create business** (Onboarding screen, the parts that exist in the API)
+
+8. **Page** `/[locale]/businesses/new`, header frame, `requireUser` before anything streams.
+   Title (design's h1, "בואו נכיר את העסק שלכם"), then one `Card` holding the form:
+   - **Name**: `Label` + `Input`, `name="name"`, `required`, `maxLength={120}`,
+     `autoComplete="organization"`, `dir="auto"` (a name may be Hebrew or Latin).
+   - **Time zone**: `Label` + a native `<select name="time_zone">` styled like `Input` (44 px, 8 px
+     radius, page-ground fill), `dir="ltr"`, the option text is the IANA name, `Asia/Jerusalem`
+     selected by default (W-Q1). The list: `Intl.supportedValuesOf("timeZone")` filtered by the
+     API's policy (`UTC`, or contains `/` and is not `Etc/*` other than `Etc/UTC`), sorted, from one
+     function that both the page and the action use. Localized zone names are not in scope.
+   - **Category**: a `<fieldset>` with a `<legend>` and five native `<input type="radio"
+     name="category">`, each with its localized label, drawn as the design's segmented toggle
+     (36 px, 8 px radius, `bg-card` + `border-border`; checked: `bg-accent` soft fill and
+     `border-accent-border`, the design's "selected toggle"). None checked at first (the API has no
+     default). Rejected: the design's `aria-pressed` buttons, which would need client state and a
+     hidden input for what a radio group does natively (arrow keys, one choice, form value); and a
+     `<select>`, which does not look like the design.
+   - **Submit**: `SubmitButton` with the submit and pending labels.
+   - `noValidate` on the form (T028 pattern): the page's own messages show, the server checks all.
+9. **Server action** `createBusinessAction` (`"use server"`, `useActionState`): `requireUser(locale,
+   "/businesses/new")` first; then the same input rules as the API (above) on the trimmed name,
+   the time zone against the same list, the category against the five codes; a problem returns a
+   field error without calling the API. Otherwise `POST /v1/businesses` with exactly
+   `{name, time_zone, category}` built from those checked values (never the raw `FormData`), then
+   `redirect` to `/businesses/{id}` in the form's locale, `id` taken from a response that passed the
+   shape guard. Error mapping as in the criteria. The returned state carries the typed name, the
+   chosen time zone and the chosen category, so React 19's form reset after an action puts them back
+   (the `defaultValue`/`defaultChecked` pattern of `sign-in-form.tsx`).
+10. **API client**: `createBusiness(token, body)` in `api/businesses.ts`, results `ok`,
+    `invalid` (422, with the fields named in `details[].loc[1]` among `name`, `time_zone`,
+    `category`), `unauthenticated`, `unavailable` (503, network failure, timeout), `error`.
+11. The list's empty state and list state get the "create a business" link to `/businesses/new`.
+12. Messages for Part B, keys added to `T046_KEYS`, README.
+
+**Part C — app-shell sidebar** (Overview screen's `<nav>`)
+
+13. **`AppSidebar`** (`apps/web/src/components/app-sidebar.tsx`), used only on the dashboard
+    (`/businesses/[id]`, when the business was found). Top to bottom:
+    - the product mark (24 px emerald, `aria-hidden`) and the product name (`Header.productName`,
+      `lang="en"` as in `app-shell.tsx`);
+    - a business block (the design's bordered 10 px box): the business name in `<bdi>`, and under it
+      in secondary text **the category label, in place of the design's city** (the API has no city;
+      address belongs to `business_locations`, T101; follow-up below);
+    - the group label "תפעול יומי" and one item, "סקירה", linking to this dashboard, with
+      `aria-current="page"` and the design's active style (`bg-accent-faint`, weight 500, 40 px,
+      8 px radius, a 16 px stroke icon is optional);
+    - a link "כל העסקים" to `/businesses` (WS-2: the way to switch business);
+    - the language switch (`LocaleSwitch`), at the bottom where the design has the receptionist
+      status.
+    Nothing else from the design's sidebar: no שיחות, סוכן הקמה, מוח עסקי, הגדרות מזכירה, חיבורים,
+    סימולציה, פרסום, no "הקמה והגדרות" group, no count badge, no receptionist status, and none of
+    them drawn disabled (design README).
+14. **Layout**: from the `md` breakpoint (768 px) the sidebar is a 232 px column on the start side
+    with `border-e`, padding 20 px × 14 px, full height; the content column beside it follows the
+    Overview `main` (padding about 28/32 px). Below `md` it stacks above the content, full width,
+    with its border on the block-end side; no drawer or menu button (rejected: a toggle and drawer
+    need client state and focus handling for one nav item; the design's own markup wraps, it does
+    not hide).
+15. **Frame change**: the dashboard shows the sidebar **instead of** the top header (the sidebar
+    carries the mark and name). Today `[locale]/layout.tsx` wraps every page in `AppShell`'s header,
+    and a nested layout cannot remove it, so the header moves out of the root layout into the
+    layouts of the pages that keep it (home `(shell)`, `account`, `sign-in`, `sign-up`, the businesses
+    list, `businesses/new`) and into `[locale]/not-found.tsx` and `[locale]/error.tsx`, which render
+    directly inside the root layout. Suggested: one `HeaderFrame` server component (today's
+    `AppShell` + `LocaleSwitch` + the product name) used by each. Moving the pages into one route
+    group with one layout is an equally valid choice; either way every existing page must look and
+    answer exactly as before (criteria C3, C4). `global-not-found.tsx` and `global-error.tsx` already
+    build their own frame and do not change.
+16. `docs/design/README.md` "Layout" paragraph "Built so far (T063)" updated to say what the shell
+    has now. Messages for Part C.
+
+### Out of scope
+
+- Any change to `apps/api`, `supabase/`, `packages/api-contracts`, `apps/workers`, `tests/`
+  (`integration`, `tenant-isolation`, `support`, `e2e`), `apps/api/src/aibos_api/core/jobs`. No
+  migration, no new route, no contract change. If one seems needed, stop and write it under Open
+  questions.
+- Shared root files (`Makefile`, `scripts/`, root `package.json`, lockfiles, `.env.example`): none
+  needed. No new dependency in `apps/web` or `packages/ui`.
+- Playwright and any e2e test (T013). Visual-regression baselines.
+- From the Onboarding design: the step progress, address, website, languages, the "what happens
+  now" column, "start the setup interview", "save as draft". The Onboarding header's step counter.
+- From the Overview design: KPIs, Brain health, recent calls, improvement queue, the date and call
+  count line, the header buttons. The dashboard shows only what `BusinessView` holds.
+- Sidebar items and parts listed as left out in Part C; a city or address; a business switcher
+  menu beyond the "all businesses" link; an account or sign-out entry in the sidebar or header
+  (Open question 7).
+- Editing, renaming, deleting a business; members and invites (WS-6, M4); localized time-zone names;
+  showing `created_at`; pagination; a light theme.
+- An idempotency key on create (T008 Q3). A per-user cap on businesses (T051).
+- `tasks/BOARD.md`, `HANDOFF.md` (the orchestrator's).
+
+### Acceptance criteria
+
+"Real stack" means the shared local Supabase plus an API and a `next start` the verifier runs
+itself on its own ports (T063's pattern), never stopping anything shared. "Screens" means
+screenshots in `tasks/evidence/T046/`, named `<screen>-<state>-<locale>-<width>.jpg`, at 390 px and
+1280 px. Users for the real stack are made with SQL as `psql -U postgres` in the db container
+(HANDOFF, T028 note) with the prefix `t046-`, and deleted afterwards: their businesses first,
+`delete from public.businesses where created_by in (...)` (memberships and audit rows cascade),
+then the users.
+
+**Part A**
+
+A1. **`Card`.** `packages/ui` exports `Card`; a unit test renders it and finds `data-slot="card"`,
+    `rounded-xl`, `border-border`, `bg-card`, `p-5`, the children, and that `className="p-8"` replaces
+    `p-5` (not both). `pnpm --filter @aibos/ui test` passes.
+A2. **No visual regression on sign-in and sign-up.** `auth-card.tsx` renders `Card`. On `main` and
+    on the branch, at 390 and 1280 px in `he` and `en`, the card's computed `border-radius` (12px),
+    `border-top-width` (1px), `border-top-color`, `background-color`, `padding-top` (20px at 390,
+    32px at 1280) and `width` are recorded and are identical; the branch's screenshots of both pages
+    match `tasks/evidence/T063/sign-in-*` and `sign-up-*` by eye. Existing sign-in and sign-up tests
+    pass with only the default-`next` assertions changed (A3).
+A3. **Default landing.** A unit test: `safeNextPath(undefined)`, `""`, `"//evil.example"`,
+    `"/.//evil.example"`, `"https://evil.example"` give `/businesses`; `"/account"` gives
+    `/account`. The sign-in and sign-up pages render `name="next" value="/businesses"` with no
+    `next`. Real stack: signing in with no `next` ends on `/businesses` (he) and `/en/businesses`
+    (en); signing in from `/sign-in?next=%2Faccount` still ends on `/account`.
+A4. **List, signed out.** `curl -sI http://127.0.0.1:<port>/businesses` and `/en/businesses` with
+    no cookie: `307` with `location` `/sign-in?next=%2Fbusinesses` and
+    `/en/sign-in?next=%2Fbusinesses` (a real redirect, not a 200 with a meta refresh). A unit test:
+    with `requireUser` throwing `AuthUnavailableError`, the page shows the error state and the API is
+    not called.
+A5. **List, API call.** A unit test with a fake `fetch`: one `GET {API_BASE_URL}/v1/businesses`
+    with `authorization: Bearer <token>` and `cache: "no-store"`; an API 401 redirects to
+    `/sign-in?next=%2Fbusinesses` (`/en/...` in English). `grep -n "paths\[\|components\[" apps/web/src/api/businesses.ts`
+    shows the response types come from `@aibos/api-contracts`; no hand-written interface of the
+    business fields exists in `apps/web/src`.
+A6. **List states** (component tests in `he` and `en`, and screens):
+    - empty (`{"businesses": []}`): the title and the empty text;
+    - list (two businesses, one with a Hebrew name and one with a Latin name): one link per business
+      in the API's order, the name inside `<bdi>`, its category label and role label from the
+      catalogue, `href` `/businesses/<id>` (he) and `/en/businesses/<id>` (en);
+    - error, for each of: 503, 500, a network failure, the timeout, non-JSON, a body without
+      `businesses`, an item with an unknown `category`, an unknown `role`, an `id` that is not a
+      UUID: the load-error text in a `role="alert"` element, a retry link (plain `<a>` to the same
+      page) and the sign-out button; no redirect;
+    - loading: `loading.tsx` shows `Loading.label` with `role="status"`.
+A7. **Logs.** On each failure in A6, one `console.error` line with the status, `error.code` and
+    `request_id` (or the error class name for a network failure); a test asserts the token and a
+    business name from the fake body appear in no logged argument.
+A8. **Dashboard, found.** A unit test with A's view: the `h1` reads "סקירה · <name>" (en
+    "Overview · <name>") with the name in `<bdi>`; a `Card` holds the time zone in a `dir="ltr"`
+    element, the category label and the role label. `getBusiness` is called once per render of
+    layout plus page (a counted fake). A business with each of the four roles shows that role's
+    label.
+A9. **Dashboard, not found, indistinguishable.** For (a) another user's business (API 404), (b) a
+    random UUID (API 404) and (c) a malformed id (`not-a-uuid`, `123`, a UUID without hyphens, a
+    UUID with one extra character, `%20`), the response is the `[locale]` not-found page with HTTP
+    404 (`curl -s -o body -w "%{http_code}"`, real stack, signed in as B). For (c) the API is not
+    called (unit test: `fetch` never called; real stack: no matching line in the API log). The
+    three bodies are identical after replacing the requested id with a placeholder (`sed` then
+    `diff`, output pasted); if Next puts any other per-request value in the page, the verifier lists
+    it and shows it does not depend on the business.
+A10. **Dashboard, signed out.** For a valid UUID, `307` to `/sign-in?next=%2Fbusinesses%2F<id>`
+    (and `/en/...`), where `<id>` is the validated id in lower case, built by the code, never the
+    raw request path. An API 401 gives the same redirect. A malformed id while signed out is 404
+    (the id check runs first and reveals nothing about any business).
+A11. **Dashboard, API failure.** 503, 500, timeout, network failure or a bad body: the dashboard
+    load-error text (`role="alert"`), retry and sign-out, no business name anywhere in the page,
+    no redirect.
+A12. **No loading boundary above the 404 decision.** A unit test reads `apps/web/src/app` and fails
+    if a `loading.tsx` exists in `[locale]/`, `[locale]/businesses/` or `[locale]/businesses/[id]/`
+    (the segments whose boundary would wrap the `[id]` layout); the list's `loading.tsx` lives in a
+    route group that holds only the list page (for example `businesses/(list)/`). Mutation check:
+    adding `businesses/loading.tsx` turns the test red, and on the real stack turns A9's status
+    into 200 (verifier, once, then reverted).
+A13. **Messages.** Every new key is in `he.json` and `en.json` (the catalogue test passes); the
+    keys of this part are in `T046_KEYS`; `make lint` passes (no hard-coded text).
+A14. **Design rules.** `physical-classes.test.ts` and `design-rules.test.ts` pass: logical classes
+    only, no hex value, weights 400 and 500 only, no focus ring removed.
+A15. **Screens and widths.** `he` and `en`, 390 and 1280 px: list empty, list with two businesses,
+    list error, list loading (taken with `API_BASE_URL` pointing at a stub that delays its answer, a
+    scratchpad script, not committed), dashboard, dashboard not-found, dashboard error. At 375 px
+    `document.documentElement.scrollWidth === clientWidth` on each, including a 120-character
+    business name (it wraps).
+A16. **Keyboard.** Tab reaches every business link, the retry link and the sign-out button in
+    order, each with the visible 2 px emerald ring (one screenshot per stop on the list at 1280 px,
+    `he`); each link's accessible name contains the business name.
+A17. **Real stack, Part A.** Users `t046-a-…@example.com` and `t046-b-…@example.com`. A makes a
+    business with `curl -X POST /v1/businesses` and A's token (the page arrives in Part B; if the
+    split is rejected, through the page as in B11). A signs in with no `next` and lands on
+    `/businesses` with the business listed; opens it and sees its dashboard. B, signed in, opens A's
+    dashboard URL: 404 (A9). With the web pointed at a closed API port (a second `next start`, as
+    T063 did), the list shows the error state; the same browser then opens the normal server's
+    `/businesses` and sees the list without signing in again (the session survived).
+A18. **Gate and boundary.** `make verify` ends `RESULT: pass` (only `SKIP LLM replay`).
+    `git diff --stat origin/main...HEAD -- apps/api apps/workers supabase tests packages/api-contracts Makefile scripts package.json pnpm-lock.yaml`
+    prints nothing.
+
+**Part B**
+
+B1. **Signed out.** `/businesses/new` and `/en/businesses/new`: `307` to
+    `/sign-in?next=%2Fbusinesses%2Fnew` (curl). Auth unavailable: the page's error state, no
+    redirect.
+B2. **Form.** A component test in `he` and `en`: a labelled name input (`required`,
+    `maxlength="120"`, `dir="auto"`); a labelled `<select name="time_zone">` with `Asia/Jerusalem`
+    selected and `dir="ltr"`; a `<fieldset>` whose `<legend>` is the category label and which holds
+    five radios with values exactly the five codes, each with its catalogue label, none checked; a
+    submit button; `noValidate`. A unit test: the time-zone list contains `Asia/Jerusalem` and `UTC`
+    or `Etc/UTC`, is sorted, and contains no name without `/` other than `UTC`, no `Etc/GMT+2` and
+    no `Factory`.
+B3. **The action checks input before any call.** Unit tests (fake `requireUser`, counted fake
+    API): `requireUser` is called first, with `(locale, "/businesses/new")`; each of these returns
+    the named field error and calls the API zero times: name `""`, `"   "`, 121 characters,
+    `"a\nb"`, `"‮bad"` (Cf), `"a​b"` (Cf), `"a b"` (Zl), `"!!!"` (no letter or
+    digit), a `File` instead of a string; time zone `""`, `"asia/jerusalem"`, `"Etc/GMT+2"`,
+    `"Factory"`, `"Mars/Base"`; category missing, `""`, `"Hair_Salon"`, `"clinic"`. A 120-character
+    Hebrew name and `"  סלון Dana  "` pass (sent trimmed).
+B4. **Success.** The POST body is exactly `{"name", "time_zone", "category"}` with the checked
+    values (form fields `id`, `role`, `created_by`, `business_id` sent by a test are not forwarded);
+    a 201 with a valid view redirects to `/businesses/<id>` (he) or `/en/businesses/<id>` (en); a
+    201 whose body fails the shape guard gives the generic error, no redirect.
+B5. **API errors.** 422 with `loc` `["body","name"]` → the name error on the name field;
+    `["body","time_zone"]` → the time-zone error; `["body","category"]` → the category error; 422
+    with no known field → the generic error; 401 → redirect to `/sign-in?next=%2Fbusinesses%2Fnew`;
+    503, a network failure, the timeout, or `AuthUnavailableError` from `requireUser` → the
+    unavailable error; any other status → the generic error. In every case the returned state holds
+    the typed name, the chosen time zone and the chosen category, and the re-rendered form shows
+    them.
+B6. **Error presentation.** A field error: `aria-invalid` on that field, `aria-describedby` to its
+    message, the message in an always-present `role="alert"` region under the field (empty until
+    there is an error, the T031/T063 pattern). A non-field error sits in a region above the submit
+    button. After any error, focus moves to the first invalid field, or to the name field for a
+    non-field error (T063 U6 pattern; a test like `focus-after-error.test.tsx`).
+B7. **Pending.** While the action runs, the button is disabled and shows the pending label (the
+    `SubmitButton` pattern), and a `role="status"` line says so for screen readers. Real stack: a
+    double click on submit creates one business (count before and after with `psql`).
+B8. **Logs.** On a failed create, one line with the status, `error.code` and `request_id`; a test
+    asserts neither the token nor the business name is in any logged argument.
+B9. **Call to action.** The list's empty state and list state have a link to `/businesses/new`
+    (`/en/businesses/new`) with the "create a business" label.
+B10. **Screens.** `he` and `en`, 390 and 1280 px: the fresh form, a name error, a category error,
+    the unavailable error (web pointed at a closed API port), the pending state (a delaying stub
+    API), and the dashboard reached after success. No horizontal scroll at 375 px; the five
+    category toggles wrap.
+B11. **Real stack, Part B (the rest of T008's B8).** A signs in, opens `/businesses/new`, creates
+    "סלון Dana" with `Asia/Jerusalem` preselected and `hair_salon`, and lands on its dashboard;
+    `psql` shows one new business with A's `created_by`, `time_zone` `Asia/Jerusalem`, `category`
+    `hair_salon`. The same in English with `Europe/London` chosen.
+B12. **Gate and boundary.** As A18, plus A13 and A14 for this part's keys and files.
+
+**Part C**
+
+C1. **Sidebar content.** A component test in `he` and `en`: a `<nav>` whose `aria-label` is the
+    catalogue's nav label, holding, in order: the mark (`aria-hidden`) and product name; the business
+    name in `<bdi>` with the category label under it; the group label; one link to this dashboard
+    with `aria-current="page"`; a link to `/businesses` (`/en/businesses`); the language switch.
+    No other link, and none of the design's other item labels appear.
+C2. **Desktop layout.** At 1280 px in `he` the sidebar's `getBoundingClientRect()` has width 232
+    and `right` equal to the viewport width, its `border-inline-end` is 1 px in the border colour,
+    and the content is beside it; in `en` its `left` is 0. Numbers pasted.
+C3. **Phone layout.** At 390 and 375 px the sidebar is full width above the content, its border on
+    the block-end side, and `scrollWidth === clientWidth`. No toggle button exists.
+C4. **The dashboard has no top header**; every other page keeps it unchanged: home, sign-in,
+    sign-up, account, the list, the create page, the not-found page (`/no-such-page`, and A9's
+    three cases), the error page. Screens of each at 1280 px `he` compared with Part A's and T063's
+    evidence; the existing `states.test.tsx`, account layout and page tests pass.
+C5. **Statuses unchanged.** A4, A9, A10 and B1 re-run with curl after the frame change give the
+    same status codes and locations; `/en//sign-in` and `/en/sign-in%20` still behave as T024
+    pinned (their existing tests pass).
+C6. **Not-found and error frames.** A9's not-found page and A11's error state render in the header
+    frame with the language switch, not in the sidebar.
+C7. **Keyboard.** In `he` at 1280 px, Tab goes: overview link, all-businesses link, language switch,
+    then the page content, each with the visible ring (screenshots per stop).
+C8. **Screens.** The dashboard with the sidebar in `he` and `en`, 390 and 1280 px.
+C9. **Gate and boundary.** As A18, plus A13 and A14 for this part.
+
+### Files likely touched
+
+**Part A**
+- `packages/ui/src/components/card.tsx` (new), `packages/ui/src/components/card.test.tsx` (new),
+  `packages/ui/src/index.ts`, `packages/ui/README.md`
+- `apps/web/src/components/auth-card.tsx`
+- `apps/web/src/auth/next-path.ts`, `apps/web/src/auth/next-path.test.ts`,
+  `apps/web/src/app/[locale]/sign-in/page.test.tsx`, `apps/web/src/app/[locale]/sign-up/page.test.tsx`
+  (default `next` assertions only)
+- `apps/web/src/api/businesses.ts`, `apps/web/src/api/businesses.test.ts` (new); `apps/web/src/api/me.ts`
+  only if a request helper is shared
+- `apps/web/src/app/[locale]/businesses/(list)/layout.tsx`, `page.tsx`, `loading.tsx`, `page.test.tsx`
+  (new; the group name is a suggestion)
+- `apps/web/src/app/[locale]/businesses/[id]/layout.tsx`, `page.tsx`, tests (new)
+- `apps/web/src/components/businesses-view.tsx`, `business-dashboard.tsx` (new), with tests
+- `apps/web/src/app/route-boundaries.test.ts` (new, A12) or a case in an existing structure test
+- `apps/web/messages/he.json`, `apps/web/messages/en.json`, `apps/web/src/messages.test.ts`
+- `apps/web/README.md`
+- `tasks/T046-business-workspace-web.md`, `tasks/evidence/T046/`
+
+**Part B**
+- `apps/web/src/app/[locale]/businesses/new/layout.tsx` (if needed for the 307), `page.tsx`, tests
+- `apps/web/src/components/create-business-form.tsx` (new, client) and its test
+- `apps/web/src/business/actions.ts` (new, `"use server"`), `apps/web/src/business/rules.ts` (new:
+  name check, time-zone list, category codes; not in the `"use server"` file, which may export only
+  async functions), tests
+- `apps/web/src/api/businesses.ts` (create), `apps/web/src/components/businesses-view.tsx` (the
+  call to action), messages, `messages.test.ts`, `apps/web/README.md`
+
+**Part C**
+- `apps/web/src/components/app-sidebar.tsx` (new) and test; `apps/web/src/components/app-shell.tsx`
+  (and a `header-frame.tsx` if used)
+- `apps/web/src/app/[locale]/layout.tsx`, `not-found.tsx`, `error.tsx`; new or changed `layout.tsx`
+  in `(shell)/`, `account/`, `sign-in/`, `sign-up/`, `businesses/(list)/`, `businesses/new/`,
+  `businesses/[id]/`; `apps/web/src/app/[locale]/states.test.tsx` and the layout tests
+- messages, `messages.test.ts`, `apps/web/README.md`, `docs/design/README.md` ("Layout")
+
+**Must not touch:** `apps/api/**` (including `core/jobs`), `apps/workers/**`, `supabase/**`,
+`tests/**`, `packages/api-contracts/**`, `Makefile`, `scripts/**`, root `package.json`,
+`pnpm-lock.yaml`, `pyproject.toml`, `uv.lock`, `.env.example`, `tasks/BOARD.md`, `HANDOFF.md`.
+Lane A (T047, T049) owns `core/jobs`, `supabase/migrations`, `tests/*` and `apps/api/tests`.
+
+### Test plan
+
+Layers from `docs/process/testing.md` that apply: **unit/component** (vitest, `environment: node`,
+`renderToStaticMarkup` inside `NextIntlClientProvider`, as `account/page.test.tsx` does) and the
+**contract** layer only through `tsc` (types from `@aibos/api-contracts`; `make contract-check`
+must stay green with no change). No integration or tenant-isolation tests: the API and its isolation
+are T008's and T009's and do not change. **No Playwright** (T013 builds that layer; it does not
+exist yet). The `ui` verification is the verifier running the app (testing.md "Verifying
+user-facing work"): curl for statuses, headless Chrome over the DevTools protocol from a scratchpad
+script (not committed; T063's method) for screenshots, computed styles and Tab stops.
+
+- **`packages/ui`**: `Card` classes and override (A1).
+- **API client** (`api/businesses.test.ts`, fake `fetch` and env): request shape and headers; each
+  result for 200, 201, 401, 404, 422 (with and without known `loc`), 500, 503, network failure,
+  timeout (`AbortSignal.timeout`, use a fake that rejects with `TimeoutError`), non-JSON, and each
+  shape-guard failure (A5–A7, B4, B5, B8); log arguments hold no token and no name.
+- **Pages** (mock `requireUser` and the API client, as the account tests do): the session-first
+  order; redirects through `redirectTarget` from `auth/test-support.ts`; every state in `he` and
+  `en` (A4, A6, A8–A11, B1).
+- **Id check**: the UUID check's table (A9 (c), A10), the lower-cased `next`.
+- **Action** (`business/actions.test.ts`): the input table (B3), body allowlist (B4), mapping (B5),
+  state round-trip, `requireUser` first; the redirect target through `redirectTarget`.
+- **Form** (`create-business-form.test.tsx`): structure (B2), error wiring (B6), pending (B7, the
+  `pending-and-wiring.test.tsx` pattern), focus after error (the `focus-after-error.test.tsx`
+  pattern).
+- **Rules**: the time-zone list (B2), the name check against the API's cases (B3).
+- **Structure**: no loading boundary above the `[id]` layout (A12).
+- **Sidebar and frames**: C1 component test; the existing state and layout tests for C4–C6.
+- **Catalogues**: `T046_KEYS` in `messages.test.ts`; existing physical-class and design-rule scans.
+- **Mutation checks** the builder runs and reports (red, then restored): drop the UUID check
+  (A9 (c) unit red: the API is called); add `businesses/loading.tsx` (A12 red); log the name in the
+  API client (A7/B8 red); forward `formData` entries to the POST body (B4 red); call the API before
+  `requireUser` in the action (B3 red); remove `<bdi>` from the list item (A6 red).
+- No real Claude API calls.
+
+### Review panel
+
+One round, all in parallel.
+
+- `reviewer` — always.
+- `security-reviewer` — tagged `security`: the server-side session check on each page and in the
+  action, the `next` built from a validated id, the not-found answer that must not reveal whether
+  another user's business exists, a server action that posts to the API (body allowlist, Origin
+  check, no client-chosen id), and logs that must hold no token or business name.
+- `ux-reviewer` — tagged `ui`: new screens in Hebrew RTL and English, empty, loading and error
+  states, form errors and focus, phone and desktop widths, the sidebar against the Overview design,
+  `Card` against the design, and the no-regression check on the auth card.
+- `qa-reviewer` — tagged `security`: every criterion and unhappy path above needs a test that would
+  fail at the right layer, including the structure test that stands in for an e2e status check
+  (A12) and the mutation checks.
+
+### Risks and invariants at stake
+
+- **Invariant 2 (no cross-tenant access by changing an id)** and **3 (no bypass role)**: the web
+  decides nothing about access; it forwards the user's own token and shows what the API answers. It
+  must never use a service-role key (`grep -rn "SERVICE_ROLE\|service_role" apps/web/src` prints
+  nothing). The not-found page for another user's business, a random UUID and a malformed id must
+  be the same page with the same status (A9).
+- **Invariant 14 (no hard-coded strings; he and en)**: every label, including category and role
+  labels, comes from the catalogues. Category and role labels are looked up by code from a fixed
+  map in code (never the raw code shown as text).
+- **A loading boundary turns `notFound()` into a 200** (measured by T018/T024 on Next 16.4.6; see
+  the comment in `(shell)/loading.tsx`). A `loading.tsx` in `businesses/` would wrap the `[id]`
+  layout. A12 guards it; the list's loading state lives in a route group of its own.
+- **`dynamicParams = false` in `[locale]/layout.tsx`** applies to the whole `[locale]` tree (the
+  comment there). Reading `next/dist/build/templates/app-page-runtime.js` (16.4.6), the "not found"
+  fallback applies only to prerendered routes, and the dashboard is dynamic (it reads cookies), so
+  `/businesses/<uuid>` should render. Not yet proven: the builder's first step is a `next build` and
+  `next start` with a stub `[id]` page that prints the id, and A17's "A opens their dashboard" is
+  the proof on the real stack. Never add `generateStaticParams` to `[id]`. If it 404s every id,
+  stop and report; do not change the root layout's `dynamicParams` (T024's decision) without the
+  orchestrator.
+- **Open redirect**: `next` for the dashboard is built from the validated, lower-cased id;
+  `safeNextPath` is unchanged apart from its default.
+- **User content in the page**: business names are rendered as React text (never
+  `dangerouslySetInnerHTML`), isolated with `<bdi>`. The API already refuses bidi controls and
+  invisible characters, and the action refuses them too, so a name cannot reorder the text around it.
+- **Server action**: Next refuses a cross-origin post (Origin vs Host). The action builds the POST
+  body from checked values only and takes no business id from the client. A retried or double post
+  can make two businesses (T008 Q3, accepted); the disabled button stops the common case.
+- **Caching**: every API call is `no-store` and every page reads cookies, so one user's page is
+  never served to another.
+- **Time-zone lists differ**: the web's list comes from Node's ICU, the API's from the `tzdata`
+  package. A name the API refuses comes back as a 422 on `time_zone` and shows the time-zone error
+  (Open question 6).
+- **React 19 resets a form after its action**: values survive only through the returned state
+  (`defaultValue`, `defaultChecked`, `select` `defaultValue`). The verifier checks it in the
+  browser (B5), not only in markup.
+- **Part C frame change** can move every existing page: statuses (307 versus 200), the not-found and
+  error frames, and the T024 path cases. C4 to C6 re-check them.
+- **Contract drift**: the shape guard turns an unexpected body into the error state rather than a
+  crash or a wrong label.
+
+### Read first
+
+- `CLAUDE.md`; `docs/architecture/overview.md` §2 (`apps/web` row) and §6
+- `docs/product/product_plan.md` WS-1 to WS-5; `docs/plan/mvp_dev_plan.md` Phase 0 exit criteria
+- `docs/design/README.md` (all of it); `docs/design/screens/Onboarding.dc.html` (create business,
+  Part B) and `docs/design/screens/Overview.dc.html` (the sidebar `<nav>` and the page header, Parts
+  A and C). The businesses list has no design: build it from the tokens and patterns, and the owner
+  reviews the screenshots.
+- `.claude/rules/web.md`; `apps/web/README.md`; `packages/ui/README.md`
+- `docs/references/web-i18n-rtl.md`
+- `tasks/T008-businesses.md`: "Proposed split: T046" (draft criteria B1–B8, which this brief's A and
+  B criteria replace), "Owner approval", "Owner answers (2026-12-01)"
+- `tasks/T028-identity-web.md` (session check, `next`, server actions), `tasks/T031-sign-up.md`
+  (form patterns), `tasks/T063-design-tokens.md` (tokens, auth card, the verifier's screenshot
+  method, D1 on the sidebar)
+- Code: `apps/web/src/app/[locale]/account/` (layout before loading, page, tests),
+  `apps/web/src/api/me.ts` and test, `apps/web/src/auth/` (`session.ts`, `next-path.ts`,
+  `actions.ts`, `test-support.ts`), `apps/web/src/components/` (`sign-in-form.tsx`,
+  `submit-button.tsx`, `auth-card.tsx`, `app-shell.tsx`, `account-view.tsx`, `locale-switch.tsx`),
+  `apps/web/src/app/[locale]/layout.tsx`, `(shell)/loading.tsx`, `not-found.tsx`, `error.tsx`,
+  `apps/web/src/messages.test.ts`, `physical-classes.test.ts`, `design-rules.test.ts`
+- API side, read only: `apps/api/src/aibos_api/modules/identity/businesses.py` (`_clean_name`,
+  `_known_zone`), `packages/api-contracts/src/schema.ts`
+
+### Process notes (stop rule)
+
+This task runs as a task session started by an orchestrator (workflow.md "One orchestrator, several
+task sessions"): **build → one review round → verify → open the pull request**, then stop and
+report the pull request URL and the evidence. Proposed follow-up rows and handoff lines go in the
+Outcome draft in this file. No agent in this session merges `main` into the branch, merges the
+pull request, edits `tasks/BOARD.md` or `HANDOFF.md`, archives sessions or removes worktrees. The
+shared stack is used read-only apart from the `t046-` test users and their businesses, which are
+deleted afterwards; never `make down`, `supabase db reset` or `migration up`. If lane A's
+orchestrator announces a merge window, hold shared-stack runs until "window closed".
+
+### Copy for the owner
+
+**Proposed, pending owner confirmation.** The build uses these keys and this wording. W-Q3 approved
+"the drafted Hebrew wording", but the T008 draft listed key names only, so this is the first time
+the text exists; the owner confirms or changes it from the screenshots (Open question 3). "Source"
+says whether the key is in T008's draft list or new in this brief. Reused existing keys (not
+listed): `Loading.label`, `NotFound.*`, `Error.*`, `Account.signOut`, `Account.signingOut`,
+`Header.productName`, `LocaleSwitch.names.*`.
+
+| Part | Key | Proposed Hebrew | Proposed English | Source |
+|---|---|---|---|---|
+| A | `Businesses.pageTitle` | העסקים שלי – AI Business OS | My businesses – AI Business OS | T008 draft |
+| A | `Businesses.title` | העסקים שלי | My businesses | new |
+| A | `Businesses.empty` | עדיין אין לכם עסק במערכת. מתחילים ביצירת העסק הראשון. | You don't have a business here yet. Start by creating your first one. | T008 draft |
+| B | `Businesses.createCta` | יצירת עסק חדש | Create a business | T008 draft |
+| A | `Businesses.roleOwner` | בעלים | Owner | T008 draft |
+| A | `Businesses.roleAdministrator` | מנהל/ת | Administrator | T008 draft |
+| A | `Businesses.roleOperator` | צוות | Operator | T008 draft |
+| A | `Businesses.roleViewer` | צפייה בלבד | Viewer | T008 draft |
+| A | `Businesses.loadError` | לא הצלחנו לטעון את רשימת העסקים. | We couldn't load your businesses. | T008 draft |
+| A | `Businesses.retry` | נסו שוב | Try again | new |
+| A | `Categories.hair_salon` | סלון שיער | Hair salon | new (owner's English) |
+| A | `Categories.barbershop` | ברברשופ | Barbershop | new (owner's English) |
+| A | `Categories.nail_studio` | סטודיו לציפורניים | Nail studio | new (owner's English) |
+| A | `Categories.beauty_salon` | קוסמטיקה וטיפוח | Beauty / cosmetics | new (owner's English) |
+| A | `Categories.other` | אחר | Other | new (owner's English) |
+| A | `Dashboard.pageTitle` | סקירה – AI Business OS | Overview – AI Business OS | T008 draft |
+| A | `Dashboard.title` | סקירה · <name></name> | Overview · <name></name> | new (design's Overview title; `<name>` is a rich-text tag the code fills with the name in `<bdi>`) |
+| A | `Dashboard.timeZone` | אזור זמן | Time zone | T008 draft |
+| A | `Dashboard.category` | תחום העסק | Business type | new |
+| A | `Dashboard.role` | התפקיד שלכם | Your role | T008 draft |
+| A | `Dashboard.loadError` | לא הצלחנו לטעון את פרטי העסק. | We couldn't load this business. | new |
+| B | `CreateBusiness.pageTitle` | עסק חדש – AI Business OS | New business – AI Business OS | T008 draft |
+| B | `CreateBusiness.title` | בואו נכיר את העסק שלכם | Tell us about your business | new (design's Onboarding title) |
+| B | `CreateBusiness.nameLabel` | שם העסק | Business name | T008 draft (design's label) |
+| B | `CreateBusiness.timeZoneLabel` | אזור זמן | Time zone | T008 draft (design's label) |
+| B | `CreateBusiness.categoryLabel` | תחום העסק | Business type | new (design says "תחום") |
+| B | `CreateBusiness.submit` | יצירת העסק | Create business | T008 draft |
+| B | `CreateBusiness.pending` | יוצרים את העסק… | Creating the business… | T008 draft |
+| B | `CreateBusiness.errorNameRequired` | צריך להזין את שם העסק. | Enter the business name. | new |
+| B | `CreateBusiness.errorName` | השם יכול להכיל עד {max} תווים, ולפחות אות או ספרה אחת. | The name can have up to {max} characters and needs at least one letter or digit. | T008 draft |
+| B | `CreateBusiness.errorTimeZone` | צריך לבחור אזור זמן מהרשימה. | Choose a time zone from the list. | T008 draft |
+| B | `CreateBusiness.errorCategory` | צריך לבחור את תחום העסק. | Choose the business type. | new |
+| B | `CreateBusiness.errorUnavailable` | השירות לא זמין כרגע. הפרטים שמילאתם נשמרו, נסו שוב בעוד רגע. | The service is unavailable right now. Your details are still here; try again in a moment. | T008 draft |
+| B | `CreateBusiness.errorGeneric` | לא הצלחנו ליצור את העסק. נסו שוב. | We couldn't create the business. Try again. | T008 draft |
+| C | `Sidebar.navLabel` | ניווט ראשי | Main navigation | new (design's `aria-label`) |
+| C | `Sidebar.groupDaily` | תפעול יומי | Daily operations | new (design's group) |
+| C | `Sidebar.overview` | סקירה | Overview | new (design's item) |
+| C | `Sidebar.allBusinesses` | כל העסקים | All businesses | new |
+
+Count: 38 keys, 20 from the T008 draft list (all of it) and 18 new. Per part: A 20 (10 draft,
+10 new), B 14 (10 draft, 4 new; `Businesses.createCta` is a draft key first used in B), C 4 (all
+new). The form uses the A `Categories.*` labels too. Notes for the owner: role labels avoid gendered forms where Hebrew
+allows it ("צוות", "צפייה בלבד"); "מנהל/ת" uses the slash form. "ברברשופ" is the common loanword;
+"מספרת גברים" is the alternative.
+
+### Open questions
+
+Work can start on the recommendations; 1 and 3 are the owner's (scope and wording).
+
+1. **Owner: accept the three-way split** (Part A = T046, Part B and Part C as new rows, T013 depends
+   on Part B)? *Recommended: yes* (size, above). If not, this brief is built whole.
+2. **Sign-up's landing.** `DEFAULT_NEXT_PATH` is shared, so sign-up with no `next` also lands on
+   `/businesses` (the empty state), which is the Phase 0 journey "sign up → create business".
+   W-Q2 named sign-in only. *Recommended: yes, both.* Orchestrator.
+3. **Owner: the Hebrew wording** in "Copy for the owner" was written now, after W-Q3. *Recommended:
+   build with it; the owner confirms or edits from the screenshots before the merge, and any edit is
+   a change to the message files only.*
+4. **Sidebar shows the category where the design shows a city** (the API has no city; address is
+   `business_locations`, T101). *Recommended: category now; follow-up row "sidebar shows the
+   business's city when the Brain has an address (after T101)".* Orchestrator; no API change here.
+5. **Dashboard loading state.** The dashboard's 404 must be a real 404, so its data is fetched in
+   the layout before anything streams, and it has no streamed loading screen (a loading boundary
+   would make every not-found a 200). The list and the create page have their loading and pending
+   states. *Recommended: accept; the ux-reviewer checks it.* Orchestrator.
+6. **Time-zone source.** The web lists Node's ICU zones filtered by the API's policy; the API checks
+   against `tzdata`. A mismatch shows the time-zone error. *Recommended: accept; an API endpoint
+   that lists the accepted zones is a follow-up only if a real mismatch shows up.* Orchestrator.
+7. **No visible account or sign-out entry** on the list or the dashboard (neither the design's
+   sidebar nor today's header has one; sign-out is on `/account` and in the error states).
+   *Recommended: leave it out here; follow-up row "account menu: account page and sign-out from
+   the shell", `ui`.* Owner if it should be in this task.
+
+No shared root file (`Makefile`, `scripts/`, `package.json`, lockfiles) needs a change.
+
+### Owner approval
+
+Needed: **yes**. Tagged `security` (and `ui`); it proposes splitting the board row into three (a
+scope change); and the Hebrew wording is new (Open question 3). W-Q1–W-Q3 answered 2026-12-01
+(T008 file). · Split decision: — · Brief approved on: —
+
+---
+
+## Build log — written by `builder`
+
+### What was built
+### Decisions and deviations from the brief
+### `make verify` output
+### Not done / open questions
+
+---
+
+## Review — written by the review panel (one round)
+
+One heading per panel agent (Code, Security, QA, UI/UX), each with its own table and verdict. The
+orchestrator fills Status after the fix pass (`fixed in <commit>` or `not fixed`).
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+### Security — `security-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+### QA — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+### UI/UX — `ux-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier`
+
+Per acceptance criterion: the command or steps, and the actual output.
+
+Definition-of-done lines not met:
+
+---
+
+## Outcome — written by the orchestrator
+
+- Merged as:
+- Follow-up tasks created:
+- Docs, rules or skills changed because of what we learned:
