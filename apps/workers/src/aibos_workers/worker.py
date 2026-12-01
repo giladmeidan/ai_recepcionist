@@ -38,7 +38,7 @@ from typing import Any
 from uuid import UUID
 
 from aibos_api.core.db import UnsafeDatabaseRole
-from aibos_api.core.jobs.business import open_business_scope
+from aibos_api.core.jobs.business import JOB_ROLE, open_business_scope
 from aibos_api.core.jobs.port import Binding, BusinessScope, JobDefinition, JobError
 from aibos_api.core.jobs.procrastinate_adapter import (
     DEFAULT_SCHEMA,
@@ -147,14 +147,15 @@ def run_process(
     *,
     schema: str = DEFAULT_SCHEMA,
     queue_role: str = QUEUE_ROLE,
+    job_role: str = JOB_ROLE,
     shutdown_timeout: float = SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS,
     handlers: Sequence[Binding[Any]] = HANDLERS,
 ) -> int:
     """Settings, logging, the run and the error mapping; returns the exit code.
 
-    The keyword arguments are for test children (a throwaway schema, queue role,
-    shutdown bound and handler table): `main` passes none of them, so the command line
-    has no such flag.
+    The keyword arguments are for test children (a throwaway schema, queue role, job
+    role, shutdown bound and handler table): `main` passes none of them, so the command
+    line has no such flag. Every handler runs as the job role (`aibos_job`, T047).
     """
     configure_logging("INFO")
     try:
@@ -181,6 +182,7 @@ def run_process(
                 options,
                 schema=schema,
                 queue_role=queue_role,
+                job_role=job_role,
                 shutdown_timeout=shutdown_timeout,
                 handlers=handlers,
             )
@@ -219,6 +221,7 @@ async def _serve(
     *,
     schema: str,
     queue_role: str,
+    job_role: str = JOB_ROLE,
     shutdown_timeout: float,
     handlers: Sequence[Binding[Any]] = HANDLERS,
 ) -> None:
@@ -236,6 +239,7 @@ async def _serve(
             options,
             schema=schema,
             queue_role=queue_role,
+            job_role=job_role,
             shutdown_timeout=shutdown_timeout,
             handlers=handlers,
         )
@@ -252,6 +256,7 @@ async def _run(
     *,
     schema: str,
     queue_role: str,
+    job_role: str,
     shutdown_timeout: float,
     handlers: Sequence[Binding[Any]],
 ) -> None:
@@ -260,7 +265,7 @@ async def _run(
         settings, definitions, schema=schema, queue_role=queue_role
     )
     await queue.preflight()
-    async with open_business_scope(settings) as scope:
+    async with open_business_scope(settings, job_role=job_role) as scope:
         try:
             if options.enqueue_sample:
                 async with scope(DEV_SAMPLE_BUSINESS_ID) as session:

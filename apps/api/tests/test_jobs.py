@@ -16,13 +16,16 @@ import uuid
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Self, cast
+from typing import Any, Self, cast
 
 import pytest
 from aibos_api.core import db as db_module
 from aibos_api.core.db import POOL_TIMEOUT_SECONDS, create_engine
 from aibos_api.core.jobs import business as business_module
 from aibos_api.core.jobs.business import (
+    JOB_ROLE,
+    HandlerSessionMisuse,
+    JobPrincipalChanged,
     apply_job_business,
     business_scope,
     open_business_scope,
@@ -40,6 +43,7 @@ from aibos_api.core.jobs.port import (
     PermanentJobError,
     UnknownJob,
     execute_job,
+    should_retry,
 )
 from aibos_api.core.jobs.procrastinate_adapter import (
     SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS,
@@ -451,6 +455,7 @@ class _EngineSpy:
     def __init__(self) -> None:
         self.engine: AsyncEngine | None = None
         self.scoped_on: list[AsyncEngine] = []
+        self.scoped_with: list[dict[str, object]] = []
         self.disposed: list[AsyncEngine] = []
 
 
@@ -465,9 +470,10 @@ def engine_spy(monkeypatch: pytest.MonkeyPatch) -> _EngineSpy:
         spy.engine = real_create(settings)
         return spy.engine
 
-    def scoped(engine: AsyncEngine) -> BusinessScope:
+    def scoped(engine: AsyncEngine, **kwargs: Any) -> BusinessScope:
         spy.scoped_on.append(engine)
-        return real_scope(engine)
+        spy.scoped_with.append(kwargs)
+        return real_scope(engine, **kwargs)
 
     async def dispose(self: AsyncEngine, close: bool = True) -> None:
         spy.disposed.append(self)
@@ -950,3 +956,228 @@ async def test_any_other_database_error_is_the_queue_being_unavailable(
     assert "_Driver" in str(raised.value)
     assert str(BUSINESS) not in str(raised.value)
     assert raised.value.__cause__ is None
+
+
+# T047: the scope's statements, the identifier check and the wrapper session -----------
+
+
+async def test_open_business_scope_passes_the_job_role(
+    make_settings: Callable[..., Settings], engine_spy: _EngineSpy
+) -> None:
+    async with open_business_scope(make_settings()):
+        pass
+    async with open_business_scope(make_settings(), job_role="t047j_abcd1234"):
+        pass
+    assert JOB_ROLE == "aibos_job"
+    assert engine_spy.scoped_with == [
+        {"job_role": "aibos_job"},
+        {"job_role": "t047j_abcd1234"},
+    ]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    ["x; drop", "", "Aibos_Job", "a b", "1x", "x-y", 'x"y', "x" * 64, "aibos_job;--"],
+)
+def test_a_job_role_that_is_not_a_plain_identifier_is_refused_before_any_connection(
+    make_settings: Callable[..., Settings], bad: str
+) -> None:
+    engine = create_engine(make_settings())
+    with pytest.raises(ValueError, match="plain lower-case identifier") as raised:
+        business_scope(engine, job_role=bad)
+    assert bad not in str(raised.value) or bad == ""
+    business_scope(engine, job_role="aibos_job")  # a plain identifier is accepted
+    business_scope(engine, job_role="t047j_abcd1234")
+    business_scope(engine)  # None is today's scope
+
+
+class _Rows:
+    def __init__(self, row: tuple[bool, ...]) -> None:
+        self.row = row
+
+    def scalar_one(self) -> bool:
+        return self.row[0]
+
+    def one(self) -> tuple[bool, ...]:
+        return self.row
+
+
+class _RecordingHandlerSession(business_module._HandlerSession):
+    """The scope's own session class, with no database: it records every statement and
+    answers the checks (`row` is the answer to the end-of-attempt check)."""
+
+    row: tuple[bool, ...] = (True, True, True)
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.executed: list[tuple[str, dict[str, object]]] = []
+        self.events: list[str] = []
+
+    xids: list[str] | None = None  # the answers to `pg_current_xact_id()`, if scripted
+
+    async def execute(self, statement: Any, params: Any = None, **kwargs: Any) -> Any:
+        self.executed.append((str(statement), dict(params or {})))
+        sql = str(statement)
+        if sql == str(business_module._XACT) and self.xids:
+            return _Rows((self.xids.pop(0),))  # type: ignore[arg-type]
+        return _Rows(self.row if "is not distinct from" in sql else (True,))
+
+    async def connection(self, **kwargs: Any) -> Any:  # type: ignore[override]
+        class _Sync:
+            def __init__(self) -> None:
+                self.info: dict[str, Any] = {}
+
+        class _Connection:
+            sync_connection = _Sync()
+
+        return _Connection()
+
+    @asynccontextmanager
+    async def begin(self) -> AsyncIterator[Self]:  # type: ignore[override]
+        yield self
+        self.events.append("commit")
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        self.events.append("closed")  # the scope lifted its own guard by now
+
+
+@pytest.fixture
+def recorded(
+    monkeypatch: pytest.MonkeyPatch, make_settings: Callable[..., Settings]
+) -> list[_RecordingHandlerSession]:
+    made: list[_RecordingHandlerSession] = []
+
+    def factory(*args: Any, **kwargs: Any) -> Callable[[], _RecordingHandlerSession]:
+        def make() -> _RecordingHandlerSession:
+            made.append(_RecordingHandlerSession())
+            return made[-1]
+
+        return make
+
+    monkeypatch.setattr(business_module, "async_sessionmaker", factory)
+    return made
+
+
+def statement_kinds(session: _RecordingHandlerSession) -> list[str]:
+    kinds = []
+    for sql, _params in session.executed:
+        if "current_user = session_user" in sql:
+            kinds.append("same role")
+        elif "aibos.job_business_id" in sql and "set_config" in sql:
+            kinds.append("apply_job_business")
+        elif "set_config('role'" in sql:
+            kinds.append("switch role")
+        elif sql == "select 1":
+            kinds.append("probe")
+        elif sql == str(business_module._XACT):
+            kinds.append("xact")
+        elif "is not distinct from" in sql:
+            kinds.append("still the job")
+        else:
+            kinds.append(sql)
+    return kinds
+
+
+async def test_the_principal_scope_runs_its_statements_in_order(
+    make_settings: Callable[..., Settings],
+    recorded: list[_RecordingHandlerSession],
+) -> None:
+    scope = business_scope(create_engine(make_settings()), job_role="aibos_job")
+    async with scope(BUSINESS) as session:
+        assert isinstance(session, _RecordingHandlerSession)
+        assert session.executed[2][0].count("set_config('role'") == 1
+    (made,) = recorded
+    assert statement_kinds(made) == [
+        "same role",
+        "apply_job_business",
+        "switch role",
+        "xact",
+        "probe",
+        "xact",
+        "still the job",
+    ]
+    switch = made.executed[2]
+    assert switch[1] == {"role": "aibos_job"}  # a bound parameter...
+    assert "aibos_job" not in switch[0]  # ...never formatted into the SQL
+    assert "true)" in switch[0] and "false" not in switch[0]  # transaction-local
+    assert made.executed[-1][1] == {"role": "aibos_job", "business": str(BUSINESS)}
+    assert made.events == ["commit", "closed"]
+
+
+async def test_the_scope_without_a_job_role_is_the_scope_as_t033_built_it(
+    make_settings: Callable[..., Settings],
+    recorded: list[_RecordingHandlerSession],
+) -> None:
+    async with business_scope(create_engine(make_settings()))(BUSINESS):
+        pass
+    (made,) = recorded
+    assert statement_kinds(made) == [
+        "same role",
+        "apply_job_business",
+        "xact",
+        "probe",
+        "xact",
+    ]
+
+
+async def test_a_changed_role_business_or_marker_is_a_permanent_principal_error(
+    make_settings: Callable[..., Settings],
+    recorded: list[_RecordingHandlerSession],
+) -> None:
+    scope = business_scope(create_engine(make_settings()), job_role="aibos_job")
+    for row in [(False, True, True), (True, False, True), (True, True, False)]:
+        _RecordingHandlerSession.row = row
+        try:
+            with pytest.raises(JobPrincipalChanged) as raised:
+                async with scope(BUSINESS):
+                    pass
+        finally:
+            _RecordingHandlerSession.row = (True, True, True)
+        assert str(BUSINESS) not in str(raised.value)
+        assert "aibos_job" not in str(raised.value)
+        assert recorded[-1].events == ["closed"]  # no commit: the attempt rolled back
+
+
+def test_the_two_new_errors_are_permanent_and_never_retried() -> None:
+    for error in (JobPrincipalChanged("x"), HandlerSessionMisuse("x")):
+        assert isinstance(error, PermanentJobError)
+        assert should_retry(error, attempt=1, max_attempts=5) is False
+
+
+@pytest.mark.parametrize("name", ["commit", "rollback", "close"])
+@pytest.mark.parametrize("principal", [True, False], ids=["principal", "no principal"])
+async def test_a_handler_cannot_commit_roll_back_or_close_its_session(
+    make_settings: Callable[..., Settings],
+    recorded: list[_RecordingHandlerSession],
+    name: str,
+    principal: bool,
+) -> None:
+    scope = business_scope(
+        create_engine(make_settings()), job_role="aibos_job" if principal else None
+    )
+    async with scope(BUSINESS) as session:
+        before = len(cast(_RecordingHandlerSession, session).executed)
+        with pytest.raises(HandlerSessionMisuse):
+            await getattr(session, name)()
+        # No SQL was sent, and the session still works (the scope owns the transaction).
+        assert len(cast(_RecordingHandlerSession, session).executed) == before
+        await session.execute(text("select 1"))
+
+
+async def test_a_transaction_that_moved_during_the_handler_fails_the_attempt(
+    make_settings: Callable[..., Settings],
+    recorded: list[_RecordingHandlerSession],
+) -> None:
+    """The backstop for a route the guards miss: the transaction id at the end is not
+    the one at the start (something committed it), in both modes."""
+    for role in ("aibos_job", None):
+        _RecordingHandlerSession.xids = ["100", "101"]
+        try:
+            with pytest.raises(HandlerSessionMisuse):
+                async with business_scope(
+                    create_engine(make_settings()), job_role=role
+                )(BUSINESS):
+                    pass
+        finally:
+            _RecordingHandlerSession.xids = None
+        assert recorded[-1].events == ["closed"]  # no commit
