@@ -4,8 +4,8 @@ SHARED-DATABASE RULE. Roles are cluster-wide, and other branches run their tests
 this database while this file runs. So nothing here creates the real `aibos_queue`
 role or the real `procrastinate` schema, or grants anything to the real `aibos_api`.
 The cases run on throwaway objects: a queue role `t019q_<hex>`, a login `t019l_<hex>`
-that plays `aibos_api`, and a schema `aibos_jobs_test_<hex>`, all installed from the
-migrations' own SQL text with the names switched (`switch_names` in
+that plays `aibos_api`, and a schema `aibos_jobs_test_<run tag><24 hex>`, all installed
+from the migrations' own SQL text with the names switched (`switch_names` in
 `test_job_queue.py`) and dropped when the module ends, even on failure.
 
 WINDOW TESTS. Cases parametrized `real` run the same checks against the real objects
@@ -131,13 +131,15 @@ def queue_roles(admin_sql: AdminSql) -> Iterator[QueueRoles]:
 
 
 @pytest.fixture(scope="module")
-def seam_schema(admin_sql: AdminSql, queue_roles: QueueRoles) -> Iterator[QueueSchema]:
+def seam_schema(
+    admin_sql: AdminSql, queue_roles: QueueRoles, queue_run_tag: str
+) -> Iterator[QueueSchema]:
     """One throwaway schema for the whole module, made from the migrations' own text.
 
     The cases that use it only read it or roll back, so they can share it. It is dropped
     when the module ends, even if a case failed.
     """
-    name = install_queue_schema(admin_sql, queue_roles)
+    name = install_queue_schema(admin_sql, queue_roles, queue_run_tag)
     try:
         yield name
     finally:
@@ -419,6 +421,8 @@ async def test_the_api_login_may_set_role_to_the_queue_role_and_nothing_more(
     engine: AsyncEngine, target: Target
 ) -> None:
     """AC 7. For `real` this is the real `aibos_api` membership: a window test."""
+    from tests.support.migration_window import job_role_required
+
     async with session_scope(create_session_factory(engine)) as session:
         grants = await rows(
             session,
@@ -433,12 +437,22 @@ async def test_the_api_login_may_set_role_to_the_queue_role_and_nothing_more(
             " m.member join pg_roles g on g.oid = m.roleid where g.rolname = :q",
             q=target.queue_role,
         )
-    assert sorted(tuple(g) for g in grants) == sorted(
-        [
-            (target.queue_role, True, False, False),
-            ("authenticated", True, False, False),
-        ]
-    )
+        job_role = (
+            await rows(session, "select 1 from pg_roles where rolname = 'aibos_job'")
+            if target.kind == "real"
+            else []
+        )
+    # T047: the real login has a third membership, `aibos_job` (SET only), once that
+    # migration is applied. The throwaway login plays the login of the queue seam only.
+    if target.kind == "real" and not job_role and job_role_required():
+        pytest.fail("the aibos_job role is missing: apply T047's migrations")
+    expected = [
+        (target.queue_role, True, False, False),
+        ("authenticated", True, False, False),
+    ]
+    if job_role:
+        expected.append(("aibos_job", True, False, False))
+    assert sorted(tuple(g) for g in grants) == sorted(expected)
     # Exactly the API login (S3), plus the migration role that Postgres makes a member
     # of a role it creates; nobody else can become the queue role.
     assert {m[0] for m in members} - {"postgres"} == {target.api_role}
@@ -600,9 +614,17 @@ SEQUENCE_PRIVILEGES = {"USAGE", "SELECT"}
 
 
 def acl_violation(
-    target: Target, kind: str, name: str, grantee: str, privilege: str
+    target: Target,
+    kind: str,
+    name: str,
+    grantee: str,
+    privilege: str,
+    *,
+    job_role: str = "aibos_job",
 ) -> str | None:
-    """Why this ACL entry is not allowed, or None."""
+    """Why this ACL entry is not allowed, or None. `job_role` is the job role's name
+    (T047): it may hold USAGE on the schema and EXECUTE on `aibos_enqueue_v1`, and
+    nothing else here."""
     if grantee == "postgres":
         return None
     if grantee == "PUBLIC" and kind == "type" and privilege == "USAGE":
@@ -621,7 +643,7 @@ def acl_violation(
                 and name.startswith("procrastinate_")
             )
         )
-    elif grantee == target.api_role:
+    elif grantee in (target.api_role, job_role):
         allowed = (kind == "schema" and privilege == "USAGE") or (
             kind == "function" and privilege == "EXECUTE" and name == "aibos_enqueue_v1"
         )

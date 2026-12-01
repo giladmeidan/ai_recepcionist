@@ -40,6 +40,10 @@ Follow the `db-migration` skill for every change here.
   functions, and grant EXECUTE on new ones to `aibos_queue`. See `docs/runbooks/job-queue.md`.
 - Policies are `to authenticated` and use `(select auth.uid())`. `FORCE ROW LEVEL SECURITY` is
   the default.
+- A job reaches a tenant table only through a policy `to aibos_job using (business_id = (select
+  private.job_business_id()))` (on `businesses`: `id = ...`), and only with a grant the table's task
+  asks for: no job role grant by default (T047, ADR-020). Writes need the owner's yes first: the end
+  check does not catch a handler that tampers and restores (ADR-020 Decision 6, until T043).
 - User data access goes through `identity.user_session_scope`. `session_scope` alone has no
   privilege on tenant tables.
 - Temporary tables only `ON COMMIT DROP`. No large objects, and no tenant data in `NOTIFY`.

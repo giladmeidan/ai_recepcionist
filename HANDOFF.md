@@ -44,8 +44,8 @@ Two orchestrator chats may now run at the same time (owner request, 2026-11-29).
 own **lane** of task sessions under workflow.md "One orchestrator, several task sessions": it
 starts the sessions, verifies, merges and cleans up its own tasks only.
 
-**Lane A — batch of 2026-12-01:** T047 (job tenant security; holds the migration slot and runs the
-merge window) and T049 (shared-stack test reliability), each in its own task session and worktree.
+**Lane A — batch of 2026-12-01:** done: T049 (#64) and T047 (#65). The migration slot passed to
+lane B (T104's `llm_calls`) after T047's window.
 File split: T047 owns `core/jobs`, `supabase/migrations`, `tests/tenant-isolation`, `tests/support`;
 T049 owns `tests/integration` and `apps/api/tests`. T053 merged earlier as #54.
 
@@ -313,6 +313,27 @@ the sidebar. Its worktree and branch are already removed.
   - Window (Lane B, 2026-11-29): applied `20261129165422_audit_events.sql`; the zero-skip run passed,
     but plain `make verify` then failed: the registry's `absent_on={"real"}` tolerance means "must
     be absent". Fixed on the branch before merge (2d96155). Rule in `.claude/rules/database.md`.
+- [x] T047 job tenant security (with T045, T048), pull request #65 (ADR-020). Jobs have a tenant
+  principal: the NOLOGIN role `aibos_job` (granted to `aibos_api` with SET only), switched to per
+  transaction inside `business_scope`; `private.job_business_id()` returns the job's business only
+  with this transaction's marker (`aibos.job_xact`). Grants today: SELECT on its own `businesses` row,
+  and USAGE on `procrastinate` with EXECUTE on `aibos_enqueue_v1` (Q5). No audit events from jobs.
+  - A handler's session refuses `commit`, `rollback` and `close`; an end-of-attempt check fails and
+    rolls back a job that leaves its role, business, marker or transaction changed. It does not catch
+    a handler that tampers and restores (accepted residual until T043, ADR-020 Decision 6).
+  - `aibos_enqueue_v1` refuses a `procrastinate.`-prefixed task name (T045).
+  - The role file is pinned in `CLUSTER_WIDE_PINS` and `PINNED_ROLES`; the fixture tests it under
+    throwaway names until the role exists (mode B). Cleanup drops only a run's own names.
+  - `business_scope(engine)` without `job_role` still runs as the login, for `test_job_queue.py`
+    only (T076 removes it).
+- [x] T049 shared-stack test reliability (with T059, T062), pull request #64. The port test reads
+  the API port from the config. Each run tags its `aibos_jobs_test_*` schemas and drops its own at
+  teardown, including after a Ctrl-C (7 of 7 interrupted runs left none); a SIGKILL or second Ctrl-C
+  still leaks, and interrupted runs leave their `t019q_`/`t019l_` roles (T071). The T062 retry flake
+  was a clock skew (adapter stamps no-wait retries with laptop time minus 5 s; a Docker VM clock
+  behind that never fetches them): tests now fail with a "queue clock skew" message; the fix is
+  T070. `FreezableProxy.freeze()` waits until quiescent. `install_queue_schema`,
+  `maintenance_queue_schema` and `SchemaPool` take a `run_tag` argument.
 - [x] T036 user-transaction deadline, pull request #60. Every user transaction (`UserSessionDep`)
   ends within about 4.5 s: `core.db.transaction_deadline` cancels at 4 s, then again every 0.25 s
   until the block exits (psycopg closes the connection on the second interrupt). A silent database
@@ -504,9 +525,9 @@ the sidebar. Its worktree and branch are already removed.
   incompatible with `cacheComponents`.
 - The proxy runs twice for one-segment static-file paths, so anything added there must be safe
   to run twice.
-- Job-queue retry tests in `tests/integration/test_job_queue.py` failed once (9 tests, job still
-  `todo`) under parallel load from several sessions, then passed on re-runs (T062). A red
-  `make verify` there is worth one re-run before suspecting the branch.
+- A job-queue test failing with `queue clock skew` means the Docker VM clock is behind the laptop's:
+  restart Docker Desktop (`make down`, `make up`). The cause of the old T062 flake; the real fix is
+  T070. Leaked queue test schemas: the query in `docs/process/testing.md` (T049).
 - Under `CI=true` on the laptop, the tenant-isolation `real` self-check fails while other
   worktrees' `aibos_jobs_test_*` schemas exist (by design, T009 Q7; T059).
 - Starlette prints a deprecation warning about `httpx` in the test client. It is harmless for now.

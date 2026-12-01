@@ -36,7 +36,10 @@ task tagged `schema` before you start.
    tenant-isolation harness). It refuses a migration that holds a cluster-wide statement (a
    role, a role membership, a grant on a database or parameter, a psql backslash command)
    unless the file is pinned by name and SHA-256 in `CLUSTER_WIDE_PINS`: a task that must
-   create a role pins its file on purpose. The orchestrator runs `supabase
+   create a role pins its file on purpose, and declares its roles in `PINNED_ROLES`: the fixture
+   applies a pinned role file only once its roles exist on the cluster, and otherwise tests it
+   under throwaway role names (mode B, refused under `CI` or the task's `REQUIRE_*` flag). A test
+   drops only the roles and objects its own run created, by its own unique suffix (T047). The orchestrator runs `supabase
    migration up` on the shared database in a window right before the merge (never a reset;
    other worktrees share it). The fresh-database proof is the pull request's CI run, whose
    `make up` is a new `supabase start`. Both must work.

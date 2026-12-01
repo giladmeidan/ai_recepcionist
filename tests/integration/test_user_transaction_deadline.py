@@ -35,7 +35,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 # What a caller is promised: the same 5 s as /health.
 LIMIT_SECONDS = 5.0
 HARD_STOP_SECONDS = 25
-PROXY_SETTLE_SECONDS = 0.3  # more than the proxy's 0.1 s poll, see its use below
 AdminSql = Callable[[str], list[str]]
 
 
@@ -390,13 +389,9 @@ def test_deadline_a_connection_that_goes_silent_before_the_commit_is_503_in_time
             assert reached.wait(10), "the route never ran its statement"
             frozen_at = time.perf_counter()
             proxy.freeze()
-            # `FreezableProxy` checks its flag once per pass of a 0.1 s `select`, so a
-            # chunk that arrives during that wait is still forwarded. Let each pump
-            # come round to the flag before the COMMIT is sent. If a loaded runner
-            # holds a pump thread longer than this, the COMMIT passes through and the
-            # answer is 200: a false red, never a false green, because a 200 can only
-            # mean the network was not silent when the commit ran.
-            time.sleep(PROXY_SETTLE_SECONDS)
+            # `freeze()` returns only when nothing more will be forwarded, so the COMMIT
+            # the route sends once released meets a silent network. A 200 here would be
+            # a real finding, not a race.
             release.set()  # the route returns; the commit on exit is what hangs
             caller.join(HARD_STOP_SECONDS - 5)
             assert not caller.is_alive(), "the commit was not bounded"

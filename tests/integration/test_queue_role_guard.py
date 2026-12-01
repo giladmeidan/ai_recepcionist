@@ -115,10 +115,12 @@ def settings(queue_roles: QueueRoles) -> Settings:
 
 
 @pytest.fixture(scope="module")
-def queue_schema(admin_sql: AdminSql, queue_roles: QueueRoles) -> Iterator[QueueSchema]:
+def queue_schema(
+    admin_sql: AdminSql, queue_roles: QueueRoles, queue_run_tag: str
+) -> Iterator[QueueSchema]:
     """One throwaway queue schema for the module. Each case enqueues its own job and
     reads it by id, so they can share it."""
-    name = install_queue_schema(admin_sql, queue_roles)
+    name = install_queue_schema(admin_sql, queue_roles, queue_run_tag)
     try:
         yield name
     finally:

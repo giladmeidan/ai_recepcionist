@@ -39,6 +39,41 @@ INTO a real role stays visible; the implicit creator row of a throwaway role is 
 exception), a setting, database or comment row by its name. The grantor is never
 filtered.
 
+THE JOB ROLE, MODES A AND B (T047). The role file that creates `aibos_job` is pinned,
+and its role is in `PINNED_ROLES`. An unmerged role must never reach the shared cluster
+(workflow.md: "An unmerged migration never stays on the shared database"), so before it
+creates a database the fixture asks whether the pinned roles exist on the cluster:
+
+- MODE A, they exist (CI's fresh stack; the shared stack after the merge window): every
+  file is applied as written, the pinned one as a no-op, and the job principal is
+  `aibos_job`, logged in as `aibos_api`.
+- MODE B, they are absent (any checkout before the window): the pinned role file is LEFT
+  OUT of the migrations, with one printed line naming it. The fixture makes two
+  throwaway roles instead, `t047j_<hex>` (the job role, made by running the role file's
+  own text with `aibos_job` -> `t047j_<hex>` and `aibos_api` -> `t047l_<hex>`) and
+  `t047l_<hex>` (a LOGIN with a random password that plays `aibos_api` for jobs),
+  applies every later file with `\baibos_job\b` -> `t047j_<hex>`, and drops both roles
+  after the database. The scanner and the pin see the original bytes: the only change
+  is that word substitution. The renamed role text runs INSIDE the new throwaway
+  database, never in the shared `postgres` one (roles are cluster-wide, so any database
+  serves): if a pinned role file ever did more than make roles, the rest dies with the
+  database. The login's password is set in a call of its own whose failure text is
+  redacted.
+- Under `CI` or `REQUIRE_JOB_ROLE`, mode B is REFUSED (`JobRoleAbsent`) before `create
+  database`, and nothing is created: a window or a CI run that lacks the role must fail,
+  not quietly test a stand-in.
+
+CLEANUP KEYS ON OWN NAMES ONLY. No test, fixture or agent drops a role, database or
+object it did not make in its own run: the two mode-B roles carry the run's own random
+tag and are dropped by it, and nothing here sweeps `t047` roles by age or pattern (a run
+that is killed leaves its two roles; see `docs/process/testing.md` for the manual step).
+Another session's live run owns every other `t047` name.
+
+`throwaway_database_with_principal` yields the database name and the `JobPrincipal`
+(mode, job role, login, password); `throwaway_database` is the same build and yields the
+name only. The two `t047` throwaway roles match `EXCLUDED_ROLE`, so the before/after
+snapshot is equal in both modes.
+
 This module is plain Python plus `psql` through `docker exec` into the db container (the
 admin path, as `conftest.py`'s `admin_sql`). No credential is involved.
 """
@@ -55,7 +90,7 @@ import uuid
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from pathlib import Path
-from typing import NamedTuple
+from typing import Any, NamedTuple
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MIGRATIONS = REPO_ROOT / "supabase/migrations"
@@ -77,7 +112,24 @@ CLUSTER_WIDE_PINS: dict[str, str] = {
     "20261128164213_queue_role.sql": (
         "5c4c2d8e03560b39a32e3bd95e1149385b21991201832a1a0fb31721512d4805"
     ),
+    # T047: the role `aibos_job` and its membership in `aibos_api`. Pinned on purpose;
+    # any later edit of the file, review fixes included, needs a new hash here.
+    "20261201144440_job_role.sql": (
+        "b2b3a29b56524b46e2f18a376205c7069e9340ca4db61925907bb5d308c399ce"
+    ),
 }
+
+# The pinned role files whose roles an unmerged checkout must not create on the shared
+# cluster: file name -> the roles it creates. The fixture applies such a file only where
+# its roles already exist (mode A); otherwise it leaves it out and stands in throwaway
+# roles (mode B, refused under CI or REQUIRE_JOB_ROLE). The two merged role migrations
+# are not here: their roles exist on every cluster the tests run on.
+PINNED_ROLES: dict[str, tuple[str, ...]] = {
+    "20261201144440_job_role.sql": ("aibos_job",),
+}
+
+JOB_ROLE = "aibos_job"
+JOB_LOGIN = "aibos_api"
 
 
 # --- the admin path to any database of the local cluster --------------------------
@@ -516,20 +568,160 @@ def apply_migration(database: str, sql: str) -> None:
         time.sleep(0.5)
 
 
+class JobRoleAbsent(Exception):
+    """A pinned role is absent where CI or `REQUIRE_JOB_ROLE` demands it (mode B is
+    refused), or only some of a file's roles exist. Raised before `create
+    database`; nothing has been created."""
+
+
+@dataclass(frozen=True)
+class JobPrincipal:
+    """The role a job runs as, and the login that may switch to it.
+
+    Mode A: `aibos_job` and `aibos_api` (`password` is None: the login's real password
+    is the one in `DATABASE_URL`). Mode B: `t047j_<hex>` and `t047l_<hex>`, with the
+    random password the fixture set."""
+
+    mode: str
+    role: str
+    login: str
+    password: str | None
+
+
+def rename_job_names(
+    sql: str, role: str, login: str | None = None, job_role: str = JOB_ROLE
+) -> str:
+    """`sql` with the word `job_role` (`aibos_job`) replaced by `role` (and `aibos_api`
+    by `login`, when given): the one rewrite mode B makes."""
+    sql = re.sub(rf"\b{re.escape(job_role)}\b", role, sql)
+    if login is not None:
+        sql = re.sub(r"\baibos_api\b", login, sql)
+    return sql
+
+
+def throwaway_login_sql(login: str) -> str:
+    """A login that plays `aibos_api`: it may SET ROLE `authenticated` (SET only, no
+    inherit, no admin) and has no right of its own. It has no password yet: the password
+    is set by `set_login_password`, whose failure text is redacted (psql echoes the
+    failing statement)."""
+    return (
+        f"create role {login} login nosuperuser nobypassrls nocreatedb nocreaterole "
+        "noreplication noinherit;\n"
+        f"grant authenticated to {login} with inherit false;\n"
+        f"grant authenticated to {login} with set true;\n"
+        f"grant authenticated to {login} with admin false;\n"
+    )
+
+
+def set_login_password(database: str, login: str, password: str) -> None:
+    """`alter role ... password`, in a call of its own: if psql fails, its stderr (which
+    quotes the statement, so the password) never reaches an error message."""
+    sql = f"alter role {login} password '{password}';"
+    result = run_psql(database, sql, single_transaction=True)
+    if result.returncode != 0:
+        raise AssertionError(
+            f"setting the password of {login} failed: "
+            + result.stderr.replace(password, "***")
+        )
+
+
+def roles_on_cluster(names: Iterable[str]) -> set[str]:
+    listed = ", ".join(sql_literal(name) for name in names)
+    return set(
+        psql("postgres", f"select rolname from pg_roles where rolname in ({listed})")
+    )
+
+
+def drop_throwaway_job_roles(principal: JobPrincipal) -> None:
+    """Drop the two mode-B roles (the database is gone, so nothing depends on them)."""
+    assert principal.mode == "B"
+    for name in (principal.login, principal.role):
+        assert name.startswith(("t047j_", "t047l_")), name
+    with cluster_lock():
+        for name in (principal.login, principal.role):
+            apply_migration("postgres", f"drop role if exists {name};")
+        assert roles_on_cluster((principal.login, principal.role)) == set()
+
+
 @contextlib.contextmanager
-def throwaway_database(
+def login_connection(database: str, principal: JobPrincipal) -> Iterator[Any]:
+    """A `psycopg` connection to `database` as the principal's login (`aibos_api` in
+    mode A, the throwaway login in mode B), the way the worker connects: the login holds
+    no tenant right, and `set local role <job role>` is how a transaction becomes the
+    job. (As `postgres` one cannot SET ROLE to the job role: the creator's row has no
+    SET option.) Host, port and, in mode A, the password come from `DATABASE_URL`."""
+    import psycopg  # lazy: the rest of this module is plain Python plus psql
+    from aibos_api.core.settings import load_settings
+
+    url = load_settings().engine_url
+    password = principal.password if principal.password is not None else url.password
+    with psycopg.connect(
+        host=url.host,
+        port=url.port,
+        user=principal.login,
+        password=password,
+        dbname=database,
+        connect_timeout=5,
+    ) as connection:
+        yield connection
+
+
+@contextlib.contextmanager
+def throwaway_database_with_principal(
     prefix: str,
     migrations_dir: Path = MIGRATIONS,
     auth_user_ids: Iterable[uuid.UUID] = (),
-) -> Iterator[str]:
-    """A fresh database `<prefix><seconds>_<8 hex>` with every migration of
-    `migrations_dir` applied, dropped at the end. The migrations are scanned first
-    (`check_migrations`): a cluster-wide statement that is not pinned raises before
-    `create database`. The cluster snapshot must be the same before and after."""
-    migrations = check_migrations(migrations_dir)
+    *,
+    pins: dict[str, str] | None = None,
+    pinned_roles: dict[str, tuple[str, ...]] | None = None,
+    job_role: str = JOB_ROLE,
+) -> Iterator[tuple[str, JobPrincipal | None]]:
+    """The build of `throwaway_database`, with the job principal it made or found.
+
+    `pins` and `pinned_roles` are for tests that plant a pinned file; the module's
+    `CLUSTER_WIDE_PINS` and `PINNED_ROLES` are the defaults. `job_role` is the name the
+    pinned role file gives the job role (a test plants another name, so that mode B can
+    be shown whether or not the real `aibos_job` exists). The principal is None when
+    `migrations_dir` holds no pinned file that creates `job_role`."""
+    from tests.support.migration_window import job_role_required  # cycle: lazy
+
+    migrations = check_migrations(migrations_dir, pins)
+    roles_of = PINNED_ROLES if pinned_roles is None else pinned_roles
+    left_out: dict[str, tuple[str, ...]] = {}
+    for migration in migrations:
+        roles = roles_of.get(migration.path.name)
+        if not roles:
+            continue
+        present = roles_on_cluster(roles)
+        if present == set(roles):
+            continue  # mode A for this file
+        if present:
+            raise JobRoleAbsent(
+                f"{migration.path.name}: only some of its roles exist on the cluster "
+                f"({sorted(present)} of {list(roles)}); nothing was created"
+            )
+        left_out[migration.path.name] = roles
+    if left_out and job_role_required():
+        raise JobRoleAbsent(
+            f"{sorted(left_out)}: the role(s) {sorted(sum(left_out.values(), ()))} are "
+            "absent from this cluster, and CI or REQUIRE_JOB_ROLE is set, so the "
+            "fixture will not stand in throwaway roles; nothing was created"
+        )
+    principal: JobPrincipal | None = None
+    for migration in migrations:
+        if job_role not in (roles_of.get(migration.path.name) or ()):
+            continue
+        if migration.path.name in left_out:
+            tag = secrets.token_hex(4)
+            principal = JobPrincipal(
+                "B", f"t047j_{tag}", f"t047l_{tag}", secrets.token_hex(16)
+            )
+        else:
+            principal = JobPrincipal("A", job_role, JOB_LOGIN, None)
     sweep_stale_databases(prefix)
     name = f"{prefix}{int(time.time())}_{secrets.token_hex(4)}"
     assert name_pattern(prefix).match(name)
+    made_roles = False
     try:
         with cluster_lock():
             before = cluster_snapshot()
@@ -537,20 +729,84 @@ def throwaway_database(
                 f"cluster snapshot: {before.left_out} row(s) left out "
                 f"(roles matching {EXCLUDED_ROLE.pattern})"
             )
+            for file, roles in left_out.items():
+                print(
+                    f"throwaway fixture: {file} left out (role(s) {', '.join(roles)} "
+                    "absent from this cluster, mode B)"
+                    + (
+                        f"; throwaway {principal.role} / {principal.login} instead"
+                        if principal is not None and principal.mode == "B"
+                        else ""
+                    )
+                )
+            if principal is not None and principal.mode == "B":
+                assert principal.password is not None
+                role_file = next(
+                    m
+                    for m in migrations
+                    if m.path.name in left_out and job_role in left_out[m.path.name]
+                )
             psql("postgres", f'create database "{name}"')
             psql(name, stub_auth_sql(), single_transaction=True)
+            if principal is not None and principal.mode == "B":
+                # The renamed role file runs in the NEW database, not in the shared
+                # `postgres` one: roles are cluster-wide, so any database serves, and
+                # anything else such a file did would die with the database (S3).
+                made_roles = True  # known before the call, so a failed call is undone
+                apply_migration(
+                    name,
+                    throwaway_login_sql(principal.login)
+                    + rename_job_names(
+                        role_file.sql, principal.role, principal.login, job_role
+                    ),
+                )
+                assert principal.password is not None
+                set_login_password(name, principal.login, principal.password)
             for migration in migrations:  # the text that was scanned, not a second read
-                apply_migration(name, migration.sql)
+                if migration.path.name in left_out:
+                    continue
+                sql = migration.sql
+                if principal is not None and principal.mode == "B":
+                    sql = rename_job_names(sql, principal.role, job_role=job_role)
+                apply_migration(name, sql)
             users = ", ".join(f"('{user}')" for user in auth_user_ids)
             if users:
                 psql(name, f"insert into auth.users (id) values {users}")
             # Roles and memberships are cluster-wide: applying the earlier migrations to
             # a second database must have changed none of them.
             assert cluster_snapshot().text == before.text
-        yield name
+        yield name, principal
     finally:
         psql("postgres", f'drop database if exists "{name}" with (force)')
         assert (
             psql("postgres", f"select 1 from pg_database where datname = '{name}'")
             == []
         )
+        if made_roles and principal is not None:
+            drop_throwaway_job_roles(principal)
+
+
+@contextlib.contextmanager
+def throwaway_database(
+    prefix: str,
+    migrations_dir: Path = MIGRATIONS,
+    auth_user_ids: Iterable[uuid.UUID] = (),
+    *,
+    pins: dict[str, str] | None = None,
+    pinned_roles: dict[str, tuple[str, ...]] | None = None,
+    job_role: str = JOB_ROLE,
+) -> Iterator[str]:
+    """A fresh database `<prefix><seconds>_<8 hex>` with every migration of
+    `migrations_dir` applied, dropped at the end. The migrations are scanned first
+    (`check_migrations`): a cluster-wide statement that is not pinned raises before
+    `create database`. The cluster snapshot must be the same before and after. A pinned
+    role that is absent from the cluster is mode B (see the module docstring)."""
+    with throwaway_database_with_principal(
+        prefix,
+        migrations_dir,
+        auth_user_ids,
+        pins=pins,
+        pinned_roles=pinned_roles,
+        job_role=job_role,
+    ) as (name, _principal):
+        yield name
