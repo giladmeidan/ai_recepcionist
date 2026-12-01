@@ -31,7 +31,7 @@ const SELECT_CLASS =
 // inside is visually hidden (`sr-only`), so the global `:focus-visible` outline would land on an
 // invisible box: the label draws the ring itself when its radio has keyboard focus (2 px, offset 2,
 // the same colour as the global rule). That adds an outline; it removes none. The chosen toggle
-// also shows a check mark (`peer-checked:` on the icon, which follows the radio), so the choice is
+// also shows a check mark (`peer-checked:visible` on the icon, which follows the radio; it is `invisible`, not `hidden`, so every toggle keeps the icon's width and a choice never re-wraps the row), so the choice is
 // not told by colour alone.
 const TOGGLE_CLASS =
   "inline-flex h-9 cursor-pointer items-center rounded-lg border border-border px-3.5 text-small text-foreground transition-[color,background-color,border-color] select-none has-checked:border-accent-border has-checked:bg-accent has-checked:text-accent-foreground has-aria-invalid:border-destructive has-disabled:cursor-not-allowed has-disabled:opacity-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring";
@@ -156,7 +156,7 @@ function Fields({
                 strokeWidth="2"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                className="me-1.5 hidden size-4 shrink-0 peer-checked:block"
+                className="me-1.5 invisible size-4 shrink-0 peer-checked:visible"
               >
                 <path d="M3 8.5l3.2 3.2L13 4.5" />
               </svg>

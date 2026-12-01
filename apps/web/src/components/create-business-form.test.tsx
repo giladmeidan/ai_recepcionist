@@ -165,8 +165,14 @@ describe.each(["he", "en"] as const)("the create-business form in %s", (locale) 
     expect(icons).toHaveLength(5);
     for (const icon of icons) {
       expect(icon).toContain('aria-hidden="true"');
-      expect(attr(icon, "class")).toMatch(/\bhidden\b/);
-      expect(attr(icon, "class")).toContain("peer-checked:block");
+      // The icon keeps its space on every toggle (a choice must not change any toggle's width, or
+      // the row re-wraps on a phone): invisible unless chosen, never `hidden` or `display: none`.
+      const classes = (attr(icon, "class") ?? "").split(" ");
+      expect(classes).toContain("invisible");
+      expect(classes).toContain("peer-checked:visible");
+      expect(classes).not.toContain("hidden");
+      expect(classes).not.toContain("peer-checked:block");
+      expect(classes).not.toContain("peer-checked:hidden");
     }
     const label = /<label class="([^"]*)"><input[^>]*value="hair_salon"/.exec(html)![1]!;
     expect(label).toContain("text-small");

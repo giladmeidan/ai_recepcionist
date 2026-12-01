@@ -925,6 +925,8 @@ One commit for all code and tests: `470159d`. Web unit tests 1260 passed (44 fil
 | UX-6 | partly proved | The select keeps `dir="ltr"` and has `rtl:text-end rtl:[text-align-last:end]`. Test: the classes. The built CSS has both rules (`[dir=rtl] *`), and a select under `html[dir=rtl]` has its own direction `ltr`, so its end is the right side. **Not looked at in a browser** (the hold stopped the stack run), and not tried on iOS Safari, which may ignore `text-align-last` on a closed select: the verifier should retake `form-fresh-he-*` (UX-10). |
 | UX-8 | yes | Toggle text is `text-small` (13 px) and the legend gap is `mb-2` (test). |
 
+**Follow-up (verifier, UX-1 side effect):** the check icon was `hidden peer-checked:block`, so the chosen toggle grew about 22 px and the toggles re-wrapped at 390 px (a 44 px jump). It is now `invisible peer-checked:visible`, so every toggle keeps the icon's width and a choice changes no width. Test: the icon has `invisible` and `peer-checked:visible` and none of `hidden`, `peer-checked:block`, `peer-checked:hidden`; the old classes are red against it (2 tests). Web tests 1260 passed, `make lint` and `make typecheck` pass; not looked at in a browser (the verifier re-checks).
+
 Not done in this pass, as instructed: UX-2 (T079), UX-7 (declined), UX-9 (T075), S-1 to S-4, QA-10 and QA-11 (notes), QA-4 and UX-10 (the verifier's). The screenshots in `tasks/evidence/T072/` are from before this pass (the toggles have no check icon and 14 px text in them).
 
 ---
