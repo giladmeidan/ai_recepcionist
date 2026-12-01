@@ -22,21 +22,22 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
-Done: T001–T009, T011, T012, T014–T024, T028, T030, T031, T033, T034, T035, T039, T044, T050,
-T052. Today's batch merged T023 (#47), T031 (#49) and T052 (#51), plus docs #45, #46, #48, #50, #52.
-`main` (6e72b66) passes `make verify` with only `SKIP LLM replay` (T104).
+Done: T001–T012, T014–T024, T028, T030, T031, T033–T036, T039, T044, T047, T049, T050, T052,
+T053, T063, T067. Lane A's 2026-12-01 batch merged T049 (#64, edea212) and T047 (#65, f8d7ef5).
+`main` passes `make verify` with only `SKIP LLM replay` (T104).
 
-In flight: nothing in lane B; T063 merged as #56 (c7bcd7d), T010 as #58 (82f19c6), T036 as #60 (bade3db). T053 merged as #54 (e8f143f).
+In flight: lane A none. Lane B (second chat): T046 and T104 (see Current Work).
 
-The shared DB carries every merged migration up to T052's
-`20261129145405_drop_rls_probe_and_business_id_grant` (applied in the merge window, 2026-11-29).
-**Every checkout must bring `main` in before its next `make verify` on the shared stack:** older
-code inserts `businesses.id` (42501 now) and its self-check expects `rls_probe.notes`.
+The shared DB carries every merged migration up to T047's three
+(`20261201144440_job_role`, `…442_job_principal`, `…443_procrastinate_enqueue_task_prefix`, applied
+in lane A's window, 2026-12-01). **Every checkout must bring `main` in before its next
+`make verify` on the shared stack:** older code fails the exact-membership tests, since `aibos_api`
+now has a third membership (`aibos_job`).
 
 Phase 0 exit path: T046 → T013. The owner answered T046's W-Q1–W-Q3 on 2026-12-01 (preselect
 `Asia/Jerusalem`, land on `/businesses`, drafted Hebrew approved); T046 is free to start.
 
-Last updated: 2026-11-29, after T036 merged (#60).
+Last updated: 2026-12-01, after T047 merged (#65).
 
 ## Current Work
 
@@ -350,8 +351,10 @@ the sidebar. Its worktree and branch are already removed.
 
 ## Next Steps
 
-1. **Lane B:** its batch is done: T063 (#56), T010 (#58), T036 (#60). The owner picks the next
-   batch (open rows in Current Work's "Not now" list are free to start).
+1. **Lane A:** its batch is done: T049 (#64), T047 (#65). The owner picks the next batch. Free
+   now: T070 (queue retry clock), T076 (job principal everywhere), T025 (not beside T070 or T076,
+   all `core/jobs`). One-time cleanup when no pytest runs anywhere: about 30 `t019q_`/`t019l_`
+   role pairs and schema `aibos_jobs_test_a48c38ef…` (queries in `tasks/T049-…md` Outcome).
 2. **Waiting on the owner** (none of these is an orchestrator's to decide):
    - GitGuardian incident 42404184, the `postgres:postgres` test URL in `test_auth_context.py`: mark
      it as a test credential / false positive in the GitGuardian dashboard.
@@ -370,14 +373,14 @@ the sidebar. Its worktree and branch are already removed.
 3. After pulling `main`: `make setup`, `make up` (it writes `.env` and `supabase/.env.local`), then
    restart any dev server.
 4. File rules for parallel work:
-   - Migrations go one at a time (T047 next, and T041 if it takes the migration route), and
+   - Migrations go one at a time (T104's `llm_calls` next, lane B; T041 if it takes the migration route), and
      no unmerged migration goes on the shared DB.
    - A task that adds a tenant table registers it in `tests/tenant-isolation/conftest.py`
      `REGISTRY`, and a role migration pins itself in `CLUSTER_WIDE_PINS`
      (`tests/support/throwaway_db.py`), or `make verify` goes red.
    - `apps/web` is one owner at a time (T046, T038, T029).
    - `core/db.py` is one owner at a time (T025, T068).
-   - `core/jobs` is one owner at a time (T025, T047, T049, T066).
+   - `core/jobs` is one owner at a time (T025, T066, T070, T076).
    - `scripts/stack.sh`: T041. `Makefile`, `scripts/verify.sh`, root `pyproject.toml`, `uv.lock`:
      T064 (later hardening).
 
@@ -414,8 +417,9 @@ the sidebar. Its worktree and branch are already removed.
 - **Jobs:** `aibos_api.core.jobs` has `JobQueuePort`, the fake and the Procrastinate adapter
   (ADR-016, ADR-018), queue schema `procrastinate` (T019). Handlers reach the database only through
   `JobContext.session` from `business_scope` (T033). The process is `python -m aibos_workers` /
-  `make worker` (T034), which builds `open_business_scope(settings)`. A job has no RLS principal
-  yet, so it fails closed on tenant tables until T047.
+  `make worker` (T034), which builds `open_business_scope(settings)`. Since T047 every job
+  transaction switches to the NOLOGIN role `aibos_job`; a tenant table is reachable only through a
+  `to aibos_job` policy on `private.job_business_id()` and a grant its task asks for (ADR-020).
 - **CI** (from T005): `.github/workflows/ci.yml`, one job on `ubuntu-24.04` with
   `contents: read`, no secrets, and actions pinned by SHA.
 
