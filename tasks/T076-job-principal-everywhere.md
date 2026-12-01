@@ -471,7 +471,7 @@ dead runs' leftovers.
 
 ## Outcome — written by the orchestrator
 
-- Merged as: pull request #76 (merged-as commit recorded after the merge).
+- Merged as: pull request #76, a7b2990 (2026-12-01); CI https://github.com/giladmeidan/ai_recepcionist/actions/runs/46722476625
 - Follow-up tasks created: none. Input for T071: 48 `t019l_`/`t019q_` pairs and 77 tagged queue schemas from 14 dead run tags on the shared DB (2026-12-01), none of them T076's.
 
 ### Draft from the T076 task session (for the lane A orchestrator; BOARD and HANDOFF not edited)
