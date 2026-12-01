@@ -649,3 +649,71 @@ did not re-read line by line; the printed timings and the PASSED results are wha
 not met: only the post-merge ones above.
 
 ## Outcome — written by the orchestrator
+
+Draft by the task session. The lane A orchestrator owns the merge, the board and `HANDOFF.md`.
+
+- Merged as: (to be filled in by the orchestrator).
+- Pull request: see the session report (opened from `task/T068-server-side-bounds`).
+- Evidence:
+  - `make verify` on `c7de4a4` (verifier): `RESULT: pass`, only `SKIP LLM replay`. Unit 879,
+    integration 747 passed and 1 skipped, tenant-isolation 210.
+  - Every criterion from 1 to 12 passed (Verification section).
+  - The review panel had no blocker or major finding; the fix-pass outcomes are in the Review
+    section.
+- Files outside the brief's first list:
+  - `tests/integration/test_identity.py` (line 429, review R1);
+  - `apps/api/tests/test_businesses.py` (three lines, the agreed exception).
+
+  The orchestrator was told about both, because T104 also edits them. Simulated merges:
+  - with T104's lines in `test_user_transaction_deadline.py`: 0 conflicts;
+  - in `test_identity.py`, line 429 is clear of T104's lines 413 and 462.
+
+### Board rows (proposed)
+
+- T068 → `done` (merged-as line from the orchestrator).
+- **T090 — Server-side keepalive and write timeout for the API and worker logins** (`security`;
+  before the Phase 5 deploy; after T068). Three cases are bounded only by server-side TCP behaviour.
+  The measured defaults on the local stack are `tcp_keepalives_idle 7200`, `_interval 75` and
+  `_count 9` (about 2 h 11 min), with `tcp_user_timeout 0`.
+  - A backend whose client vanished on a silent network while its transaction was aborted. It holds
+    a connection slot only: no locks, no snapshot.
+  - The gap between psycopg's `BEGIN` and the context statement. Also slot only, at the session's
+    idle timeout of 0.
+  - A backend blocked writing a large result to a silent client. It holds its locks and its snapshot
+    (xmin, which blocks vacuum). A cancel is not acted on during a client write. Its bound is TCP
+    retransmission (`tcp_retries2`, about 15 min on Linux) or `tcp_user_timeout`, not keepalive.
+
+  The fix: set `tcp_keepalives_*` and `tcp_user_timeout` for the logins in the deploy configuration
+  or as a role setting (a migration), then measure. Files: `supabase/migrations` or deploy config,
+  `docs/runbooks`. From T068's probes 2 and 3 and security S4.
+- **T091 — A 57014 inside `enqueue` must still answer 503** (`security`; before the first user route
+  that enqueues; after T068). `ProcrastinateJobQueue.enqueue` wraps every non-refusal `DBAPIError`
+  in `JobQueueUnavailable`, which `is_database_unavailable` does not recognise. Now that the user
+  statement timeout (3 s) can fire before the 4 s deadline, a lock wait over 3 s inside `enqueue`
+  would answer 500 instead of 503. That fails closed, but it is the wrong code. Map
+  `JobQueueUnavailable` to the 503, or let the classifier see through it. Files: `core/jobs`,
+  `core/db.py` or identity. From T068 security S3. It could instead be a line in the brief of the
+  first task that enqueues from a user route.
+- No row for `/health` on `transaction_deadline` (Design 3: not needed) or a user-route rate limit
+  (Design 2; T051 covers business creation).
+
+### Handoff lines (proposed)
+
+"T068 merged. Every user transaction now carries two server-side bounds, both transaction-local
+in the context statement:
+- `statement_timeout` 3 s, under the 4 s client deadline. A single slow statement answers 503 at
+  about 3.0 s and its pooled connection is kept: same backend, clean context, the next user served
+  as themselves. Before, the 4 s cancel cost a cancel connection and a discarded connection.
+- `idle_in_transaction_session_timeout` 5 s. A backend whose client gave up at the deadline is ended
+  by the server and frees its locks about 5.1 s after its last statement (measured on a frozen
+  connection). Before, the locks were held until TCP keepalive, about 2 h.
+
+Limit: Postgres resets transaction-local settings at a statement error. A backend left in an aborted
+transaction holds no lock but keeps a connection slot until keepalive (T090). A 57014 inside
+`enqueue` would be a 500 (T091)."
+
+- Docs changed because of what we learned:
+  - `apps/api/README.md` (both bounds, the abort and savepoint behaviour);
+  - ADR-019 item 7 (amendment line);
+  - ADR-017 (status line);
+  - `docs/references/rls-from-fastapi.md` (corrects T036's "aborted transaction holding its locks").
