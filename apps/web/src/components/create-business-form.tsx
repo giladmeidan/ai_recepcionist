@@ -19,17 +19,22 @@ const START: CreateBusinessState = {
 // `placeholder:` parts, for the native `<select>`: 44 px, 8 px radius, `bg-background`, the input
 // border, 12 px inline padding, 16 px text on phones and 14 px from `sm`, and a red border when
 // invalid. A copy rather than a new `NativeSelect` in `packages/ui`: no second screen needs one yet.
-// `min-w-0` and `w-full` keep the 400-odd option names from widening the page.
+// `min-w-0` and `w-full` keep the 400-odd option names from widening the page. The select keeps
+// `dir="ltr"` (the Latin name reads left to right), but on a right-to-left page its text is aligned to
+// the start of the page like the fields above it (`rtl:text-end`: the select's own direction is
+// left to right, so its end is the right side).
 const SELECT_CLASS =
-  "h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base text-foreground transition-[color,background-color,border-color] disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive sm:text-sm";
+  "h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base text-foreground transition-[color,background-color,border-color] disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive sm:text-sm rtl:text-end rtl:[text-align-last:end]";
 
 // The design's segmented toggle (docs/design/README.md): 36 px tall, 14 px inline padding, 8 px
 // radius, an outline of `border` and no fill; selected, the accent soft fill and border. The radio
 // inside is visually hidden (`sr-only`), so the global `:focus-visible` outline would land on an
 // invisible box: the label draws the ring itself when its radio has keyboard focus (2 px, offset 2,
-// the same colour as the global rule). That adds an outline; it removes none.
+// the same colour as the global rule). That adds an outline; it removes none. The chosen toggle
+// also shows a check mark (`peer-checked:` on the icon, which follows the radio), so the choice is
+// not told by colour alone.
 const TOGGLE_CLASS =
-  "inline-flex h-9 cursor-pointer items-center rounded-lg border border-border px-3.5 text-sm text-foreground transition-[color,background-color,border-color] select-none has-checked:border-accent-border has-checked:bg-accent has-checked:text-accent-foreground has-aria-invalid:border-destructive has-disabled:cursor-not-allowed has-disabled:opacity-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring";
+  "inline-flex h-9 cursor-pointer items-center rounded-lg border border-border px-3.5 text-small text-foreground transition-[color,background-color,border-color] select-none has-checked:border-accent-border has-checked:bg-accent has-checked:text-accent-foreground has-aria-invalid:border-destructive has-disabled:cursor-not-allowed has-disabled:opacity-50 has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-ring";
 
 // The text under a field is empty until there is an error, and an empty region has no height or
 // margin of its own (`not-empty:`), so a fresh form has the spacing of a form with no error slot.
@@ -48,6 +53,7 @@ function Fields({
   nameRef,
   zoneRef,
   categoryRef,
+  formRef,
   ids,
 }: {
   state: CreateBusinessState;
@@ -55,6 +61,7 @@ function Fields({
   nameRef: React.Ref<HTMLInputElement>;
   zoneRef: React.Ref<HTMLSelectElement>;
   categoryRef: React.Ref<HTMLInputElement>;
+  formRef: React.Ref<HTMLParagraphElement>;
   ids: { name: string; timeZone: string; category: string; form: string };
 }) {
   const t = useTranslations("CreateBusiness");
@@ -122,7 +129,7 @@ function Fields({
         className="mt-4.5 min-w-0"
         aria-describedby={errors.category ? ids.category : undefined}
       >
-        <legend className="mb-1.5 text-small font-normal text-muted-foreground">
+        <legend className="mb-2 text-small font-normal text-muted-foreground">
           {t("categoryLabel")}
         </legend>
         <div className="flex flex-wrap gap-2">
@@ -133,12 +140,26 @@ function Fields({
                 type="radio"
                 name="category"
                 value={code}
-                className="sr-only"
+                className="peer sr-only"
+                required
                 disabled={pending}
                 defaultChecked={state.category === code}
                 // ARIA 1.2 has no `aria-invalid` on a group, so it is on the radios.
                 aria-invalid={errors.category ? true : undefined}
+                aria-describedby={errors.category ? ids.category : undefined}
               />
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 16 16"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className="me-1.5 hidden size-4 shrink-0 peer-checked:block"
+              >
+                <path d="M3 8.5l3.2 3.2L13 4.5" />
+              </svg>
               {categories(code)}
             </label>
           ))}
@@ -150,7 +171,7 @@ function Fields({
 
       {/* An error that is about no field (the service is unavailable, or something else went wrong),
           just above the button. */}
-      <p id={ids.form} role="alert" className={`${REGION_CLASS} not-empty:mt-4.5`}>
+      <p ref={formRef} id={ids.form} role="alert" className={`${REGION_CLASS} not-empty:mt-4.5`}>
         {message(errors.form)}
       </p>
 
@@ -171,19 +192,18 @@ function Fields({
 export function CreateBusinessForm({
   locale,
   timeZones,
-  initialState = START,
 }: {
   locale: string;
   timeZones: readonly string[];
-  initialState?: CreateBusinessState;
 }) {
   const t = useTranslations("CreateBusiness");
-  const [state, formAction] = useActionState(createBusinessAction, initialState);
+  const [state, formAction] = useActionState(createBusinessAction, START);
   const ids = { name: useId(), timeZone: useId(), category: useId(), form: useId() };
-  // The order of these three `useRef` calls is relied on by `create-business-focus.test.tsx`.
+  // The order of these four `useRef` calls is relied on by `create-business-focus.test.tsx`.
   const nameRef = useRef<HTMLInputElement>(null);
   const zoneRef = useRef<HTMLSelectElement>(null);
   const categoryRef = useRef<HTMLInputElement>(null);
+  const formRegionRef = useRef<HTMLParagraphElement>(null);
 
   // The fields are disabled while the action runs, and a disabled field loses focus. After an error
   // put focus on the first field in error (name, time zone, category: the first toggle); an error
@@ -196,16 +216,22 @@ export function CreateBusinessForm({
       return;
     }
     const { errors } = state;
-    const target = errors.name
+    const field = errors.name
       ? nameRef
       : errors.timeZone
         ? zoneRef
         : errors.category
           ? categoryRef
-          : errors.form
-            ? nameRef
-            : null;
-    target?.current?.focus();
+          : null;
+    if (field) {
+      field.current?.focus();
+    } else if (errors.form) {
+      // An error about no field: its message is below the toggles, and on a phone focusing the name
+      // opens the keyboard over it. Focus the name (where the person starts again) without scrolling
+      // to it, then keep the message on screen.
+      nameRef.current?.focus({ preventScroll: true });
+      formRegionRef.current?.scrollIntoView({ block: "nearest" });
+    }
   }, [state]);
 
   return (
@@ -217,6 +243,7 @@ export function CreateBusinessForm({
         nameRef={nameRef}
         zoneRef={zoneRef}
         categoryRef={categoryRef}
+        formRef={formRegionRef}
         ids={ids}
       />
       <div className="mt-5">

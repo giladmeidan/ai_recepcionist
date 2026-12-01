@@ -41,7 +41,7 @@ build with no network fails; `next dev` falls back to a local font after 3 s.
 | `src/components/`                                                                  | `app-shell` (header with the mark and name, and a centred column), `auth-card`, `locale-switch`, `not-found-view`, `error-view`; `sign-in-form` (the sign-in and sign-up forms, one component), `auth-link`, `submit-button`, `sign-out-button`, `account-view` (T028, T031).             |
 | `src/config/root-env.ts`, `server-env.ts`                                          | Reads the repo-root `.env` and copies only allowlisted keys (`APP_ENV`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `API_BASE_URL`) into the process; `server-env.ts` reads and checks them at request time.                                                                              |
 | `src/auth/`                                                                        | `supabase-client.ts` (the server client and the cookie options), `supabase-server.ts` (over `next/headers`), `session.ts` (`requireUser`), `actions.ts` (sign-in, sign-up, sign-out), `password-rules.ts` (`MIN_PASSWORD_LENGTH`), `next-path.ts`, `test-support.ts` (test helpers only). |
-| `src/api/me.ts`, `businesses.ts`, `envelope.ts`                                    | `GET /v1/me`; `GET /v1/businesses` and `GET /v1/businesses/{id}` (T046), typed by `@aibos/api-contracts`; `envelope.ts` is the one place an API error code and request id are made safe to log (a plain token or `-`).                                                                    |
+| `src/api/me.ts`, `businesses.ts`, `envelope.ts`                                    | `GET /v1/me`; `GET /v1/businesses` and `GET /v1/businesses/{id}` (T046) and `POST /v1/businesses` (`createBusiness`, T072), typed by `@aibos/api-contracts`, all through one request helper; `envelope.ts` is the one place an API error code and request id are made safe to log (a plain token or `-`).                                                                    |
 | `src/app/[locale]/sign-in/`, `sign-up/`, `account/`                                | The sign-in and sign-up pages; the account page, its `layout.tsx` (the session check that runs before `loading.tsx`) and `loading.tsx`.                                                                                                                                                   |
 | `src/app/[locale]/businesses/`                                                     | T046: `(list)/` (the list page, its `layout.tsx` session check, `loading.tsx`) and `[id]/` (the dashboard: `layout.tsx` makes the id, session, 404 and error decisions, `page.tsx` shows it).                                                                                             |
 | `src/business/`                                                                    | T046: `id.ts` (`parseBusinessId`, the UUID check), `load.ts` (`loadBusiness`, one cached API call per request), `labels.ts` (role label keys). T072: `rules.ts` (category codes, `checkName`, the time-zone list), `actions.ts` (`createBusinessAction`).                                 |
@@ -175,9 +175,12 @@ at least 8 characters. You land on your businesses page (empty at first), signed
   come later). The create page is T072 (below) and the sidebar is T073.
 - **Default landing:** `DEFAULT_NEXT_PATH` (`src/auth/next-path.ts`) is `/businesses`, for sign-in and
   sign-up alike, and for a refused `next`.
-- **API client** (`src/api/businesses.ts`, `server-only`): `listBusinesses(token)` and
-  `getBusiness(token, id)` return a result (`ok`, `unauthenticated`, `not_found` for one business,
-  `error`), never throw, use `cache: "no-store"`, an 8 s timeout and the user's own token. A shape guard
+- **API client** (`src/api/businesses.ts`, `server-only`): `listBusinesses(token)`,
+  `getBusiness(token, id)` and, from T072, `createBusiness(token, body)` all go through one request helper
+  (`apiRequest`: GET or POST with a JSON body, bearer token, `redirect: "manual"`). They return a result (`ok`,
+  `unauthenticated`, `not_found` for one business, `error`; and for the create also `invalid` with the
+  fields a 422 names, read from `error.details[].loc`, and `unavailable` for a 503, no answer or the
+  timeout), never throw, use `cache: "no-store"`, an 8 s timeout and the user's own token. A shape guard
   checks every field of `BusinessView` (known `category` and `role` codes, `id` a UUID); anything else is
   the error state. The log line holds a status, an error code and a request id, never the token or a name.
 - **The 404 and the sign-in redirect come from a layout.** `businesses/[id]/layout.tsx` checks the id

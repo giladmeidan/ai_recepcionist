@@ -56,8 +56,14 @@ export function checkName(value: unknown): NameCheck {
 
 // The API accepts `UTC` or an `Area/Location` name, and refuses `Etc/*` other than `Etc/UTC`
 // (`_known_zone`): no `Factory`, no `EST`, no `Etc/GMT+2`.
-function allowedByPolicy(zone: string): boolean {
+export function allowedByPolicy(zone: string): boolean {
   return (zone === "UTC" || zone.includes("/")) && !(zone.startsWith("Etc/") && zone !== "Etc/UTC");
+}
+
+// The list the form offers from a raw ICU list: filtered by the policy, plus `UTC`, with duplicates
+// removed and sorted. Pure, so a test can give it names that Node's own list never has.
+export function buildTimeZoneOptions(raw: readonly string[]): string[] {
+  return [...new Set([...raw.filter(allowedByPolicy), "UTC"])].sort();
 }
 
 let options: readonly string[] | undefined;
@@ -68,9 +74,7 @@ let options: readonly string[] | undefined;
 // and the action checks against this same list. ICU's older names (`Asia/Calcutta`, `Europe/Kiev`)
 // are in it, and the API accepts them.
 export function timeZoneOptions(): readonly string[] {
-  options ??= [
-    ...new Set([...Intl.supportedValuesOf("timeZone").filter(allowedByPolicy), "UTC"]),
-  ].sort();
+  options ??= buildTimeZoneOptions(Intl.supportedValuesOf("timeZone"));
   return options;
 }
 

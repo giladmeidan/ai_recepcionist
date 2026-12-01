@@ -1,4 +1,5 @@
 import { AuthRetryableFetchError } from "@supabase/supabase-js";
+import { buttonVariants } from "@aibos/ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { redirectTarget } from "../../../../auth/test-support";
 import { catalogues, esc, html, ID, OTHER_ID, view } from "../../../../test-support/businesses";
@@ -97,6 +98,8 @@ describe.each(["he", "en"] as const)("businesses page states in %s", (locale) =>
     expect(out).not.toContain("<ul");
     expect(out).not.toContain("<button");
     expect(createLinks(out)).toEqual([[`${prefix}/businesses/new`, m.Businesses.createCta]]);
+    // QA-8: it is the primary button, not a bare link.
+    expect(out).toContain(`<a class="${esc(buttonVariants())}" href="${prefix}/businesses/new">`);
     expect(out.match(/<a /g)).toHaveLength(1);
     // Under the empty text, not in a header row with the title.
     expect(out.indexOf(esc(m.Businesses.empty))).toBeLessThan(out.indexOf("<a "));
@@ -107,6 +110,7 @@ describe.each(["he", "en"] as const)("businesses page states in %s", (locale) =>
     api.listBusinesses.mockResolvedValue({ status: "ok", businesses: [view()] });
     const out = html(locale, await page(locale));
     expect(createLinks(out)).toEqual([[`${prefix}/businesses/new`, m.Businesses.createCta]]);
+    expect(out).toContain(`<a class="${esc(buttonVariants())}" href="${prefix}/businesses/new">`);
     const header = /<div class="([^"]*)"><h1 [^>]*>([^<]*)<\/h1><a [^>]*href="([^"]*)"/.exec(out);
     expect(header, "the h1 and the link are in one row").toBeTruthy();
     expect(header![1]).toContain("justify-between");

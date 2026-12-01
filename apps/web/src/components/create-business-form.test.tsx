@@ -130,10 +130,12 @@ describe.each(["he", "en"] as const)("the create-business form in %s", (locale) 
     ]);
     expect(found.map((tag) => attr(tag, "value"))).toEqual(CATEGORIES);
     for (const tag of found) expect(tag).not.toContain("checked");
+    // Required for assistive technology (UX-5); `noValidate` on the form keeps the browser quiet.
+    for (const tag of found) expect(tag).toContain("required");
     for (const code of CATEGORIES) {
       expect(html).toMatch(
         new RegExp(
-          `<label[^>]*><input[^>]*value="${code}"[^>]*/>${esc(m.Categories[code])}</label>`,
+          `<label[^>]*><input[^>]*value="${code}"[^>]*/><svg[^>]*aria-hidden="true"[^>]*>.*?</svg>${esc(m.Categories[code])}</label>`,
         ),
       );
     }
@@ -153,6 +155,49 @@ describe.each(["he", "en"] as const)("the create-business form in %s", (locale) 
     expect(label).toContain("has-focus-visible:outline-offset-2");
     expect(label).toContain("has-focus-visible:outline-ring");
     expect(label).toContain("has-checked:bg-accent");
+  });
+
+  // UX-1: the chosen toggle shows a check mark, so colour is not the only cue (UX-8: 13 px text).
+  it("shows a check icon on the chosen toggle that follows the radio, and uses the 13 px text", () => {
+    const html = view();
+    for (const tag of radios(html)) expect(attr(tag, "class")).toContain("peer");
+    const icons = [...html.matchAll(/<svg[^>]*>/g)].map((m) => m[0]);
+    expect(icons).toHaveLength(5);
+    for (const icon of icons) {
+      expect(icon).toContain('aria-hidden="true"');
+      expect(attr(icon, "class")).toMatch(/\bhidden\b/);
+      expect(attr(icon, "class")).toContain("peer-checked:block");
+    }
+    const label = /<label class="([^"]*)"><input[^>]*value="hair_salon"/.exec(html)![1]!;
+    expect(label).toContain("text-small");
+    expect(label).not.toMatch(/\btext-sm\b/);
+    expect(html).toMatch(/<legend class="[^"]*\bmb-2\b/);
+  });
+
+  // UX-6: the zone keeps `dir="ltr"` but is aligned to the start of a right-to-left page.
+  it("aligns the select's text to the page start in Hebrew while it stays dir=ltr", () => {
+    const select = tags(view(), "select")[0]!;
+    expect(attr(select, "dir")).toBe("ltr");
+    expect(attr(select, "class")).toContain("rtl:text-end");
+  });
+
+  // QA-5: `useFormStatus` is mocked here, so this is the check that the fields, the alert regions and
+  // the button really are inside the `<form>`: only there does the real hook see the pending state.
+  it("holds every field, every alert region and the submit button inside the form", () => {
+    const html = view();
+    const inside = html.slice(html.indexOf("<form"), html.indexOf("</form>"));
+    for (const needle of [
+      'name="name"',
+      'name="time_zone"',
+      'name="locale"',
+      'type="submit"',
+      'role="status"',
+    ]) {
+      expect(inside, needle).toContain(needle);
+    }
+    expect(inside.match(/name="category"/g)).toHaveLength(5);
+    expect(inside.match(/role="alert"/g)).toHaveLength(4);
+    expect(html.indexOf("</form>")).toBeGreaterThan(html.indexOf('type="submit"'));
   });
 
   it("has an empty alert region under every field and above the button on a fresh form", () => {
@@ -212,7 +257,11 @@ describe.each(["he", "en"] as const)("the create-business form in %s", (locale) 
     const [, , categoryRegion] = alerts(html);
     expect(categoryRegion!.text).toBe(esc(m.CreateBusiness.errorCategory));
     expect(tags(html, "fieldset")[0]).toContain(`aria-describedby="${categoryRegion!.id}"`);
-    for (const tag of radios(html)) expect(attr(tag, "aria-invalid")).toBe("true");
+    for (const tag of radios(html)) {
+      expect(attr(tag, "aria-invalid")).toBe("true");
+      // UX-4: each radio is described by the message too.
+      expect(attr(tag, "aria-describedby")).toBe(categoryRegion!.id);
+    }
     expect(attr(input(html, "name"), "aria-invalid")).toBeUndefined();
   });
 

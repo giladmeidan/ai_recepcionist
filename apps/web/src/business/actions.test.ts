@@ -146,11 +146,11 @@ describe("every input is checked before the API is called (B3)", () => {
     ["name: spaces", { ...GOOD, name: "   " }, "name", "errorNameRequired"],
     ["name: 121 letters", { ...GOOD, name: hebrew121 }, "name", "errorName"],
     ["name: newline", { ...GOOD, name: "a\nb" }, "name", "errorName"],
-    ["name: bidi override (Cf)", { ...GOOD, name: "‮bad" }, "name", "errorName"],
-    ["name: zero-width space (Cf)", { ...GOOD, name: "a​b" }, "name", "errorName"],
-    ["name: RLM (Cf)", { ...GOOD, name: "‏סלון" }, "name", "errorName"],
-    ["name: line separator (Zl)", { ...GOOD, name: "a b" }, "name", "errorName"],
-    ["name: paragraph separator (Zp)", { ...GOOD, name: "a b" }, "name", "errorName"],
+    ["name: bidi override (Cf)", { ...GOOD, name: "\u202ebad" }, "name", "errorName"],
+    ["name: zero-width space (Cf)", { ...GOOD, name: "a\u200bb" }, "name", "errorName"],
+    ["name: RLM (Cf)", { ...GOOD, name: "\u200fסלון" }, "name", "errorName"],
+    ["name: line separator (Zl)", { ...GOOD, name: "a\u2028b" }, "name", "errorName"],
+    ["name: paragraph separator (Zp)", { ...GOOD, name: "a\u2029b" }, "name", "errorName"],
     ["name: punctuation only", { ...GOOD, name: "!!!" }, "name", "errorName"],
     ["zone: missing", { ...GOOD, time_zone: undefined }, "timeZone", "errorTimeZone"],
     ["zone: empty", { ...GOOD, time_zone: "" }, "timeZone", "errorTimeZone"],

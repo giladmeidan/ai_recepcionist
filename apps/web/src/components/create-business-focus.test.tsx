@@ -13,13 +13,17 @@ import en from "../../messages/en.json";
 
 const dom = vi.hoisted(() => ({
   effects: [] as (() => void)[],
+  deps: [] as (readonly unknown[] | undefined)[],
   refs: [] as { current: unknown }[],
   state: undefined as unknown,
 }));
 
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
-  useEffect: (effect: () => void) => void dom.effects.push(effect),
+  useEffect: (effect: () => void, deps?: readonly unknown[]) => {
+    dom.effects.push(effect);
+    dom.deps.push(deps);
+  },
   useRef: (initial: unknown) => {
     const ref = { current: initial };
     dom.refs.push(ref);
@@ -32,7 +36,7 @@ vi.mock("../business/actions", () => ({ createBusinessAction: vi.fn() }));
 import type { CreateBusinessState } from "../business/actions";
 import { CreateBusinessForm } from "./create-business-form";
 
-const focus = { name: vi.fn(), zone: vi.fn(), category: vi.fn() };
+const focus = { name: vi.fn(), zone: vi.fn(), category: vi.fn(), scroll: vi.fn() };
 
 // `runs`: 1 is the mount alone, 2 is the mount and then the change of state.
 function afterError(errors: Partial<CreateBusinessState["errors"]>, runs = 2) {
@@ -43,16 +47,18 @@ function afterError(errors: Partial<CreateBusinessState["errors"]>, runs = 2) {
     errors: { name: null, timeZone: null, category: null, form: null, ...errors },
   };
   dom.effects.length = 0;
+  dom.deps.length = 0;
   dom.refs.length = 0;
   renderToStaticMarkup(
     <NextIntlClientProvider locale="en" messages={en} timeZone="Asia/Jerusalem">
       <CreateBusinessForm locale="en" timeZones={["Asia/Jerusalem"]} />
     </NextIntlClientProvider>,
   );
-  const [name, zone, category] = dom.refs;
+  const [name, zone, category, region] = dom.refs;
   name!.current = { focus: focus.name };
   zone!.current = { focus: focus.zone };
   category!.current = { focus: focus.category };
+  region!.current = { scrollIntoView: focus.scroll };
   for (let run = 0; run < runs; run++) for (const effect of [...dom.effects]) effect();
 }
 
@@ -62,6 +68,7 @@ beforeEach(() => {
 
 const focused = () =>
   Object.entries(focus)
+    .filter(([field]) => field !== "scroll")
     .filter(([, spy]) => spy.mock.calls.length > 0)
     .map(([field, spy]) => `${field}x${spy.mock.calls.length}`);
 
@@ -101,9 +108,32 @@ describe("focus after an error on the create-business form", () => {
     expect(focused()).toEqual(["namex1"]);
   });
 
-  it.each(["errorUnavailable", "errorGeneric"] as const)("%s focuses the name", (form) => {
-    afterError({ form });
-    expect(focused()).toEqual(["namex1"]);
+  // UX-3: an error about no field is below the toggles; focusing the name must not scroll the page
+  // away from it (the keyboard of a phone opens over the lower part of the form), and the message
+  // is scrolled into view.
+  it.each(["errorUnavailable", "errorGeneric"] as const)(
+    "%s focuses the name without scrolling and scrolls the message into view",
+    (form) => {
+      afterError({ form });
+      expect(focused()).toEqual(["namex1"]);
+      expect(focus.name).toHaveBeenCalledWith({ preventScroll: true });
+      expect(focus.scroll).toHaveBeenCalledWith({ block: "nearest" });
+    },
+  );
+
+  it("a field error scrolls nothing and focuses normally", () => {
+    afterError({ name: "errorName" });
+    expect(focus.name).toHaveBeenCalledWith();
+    expect(focus.scroll).not.toHaveBeenCalled();
+  });
+
+  // QA-2: the effect that moves focus must run again whenever the action returns a new state. Its
+  // dependency array is the state object itself; `[]` would focus nothing after an error.
+  it("the focus effect depends on the state the action returned", () => {
+    afterError({ name: "errorName" });
+    expect(dom.deps).toHaveLength(1);
+    expect(dom.deps[0]).toHaveLength(1);
+    expect(dom.deps[0]![0]).toBe(dom.state);
   });
 
   it("no error focuses nothing", () => {

@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  allowedByPolicy,
+  buildTimeZoneOptions,
   CATEGORY_CODES,
   DEFAULT_TIME_ZONE,
   checkName,
@@ -126,12 +128,12 @@ describe("checkName", () => {
   it.each([
     ["a newline", "a\nb"],
     ["a tab", "a\tb"],
-    ["a bidi override (Cf)", "‮bad"],
-    ["a zero-width space (Cf)", "a​b"],
-    ["a right-to-left mark (Cf)", "‏סלון"],
-    ["a joiner (Cf)", "a‍b"],
-    ["a line separator (Zl)", "a b"],
-    ["a paragraph separator (Zp)", "a b"],
+    ["a bidi override (Cf)", "\u202ebad"],
+    ["a zero-width space (Cf)", "a\u200bb"],
+    ["a right-to-left mark (Cf)", "\u200fסלון"],
+    ["a joiner (Cf)", "a\u200db"],
+    ["a line separator (Zl)", "a\u2028b"],
+    ["a paragraph separator (Zp)", "a\u2029b"],
     ["a lone surrogate (Cs)", "a\ud800b"],
     ["a trailing newline", "Dana\n"],
   ])("refuses %s", (_label, value) => {
@@ -141,8 +143,8 @@ describe("checkName", () => {
   // The API checks the characters before it trims, so a Cf mark with spaces around it is refused,
   // never trimmed to something shorter that passes.
   it("refuses a Cf character between spaces: the check comes before the trim", () => {
-    expect(checkName(" ‏ ")).toEqual(bad("invalid"));
-    expect(checkName("  ‏Dana  ")).toEqual(bad("invalid"));
+    expect(checkName(" \u200f ")).toEqual(bad("invalid"));
+    expect(checkName("  \u200fDana  ")).toEqual(bad("invalid"));
   });
 
   it("needs at least one letter or digit", () => {
@@ -162,5 +164,46 @@ describe("DEFAULT_TIME_ZONE", () => {
   it("is Asia/Jerusalem (owner decision W-Q1) and is on the list the form offers", () => {
     expect(DEFAULT_TIME_ZONE).toBe("Asia/Jerusalem");
     expect(timeZoneOptions()).toContain(DEFAULT_TIME_ZONE);
+  });
+});
+
+// Node's own list never has these names, so the tests above pass with or without the filter; this
+// one gives the filter a hand-made list (QA-3).
+describe("allowedByPolicy", () => {
+  it("keeps UTC, Etc/UTC and Area/Location names, and drops the rest", () => {
+    const raw = [
+      "UTC",
+      "Etc/UTC",
+      "Etc/GMT+2",
+      "Etc/GMT-14",
+      "Factory",
+      "EST",
+      "GMT",
+      "Israel",
+      "Asia/Jerusalem",
+    ];
+    expect(raw.filter(allowedByPolicy)).toEqual(["UTC", "Etc/UTC", "Asia/Jerusalem"]);
+  });
+});
+
+describe("buildTimeZoneOptions", () => {
+  it("applies the policy, appends UTC once, removes duplicates and sorts", () => {
+    const raw = [
+      "Europe/London",
+      "Etc/GMT+2",
+      "Factory",
+      "EST",
+      "Asia/Jerusalem",
+      "Etc/UTC",
+      "UTC",
+      "Europe/London",
+    ];
+    expect(buildTimeZoneOptions(raw)).toEqual([
+      "Asia/Jerusalem",
+      "Etc/UTC",
+      "Europe/London",
+      "UTC",
+    ]);
+    expect(buildTimeZoneOptions(["Asia/Jerusalem"])).toEqual(["Asia/Jerusalem", "UTC"]);
   });
 });

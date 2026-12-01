@@ -35,6 +35,20 @@ describe("no loading boundary above the dashboard's 404 decision", () => {
     expect(existsSync(join(dashboard, "layout.tsx"))).toBe(true);
   });
 
+  // T072: the create page's real 307 (signed out) and its 200 (signed in) depend on where it lives.
+  // It must be a sibling of `(list)` and `[id]`: under `(list)` the list's session layout and
+  // `loading.tsx` would wrap it, and with a loading file of its own a redirect would arrive after the
+  // loading shell. The static `new` segment then wins over `[id]`.
+  it("keeps the create page beside (list) and [id], with no layout or loading file of its own", () => {
+    const create = join(businesses, "new");
+    expect(existsSync(join(create, "page.tsx"))).toBe(true);
+    expect(existsSync(join(businesses, "(list)", "new"))).toBe(false);
+    expect(existsSync(join(dashboard, "new"))).toBe(false);
+    expect(readdirSync(create).filter((file) => /^(layout|loading|template)\./.test(file))).toEqual(
+      [],
+    );
+  });
+
   it("keeps the list's loading state in a group of its own, away from the dashboard", () => {
     expect(loadingFiles(businesses)).toEqual([
       join("[locale]", "businesses", "(list)", "loading.tsx"),

@@ -594,3 +594,46 @@ describe("createBusiness", () => {
     }
   });
 });
+
+// QA-6: the 8 s deadline is part of the contract of every call, and a timeout is an answer the
+// page can use, not a hang.
+describe("the 8 s timeout", () => {
+  it("gives every call an AbortSignal.timeout of 8000 ms", async () => {
+    const spy = vi.spyOn(AbortSignal, "timeout");
+    const fetcher = vi.fn(async () => json(200, { businesses: [] }));
+    await listBusinesses(TOKEN, { fetch: fetcher as unknown as typeof fetch, env: ENV });
+    await getBusiness(TOKEN, ID, {
+      fetch: (async () => json(200, view())) as typeof fetch,
+      env: ENV,
+    });
+    await createBusiness(
+      TOKEN,
+      { name: "x", time_zone: "UTC", category: "other" },
+      { fetch: (async () => json(201, view())) as typeof fetch, env: ENV },
+    );
+    expect(spy.mock.calls).toEqual([[8000], [8000], [8000]]);
+  });
+
+  it("a create whose signal has timed out is unavailable, and logs the error class only", async () => {
+    // The signal the client made is replaced by one that has already timed out; the fake fetch
+    // rejects with its reason the way a real `fetch` does when its signal fires.
+    vi.spyOn(AbortSignal, "timeout").mockReturnValue(
+      AbortSignal.abort(new DOMException("The operation timed out.", "TimeoutError")),
+    );
+    const fetcher = vi.fn(async (_url: unknown, init?: RequestInit) => {
+      if (init?.signal?.aborted) throw init.signal.reason;
+      return json(201, view());
+    });
+    const result = await createBusiness(
+      TOKEN,
+      { name: "SECRET-NAME", time_zone: "UTC", category: "other" },
+      { fetch: fetcher as unknown as typeof fetch, env: ENV },
+    );
+    expect(result).toEqual({ status: "unavailable" });
+    expect(log).toHaveBeenCalledTimes(1);
+    expect(String(log.mock.calls[0]![0])).toBe(
+      "[web] POST /v1/businesses did not answer: TimeoutError",
+    );
+    expect(logged()).not.toContain("SECRET-NAME");
+  });
+});
