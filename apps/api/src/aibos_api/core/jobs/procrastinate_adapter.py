@@ -84,7 +84,9 @@ DEFAULT_SCHEMA = "procrastinate"
 # A queue connection waits no longer than the engine's connections do to be served.
 POOL_MIN_SIZE = 1
 POOL_MAX_SIZE = 3
-CLOCK_SKEW_SECONDS = 5
+# A retry with no wait is stamped at this instant, which every database clock has
+# passed (see `_RetryByDefinition`).
+RETRY_AT_ONCE = datetime(1970, 1, 1, tzinfo=UTC)
 _SCHEMA_NAME = re.compile(r"[a-z_][a-z0-9_]{0,62}")
 _ROLE_NAME = _SCHEMA_NAME  # the same plain lower-case identifier
 # Schemas that belong to Postgres or to Supabase (some are exposed by PostgREST): the
@@ -204,11 +206,19 @@ class JobSnapshot:
     scheduled_at: datetime | None
 
 
+def utc_now() -> datetime:
+    """The default clock: an aware UTC datetime."""
+    return datetime.now(UTC)
+
+
 class _RetryByDefinition(procrastinate_retry.BaseRetryStrategy):
     """Retries up to the definition's `max_attempts` calls; never a permanent error."""
 
-    def __init__(self, definition: JobDefinition[Any]) -> None:
+    def __init__(
+        self, definition: JobDefinition[Any], clock: Callable[[], datetime]
+    ) -> None:
         self._definition = definition
+        self._clock = clock
 
     def get_retry_decision(
         self, *, exception: BaseException, job: procrastinate.jobs.Job
@@ -221,11 +231,24 @@ class _RetryByDefinition(procrastinate_retry.BaseRetryStrategy):
         ):
             return None
         wait = self._definition.retry_wait_seconds
-        # Procrastinate stamps a retry with this process's clock, and the database
-        # compares it with its own `now()`. The two differ by a millisecond or so, so
-        # a retry "now" can be a hair in the database's future and a draining worker
-        # would exit instead of retrying. "No wait" therefore means "a little ago".
-        retry_at = datetime.now(UTC) + timedelta(seconds=wait or -CLOCK_SKEW_SECONDS)
+        # The database fetches a job only when `scheduled_at <= now()` on ITS clock
+        # (`procrastinate_fetch_job_v2`), and this process cannot read that clock: the
+        # Docker VM's lags the laptop's after a sleep. A retry stamped by our clock
+        # can land in the database's future, and a draining worker then ends its run
+        # with the job left `todo` (T062, T049). So a retry with no wait is stamped
+        # at a fixed past instant; Procrastinate's `RetryDecision` says a `retry_at`
+        # in the past "may be retried immediately", and its SQL stores it verbatim.
+        # The fetch orders by `priority, id`, not `scheduled_at`, so the old stamp
+        # moves no job ahead of another; a Procrastinate upgrade must re-check that.
+        # Residual: a retry with a real wait is still stamped by this clock, so a skew
+        # of `s` seconds lengthens or shortens that wait by `s` (a delay, never a
+        # hang). Cosmetic: a retry with no wait logs a `scheduled` event dated
+        # 1970-01-01 and leaves `scheduled_at` at that date; nothing of ours reads
+        # either.
+        if wait == 0:
+            retry_at = RETRY_AT_ONCE
+        else:
+            retry_at = self._clock() + timedelta(seconds=wait)
         return procrastinate_retry.RetryDecision(retry_at=retry_at)
 
 
@@ -237,10 +260,13 @@ class ProcrastinateJobQueue:
         *,
         schema: str = DEFAULT_SCHEMA,
         queue_role: str = QUEUE_ROLE,
+        clock: Callable[[], datetime] = utc_now,
     ) -> None:
         _check_schema(schema)
         _check_role(queue_role)
         self._schema = schema
+        # Stamps a retry that waits (tests move it; see `_RetryByDefinition`).
+        self._clock = clock
         # The role the worker's connections switch to (tests use a throwaway one).
         self._queue_role = queue_role
         self._known = {d.name: d for d in definitions}
@@ -510,7 +536,7 @@ class ProcrastinateJobQueue:
             # businesses' job rows, so the worker's table holds only our bindings.
             app.tasks.clear()
             for binding in table.values():
-                self._register(app, binding, scope)
+                self._register(app, binding, scope, self._clock)
             records = _WorkerRecords(on_ready)
             guard = self._guard
             _WORKER_LOGGER.addFilter(records)
@@ -560,14 +586,17 @@ class ProcrastinateJobQueue:
 
     @staticmethod
     def _register(
-        app: procrastinate.App, binding: Binding[Any], scope: BusinessScope
+        app: procrastinate.App,
+        binding: Binding[Any],
+        scope: BusinessScope,
+        clock: Callable[[], datetime],
     ) -> None:
         definition = binding.definition
 
         @app.task(
             name=definition.name,
             pass_context=True,
-            retry=_RetryByDefinition(definition),
+            retry=_RetryByDefinition(definition, clock),
         )
         async def run(context: procrastinate.JobContext, /, **stored: Any) -> None:
             job = context.job
