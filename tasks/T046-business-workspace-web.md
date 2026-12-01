@@ -1133,7 +1133,19 @@ Definition-of-done lines not met (Part A, `ui`): none that the verifier owns. No
 ## Outcome — written by the orchestrator
 
 - Merged as:
-- Follow-up tasks created (proposed, for the orchestrator to add to the board):
+- Follow-up tasks created (proposed, for the orchestrator to add to the board). The split rows,
+  numbered by the orchestrator (2026-12-01), take their brief from this file's Part B and Part C
+  sections:
+  - T072 | Create-business page (split from T046, Part B): form with name, time zone
+    (`Asia/Jerusalem` preselected) and category, server action repeating the API's checks, error
+    mapping, pending, the list's create call to action (`Businesses.createCta`); criteria B1–B12 and
+    copy rows B in `tasks/T046-business-workspace-web.md` | `ui` `security` | T046 | `apps/web` | todo
+  - T073 | App-shell sidebar (split from T046, Part C): 232 px on the start side, end border,
+    stacked at phone widths; product mark and name, business name and category, "תפעול יומי" /
+    "סקירה", "כל העסקים"; the header moves out of the root layout; criteria C1–C9 and copy rows C in
+    `tasks/T046-business-workspace-web.md`. Also gives the dashboard a way back to the list
+    (ux-reviewer UX-5) | `ui` | T046 | `apps/web` | todo
+  - T013 gains T072 in "Depends on" (not T073).
   - T074 | Sidebar shows the business's city once the Brain has an address (after T101); until
     then it shows the category (T046 Q4) | `ui` | T101, T073 | `apps/web` | todo
   - T075 | Account and sign-out entry in the app shell (account page link and sign-out from the
@@ -1143,4 +1155,23 @@ Definition-of-done lines not met (Part A, `ui`): none that the verifier owns. No
   state (the default landing of every new sign-up) has no create button; T072 starts right after
   T046 merges. Also until T073: no way back from a dashboard to the list except the browser
   (ux-reviewer UX-5).
-- Docs, rules or skills changed because of what we learned:
+- Owner observations from the ux-reviewer, no row proposed: the dashboard shows the raw IANA zone
+  (`Asia/Jerusalem`), and a friendly name is a content call; "צוות" for `operator` is broad. A
+  verifier note, not a defect against the brief: an own business opened with an upper-case id
+  shows the dashboard at that URL with no canonical redirect (the API answers lower case; `next`
+  is lower-cased).
+- Proposed HANDOFF lines:
+  - T046 (Part A) merged: signed-in users land on `/businesses` (sign-in and sign-up with no
+    `next`), see their businesses, and open `/businesses/<id>`, a read-only overview (time zone,
+    category, role). Another user's id, a random UUID and a malformed id give the same 404 page.
+    Shared `Card` in `packages/ui`; the auth card uses it.
+  - Until T072: no create button on the empty state; make a business through the API
+    (`POST /v1/businesses`) to try the list and dashboard. Until T073: no sidebar, and no way back
+    from a dashboard except the browser.
+  - The dashboard must never get a `loading.tsx` or a `<Suspense>` around `{children}` above
+    `[id]`: it turns every 404 into a 200 (`route-boundaries.test.ts` guards it, and the verifier
+    proved the 200 on the real stack).
+  - API errors are logged through `apps/web/src/api/envelope.ts` (an allowlisted `code` and
+    `request_id`); API fetches use `redirect: "manual"`, and a 3xx is the error state.
+- Docs, rules or skills changed because of what we learned: `apps/web/README.md` (routes, files,
+  the sign-up landing); `packages/ui/README.md` (`Card`).
