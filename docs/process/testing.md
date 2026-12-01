@@ -260,6 +260,13 @@ Three levels, cheapest first:
 2. **Replay** — real responses recorded once and replayed. Catches prompt-building and schema drift. Runs in `make verify`. Re-record deliberately, in its own commit, and read the diff.
 3. **Evals** — the real model on a versioned dataset. Run with `make eval` before merging any task tagged `ai`, and at every phase end. Never in CI by default.
 
+**Avoid real calls where a fake or replay can check it** (owner, 2026-12-01). Every criterion that
+the fake, a replay, or a synthetic response served through the recorder's transport can prove is
+proved that way: error paths, costs, budgets, logging, retries. A real call is only for what
+nothing else can show (recording a cassette, an eval). Record each cassette once, in one recording
+session with the fewest calls that cover the cases, and ask the orchestrator before a second
+session. `make verify` and CI never need an API key.
+
 ### Eval dataset (in `packages/eval-datasets`)
 
 One case = a snapshot fixture + a conversation + expectations on behaviour, not wording:

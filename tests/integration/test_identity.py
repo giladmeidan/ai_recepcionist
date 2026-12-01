@@ -427,7 +427,8 @@ def with_probes(app: FastAPI, sqlstates: list[str | None]) -> FastAPI:
 
     @app.get("/v1/probe-slow")
     async def probe_slow(session: UserSessionDep) -> dict[str, str]:
-        await session.execute(text("select pg_sleep(3), 't030-mid-statement'"))
+        # Under T068's 3 s statement timeout, so only the dropped connection can end it.
+        await session.execute(text("select pg_sleep(2.5), 't030-mid-statement'"))
         return {"slept": "yes"}
 
     @app.get("/v1/probe-forbidden")

@@ -1,6 +1,7 @@
 import "server-only";
 import type { paths } from "@aibos/api-contracts";
 import { getApiBaseUrl } from "../config/server-env";
+import { describeEnvelope } from "./envelope";
 
 // The response of `GET /v1/me`, from the generated contract: never a hand-written type.
 type MeResponse = paths["/v1/me"]["get"]["responses"]["200"]["content"]["application/json"];
@@ -22,14 +23,6 @@ function isMeResponse(body: unknown): body is MeResponse {
   return typeof id === "string" && (email === null || typeof email === "string");
 }
 
-// The error code and request id of the API's error envelope, for the server log.
-function describeEnvelope(body: unknown): string {
-  const error = (body as { error?: { code?: unknown; request_id?: unknown } } | null)?.error;
-  const code = typeof error?.code === "string" ? error.code.slice(0, 64) : "-";
-  const requestId = typeof error?.request_id === "string" ? error.request_id.slice(0, 64) : "-";
-  return `code=${code} request_id=${requestId}`;
-}
-
 // Asks the API who the access token belongs to. The API checks the token again; this page decides
 // nothing from the answer except what to show. Every failure becomes a result, never a throw, and
 // the log line holds a status, an error code and a request id: never the token.
@@ -43,6 +36,8 @@ export async function fetchMe(accessToken: string, options: Options = {}): Promi
     response = await doFetch(`${baseUrl}/v1/me`, {
       headers: { authorization: `Bearer ${accessToken}`, accept: "application/json" },
       cache: "no-store",
+      // A redirect is not an answer of this API: it comes back as a 3xx, which is the error state.
+      redirect: "manual",
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
   } catch (error) {

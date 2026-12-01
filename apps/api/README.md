@@ -145,16 +145,29 @@ verified token. A unit test walks every route and fails if one other than `GET /
 `get_user_session` or takes `get_session`. Give such a route `responses=AUTH_RESPONSES` (from
 `aibos_api.core.openapi`) so its `401` and `503` are in the spec.
 
-**Every user transaction has a statement timeout (T008).** The one context statement also runs
-`set_config('statement_timeout', :timeout, true)` with `USER_STATEMENT_TIMEOUT = "8s"`
-(`modules/identity/_auth_context.py`): the value Supabase gives `authenticated` as a role setting,
-which does not apply after `set_config('role', ...)`. It is transaction-local, so the next
-transaction on the pooled connection is back to the login role's own value. A statement that hits it
-raises SQLSTATE 57014, which `is_database_unavailable` already treats as class 57, so a user route
-answers `503` `database_unavailable` and the log holds the driver error class and no SQL text. The
-client's transaction deadline (4 s, T036) is shorter, so the statement timeout is the server-side
-backstop: after the client gives up on a silent network, the server backend still ends the
-statement at 8 s.
+**Every user transaction has two server-side bounds (T008, T068).** The one context statement
+also runs `set_config('statement_timeout', :timeout, true)` and
+`set_config('idle_in_transaction_session_timeout', :idle_timeout, true)`
+(`modules/identity/_auth_context.py`). Both are transaction-local, so the next transaction on the
+pooled connection is back to the login role's own values. They sit on either side of the client's
+transaction deadline (4 s, plus at most two 0.25 s gaps, T036):
+
+- `USER_STATEMENT_TIMEOUT = "3s"` is shorter. A single slow statement ends on the server with
+  SQLSTATE 57014, which `is_database_unavailable` treats as class 57: a `503`
+  `database_unavailable`, and the log holds the driver error class and no SQL text. The client
+  rolls back and the connection goes back to the pool. With a longer timeout, the deadline would
+  cancel the statement first, which costs a cancel connection and a discarded pooled connection.
+  (Supabase's own 8 s role setting for `authenticated` does not apply after
+  `set_config('role', ...)`.)
+- `USER_IDLE_IN_TRANSACTION_TIMEOUT = "5s"` is longer than the whole client bound, so it never
+  ends a live request's transaction. When a client gives up at the deadline (a silent network),
+  the backend it leaves in a live transaction is ended by the server 5 s after its last statement,
+  and its locks are released. Limit: Postgres resets transaction-local settings when a statement
+  error aborts the transaction, so a backend left in an aborted transaction is not ended by this.
+  It holds no lock there, only a connection slot, until server-side TCP keepalive notices (T090).
+  An error inside a savepoint (`begin_nested`, as `enqueue` uses) aborts only the savepoint: the
+  outer transaction keeps its locks and this setting, so the server still ends that backend 5 s
+  after it went idle, and a lock is held for 8 s at most (3 s statement + 5 s idle).
 
 **The role check (T008).** `identity.businesses.require_role(session, business_id, allowed)` is what
 a later module's route calls to authorize by role (`owner`, `administrator`, `operator`, `viewer`).

@@ -126,6 +126,106 @@ describe("sign-up messages", () => {
   );
 });
 
+// The 21 strings of T046 Part A: the 20 the owner approved on 2026-12-01 ("Copy for the owner" in the
+// task file; `Categories.barbershop` is "מספרת גברים"), plus `Dashboard.errorTitle`, approved after the
+// review. T072 and T073 add their own keys.
+const T046_KEYS = [
+  "Businesses.pageTitle",
+  "Businesses.title",
+  "Businesses.empty",
+  "Businesses.roleOwner",
+  "Businesses.roleAdministrator",
+  "Businesses.roleOperator",
+  "Businesses.roleViewer",
+  "Businesses.loadError",
+  "Businesses.retry",
+  "Categories.hair_salon",
+  "Categories.barbershop",
+  "Categories.nail_studio",
+  "Categories.beauty_salon",
+  "Categories.other",
+  "Dashboard.pageTitle",
+  "Dashboard.title",
+  "Dashboard.timeZone",
+  "Dashboard.category",
+  "Dashboard.role",
+  "Dashboard.loadError",
+  "Dashboard.errorTitle",
+];
+
+describe("businesses and dashboard messages", () => {
+  it.each([
+    ["he", he],
+    ["en", en],
+  ])("%s has every T046 key", (_locale, catalogue) => {
+    const keys = flatten(catalogue as Catalogue);
+    expect(T046_KEYS.filter((key) => !keys.has(key))).toEqual([]);
+  });
+
+  it.each([
+    ["he", he],
+    ["en", en],
+  ])("%s: the dashboard title marks one <name> tag for the business name", (_locale, catalogue) => {
+    const title = String(flatten(catalogue as Catalogue).get("Dashboard.title"));
+    expect(title.match(/<name><\/name>/g)).toHaveLength(1);
+  });
+
+  it("has the five categories the API knows, and the owner's Hebrew for the barbershop", () => {
+    for (const catalogue of [he, en]) {
+      expect(Object.keys(catalogue.Categories).sort()).toEqual(
+        ["barbershop", "beauty_salon", "hair_salon", "nail_studio", "other"].sort(),
+      );
+    }
+    expect(he.Categories.barbershop).toBe("מספרת גברים");
+  });
+});
+
+// The approved wording, literally, as the task file's "Copy for the owner" table has it. A catalogue
+// edit that changes one of these is a change of approved copy and must change this table with the
+// owner's yes: the test exists so that it cannot happen by accident.
+const APPROVED: Record<string, [he: string, en: string]> = {
+  "Businesses.pageTitle": ["העסקים שלי – AI Business OS", "My businesses – AI Business OS"],
+  "Businesses.title": ["העסקים שלי", "My businesses"],
+  "Businesses.empty": [
+    "עדיין אין לכם עסק במערכת. מתחילים ביצירת העסק הראשון.",
+    "You don't have a business here yet. Start by creating your first one.",
+  ],
+  "Businesses.roleOwner": ["בעלים", "Owner"],
+  "Businesses.roleAdministrator": ["מנהל/ת", "Administrator"],
+  "Businesses.roleOperator": ["צוות", "Operator"],
+  "Businesses.roleViewer": ["צפייה בלבד", "Viewer"],
+  "Businesses.loadError": ["לא הצלחנו לטעון את רשימת העסקים.", "We couldn't load your businesses."],
+  "Businesses.retry": ["נסו שוב", "Try again"],
+  "Categories.hair_salon": ["סלון שיער", "Hair salon"],
+  "Categories.barbershop": ["מספרת גברים", "Barbershop"],
+  "Categories.nail_studio": ["סטודיו לציפורניים", "Nail studio"],
+  "Categories.beauty_salon": ["קוסמטיקה וטיפוח", "Beauty / cosmetics"],
+  "Categories.other": ["אחר", "Other"],
+  "Dashboard.pageTitle": ["סקירה – AI Business OS", "Overview – AI Business OS"],
+  "Dashboard.title": ["סקירה · <name></name>", "Overview · <name></name>"],
+  "Dashboard.timeZone": ["אזור זמן", "Time zone"],
+  "Dashboard.category": ["תחום העסק", "Business type"],
+  "Dashboard.role": ["התפקיד שלכם", "Your role"],
+  "Dashboard.loadError": ["לא הצלחנו לטעון את פרטי העסק.", "We couldn't load this business."],
+  "Dashboard.errorTitle": ["סקירה", "Overview"],
+};
+
+describe("approved T046 copy", () => {
+  it("covers exactly the T046 keys", () => {
+    expect(Object.keys(APPROVED).sort()).toEqual([...T046_KEYS].sort());
+  });
+
+  it.each(Object.entries(APPROVED))(
+    "%s is the approved text in he and en",
+    (key, [heText, enText]) => {
+      const heKeys = flatten(he as Catalogue);
+      const enKeys = flatten(en as Catalogue);
+      expect(heKeys.get(key)).toBe(heText);
+      expect(enKeys.get(key)).toBe(enText);
+    },
+  );
+});
+
 describe("catalogueProblems", () => {
   it("names the key and the locale of a missing key, nested keys included", () => {
     const problems = catalogueProblems({

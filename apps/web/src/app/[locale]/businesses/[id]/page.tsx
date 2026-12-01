@@ -1,0 +1,32 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { hasLocale } from "next-intl";
+import { getTranslations } from "next-intl/server";
+import { BusinessDashboard, BusinessLoadError } from "../../../../components/business-dashboard";
+import { loadBusiness } from "../../../../business/load";
+import { parseBusinessId } from "../../../../business/id";
+import { routing } from "../../../../i18n/routing";
+
+type Props = { params: Promise<{ locale: string; id: string }> };
+
+// The title names no business: the page title is the same for every dashboard.
+export async function generateMetadata({ params }: Pick<Props, "params">): Promise<Metadata> {
+  const { locale } = await params;
+  if (!hasLocale(routing.locales, locale)) return {};
+  const t = await getTranslations({ locale, namespace: "Dashboard" });
+  return { title: t("pageTitle") };
+}
+
+// One business's dashboard. The layout has already decided 404, sign-in and the error state; the page
+// asks `loadBusiness` for the same cached answer. It must not generate static params: with
+// `dynamicParams = false` above it, that would 404 every id it did not list.
+export default async function BusinessPage({ params }: Props) {
+  const { locale, id: rawId } = await params;
+  if (!hasLocale(routing.locales, locale)) notFound();
+  const id = parseBusinessId(rawId);
+  if (id === null) notFound();
+
+  const result = await loadBusiness(locale, id);
+  if (result.status === "error") return <BusinessLoadError locale={locale} id={id} />;
+  return <BusinessDashboard business={result.business} />;
+}

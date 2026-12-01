@@ -77,7 +77,7 @@ async def test_timeout_is_set_inside_the_scope_and_gone_after_it(
     async with session_scope(factory) as session:
         after = await setting(session)
     print("statement_timeout before / inside / after:", before, inside, after)
-    assert inside == "8s"
+    assert inside == "3s"  # T068: under the 4 s client deadline
     assert after == before == "0"  # the login role's own value again
 
 
@@ -97,7 +97,7 @@ async def test_timed_out_statement_is_57014_and_is_database_unavailable(
     # The next transaction on the same pool works, and has the normal timeout again.
     monkeypatch.undo()
     async with user_session_scope(factory, USER) as session:
-        assert await setting(session) == "8s"
+        assert await setting(session) == "3s"
         assert (await session.execute(text("select 1"))).scalar_one() == 1
 
 

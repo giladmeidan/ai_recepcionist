@@ -59,6 +59,33 @@
     "loadError": "We could not load your account details.",
     "retry": "Try again"
   },
+  "Businesses": {
+    "pageTitle": "My businesses – AI Business OS",
+    "title": "My businesses",
+    "empty": "You don't have a business here yet. Start by creating your first one.",
+    "roleOwner": "Owner",
+    "roleAdministrator": "Administrator",
+    "roleOperator": "Operator",
+    "roleViewer": "Viewer",
+    "loadError": "We couldn't load your businesses.",
+    "retry": "Try again"
+  },
+  "Categories": {
+    "hair_salon": "Hair salon",
+    "barbershop": "Barbershop",
+    "nail_studio": "Nail studio",
+    "beauty_salon": "Beauty / cosmetics",
+    "other": "Other"
+  },
+  "Dashboard": {
+    "pageTitle": "Overview – AI Business OS",
+    "title": "Overview · <name></name>",
+    "timeZone": "Time zone",
+    "category": "Business type",
+    "role": "Your role",
+    "loadError": "We couldn't load this business.",
+    "errorTitle": "Overview"
+  },
   "NotFound": {
     "pageTitle": "Page not found – AI Business OS",
     "title": "Page not found",
