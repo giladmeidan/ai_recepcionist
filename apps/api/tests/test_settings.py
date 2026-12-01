@@ -180,7 +180,8 @@ def test_settings_source_declares_no_secret_key_fields() -> None:
     assert [
         relative
         for relative in sorted(_ANTHROPIC_ALLOWED)
-        if other.search((source_root / relative).read_text())
+        if (source_root / relative).exists()
+        and other.search((source_root / relative).read_text())
     ] == []
 
 

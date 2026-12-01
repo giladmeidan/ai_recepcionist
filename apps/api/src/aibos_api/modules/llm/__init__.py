@@ -1,1 +1,86 @@
-"""llm: Runs `LLMPort` calls; logs every call; prompt versions."""
+"""llm: Runs `LLMPort` calls; logs every call; prompt versions.
+
+The port, its types and errors, the scripted fake, the budget and the call record are
+re-exported here. Nothing outside this package imports the provider SDK (ADR-008).
+"""
+
+from aibos_api.modules.llm.budget import PRICES, Budget, cost_usd
+from aibos_api.modules.llm.calls import CallSink, LLMCallRecord, LogCallSink
+from aibos_api.modules.llm.errors import (
+    AuthenticationFailed,
+    BudgetExceeded,
+    InvalidOutput,
+    LLMConfigurationError,
+    LLMError,
+    ModelRefused,
+    Outcome,
+    OutputTruncated,
+    ProviderOverloaded,
+    ProviderTimeout,
+    ProviderUnavailable,
+    RateLimited,
+    RecordingMissing,
+    RequestRejected,
+    ScriptExhausted,
+    SpendLimitReached,
+    UnknownModelPrice,
+)
+from aibos_api.modules.llm.fake import ScriptedLLM
+from aibos_api.modules.llm.port import (
+    Capabilities,
+    LLMPort,
+    LLMRequest,
+    LLMResponse,
+    Message,
+    SystemBlock,
+    TextBlock,
+    ToolCall,
+    ToolResultBlock,
+    ToolSpec,
+    ToolUseBlock,
+    Usage,
+)
+from aibos_api.modules.llm.runner import Reply
+from aibos_api.modules.llm.settings import LLMSettings, load_llm_settings
+
+__all__ = [
+    "PRICES",
+    "AuthenticationFailed",
+    "Budget",
+    "BudgetExceeded",
+    "CallSink",
+    "Capabilities",
+    "InvalidOutput",
+    "LLMCallRecord",
+    "LLMConfigurationError",
+    "LLMError",
+    "LLMPort",
+    "LLMRequest",
+    "LLMResponse",
+    "LLMSettings",
+    "LogCallSink",
+    "Message",
+    "ModelRefused",
+    "Outcome",
+    "OutputTruncated",
+    "ProviderOverloaded",
+    "ProviderTimeout",
+    "ProviderUnavailable",
+    "RateLimited",
+    "RecordingMissing",
+    "Reply",
+    "RequestRejected",
+    "ScriptExhausted",
+    "ScriptedLLM",
+    "SpendLimitReached",
+    "SystemBlock",
+    "TextBlock",
+    "ToolCall",
+    "ToolResultBlock",
+    "ToolSpec",
+    "ToolUseBlock",
+    "UnknownModelPrice",
+    "Usage",
+    "cost_usd",
+    "load_llm_settings",
+]
