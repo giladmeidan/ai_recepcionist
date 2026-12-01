@@ -1,0 +1,486 @@
+# T070 — Queue retry clock (from T049, review Q3 and Q5)
+
+| | |
+|---|---|
+| Phase | 0 — Foundation (M0), job queue and test infrastructure |
+| Tags | — (none: no schema, no security surface, nothing paid; no owner approval) |
+| Depends on | T047, T049 (both merged: #65, #64) |
+| Branch | `task/T070-queue-retry-clock` |
+| Status | see `tasks/BOARD.md` |
+
+---
+
+## Brief — written by `planner`
+
+### Process rules for every agent on this task
+
+This task runs as a task session started by the lane A orchestrator (`docs/process/workflow.md`,
+"One orchestrator, several task sessions").
+
+- Nobody on this task brings `main` into the branch (`git merge origin/main` or any other way),
+  merges the pull request, or edits `tasks/BOARD.md` or `HANDOFF.md`. Proposed board rows and
+  handoff lines go in this file's Outcome draft ("Proposed follow-up rows" below is the start).
+  New follow-up rows are numbered **T090 onward** (T072 to T089 are taken).
+- **One shared local Supabase stack.** If the orchestrator says "hold shared-stack runs", stop
+  every `make verify`, integration and tenant-isolation run until it says "window closed". Never
+  run `make down`, `supabase stop`, `supabase db reset` or a restart. Do not drop, alter or clean
+  anything on the shared database by hand; tests create and drop their own throwaway objects
+  through the existing seam, as today.
+- Use Node 24 (`source ~/.nvm/nvm.sh && nvm use 24`) for `make verify` and for commits (the
+  pre-commit hook needs it). Never print anything from the root `.env`.
+- No migration. No new dependency. No new `make verify` stage.
+- **Do not touch:** `apps/web/**`, `supabase/migrations/**`, `Makefile`, `scripts/verify.sh`,
+  `uv.lock`, any `pyproject.toml`, `apps/api/tests/conftest.py` (lane B's T104),
+  `apps/api/src/aibos_api/core/db.py` and `apps/api/src/aibos_api/modules/identity/**` (T068).
+- **Owned files:** `apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py` (the rest of
+  `core/jobs` only if truly needed; none is expected), `apps/api/tests/test_jobs.py`,
+  `tests/integration/test_job_queue.py`, `tests/integration/test_queue_clock.py` (to delete),
+  the "*The clock.*" bullet of `docs/process/testing.md`, and this task file. **Anything else:
+  ask the orchestrator first** (Open question 1 names the one known case).
+- No paid service, no new account, no real secret, no real Claude API call.
+
+### Goal
+
+A job retried with no wait runs again at once, whatever the laptop's clock and the Docker VM's
+database clock say, so the job-queue retry tests cannot be left `todo` by a clock difference and
+T049's clock guard can go. It serves the Phase 0 exit criterion "on a clean clone, `make up` and
+`make verify` pass, locally and in CI": today a Docker VM clock that lags more than 5 s behind the
+laptop (it does after the laptop sleeps) turns the integration stage red with no fault in the
+branch, and T049's guard only names that failure; it does not prevent it.
+
+### How the code stands (checked on this branch at `71e0aa4`)
+
+**The stamp.** `_RetryByDefinition.get_retry_decision`
+(`apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py`, lines 207–229) returns
+`RetryDecision(retry_at=datetime.now(UTC) + timedelta(seconds=wait or -CLOCK_SKEW_SECONDS))`, with
+`CLOCK_SKEW_SECONDS = 5` (line 87). The clock is read directly (`datetime.now(UTC)`), not injected.
+`_RetryByDefinition(definition)` is built in the static method `_register` (line 570); nothing else
+references the class or the constant inside `apps/api/src`.
+
+**What Procrastinate 3.12.0 does with it** (read in `.venv/lib/python3.12/site-packages/procrastinate`
+and in `supabase/migrations/20261128164214_procrastinate_schema.sql`):
+
+- `Worker._persist_job_status` (`worker.py` about line 175) passes `retry_decision.retry_at` to
+  `JobManager.retry_job`, which sends `retry_at or utils.utcnow()` (`manager.py` line 568). A
+  `datetime` is always truthy, so a fixed instant such as the epoch is passed through unchanged.
+  `RetryDecision`'s own docstring (`retry.py` lines 55–59) says: "If set at present time or in the
+  past, the job may be retried immediately."
+- `procrastinate_retry_job_v2` (migration line 419) sets `scheduled_at = retry_at` verbatim.
+- `procrastinate_fetch_job_v2` (migration lines 250–316) takes a job only when
+  `scheduled_at IS NULL OR scheduled_at <= now()`, on **the database server's clock**, ordered by
+  `priority DESC, id ASC`. The order does not use `scheduled_at`, so an epoch stamp moves no job
+  ahead of another. The lock check (lines 284–296) counts a waiting `mutex` job as due when
+  `scheduled_at <= now()`: an epoch-stamped retry is "due" exactly as a `now − 5 s` stamp is today.
+- `procrastinate_finish_job_v1` (migration line 318) does not touch `scheduled_at`, so a job that
+  was retried with no wait and then finished keeps the retry's stamp. That is what lets an
+  integration test read the stamp back after a drained run (criterion 8).
+- **Cosmetic side effects of an epoch stamp, nothing reads them:**
+  - The trigger `procrastinate_trigger_scheduled_events_v1` (AFTER INSERT OR UPDATE, when
+    `scheduled_at` is not null and the status is `todo`) writes a `scheduled` event with
+    `at = NEW.scheduled_at`, so a no-wait retry logs a `scheduled` event dated 1970-01-01.
+    Procrastinate's `delete_old_jobs` (`sql/queries.sql`) deletes a final job only when it has
+    **no** event newer than N hours; the finish event is recent, so an old event never removes a
+    job early. Stalled-job detection reads `started` events and heartbeats, not `scheduled`. Our
+    code never reads `procrastinate_events` (grep `apps`, `tests`), and our worker clears the
+    library's builtin tasks, so `remove_old_jobs` does not run.
+  - `JobSnapshot.scheduled_at` (from `job_status`, operations and tests only) and the runbook's
+    `select ... scheduled_at` (`docs/runbooks/job-queue.md` line 65) read 1970-01-01 for a job
+    whose last retry had no wait. The library's job context (`jobs.py` line 160) carries the same
+    value into its log extras.
+
+**Why the T062 flake happens** (T049 Part C, confirmed by T049's reviewer with an injected +8 s):
+in a drained run (`run_worker(..., wait=False)`) the worker fetches once more after it writes the
+retry; when the stamp `host_now − 5 s` is still in the database's future (the database clock more
+than 5 s behind the host) that fetch finds nothing, the run ends, and the job is left `todo` with
+`attempts = 1`.
+
+**T049's guard** (`tests/integration/test_job_queue.py`):
+
+| Lines | What | After this task |
+|---|---|---|
+| 83 | `CLOCK_SKEW_SECONDS` in the adapter import | removed |
+| 466–483 | root-cause comment block, `SKEW_MARGIN_SECONDS` | removed (the reason moves to the adapter's comment) |
+| 486–502 | `queue_clock_skew(host_before, db_now, host_after)` | removed |
+| 505–507 | `host_clock()` | removed |
+| 510–524 | `check_queue_clock(login, clock)` | removed |
+| 527–530 | module-scoped autouse fixture `queue_clock_in_step` | removed |
+| 960–971 | `test_the_clock_guard_is_wired_to_every_test_of_this_module` | removed |
+| 974–995 | `test_a_job_scheduled_in_the_databases_future_is_not_fetched_in_a_drained_run` (the mechanism test) | kept, docstring re-worded |
+
+`tests/integration/test_queue_clock.py` (45 lines: four pure tests of `queue_clock_skew`, importing
+`CLOCK_SKEW_SECONDS` and `queue_clock_skew`, with its own no-op `stack_is_up`) is deleted.
+Nothing else imports any of these names: `test_queue_schema.py`, `test_worker_process.py` and
+`test_job_principal.py` import other names from `test_job_queue.py` (checked).
+
+**Remove or narrow: remove.** Every test of `test_job_queue.py` was read for a dependence on the
+host clock and the database clock agreeing:
+
+- The tests that need a second attempt in a drained run (fails once then succeeds, `max_attempts`,
+  the scope on every attempt, a scope that cannot be entered, the T033 retried-row and
+  scope-that-cannot-open cases, the role-switch case, the follow-up cases) all use definitions with
+  `retry_wait_seconds = 0`. After the fix their stamp is the epoch, which every database clock has
+  passed.
+- The only waited retry is `SLOW_JOB` (3600 s) in
+  `test_a_retry_wait_defers_the_next_attempt_without_sleeping` (lines 1026–1039). It asserts the
+  job stays `todo` after one attempt and that `scheduled_at > datetime.now(UTC) + 50 min`: the
+  stamp is made by the host's clock and compared with the host's clock, so the database clock does
+  not enter. It would only break if the database clock were more than an hour **ahead**, which no
+  guard of T049's covered either (the guard checked the other direction only).
+- Enqueued jobs have `scheduled_at` NULL; the mechanism test sets `now() + 1 hour` on the
+  database's own clock. Neither compares two clocks.
+- Outside this file: `test_worker_process.py` asserts `todo|1` only after a shutdown (no refetch),
+  and its heartbeat test uses the database's `now()` on both sides; `test_queue_role_guard.py`
+  asserts `todo` for refused runs. **`test_job_principal.py` (T047) has drained runs that expect
+  `max_attempts` attempts (lines 669–716) and never had the guard**, so it is exposed to the same
+  flake today; this fix covers it without touching it.
+
+So no remaining test needs the two clocks to agree, and a narrowed guard would have nothing to
+guard. T049 review Q3 (nothing pins the adapter's stamp) is closed by criterion 8; Q5 (the guard
+reads the clocks once per module, so a mid-run drift still shows a bare `todo`) is closed because
+the stamp no longer depends on either clock, which criterion 7 proves on every run with a one-hour
+skew.
+
+### Design (recommended; the rejected options are named)
+
+**1. The stamp.** In `procrastinate_adapter.py`:
+
+- A module constant for "a fixed instant every database clock has passed", for example
+  `RETRY_AT_ONCE = datetime(1970, 1, 1, tzinfo=UTC)` (the builder may pick the name; one constant,
+  defined once).
+- `retry_at = RETRY_AT_ONCE if wait == 0 else clock() + timedelta(seconds=wait)`.
+- Delete `CLOCK_SKEW_SECONDS`.
+- Rewrite the comment at the stamp: the database fetches by its own `now()` and the worker cannot
+  know that clock, so a retry with no wait is stamped at a fixed past instant (Procrastinate's
+  `RetryDecision` treats a past `retry_at` as "may be retried immediately"); the residual: a retry
+  with a real wait is still stamped by the worker's clock, so a skew of `s` seconds lengthens or
+  shortens that wait by `s` (a delay, never a hang); the cosmetic effects (a `scheduled` event and
+  `scheduled_at` dated 1970-01-01).
+
+**2. The clock is injected** (`.claude/rules/api.md`: "Anything about time takes an injected
+clock"; `docs/process/testing.md`: "Time is injected").
+
+- `_RetryByDefinition(definition, clock)` takes a `Callable[[], datetime]` that returns an aware
+  UTC datetime.
+- `ProcrastinateJobQueue.__init__` gains one keyword-only parameter, for example
+  `clock: Callable[[], datetime] = <a function returning datetime.now(UTC)>`, stored and passed to
+  `_RetryByDefinition` from `_register` (a static method today: give it the clock as an argument,
+  or make it a method). Every existing caller (the worker process `apps/workers`, the integration
+  fixtures, `test_job_principal.py`) keeps working unchanged through the default.
+- **Rejected, simpler:** `monkeypatch.setattr` of a module-level `_now()` (or of the module's
+  `datetime`) from the tests. Two lines less, but it patches inside the module under test (T049
+  rejected the same for `CLOCK_SKEW_SECONDS`), binds the tests to a private name, and leaves the
+  adapter breaking the injected-clock rule.
+
+**3. Rejected designs for the stamp.**
+
+- `RetryDecision(retry_in=...)` or `retry_at=None`: Procrastinate then stamps with
+  `utils.utcnow()` / `datetime_from_timedelta_params`, the worker's clock again.
+- A database-side stamp (`now()` in SQL): needs a change to the library's SQL or a migration; out
+  of scope and heavier.
+- A bigger margin (`now − 60 s`): still depends on the two clocks, just less often.
+- `datetime.min` or `-infinity`: `-infinity` needs special handling in psycopg and is outside
+  Python's `datetime`; `datetime.min` with a time zone is near the edge of what conversions
+  accept. The epoch is an ordinary value every layer handles.
+
+**4. Tests.**
+
+- **Unit** (`apps/api/tests/test_jobs.py`, a new section "T070: the retry stamp", no database):
+  call `_RetryByDefinition(definition, clock).get_retry_decision(exception=..., job=...)`
+  directly. The method reads only `job.attempts`, so a stand-in such as
+  `cast(Any, SimpleNamespace(attempts=0))` is enough and the test file still imports nothing from
+  `procrastinate`. Compare with **literals** (`datetime(1970, 1, 1, tzinfo=UTC)`, a fixed clock
+  value plus 3600 s), not with the adapter's constant, so a changed constant fails a test (T049
+  Q4's lesson: no tautologies).
+- **Integration** (`tests/integration/test_job_queue.py`): let the `make_queue` fixture's `build`
+  pass extra keyword arguments (for example `clock=`) to `ProcrastinateJobQueue`. One new test runs
+  `NOTE_JOB` failing once, in a drained run, on an adapter whose clock is one hour **ahead**
+  (`lambda: datetime.now(UTC) + timedelta(hours=1)`: the direction that broke T062, and far past
+  any real drift), and asserts `(SUCCEEDED, 2)`, attempts `[1, 2]` and the stored `scheduled_at`
+  equal to the literal epoch. A second short test pins the residual: `SLOW_JOB` on the same +1 h
+  clock stays `(TODO, 1)` with `scheduled_at` about real now + 2 h, so a reader sees which clock a
+  waited retry uses.
+- **Red first.** Do the clock injection (design 2) first with the old formula still in place, write
+  the tests, and run them: the no-wait unit tests and the +1 h integration test fail
+  (`(todo, 1)` for the latter); paste both in the Build log. Then change the stamp and show them
+  green.
+
+**5. The guard goes** (table above), and the mechanism test's docstring changes from "Why the clock
+guard exists" to why a no-wait retry is stamped at a fixed past instant (a stamp in the database's
+future is not fetched again in a drained run).
+
+**6. Docs.** Rewrite `docs/process/testing.md`'s "*The clock.*" bullet (lines 235–240): no guard; a
+retry with no wait is stamped at the epoch, so the two clocks no longer matter to it; a waited
+retry is stamped by the worker's clock (a skew shifts its wait, never hangs it); the token check
+(`LEEWAY_SECONDS`, 10 s) is still the place a Docker VM clock drift shows, with its remedy
+(restart Docker Desktop: `make down`, `make up`).
+
+**Size.** About 250 changed lines: adapter about 25, unit tests about 60, integration about 60
+added and about 110 removed (guard, wiring test, `test_queue_clock.py`), docs about 10. One
+builder session.
+
+### In scope
+
+- The fixed-instant stamp for a retry with no wait; `CLOCK_SKEW_SECONDS` deleted; the comment.
+- The injected clock on `_RetryByDefinition` and `ProcrastinateJobQueue` (keyword-only, defaulted).
+- Unit tests of the stamp in `apps/api/tests/test_jobs.py`.
+- In `tests/integration/test_job_queue.py`: the +1 h skew test with the stamp pin, the waited-retry
+  residual test, `make_queue` passing the clock through, the guard and its wiring test removed,
+  the mechanism test re-worded.
+- Deleting `tests/integration/test_queue_clock.py`.
+- The "*The clock.*" bullet of `docs/process/testing.md`.
+- The Outcome draft: proposed HANDOFF and board wording.
+
+### Out of scope
+
+- Any change to Procrastinate's SQL, the queue migration, or a database-side stamp.
+- The waited-retry residual (a worker clock skew shifts a real wait): documented, not fixed.
+- `test_job_principal.py`, `test_worker_process.py`, `test_queue_role_guard.py`,
+  `test_queue_schema.py`: not edited (they must still pass).
+- The token clock check in `tests/integration/conftest.py` (`token_clock_skew`, `LEEWAY_SECONDS`).
+- Moving `test_job_queue.py` to the job principal (T076), the role guard and queue cleanups (T025),
+  sweeping dead runs' leftovers (T071).
+- `docs/references/job-queue.md` and `docs/runbooks/job-queue.md` unless the orchestrator says yes
+  (Open question 1).
+- `HANDOFF.md`, `tasks/BOARD.md`, and `docs/process/workflow.md`'s T062 sentence (line 223, a
+  general "one re-run" rule that stays true): proposals only, in the Outcome draft.
+
+### Acceptance criteria
+
+Commands run from the worktree root. Integration commands need the shared stack (`make up` done,
+no "hold shared-stack runs" in force).
+
+**The adapter**
+
+1. A retry with no wait is stamped at the epoch whatever the clock says. Unit tests with injected
+   clocks at least one day ahead of and one day behind the real time (and a fixed far date) all
+   get `retry_at == datetime(1970, 1, 1, tzinfo=UTC)` for a `NOTE_JOB` failure on attempt 1.
+   **Red then green:** the same tests fail on the old formula (clock already injected) and pass
+   after the change; paste both outputs of
+   `uv run pytest apps/api/tests/test_jobs.py -q -k <the new tests>`.
+2. A retry with a wait is stamped by the injected clock: `SLOW_JOB` (3600 s) with a clock fixed at
+   `T` gets `retry_at == T + 3600 s` exactly (no real time read, no sleep).
+3. Unhappy paths still give no retry: a `PermanentJobError` on attempt 1, and any error on the last
+   attempt (`TWICE_JOB`, `attempts = 1`), return `None`. A `CancelledError` (a shutdown abort) on a
+   no-wait definition with attempts left is stamped at the epoch too.
+4. `CLOCK_SKEW_SECONDS` no longer exists:
+   `grep -rn "CLOCK_SKEW" apps tests docs --exclude-dir=node_modules --exclude-dir=.venv` prints
+   nothing.
+5. The comment at the stamp names the database's `now()` in the fetch, why a fixed past instant,
+   the waited-retry residual (a skew of `s` shifts a wait by `s`; a delay, never a hang) and the
+   cosmetic 1970 `scheduled` event and `scheduled_at`. (Read in the diff.)
+6. The clock is injected, keyword-only and defaulted: `ProcrastinateJobQueue(settings, definitions)`
+   still builds with no `clock`; `git diff main -- apps/workers` is empty;
+   `uv run pytest apps/api/tests/test_jobs.py -q` passes in full.
+
+**The integration tests**
+
+7. Skew-independence on the real stack: the new test in `test_job_queue.py`, adapter clock
+   `+1 h`, `NOTE_JOB` failing once, drained run, ends `(SUCCEEDED, 2)` with attempts `[1, 2]`.
+   **Red then green:** on the old formula (clock injected) it ends `(TODO, 1)`; paste that failure
+   and the green run of
+   `uv run pytest tests/integration/test_job_queue.py -q -k <the new test>`.
+8. The stamp is pinned (T049 Q3): the same test asserts the stored `scheduled_at` equals the
+   literal `datetime(1970, 1, 1, tzinfo=UTC)`. Mutation shown once (scratch, reverted): with the
+   adapter's constant changed to 1971-01-01, this test and criterion 1's tests fail; paste it.
+9. The residual is pinned: `SLOW_JOB` on an adapter clock `+1 h` stays `(TODO, 1)` after a drained
+   run, and its `scheduled_at` is more than real now + 110 minutes.
+10. The guard is gone: `tests/integration/test_queue_clock.py` does not exist, and
+    `grep -rn "queue_clock\|check_queue_clock\|host_clock\|SKEW_MARGIN\|queue clock skew" apps tests docs --exclude-dir=node_modules --exclude-dir=.venv`
+    prints nothing.
+11. The mechanism test
+    (`test_a_job_scheduled_in_the_databases_future_is_not_fetched_in_a_drained_run`) still passes,
+    patches nothing in `aibos_api`, and its docstring explains the epoch stamp, not a guard.
+12. No retry test's expectation was edited: `git diff main -- tests/integration/test_job_queue.py`
+    shows no change to any existing `(status, attempts)` assertion or to
+    `test_a_retry_wait_defers_the_next_attempt_without_sleeping`; only the guard's removal, the
+    `make_queue` pass-through, the docstring and the new tests.
+13. Repeated runs: `uv run pytest tests/integration/test_job_queue.py -q` passes 5 times in a row;
+    paste the 5 summary lines. Then the modules that import from it pass once:
+    `uv run pytest tests/integration/test_job_principal.py tests/integration/test_worker_process.py tests/integration/test_queue_schema.py tests/integration/test_queue_role_guard.py -q`.
+
+**Docs**
+
+14. `docs/process/testing.md`'s "*The clock.*" bullet says: no guard; a retry with no wait is
+    stamped at the epoch; a waited retry follows the worker's clock; where a Docker VM clock drift
+    still shows (the token check) and its remedy. No sentence in `testing.md` names
+    `CLOCK_SKEW_SECONDS`, `queue clock skew` or "proposed T070" (`grep -n` shows none).
+15. Only if the orchestrator says yes to Open question 1: `docs/references/job-queue.md` line 15
+    no longer says "the adapter now uses five seconds for more margin" and states the epoch stamp
+    and its reason. If the answer is no, the Build log lists the stale sentence for the Outcome.
+
+**Every part**
+
+16. `make lint` and `make typecheck` pass (paste the last lines).
+17. `make verify` passes on the branch head (`RESULT: pass`). The LLM-replay stage prints `SKIP`
+    until T104: name it, it is not a pass. Paste the stage lines and the integration summary.
+18. `git diff --stat main` lists only `apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py`,
+    `apps/api/tests/test_jobs.py`, `tests/integration/test_job_queue.py`,
+    `tests/integration/test_queue_clock.py` (deleted), `docs/process/testing.md`, this task file,
+    and `docs/references/job-queue.md` only with the orchestrator's yes.
+
+### Files likely touched
+
+- `apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py` (constant, stamp, comment, injected
+  clock in `_RetryByDefinition`, `ProcrastinateJobQueue.__init__` and `_register`)
+- `apps/api/tests/test_jobs.py` (new "T070: the retry stamp" section)
+- `tests/integration/test_job_queue.py` (guard removed, `make_queue` pass-through, two new tests,
+  mechanism docstring, import line)
+- `tests/integration/test_queue_clock.py` (deleted)
+- `docs/process/testing.md` (the "*The clock.*" bullet only)
+- `tasks/T070-queue-retry-clock.md`
+- With the orchestrator's yes only: `docs/references/job-queue.md` (line 15)
+
+Overlaps: T025 and T076 (both `todo`) touch `core/jobs` and, for T076, `test_job_queue.py` and
+`test_jobs.py`; do not run them in parallel with this task.
+
+### Test plan
+
+- **Unit** (`apps/api/tests/test_jobs.py`, `make test`, no stack): the stamp with injected clocks
+  ahead, behind and fixed (1); the waited stamp (2); no retry on a permanent error and on the last
+  attempt, epoch stamp on a `CancelledError` (3); the default clock (6). Red on the old formula
+  first (1).
+- **Integration** (`tests/integration/test_job_queue.py`, real local Postgres through the throwaway
+  login, as today): +1 h skew, fail once then succeed, stamp read back (7, 8); waited retry on the
+  skewed clock (9); mechanism test kept (11); 5 sequential runs and the importing modules (13).
+  Red on the old formula first (7).
+- **Mutation** (scratch, not committed): the constant moved to 1971 turns 1 and 8 red (8).
+- No contract, replay, e2e or eval change: no route, no schema, no model call.
+
+### Review panel
+
+One round, all in parallel.
+
+- `reviewer` — always: brief met, the stamp and the injected clock are the simplest correct form,
+  scope held to the owned files, no edit in another lane's paths, the guard fully removed.
+- `qa-reviewer` — the task's substance is the test layer: it deletes T049's guard and its tests and
+  claims the flake is closed, so each claim needs a test that was red on the old code (1, 7), a pin
+  that a changed stamp breaks (8), and no weakened retry expectation (12). (Not required by the
+  table, which needs `schema`, `security`, `ai` or a new layer; proposed because the change removes
+  a safeguard.)
+
+No `security-reviewer`: no tag, and the diff touches no auth, RLS, secret, public endpoint or
+tenant path. The orchestrator adds one if the diff reaches `core/jobs/business.py` or the queue
+connection's role handling.
+
+### Risks and invariants at stake
+
+- **A retry that runs too early.** Only a no-wait retry gets the epoch; a definition with
+  `retry_wait_seconds > 0` must keep `clock() + wait` (criteria 2 and 9). A slip that stamps every
+  retry at the epoch would turn every wait into "at once".
+- **Ordering and locks.** The fetch orders by `priority, id`, not `scheduled_at`, and a `mutex`
+  lock treats an epoch-stamped retry as due exactly as it treats `now − 5 s` today; no change in
+  which job runs next. If a later Procrastinate upgrade starts ordering by `scheduled_at`, retried
+  jobs would jump the queue: the upgrade runbook check is the place to catch that (note it in the
+  comment).
+- **Cosmetic 1970 values** in `procrastinate_events` and `scheduled_at`: harmless today (nothing
+  reads them); an operator reading the runbook query may be surprised (Open question 1).
+- **Losing the only signal of a drifting Docker clock.** After this task the queue tests no longer
+  notice a drift; the token check in `conftest.py` (10 s leeway) still does, and `testing.md` must
+  say so (criterion 14).
+- **Breaking importers.** `test_queue_schema.py` (imported by tenant-isolation),
+  `test_worker_process.py` and `test_job_principal.py` import names from `test_job_queue.py`; none
+  of the removed names, but criterion 13 runs them.
+- Invariants (`docs/architecture/overview.md` §6, `CLAUDE.md`): every external provider sits behind
+  a port with a fake (the fake is unchanged and ignores waits); time is injected; integration tests
+  connect as the API does (the throwaway login, never the service role); nothing prints a secret.
+  No tenant, model or customer-facing invariant is touched.
+
+### Read first
+
+- `CLAUDE.md`; `.claude/rules/api.md` (injected clock); `docs/process/testing.md` (the T049
+  "Queue test schemas and the clock" paragraph and "Rules that keep the layers honest");
+  `docs/process/definition_of_done.md`.
+- `tasks/T049-shared-stack-test-reliability.md`: Part C of "How the code stands", design C, the
+  Build log's deviations, review Q3, Q4 and Q5, Open question 1, the Outcome draft.
+- `apps/api/src/aibos_api/core/jobs/procrastinate_adapter.py` lines 84–90, 200–230, 555–610.
+- `tests/integration/test_job_queue.py` lines 444–620 (fixtures and the guard), 935–1135 (the
+  retry cases), 1470–1920 (the T033 retry cases); `tests/integration/test_queue_clock.py`.
+- `apps/api/tests/test_jobs.py` lines 1–110 and 640–700 (imports, definitions, the adapter's
+  no-database section).
+- Procrastinate 3.12.0 in the venv: `retry.py` (`RetryDecision`), `manager.py` `retry_job`,
+  `worker.py` `_persist_job_status`, `sql/queries.sql` `delete_old_jobs`; the queue migration's
+  `procrastinate_fetch_job_v2`, `procrastinate_retry_job_v2`, `procrastinate_finish_job_v1` and
+  the scheduled-events trigger.
+- `docs/references/job-queue.md` (the T011 retry fact, line 15).
+
+### Open questions
+
+For the orchestrator, not the owner (no tag, no scope change). Work can start now; only
+criterion 15 waits on question 1.
+
+1. **Docs outside the owned list.** `docs/references/job-queue.md` line 15 ends "the adapter now
+   uses five seconds for more margin", which this task makes untrue (`CLAUDE.md`: "If a doc and the
+   code disagree, fix the doc as part of your task"). May the builder change that one sentence?
+   Optionally also one line under the runbook's job query (`docs/runbooks/job-queue.md` line 65):
+   "a job whose last retry had no wait shows `scheduled_at` 1970-01-01 (T070)". Recommended: yes
+   to the reference line; the runbook line is optional.
+
+   **Answer (task orchestrator, 2026-12-01): yes to both.** `CLAUDE.md` says a doc that disagrees
+   with the code is fixed in the task; neither file is on another session's list. The builder fixes
+   the reference sentence (criterion 15) and adds the runbook line.
+
+### Proposed follow-up rows (for the Outcome draft)
+
+- None required. (The waited-retry residual is a delay of the size of the skew, never a hang; no
+  row unless the orchestrator wants a database-side stamp later.)
+- If Open question 1 is answered no: a docs row (T090 onward) for the stale sentence in
+  `docs/references/job-queue.md` and the runbook line.
+- **Board:** T070 → `done` with its pull request.
+- **HANDOFF, Known Issue (line about 532) to replace:** "A job-queue test failing with
+  `queue clock skew` ... the real fix is T070. Leaked queue test schemas: ..." becomes "A retry with
+  no wait is stamped at the epoch (T070), so the Docker VM clock no longer affects the job-queue
+  retry tests; a waited retry still follows the worker's clock. A Docker VM clock drift now shows
+  only in the token check (`clock skew` in identity tests): restart Docker Desktop (`make down`,
+  `make up`). Leaked queue test schemas: the query in `docs/process/testing.md` (T049)."
+- **HANDOFF, the T049 done-line (about line 334):** "tests now fail with a "queue clock skew"
+  message; the fix is T070" becomes "fixed in T070 (no-wait retries stamped at the epoch; the guard
+  removed)", and a T070 done-line is added.
+
+### Owner approval
+
+Needed? No: no tag (`schema`, `security`, `paid`, `owner`) and no scope change. · Given on: —
+
+---
+
+## Build log — written by `builder`
+
+### What was built
+### Decisions and deviations from the brief
+### `make verify` output
+### Not done / open questions
+
+---
+
+## Review — written by the review panel (one round)
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+### Tests — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier`
+
+Per acceptance criterion: the command or steps, and the actual output.
+
+Definition-of-done lines not met:
+
+---
+
+## Outcome — written by the orchestrator
+
+- Merged as:
+- Follow-up tasks created:
+- Docs, rules or skills changed because of what we learned:
