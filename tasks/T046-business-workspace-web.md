@@ -743,13 +743,13 @@ How each criterion is proved (unit tests: `pnpm --filter @aibos/web test`, 914 p
 | A9 | pass | Real stack, signed in as B, `fetch` with B's cookie: A's business, a random UUID, `not-a-uuid`, `123`, a UUID without hyphens, a UUID plus one character, `%20`, in he and en: all HTTP 404, the `[locale]` not-found page. After replacing the requested id with `<ID>` the A's-business and random-UUID bodies are byte-identical. The malformed ones differ only in the position of two flight lines (`a:E{digest NEXT_HTTP_ERROR_FALLBACK;404}`, `c:E{...}`; they resolve without waiting for an API call) and `%2520` for the encoded `%20`; with those two lines removed and `%2520` normalised all 14 bodies are equal. Nothing else per-request (the build id `b` is the same for all). Unit: malformed ids never call the session check or the API (`dashboard.test.tsx`). API log: see "Real-stack log check" below. |
 | A10 | pass | curl signed out: `/businesses/0a1b...3c4d` 307 `/sign-in?next=%2Fbusinesses%2F0a1b2c3d-...`; the upper-case last character gave the lower-case `next` (`.../3c4d`); `/en/` likewise. Unit: an API 401 gives the same redirect; a malformed id while signed out is 404 (curl `not-a-uuid`, `123`, `%20` signed out: 404). |
 | A11 | pass | Real stack, web pointed at a closed API port (3147): dashboard error state (alert, retry, sign-out, no business name), HTTP 200, no redirect (screenshots `dashboard-error-*`). Unit for every failure kind via the client tests and the page tests. |
-| A12 | pass (unit); real-stack mutation pending, see below | `route-boundaries.test.ts`; mutation (copying `loading.tsx` to `businesses/`) turned two tests red, then reverted. |
+| A12 | pass (unit); real-stack mutation left to the verifier | `route-boundaries.test.ts`; mutation (copying `loading.tsx` to `businesses/`) turned two tests red, then reverted. |
 | A13 | pass | `messages.test.ts` (same keys, `T046_KEYS`, one `<name></name>` tag, barbershop wording); `make lint` pass. |
 | A14 | pass | `physical-classes.test.ts` and `design-rules.test.ts` are in the 914 passing. |
 | A15 | pass | Screenshots, he and en, 390 and 1280: `list-empty-*`, `list-two-*`, `list-error-*`, `list-loading-*` (a delaying stub API on a third port: the list showed "טוען…" with `role="status"` for 5 s), `dashboard-*`, `dashboard-not-found-*`, `dashboard-error-*`, `dashboard-long-name-he-390`. At 375 px `scrollWidth === clientWidth` (375, 375) on list (empty, list with a 120-character name, error), dashboard (with the 120-character name, error) and not-found, in he and en. A first run found the list at 1241 px wide with that name (a grid track grows to its content); fixed in `10e6f46` (flex column, `wrap-anywhere`) and re-measured. |
 | A16 | pass | List, he, 1280: Tab stops are the language switch, business 1, business 2 (screenshots `focus-list-tab1..3-he-1280.jpg`), each `outline: solid 2px rgb(63, 185, 132)`, offset 2px, `:focus-visible` true; the link text of each contains the business name. Error state: switch, retry link, sign-out button (`focus-list-error-tab2..3-he-1280.jpg`), same outline. |
-| A17 | pass (list, dashboard, A9, error, session survival); cleanup pending | Users `t046a_...`, `t046b_...` made by sign-up through the page. A's two businesses made with `curl`-style POST and A's token. A signed in with no `next`: `/businesses` listing both; opened the dashboard (name, time zone, category, role). B (signed in) opening A's dashboard: 404 (A9). With the web on a closed API port, the list showed the error state; the same browser then opened the normal server's `/businesses` and saw the list without signing in again. |
-| A18 | see `make verify` below | |
+| A17 | pass (list, dashboard, A9, error, session survival); test data cleaned up | Users `t046a_...`, `t046b_...` made by sign-up through the page. A's two businesses made with `curl`-style POST and A's token. A signed in with no `next`: `/businesses` listing both; opened the dashboard (name, time zone, category, role). B (signed in) opening A's dashboard: 404 (A9). With the web on a closed API port, the list showed the error state; the same browser then opened the normal server's `/businesses` and saw the list without signing in again. |
+| A18 | pass | `make verify` ends `RESULT: pass` (below); the boundary `git diff --stat` prints nothing. |
 
 Mutation checks run (each red, then restored with `git checkout`): drop the UUID check (10 tests red); add
 `businesses/loading.tsx` (2 red); log the token and the error in the API client (2 red); remove `<bdi>` from the list item
@@ -766,8 +766,8 @@ action in Part A).
   and is part of "default `next` assertions".
 - The sign-in and sign-up page tests that match the card markup now expect `data-slot="card"` (the `Card` adds it); they
   also gained a "carries `/account`, which is no longer the default" case.
-- The dashboard's error state has **no `h1`**, because the approved copy has no title key for it that does not name the
-  business (A11 forbids a name there); it is a `main` with the alert, retry and sign-out. See open questions.
+- The dashboard's error state first had **no `h1`** (the approved copy had no title key that avoids naming the business);
+  after the review the owner approved `Dashboard.errorTitle` and the fix pass added it as the `h1`.
 - The dashboard error state's retry uses `Businesses.retry` (same wording as `Account.retry`), and the list and dashboard
   error states use `Account.signOut` / `Account.signingOut`, as the brief says.
 - A test helper `src/test-support/businesses.tsx` (shared fixtures and `esc()` for React's `&#x27;`).
@@ -775,15 +775,76 @@ action in Part A).
 - Screenshots are viewport-sized JPEGs (`captureBeyondViewport` shifted the layout in headless Chrome, so it is off). They
   were taken against throw-away users created through the sign-up page.
 
+### Fix pass (review round, minors only)
+
+Done in three commits after `e1eefdf`: `9286829` (API client: S-1, S-2, S-3, QA-3, QA-4), `04f377e` (components,
+messages and their tests: UX-1, UX-2, UX-3, CR-4, QA-2, QA-7, QA-8, QA-11), `65596d0` (QA-1, QA-5, CR-1 and the
+README). Then `f53a543` merged `origin/main` (T047, T049; no conflict).
+
+| Finding | Commit | What |
+|---|---|---|
+| UX-1 | `04f377e` | The list item's name is `<span class="block ... wrap-anywhere"><bdi>name</bdi></span>`: the block inherits the page direction (a Latin name in Hebrew aligns to the start), the `<bdi>` is inline with no class or `dir`. Guard in `(list)/page.test.tsx`. |
+| UX-2 | `04f377e` | Dashboard `dl` is `grid gap-4`; each pair is a `div` (`grid gap-1`, `sm:grid-cols-[9rem_1fr] sm:gap-x-8`). Asserted in `dashboard.test.tsx`. |
+| UX-3 | `04f377e` | `Dashboard.errorTitle` (he "סקירה", en "Overview") is the `h1` of the dashboard error state; in both catalogues, `T046_KEYS` and the copy table; tested in he and en. |
+| CR-1 | `65596d0` | README: sign-up lands on `/businesses` (the "try it locally" text too); the new directories, files and `api/envelope.ts` are in the file table. |
+| CR-3 | this log | Test users created, all prefixes: `t046a_1796142596063@example.com`, `t046b_1796142596063@example.com` (nothing else; both deleted, see below). |
+| CR-4 | `04f377e` | `RoleLabelKey` and the re-exported `Category`/`Role` removed from `business/labels.ts`. |
+| S-1 | `9286829` | **Allowlist**, not control-character stripping: `api/envelope.ts` `describeEnvelope` logs `error.code` and `request_id` only if they match `^[A-Za-z0-9._-]{1,64}$`, else `-`. One helper shared by `api/businesses.ts` and `api/me.ts` (`me.ts` lost its own copy; its tests pass unchanged). Tests: `envelope.test.ts` (newline, CR, control, space, escape, U+2028, non-ASCII, empty, 65 characters) and a newline in the code in `businesses.test.ts`. |
+| S-2 (QA-10) | `9286829` | `getBusiness` treats a 200 whose `id` differs from the requested (checked, lower-case) id as an error (logged, no name). Test. |
+| S-3 | `9286829` | `redirect: "manual"` on the API fetches (`businesses.ts` and `me.ts`), and any 3xx is the error result (logged as `status=3xx redirect refused`, no location). It was a few lines, so no follow-up row (T077 is not needed). Tests for 301, 302, 303, 307, 308. |
+| QA-1 | `65596d0` | `components/auth-card.test.tsx`: `mx-auto`, `w-full`, `max-w-110`, `sm:p-8` plus the card's own classes. |
+| QA-2 | `04f377e` | `messages.test.ts` pins all 21 keys' he and en values to the literal approved text (and checks the table covers exactly `T046_KEYS`). |
+| QA-3 | `9286829` | `constructor`, `toString`, `__proto__`, `hasOwnProperty`, `valueOf` as category and as role are refused, for the list and for one business. |
+| QA-4 | `9286829` | Every log line names `/v1/businesses/{id}` (the id never appears); a body with no envelope logs `code=- request_id=-` (exact line asserted); the guard returns a copy with exactly the six fields (extra `created_by`, `secret` dropped), for the list and for one business. |
+| QA-5 | `65596d0` | `route-boundaries.test.ts` also fails on a `<Suspense>` that contains `{children}` in the layouts above `[id]` and in the `[id]` layout and page, and on any `not-found.*` under `businesses/`. Sound with one care: the language switch has its own `<Suspense>` (`locale-switch.tsx`, for `useSearchParams`) that does not wrap the page, so the check is for a Suspense around `{children}`, not for any Suspense. Mutations (a Suspense around `{children}` in `[locale]/layout.tsx`; a `businesses/not-found.tsx`) each turned one test red, then reverted. |
+| QA-7 | `04f377e` | The API-order test uses three businesses unsorted by id, name and `created_at` (ascending or descending). |
+| QA-8 | `04f377e` | Guard for `flex flex-col` (no `grid`) on the list, `min-w-0` on each item and `wrap-anywhere` on the name block. |
+| QA-11 | `04f377e` | The error-state test makes the client result carry a business named `LEAKED-NAME-XYZ` (and a `Mars/Base` time zone) and asserts neither appears, and that no `<bdi>` is in the page. |
+
+Not changed, and why: nothing was refused. CR-2, QA-6, QA-9, CR-5 and the A12 real-stack mutation are the verifier's.
+The one observation on A9 from my side (CR-5): the real-stack bodies for another user's business and a random UUID were
+byte-identical after replacing the id; the malformed ids differed only in the position of two RSC flight lines and
+`%2520`, which is in "How each criterion is proved" above.
+
+Results after the fix pass, under Node 24 (before the merge): `pnpm --filter @aibos/web test` 38 files, 988 passed;
+`pnpm --filter @aibos/ui test` 5 files, 110 passed; `make lint` pass; `make typecheck` pass; `make imports` 17 kept, 0
+broken.
+
+Merge of `origin/main` (T047 `f8d7ef5`, T049 `edea212`): merge commit `f53a543`, no conflict.
+
+Test data cleanup (psql as `postgres` in the db container): before, 2 users (`t046a_1796142596063@example.com`,
+`t046b_1796142596063@example.com`) and 3 businesses (the two named ones and the 120-character one); deleted 3 businesses
+(`created_by` first), then 2 users; after: 0 users matching `%t046%`, 0 businesses with those names.
+
 ### `make verify` output
 
-_(pending: waits for the orchestrator's "window closed")_
+Run on `f53a543` (with the merge), after `make up` (`STACK: up`):
+
+```
+$ make verify
+== doctor ==  ... == lint ==  All checks passed!   == typecheck ==  Success: no issues found in 67 source files
+== imports ==  Contracts: 17 kept, 0 broken.
+== test ==  875 passed, 1 warning (api);  packages/api-contracts 5 passed;  packages/ui 5 files, 110 passed;
+            apps/web 38 files, 988 passed
+== secrets-guard ==  == secrets ==
+== integration ==  740 passed, 1 skipped, 3 warnings in 247.70s
+== tenant-isolation ==  210 passed, 1 warning in 51.94s
+== contract-check ==  contract-check: in sync (openapi.json, src/schema.ts)
+== LLM replay ==  SKIP LLM replay - not implemented yet, delivered by T104
+== build ==  Route (app): ... ƒ /[locale]/businesses  ƒ /[locale]/businesses/[id] ...
+RESULT: pass
+```
+
+The only SKIP is `LLM replay`. The one skipped integration test is the existing skip (not from this task).
 
 ### Not done / open questions
 
-- Proposed new copy: none used; every string is in the approved Part A table. Possible, if the owner wants a heading on the
-  dashboard's error state: a key such as `Dashboard.errorTitle`, proposed he "סקירה" / en "Overview" (no business name).
-  Not added.
+- Proposed new copy: none. `Dashboard.errorTitle` (he "סקירה", en "Overview"), which I proposed for the dashboard error
+  state's `h1`, was approved by the owner and is built in the fix pass (UX-3). The earlier "no `h1`" deviation no longer
+  applies.
+- Not run by me (the verifier's): the real-stack API log counts for A8/A9 (CR-2, QA-6, QA-9) and the A12 real-stack mutation
+  (404 becoming 200 with `businesses/loading.tsx`). The real-stack checks in the table above were run before the fix pass
+  and the merge; after it only unit tests, lint, typecheck, imports and `make verify` were re-run.
 
 ---
 
