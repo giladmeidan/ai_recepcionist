@@ -1028,7 +1028,7 @@ after verification.
 
 ## Outcome — written by the orchestrator
 
-- Merged as: (lane A orchestrator fills in)
+- Merged as: pull request #71 (merged-as commit recorded after the merge)
 - Follow-up tasks created: none.
 - Docs, rules or skills changed because of what we learned: `docs/process/testing.md` ("The clock"
   bullet), `docs/references/job-queue.md` (the "five seconds" sentence), `docs/runbooks/job-queue.md`
