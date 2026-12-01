@@ -74,20 +74,20 @@ describe("signInAction: success", () => {
     "/\\evil.example",
     "javascript:alert(1)",
     "",
-  ])("sends %j to the account page instead", async (next) => {
+  ])("sends %j to the businesses page instead", async (next) => {
     expect(await redirectTarget(() => signInAction(EMPTY, form({ ...ok, next })))).toBe(
-      "/en/account",
+      "/en/businesses",
     );
   });
 
   // Hebrew has no locale prefix, so the path is sent as it is: `/.//evil.example` would be read by
   // the browser as the protocol-relative `//evil.example`.
   it.each(["/.//evil.example", "/./", "/a/./b", "/a//b"])(
-    "sends %j to /account in Hebrew, where there is no locale prefix to hide a bad path",
+    "sends %j to /businesses in Hebrew, where there is no locale prefix to hide a bad path",
     async (next) => {
       expect(
         await redirectTarget(() => signInAction(EMPTY, form({ ...ok, locale: "he", next }))),
-      ).toBe("/account");
+      ).toBe("/businesses");
     },
   );
 
@@ -288,9 +288,9 @@ describe("signUpAction: success", () => {
     "javascript:alert(1)",
     "/.//evil.example",
     "",
-  ])("sends %j to the account page in both languages", async (next) => {
-    expect(await redirectTarget(() => run({ ...ok, next }))).toBe("/en/account");
-    expect(await redirectTarget(() => run({ ...ok, next, locale: "he" }))).toBe("/account");
+  ])("sends %j to the businesses page in both languages", async (next) => {
+    expect(await redirectTarget(() => run({ ...ok, next }))).toBe("/en/businesses");
+    expect(await redirectTarget(() => run({ ...ok, next, locale: "he" }))).toBe("/businesses");
   });
 
   it("treats an unknown locale as Hebrew", async () => {

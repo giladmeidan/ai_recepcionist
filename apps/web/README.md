@@ -7,7 +7,7 @@ is the default; English, left-to-right, is at `/en`. The shared components come 
 T004 delivered the shell: a header (product name, language switch), one heading and one line, plus
 the not-found, error and loading states. T028 adds sign-in, sign-out, the session refresh in the
 proxy, the server-side session check and an account page. Sign-up is T031; password recovery T029;
-the dashboard T008.
+the businesses list and a dashboard (T046); the create-business page is T072 and the sidebar T073.
 
 ## Run it
 
@@ -38,11 +38,15 @@ build with no network fails; `next dev` falls back to a local font after 3 s.
 | `messages/he.json`, `messages/en.json`                                             | Every user-facing string. Same keys in both; a test fails otherwise. `src/global.d.ts` types the keys, so an unknown key is a `tsc` error.                                                                                                                                                |
 | `src/app/[locale]/`                                                                | Layout (`<html lang dir>`), the shell page and `loading.tsx` under `(shell)/`, `not-found.tsx`, `error.tsx`.                                                                                                                                                                              |
 | `src/app/global-not-found.tsx`, `global-error.tsx`                                 | Render outside the layout, with their own `<html lang dir>`: the 404 for a URL no route matches, and the failure of the layout itself.                                                                                                                                                    |
-| `src/components/`                                                                  | `app-shell` (header with the mark and name, and a centred column), `auth-card`, `locale-switch`, `not-found-view`, `error-view`; `sign-in-form` (the sign-in and sign-up forms, one component), `auth-link`, `submit-button`, `sign-out-button`, `account-view` (T028, T031).                                                    |
+| `src/components/`                                                                  | `app-shell` (header with the mark and name, and a centred column), `auth-card`, `locale-switch`, `not-found-view`, `error-view`; `sign-in-form` (the sign-in and sign-up forms, one component), `auth-link`, `submit-button`, `sign-out-button`, `account-view` (T028, T031).             |
 | `src/config/root-env.ts`, `server-env.ts`                                          | Reads the repo-root `.env` and copies only allowlisted keys (`APP_ENV`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `API_BASE_URL`) into the process; `server-env.ts` reads and checks them at request time.                                                                              |
 | `src/auth/`                                                                        | `supabase-client.ts` (the server client and the cookie options), `supabase-server.ts` (over `next/headers`), `session.ts` (`requireUser`), `actions.ts` (sign-in, sign-up, sign-out), `password-rules.ts` (`MIN_PASSWORD_LENGTH`), `next-path.ts`, `test-support.ts` (test helpers only). |
-| `src/api/me.ts`                                                                    | `GET /v1/me`, typed by `@aibos/api-contracts`.                                                                                                                                                                                                                                            |
+| `src/api/me.ts`, `businesses.ts`, `envelope.ts`                                    | `GET /v1/me`; `GET /v1/businesses` and `GET /v1/businesses/{id}` (T046), typed by `@aibos/api-contracts`; `envelope.ts` is the one place an API error code and request id are made safe to log (a plain token or `-`).                                                                    |
 | `src/app/[locale]/sign-in/`, `sign-up/`, `account/`                                | The sign-in and sign-up pages; the account page, its `layout.tsx` (the session check that runs before `loading.tsx`) and `loading.tsx`.                                                                                                                                                   |
+| `src/app/[locale]/businesses/`                                                     | T046: `(list)/` (the list page, its `layout.tsx` session check, `loading.tsx`) and `[id]/` (the dashboard: `layout.tsx` makes the id, session, 404 and error decisions, `page.tsx` shows it).                                                                                             |
+| `src/business/`                                                                    | T046: `id.ts` (`parseBusinessId`, the UUID check), `load.ts` (`loadBusiness`, one cached API call per request), `labels.ts` (role label keys).                                                                                                                                            |
+| `src/components/businesses-view.tsx`, `business-dashboard.tsx`                     | T046: the list (empty, list, error) and the dashboard (found, error).                                                                                                                                                                                                                     |
+| `src/route-boundaries.test.ts`, `src/test-support/`                                | The guard against a loading boundary or `<Suspense>` above the dashboard, and shared test fixtures.                                                                                                                                                                                       |
 
 ## Rules these files rely on
 
@@ -102,7 +106,7 @@ build with no network fails; `next dev` falls back to a local font after 3 s.
   (`AuthErrors.*`; one message for every code that would reveal whether an email has an account),
   keeps the typed email and never returns the password. There is no minimum password length at
   sign-in. `next` is accepted only as a plain local path (`src/auth/next-path.ts`): every segment
-  must be a real name (no empty segment, no `.` or `..`), else `/account`. In Hebrew there is no
+  must be a real name (no empty segment, no `.` or `..`), else `/businesses` (T046: the default landing was `/account`). In Hebrew there is no
   locale prefix, so `/.//evil.example` would otherwise be sent as it is and read by the browser as
   `//evil.example`. The form is `noValidate` (the page's own messages show, not the browser's) and its
   fields are disabled while it runs.
@@ -122,7 +126,7 @@ build with no network fails; `next dev` falls back to a local font after 3 s.
 - **`signUpAction`** (`src/auth/actions.ts`) is a server action like `signInAction`: same form
   component (`sign-in-form.tsx`, `kind="sign-up"`), same input checks, same `next` rule, same
   deadlines. With email confirmations off (the local setting) Auth answers with a session, so the new
-  owner is signed in at once and lands on `next` (default `/account`). It calls `signUp` with the
+  owner is signed in at once and lands on `next` (default `/businesses`, T046). It calls `signUp` with the
   email and the password only: no `options`, so no redirect URL. The web sends no metadata and reads none (local Auth fills
   `raw_user_meta_data` with `email`, `email_verified`, `sub` and `phone_verified` on its own).
 - **Minimum password length.** `MIN_PASSWORD_LENGTH` (`src/auth/password-rules.ts`, 8) **must match
@@ -159,8 +163,36 @@ pnpm --filter @aibos/web dev
 ```
 
 Open `http://127.0.0.1:3000/sign-up` (Hebrew) or `/en/sign-up`, use your own email and a password of
-at least 8 characters. You land on the account page, signed in. Sign out, then use `/sign-in` or
+at least 8 characters. You land on your businesses page (empty at first), signed in; `/account` is the account page. Sign out, then use `/sign-in` or
 `/en/sign-in` to sign in again. (Local Auth sends no email, and sign-up needs no confirmation.)
+
+## Businesses list and dashboard (T046)
+
+- **Routes:** `/businesses` (Hebrew) and `/en/businesses` list the businesses the API says the signed-in
+  user belongs to (empty state, list, error; its `loading.tsx` shows `Loading.label`). `/businesses/<id>`
+  is one business's dashboard: its name, time zone, category and the caller's role (the design's KPIs
+  come later). The create page is T072 (the empty state has no button yet) and the sidebar is T073.
+- **Default landing:** `DEFAULT_NEXT_PATH` (`src/auth/next-path.ts`) is `/businesses`, for sign-in and
+  sign-up alike, and for a refused `next`.
+- **API client** (`src/api/businesses.ts`, `server-only`): `listBusinesses(token)` and
+  `getBusiness(token, id)` return a result (`ok`, `unauthenticated`, `not_found` for one business,
+  `error`), never throw, use `cache: "no-store"`, an 8 s timeout and the user's own token. A shape guard
+  checks every field of `BusinessView` (known `category` and `role` codes, `id` a UUID); anything else is
+  the error state. The log line holds a status, an error code and a request id, never the token or a name.
+- **The 404 and the sign-in redirect come from a layout.** `businesses/[id]/layout.tsx` checks the id
+  as a canonical UUID first (`src/business/id.ts`: a malformed id is a 404 before any session check or API
+  call), then the session, then `GET /v1/businesses/{id}` through `loadBusiness` (`src/business/load.ts`,
+  React `cache`: layout and page make one call). The API's 404 for another user's business and for an id
+  that does not exist is one not-found page. The `next` of a sign-in redirect is built from the validated,
+  lower-case id. **No `loading.tsx` may sit above that layout** (it would turn every `notFound()` into a
+  200): `src/route-boundaries.test.ts` fails if one appears in `app/`, `[locale]/`, `businesses/` or
+  `[id]/`, so the dashboard has no streamed loading screen, and the list's loading state lives in the
+  `businesses/(list)/` group, which holds only the list page. Never add `generateStaticParams` to `[id]`:
+  `dynamicParams = false` at the root would 404 every id it did not list. Measured on Next 16.4.6 with
+  `next build` and `next start`: a dynamic `/businesses/<uuid>` renders under the root's
+  `dynamicParams = false`.
+- Category and role labels come from the catalogues by code (`Categories.*`, `Businesses.role*`), never
+  the raw code. Business names are text inside `<bdi>`, and wrap (`wrap-anywhere`).
 
 ## Routing details worth knowing
 
