@@ -1,0 +1,839 @@
+# T029 — Password recovery: forgot-password page, emailed link, callback, set-new-password page
+
+| | |
+|---|---|
+| Phase | 0 — Foundation (M0) |
+| Tags | `security` `ui` |
+| Depends on | T028 (done: sign-in, sign-out, session refresh, `next` guard), T031 (done: sign-up, password rules) |
+| Branch | `task/T029-password-recovery` |
+| Status | see `tasks/BOARD.md` |
+
+---
+
+## Brief — written by `planner`
+
+### Goal
+
+An owner who forgot their password can ask for a link at `/forgot-password` (Hebrew, RTL) or
+`/en/forgot-password`. The link arrives by email (locally in Mailpit, `http://127.0.0.1:54324`).
+Opening it in the same browser leads to a page where they choose a new password of at least 8
+characters. They are then signed in and can continue to their businesses. The page gives the same
+answer whether or not the email has an account.
+
+This completes product plan WS-1 ("sign-up, login, password recovery and sessions through Supabase
+Auth"), which is tagged M0. It is not on the Phase 0 exit path (T013), so it must not slow T013.
+
+### Size and proposed split
+
+The whole row is about 550 to 650 lines of app code, plus tests and two message files. That is
+well over the 400-line guide (T031 was about 350 lines of app code). **Proposal: two pull
+requests, split at the point where the email leaves.** Criteria are numbered `A…`, `B…` and `C…`
+so they can move between rows without renumbering.
+
+| Row | Takes | About | Restart |
+|---|---|---|---|
+| **T029** (this row) | Part A: the forgot-password page and its action (same answer, same cookies, time floor), the flow id on the redirect URL, the `additional_redirect_urls` fix, and the restart window. Criteria A1–A10, C1–C5 | 250 lines | yes, once |
+| **New row** (orchestrator picks the ID; proposed text under "Proposed follow-ups") | Part B: the callback route handler (PKCE exchange with the flow id, verifier-cookie cleanup), the set-new-password page and action (recovery-session gate, 8-character minimum), and the sign-in page's "Forgot your password?" link. Criteria B1–B9, C1–C5. Depends on T029. `apps/web` only | 340 lines | no |
+
+Why this split:
+- Part A ships nothing a user can reach. The sign-in link arrives with part B, so `main` never has
+  a link that leads to a 404.
+- Part A holds the only config change, so there is one restart window.
+- Part B needs no restart, because the callback works on `127.0.0.1` without an allow-list entry
+  (see Facts, F7).
+
+If the orchestrator keeps one row, the brief works as written: build A, then B, in one branch.
+
+### Constraints for every agent on this task
+
+- **File ownership.** This task owns `apps/web/**`, `supabase/config.jsonc`,
+  `tasks/T029-password-recovery.md` and `tasks/evidence/T029/`. It may also add **one new file of
+  its own** under `docs/references/`, for example `docs/references/supabase-auth-recovery.md`
+  holding the Auth facts checked here.
+- **Do not edit any of these:**
+  - T013 owns them, and it runs in parallel: `tests/e2e`, `Makefile`, `scripts/`, the root
+    `package.json`, `pnpm-lock.yaml`, `.github/workflows/ci.yml`, `.prettierignore`, the root
+    `README.md`, `CLAUDE.md`, `docs/references/README.md`, `docs/references/playwright.md` and
+    `docs/references/github-actions.md`.
+  - Also: `packages/ui`, `supabase/migrations`, `supabase/templates`, `.env.example`, other
+    `docs/` files, `tasks/BOARD.md` and `HANDOFF.md`.
+  - A line T029 wants in one of those files goes into the **Outcome draft** for the orchestrator
+    to add at merge. That includes the index line for a new `docs/references` file and any change
+    to `docs/references/supabase-local.md`.
+- **No new npm dependency.** Everything needed is in `@supabase/ssr` 0.12.7,
+  `@supabase/supabase-js` 2.119.2, Next 16.4.6 and next-intl 4.16.2.
+- **The Supabase stack is shared.**
+  - Never run `make down`, `supabase stop`, `supabase start` or `make up` on it. Never restart it,
+    and never stop a container. The orchestrator opens the restart window (criterion A10).
+  - `make status` (read-only) is fine.
+- **Test users.**
+  - Emails are `t029-<run>-…@example.com`.
+  - Any account needed beforehand is made by the sign-up page or with SQL as `psql -U postgres`
+    in the `supabase_db_ai_recepcionist` container.
+  - Afterwards: `delete from auth.users where email like 't029-%'`.
+- **Mailpit.**
+  - Delete only your own messages, with `DELETE /api/v1/search?query=to:"t029-<run>"`.
+  - **Never call `DELETE /api/v1/messages` without IDs. It deletes every message on the shared
+    stack.**
+- **No secrets in output.**
+  - Never print values from `.env`, a token, a recovery link's `token=`, a PKCE code, or a cookie
+    value. In evidence, replace them with `<token>`, `<code>` and `<value>`.
+  - `docker exec … printenv` reads one named variable only, never the whole environment.
+- **Rate limits.** Mind Auth's shared limits: `/recover` allows about 30 per 5 minutes per IP, and
+  the web is one IP (T065). Plan the real-stack runs. If `rateLimited` appears, wait; do not retry
+  in a loop.
+- **Orchestrator rules.** This is a task session under an orchestrator:
+  - do not merge, and do not bring `main` in;
+  - do not edit the board or `HANDOFF.md`;
+  - proposed rows and handoff lines go in the Outcome draft.
+- **Real Claude API.** None. This task makes no model call.
+
+### Facts this brief relies on (checked 2026-12-02)
+
+Read from the installed packages, `supabase/config.jsonc` and Supabase Auth's source at the tag
+the local stack runs (gotrue `v2.198.0`, `docs/references/supabase-local.md`). Facts marked
+**confirm** were read in source but not yet seen on the running stack. The builder confirms each
+one first and records it.
+
+- **F1. Config, read on 2026-12-02** (`auth` in `supabase/config.jsonc`):
+
+  | Key | Value |
+  |---|---|
+  | `site_url` | `"http://127.0.0.1:3000"` |
+  | `additional_redirect_urls` | `["https://127.0.0.1:3000"]` (wrong scheme, and no `localhost`) |
+  | `email.enable_confirmations` | `false` |
+  | `email.secure_password_change` | `false` |
+  | `email.max_frequency` | `"1s"` |
+  | `email.otp_expiry` | `3600` |
+  | `minimum_password_length` | `8` |
+  | `rate_limit.email_sent` | `2` |
+  | `rate_limit.token_verifications` | `30` |
+
+  There is no `email.template`, so Auth sends its built-in recovery email.
+- **F2. `@supabase/ssr` 0.12.7 `createServerClient`.**
+  - It forces `flowType: "pkce"`.
+  - It spreads `options.auth` through to supabase-js, which passes `auth.experimental` on to
+    auth-js.
+  - It writes keys ending in `-code-verifier` through `setAll` at once.
+- **F3. auth-js 2.119.2 `resetPasswordForEmail(email, { redirectTo })`**
+  (`GoTrueClient.ts:4530`, `lib/helpers.ts:366–520`):
+  - In PKCE mode it stores the verifier `"<verifier>/recovery"` under three keys **before** it
+    posts to `/recover`:
+    - `sb-127-auth-token-flow-<id>-code-verifier`
+    - `sb-127-auth-token-flows-code-verifier` (an index of pending flow ids, at most 5)
+    - the legacy `sb-127-auth-token-code-verifier`
+  - It sends `code_challenge`, and `redirect_to` as a query parameter.
+  - It adds `sb_flow_id=<id>` to `redirectTo` **only when `experimental.appendPkceFlowIdToRedirects`
+    is `true`**. That is off by default.
+  - On an error answer it calls `removePKCEVerifier(flowId)`. That clears the slot, and either
+    rewrites the index (when other flows are pending) or clears it.
+  - On success it removes nothing.
+- **F4. auth-js `exchangeCodeForSession(code, { flowId })`** (`GoTrueClient.ts:1572`, `:2018`):
+  - With a flow id it reads only that flow's slot. When the slot is missing it fails with
+    `AuthPKCECodeVerifierMissingError` and **does not call Auth**.
+  - Without a flow id it reads the legacy key.
+  - It removes the slot after success or failure.
+  - On success it saves the session (through `setAll`) and returns `redirectType: "recovery"`.
+- **F5. Auth `POST /recover`** (`internal/api/recover.go`, `mail.go:398`, `:762`):
+  - Before it looks the user up:
+    - an IP limiter (`over_request_rate_limit`, 429);
+    - input validation (`validation_failed`, `email_address_invalid`).
+  - **Unknown email:** 200 `{}` at once. No flow state, no email.
+  - **Known email:** it makes a flow state and sends the email. It answers 200 `{}`, or one of
+    these errors, which **only a known email can produce**:
+    - 429 `over_email_send_rate_limit`, when the last recovery email went out less than
+      `max_frequency` (1 s) ago;
+    - 429 for the hourly `email_sent` quota. Source applies that quota only when autoconfirm is
+      off, and confirmations are off here, so it should not apply (**confirm**: more than 2
+      emails in an hour arrive);
+    - 500 when the mail or the database fails;
+    - `email_address_not_authorized` (unused locally).
+  - A known email also takes longer: the SMTP send to Mailpit happens inside the request.
+- **F6. Auth answers anyone, directly.**
+  - Kong does not check the key on `/auth/v1/*` (supabase-local F7), so `/recover` can be called
+    without our web app.
+  - T031 shows "an account with this email already exists" on sign-up, by an accepted decision.
+  - So this page's neutral answer is defence in depth, not the only barrier. The residuals are in
+    Risks.
+- **F7. Auth's redirect check** (`internal/utilities/request.go`, `IsRedirectURLValid`). A
+  `redirect_to` is accepted when any of these holds:
+  - it has the same scheme and host as `site_url`, and the same port or a loopback host;
+  - **its host is any loopback IP**, on any scheme and port, with no allow-list entry needed;
+  - it matches an `additional_redirect_urls` glob. The glob is matched against the whole URL,
+    query included, fragment excluded.
+
+  So:
+  - `http://127.0.0.1:<any port>/…` works today, before the restart;
+  - `http://localhost:<port>/…` needs an allow-list entry. Without one, Auth falls back to the
+    `Referer` and then to `site_url`.
+- **F8. Auth `GET /verify` for a `pkce_` token** (`verify.go:120`, `:491`):
+  - On success: a 303 to `redirect_to`, with `code=<auth code>` added and the existing query kept.
+  - On failure (expired, used, unknown): a 303 to `redirect_to` with `error`, `error_code` and
+    `error_description` in the query and the fragment, and no `code`.
+  - The email link is `<SUPABASE_URL>/auth/v1/verify?token=pkce_…&type=recovery&redirect_to=…`.
+  - The built-in template is English: "Reset your password" (**confirm** the text in Mailpit).
+- **F9. Auth `PUT /user` with a password** (`user.go`, `models/user.go:497`):
+  - 422 `same_password` for the current password.
+  - 422 `weak_password` under 8 characters.
+  - On success, `UpdatePassword` clears every recovery token, so older links die.
+  - It **logs out every other session** (`LogoutAllExceptMe`): their refresh tokens stop working,
+    but their access tokens stay valid until `exp` (at most 1 h).
+  - `secure_password_change` is off, so no reauthentication is asked.
+- **F10. The recovery session's `amr`.** A PKCE recovery exchange issues the session with the
+  authentication method parsed from `type=recovery`, so the access token's `amr` should hold
+  `{ method: "recovery", timestamp }` (**confirm** first, and record only the `amr` array).
+- **F11. Mailpit API** (v1.31.3 swagger):
+  - `GET /api/v1/search?query=to:"…"` lists messages.
+  - `GET /api/v1/message/{ID}` returns `HTML` and `Text`.
+  - `DELETE /api/v1/search?query=…` deletes the matches.
+  - `DELETE /api/v1/messages` with no `IDs` deletes **all** messages. Never call it.
+- **F12. Routing.**
+  - Locales are `he` (no prefix) and `en` (`/en`) under `[locale]`, with `dynamicParams = false`.
+  - A route handler at `src/app/[locale]/auth/recovery/route.ts` serves `/auth/recovery` and
+    `/en/auth/recovery`.
+  - The proxy (`src/proxy.ts`) needs no change.
+  - Next checks that a server action's `Origin` header matches `Host` (or `x-forwarded-host`)
+    before the action runs.
+
+### Design decided here
+
+- **D1. PKCE code exchange, with Auth's built-in email.** The callback route handler calls
+  `exchangeCodeForSession(code, { flowId })`.
+  - Why:
+    - It needs no email template, so no file outside this task's ownership.
+    - It is resistant to login CSRF: a link carrying an attacker's code fails in the victim's
+      browser, which holds no verifier for it.
+    - The whole flow can be verified on `127.0.0.1` before the restart (F7).
+    - It is what the board row describes (the flow id on the redirect URL).
+  - Cost: the link works only in the browser that asked for it (open question Q1). The page says
+    so.
+  - **Rejected:** `verifyOtp({ type: "recovery", token_hash })` with a custom template. It works
+    on any device, but needs:
+    - a `supabase/templates/recovery.html`;
+    - email copy written by us;
+    - a second confirm step against login CSRF;
+    - and a restart before anything can be tested end to end.
+
+    It belongs with real SMTP and Hebrew emails in Phase 4 (proposed row).
+- **D2. Where the link returns.**
+  - `redirectTo` is `<Origin>/auth/recovery` (`he`) or `<Origin>/en/auth/recovery` (`en`). Build
+    it with next-intl's `getPathname` and the form's locale.
+  - `<Origin>` is the server action's `Origin` header, as a bare http or https origin. Next has
+    already checked it against `Host`.
+  - Using the page's own origin keeps the verifier cookie and the callback on one origin, both on
+    `localhost` and on `127.0.0.1`.
+  - With no usable `Origin`, the action does not call Auth and answers `resetUnavailable`.
+  - There is **no `next` anywhere in this flow**. The forgot page, the callback and the reset page
+    ignore any `next`. The end of the flow is the fixed `/businesses` (`DEFAULT_NEXT_PATH`).
+  - **Rejected:** a new `WEB_ORIGIN` setting. It needs `.env.example`, which this task does not
+    own, and it breaks when the person uses `localhost` while the setting says `127.0.0.1`.
+- **D3. The flow id travels.** Set `auth: { experimental: { appendPkceFlowIdToRedirects: true } }`
+  on the shared client in `src/auth/supabase-client.ts`.
+  - It changes nothing for sign-up, which sends no redirect URL.
+  - The callback requires `sb_flow_id`.
+- **D4. One answer for everything that may depend on the account.** Only outcomes that cannot
+  depend on whether the account exists get their own message:
+
+  | Outcome | Answer |
+  |---|---|
+  | input checks | the field message |
+  | no Supabase config, `x-aibos-auth-down: 1`, no usable `Origin` | `resetUnavailable`, with no call to Auth |
+  | `AuthRetryableFetchError` (connection failed, 502/503/504) | `resetUnavailable` |
+  | `over_request_rate_limit` (the IP limiter, before the lookup) | `rateLimited` |
+  | `validation_failed`, `email_address_invalid` (before the lookup) | `emailInvalid` |
+  | everything else: 200, `over_email_send_rate_limit`, 500, a timeout after the request left, any other code | the **sent** answer |
+
+  - The non-200 outcomes in the last row are logged, one line with name, code and status, as
+    `describeAuthError` does.
+  - This is the **rate-limit decision**: the account-level limit (1 s per account) is hidden
+    behind the sent answer, because only an existing account can hit it. The IP limit is shown,
+    because it is the same for every email.
+- **D5. The same cookies every time.**
+  - The forgot action's client gets a `fetch` wrapper that notes when the request to Auth leaves.
+  - Cookie writes made after that point are dropped: the library's cleanup on an error (F3).
+  - So every answer that reached Auth sets exactly the three verifier cookies, as a success does,
+    and never `Max-Age=0`.
+  - A dropped write leaves a verifier that no email matches. That is harmless (S3 in T031).
+- **D6. The same time.**
+  - Every path that called Auth answers no sooner than **1500 ms** after the action started.
+  - Auth's own call stays bounded by the existing 3 s fetch timeout.
+  - Paths that never call Auth answer at once.
+  - The builder measures the known-email and unknown-email times on the stack (A4). If a
+    known-email time exceeds 1000 ms, raise the floor and record why.
+  - **Rejected:** answering at once and calling Auth in `after()`. The verifier cookie must be
+    set in the response, and `after()` runs after it.
+- **D7. Callback cleanup.**
+  - After a successful exchange, the response also deletes (`Max-Age=0`, `Path=/`) every request
+    cookie whose name starts with `sb-` and ends with `-code-verifier`. That covers this flow's
+    leftovers, other pending flows, and T031's sign-up leftovers.
+  - After a password change, every older recovery link is dead anyway (F9).
+- **D8. Only a fresh recovery session may set a password without the old one.**
+  - The page and the action accept a session only when:
+    - it passes `session.ts`'s check (`getClaims`, ES256 with a `kid`, fail closed);
+    - and its `amr` holds `method: "recovery"` with a timestamp within the last 3600 s (the
+      `otp_expiry`).
+  - Anything else redirects to `/forgot-password?error=link`.
+  - Reuse `session.ts`, extending it a little if needed. Do not copy it.
+  - **Rejected:** accepting any signed-in session. That would quietly add a "change password
+    without the old one" page for every signed-in browser, which is not in scope.
+- **D9. After saving,** the page shows a short confirmation and a primary link "Continue" to
+  `/businesses` (`/en/businesses`). The person stays signed in with the recovery session.
+  - **Rejected:** redirecting at once. The person would get no confirmation that the password
+    changed.
+- **D10. Forms.** Two small client forms, `ForgotPasswordForm` and `ResetPasswordForm`.
+  - They reuse `AuthCard`, `SubmitButton`, `Input` and `Label`, and T028/T031's pattern:
+    - error regions always present (`role="alert"`);
+    - fields disabled while pending;
+    - focus back on the field after an error;
+    - `noValidate` with server checks;
+    - a hidden `locale`.
+  - They reuse `MIN_PASSWORD_LENGTH` and `MAX_PASSWORD_BYTES`.
+  - `AuthForm` (sign-in and sign-up) keeps its behaviour. Extracting a shared piece is fine only
+    if its tests pass unchanged.
+
+### In scope
+
+- **Part A:**
+  - the `/forgot-password` page and form;
+  - `requestPasswordResetAction`, with D2 to D6;
+  - the flow-id flag (D3);
+  - `auth.additional_redirect_urls` in `supabase/config.jsonc`;
+  - a config test;
+  - the messages for part A;
+  - the `apps/web/README.md` "try it" lines, including Mailpit;
+  - the restart-window script in this file.
+- **Part B:**
+  - the route handler `/auth/recovery` (D7);
+  - the `/reset-password` page and form;
+  - `updatePasswordAction` (D8, D9);
+  - the "Forgot your password?" link on the sign-in page;
+  - the messages for part B.
+- Optional: one new `docs/references/supabase-auth-recovery.md` with the confirmed facts (F3–F11).
+
+### Out of scope
+
+- Hebrew or custom auth emails, a template file, real SMTP, and links that work on another
+  device. Proposed Phase 4 row (Q1).
+- Changing the password while signed in (without a recovery link), and "sign out everywhere"
+  buttons.
+- Captcha. Per-client limits and forwarding the client IP (T065).
+- Changes to sign-up's leftover verifier cookies on the sign-up path itself. D7 cleans them only
+  when the person goes through recovery.
+- Any change to the proxy, `packages/ui`, the API, migrations, or `tests/e2e`. An e2e recovery
+  journey is a proposed follow-up after T013.
+- MFA, email change, magic links.
+
+### Acceptance criteria
+
+**Layers.**
+- **Unit / component:** vitest in `apps/web`, in the existing style. `@supabase/ssr` is mocked
+  through `src/auth/test-support.ts`: add stubs for `resetPasswordForEmail`,
+  `exchangeCodeForSession` and `updateUser`. `next/headers` is mocked.
+- **Real library:** the real `@supabase/ssr` and auth-js with only `fetch` stubbed, as in
+  `src/auth/real-library.test.ts`.
+- **Real stack:**
+  - the shared stack;
+  - the API on `127.0.0.1:8029`;
+  - `next start` on `127.0.0.1:3029` with `API_BASE_URL=http://127.0.0.1:8029`;
+  - Mailpit at `127.0.0.1:54324`;
+  - curl with cookie jars, or a browser (the pane or headless Chrome), saying which.
+
+**Part A — asking for a link**
+
+- **A1. The page.**
+  - Component, `he` and `en`: `/forgot-password` renders inside `AuthCard` with:
+    - the title and the intro;
+    - an email field with a visible label (`type="email"`, `autocomplete="email"`, `dir="ltr"`);
+    - the submit button;
+    - the "Back to sign in" link to `/sign-in` (`/en/sign-in`).
+  - The page has `dir="rtl"` in `he` and `dir="ltr"` in `en`.
+  - With `?next=//evil.example` in the URL, no link or hidden field carries a `next`.
+  - Real stack: both URLs answer 200.
+- **A2. The request goes out, with the flow id.**
+  - Unit: a valid email calls `resetPasswordForEmail` once, with the trimmed email and
+    `{ redirectTo: "<origin>/auth/recovery" }` (`he`) or `"<origin>/en/auth/recovery"` (`en`).
+    `<origin>` is the request's `Origin`. The state is "sent", with the email. There is no
+    redirect.
+  - Real library: the POST to `/recover` has the email and a `code_challenge`. Its `redirect_to`
+    query equals `<origin>/en/auth/recovery?sb_flow_id=<id>`, where `<id>` is the one in the
+    `sb-127-auth-token-flow-<id>-code-verifier` cookie the same call wrote.
+  - Real stack: for a test user, one email arrives in Mailpit within 5 s. Its link is
+    `http://127.0.0.1:54321/auth/v1/verify?token=pkce_<token>&type=recovery&redirect_to=…`, and
+    the decoded `redirect_to` is `http://127.0.0.1:3029/en/auth/recovery?sb_flow_id=<id>`.
+    Evidence keeps the decoded URL with the token masked, and the email's subject and text.
+- **A3. The same answer, whether or not the account exists.**
+  - Real library: these cases each return the identical state (`{ email, sent }`):
+    1. 200 for a known email;
+    2. 200 for an unknown one;
+    3. 429 `over_email_send_rate_limit`;
+    4. 500 `unexpected_failure`;
+    5. an `AuthTimeoutError` after the request left;
+    6. a 400 with an unknown code.
+  - Each case writes the same cookie names with the same attributes: the three verifier cookies,
+    `HttpOnly`, `SameSite=Lax`, `Path=/`, none with `Max-Age=0`. Test this with no flow and with
+    two flows already pending in the jar.
+  - Cases 3 to 6 log one line with name, code and status.
+  - Real stack:
+    - the page shows the same text for the test user's email and for
+      `t029-<run>-nobody@example.com`;
+    - the two action responses list the same `Set-Cookie` names and attributes;
+    - Mailpit has an email only for the first;
+    - two requests for the known email less than 1 s apart both show the sent answer. Record the
+      second one's log line (`over_email_send_rate_limit`).
+- **A4. The same time.**
+  - Unit (fake timers):
+    - every case in A3, and the `AuthRetryableFetchError` and `over_request_rate_limit` cases in
+      A5, resolve no sooner than the floor (1500 ms) after the action started;
+    - the no-call cases in A5 resolve at once.
+  - Real stack: 10 requests each for the known and the unknown email. Record the times (min,
+    median, max). Every one is at least 1.5 s, and the two medians differ by less than 100 ms.
+    Also record Auth's own `/recover` time for each kind: 3 direct curl calls each, no key needed
+    (F6). That shows why the floor is needed.
+- **A5. The answers that do not depend on the account.** Unit. "0 calls" means the
+  `resetPasswordForEmail` stub was not called.
+
+  | Input | Result |
+  |---|---|
+  | Empty email; malformed (`a`, `a@`, `@b`, two `@`); 255 characters; a `File` in place of the email | `emailRequired` or `emailInvalid` under the field, 0 calls |
+  | No Supabase config; `x-aibos-auth-down: 1`; no `Origin`; `Origin: null`; an `Origin` with a path | `resetUnavailable`, 0 calls |
+  | `AuthRetryableFetchError` (fetch failed, 502, 503, 504) | `resetUnavailable` |
+  | `over_request_rate_limit` | `rateLimited` |
+  | `validation_failed`, `email_address_invalid` | `emailInvalid` |
+
+  - After any error the email stays in the field, and focus returns to it (component).
+  - Real stack: a web started with `SUPABASE_URL=http://127.0.0.1:1` shows `resetUnavailable` in
+    under 5 s.
+- **A6. Another origin or host.** Real stack, each with the action's real `Next-Action` id:
+  - Posted with `Origin: http://evil.example` and the page's `Host`: Next refuses it, and no email
+    arrives.
+  - Posted with both `Host` and `Origin` set to `evil.example`: either Next refuses it, or the
+    email's `redirect_to` is the site URL `http://127.0.0.1:3000` (Auth's fallback, F7), never
+    `evil.example`. Record which.
+- **A7. Logs.** Unit, with a captured console: no log line from either action, or from the route
+  handler, contains:
+  - the email;
+  - the password;
+  - the token, the code or the flow id;
+  - a cookie value.
+- **A8. The service-role key is never used.**
+  - `grep -rn "SUPABASE_SECRET_KEY\|SERVICE_ROLE\|sb_secret" apps/web/src` prints nothing outside
+    test files.
+  - The actions use the existing publishable-key client.
+- **A9. Config, checked before the restart.**
+  - `auth.additional_redirect_urls` in `supabase/config.jsonc` is
+    `["http://127.0.0.1:*/**", "http://localhost:*/**"]`, with a comment:
+    - 127.0.0.1 already passes Auth's loopback rule (F7), and the entry is explicit on purpose;
+    - `localhost` needs the entry;
+    - the query (`sb_flow_id`) is part of the match, hence `/**`;
+    - T029 made the change.
+  - `site_url` is unchanged.
+  - A vitest test reads the file, as `password-rules.test.ts` does: the list equals those two
+    entries, and no `https://` entry remains.
+  - `make status` exits 0 (the CLI parses the edited config; read-only).
+  - **"Before" evidence:** a request made from `http://localhost:3029/en/forgot-password` today
+    sends an email whose `redirect_to` is `http://127.0.0.1:3000`, the site URL. That is the bug
+    the restart fixes.
+- **A10. Restart window** (run by the verifier or the orchestrator after the orchestrator
+  restarts the stack, before merge). The builder writes the exact commands in the Build log so
+  the window takes under 5 minutes:
+  - **W1.** `docker exec supabase_auth_ai_recepcionist printenv GOTRUE_URI_ALLOW_LIST` prints both
+    entries.
+  - **W2.** A request from `http://localhost:3029/en/forgot-password` sends an email whose decoded
+    `redirect_to` starts with `http://localhost:3029/en/auth/recovery?sb_flow_id=`. If the
+    `localhost:*` glob does not match, the fallback entry is `http://localhost:3000/**`; then
+    record it and use port 3000 only if it is free.
+    - With part B merged or on the branch, following that link in the same jar ends on the reset
+      page.
+  - **W3.** A2's real-stack check passes again on `127.0.0.1` (regression).
+  - **W4.** `make status` shows every service ok.
+
+**Part B — using the link**
+
+- **B1. The callback succeeds.**
+  - `GET /auth/recovery?code=<code>&sb_flow_id=<id>` (and `/en/…`), in a jar holding that flow's
+    verifier:
+    - calls `exchangeCodeForSession(code, { flowId: id })` once;
+    - answers 307 to `/reset-password` (`/en/reset-password`);
+    - sets the session cookie (`HttpOnly`, `SameSite=Lax`, `Path=/`);
+    - deletes (`Max-Age=0`) every `sb-…-code-verifier` cookie in the request (D7), including
+      three sign-up leftovers planted in the jar.
+  - Tested in unit, in real library (stubbed `POST /token?grant_type=pkce`), and on the real
+    stack by following the Mailpit link in the jar that asked for it.
+- **B2. The callback fails safely.**
+  - These answer 307 to `/forgot-password?error=link` (`/en/…`), with no session cookie:
+
+    | Case | Calls Auth |
+    |---|---|
+    | No `code`, including Auth's own error redirect (`?error=access_denied&error_code=otp_expired&…`) | no |
+    | No `sb_flow_id`, or an invalid one | no |
+    | A flow id whose verifier cookie is not in the jar (another browser) | no (F4) |
+    | Auth 4xx on the exchange: `flow_state_not_found`, `bad_code_verifier`, `flow_state_expired`, an unknown code | yes |
+
+  - These answer 307 to `/forgot-password?error=unavailable`: an outage (`AuthRetryableFetchError`,
+    5xx, `AuthTimeoutError`, `x-aibos-auth-down: 1`, no config) and a 429.
+  - `next=//evil.example`, `next=/.//evil.example`, `next=https://evil.example` and
+    `redirect_to=…` on the callback do not change its `Location`.
+  - Unit and real library for the table.
+  - Real stack:
+    - the same link opened a second time gives `error=link`;
+    - a link opened in a second jar gives `error=link`. Record that the first jar's later attempt
+      also fails (the link is used up);
+    - an older link, after a newer request, gives `error=link`.
+- **B3. The forgot page's notices.**
+  - Component, `he` and `en`: `?error=link` shows `ForgotPassword.linkInvalid` above the form.
+  - `?error=unavailable` shows `AuthErrors.resetUnavailable`.
+  - Any other value, or a repeated parameter, shows no notice.
+  - The form stays usable in every case.
+- **B4. Only a fresh recovery session gets the form (D8).**
+  - Unit, page and action: each of these redirects to `/forgot-password?error=link`, and
+    `updateUser` is called 0 times:
+    - no session;
+    - a password session (`amr` method `password`);
+    - a recovery session 3601 s old;
+    - `amr` given as a list of strings;
+    - an HS256 token.
+  - A recovery session 10 s old gets the form.
+  - Auth unavailable gives the error state (`AuthUnavailableError`), not a redirect.
+  - Real stack:
+    - the builder first confirms F10 and records the `amr` array only;
+    - a jar signed in normally gets a 307 on `GET /reset-password`;
+    - the action posted with that jar leaves the password unchanged: the old password still
+      signs in.
+- **B5. The form.** Component, `he` and `en`:
+  - the title;
+  - "For `<email>`", with the email from the verified claims, in `<bdi dir="ltr">`;
+  - a "New password" field with a visible label (`type="password"`,
+    `autocomplete="new-password"`, `minLength="8"`, `dir="ltr"`);
+  - the hint `SignUp.passwordHint` naming 8, in the field's `aria-describedby`;
+  - the submit button.
+- **B6. Saving works.**
+  - Unit: a valid password calls `updateUser({ password })` once, with the password untrimmed.
+    The state becomes "done", and the page shows `ResetPassword.done` and a "Continue" link to
+    `/businesses` (`/en/businesses`).
+  - Real stack, after the full flow:
+    - signing in with the new password lands on `/businesses`;
+    - the old password gives `invalidCredentials`.
+  - A second jar signed in as the same user before the reset can no longer refresh its session
+    (a refresh-token grant gets a 4xx; record the code). This is Auth's F9, recorded. If it still
+    refreshes, stop and report it to the orchestrator: the fix would be
+    `signOut({ scope: "others" })`.
+- **B7. Saving fails safely.** Unit. "0 calls" means the `updateUser` stub was not called.
+
+  | Case | Result |
+  |---|---|
+  | Empty | `passwordRequired`, 0 calls |
+  | 7 characters | `weakPassword` naming 8, 0 calls. `" 1234567"` is 8 characters and calls it |
+  | Over 72 bytes | `passwordTooLong`, 0 calls |
+  | `same_password` | `samePassword` |
+  | `weak_password` | `weakPassword` |
+  | `over_request_rate_limit`, any 429 | `rateLimited` |
+  | `AuthRetryableFetchError`, 5xx, timeout | `resetUnavailable` |
+  | `session_not_found`, 401, 403 `bad_jwt` | redirect to `/forgot-password?error=link` |
+  | `reauthentication_needed`, an unknown code, a thrown `Error` | `resetGeneric`, one log line |
+
+  - The password is never returned.
+  - Focus returns to the password field.
+  - Real stack: reusing the current password shows `samePassword`, and 7 characters shows the
+    message naming 8.
+- **B8. Wrong user.** Real stack:
+  - In a jar signed in as user A, ask for and open user B's link.
+  - The reset page shows B's email.
+  - Saving changes B's password only: A still signs in with A's old password.
+- **B9. The way in.**
+  - Component, `he` and `en`: the sign-in page has a "Forgot your password?" link to
+    `/forgot-password` (`/en/forgot-password`). It carries no `next`, even when sign-in has a
+    safe non-default `next`.
+  - Real stack: clicking it reaches the page in the same locale.
+
+**Both parts**
+
+- **C1. Screens (`ui`).**
+  - No design exists for these screens (`docs/design/README.md`, "Screens not drawn yet"). Build
+    them in the sign-in style, and the owner reviews the look.
+  - Screenshots in `tasks/evidence/T029/`, at 390 and 1280 px, in `he` and `en`:
+    - **A:** empty; field error; sent; unavailable.
+    - **B:** the forgot page with the `link` notice; the reset form empty with the hint;
+      `weakPassword`; `samePassword`; done.
+  - Also:
+    - pending, if it can be caught;
+    - the sign-in page with the new link, in `he` at both widths.
+  - Tab order:
+    - forgot: email, submit, the sign-in link;
+    - reset: password, submit;
+    - each with a visible focus ring.
+  - Emails and passwords read left-to-right inside Hebrew.
+  - The sent and done messages are in a live region.
+  - `design-rules.test.ts` and `physical-classes.test.ts` pass.
+- **C2. Copy.**
+  - Every new key in the table below is in both catalogues (`messages.test.ts` passes).
+  - Add the T029 keys to a pinned list in `messages.test.ts`, as T028's are.
+  - No hard-coded user-facing string.
+  - The Hebrew is marked pending the owner until the Owner approval line below is filled in.
+- **C3. `make verify` passes.** Output pasted in the Build log. Any `SKIP` is named.
+- **C4. Ownership.** `git diff --stat origin/main...HEAD` lists only:
+  - `apps/web/`;
+  - `supabase/config.jsonc` (part A only);
+  - `tasks/T029-password-recovery.md`;
+  - `tasks/evidence/T029/`;
+  - optionally the new `docs/references/supabase-auth-recovery.md`.
+- **C5. Clean up.**
+  - `select count(*) from auth.users where email like 't029-%'` gives `0`.
+  - `GET /api/v1/search?query=to:"t029-"` gives 0 messages.
+
+### New i18n keys (draft, the owner approves the Hebrew)
+
+Reused, unchanged: `SignIn.email`, `SignUp.passwordHint`, and these `AuthErrors` keys:
+`emailRequired`, `emailInvalid`, `passwordRequired`, `weakPassword`, `passwordTooLong` and
+`rateLimited`.
+
+`<email>` is a rich-text tag, rendered as `<bdi dir="ltr">`; `<link>` renders as the link.
+
+| Part | Key | he (draft) | en (draft) |
+|---|---|---|---|
+| A | `ForgotPassword.pageTitle` | איפוס סיסמה – AI Business OS | Reset password – AI Business OS |
+| A | `ForgotPassword.title` | איפוס סיסמה | Reset your password |
+| A | `ForgotPassword.intro` | הזינו את האימייל של החשבון, ונשלח אליו קישור לבחירת סיסמה חדשה. | Enter your account's email and we'll send it a link to choose a new password. |
+| A | `ForgotPassword.submit` | שליחת קישור | Send link |
+| A | `ForgotPassword.submitting` | שולחים… | Sending… |
+| A | `ForgotPassword.sent` | אם קיים חשבון עם האימייל <email>{email}</email>, שלחנו אליו קישור לאיפוס הסיסמה. פתחו את הקישור בדפדפן הזה. | If there is an account for <email>{email}</email>, we've sent it a link to reset the password. Open the link in this browser. |
+| A | `ForgotPassword.sentHelp` | לא הגיע אימייל? בדקו בתיקיית הספאם, או נסו שוב בעוד כמה דקות. | No email? Check your spam folder, or try again in a few minutes. |
+| A | `ForgotPassword.backToSignIn` | <link>חזרה להתחברות</link> | <link>Back to sign in</link> |
+| A | `AuthErrors.resetUnavailable` | איפוס הסיסמה לא זמין כרגע. נסו שוב בעוד רגע. | Password reset is unavailable right now. Try again in a moment. |
+| B | `SignIn.forgotPassword` | שכחתם את הסיסמה? | Forgot your password? |
+| B | `ForgotPassword.linkInvalid` | הקישור הזה כבר לא תקף. ייתכן שפג תוקפו, שכבר השתמשו בו או שנפתח בדפדפן אחר. בקשו קישור חדש. | This link no longer works. It may have expired, been used already, or been opened in a different browser. Request a new one. |
+| B | `ResetPassword.pageTitle` | סיסמה חדשה – AI Business OS | New password – AI Business OS |
+| B | `ResetPassword.title` | בחירת סיסמה חדשה | Choose a new password |
+| B | `ResetPassword.forAccount` | לחשבון <email>{email}</email> | For <email>{email}</email> |
+| B | `ResetPassword.newPassword` | סיסמה חדשה | New password |
+| B | `ResetPassword.submit` | שמירת הסיסמה | Save password |
+| B | `ResetPassword.submitting` | שומרים… | Saving… |
+| B | `ResetPassword.done` | הסיסמה עודכנה. | Your password has been changed. |
+| B | `ResetPassword.continue` | המשך | Continue |
+| B | `AuthErrors.samePassword` | הסיסמה החדשה צריכה להיות שונה מהקודמת. | Your new password must be different from the old one. |
+| B | `AuthErrors.resetGeneric` | לא הצלחנו לשמור את הסיסמה. נסו שוב. | We could not save your password. Try again. |
+
+That is 21 keys: 9 in part A and 12 in part B.
+
+### Files likely touched
+
+`apps/web` is one owner at a time. No other task may edit `apps/web` while this one is open.
+
+- **Part A:**
+  - `supabase/config.jsonc` (`auth.additional_redirect_urls` and its comment)
+  - `apps/web/src/auth/supabase-client.ts` (D3; an optional `fetch` hook for D5)
+  - `apps/web/src/auth/recovery-actions.ts` (new, `"use server"`: `requestPasswordResetAction`,
+    later `updatePasswordAction`)
+  - `apps/web/src/auth/recovery.ts` (new: redirect URL, D4 mapping, the floor, verifier-cookie
+    names, later the D8 gate), and its tests
+  - `apps/web/src/auth/test-support.ts`, `apps/web/src/auth/real-library.test.ts` (or a new
+    `recovery-real-library.test.ts`)
+  - `apps/web/src/auth/redirect-urls.test.ts` (new: the config check in A9)
+  - `apps/web/src/app/[locale]/forgot-password/page.tsx`, `page.test.tsx` (new)
+  - `apps/web/src/components/forgot-password-form.tsx` (new), and its component tests
+  - `apps/web/messages/he.json`, `apps/web/messages/en.json`, `apps/web/src/messages.test.ts`
+  - `apps/web/README.md`
+- **Part B:**
+  - `apps/web/src/app/[locale]/auth/recovery/route.ts`, `route.test.ts` (new)
+  - `apps/web/src/app/[locale]/reset-password/page.tsx`, `page.test.tsx` (new)
+  - `apps/web/src/components/reset-password-form.tsx` (new), and its tests
+  - `apps/web/src/auth/session.ts` (only if D8 needs a small extension)
+  - `apps/web/src/app/[locale]/sign-in/page.tsx`, `page.test.tsx` (the link)
+  - the messages files again
+- **Either part:**
+  - `tasks/T029-password-recovery.md`, `tasks/evidence/T029/`
+  - optional `docs/references/supabase-auth-recovery.md` (new)
+
+### Test plan
+
+- **Unit and component (vitest), most of the evidence:**
+  - A1–A5, A7, A8, A9 (the config test), B1–B5, B7, B9, C2.
+  - Fake timers for A4.
+  - The real library for A2, A3, B1 and B2. The fetch stub answers `/recover` and
+    `/token?grant_type=pkce` with the bodies from F5 and F8.
+- **"Would it fail?" checks.** Run each once and record it in the Build log. Each must turn a
+  named test red:
+  - remove the floor (A4);
+  - let post-request cookie writes through (A3);
+  - map `over_email_send_rate_limit` to `rateLimited` (A3);
+  - drop the flow-id flag, or the callback's flow-id requirement (A2, B2);
+  - drop the `amr` check (B4);
+  - honour `next` on the callback (B2);
+  - skip the verifier cleanup (B1);
+  - trim the new password (B6).
+- **Real stack (builder where possible, then the verifier):** the real-stack parts of A2–A6, A9,
+  B1, B2, B4, B6–B9 and C1, on ports 3029 and 8029.
+  - Mailpit is read with the API in F11.
+  - Plan for the 30-per-5-minutes IP limit.
+- **Restart window:** A10, by the verifier or the orchestrator.
+- **E2E:** none. T013 owns `tests/e2e`; a recovery journey is a proposed follow-up.
+- **Integration, tenant isolation, contract, replay, eval:** none. There is no table, no API
+  change and no model call.
+  - "Wrong business" does not apply.
+  - "Wrong user" is B8, and B4's normal-session case.
+
+### Review panel
+
+One round, all in parallel.
+
+- `reviewer`: the brief is met, the scope is kept (no `next`, no change-password page), the split
+  is respected, and the code is simple.
+- `security-reviewer`: tagged `security`. It is an auth flow covering:
+  - account enumeration (answer, cookies, time);
+  - login CSRF and the PKCE flow id;
+  - the open redirect guard and Origin/Host trust for `redirectTo`;
+  - the recovery-session gate;
+  - cookie hygiene;
+  - the Auth allow-list config.
+- `qa-reviewer`: tagged `security`. Each unhappy path in A3–A6, B2, B4 and B7 needs a test that
+  would fail, and the real-library and timer tests must be at the right layer.
+- `ux-reviewer`: tagged `ui`. Two new screens and a link with no design, covering:
+  - Hebrew RTL and copy;
+  - sent and done states and live regions;
+  - focus after errors;
+  - 390 and 1280 px.
+
+### Risks and invariants at stake
+
+- **Invariant 3: no service-role key on a user path.** The actions use the publishable-key client
+  only (A8). Tests clean up with `psql`, never with the secret key from the web.
+- **Invariant 14: no hard-coded strings, `he` and `en`** (C2). Auth's built-in email is English
+  and outside next-intl. That is accepted only for Phase 0 (Q1).
+- **"The web makes no authorization decisions."** D8 is a stricter gate in front of Auth, not
+  tenant authorization. Auth still decides whether the password changes. Say so in a code comment.
+- **Open redirect (T028's blocker).** There is no `next` in this flow (D2, B2), and `redirectTo`
+  is built from the checked `Origin` and a fixed path only.
+- **Account enumeration.** The residuals, stated plainly:
+  - sign-up says an email is taken (T031);
+  - Auth's `/recover` can be called directly and shows the 1 s per-account limit and the SMTP
+    time (F6);
+  - with a slow real SMTP server, a known email may pass the 1.5 s floor and hit the 3 s timeout;
+  - another device's access token works until it expires (F9).
+
+  These go to T065 and the hosting rows.
+- **Host header.** A non-browser client can set both `Host` and `Origin`. Auth's allow-list is the
+  guard (A6). Hosting must keep `site_url` and the allow-list to our domains, and its proxy must
+  set `Host` itself (T065 S4).
+- **Same browser only (D1).** Opening the link elsewhere uses it up. The copy says so (Q1).
+- **Shared stack.** The config change takes effect only after the orchestrator's restart (A10).
+  Part A's criteria before A10 do not depend on it (F7).
+- **Shared `apps/web`.** T013 runs in parallel but owns only `tests/e2e` and the files listed in
+  Constraints. A change to the sign-in page's markup (B9) may move T013's selectors. Name the
+  change in the Outcome draft.
+
+### Read first
+
+- `tasks/T028-identity-web.md`:
+  - security finding 1 (the `/.//evil.example` open redirect);
+  - Risks;
+  - `apps/web/src/auth/next-path.ts`.
+- `tasks/T031-sign-up.md`:
+  - Facts (the PKCE verifier cookies);
+  - criteria 2 and 6;
+  - Review S3 and C4;
+  - Outcome.
+- The code:
+  - `apps/web/src/auth/actions.ts`, `supabase-client.ts`, `supabase-server.ts`, `session.ts`,
+    `auth-timeout.ts`, `password-rules.ts`, `test-support.ts`, `real-library.test.ts`;
+  - `apps/web/src/components/sign-in-form.tsx`, `auth-card.tsx`, `auth-link.tsx`,
+    `submit-button.tsx`;
+  - `apps/web/src/proxy.ts`.
+- `docs/references/supabase-local.md`: F7 (Kong does not check the key on Auth routes), and the
+  T031 section.
+- `docs/design/README.md`: tokens, "Screens not drawn yet". There is no screen file for these
+  pages.
+- `docs/process/workflow.md` ("The review panel") and `docs/process/definition_of_done.md`
+  (`security`, `ui`).
+- Product plan §5.1 (WS-1) and architecture overview §6 (invariants 3 and 14).
+- The auth-js source named in F3 and F4, under
+  `node_modules/.pnpm/@supabase+auth-js@2.119.2/node_modules/@supabase/auth-js/src/`.
+
+### Open questions
+
+Work can start on the recommended answers once the owner approves the brief. Only Q4 can hold up
+the merge, and only for the copy.
+
+1. **Same browser, English email, for now.** With D1 the link works only in the browser that asked
+   for it, and the email is Auth's built-in English one.
+   - *Recommended:* accept both for Phase 0 (local, Mailpit). Add a Phase 4 row: Hebrew auth
+     emails with real SMTP, and a recovery link that works on any device (a `token_hash`
+     template plus a confirm step).
+2. **The neutral answer, including rate limits (D4–D6).** The account-level limit (1 s between
+   recovery emails for one account) is hidden behind the sent answer. The IP limit shows "too
+   many attempts". Every answer that reached Auth takes at least 1.5 s.
+   - *Recommended:* yes. Note that sign-up already says whether an email is taken (T031), so this
+     is defence in depth.
+3. **Recovery only, no "change password" page (D8).** Only a recovery link opened in the last hour
+   leads to the new-password form. A signed-in owner cannot change their password without the old
+   one, and there is no change-password screen.
+   - *Recommended:* yes. A change-password screen would be a separate row if wanted.
+4. **Hebrew copy.** Approve or edit the 21 drafts above.
+
+### Proposed follow-ups (draft for the Outcome)
+
+- **New row, part B** (if the orchestrator splits): "Password recovery part 2 (WS-1), split from
+  T029: callback route handler `/auth/recovery` (PKCE exchange with `sb_flow_id`, verifier-cookie
+  cleanup), set-new-password page and action (recovery-session gate on `amr`, 8-character minimum,
+  `same_password`), 'Forgot your password?' link on sign-in. Criteria B1–B9, C1–C5 and part B
+  keys in `tasks/T029-password-recovery.md`; the Hebrew copy goes to the owner. Tags `security`
+  `ui`. Depends on T029. Touches `apps/web`."
+- **Phase 4 row:** "Auth emails in Hebrew through real SMTP (recovery first), and a recovery link
+  that works on any device: a `token_hash` template with a confirm step against login CSRF. Revisit
+  the 1.5 s floor against the real SMTP time" (Q1).
+- **To T065 (add to its row):**
+  - `/recover` shares the web's one IP bucket;
+  - `Host`/`Origin` trust for `redirectTo` at hosting;
+  - Auth's `/recover` is reachable directly, with the per-account limit and timing visible there.
+- **After T013:** an e2e recovery journey through Mailpit (sign up, forgot, link, new password,
+  sign in).
+- **For the orchestrator at merge** (files this task may not edit):
+  - the index line in `docs/references/README.md` for `supabase-auth-recovery.md`, if the builder
+    adds it;
+  - any line for `docs/references/supabase-local.md`: Auth's loopback redirect rule (F7), and
+    the `email_sent` quota not applying while confirmations are off;
+  - the `HANDOFF.md` line.
+
+### Owner approval
+
+Needed: yes, for the `security` tag, open questions 1 to 3 and the Hebrew in Q4. · Given on: —
+
+---
+
+## Build log — written by `builder`
+
+### What was built
+### Decisions and deviations from the brief
+### `make verify` output
+### Not done / open questions
+
+---
+
+## Review — written by the review panel (one round)
+
+One heading per panel agent (Code, Security, QA, UI/UX), each with its own table and verdict. The
+orchestrator fills Status after the fix pass (`fixed in <commit>` or `not fixed`).
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier`
+
+Per acceptance criterion: the command or steps, and the actual output.
+
+Definition-of-done lines not met:
+
+---
+
+## Outcome — written by the orchestrator
+
+- Merged as:
+- Follow-up tasks created:
+- Docs, rules or skills changed because of what we learned:
+- Draft follow-ups and handoff lines: see the Brief, "Proposed follow-ups". The builder adds its
+  own here.
