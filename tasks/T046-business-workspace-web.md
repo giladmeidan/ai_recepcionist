@@ -251,7 +251,10 @@ A3. **Default landing.** A unit test: `safeNextPath(undefined)`, `""`, `"//evil.
     `"/.//evil.example"`, `"https://evil.example"` give `/businesses`; `"/account"` gives
     `/account`. The sign-in and sign-up pages render `name="next" value="/businesses"` with no
     `next`. Real stack: signing in with no `next` ends on `/businesses` (he) and `/en/businesses`
-    (en); signing in from `/sign-in?next=%2Faccount` still ends on `/account`.
+    (en); signing in from `/sign-in?next=%2Faccount` still ends on `/account`. `DEFAULT_NEXT_PATH`
+    stays shared (orchestrator, 2026-12-01, Open question 2), so **sign-up with no `next` also
+    lands on `/businesses`**: the sign-up page renders `name="next" value="/businesses"`, and on the
+    real stack a new sign-up with no `next` ends on `/businesses` (he).
 A4. **List, signed out.** `curl -sI http://127.0.0.1:<port>/businesses` and `/en/businesses` with
     no cookie: `307` with `location` `/sign-in?next=%2Fbusinesses` and
     `/en/sign-in?next=%2Fbusinesses` (a real redirect, not a 200 with a meta refresh). A unit test:
@@ -528,7 +531,10 @@ One round, all in parallel.
   never served to another.
 - **Time-zone lists differ**: the web's list comes from Node's ICU, the API's from the `tzdata`
   package. A name the API refuses comes back as a 422 on `time_zone` and shows the time-zone error
-  (Open question 6).
+  (Open question 6). Accepted by the orchestrator (2026-12-01): the owner keeps the typed name and
+  category, sees `CreateBusiness.errorTimeZone` on the time-zone field and picks another zone; a
+  zone the API knows but Node's ICU lacks is simply not offered. An API endpoint that lists the
+  accepted zones is a follow-up only if a real mismatch shows up.
 - **React 19 resets a form after its action**: values survive only through the returned state
   (`defaultValue`, `defaultChecked`, `select` `defaultValue`). The verifier checks it in the
   browser (B5), not only in markup.
@@ -657,6 +663,14 @@ Work can start on the recommendations; 1 and 3 are the owner's (scope and wordin
 
 No shared root file (`Makefile`, `scripts/`, `package.json`, lockfiles) needs a change.
 
+**Orchestrator decisions (2026-12-01):** Q2 yes, `DEFAULT_NEXT_PATH` stays shared and sign-up with
+no `next` lands on `/businesses` too (in A3). Q4 yes, the sidebar shows the category where the
+design shows the city; follow-up row T072. Q5 accepted, no streamed loading screen on the dashboard,
+and A12's structure test stays. Q6 accepted, with the mismatch behaviour recorded under "Risks". Q7:
+follow-up row T073. The `dynamicParams` risk is proved first; any change to the root layout's
+`dynamicParams` goes to the orchestrator before it is made. Q1 (split) and Q3 (copy) are with the
+owner.
+
 ### Owner approval
 
 Needed: **yes**. Tagged `security` (and `ui`); it proposes splitting the board row into three (a
@@ -724,5 +738,10 @@ Definition-of-done lines not met:
 ## Outcome — written by the orchestrator
 
 - Merged as:
-- Follow-up tasks created:
+- Follow-up tasks created (proposed, for the orchestrator to add to the board):
+  - T072 | Sidebar shows the business's city once the Brain has an address (after T101); until
+    then it shows the category (T046 Q4) | `ui` | T101, T046 | `apps/web` | todo
+  - T073 | Account and sign-out entry in the app shell (account page link and sign-out from the
+    sidebar or header; today sign-out is only on `/account` and in error states) (T046 Q7) | `ui` |
+    T046 | `apps/web` | todo
 - Docs, rules or skills changed because of what we learned:
