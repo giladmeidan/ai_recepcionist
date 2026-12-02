@@ -24,7 +24,8 @@
     "password": "Password",
     "submit": "Sign in",
     "submitting": "Signing in…",
-    "noAccount": "No account yet? <link>Sign up</link>"
+    "noAccount": "No account yet? <link>Sign up</link>",
+    "forgotPassword": "Forgot your password?"
   },
   "SignUp": {
     "pageTitle": "Sign up – AI Business OS",
@@ -42,7 +43,8 @@
     "submitting": "Sending…",
     "sent": "If there is an account for <email>{email}</email>, we've sent it a link to reset the password. Open the link in this browser.",
     "sentHelp": "No email? Check your spam folder, or try again in a few minutes.",
-    "backToSignIn": "<link>Back to sign in</link>"
+    "backToSignIn": "<link>Back to sign in</link>",
+    "linkInvalid": "This link no longer works. It may have expired, been used already, or been opened in a different browser. Request a new one."
   },
   "AuthErrors": {
     "invalidCredentials": "The email or password is not correct.",
@@ -57,7 +59,19 @@
     "passwordTooLong": "Your password is too long. Try a shorter one.",
     "signUpUnavailable": "Sign-up is unavailable right now. Try again in a moment.",
     "signUpGeneric": "We could not create your account. Try again.",
-    "resetUnavailable": "Password reset is unavailable right now. Try again in a moment."
+    "resetUnavailable": "Password reset is unavailable right now. Try again in a moment.",
+    "samePassword": "Your new password must be different from the old one.",
+    "resetGeneric": "We could not save your password. Try again."
+  },
+  "ResetPassword": {
+    "pageTitle": "New password – AI Business OS",
+    "title": "Choose a new password",
+    "forAccount": "For <email>{email}</email>",
+    "newPassword": "New password",
+    "submit": "Save password",
+    "submitting": "Saving…",
+    "done": "Your password has been changed.",
+    "continue": "Continue"
   },
   "Account": {
     "pageTitle": "My account – AI Business OS",

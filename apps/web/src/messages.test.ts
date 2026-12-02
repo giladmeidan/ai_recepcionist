@@ -368,3 +368,57 @@ describe("forgot-password messages", () => {
     },
   );
 });
+
+// The 12 strings of T029 part B (built in T092), approved by the owner on 2026-12-02, copied exactly
+// from the brief's table. `<email>` renders as `<bdi dir="ltr">`. Pinned literally like T046's: a
+// change of one is a change of approved copy and needs the owner's yes.
+const APPROVED_T092: Record<string, [he: string, en: string]> = {
+  "SignIn.forgotPassword": ["שכחתם את הסיסמה?", "Forgot your password?"],
+  "ForgotPassword.linkInvalid": [
+    "הקישור הזה כבר לא תקף. ייתכן שפג תוקפו, שכבר השתמשו בו או שנפתח בדפדפן אחר. בקשו קישור חדש.",
+    "This link no longer works. It may have expired, been used already, or been opened in a different browser. Request a new one.",
+  ],
+  "ResetPassword.pageTitle": ["סיסמה חדשה – AI Business OS", "New password – AI Business OS"],
+  "ResetPassword.title": ["בחירת סיסמה חדשה", "Choose a new password"],
+  "ResetPassword.forAccount": ["לחשבון <email>{email}</email>", "For <email>{email}</email>"],
+  "ResetPassword.newPassword": ["סיסמה חדשה", "New password"],
+  "ResetPassword.submit": ["שמירת הסיסמה", "Save password"],
+  "ResetPassword.submitting": ["שומרים…", "Saving…"],
+  "ResetPassword.done": ["הסיסמה עודכנה.", "Your password has been changed."],
+  "ResetPassword.continue": ["המשך", "Continue"],
+  "AuthErrors.samePassword": [
+    "הסיסמה החדשה צריכה להיות שונה מהקודמת.",
+    "Your new password must be different from the old one.",
+  ],
+  "AuthErrors.resetGeneric": [
+    "לא הצלחנו לשמור את הסיסמה. נסו שוב.",
+    "We could not save your password. Try again.",
+  ],
+};
+
+describe("approved T092 copy", () => {
+  it("covers exactly the 12 keys of part B", () => {
+    expect(Object.keys(APPROVED_T092)).toHaveLength(12);
+  });
+
+  it.each(Object.entries(APPROVED_T092))(
+    "%s is the approved text in he and en",
+    (key, [heText, enText]) => {
+      expect(flatten(he as Catalogue).get(key)).toBe(heText);
+      expect(flatten(en as Catalogue).get(key)).toBe(enText);
+    },
+  );
+
+  it("has no ResetPassword key beyond the approved ones", () => {
+    for (const catalogue of [he, en]) {
+      const keys = [...flatten(catalogue as Catalogue).keys()].filter((k) =>
+        k.startsWith("ResetPassword."),
+      );
+      expect(keys.sort()).toEqual(
+        Object.keys(APPROVED_T092)
+          .filter((k) => k.startsWith("ResetPassword."))
+          .sort(),
+      );
+    }
+  });
+});

@@ -14,6 +14,9 @@ export async function createSupabaseServerClient() {
 type CookieStore = Awaited<ReturnType<typeof cookies>>;
 
 const SESSION_COOKIE = /^sb-.+-auth-token(\.\d+)?$/;
+// Every PKCE verifier cookie auth-js keeps: the legacy `-code-verifier`, one slot per pending flow
+// (`-flow-<id>-code-verifier`) and the index (`-flows-code-verifier`).
+const VERIFIER_COOKIE = /^sb-.+-code-verifier$/;
 
 // `hideSession`: the client does not see the session cookie (the verifier cookies are still seen).
 function cookieMethods(
@@ -70,6 +73,44 @@ export async function createRecoveryClient() {
     },
   );
   return supabase ? { supabase, timedOut: () => timedOut } : null;
+}
+
+// The client for the recovery callback's exchange of the emailed code (T092 D2, D3).
+//
+// - It does not see the session cookie (`hideSession`). Auth-js reads the session of its client at the
+//   same time as the exchange and, for an expired one whose refresh Auth refuses, removes the session
+//   and every verifier cookie: a race against the exchange, and it would spend the refresh token of
+//   whoever else is signed in in this browser. Hidden, nothing is read, refreshed or cleared.
+// - `leaveOnlyTheNewSession()` runs after a successful exchange. The library removes old chunks only
+//   for names it can see, so with the session hidden it cannot tidy up: user A's unsplit cookie would
+//   stay beside B's new split one (and the next read would return A), or A's chunks beside B's
+//   unsplit one. So every session cookie of the request that the exchange did not just write is
+//   deleted, and every verifier cookie too: the used flow's, the legacy one, other pending flows' and
+//   the index (T031's sign-up leftovers included), which nothing else needs once a session exists.
+//   After a failed exchange it is not called, and no session cookie is touched.
+export async function createExchangeClient() {
+  const store = await cookies();
+  const requestNames = store.getAll().map(({ name }) => name);
+  const written = new Set<string>();
+  const methods = cookieMethods(store, () => true, true);
+  const supabase = createSessionClient({
+    ...methods,
+    setAll(list, headers) {
+      for (const { name } of list) written.add(name);
+      return methods.setAll(list, headers);
+    },
+  });
+  if (!supabase) return null;
+  return {
+    supabase,
+    leaveOnlyTheNewSession() {
+      for (const name of requestNames) {
+        if ((SESSION_COOKIE.test(name) && !written.has(name)) || VERIFIER_COOKIE.test(name)) {
+          store.delete(name);
+        }
+      }
+    },
+  };
 }
 
 // True when the proxy, earlier in this request, found that Auth did not answer. The page then says

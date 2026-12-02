@@ -2,7 +2,12 @@ import { NextResponse, type NextRequest } from "next/server";
 import createMiddleware from "next-intl/middleware";
 import { routing } from "./i18n/routing";
 import { localeFromPathname } from "./i18n/locale";
-import { isStaticFilePath, LOCALE_HEADER, malformedPathRewrite } from "./proxy-paths";
+import {
+  isRecoveryCallbackPath,
+  isStaticFilePath,
+  LOCALE_HEADER,
+  malformedPathRewrite,
+} from "./proxy-paths";
 import { AUTH_DOWN_HEADER } from "./auth/auth-timeout";
 import { refreshSession } from "./proxy-session";
 
@@ -26,7 +31,8 @@ function withLocaleHeader(request: NextRequest, locale: string): Headers {
 //    them with a 308 first.
 // 2. A static-file path goes straight through, so a file in `public/` is served and a missing one
 //    gets the not-found page, in English when the URL has the `/en` prefix.
-// 3. The session is refreshed (`proxy-session.ts`), then next-intl routes the request, then the
+// 3. The recovery callback goes to next-intl alone, with no refresh (see the branch below).
+// 4. The session is refreshed (`proxy-session.ts`), then next-intl routes the request, then the
 //    refreshed cookies are copied onto whatever next-intl answered with.
 // The refresh goes after the early returns, so a request for an image or a malformed path never
 // touches Auth. The proxy runs twice per request for a one-segment static-file path
@@ -60,6 +66,13 @@ export default async function proxy(request: NextRequest) {
       request: { headers: withLocaleHeader(request, localeFromPathname(pathname)) },
     });
   }
+
+  // The recovery callback reads the PKCE verifier cookie, and a refresh of an expired session whose
+  // refresh token Auth refuses would remove every verifier from the request first (T092 D4, P6.1).
+  // It also would refresh the old session while the handler writes the new one. So the callback
+  // gets next-intl's routing and nothing else. `x-aibos-auth-down` is never set here: the handler's
+  // exchange has its own 3 s deadline. The branch is on the raw path: see `isRecoveryCallbackPath`.
+  if (isRecoveryCallbackPath(pathname)) return intlProxy(request);
 
   // Refresh first, so the request next-intl forwards already carries the new cookie and the page
   // rendered in this same request sees the new session.

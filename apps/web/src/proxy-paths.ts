@@ -70,3 +70,15 @@ export function malformedPathRewrite(
   const prefixed = hasLocalePrefix(pathname) ? pathname : `/${locale}${pathname}`;
   return { locale, pathname: prefixed.replaceAll("%", "%25") };
 }
+
+// The recovery callback (`app/[locale]/auth/recovery/route.ts`), with or without a locale prefix:
+// `/auth/recovery`, `/en/auth/recovery`, `/he/auth/recovery`. The proxy does not refresh the session
+// on it (T092 D4). The check is on the raw path, which `proxy.ts` warns against for a branch that
+// protects something; here a spelling it misses (`/%61uth/recovery`) only brings the refresh back,
+// which is the safe direction, so the raw path is enough. Exact: `/auth/recovery-x` and a trailing
+// slash are not the callback.
+const RECOVERY_CALLBACK = new RegExp(`^(?:/(?:${routing.locales.join("|")}))?/auth/recovery$`);
+
+export function isRecoveryCallbackPath(pathname: string): boolean {
+  return RECOVERY_CALLBACK.test(pathname);
+}

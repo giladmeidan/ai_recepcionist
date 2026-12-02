@@ -17,6 +17,8 @@ export const ssr = {
   signUp: vi.fn(),
   signOut: vi.fn(),
   resetPasswordForEmail: vi.fn(),
+  exchangeCodeForSession: vi.fn(),
+  updateUser: vi.fn(),
   options: undefined as ClientOptions | undefined,
   createServerClient: vi.fn((_url: string, _key: string, options: ClientOptions) => {
     ssr.options = options;
@@ -28,6 +30,8 @@ export const ssr = {
         signUp: ssr.signUp,
         signOut: ssr.signOut,
         resetPasswordForEmail: ssr.resetPasswordForEmail,
+        exchangeCodeForSession: ssr.exchangeCodeForSession,
+        updateUser: ssr.updateUser,
       },
     };
   }),
@@ -44,6 +48,8 @@ export function resetSsr(): void {
     ssr.signUp,
     ssr.signOut,
     ssr.resetPasswordForEmail,
+    ssr.exchangeCodeForSession,
+    ssr.updateUser,
   ]) {
     fn.mockReset();
   }
@@ -71,13 +77,21 @@ export async function redirectTarget(fn: () => unknown): Promise<string | null> 
   return null;
 }
 
-// A cookie store like the one `next/headers` gives: `getAll`, `set`, `delete`.
+// A cookie store like the one `next/headers` gives: `getAll`, `set`, `delete`. A write that expires
+// the cookie (`maxAge: 0`, or `expires` in the past) removes it from the jar, as a browser would, so
+// a test can read the jar a later request would send.
 export function fakeCookieStore(initial: { name: string; value: string }[] = []) {
   const jar = new Map(initial.map((c) => [c.name, c.value]));
   return {
     jar,
     getAll: vi.fn(() => [...jar].map(([name, value]) => ({ name, value }))),
-    set: vi.fn((name: string, value: string) => void jar.set(name, value)),
+    set: vi.fn((name: string, value: string, options?: { maxAge?: number; expires?: Date }) => {
+      const expired =
+        options?.maxAge === 0 ||
+        (options?.expires !== undefined && options.expires.getTime() <= Date.now());
+      if (expired) jar.delete(name);
+      else jar.set(name, value);
+    }),
     delete: vi.fn((name: string) => void jar.delete(name)),
   };
 }
