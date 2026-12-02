@@ -115,6 +115,10 @@ done and open questions.
 **Decisions.** `update_entry` replaces all fields (a `None` becomes "not known"); an update that changes nothing writes nothing. `DuplicateEntry(kind, field)` is a plain exception, not an `AppError`: a `conflict` error code would change the OpenAPI contract, so T102 adds the code and maps it to 409. The Brain is read table by table, not as one snapshot of the database. Order is by content in byte order (hours: Sunday to Saturday, then dates).
 **Also fixed.** `test_import_boundaries.py` anchored on an overview row step 1 reworded; `test_audit.py` pins the new values.
 
+**Step 3 (`snapshots`).** `document.py` (typed v1 document, no Brain type), `compiler.py` (pure `compile_document`), `service.py` (`publish`, `rollback`, `get_live_snapshot`, `get_snapshot`, `list_snapshots`), `json_schema.py` (regenerate: `uv run --locked --all-packages python -m aibos_api.modules.snapshots.json_schema`; a unit test fails when `packages/domain-schemas/snapshot-v1.schema.json` is stale). Hash = SHA-256 of the compact, key-sorted, non-ASCII-escaped JSON (UTF-8); `size_chars` = its length in characters; reads re-hash the parsed `jsonb` and raise `SnapshotCorrupt` on a mismatch. Prices are text (`"180.00"`), no floats anywhere.
+**Decisions.** "Nothing changed" compares with the LIVE hash; all refusals are reported together (`PublishRefused.reasons`, a plain exception like `DuplicateEntry`; T102 maps it). A lock wait over the 3 s statement timeout is a raw 57014 `OperationalError`, which the existing `get_user_session` already answers as 503 `database_unavailable` (proved through a real route); no new error code, so the OpenAPI contract is unchanged.
+**Tests.** The races run through the real `publish` (a gate after `read_brain` holds the lock; the second publish is seen waiting in `pg_locks`); they fail with the lock removed. `publish_like` and its two race tests are gone. Also fixed: `HoursData` docstring.
+
 ---
 
 ## Review — one round

@@ -1,10 +1,11 @@
 """The snapshot tables (T101 step 1): what the database itself refuses, and the way two
 publishes of one business are made to take turns.
 
-THROWAWAY ONLY, like `test_brain.py`: a fresh database `t101s_*`, never the shared one.
-The isolation matrix, the append-only rule of the self-check and the policies' shape are
-in `tests/tenant-isolation`. Step 3 adds the service tests (publish, rollback, audit) to
-this file.
+THROWAWAY ONLY, like `test_brain.py`: a fresh database `t101s_*`, never the shared
+one. The isolation matrix, the append-only rule of the self-check and the policies'
+shape are in `tests/tenant-isolation`. Step 3's service tests (publish, rollback,
+audit, the races of criterion 9, the roles) follow the database tests and run as the
+business's real users.
 """
 
 import asyncio
@@ -12,12 +13,38 @@ import uuid
 from collections.abc import AsyncIterator, Iterator
 from typing import Any
 
+import httpx
 import pytest
-from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
-from aibos_api.modules.identity.service import UserContext, user_session_scope
+from aibos_api.app import create_app
+from aibos_api.core.db import (
+    SessionFactory,
+    create_engine,
+    create_session_factory,
+    is_database_unavailable,
+)
+from aibos_api.core.errors import AppError
+from aibos_api.modules.brain.service import read_brain
+from aibos_api.modules.identity import _auth_context
+from aibos_api.modules.identity.service import (
+    UserContext,
+    UserSessionDep,
+    user_session_scope,
+)
+from aibos_api.modules.snapshots import service as snapshots
+from aibos_api.modules.snapshots.document import MAX_SIZE_CHARS, PublishReason
+from aibos_api.modules.snapshots.service import (
+    PublishRefused,
+    get_live_snapshot,
+    get_snapshot,
+    list_snapshots,
+    publish,
+    rollback,
+    take_publish_lock,
+)
 from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.exc import OperationalError
 
+from tests.integration.test_brain import events, scope
 from tests.integration.test_businesses import (
     AuthUsers,
     Seed,
@@ -234,109 +261,542 @@ async def test_the_owner_may_read_and_add_snapshots_and_never_change_or_remove_o
     assert throwaway.sql(hashes) == before
 
 
-# --- the schema supports a race-free version number (criterion 9, used by step 3) -----
+# --- the services (T101 step 3) -----------------------------------------------
+
+CUT = "תספורת"
 
 
-def next_version(business: uuid.UUID) -> tuple[str, dict[str, Any]]:
-    sql = (
-        "select coalesce(max(version), 0) + 1 from public.snapshots "
-        "where business_id = :b"
-    )
-    return sql, {"b": business}
-
-
-async def publish_like(
-    sessions: SessionFactory,
-    user: uuid.UUID,
-    business: uuid.UUID,
-    *,
-    entered: asyncio.Event | None = None,
-    hold: asyncio.Event | None = None,
-) -> int:
-    """What publish does with the privileges the publisher has: take the business's
-    advisory lock, compute the next version, insert the snapshot, and insert the pointer
-    or move it. `entered` is set once the lock is held, and the transaction waits on
-    `hold` before it goes on (so a test can start a second publish in between)."""
-    async with user_session_scope(sessions, UserContext(user_id=user)) as db:
-        await take_publish_lock(db, business)
-        if entered is not None:
-            entered.set()
-        if hold is not None:
-            await hold.wait()
-        sql, params = next_version(business)
-        version = int((await db.execute(text(sql), params)).scalar_one())
-        snapshot = (
-            await db.execute(
-                text(
-                    f"insert into public.snapshots ({COLUMNS}) values "
-                    f"(:b, :v, 1, cast('{{}}' as jsonb), '{HASH}', 2) returning id"
-                ),
-                {"b": business, "v": version},
-            )
-        ).scalar_one()
-        await db.execute(
-            text(
-                "insert into public.active_snapshots (business_id, snapshot_id) "
-                "values (:b, :s) on conflict (business_id) do update set "
-                "snapshot_id = excluded.snapshot_id, updated_at = now()"
-            ),
-            {"b": business, "s": snapshot},
-        )
-        return version
-
-
-async def take_publish_lock(db: AsyncSession, business: uuid.UUID) -> None:
-    await db.execute(
-        text(
-            "select pg_advisory_xact_lock(hashtext('snapshots.publish'), hashtext(:b))"
+def fill(target: Target, business: uuid.UUID, *, services: bool = True) -> None:
+    """A complete Brain, as `postgres` (the Brain services are step 2's tests): weekly
+    hours Sunday to Thursday, a closed Saturday, four services (one priced fixed, one
+    `from`, one on consultation, one with no price or duration), and a location."""
+    sql = [
+        (
+            "insert into public.business_hours "
+            "(business_id, weekday, opens_at, closes_at) "
+            f"select '{business}', d, '09:00', '17:00' from generate_series(0, 4) d"
         ),
-        {"b": str(business)},
+        (
+            "insert into public.business_hours (business_id, weekday, is_closed) "
+            f"values ('{business}', 6, true)"
+        ),
+        (
+            "insert into public.business_locations (business_id, city) "
+            f"values ('{business}', 'תל אביב')"
+        ),
+    ]
+    if services:
+        sql.append(
+            "insert into public.services (business_id, name, price_kind, "
+            "price_amount, duration_minutes) values "
+            f"('{business}', '{CUT}', 'fixed', 180, 45), "
+            f"('{business}', 'צבע', 'from', 250.5, 90), "
+            f"('{business}', 'ייעוץ', 'on_consultation', null, null), "
+            f"('{business}', 'פן', null, null, null)"
+        )
+    target.sql("; ".join(sql))
+
+
+def set_price(target: Target, business: uuid.UUID, amount: str) -> None:
+    target.sql(
+        f"update public.services set price_amount = {amount} "
+        f"where business_id = '{business}' and name = '{CUT}'"
     )
 
 
-async def test_two_publishes_of_one_business_take_turns_and_never_share_a_version(
-    throwaway: Target, sessions: SessionFactory, auth_users: AuthUsers
+def state(target: Target, business: uuid.UUID) -> tuple[list[str], list[str], int]:
+    """Snapshot rows (md5 of each, by version), the pointer, and the publish events."""
+    rows = target.sql(
+        f"select version || ':' || md5(s::text) from public.snapshots s "
+        f"where business_id = '{business}' order by version"
+    )
+    pointer = target.sql(
+        "select snapshot_id from public.active_snapshots "
+        f"where business_id = '{business}'"
+    )
+    audit = int(
+        target.sql(
+            "select count(*) from public.audit_events "
+            f"where business_id = '{business}' and action like 'snapshot.%'"
+        )[0]
+    )
+    return rows, pointer, audit
+
+
+def snapshot_events(target: Target, business: uuid.UUID) -> list[Any]:
+    return [e for e in events(target, business) if e[0].startswith("snapshot.")]
+
+
+async def test_publish_makes_version_one_live_and_audits_codes_only(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
 ) -> None:
     owner = auth_users[0].id
     (business,) = seed(throwaway, Seed(owner))
-    # No pointer row exists yet: this is the very first publish, so there is nothing a
-    # row lock could hold, and the advisory lock is what keeps the second one behind it.
+    fill(throwaway, business)
+    async with scope(sessions, owner) as session:
+        assert await get_live_snapshot(session, business) is None  # nothing yet
+        result = await publish(session, business)
+    assert result.created and result.snapshot.version == 1 and result.snapshot.is_live
+    async with scope(sessions, owner) as session:
+        live = await get_live_snapshot(session, business)
+        by_id = await get_snapshot(session, business, result.snapshot.id)
+        listed = await list_snapshots(session, business)
+    assert live is not None and live == by_id  # read back, verified against its hash
+    assert live.content_hash == result.snapshot.content_hash
+    assert [(s.version, s.is_live) for s in listed] == [(1, True)]
+    assert live.document.business.name == "Salon"
+    # What the database holds is the document as the model made it, in characters.
     assert throwaway.sql(
-        f"select count(*) from public.active_snapshots where business_id = '{business}'"
-    ) == ["0"]
-    entered, hold = asyncio.Event(), asyncio.Event()
-    first = asyncio.create_task(
-        publish_like(sessions, owner, business, entered=entered, hold=hold)
+        f"select size_chars, length(document::text) > 0 from public.snapshots "
+        f"where business_id = '{business}'"
+    ) == [f"{live.size_chars}|t"]
+    (event,) = snapshot_events(throwaway, business)
+    assert event[:4] == ("snapshot.published", "snapshot", str(live.id), str(owner))
+    assert event[4] == {
+        "version": 1,
+        "previous_version": None,
+        "schema_version": 1,
+        "size_chars": live.size_chars,
+    }
+    assert all(isinstance(v, int | type(None)) for v in event[4].values())
+
+
+async def test_a_failing_audit_write_leaves_no_snapshot_and_no_pointer_move(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    sessions: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = auth_users[0].id
+    (business,) = seed(throwaway, Seed(owner))
+    fill(throwaway, business)
+
+    async def failing(*_: Any, **__: Any) -> None:
+        raise RuntimeError("the audit write failed")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(snapshots, "record", failing)
+        async with scope(sessions, owner) as session:
+            with pytest.raises(RuntimeError, match="audit"):
+                await publish(session, business)  # the first publish
+            # The caller carries on in the same transaction: nothing was kept.
+    assert state(throwaway, business) == ([], [], 0)
+    async with scope(sessions, owner) as session:
+        assert (await publish(session, business)).snapshot.version == 1  # not 2
+    set_price(throwaway, business, "190")
+    async with scope(sessions, owner) as session:
+        assert (await publish(session, business)).snapshot.version == 2
+    set_price(throwaway, business, "200")
+    before = state(throwaway, business)
+    with monkeypatch.context() as broken:
+        broken.setattr(snapshots, "record", failing)
+        async with scope(sessions, owner) as session:
+            with pytest.raises(RuntimeError, match="audit"):
+                await publish(session, business)  # the pointer stays on v2
+            with pytest.raises(RuntimeError, match="audit"):
+                await rollback(session, business, 1)  # and does not move to v1
+    assert state(throwaway, business) == before
+
+
+async def test_publishing_again_with_nothing_changed_returns_the_live_version(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    owner = auth_users[0].id
+    (business,) = seed(throwaway, Seed(owner))
+    fill(throwaway, business)
+    async with scope(sessions, owner) as session:
+        first = await publish(session, business)
+    before = state(throwaway, business)
+    async with scope(sessions, owner) as session:
+        again = await publish(session, business)
+    assert not again.created and again.snapshot == first.snapshot
+    assert state(throwaway, business) == before
+
+
+async def test_an_old_version_stays_as_it_was_and_the_new_one_has_the_new_price(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    owner = auth_users[0].id
+    (business,) = seed(throwaway, Seed(owner))
+    fill(throwaway, business)
+    async with scope(sessions, owner) as session:
+        first = (await publish(session, business)).snapshot
+        old = await get_snapshot(session, business, first.id)
+    set_price(throwaway, business, "190.5")
+    async with scope(sessions, owner) as session:
+        still_live = await get_live_snapshot(session, business)
+        assert still_live == old  # the Brain moved on; the live version did not
+        second = await publish(session, business)
+    assert second.created and second.snapshot.version == 2
+    async with scope(sessions, owner) as session:
+        old_again = await get_snapshot(session, business, first.id)
+        live = await get_live_snapshot(session, business)
+        listed = await list_snapshots(session, business)
+    # The same document and hash; only "is it live" moved.
+    assert (old_again.document, old_again.content_hash) == (
+        old.document,
+        first.content_hash,
     )
-    await asyncio.wait_for(entered.wait(), 3)
-    second = asyncio.create_task(publish_like(sessions, owner, business))
-    await asyncio.sleep(0.5)
-    assert not second.done(), "the second publish went on while the first held the lock"
-    hold.set()
-    assert await asyncio.wait_for(first, 3) == 1
-    assert await asyncio.wait_for(second, 3) == 2
-    assert throwaway.sql(
-        "select version from public.snapshots "
-        f"where business_id = '{business}' order by 1"
-    ) == ["1", "2"]
-    # The pointer is one row and ends at the second publish, inserted once, then moved.
-    assert throwaway.sql(
-        f"select s.version from public.active_snapshots a join public.snapshots s "
-        f"on s.business_id = a.business_id and s.id = a.snapshot_id "
-        f"where a.business_id = '{business}'"
-    ) == ["2"]
+    assert old.is_live and not old_again.is_live
+    assert live is not None and live.version == 2
+    prices = {
+        v.version: next(s for s in v.document.services if s.name == CUT).price
+        for v in (old_again, live)
+    }
+    assert [p.amount for p in prices.values() if p] == ["180.00", "190.50"]
+    assert [(s.version, s.is_live) for s in listed] == [(2, True), (1, False)]
+    # Unknown stays unknown in what was stored, not only in what was compiled.
+    blow = next(s for s in live.document.services if s.name == "פן")
+    assert (blow.price, blow.duration_minutes) == (None, None)
+    assert [d.day.value for d in live.document.hours.weekly] == [
+        "sunday", "monday", "tuesday", "wednesday", "thursday", "saturday",
+    ]  # fmt: skip
+
+
+async def test_rollback_moves_the_pointer_only_and_the_next_publish_takes_a_new_number(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    owner = auth_users[0].id
+    (business,) = seed(throwaway, Seed(owner))
+    fill(throwaway, business)
+    async with scope(sessions, owner) as session:
+        v1 = (await publish(session, business)).snapshot
+    set_price(throwaway, business, "190")
+    async with scope(sessions, owner) as session:
+        v2 = (await publish(session, business)).snapshot
+    rows_before = state(throwaway, business)[0]
+    async with scope(sessions, owner) as session:
+        back = await rollback(session, business, 1)
+    assert back.changed and back.snapshot.id == v1.id and back.snapshot.is_live
+    rows, pointer, _ = state(throwaway, business)
+    assert rows == rows_before  # no snapshot row changed
+    assert pointer == [str(v1.id)]
+    assert snapshot_events(throwaway, business)[-1][0] == "snapshot.rolled_back"
+    assert snapshot_events(throwaway, business)[-1][2] == str(v1.id)
+    assert snapshot_events(throwaway, business)[-1][4] == {
+        "from_version": 2,
+        "to_version": 1,
+    }
+    # Rolling back to what is live does nothing; an unknown version is not found.
+    before = state(throwaway, business)
+    async with scope(sessions, owner) as session:
+        again = await rollback(session, business, 1)
+    assert not again.changed and again.snapshot.id == v1.id
+    for version in (3, 0, -1):
+        async with scope(sessions, owner) as session:
+            with pytest.raises(AppError) as refused:
+                await rollback(session, business, version)
+        assert (refused.value.code, refused.value.status_code) == ("not_found", 404)
+    assert state(throwaway, business) == before
+    # v1 is live again and the Brain equals v2: that is a change from the LIVE version.
+    async with scope(sessions, owner) as session:
+        v3 = await publish(session, business)
+    assert v3.created and v3.snapshot.version == 3
+    assert v3.snapshot.content_hash == v2.content_hash  # the same Brain as v2
+    assert v3.snapshot.id not in (v1.id, v2.id)
+    assert [e[0] for e in snapshot_events(throwaway, business)] == [
+        "snapshot.published",
+        "snapshot.published",
+        "snapshot.rolled_back",
+        "snapshot.published",
+    ]
+    assert snapshot_events(throwaway, business)[-1][4]["previous_version"] == 1
+
+
+async def test_a_brain_that_cannot_be_published_is_refused_and_writes_nothing(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    owner = auth_users[0].id
+    empty, no_hours, big = seed(
+        throwaway, Seed(owner, "E"), Seed(owner, "H"), Seed(owner, "B")
+    )
+    throwaway.sql(
+        f"insert into public.business_locations (business_id, city) "
+        f"values ('{empty}', 'Haifa')"
+    )
+    throwaway.sql(
+        f"insert into public.services (business_id, name) values ('{no_hours}', 'Cut');"
+        f"insert into public.business_hours (business_id, on_date, is_closed) "
+        f"values ('{no_hours}', date '2027-04-22', true)"
+    )
+    fill(throwaway, big)
+    throwaway.sql(
+        f"insert into public.services (business_id, name, description) "
+        f"select '{big}', 'S' || g, repeat('x', 1000) from generate_series(1, 70) g"
+    )
+    cases = {
+        empty: [PublishReason.NO_SERVICES, PublishReason.NO_WEEKLY_HOURS],
+        no_hours: [PublishReason.NO_WEEKLY_HOURS],  # dated days are not weekly hours
+        big: [PublishReason.DOCUMENT_TOO_LARGE],
+    }
+    for business, reasons in cases.items():
+        before = state(throwaway, business)
+        async with scope(sessions, owner) as session:
+            with pytest.raises(PublishRefused) as refused:
+                await publish(session, business)
+        assert list(refused.value.reasons) == reasons
+        assert state(throwaway, business) == before == ([], [], 0)
+    assert refused.value.size_chars > MAX_SIZE_CHARS
+
+
+async def test_only_the_owner_publishes_and_rolls_back_and_every_member_reads(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    owner, member = auth_users[0].id, auth_users[1].id
+    (business,) = seed(throwaway, Seed(owner))
+    fill(throwaway, business)
+    async with scope(sessions, owner) as session:
+        v1 = (await publish(session, business)).snapshot
+    set_price(throwaway, business, "190")
+    async with scope(sessions, owner) as session:
+        await publish(session, business)
+    for role in ("administrator", "operator", "viewer"):
+        throwaway.sql(
+            "delete from public.business_members "
+            f"where business_id = '{business}' and user_id = '{member}'; "
+            "insert into public.business_members (business_id, user_id, role) "
+            f"values ('{business}', '{member}', '{role}')"
+        )
+        before = state(throwaway, business)
+        for call in (
+            lambda s: publish(s, business),
+            lambda s: rollback(s, business, 1),
+        ):
+            async with scope(sessions, member) as session:
+                with pytest.raises(AppError) as refused:
+                    await call(session)
+            assert (refused.value.code, refused.value.status_code) == (
+                "forbidden",
+                403,
+            ), role
+        assert state(throwaway, business) == before
+        async with scope(sessions, member) as session:
+            assert (await get_live_snapshot(session, business)) is not None
+            assert [s.version for s in await list_snapshots(session, business)] == [
+                2,
+                1,
+            ]
+            assert (await get_snapshot(session, business, v1.id)).version == 1
+
+
+async def test_a_non_member_gets_the_answer_for_a_business_that_does_not_exist(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    owner, stranger = auth_users[0].id, auth_users[1].id
+    (business,) = seed(throwaway, Seed(owner))
+    fill(throwaway, business)
+    async with scope(sessions, owner) as session:
+        v1 = (await publish(session, business)).snapshot
+    before = state(throwaway, business)
+
+    async def answers(target: uuid.UUID) -> list[tuple[str, int, str]]:
+        found = []
+        for call in (
+            lambda s: publish(s, target),
+            lambda s: rollback(s, target, 1),
+            lambda s: get_live_snapshot(s, target),
+            lambda s: get_snapshot(s, target, v1.id),
+            lambda s: list_snapshots(s, target),
+        ):
+            async with scope(sessions, stranger) as session:
+                with pytest.raises(AppError) as refused:
+                    await call(session)
+            e = refused.value
+            found.append((str(e.code), e.status_code, e.message))
+        return found
+
+    real, missing = await answers(business), await answers(uuid.uuid4())
+    assert real == missing
+    assert {(code, status) for code, status, _ in real} == {("not_found", 404)}
+    assert state(throwaway, business) == before
+    # A member of another business cannot read this one's snapshot through their own.
+    (theirs,) = seed(throwaway, Seed(stranger, "Theirs"))
+    async with scope(sessions, stranger) as session:
+        with pytest.raises(AppError) as refused:
+            await get_snapshot(session, theirs, v1.id)
+    assert refused.value.code == "not_found"
+
+
+# --- two publishes at once, through the real service (criterion 9) --------------------
+
+
+class Gate:
+    """Pauses the FIRST publish of `business` after it has read the Brain, holding the
+    business's lock, until `release` is set. `read_brain` is the one step of `publish`
+    that comes after the lock and before the insert, so a test can start a second
+    publish and change the Brain while the first one is stopped there."""
+
+    def __init__(self, business: uuid.UUID) -> None:
+        self.business = business
+        self.entered = asyncio.Event()
+        self.release = asyncio.Event()
+        self.used = False
+
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+
+        async def gated(session: Any, business_id: uuid.UUID) -> Any:
+            brain = await read_brain(session, business_id)
+            if business_id == self.business and not self.used:
+                self.used = True
+                self.entered.set()
+                await self.release.wait()
+            return brain
+
+        monkeypatch.setattr(snapshots, "read_brain", gated)
+
+
+async def wait_for_a_waiter(target: Target) -> None:
+    """Return once some session of this database is waiting for an advisory lock. An
+    observable condition, not a sleep: the Postgres is shared and can be slow."""
+    waiting = (
+        "select count(*) from pg_locks where locktype = 'advisory' and not granted "
+        "and database = "
+        "(select oid from pg_database where datname = current_database())"
+    )
+    for _ in range(200):
+        if (await asyncio.to_thread(target.sql, waiting)) != ["0"]:
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError("no publish is waiting for the lock")
+
+
+async def run_publish(
+    sessions: SessionFactory, user: uuid.UUID, business: uuid.UUID
+) -> Any:
+    async with scope(sessions, user) as session:
+        return await publish(session, business)
+
+
+async def test_two_first_publishes_at_once_with_the_same_brain_make_one_version(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    sessions: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = auth_users[0].id
+    (business,) = seed(throwaway, Seed(owner))
+    fill(throwaway, business)
+    # No pointer row exists yet: there is nothing a row lock could hold.
+    assert state(throwaway, business)[1] == []
+    gate = Gate(business)
+    gate.install(monkeypatch)
+    tasks = [
+        asyncio.create_task(run_publish(sessions, owner, business)) for _ in range(2)
+    ]
+    await asyncio.wait_for(gate.entered.wait(), 5)
+    await wait_for_a_waiter(throwaway)  # the other one is queued behind the lock
+    assert not any(t.done() for t in tasks)
+    gate.release.set()
+    results = await asyncio.wait_for(asyncio.gather(*tasks), 10)
+    assert sorted(r.created for r in results) == [False, True]
+    assert {r.snapshot.version for r in results} == {1}
+    assert results[0].snapshot.id == results[1].snapshot.id
+    rows, pointer, audit = state(throwaway, business)
+    assert len(rows) == 1 and pointer == [str(results[0].snapshot.id)] and audit == 1
+
+
+async def test_two_publishes_at_once_with_a_brain_changed_between_are_one_then_the_next(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    sessions: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = auth_users[0].id
+    (business,) = seed(throwaway, Seed(owner))
+    fill(throwaway, business)
+    gate = Gate(business)
+    gate.install(monkeypatch)
+    first = asyncio.create_task(run_publish(sessions, owner, business))
+    await asyncio.wait_for(gate.entered.wait(), 5)  # it has read the old Brain
+    second = asyncio.create_task(run_publish(sessions, owner, business))
+    await wait_for_a_waiter(throwaway)
+    set_price(throwaway, business, "190")  # an edit that commits while they queue
+    gate.release.set()
+    one, two = await asyncio.wait_for(asyncio.gather(first, second), 10)
+    assert (one.created, one.snapshot.version) == (True, 1)
+    assert (two.created, two.snapshot.version) == (True, 2)
+    async with scope(sessions, owner) as session:
+        old = await get_snapshot(session, business, one.snapshot.id)
+        live = await get_live_snapshot(session, business)
+    assert live is not None and live.id == two.snapshot.id
+    amounts = [
+        next(s for s in v.document.services if s.name == CUT).price for v in (old, live)
+    ]
+    assert [p.amount for p in amounts if p] == ["180.00", "190.00"]
+    rows, pointer, audit = state(throwaway, business)
+    assert len(rows) == 2 and pointer == [str(live.id)] and audit == 2
 
 
 async def test_the_lock_of_one_business_does_not_hold_another_business_back(
-    throwaway: Target, sessions: SessionFactory, auth_users: AuthUsers
+    throwaway: Target,
+    auth_users: AuthUsers,
+    sessions: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     a, b = seed(throwaway, Seed(auth_users[0].id, "A"), Seed(auth_users[1].id, "B"))
-    entered, hold = asyncio.Event(), asyncio.Event()
-    holding = asyncio.create_task(
-        publish_like(sessions, auth_users[0].id, a, entered=entered, hold=hold)
-    )
-    await asyncio.wait_for(entered.wait(), 3)
-    # B publishes while A's transaction is open and holding its lock.
-    assert await asyncio.wait_for(publish_like(sessions, auth_users[1].id, b), 3) == 1
-    hold.set()
-    assert await asyncio.wait_for(holding, 3) == 1
+    fill(throwaway, a)
+    fill(throwaway, b)
+    gate = Gate(a)
+    gate.install(monkeypatch)
+    holding = asyncio.create_task(run_publish(sessions, auth_users[0].id, a))
+    await asyncio.wait_for(gate.entered.wait(), 5)  # A's publish holds A's lock
+    other = await asyncio.wait_for(run_publish(sessions, auth_users[1].id, b), 5)
+    assert (other.created, other.snapshot.version) == (True, 1)
+    gate.release.set()
+    assert (await asyncio.wait_for(holding, 5)).snapshot.version == 1
+
+
+async def test_a_publish_that_waits_longer_than_the_statement_timeout_is_a_clean_503(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    sessions: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    owner = auth_users[0].id
+    (business,) = seed(throwaway, Seed(owner))
+    fill(throwaway, business)
+    monkeypatch.setattr(_auth_context, "USER_STATEMENT_TIMEOUT", "300ms")
+    held, release = asyncio.Event(), asyncio.Event()
+
+    async def hold_the_lock() -> None:
+        async with scope(sessions, owner) as session:
+            await take_publish_lock(session, business)
+            held.set()
+            await release.wait()
+
+    holder = asyncio.create_task(hold_the_lock())
+    await asyncio.wait_for(held.wait(), 5)
+    # The service raises what the database says: a cancelled statement, 57014, which
+    # `is_database_unavailable` counts as unavailable.
+    with pytest.raises(OperationalError) as refused:
+        async with scope(sessions, owner) as session:
+            await publish(session, business)
+    assert getattr(refused.value.orig, "sqlstate", None) == "57014"
+    assert is_database_unavailable(refused.value)
+    # And a route answers it as the existing typed 503, never a 500 or a raw error.
+    app = create_app(throwaway.settings)
+
+    @app.post("/v1/probe-publish")
+    async def probe(session: UserSessionDep) -> dict[str, int]:
+        return {"version": (await publish(session, business)).snapshot.version}
+
+    app.state.session_factory = sessions
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    async with httpx.AsyncClient(transport=transport, base_url="http://t") as http:
+        waited = await http.post(
+            "/v1/probe-publish",
+            headers={"Authorization": f"Bearer {auth_users[0].token}"},
+        )
+        assert waited.status_code == 503, waited.text
+        assert waited.json()["error"]["code"] == "database_unavailable"
+        release.set()
+        await asyncio.wait_for(holder, 5)
+        monkeypatch.undo()
+        done = await http.post(
+            "/v1/probe-publish",
+            headers={"Authorization": f"Bearer {auth_users[0].token}"},
+        )
+    assert done.status_code == 200, done.text
+    assert done.json() == {"version": 1}  # the two waits left nothing behind
+    assert len(state(throwaway, business)[0]) == 1
+    assert state(throwaway, business)[2] == 1
