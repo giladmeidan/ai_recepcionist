@@ -1,10 +1,10 @@
-PASS B1 he: callback answers 307 to the relative /reset-password: status 307, location /reset-password
+PASS B1 he: callback answers 307 to the relative /reset-password#: status 307, location /reset-password#
 PASS B1 he: Cache-Control no-store
 PASS B1 he: session cookie is HttpOnly, SameSite=Lax, Path=/: sb-127-auth-token ; Path=/; Expires=<date>; Max-Age=34560000; HttpOnly; SameSite=lax
 PASS B1 he: every verifier cookie of the request is expired: 4 expired of 4 verifier cookies sent
 PASS B1 he: no verifier cookie left in the jar
 PASS B1 he: the reset page shows the account's email, left to right
-PASS B1 en: callback answers 307 to the relative /en/reset-password: status 307, location /en/reset-password
+PASS B1 en: callback answers 307 to the relative /en/reset-password#: status 307, location /en/reset-password#
 PASS B1 en: Cache-Control no-store
 PASS B1 en: session cookie is HttpOnly, SameSite=Lax, Path=/: sb-127-auth-token ; Path=/; Expires=<date>; Max-Age=34560000; HttpOnly; SameSite=lax
 PASS B1 en: every verifier cookie of the request is expired: 4 expired of 4 verifier cookies sent
@@ -18,13 +18,13 @@ PASS B2: a link opened in a second jar (no verifier) gives error=link, no sessio
 PASS B2: the first jar's later attempt gives error=link (the link is used up)
 PASS B2: an older link after a newer request gives error=link
 PASS B2: the newer link works
-PASS B2: no query gives /forgot-password?error=link: 307 /forgot-password?error=link
-PASS B2: Auth's error redirect gives /forgot-password?error=link: 307 /forgot-password?error=link
-PASS B2: a code and no flow id gives /forgot-password?error=link: 307 /forgot-password?error=link
-PASS B2: a flow id and no code gives /forgot-password?error=link: 307 /forgot-password?error=link
-PASS B2: a flow id with no verifier here gives /forgot-password?error=link: 307 /forgot-password?error=link
-PASS B2: a repeated code gives /forgot-password?error=link: 307 /forgot-password?error=link
-PASS B2: next and redirect_to gives /forgot-password?error=link: 307 /forgot-password?error=link
+PASS B2: no query gives /forgot-password?error=link: 307 /forgot-password?error=link#
+PASS B2: Auth's error redirect gives /forgot-password?error=link: 307 /forgot-password?error=link#
+PASS B2: a code and no flow id gives /forgot-password?error=link: 307 /forgot-password?error=link#
+PASS B2: a flow id and no code gives /forgot-password?error=link: 307 /forgot-password?error=link#
+PASS B2: a flow id with no verifier here gives /forgot-password?error=link: 307 /forgot-password?error=link#
+PASS B2: a repeated code gives /forgot-password?error=link: 307 /forgot-password?error=link#
+PASS B2: next and redirect_to gives /forgot-password?error=link: 307 /forgot-password?error=link#
 PASS B2: /en goes to /en/forgot-password
 PASS B2: POST to the callback is refused: 405
 PASS B4 setup: a normal sign-in made a session
@@ -41,18 +41,27 @@ PASS B6: the new password signs in
 PASS B6: the old password no longer signs in
 PASS B6: the person stays signed in (the businesses page answers 200): 200
 PASS B6: another session of the same user can no longer refresh (400 refresh_token_not_found): 400 refresh_token_not_found
-PASS B8 (A signed in normally): the link lands on /reset-password: 307 /reset-password
+PASS B8 (A signed in normally): the link lands on /reset-password: 307 /reset-password#
 PASS B8 (A signed in normally): the page shows B's email and not A's
 PASS B8 (A signed in normally): one session and no verifier in the jar
 PASS B8 (A signed in normally): saving works
 PASS B8 (A signed in normally): B's password changed
 PASS B8 (A signed in normally): A still signs in with A's own password
-PASS B8 (A expired and refused): the link lands on /reset-password: 307 /reset-password
+PASS B8 (A expired and refused): the link lands on /reset-password: 307 /reset-password#
 PASS B8 (A expired and refused): the page shows B's email and not A's
 PASS B8 (A expired and refused): one session and no verifier in the jar
 PASS B8 (A expired and refused): saving works
 PASS B8 (A expired and refused): B's password changed
 PASS B8 (A expired and refused): A still signs in with A's own password
+PASS R1: tab 1 shows the form for B, with B's account id in a hidden field
+PASS R1: tab 1's form carries an account id
+PASS R1: tab 2 (the same jar) now shows C: the last link wins
+PASS R1: the two forms name different accounts
+PASS S2: saving in tab 1 (shown for B) while C's session is in the jar is refused: 303 /en/forgot-password?error=link
+PASS S2: the new password signs in as neither B nor C
+PASS S2: both accounts still sign in with their own passwords
+PASS R3: HEAD on the callback answers 405: 405
+PASS R3: the code was not spent: the GET after the HEAD still works: 307 /reset-password#
 CLEANUP: users left 0, mail left 0
 
-SUMMARY: 55 passed, 0 failed
+SUMMARY: 64 passed, 0 failed

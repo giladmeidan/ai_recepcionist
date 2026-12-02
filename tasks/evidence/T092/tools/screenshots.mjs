@@ -128,6 +128,7 @@ try {
     const prefix = locale === "en" ? "/en" : "";
     for (const width of [390, 1280]) {
       const tag = `${locale}-${width}`;
+      if (process.env.ONLY && process.env.ONLY !== tag) continue;
       const email = emailOf(`${locale}${width}`);
       const password = `Pw-${randomBytes(8).toString("hex")}`;
       makeUser(email, password);
@@ -200,6 +201,14 @@ try {
       await field.fill(`New-${randomBytes(8).toString("hex")}`);
       await save.click();
       await page.getByText(msg(locale, "ResetPassword.submitting")).first().waitFor();
+      // Let the 150 ms border-color transition finish, so the shot shows the settled pending state.
+      await page.waitForTimeout(400);
+      const pendingField = await field.evaluate((el) => ({
+        invalid: el.getAttribute("aria-invalid"),
+        border: getComputedStyle(el).borderColor,
+        described: el.getAttribute("aria-describedby")?.split(" ").length,
+      }));
+      log(`pending field: ${JSON.stringify(pendingField)}`);
       await snap(page, `reset-${tag}-pending`, width);
       release();
 

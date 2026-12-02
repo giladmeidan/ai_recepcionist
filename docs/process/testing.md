@@ -289,7 +289,7 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   `supabase/config.jsonc` (read by `tests/e2e/support/mailpit.ts` as `admin-sql.ts` reads `project_id`; no
   new variable). The helper works on **one address**: a search for `to:"<address>"`, polled for up to 15 s
   until there is exactly one message, and it refuses an address that is not the shape `emailOf` makes, so an
-  empty query can never be sent. The teardown deletes that run's messages with
+  empty query can never be sent (`tests/e2e/mailpit-guard.spec.ts` pins the guard with five bad addresses; it makes no request to Mailpit). The teardown deletes that run's messages with
   `DELETE /api/v1/search?query=to:"<address>"` and asserts none are left. **Never** call
   `DELETE /api/v1/messages` without ids: it empties the mailbox for everybody. A killed run leaves its one
   message behind; nothing sweeps it (accepted). The emailed link holds a one-time token, so the spec never

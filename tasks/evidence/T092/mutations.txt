@@ -94,3 +94,38 @@
    "element(s) not found" (the old password still signed in, because nothing was saved). The run's cleanup
    line was "e2e cleanup: run <tag>: removed 1 users and 0 businesses and 1 mail messages, 0 left".
 Every mutation was reverted with its file restored from the saved original; `git status` shows no source change afterwards.
+== 11. (fix pass) Remove the account check from the action
+   must turn red: R1, S2 (two accounts, two tabs)
+   RED: 10 tests in 2 files
+   - recovery-update-real-library.test.ts: 1 red, e.g. "saving with the real library (B6, B7) B's jar and a form that was shown for A (two tabs): redirects, and nothing is sent to Auth"
+   - update-password-action.test.ts: 9 red, e.g. 'R1, S2: the form is bound to the account it was shown for a different account: redirects to the forgot page, and Auth is never asked to change anything'
+       also 'R1, S2: the form is bound to the account it was shown for no account field: redirects to the forgot page, and Auth is never asked to change anything'
+       also 'R1, S2: the form is bound to the account it was shown for an empty account: redirects to the forgot page, and Auth is never asked to change anything'
+== 12. (fix pass) Remove the proxy branch, Q2 test
+   must turn red: Q2
+   RED: 5 tests in 2 files
+   - proxy-session.test.ts: 3 red, e.g. 'the recovery callback (T092 B10) /en/auth/recovery?code=c&sb_flow_id=abcdefgh: does not touch the session, and next-intl still routes it'
+       also 'the recovery callback (T092 B10) /auth/recovery?code=c&sb_flow_id=abcdefgh: does not touch the session, and next-intl still routes it'
+       also "the recovery callback (T092 B10) /he/auth/recovery is next-intl's usual redirect to the unprefixed path, query kept"
+   - recovery-callback-real-library.test.ts: 2 red, e.g. "Q2: the proxy, then the callback, with A expired and refused he: the link still lands on B's session, with no refresh and no cookie set by the proxy"
+       also "Q2: the proxy, then the callback, with A expired and refused en: the link still lands on B's session, with no refresh and no cookie set by the proxy"
+== 13. (fix pass) Drop the HEAD export
+   must turn red: R3, Q8
+   RED: 2 tests in 1 files
+   - route.test.ts: 2 red, e.g. 'methods (R3, Q8) exports GET and HEAD and nothing else, so no other method can be added by accident'
+       also 'methods (R3, Q8) HEAD answers 405 and never exchanges the code'
+== 14. (fix pass) Drop the empty fragment from Location
+   must turn red: S3, U7
+   RED: 60 tests in 2 files
+   - recovery-callback-real-library.test.ts: 30 red, e.g. "B1: a good link, real library he: one exchange with the flow's own verifier, one session left, every verifier gone"
+       also "B1: a good link, real library en: one exchange with the flow's own verifier, one session left, every verifier gone"
+       also 'B2: a link that cannot be used, real library no query: link, and Auth is not called'
+   - route.test.ts: 30 red, e.g. 'B1: a good link he: exchanges once with the flow id and answers 307 to a relative path, not cached'
+       also 'B1: a good link en: exchanges once with the flow id and answers 307 to a relative path, not cached'
+       also 'B2: a link that cannot be used no query: link, and Auth is not called, with a legacy verifier in the jar'
+== 15. (fix pass) Relax the Mailpit address guard to /.*/ (make e2e -g "mailpit guard")
+   must turn red: Q3
+   RED: 5 tests in tests/e2e/mailpit-guard.spec.ts: mailpit guard: refuses "", "e2e-", "x@y.com",
+   "e2e-recovery-ABCDEF12@example.com", "a@example.com". Each fails at its first assertion
+   (expect(() => queryFor(address)).toThrow), before any request to Mailpit is made (3 ms), so the
+   mutated run sent nothing. The one test that accepts a good address stayed green. Reverted.

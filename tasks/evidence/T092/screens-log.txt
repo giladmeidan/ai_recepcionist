@@ -5,6 +5,7 @@ ok   forgot-he-390-sent.png (390px): horizontal overflow 0px
 ok   reset-he-390-empty.png (390px): horizontal overflow 0px
 ok   reset-he-390-weak-password.png (390px): horizontal overflow 0px
 ok   reset-he-390-same-password.png (390px): horizontal overflow 0px
+pending field: {"invalid":null,"border":"rgb(44, 48, 47)","described":1}
 ok   reset-he-390-pending.png (390px): horizontal overflow 0px
 ok   reset-he-390-done.png (390px): horizontal overflow 0px
 ok   reset-he-390-unavailable.png (390px): horizontal overflow 0px
@@ -18,6 +19,7 @@ ok   reset-he-1280-empty.png (1280px): horizontal overflow 0px
 tab order recorded: reset he: language switch, password, submit (from the top)
 ok   reset-he-1280-weak-password.png (1280px): horizontal overflow 0px
 ok   reset-he-1280-same-password.png (1280px): horizontal overflow 0px
+pending field: {"invalid":null,"border":"rgb(44, 48, 47)","described":1}
 ok   reset-he-1280-pending.png (1280px): horizontal overflow 0px
 ok   reset-he-1280-done.png (1280px): horizontal overflow 0px
 tab order recorded: done he: one Tab from the message reaches Continue
@@ -29,6 +31,7 @@ ok   forgot-en-390-sent.png (390px): horizontal overflow 0px
 ok   reset-en-390-empty.png (390px): horizontal overflow 0px
 ok   reset-en-390-weak-password.png (390px): horizontal overflow 0px
 ok   reset-en-390-same-password.png (390px): horizontal overflow 0px
+pending field: {"invalid":null,"border":"rgb(44, 48, 47)","described":1}
 ok   reset-en-390-pending.png (390px): horizontal overflow 0px
 ok   reset-en-390-done.png (390px): horizontal overflow 0px
 ok   reset-en-390-unavailable.png (390px): horizontal overflow 0px
@@ -42,8 +45,9 @@ ok   reset-en-1280-empty.png (1280px): horizontal overflow 0px
 tab order recorded: reset en: language switch, password, submit (from the top)
 ok   reset-en-1280-weak-password.png (1280px): horizontal overflow 0px
 ok   reset-en-1280-same-password.png (1280px): horizontal overflow 0px
+pending field: {"invalid":null,"border":"rgb(44, 48, 47)","described":1}
 ok   reset-en-1280-pending.png (1280px): horizontal overflow 0px
 ok   reset-en-1280-done.png (1280px): horizontal overflow 0px
 tab order recorded: done en: one Tab from the message reaches Continue
 ok   reset-en-1280-unavailable.png (1280px): horizontal overflow 0px
-CLEANUP: run ccbe93d8: users left 0
+CLEANUP: run 89240e3b: users left 0
