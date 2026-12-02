@@ -94,6 +94,10 @@ nothing) · `make down` (stop, data kept).
 Needs Node 24 (`nvm use`); commits run the pre-commit hook, so commit from a shell with Node 24.
 uv is pinned: `required-version` in the root `pyproject.toml` equals the version CI installs, uv
 refuses any other, and `make doctor` names the fix. Do not `brew upgrade uv`; a task bumps the pin.
+`make demo-salon` makes the Hebrew demo salon "מספרת דנה" (T101: signs in the demo account, fills the Brain through the services,
+publishes version 1, prints the sign-in details and the salon; needs `make up`; repeatable; refuses unless the stack is local).
+`make demo-versions` then raises a price, publishes, rolls back and restores it, step by step. Add `HEBREW=logical` if your terminal
+reorders right-to-left text itself and the Hebrew shows backwards.
 `make e2e` (Playwright in a real Chromium; builds the web app and starts its own servers; needs `make up` and `make setup`; CI runs it in the `isolation-e2e` leg).
 Not built yet — they say which task delivers them, exit 2, never report a pass: `make eval` (real model, costs money, needs `EVAL_BUDGET_USD`; T108) · `make demo` (phase-demo).
 `make verify` prints `SKIP` for a stage not built yet; a `SKIP` is not a pass for that stage.

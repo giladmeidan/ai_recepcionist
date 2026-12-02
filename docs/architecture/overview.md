@@ -91,6 +91,11 @@ only the modules in its right-hand column. Modules live in `aibos_api.modules`; 
 | receptionist | Conversation core: turns, pinned snapshot, tool loop, escalation | `conversations`, `conversation_events` | identity, audit, llm, snapshots (read), tools |
 | simulation | Scenario generation, runs, assertions, reports | `scenarios`, `simulation_runs`, `simulation_results` | identity, audit, brain (read), snapshots, receptionist |
 
+`scripts/demo_salon.py` (T101, `make demo-salon` and `make demo-versions`) is not a module and is not in
+this table or analysed by `make imports`: it calls the `identity`, `brain` and `snapshots` services as the
+demo user, through `user_session_scope`, like a route would, and only on a local stack. Its data is
+`packages/domain-schemas/demo-salon.he.json`.
+
 Planned (ADR-021), not in the table until T315 adds its folder and contract in the same change:
 a `channels` module owning `channel_connections` and `channel_messages`, which may import
 identity, audit, integrations and receptionist. `receptionist` will own `contacts` (with their channel identities) and must

@@ -119,6 +119,10 @@ done and open questions.
 **Decisions.** "Nothing changed" compares with the LIVE hash; all refusals are reported together (`PublishRefused.reasons`, a plain exception like `DuplicateEntry`; T102 maps it). A lock wait over the 3 s statement timeout is a raw 57014 `OperationalError`, which the existing `get_user_session` already answers as 503 `database_unavailable` (proved through a real route); no new error code, so the OpenAPI contract is unchanged.
 **Tests.** The races run through the real `publish` (a gate after `read_brain` holds the lock; the second publish is seen waiting in `pg_locks`); they fail with the lock removed. `publish_like` and its two race tests are gone. Also fixed: `HoursData` docstring.
 
+**Step 4 (demo salon).** `packages/domain-schemas/demo-salon.he.json` (15 services, 7 policies, 8 FAQs, 4 staff, 3 dated days) loaded by `scripts/demo_salon.py` (`make demo-salon`, `make demo-versions`; logic in `seed_salon`, `run_versions`). Safety check first, then DB probe (catalog read), then sign-in; sign-up only in `salon`.
+**Decisions.** (1) 7 policies, not 6: 8 topics minus `refunds`, so exactly one unknown (6 would leave two). (2) `salon` only adds what is missing; `versions` first resets its one price to the file's value and publishes if live differs, so a stopped run is repaired by the next run of either command. (3) Hebrew is printed in visual order (reversed runs, paragraphs right-aligned) because Terminal.app and the Claude app do not do bidi; `HEBREW=logical` for a terminal that does. (4) The only SQL of the script is the read-only `to_regclass` probe that tells "tables missing" from "stack down" before an account is made.
+**Checks.** Unit `apps/api/tests/test_demo_salon.py` (37), integration `tests/integration/test_demo_salon.py` (6); both commands run on the shared stack stop with "does not have the Brain tables yet" and create nothing. Holidays checked on Hebcal.
+
 ---
 
 ## Review — one round
