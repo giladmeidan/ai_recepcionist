@@ -198,6 +198,47 @@ def test_a_caller_can_never_send_what_the_server_makes(field: str) -> None:
             model.model_validate({**fields, field: "x"})
 
 
+PRIVATE_TEXT = "0501234567 hers alone"
+
+
+def test_a_refused_value_is_not_in_the_error_text() -> None:
+    """An uncaught `ValidationError` reaches a log. Its text must name the field and the
+    rule, never the salon's own words (review E1)."""
+    entry_fields = {
+        "id": uuid.uuid4(),
+        "source": "owner",
+        "updated_at": datetime.datetime.now(),
+    }
+    cases: list[tuple[type[BaseModel], dict[str, Any]]] = [
+        (LocationData, {"city": "Haifa", "phone": PRIVATE_TEXT * 2}),  # too long
+        (
+            ServiceData,
+            {"name": PRIVATE_TEXT, "price_kind": "fixed", "price_amount": PRIVATE_TEXT},
+        ),
+        (
+            EmployeeData,
+            {"name": "A", "role": PRIVATE_TEXT, "unknown_field": PRIVATE_TEXT},
+        ),
+        (
+            HoursEntry,
+            {
+                **entry_fields,
+                "weekday": 1,
+                "note": PRIVATE_TEXT,
+                "opens_at": PRIVATE_TEXT,
+            },
+        ),
+        (PreferencesData, {"languages": [PRIVATE_TEXT]}),
+        (Brain, {"business_id": PRIVATE_TEXT}),
+    ]
+    for model, fields in cases:
+        with pytest.raises(ValidationError) as refused:
+            model.model_validate(fields)
+        assert str(refused.value).count("validation error") == 1, model
+        assert PRIVATE_TEXT not in str(refused.value), model
+        assert PRIVATE_TEXT not in repr(refused.value), model
+
+
 def make[M: BaseModel](model: type[M], **fields: Any) -> M:
     """A model from loose input, as a route's JSON body arrives."""
     return model.model_validate(fields)

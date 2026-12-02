@@ -22,6 +22,7 @@ import pytest
 from aibos_api.modules.brain import models as brain
 from aibos_api.modules.identity.businesses import Category
 from aibos_api.modules.snapshots import document as doc
+from aibos_api.modules.snapshots import service as snapshot_service
 from aibos_api.modules.snapshots.compiler import compile_document
 from aibos_api.modules.snapshots.json_schema import REGENERATE, SCHEMA_PATH, render
 
@@ -235,6 +236,30 @@ def test_a_document_the_model_refuses_is_not_built() -> None:
         change(bad)
         with pytest.raises(ValueError):
             doc.SnapshotDocument.model_validate(bad)
+
+
+def test_a_refused_value_is_not_in_the_error_text() -> None:
+    """The document and the service's models too: an uncaught `ValidationError` reaches
+    a log and must not carry the salon's text (review E1)."""
+    private_text = "0501234567 hers alone"
+    good = json.loads(compile_document(BUSINESS, sample()).text)
+    good["location"]["phone"] = 5  # the wrong type
+    good["services"][0]["price"]["amount"] = private_text
+    good["business"]["name"] = private_text
+    good["extra"] = private_text
+    with pytest.raises(ValueError) as refused:
+        doc.SnapshotDocument.model_validate(good)
+    assert "validation errors" in str(refused.value)
+    assert private_text not in str(refused.value)
+    row = {
+        "id": ident(1),
+        "version": private_text,
+        "content_hash": private_text,
+        "is_live": private_text,
+    }
+    with pytest.raises(ValueError) as refused:
+        snapshot_service.SnapshotSummary.model_validate(row)
+    assert private_text not in str(refused.value)
 
 
 def test_the_documents_enums_are_the_brains() -> None:

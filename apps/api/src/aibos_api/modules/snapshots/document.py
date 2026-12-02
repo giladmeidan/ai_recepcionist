@@ -102,7 +102,9 @@ Amount = Annotated[str, StringConstraints(pattern=r"^\d{1,6}\.\d{2}$")]
 
 
 class _Model(BaseModel):
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    # A refused value is salon text or a phone number: an error that reaches a log must
+    # not carry it (the message names the field and the rule, never the input).
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
 
 
 class BusinessFacts(_Model):
