@@ -69,13 +69,11 @@ export function AppSidebar({
           </svg>
           <span>{t("overview")}</span>
         </a>
-        <Link
-          href="/businesses"
-          className={cn(ITEM, "text-muted-foreground hover:text-foreground")}
-        >
-          <span>{t("allBusinesses")}</span>
-        </Link>
       </div>
+      {/* Outside the group: leaving this business is not one of its daily operations. */}
+      <Link href="/businesses" className={cn(ITEM, "text-muted-foreground hover:text-foreground")}>
+        <span>{t("allBusinesses")}</span>
+      </Link>
       <div className="mt-auto">
         <LocaleSwitch />
       </div>

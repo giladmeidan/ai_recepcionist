@@ -83,6 +83,17 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     expect(out.match(/aria-current/g)).toHaveLength(1);
   });
 
+  // UX-1: leaving the business is not one of its daily operations. The link is the nav's own child,
+  // after the group, so the sidebar's gap sets it apart.
+  it("has one item in the daily group, and the link to the list after it, outside the group", () => {
+    const group = new RegExp(
+      `<div class="[^"]*"><span[^>]*>${m.Sidebar.groupDaily}</span>(.*?)</div>(.*?)<div `,
+    ).exec(out)!;
+    expect(group[1]!.match(/<a /g)).toHaveLength(1);
+    expect(group[1]).toContain(m.Sidebar.overview);
+    expect(group[2]).toMatch(new RegExp(`^<a [^>]*>(<span>)?${m.Sidebar.allBusinesses}`));
+  });
+
   it("styles the two items as the design's: 40 px, 8 px radius; the current one filled, weight 500, with the icon", () => {
     const current = /<a [^>]*aria-current="page"[^>]*>(.*?)<\/a>/.exec(out)!;
     expect(current[0]).toMatch(
