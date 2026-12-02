@@ -11,7 +11,7 @@ business's real users.
 import asyncio
 import json
 import uuid
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -790,10 +790,11 @@ async def test_a_stored_snapshot_that_does_not_match_its_hash_or_size_is_never_s
     async def reads() -> list[bool]:
         """Whether each way of reading the document is refused."""
         refused = []
-        for call in (
+        calls: list[Callable[[Any], Awaitable[Any]]] = [
             lambda s: get_live_snapshot(s, business),
             lambda s: get_snapshot(s, business, v1.id),
-        ):
+        ]
+        for call in calls:
             async with scope(sessions, owner) as session:
                 try:
                     await call(session)
