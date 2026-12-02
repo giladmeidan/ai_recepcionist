@@ -9,7 +9,10 @@ stays the backstop. Rules, all mirrored from the migration:
   0, "closed" or "none". An empty string is not "not known": it is refused.
 - A price has an amount exactly when its kind is `fixed` or `from`. A day is closed (no
   times) or open (`opens_at` before `closes_at`, an optional break strictly inside).
-  Times are `"HH:MM"` text; only `closes_at` may be `"24:00"`.
+  Times are `"HH:MM"` text from 00:00 to 23:59: a salon that closes at midnight closes
+  at 23:59. A date lies from 2020-01-01 to 2100-12-31, both inclusive. (The database
+  accepts `24:00` and `infinity`; the driver cannot read them back, so a row holding
+  one would break reading the whole Brain. The migration is tightened to match.)
 - The models forbid extra fields, so a caller can never send `id`, `business_id`,
   `source`, `updated_by`, `updated_at` or `created_at`: the server makes them.
 
@@ -120,12 +123,14 @@ def block(limit: int) -> AfterValidator:
 
 # Times ----------------------------------------------------------------------------
 
-_CLOCK = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d|24:00")
+_CLOCK = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d")
+FIRST_DATE = datetime.date(2020, 1, 1)
+LAST_DATE = datetime.date(2100, 12, 31)
 
 
 def _clock(value: str) -> str:
     if _CLOCK.fullmatch(value) is None:
-        raise ValueError('must be a time as "HH:MM" (24:00 only as a closing time)')
+        raise ValueError('must be a time as "HH:MM" (00:00 to 23:59)')
     return value
 
 
@@ -155,7 +160,7 @@ class HoursData(_Model):
     the weekly one. `is_closed` has no default: a day nobody described is not closed."""
 
     weekday: Annotated[int, Field(strict=True, ge=0, le=6)] | None = None
-    on_date: datetime.date | None = None
+    on_date: Annotated[datetime.date, Field(ge=FIRST_DATE, le=LAST_DATE)] | None = None
     is_closed: bool = False
     opens_at: Clock | None = None
     closes_at: Clock | None = None

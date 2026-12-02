@@ -52,6 +52,10 @@ BAD: list[tuple[str, type[BaseModel], dict[str, Any]]] = [
     ("hours_closing_before_opening", HoursData, {**OPEN, "closes_at": "08:00"}),
     ("hours_closing_at_opening", HoursData, {**OPEN, "closes_at": "09:00"}),
     ("hours_opening_at_24", HoursData, {**OPEN, "opens_at": "24:00"}),
+    ("hours_closing_at_24", HoursData, {**OPEN, "closes_at": "24:00"}),
+    ("hours_date_before_2020", HoursData, {"on_date": "2019-12-31", "is_closed": True}),
+    ("hours_date_after_2100", HoursData, {"on_date": "2101-01-01", "is_closed": True}),
+    ("hours_date_infinity", HoursData, {"on_date": "infinity", "is_closed": True}),
     ("hours_a_time_with_seconds", HoursData, {**OPEN, "opens_at": "09:00:30"}),
     ("hours_not_a_time", HoursData, {**OPEN, "opens_at": "9am"}),
     ("hours_a_time_object", HoursData, {**OPEN, "opens_at": datetime.time(9)}),
@@ -226,7 +230,10 @@ def test_valid_data_is_accepted_and_not_known_stays_none() -> None:
     # A dated day, a day closing at midnight with a break, and Hebrew text.
     dated = make(HoursData, on_date="2027-04-22", is_closed=True, note="חג")
     assert dated.on_date == datetime.date(2027, 4, 22)
-    assert make(HoursData, **{**BREAK, "closes_at": "24:00"}).closes_at == "24:00"
+    assert make(HoursData, **{**BREAK, "closes_at": "23:59"}).closes_at == "23:59"
+    # The date bounds are inclusive.
+    for edge in ("2020-01-01", "2100-12-31"):
+        assert str(make(HoursData, on_date=edge, is_closed=True).on_date) == edge
     assert make(LocationData, city="תל אביב", street=None).street is None
     assert make(PreferencesData).languages == ["he"]
     both = make(PreferencesData, languages=["he", "en"], reply_length="short")

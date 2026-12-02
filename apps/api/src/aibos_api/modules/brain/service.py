@@ -98,8 +98,8 @@ class Table:
 
     @property
     def returning(self) -> str:
-        """The columns of an entry. Times come back as `HH:MM` text (a `time` of 24:00
-        cannot be a Python `time`)."""
+        """The columns of an entry. Times come back as `HH:MM` text, the form the
+        models hold."""
         parts = [
             f"left({c}::text, 5) as {c}" if self.types.get(c) == "time" else c
             for c in self.columns
