@@ -1,9 +1,10 @@
-import { NextIntlClientProvider } from "next-intl";
-import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import he from "../../../../messages/he.json";
 import { redirectTarget } from "../../../auth/test-support";
+import { catalogues, expectHeaderFrame, html } from "../../../test-support/businesses";
 
+vi.mock("next/navigation", async (original) =>
+  (await import("../../../test-support/navigation")).withNavigation(await original()),
+);
 const session = vi.hoisted(() => ({ requireUser: vi.fn() }));
 vi.mock("../../../auth/session", async (original) => ({
   ...(await original<typeof import("../../../auth/session")>()),
@@ -14,7 +15,7 @@ import { AuthUnavailableError, redirectToSignIn } from "../../../auth/session";
 import AccountLayout from "./layout";
 
 const layout = (locale: string) =>
-  AccountLayout({ params: Promise.resolve({ locale }), children: <p>page body</p> });
+  AccountLayout({ params: Promise.resolve({ locale }), children: <main>page body</main> });
 
 beforeEach(() => {
   session.requireUser.mockReset();
@@ -26,9 +27,10 @@ beforeEach(() => {
 describe("account layout", () => {
   it("checks the session before anything under it renders", async () => {
     session.requireUser.mockResolvedValue({ claims: {}, accessToken: "t" });
-    const out = renderToStaticMarkup(await layout("en"));
+    const out = html("en", await layout("en"));
     expect(session.requireUser).toHaveBeenCalledWith("en", "/account");
-    expect(out).toContain("page body");
+    expectHeaderFrame(out, "en");
+    expect(out).toContain("<main>page body</main>");
   });
 
   it("redirects to sign-in without rendering the page when there is no session", async () => {
@@ -43,12 +45,9 @@ describe("account layout", () => {
 
   it("shows the error state instead of the page when Auth is unavailable", async () => {
     session.requireUser.mockRejectedValue(new AuthUnavailableError("down"));
-    const out = renderToStaticMarkup(
-      <NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem">
-        {await layout("he")}
-      </NextIntlClientProvider>,
-    );
-    expect(out).toContain(he.Account.loadError);
+    const out = html("he", await layout("he"));
+    expectHeaderFrame(out, "he");
+    expect(out).toContain(catalogues.he.Account.loadError);
     expect(out).not.toContain("page body");
   });
 });

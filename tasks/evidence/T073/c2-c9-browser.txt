@@ -1,0 +1,87 @@
+C2, C3, C6 (404), C7, C8, C9: headless Chromium (Playwright) on the branch, next start on :3073, API on :8073.
+
+== C2 desktop, 1280 x 800
+{"nav":{"left":1048,"right":1280,"top":0,"bottom":800,"width":232,"height":800},"main":{"left":32,"right":1016,"top":28,"bottom":234.78125,"width":984,"height":206.78125},"col":{"left":0,"right":1048,"top":0,"bottom":800,"width":1048,"height":800},"h1":{"left":32,"right":1016,"top":28,"bottom":60,"width":984,"height":32},"cw":1280,"sw":1280,"vh":800,"pageH":800,"border":{"left":"1px solid","right":"0px solid","top":"0px solid","bottom":"0px solid"},"borderLeft":"rgb(44, 48, 47)","borderRight":"rgb(44, 48, 47)","borderBottom":"rgb(44, 48, 47)","pad":"20px 14px","gap":"20px","colPad":"28px 32px 40px","token":"rgb(44, 48, 47)","navs":1,"headers":0,"h1s":1,"mains":1,"buttons":0}
+ok   he: sidebar width 232
+ok   he: sidebar left 1048 right 1280, client width 1280
+ok   he: border on the end side (left) 1px solid rgb(44, 48, 47), token rgb(44, 48, 47); start 0px solid, bottom 0px solid
+ok   he: main 32 to 1016, sidebar 1048 to 1280
+ok   he: sidebar height 800, viewport 800, page 800
+ok   he: headers 0, navs 1, h1 1, main 1
+     padding 20px 14px, gap 20px; content column padding 28px 32px 40px, width 1048
+{"nav":{"left":0,"right":232,"top":0,"bottom":800,"width":232,"height":800},"main":{"left":264,"right":1248,"top":28,"bottom":234.78125,"width":984,"height":206.78125},"col":{"left":232,"right":1280,"top":0,"bottom":800,"width":1048,"height":800},"h1":{"left":264,"right":1248,"top":28,"bottom":60,"width":984,"height":32},"cw":1280,"sw":1280,"vh":800,"pageH":800,"border":{"left":"0px solid","right":"1px solid","top":"0px solid","bottom":"0px solid"},"borderLeft":"rgb(44, 48, 47)","borderRight":"rgb(44, 48, 47)","borderBottom":"rgb(44, 48, 47)","pad":"20px 14px","gap":"20px","colPad":"28px 32px 40px","token":"rgb(44, 48, 47)","navs":1,"headers":0,"h1s":1,"mains":1,"buttons":0}
+ok   en: sidebar width 232
+ok   en: sidebar left 0 right 232, client width 1280
+ok   en: border on the end side (right) 1px solid rgb(44, 48, 47), token rgb(44, 48, 47); start 0px solid, bottom 0px solid
+ok   en: main 264 to 1248, sidebar 0 to 232
+ok   en: sidebar height 800, viewport 800, page 800
+ok   en: headers 0, navs 1, h1 1, main 1
+     padding 20px 14px, gap 20px; content column padding 28px 32px 40px, width 1048
+== around md: 768 and 767
+ok   768: sidebar width 232, scrollWidth 768
+ok   767: sidebar width 767, scrollWidth 767
+== C3 phone
+ok   390 he: sidebar 390 wide, 0 to 351; main from 391
+ok   390 he: border bottom 1px solid, left 0px solid, right 0px solid
+ok   390 he: scrollWidth 390, clientWidth 390
+ok   390 he: buttons in the sidebar 0
+ok   390 he: h1 391 to 423, viewport height 844; content side padding 40px 16px
+ok   390 en: sidebar 390 wide, 0 to 351; main from 391
+ok   390 en: border bottom 1px solid, left 0px solid, right 0px solid
+ok   390 en: scrollWidth 390, clientWidth 390
+ok   390 en: buttons in the sidebar 0
+ok   390 en: h1 391 to 423, viewport height 844; content side padding 40px 16px
+ok   375 he: sidebar 375 wide, 0 to 351; main from 391
+ok   375 he: border bottom 1px solid, left 0px solid, right 0px solid
+ok   375 he: scrollWidth 375, clientWidth 375
+ok   375 he: buttons in the sidebar 0
+ok   375 he: h1 391 to 423, viewport height 812; content side padding 40px 16px
+ok   375 en: sidebar 375 wide, 0 to 351; main from 391
+ok   375 en: border bottom 1px solid, left 0px solid, right 0px solid
+ok   375 en: scrollWidth 375, clientWidth 375
+ok   375 en: buttons in the sidebar 0
+ok   375 en: h1 391 to 423, viewport height 812; content side padding 40px 16px
+== C8 create page
+ok   create he 1280: headers 1, navs 0, scrollWidth 1280/1280
+ok   create en 1280: headers 1, navs 0, scrollWidth 1280/1280
+ok   create he 390: headers 1, navs 0, scrollWidth 390/390
+ok   create en 390: headers 1, navs 0, scrollWidth 390/390
+== C6 another user's business, in a browser
+ok   he: h1 "הדף לא נמצא", headers 1, navs 0, switch "English"
+ok   en: h1 "Page not found", headers 1, navs 0, switch "עברית"
+== C7 keyboard, he, 1280
+     dashboard tab 1: A "סקירה" ring 2px solid rgb(63, 185, 132) offset 2px
+     dashboard tab 2: A "כל העסקים" ring 2px solid rgb(63, 185, 132) offset 2px
+     dashboard tab 3: A "English" ring 2px solid rgb(63, 185, 132) offset 2px
+     dashboard tab 4: (end of the page)
+ok   dashboard order and rings
+     create tab 1: A "English" ring 2px solid rgb(63, 185, 132) offset 2px
+     create tab 2: A "כל העסקים" ring 2px solid rgb(63, 185, 132) offset 2px
+     create tab 3: INPUT "שם העסק" ring 2px solid rgb(63, 185, 132) offset 2px
+ok   create page order and rings
+== C9 long and Latin names
+ok   long-name he 1280: 120 characters, 8 line(s), sidebar 232, scrollWidth 1280/1280
+ok   long-name he 1280: name 1079.84375 to 1253 in its block 1076 to 1253: starts at the right
+ok   long-name en 1280: 120 characters, 8 line(s), sidebar 232, scrollWidth 1280/1280
+ok   long-name en 1280: name 27 to 200.15625 in its block 27 to 204: starts at the left
+ok   long-name he 390: 120 characters, 4 line(s), sidebar 390, scrollWidth 390/390
+ok   long-name he 390: name 27.515625 to 363 in its block 27 to 363: starts at the right
+ok   long-name en 390: 120 characters, 4 line(s), sidebar 390, scrollWidth 390/390
+ok   long-name en 390: name 27 to 362.484375 in its block 27 to 363: starts at the left
+ok   latin-name he 1280: 10 characters, 1 line(s), sidebar 232, scrollWidth 1280/1280
+ok   latin-name he 1280: name 1184.34375 to 1253 in its block 1076 to 1253: starts at the right
+ok   latin-name en 1280: 10 characters, 1 line(s), sidebar 232, scrollWidth 1280/1280
+ok   latin-name en 1280: name 27 to 95.65625 in its block 27 to 204: starts at the left
+ok   latin-name he 390: 10 characters, 1 line(s), sidebar 390, scrollWidth 390/390
+ok   latin-name he 390: name 294.34375 to 363 in its block 27 to 363: starts at the right
+ok   latin-name en 390: 10 characters, 1 line(s), sidebar 390, scrollWidth 390/390
+ok   latin-name en 390: name 27 to 95.65625 in its block 27 to 363: starts at the left
+
+not as expected: 0
+
+== C6, C8 the dashboard with the API stopped (nothing listens on :8073)
+ok   1280 he: status 200, business name in the page: false, {"h1":["סקירה"],"alert":"לא הצלחנו לטעון את פרטי העסק.","headers":1,"navs":0,"links":["כל העסקים -> /businesses","נסו שוב -> /businesses/<own>"],"buttons":["התנתקותמתנתקים…"],"sw":1280,"cw":1280}
+ok   1280 en: status 200, business name in the page: false, {"h1":["Overview"],"alert":"We couldn't load this business.","headers":1,"navs":0,"links":["All businesses -> /en/businesses","Try again -> /en/businesses/<own>"],"buttons":["Sign outSigning out…"],"sw":1280,"cw":1280}
+ok   390 he: status 200, business name in the page: false, {"h1":["סקירה"],"alert":"לא הצלחנו לטעון את פרטי העסק.","headers":1,"navs":0,"links":["כל העסקים -> /businesses","נסו שוב -> /businesses/<own>"],"buttons":["התנתקותמתנתקים…"],"sw":390,"cw":390}
+ok   390 en: status 200, business name in the page: false, {"h1":["Overview"],"alert":"We couldn't load this business.","headers":1,"navs":0,"links":["All businesses -> /en/businesses","Try again -> /en/businesses/<own>"],"buttons":["Sign outSigning out…"],"sw":390,"cw":390}
+not as expected: 0

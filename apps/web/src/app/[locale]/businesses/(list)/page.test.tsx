@@ -2,8 +2,19 @@ import { AuthRetryableFetchError } from "@supabase/supabase-js";
 import { buttonVariants } from "@aibos/ui";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { redirectTarget } from "../../../../auth/test-support";
-import { catalogues, esc, html, ID, OTHER_ID, view } from "../../../../test-support/businesses";
+import {
+  catalogues,
+  esc,
+  expectHeaderFrame,
+  html,
+  ID,
+  OTHER_ID,
+  view,
+} from "../../../../test-support/businesses";
 
+vi.mock("next/navigation", async (original) =>
+  (await import("../../../../test-support/navigation")).withNavigation(await original()),
+);
 const session = vi.hoisted(() => ({ requireUser: vi.fn() }));
 vi.mock("../../../../auth/session", async (original) => ({
   ...(await original<typeof import("../../../../auth/session")>()),
@@ -19,7 +30,7 @@ import BusinessesPage from "./page";
 
 const page = (locale: string) => BusinessesPage({ params: Promise.resolve({ locale }) });
 const layout = (locale: string) =>
-  BusinessesLayout({ params: Promise.resolve({ locale }), children: <p>page body</p> });
+  BusinessesLayout({ params: Promise.resolve({ locale }), children: <main>page body</main> });
 
 beforeEach(() => {
   session.requireUser.mockReset();
@@ -79,7 +90,9 @@ describe.each(["he", "en"] as const)("businesses page states in %s", (locale) =>
   const prefix = locale === "he" ? "" : "/en";
 
   it("layout: runs the session check first and renders the page after it", async () => {
-    expect(html(locale, await layout(locale))).toContain("page body");
+    const out = html(locale, await layout(locale));
+    expectHeaderFrame(out, locale);
+    expect(out).toContain("<main>page body</main>");
     expect(session.requireUser).toHaveBeenCalledWith(locale, "/businesses");
   });
 
@@ -239,6 +252,8 @@ describe.each(["he", "en"] as const)("businesses page states in %s", (locale) =>
       expect(out).not.toContain("page body");
     }
     expect(api.listBusinesses).not.toHaveBeenCalled();
+    // The layout's own error state is the whole page, so the layout gives it the header.
+    expectHeaderFrame(html(locale, await layout(locale)), locale);
   });
 });
 

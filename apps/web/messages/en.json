@@ -128,6 +128,12 @@
     "loadError": "We couldn't load this business.",
     "errorTitle": "Overview"
   },
+  "Sidebar": {
+    "navLabel": "Main navigation",
+    "groupDaily": "Daily operations",
+    "overview": "Overview",
+    "allBusinesses": "All businesses"
+  },
   "NotFound": {
     "pageTitle": "Page not found – AI Business OS",
     "title": "Page not found",

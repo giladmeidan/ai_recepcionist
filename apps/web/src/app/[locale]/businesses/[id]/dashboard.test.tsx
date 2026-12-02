@@ -1,7 +1,14 @@
 import { AuthRetryableFetchError } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { redirectTarget } from "../../../../auth/test-support";
-import { catalogues, esc, html, ID, view } from "../../../../test-support/businesses";
+import {
+  catalogues,
+  esc,
+  expectHeaderFrame,
+  html,
+  ID,
+  view,
+} from "../../../../test-support/businesses";
 
 // React `cache` does not cache outside a server render, so the unit tests give it a per-"request"
 // memo: `requests.reset()` starts a new request. Without this the "one API call per request" test
@@ -22,6 +29,9 @@ vi.mock("react", async (original) => ({
     }) as F;
   },
 }));
+vi.mock("next/navigation", async (original) =>
+  (await import("../../../../test-support/navigation")).withNavigation(await original()),
+);
 const session = vi.hoisted(() => ({ requireUser: vi.fn() }));
 vi.mock("../../../../auth/session", async (original) => ({
   ...(await original<typeof import("../../../../auth/session")>()),
@@ -36,7 +46,7 @@ import BusinessLayout from "./layout";
 import BusinessPage from "./page";
 
 const layout = (locale: string, id: string) =>
-  BusinessLayout({ params: Promise.resolve({ locale, id }), children: <p>page body</p> });
+  BusinessLayout({ params: Promise.resolve({ locale, id }), children: <main>page body</main> });
 const page = (locale: string, id: string) =>
   BusinessPage({ params: Promise.resolve({ locale, id }) });
 const is404 = { digest: expect.stringContaining("404") };
@@ -139,8 +149,23 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
   const m = catalogues[locale];
   const prefix = locale === "he" ? "" : "/en";
 
-  it("layout renders the page after its checks", async () => {
-    expect(html(locale, await layout(locale, ID))).toContain("page body");
+  // T073: the dashboard is the one page with the sidebar instead of the header. The page's column is
+  // beside it from `md`, below it on a phone, and can shrink (`min-w-0`), so a wide child does not
+  // scroll the page sideways.
+  it("layout: after its checks, the business's sidebar, then the page in its own column, with no header", async () => {
+    api.getBusiness.mockResolvedValue({
+      status: "ok",
+      business: view({ name: "Dana Nails", category: "nail_studio" }),
+    });
+    const out = html(locale, await layout(locale, ID));
+    expect(out).toMatch(/^<div class="[^"]*\bflex-1\b[^"]*\bmd:flex-row\b[^"]*"><nav /);
+    const nav = /<nav\b.*<\/nav>/s.exec(out)![0];
+    expect(nav).toContain("<bdi>Dana Nails</bdi>");
+    expect(nav).toContain(m.Categories.nail_studio);
+    expect(nav).toContain(`href="${prefix}/businesses/${ID}"`);
+    expect(nav).not.toContain("page body");
+    expect(out).toMatch(/<\/nav><div class="[^"]*\bmin-w-0\b[^"]*"><main>page body<\/main><\/div>/);
+    expect(out).not.toContain("<header");
   });
 
   it("calls the API once for the layout and the page of one request", async () => {
@@ -211,13 +236,24 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
       expect(out).not.toContain("LEAKED-NAME-XYZ");
       expect(out).not.toContain("Mars/Base");
       expect(out).not.toContain("<bdi");
+      // T073 D2: the way back to the list, as the page has no sidebar here.
+      expect(out).toMatch(
+        new RegExp(`<a [^>]*href="${prefix}/businesses"[^>]*>${m.Sidebar.allBusinesses}</a>`),
+      );
     }
+  });
+
+  // T073 C6: no business was loaded, so there is none to put in a sidebar, whatever the result holds.
+  it("the error state is in the header frame, never in the sidebar", async () => {
+    api.getBusiness.mockResolvedValue({ status: "error", business: view() });
+    expectHeaderFrame(html(locale, await layout(locale, ID)), locale);
   });
 
   it("shows the error state, with no redirect, when Auth is unavailable", async () => {
     session.requireUser.mockRejectedValue(new AuthUnavailableError("down"));
     const out = html(locale, await layout(locale, ID));
     expect(out).toContain(esc(m.Dashboard.loadError));
+    expectHeaderFrame(out, locale);
     expect(api.getBusiness).not.toHaveBeenCalled();
   });
 });

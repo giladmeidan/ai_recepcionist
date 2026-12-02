@@ -7,7 +7,8 @@ is the default; English, left-to-right, is at `/en`. The shared components come 
 T004 delivered the shell: a header (product name, language switch), one heading and one line, plus
 the not-found, error and loading states. T028 adds sign-in, sign-out, the session refresh in the
 proxy, the server-side session check and an account page. Sign-up is T031; password recovery is T029 (asking for the link) and T092 (using it);
-the businesses list and a dashboard (T046); the create-business page is T072 and the sidebar T073.
+the businesses list and a dashboard (T046); the create-business page is T072; the dashboard's sidebar is
+T073, which also moved the header out of the root layout (see "The frame of a page").
 
 ## Run it
 
@@ -36,9 +37,9 @@ build with no network fails; `next dev` falls back to a local font after 3 s.
 | `src/i18n/request.ts`, `navigation.ts`, `direction.ts`, `locale.ts`, `messages.ts` | Locale per request, locale-aware `Link` helpers, `dir` for a locale, locale from a header or a path (for files outside the provider), and the catalogues imported directly.                                                                                                                                                                                                                                                    |
 | `src/proxy.ts`, `proxy-paths.ts`, `proxy-session.ts`                               | The proxy (Next 16 calls `middleware` `proxy`): malformed-URL rewrite, static-file early return, the recovery callback (next-intl's routing only, no refresh: T092), then the session refresh and next-intl's routing. `proxy-paths.ts` holds the pure path logic; `proxy-session.ts` the refresh and the cookie copy.                                                                                                                                                                             |
 | `messages/he.json`, `messages/en.json`                                             | Every user-facing string. Same keys in both; a test fails otherwise. `src/global.d.ts` types the keys, so an unknown key is a `tsc` error.                                                                                                                                                                                                                                                                                     |
-| `src/app/[locale]/`                                                                | Layout (`<html lang dir>`), the shell page and `loading.tsx` under `(shell)/`, `not-found.tsx`, `error.tsx`.                                                                                                                                                                                                                                                                                                                   |
+| `src/app/[locale]/`                                                                | Layout (`<html lang dir>`, no header), the shell page and `loading.tsx` under `(shell)/`, `not-found.tsx`, `error.tsx`. A `layout.tsx` beside a page that only returns `HeaderFrame` is the page's frame (T073).                                                                                                                                                                                                                                                                                                                   |
 | `src/app/global-not-found.tsx`, `global-error.tsx`                                 | Render outside the layout, with their own `<html lang dir>`: the 404 for a URL no route matches, and the failure of the layout itself.                                                                                                                                                                                                                                                                                         |
-| `src/components/`                                                                  | `app-shell` (header with the mark and name, and a centred column), `auth-card`, `locale-switch`, `not-found-view`, `error-view`; `sign-in-form` (the sign-in and sign-up forms, one component), `forgot-password-form` (T029) and `reset-password-form` (T092), `status-cue`, `auth-link`, `submit-button`, `sign-out-button`, `account-view` (T028, T031).                                                                                                                   |
+| `src/components/`                                                                  | `app-shell` (header with the mark and name, and a centred column), `header-frame` (the same with the language switch: the frame of every page but the dashboard), `app-sidebar` (the dashboard's frame) and `all-businesses-link` (the way back to the list where there is no sidebar) (T073), `auth-card`, `locale-switch`, `not-found-view`, `error-view`; `sign-in-form` (the sign-in and sign-up forms, one component), `forgot-password-form` (T029) and `reset-password-form` (T092), `status-cue`, `auth-link`, `submit-button`, `sign-out-button`, `account-view` (T028, T031).                                                                                                                   |
 | `src/config/root-env.ts`, `server-env.ts`                                          | Reads the repo-root `.env` and copies only allowlisted keys (`APP_ENV`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `API_BASE_URL`) into the process; `server-env.ts` reads and checks them at request time.                                                                                                                                                                                                                   |
 | `src/auth/`                                                                        | `supabase-client.ts` (the server client and the cookie options), `supabase-server.ts` (over `next/headers`), `session.ts` (`requireUser`, `requireRecoverySession`), `actions.ts` (sign-in, sign-up, sign-out), `recovery-actions.ts` and `recovery.ts` (the password-reset request, T029; the new password and the callback's pure parts, T092), `form-input.ts` (the email check and the form's locale), `password-rules.ts` (`MIN_PASSWORD_LENGTH`), `next-path.ts`, `test-support.ts` (test helpers only). |
 | `src/api/me.ts`, `businesses.ts`, `envelope.ts`                                    | `GET /v1/me`; `GET /v1/businesses` and `GET /v1/businesses/{id}` (T046) and `POST /v1/businesses` (`createBusiness`, T072), typed by `@aibos/api-contracts`, all through one request helper; `envelope.ts` is the one place an API error code and request id are made safe to log (a plain token or `-`).                                                                                                                      |
@@ -47,7 +48,7 @@ build with no network fails; `next dev` falls back to a local font after 3 s.
 | `src/business/`                                                                    | T046: `id.ts` (`parseBusinessId`, the UUID check), `load.ts` (`loadBusiness`, one cached API call per request), `labels.ts` (role label keys). T072: `rules.ts` (category codes, `checkName`, the time-zone list), `actions.ts` (`createBusinessAction`).                                                                                                                                                                      |
 | `src/components/businesses-view.tsx`, `business-dashboard.tsx`                     | T046: the list (empty, list, error) and the dashboard (found, error). T072: the list's link to the create page.                                                                                                                                                                                                                                                                                                                |
 | `src/components/create-business-form.tsx`                                          | T072: the create-business form (client component), shown by `app/[locale]/businesses/new/page.tsx`.                                                                                                                                                                                                                                                                                                                            |
-| `src/route-boundaries.test.ts`, `src/test-support/`                                | The guard against a loading boundary or `<Suspense>` above the dashboard, and shared test fixtures.                                                                                                                                                                                                                                                                                                                            |
+| `src/route-boundaries.test.ts`, `src/frames.test.ts`, `src/test-support/`          | The guard against a loading boundary or `<Suspense>` above the dashboard, the guard against a page with no frame or two (T073), and shared test fixtures.                                                                                                                                                                                                                                                                                                                            |
 
 ## Rules these files rely on
 
@@ -281,12 +282,34 @@ password"); open its link **in the same browser**, choose a new password and pre
 Auth sends no mail anywhere else. An email with no account shows the same "sent" message and sends
 nothing. (Use `127.0.0.1` or `localhost:3000`: only those origins are on Auth's list.)
 
+## The frame of a page (T073)
+
+The root layout draws no header, because a layout below it could not remove one and the dashboard has
+the design's sidebar instead. **A new page must bring its own frame**, exactly one, somewhere between
+itself and `[locale]`:
+
+- `HeaderFrame` (`header-frame.tsx`): the header with the product and the language switch, and the
+  centred column. Put it in a `layout.tsx` beside the page that does nothing else (`sign-in/layout.tsx`),
+  or around every state the page returns where `route-boundaries.test.ts` allows no layout
+  (`businesses/new/`, `reset-password/`). It must not read a cookie or a header: the home page is static.
+- `AppSidebar` (`app-sidebar.tsx`): for a page of one business. `businesses/[id]/layout.tsx` draws it from
+  the business it has loaded, so a page under `[id]/` adds nothing. The layout's error state has no
+  business, so it uses `HeaderFrame`. "סקירה" is always marked as the current page; the first second
+  page under `[id]/` (T102) must compute that. It is a plain `<a>`, not a `Link`: a client-side link to
+  the same page fetches the page but not the layout, so an old sidebar would stay around a new answer.
+
+`[locale]/not-found.tsx` and `error.tsx` render directly inside the root layout and wrap themselves.
+`global-not-found.tsx` and `global-error.tsx` build their own document with `AppShell`.
+`src/frames.test.ts` fails on a page with no frame, on one with two, and on a frame in the root layout.
+
 ## Businesses list and dashboard (T046)
 
 - **Routes:** `/businesses` (Hebrew) and `/en/businesses` list the businesses the API says the signed-in
   user belongs to (empty state, list, error; its `loading.tsx` shows `Loading.label`). `/businesses/<id>`
   is one business's dashboard: its name, time zone, category and the caller's role (the design's KPIs
-  come later). The create page is T072 (below) and the sidebar is T073.
+  come later). The create page is T072 (below).
+- **Way back (T073):** the dashboard has the sidebar, whose "כל העסקים" link goes to the list. The
+  dashboard's error state and the create page have no sidebar and show the same link above their title.
 - **Default landing:** `DEFAULT_NEXT_PATH` (`src/auth/next-path.ts`) is `/businesses`, for sign-in and
   sign-up alike, and for a refused `next`.
 - **API client** (`src/api/businesses.ts`, `server-only`): `listBusinesses(token)`,

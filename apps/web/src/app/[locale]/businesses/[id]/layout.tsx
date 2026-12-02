@@ -1,6 +1,8 @@
 import { notFound } from "next/navigation";
 import { hasLocale } from "next-intl";
+import { AppSidebar } from "../../../../components/app-sidebar";
 import { BusinessLoadError } from "../../../../components/business-dashboard";
+import { HeaderFrame } from "../../../../components/header-frame";
 import { loadBusiness } from "../../../../business/load";
 import { parseBusinessId } from "../../../../business/id";
 import { routing } from "../../../../i18n/routing";
@@ -15,6 +17,11 @@ import { routing } from "../../../../i18n/routing";
 // nor the API and the answer reveals nothing about any business; then the session; then the API.
 // "Not yours" and "does not exist" are the same 404 page. The page reads the same data through
 // `loadBusiness` (cached for the request: one API call).
+//
+// The sidebar shows the business's name, so it is drawn only from this request's `ok` answer. The
+// error state has no business and gets the header instead (T073 D5, D3). The page's column is beside
+// the sidebar from `md` and below it on a phone; it is fluid, and `min-w-0` lets a wide child shrink
+// it rather than scroll the page sideways.
 export default async function BusinessLayout({
   children,
   params,
@@ -28,6 +35,17 @@ export default async function BusinessLayout({
   if (id === null) notFound();
 
   const result = await loadBusiness(locale, id);
-  if (result.status === "error") return <BusinessLoadError locale={locale} id={id} />;
-  return children;
+  if (result.status === "error") {
+    return (
+      <HeaderFrame>
+        <BusinessLoadError locale={locale} id={id} />
+      </HeaderFrame>
+    );
+  }
+  return (
+    <div className="flex flex-1 flex-col md:flex-row">
+      <AppSidebar business={result.business} />
+      <div className="min-w-0 flex-1 px-4 py-10 sm:px-6 md:px-8 md:pt-7">{children}</div>
+    </div>
+  );
 }

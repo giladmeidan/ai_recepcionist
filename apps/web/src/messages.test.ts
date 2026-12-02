@@ -437,3 +437,32 @@ describe("ForgotPassword.sent (T092 fix pass)", () => {
     );
   });
 });
+
+// The 4 strings of T073 (the app-shell sidebar), approved by the owner on 2026-12-01 (T046 "Owner
+// approval": all 38 strings, as drafted, final), copied from the brief's table. Pinned literally like
+// T046's: a change of one is a change of approved copy and needs the owner's yes.
+const APPROVED_T073: Record<string, [he: string, en: string]> = {
+  "Sidebar.navLabel": ["ניווט ראשי", "Main navigation"],
+  "Sidebar.groupDaily": ["תפעול יומי", "Daily operations"],
+  "Sidebar.overview": ["סקירה", "Overview"],
+  "Sidebar.allBusinesses": ["כל העסקים", "All businesses"],
+};
+
+describe("approved T073 copy", () => {
+  it.each(Object.entries(APPROVED_T073))(
+    "%s is the approved text in he and en",
+    (key, [heText, enText]) => {
+      expect(flatten(he as Catalogue).get(key)).toBe(heText);
+      expect(flatten(en as Catalogue).get(key)).toBe(enText);
+    },
+  );
+
+  it("has no Sidebar key beyond the approved ones", () => {
+    for (const catalogue of [he, en]) {
+      const keys = [...flatten(catalogue as Catalogue).keys()].filter((k) =>
+        k.startsWith("Sidebar."),
+      );
+      expect(keys.sort()).toEqual(Object.keys(APPROVED_T073).sort());
+    }
+  });
+});

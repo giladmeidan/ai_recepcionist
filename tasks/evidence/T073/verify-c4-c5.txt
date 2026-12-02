@@ -1,0 +1,111 @@
+C4 and C5, measured by the verifier on 18b86c2 (last code commit 2a68346) against its own build of the base f32f665.
+Branch: next start on :3073. Base: next start on :3173. One API on :8073. Rectangles are x y width height, base -> branch.
+
+ok  1280 he home                status 200/200 headers 1/1 | header 0 0 1280 69 -> 0 0 1280 69 | main 280 109 720 133.59 -> 280 109 720 133.59 | pixels identical
+ok  1280 he sign-in             status 200/200 headers 1/1 | header 0 0 1280 69 -> 0 0 1280 69 | main 280 109 720 430 -> 280 109 720 430 | pixels identical
+ok  1280 he sign-up             status 200/200 headers 1/1 | header 0 0 1280 69 -> 0 0 1280 69 | main 280 109 720 412 -> 280 109 720 412 | pixels identical
+ok  1280 he forgot-password     status 200/200 headers 1/1 | header 0 0 1280 69 -> 0 0 1280 69 | main 280 109 720 330.5 -> 280 109 720 330.5 | pixels identical
+ok  1280 he reset-password      status 200/200 headers 1/1 | header 0 0 1280 69 -> 0 0 1280 69 | main 280 109 720 312.5 -> 280 109 720 312.5 | pixels identical
+ok  1280 he account             status 200/200 headers 1/1 | header 0 0 1280 69 -> 0 0 1280 69 | main 280 109 720 199.19 -> 280 109 720 199.19 | pixels identical
+ok  1280 he list                status 200/200 headers 1/1 | header 0 0 1280 69 -> 0 0 1280 69 | main 280 109 720 400.5 -> 280 109 720 400.5 | pixels identical
+ok  1280 he create              status 200/200 headers 1/1 | header 0 0 1280 69 -> 0 0 1280 69 | main 352 109 576 468.5 -> 352 109 576 504 | pixels differ
+ok  1280 he 404 /no-such-page   status 404/404 headers 1/1 | header 0 0 1280 69 -> 0 0 1280 69 | main 280 109 720 133.59 -> 280 109 720 133.59 | pixels identical
+ok  1280 he 404 random uuid     status 404/404 headers 1/1 | header 0 0 1280 69 -> 0 0 1280 69 | main 280 109 720 133.59 -> 280 109 720 133.59 | pixels identical
+ok  1280 he 404 another user's  status 404/404 headers 1/1 | header 0 0 1280 69 -> 0 0 1280 69 | main 280 109 720 133.59 -> 280 109 720 133.59 | pixels identical
+ok  1280 en home                status 200/200 headers 1/1 | header 0 0 1280 69 -> 0 0 1280 69 | main 280 109 720 133.59 -> 280 109 720 133.59 | pixels identical
+ok  1280 en sign-in             status 200/200 headers 1/1 | header 0 0 1280 69 -> 0 0 1280 69 | main 280 109 720 430 -> 280 109 720 430 | pixels identical
+ok  1280 en sign-up             status 200/200 headers 1/1 | header 0 0 1280 69 -> 0 0 1280 69 | main 280 109 720 412 -> 280 109 720 412 | pixels identical
+ok  1280 en forgot-password     status 200/200 headers 1/1 | header 0 0 1280 69 -> 0 0 1280 69 | main 280 109 720 350 -> 280 109 720 350 | pixels identical
+ok  1280 en reset-password      status 200/200 headers 1/1 | header 0 0 1280 69 -> 0 0 1280 69 | main 280 109 720 312.5 -> 280 109 720 312.5 | pixels identical
+ok  1280 en account             status 200/200 headers 1/1 | header 0 0 1280 69 -> 0 0 1280 69 | main 280 109 720 199.19 -> 280 109 720 199.19 | pixels identical
+ok  1280 en list                status 200/200 headers 1/1 | header 0 0 1280 69 -> 0 0 1280 69 | main 280 109 720 400.5 -> 280 109 720 400.5 | pixels identical
+ok  1280 en create              status 200/200 headers 1/1 | header 0 0 1280 69 -> 0 0 1280 69 | main 352 109 576 468.5 -> 352 109 576 504 | pixels differ
+ok  1280 en 404 /no-such-page   status 404/404 headers 1/1 | header 0 0 1280 69 -> 0 0 1280 69 | main 280 109 720 133.59 -> 280 109 720 133.59 | pixels identical
+ok  1280 en 404 random uuid     status 404/404 headers 1/1 | header 0 0 1280 69 -> 0 0 1280 69 | main 280 109 720 133.59 -> 280 109 720 133.59 | pixels identical
+ok  1280 en 404 another user's  status 404/404 headers 1/1 | header 0 0 1280 69 -> 0 0 1280 69 | main 280 109 720 133.59 -> 280 109 720 133.59 | pixels identical
+ok  390 he home                status 200/200 headers 1/1 | header 0 0 390 69 -> 0 0 390 69 | main 16 109 358 159.19 -> 16 109 358 159.19 | pixels identical
+ok  390 he sign-in             status 200/200 headers 1/1 | header 0 0 390 69 -> 0 0 390 69 | main 16 109 358 406 -> 16 109 358 406 | pixels identical
+ok  390 he sign-up             status 200/200 headers 1/1 | header 0 0 390 69 -> 0 0 390 69 | main 16 109 358 388 -> 16 109 358 388 | pixels identical
+ok  390 he forgot-password     status 200/200 headers 1/1 | header 0 0 390 69 -> 0 0 390 69 | main 16 109 358 326 -> 16 109 358 326 | pixels identical
+ok  390 he reset-password      status 200/200 headers 1/1 | header 0 0 390 69 -> 0 0 390 69 | main 16 109 358 288.5 -> 16 109 358 288.5 | pixels identical
+ok  390 he account             status 200/200 headers 1/1 | header 0 0 390 69 -> 0 0 390 69 | main 16 109 358 282.38 -> 16 109 358 282.38 | pixels identical
+ok  390 he list                status 200/200 headers 1/1 | header 0 0 390 69 -> 0 0 390 69 | main 16 109 358 424.5 -> 16 109 358 424.5 | pixels identical
+ok  390 he create              status 200/200 headers 1/1 | header 0 0 390 69 -> 0 0 390 69 | main 16 109 358 488.5 -> 16 109 358 524 | pixels differ
+ok  390 he 404 /no-such-page   status 404/404 headers 1/1 | header 0 0 390 69 -> 0 0 390 69 | main 16 109 358 133.59 -> 16 109 358 133.59 | pixels identical
+ok  390 he 404 random uuid     status 404/404 headers 1/1 | header 0 0 390 69 -> 0 0 390 69 | main 16 109 358 133.59 -> 16 109 358 133.59 | pixels identical
+ok  390 he 404 another user's  status 404/404 headers 1/1 | header 0 0 390 69 -> 0 0 390 69 | main 16 109 358 133.59 -> 16 109 358 133.59 | pixels identical
+ok  390 en home                status 200/200 headers 1/1 | header 0 0 390 69 -> 0 0 390 69 | main 16 109 358 159.19 -> 16 109 358 159.19 | pixels identical
+ok  390 en sign-in             status 200/200 headers 1/1 | header 0 0 390 69 -> 0 0 390 69 | main 16 109 358 406 -> 16 109 358 406 | pixels identical
+ok  390 en sign-up             status 200/200 headers 1/1 | header 0 0 390 69 -> 0 0 390 69 | main 16 109 358 388 -> 16 109 358 388 | pixels identical
+ok  390 en forgot-password     status 200/200 headers 1/1 | header 0 0 390 69 -> 0 0 390 69 | main 16 109 358 326 -> 16 109 358 326 | pixels identical
+ok  390 en reset-password      status 200/200 headers 1/1 | header 0 0 390 69 -> 0 0 390 69 | main 16 109 358 288.5 -> 16 109 358 288.5 | pixels identical
+ok  390 en account             status 200/200 headers 1/1 | header 0 0 390 69 -> 0 0 390 69 | main 16 109 358 282.38 -> 16 109 358 282.38 | pixels identical
+ok  390 en list                status 200/200 headers 1/1 | header 0 0 390 69 -> 0 0 390 69 | main 16 109 358 424.5 -> 16 109 358 424.5 | pixels identical
+ok  390 en create              status 200/200 headers 1/1 | header 0 0 390 69 -> 0 0 390 69 | main 16 109 358 488.5 -> 16 109 358 524 | pixels differ
+ok  390 en 404 /no-such-page   status 404/404 headers 1/1 | header 0 0 390 69 -> 0 0 390 69 | main 16 109 358 159.19 -> 16 109 358 159.19 | pixels identical
+ok  390 en 404 random uuid     status 404/404 headers 1/1 | header 0 0 390 69 -> 0 0 390 69 | main 16 109 358 159.19 -> 16 109 358 159.19 | pixels identical
+ok  390 en 404 another user's  status 404/404 headers 1/1 | header 0 0 390 69 -> 0 0 390 69 | main 16 109 358 159.19 -> 16 109 358 159.19 | pixels identical
+rows 44, not as expected 0, pixel-identical 40
+
+Create page, every element's box and the full-page picture, with the branch's new <p> removed in the browser:
+1280 / elements 44 44 boxes that differ 0 [] | pixels {"size":[1280,800,1280,800],"differing":16,"box":[352,566,927,570],"maxChannelDiff":1} | base vs base again true
+1280 /en elements 44 44 boxes that differ 0 [] | pixels {"size":[1280,800,1280,800],"differing":8,"box":[352,566,353,570],"maxChannelDiff":1} | base vs base again true
+390 / elements 44 44 boxes that differ 0 [] | pixels {"size":[390,844,390,844],"differing":42,"box":[16,12,373,590],"maxChannelDiff":1} | base vs base again true
+390 /en elements 44 44 boxes that differ 0 [] | pixels {"size":[390,844,390,844],"differing":16,"box":[16,586,373,590],"maxChannelDiff":1} | base vs base again true
+
+C5: curl, signed out and signed in as the owner of <own> (branch). diff with the same list from the base: empty.
+/                                  out: 200                                                                    in: 200
+/sign-in                           out: 200                                                                    in: 200
+/sign-up                           out: 200                                                                    in: 200
+/forgot-password                   out: 200                                                                    in: 200
+/account                           out: 307 /sign-in?next=%2Faccount                      in: 200
+/businesses                        out: 307 /sign-in?next=%2Fbusinesses                   in: 200
+/businesses/new                    out: 307 /sign-in?next=%2Fbusinesses%2Fnew             in: 200
+/businesses/<own> out: 307 /sign-in?next=%2Fbusinesses%2F<own> in: 200
+/businesses/<other> out: 307 /sign-in?next=%2Fbusinesses%2F<other> in: 404
+/businesses/<random> out: 307 /sign-in?next=%2Fbusinesses%2F<random> in: 404
+/businesses/not-a-uuid             out: 404                                                                    in: 404
+/reset-password                    out: 307 /forgot-password?error=link                   in: 307 /forgot-password?error=link
+/no-such-page                      out: 404                                                                    in: 404
+/sign-in%20                        out: 404                                                                    in: 404
+/en                                out: 200                                                                    in: 200
+/en/sign-in                        out: 200                                                                    in: 200
+/en/sign-up                        out: 200                                                                    in: 200
+/en/forgot-password                out: 200                                                                    in: 200
+/en/account                        out: 307 /en/sign-in?next=%2Faccount                   in: 200
+/en/businesses                     out: 307 /en/sign-in?next=%2Fbusinesses                in: 200
+/en/businesses/new                 out: 307 /en/sign-in?next=%2Fbusinesses%2Fnew          in: 200
+/en/businesses/<own> out: 307 /en/sign-in?next=%2Fbusinesses%2F<own> in: 200
+/en/businesses/<other> out: 307 /en/sign-in?next=%2Fbusinesses%2F<other> in: 404
+/en/businesses/<random> out: 307 /en/sign-in?next=%2Fbusinesses%2F<random> in: 404
+/en/businesses/not-a-uuid          out: 404                                                                    in: 404
+/en/reset-password                 out: 307 /en/forgot-password?error=link                in: 307 /en/forgot-password?error=link
+/en/no-such-page                   out: 404                                                                    in: 404
+/en/sign-in%20                     out: 404                                                                    in: 404
+
+base / GET /v1/businesses/<own> in the API log: one curl 1 | one browser load 1
+base /en GET /v1/businesses/<own> in the API log: one curl 1 | one browser load 1
+branch / GET /v1/businesses/<own> in the API log: one curl 1 | one browser load 1
+branch /en GET /v1/businesses/<own> in the API log: one curl 1 | one browser load 1
+
+next build, route list on the branch (diff with the base's: empty)
+Route (app)
+┌ ƒ /_not-found
+├   /[locale]
+│ ├ ● /he
+│ └ ● /en
+├ ƒ /[locale]/account
+├ ƒ /[locale]/auth/recovery
+├ ƒ /[locale]/businesses
+├ ƒ /[locale]/businesses/[id]
+├ ƒ /[locale]/businesses/new
+├ ƒ /[locale]/forgot-password
+├ ƒ /[locale]/reset-password
+├ ƒ /[locale]/sign-in
+└ ƒ /[locale]/sign-up
+
+
+ƒ Proxy (Middleware)
+
+●  (SSG)      prerendered as static HTML (uses generateStaticParams)
+ƒ  (Dynamic)  server-rendered on demand

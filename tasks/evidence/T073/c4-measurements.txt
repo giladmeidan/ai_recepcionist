@@ -1,0 +1,50 @@
+C4: base f32f665 (:3173) against the branch (:3073), one API, one set of users.
+Rectangles are x y width height (getBoundingClientRect). "=" means the branch has the same numbers.
+"pixels" compares the two full-page screenshots byte for byte. "headers" is base/branch.
+
+ok   1280 he home                 header 0 0 1280 69 = | main 280 109 720 133.59 = | headers 1/1 | pixels identical
+ok   1280 he sign-in              header 0 0 1280 69 = | main 280 109 720 430 = | headers 1/1 | pixels identical
+ok   1280 he sign-up              header 0 0 1280 69 = | main 280 109 720 412 = | headers 1/1 | pixels identical
+ok   1280 he forgot-password      header 0 0 1280 69 = | main 280 109 720 330.5 = | headers 1/1 | pixels identical
+ok   1280 he reset-password       header 0 0 1280 69 = | main 280 109 720 312.5 = | headers 1/1 | pixels identical
+ok   1280 he account              header 0 0 1280 69 = | main 280 109 720 199.19 = | headers 1/1 | pixels identical
+ok   1280 he list                 header 0 0 1280 69 = | main 280 109 720 424.5 = | headers 1/1 | pixels identical
+ok   1280 he create               header 0 0 1280 69 = | main 352 109 576 468.5 -> 352 109 576 504 | headers 1/1 | pixels differ
+ok   1280 he 404 /no-such-page    header 0 0 1280 69 = | main 280 109 720 133.59 = | headers 1/1 | pixels identical
+ok   1280 he 404 random uuid      header 0 0 1280 69 = | main 280 109 720 133.59 = | headers 1/1 | pixels identical
+ok   1280 he 404 another user's   header 0 0 1280 69 = | main 280 109 720 133.59 = | headers 1/1 | pixels identical
+ok   1280 en home                 header 0 0 1280 69 = | main 280 109 720 133.59 = | headers 1/1 | pixels identical
+ok   1280 en sign-in              header 0 0 1280 69 = | main 280 109 720 430 = | headers 1/1 | pixels identical
+ok   1280 en sign-up              header 0 0 1280 69 = | main 280 109 720 412 = | headers 1/1 | pixels identical
+ok   1280 en forgot-password      header 0 0 1280 69 = | main 280 109 720 350 = | headers 1/1 | pixels identical
+ok   1280 en reset-password       header 0 0 1280 69 = | main 280 109 720 312.5 = | headers 1/1 | pixels identical
+ok   1280 en account              header 0 0 1280 69 = | main 280 109 720 199.19 = | headers 1/1 | pixels identical
+ok   1280 en list                 header 0 0 1280 69 = | main 280 109 720 424.5 = | headers 1/1 | pixels identical
+ok   1280 en create               header 0 0 1280 69 = | main 352 109 576 468.5 -> 352 109 576 504 | headers 1/1 | pixels differ
+ok   1280 en 404 /no-such-page    header 0 0 1280 69 = | main 280 109 720 133.59 = | headers 1/1 | pixels identical
+ok   1280 en 404 random uuid      header 0 0 1280 69 = | main 280 109 720 133.59 = | headers 1/1 | pixels identical
+ok   1280 en 404 another user's   header 0 0 1280 69 = | main 280 109 720 133.59 = | headers 1/1 | pixels identical
+ok   390 he home                 header 0 0 390 69 = | main 16 109 358 159.19 = | headers 1/1 | pixels identical
+ok   390 he sign-in              header 0 0 390 69 = | main 16 109 358 406 = | headers 1/1 | pixels identical
+ok   390 he sign-up              header 0 0 390 69 = | main 16 109 358 388 = | headers 1/1 | pixels identical
+ok   390 he forgot-password      header 0 0 390 69 = | main 16 109 358 326 = | headers 1/1 | pixels identical
+ok   390 he reset-password       header 0 0 390 69 = | main 16 109 358 288.5 = | headers 1/1 | pixels identical
+ok   390 he account              header 0 0 390 69 = | main 16 109 358 282.38 = | headers 1/1 | pixels identical
+ok   390 he list                 header 0 0 390 69 = | main 16 109 358 472.5 = | headers 1/1 | pixels identical
+ok   390 he create               header 0 0 390 69 = | main 16 109 358 488.5 -> 16 109 358 524 | headers 1/1 | pixels differ
+ok   390 he 404 /no-such-page    header 0 0 390 69 = | main 16 109 358 133.59 = | headers 1/1 | pixels identical
+ok   390 he 404 random uuid      header 0 0 390 69 = | main 16 109 358 133.59 = | headers 1/1 | pixels identical
+ok   390 he 404 another user's   header 0 0 390 69 = | main 16 109 358 133.59 = | headers 1/1 | pixels identical
+ok   390 en home                 header 0 0 390 69 = | main 16 109 358 159.19 = | headers 1/1 | pixels identical
+ok   390 en sign-in              header 0 0 390 69 = | main 16 109 358 406 = | headers 1/1 | pixels identical
+ok   390 en sign-up              header 0 0 390 69 = | main 16 109 358 388 = | headers 1/1 | pixels identical
+ok   390 en forgot-password      header 0 0 390 69 = | main 16 109 358 326 = | headers 1/1 | pixels identical
+ok   390 en reset-password       header 0 0 390 69 = | main 16 109 358 288.5 = | headers 1/1 | pixels identical
+ok   390 en account              header 0 0 390 69 = | main 16 109 358 282.38 = | headers 1/1 | pixels identical
+ok   390 en list                 header 0 0 390 69 = | main 16 109 358 472.5 = | headers 1/1 | pixels identical
+ok   390 en create               header 0 0 390 69 = | main 16 109 358 488.5 -> 16 109 358 524 | headers 1/1 | pixels differ
+ok   390 en 404 /no-such-page    header 0 0 390 69 = | main 16 109 358 159.19 = | headers 1/1 | pixels identical
+ok   390 en 404 random uuid      header 0 0 390 69 = | main 16 109 358 159.19 = | headers 1/1 | pixels identical
+ok   390 en 404 another user's   header 0 0 390 69 = | main 16 109 358 159.19 = | headers 1/1 | pixels identical
+
+rows 44, not as expected 0

@@ -1,0 +1,71 @@
+C5: curl on the real stack, branch (:3073); every row was also asked of the base f32f665 (:3173) and
+is the same there unless the row says otherwise. <own>, <other> (another user's), <random> are uuids.
+
+ok   /                            signed out  200
+ok   /                            signed in   200
+ok   /sign-in                     signed out  200
+ok   /sign-in                     signed in   200
+ok   /sign-up                     signed out  200
+ok   /sign-up                     signed in   200
+ok   /forgot-password             signed out  200
+ok   /forgot-password             signed in   200
+ok   /account                     signed out  307 /sign-in?next=%2Faccount
+ok   /account                     signed in   200
+ok   /businesses                  signed out  307 /sign-in?next=%2Fbusinesses
+ok   /businesses                  signed in   200
+ok   /businesses/new              signed out  307 /sign-in?next=%2Fbusinesses%2Fnew
+ok   /businesses/new              signed in   200
+ok   /businesses/<own>            signed out  307 /sign-in?next=%2Fbusinesses%2F<own>
+ok   /businesses/<own>            signed in   200
+ok   /businesses/<other>          signed out  307 /sign-in?next=%2Fbusinesses%2F<other>
+ok   /businesses/<other>          signed in   404
+ok   /businesses/<random>         signed out  307 /sign-in?next=%2Fbusinesses%2F<random>
+ok   /businesses/<random>         signed in   404
+ok   /businesses/not-a-uuid       signed out  404
+ok   /businesses/not-a-uuid       signed in   404
+ok   /reset-password              signed out  307 /forgot-password?error=link
+ok   /reset-password              signed in   307 /forgot-password?error=link
+ok   /no-such-page                signed out  404
+ok   /no-such-page                signed in   404
+ok   /sign-in%20                  signed out  404
+ok   /sign-in%20                  signed in   404
+ok   /en                          signed out  200
+ok   /en                          signed in   200
+ok   /en/sign-in                  signed out  200
+ok   /en/sign-in                  signed in   200
+ok   /en/sign-up                  signed out  200
+ok   /en/sign-up                  signed in   200
+ok   /en/forgot-password          signed out  200
+ok   /en/forgot-password          signed in   200
+ok   /en/account                  signed out  307 /en/sign-in?next=%2Faccount
+ok   /en/account                  signed in   200
+ok   /en/businesses               signed out  307 /en/sign-in?next=%2Fbusinesses
+ok   /en/businesses               signed in   200
+ok   /en/businesses/new           signed out  307 /en/sign-in?next=%2Fbusinesses%2Fnew
+ok   /en/businesses/new           signed in   200
+ok   /en/businesses/<own>         signed out  307 /en/sign-in?next=%2Fbusinesses%2F<own>
+ok   /en/businesses/<own>         signed in   200
+ok   /en/businesses/<other>       signed out  307 /en/sign-in?next=%2Fbusinesses%2F<other>
+ok   /en/businesses/<other>       signed in   404
+ok   /en/businesses/<random>      signed out  307 /en/sign-in?next=%2Fbusinesses%2F<random>
+ok   /en/businesses/<random>      signed in   404
+ok   /en/businesses/not-a-uuid    signed out  404
+ok   /en/businesses/not-a-uuid    signed in   404
+ok   /en/reset-password           signed out  307 /en/forgot-password?error=link
+ok   /en/reset-password           signed in   307 /en/forgot-password?error=link
+ok   /en/no-such-page             signed out  404
+ok   /en/no-such-page             signed in   404
+ok   /en/sign-in%20               signed out  404
+ok   /en/sign-in%20               signed in   404
+
+rows 56, not as expected 0
+
+"Not yours" and "does not exist" in a browser, signed in as the first user:
+/he: status 404 and 404; text identical; screenshot identical
+/en: status 404 and 404; text identical; screenshot identical
+
+/he: lines with GET /v1/businesses/<own> in the API log: 1 for one curl, 1 for one load in a browser (base: 1)
+/en: lines with GET /v1/businesses/<own> in the API log: 1 for one curl, 1 for one load in a browser (base: 1)
+
+Route list of next build: identical on the base and on the branch (diff of the two "Route (app)"
+blocks is empty); home is still prerendered (/he, /en).
