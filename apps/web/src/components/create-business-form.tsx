@@ -1,19 +1,18 @@
 "use client";
 
-import { useActionState, useEffect, useId, useRef } from "react";
+import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { useTranslations } from "next-intl";
 import { Input, Label } from "@aibos/ui";
 import { createBusinessAction, type CreateBusinessState } from "../business/actions";
+import {
+  draftFromForm,
+  peekDraft,
+  registerDraftReader,
+  startState,
+} from "../business/create-draft";
 import { CATEGORIES, DEFAULT_TIME_ZONE, NAME_MAX } from "../business/rules";
 import { SubmitButton } from "./submit-button";
-
-const START: CreateBusinessState = {
-  name: "",
-  timeZone: "",
-  category: "",
-  errors: { name: null, timeZone: null, category: null, form: null },
-};
 
 // The class list of `Input` (packages/ui/src/components/input.tsx), without its `file:` and
 // `placeholder:` parts, for the native `<select>`: 44 px, 8 px radius, `bg-background`, the input
@@ -186,9 +185,11 @@ function Fields({
 // The create-business form. The action runs on the server; this component only shows what it
 // returns. After an error the typed name, the chosen zone and the chosen category come back in the
 // state, because React 19 resets the form when the action ends and an uncontrolled field shows its
-// default again. `timeZones` is the server's list, passed in: the browser's own list can differ and
-// the action checks against the server's. `noValidate`: the browser's messages are in the browser's
-// language; the fields keep `required` and `maxLength`, and the server checks everything again.
+// default again. After the language switch the same three values come from `create-draft.ts`
+// (read while rendering, cleared by the effect below). `timeZones` is the server's list, passed in:
+// the browser's own list can differ and the action checks against the server's. `noValidate`: the
+// browser's messages are in the browser's language; the fields keep `required` and `maxLength`, and
+// the server checks everything again.
 export function CreateBusinessForm({
   locale,
   timeZones,
@@ -197,7 +198,9 @@ export function CreateBusinessForm({
   timeZones: readonly string[];
 }) {
   const t = useTranslations("CreateBusiness");
-  const [state, formAction] = useActionState(createBusinessAction, START);
+  // Lazy and read-only: React may render twice before it commits, and the effect below clears it.
+  const [first] = useState(() => startState(peekDraft(), timeZones));
+  const [state, formAction] = useActionState(createBusinessAction, first);
   const ids = { name: useId(), timeZone: useId(), category: useId(), form: useId() };
   // The order of these four `useRef` calls is relied on by `create-business-focus.test.tsx`.
   const nameRef = useRef<HTMLInputElement>(null);
@@ -234,8 +237,17 @@ export function CreateBusinessForm({
     }
   }, [state]);
 
+  // Lets the language switch read this form's fields; removed (and any draft cleared) on unmount.
+  // `FormData` has no `name` while the form is being sent, and then nothing is kept.
+  const formElRef = useRef<HTMLFormElement>(null);
+  useEffect(() => {
+    const formEl = formElRef.current;
+    if (!formEl) return;
+    return registerDraftReader(() => draftFromForm(new FormData(formEl)));
+  }, []);
+
   return (
-    <form action={formAction} noValidate>
+    <form ref={formElRef} action={formAction} noValidate>
       <input type="hidden" name="locale" value={locale} />
       <Fields
         state={state}

@@ -1,8 +1,15 @@
 import { NextIntlClientProvider } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import en from "../../messages/en.json";
 import he from "../../messages/he.json";
+import {
+  keepDraft,
+  peekDraft,
+  registerDraftReader,
+  START as FRESH,
+  type Draft,
+} from "../business/create-draft";
 import { CATEGORIES } from "../business/rules";
 
 // `useActionState` hands back a string where the real one hands back the action, so the markup shows
@@ -318,5 +325,75 @@ describe.each(["he", "en"] as const)("the create-business form in %s", (locale) 
     const html = view();
     expect(html).not.toMatch(/<(button|input|select)[^>]*\sdisabled=""/);
     expect(html).toMatch(/<p role="status" class="sr-only"><\/p>/);
+  });
+});
+
+// After the language switch the form starts from the draft the old form left (T075). The draft is
+// read while rendering and only an effect clears it, so React rendering twice shows it twice.
+describe("the create-business form after the language switch", () => {
+  // The old form registers its reader and the switch is pressed; unregistering ends each test.
+  const unregister: (() => void)[] = [];
+  afterEach(() => {
+    while (unregister.length) unregister.pop()!();
+  });
+  const left = (draft: Draft) => {
+    unregister.push(registerDraftReader(() => draft));
+    keepDraft();
+  };
+
+  it("shows the name, the zone and the category it was left with", () => {
+    left({ name: "Noa", timeZone: "Europe/London", category: "barbershop" });
+    const html = render("en");
+    expect(attr(input(html, "name"), "value")).toBe("Noa");
+    const options = [...html.matchAll(/<option value="([^"]*)"( selected="")?>/g)];
+    expect(options.filter((o) => o[2]).map((o) => o[1])).toEqual(["Europe/London"]);
+    expect(
+      radios(html)
+        .filter((tag) => tag.includes("checked"))
+        .map((tag) => attr(tag, "value")),
+    ).toEqual(["barbershop"]);
+    expect(alerts(html).map((alert) => alert.text)).toEqual(["", "", "", ""]);
+  });
+
+  it("a partial draft keeps the rest at its normal start", () => {
+    left({ name: "", timeZone: "", category: "other" });
+    const html = render("he");
+    expect(attr(input(html, "name"), "value")).toBe("");
+    const options = [...html.matchAll(/<option value="([^"]*)"( selected="")?>/g)];
+    expect(options.filter((o) => o[2]).map((o) => o[1])).toEqual(["Asia/Jerusalem"]);
+    expect(
+      radios(html)
+        .filter((tag) => tag.includes("checked"))
+        .map((tag) => attr(tag, "value")),
+    ).toEqual(["other"]);
+  });
+
+  it("an unknown zone or category gives the field's normal start", () => {
+    left({ name: "Noa", timeZone: "Mars/Base", category: "__proto__" });
+    const html = render("en");
+    const options = [...html.matchAll(/<option value="([^"]*)"( selected="")?>/g)];
+    expect(options.filter((o) => o[2]).map((o) => o[1])).toEqual(["Asia/Jerusalem"]);
+    expect(radios(html).filter((tag) => tag.includes("checked"))).toEqual([]);
+  });
+
+  it("rendering twice shows the draft both times: render never clears it", () => {
+    left({ name: "Noa", timeZone: "UTC", category: "other" });
+    const first = render("en");
+    const second = render("en");
+    expect(second).toBe(first);
+    expect(attr(input(second, "name"), "value")).toBe("Noa");
+    expect(peekDraft()).not.toBeNull();
+  });
+
+  it("with no draft the first state is the fresh form's, with the markup it has today", () => {
+    const html = render("en");
+    expect(form.calls[0]?.[1]).toBe(FRESH);
+    expect(render("en", { ...FRESH, errors: { ...FRESH.errors } })).toBe(html);
+  });
+
+  it("nothing typed is the fresh form", () => {
+    const fresh = render("en");
+    left({ name: "", timeZone: "", category: "" });
+    expect(render("en")).toBe(fresh);
   });
 });
