@@ -574,7 +574,7 @@ def test_the_same_name_topic_weekday_or_date_in_another_business_is_allowed(
     business, and the second salon could never add 'Cut'.) The same business still may
     not: the refusals are in the bad-data test."""
     first, second = seed(throwaway, Seed(auth_users[0].id), Seed(auth_users[1].id))
-    statements = {}
+    statements: dict[str, str] = {}
     for label, business in (("first", first), ("second", second)):
         statements |= {
             f"{label}_service": service(business, "name", "'Cut'"),
