@@ -52,7 +52,7 @@ from aibos_api.modules.llm.port import (
     ToolUseBlock,
     Usage,
 )
-from aibos_api.modules.llm.runner import Reply
+from aibos_api.modules.llm.runner import Reply, SinkBinder
 from aibos_api.modules.llm.settings import LLMSettings, load_llm_settings
 
 __all__ = [
@@ -88,6 +88,7 @@ __all__ = [
     "ScriptExhausted",
     "ScriptedLLM",
     "SessionScope",
+    "SinkBinder",
     "SpendLimitReached",
     "SystemBlock",
     "TextBlock",

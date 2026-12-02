@@ -66,6 +66,16 @@ class Reply:
     refusal_category: str | None = None
 
 
+class SinkBinder(Protocol):
+    """An `LLMPort` that can hand out a copy of itself with other call sinks."""
+
+    capabilities: Capabilities
+
+    async def complete(self, request: LLMRequest) -> LLMResponse: ...
+
+    def with_sinks(self, sinks: Sequence[CallSink]) -> "SinkBinder": ...
+
+
 class Backend(Protocol):
     provider: str
     capabilities: Capabilities
@@ -119,6 +129,18 @@ class CallRunner:
     @property
     def budget(self) -> Budget:
         return self._budget
+
+    def with_sinks(self, sinks: Sequence[CallSink]) -> "CallRunner":
+        """The same backend and the same budget, with other sinks: one port and one
+        budget per process, one sink per turn (T105). The sinks carry the caller's
+        session scope, which only the caller has, so they cannot be set at start-up.
+        Spending through the copy counts against this runner's budget."""
+        return CallRunner(
+            self._backend,
+            default_model=self._default_model,
+            budget=self._budget,
+            sinks=sinks,
+        )
 
     async def complete(self, request: LLMRequest) -> LLMResponse:
         model = request.model or self._default_model

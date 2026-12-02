@@ -761,3 +761,22 @@ async def test_provider_strings_are_cut_to_the_column_bounds() -> None:
     assert len(record.reported_model or "") == 128
     assert len(record.provider_request_id or "") == 128
     assert len(record.stop_reason or "") == 64
+
+
+# --- T105: one port and one budget per process, one sink per turn ------------------
+
+
+async def test_a_copy_with_other_sinks_shares_the_script_and_the_budget() -> None:
+    first, second = CollectingSink(), CollectingSink()
+    port = ScriptedLLM([scripted_reply("a"), scripted_reply("b")], sinks=[first])
+    copy = port.with_sinks([second])
+    await port.complete(make_request())
+    await copy.complete(make_request())
+    # Each call reached only its own port's sink; the script and the requests it saw
+    # are one; what the copy spent is on the original's budget.
+    assert [r.purpose for r in first.records] == ["test"]
+    assert [r.purpose for r in second.records] == ["test"]
+    assert len(port.requests) == 2 and port.remaining == 0
+    records = first.records + second.records
+    assert port.budget.spent == sum(r.cost_usd for r in records)
+    assert copy.budget is port.budget

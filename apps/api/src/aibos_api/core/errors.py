@@ -32,6 +32,11 @@ class ErrorCode(StrEnum):
     AUTH_UNAVAILABLE = "auth_unavailable"
     # Signed in and a member, but the role does not allow this action (`require_role`).
     FORBIDDEN = "forbidden"
+    # T105: the receptionist's chat.
+    NOT_PUBLISHED = "not_published"  # nothing is live to chat with
+    TURN_IN_PROGRESS = "turn_in_progress"  # the chat is busy with another message
+    CONVERSATION_FULL = "conversation_full"  # the chat has reached its last turn
+    MODEL_UNAVAILABLE = "model_unavailable"  # no model is wired into this process
 
 
 class ErrorDetail(BaseModel):
