@@ -463,6 +463,22 @@ fills Status after the fix pass (`fixed in <commit>` or `not fixed`).
 
 Verdict:
 
+### UI/UX — `ux-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+### QA — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
 ---
 
 ## Verification — written by `verifier`
