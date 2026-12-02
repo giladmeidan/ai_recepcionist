@@ -18,8 +18,11 @@ API.
 
 LOCAL ONLY. The account's password below is a test value for the local stack. The
 commands refuse to start unless `APP_ENV` is `local` and both the Auth address and the
-database address are on this computer. That check is the first thing that runs: nothing
-is sent anywhere before it.
+database address are on this computer, the database address carries nothing the driver
+could read as "connect somewhere else" (`?host=`, `?hostaddr=`, `?service=` ...) and
+none of the variables that can do the same is set (`PGHOSTADDR`, `PGSERVICE` ...). That
+check is the first thing that runs: nothing is sent anywhere before it. The sign-in
+client ignores proxy settings of the environment (`trust_env=False`).
 
 CAN BE REPEATED. `salon` only adds what is missing and publishes only when the Brain
 differs from the live version. `versions` begins by putting its one price back to the
@@ -33,7 +36,7 @@ import ipaddress
 import json
 import os
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
@@ -211,15 +214,52 @@ def is_loopback(host: str | None) -> bool:
         return False
 
 
-def refusal(settings: Settings) -> str | None:
+# What the database address may carry after a `?`. Everything else is refused: a name
+# the driver reads as "connect here instead" (`host`, `hostaddr`, `port`, `service`,
+# and whatever a later driver adds) would make a loopback host a lie.
+HARMLESS_URL_PARTS = frozenset({"sslmode", "application_name", "connect_timeout"})
+# The variables libpq (the driver's engine) reads to decide where to connect. Set to
+# anything, they can move the connection although the address says 127.0.0.1:
+# `PGHOSTADDR` wins over the host in the address; a service file (`PGSERVICE`, found
+# through `PGSERVICEFILE` or `PGSYSCONFDIR`) can name a host address too.
+CONNECTION_VARIABLES = (
+    "PGHOST",
+    "PGHOSTADDR",
+    "PGPORT",
+    "PGSERVICE",
+    "PGSERVICEFILE",
+    "PGSYSCONFDIR",
+)
+
+
+def refusal(settings: Settings, environ: Mapping[str, str] | None = None) -> str | None:
     """Why these commands must not run with `settings`, or None. Looks at nothing but
-    the settings: no file is read and nothing is sent."""
+    the settings and the environment variables: no file is read and nothing is sent.
+    The messages name a setting or a variable, never its value (an address can hold a
+    password)."""
+    environ = os.environ if environ is None else environ
     if settings.app_env != "local":
         return "APP_ENV is not 'local'."
     if not is_loopback(urlsplit(settings.supabase_url).hostname):
         return "The sign-in service (Auth) is not on this computer."
     if not is_loopback(settings.engine_url.host):
         return "The database is not on this computer."
+    odd = sorted(
+        str(name)
+        for name in settings.engine_url.query
+        if str(name).lower() not in HARMLESS_URL_PARTS
+    )
+    if odd:
+        return (
+            f"The database address has extra settings ({', '.join(odd)}) that could "
+            "send the connection somewhere else."
+        )
+    set_here = [name for name in CONNECTION_VARIABLES if environ.get(name)]
+    if set_here:
+        return (
+            f"The environment variable {', '.join(set_here)} could send the database "
+            "connection somewhere else. Unset it for this command."
+        )
     return None
 
 
@@ -269,8 +309,13 @@ async def get_token(
     body = {"email": DEMO_EMAIL, "password": DEMO_PASSWORD}
     base = f"{settings.supabase_url}/auth/v1"
     try:
+        # `trust_env=False`: the password goes to the address checked above, never to a
+        # proxy named by HTTP_PROXY, ALL_PROXY or a .netrc file.
         async with httpx.AsyncClient(
-            transport=transport, timeout=REQUEST_SECONDS, headers=headers
+            transport=transport,
+            timeout=REQUEST_SECONDS,
+            headers=headers,
+            trust_env=False,
         ) as http:
             signed_in = await http.post(
                 f"{base}/token", params={"grant_type": "password"}, json=body

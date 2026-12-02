@@ -5,9 +5,12 @@ to a database is `tests/integration/test_demo_salon.py`.
 
 import asyncio
 import datetime
+import http.server
 import importlib.util
+import json
 import re
 import sys
+import threading
 import uuid
 from decimal import Decimal
 from pathlib import Path
@@ -198,7 +201,40 @@ def test_the_price_the_versions_demo_raises_is_a_fixed_price_that_changes() -> N
     ],
 )
 def test_a_stack_that_is_not_local_is_refused(case: Settings) -> None:
-    assert demo_salon.refusal(case) is not None
+    assert demo_salon.refusal(case, {}) is not None
+
+
+LOOPBACK_DB = "postgresql://u:pw-sentinel@127.0.0.1:5432/postgres"
+# A part of the database address after `?` that the driver reads as "connect there
+# instead": the host in the address is then a lie (review C4).
+MOVING_PARTS = [
+    "host=db.example.com",
+    "host=db.example.com,127.0.0.1",
+    "host=/var/run/postgresql",
+    "hostaddr=10.0.0.5",
+    "service=production",
+    "port=5999",
+    "HOST=db.example.com",
+    "sslmode=disable&host=db.example.com",
+    "target_session_attrs=any",  # not known to be harmless: refused
+    "host=127.0.0.1&host=db.example.com",
+]
+
+
+@pytest.mark.parametrize("part", MOVING_PARTS)
+def test_a_database_address_that_carries_a_moving_part_is_refused(part: str) -> None:
+    case = settings(database=f"{LOOPBACK_DB}?{part}")
+    reason = demo_salon.refusal(case, {})
+    assert reason is not None and "extra settings" in reason
+    assert "pw-sentinel" not in reason and "example.com" not in reason  # no value
+
+
+@pytest.mark.parametrize("name", demo_salon.CONNECTION_VARIABLES)
+def test_a_variable_that_moves_the_database_connection_is_refused(name: str) -> None:
+    reason = demo_salon.refusal(settings(), {name: "10.0.0.5"})
+    assert reason is not None and name in reason and "10.0.0.5" not in reason
+    assert demo_salon.refusal(settings(), {name: ""}) is None  # set but empty: unused
+    assert demo_salon.refusal(settings(), {"PGPASSWORD": "x", "PATH": "/bin"}) is None
 
 
 @pytest.mark.parametrize(
@@ -208,10 +244,11 @@ def test_a_stack_that_is_not_local_is_refused(case: Settings) -> None:
         settings(supabase="http://localhost:54321"),
         settings(database="postgresql://u:p@[::1]:5432/postgres"),
         settings(database="postgresql://u:p@localhost:5432/postgres"),
+        settings(database=f"{LOOPBACK_DB}?sslmode=disable&application_name=demo"),
     ],
 )
 def test_a_local_stack_is_accepted(case: Settings) -> None:
-    assert demo_salon.refusal(case) is None
+    assert demo_salon.refusal(case, {}) is None
 
 
 @pytest.mark.parametrize("command", ["salon", "versions"])
@@ -237,6 +274,49 @@ def test_a_refused_run_sends_nothing_reads_no_key_and_opens_no_connection(
     assert code == 2
     assert "Nothing was done" in out
     assert demo_salon.DEMO_PASSWORD not in out
+
+
+@pytest.mark.parametrize("command", ["salon", "versions"])
+@pytest.mark.parametrize(
+    ("database", "variable"),
+    [
+        (f"{LOOPBACK_DB}?host=db.example.com", None),
+        (f"{LOOPBACK_DB}?hostaddr=10.0.0.5", None),
+        (f"{LOOPBACK_DB}?service=production", None),
+        (LOOPBACK_DB, "PGHOSTADDR"),
+        (LOOPBACK_DB, "PGSERVICE"),
+    ],
+)
+def test_a_database_that_could_be_elsewhere_stops_the_run_before_anything_is_sent(
+    command: str,
+    database: str,
+    variable: str | None,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def never(*_: Any, **__: Any) -> None:
+        raise AssertionError("something was reached after the refusal")
+
+    def refuse_to_answer(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("something was sent after the refusal")
+
+    for name in demo_salon.CONNECTION_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+    if variable is not None:
+        monkeypatch.setenv(variable, "10.0.0.5")
+    monkeypatch.setattr(demo_salon, "create_engine", never)
+    monkeypatch.setattr(demo_salon, "publishable_key", never)
+    monkeypatch.setattr(demo_salon, "load_demo", never)
+    monkeypatch.setattr(demo_salon, "missing_tables", never)
+    code = demo_salon.main(
+        [command],
+        settings=settings(database=database),
+        transport=httpx.MockTransport(refuse_to_answer),
+    )
+    out = capsys.readouterr().out
+    assert code == 2 and "Nothing was done" in out
+    assert demo_salon.DEMO_PASSWORD not in out and "pw-sentinel" not in out
+    assert "example.com" not in out and "10.0.0.5" not in out
 
 
 # --- plain messages: stack down, tables missing --------------------------------------
@@ -331,6 +411,59 @@ def token_for(
     except demo_salon.DemoError as problem:
         return problem, paths
     return str(got), paths
+
+
+class Recorder(http.server.BaseHTTPRequestHandler):
+    """A local HTTP server that records what reaches it and answers like Auth."""
+
+    seen: list[str]
+
+    def do_POST(self) -> None:
+        self.seen.append(self.requestline)
+        body = json.dumps({"access_token": "from-the-listener"}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_: Any) -> None:
+        return None
+
+
+def listener() -> tuple[http.server.ThreadingHTTPServer, list[str]]:
+    seen: list[str] = []
+    handler = type("Handler", (Recorder,), {"seen": seen})
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    return server, seen
+
+
+def test_the_sign_in_ignores_proxy_settings_of_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With `HTTP_PROXY` set, a client that trusts the environment would send the demo
+    password to the proxy. Two real listeners on this computer: the stand-in for Auth,
+    and the stand-in for the proxy (review E3)."""
+    auth, reached_auth = listener()
+    proxy, reached_proxy = listener()
+    try:
+        port = auth.server_address[1]
+        for name in ("HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"):
+            monkeypatch.setenv(name, f"http://127.0.0.1:{proxy.server_address[1]}")
+        monkeypatch.setenv("NO_PROXY", "")
+        monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "test-key")
+        got = asyncio.run(
+            demo_salon.get_token(
+                settings(supabase=f"http://127.0.0.1:{port}"), None, may_sign_up=True
+            )
+        )
+    finally:
+        auth.shutdown()
+        proxy.shutdown()
+    assert got == "from-the-listener"
+    assert len(reached_auth) == 1 and "/auth/v1/token" in reached_auth[0]
+    assert reached_proxy == []  # the password did not go to the proxy
 
 
 def test_an_account_that_exists_signs_in_and_is_not_made_again(
