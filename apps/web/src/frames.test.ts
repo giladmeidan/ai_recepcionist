@@ -13,7 +13,10 @@ const uses = (file: string, frame: string) =>
   new RegExp(`<${frame}\\b`).test(
     readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ""),
   );
-const isFrame = (file: string) => uses(file, "HeaderFrame") || uses(file, "AppSidebar");
+// `AppShell` is the header without the language switch: what `HeaderFrame` is made of, and what the
+// root layout used before T073.
+const isFrame = (file: string) =>
+  ["HeaderFrame", "AppSidebar", "AppShell"].some((frame) => uses(file, frame));
 
 const files = readdirSync(locale, { recursive: true, encoding: "utf8" }).map((file) =>
   join(locale, file),
@@ -49,8 +52,10 @@ describe("every page has exactly one frame", () => {
     ).toHaveLength(1);
   });
 
-  it("has no frame in the root layout", () => {
-    expect(isFrame(join(locale, "layout.tsx"))).toBe(false);
+  it("has no frame directly in [locale]: not in the root layout, not in a template beside it", () => {
+    const root = ["layout.tsx", "template.tsx"].map((name) => join(locale, name));
+    expect(files).toContain(root[0]);
+    expect(root.filter((file) => files.includes(file) && isFrame(file))).toEqual([]);
   });
 
   // Both render directly inside the root layout, never inside a page's frame.

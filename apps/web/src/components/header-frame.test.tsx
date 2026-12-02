@@ -3,6 +3,11 @@ import { NextIntlClientProvider } from "next-intl";
 import { describe, expect, it, vi } from "vitest";
 import en from "../../messages/en.json";
 import he from "../../messages/he.json";
+import ForgotPasswordLayout from "../app/[locale]/forgot-password/layout";
+import HomeLayout from "../app/[locale]/(shell)/layout";
+import SignInLayout from "../app/[locale]/sign-in/layout";
+import SignUpLayout from "../app/[locale]/sign-up/layout";
+import { expectHeaderFrame, html } from "../test-support/businesses";
 import { HeaderFrame } from "./header-frame";
 
 vi.mock("next/navigation", async (original) =>
@@ -39,5 +44,25 @@ describe.each(["he", "en"] as const)("HeaderFrame in %s", (locale) => {
     );
     expect(out.indexOf("</header>")).toBeLessThan(out.indexOf("page body"));
     expect(out).toContain("<main>page body</main>");
+  });
+});
+
+// The layouts that do nothing but add the header. `frames.test.ts` sees that they name it; this sees
+// that they draw it, once, around the page.
+describe.each([
+  ["home", HomeLayout],
+  ["sign-in", SignInLayout],
+  ["sign-up", SignUpLayout],
+  ["forgot-password", ForgotPasswordLayout],
+])("the %s layout", (_name, Layout) => {
+  it.each(["he", "en"] as const)("is the header frame around the page (%s)", (locale) => {
+    const out = html(
+      locale,
+      <Layout>
+        <main>page body</main>
+      </Layout>,
+    );
+    expectHeaderFrame(out, locale);
+    expect(out.match(/<main>page body<\/main>/g)).toHaveLength(1);
   });
 });
