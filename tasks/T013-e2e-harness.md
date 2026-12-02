@@ -969,9 +969,196 @@ Verdict: changes needed. One major (QA-1): the Phase 0 journey passes when the c
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Verified on branch `task/T013-e2e-harness`, head `1b87f9c`, Node v24.22.3, 2026-12-02, with the shared
+local stack up (`make status` ends `STACK: up`). The verifier changed no code: the temporary edits to
+`apps/web` and `tests/e2e` (AC 2, AC 6, QA-1, S1) were restored at once, and each time
+`git status --short apps` was empty (shown below). Only the two docs files in the CI item and this
+section are modified.
 
-Definition-of-done lines not met:
+Summary: 18 of 18 acceptance criteria pass, plus the QA-1 mutation and the S1 probe. Nothing unverified.
+One environment event, not a defect: the first `make verify` failed at `integration` (see AC 7).
+
+**AC 1 — the suite runs: PASS.** `make e2e`, exit 0, no "not implemented" (`grep -c` printed `0`):
+
+```
+Running 13 tests using 1 worker
+[WebServer] [web] POST /v1/businesses failed: status=503 code=database_unavailable request_id=stub
+  ✓   1 [chromium] › tests/e2e/create-error.spec.ts:10:1 › create error round trip: the API answers 503 and the form keeps everything (1.0s)
+  ✓   2 [chromium] › tests/e2e/journey.spec.ts:11:1 › journey: sign up, create a business, see the dashboard in Hebrew RTL (1.2s)
+  ✓   3 [chromium] › tests/e2e/keyboard.spec.ts:21:3 › keyboard: the language switch shows a focus ring on Tab (/) (136ms)
+  ✓   4 [chromium] › tests/e2e/keyboard.spec.ts:21:3 › keyboard: the language switch shows a focus ring on Tab (/en?x=1) (136ms)
+  ✓   5 [chromium] › tests/e2e/keyboard.spec.ts:56:1 › keyboard: Tab order on the Hebrew 404 is the language switch, then Home (143ms)
+  ✓   6 [chromium] › tests/e2e/urls.spec.ts:9:1 › urls: /en//sign-in answers 308 to /en/sign-in (24ms)
+  ✓   7 [chromium] › tests/e2e/urls.spec.ts:17:1 › urls: /en//sign-in ends at the English sign-in page (120ms)
+  ✓   8 [chromium] › tests/e2e/urls.spec.ts:29:3 › urls: /en/sign-in with a trailing space is the English 404 (135ms)
+  ✓   9 [chromium] › tests/e2e/urls.spec.ts:29:3 › urls: /en/sign-in with a line separator is the English 404 (112ms)
+  ✓  10 [chromium] › tests/e2e/urls.spec.ts:39:1 › urls: //evil.example answers 308 to a path on this site (3ms)
+  ✓  11 [chromium] › tests/e2e/urls.spec.ts:52:3 › urls: ///evil.example never redirects off this site (2ms)
+  ✓  12 [chromium] › tests/e2e/urls.spec.ts:52:3 › urls: /\evil.example never redirects off this site (2ms)
+  ✓  13 [chromium] › tests/e2e/urls.spec.ts:59:1 › urls: //evil.example stays on this site and ends at the Hebrew 404 (122ms)
+e2e cleanup: run 8281ee3f: removed 2 users and 1 businesses, 0 left
+  13 passed (6.0s)
+make e2e  ... 12.322 total
+```
+
+The same run printed the `next build` route table first (build ran) and two `next start` lines for the two web servers.
+
+**AC 2 — a failing test fails the target: PASS.** Deleted ` key={state.timeZone}` (line 104 of
+`apps/web/src/components/create-business-form.tsx`; the diff showed `-          key={state.timeZone}`).
+`make e2e E2E_ARGS='-g "round trip"'` exited `2`:
+
+```
+  ✘  1 [chromium] › tests/e2e/create-error.spec.ts:10:1 › create error round trip ... (6.0s)
+e2e cleanup: run ac378939: removed 1 users and 0 businesses, 0 left
+    Error: expect(locator).toHaveValue(expected) failed
+    Locator:  getByLabel('אזור זמן')
+    Expected: "Europe/London"
+    Received: "Asia/Jerusalem"
+  1 failed
+```
+
+File restored, then `git status --short apps` printed nothing. The same command then: `1 passed (3.7s)`, exit 0.
+
+**AC 3 — no leftovers: PASS.** With the four ports pinned (`E2E_API_PORT=48101 E2E_WEB_PORT=48102
+E2E_STUB_PORT=48103 E2E_WEB_DOWN_PORT=48104`), after the failing AC 2 run, `lsof -nP -iTCP:<port> -sTCP:LISTEN`
+printed nothing for all four. The two SQL counts (`auth.users` like `e2e-%`, and `public.businesses`
+joined to those users) printed `0` and `0`. The teardown's assertion is visible in every run
+(`removed 2 users and 1 businesses, 0 left`). Two full runs in a row: exit 0 / `13 passed (5.7s)` and
+exit 0 / `13 passed (5.4s)`. Extra: a Ctrl-C (SIGINT to the process group) mid-run ended with
+`1 interrupted ... 12 did not run`, exit 130; the four ports were free and the `e2e-` user count was `0`.
+
+**AC 4 — port clash fails loudly: PASS.** `python3 -m http.server 3199 --bind 127.0.0.1 &`, then
+`E2E_WEB_PORT=3199 make e2e`: exit `2`, `Error: http://127.0.0.1:3199/ is already used, make sure that nothing is running on the port/url or set reuseExistingServer:true in config.webServer.`
+No `✓` or `✘` line was printed (no test ran). Holder killed; `lsof` on 3199 printed nothing.
+
+**AC 5 — missing browser names the fix: PASS.** `PLAYWRIGHT_BROWSERS_PATH=$(mktemp -d) make e2e`: exit `2`,
+`e2e: Playwright's Chromium is not installed; run: make setup`. `make setup` (second run here, browser
+already installed) ends `pnpm ... exec playwright install chromium` with no download and no progress
+lines, exit 0, 4.8 s. The first-time install (download) happens in the clean clone only through the shared
+browser cache, so a fresh download was NOT observed on this machine; "does not download again" is what was seen.
+
+**AC 6 — lint, format and types cover `tests/e2e`: PASS.**
+- `.prettierignore` has no live `tests/` line (line 8 to 10 is a comment; line 11 is `apps/api/tests/llm/cassettes/`).
+- Mis-indented line 10 of `tests/e2e/urls.spec.ts`: `make lint` exit `2`, `[warn] tests/e2e/urls.spec.ts` / `Code style issues found in the above file.` Restored.
+- Appended `const n: number = "x";`: `make typecheck` exit `2`, `tests/e2e/urls.spec.ts(70,7): error TS2322: Type 'string' is not assignable to type 'number'.` Restored; `git status --short` empty.
+- `grep -rnP '\p{Hebrew}' tests/e2e --include='*.ts'` matches one line, `journey.spec.ts:13` (`const name = `מספרת בדיקה ${runTag()}``), with the comment on line 12: "The name is test data ... not copy."
+
+**AC 7 — `make verify` passes, unchanged: PASS (after one environment retry).** `git diff origin/main -- scripts/verify.sh | wc -l` is `0`.
+- Run 1 ended `RESULT: fail at integration`: `AssertionError: clock skew: the token was issued -1035 s from this machine's clock ... The Docker VM clock is off`. The Mac had slept (`make verify` took 34 min wall time); the Docker VM clock was 17 min behind. The instruction was not to restart the shared stack, so I did not; `date -u` on the host and in a container later differed by 4 s and the clock was fine. This is the machine, not the branch.
+- Run 2, same worktree, no changes: all stages ran; none printed `SKIP`:
+
+```
+1032 passed, 1 skipped in 86.87s          (pytest)
+apps/web test:  Tests  1260 passed (1260)
+753 passed, 1 skipped, 1 warning in 258.95s   (integration)
+234 passed in 58.47s                          (tenant-isolation)
+34 passed, 1 skipped in 0.25s                 (llm-replay)
+== build ==
+RESULT: pass
+make verify  ... 7:13.96 total
+```
+
+(The skips are pytest skips: an opt-in `LLM_RECORD` test and one in `test_identity.py`; no `SKIP ... delivered by T###` stage line.)
+
+**AC 8 — CI: PASS.** Run <https://github.com/giladmeidan/ai_recepcionist/actions/runs/46768221928> (job `verify`, conclusion `success`; `gh pr checks 80` showed `verify pending` while it ran, and `gh run view` shows `success` at the end). `gh run watch` lost its connection once at the very end (`operation timed out`), so the conclusion came from `gh run view --json`.
+Step durations from the job's step timestamps:
+
+| Step | Result | Time |
+|---|---|---|
+| `make setup` | success | 16 s |
+| Install Playwright's Linux libraries | success | 3 min 09 s (189 s) |
+| `make up` | success | 30 s |
+| `make verify` | success | 6 min 31 s (391 s) |
+| `make e2e` | success | 13 s |
+| Job total | success | about 11 min (23:16:56 to 23:27:55 UTC) |
+
+The "Install Playwright's Linux libraries" step ran `pnpm exec playwright install-deps chromium`; its log says `Switching to root user to install dependencies...` (so `sudo` works on the runner) and apt got and installed the libraries. The `make e2e` step log shows `Running 13 tests using 1 worker`, the 13 `✓` lines, `e2e cleanup: run 79b7a9fa: removed 2 users and 1 businesses, 0 left` and `13 passed (8.5s)`. The workflow diff against `origin/main` adds the two steps and comments only: grepping the added lines for `uses:`, `cache`, `secrets.` and `upload-artifact` finds only the comment "no browser cache". Both new steps carry `if: steps.changes.outputs.docs_only != 'true'`, so a docs-only pull request skips them (read from the `if:` lines, as the criterion allows). The cost numbers are now in `docs/references/github-actions.md` and the "Not verified" note in `docs/references/playwright.md` is updated (finding C2).
+
+**AC 9 — journey: PASS.** Test 2 passes in `make e2e`. Read in `journey.spec.ts`: `expectHebrewRtl` on `/`, sign-up link by catalogue name, `/sign-up`, `/businesses`, empty state and create link, `Asia/Jerusalem` preselected, empty-name submit shows `errorNameRequired` and keeps `/businesses/new`, then the valid submit (fix-pass: `Europe/London`, `barbershop`) reaches `/businesses/<uuid>`; `reload()` is 200, `main` has computed `direction: rtl`, `h1` equals `Dashboard.title` with the name, `Asia/Jerusalem` absent, the zone has `dir="ltr"`. It bites: see QA-1 below.
+
+**AC 10 — API 503 keeps everything: PASS.** Test 1 passes; the log shows the stub taking the call (`POST /v1/businesses failed: status=503 code=database_unavailable request_id=stub`). It bites: AC 2's mutation made it fail on the select's value.
+
+**AC 11 — focus ring: PASS.** Tests 3 and 4 (`/` and `/en?x=1`) pass; the spec reads `outline-style`, width, offset and the `--ring` colour resolved in the page.
+
+**AC 12 — Hebrew 404 Tab order: PASS.** Test 5 passes (404, `he`/`rtl`, Tab to the switch then to Home, `x` comparison, Decision 8 comment on line 49 of `keyboard.spec.ts`).
+
+**AC 13 — `/en//sign-in`: PASS.** Tests 6 and 7 (308 with `location: /en/sign-in`; final page 200, `lang="en"`, `h1` = English `SignIn.title`).
+
+**AC 14 — `%20` and `%E2%80%A8`: PASS.** Tests 8 and 9 (404, `lang="en"`, `dir="ltr"`, title `NotFound.pageTitle`).
+
+**AC 15 — `//evil.example`: PASS.** Tests 10 to 13 (308 with `location` exactly `/evil.example`; `///evil.example` and `/\evil.example` also 308 to it; browser ends on the web origin at `/evil.example` with the Hebrew 404, `lang="he"`, `dir="rtl"`, title `NotFound.pageTitle`).
+
+**AC 16 — clean clone: PASS.** `git worktree add .../scratchpad/t013-clean 1b87f9c --detach`, then in it (no `.env` at first; `make up` created it from `.env.example`):
+
+```
+$ make setup   -> exit 0
+pnpm --config.verify-deps-before-run=error exec playwright install chromium
+uv run --locked pre-commit install
+make setup  ... 4.804 total
+$ make up      -> exit 0
+  ok    env       .env                                           created from .env.example; updated: SUPABASE_PUBLISHABLE_KEY, SUPABASE_SECRET_KEY, DATABASE_URL
+STACK: up
+make up  ... 6.229 total
+$ make verify  -> exit 0
+1032 passed, 1 skipped in 94.35s
+753 passed, 1 skipped, 1 warning in 279.79s
+234 passed in 69.13s
+34 passed, 1 skipped in 0.28s
+== build ==
+RESULT: pass
+make verify  ... 8:17.59 total
+$ make e2e     -> exit 0
+  ✓  13 [chromium] › tests/e2e/urls.spec.ts:59:1 › urls: //evil.example stays on this site and ends at the Hebrew 404 (122ms)
+e2e cleanup: run 162a1bd7: removed 2 users and 1 businesses, 0 left
+  13 passed (7.1s)
+make e2e  12.27s user 3.35s system 112% cpu 13.937 total
+```
+
+Total time of `make e2e` in the clean clone: 13.9 s. `make up` was idempotent on the shared stack (6 s, no restart). The clean worktree was then removed (`git worktree remove --force`; `git worktree list | grep -c t013-clean` printed `0`). Note: `make setup` there reinstalled the shared pre-commit hook, which it does by design.
+
+**AC 17 — scope fence: PASS.** `git diff --stat origin/main -- apps packages supabase scripts/verify.sh` printed nothing (and `origin/main` is an ancestor of the head).
+
+**AC 18 — docs: PASS.** `grep -n "not implemented" docs/process/testing.md` matches only line 42 (the `phase-demo` skill text), not `make e2e`; line 41 says "`make e2e` is built since T013". `docs/references/playwright.md` exists and is listed in `docs/references/README.md` line 20. `README.md` line 65 and `CLAUDE.md` line 93 say `make e2e` works.
+
+**Fix-pass claim: QA-1 mutation: PASS.** Changed line 123 of `apps/web/src/business/actions.ts` to `time_zone: "Asia/Jerusalem"` (diff: `-    time_zone: timeZone,` / `+    time_zone: "Asia/Jerusalem",`). `make e2e E2E_ARGS='-g journey'` exit `2`:
+
+```
+  ✘  1 [chromium] › tests/e2e/journey.spec.ts:11:1 › journey: sign up, create a business, see the dashboard in Hebrew RTL (6.6s)
+e2e cleanup: run 0233bbb1: removed 1 users and 1 businesses, 0 left
+    Error: expect(locator).toBeVisible() failed
+    Locator: locator('main').getByText('Europe/London', { exact: true })
+    Expected: visible
+```
+
+File restored; `git status --short apps` printed nothing; the same command then `1 passed (4.3s)`.
+
+**Fix-pass claim: S1 env probe: PASS.** A temporary spec (`tests/e2e/zz-probe.spec.ts`, deleted afterwards; `git status --short` empty) ran `ps eww -ax` during a run started with the real `.env` loaded (so a real `DATABASE_URL`, not printed) plus `SUPABASE_SECRET_KEY=leak-secret AIBOS_PROBE=1 LEAKTOKEN=1 ANTHROPIC_API_KEY=leak-key` exported:
+
+```
+PROBE web processes=2 holds: DATABASE_URL=false SUPABASE_SECRET_KEY=false AIBOS_PROBE=false LEAKTOKEN=false ANTHROPIC_API_KEY=false
+PROBE api processes=2 holds: DATABASE_URL=true SUPABASE_SECRET_KEY=true AIBOS_PROBE=true LEAKTOKEN=true ANTHROPIC_API_KEY=true
+  ✓  1 [chromium] › tests/e2e/zz-probe.spec.ts:5:1 › probe: web servers hold no secret names (94ms)
+  1 passed (2.6s)
+```
+
+The API row is the control (the probe can see a leak).
+
+**Two things the brief did not list.**
+1. `make e2e E2E_ARGS='-g "no such test xyz"'` (a typo in the filter): builds, starts servers, prints `Error: No tests found`, the teardown still runs (`removed 0 users and 0 businesses, 0 left`), exit `2` (make's `Error 1`). It fails rather than passing with zero tests. Good.
+2. Ctrl-C (SIGINT) in the middle of a run: Playwright reports `1 interrupted, 12 did not run`, make exits `130`, the four pinned ports are free afterwards, and `e2e-` users count is `0`. Good. A `kill -9` was not tried (the docs already say a killed run's users wait for the next sweep).
+
+**Definition of done (applies: every task, and `ui`).**
+- Every acceptance criterion shown working with evidence: met (above).
+- `make verify` passes on the branch, output pasted: met (twice, plus the clean clone; one environment retry explained in AC 7).
+- New behaviour has tests: met (13 tests; mutations show they bite).
+- Review panel ran its one round: the Review section exists and the fix pass answers it. The "no open blocker or major finding" line is for the orchestrator to confirm: the fix pass lists QA-2, QA-4, UX 5 and QA-8 as "not fixed here" (follow-ups); the verifier did not judge their severity. NOT CONFIRMED by me.
+- Nothing outside scope changed: met (AC 17).
+- No secrets or commented-out code added: `make verify` ran `secrets` (`no leaks found`); met.
+- Docs the change made untrue are updated: met (AC 18; the CI numbers and the `install-deps` note were filled in here).
+- Pull request merged with green CI, board row `done`, Outcome section: NOT MET yet. CI is green on run 46768221928 at head `1b87f9c`, but the pull request is a draft and not merged, and the Outcome is the orchestrator's. The CI run covers the head before this verification commit; a new run starts on the push (docs-only change under `docs/` and `tasks/`, which the workflow treats as docs-only).
+- `ui`: `ux-reviewer` ran (see the Review section); findings closed in the fix pass except UX 5. Hebrew RTL and English, phone and desktop widths, and screenshots for the screens are not this task's job (the task adds no screen); no screenshots were taken. Empty, loading and error states, labels and keyboard reach are exercised by the journey, the create-error test and the keyboard tests.
+
+Definition-of-done lines not met: (1) merged PR / board row `done` / Outcome (orchestrator, after merge); (2) the "no open major finding" line is for the orchestrator to confirm because of the follow-up items listed above.
 
 ---
 

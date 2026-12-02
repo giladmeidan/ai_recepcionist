@@ -99,6 +99,7 @@ Free: no account, no service. The first `make setup` downloads Chromium and its 
 (about 280 MB on macOS). CI minutes are free on this public repo.
 
 ## Not verified
-- The runner's step timings (setup, OS libraries, verify, e2e): they come from the first CI run of
-  the pull request.
-- Behaviour on Linux of `install-deps` on `ubuntu-24.04` (read from source only).
+- Nothing about the runner is left open from the first CI run (46768221928). The timings are in
+  `github-actions.md` "Cost" (OS libraries 189 s, `make e2e` 13 s). On `ubuntu-24.04`, `install-deps`
+  did use `sudo`: its log says "Switching to root user to install dependencies..." and the step
+  passed (the switch implies the step itself ran as a non-root user).
