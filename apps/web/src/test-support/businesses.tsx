@@ -1,6 +1,7 @@
 // Shared by the businesses and dashboard tests. Not imported by app code.
 import { NextIntlClientProvider } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";
+import { expect } from "vitest";
 import en from "../../messages/en.json";
 import he from "../../messages/he.json";
 
@@ -37,4 +38,15 @@ export function esc(text: string) {
     .replaceAll(">", "&gt;")
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&#x27;");
+}
+
+// The header frame around a page (T073 D3): one header, with the language switch to the other
+// locale in it, and no sidebar.
+export function expectHeaderFrame(out: string, locale: "he" | "en") {
+  const other = locale === "he" ? "en" : "he";
+  const headers = [...out.matchAll(/<header\b.*?<\/header>/gs)].map((match) => match[0]);
+  expect(headers).toHaveLength(1);
+  expect(headers[0]).toContain(`hrefLang="${other}"`);
+  expect(out.indexOf("</header>")).toBeLessThan(out.indexOf("<main"));
+  expect(out).not.toContain("<nav");
 }

@@ -78,21 +78,3 @@ export function AppSidebar({
     </nav>
   );
 }
-
-// The page of a business: the sidebar and the page's column side by side from `md`, stacked below it.
-// The column is fluid (`min-w-0`, so a wide child shrinks it instead of the page scrolling sideways);
-// below `md` it keeps the header frame's side padding.
-export function SidebarFrame({
-  business,
-  children,
-}: {
-  business: Pick<BusinessView, "id" | "name" | "category">;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="flex flex-1 flex-col md:flex-row">
-      <AppSidebar business={business} />
-      <div className="min-w-0 flex-1 px-4 py-10 sm:px-6 md:px-8 md:pt-7 md:pb-10">{children}</div>
-    </div>
-  );
-}

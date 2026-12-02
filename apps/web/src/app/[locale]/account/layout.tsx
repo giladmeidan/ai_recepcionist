@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { hasLocale } from "next-intl";
 import { AuthUnavailableError, requireUser } from "../../../auth/session";
 import { AccountLoadError } from "../../../components/account-view";
+import { HeaderFrame } from "../../../components/header-frame";
 import { routing } from "../../../i18n/routing";
 
 // The session check for everything under `/account`, before the page's loading state starts to
@@ -22,8 +23,14 @@ export default async function AccountLayout({
   try {
     await requireUser(locale, "/account");
   } catch (error) {
-    if (error instanceof AuthUnavailableError) return <AccountLoadError locale={locale} />;
+    if (error instanceof AuthUnavailableError) {
+      return (
+        <HeaderFrame>
+          <AccountLoadError locale={locale} />
+        </HeaderFrame>
+      );
+    }
     throw error;
   }
-  return children;
+  return <HeaderFrame>{children}</HeaderFrame>;
 }

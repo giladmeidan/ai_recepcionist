@@ -7,10 +7,13 @@
 //     (await import("<path>/test-support/navigation")).withNavigation(await original()));
 //
 // `LocaleSwitch` itself is not changed to accept `null` for the tests' sake.
-export function withNavigation<T extends object>(original: T, pathname = "/"): T {
+export function withNavigation<T extends object>(
+  original: T,
+  pathname: () => string | null = () => "/",
+): T {
   return {
     ...original,
-    usePathname: () => pathname,
+    usePathname: pathname,
     useSearchParams: () => new URLSearchParams(),
   };
 }

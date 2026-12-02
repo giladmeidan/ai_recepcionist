@@ -1,8 +1,11 @@
 import { AuthRetryableFetchError } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { redirectTarget } from "../../../../auth/test-support";
-import { catalogues, esc, html } from "../../../../test-support/businesses";
+import { catalogues, esc, expectHeaderFrame, html } from "../../../../test-support/businesses";
 
+vi.mock("next/navigation", async (original) =>
+  (await import("../../../../test-support/navigation")).withNavigation(await original()),
+);
 const session = vi.hoisted(() => ({ requireUser: vi.fn() }));
 vi.mock("../../../../auth/session", async (original) => ({
   ...(await original<typeof import("../../../../auth/session")>()),
@@ -56,6 +59,29 @@ describe("the create-business page: the session", () => {
 describe.each(["he", "en"] as const)("the create-business page in %s", (locale) => {
   const m = catalogues[locale];
   const prefix = locale === "he" ? "" : "/en";
+
+  // T073 D1: the create page has the header, not the sidebar, and in both of its states one link back
+  // to the list, inside `<main>` and above the title.
+  it.each([
+    ["the form", () => {}],
+    [
+      "Auth unavailable",
+      () => session.requireUser.mockRejectedValue(new AuthUnavailableError("down")),
+    ],
+  ])(
+    "%s: in the header frame, with the link back to the businesses list",
+    async (_state, arrange) => {
+      arrange();
+      const out = html(locale, await page(locale));
+      expectHeaderFrame(out, locale);
+      const links = [...out.matchAll(/<a [^>]*href="([^"]*)"[^>]*>([^<]*)<\/a>/g)].filter(
+        (link) => link[2] === m.Sidebar.allBusinesses,
+      );
+      expect(links.map((link) => link[1])).toEqual([`${prefix}/businesses`]);
+      expect(out.indexOf("<main")).toBeLessThan(links[0]!.index);
+      expect(links[0]!.index).toBeLessThan(out.indexOf("<h1"));
+    },
+  );
 
   it("shows the title and one card holding the form, with the server's zone list", async () => {
     const out = html(locale, await page(locale));

@@ -5,7 +5,9 @@ import { getTranslations } from "next-intl/server";
 import { buttonVariants, Card, cn } from "@aibos/ui";
 import { AuthUnavailableError, requireUser } from "../../../../auth/session";
 import { timeZoneOptions } from "../../../../business/rules";
+import { AllBusinessesLink } from "../../../../components/all-businesses-link";
 import { CreateBusinessForm } from "../../../../components/create-business-form";
+import { HeaderFrame } from "../../../../components/header-frame";
 import { SignOutButton } from "../../../../components/sign-out-button";
 import { getPathname } from "../../../../i18n/navigation";
 import type { AppLocale } from "../../../../i18n/locale";
@@ -33,6 +35,7 @@ function CreateBusinessUnavailable({ locale }: { locale: AppLocale }) {
   const loadError = t("loadError");
   return (
     <main className="mx-auto w-full max-w-xl">
+      <AllBusinessesLink />
       <h1 className="text-2xl font-medium">{t("title")}</h1>
       <p role="alert" className="mt-2 text-muted-foreground">
         {loadError}
@@ -54,6 +57,7 @@ function CreateBusinessPage({ locale }: { locale: AppLocale }) {
   const t = useTranslations("CreateBusiness");
   return (
     <main className="mx-auto w-full max-w-xl">
+      <AllBusinessesLink />
       <h1 className="text-2xl font-medium">{t("title")}</h1>
       <Card className="mt-6 sm:p-8">
         {/* The zone list is computed here, on the server, and passed down: the browser's own list
@@ -68,6 +72,10 @@ function CreateBusinessPage({ locale }: { locale: AppLocale }) {
 // `(list)`, so the list's session layout and `loading.tsx` do not wrap it; it has no loading boundary
 // of its own, so the redirect `requireUser` throws is a real 307. Reading the cookie makes the page
 // dynamic. The web decides no access: the API creates the business under the user's own token.
+//
+// It has the header, not the sidebar (the design's onboarding screen has none, and there is no
+// business yet to name), so the page has the link back to the list (T073 D1). The page wraps itself,
+// because `route-boundaries.test.ts` allows no layout here.
 export default async function NewBusinessPage({ params }: Props) {
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) notFound();
@@ -76,8 +84,18 @@ export default async function NewBusinessPage({ params }: Props) {
     await requireUser(locale, PATH);
   } catch (error) {
     // Auth is down: say so. A redirect here would look like a sign-out.
-    if (error instanceof AuthUnavailableError) return <CreateBusinessUnavailable locale={locale} />;
+    if (error instanceof AuthUnavailableError) {
+      return (
+        <HeaderFrame>
+          <CreateBusinessUnavailable locale={locale} />
+        </HeaderFrame>
+      );
+    }
     throw error;
   }
-  return <CreateBusinessPage locale={locale} />;
+  return (
+    <HeaderFrame>
+      <CreateBusinessPage locale={locale} />
+    </HeaderFrame>
+  );
 }

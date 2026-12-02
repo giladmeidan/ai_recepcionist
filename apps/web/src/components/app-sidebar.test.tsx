@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { catalogues, esc, html, ID, view } from "../test-support/businesses";
-import { AppSidebar, SidebarFrame } from "./app-sidebar";
+import { AppSidebar } from "./app-sidebar";
 
 vi.mock("next/navigation", async (original) =>
   (await import("../test-support/navigation")).withNavigation(await original()),
@@ -110,20 +110,5 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
   it("has no toggle button and none of the design's other items", () => {
     expect(out).not.toContain("<button");
     for (const label of OUT_OF_SCOPE) expect(out).not.toContain(label);
-  });
-});
-
-describe("SidebarFrame", () => {
-  it("puts the sidebar and the page side by side from md, the page in a column that can shrink", () => {
-    const out = html(
-      "he",
-      <SidebarFrame business={business}>
-        <main>page body</main>
-      </SidebarFrame>,
-    );
-    expect(out).toMatch(/^<div class="[^"]*\bflex-1\b[^"]*\bmd:flex-row\b/);
-    expect(out).toMatch(/<div class="[^"]*\bmin-w-0\b[^"]*"><main>page body<\/main><\/div>/);
-    expect(out.indexOf("</nav>")).toBeLessThan(out.indexOf("page body"));
-    expect(out).not.toContain("<header");
   });
 });

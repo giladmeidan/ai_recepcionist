@@ -14,7 +14,11 @@ import {
   ssr,
   TEST_SUPABASE_ENV,
 } from "../../../auth/test-support";
+import { expectHeaderFrame } from "../../../test-support/businesses";
 
+vi.mock("next/navigation", async (original) =>
+  (await import("../../../test-support/navigation")).withNavigation(await original()),
+);
 vi.mock("@supabase/ssr", async () => (await import("../../../auth/test-support")).ssrModule);
 const store = vi.hoisted(() => ({ current: undefined as unknown, headers: new Headers() }));
 vi.mock("next/headers", () => ({
@@ -79,7 +83,8 @@ describe.each([
 ] as const)("the reset page in %s", (locale, m, forgot) => {
   it("shows the title and the account's email from the verified claims, isolated left to right, inside the card", async () => {
     const html = await render(locale);
-    expect(html).toMatch(/^<main><div data-slot="card"/);
+    expectHeaderFrame(html, locale);
+    expect(html).toMatch(/<main><div data-slot="card"/);
     expect(html).toMatch(new RegExp(`<h1[^>]*>${m.ResetPassword.title}</h1>`));
     const bdi = /<bdi[^>]*>([^<]*)<\/bdi>/.exec(html)!;
     expect(bdi[1]).toBe("owner@example.com");
@@ -174,6 +179,7 @@ describe.each([
       expect(html).toMatch(
         new RegExp(`<p[^>]*role="alert"[^>]*>${m.AuthErrors.resetUnavailable}</p>`),
       );
+      expectHeaderFrame(html, locale);
       expect(html).not.toContain("<form");
       expect(html).not.toContain("<bdi");
     },

@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import { hasLocale } from "next-intl";
 import { AuthUnavailableError, requireUser } from "../../../../auth/session";
 import { BusinessesLoadError } from "../../../../components/businesses-view";
+import { HeaderFrame } from "../../../../components/header-frame";
 import { routing } from "../../../../i18n/routing";
 
 // The session check for the businesses page, before its loading state starts to stream (the same
@@ -22,8 +23,14 @@ export default async function BusinessesLayout({
   try {
     await requireUser(locale, "/businesses");
   } catch (error) {
-    if (error instanceof AuthUnavailableError) return <BusinessesLoadError locale={locale} />;
+    if (error instanceof AuthUnavailableError) {
+      return (
+        <HeaderFrame>
+          <BusinessesLoadError locale={locale} />
+        </HeaderFrame>
+      );
+    }
     throw error;
   }
-  return children;
+  return <HeaderFrame>{children}</HeaderFrame>;
 }
