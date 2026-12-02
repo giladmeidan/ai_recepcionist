@@ -85,10 +85,11 @@ export function AppSidebar({
           <span>{account("title")}</span>
         </Link>
         {/* 40 px and 12 px of padding like the items; 11 px because the button has a 1 px (transparent)
-            border, so its label starts where the items' labels do. */}
+            border, so its label starts where the items' labels do. `text-start` because a button
+            centres its text by default, which would put the shorter label off the start edge. */}
         <SignOutButton
           locale={locale}
-          className="h-10 w-full justify-start rounded-lg px-[11px] text-sm"
+          className="h-10 w-full justify-start rounded-lg px-[11px] text-start text-sm"
         />
         <div className="md:pt-2.5">
           <LocaleSwitch />
