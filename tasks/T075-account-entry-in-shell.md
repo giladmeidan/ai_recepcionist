@@ -504,6 +504,30 @@ RESULT: pass        (no stage printed SKIP)
 Screens retaken on the final build (`account-details-*`, `dashboard-found-*`, `focus-dashboard-*`; look at: account he 390, account en 1280, dashboard en 390, focus sign-out he 1280) with `fixpass-browser.txt` (131 ok, 0 FAIL): the account link has the current-page fill in the header, and "Sign out" has the weight of "My account" in the sidebar. The other screens are unchanged and were not retaken.
 Cleanup: servers on 3075, 3076, 8075 stopped; deleted by exact id the business `0414a1c5-1bd7-44c6-906e-cde118150ddc`, then the user `56bf443f-2717-47d6-8875-636980dba6fa` (`left: 0 businesses, 0 users`).
 
+### After the pull request: a race in `recovery.spec.ts` (CI run 46898131670)
+
+CI on `7aee177`: `make verify` passed, `make e2e` was 22 passed and 1 failed, at `recovery.spec.ts:126` "the address bar has a fragment". It is a race in T092's test, not a product bug
+(cause found by the orchestrator): the callback's `Location` ends in an empty `#` on purpose, and the browser shows it until Next's router starts and rewrites the URL. The test read the URL
+once. Test only, written by the task session: the check now waits (`expect.poll`, booleans only, no fixed sleep, no `retries`), and the comment at the top says when the `#` goes.
+
+Proved with temporary edits, none committed, each run with `make e2e E2E_ARGS=recovery.spec.ts`:
+
+| Temporary edit | Assertion | Result |
+|---|---|---|
+| A. the page's scripts delayed by 800 ms, and the used link's `goto` returns at `commit` | old | red: `the address bar has a fragment`, expected false, received true |
+| B. the same as A | new | green; the bare `#` was there at commit (its hash was empty) and gone 861 ms later |
+| C. the callback's `Location` without its `#` | new | red after the 5 s wait, the same message: it still guards T092 S3 |
+
+The delay alone did not turn the old assertion red: `goto` waits for `load`, which waits for the delayed scripts. So A and B also return at `commit`.
+
+```
+$ make e2e        (the change as committed)
+e2e cleanup: run e5957b25: removed 3 users and 1 businesses and 1 mail messages, 0 left
+  23 passed (11.3s)
+```
+
+`make lint` and `make typecheck` exit 0. The rest of `make verify` was not run again: the only code file changed is this spec.
+
 ---
 
 ## Review — written by the review panel (one round)

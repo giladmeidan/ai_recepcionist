@@ -8,7 +8,8 @@ import { webUrl } from "./support/ports";
 // The page's current URL without its query and fragment: a failing assertion must never print the
 // emailed link's code, which sits in the query while the callback runs. (When Auth refuses a used
 // link it puts its `error=...` details in a fragment too; the callback's `Location` ends in an empty
-// fragment, so the browser drops it, and the step that opens the used link asserts that.)
+// fragment, so the browser does not carry them over. It shows the bare `#` until Next's router starts
+// and rewrites the URL, so the step that opens the used link waits for that.)
 const currentPath = (page: Page) => () => {
   const url = new URL(page.url());
   return `${url.origin}${url.pathname}`;
@@ -121,9 +122,12 @@ test("recovery: forgot the password, use the emailed link, choose a new one", as
   await openLink(page, link);
   await expect.poll(currentPathAndQuery(page)).toBe(`${webUrl}/forgot-password?error=link`);
   // Nothing of Auth's refusal (or of a token) is left in the address bar. Booleans only, so a failure
-  // cannot print the URL.
+  // cannot print the URL. The wait is for the bare `#` of the callback's `Location`, which goes when the
+  // router starts; a fragment with something in it stays, and fails here.
+  await expect
+    .poll(() => page.url().includes("#"), { message: "the address bar has a fragment" })
+    .toBe(false);
   const address = page.url();
-  expect(address.includes("#"), "the address bar has a fragment").toBe(false);
   expect(address.includes("error_description"), "error_description is in the address bar").toBe(
     false,
   );
