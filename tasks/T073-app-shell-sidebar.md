@@ -285,6 +285,8 @@ No `security-reviewer`: no check, query, cookie or redirect changes. If the diff
 None for the owner. For the orchestrator: D1 reads your T072 Q3 decision ("the sidebar's כל העסקים link shows on the create page too") as the link with that text, without
 the sidebar around it, because the design gives the create screen no sidebar. Say so before the build if you meant the sidebar itself.
 
+**Orchestrator decision (2026-12-02):** D1 confirmed. The create page gets the link, without the sidebar.
+
 ### Owner approval
 
 Needed? No: tagged `ui` only, no scope beyond the board row. The split and the four strings were approved by the owner on 2026-12-01 (T046 "Owner approval").
