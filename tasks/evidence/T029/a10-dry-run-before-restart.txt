@@ -1,0 +1,25 @@
+== W4. make status shows every service ok
+  ok    db        app.settings.jwt_secret, supabase_admin defaults no JWT secret setting, no default grants to anon, authenticated, service_role
+  ok    off       supabase/config.jsonc                          realtime, edge runtime, analytics, pooler, S3 protocol not running
+STACK: up
+PASS  W4 make status: STACK: up
+== W1. GOTRUE_URI_ALLOW_LIST has both entries
+GOTRUE_URI_ALLOW_LIST=https://127.0.0.1:3000
+FAIL  W1 allow-list
+== start the web app on 3029 (build first if .next is missing)
+== make a test user (t029-w021130-known@example.com)
+== W2. a request from http://localhost:3029/en/forgot-password
+status 200 answer SENT
+messages for to:"t029-w021130": 1 (found after 0.0s)
+DECODED redirect_to: http://127.0.0.1:3000
+FAIL  W2 localhost redirect. If the localhost:* glob did not match, change the second entry in supabase/config.jsonc to http://localhost:3000/** , record it, and use port 3000 only if it is free
+   (with part B on the branch: follow the link in the same jar; it should end on /en/reset-password. Part B is T092, not built here.)
+== W3. A2 regression on 127.0.0.1
+status 200 answer SENT
+messages for to:"t029-w021130": 2 (found after 0.0s)
+DECODED redirect_to: http://127.0.0.1:3029/en/auth/recovery?sb_flow_id=<id>
+DECODED redirect_to: http://127.0.0.1:3000
+PASS  W3 127.0.0.1 redirect_to unchanged
+== clean up (own prefix only)
+users left: 0
+RESULT: 2 passed, 2 failed

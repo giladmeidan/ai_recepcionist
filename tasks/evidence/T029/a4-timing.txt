@@ -1,0 +1,72 @@
+T029 A4 real stack: 10 web requests each for a known and an unknown email (interleaved, the form posted as in a browser), plus 3 direct /auth/v1/recover calls each (no key needed). Seconds for the web POST.
+{
+ "web_known": {
+  "min": 1.507,
+  "median": 1.508,
+  "max": 1.515,
+  "n": 10
+ },
+ "web_unknown": {
+  "min": 1.508,
+  "median": 1.51,
+  "max": 1.518,
+  "n": 10
+ },
+ "median_difference_ms": 2.0,
+ "all_at_least_1.5s": true,
+ "not_sent_answers": [],
+ "web_known_all": [
+  1.515,
+  1.51,
+  1.508,
+  1.509,
+  1.51,
+  1.508,
+  1.512,
+  1.507,
+  1.508,
+  1.508
+ ],
+ "web_unknown_all": [
+  1.508,
+  1.511,
+  1.509,
+  1.51,
+  1.511,
+  1.508,
+  1.516,
+  1.512,
+  1.51,
+  1.518
+ ],
+ "auth_direct_ms_(time,status)": {
+  "known": [
+   [
+    58.5,
+    200
+   ],
+   [
+    15.6,
+    200
+   ],
+   [
+    16.3,
+    200
+   ]
+  ],
+  "unknown": [
+   [
+    6.7,
+    200
+   ],
+   [
+    3.3,
+    200
+   ],
+   [
+    3.1,
+    200
+   ]
+  ]
+ }
+}

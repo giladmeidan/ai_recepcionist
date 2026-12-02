@@ -1,0 +1,25 @@
+T029 part A: brief facts marked "confirm", checked on the running stack on 2026-12-02 (direct calls to
+POST /auth/v1/recover, a PKCE code_challenge in the body, user t029-r1-known; no token printed).
+
+F5 (email_sent quota does not apply, autoconfirm on): CONFIRMED
+  docker exec supabase_auth_ai_recepcionist printenv GOTRUE_MAILER_AUTOCONFIRM  ->  true
+  5 recovery emails for the one account arrived within minutes (more than the config's rate_limit.email_sent = 2):
+    4 calls spaced 1.3 s apart: 200 200 200 200 ; Mailpit: messages for to:"t029-r1" = 5 (with the first call)
+F5 (account-level limit): CONFIRMED  two calls less than 1 s apart for a known email:
+    429 {"code":429,"error_code":"over_email_send_rate_limit","msg":"For security purposes, you can only request this after 0 seconds."}
+F5 (known vs unknown, Auth's own time, one call each): known 200 in 36 ms, unknown 200 in 1.6 ms.
+    This is why the web action needs the 1.5 s floor.
+
+F8 (built-in email, English): CONFIRMED
+  Subject: Reset your password
+  Text:    "We received a request to reset your password. Follow the link below to choose a new one."
+           "Reset password ( http://127.0.0.1:54321/auth/v1/verify?token=pkce_<token>&type=recovery&redirect_to=http%3A%2F%2F127.0.0.1%3A3029%2Fen%2Fauth%2Frecovery%3Fsb_flow_id%3Dabc )"
+           "If you didn't request this, you can safely ignore this email."
+  decoded redirect_to: http://127.0.0.1:3029/en/auth/recovery?sb_flow_id=abc
+
+New fact found while testing (not in the brief): auth-js 2.119.2 raises a 500 as AuthRetryableFetchError
+  (status 500), the same class as a refused connection (status 0) and a 502/503/504. NETWORK_ERROR_CODES in
+  lib/fetch.ts is 500, 501, 502, 503, 504 and 520-530. A 500 from /recover only happens for an account that
+  exists, so the action maps "retryable with status 500" to the sent answer and every other retryable status to
+  resetUnavailable. A fetch that hit our 3 s deadline is also an AuthRetryableFetchError (status 0); the
+  client notes the TimeoutError before auth-js wraps it (createRecoveryClient).
