@@ -6,7 +6,8 @@ customers from a published snapshot of it and performs typed actions such as boo
 First vertical: salons and beauty. Customers reach the receptionist on WhatsApp first; voice is a
 later channel on the same Brain (ADR-021). Built by one owner directing AI agents.
 
-**Current state:** see `HANDOFF.md` (what is in flight) and `tasks/BOARD.md` (every task's status).
+**Current state:** see `HANDOFF.md` (one page: what is in flight) and `tasks/BOARD.md` (open and done tasks).
+Work left for later on purpose is in `tasks/BEFORE_PILOT.md`.
 Start a session with the `continue-from-handoff` skill; end it with `create-handoff`.
 
 ## Read before you work
@@ -21,13 +22,14 @@ Start a session with the `continue-from-handoff` skill; end it with `create-hand
 | How a task moves from idea to merged | `docs/process/workflow.md` |
 | Who the agents are and which skills exist | `docs/process/agents.md` |
 | How to test and what counts as evidence | `docs/process/testing.md`, `docs/process/definition_of_done.md` |
+| Traps that are not visible in the code (stack, routes, tests, machine) | `docs/process/gotchas.md` |
 | Third-party APIs and tools | `docs/references/` — check here before using an API from memory |
 
 ## Hard rules
 
 1. **Nothing paid, no new accounts, no real secrets** without the owner's explicit yes. Only LLM API usage is allowed before Phase 4.
 2. **Scope is the product plan and the task brief.** Do not build what they do not ask for. If they disagree or are silent, ask.
-3. **Evidence, not claims.** Never say something works without the command output or the screenshot. Say plainly what is not done or not verified.
+3. **Evidence, not claims.** Never say something works without the CI run, the command output or the screenshot. Say plainly what is not done or not verified.
 4. **`main` stays green.** Work on `task/T###-slug`, merge by pull request, one task per pull request.
 5. **Run everything locally.** If a change cannot be verified on a laptop with `make verify`, redesign it or raise it.
 6. **Subagents run on Opus or Sonnet only, at medium or high effort.**
@@ -98,11 +100,15 @@ key and no network. `make verify` needs the local stack: run `make up` first.
 
 ## Working here
 
-- To build: use the `next-task` skill. It runs plan → build → review → verify → ship with the
-  agents in `.claude/agents/`.
-- The task file `tasks/T###-slug.md` is the handoff between agents. Write your section; do not
-  edit another stage's section.
+- To build: use the `next-task` skill. Every task is on the **fast** track (short brief, builder, one
+  reviewer, CI) or the **full** track (planner, review panel, verifier) for database permissions,
+  sign-in, customer data and AI actions: `docs/process/workflow.md`, "Two tracks".
+- One task is one thing the owner can try. Do not split to hit a size, do not build what has no user yet,
+  and do not turn review minors into board rows.
+- The task file `tasks/T###-slug.md` is the handoff between agents. Write your section, within its line
+  limit; do not edit another stage's section.
 - Rules for the files you touch load automatically from `.claude/rules/`.
 - A hard-to-reverse decision gets an ADR (`new-adr` skill) in the same pull request.
 - If a doc and the code disagree, fix the doc as part of your task.
+- `HANDOFF.md` is one page (60 lines at most), rewritten at the end of a session, never appended to.
 - Report to the owner in terms of what works now and how they can try it, with the evidence.

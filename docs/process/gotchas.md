@@ -1,0 +1,87 @@
+# Gotchas
+
+Traps that cost someone time and are not visible in the code you are about to change. One or two lines each;
+delete a line when it stops being true. What is in flight today belongs in `HANDOFF.md`, not here.
+
+The long handoff this came from, with notes on every Phase 0 task, is in git: `git show 8232273:HANDOFF.md`.
+
+## Machine and commands
+
+- Node 24 is required and agent shells may start on 20: `source ~/.nvm/nvm.sh && nvm use 24` before pnpm or a
+  commit (the pre-commit hook calls pnpm). Docker Desktop must be running.
+- Use `/usr/bin/make` (3.81). Never `make -i`; trust the `RESULT:` line.
+- After pulling `main`: `make setup`, `make up`, then restart any dev server.
+- Do not `brew upgrade uv`. The pin is in `pyproject.toml` and `ci.yml` together; a task bumps both.
+- `make build` (so `make verify` and CI) needs network to Google Fonts: `next/font/google` downloads IBM Plex at
+  build time. The browser never calls Google.
+- One `make e2e` per worktree at a time; it shares `apps/web/.next` with `make build`.
+- Dependencies newer than pnpm's release-age cooldown are pinned back, not excepted.
+
+## The shared local stack
+
+- All worktrees use one stack. A worktree has no `.env` until `make up` runs in it. Never run `make down` while
+  another task may be testing.
+- Never a bare `supabase start`; `make up` supplies the per-machine secrets. `supabase status` fails in a
+  worktree; use `make status`.
+- A checkout older than the running stack's config must bring `main` in before `make up`, `make down` or
+  `make verify`: an old `make up` can put the old config back. Last restart: 2026-12-02, for T029's redirect list.
+- Older code fails the exact-membership tests on a database with newer migrations (T047's third membership of
+  `aibos_api`). Bring `main` in first.
+- On a new volume, restart the API and the worker after the first `make up`: pooled sessions keep the old setting.
+- `SUPABASE_URL` must be the value `make up` writes (`http://127.0.0.1:54321`), not `localhost`; the token issuer is
+  compared exactly.
+- A Docker VM clock that drifts shows as `clock skew: the token was issued ...` in tests that sign up. Restart
+  Docker Desktop.
+- Interrupted test runs leave `t019q_`/`t019l_` roles, and a SIGKILL leaves `aibos_jobs_test_*` schemas (48 role
+  pairs and 77 schemas counted on 2026-12-01). Clean up only when no pytest runs anywhere; the queries are in the
+  Outcome of `tasks/T049-shared-stack-test-reliability.md`.
+- Under `CI=true` on the laptop, the tenant-isolation `real` self-check fails while such schemas exist. Run it with
+  `CI` unset.
+
+## Database and migrations
+
+- Migrations go one at a time, and no unmerged migration stays on the shared database.
+- A new tenant table is registered in `REGISTRY` (`tests/tenant-isolation/conftest.py`). `absent_on` there means
+  "must be absent", not "may be": remove it in the change the merge window applies.
+- A migration that creates or alters a role pins its file in `CLUSTER_WIDE_PINS` (`tests/support/throwaway_db.py`).
+- Never call `auth.uid()` inside a `SECURITY DEFINER` function: a planted `pg_temp` type ran as `postgres` (ADR-019).
+- A statement in a user transaction has 3 s, the whole transaction about 4.5 s. A deadline during COMMIT leaves the
+  outcome unknown until T069.
+- Merge window for a migration: other sessions hold their stack runs; apply it; run the zero-skip suite with the
+  `REQUIRE_*` flags ([testing](testing.md)), with `JWT_SECRET` exported from
+  `~/.config/aibos/stack-ai_recepcionist.env` and never printed; merge; tell the sessions to bring `main` in.
+
+## API, jobs and the model
+
+- Adding a module, or changing the may-import table in `docs/architecture/overview.md` §3, means changing the contracts
+  in the root `pyproject.toml` in the same pull request. `importlib` imports are not seen.
+- A route or model change runs `make contracts` and commits the output.
+- A job handler reaches the database only through `JobContext.session`. It has no access to a tenant table without a
+  `to aibos_job` policy and a grant (ADR-020).
+- A Procrastinate upgrade must re-check that the fetch orders by `priority, id` (job-queue runbook §2 step 7).
+- `LLMPort` refuses any model but Haiku 5.5, has a $1 budget per process (`LLM_RUN_BUDGET_USD`), and has no caller until
+  T105. Re-recording cassettes needs the owner's go.
+- The root `.env` holds the owner's real `ANTHROPIC_API_KEY`. Agents never read, print or copy it.
+
+## Web
+
+- A new page puts `HeaderFrame` or `AppSidebar` around itself; a signed-in page with `HeaderFrame` passes `account`.
+  `frames.test.ts` and `account-entries.test.ts` fail otherwise.
+- Never put a `loading.tsx` or a `<Suspense>` above `businesses/[id]`, `businesses/new` or `reset-password`: a 404 or a
+  redirect becomes a 200 (`route-boundaries.test.ts`).
+- Never add `serverActions.allowedOrigins`.
+- Next 16.4.6 workarounds to recheck on any Next upgrade: `experimental.globalNotFound`, `skipProxyUrlNormalize`, and its
+  own 308 for `//` and `\` before the proxy runs (`curl --path-as-is`).
+- `dynamicParams = false` in `[locale]/layout.tsx` covers the whole tree and is incompatible with `cacheComponents`.
+- The proxy runs twice for one-segment static-file paths; what is added there must be safe to run twice.
+- A change to the proxy or the session cookie names must keep `isRecoveryCallbackPath`, `createExchangeClient` and
+  `requireRecoverySession` working. The recovery link works for 5 minutes, so T095 lands before any real owner uses it.
+- Test users: made with SQL as `psql -U postgres` in the db container, with a unique prefix, and deleted afterwards.
+
+## GitHub
+
+- The repository is public, so commit emails and paths in task files are public too. There is no licence.
+- Auto-merge is off for the repository; merging needs a second look after CI finishes. Turning it on is the owner's call.
+- GitGuardian is not a required check and fails on known false positives (listed on the board until the owner marks
+  them). Read any other hit.
+- `docs/references/` came through a summarising tool; confirm a detail before you rely on it.

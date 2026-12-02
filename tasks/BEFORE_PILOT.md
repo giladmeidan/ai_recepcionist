@@ -1,0 +1,263 @@
+# Before the pilot
+
+Work we know about and chose not to do now (owner, 2026-12-02). No exit criterion of the current phase needs
+it, and there are no real customers yet. Rules: [workflow](../docs/process/workflow.md), "Sizing and slicing" and
+"What happens to a finding".
+
+- **Adding:** one entry, with its trigger. Only the orchestrator edits this file; a task session proposes
+  entries in its Outcome draft.
+- **Taking out:** whoever writes a brief reads "Before a specific feature" and takes in the entries whose trigger
+  is that task. Everything under "Before the pilot" is one hardening pass at the start of Phase 4.
+- The texts are the old board rows, unchanged. A deadline that says "M4", "Phase 5" or "before hosting" was written
+  before the phases were renumbered on 2026-12-01 and means **before the pilot (Phase 4, M3)**.
+
+## Before a specific feature
+
+- **T093** `ui` · *with T102, before it changes the page frames*
+
+  Real-browser status checks addressed to T013 but not on its row: `/businesses/<random uuid>` is a real 404
+  (T046 QA-5); `/businesses/new` signed out is a real 307 to sign-in (T072 QA-7); a double click on create
+  makes one business, and a create posted with a foreign `Origin` is refused (T072 QA-4); a second user cannot
+  open the first user's `/businesses/<id>` (404) and signed-out `/businesses` redirects to sign-in (T013
+  QA-2); **from T073 (Q5):** also `/account` and `/reset-password` signed out, `/businesses/not-a-uuid` (404)
+  and one `/en` address, because a boundary above a page can get past `route-boundaries.test.ts`; before T102
+  changes the frames
+
+- **T074** `ui` · *with T102, once the Brain has an address*
+
+  Sidebar shows the business's city once the Brain has an address (T046 Q4); until then it shows the category
+
+- **T066** · *before the first crawl job (T207)*
+
+  Stalled-job recovery (from T053, O5): a SIGKILL, a second SIGTERM, a host kill after its grace period or a
+  database lost mid-job leaves the job `doing` for good (the next start only prunes stale worker rows;
+  `fetch_job` takes `todo` only). Retry with Procrastinate's heartbeat-based `get_stalled_jobs()` and
+  `retry_job()`; decide where the sweep runs (a periodic task has no `business_id` today), how `max_attempts`
+  bounds a job that keeps crashing the worker, two workers recovering at once, and a worker restarted within
+  30 s; restate at-least-once (handlers idempotent, ADR-016)
+
+- **T091** `security` · *before the first user route that enqueues a job (T206 or T207)*
+
+  A 57014 inside `enqueue` must still answer 503 (from T068 security S3): `ProcrastinateJobQueue.enqueue`
+  wraps every non-refusal `DBAPIError` in `JobQueueUnavailable`, which `is_database_unavailable` does not
+  recognise; now that the user statement timeout (3 s) fires before the 4 s deadline, a lock wait over 3 s
+  inside `enqueue` answers 500 instead of 503 (fails closed, wrong code). Map `JobQueueUnavailable` to the 503
+  or let the classifier see through it; or make it a line in the brief of the first task that enqueues from a
+  user route
+
+- **T081** `schema` `security` · *before the first job that calls a model (T208)*
+
+  Job principal on `llm_calls`: a grant and policy for `aibos_job` so a job that calls a model can persist its
+  cost row (writes need the owner's yes first, ADR-020); register it in the job matrix
+
+- **T027** · *once `brain`, `sources` and `snapshots` all have real files (T206)*
+
+  Enforce the overview §3 "(read)" and "(status)" qualifiers and `router.py` imported only by `app.py`:
+  forbidden contracts with `as_packages = false` on the named files and a `protected` contract (T016 Outcome;
+  needs brain, sources and snapshots to have real files, Phase 1) (moved from Phase 0, 2026-11-29)
+
+- **T043** `security` · *its residual is decided again before the first write grant to `aibos_job`; the rest before the pilot*
+
+  Worker's own login (T019 owner Q2): the worker logs in with its own role, not `aibos_api`, removing the
+  `aibos_api` → `aibos_queue` membership and with it ADR-018 Decision 3's residual (code running as
+  `aibos_api` can read, write and forge jobs for any business); before M4 **From T047 (ADR-020 Decision 6):**
+  with the worker's own login, `aibos_job` stops being reachable from `aibos_api`, which closes the
+  tamper-and-restore residual of the job end check; re-decide that residual here, or before the first write
+  grant to `aibos_job`, whichever comes first.
+
+- **T061** · *before the first scheduling code (T302)*
+
+  tzdata-backed `ZoneInfo` loader for scheduling code (T050 Q1): `ZoneInfo()` still loads rules from the
+  system `TZPATH` first, so DST rules can differ between laptop, CI and a container; load rules from the
+  declared `tzdata` package, with a test like T050 AC 3 (a planted system zone is not used); also (T050 Q2)
+  the first task whose SQL uses a business's zone adds an integration test that every `known_time_zones()`
+  name is in `pg_timezone_names`; before the first scheduling code
+
+- **T080** `ai` `owner` · *before any customer can chat (T316, or T308 if it stays)*
+
+  Per-business model spend policy (T104 Q2): a limit per business and period on top of the per-process
+  `LLM_RUN_BUDGET_USD`. **Needed before any public chat (T104 N1):** today one customer of one business can
+  exhaust the process's $1 budget and stop every tenant's receptionist until restart
+
+- **T040** `security` · *the next Supabase CLI upgrade*
+
+  Per-machine `postgres` password (T020 Q1, owner accepted the residual): CLI 3.4.0 health-checks as
+  postgres/postgres; re-check on the next Supabase CLI upgrade or try `pg_hba`; cover `supabase_admin` and the
+  service roles that also accept `postgres` from the host
+
+## Before the pilot
+
+- **T025** `security`
+
+  Database role guard and queue cleanups (merged with T055 and T056, 2026-11-29). **From T025:** rename
+  `aibos_api.core.db._KEEPALIVE_ARGS` to a public name (Code #7); keep the worker pool password as `SecretStr`
+  via callable kwargs (S7); port-conformity tests check behaviour, not only types and docstrings (QA #9; the
+  `unscoped` half is done by T033 AC 16); not in parallel with T047 (it edits `core/jobs` and `test_jobs.py`);
+  from T019 (O1): make `_ROLE_QUERY` public in `core/db.py` and switch the queue pool's import to it. **From
+  T055:** Shared role guard for the API engine and the queue pool (T044 Q1, review S1/S2/C6): the queue pool's
+  `_QueueConnectionGuard._refusal` uses `db._LOGIN_QUERY` and `db.role_switch_refusal` instead of its inline
+  comparison (keep `test_a_login_running_as_another_role_is_refused_at_open` green); `_ROLE_QUERY` also
+  refuses a login that holds ADMIN OPTION on a superuser or BYPASSRLS role (with SET FALSE it passes today,
+  and on PostgreSQL 16+ it can grant itself SET and switch; reproduced with throwaway roles in T044), and
+  names its catalog objects with `pg_catalog.`; both paths tested together; before M4. **From T056:** Refusal
+  log line names both refusal kinds (T044 review S4): the log line in `modules/identity/service.py` says
+  "database login can bypass RLS" for a role-switch refusal too; operator-facing English only
+
+- **T038** `security` `ui`
+
+  Web proxy hardening (merged with T054, 2026-11-29). **From T038:** App-wide framing protection (T028
+  security note): `Content-Security-Policy: frame-ancestors 'none'` (and `X-Frame-Options: DENY`) on every web
+  response, so the sign-in page cannot be framed; tested on the proxy's rewrite, `next`, redirect and
+  early-return responses. **From T054:** Web: dot segments are a second spelling (T024): `/en/%2e%2e/sign-in`,
+  `/he/%2e%2e/sign-in` and `/%2e%2e/sign-in` give 200 Hebrew sign-in with no redirect, while
+  `/en/x/../sign-in` gives 200 English; decide a redirect or the localized 404 for a decoded path with a
+  `.`/`..` segment, with its own source reading of Next and next-intl, together with T028's "path checks use
+  the decoded form" rule (also `/%65n/...`, and the raw-path 404 locale for `/%65n/sign-in%20` and
+  `/EN/sign-in%20`, T024 security note 1); evidence in `tasks/evidence/T024/curl-*.txt` **From T031 (verifier
+  N1):** the language-switch link keeps a hostile `?next=` in its own href (the next page re-checks it and
+  lands on `/account`, T028 behaviour, not a redirect); decide whether the switcher carries only a safe
+  `next`.
+
+- **T041** `security`
+
+  Supabase grants and the HS256 test (merged with T042, 2026-11-29). **From T041:** `supabase_admin`'s grants
+  to `anon`, `authenticated` and `service_role` in `graphql`, `graphql_public` and `supabase_functions`, on
+  existing and future objects (default privileges), plus `supabase_functions.hooks` and `.migrations` writable
+  by `authenticated` (T020 Q5, from a T006 note). `aibos_api` reaches all of them through `SET ROLE
+  authenticated`, not only through PostgREST (T039 S1; owner decision 2026-11-28, "Residual + widen T041").
+  Revoke, with tests. **From T042:**
+  `test_identity_an_hs256_token_signed_with_the_stacks_real_jwt_secret_is_refused` reads the per-machine JWT
+  secret instead of skipping, so the default-secret closure has an automated test
+
+- **T086** `security`
+
+  Sign-out cannot be undone by a late answer: with an expired access token the proxy refreshes the session on
+  a prefetch too, and an answer that arrives after sign-out's sets a new session cookie, so the browser is
+  signed in again until that token expires. Rare (a page left open for about an hour, answers in the wrong
+  order); older than T075. Direction: a short-lived `HttpOnly` cookie with the signed-out `session_id`, which
+  the proxy and `readSession` treat as no session; skipping the refresh on prefetches is not a fix. Steps to
+  reproduce in T075's Outcome (T075 S2)
+
+- **T065** `security`
+
+  Per-client limit on sign-up and sign-in (T031 Security S1, S2, S4): the web calls Auth from its own address
+  and forwards no client IP, so Auth's 30 sign-ins and sign-ups per 5 minutes per IP is one global bucket: one
+  client can lock every owner out for 5 minutes, repeatedly, and create accounts with no captcha. Forward the
+  real client IP to Auth through a trusted proxy header, limit sign-up and sign-in per client, consider a
+  captcha; decide whether the gateway or the hosting proxy guards `/auth/v1/signup` directly (S2); the hosting
+  proxy overwrites `x-forwarded-host` (S4, as T028 note 6). **From T029:** `/recover` has no per-client limit
+  either (one client can use up the bucket or mail a victim every second), and Auth's `/recover` is reachable
+  directly, with its per-account limit and timing visible; the proxy must overwrite `Host` too, because Auth's
+  allow-list is the only guard on the recovery link's address; hosted allow-list entries keep every wildcard
+  after the host and port (S-M1); verifier cookies need `Secure`; a connection reset during the mail send
+  (known email only) answers "unavailable" (R6)
+
+- **T095** `security` `ui` `owner`
+
+  Auth emails in Hebrew through real SMTP (recovery first), and a recovery link that works on any device: a
+  `token_hash` template with a confirm step against login CSRF. Revisit the 1.5 s floor against real SMTP
+  time, and the 502/503/504 → "unavailable" mapping, which holds only while our 3 s deadline fires before any
+  gateway or SMTP timeout (T029 Q1, owner 2026-12-02; S-notes 5, R6). **Must land before any real owner uses
+  password recovery:** today the link works for only 5 minutes from the request, so a mail that arrives late
+  makes recovery impossible (T092 S1: first use after 310 s gives `flow_state_expired`; 300 s is Auth
+  v2.198.0's default and minimum, and Supabase CLI 3.4.0 has no setting for it); it also removes T092's known
+  limit that opening one link cancels other links asked for in the same browser. Needs an SMTP provider: the
+  owner's yes
+
+- **T051** `security`
+
+  Limit business creation per user (T008 Security S5): `POST /v1/businesses` has no per-user cap or rate
+  limit, so one account can create unbounded workspaces; decide a cap (for example 10) or a rate limit, before
+  M4; from T072 (S-4): the web create action can be called in a loop
+
+- **T069** `security`
+
+  Ambiguous commit on a 503 (from T036 security S6): a deadline during COMMIT answers 503 while the server may
+  still commit, so a retry can create a second business; `POST /v1/businesses` and later mutations take an
+  idempotency key (or decide another rule) so a retry after a 503 creates nothing twice. ; from T072 (Q5):
+  once the key lands, the web create form must send it
+
+- **T037** `security`
+
+  Re-decide the stale-key cap before hosted Auth (T030 Security S3): `KEY_MAX_STALE_SECONDS = 3600` was
+  accepted only because Auth is on loopback before Phase 5; whoever holds a stolen key has a reason to cause
+  the outage. Decide the hosted value, or turn stale-serving off, before the hosted JWKS goes live (M4 / Phase
+  5)
+
+- **T090** `security`
+
+  Server-side keepalive and write timeout for the API and worker logins (from T068 probes 2 and 3, security
+  S4): three cases are bounded only by server-side TCP behaviour (local defaults `tcp_keepalives_idle 7200`,
+  `_interval 75`, `_count 9`, about 2 h 11 min; `tcp_user_timeout 0`): a backend whose client vanished on a
+  silent network while its transaction was aborted (a connection slot only, no locks); the gap between
+  psycopg's `BEGIN` and the context statement (slot only); a backend blocked writing a large result to a
+  silent client (holds its locks and its snapshot, a cancel is not acted on during a client write; bounded by
+  `tcp_retries2`, about 15 min on Linux, or `tcp_user_timeout`). Set `tcp_keepalives_*` and `tcp_user_timeout`
+  for the logins in the deploy configuration or as a role setting, then measure
+
+- **T085** `ai` `security`
+
+  `ANTHROPIC_CUSTOM_HEADERS`: the SDK reads it from the environment; decide whether the adapter refuses or
+  ignores it
+
+- **Small pre-deployment items**, never on the board:
+  - A general rule in `core/logs.py` for third-party library logs that may name a host or port (T036 filters only
+    psycopg's cancel warning; T036 security S2).
+  - Before the Data API is enabled anywhere, or audit text reaches a screen or a model prompt: a role clause on the
+    `audit_events` insert policy, or writes through a definer function (T010 S2).
+  - Retention and deletion: granting DELETE on `businesses` would let an owner erase the whole audit history through
+    the cascade; decide with the cascade question (T010 S3, owner Q2).
+  - `HEAD /health` returns 405.
+  - Trust a client `X-Request-ID` only from the web app or a proxy.
+  - uvicorn `--no-server-header` and `nosniff`.
+  - Allow-list `DATABASE_URL` query keys.
+  - Require `sslmode=verify-full` outside `APP_ENV=local`.
+  - Rate-limit `/health`, or keep its database check off the public edge.
+  - A transaction-mode pooler (hosted Supavisor) would bypass the once-per-connection role guard (T044 review S3):
+    record it in ADR-017's residuals when a hosted pooler is introduced.
+
+## Polish and tooling, when someone is in the area anyway
+
+- **T077** `security`
+
+  Names pasted with invisible format marks just work: strip RLM/LRM, ZWJ and similar format characters quietly
+  in both the web (create form) and the API (`_clean_name`), instead of refusing them (T072 Q2, owner
+  2026-12-01)
+
+- **T078** `ui`
+
+  Friendlier time-zone picker on the create-business page (today a native select of about 419 raw IANA names);
+  copy goes to the owner (T072 Q4)
+
+- **T079** `ui`
+
+  Disabled and pending controls stay readable: the shared `Button`/`Input` disabled style (`opacity-50`) drops
+  a pending button's label to about 2.6:1; raise it to at least 4.5:1 across the kit (T072 UX-2); the pending
+  sign-out button is now on every signed-in page (T075 UX-5)
+
+- **T094** `ui`
+
+  The dashboard shows the raw IANA time zone (`Europe/London`) to a Hebrew-speaking owner: show a localized
+  label (decide with T078's picker labels, same source of names) (T013 UX note 5); with it, on the
+  new-password page: after saving, the heading still says "Choose a new password" above "Your password has
+  been changed.", so give the done state its own heading (T092 U3; one new he/en key)
+
+- **T064**
+
+  Gate self-checks (from T023 QA Q3 and Security S6, deferred): script the doctor's uv-pin cases (wrong uv, a
+  missing pin, a loose pin, the Python-check skip; T023 AC 4-6) with a `uv` shim and a fixture
+  `pyproject.toml`, like `make secrets-guard`, replacing T023's pasted evidence; an import-linter contract
+  that `aibos_workers` does not import `aibos_api.app` (ADR-001). Lower risk: uv enforces `required-version`
+  itself
+
+- **T071**
+
+  Optional: sweep dead runs' test leftovers (T049 Open question 2): an interrupted run still leaves its
+  `t019q_`/`t019l_` throwaway roles (and a SIGKILL its queue schema); drop exactly the leftovers of runs that
+  are no longer alive (advisory-lock liveness), never another live run's names (T047 incident rule)
+
+- **T084** `ai`
+
+  Replay tooling v2: store responses verbatim and NFC-normalise only the match key (E4/R13; needs a re-record,
+  owner's go); record one cassette at a time by name (E7); salon-domain Hebrew test data in one register (E11,
+  or fold into T108)

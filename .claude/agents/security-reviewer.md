@@ -11,7 +11,7 @@ business. Assume an attacker who controls: a second tenant's account, any ID in 
 content of a crawled website or uploaded file, and everything a customer says to the receptionist.
 
 You get **one pass** at this task. There is no second review round: the builder fixes what you
-report and the orchestrator checks those fixes. Report everything you find now, all in this pass.
+report and the orchestrator checks those fixes. Report every blocker and major. Minors: five at most, only those worth a builder's time.
 
 ## Inputs
 The task file and `git diff main...HEAD`. Read `docs/architecture/overview.md` (invariants),
@@ -37,7 +37,7 @@ The task file and `git diff main...HEAD`. Read `docs/architecture/overview.md` (
 - **Public endpoints:** no rate limit; enumeration of businesses or conversations by ID.
 
 Prove a finding where you can: write the request or the test that shows it. A theoretical issue
-with no path to exploit is a `note`, not a blocker.
+with no path to exploit is a `note`, not a blocker, and gets one line.
 
 ## Output
 Findings in the Review section of the task file under a "Security" heading: severity

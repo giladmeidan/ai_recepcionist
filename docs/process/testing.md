@@ -5,8 +5,10 @@ Everything needed to verify a task must run on a laptop with no paid service.
 
 ## One command
 
-`make verify` is the gate for every task. It must stay under about five minutes so agents run it
-often. It runs, in order, and stops at the first failure:
+`make verify` is the gate for every task. CI runs all of it on every pull request, and that run is the
+evidence. Locally, a builder runs the targets for what changed; on the full track also one whole
+`make verify` before review. It should stay under about five minutes and does not today (CI takes 9 to
+10 minutes; T096). It runs, in order, and stops at the first failure:
 
 0. Doctor — uv (exactly the version pinned by `required-version` in the root `pyproject.toml`, the one CI installs), Python 3.12, Node 24, pnpm 12 and gitleaks are installed at the right versions
 1. Format and lint — ruff (Python), eslint and prettier (web)
@@ -385,13 +387,16 @@ eval cases.
 
 ## Verifying user-facing work
 
-For any task tagged `ui`, the verifier runs the app and looks at it: the screen in Hebrew RTL and
-in English, at phone and desktop widths, including the empty, loading and error states. Screenshots
-go into the task file. A passing Playwright test alone is not verification of a new screen.
+For any task tagged `ui`, someone other than the builder runs the app and looks at it (the orchestrator on
+the fast track, the verifier on the full track): the screen in Hebrew RTL and
+in English, at phone and desktop widths, including the empty, loading and error states. A new
+screen gets a few screenshots for the owner, not one per criterion. A passing Playwright test alone is not verification of a new screen.
 
 ## Evidence format
 
-In the task file, per acceptance criterion:
+For the whole gate, the evidence is the green CI run on the pull request; nobody pastes it. On the full
+track the verifier adds, in the task file, one short entry per acceptance criterion, with only the lines
+that prove it:
 
 ```
 AC2: user B gets 404 when requesting business A's services
@@ -400,7 +405,7 @@ $ uv run pytest tests/tenant-isolation -k services -q
 4 passed in 1.82s
 ```
 
-"Tests pass" without the command and output is treated as not verified.
+"Tests pass" without a CI run or a command and its output is treated as not verified.
 
 Evidence is unedited command output. Trim it only by whole lines or with `grep`, and show the
 `grep` in the command line; never shorten, reword or reorder what a command printed (T022: test
