@@ -19,7 +19,8 @@ accounted for; anything that is not is a finding, and the stage fails. Rules (se
   for anyone, nothing WITH GRANT OPTION, no table-level INSERT. Column grants on any
   other relation stay a finding. A task that adds a column to one of these tables, or a
   table to the map, edits the literal on purpose (T101, the Brain tables, does).
-- T4a and T5a (T101): `APPEND_ONLY` lists `audit_events`, `llm_calls` and `snapshots`. A
+- T4a and T5a (T101): `APPEND_ONLY` lists `audit_events`, `llm_calls`, `snapshots` and
+  (T105) the five conversation and tool tables. A
   grant of UPDATE or DELETE to `authenticated` on one, and any UPDATE, DELETE or ALL
   policy on one, is a finding: their rows never change, and a trigger would not say so
   (T6 forbids one), so the privileges and the policies are what is read.
@@ -170,7 +171,19 @@ COLUMN_GRANT_TABLES: dict[str, ColumnGrant] = {
 }
 # T101: tables whose rows never change. `authenticated` holds no UPDATE and no DELETE on
 # them and no policy for either exists (T4a, T5a). A table joins this set on purpose.
-APPEND_ONLY = frozenset({"public.audit_events", "public.llm_calls", "public.snapshots"})
+APPEND_ONLY = frozenset(
+    {
+        "public.audit_events",
+        "public.llm_calls",
+        "public.snapshots",
+        # T105: the conversation tables and the tool tables.
+        "public.conversations",
+        "public.conversation_events",
+        "public.tool_invocations",
+        "public.messages_taken",
+        "public.handoffs",
+    }
+)
 # T5 for a user policy: every clause of a policy on a tenant table is this expression,
 # as `pg_get_expr` prints it (whitespace squeezed), unless the policy is pinned below.
 MEMBERSHIP = (

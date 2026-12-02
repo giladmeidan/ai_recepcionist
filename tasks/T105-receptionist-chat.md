@@ -108,7 +108,7 @@ Invariants 1 to 4, 6 to 10, 12, 14, 15 (overview §6). `tools` gets the caller's
 1. May every team member, a viewer included, try the receptionist and read the test chats of others? Recommended: yes; it changes nothing in the salon's details, and calls by any member were already allowed (T104). Work can start either way: it is one line.
 
 ### Owner approval
-Needed: yes (`schema`, `security`, the decisions above, up to 1 USD of Haiku) · Given on: —
+Needed: yes (`schema`, `security`, the decisions above, up to 1 USD of Haiku) · Approved by the orchestrator session on 2026-12-03, under the owner's "run independently … ask me but only if its really needed" of the same day; the owner has not typed a yes on this brief. Question 1: built as recommended, the orchestrator puts it to the owner in the final report. Each real run uses `LLM_RUN_BUDGET_USD=0.25`, because the port's budget is per process; no failed recording is retried in a loop. Criterion 14 cites its source for the 100,000-token price step, or drops the claim.
 
 ---
 
