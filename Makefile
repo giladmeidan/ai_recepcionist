@@ -103,10 +103,35 @@ worker: ## Run the job worker with one sample job (needs make up; Ctrl-C stops i
 # T014: the integration stage of `make verify`. Needs the local stack (`make up`); it fails,
 # never skips, when the database is unreachable. `make typecheck` does not cover
 # tests/integration, so this target runs mypy on it first.
+# T096: CI splits this stage in three legs so they run side by side:
+# `make integration INTEGRATION_GROUP=<worker|timeouts|rest>`. `rest` is the whole directory
+# minus the files the other two name (--ignore), so a new test file always runs. No group means
+# all of it. The variable counts only when it is on the command line of `make integration`:
+# `make verify INTEGRATION_GROUP=...` runs the stage through a sub-make that sees it as an
+# environment variable (scripts/verify.sh clears MAKEFLAGS), and the environment is ignored too.
+# An unknown group fails before mypy or pytest start, so no empty path list can fall back to
+# the unit tests (`testpaths`).
+INTEGRATION_GROUPS := worker timeouts rest
+null :=
+space := $(null) $(null)
+INTEGRATION_WORKER_FILES := tests/integration/test_worker_process.py tests/integration/test_job_queue.py tests/integration/test_job_role.py
+INTEGRATION_TIMEOUTS_FILES := tests/integration/test_user_transaction_deadline.py tests/integration/test_user_server_bounds.py tests/integration/test_audit_events.py
+ifeq ($(origin INTEGRATION_GROUP),command line)
+INTEGRATION_SELECTED := $(INTEGRATION_GROUP)
+else
+INTEGRATION_SELECTED :=
+endif
+INTEGRATION_PATHS = $(strip \
+	$(if $(INTEGRATION_SELECTED),,tests/integration) \
+	$(if $(filter worker,$(INTEGRATION_SELECTED)),$(INTEGRATION_WORKER_FILES)) \
+	$(if $(filter timeouts,$(INTEGRATION_SELECTED)),$(INTEGRATION_TIMEOUTS_FILES)) \
+	$(if $(filter rest,$(INTEGRATION_SELECTED)),tests/integration $(addprefix --ignore=,$(INTEGRATION_WORKER_FILES) $(INTEGRATION_TIMEOUTS_FILES))))
+
 .PHONY: integration
-integration: ## Integration tests against the local Postgres (needs make up; fails if Postgres is unreachable)
+integration: ## Integration tests against the local Postgres (needs make up; INTEGRATION_GROUP=worker, timeouts or rest runs one third)
+	@case "$(INTEGRATION_SELECTED)" in ""|$(subst $(space),|,$(INTEGRATION_GROUPS))) ;; *) echo "integration: unknown INTEGRATION_GROUP '$(INTEGRATION_SELECTED)'; use one of: $(INTEGRATION_GROUPS)" >&2; exit 2 ;; esac
 	$(UV_RUN) mypy tests/integration
-	$(UV_RUN) pytest tests/integration
+	$(UV_RUN) pytest $(INTEGRATION_PATHS)
 
 # T009: the tenant-isolation stage of `make verify` (a make target since T023). Like
 # `make integration`: mypy first (`make typecheck` does not cover tests/), then pytest, which
