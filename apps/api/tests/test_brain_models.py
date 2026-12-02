@@ -289,6 +289,148 @@ def test_text_is_trimmed_and_a_multi_line_field_keeps_its_inner_lines() -> None:
     assert policy.statement == "none"
 
 
+# --- invisible characters (review E2; the owner's rule of T077) ---
+
+RLM, LRM, ZWJ, ZWSP, BOM = "\u200f", "\u200e", "\u200d", "\u200b", "\ufeff"
+OVERRIDE, TAG, SOFT_HYPHEN = "\u202e", "\U000e0041", "\u00ad"
+FORMATS = [RLM, LRM, ZWJ, ZWSP, BOM, OVERRIDE, TAG, SOFT_HYPHEN, "\u2066", "\u061c"]
+# One field of each kind: a one-line (a name) and a multi-line (a description) one.
+TextField = tuple[Any, str, dict[str, Any]]
+ONE_LINE: TextField = (EmployeeData, "name", {})
+MULTI_LINE: TextField = (EmployeeData, "notes", {"name": "A"})
+
+
+def written(field: TextField, value: Any) -> Any:
+    model, name, base = field
+    return getattr(model.model_validate({**base, name: value}), name)
+
+
+@pytest.mark.parametrize("mark", FORMATS, ids=[f"U+{ord(m):04X}" for m in FORMATS])
+@pytest.mark.parametrize("field", [ONE_LINE, MULTI_LINE], ids=["line", "block"])
+def test_format_characters_are_stripped_quietly_never_refused(
+    field: TextField, mark: str
+) -> None:
+    assert written(field, f"{mark}דנה{mark} כהן{mark}") == "דנה כהן"
+    assert written(field, "דנה") == "דנה"
+
+
+def test_a_name_made_only_of_invisible_marks_is_blank() -> None:
+    for field in (ONE_LINE, MULTI_LINE):
+        for value in (ZWSP, RLM + LRM, f" {ZWJ}\n{BOM} ", "".join(FORMATS)):
+            with pytest.raises(ValidationError, match="blank|one non-blank"):
+                written(field, value)
+
+
+def test_the_length_is_counted_after_the_invisible_marks_are_stripped() -> None:
+    name = "x" * 120
+    assert written(ONE_LINE, name + ZWJ * 50) == name  # 170 typed, 120 kept
+    assert written(ONE_LINE, ZWSP.join(name)) == name
+    with pytest.raises(ValidationError, match="at most 120"):
+        written(ONE_LINE, name + "y" + ZWJ)
+    notes = "n" * 500
+    assert written(MULTI_LINE, RLM + notes + RLM) == notes
+    with pytest.raises(ValidationError, match="at most 500"):
+        written(MULTI_LINE, notes + "n")
+
+
+@pytest.mark.parametrize(
+    "control",
+    ["\x00", "\x1b", "\x7f", "\x85", "\x08", "\x0b", "\x0c", "\x1f"],
+    ids=lambda c: f"U+{ord(c):04X}",
+)
+def test_other_control_characters_are_refused_in_every_field(control: str) -> None:
+    for field in (ONE_LINE, MULTI_LINE):
+        for value in (f"a{control}b", f"{control}ab", f"ab{control}"):
+            with pytest.raises(ValidationError, match="control|one non-blank"):
+                written(field, value)
+
+
+def test_a_one_line_field_has_no_newline_tab_or_line_separator() -> None:
+    for value in ("a\nb", "a\tb", "a\u2028b", "a\u2029b", "\u2028ab", "a\r\nb"):
+        with pytest.raises(ValidationError):
+            written(ONE_LINE, value)
+    assert written(ONE_LINE, " \ta\t\n") == "a"  # at the ends it is only spacing
+    with pytest.raises(ValidationError, match="control"):
+        written(MULTI_LINE, "a\rb")  # a lone carriage return inside the text
+    assert written(MULTI_LINE, "a\r") == "a"
+
+
+def test_a_multi_line_field_keeps_lines_and_tabs_and_turns_separators_to_newlines() -> (
+    None
+):
+    assert written(MULTI_LINE, "a\tb\nc") == "a\tb\nc"
+    assert written(MULTI_LINE, "a\r\nb\r\nc") == "a\nb\nc"  # a pasted Windows text
+    assert written(MULTI_LINE, "a\u2028b\u2029c") == "a\nb\nc"
+    assert (
+        written(MULTI_LINE, "\u2028 a\u2029 ") == "a"
+    )  # separators trim like a newline
+    assert written(MULTI_LINE, "a\n\n\u2028b") == "a\n\n\nb"  # inner lines are kept
+
+
+def test_the_cleaned_text_is_what_the_database_accepts() -> None:
+    """The database's check is a non-space first and last character (a line has no
+    line break): what the models give back must satisfy it, whatever was typed."""
+    import re
+
+    for value in (f"{RLM} דנה {LRM}", "\u2028a\u2029b", "a\r\nb"):
+        got = written(MULTI_LINE, value)
+        assert re.fullmatch(r"\S([\s\S]*\S)?", got), got
+    got = written(ONE_LINE, f"{RLM}\u00a0דנה{ZWJ}")
+    assert re.fullmatch(r"\S([^\r\n]*\S)?", got) and got == "דנה"
+
+
+def test_the_text_rules_reach_every_text_field_of_every_model() -> None:
+    marked = f"{RLM}ok{ZWJ}"
+    for model, fields in (
+        (LocationData, {"city": marked, "street": marked, "phone": marked}),
+        (LocationData, {"city": marked, "email": marked, "website": marked}),
+        (LocationData, {"city": marked, "arrival_notes": marked}),
+        (HoursData, {"weekday": 1, "is_closed": True, "note": marked}),
+        (ServiceData, {"name": marked, "description": marked}),
+        (EmployeeData, {"name": marked, "role": marked, "specialties": marked}),
+        (PolicyData, {"topic": "deposit", "statement": marked}),
+        (FaqData, {"question": marked, "answer": marked}),
+        (
+            PreferencesData,
+            {
+                "tone": marked,
+                "greeting": marked,
+                "topics_to_avoid": marked,
+                "handoff_rules": marked,
+            },
+        ),
+    ):
+        made = model.model_validate(fields)
+        text_fields = [n for n, v in fields.items() if v == marked]
+        for name in text_fields:
+            assert getattr(made, name) == "ok", (model.__name__, name)
+            with pytest.raises(ValidationError):
+                model.model_validate({**fields, name: "bad\x1bvalue"})
+
+
+def test_a_stored_row_is_read_as_it_is_whatever_the_rules_became() -> None:
+    """Rows written before these rules, or by raw SQL, hold what the database allowed:
+    an ESC, a tab in a name, a line separator, a name of invisible marks. Reading them
+    must not fail (the integration test reads them from a real table)."""
+    now = datetime.datetime.now(datetime.UTC)
+    row = {"id": uuid.uuid4(), "source": "owner", "updated_at": now}
+    odd = {"name": f"a\x1b\tb{ZWSP}", "description": "x\u2028y\x00"}
+    entry = ServiceEntry.model_validate({**row, **odd}, context=models.STORED)
+    assert (entry.name, entry.description) == (odd["name"], odd["description"])
+    only_marks = ServiceEntry.model_validate(
+        {**row, "name": ZWSP}, context=models.STORED
+    )
+    assert only_marks.name == ZWSP
+    # What a caller writes gets no such pass: no context, no leniency.
+    with pytest.raises(ValidationError):
+        ServiceEntry.model_validate({**row, **odd})
+    # The other rules of an entry still hold when it is read.
+    with pytest.raises(ValidationError):
+        ServiceEntry.model_validate(
+            {**row, "name": "A", "price_kind": "fixed"}, context=models.STORED
+        )
+
+
 def test_the_policy_topics_and_reply_lengths_are_the_lists_of_the_brief() -> None:
     assert {t.value for t in PolicyTopic} == {
         "cancellation",

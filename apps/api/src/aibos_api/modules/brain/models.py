@@ -4,9 +4,11 @@ Each `*Data` model refuses what the table's check constraints refuse (migration
 `brain_tables`), so a refused write is a `ValidationError` before any SQL. The database
 stays the backstop. Rules, all mirrored from the migration:
 
-- Text is trimmed, then must be non-empty and at most the column's length. A one-line
-  field holds no line break. Optional means `None`, and `None` means "not known": never
-  0, "closed" or "none". An empty string is not "not known": it is refused.
+- Text is cleaned (see "Text" below: invisible format characters are stripped, control
+  characters refused), trimmed, then must be non-empty and at most the column's length,
+  counted after cleaning. A one-line field holds no line break. Optional means `None`,
+  and `None` means "not known": never 0, "closed" or "none". An empty string is not
+  "not known": it is refused.
 - A price has an amount exactly when its kind is `fixed` or `from`. A day is closed (no
   times) or open (`opens_at` before `closes_at`, an optional break strictly inside).
   Times are `"HH:MM"` text from 00:00 to 23:59: a salon that closes at midnight closes
@@ -24,20 +26,25 @@ migration's "the list is in Python".
 
 import datetime
 import re
+import unicodedata
 import uuid
+from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
-from typing import Annotated, Self
+from typing import Annotated, Any, Self
 
 from pydantic import (
     AfterValidator,
     BaseModel,
     ConfigDict,
     Field,
+    GetCoreSchemaHandler,
     StrictStr,
     StringConstraints,
+    ValidationInfo,
     model_validator,
 )
+from pydantic_core import core_schema
 
 
 class EntryKind(StrEnum):
@@ -84,41 +91,89 @@ class ReplyLength(StrEnum):
 
 
 # Text -----------------------------------------------------------------------------
+#
+# What a caller writes is cleaned and checked the same way for every text field
+# (the owner's rule of T077, for names, applied to the whole Brain; review E2). Text
+# reaches an immutable document and later a prompt, and pasted Hebrew carries invisible
+# marks, so:
+#   1. Format characters (Unicode category Cf: RLM, LRM, ZWJ, ZWNJ, the bidi overrides
+#      and isolates, the BOM, the soft hyphen, the tag characters) are STRIPPED QUIETLY,
+#      never refused. This also removes the joiner of an emoji sequence: accepted.
+#   2. U+2028 and U+2029 are line breaks: refused in a one-line field, `\n` in a
+#      multi-line one. A pasted `\r\n` becomes `\n`.
+#   3. Any other control character (Cc: NUL, ESC, DEL, NEL, a lone `\r` ...) is refused,
+#      except `\n` and `\t` in a multi-line field. A one-line field has neither inside
+#      its text; at either end they are only spacing and are trimmed, as before.
+#   4. A lone surrogate is refused (it cannot be sent as UTF-8).
+#   5. The text is trimmed, must not be empty (a text of only invisible marks is
+#      empty), and its length is counted AFTER all of this.
+# The database's checks stay the backstop: they allow more (a tab in a one-line field,
+# an ESC), so a row written before these rules, or by raw SQL, still reads: a stored
+# row is validated with `STORED` as the context, which skips the cleaning (the
+# database already guaranteed it is trimmed, non-blank and short enough).
+STORED = {"stored": True}
 
-# `\S` and `strip()` agree with the database's `^\S([^\r\n]*\S)?$` (checked on the
-# characters that differ between engines: no-break and ideographic spaces, NEL, the line
-# separators). A NUL cannot be stored, and a lone surrogate cannot be sent as UTF-8.
+# `\S` and `strip()` agree with the database's `^\S([^\r\n]*\S)?$` on what is left.
 _LINE = re.compile(r"\S([^\r\n]*\S)?")
 _TEXT = re.compile(r"\S([\s\S]*\S)?")
-_NOT_STORABLE = re.compile("[\x00\ud800-\udfff]")
+_SURROGATE = re.compile("[\ud800-\udfff]")
+_SEPARATORS = ("\u2028", "\u2029")
+_SPACING = {"\n", "\t", "\r"}  # the controls a paste leaves around a value
 
 
-def _text(limit: int, *, lines: bool) -> AfterValidator:
-    pattern = _TEXT if lines else _LINE
+@dataclass(frozen=True)
+class Text:
+    """The cleaning and checks above, with the field's limit kept as data: a test reads
+    `limit` from the models and compares it with the database's column check, so the
+    two cannot drift apart unseen. Used as `Annotated[StrictStr, line(80)]`."""
 
-    def check(value: str) -> str:
-        if _NOT_STORABLE.search(value):
-            raise ValueError("must not contain a NUL or a lone surrogate")
-        trimmed = value.strip()
-        if pattern.fullmatch(trimmed) is None:
+    limit: int
+    lines: bool
+
+    def __get_pydantic_core_schema__(
+        self, source: Any, handler: GetCoreSchemaHandler
+    ) -> core_schema.CoreSchema:
+        return core_schema.with_info_after_validator_function(
+            self.clean, handler(source)
+        )
+
+    def clean(self, value: str, info: ValidationInfo) -> str:
+        if info.context is not None and info.context.get("stored"):
+            return value
+        if _SURROGATE.search(value):
+            raise ValueError("must not contain a lone surrogate")
+        kept = "".join(c for c in value if unicodedata.category(c) != "Cf")
+        if self.lines:
+            kept = kept.replace("\r\n", "\n")
+            for separator in _SEPARATORS:
+                kept = kept.replace(separator, "\n")
+        elif any(s in kept for s in _SEPARATORS):
+            raise ValueError("must be one non-blank line")
+        if any(unicodedata.category(c) == "Cc" and c not in _SPACING for c in kept):
+            raise ValueError("must not contain control characters")
+        trimmed = kept.strip()  # a tab or a newline at either end is only spacing
+        inside = {"\r"} if self.lines else _SPACING
+        if any(c in inside for c in trimmed):
             raise ValueError(
-                "must not be blank" if lines else "must be one non-blank line"
+                "must not contain control characters"
+                if self.lines
+                else "must be one non-blank line"
             )
-        if len(trimmed) > limit:
-            raise ValueError(f"must be at most {limit} characters")
+        if (_TEXT if self.lines else _LINE).fullmatch(trimmed) is None:
+            raise ValueError("must not be blank")
+        if len(trimmed) > self.limit:
+            raise ValueError(f"must be at most {self.limit} characters")
         return trimmed
 
-    return AfterValidator(check)
+
+def line(limit: int) -> Text:
+    """A one-line field of at most `limit` characters, after cleaning."""
+    return Text(limit, lines=False)
 
 
-def line(limit: int) -> AfterValidator:
-    """A one-line field of at most `limit` characters, after trimming."""
-    return _text(limit, lines=False)
-
-
-def block(limit: int) -> AfterValidator:
-    """A field that may span lines, at most `limit` characters, after trimming."""
-    return _text(limit, lines=True)
+def block(limit: int) -> Text:
+    """A field that may span lines, at most `limit` characters, after cleaning."""
+    return Text(limit, lines=True)
 
 
 # Times ----------------------------------------------------------------------------

@@ -18,7 +18,7 @@ import re
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from decimal import Decimal
-from typing import Any
+from typing import Annotated, Any, get_args, get_origin
 
 import pytest
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
@@ -33,9 +33,12 @@ from aibos_api.modules.brain.models import (
     HoursData,
     LocationData,
     PolicyData,
+    PolicyTopic,
     PreferencesData,
     PriceKind,
+    ReplyLength,
     ServiceData,
+    Text,
 )
 from aibos_api.modules.brain.service import (
     DuplicateEntry,
@@ -521,21 +524,62 @@ def test_every_length_limit_holds_at_the_limit_and_fails_one_over(
         ) == [str(limit)]
 
 
-def test_every_bounded_column_is_in_the_table_of_limits(throwaway: Target) -> None:
-    # The table above is complete: every `char_length(column) <= n` check of the Brain
-    # tables is there with the same number, and nothing is there that the database
-    # does not bound. A new bounded column fails here until it has its two cases.
+def database_limits(throwaway: Target) -> dict[tuple[str, str], int]:
+    """Every `char_length(column) <= n` check of the Brain tables, from the catalog."""
     tables = ", ".join(f"'public.{table}'::regclass" for table in BRAIN_TABLES)
     definitions = throwaway.sql(
         "select conrelid::regclass::text || '|' || pg_get_constraintdef(oid) "
         f"from pg_constraint where contype = 'c' and conrelid = any(array[{tables}])"
     )
-    bounded = {
+    return {
         (table.removeprefix("public."), column): int(limit)
         for table, definition in (line.split("|", 1) for line in definitions)
         for column, limit in re.findall(r"char_length\((\w+)\) <= (\d+)", definition)
     }
-    assert bounded == LENGTH_LIMITS
+
+
+def test_every_bounded_column_is_in_the_table_of_limits(throwaway: Target) -> None:
+    # The table above is complete: every `char_length(column) <= n` check of the Brain
+    # tables is there with the same number, and nothing is there that the database
+    # does not bound. A new bounded column fails here until it has its two cases.
+    assert database_limits(throwaway) == LENGTH_LIMITS
+
+
+def model_limits() -> dict[tuple[str, str], int]:
+    """The length limit of every text field of the Brain's models, read from the models
+    themselves (`Text.limit`), never copied."""
+
+    def metadata(annotation: Any) -> Iterator[Any]:
+        if get_origin(annotation) is Annotated:
+            yield from annotation.__metadata__
+        for part in get_args(annotation):
+            yield from metadata(part)
+
+    found: dict[tuple[str, str], int] = {}
+    for spec in brain_service.TABLES.values():
+        for name, field in spec.data.model_fields.items():
+            for item in (*field.metadata, *metadata(field.annotation)):
+                if isinstance(item, Text):
+                    found[(spec.table, name)] = item.limit
+    return found
+
+
+def test_every_length_limit_of_the_models_is_the_databases(throwaway: Target) -> None:
+    """The model refuses before the database does, so a limit that differs is a lie
+    either way: a model that allows more than the column holds fails at the database
+    with a raw error; one that allows less refuses what the database would keep. Both
+    sides are read, not copied: the models' `Text.limit` and the catalog's checks."""
+    modelled, bounded = model_limits(), database_limits(throwaway)
+    # The two bounded columns that are no free text: their values are a fixed list.
+    lists: dict[tuple[str, str], list[str]] = {
+        ("policies", "topic"): [t.value for t in PolicyTopic],
+        ("preferences", "reply_length"): [r.value for r in ReplyLength],
+    }
+    assert set(bounded) - set(modelled) == set(lists)
+    assert set(modelled) <= set(bounded)
+    assert modelled == {k: bounded[k] for k in modelled}
+    for key, values in lists.items():
+        assert max(map(len, values)) <= bounded[key], key
 
 
 def test_the_numbers_and_lists_with_a_limit_hold_at_it_and_fail_one_over(
@@ -720,6 +764,61 @@ async def test_every_kind_is_created_read_back_and_audited(
     assert [e[2] for e in found] == [
         str(getattr(entry, "id", business)) for entry in created
     ]
+
+
+async def test_pasted_text_is_cleaned_before_it_is_stored(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    """Invisible marks and Windows line ends of a paste never reach the table (review
+    E2), through the real service and the real constraints."""
+    owner = auth_users[0].id
+    (business,) = seed(throwaway, Seed(owner))
+    data = make(
+        ServiceData,
+        name="\u200fצבע\u200d שורשים\u200e",
+        description="שורה א\r\nשורה ב\u2028שורה ג\ufeff",
+    )
+    async with scope(sessions, owner) as session:
+        await create_entry(session, business, data)
+    assert throwaway.sql(
+        "select name, replace(description, chr(10), '/') from public.services "
+        f"where business_id = '{business}'"
+    ) == ["צבע שורשים|שורה א/שורה ב/שורה ג"]
+    # Text that is nothing once cleaned is a refusal before any SQL, and writes nothing.
+    before = brain_counts(throwaway, business)
+    for bad in ("\u200b", "\u200f\u200e", "a\x1bb", "\u2028"):
+        with pytest.raises(ValidationError):
+            make(ServiceData, name=bad)
+    assert brain_counts(throwaway, business) == before
+
+
+async def test_a_row_that_was_legal_before_the_text_rules_still_reads(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    """The database allows an ESC, a tab in a name, a line separator and a name of one
+    invisible mark. A row like that, written before the rules or by raw SQL, must not
+    break reading the Brain (so publishing and T102's screen). Raw SQL here, because the
+    models would refuse to write them."""
+    owner = auth_users[0].id
+    (business,) = seed(throwaway, Seed(owner))
+    throwaway.sql(
+        "insert into public.services (business_id, name, description) values "
+        f"('{business}', 'a' || chr(27) || 'b', 'x' || chr(8232) || 'y'), "
+        f"('{business}', chr(8203), null), "
+        f"('{business}', 'c' || chr(9) || 'd', null)"
+    )
+    async with scope(sessions, owner) as session:
+        brain = await read_brain(session, business)
+    assert sorted(s.name for s in brain.services) == sorted(
+        ["a\x1bb", "\u200b", "c\td"]
+    )
+    odd = next(s for s in brain.services if s.name == "a\x1bb")
+    assert odd.description == "x\u2028y"
+    # And the owner can replace it with something the rules accept.
+    async with scope(sessions, owner) as session:
+        await update_entry(session, business, make(ServiceData, name="צבע"), odd.id)
+    async with scope(sessions, owner) as session:
+        assert "צבע" in [s.name for s in (await read_brain(session, business)).services]
 
 
 async def test_an_update_replaces_the_fields_and_records_who_and_what_changed(

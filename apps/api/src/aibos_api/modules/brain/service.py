@@ -39,6 +39,7 @@ from aibos_api.modules.audit.service import (
     record,
 )
 from aibos_api.modules.brain.models import (
+    STORED,
     Brain,
     EmployeeData,
     EmployeeEntry,
@@ -235,7 +236,9 @@ def updated_payload(spec: Table, changed: Sequence[str]) -> dict[str, AuditValue
 
 
 def _entry(spec: Table, row: Any) -> Entry:
-    return cast(Entry, spec.entry.model_validate(dict(row)))
+    # A stored row is read as it is: the text rules apply to what is written, so a row
+    # that was legal before them (or came from raw SQL) never breaks reading the Brain.
+    return cast(Entry, spec.entry.model_validate(dict(row), context=STORED))
 
 
 def _duplicate(spec: Table, exc: IntegrityError) -> DuplicateEntry | None:
