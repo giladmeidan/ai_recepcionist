@@ -1798,7 +1798,7 @@ PLANTS: dict[str, tuple[str, str]] = {
             "alter table public.faqs drop constraint faqs_pkey; "
             "alter table public.faqs add primary key (id);"
         ),
-        "public.faqs: unique index faqs_pkey starts with id, not business_id [T3b]",
+        "public.faqs: unique index faqs_pkey starts with id, not business_id",
     ),
     "membership between api roles": (
         "grant authenticated to anon;",
