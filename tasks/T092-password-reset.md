@@ -764,7 +764,129 @@ its Status says. S1's limit itself remains until T095, by the orchestrator's dec
 
 Per acceptance criterion: the command or steps, and the actual output.
 
+Verified on `e7b147c` by the verifier, 2026-12-02. Evidence is in `tasks/evidence/T092/verifier/` (called `V/` below).
+Gates ran one at a time (they share `apps/web/.next`): `make verify`, `make e2e` twice, then my own `next start` on
+127.0.0.1:3092 (API 8092, a second `next start` on 3094 whose Supabase URL is unreachable, a Mailpit link redirector on
+3093 so no token appears in a command). Real browser: the Claude Browser pane (one profile, two tabs) for the flows, and
+Chromium through Playwright (`V/screens.mjs`, `V/keyboard.mjs`) for the screens. Test users `t092-v<run>-…`. No application
+code or test was changed.
+
+**Result: 19 of 19 criteria pass (B1–B12, E1, E2, C1–C5), none fail, none unverified in full.** C1's look is the owner's
+to review (no design exists). Two findings to know about are listed at the end; neither fails a criterion.
+
+### The gates
+
+| Gate | Command | Result | Evidence |
+|---|---|---|---|
+| `make verify` | `make verify` | `RESULT: pass`, exit 0. Python `1032 passed, 1 skipped`; web `57 files, 1850 tests passed`; ui 110; api-contracts 5; integration `753 passed, 1 skipped, 1 warning`; tenant-isolation `234 passed`; contract-check ok; llm-replay `34 passed, 1 skipped`; build ok. **No stage printed `SKIP`.** Skipped tests: `apps/api/tests/llm/test_llm_replay.py:377` (opt-in, `LLM_RECORD=1` makes real calls), and one integration test that was already skipped on `main` | `V/make-verify.txt` |
+| `make e2e`, run 1 | `make e2e` | `20 passed (10.5s)`, `e2e cleanup: run 33495c3e: removed 3 users and 1 businesses and 1 mail messages, 0 left`. No skipped test | `V/make-e2e-run1.txt` |
+| `make e2e`, run 2 (right after) | `make e2e` | `20 passed (10.1s)`, `e2e cleanup: run eef7c8e2: removed 3 users and 1 businesses and 1 mail messages, 0 left` | `V/make-e2e-run2.txt` |
+| Unit and component, verbose | `pnpm --filter @aibos/web exec vitest run --reporter=verbose src/app src/auth src/components src/proxy-*.test.ts src/messages.test.ts src/next-config.test.ts` | `40 files, 1424 tests passed`, none failed or skipped | `V/vitest-verbose.txt` |
+| Builder's real-stack script, run by me against my server | `python3 real_stack_v.py --web 127.0.0.1:3092 --run b7e2c9d4` (the builder's `tools/real_stack.py` with my user prefix) | `SUMMARY: 64 passed, 0 failed`, `CLEANUP: users left 0, mail left 0` | `V/real-stack-script.txt`, `V/tools/real_stack_v.py` |
+
+### The six items you asked to see
+
+1. **Two accounts in two tabs (R1, S2): shown.** One browser. Tab 1 showed A's form; tab 2 showed B's form after B's link
+   (the jar then held B's session). Saving in tab 1 was **refused**: it went to `/forgot-password?error=link` with the
+   `linkInvalid` notice (`V/shots/twotabs-1-tab1-save-refused-he.jpg`). Sign-in checks after that:
+   `a old SIGNS IN`, `a new refused`, `b old SIGNS IN`, `b new refused`. Saving in tab 2 gave "הסיסמה עודכנה." and then:
+   `a old SIGNS IN`, `a new refused`, `b old refused`, `b new SIGNS IN`: **only B's password changed**
+   (`V/twotabs-checks.txt`, `V/shots/twotabs-2-tab2-save-done-he.jpg`, `V/browser-session-log.txt` part 1).
+   See finding F1 for the order the links had to be requested in.
+2. **Someone else signed in (B8): shown, both cases.** (a) C signed in through the form, D's link asked in the same browser:
+   before the link the jar held `sb-127-auth-token` plus three verifier cookies; after it, `sb-127-auth-token` only. The page
+   named D; saving changed D only (`c old SIGNS IN, c new refused, d old refused, d new SIGNS IN`, `V/b8-normal-checks.txt`).
+   (b) E signed in, F's link asked, then E's cookie edited (`expires_at` an hour in the past, `refresh_token` made up; the helper
+   answered `session cookie edited: expires_at in the past, refresh_token made up`). The link still landed on F's form, one session
+   cookie was left, saving changed F only (`e old SIGNS IN, e new refused, f old refused, f new SIGNS IN`, `V/b8-expired-checks.txt`).
+3. **The whole flow in Hebrew and in English: shown.** Hebrew (user h): sign-in, click "שכחתם את הסיסמה?", request, sent text with
+   the address, emailed link, reset page for h, 7 characters refused naming 8, new password, "הסיסמה עודכנה." and "המשך" to
+   `/businesses`, sign out, old password "האימייל או הסיסמה לא נכונים.", new password lands on `/businesses`. English (user g)
+   the same, with "Forgot your password?", the old password again giving "Your new password must be different from the old one.",
+   "Your password has been changed.", "Continue" to `/en/businesses`, old password refused, new accepted
+   (`V/browser-session-log.txt` part 3).
+4. **The 5-minute limit (S1): shown, twice.** The link was requested at 12:47:11 and first used at 12:52:22, after **311 s**.
+   The callback answered `307 Location: /forgot-password?error=link#` (the notice `linkInvalid`), and my own web server's log
+   holds the one line `[web] password recovery callback: AuthApiError code=flow_state_expired status=422`
+   (`V/five-minute-link-run2.txt`, `V/own-next-start-3092.log`). Run 2 lists every `Set-Cookie` of that answer: only two
+   verifier deletions (`Max-Age=0`), 0 session cookies set or removed. Run 1 (12:41:49, 311 s) gave the same status line and
+   code; its "session cookies set: YES" line is a flaw in my first script (its pattern also matched the verifier deletions),
+   noted in the file (`V/five-minute-link-run1.txt`).
+5. **After a used link the address bar holds no fragment: shown.** Opening h's already used link in the browser, then reading
+   the page's location: `{"href":"http://127.0.0.1:3092/forgot-password?error=link","hash":"","hashLen":0,"hasErrDesc":false,...}`
+   with the notice showing. Also in `V/screens-log.txt`: `reset-<tag>: URL after the link is … (no fragment: true)` for all four
+   (locale, width) pairs, and E1 asserts it on a used link.
+6. **Screens at 390 and 1280 px, he and en: shown.** 40 screenshots in `V/shots/` (10 per locale and width, plus 2 browser captures of the two-tab case) (`signin-`, `forgot-…-link-notice`,
+   `forgot-…-unavailable-notice`, `forgot-…-sent`, `reset-…-empty`, `-weak-password`, `-same-password`, `-pending`, `-done`,
+   `-unavailable`), taken by `V/screens.mjs` against a fresh recovery flow for each of the four pairs. `V/screens-log.txt`: every
+   shot has `dir=rtl lang=he` or `dir=ltr lang=en` and `overflow=false` (scrollWidth equal to innerWidth). The sent state carries
+   "…בתוך 5 דקות." and "…within 5 minutes." (`forgot-he-390-sent.png`, checked by eye and by `sent text has "5": true`), and the
+   Auth-unavailable card shows the title, the `resetUnavailable` alert and the "Back to sign in" link (`reset-en-390-unavailable.png`;
+   `back-to-sign-in link count=1` in all four). Pending was caught (`reset-he-1280-pending.png`: field filled, "שומרים…").
+
+### Criteria
+
+| # | Result | How I saw it | Evidence |
+|---|---|---|---|
+| B1 callback succeeds | pass | Unit and real-library tests named `B1…` (he and en, three planted leftovers) are in the 1850 and the 1424. Real stack, both locales: `B1 he/en: callback answers 307 to the relative /reset-password#` (and `/en/…`), `Cache-Control: no-store`, session cookie `sb-127-auth-token ; Path=/; Max-Age=…; HttpOnly; SameSite=lax`, every verifier cookie expired. In the browser every emailed link landed on `/reset-password` (`/en/reset-password`) with no fragment. The `#` the brief's older wording did not have is the fix pass's S3, correct | `V/real-stack-script.txt`, `V/vitest-verbose.txt`, `V/screens-log.txt` |
+| B2 fails safely | pass | Script: used link a second time, link in a second jar, the first jar's later attempt, an older link after a newer one, direct requests with `next=//evil.example`, `next=/.//evil.example`, `next=https://evil.example`, `redirect_to=https://evil.example`, `/en`, POST 405, HEAD 405 then GET still works: all PASS. Browser: used link gives `?error=link` (item 5); 311 s gives `error=link` with 422 `flow_state_expired` (item 4). Unit/real-library table in the 1850 | `V/real-stack-script.txt`, `V/five-minute-link-run2.txt` |
+| B3 notices | pass | `B3` tests (14 lines, he and en). Screens: `forgot-{he,en}-{390,1280}-link-notice.png` and `-unavailable-notice.png` show the notice above a usable form; the sent state shows no notice (`-sent.png`, only the sent text) | `V/vitest-verbose.txt`, `V/shots/` |
+| B4 fresh recovery only | pass | `B4` tests (37 lines, page and action). Real stack: a normal jar gets 307 on `/reset-password` and `/en/reset-password`, the action posted with it leaves the old password signing in (script). Browser, my own: G signed in normally, `/en/reset-password` went to `/en/forgot-password?error=link` | `V/real-stack-script.txt`, `V/browser-session-log.txt` U1 |
+| B5 form | pass | `B5`-covering component and page tests pass. In the browser and the screens: h1, "לחשבון <address>" in the LTR run, a labelled password field, hint "לפחות 8 תווים." / "At least 8 characters.", the button; the field is filled and the button reads "שומרים…" while pending. Tab order `a -> input#password[type=password] -> button[type=submit]` | `V/shots/reset-*-empty.png`, `-pending.png`, `V/keyboard-log.txt` |
+| B6 saving works | pass | Browser: saved, "הסיסמה עודכנה." in a status region with focus on it (`focus on role=status`), "המשך" to `/businesses`; the person stays signed in (Continue landed on `/businesses`). Script: `B6: another session of the same user can no longer refresh (400 refresh_token_not_found)`. E1 green twice | `V/real-stack-script.txt`, `V/keyboard-log.txt`, `V/make-e2e-run*.txt` |
+| B7 fails safely | pass | Unit: `B7` 63 lines. Real stack and browser: current password gives `samePassword` (en, in the browser and `reset-*-same-password.png`), 7 characters gives the message naming 8 (he, browser and `-weak-password.png`), 73 characters gives `passwordTooLong` in he and en with focus back in the field (`V/keyboard-log.txt`) | as listed |
+| B8 wrong user | pass | Items 1 and 2 above (A normal, A expired and refused, and the two-tab case), plus the six real-library cases and the proxy-then-callback test (`Q2`) in the suite, and the script's B8 lines | `V/b8-*.txt`, `V/browser-session-log.txt`, `V/vitest-verbose.txt` |
+| B9 the way in | pass | Browser: the "שכחתם את הסיסמה?" link (`href="/forgot-password"`, `/en/forgot-password`) sits after the submit and before the sign-up sentence; Tab order `a(lang) -> email -> password -> submit -> a(forgot) -> a(sign-up)` with a ring each. E1 clicks it | `V/keyboard-log.txt`, `V/shots/signin-*.png` |
+| B10 proxy | pass | `B10` unit tests (8 lines) pass. The case that fails without the branch, A expired and refused, was run for real in item 2b and landed on the form | `V/vitest-verbose.txt`, `V/b8-expired-checks.txt` |
+| B11 logs | pass | `B11` tests pass. My own server's whole log holds only lines of the form `[web] password recovery callback: <Name> code=<code> status=<status>` (`pkce_code_verifier_not_found` 400 and `flow_state_expired` 422), nothing else; it was written while the script, the browser flows and two five-minute runs went through | `V/own-next-start-3092.log` |
+| B12 no service-role key | pass | `grep -rn "SUPABASE_SECRET_KEY\|SERVICE_ROLE\|sb_secret" apps/web/src tests/e2e` prints three lines: `root-env.test.ts:33`, `root-env.test.ts:44` (a test) and `playwright.config.ts:21` (the harness's existing unset list) | `V/b12-grep.txt` |
+| E1 journey | pass | `recovery: forgot the password, use the emailed link, choose a new one (4.5s)` passed in both `make e2e` runs | `V/make-e2e-run1.txt`, `run2.txt` |
+| E2 `make e2e` twice | pass | 20 passed twice in a row, cleanup lines `… 0 left` each time, no skipped test | `V/make-e2e-run*.txt` |
+| C1 screens | pass | Item 6. Tab order with a visible ring: sign-in as D12; reset `language link -> password -> submit`; done: focus on the status region, one Tab reaches "Continue" (`V/keyboard-log.txt`). No horizontal overflow. `design-rules.test.ts` and `physical-classes.test.ts` are in the 1850 and pass. The look is the owner's to review | `V/shots/`, `V/screens-log.txt`, `V/keyboard-log.txt` |
+| C2 copy | pass | `messages.test.ts` passes (12 keys pinned, plus `ForgotPassword.sent`). The strings I saw on screen are the approved ones, and the sent sentence ends "בתוך 5 דקות." / "within 5 minutes." | `V/vitest-verbose.txt` |
+| C3 `make verify` | pass | above, no `SKIP` stage | `V/make-verify.txt` |
+| C4 ownership | pass | `git diff --name-only origin/main...HEAD` filtered to everything outside `apps/web/`, `tests/e2e/`, this task file, `tasks/evidence/T092/`, `docs/process/testing.md` prints 0 files (merge base is still `beb7bdc`; `main` has not moved) | `V/c4-outside-owned.txt` |
+| C5 clean up | pass | 0 users for each of my prefixes (`vc0ffee12`, `va5f1ee01`, `va5f1ee02`, `vb7e2c9d4`, `v5c4ee115`, `v4b1d0e77`, `v4b1d0e78`; deleted by the exact prefix), 0 Mailpit messages for each address (searched per address; no `DELETE /api/v1/messages`) and 0 matching `t092-v`; my four servers (PIDs from my own start, killed by PID) are gone; ports 3092, 3093, 3094, 8092 have no listener. The owner's server answers (3000 `200`, 8010 `{"status":"ok","database":"ok"}`, the same PID 23828) and `make status` says `STACK: up` | `V/cleanup.txt` |
+
+### Two things the brief did not list, tried as a user would
+
+- A signed-in owner opens `/en/reset-password` by hand: bounced to `/en/forgot-password?error=link`, not shown a form (B4 in a browser).
+- A typo or unknown address on the forgot form: the same "If there is an account for …" text as a real address, and Mailpit holds 0
+  messages for it (no account enumeration).
+- Also: the keyboard only (Enter submits both forms; a 73-character password gives the too-long message; focus returns to the field).
+
+### Findings (nothing failed; for the orchestrator)
+
+- **F1. A second pending link dies when the first is used.** In one browser, asking for A's and B's links first and then opening A's
+  link makes B's link answer `?error=link` (B's verifier cookie was removed with the rest at A's callback; `D3`/`B1`, "a second
+  pending flow included"). Two accounts in two tabs therefore works only if B's link is asked for after A's has been opened, which is
+  how I ran it (B asked in tab 2, then opened). It is the designed behaviour, covered by `linkInvalid`; recorded so the
+  literal order "A's link in tab 1, then B's link in tab 2" is not read as a defect.
+- **F2. S1 stays open by decision.** The link works 5 minutes from the request (item 4); the stopgap is the sent sentence, and
+  T095 is the fix. Until then the Review's S1 (major) is "accepted", not "fixed".
+
+### Not verified
+
+A screen reader; a physical device; `localhost:3000` as the origin (only `127.0.0.1` used); the new e2e test in CI (nothing pushed);
+the builder's "would it fail" mutations and the slow-crypto run were not re-run by me (their evidence is `mutations.txt`,
+`slow-crypto.txt`); B8's expired-and-refused case on the real stack with the proxy branch removed (the unit B10 mutation and my
+item 2b with the branch present are what covers it). The hidden `account` field and the `username` field were not inspected in
+the DOM by me beyond the behaviour above (the tab order skips the username field; the two-tab refusal shows the account binding).
+
 Definition-of-done lines not met:
+
+- **"No open blocker or major finding from any panel agent; minor findings are fixed or turned into board rows."** Not fully met:
+  S1 (major) is accepted, not fixed (T095 follows; the Outcome lists it). U3 (minor, "not changed") and Q9, U6 (nits) are not fixed and
+  not written as board rows; the Outcome draft lists four follow-ups, none of them U3.
+- **"Docs that the change made untrue are updated in the same pull request."** Done for `apps/web/README.md` and
+  `docs/process/testing.md`. The `docs/references/supabase-local.md` facts (the 300 s `flow_state_expired` limit and the rest) and a
+  line in `docs/references/playwright.md` are proposed in the Outcome but outside the owned files, so not yet in the PR.
+- **"Pull request merged with green CI … task file has its Outcome section"**: not yet (the orchestrator's step; the Outcome is a draft).
+- Every other applicable line is met: acceptance criteria shown (above), `make verify` passes, new behaviour has tests, no secrets in
+  the files I scanned (the only `sb_flow_id=` strings in my evidence are made-up fixture values from the tests), `security-reviewer`
+  and `ux-reviewer` ran and their findings are marked, authorization is checked server-side with wrong-user tests (B4, B8, R1/S2), no hard-coded strings and both
+  locale files updated (C2), the empty, loading (pending) and error states exist, the screens are keyboard reachable with labels, and
+  `make e2e` passes. `docs/design/` has no screen for these pages, and the task file says so.
 
 ---
 
