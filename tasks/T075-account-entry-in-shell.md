@@ -577,9 +577,75 @@ Fix pass checked by the task session against each finding, by reading `614bf8f..
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Verified on commit `cad7f1f`, 2026-12-02, by `verifier`. Real stack: `next start` on 127.0.0.1:3075, API on 8075, a second web server
+on 3076 with `SUPABASE_URL=http://127.0.0.1:9` (Auth down), Chromium by Playwright, scripts from the session scratchpad (copied, my own
+users `t075-<hex>-va|vb|vc@example.com`). Long output: `tasks/evidence/T075/verify-*.txt`.
+
+### Gate
+
+| | Steps and output | Result |
+|---|---|---|
+| G1 `make verify` | `make verify` (full output `verify-make-verify.txt`): doctor, lint, typecheck, imports, secrets-guard, secrets ok; api `1032 passed, 1 skipped`; api-contracts 5; ui 110; apps/web `63 files, 2002 passed`; integration `753 passed, 1 skipped, 1 warning`; tenant-isolation `234 passed`; contract-check ok; llm-replay `34 passed, 1 skipped`; build ok. Last line `RESULT: pass`. No stage printed `SKIP` | pass |
+| G1 `make e2e` | `make e2e` (`verify-make-e2e.txt`): `23 passed (12.0s)`, then `e2e cleanup: run 0e059421: removed 3 users and 1 businesses and 1 mail messages, 0 left` | pass |
+| G1 no copy change | `git diff origin/main...HEAD --stat -- apps/web/messages` prints nothing | pass |
+| G1 files on the list | `git diff origin/main...HEAD --stat`: 105 files. Outside "Files likely touched": `account/page.tsx`, `src/account-entries.test.ts`, `src/test-support/businesses.tsx`, `all-businesses-link.tsx`, `tests/e2e/urls.spec.ts`, `tests/e2e/recovery.spec.ts`, `auth/actions.ts`, `auth/actions.test.ts`, `auth/real-library.test.ts` (the Build log's R6 and S1 rows say so) | not met as written; accepted deviation, the orchestrator decides |
+| G2 screens | I re-ran the screen script (A7) into my own folder and compared with the committed `tasks/evidence/T075/*.jpg`: the 12 found-state screens and 4 error screens exist at the right sizes; I looked at 6 pairs (dashboard he 390, account en 1280, create en 390, dashboard error he 390, list he 1280 and, via A7, the others by their measurements). All match the running app; the only difference is the data (my list has two businesses). None is out of date. Not retaken: the `focus-*` shots (A8's numbers re-run, below) | pass |
+
+### Part 1
+
+| | Steps and output | Result |
+|---|---|---|
+| A1, A2 | Unit tests (in `make verify`, apps/web 2002 passed): `app-sidebar.test.tsx`, `header-frame.test.tsx`. I did not run them alone or mutate them. In the browser the DOM order is link, form button, switch (A4, A7, A8 below) | pass (unit within the gate) |
+| A3 | `p1-a3.mjs` (`verify-a3-a4-a9.txt`): 109 `ok`, 0 `FAIL`: home, sign-in, sign-up, forgot, reset, unknown url, not-a-uuid, `/api/x`, random uuid, another user's id, he and en, with no session and with a session: 0 account links, 0 sign-out buttons or forms, no sign-out text. Auth-down and API-down states: `verify-error-*.txt` (A4). `error.tsx` not forced in a browser | pass |
+| A4 | Same file: list, create, account, dashboard, he and en: `[1,1,1]` and both in the header (the dashboard's in the `nav`), `aria-current="page"` only on `/account`. Error states: `verify-error-api-down.txt` (API stopped: list, account, dashboard, he and en) 20 `ok`; `verify-error-auth-down.txt` (3076: list, create, account, dashboard) 18 `ok`: each shows its error message, one link, one form, both in the header, none in `<main>` | pass |
+| A5 | `p1-a5.mjs` (`verify-a5.txt`): dashboard, list, create, account in he and en: ends on `/sign-in` or `/en/sign-in`, `sb-*` cookies `[1, 0]`, `/businesses` 307 to `/sign-in?next=%2Fbusinesses` (8 `ok`). Error state with the API stopped: he and en, same result. Auth down (3076) create page: same. Back after sign-out: lands on `/sign-in?next=...`, nothing private (8 cases). `grep signOut apps/web/src` outside tests: only `auth/actions.ts` and the form in `sign-out-button.tsx` (`<form action={signOutAction}>`); the only route file is `auth/recovery/route.ts` (GET for the emailed link, does not sign out) | pass |
+| A6 | Unit tests (in the gate). In the browser: `/account` screenshots show "All businesses" above the h1 with email and id below; the link went to `/businesses` and `/en/businesses` in A3/A8 runs. Error state: `verify-error-api-down.txt` shows the account error state. I did not click the way-back link in the error state | pass (unit in the gate, normal state seen; error-state link by unit only) |
+| A7 | `p1-a7.mjs` (`verify-a7.txt`): 124 `ok`, 0 `FAIL`. 1280, 390, 375, he and en: `scrollWidth == clientWidth` on list, create, account, dashboard; 1280 header one row; 390 and 375 a second row with three 44 px controls, no overlap; dashboard sidebar 232 px at 1280; the three share a row at 390/375 and the h1 ends above 844; signed-out home, sign-in, forgot-password headers `0 0 W 69` (compared to T073's recorded numbers, not to a base-commit build: I did not build the base) | pass (signed-out comparison is against recorded T073 numbers) |
+| A8 | `p1-a8.mjs` (`verify-a8.txt`), he, 1280: dashboard Tab order `סקירה, כל העסקים, החשבון שלי, התנתקות, English`; create `החשבון שלי, התנתקות, English, כל העסקים`, then the name input; every stop has the 2 px solid ring with 2 px offset in the `--ring` colour and `:focus-visible`; Enter on sign-out ends at `/sign-in`, `/businesses` 307. Screenshots are the builder's committed `focus-*.jpg` (not retaken by me) | pass |
+| A9 | `p1-a3.mjs`: `ok A9 rows 56, not as in T073's table 0` (the 56-row C5 table gives the same statuses and locations). `make verify` build output lists `● /he`, `● /en` (static) and every private page `ƒ`. `urls.spec.ts` home checks in `make e2e` pass. `frames.test.ts`, `route-boundaries.test.ts`, `keyboard.spec.ts` unedited (git diff shows no change to the first two, `keyboard.spec.ts` not in the diff) and green | pass |
+
+### Part 2
+
+| | Steps and output | Result |
+|---|---|---|
+| B1 | `check.mjs` (`verify-b1-b6-check.txt`): name `סלון Dana & בניו`, `Europe/London`, `barbershop`; switch: URL `/en/businesses/new`, values kept; back: `/businesses/new`, values kept. `p1-b.mjs` (`verify-b1-submit-b7.txt`): after a switch there and back, submit gives the dashboard `סקירה · מספרת מעבר T075` with `Europe/London` and the category. The `lang="en"` attribute is waited on by the script's `waitForFunction` | pass |
+| B2 | Same run: only a category `["","Asia/Jerusalem","other"]`; only a name `["x","Asia/Jerusalem",null]`; nothing typed `["","Asia/Jerusalem",null]` | pass |
+| B3 | Same run: reload fresh; leave by Back, switch on the list, come back: fresh; Back after a switch: fresh; session expired before the switch then another user: fresh in en and he; signed out then another user, same JavaScript memory (marker 1): fresh in en and he. I did not test "leave by the כל העסקים link" separately; the script leaves by `goBack` | pass |
+| B4 | Same run: `localStorage` 0, `sessionStorage` 0, no query, no cookie (httpOnly too) holds a value. `grep -rnE "localStorage|sessionStorage" apps/web/src` outside tests: no output | pass |
+| B5 | Unit tests in the gate (create-draft, form, focus). Browser: cmd-click opens a fresh tab and the original keeps its values; a switch pressed while the create is sent does not refill the form | pass |
+| B6 | `hydrate.mjs` and `p1-dev.mjs` on `next dev` (`verify-b6-dev-hydrate.txt`): hard load of both locales gives the fresh form with focus outside it; after typing and switching both ways the values stay and focus is outside the form; 0 console errors or warnings on the 8 pages (list, create, account, dashboard, he and en) | pass |
+| B7 | `verify-b7-dashboard.txt`: dashboard he to en and back works. `verify-b1-submit-b7.txt`: home both ways, `/?x=1` to `/en?x=1`, sign-in with the query kept: ok. Its last two lines are `FAIL` because that script clears the cookies and then re-reads the same context's state (empty), a bug in the script: the separate dashboard script above, run afterwards, passes. `keyboard.spec.ts` (query kept) is green in `make e2e` | pass |
+
+### S1 (Back after sign-out, production build; `verify-s1.txt`)
+
+Steps: client-side links fill the router's memory (list, account, list, dashboard, then the start page); press sign-out; press Back; look for the account email, the user id and the business name in the page text. The check can see data: a fresh sign-in on `/account` shows the email and id and the list shows the business name (sanity lines at the end of the file; my first sanity run printed `false` because it read the text before the page had loaded, the rerun with waits is `true`).
+
+| Case | Result |
+|---|---|
+| 1, session cookie already gone (a second tab signed out first, `sb-*` cookies 0), then sign-out in the first tab, Back: from `/account`, the list, the dashboard | each ends on `/sign-in?next=%2Faccount`, `%2Fbusinesses`, `%2Fbusinesses%2F<id>`; sign-in form only; leaks `[]` x 3. pass |
+| 2, normal sign-out from `/account` and the dashboard, Back | `/sign-in?next=...`, leaks `[]` x 2. pass |
+| 3, Auth down (3076): `/account` hard-loaded (its error state), client-side to the list's error state and back, sign-out there, Back | `sb-*` cookies 0, Back `/sign-in?next=%2Fbusinesses`, leaks `[]`. pass, with a limit: on 3076 no private page ever shows the email or name, so the leak check cannot fail there; what is proven is that sign-out works with Auth down and Back lands on sign-in. I did not run "before the fix" builds; the fix's red proof is the builder's |
+
+### Two cases the brief did not list (`verify-extra-cases.txt`)
+
+1. Double-click on sign-out on `/account`: ends once on `/sign-in`, no sb cookie, no error text. My script counted 3 `role=alert` elements and flagged it; they are the sign-in form's two empty live regions and Next's route announcer, the same three as on a plain visit to `/sign-in` (printed in the file). pass.
+2. `/account` in Hebrew, switch to English (client-side), sign out: the link has `aria-current="page"`, one sign-out button, ends on `/en/sign-in`; typing `/account` afterwards redirects to `/sign-in?next=%2Faccount`. pass.
+
+### Odd things
+
+- `make e2e` and `next dev` write to the same `.next`; after `next dev` the production `next start` still ran (I re-ran A7 and the API-down screens afterwards, all green).
+- With the API stopped, the first run of `MODE=auth` was with the API down as well; I re-ran it with the API up (the file holds that run).
+- `session("vc")`'s saved state stopped working for page loads after the S1 run (it showed the sign-in page); every script that needs a session after sign-out uses a fresh sign-in. No product issue found: each sign-out in S1 uses its own sign-in.
+
+Cleanup: servers on 3075, 3076, 8075 stopped (no listener on any); ports 3000 and 8010 untouched. Deleted by exact id (`verify-cleanup.txt`): `businesses deleted|4`, `users deleted|3` (`9bb73ea8-1af7-4885-b1ed-2498911604d8`, `858f586c-fb91-42a9-84f5-2987418130c0`, `48483dfa-fc17-4960-ac53-c93a4554e511`), `left|0|0`.
 
 Definition-of-done lines not met:
+
+- "Nothing outside the brief's scope was changed" and G1's file list: 9 files outside the list (named above), explained in the Build log (R6, S1). Needs the orchestrator's acceptance.
+- "Matches its screen in docs/design (or the task file says no design exists)": met, the Build log says no design exists; the owner has not yet seen the entries (Build log "Not done").
+- "Pull request merged with green CI", "board row moved to done", "task file has its Outcome section": not yet, the orchestrator's step.
+- "`ux-reviewer` findings closed": UX-3 is "not fixed" by decision (D6); UX-4 to UX-8 are notes. Minor findings are to be fixed or turned into rows (S2 is proposed as a row, not yet on the board; UX-3 and UX-5 point at T079). Not verified by me.
+- Empty and loading states: the create form's loading (sending) state was seen only through D11; no empty-list screen of the list page was looked at by me (my user's list always had a business).
 
 ---
 

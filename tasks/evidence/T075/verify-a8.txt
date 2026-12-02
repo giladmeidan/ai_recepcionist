@@ -1,0 +1,23 @@
+== A8 dashboard
+  tab 1: {"text":"סקירה","tag":"A","href":"/businesses/0edcc234-b595-48f5-9c05-fd1da96fb61b","ringOk":true,"visible":true}
+  tab 2: {"text":"כל העסקים","tag":"A","href":"/businesses","ringOk":true,"visible":true}
+  tab 3: {"text":"החשבון שלי","tag":"A","href":"/account","ringOk":true,"visible":true}
+  tab 4: {"text":"התנתקות","tag":"BUTTON","href":null,"ringOk":true,"visible":true}
+  tab 5: {"text":"English","tag":"A","href":"/en/businesses/0edcc234-b595-48f5-9c05-fd1da96fb61b","ringOk":true,"visible":true}
+  tab 6: null
+ok   A8 dashboard order ["סקירה","כל העסקים","החשבון שלי","התנתקות","English"]
+ok   A8 dashboard: every stop has the 2 px ring (solid, 2 px offset, the --ring colour) and :focus-visible 
+  after the switch, the next Tab lands on: null (the dashboard's content has no control)
+== A8 create page
+  tab 1: {"text":"החשבון שלי","tag":"A","href":"/account","ringOk":true,"visible":true}
+  tab 2: {"text":"התנתקות","tag":"BUTTON","href":null,"ringOk":true,"visible":true}
+  tab 3: {"text":"English","tag":"A","href":"/en/businesses/new","ringOk":true,"visible":true}
+  tab 4: {"text":"כל העסקים","tag":"A","href":"/businesses","ringOk":true,"visible":true}
+  tab 5: {"text":"name","tag":"INPUT","href":null,"ringOk":true,"visible":true}
+ok   A8 create order (name is the fifth: its label) ["החשבון שלי","התנתקות","English","כל העסקים"]
+  fifth stop: {"text":"name","tag":"INPUT","href":null,"ringOk":true,"visible":true}
+ok   A8 create: the name field is the fifth stop 
+ok   A8 create: every link/button stop has the 2 px ring 
+ok   A8 create: Shift+Tab ends on sign-out "התנתקות"
+ok   A8 Enter on sign-out: lands on /sign-in, then /businesses is ["http://127.0.0.1:3075/sign-in",307]
+ALL OK

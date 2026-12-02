@@ -1,0 +1,19 @@
+ok   auth error he list [200]: shows its message "לא הצלחנו לטעון את רשימת העסקים.", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   auth error he list: aria-current null
+ok   auth error he create [200]: shows its message "לא הצלחנו לטעון את הדף. נסו שוב בעוד רגע", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   auth error he create: aria-current null
+ok   auth error he account [200]: shows its message "לא הצלחנו לטעון את פרטי החשבון.", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   auth error he account: aria-current "page"
+ok   auth error he dashboard [200]: shows its message "לא הצלחנו לטעון את פרטי העסק.", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   auth error he dashboard: aria-current null
+ok   auth error en list [200]: shows its message "We couldn't load your businesses.", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   auth error en list: aria-current null
+ok   auth error en create [200]: shows its message "We couldn't load this page. Try again in", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   auth error en create: aria-current null
+ok   auth error en account [200]: shows its message "We could not load your account details.", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   auth error en account: aria-current "page"
+ok   auth error en dashboard [200]: shows its message "We couldn't load this business.", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   auth error en dashboard: aria-current null
+ok   auth sign-out he: the page is the error state 
+ok   auth sign-out he from the error state: /sign-in, sb-* cookies, then /businesses on the real server [0,307,"/sign-in?next=%2Fbusinesses"]
+ALL OK

@@ -1,0 +1,73 @@
+/Applications/Xcode.app/Contents/Developer/usr/bin/make build
+pnpm --config.verify-deps-before-run=error --filter @aibos/web --fail-if-no-match run build
+$ NEXT_TELEMETRY_DISABLED=1 next build
+▲ Next.js 16.4.6 (Turbopack)
+✓ Running next.config.ts took 24ms
+- Experiments (use with caution):
+  ✓ globalNotFound
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 359ms
+  Running TypeScript ...
+  Finished TypeScript in 1988ms ...
+  Collecting page data using 7 workers ...
+  Generating static pages using 7 workers (0/18) ...
+  Generating static pages using 7 workers (4/18) 
+  Generating static pages using 7 workers (8/18) 
+  Generating static pages using 7 workers (13/18) 
+✓ Generating static pages using 7 workers (18/18) in 141ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ƒ /_not-found
+├   /[locale]
+│ ├ ● /he
+│ └ ● /en
+├ ƒ /[locale]/account
+├ ƒ /[locale]/auth/recovery
+├ ƒ /[locale]/businesses
+├ ƒ /[locale]/businesses/[id]
+├ ƒ /[locale]/businesses/new
+├ ƒ /[locale]/forgot-password
+├ ƒ /[locale]/reset-password
+├ ƒ /[locale]/sign-in
+└ ƒ /[locale]/sign-up
+
+
+ƒ Proxy (Middleware)
+
+●  (SSG)      prerendered as static HTML (uses generateStaticParams)
+ƒ  (Dynamic)  server-rendered on demand
+
+[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 58028
+[WebServer] $ NEXT_TELEMETRY_DISABLED=1 next start -H 127.0.0.1 -p 58030
+
+Running 23 tests using 1 worker
+
+[WebServer] [web] POST /v1/businesses failed: status=503 code=database_unavailable request_id=stub
+  ✓   1 [chromium] › tests/e2e/create-error.spec.ts:10:1 › create error round trip: the API answers 503 and the form keeps everything (1.0s)
+  ✓   2 [chromium] › tests/e2e/journey.spec.ts:15:1 › journey: sign up, create a business, see the dashboard in Hebrew RTL (3.8s)
+  ✓   3 [chromium] › tests/e2e/keyboard.spec.ts:21:3 › keyboard: the language switch shows a focus ring on Tab (/) (136ms)
+  ✓   4 [chromium] › tests/e2e/keyboard.spec.ts:21:3 › keyboard: the language switch shows a focus ring on Tab (/en?x=1) (131ms)
+  ✓   5 [chromium] › tests/e2e/keyboard.spec.ts:56:1 › keyboard: Tab order on the Hebrew 404 is the language switch, then Home (131ms)
+  ✓   6 [chromium] › tests/e2e/mailpit-guard.spec.ts:17:3 › mailpit guard: refuses "" (2ms)
+  ✓   7 [chromium] › tests/e2e/mailpit-guard.spec.ts:17:3 › mailpit guard: refuses "e2e-" (0ms)
+  ✓   8 [chromium] › tests/e2e/mailpit-guard.spec.ts:17:3 › mailpit guard: refuses "x@y.com" (0ms)
+  ✓   9 [chromium] › tests/e2e/mailpit-guard.spec.ts:17:3 › mailpit guard: refuses "e2e-recovery-ABCDEF12@example.com" (0ms)
+  ✓  10 [chromium] › tests/e2e/mailpit-guard.spec.ts:17:3 › mailpit guard: refuses "a@example.com" (0ms)
+  ✓  11 [chromium] › tests/e2e/mailpit-guard.spec.ts:25:1 › mailpit guard: accepts the shape emailOf makes, and builds a query for that one address (0ms)
+  ✓  12 [chromium] › tests/e2e/recovery.spec.ts:41:1 › recovery: forgot the password, use the emailed link, choose a new one (3.4s)
+  ✓  13 [chromium] › tests/e2e/urls.spec.ts:9:1 › urls: /en//sign-in answers 308 to /en/sign-in (28ms)
+  ✓  14 [chromium] › tests/e2e/urls.spec.ts:17:1 › urls: /en//sign-in ends at the English sign-in page (138ms)
+  ✓  15 [chromium] › tests/e2e/urls.spec.ts:29:3 › urls: /en/sign-in with a trailing space is the English 404 (110ms)
+  ✓  16 [chromium] › tests/e2e/urls.spec.ts:29:3 › urls: /en/sign-in with a line separator is the English 404 (115ms)
+  ✓  17 [chromium] › tests/e2e/urls.spec.ts:39:1 › urls: //evil.example answers 308 to a path on this site (2ms)
+  ✓  18 [chromium] › tests/e2e/urls.spec.ts:52:3 › urls: ///evil.example never redirects off this site (2ms)
+  ✓  19 [chromium] › tests/e2e/urls.spec.ts:52:3 › urls: /\evil.example never redirects off this site (2ms)
+  ✓  20 [chromium] › tests/e2e/urls.spec.ts:59:1 › urls: //evil.example stays on this site and ends at the Hebrew 404 (119ms)
+  ✓  21 [chromium] › tests/e2e/urls.spec.ts:79:3 › urls: / is a prerendered page, not rendered per request (7ms)
+  ✓  22 [chromium] › tests/e2e/urls.spec.ts:79:3 › urls: /en is a prerendered page, not rendered per request (4ms)
+  ✓  23 [chromium] › tests/e2e/urls.spec.ts:87:1 › urls: a page that checks the session is rendered per request, so the check above can fail (6ms)
+e2e cleanup: run 0e059421: removed 3 users and 1 businesses and 1 mail messages, 0 left
+
+  23 passed (12.0s)

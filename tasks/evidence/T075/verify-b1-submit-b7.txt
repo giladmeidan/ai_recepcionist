@@ -1,0 +1,8 @@
+ok   B1 submit: the dashboard of the new business ["סקירה · מספרת מעבר T075",1,1]
+ok   B7 home he -> en "http://127.0.0.1:3075/en"
+ok   B7 home en -> he "http://127.0.0.1:3075/"
+ok   B7 home keeps the query "http://127.0.0.1:3075/en?x=1"
+ok   B7 sign-in he -> en, query kept "/en/sign-in?next=%2Faccount&x=1"
+FAIL B7 dashboard he -> en got ["http://127.0.0.1:3075/en/sign-in?next=%2Fbusinesses%2F0edcc234-b595-48f5-9c05-fd1da96fb61b",0] want ["http://127.0.0.1:3075/en/businesses/0edcc234-b595-48f5-9c05-fd1da96fb61b",1]
+FAIL B7 dashboard en -> he got "http://127.0.0.1:3075/sign-in?next=%2Fbusinesses%2F0edcc234-b595-48f5-9c05-fd1da96fb61b" want "http://127.0.0.1:3075/businesses/0edcc234-b595-48f5-9c05-fd1da96fb61b"
+2 FAILED

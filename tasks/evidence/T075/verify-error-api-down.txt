@@ -1,0 +1,21 @@
+ok   api error he list [200]: shows its message "לא הצלחנו לטעון את רשימת העסקים.", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   api error he list: aria-current null
+ok   api error he list 1280: no sideways scroll 1280,1280 
+ok   api error he list 390: no sideways scroll 390,390 
+ok   api error he account [200]: shows its message "לא הצלחנו לטעון את פרטי החשבון.", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   api error he account: aria-current "page"
+ok   api error he dashboard [200]: shows its message "לא הצלחנו לטעון את פרטי העסק.", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   api error he dashboard: aria-current null
+ok   api error he dashboard 1280: no sideways scroll 1280,1280 
+ok   api error he dashboard 390: no sideways scroll 390,390 
+ok   api error en list [200]: shows its message "We couldn't load your businesses.", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   api error en list: aria-current null
+ok   api error en account [200]: shows its message "We could not load your account details.", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   api error en account: aria-current "page"
+ok   api error en dashboard [200]: shows its message "We couldn't load this business.", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   api error en dashboard: aria-current null
+ok   api sign-out he: the page is the error state 
+ok   api sign-out he from the error state: /sign-in, sb-* cookies, then /businesses on the real server [0,307,"/sign-in?next=%2Fbusinesses"]
+ok   api sign-out en: the page is the error state 
+ok   api sign-out en from the error state: /en/sign-in, sb-* cookies, then /businesses on the real server [0,307,"/en/sign-in?next=%2Fbusinesses"]
+ALL OK
