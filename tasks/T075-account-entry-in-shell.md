@@ -685,13 +685,16 @@ Both on `dfcd54d` (the code is `cad7f1f`'s), production build, with an own user 
 
 ## Outcome — written by the orchestrator
 
-*Drafted by the task session on 2026-12-02; the orchestrator settles it.*
+*Drafted by the task session, settled by the orchestrator on 2026-12-02.*
 
-- Merged as: (to be filled in)
+- Merged as: pull request #84 (squash)
+- Orchestrator's checks: read the code diff, every finding's status and the verification. GitGuardian fails on #84 for incidents 42549701 to 42549704 only:
+  T092's test values already on `main`, no real secret; not a required check. CI was red once, on a race in T092's e2e test, reproduced against the real build
+  and fixed in `8fcdafa` (test only).
 - What works now: every signed-in page has "החשבון שלי" and "התנתקות", in the sidebar on a business's dashboard and in the header everywhere else, error states
   included. `/account` has a way back to the list. The language switch on the create page keeps the name, the time zone and the category. After sign-out, Back no
   longer shows private pages, also when the session was already ended in another tab.
-- For the orchestrator to accept:
+- Accepted by the orchestrator (both):
   - **G1's file list is not met as written.** Nine files are outside "Files likely touched": `account/page.tsx`, `account-entries.test.ts`,
     `test-support/businesses.tsx`, `all-businesses-link.tsx` (a comment), `urls.spec.ts` (home stays static, your note), `recovery.spec.ts` (a comment), and for S1
     `auth/actions.ts`, `auth/actions.test.ts`, `auth/real-library.test.ts`. The Build log says why for each.
@@ -699,8 +702,8 @@ Both on `dfcd54d` (the code is `cad7f1f`'s), production build, with an own user 
 - For the owner to look at: no design exists for the account and sign-out entries. They are built from the tokens (`dashboard-found-he-*.jpg`, `list-found-he-*.jpg`,
   `account-details-he-*.jpg` in `tasks/evidence/T075/`).
 - Not verified: `error.tsx` was not forced in a browser; a source test says it has no entries.
-- Follow-up tasks proposed (no number, not on the board):
-  - **S2, sign-out can be undone by a late prefetch** (`security`; `apps/web/src/proxy-session.ts`; older than T075). With an expired access token, the proxy also refreshes the
+- Follow-up tasks, on the board (T086 is new; T102 and T079 got a note):
+  - **T086** (S2), sign-out can be undone by a late prefetch** (`security`; `apps/web/src/proxy-session.ts`; older than T075). With an expired access token, the proxy also refreshes the
     session on a prefetch, and that answer sets a new session cookie. If it arrives after sign-out's answer, the browser is signed in again until that access token
     expires. *Reproduce:* put a proxy in front of the web server that holds prefetch answers for 2.5 s, set an expired `expires_at` in the session cookie, move the mouse over the
     account link, then sign out: 0 session cookies at `/sign-in`, 1 after the late answers, and `/businesses` shows the business. *How likely:* rare. It needs a page
