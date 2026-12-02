@@ -224,10 +224,90 @@ Needed? Not for a tag (`ui` only) and not for copy (no new string). Open questio
 
 ## Build log — written by `builder`
 
-### What was built
-### Decisions and deviations from the brief
-### `make verify` output
-### Not done / open questions
+### Step 1: Part 2 (language switch)
+
+Part 1 (account link, sign-out) is not started; it waits for T073. This step builds D7-D11 only.
+
+#### What was built
+
+- `apps/web/src/business/create-draft.ts` (new): the browser-memory hand-over. `registerDraftReader(read)`
+  sets the reader, clears any draft and returns a cleanup that, only if the reader is still its own,
+  removes it and clears the draft. `keepDraft()` stores what the reader returns (nothing with no
+  reader). `peekDraft()` reads and never clears. `draftFromForm(FormData)` gives `null` without a
+  `name` entry (D11). `startState(draft, timeZones)` is the form's first state (D10: zone only if in
+  `timeZones`, category only if `isCategory`). `START` moved here from the form.
+- `components/locale-switch.tsx`: `onNavigate={keepDraft}` on the link (not `onClick`).
+- `components/create-business-form.tsx`: a lazy `useState` reads the draft while rendering and feeds
+  `useActionState` as its initial state; a second effect, after the focus effect, registers a reader
+  of the form's own `FormData`. The focus effect is unchanged.
+- Tests: `create-draft.test.ts` (new), and additions to `create-business-form.test.tsx` and
+  `create-business-focus.test.tsx`. `create-business-select-key.test.tsx` is unchanged.
+
+#### Decisions and deviations from the brief
+
+- **Strengthening, decided by the orchestrator: the draft is also cleared when the form that stored it
+  unmounts.** D8 clears it only after the new form mounts. If the navigation never reaches a create
+  form (expired session, redirect to sign-in) the draft would wait for the next person who signs in in
+  that tab. Safe because the new form has already read the draft while rendering, before the old
+  form's cleanup runs. Both clears are one function, `registerDraftReader`.
+- The old form's late cleanup clears the draft only when its reader is still the registered one, so it
+  can neither remove the new form's reader nor a draft stored for it.
+- One new hook sits before the four `useRef` calls: the lazy `useState` (it must come before
+  `useActionState`, which takes its value). No `useRef` was added before them; the new form `useRef`
+  and the second `useEffect` come after the focus effect, so `create-business-focus.test.tsx` still
+  finds its refs and effect at the same places.
+- `create-business-focus.test.tsx` changes: it asserted exactly one effect; it now asserts two
+  (`dom.deps` has length 2) and still asserts that the first one's dependency array is exactly
+  `[state]`. In that file's helper the second effect finds no form element (its ref stays `null`), so
+  running all effects twice registers nothing. New tests at its end stand in `FormData` and prove the
+  wiring: the form registers a reader of its fields, unmounting removes it and clears the draft,
+  mounting clears a waiting draft, and a form without a `name` entry keeps nothing.
+- Nothing typed is not special-cased: the draft is `{name: "", timeZone: "Asia/Jerusalem", category: ""}`
+  or similar, and gives the same markup as the fresh form (tested).
+- The server render with no draft was also compared by hand against the form at the base commit
+  `d863f01` (a throwaway test, not kept): the two `renderToStaticMarkup` outputs are identical.
+
+#### Would it fail? (each mutation run once on the whole web unit suite, then reverted)
+
+| Mutation | First red tests |
+|---|---|
+| `onClick` for `onNavigate` | `create-draft.test.ts`: the language link starts the hand-over on a client-side navigation, not on any click |
+| clear while rendering (`peekDraft` clears) | `create-draft.test.ts`: reading never clears; a late cleanup of an old form does not remove the new form's reader or draft. `create-business-form.test.tsx`: rendering twice shows the draft both times |
+| never clear on mount | `create-draft.test.ts`: the form that mounts after the switch clears the draft by registering. `create-business-focus.test.tsx`: mounting clears a draft that was waiting |
+| never clear on unmount | `create-draft.test.ts`: the form that stored the draft clears it when it unmounts. `create-business-focus.test.tsx`: registers while mounted, and unmounting removes the reader and clears the draft |
+| drop the zone check | `create-draft.test.ts`: four unknown zones (`Mars/Base`, `__proto__`, `constructor`, `toString`) and a bad zone does not cost the name or the category. `create-business-form.test.tsx`: an unknown zone or category gives the field's normal start |
+| drop the category check | `create-draft.test.ts`: four unknown categories (`spa`, `__proto__`, `constructor`, `toString`) |
+| store although `name` is missing | `create-draft.test.ts`: no name entry gives nothing. `create-business-focus.test.tsx`: a form being sent keeps nothing |
+
+#### `make verify` output
+
+Run on the two code commits of this step (`02c8365` and the evidence commit before it); the task
+file edit came after. No stage printed `SKIP`; the two skips below are tests inside suites, not stages.
+
+```
+$ make verify
+== doctor ==        ok
+== lint ==          ruff, eslint --max-warnings 0, prettier: all passed
+== typecheck ==     api, packages, apps/web (tsc), tests/e2e: done
+== imports ==       ok
+== test ==          api: 1032 passed, 1 skipped
+                    api-contracts: 5 passed; ui: 110 passed; apps/web: 58 files, 1888 passed
+== secrets-guard == / == secrets ==   ok
+== integration ==   753 passed, 1 skipped, 1 warning
+== tenant-isolation ==   234 passed
+== contract-check == ok
+== llm-replay ==    34 passed, 1 skipped (opt-in LLM_RECORD=1, real calls)
+== build ==         next build ok
+RESULT: pass
+```
+
+#### Not done / open questions
+
+- Not run by this step, by agreement: the browser checks (B1, B3, B4, B6, B7) and the e2e journey
+  steps. The unit tests cannot prove the real hand-over between two pages; the orchestrator checks it.
+- Part 1 (A1-A9) and its docs (`apps/web/README.md`, `docs/design/README.md`, `docs/process/testing.md`)
+  are not started. The README and design docs for Part 2 (the create section's "values are kept across
+  the switch" and the locale-switch comment in "Routing details") are not updated in this step either.
 
 ---
 
