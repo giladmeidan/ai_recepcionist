@@ -245,7 +245,7 @@ Part 1 (account link, sign-out) is not started; it waits for T073. This step bui
 
 #### Decisions and deviations from the brief
 
-- **Strengthening, decided by the orchestrator: the draft is also cleared when the form that stored it
+- **Strengthening, decided by the task session: the draft is also cleared when the form that stored it
   unmounts.** D8 clears it only after the new form mounts. If the navigation never reaches a create
   form (expired session, redirect to sign-in) the draft would wait for the next person who signs in in
   that tab. Safe because the new form has already read the draft while rendering, before the old
@@ -301,10 +301,23 @@ $ make verify
 RESULT: pass
 ```
 
+#### Browser checks (run by the task session, not by the builder)
+
+- Before the build, on `d863f01`: the switch is a client-side navigation, so memory survives it. One document
+  request in all, and the same `performance.timeOrigin` and in-memory marker in both directions
+  (`tasks/evidence/T075/switch-is-client-side.txt`).
+- After the build, Chromium against `next start` and a real API
+  (`tasks/evidence/T075/language-switch-browser.txt`, all checks ok): the three values come along both ways; a
+  partial form; nothing in storage, the query or a cookie; fresh after a reload, after Back, and after leaving and
+  switching on the list; a cmd-click keeps nothing; a switch while the form is being sent does not refill it. A second
+  user who signs in with the same JavaScript memory, after a sign-out and after a session that expired before the
+  switch, gets a fresh form in both languages.
+- `next dev`: no console error or warning on a hard load of either language, and focus never moves into the form.
+- Not checked in a browser in this step: the submit at the end of B1, and B7 (home, sign-in, dashboard).
+
 #### Not done / open questions
 
-- Not run by this step, by agreement: the browser checks (B1, B3, B4, B6, B7) and the e2e journey
-  steps. The unit tests cannot prove the real hand-over between two pages; the orchestrator checks it.
+- The e2e journey steps (B1 with its submit) and the `verifier`'s own pass over B1-B7 are for step 2.
 - Part 1 (A1-A9) and its docs (`apps/web/README.md`, `docs/design/README.md`, `docs/process/testing.md`)
   are not started. The README and design docs for Part 2 (the create section's "values are kept across
   the switch" and the locale-switch comment in "Routing details") are not updated in this step either.
