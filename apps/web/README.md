@@ -6,7 +6,7 @@ is the default; English, left-to-right, is at `/en`. The shared components come 
 
 T004 delivered the shell: a header (product name, language switch), one heading and one line, plus
 the not-found, error and loading states. T028 adds sign-in, sign-out, the session refresh in the
-proxy, the server-side session check and an account page. Sign-up is T031; password recovery is T029 (asking for the link; using it is T092);
+proxy, the server-side session check and an account page. Sign-up is T031; password recovery is T029 (asking for the link) and T092 (using it);
 the businesses list and a dashboard (T046); the create-business page is T072 and the sidebar T073.
 
 ## Run it
@@ -34,15 +34,15 @@ build with no network fails; `next dev` falls back to a local font after 3 s.
 | ---------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `src/i18n/routing.ts`                                                              | The locales (`he` default, `en`), as-needed prefix (`/` is Hebrew, `/en` is English), browser language ignored, no locale cookie.                                                                                                                                                                                                                                                                                              |
 | `src/i18n/request.ts`, `navigation.ts`, `direction.ts`, `locale.ts`, `messages.ts` | Locale per request, locale-aware `Link` helpers, `dir` for a locale, locale from a header or a path (for files outside the provider), and the catalogues imported directly.                                                                                                                                                                                                                                                    |
-| `src/proxy.ts`, `proxy-paths.ts`, `proxy-session.ts`                               | The proxy (Next 16 calls `middleware` `proxy`): malformed-URL rewrite, static-file early return, then the session refresh and next-intl's routing. `proxy-paths.ts` holds the pure path logic; `proxy-session.ts` the refresh and the cookie copy.                                                                                                                                                                             |
+| `src/proxy.ts`, `proxy-paths.ts`, `proxy-session.ts`                               | The proxy (Next 16 calls `middleware` `proxy`): malformed-URL rewrite, static-file early return, the recovery callback (next-intl's routing only, no refresh: T092), then the session refresh and next-intl's routing. `proxy-paths.ts` holds the pure path logic; `proxy-session.ts` the refresh and the cookie copy.                                                                                                                                                                             |
 | `messages/he.json`, `messages/en.json`                                             | Every user-facing string. Same keys in both; a test fails otherwise. `src/global.d.ts` types the keys, so an unknown key is a `tsc` error.                                                                                                                                                                                                                                                                                     |
 | `src/app/[locale]/`                                                                | Layout (`<html lang dir>`), the shell page and `loading.tsx` under `(shell)/`, `not-found.tsx`, `error.tsx`.                                                                                                                                                                                                                                                                                                                   |
 | `src/app/global-not-found.tsx`, `global-error.tsx`                                 | Render outside the layout, with their own `<html lang dir>`: the 404 for a URL no route matches, and the failure of the layout itself.                                                                                                                                                                                                                                                                                         |
-| `src/components/`                                                                  | `app-shell` (header with the mark and name, and a centred column), `auth-card`, `locale-switch`, `not-found-view`, `error-view`; `sign-in-form` (the sign-in and sign-up forms, one component), `forgot-password-form` (T029), `auth-link`, `submit-button`, `sign-out-button`, `account-view` (T028, T031).                                                                                                                   |
+| `src/components/`                                                                  | `app-shell` (header with the mark and name, and a centred column), `auth-card`, `locale-switch`, `not-found-view`, `error-view`; `sign-in-form` (the sign-in and sign-up forms, one component), `forgot-password-form` (T029) and `reset-password-form` (T092), `status-cue`, `auth-link`, `submit-button`, `sign-out-button`, `account-view` (T028, T031).                                                                                                                   |
 | `src/config/root-env.ts`, `server-env.ts`                                          | Reads the repo-root `.env` and copies only allowlisted keys (`APP_ENV`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `API_BASE_URL`) into the process; `server-env.ts` reads and checks them at request time.                                                                                                                                                                                                                   |
-| `src/auth/`                                                                        | `supabase-client.ts` (the server client and the cookie options), `supabase-server.ts` (over `next/headers`), `session.ts` (`requireUser`), `actions.ts` (sign-in, sign-up, sign-out), `recovery-actions.ts` and `recovery.ts` (the password-reset request, T029), `form-input.ts` (the email check and the form's locale), `password-rules.ts` (`MIN_PASSWORD_LENGTH`), `next-path.ts`, `test-support.ts` (test helpers only). |
+| `src/auth/`                                                                        | `supabase-client.ts` (the server client and the cookie options), `supabase-server.ts` (over `next/headers`), `session.ts` (`requireUser`, `requireRecoverySession`), `actions.ts` (sign-in, sign-up, sign-out), `recovery-actions.ts` and `recovery.ts` (the password-reset request, T029; the new password and the callback's pure parts, T092), `form-input.ts` (the email check and the form's locale), `password-rules.ts` (`MIN_PASSWORD_LENGTH`), `next-path.ts`, `test-support.ts` (test helpers only). |
 | `src/api/me.ts`, `businesses.ts`, `envelope.ts`                                    | `GET /v1/me`; `GET /v1/businesses` and `GET /v1/businesses/{id}` (T046) and `POST /v1/businesses` (`createBusiness`, T072), typed by `@aibos/api-contracts`, all through one request helper; `envelope.ts` is the one place an API error code and request id are made safe to log (a plain token or `-`).                                                                                                                      |
-| `src/app/[locale]/sign-in/`, `sign-up/`, `forgot-password/`, `account/`            | The sign-in, sign-up and forgot-password pages; the account page, its `layout.tsx` (the session check that runs before `loading.tsx`) and `loading.tsx`.                                                                                                                                                                                                                                                                       |
+| `src/app/[locale]/sign-in/`, `sign-up/`, `forgot-password/`, `reset-password/`, `auth/recovery/`, `account/` | The sign-in, sign-up, forgot-password and reset-password pages; the recovery callback (`route.ts`, T092); the account page, its `layout.tsx` (the session check that runs before `loading.tsx`) and `loading.tsx`.                                                                                                                                                                                                                                                                       |
 | `src/app/[locale]/businesses/`                                                     | T046: `(list)/` (the list page, its `layout.tsx` session check, `loading.tsx`) and `[id]/` (the dashboard: `layout.tsx` makes the id, session, 404 and error decisions, `page.tsx` shows it).                                                                                                                                                                                                                                  |
 | `src/business/`                                                                    | T046: `id.ts` (`parseBusinessId`, the UUID check), `load.ts` (`loadBusiness`, one cached API call per request), `labels.ts` (role label keys). T072: `rules.ts` (category codes, `checkName`, the time-zone list), `actions.ts` (`createBusinessAction`).                                                                                                                                                                      |
 | `src/components/businesses-view.tsx`, `business-dashboard.tsx`                     | T046: the list (empty, list, error) and the dashboard (found, error). T072: the list's link to the create page.                                                                                                                                                                                                                                                                                                                |
@@ -167,28 +167,77 @@ Open `http://127.0.0.1:3000/sign-up` (Hebrew) or `/en/sign-up`, use your own ema
 at least 8 characters. You land on your businesses page (empty at first), signed in; `/account` is the account page. Sign out, then use `/sign-in` or
 `/en/sign-in` to sign in again. (Sign-up sends no email and needs no confirmation.)
 
-## Password recovery, asking for the link (T029 part A)
+## Password recovery (T029 part A: asking for the link; T092: using it)
 
-- **`/forgot-password`** (`/en/forgot-password`): one email field. `requestPasswordResetAction`
-  (`src/auth/recovery-actions.ts`) asks Auth to email a reset link with `resetPasswordForEmail`. The
-  callback and the new-password page are T092, so nothing links here yet and the emailed link ends at a
-  404 until T092 lands.
-- **The answer does not depend on whether the email has an account**: the same "sent" text, the same
+The whole flow, in the order a person meets it:
+
+1. **Sign-in links to it.** "Forgot your password?" on `/sign-in` goes to `/forgot-password`, on its
+   own line under the form. It carries no `next`: there is none in this flow.
+2. **`/forgot-password`** (`/en/forgot-password`): one email field. `requestPasswordResetAction`
+   (`src/auth/recovery-actions.ts`) asks Auth to email a reset link with `resetPasswordForEmail`. The
+   page reads one thing from the query, `error`: `?error=link` shows `ForgotPassword.linkInvalid` and
+   `?error=unavailable` shows `AuthErrors.resetUnavailable`, above the form, until the first answer
+   (then it would contradict the sent message). Any other value, or a repeated parameter, shows nothing.
+3. **The emailed link** is Auth's `/auth/v1/verify?token=...`, which redirects to the callback below.
+   It works only in the browser that asked, because the PKCE verifier cookie is there.
+4. **The callback**, `GET /auth/recovery` (`/en/auth/recovery`; `src/app/[locale]/auth/recovery/route.ts`),
+   exchanges the one-time `code` and the `sb_flow_id` of the flow that asked
+   (`exchangeCodeForSession(code, { flowId })`, never without a flow id: the library would fall back to
+   the legacy verifier). It answers 307 with a relative `Location` and `Cache-Control: private,
+   no-store`, never an absolute URL (for `-H 127.0.0.1` Next names `localhost` in `request.url`, which
+   would put the cookies on the wrong host). Success goes to `/reset-password`. Anything it cannot use
+   goes to `/forgot-password?error=link` (no code, an empty or repeated parameter, a flow id of another
+   shape, no verifier in this browser, any 4xx from Auth) or `?error=unavailable` (Auth unreachable, a
+   5xx, the 3 s deadline, a 429, anything thrown, no configuration). It reads no `next` and no
+   `redirect_to`. A failure logs one line: name, code and status.
+5. **After a successful exchange the jar holds one session, the new one** (`createExchangeClient`,
+   `src/auth/supabase-server.ts`). The exchange's client does not see the session cookie, so nothing is
+   refreshed or cleared whoever is signed in (an expired session whose refresh Auth refuses would make
+   auth-js remove every verifier cookie in the middle of the exchange). The library removes old chunks
+   only for names it can see, so afterwards the handler deletes every session cookie of the request that
+   the exchange did not write (another user's unsplit cookie beside the new split one would win the next
+   read), and every `-code-verifier` cookie (the flow's, the legacy one, other pending flows' and the
+   index). A failed exchange touches no session cookie.
+6. **The proxy does not refresh the session on the callback** (`isRecoveryCallbackPath` in
+   `src/proxy-paths.ts`, one branch in `src/proxy.ts`). Otherwise the refresh of an expired, refused
+   session would remove the verifier from the request before the handler runs, and a good link would show
+   "no longer works". next-intl still routes the request. Accepted: signing out, or a refused refresh on
+   some other page, between asking and opening the link also drops the verifier; the person sees
+   `linkInvalid` and asks again.
+7. **`/reset-password`** (`src/app/[locale]/reset-password/page.tsx`, `reset-password-form.tsx`): the
+   form is shown only to a fresh recovery session. `requireRecoverySession` (`src/auth/session.ts`)
+   shares its reading part with `requireUser` and adds one check: the verified claims must hold an `amr`
+   entry with `method: "recovery"` and a numeric `timestamp` no more than 3600 s old (`hasFreshRecovery`,
+   `src/auth/recovery.ts`). Anything else, a normal sign-in included, redirects to
+   `/forgot-password?error=link`. This is a stricter gate in front of Auth, not tenant authorization:
+   Auth still decides whether the password changes. When Auth cannot be asked the page shows the card with
+   an alert instead of a redirect; a reload works once Auth is back. The page shows the account's email,
+   from the verified claims, so the person sees whose password this is.
+8. **`updatePasswordAction`** (`src/auth/recovery-actions.ts`) checks the same gate first, then the
+   password (8 characters at least, 72 bytes at most, never trimmed), then calls
+   `updateUser({ password })` once, bounded by the 4 s deadline. `resetFailure` maps every Auth answer
+   to one message: `same_password`, `weak_password`, the rate limit, Auth unavailable, a lost session
+   (a redirect to the forgot page), anything else (`resetGeneric`, one log line). The password is in no
+   returned state. After a change Auth ends every other session of the account (a refresh there fails)
+   and sends no extra email; this session stays signed in, and "Continue" goes to `/businesses`.
+   **A save that times out may still have gone through:** the person sees "unavailable", tries again and
+   gets `samePassword`. Accepted.
+
+- **The asking does not depend on whether the email has an account**: the same "sent" text, the same
   cookies and the same time. Only outcomes that cannot depend on the account get their own message
   (a malformed email, the IP limit, Auth unreachable, no usable `Origin`); the account-level limit (one
   recovery email per account per second), a 500, a timeout and any other code all show "sent". Every
   answer that reached Auth takes at least 1.5 s (`RESET_FLOOR_MS`), because Auth answers an unknown
   email in about a millisecond and a known one in tens (it sends the mail inside the request). The
   pure parts are in `src/auth/recovery.ts`.
-- **Cookies**: auth-js stores a PKCE verifier (three `-code-verifier` cookies) before it posts, and
-  removes it after an error answer. The action's client (`createRecoveryClient`) drops cookie writes made
-  after the request left, so every answer sets the same three cookies. A verifier left behind matches no
-  email.
+- **Cookies of the request**: auth-js stores a PKCE verifier (three `-code-verifier` cookies) before it
+  posts, and removes it after an error answer. The request action's client (`createRecoveryClient`) drops
+  cookie writes made after the request left, so every answer sets the same three cookies, and it does
+  not see the session cookie either. A verifier left behind matches no email.
 - **Where the link returns**: `<Origin>/auth/recovery?sb_flow_id=<id>` (`/en/auth/recovery` in English).
   `<Origin>` is the server action's `Origin` header, checked to be a bare http(s) origin (Next has
   already compared it with `Host`); with no usable `Origin` the action does not call Auth. The shared
-  client sets `experimental.appendPkceFlowIdToRedirects` so auth-js adds `sb_flow_id`. There is no `next`
-  anywhere in this flow.
+  client sets `experimental.appendPkceFlowIdToRedirects` so auth-js adds `sb_flow_id`.
 - **Auth's allow-list**: `auth.additional_redirect_urls` in `supabase/config.jsonc` is
   `http://localhost:3000/**` and nothing else (a test pins it, and fails on any wildcard before the first
   `/`). gotrue matches the entries as globs with only `.` and `/` as separators, so a `*` in the host or
@@ -197,15 +246,24 @@ at least 8 characters. You land on your businesses page (empty at first), signed
   any port on its own, and `site_url` is `http://127.0.0.1:3000`. `localhost` needs the entry, which takes
   effect when the local stack is restarted; until then a request from `localhost` gets an email whose link
   goes to `site_url`.
-- **Auth's email** is its built-in English one, and the link works only in the browser that asked for
-  it (the verifier cookie is there). The "sent" message says so.
+- **Auth's email** is its built-in English one (a Hebrew or custom email, real SMTP and a link that works
+  on another device are T095).
+- **Accepted** (T029's approved design): opening the link signs the person in even if they never save a
+  password, and the form can be used again for up to an hour in that browser. Another device's access
+  token keeps working until it expires, up to an hour, although its refresh token is revoked.
+- **Tests**: unit and component tests next to each file; `recovery-callback-real-library.test.ts` and
+  `recovery-update-real-library.test.ts` run the real `@supabase/ssr` and auth-js with only `fetch` and
+  `next/headers` replaced and read the jar back with a new client; `tests/e2e/recovery.spec.ts` is the
+  whole loop through Mailpit (`make e2e`).
 
 ### Try it locally
 
-Start the stack (`make up`) and the web app, then open `http://127.0.0.1:3000/forgot-password` (Hebrew)
-or `/en/forgot-password`. Use an email you signed up with (`/sign-up`). The mail lands in Mailpit, the
-local mail catcher, at `http://127.0.0.1:54324` (subject "Reset your password"). Local Auth sends no mail
-anywhere else. An email with no account shows the same "sent" message and sends nothing.
+Start the stack (`make up`) and the web app, then open `http://127.0.0.1:3000/sign-in` and use "Forgot
+your password?" (Hebrew), or `/en/forgot-password`. Use an email you signed up with (`/sign-up`). The
+mail lands in Mailpit, the local mail catcher, at `http://127.0.0.1:54324` (subject "Reset your
+password"); open its link **in the same browser**, choose a new password and press "Continue". Local
+Auth sends no mail anywhere else. An email with no account shows the same "sent" message and sends
+nothing. (Use `127.0.0.1` or `localhost:3000`: only those origins are on Auth's list.)
 
 ## Businesses list and dashboard (T046)
 

@@ -214,34 +214,47 @@ describe("saving with the real library (B6, B7)", () => {
   });
 
   it.each([
-    ["same_password", authFail(422, "same_password"), "samePassword"],
+    ["same_password gives samePassword", authFail(422, "same_password"), "samePassword"],
     [
-      "weak_password",
+      "weak_password gives weakPassword",
       authFail(422, "weak_password", { weak_password: { reasons: ["length"] } }),
       "weakPassword",
     ],
-    ["over_request_rate_limit", authFail(429, "over_request_rate_limit"), "rateLimited"],
-    ["a 429 with another code", authFail(429, "over_email_send_rate_limit"), "rateLimited"],
-    ["a 500", authFail(500, "unexpected_failure"), "resetUnavailable"],
-    ["a 502", () => new Response("", { status: 502 }), "resetUnavailable"],
     [
-      "a refused connection",
+      "over_request_rate_limit gives rateLimited",
+      authFail(429, "over_request_rate_limit"),
+      "rateLimited",
+    ],
+    [
+      "a 429 with another code gives rateLimited",
+      authFail(429, "over_email_send_rate_limit"),
+      "rateLimited",
+    ],
+    ["a 500 gives resetUnavailable", authFail(500, "unexpected_failure"), "resetUnavailable"],
+    ["a 502 gives resetUnavailable", () => new Response("", { status: 502 }), "resetUnavailable"],
+    [
+      "a refused connection gives resetUnavailable",
       () => {
         throw new TypeError("fetch failed");
       },
       "resetUnavailable",
     ],
     [
-      "our 3 s deadline",
+      "our 3 s deadline gives resetUnavailable",
       () => {
         throw new DOMException("The operation was aborted due to timeout", "TimeoutError");
       },
       "resetUnavailable",
     ],
-    ["reauthentication_needed (a 401)", authFail(401, "reauthentication_needed"), "resetGeneric"],
-    ["an unknown code", authFail(400, "something_new"), "resetGeneric"],
-  ])("%s gives %s", async (_name, answer, expected) => {
+    [
+      "reauthentication_needed (a 401) gives resetGeneric",
+      authFail(401, "reauthentication_needed"),
+      "resetGeneric",
+    ],
+    ["an unknown code gives resetGeneric", authFail(400, "something_new"), "resetGeneric"],
+  ])("%s", async (name, answer, expected) => {
     const calls = stubAuth(answer);
+    expect(name).toContain(expected);
     expect(await run()).toEqual({ done: false, error: expected });
     expect(updates(calls)).toHaveLength(1);
   });

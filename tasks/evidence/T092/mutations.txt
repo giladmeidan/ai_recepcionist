@@ -1,0 +1,96 @@
+== 1. Drop the callback's flow-id requirement
+   must turn red: B2
+   RED: 14 tests in 3 files
+   - recovery-callback-real-library.test.ts: 2 red, e.g. 'B2: a link that cannot be used, real library a repeated flow id: link, and Auth is not called'
+       also 'B2: a link that cannot be used, real library no flow id, with the legacy verifier in the jar: link, and Auth is not called'
+   - recovery.test.ts: 8 red, e.g. 'callbackParams (T092 B2) returns null for no flow id'
+       also 'callbackParams (T092 B2) returns null for an empty flow id'
+       also 'callbackParams (T092 B2) returns null for a repeated flow id'
+   - route.test.ts: 4 red, e.g. 'B2: a link that cannot be used a code and no flow id: link, and Auth is not called, with a legacy verifier in the jar'
+       also 'B2: a link that cannot be used an empty flow id: link, and Auth is not called, with a legacy verifier in the jar'
+       also 'B2: a link that cannot be used a repeated flow id: link, and Auth is not called, with a legacy verifier in the jar'
+== 2. Skip the verifier cleanup
+   must turn red: B1
+   RED: 3 tests in 2 files
+   - recovery-callback-real-library.test.ts: 2 red, e.g. "B1: a good link, real library he: one exchange with the flow's own verifier, one session left, every verifier gone"
+       also "B1: a good link, real library en: one exchange with the flow's own verifier, one session left, every verifier gone"
+   - route.test.ts: 1 red, e.g. "B1: a good link expires every verifier cookie of the request: the legacy one, the flow's, a second pending flow's and the index"
+== 3. Skip the stale-session cleanup
+   must turn red: B8 (A unsplit, B split)
+   RED: 3 tests in 2 files
+   - recovery-callback-real-library.test.ts: 2 red, e.g. "B8: wrong user, real library: someone else is signed in in this browser A split into .0 and .1, B's session in one cookie: A's chunks are gone"
+       also "B8: wrong user, real library: someone else is signed in in this browser A in one cookie, B's session split into .0 and .1: A's cookie is gone (the next read must not return A)"
+   - route.test.ts: 1 red, e.g. "B1: a good link leaves one session, the new one: another user's unsplit cookie goes when the new one is split, and the other way round"
+== 4. Let the exchange's client see the session
+   must turn red: B8 (no refresh call)
+   RED: 4 tests in 2 files
+   - recovery-callback-real-library.test.ts: 2 red, e.g. "B8: wrong user, real library: someone else is signed in in this browser an expired session whose refresh would work: B's session, and nothing of A's"
+       also "B8: wrong user, real library: someone else is signed in in this browser an expired session whose refresh is refused: B's session, and nothing of A's"
+   - route.test.ts: 2 red, e.g. "B1: a good link hides the session cookie from the exchange's client, whoever is signed in"
+       also "B1: a good link shows the exchange's client the verifier cookies"
+== 5. Remove the proxy branch
+   must turn red: B10
+   RED: 3 tests in 1 files
+   - proxy-session.test.ts: 3 red, e.g. 'the recovery callback (T092 B10) /en/auth/recovery?code=c&sb_flow_id=abcdefgh: does not touch the session, and next-intl still routes it'
+       also 'the recovery callback (T092 B10) /auth/recovery?code=c&sb_flow_id=abcdefgh: does not touch the session, and next-intl still routes it'
+       also "the recovery callback (T092 B10) /he/auth/recovery is next-intl's usual redirect to the unprefixed path, query kept"
+== 6. Honour next on the callback
+   must turn red: B2
+   RED: 4 tests in 1 files
+   - route.test.ts: 4 red, e.g. 'B2: a link that cannot be used next=//evil.example and redirect_to=https://evil.example change no Location, on success or failure'
+       also 'B2: a link that cannot be used next=/.//evil.example and redirect_to=https://evil.example change no Location, on success or failure'
+       also 'B2: a link that cannot be used next=https://evil.example and redirect_to=https://evil.example change no Location, on success or failure'
+== 7a. Drop the amr check
+   must turn red: B4, page and action
+   RED: 33 tests in 4 files
+   - recovery-update-real-library.test.ts: 4 red, e.g. 'the gate with a real signed token (B4) refuses the same token with amr password'
+       also 'the gate with a real signed token (B4) refuses the same token with a recovery entry older than an hour'
+       also 'the gate with a real signed token (B4) refuses a token with no amr, and one whose amr is a list of strings'
+   - session.test.ts: 12 red, e.g. 'requireRecoverySession in en redirects to the forgot page with error=link for an amr method of password'
+       also 'requireRecoverySession in en redirects to the forgot page with error=link for a recovery entry 3601 s old'
+       also 'requireRecoverySession in en redirects to the forgot page with error=link for no amr'
+   - update-password-action.test.ts: 5 red, e.g. "B4: only a fresh recovery session may set a password a password session: redirects to the forgot page in the form's locale, with no updateUser call"
+       also "B4: only a fresh recovery session may set a password a recovery entry 3601 s old: redirects to the forgot page in the form's locale, with no updateUser call"
+       also "B4: only a fresh recovery session may set a password no amr: redirects to the forgot page in the form's locale, with no updateUser call"
+   - page.test.tsx: 12 red, e.g. 'the reset page in he amr method password: redirects to the forgot page in this locale and renders no form'
+       also 'the reset page in he a recovery entry 3601 s old: redirects to the forgot page in this locale and renders no form'
+       also 'the reset page in he amr missing: redirects to the forgot page in this locale and renders no form'
+== 7b. Drop only the amr age check
+   must turn red: B4, page and action
+   RED: 7 tests in 5 files
+   - recovery-update-real-library.test.ts: 1 red, e.g. 'the gate with a real signed token (B4) refuses the same token with a recovery entry older than an hour'
+   - recovery.test.ts: 1 red, e.g. 'hasFreshRecovery (T092 D6, B4) refuses a recovery entry 3601 s old'
+   - session.test.ts: 2 red, e.g. 'requireRecoverySession in en redirects to the forgot page with error=link for a recovery entry 3601 s old'
+       also 'requireRecoverySession in he redirects to the forgot page with error=link for a recovery entry 3601 s old'
+   - update-password-action.test.ts: 1 red, e.g. "B4: only a fresh recovery session may set a password a recovery entry 3601 s old: redirects to the forgot page in the form's locale, with no updateUser call"
+   - page.test.tsx: 2 red, e.g. 'the reset page in he a recovery entry 3601 s old: redirects to the forgot page in this locale and renders no form'
+       also 'the reset page in en a recovery entry 3601 s old: redirects to the forgot page in this locale and renders no form'
+== 8. Trim the new password
+   must turn red: B7
+   RED: 3 tests in 2 files
+   - recovery-update-real-library.test.ts: 1 red, e.g. 'saving with the real library (B6, B7) sends PUT /user with the password exactly as typed, once, and says done'
+   - update-password-action.test.ts: 2 red, e.g. 'B6: saving works calls updateUser once with the password exactly as typed, and says done'
+       also "B7: saving fails safely 7 characters: weakPassword, no call. ' 1234567' is 8 characters and does call, untrimmed"
+== 9. Keep the notice after an answer
+   must turn red: B3
+   RED: 8 tests in 1 files
+   - forgot-password-form.test.tsx: 8 red, e.g. 'the notice in he (T092 B3) is gone after the first answer: sent'
+       also 'the notice in he (T092 B3) is gone after the first answer: a field error'
+       also 'the notice in he (T092 B3) is gone after the first answer: rateLimited'
+== 10. Answer done without calling updateUser
+   must turn red: E1 and B6 (the unit part is below; E1 is the next block)
+   RED: 40 tests in 2 files
+   - recovery-update-real-library.test.ts: 15 red, e.g. 'saving with the real library (B6, B7) sends PUT /user with the password exactly as typed, once, and says done'
+       also 'saving with the real library (B6, B7) same_password gives () => Response.json({\n\tcode: status,\n\terror_code: code,\n\tmsg: "m",\n\t...extra\n}, { status })'
+       also 'saving with the real library (B6, B7) weak_password gives () => Response.json({\n\tcode: status,\n\terror_code: code,\n\tmsg: "m",\n\t...extra\n}, { status })'
+   - update-password-action.test.ts: 25 red, e.g. 'B6: saving works calls updateUser once with the password exactly as typed, and says done'
+       also 'B6: saving works makes no other call that changes anything, and no extra Auth client for the write'
+       also 'B4: only a fresh recovery session may set a password a recovery entry 10 s old gets to update'
+   (the titles of the real-library "gives ..." rows were labelled after this run; the count was 15 red there)
+== 10b. Answer done without calling updateUser, in the browser (make e2e E2E_ARGS='-g recovery')
+   must turn red: E1
+   RED: 1 test: "recovery: forgot the password, use the emailed link, choose a new one" (tests/e2e/recovery.spec.ts)
+   It fails at step 5: expect(getByRole("alert").filter({ hasText: AuthErrors.invalidCredentials })).toBeVisible()
+   "element(s) not found" (the old password still signed in, because nothing was saved). The run's cleanup
+   line was "e2e cleanup: run <tag>: removed 1 users and 0 businesses and 1 mail messages, 0 left".
+Every mutation was reverted with its file restored from the saved original; `git status` shows no source change afterwards.
