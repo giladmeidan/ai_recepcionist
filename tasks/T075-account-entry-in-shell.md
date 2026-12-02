@@ -461,6 +461,49 @@ Servers on 3075 and 3076 and the API on 8075 stopped (no listener on any of the 
 - The review panel and the `verifier`'s own pass have not run.
 - The look of the new entries has no design; the owner has not seen it.
 
+### Fix pass (after the review of `00091cb`)
+
+Commits: `c7f9c1b` (S1, with its journey step and evidence), `d8f52aa` (R1), `031b404` (R2, R3, R4, UX-1, UX-2), then this log.
+Not touched, as asked: `proxy-session.ts` (S2), R5, UX-3 to UX-8, S3.
+
+| Finding | What was done |
+|---|---|
+| R1 | `account-entries.test.ts` derives the signed-in files: they call `requireUser(` or `loadBusiness(` and use `<HeaderFrame`. Every `<HeaderFrame` tag in each must have `account=` (a test per file), no other file may pass it, and the derived set must be the four known ones. `reset-password` uses `requireRecoverySession(`, so the rule does not match it and no exclusion by name was needed. Red proof: a temporary `[locale]/zz/page.tsx` that calls `requireUser` and returns a plain `<HeaderFrame>` made three tests red (`finds the files...`, `zz/page.tsx: every <HeaderFrame> passes account`, `is never a file that has not passed a session check`) while `frames.test.ts` stayed green; the file was removed. |
+| R2 | `SignOutButton` has no `variant` prop (it draws `variant="ghost"`); `className` stays. Note: the brief's D4 said the button "only gains a `variant` prop"; in the end it gained only `className`, because both callers want `ghost`. |
+| R3 | The test could not be true: with no reader registered `draft` is always null (whatever removes the reader clears it), so "no form registered and a draft waiting" cannot be reached through the module. The existing "keepDraft with no form registered does nothing" (no throw, nothing stored) stays. The misnamed test was replaced by "pressing the switch twice keeps the same values", which is what it checked. |
+| R4 | README rows: `header-frame` (the `account` prop), `sign-out-button`, `src/business/` (`create-draft.ts`), the guards row (`account-entries.test.ts`); the `AllBusinessesLink` comment names `/account`; the dashboard test's title no longer promises "sign-out". |
+| R6 | Files outside "Files likely touched": `account/page.tsx` (one line, the dropped `locale` prop), `src/account-entries.test.ts` (the guard), `src/test-support/businesses.tsx` (shared helpers), `components/all-businesses-link.tsx` (a comment), `tests/e2e/urls.spec.ts` (the home check the orchestrator's step 2 notes asked for), `tests/e2e/recovery.spec.ts` (one stale comment), and, for S1, `auth/actions.ts`, `auth/actions.test.ts`, `auth/real-library.test.ts`. G1's "only files on the list" is therefore not met as written; each file serves the task. |
+| UX-1 | The sidebar's sign-out has `font-normal` (items are 400). The sidebar test asserts it; removing the class turns it red. |
+| UX-2 | With `account="current"` the header link has `bg-accent-faint text-foreground hover:bg-accent-faint` (the sidebar's current-item tokens); the box classes are identical to the other pages (the A2 test compares them). Removing the classes turns the test red. The screens show it. |
+| S1 | **Orchestrator's decision** (`workflow.md` "Small findings do not become rows"), an exception to the brief's "Out of scope" line for `signOutAction`; not an owner approval. `refresh()` from `next/cache` is the first statement of `signOutAction`, with a comment (read first in the installed Next 16.4.6 docs: `functions/refresh.md`; it only works inside a Server Action and marks the client router's cache as revalidated, dynamic data only). Scope `local`, the POST, the redirect and the Auth-down behaviour are unchanged. Unit tests (`actions.test.ts`, with `next/cache` mocked because `refresh()` throws outside an action): called with a session, with the cookie already gone, when Auth throws or answers an error, when Supabase is not configured, and before Auth is called; removing the line turns four of them red. Browser proof below. |
+
+**S1 in Chromium on the production build** (`tasks/evidence/T075/s1-back-after-sign-out.txt`). The router's memory is filled by client-side links only (list, account, list, dashboard, then back to the start page). Case 1: a second page in the same context signs out first (cookies left 0), then the first tab presses its sign-out and Back is pressed there. Case 3 uses the second server on 3076 with `SUPABASE_URL=http://127.0.0.1:9`: with Auth down every private page is its error state, which has the header's button, so `/account` is hard-loaded there and the list's error state is reached by client-side links.
+
+| Case | Before (build without the line) | After |
+|---|---|---|
+| 1, from `/account` | Back shows `/account` with the email and the user id | Back lands on `/sign-in?next=%2Faccount`, nothing private |
+| 1, from the list | Back shows `/businesses` with the business name | `/sign-in?next=%2Fbusinesses` |
+| 1, from the dashboard | Back shows the dashboard with the business name | `/sign-in?next=%2Fbusinesses%2F<id>` |
+| 2, normal sign-out (`/account`, dashboard) | green already: sign-in page, no leak | the same |
+| 3, Auth down (list's error state) | green already: `/sign-in?next=%2Fbusinesses` | the same |
+
+Journey: `journey.spec.ts` got case 1 (a second page signs out first, then the existing sign-out, then `page.goBack()` must land on `/sign-in?next=%2Fbusinesses` with no business link). It adds about ten lines and no sign-up or sign-in. With the `refresh()` line commented out, `make e2e E2E_ARGS=journey.spec.ts` fails there (`Expected .../sign-in?next=%2Fbusinesses`, `Received .../businesses`); with it, green.
+
+**Outputs, final code (commits above):**
+
+```
+$ (cd apps/web && pnpm exec vitest run)     63 files, 2002 passed
+$ make e2e                                  23 passed (11.1s)
+e2e cleanup: run 5daceeb0: removed 3 users and 1 businesses and 1 mail messages, 0 left
+$ make verify                               doctor, lint, typecheck, imports, secrets-guard, secrets ok;
+  api 1032 passed 1 skipped; api-contracts 5; ui 110; apps/web 2002; integration 753 passed 1 skipped;
+  tenant-isolation 234 passed; contract-check ok; llm-replay 34 passed 1 skipped; build ok
+RESULT: pass        (no stage printed SKIP)
+```
+
+Screens retaken on the final build (`account-details-*`, `dashboard-found-*`, `focus-dashboard-*`; look at: account he 390, account en 1280, dashboard en 390, focus sign-out he 1280) with `fixpass-browser.txt` (131 ok, 0 FAIL): the account link has the current-page fill in the header, and "Sign out" has the weight of "My account" in the sidebar. The other screens are unchanged and were not retaken.
+Cleanup: servers on 3075, 3076, 8075 stopped; deleted by exact id the business `0414a1c5-1bd7-44c6-906e-cde118150ddc`, then the user `56bf443f-2717-47d6-8875-636980dba6fa` (`left: 0 businesses, 0 users`).
+
 ---
 
 ## Review — written by the review panel (one round)

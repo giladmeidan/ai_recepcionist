@@ -1,0 +1,151 @@
+Fix pass: p1-a7 (widths, screens) and p1-a8 (keyboard) run again on the final build, user t075-<run>-c. Only account-*, dashboard-found-* and focus-dashboard-* were kept.
+######## A7
+ok   A7 1280 he signed-out home: header rect (base: 0 0 1280 69) [0,0,1280,69]
+ok   A7 1280 he signed-out sign-in: header rect (base: 0 0 1280 69) [0,0,1280,69]
+ok   A7 1280 he signed-out forgot-password: header rect (base: 0 0 1280 69) [0,0,1280,69]
+ok   A7 1280 he list: scrollWidth 1280 == clientWidth 1280 
+ok   A7 1280 he list: controls heights 44,44,44 
+ok   A7 1280 he list: no overlap, inside the viewport 
+ok   A7 1280 he list: visual order link, sign-out, switch (right to left) [485,373,280]
+ok   A7 1280 he list: one row: header 0,0,1280,69, controls y 12,12,12, mark y 22 
+ok   A7 1280 he create: scrollWidth 1280 == clientWidth 1280 
+ok   A7 1280 he create: controls heights 44,44,44 
+ok   A7 1280 he create: no overlap, inside the viewport 
+ok   A7 1280 he create: visual order link, sign-out, switch (right to left) [485,373,280]
+ok   A7 1280 he create: one row: header 0,0,1280,69, controls y 12,12,12, mark y 22 
+ok   A7 1280 he account: scrollWidth 1280 == clientWidth 1280 
+ok   A7 1280 he account: controls heights 44,44,44 
+ok   A7 1280 he account: no overlap, inside the viewport 
+ok   A7 1280 he account: visual order link, sign-out, switch (right to left) [485,373,280]
+ok   A7 1280 he account: one row: header 0,0,1280,69, controls y 12,12,12, mark y 22 
+ok   A7 1280 he dashboard: scrollWidth 1280 == clientWidth 1280 
+ok   A7 1280 he dashboard: sidebar 232 wide 
+ok   A7 1280 en signed-out home: header rect (base: 0 0 1280 69) [0,0,1280,69]
+ok   A7 1280 en signed-out sign-in: header rect (base: 0 0 1280 69) [0,0,1280,69]
+ok   A7 1280 en signed-out forgot-password: header rect (base: 0 0 1280 69) [0,0,1280,69]
+ok   A7 1280 en list: scrollWidth 1280 == clientWidth 1280 
+ok   A7 1280 en list: controls heights 44,44,44 
+ok   A7 1280 en list: no overlap, inside the viewport 
+ok   A7 1280 en list: visual order link, sign-out, switch (left to right) [677,796,925]
+ok   A7 1280 en list: one row: header 0,0,1280,69, controls y 12,12,12, mark y 22 
+ok   A7 1280 en create: scrollWidth 1280 == clientWidth 1280 
+ok   A7 1280 en create: controls heights 44,44,44 
+ok   A7 1280 en create: no overlap, inside the viewport 
+ok   A7 1280 en create: visual order link, sign-out, switch (left to right) [677,796,925]
+ok   A7 1280 en create: one row: header 0,0,1280,69, controls y 12,12,12, mark y 22 
+ok   A7 1280 en account: scrollWidth 1280 == clientWidth 1280 
+ok   A7 1280 en account: controls heights 44,44,44 
+ok   A7 1280 en account: no overlap, inside the viewport 
+ok   A7 1280 en account: visual order link, sign-out, switch (left to right) [677,796,925]
+ok   A7 1280 en account: one row: header 0,0,1280,69, controls y 12,12,12, mark y 22 
+ok   A7 1280 en dashboard: scrollWidth 1280 == clientWidth 1280 
+ok   A7 1280 en dashboard: sidebar 232 wide 
+ok   A7 390 he signed-out home: header rect (base: 0 0 390 69) [0,0,390,69]
+ok   A7 390 he signed-out sign-in: header rect (base: 0 0 390 69) [0,0,390,69]
+ok   A7 390 he signed-out forgot-password: header rect (base: 0 0 390 69) [0,0,390,69]
+ok   A7 390 he list: scrollWidth 390 == clientWidth 390 
+ok   A7 390 he list: controls heights 44,44,44 
+ok   A7 390 he list: no overlap, inside the viewport 
+ok   A7 390 he list: visual order link, sign-out, switch (right to left) [267,154,62]
+ok   A7 390 he list: the three on a second row: header 0,0,390,109, controls top 52,52,52, mark bottom 36 
+ok   A7 390 he create: scrollWidth 390 == clientWidth 390 
+ok   A7 390 he create: controls heights 44,44,44 
+ok   A7 390 he create: no overlap, inside the viewport 
+ok   A7 390 he create: visual order link, sign-out, switch (right to left) [267,154,62]
+ok   A7 390 he create: the three on a second row: header 0,0,390,109, controls top 52,52,52, mark bottom 36 
+ok   A7 390 he account: scrollWidth 390 == clientWidth 390 
+ok   A7 390 he account: controls heights 44,44,44 
+ok   A7 390 he account: no overlap, inside the viewport 
+ok   A7 390 he account: visual order link, sign-out, switch (right to left) [267,154,62]
+ok   A7 390 he account: the three on a second row: header 0,0,390,109, controls top 52,52,52, mark bottom 36 
+ok   A7 390 he dashboard: scrollWidth 390 == clientWidth 390 
+ok   A7 390 he dashboard: the three share one row: link 285,288,91,40, sign-out 188,288,89,40, switch 95,286,85,44 
+ok   A7 390 he dashboard: sidebar 0,0,390,351 h1 16,391,358,32, h1 bottom 423 <= 844 (visible without scrolling) 
+ok   A7 390 en signed-out home: header rect (base: 0 0 390 69) [0,0,390,69]
+ok   A7 390 en signed-out sign-in: header rect (base: 0 0 390 69) [0,0,390,69]
+ok   A7 390 en signed-out forgot-password: header rect (base: 0 0 390 69) [0,0,390,69]
+ok   A7 390 en list: scrollWidth 390 == clientWidth 390 
+ok   A7 390 en list: controls heights 44,44,44 
+ok   A7 390 en list: no overlap, inside the viewport 
+ok   A7 390 en list: visual order link, sign-out, switch (left to right) [16,135,264]
+ok   A7 390 en list: the three on a second row: header 0,0,390,109, controls top 52,52,52, mark bottom 36 
+ok   A7 390 en create: scrollWidth 390 == clientWidth 390 
+ok   A7 390 en create: controls heights 44,44,44 
+ok   A7 390 en create: no overlap, inside the viewport 
+ok   A7 390 en create: visual order link, sign-out, switch (left to right) [16,135,264]
+ok   A7 390 en create: the three on a second row: header 0,0,390,109, controls top 52,52,52, mark bottom 36 
+ok   A7 390 en account: scrollWidth 390 == clientWidth 390 
+ok   A7 390 en account: controls heights 44,44,44 
+ok   A7 390 en account: no overlap, inside the viewport 
+ok   A7 390 en account: visual order link, sign-out, switch (left to right) [16,135,264]
+ok   A7 390 en account: the three on a second row: header 0,0,390,109, controls top 52,52,52, mark bottom 36 
+ok   A7 390 en dashboard: scrollWidth 390 == clientWidth 390 
+ok   A7 390 en dashboard: the three share one row: link 14,288,96,40, sign-out 118,288,105,40, switch 231,286,75,44 
+ok   A7 390 en dashboard: sidebar 0,0,390,351 h1 16,391,358,32, h1 bottom 423 <= 844 (visible without scrolling) 
+ok   A7 375 he signed-out home: header rect (base: 0 0 375 69) [0,0,375,69]
+ok   A7 375 he signed-out sign-in: header rect (base: 0 0 375 69) [0,0,375,69]
+ok   A7 375 he signed-out forgot-password: header rect (base: 0 0 375 69) [0,0,375,69]
+ok   A7 375 he list: scrollWidth 375 == clientWidth 375 
+ok   A7 375 he list: controls heights 44,44,44 
+ok   A7 375 he list: no overlap, inside the viewport 
+ok   A7 375 he list: visual order link, sign-out, switch (right to left) [252,139,47]
+ok   A7 375 he list: the three on a second row: header 0,0,375,109, controls top 52,52,52, mark bottom 36 
+ok   A7 375 he create: scrollWidth 375 == clientWidth 375 
+ok   A7 375 he create: controls heights 44,44,44 
+ok   A7 375 he create: no overlap, inside the viewport 
+ok   A7 375 he create: visual order link, sign-out, switch (right to left) [252,139,47]
+ok   A7 375 he create: the three on a second row: header 0,0,375,109, controls top 52,52,52, mark bottom 36 
+ok   A7 375 he account: scrollWidth 375 == clientWidth 375 
+ok   A7 375 he account: controls heights 44,44,44 
+ok   A7 375 he account: no overlap, inside the viewport 
+ok   A7 375 he account: visual order link, sign-out, switch (right to left) [252,139,47]
+ok   A7 375 he account: the three on a second row: header 0,0,375,109, controls top 52,52,52, mark bottom 36 
+ok   A7 375 he dashboard: scrollWidth 375 == clientWidth 375 
+ok   A7 375 he dashboard: the three share one row: link 270,288,91,40, sign-out 173,288,89,40, switch 80,286,85,44 
+ok   A7 375 he dashboard: sidebar 0,0,375,351 h1 16,391,343,32, h1 bottom 423 <= 844 (visible without scrolling) 
+ok   A7 375 en signed-out home: header rect (base: 0 0 375 69) [0,0,375,69]
+ok   A7 375 en signed-out sign-in: header rect (base: 0 0 375 69) [0,0,375,69]
+ok   A7 375 en signed-out forgot-password: header rect (base: 0 0 375 69) [0,0,375,69]
+ok   A7 375 en list: scrollWidth 375 == clientWidth 375 
+ok   A7 375 en list: controls heights 44,44,44 
+ok   A7 375 en list: no overlap, inside the viewport 
+ok   A7 375 en list: visual order link, sign-out, switch (left to right) [16,135,264]
+ok   A7 375 en list: the three on a second row: header 0,0,375,109, controls top 52,52,52, mark bottom 36 
+ok   A7 375 en create: scrollWidth 375 == clientWidth 375 
+ok   A7 375 en create: controls heights 44,44,44 
+ok   A7 375 en create: no overlap, inside the viewport 
+ok   A7 375 en create: visual order link, sign-out, switch (left to right) [16,135,264]
+ok   A7 375 en create: the three on a second row: header 0,0,375,109, controls top 52,52,52, mark bottom 36 
+ok   A7 375 en account: scrollWidth 375 == clientWidth 375 
+ok   A7 375 en account: controls heights 44,44,44 
+ok   A7 375 en account: no overlap, inside the viewport 
+ok   A7 375 en account: visual order link, sign-out, switch (left to right) [16,135,264]
+ok   A7 375 en account: the three on a second row: header 0,0,375,109, controls top 52,52,52, mark bottom 36 
+ok   A7 375 en dashboard: scrollWidth 375 == clientWidth 375 
+ok   A7 375 en dashboard: the three share one row: link 14,288,96,40, sign-out 118,288,105,40, switch 231,286,75,44 
+ok   A7 375 en dashboard: sidebar 0,0,375,351 h1 16,391,343,32, h1 bottom 423 <= 844 (visible without scrolling) 
+ALL OK
+######## A8
+== A8 dashboard
+  tab 1: {"text":"סקירה","tag":"A","href":"/businesses/0414a1c5-1bd7-44c6-906e-cde118150ddc","ringOk":true,"visible":true}
+  tab 2: {"text":"כל העסקים","tag":"A","href":"/businesses","ringOk":true,"visible":true}
+  tab 3: {"text":"החשבון שלי","tag":"A","href":"/account","ringOk":true,"visible":true}
+  tab 4: {"text":"התנתקות","tag":"BUTTON","href":null,"ringOk":true,"visible":true}
+  tab 5: {"text":"English","tag":"A","href":"/en/businesses/0414a1c5-1bd7-44c6-906e-cde118150ddc","ringOk":true,"visible":true}
+  tab 6: null
+ok   A8 dashboard order ["סקירה","כל העסקים","החשבון שלי","התנתקות","English"]
+ok   A8 dashboard: every stop has the 2 px ring (solid, 2 px offset, the --ring colour) and :focus-visible 
+  after the switch, the next Tab lands on: null (the dashboard's content has no control)
+== A8 create page
+  tab 1: {"text":"החשבון שלי","tag":"A","href":"/account","ringOk":true,"visible":true}
+  tab 2: {"text":"התנתקות","tag":"BUTTON","href":null,"ringOk":true,"visible":true}
+  tab 3: {"text":"English","tag":"A","href":"/en/businesses/new","ringOk":true,"visible":true}
+  tab 4: {"text":"כל העסקים","tag":"A","href":"/businesses","ringOk":true,"visible":true}
+  tab 5: {"text":"name","tag":"INPUT","href":null,"ringOk":true,"visible":true}
+ok   A8 create order (name is the fifth: its label) ["החשבון שלי","התנתקות","English","כל העסקים"]
+  fifth stop: {"text":"name","tag":"INPUT","href":null,"ringOk":true,"visible":true}
+ok   A8 create: the name field is the fifth stop 
+ok   A8 create: every link/button stop has the 2 px ring 
+ok   A8 create: Shift+Tab ends on sign-out "התנתקות"
+ok   A8 Enter on sign-out: lands on /sign-in, then /businesses is ["http://127.0.0.1:3075/sign-in",307]
+ALL OK
