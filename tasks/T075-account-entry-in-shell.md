@@ -647,10 +647,46 @@ Definition-of-done lines not met:
 - "`ux-reviewer` findings closed": UX-3 is "not fixed" by decision (D6); UX-4 to UX-8 are notes. Minor findings are to be fixed or turned into rows (S2 is proposed as a row, not yet on the board; UX-3 and UX-5 point at T079). Not verified by me.
 - Empty and loading states: the create form's loading (sending) state was seen only through D11; no empty-list screen of the list page was looked at by me (my user's list always had a business).
 
+### Two gaps closed by the task session after this section
+
+Both on `dfcd54d` (the code is `cad7f1f`'s), production build, with an own user that is deleted again.
+
+- **S1, case 3, in a form that can fail** (`tasks/evidence/T075/s1-auth-goes-down.txt`): the web server reached Auth through a forwarder. The
+  list, the new business and `/account` with its email were opened with Auth up, then the forwarder was killed, then sign-out was pressed. It
+  ended at `/sign-in`, no session cookie was left, and Back twice gave `/sign-in?next=...` with no email and no business name. pass
+- **B3 by the "כל העסקים" link itself** (`tasks/evidence/T075/b3-all-businesses-link.txt`): type, leave by the link, open the create page again: fresh.
+  The same with a language switch on the list in between, and after a real hand-over. No document request, so the same JavaScript memory. pass
+
 ---
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+*Drafted by the task session on 2026-12-02; the orchestrator settles it.*
+
+- Merged as: (to be filled in)
+- What works now: every signed-in page has "החשבון שלי" and "התנתקות", in the sidebar on a business's dashboard and in the header everywhere else, error states
+  included. `/account` has a way back to the list. The language switch on the create page keeps the name, the time zone and the category. After sign-out, Back no
+  longer shows private pages, also when the session was already ended in another tab.
+- For the orchestrator to accept:
+  - **G1's file list is not met as written.** Nine files are outside "Files likely touched": `account/page.tsx`, `account-entries.test.ts`,
+    `test-support/businesses.tsx`, `all-businesses-link.tsx` (a comment), `urls.spec.ts` (home stays static, your note), `recovery.spec.ts` (a comment), and for S1
+    `auth/actions.ts`, `auth/actions.test.ts`, `auth/real-library.test.ts`. The Build log says why for each.
+  - **S1 changed `signOutAction`**, which the brief had out of scope: your decision of 2026-12-02, not an owner approval.
+- For the owner to look at: no design exists for the account and sign-out entries. They are built from the tokens (`dashboard-found-he-*.jpg`, `list-found-he-*.jpg`,
+  `account-details-he-*.jpg` in `tasks/evidence/T075/`).
+- Not verified: `error.tsx` was not forced in a browser; a source test says it has no entries.
+- Follow-up tasks proposed (no number, not on the board):
+  - **S2, sign-out can be undone by a late prefetch** (`security`; `apps/web/src/proxy-session.ts`; older than T075). With an expired access token, the proxy also refreshes the
+    session on a prefetch, and that answer sets a new session cookie. If it arrives after sign-out's answer, the browser is signed in again until that access token
+    expires. *Reproduce:* put a proxy in front of the web server that holds prefetch answers for 2.5 s, set an expired `expires_at` in the session cookie, move the mouse over the
+    account link, then sign out: 0 session cookies at `/sign-in`, 1 after the late answers, and `/businesses` shows the business. *How likely:* rare. It needs a page
+    left open for about an hour and answers in the wrong order; the one run with natural timing ended signed out. *Direction* (from the security review): a short-lived
+    `HttpOnly` cookie with the signed-out `session_id`, which the proxy and `readSession` treat as no session. Skipping the refresh on prefetches is not a fix: the page would use up
+    the refresh token and could not store the new one.
+  - **T102** (UX-4): the stacked sidebar is still 351 px high on a phone. At 320 px the English one is 395 px and the header takes three rows (161 px); nothing is clipped.
+  - **T079** (UX-5): the pending sign-out label has low contrast, like every disabled button.
+- Proposed handoff line: T075 done: account link and sign-out are in the frame (`HeaderFrame account="link"`, `AppSidebar`), never in a page's body. A new signed-in page
+  that uses `HeaderFrame` must pass `account`, or `account-entries.test.ts` fails. The create form's values cross the language switch in browser memory
+  (`business/create-draft.ts`).
+- Docs, rules or skills changed because of what we learned: `apps/web/README.md`, `docs/design/README.md` "Layout", `docs/process/testing.md`. No ADR: nothing here is
+  expensive to reverse.
