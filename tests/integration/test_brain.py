@@ -925,6 +925,48 @@ async def test_updating_what_is_not_there_or_not_yours_is_not_found(
     assert len(events(throwaway, b)) == 1
 
 
+async def test_a_member_of_two_businesses_cannot_reach_one_through_the_other(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    """Row-Level Security lets this user see both businesses, so only the service's own
+    `business_id` filter stands between A's id and B's row (review Q7)."""
+    user = auth_users[0].id
+    a, b = seed(throwaway, Seed(user, "A"), Seed(user, "B"))
+    async with scope(sessions, user) as session:
+        theirs = await create_entry(
+            session,
+            b,
+            make(ServiceData, name="Cut", price_kind="fixed", price_amount=1),
+        )
+        await create_entry(session, b, make(FaqData, question="q", answer="a"))
+        await create_entry(session, a, make(ServiceData, name="Mine"))
+    their_id = theirs.id  # type: ignore[union-attr]
+    before = (brain_counts(throwaway, a), brain_counts(throwaway, b))
+    row_before = throwaway.sql("select md5(s::text) from public.services s")
+    async with scope(sessions, user) as session:
+        with pytest.raises(AppError) as refused:
+            await update_entry(
+                session, a, make(ServiceData, name="Cut", duration_minutes=5), their_id
+            )
+    assert (refused.value.code, refused.value.status_code) == ("not_found", 404)
+    # The control: through B's own id the same call works, so the refusal was the id.
+    async with scope(sessions, user) as session:
+        await update_entry(
+            session, b, make(ServiceData, name="Cut", duration_minutes=5), their_id
+        )
+    assert throwaway.sql(
+        f"select duration_minutes from public.services where id = '{their_id}'"
+    ) == ["5"]
+    assert (brain_counts(throwaway, a)[0], brain_counts(throwaway, b)[0]) == (
+        before[0][0],
+        before[1][0],
+    )
+    assert [e[0] for e in events(throwaway, a)] == ["brain_entry.created"]
+    assert throwaway.sql("select md5(s::text) from public.services s") != row_before
+    async with scope(sessions, user) as session:
+        assert [s.name for s in (await read_brain(session, a)).services] == ["Mine"]
+
+
 async def test_a_second_row_for_a_unique_key_is_a_typed_error_and_nothing_is_written(
     throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
 ) -> None:

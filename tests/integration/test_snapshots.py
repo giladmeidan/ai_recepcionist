@@ -731,6 +731,42 @@ async def test_a_stored_version_one_snapshot_is_read_back_whatever_the_code_beca
     assert len(live.document.services) == 4
 
 
+async def test_a_member_of_two_businesses_cannot_reach_a_snapshot_through_the_other(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    """Row-Level Security lets this owner see both businesses, so only the service's own
+    `business_id` filter keeps A's id away from B's snapshot (review Q7). B has two
+    versions, A one: A's version 2 and B's snapshot ids are not A's."""
+    user = auth_users[0].id
+    a, b = seed(throwaway, Seed(user, "A"), Seed(user, "B"))
+    fill(throwaway, a)
+    fill(throwaway, b)
+    async with scope(sessions, user) as session:
+        a1 = (await publish(session, a)).snapshot
+        b1 = (await publish(session, b)).snapshot
+    set_price(throwaway, b, "190")
+    async with scope(sessions, user) as session:
+        b2 = (await publish(session, b)).snapshot
+    before = (state(throwaway, a), state(throwaway, b))
+    for call in (
+        lambda s: get_snapshot(s, a, b1.id),
+        lambda s: get_snapshot(s, a, b2.id),
+        lambda s: rollback(s, a, 2),  # B's version number, which A does not have
+    ):
+        async with scope(sessions, user) as session:
+            with pytest.raises(AppError) as refused:
+                await call(session)
+        assert (refused.value.code, refused.value.status_code) == ("not_found", 404)
+    assert (state(throwaway, a), state(throwaway, b)) == before
+    # The controls: the same ids through their own business work, and A's own reads
+    # show only A's snapshots.
+    async with scope(sessions, user) as session:
+        assert (await get_snapshot(session, b, b2.id)).version == 2
+        assert [s.id for s in await list_snapshots(session, a)] == [a1.id]
+        live = await get_live_snapshot(session, a)
+    assert live is not None and live.id == a1.id
+
+
 # --- two publishes at once, through the real service (criterion 9) --------------------
 
 
@@ -839,6 +875,51 @@ async def test_two_publishes_at_once_with_a_brain_changed_between_are_one_then_t
     assert [p.amount for p in amounts if p] == ["180.00", "190.00"]
     rows, pointer, audit = state(throwaway, business)
     assert len(rows) == 2 and pointer == [str(live.id)] and audit == 2
+
+
+async def test_a_rollback_waits_for_a_publish_of_the_same_business_and_runs_after_it(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    sessions: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`rollback` takes the same lock as `publish`. Without it a rollback to the live
+    version would find nothing to do while a publish is in flight, and then the publish
+    would move the pointer past what the owner just chose. With it the rollback is seen
+    waiting, and runs after the publish: v1 is live in the end, and the audit trail
+    reads published v2, then rolled back from v2 to v1 (review C5)."""
+    owner = auth_users[0].id
+    (business,) = seed(throwaway, Seed(owner))
+    fill(throwaway, business)
+    async with scope(sessions, owner) as session:
+        v1 = (await publish(session, business)).snapshot
+    set_price(throwaway, business, "190")
+    gate = Gate(business)
+    gate.install(monkeypatch)
+    publishing = asyncio.create_task(run_publish(sessions, owner, business))
+    await asyncio.wait_for(gate.entered.wait(), 5)  # the publish holds the lock
+
+    async def run_rollback() -> Any:
+        async with scope(sessions, owner) as session:
+            return await rollback(session, business, 1)
+
+    rolling = asyncio.create_task(run_rollback())
+    await wait_for_a_waiter(throwaway)  # the rollback is queued behind it
+    assert not rolling.done() and not publishing.done()
+    assert state(throwaway, business)[1] == [str(v1.id)]  # nothing has moved yet
+    gate.release.set()
+    published, rolled = await asyncio.wait_for(asyncio.gather(publishing, rolling), 10)
+    assert (published.created, published.snapshot.version) == (True, 2)
+    assert rolled.changed and rolled.snapshot.id == v1.id  # v2 was live when it ran
+    rows, pointer, audit = state(throwaway, business)
+    assert len(rows) == 2 and pointer == [str(v1.id)] and audit == 3
+    found = snapshot_events(throwaway, business)
+    assert [e[0] for e in found] == [
+        "snapshot.published",
+        "snapshot.published",
+        "snapshot.rolled_back",
+    ]
+    assert found[-1][4] == {"from_version": 2, "to_version": 1}
 
 
 async def test_the_lock_of_one_business_does_not_hold_another_business_back(
