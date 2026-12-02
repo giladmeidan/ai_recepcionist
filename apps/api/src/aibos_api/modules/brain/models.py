@@ -1,0 +1,349 @@
+"""The Brain's typed models: what a caller writes (`*Data`) and what is read (`*Entry`).
+
+Each `*Data` model refuses what the table's check constraints refuse (migration
+`brain_tables`), so a refused write is a `ValidationError` before any SQL. The database
+stays the backstop. Rules, all mirrored from the migration:
+
+- Text is trimmed, then must be non-empty and at most the column's length. A one-line
+  field holds no line break. Optional means `None`, and `None` means "not known": never
+  0, "closed" or "none". An empty string is not "not known": it is refused.
+- A price has an amount exactly when its kind is `fixed` or `from`. A day is closed (no
+  times) or open (`opens_at` before `closes_at`, an optional break strictly inside).
+  Times are `"HH:MM"` text; only `closes_at` may be `"24:00"`.
+- The models forbid extra fields, so a caller can never send `id`, `business_id`,
+  `source`, `updated_by`, `updated_at` or `created_at`: the server makes them.
+
+`*Entry` is a row read back: the same fields plus `id` (not on the two one-row tables,
+whose key is the business), `source` and `updated_at`. Every model is frozen. The lists
+that live in Python only (policy topics, reply lengths, the order of languages) are the
+migration's "the list is in Python".
+"""
+
+import datetime
+import re
+import uuid
+from decimal import Decimal
+from enum import StrEnum
+from typing import Annotated, Self
+
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictStr,
+    StringConstraints,
+    model_validator,
+)
+
+
+class EntryKind(StrEnum):
+    """One value per Brain table."""
+
+    LOCATION = "location"
+    HOURS = "hours"
+    SERVICE = "service"
+    EMPLOYEE = "employee"
+    POLICY = "policy"
+    FAQ = "faq"
+    PREFERENCES = "preferences"
+
+
+class Source(StrEnum):
+    """The same strings as the tables' `source` check. Only the owner, today."""
+
+    OWNER = "owner"
+
+
+class PriceKind(StrEnum):
+    FIXED = "fixed"
+    FROM = "from"
+    ON_CONSULTATION = "on_consultation"
+
+
+class PolicyTopic(StrEnum):
+    """The known policy topics. A new one is a line here, not a migration."""
+
+    CANCELLATION = "cancellation"
+    LATE_ARRIVAL = "late_arrival"
+    NO_SHOW = "no_show"
+    DEPOSIT = "deposit"
+    PAYMENT_METHODS = "payment_methods"
+    CHILDREN = "children"
+    WALK_INS = "walk_ins"
+    REFUNDS = "refunds"
+
+
+class ReplyLength(StrEnum):
+    SHORT = "short"
+    BALANCED = "balanced"
+    DETAILED = "detailed"
+
+
+# Text -----------------------------------------------------------------------------
+
+# `\S` and `strip()` agree with the database's `^\S([^\r\n]*\S)?$` (checked on the
+# characters that differ between engines: no-break and ideographic spaces, NEL, the line
+# separators). A NUL cannot be stored, and a lone surrogate cannot be sent as UTF-8.
+_LINE = re.compile(r"\S([^\r\n]*\S)?")
+_TEXT = re.compile(r"\S([\s\S]*\S)?")
+_NOT_STORABLE = re.compile("[\x00\ud800-\udfff]")
+
+
+def _text(limit: int, *, lines: bool) -> AfterValidator:
+    pattern = _TEXT if lines else _LINE
+
+    def check(value: str) -> str:
+        if _NOT_STORABLE.search(value):
+            raise ValueError("must not contain a NUL or a lone surrogate")
+        trimmed = value.strip()
+        if pattern.fullmatch(trimmed) is None:
+            raise ValueError(
+                "must not be blank" if lines else "must be one non-blank line"
+            )
+        if len(trimmed) > limit:
+            raise ValueError(f"must be at most {limit} characters")
+        return trimmed
+
+    return AfterValidator(check)
+
+
+def line(limit: int) -> AfterValidator:
+    """A one-line field of at most `limit` characters, after trimming."""
+    return _text(limit, lines=False)
+
+
+def block(limit: int) -> AfterValidator:
+    """A field that may span lines, at most `limit` characters, after trimming."""
+    return _text(limit, lines=True)
+
+
+# Times ----------------------------------------------------------------------------
+
+_CLOCK = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d|24:00")
+
+
+def _clock(value: str) -> str:
+    if _CLOCK.fullmatch(value) is None:
+        raise ValueError('must be a time as "HH:MM" (24:00 only as a closing time)')
+    return value
+
+
+Clock = Annotated[StrictStr, AfterValidator(_clock)]
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+# What a caller writes ---------------------------------------------------------------
+
+
+class LocationData(_Model):
+    """Where the business is. Name, category and time zone stay on `businesses`."""
+
+    city: Annotated[StrictStr, line(80)]
+    street: Annotated[StrictStr, line(120)] | None = None
+    phone: Annotated[StrictStr, line(32)] | None = None
+    email: Annotated[StrictStr, line(254)] | None = None
+    website: Annotated[StrictStr, line(300)] | None = None
+    arrival_notes: Annotated[StrictStr, block(1000)] | None = None
+
+
+class HoursData(_Model):
+    """One day: a weekday (0 = Sunday) or a date, closed or open. A dated day replaces
+    the weekly one. `is_closed` has no default: a day nobody described is not closed."""
+
+    weekday: Annotated[int, Field(strict=True, ge=0, le=6)] | None = None
+    on_date: datetime.date | None = None
+    is_closed: bool = False
+    opens_at: Clock | None = None
+    closes_at: Clock | None = None
+    break_starts_at: Clock | None = None
+    break_ends_at: Clock | None = None
+    note: Annotated[StrictStr, line(200)] | None = None
+
+    @model_validator(mode="after")
+    def _day_is_one_thing(self) -> Self:
+        if (self.weekday is None) == (self.on_date is None):
+            raise ValueError("exactly one of weekday and on_date is required")
+        times = (
+            self.opens_at,
+            self.closes_at,
+            self.break_starts_at,
+            self.break_ends_at,
+        )
+        if self.is_closed:
+            if any(t is not None for t in times):
+                raise ValueError("a closed day has no times")
+            return self
+        opens, closes, starts, ends = times
+        if opens is None or closes is None or not opens < closes:
+            raise ValueError("an open day needs opens_at before closes_at")
+        if (starts is None) != (ends is None):
+            raise ValueError("a break needs both its start and its end")
+        # "HH:MM" text compares like the times it stands for.
+        if (
+            starts is not None
+            and ends is not None
+            and not opens < starts < ends < closes
+        ):
+            raise ValueError("the break must lie strictly inside the opening hours")
+        return self
+
+
+class ServiceData(_Model):
+    """A service. `price_amount` is in shekels; with `price_kind` null or
+    `on_consultation` there is no amount. A null duration is not known."""
+
+    name: Annotated[StrictStr, line(120)]
+    description: Annotated[StrictStr, block(1000)] | None = None
+    price_kind: PriceKind | None = None
+    price_amount: (
+        Annotated[
+            Decimal,
+            Field(ge=0, le=100000, max_digits=9, decimal_places=2, allow_inf_nan=False),
+        ]
+        | None
+    ) = None
+    duration_minutes: Annotated[int, Field(strict=True, ge=1, le=1440)] | None = None
+
+    @model_validator(mode="after")
+    def _price_agrees(self) -> Self:
+        has_amount = self.price_kind in (PriceKind.FIXED, PriceKind.FROM)
+        if has_amount != (self.price_amount is not None):
+            raise ValueError(
+                "an amount is given exactly when the kind is fixed or from"
+            )
+        return self
+
+
+class EmployeeData(_Model):
+    """Staff the receptionist may mention. Nothing private."""
+
+    name: Annotated[StrictStr, line(120)]
+    role: Annotated[StrictStr, line(80)] | None = None
+    specialties: Annotated[StrictStr, line(300)] | None = None
+    notes: Annotated[StrictStr, block(500)] | None = None
+
+
+class PolicyData(_Model):
+    """One statement per topic."""
+
+    topic: PolicyTopic
+    statement: Annotated[StrictStr, block(1000)]
+
+
+class FaqData(_Model):
+    question: Annotated[StrictStr, line(300)]
+    answer: Annotated[StrictStr, block(2000)]
+
+
+Language = Annotated[StrictStr, StringConstraints(pattern=r"^[a-z]{2}$")]
+
+
+class PreferencesData(_Model):
+    """How the receptionist speaks and when it hands over. Nothing about a channel."""
+
+    tone: Annotated[StrictStr, line(300)] | None = None
+    reply_length: ReplyLength | None = None
+    greeting: Annotated[StrictStr, line(300)] | None = None
+    languages: Annotated[list[Language], Field(min_length=1, max_length=8)] = Field(
+        default_factory=lambda: ["he"]
+    )
+    topics_to_avoid: Annotated[StrictStr, block(1000)] | None = None
+    handoff_rules: Annotated[StrictStr, block(1000)] | None = None
+
+    @model_validator(mode="after")
+    def _hebrew_first(self) -> Self:
+        if self.languages[0] != "he":
+            raise ValueError("Hebrew (he) comes first")
+        if len(set(self.languages)) != len(self.languages):
+            raise ValueError("a language is listed once")
+        return self
+
+
+EntryData = (
+    LocationData
+    | HoursData
+    | ServiceData
+    | EmployeeData
+    | PolicyData
+    | FaqData
+    | PreferencesData
+)
+
+
+# What is read -----------------------------------------------------------------------
+
+
+class _Keyed(_Model):
+    """The columns every row has, for the five tables keyed `(business_id, id)`."""
+
+    id: uuid.UUID
+    source: Source
+    updated_at: datetime.datetime
+
+
+class _Single(_Model):
+    """The columns of the two one-row tables: the business is their key."""
+
+    source: Source
+    updated_at: datetime.datetime
+
+
+class LocationEntry(LocationData, _Single):
+    pass
+
+
+class HoursEntry(HoursData, _Keyed):
+    pass
+
+
+class ServiceEntry(ServiceData, _Keyed):
+    pass
+
+
+class EmployeeEntry(EmployeeData, _Keyed):
+    pass
+
+
+class PolicyEntry(PolicyData, _Keyed):
+    pass
+
+
+class FaqEntry(FaqData, _Keyed):
+    pass
+
+
+class PreferencesEntry(PreferencesData, _Single):
+    pass
+
+
+Entry = (
+    LocationEntry
+    | HoursEntry
+    | ServiceEntry
+    | EmployeeEntry
+    | PolicyEntry
+    | FaqEntry
+    | PreferencesEntry
+)
+
+
+class Brain(_Model):
+    """The whole Brain of one business. `None` is "not set", never an empty entry.
+
+    The order is by content and never by insertion or time, so the same Brain reads the
+    same way twice: hours weekly first (Sunday to Saturday) then dated, by date;
+    services, employees and FAQs by name or question in byte order, then id; policies
+    by topic. A snapshot compiles from this."""
+
+    business_id: uuid.UUID
+    location: LocationEntry | None = None
+    hours: list[HoursEntry] = Field(default_factory=list)
+    services: list[ServiceEntry] = Field(default_factory=list)
+    employees: list[EmployeeEntry] = Field(default_factory=list)
+    policies: list[PolicyEntry] = Field(default_factory=list)
+    faqs: list[FaqEntry] = Field(default_factory=list)
+    preferences: PreferencesEntry | None = None

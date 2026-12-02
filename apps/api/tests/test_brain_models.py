@@ -1,0 +1,334 @@
+"""The Brain's typed models (T101 step 2), hermetic: no database.
+
+The models refuse the data the Brain tables' check constraints refuse (the database
+half, `tests/integration/test_brain.py`, proves the database refuses it too and that a
+refused write leaves nothing, audit included). What is pinned here: each refusal, "not
+known" staying `None`, the shapes a caller can never send, and the audit payload of
+every kind fitting `audit.record`'s format.
+"""
+
+import datetime
+import uuid
+from decimal import Decimal
+from typing import Any
+
+import pytest
+from aibos_api.modules.audit.service import AuditAction, AuditTarget, _compact
+from aibos_api.modules.brain import models, service
+from aibos_api.modules.brain.models import (
+    Brain,
+    EmployeeData,
+    EntryKind,
+    FaqData,
+    HoursData,
+    HoursEntry,
+    LocationData,
+    PolicyData,
+    PolicyTopic,
+    PreferencesData,
+    ServiceData,
+    ServiceEntry,
+)
+from pydantic import BaseModel, ValidationError
+
+OPEN = {"weekday": 1, "opens_at": "09:00", "closes_at": "17:00"}
+BREAK = {**OPEN, "break_starts_at": "13:00", "break_ends_at": "14:00"}
+
+# (id, model, fields): each is refused by a check constraint of the migration too.
+BAD: list[tuple[str, type[BaseModel], dict[str, Any]]] = [
+    # hours: a day is a weekday or a date, closed or open, and its parts agree
+    ("hours_no_day", HoursData, {"is_closed": True}),
+    (
+        "hours_weekday_and_date",
+        HoursData,
+        {"weekday": 3, "on_date": "2027-05-01", "is_closed": True},
+    ),
+    ("hours_weekday_seven", HoursData, {"weekday": 7, "is_closed": True}),
+    ("hours_weekday_negative", HoursData, {"weekday": -1, "is_closed": True}),
+    ("hours_weekday_a_bool", HoursData, {"weekday": True, "is_closed": True}),
+    ("hours_closed_and_open", HoursData, {**OPEN, "is_closed": True}),
+    ("hours_open_without_times", HoursData, {"weekday": 3}),
+    ("hours_open_with_one_time", HoursData, {"weekday": 3, "opens_at": "09:00"}),
+    ("hours_closing_before_opening", HoursData, {**OPEN, "closes_at": "08:00"}),
+    ("hours_closing_at_opening", HoursData, {**OPEN, "closes_at": "09:00"}),
+    ("hours_opening_at_24", HoursData, {**OPEN, "opens_at": "24:00"}),
+    ("hours_a_time_with_seconds", HoursData, {**OPEN, "opens_at": "09:00:30"}),
+    ("hours_not_a_time", HoursData, {**OPEN, "opens_at": "9am"}),
+    ("hours_a_time_object", HoursData, {**OPEN, "opens_at": datetime.time(9)}),
+    ("hours_break_before_opening", HoursData, {**BREAK, "break_starts_at": "08:00"}),
+    ("hours_break_after_closing", HoursData, {**BREAK, "break_ends_at": "17:30"}),
+    ("hours_break_ends_at_closing", HoursData, {**BREAK, "break_ends_at": "17:00"}),
+    (
+        "hours_break_backwards",
+        HoursData,
+        {**BREAK, "break_starts_at": "14:00", "break_ends_at": "13:00"},
+    ),
+    (
+        "hours_break_with_one_end",
+        HoursData,
+        {**OPEN, "break_starts_at": "13:00"},
+    ),
+    (
+        "hours_break_on_a_closed_day",
+        HoursData,
+        {"weekday": 3, "is_closed": True, "break_starts_at": "13:00"},
+    ),
+    ("hours_note_blank", HoursData, {"weekday": 3, "is_closed": True, "note": " "}),
+    # services: kind and amount agree; no negative amount, no zero duration
+    ("service_fixed_without_amount", ServiceData, {"name": "A", "price_kind": "fixed"}),
+    ("service_from_without_amount", ServiceData, {"name": "A", "price_kind": "from"}),
+    (
+        "service_amount_with_consultation",
+        ServiceData,
+        {"name": "A", "price_kind": "on_consultation", "price_amount": 10},
+    ),
+    ("service_amount_without_kind", ServiceData, {"name": "A", "price_amount": 10}),
+    (
+        "service_negative_price",
+        ServiceData,
+        {"name": "A", "price_kind": "fixed", "price_amount": -1},
+    ),
+    (
+        "service_absurd_price",
+        ServiceData,
+        {"name": "A", "price_kind": "fixed", "price_amount": 100001},
+    ),
+    (
+        "service_agorot_below_a_cent",
+        ServiceData,
+        {"name": "A", "price_kind": "fixed", "price_amount": "10.005"},
+    ),
+    (
+        "service_price_not_a_number",
+        ServiceData,
+        {"name": "A", "price_kind": "fixed", "price_amount": "NaN"},
+    ),
+    ("service_unknown_kind", ServiceData, {"name": "A", "price_kind": "free"}),
+    ("service_zero_duration", ServiceData, {"name": "A", "duration_minutes": 0}),
+    ("service_negative_duration", ServiceData, {"name": "A", "duration_minutes": -5}),
+    (
+        "service_duration_over_a_day",
+        ServiceData,
+        {"name": "A", "duration_minutes": 1441},
+    ),
+    ("service_duration_a_string", ServiceData, {"name": "A", "duration_minutes": "45"}),
+    # blank, over-long and multi-line text
+    ("service_name_blank", ServiceData, {"name": "   "}),
+    ("service_name_empty", ServiceData, {"name": ""}),
+    ("service_name_two_lines", ServiceData, {"name": "A\nB"}),
+    ("service_name_too_long", ServiceData, {"name": "x" * 121}),
+    ("service_name_nul", ServiceData, {"name": "A\x00B"}),
+    ("service_name_not_text", ServiceData, {"name": 5}),
+    ("service_description_blank", ServiceData, {"name": "A", "description": "\n "}),
+    (
+        "service_description_too_long",
+        ServiceData,
+        {"name": "A", "description": "x" * 1001},
+    ),
+    ("location_city_missing", LocationData, {}),
+    ("location_city_blank", LocationData, {"city": " "}),
+    ("location_street_blank", LocationData, {"city": "Haifa", "street": ""}),
+    ("location_phone_too_long", LocationData, {"city": "Haifa", "phone": "1" * 33}),
+    ("location_notes_blank", LocationData, {"city": "Haifa", "arrival_notes": " \t"}),
+    ("employee_name_blank", EmployeeData, {"name": " "}),
+    ("employee_notes_too_long", EmployeeData, {"name": "A", "notes": "x" * 501}),
+    ("faq_blank_question", FaqData, {"question": "", "answer": "a"}),
+    ("faq_blank_answer", FaqData, {"question": "q", "answer": " "}),
+    ("policy_blank_statement", PolicyData, {"topic": "refunds", "statement": " \t"}),
+    ("policy_topic_in_capitals", PolicyData, {"topic": "Refunds", "statement": "x"}),
+    (
+        "policy_topic_with_a_space",
+        PolicyData,
+        {"topic": "late arrival", "statement": "x"},
+    ),
+    (
+        "policy_topic_not_on_the_list",
+        PolicyData,
+        {"topic": "parking", "statement": "x"},
+    ),
+    ("preferences_blank_greeting", PreferencesData, {"greeting": "  "}),
+    ("preferences_reply_length_in_capitals", PreferencesData, {"reply_length": "Long"}),
+    ("preferences_no_languages", PreferencesData, {"languages": []}),
+    (
+        "preferences_language_not_a_code",
+        PreferencesData,
+        {"languages": ["he", "English"]},
+    ),
+    ("preferences_a_null_language", PreferencesData, {"languages": ["he", None]}),
+    ("preferences_hebrew_not_first", PreferencesData, {"languages": ["en", "he"]}),
+    (
+        "preferences_a_language_twice",
+        PreferencesData,
+        {"languages": ["he", "en", "en"]},
+    ),
+    (
+        "preferences_nine_languages",
+        PreferencesData,
+        {"languages": ["he"] + ["a" + c for c in "bcdefghi"]},
+    ),
+]
+
+
+@pytest.mark.parametrize(
+    ("model", "fields"),
+    [pytest.param(m, f, id=name) for name, m, f in BAD],
+)
+def test_bad_data_is_refused_by_the_model(
+    model: type[BaseModel], fields: dict[str, Any]
+) -> None:
+    with pytest.raises(ValidationError):
+        model.model_validate(fields)
+
+
+@pytest.mark.parametrize(
+    "field", ["id", "business_id", "source", "updated_by", "updated_at", "created_at"]
+)
+def test_a_caller_can_never_send_what_the_server_makes(field: str) -> None:
+    # Every writable model forbids extras, so none of these can ride along.
+    for model, fields in (
+        (ServiceData, {"name": "A"}),
+        (HoursData, {"weekday": 1, "is_closed": True}),
+        (PreferencesData, {}),
+    ):
+        with pytest.raises(ValidationError):
+            model.model_validate({**fields, field: "x"})
+
+
+def make[M: BaseModel](model: type[M], **fields: Any) -> M:
+    """A model from loose input, as a route's JSON body arrives."""
+    return model.model_validate(fields)
+
+
+def test_valid_data_is_accepted_and_not_known_stays_none() -> None:
+    service_row = make(ServiceData, name="Cut")
+    assert (
+        service_row.price_kind,
+        service_row.price_amount,
+        service_row.duration_minutes,
+        service_row.description,
+    ) == (None, None, None, None)
+    free = make(ServiceData, name="Free look", price_kind="fixed", price_amount=0)
+    assert free.price_amount == 0
+    colour = make(
+        ServiceData,
+        name="Colour",
+        price_kind="from",
+        price_amount="250.50",
+        duration_minutes=90,
+    )
+    assert colour.price_amount == Decimal("250.50")
+    bridal = make(ServiceData, name="Bridal", price_kind="on_consultation")
+    assert bridal.price_amount is None
+    # A day nobody described is not a day marked closed: there is no default for it.
+    with pytest.raises(ValidationError):
+        make(HoursData, weekday=6)
+    assert make(HoursData, weekday=6, is_closed=True).opens_at is None
+    # A dated day, a day closing at midnight with a break, and Hebrew text.
+    dated = make(HoursData, on_date="2027-04-22", is_closed=True, note="חג")
+    assert dated.on_date == datetime.date(2027, 4, 22)
+    assert make(HoursData, **{**BREAK, "closes_at": "24:00"}).closes_at == "24:00"
+    assert make(LocationData, city="תל אביב", street=None).street is None
+    assert make(PreferencesData).languages == ["he"]
+    both = make(PreferencesData, languages=["he", "en"], reply_length="short")
+    assert both.languages == ["he", "en"]
+
+
+def test_text_is_trimmed_and_a_multi_line_field_keeps_its_inner_lines() -> None:
+    assert make(ServiceData, name="  תספורת \t").name == "תספורת"
+    assert make(EmployeeData, name="Dana", notes="Sun\nMon \n").notes == "Sun\nMon"
+    # A trimmed value is the value the database's check accepts.
+    policy = make(PolicyData, topic="deposit", statement="\n  none ")
+    assert policy.statement == "none"
+
+
+def test_the_policy_topics_and_reply_lengths_are_the_lists_of_the_brief() -> None:
+    assert {t.value for t in PolicyTopic} == {
+        "cancellation",
+        "late_arrival",
+        "no_show",
+        "deposit",
+        "payment_methods",
+        "children",
+        "walk_ins",
+        "refunds",
+    }
+    assert {t.value for t in models.ReplyLength} == {"short", "balanced", "detailed"}
+
+
+def test_an_entry_read_from_a_row_keeps_its_id_and_source_and_validates_again() -> None:
+    now = datetime.datetime(2026, 12, 2, tzinfo=datetime.UTC)
+    row_id = uuid.uuid4()
+    entry = ServiceEntry.model_validate(
+        {
+            "id": row_id,
+            "source": "owner",
+            "updated_at": now,
+            "name": "Cut",
+            "price_kind": "fixed",
+            "price_amount": Decimal("120.00"),
+        }
+    )
+    assert (entry.id, entry.source, entry.name) == (row_id, "owner", "Cut")
+    # A row the database could not hold does not become an entry.
+    with pytest.raises(ValidationError):
+        HoursEntry.model_validate(
+            {
+                "id": row_id,
+                "source": "owner",
+                "updated_at": now,
+                **OPEN,
+                "closes_at": "08:00",
+            }
+        )
+    # Entries are what a snapshot compiles from: they cannot be changed afterwards.
+    with pytest.raises(ValidationError):
+        entry.name = "Other"  # type: ignore[misc]
+
+
+def test_an_empty_brain_has_no_location_and_no_preferences_not_empty_ones() -> None:
+    brain = Brain(business_id=uuid.uuid4())
+    assert (brain.location, brain.preferences) == (None, None)
+    assert (brain.hours, brain.services, brain.employees) == ([], [], [])
+    assert (brain.policies, brain.faqs) == ([], [])
+
+
+@pytest.mark.parametrize("kind", list(EntryKind))
+def test_the_audit_payload_of_every_kind_fits_the_audit_format(kind: EntryKind) -> None:
+    spec = service.TABLES[kind]
+    everything = list(spec.data.model_fields)
+    created = service.created_payload(spec)
+    updated = service.updated_payload(spec, everything)
+    assert _compact(created) and _compact(updated)  # `record`'s own check
+    assert created == {"kind": kind.value}
+    assert updated["changed"] == len(everything)
+    # Field names are codes: no value a caller wrote can reach the payload.
+    assert set(updated) == {"kind", "changed", "fields"}
+    assert str(updated["fields"]).split("+")[0] == everything[0]
+    # The new audit values fit the database's format.
+    assert AuditAction.BRAIN_ENTRY_CREATED.value == "brain_entry.created"
+    assert AuditAction.BRAIN_ENTRY_UPDATED.value == "brain_entry.updated"
+    assert AuditTarget.BRAIN_ENTRY.value == "brain_entry"
+
+
+def test_a_long_list_of_changed_fields_is_cut_at_a_whole_name() -> None:
+    spec = service.TABLES[EntryKind.HOURS]
+    payload = service.updated_payload(spec, list(spec.data.model_fields))
+    fields = payload["fields"]
+    assert isinstance(fields, str) and len(fields) <= 64
+    assert fields.endswith("+more")
+    assert all(part in {*spec.data.model_fields, "more"} for part in fields.split("+"))
+    assert payload["changed"] == len(spec.data.model_fields)
+
+
+def test_every_kind_has_one_table_and_one_model_pair() -> None:
+    assert set(service.TABLES) == set(EntryKind)
+    names = {spec.table for spec in service.TABLES.values()}
+    assert names == {
+        "business_locations",
+        "business_hours",
+        "services",
+        "employees",
+        "policies",
+        "faqs",
+        "preferences",
+    }

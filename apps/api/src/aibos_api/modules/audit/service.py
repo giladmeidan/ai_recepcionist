@@ -48,6 +48,8 @@ class AuditAction(StrEnum):
 
     BUSINESS_CREATED = "business.created"
     BUSINESS_MEMBER_ADDED = "business_member.added"
+    BRAIN_ENTRY_CREATED = "brain_entry.created"
+    BRAIN_ENTRY_UPDATED = "brain_entry.updated"
 
 
 class AuditTarget(StrEnum):
@@ -56,6 +58,7 @@ class AuditTarget(StrEnum):
 
     BUSINESS = "business"
     USER = "user"
+    BRAIN_ENTRY = "brain_entry"
 
 
 AuditValue = str | int | bool | None
