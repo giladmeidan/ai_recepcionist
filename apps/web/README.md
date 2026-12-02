@@ -295,7 +295,8 @@ itself and `[locale]`:
 - `AppSidebar` (`app-sidebar.tsx`): for a page of one business. `businesses/[id]/layout.tsx` draws it from
   the business it has loaded, so a page under `[id]/` adds nothing. The layout's error state has no
   business, so it uses `HeaderFrame`. "סקירה" is always marked as the current page; the first second
-  page under `[id]/` (T102) must compute that.
+  page under `[id]/` (T102) must compute that. It is a plain `<a>`, not a `Link`: a client-side link to
+  the same page fetches the page but not the layout, so an old sidebar would stay around a new answer.
 
 `[locale]/not-found.tsx` and `error.tsx` render directly inside the root layout and wrap themselves.
 `global-not-found.tsx` and `global-error.tsx` build their own document with `AppShell`.

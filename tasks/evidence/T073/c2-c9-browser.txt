@@ -21,26 +21,26 @@ ok   en: headers 0, navs 1, h1 1, main 1
 ok   768: sidebar width 232, scrollWidth 768
 ok   767: sidebar width 767, scrollWidth 767
 == C3 phone
-ok   390 he: sidebar 390 wide, 0 to 333; main from 373
+ok   390 he: sidebar 390 wide, 0 to 351; main from 391
 ok   390 he: border bottom 1px solid, left 0px solid, right 0px solid
 ok   390 he: scrollWidth 390, clientWidth 390
 ok   390 he: buttons in the sidebar 0
-ok   390 he: h1 373 to 405, viewport height 844; content side padding 40px 16px
-ok   390 en: sidebar 390 wide, 0 to 333; main from 373
+ok   390 he: h1 391 to 423, viewport height 844; content side padding 40px 16px
+ok   390 en: sidebar 390 wide, 0 to 351; main from 391
 ok   390 en: border bottom 1px solid, left 0px solid, right 0px solid
 ok   390 en: scrollWidth 390, clientWidth 390
 ok   390 en: buttons in the sidebar 0
-ok   390 en: h1 373 to 405, viewport height 844; content side padding 40px 16px
-ok   375 he: sidebar 375 wide, 0 to 333; main from 373
+ok   390 en: h1 391 to 423, viewport height 844; content side padding 40px 16px
+ok   375 he: sidebar 375 wide, 0 to 351; main from 391
 ok   375 he: border bottom 1px solid, left 0px solid, right 0px solid
 ok   375 he: scrollWidth 375, clientWidth 375
 ok   375 he: buttons in the sidebar 0
-ok   375 he: h1 373 to 405, viewport height 812; content side padding 40px 16px
-ok   375 en: sidebar 375 wide, 0 to 333; main from 373
+ok   375 he: h1 391 to 423, viewport height 812; content side padding 40px 16px
+ok   375 en: sidebar 375 wide, 0 to 351; main from 391
 ok   375 en: border bottom 1px solid, left 0px solid, right 0px solid
 ok   375 en: scrollWidth 375, clientWidth 375
 ok   375 en: buttons in the sidebar 0
-ok   375 en: h1 373 to 405, viewport height 812; content side padding 40px 16px
+ok   375 en: h1 391 to 423, viewport height 812; content side padding 40px 16px
 == C8 create page
 ok   create he 1280: headers 1, navs 0, scrollWidth 1280/1280
 ok   create en 1280: headers 1, navs 0, scrollWidth 1280/1280
