@@ -22,12 +22,13 @@ often. It runs, in order, and stops at the first failure:
 
 It prints a header per stage and ends with `RESULT: pass`, or `RESULT: fail at <stage>`.
 
-Other targets: `make e2e` (Playwright), `make eval` (real model, costs money, capped),
+Other targets: `make e2e` (Playwright, [End-to-end (T013)](#end-to-end-t013)), `make eval` (real model, costs money, capped),
 `make demo` (seed + run the current demo script), `make up` / `make down` / `make status`
 (local stack).
 
-CI (`.github/workflows/ci.yml`, task T005) runs `make setup`, `make up` and `make verify` on
-every pull request to `main`, and on demand (`workflow_dispatch`); it adds no checks of its own.
+CI (`.github/workflows/ci.yml`, task T005) runs `make setup`, `make up`, `make verify` and, since T013,
+`make e2e` (in the same required `verify` job) on every pull request to `main`, and on demand
+(`workflow_dispatch`); it adds no checks of its own.
 
 What exists now (tasks T001, T012, T014, T005, T016, T009, T023, T104): stages 0 to 10 run for real, plus `make lint`, `make format`,
 `make typecheck`, `make imports`, `make test`, `make secrets-guard`, `make secrets`, `make doctor` and `make setup` (installs
@@ -37,7 +38,7 @@ the tests in `tests/integration` against the local Postgres. Stage 7 (tenant iso
 `mypy tests/tenant-isolation` and then pytest on that directory, which fails and never skips when Postgres is unreachable. Stage 9 (LLM replay, task T104) runs `make llm-replay`:
 the cassettes in `apps/api/tests/llm/cassettes` are replayed through the real Claude adapter with `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `LLM_RECORD` removed from
 the environment and outside connections blocked; it needs no key and makes no call, and fails if a cassette is missing or holds a key. Re-recording is opt-in, one session, Haiku only,
-under `LLM_RUN_BUDGET_USD`: `LLM_RECORD=1 uv run pytest apps/api/tests/llm/test_llm_replay.py -k test_record_cassettes -s`, then review the diff and commit it on its own. `make e2e` (T013), `make eval` (T108) and `make demo`
+under `LLM_RUN_BUDGET_USD`: `LLM_RECORD=1 uv run pytest apps/api/tests/llm/test_llm_replay.py -k test_record_cassettes -s`, then review the diff and commit it on its own. `make e2e` is built since T013 (below). `make eval` (T108) and `make demo`
 (added by the `phase-demo` skill) print that they are not implemented and exit 2, so they can never
 read as a pass.
 
@@ -242,6 +243,52 @@ migration has been on every database for good.
   `LEEWAY_SECONDS`, 10 s, in `tests/integration/conftest.py`); restart Docker Desktop (`make down`, `make up`).
 - *The proxy.* `FreezableProxy.freeze()` returns only when nothing more will be forwarded (each pump parks, bounded at
   2 s, then "did not go quiet"). A test needs no sleep after it.
+
+### End-to-end (T013)
+
+`make e2e` runs the Playwright suite in `tests/e2e` in a real Chromium. It is its own target, not a
+stage of `make verify`: the build, four servers and a browser would slow every laptop run, including
+API-only tasks. CI runs it as a step of the required `verify` job, after `make verify`, so a failure
+blocks the merge just the same. A task that touches `apps/web` or an API route the journey uses runs
+`make e2e` before review.
+
+- **What it does, in order.** Checks that the stack is up (`make up`) and that Chromium is installed
+  (`make setup`), each with a line that names the fix; runs `make build`, so it never tests a stale
+  build; picks four free loopback ports; runs `playwright test -c tests/e2e/playwright.config.ts`.
+  `make e2e E2E_ARGS='-g journey'` runs one test.
+- **What it starts** (Playwright's `webServer` array, all on `127.0.0.1`, never reusing a running
+  server): the API (`uvicorn`), the web app as a production build (`next start`), a ~20-line stub that
+  answers every `/v1` call with 503, and a second `next start` of the same build whose `API_BASE_URL`
+  is the stub. The stub exists because the create call is a server action: it runs on the Next server,
+  so `page.route()` never sees it, and only a server pointed at a failing API returns a real 503. The
+  web servers get `API_BASE_URL` explicitly, so the root `.env` can never send a test to another
+  worktree's `make start`.
+- **One run per worktree.** Run one `make e2e` at a time in a worktree, and not at the same time as
+  `make build` or `make verify` in it: they share `apps/web/.next` (a second build rewrites it under
+  a running `next start`, which then fails with "Could not find a production build") and
+  `tests/e2e/test-results/`. Runs in different worktrees are fine: ports and run tags are per run.
+  A run that is killed leaves its `e2e-` users until the next `make e2e` sweeps them (those older
+  than an hour).
+- **Ports.** `make e2e` exports `E2E_API_PORT`, `E2E_WEB_PORT`, `E2E_STUB_PORT` and
+  `E2E_WEB_DOWN_PORT` (free ports picked by `tests/e2e/support/free-ports.mjs`); a variable already set
+  wins. Running the config directly uses 8110, 3100, 8111 and 3101. A taken port fails loudly with
+  Playwright's "is already used", and no test runs.
+- **Users and cleanup.** Every user is `e2e-<name>-<run>@example.com`, `<run>` being a random hex tag
+  made per run. Setup deletes `e2e-` users and their businesses older than an hour (killed runs). The
+  teardown, which runs after failing tests too, deletes this run's businesses (`businesses.created_by`
+  has no foreign key) and users through `docker exec ... psql -U postgres` (the same admin path as
+  `tests/integration/conftest.py`; no service-role key anywhere), then asserts none are left and prints
+  `e2e cleanup: run <tag>: removed <n> users and <n> businesses, 0 left`. A run makes two sign-ups; local Auth allows
+  30 sign-ups and sign-ins per 5 minutes per IP, shared with the integration tests.
+- **Copy.** Tests read every user-facing string from `apps/web/messages/{he,en}.json`
+  (`tests/e2e/support/messages.ts`) and invent none. Business names and emails are test data.
+- **Debugging.** A failing test keeps a trace under `tests/e2e/test-results/`:
+  `pnpm exec playwright show-trace <path to trace.zip>`. The reporter is `list` only: an HTML report
+  would write JavaScript that `eslint .` lints.
+- **What it covers.** The Phase 0 journey (sign up, create a business, dashboard in Hebrew RTL), the
+  create error round trip (API 503 keeps the name, time zone and category), the focus ring of the
+  language switch and the Tab order of the Hebrew 404, and the T024 URL spellings (`/en//sign-in`,
+  `%20`, `%E2%80%A8`, `//evil.example`). Facts and sources: [`docs/references/playwright.md`](../references/playwright.md).
 
 ### Rules that keep the layers honest
 

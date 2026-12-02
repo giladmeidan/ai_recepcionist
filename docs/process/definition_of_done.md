@@ -42,6 +42,7 @@ confirms before merging.
 - [ ] No hard-coded user-facing strings; both locale files updated.
 - [ ] Empty, loading and error states exist.
 - [ ] Keyboard reachable; form fields have labels.
+- [ ] `make e2e` passes, for a task that touches `apps/web` or an API route the journey uses (T013).
 
 **`spike`**
 - [ ] The question in the brief is answered, with the evidence.

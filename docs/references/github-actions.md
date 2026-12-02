@@ -5,7 +5,7 @@ T005: sources read through `gh api` on the `github/docs` source, the action repo
 repo's own runs)
 
 ## Use this when
-Changing `.github/workflows/ci.yml`, adding a job or step (T013 adds `make e2e`), re-pinning an
+Changing `.github/workflows/ci.yml`, adding a job or step (T013 added `make e2e` and Playwright's OS libraries), re-pinning an
 action, or reasoning about what CI costs and what it can enforce on this plan.
 
 ## This account and repository
@@ -149,6 +149,16 @@ repo. That run was on the branch head, before T014, so its integration stage pri
 The first green `pull_request` run with T014's integration stage (run 46138132225, merge ref of
 1962a80) took 137 s: `make setup` 7 s, `make up` 77 s, `make verify` 44 s. Disk after `make up`
 (run 46138196024's diagnostics): `/` 145G, 83G available.
+
+T013 adds two steps to the `verify` job, after `make setup` and after `make verify`:
+`pnpm exec playwright install-deps chromium` (its source runs apt through `sudo` itself when the user
+is not root and `sudo` exists) and `make e2e`. Chromium comes from `make setup`; there is no browser
+cache (Playwright's CI page: "Caching browser binaries is not recommended"), no artifact and no
+secret. Measured: `make verify` took about 7.5 min in run 46726126513 (before T013). The T013 step
+timings, measured in the pull request's own run 46768221928 (job `verify`, success, 2026-12-01,
+about 11 min in all): `make setup` 16 s, "Install Playwright's Linux libraries" 3 min 9 s (189 s,
+an apt update and install), `make up` 30 s, `make verify` 6 min 31 s (391 s), `make e2e` 13 s (build,
+four servers, 13 tests: `13 passed (8.5s)`).
 
 ## Not verified
 - Whether the runner VM accepts inbound connections on the ports Docker publishes on `0.0.0.0`.

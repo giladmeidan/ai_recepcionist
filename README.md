@@ -52,7 +52,7 @@ checks them.
 
 | Command | State |
 |---|---|
-| `make setup` | Works. Installs Python and JS dependencies (including the pinned Supabase CLI) and the git pre-commit hook. Safe to repeat. |
+| `make setup` | Works. Installs Python and JS dependencies (including the pinned Supabase CLI), Playwright's Chromium (about 280 MB the first time) and the git pre-commit hook. Safe to repeat. |
 | `make up` | Works. Starts the local Supabase stack (Postgres, Auth, Storage, a mail catcher; no Studio, no Data API), makes this machine's own secrets in `~/.config/aibos` on the first run, fills the four Supabase lines of `.env`, and prints one health line per service ending in `STACK: up`. Safe to repeat. The first run downloads a few GB of Docker images. |
 | `make start` | Works. Runs `make up`, then the API (`http://127.0.0.1:8010`) and the web app in dev mode (`http://127.0.0.1:3000`) in this terminal. Ctrl-C stops both servers; the stack keeps running. It refuses to start when either port is taken, and picks Node 24 through nvm if needed. Web changes reload by themselves; restart it after API changes. |
 | `make status` | Works. The health report of `make up`, without starting anything. |
@@ -62,7 +62,8 @@ checks them.
 | `make lint` · `make typecheck` · `make imports` · `make test` · `make secrets-guard` · `make secrets` · `make integration` · `make tenant-isolation` · `make doctor` | Work. Each is one stage of `make verify`; `make integration` and `make tenant-isolation` need the stack (`make up`). `make doctor` fails unless uv is exactly the version pinned in `pyproject.toml`. |
 | `make build` | Works. The production build of the web app (`next build`); the last stage of `make verify`. CI runs `make setup`, `make up` and `make verify` on every pull request to `main` (`.github/workflows/ci.yml`). |
 | `make format` | Works. Applies ruff and prettier fixes; not part of `make verify`. |
-| `make e2e` · `make eval` · `make demo` | Not implemented. They print which task delivers them and exit 2. |
+| `make e2e` | Works. Builds the web app, then runs the Playwright suite in a real Chromium against its own API and web servers on free ports and the local stack. Needs `make up` and `make setup`. Creates and deletes its own `e2e-` users. `make e2e E2E_ARGS='-g journey'` runs one test. CI runs it after `make verify`. |
+| `make eval` · `make demo` | Not implemented. They print which task delivers them and exit 2. |
 
 Local stack URLs once `make up` has run: API gateway `http://127.0.0.1:54321`, Postgres
 `127.0.0.1:54322`, mail catcher `http://127.0.0.1:54324`. Studio and the Data API are off (how to turn Studio on:

@@ -1,0 +1,88 @@
+import path from "node:path";
+import { defineConfig } from "@playwright/test";
+import { ports } from "./support/ports";
+
+// `make e2e` builds the web app, picks four free ports and runs this. Four processes, all on
+// 127.0.0.1: the API, the web app (a production build), a stub that answers every /v1 call with
+// 503, and a second web server of the same build that talks to the stub. Playwright starts them,
+// waits until each answers, and stops them whatever the result. See docs/process/testing.md.
+const root = path.resolve(__dirname, "../..");
+const api = `http://127.0.0.1:${ports.api}`;
+const stub = `http://127.0.0.1:${ports.stub}`;
+const PNPM = ["pnpm", "--config.verify-deps-before-run=error", "--filter", "@aibos/web"];
+
+// The web servers must never see a secret from the caller's shell (the web app reads none; its
+// root .env loader is an allowlist, but a variable in the environment would bypass it). Playwright
+// merges `process.env` into every server's environment itself (`{ ...process.env, ...env }`), so
+// removing a key from `env` would do nothing. The command runs under `env -u KEY ...` instead,
+// which really unsets them: the fixed names of this project, anything under AIBOS_, and any name
+// that looks like a secret. The public SUPABASE_PUBLISHABLE_KEY is kept.
+const SECRET_NAMES = [
+  "SUPABASE_SECRET_KEY",
+  "DATABASE_URL",
+  "ANTHROPIC_API_KEY",
+  "GOOGLE_OAUTH_CLIENT_SECRET",
+];
+const looksSecret = (name: string) => /^AIBOS_|SECRET|PASSWORD|TOKEN|API_KEY/i.test(name);
+const unsetSecrets = [
+  ...new Set([...SECRET_NAMES, ...Object.keys(process.env).filter(looksSecret)]),
+]
+  .filter((name) => /^[A-Za-z_][A-Za-z0-9_]*$/.test(name))
+  .map((name) => `-u ${name}`)
+  .join(" ");
+// API_BASE_URL is set explicitly: the root .env points at `make start`'s API.
+const startWeb = (port: number) =>
+  `env ${unsetSecrets} ${[...PNPM, "--fail-if-no-match", "run", "start", "-p", String(port)].join(" ")}`;
+
+// Never reuse a server, so a port that is taken fails loudly instead of testing somebody else's app.
+const common = {
+  cwd: root,
+  reuseExistingServer: false,
+  timeout: 120_000,
+  gracefulShutdown: { signal: "SIGTERM" as const, timeout: 5_000 },
+  stderr: "pipe" as const,
+};
+
+export default defineConfig({
+  testDir: __dirname,
+  testMatch: "*.spec.ts",
+  outputDir: path.join(__dirname, "test-results"),
+  globalSetup: "./support/global-setup.ts",
+  globalTeardown: "./support/global-teardown.ts",
+  fullyParallel: false,
+  workers: 1,
+  retries: 0,
+  forbidOnly: true,
+  reporter: "list",
+  use: {
+    baseURL: `http://127.0.0.1:${ports.web}`,
+    headless: true,
+    viewport: { width: 1280, height: 720 },
+    trace: "retain-on-failure",
+  },
+  projects: [{ name: "chromium", use: { browserName: "chromium" } }],
+  webServer: [
+    {
+      ...common,
+      command: `uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app --host 127.0.0.1 --port ${ports.api}`,
+      url: `${api}/health`,
+    },
+    {
+      ...common,
+      command: `node tests/e2e/support/api-503-stub.mjs ${ports.stub}`,
+      url: stub,
+    },
+    {
+      ...common,
+      command: startWeb(ports.web),
+      url: `http://127.0.0.1:${ports.web}/`,
+      env: { API_BASE_URL: api },
+    },
+    {
+      ...common,
+      command: startWeb(ports.webDown),
+      url: `http://127.0.0.1:${ports.webDown}/`,
+      env: { API_BASE_URL: stub },
+    },
+  ],
+});

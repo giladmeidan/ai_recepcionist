@@ -1,5 +1,5 @@
 # CI (task T005): the same gate a laptop runs. This job only installs the pinned tools and calls
-# make targets (setup, up, verify); it holds no test logic of its own, so CI and the laptop
+# make targets (setup, up, verify, e2e); it holds no test logic of its own, so CI and the laptop
 # cannot drift apart. Facts behind every choice here: docs/references/github-actions.md.
 # Docs-only pull requests (scripts/docs-only.sh decides; owner decision 2026-11-29) skip the
 # stack and `make verify` and run only the secret scan, so the required `verify` check still
@@ -92,6 +92,12 @@ jobs:
         if: steps.changes.outputs.docs_only != 'true'
         run: make setup
 
+      # `make setup` has installed Chromium; this adds the Linux libraries it needs (apt, run with
+      # sudo by the command itself). No secret is involved, and no browser cache (T013).
+      - name: Install Playwright's Linux libraries
+        if: steps.changes.outputs.docs_only != 'true'
+        run: pnpm exec playwright install-deps chromium
+
       - name: make up
         if: steps.changes.outputs.docs_only != 'true'
         run: make up
@@ -99,6 +105,13 @@ jobs:
       - name: make verify
         if: steps.changes.outputs.docs_only != 'true'
         run: make verify
+
+      # Browser tests (T013): builds the web app again and starts its own API and web servers on
+      # free ports. Inside this job, so the required `verify` check covers it. Not a verify stage:
+      # see docs/process/testing.md.
+      - name: make e2e
+        if: steps.changes.outputs.docs_only != 'true'
+        run: make e2e
 
       - name: make secrets (docs-only pull requests)
         if: steps.changes.outputs.docs_only == 'true'
