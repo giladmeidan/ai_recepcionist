@@ -746,14 +746,18 @@ Every other line for "every task" and `ui` is met. The dashboard has no loading 
 
 ## Outcome — written by the orchestrator
 
-*Draft by the task session. The orchestrator edits the board and `HANDOFF.md`.*
+*Drafted by the task session, settled by the orchestrator on 2026-12-02.*
 
-- Merged as: (fill in)
-- Follow-up tasks created: no new row proposed. Proposed additions to open rows:
+- Merged as: pull request #83, squash commit: (to be filled in)
+- Orchestrator's checks: read the code diff and the fix for each finding (R1, Q1 fixed; minors fixed or on a row). GitGuardian fails on #83 for incidents
+  42549701 to 42549704, which are T092's test values already on `main` (random passwords and a message key; they came in with the merge commit 239744a),
+  not this task's lines; it is not a required check.
+- Follow-up tasks created: no new row. Added to open rows (T093 stays after T075: T075's A9 checks the same statuses by hand):
   - **T093** (Q5): also check the real status of `/account` and `/reset-password` signed out, `/businesses/not-a-uuid`, and one `/en` address.
     The QA reviewer asks for T093 before T075 and T102 change the frames, because a boundary above a page can get past `route-boundaries.test.ts`.
     T075 is already running, so that order is the orchestrator's call.
   - **T075** (UX-3, Q7): the create page's "כל העסקים" link drops a half-filled form, as the language switch does, so one solution should cover both.
+    **Settled: not added.** T075's brief accepts that a link away from the form drops it; only the language switch keeps it.
     `HeaderFrame` is on the static home page: an account entry there must not read a cookie on the server, and nothing tests that home stays static.
     `AllBusinessesLink` is ready for `/account`.
   - **T102** (R2, UX-4, D5): a client-side link between two pages under `[id]/` does not run the layout again, so the sidebar can show an old name and a page's
