@@ -4,6 +4,8 @@
 
 Accepted, 27 November 2026
 
+T101, 2 December 2026 (ADR-022): until `proposals` exists (T201) an owner-stated fact is a row in a Brain table, approved by definition: "source = owner, status = approved" means `source = 'owner'` and being in the table. The proposal row and the undo it allows arrive with T201.
+
 ## Context
 
 v1.0 required owner approval of every fact. For facts the owner has just said or typed, that is

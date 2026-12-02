@@ -4,6 +4,8 @@
 
 Accepted, 27 November 2026
 
+T101, 2 December 2026 (ADR-022): the size recorded at publish is `size_chars`, the document's length in characters, refused over 60,000, not a token count: an exact count needs a model provider call, which `snapshots` may not make. T105 compares it with the real input tokens in `llm_calls` and corrects the number.
+
 ## Context
 
 v1.0 planned semantic retrieval over `document_chunks` with pgvector. A small salon's approved
