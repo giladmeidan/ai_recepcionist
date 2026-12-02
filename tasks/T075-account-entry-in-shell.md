@@ -703,7 +703,7 @@ Both on `dfcd54d` (the code is `cad7f1f`'s), production build, with an own user 
   `account-details-he-*.jpg` in `tasks/evidence/T075/`).
 - Not verified: `error.tsx` was not forced in a browser; a source test says it has no entries.
 - Follow-up tasks, on the board (T086 is new; T102 and T079 got a note):
-  - **T086** (S2), sign-out can be undone by a late prefetch** (`security`; `apps/web/src/proxy-session.ts`; older than T075). With an expired access token, the proxy also refreshes the
+  - **T086 (S2), sign-out can be undone by a late prefetch** (`security`; `apps/web/src/proxy-session.ts`; older than T075). With an expired access token, the proxy also refreshes the
     session on a prefetch, and that answer sets a new session cookie. If it arrives after sign-out's answer, the browser is signed in again until that access token
     expires. *Reproduce:* put a proxy in front of the web server that holds prefetch answers for 2.5 s, set an expired `expires_at` in the session cookie, move the mouse over the
     account link, then sign out: 0 session cookies at `/sign-in`, 1 after the late answers, and `/businesses` shows the business. *How likely:* rare. It needs a page
