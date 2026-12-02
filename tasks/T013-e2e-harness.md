@@ -523,7 +523,7 @@ depending on T013. Do not split pre-emptively: the folded checks reuse the harne
 None blocks the build. Items 1 to 3 are for the orchestrator. Per `workflow.md`, Tab order is not one
 of the owner's items.
 
-1. **T018 Tab order (Decision 8).** Recommended: acceptable as is, pinned by AC 12. The ux-reviewer
+1. **T018 Tab order (Decision 8).** **Decided: acceptable as is (the language switch, then Home); orchestrator-chosen under owner delegation, 2026-12-02. No skip-link row now.** Recommended: acceptable as is, pinned by AC 12. The ux-reviewer
    confirms or disputes it in the one review round. If disputed, the orchestrator settles it. A
    change would be an `apps/web` row after T029.
 2. **Files outside the ownership list given for this batch:** `.prettierignore` (required by the row's
@@ -1167,6 +1167,22 @@ Definition-of-done lines not met: (1) merged PR / board row `done` / Outcome (or
 - Merged as:
 - Follow-up tasks created:
 - Docs, rules or skills changed because of what we learned:
+
+- Decisions: T018 Tab order on the Hebrew 404 is accepted as is (switch, then Home);
+  orchestrator-chosen under owner delegation, 2026-12-02. No skip-link row now.
+
+**Proposed by the task session after review and verification (for the orchestrator; not on the board):**
+- The planner's follow-up row below should also take QA-2's extra cases: a second user cannot open
+  the first user's `/businesses/<id>` (404), and signed-out `/businesses` redirects to sign-in.
+- Optional product row for the owner (UX note 5): the dashboard shows the raw IANA time zone
+  (`Europe/London`) to a Hebrew-speaking owner; decide whether a Hebrew label is wanted (`apps/web`).
+- Known limits, recorded in `docs/process/testing.md`: one `make e2e` per worktree at a time (it
+  shares `apps/web/.next` with `make build`/`make verify`); a killed run's users stay until the next
+  run's one-hour sweep (QA-4).
+- CI cost: the `verify` job grew to about 11 min (run 46768221928): Playwright's Linux libraries
+  3 min 09 s, `make e2e` 13 s. If CI time matters, a follow-up could look at the apt step.
+- `.prettierignore` now names `apps/api/tests/llm/cassettes/` (two recorded cassettes fail prettier
+  and are not reformatted); the old `tests/` line had hidden them.
 
 **Proposed by the planner (for the orchestrator to number and apply; not on the board):**
 - Follow-up row:
