@@ -65,7 +65,7 @@ export async function requestPasswordResetAction(
 // Saves the new password (T092). The person arrived by the emailed link, which signed them in with a
 // recovery session; Auth lets that session set a password without the old one.
 //
-// The gate comes first: `requireRecoverySession` accepts only a recovery session less than an hour old
+// The gate comes first: `requireRecoverySession` accepts only a recovery session less than an hour old (counted from the callback's exchange)
 // (`hasFreshRecovery`), so a normal sign-in cannot use this to change a password it does not know. A
 // session that is not that sends the person to ask for a new link. This is a stricter gate in front
 // of Auth, not authorization: Auth decides whether the password changes. When Auth cannot be asked
@@ -86,11 +86,24 @@ export async function updatePasswordAction(
   const locale = localeOf(formData);
 
   let supabase;
+  let claims;
   try {
-    ({ supabase } = await requireRecoverySession(locale));
+    ({ supabase, claims } = await requireRecoverySession(locale));
   } catch (error) {
     if (error instanceof AuthUnavailableError) return { done: false, error: "resetUnavailable" };
     throw error; // a redirect, which works by throwing
+  }
+
+  // The form names the account it was shown for (`account`, the verified `sub` the page put in a
+  // hidden field). If the session in the jar is another account's, the person sees one account on the
+  // page and would change another's password: two tabs, each opened from a different person's link,
+  // share one jar and the last link wins. So the field may only narrow what is allowed: it must be
+  // there once and equal to the session's own `sub`, or the save is refused and nothing is sent to
+  // Auth. It never chooses the account; Auth changes the password of the session's user. (T092 fix
+  // pass, R1 and S2.)
+  const accounts = formData.getAll("account");
+  if (accounts.length !== 1 || typeof claims.sub !== "string" || accounts[0] !== claims.sub) {
+    return redirectToForgotPassword(locale);
   }
 
   const raw = formData.get("password");

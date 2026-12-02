@@ -1,6 +1,7 @@
-// `updatePasswordAction` (T092 B4 for the action, B6, B7, B11) with `@supabase/ssr` replaced by the
-// stub in `test-support.ts`. No fake clock: ages are set relative to now, and a timeout is a hung
-// promise stopped by the real 4 s deadline replaced with a short one below.
+// `updatePasswordAction` (T092 B4 for the action, B6, B7, B11, and the account binding of the fix
+// pass) with `@supabase/ssr` replaced by the stub in `test-support.ts`. `amr` ages are set relative to
+// now. Three tests fake timers (not `Date`'s crypto work: nothing here is real WebCrypto) to run the
+// 4 s deadline on a promise that never settles.
 import {
   AuthApiError,
   AuthRetryableFetchError,
@@ -22,8 +23,9 @@ import type { ResetPasswordState } from "./recovery";
 
 const START: ResetPasswordState = { done: false, error: null };
 const ago = (seconds: number) => Math.floor(Date.now() / 1000) - seconds;
+const SUB = "abcdef01-1111-1111-1111-111111111111";
 const recoveryClaims = (age = 10, extra: object = {}) => ({
-  sub: "11111111-1111-1111-1111-111111111111",
+  sub: SUB,
   email: "a@example.com",
   amr: [{ method: "recovery", timestamp: ago(age) }],
   ...extra,
@@ -39,8 +41,9 @@ function form(fields: Record<string, string | File>) {
   return data;
 }
 const ok = { password: "abcd1234", locale: "en" };
+// The form names the account it was shown for (`account`); every case but the binding ones sends it.
 const run = (fields: Record<string, string | File> = ok) =>
-  updatePasswordAction(START, form(fields));
+  updatePasswordAction(START, form({ account: SUB, ...fields }));
 const api = (status: number, code?: string) => new AuthApiError("m", status, code);
 
 beforeEach(() => {
@@ -67,8 +70,9 @@ describe("B6: saving works", () => {
     expect(ssr.updateUser).toHaveBeenCalledWith({ password });
   });
 
-  it("makes no other call that changes anything, and no extra Auth client for the write", async () => {
+  it("makes no other call that changes anything, and creates exactly one Auth client", async () => {
     await run();
+    expect(ssr.createServerClient).toHaveBeenCalledTimes(1);
     expect(ssr.updateUser.mock.calls[0]).toHaveLength(1);
     expect(ssr.signOut).not.toHaveBeenCalled();
     expect(ssr.signInWithPassword).not.toHaveBeenCalled();
@@ -162,6 +166,85 @@ describe("B4: only a fresh recovery session may set a password", () => {
       expect(ssr.updateUser).not.toHaveBeenCalled();
     },
   );
+});
+
+describe("R1, S2: the form is bound to the account it was shown for", () => {
+  const OTHER = "22222222-2222-2222-2222-222222222222";
+  const link = "/en/forgot-password?error=link";
+  const send = (entries: [string, string][]) => {
+    const data = form({ password: "abcd1234", locale: "en" });
+    for (const [key, value] of entries) data.append(key, value);
+    return updatePasswordAction(START, data);
+  };
+
+  it("an account equal to the session's goes through", async () => {
+    expect(await send([["account", SUB]])).toEqual({ done: true, error: null });
+    expect(ssr.updateUser).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["a different account", [["account", OTHER]] as [string, string][]],
+    ["no account field", [] as [string, string][]],
+    ["an empty account", [["account", ""]] as [string, string][]],
+    [
+      "a repeated account (the right one twice)",
+      [
+        ["account", SUB],
+        ["account", SUB],
+      ] as [string, string][],
+    ],
+    [
+      "a repeated account (the right one and another)",
+      [
+        ["account", SUB],
+        ["account", OTHER],
+      ] as [string, string][],
+    ],
+    ["the account in another case", [["account", SUB.toUpperCase()]] as [string, string][]],
+  ])(
+    "%s: redirects to the forgot page, and Auth is never asked to change anything",
+    async (_n, entries) => {
+      expect(await redirectTarget(() => send(entries))).toBe(link);
+      expect(ssr.updateUser).not.toHaveBeenCalled();
+    },
+  );
+
+  it("a File in the account field is refused", async () => {
+    const data = form({ password: "abcd1234", locale: "en" });
+    data.append("account", new File(["x"], "x.txt"));
+    expect(await redirectTarget(() => updatePasswordAction(START, data))).toBe(link);
+    expect(ssr.updateUser).not.toHaveBeenCalled();
+  });
+
+  it("a session with no sub refuses every account", async () => {
+    ssr.getClaims.mockResolvedValue(GOOD({ ...recoveryClaims(), sub: undefined }));
+    expect(await redirectTarget(() => send([["account", "undefined"]]))).toBe(link);
+    expect(ssr.updateUser).not.toHaveBeenCalled();
+  });
+
+  it("is checked before the password is read: a refused account with a bad password still redirects", async () => {
+    const data = form({ password: "", locale: "en" });
+    data.append("account", OTHER);
+    expect(await redirectTarget(() => updatePasswordAction(START, data))).toBe(link);
+  });
+
+  it("the field never chooses the account: updateUser is called on the session's client, with only the password", async () => {
+    await send([["account", SUB]]);
+    expect(ssr.updateUser.mock.calls[0]).toEqual([{ password: "abcd1234" }]);
+  });
+
+  it("a username field in the form is ignored", async () => {
+    expect(
+      await send([
+        ["account", SUB],
+        ["username", "someone@else.example"],
+      ]),
+    ).toEqual({
+      done: true,
+      error: null,
+    });
+    expect(ssr.updateUser.mock.calls[0]).toEqual([{ password: "abcd1234" }]);
+  });
 });
 
 describe("B7: saving fails safely", () => {

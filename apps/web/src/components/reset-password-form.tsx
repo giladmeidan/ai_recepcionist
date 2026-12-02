@@ -43,6 +43,9 @@ function Fields({
   const signUp = useTranslations("SignUp");
   const { pending } = useFormStatus();
   const hintId = useId();
+  // While the next save is pending the earlier answer is not shown (it is about the last attempt, and
+  // the button already says "Saving..."); the region stays in the page, empty.
+  const message = pending ? "" : errorMessage;
   return (
     <>
       <div className="flex flex-col gap-1.5">
@@ -57,8 +60,8 @@ function Fields({
           dir="ltr"
           required
           disabled={pending}
-          aria-invalid={invalid || undefined}
-          aria-describedby={errorMessage ? `${hintId} ${errorRegionId}` : hintId}
+          aria-invalid={(invalid && !pending) || undefined}
+          aria-describedby={message ? `${hintId} ${errorRegionId}` : hintId}
         />
         <p id={hintId} className="text-small text-muted-foreground">
           {signUp("passwordHint", { min: MIN_PASSWORD_LENGTH })}
@@ -69,7 +72,7 @@ function Fields({
         role="alert"
         className="text-small font-medium text-destructive not-empty:mt-1.5"
       >
-        {errorMessage}
+        {message}
       </p>
       {/* Read out, not shown: the button already shows the same text. */}
       <p role="status" className="sr-only">
@@ -87,11 +90,21 @@ function Fields({
 //
 // After "done" the form is gone and the person stays signed in: the message, in a live region that
 // was already in the page, and a primary link to the businesses.
+//
+// `account` is the verified id of the account the page names; it travels as a hidden field and the
+// action refuses the save unless the session in the jar is that account's (two tabs opened from two
+// people's links share one jar). `email` is the same account's address, in a visually hidden read-only
+// `username` field so a password manager can attach the new password to the right account; it is not
+// focusable, hidden from screen readers (the page already shows the address), and the action ignores it.
 export function ResetPasswordForm({
   locale,
+  account,
+  email,
   initialState = START,
 }: {
   locale: string;
+  account: string;
+  email: string | null;
   initialState?: ResetPasswordState;
 }) {
   const t = useTranslations("ResetPassword");
@@ -137,6 +150,20 @@ export function ResetPasswordForm({
           className="mt-6"
         >
           <input type="hidden" name="locale" value={locale} />
+          <input type="hidden" name="account" value={account} />
+          {email ? (
+            <input
+              type="text"
+              name="username"
+              value={email}
+              readOnly
+              tabIndex={-1}
+              aria-hidden="true"
+              autoComplete="username"
+              dir="ltr"
+              className="sr-only"
+            />
+          ) : null}
           <Fields
             errorRegionId={errorRegionId}
             errorMessage={error ? errors(error, { min: MIN_PASSWORD_LENGTH }) : ""}

@@ -2,8 +2,14 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { hasLocale } from "next-intl";
 import { getTranslations } from "next-intl/server";
-import { AuthUnavailableError, requireRecoverySession } from "../../../auth/session";
+import {
+  AuthUnavailableError,
+  redirectToForgotPassword,
+  requireRecoverySession,
+} from "../../../auth/session";
+import { DEFAULT_NEXT_PATH } from "../../../auth/next-path";
 import { AuthCard } from "../../../components/auth-card";
+import { AuthLink } from "../../../components/auth-link";
 import { ResetPasswordForm } from "../../../components/reset-password-form";
 import { routing } from "../../../i18n/routing";
 
@@ -33,11 +39,14 @@ export default async function ResetPasswordPage({ params }: Props) {
   const errors = await getTranslations({ locale, namespace: "AuthErrors" });
 
   let email: string | null;
+  let account: string | undefined;
   try {
     const { claims } = await requireRecoverySession(locale);
     email = typeof claims.email === "string" && claims.email !== "" ? claims.email : null;
+    account = typeof claims.sub === "string" && claims.sub !== "" ? claims.sub : undefined;
   } catch (error) {
     if (!(error instanceof AuthUnavailableError)) throw error;
+    const forgot = await getTranslations({ locale, namespace: "ForgotPassword" });
     return (
       <main>
         <AuthCard>
@@ -45,10 +54,23 @@ export default async function ResetPasswordPage({ params }: Props) {
           <p role="alert" className="mt-3 text-small font-medium text-destructive">
             {errors("resetUnavailable")}
           </p>
+          {/* A way out of the card: the existing "back to sign in" link (no new copy). */}
+          <p className="mt-6 text-small text-muted-foreground">
+            {forgot.rich("backToSignIn", {
+              link: (chunks) => (
+                <AuthLink to="/sign-in" next={DEFAULT_NEXT_PATH}>
+                  {chunks}
+                </AuthLink>
+              ),
+            })}
+          </p>
         </AuthCard>
       </main>
     );
   }
+
+  // A verified session always has a `sub`; if not, the gate's answer is the same as for no session.
+  if (!account) return redirectToForgotPassword(locale);
 
   return (
     <main>
@@ -69,7 +91,7 @@ export default async function ResetPasswordPage({ params }: Props) {
             })}
           </p>
         ) : null}
-        <ResetPasswordForm locale={locale} />
+        <ResetPasswordForm locale={locale} account={account} email={email} />
       </AuthCard>
     </main>
   );

@@ -65,12 +65,18 @@ const catalogues = { he, en } as const;
 const START: ResetPasswordState = { done: false, error: null };
 const DONE: ResetPasswordState = { done: true, error: null };
 
-function render(locale: "he" | "en", state: ResetPasswordState = START) {
+const ACCOUNT = "33333333-3333-3333-3333-333333333333";
+
+function render(
+  locale: "he" | "en",
+  state: ResetPasswordState = START,
+  email: string | null = "owner@example.com",
+) {
   dom.state = state;
   dom.effects.length = 0;
   return renderToStaticMarkup(
     <NextIntlClientProvider locale={locale} messages={catalogues[locale]} timeZone="Asia/Jerusalem">
-      <ResetPasswordForm locale={locale} />
+      <ResetPasswordForm locale={locale} account={ACCOUNT} email={email} />
     </NextIntlClientProvider>,
   );
 }
@@ -93,6 +99,34 @@ describe.each(["he", "en"] as const)("the form in %s", (locale) => {
     expect(html).not.toContain('name="next"');
     expect(dom.actionCalls[0]![0]).toBe(updatePasswordAction);
     expect(html).toContain("noValidate");
+  });
+
+  it("carries the verified account id in a hidden field, once", () => {
+    const html = render(locale);
+    expect(html.match(/<input[^>]*name="account"/g)).toHaveLength(1);
+    expect(html).toContain(`type="hidden" name="account" value="${ACCOUNT}"`);
+  });
+
+  it("has a visually hidden, read-only username field with the email, before the password, out of the tab order and hidden from screen readers", () => {
+    const html = render(locale);
+    const username = /<input[^>]*name="username"[^>]*>/.exec(html)?.[0] ?? "";
+    expect(username).toContain('value="owner@example.com"');
+    expect(username).toContain('autoComplete="username"');
+    for (const part of [
+      'readOnly=""',
+      'tabindex="-1"',
+      'aria-hidden="true"',
+      "sr-only",
+      'dir="ltr"',
+    ]) {
+      expect(username, part).toContain(part);
+    }
+    expect(html.indexOf('name="username"')).toBeLessThan(html.indexOf('id="password"'));
+    expect(html.match(/<input[^>]*type="password"/g)).toHaveLength(1);
+  });
+
+  it("has no username field without an email", () => {
+    expect(render(locale, START, null)).not.toContain('name="username"');
   });
 
   it("has a labelled new-password field: a password, autofilled as new, 8 characters at least, left to right", () => {
@@ -185,10 +219,22 @@ describe.each(["he", "en"] as const)("the form in %s", (locale) => {
     );
   });
 
+  it("while pending shows no earlier error, and keeps the empty alert region in the page", () => {
+    dom.pending = true;
+    const html = render(locale, { done: false, error: "samePassword" });
+    expect(html).not.toContain(m.AuthErrors.samePassword.replaceAll("'", "&#x27;"));
+    expect(html).toMatch(/<p id="[^"]+" role="alert" class="[^"]*"><\/p>/);
+    expect(html).not.toMatch(/<input[^>]*aria-invalid/);
+    const described = /<input[^>]*id="password"[^>]*aria-describedby="([^"]*)"/.exec(html)![1]!;
+    expect(described.split(" ")).toHaveLength(1);
+  });
+
   it("after done replaces the form with the message in the live region and a link to the businesses", () => {
     const html = render(locale, DONE);
     expect(html).not.toContain("<form");
     expect(html).not.toContain('type="password"');
+    expect(html).not.toContain('name="username"');
+    expect(html).not.toContain('name="account"');
     const region = /<div role="status"[^>]*>(.*?)<\/div>/.exec(html)![1]!;
     expect(text(region)).toBe(m.ResetPassword.done);
     const link = /<a [^>]*href="([^"]+)"[^>]*>([^<]*)<\/a>/.exec(html)!;
@@ -196,6 +242,11 @@ describe.each(["he", "en"] as const)("the form in %s", (locale) => {
     expect(link[2]).toBe(m.ResetPassword.continue);
     // The primary button, as a link (a page, not an action).
     expect(/<a [^>]*class="([^"]*)"/.exec(html)![1]).toContain("bg-primary");
+  });
+
+  it("sets the message at 14 px, the design's body size, behind not-empty: like the rest of the cue", () => {
+    const region = /<div role="status"[^>]*class="([^"]*)"/.exec(render(locale))![1]!;
+    expect(region.split(" ")).toContain("not-empty:text-sm");
   });
 
   it("gives the message the accent cue only when it has text (the empty region stays invisible)", () => {

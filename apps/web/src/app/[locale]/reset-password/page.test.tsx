@@ -36,8 +36,9 @@ vi.mock("../../../auth/recovery-actions", () => ({ updatePasswordAction: vi.fn()
 import ResetPasswordPage, { generateMetadata } from "./page";
 
 const ago = (seconds: number) => Math.floor(Date.now() / 1000) - seconds;
+const SUB = "abcdef01-1111-1111-1111-111111111111";
 const claims = (amr: unknown, email: string | null = "owner@example.com") => ({
-  sub: "11111111-1111-1111-1111-111111111111",
+  sub: SUB,
   ...(email === null ? {} : { email }),
   amr,
 });
@@ -105,6 +106,19 @@ describe.each([
     expect(html.indexOf("</h1>")).toBeLessThan(html.indexOf("<bdi"));
     expect(html.indexOf("<bdi")).toBeLessThan(html.indexOf("<form"));
     expect(html).toContain('autoComplete="new-password"');
+  });
+
+  it("puts the verified account id in a hidden field of the form, and the email in a hidden username field", async () => {
+    const html = await render(locale);
+    expect(html).toContain(`type="hidden" name="account" value="${SUB}"`);
+    expect(/<input[^>]*name="username"[^>]*>/.exec(html)![0]).toContain(
+      'value="owner@example.com"',
+    );
+  });
+
+  it("a session with no sub is the same as no session: redirect, no form", async () => {
+    ssr.getClaims.mockResolvedValue(good({ ...claims(recovery()), sub: undefined }));
+    expect(await redirectTarget(() => page(locale))).toBe(forgot);
   });
 
   it("has the title in the document title", async () => {

@@ -108,14 +108,15 @@ const authFail =
   () =>
     Response.json({ code: status, error_code: code, msg: "m", ...extra }, { status });
 
-function form(password: string, locale = "en") {
+function form(password: string, locale = "en", account: string = USER.id) {
   const data = new FormData();
+  data.set("account", account);
   data.set("password", password);
   data.set("locale", locale);
   return data;
 }
-const run = (password = "abcd1234", locale = "en") =>
-  updatePasswordAction(START, form(password, locale));
+const run = (password = "abcd1234", locale = "en", account: string = USER.id) =>
+  updatePasswordAction(START, form(password, locale, account));
 
 beforeEach(() => {
   for (const [k, v] of Object.entries(TEST_SUPABASE_ENV)) vi.stubEnv(k, v);
@@ -273,6 +274,16 @@ describe("saving with the real library (B6, B7)", () => {
     const calls = stubAuth();
     for (const password of ["", "1234567", "א".repeat(37)]) await run(password);
     expect(updates(calls)).toEqual([]);
+  });
+
+  it("B's jar and a form that was shown for A (two tabs): redirects, and nothing is sent to Auth", async () => {
+    const calls = stubAuth();
+    const A = "99999999-9999-9999-9999-999999999999"; // the session in the jar is USER's (B)
+    expect(await redirectTarget(() => run("abcd1234", "en", A))).toBe(FORGOT);
+    expect(updates(calls)).toEqual([]);
+    // and the same jar with a form shown for B goes through
+    expect(await run("abcd1234", "en", USER.id)).toEqual({ done: true, error: null });
+    expect(updates(calls)).toHaveLength(1);
   });
 
   it("makes no update for a session that is not a fresh recovery session", async () => {
