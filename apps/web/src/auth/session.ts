@@ -82,15 +82,16 @@ export function redirectToForgotPassword(locale: AppLocale): never {
 }
 
 // The check in front of the new-password page and action (T092 D6): the same session check as
-// above, and the session must be a recovery session less than an hour old (`hasFreshRecovery`), so a
+// above, and the session must be a recovery session less than an hour old, counted from the callback's exchange (`hasFreshRecovery`), so a
 // normal sign-in cannot set a password without the old one. Otherwise the person is sent to ask for a
 // new link. Returns the verified claims and the client that checked them (the action calls
 // `updateUser` on it). This is a stricter gate in front of Auth, not tenant authorization: Auth
 // still decides whether the password may change.
-export async function requireRecoverySession(locale: AppLocale, nowMs: number = Date.now()) {
+export async function requireRecoverySession(locale: AppLocale) {
   const supabase = await openClient();
   const session = await readSession(supabase);
-  if (!session || !hasFreshRecovery(session.claims, nowMs)) return redirectToForgotPassword(locale);
+  if (!session || !hasFreshRecovery(session.claims, Date.now()))
+    return redirectToForgotPassword(locale);
   return { claims: session.claims, supabase };
 }
 

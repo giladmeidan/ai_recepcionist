@@ -422,3 +422,18 @@ describe("approved T092 copy", () => {
     }
   });
 });
+
+// T092 fix pass (S1): the last sentence of `ForgotPassword.sent` now says the link works for 5 minutes
+// (Auth measures a recovery flow from the request: 300 s, no setting for it in the CLI). Chosen by the
+// orchestrator under the owner's delegation, 2026-12-02. The rest of the string, and its
+// `<email>{email}</email>`, are as T029 approved them.
+describe("ForgotPassword.sent (T092 fix pass)", () => {
+  it("is T029's text with the 5 minutes added to its last sentence", () => {
+    expect(flatten(he as Catalogue).get("ForgotPassword.sent")).toBe(
+      "אם קיים חשבון עם האימייל <email>{email}</email>, שלחנו אליו קישור לאיפוס הסיסמה. פתחו את הקישור בדפדפן הזה בתוך 5 דקות.",
+    );
+    expect(flatten(en as Catalogue).get("ForgotPassword.sent")).toBe(
+      "If there is an account for <email>{email}</email>, we've sent it a link to reset the password. Open the link in this browser within 5 minutes.",
+    );
+  });
+});

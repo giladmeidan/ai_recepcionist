@@ -41,7 +41,7 @@
     "intro": "Enter your account's email and we'll send it a link to choose a new password.",
     "submit": "Send link",
     "submitting": "Sending…",
-    "sent": "If there is an account for <email>{email}</email>, we've sent it a link to reset the password. Open the link in this browser.",
+    "sent": "If there is an account for <email>{email}</email>, we've sent it a link to reset the password. Open the link in this browser within 5 minutes.",
     "sentHelp": "No email? Check your spam folder, or try again in a few minutes.",
     "backToSignIn": "<link>Back to sign in</link>",
     "linkInvalid": "This link no longer works. It may have expired, been used already, or been opened in a different browser. Request a new one."

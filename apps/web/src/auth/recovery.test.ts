@@ -178,6 +178,11 @@ describe("hasFreshRecovery (T092 D6, B4)", () => {
     );
   });
 
+  it("a timestamp in the future counts as fresh (a skewed clock; the claims are signed), by design", () => {
+    expect(hasFreshRecovery({ amr: [entry("recovery", -30)] }, NOW)).toBe(true);
+    expect(hasFreshRecovery({ amr: [entry("recovery", -7200)] }, NOW)).toBe(true);
+  });
+
   it.each([
     ["a recovery entry 3601 s old", { amr: [{ method: "recovery", timestamp: at(3601) }] }],
     ["a password entry", { amr: [{ method: "password", timestamp: at(1) }] }],

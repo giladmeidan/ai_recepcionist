@@ -2,6 +2,7 @@ import { isAuthError, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import type { AppLocale } from "../i18n/locale";
 import { getPathname } from "../i18n/navigation";
 import { AuthTimeoutError } from "./auth-timeout";
+import { isAuthOutage } from "./supabase-client";
 
 // The password-reset request (T029 part A). Pure helpers; the action is in `recovery-actions.ts`.
 
@@ -108,17 +109,20 @@ export function callbackParams(search: URLSearchParams): { code: string; flowId:
 export function callbackFailure(error: unknown): "link" | "unavailable" {
   if (!isAuthError(error)) return "unavailable";
   if (error.code === "over_request_rate_limit" || error.status === 429) return "unavailable";
-  if (isAuthRetryableFetchError(error) || (error.status !== undefined && error.status >= 500)) {
-    return "unavailable";
-  }
-  return "link";
+  return isAuthOutage(error) ? "unavailable" : "link";
 }
 
-// The newest `recovery` entry in `amr` may be this old (seconds). It is Auth's own recovery link
-// window; after it the page and the action send the person to ask for a new link.
+// The newest `recovery` entry in `amr` may be this old (seconds). The age counts from the exchange
+// (the moment the callback made the session), not from the email: after an hour of using the form in
+// this browser the page and the action send the person to ask for a new link. It is NOT the link's
+// own window. The link works for only 5 minutes from the request: Auth measures a recovery PKCE flow
+// from its creation (`flow_state_expired` after 300 s, the default and the minimum; no CLI setting),
+// while the token in the email lives 3600 s. A link used later fails in the callback with
+// `flow_state_expired`, which is `error=link`. (T092 fix pass, S1; T095 must fix this.)
 export const RECOVERY_MAX_AGE_S = 3600;
 
-// True when the verified claims show a sign-in by recovery link less than an hour ago: an `amr` entry
+// True when the verified claims show a sign-in by recovery link less than an hour ago (the exchange's
+// time, see above): an `amr` entry
 // that is an object with `method: "recovery"` and a finite numeric `timestamp` (seconds) no more than
 // `RECOVERY_MAX_AGE_S` old. Anything else is false: no entry, a list of strings, a timestamp that is
 // missing or not a number. A timestamp in the future counts as fresh (a skewed clock between this
@@ -174,9 +178,7 @@ export function resetFailure(error: unknown): ResetErrorKey | "link" {
       return "resetGeneric";
   }
   if (error.status === 429) return "rateLimited";
-  if (isAuthRetryableFetchError(error) || (error.status !== undefined && error.status >= 500)) {
-    return "resetUnavailable";
-  }
+  if (isAuthOutage(error)) return "resetUnavailable";
   if (error.status === 401 || error.status === 403) return "link";
   return "resetGeneric";
 }

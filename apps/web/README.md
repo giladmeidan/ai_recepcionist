@@ -179,7 +179,13 @@ The whole flow, in the order a person meets it:
    `?error=unavailable` shows `AuthErrors.resetUnavailable`, above the form, until the first answer
    (then it would contradict the sent message). Any other value, or a repeated parameter, shows nothing.
 3. **The emailed link** is Auth's `/auth/v1/verify?token=...`, which redirects to the callback below.
-   It works only in the browser that asked, because the PKCE verifier cookie is there.
+   It works only in the browser that asked, because the PKCE verifier cookie is there, **and only for
+   5 minutes from asking**: Auth measures a recovery flow from its creation and answers
+   `flow_state_expired` after 300 s (Auth v2.198.0; 300 s is the default and the minimum, and the
+   Supabase CLI 3.4.0 has no setting for it), although the token in the email lives 3600 s. A link used
+   later shows `linkInvalid`, and the person asks again. `ForgotPassword.sent` says "within 5 minutes".
+   The full fix is T095's `token_hash` link, which does not depend on the flow; it has to land before
+   real owners use recovery.
 4. **The callback**, `GET /auth/recovery` (`/en/auth/recovery`; `src/app/[locale]/auth/recovery/route.ts`),
    exchanges the one-time `code` and the `sb_flow_id` of the flow that asked
    (`exchangeCodeForSession(code, { flowId })`, never without a flow id: the library would fall back to
@@ -189,7 +195,12 @@ The whole flow, in the order a person meets it:
    goes to `/forgot-password?error=link` (no code, an empty or repeated parameter, a flow id of another
    shape, no verifier in this browser, any 4xx from Auth) or `?error=unavailable` (Auth unreachable, a
    5xx, the 3 s deadline, a 429, anything thrown, no configuration). It reads no `next` and no
-   `redirect_to`. A failure logs one line: name, code and status.
+   `redirect_to`. Every `Location` ends in `#` (an empty fragment), so the browser drops a fragment that
+   Auth's own redirect carried (`#error=...`, or `#access_token=...` if someone called Auth's `/recover`
+   without a code challenge). `HEAD` answers 405 and never exchanges (Next would otherwise run `GET`, and
+   a link preview would spend the code); the route exports only `GET` and `HEAD`. `next dev` does not
+   log this request (`logging.incomingRequests.ignore` in `next.config.ts`), because its query holds the
+   code. A failure logs one line: name, code and status.
 5. **After a successful exchange the jar holds one session, the new one** (`createExchangeClient`,
    `src/auth/supabase-server.ts`). The exchange's client does not see the session cookie, so nothing is
    refreshed or cleared whoever is signed in (an expired session whose refresh Auth refuses would make
@@ -207,14 +218,19 @@ The whole flow, in the order a person meets it:
 7. **`/reset-password`** (`src/app/[locale]/reset-password/page.tsx`, `reset-password-form.tsx`): the
    form is shown only to a fresh recovery session. `requireRecoverySession` (`src/auth/session.ts`)
    shares its reading part with `requireUser` and adds one check: the verified claims must hold an `amr`
-   entry with `method: "recovery"` and a numeric `timestamp` no more than 3600 s old (`hasFreshRecovery`,
+   entry with `method: "recovery"` and a numeric `timestamp` no more than 3600 s old, counted from the exchange, that is from the moment
+   the callback made the session, not from the email (`hasFreshRecovery`,
    `src/auth/recovery.ts`). Anything else, a normal sign-in included, redirects to
    `/forgot-password?error=link`. This is a stricter gate in front of Auth, not tenant authorization:
    Auth still decides whether the password changes. When Auth cannot be asked the page shows the card with
    an alert instead of a redirect; a reload works once Auth is back. The page shows the account's email,
    from the verified claims, so the person sees whose password this is.
-8. **`updatePasswordAction`** (`src/auth/recovery-actions.ts`) checks the same gate first, then the
-   password (8 characters at least, 72 bytes at most, never trimmed), then calls
+8. **`updatePasswordAction`** (`src/auth/recovery-actions.ts`) checks the same gate first, then that the
+   form's hidden `account` (the verified `sub` the page was shown for) is exactly the session's own `sub`
+   (two tabs opened from two people's links share one jar, and the last link wins: without this a save in
+   the first tab would change the second person's password; a different, missing or repeated `account`
+   redirects to the forgot page and Auth is never asked; the field only narrows, it never chooses the
+   account), then the password (8 characters at least, 72 bytes at most, never trimmed), then calls
    `updateUser({ password })` once, bounded by the 4 s deadline. `resetFailure` maps every Auth answer
    to one message: `same_password`, `weak_password`, the rate limit, Auth unavailable, a lost session
    (a redirect to the forgot page), anything else (`resetGeneric`, one log line). The password is in no
@@ -249,7 +265,7 @@ The whole flow, in the order a person meets it:
 - **Auth's email** is its built-in English one (a Hebrew or custom email, real SMTP and a link that works
   on another device are T095).
 - **Accepted** (T029's approved design): opening the link signs the person in even if they never save a
-  password, and the form can be used again for up to an hour in that browser. Another device's access
+  password, and the form can be used again for up to an hour (counted from the exchange) in that browser. Another device's access
   token keeps working until it expires, up to an hour, although its refresh token is revoked.
 - **Tests**: unit and component tests next to each file; `recovery-callback-real-library.test.ts` and
   `recovery-update-real-library.test.ts` run the real `@supabase/ssr` and auth-js with only `fetch` and
