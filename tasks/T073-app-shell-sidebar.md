@@ -77,9 +77,9 @@ new. Changed since the draft:
 
   | Page | Where `HeaderFrame` goes |
   |---|---|
-  | `(shell)/` (home), `sign-in/`, `sign-up/`, `forgot-password/`, `reset-password/` (T092) | a new `layout.tsx` beside the page that does nothing else |
+  | `(shell)/` (home), `sign-in/`, `sign-up/`, `forgot-password/` | a new `layout.tsx` beside the page that does nothing else |
   | `account/`, `businesses/(list)/` | their existing `layout.tsx`, around both what it returns on success and its Auth-down error |
-  | `businesses/new/` | `page.tsx`, around both states (no `layout.tsx` may exist there) |
+  | `businesses/new/`, `reset-password/` (T092) | `page.tsx`, around every state it returns (`route-boundaries.test.ts` forbids a `layout.tsx` in both folders) |
   | `businesses/[id]/` | its existing `layout.tsx`: found → sidebar; error → `HeaderFrame` around `BusinessLoadError` |
   | `[locale]/not-found.tsx`, `[locale]/error.tsx` | in the file itself: both render directly inside the root layout |
   | `global-not-found.tsx`, `global-error.tsx` | no change: they build their own document with `AppShell` |
@@ -205,7 +205,7 @@ Reused: `Header.productName`, `LocaleSwitch.names.*`, `Categories.*`. Any other 
 - `apps/web/src/components/`: `app-sidebar.tsx`, `header-frame.tsx`, `all-businesses-link.tsx` (new) and their tests;
   `app-shell.tsx`, `business-dashboard.tsx` (the error state)
 - `apps/web/src/app/[locale]/`: `layout.tsx`, `not-found.tsx`, `error.tsx`, `states.test.tsx`
-- new `layout.tsx` in `(shell)/`, `sign-in/`, `sign-up/`, `forgot-password/`, `reset-password/`
+- new `layout.tsx` in `(shell)/`, `sign-in/`, `sign-up/`, `forgot-password/`; `reset-password/page.tsx` and its test
 - `account/layout.tsx`, `businesses/(list)/layout.tsx`, `businesses/[id]/layout.tsx`, `businesses/new/page.tsx` and their tests
 - `apps/web/src/frames.test.ts` (new), `apps/web/src/test-support/`
 - `apps/web/messages/he.json`, `en.json`, `apps/web/src/messages.test.ts`, `apps/web/README.md`
@@ -286,6 +286,11 @@ None for the owner. For the orchestrator: D1 reads your T072 Q3 decision ("the s
 the sidebar around it, because the design gives the create screen no sidebar. Say so before the build if you meant the sidebar itself.
 
 **Orchestrator decision (2026-12-02):** D1 confirmed. The create page gets the link, without the sidebar.
+
+**Orchestrator correction (2026-12-02, from T092's pull request #82):** `reset-password/` may hold no `layout`, `loading` or
+`template` file (T092's new case in `route-boundaries.test.ts`, its redirect must stay a real 307), so the page wraps itself in
+`HeaderFrame`, in both of its states: the form and the Auth-down message. D3 and the file list are changed. Sign-out on the
+empty businesses list is T075 (its D2 covers every state of the list), not this task.
 
 ### Owner approval
 
