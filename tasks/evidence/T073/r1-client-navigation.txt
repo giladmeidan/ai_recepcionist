@@ -38,3 +38,16 @@ ok     dashboard, language switch
          {"path":"/en/businesses/<own>","h1":"Overview · השם החדש","nav":1,"navName":"השם החדש","header":0,"alert":null,"allBusinesses":1,"oldName":false,"newName":true,"fullLoad":false}
 ok     dashboard he, switch to en, browser Back
          {"path":"/businesses/<own>","h1":"סקירה · מספרת דנה","nav":1,"navName":"מספרת דנה","header":0,"alert":null,"allBusinesses":1,"oldName":true,"newName":false,"fullLoad":false}
+
+######## Before the fix: the same script on a build with the Link put back (the review's R1, two steps only)
+== API stopped after the page was drawn, then the step
+BROKEN click סקירה on the dashboard
+         {"path":"/businesses/<own>","h1":"סקירה","nav":1,"navName":"מספרת דנה","header":0,"alert":"לא הצלחנו לטעון את פרטי העסק.","allBusinesses":2,"oldName":true,"newName":false,"fullLoad":false}
+BROKEN click סקירה on the dashboard (en)
+         {"path":"/en/businesses/<own>","h1":"Overview","nav":1,"navName":"מספרת דנה","header":0,"alert":"We couldn't load this business.","allBusinesses":2,"oldName":true,"newName":false,"fullLoad":false}
+
+== business renamed after the page was drawn, then the step
+BROKEN click סקירה on the dashboard
+         {"path":"/businesses/<own>","h1":"סקירה · השם החדש","nav":1,"navName":"מספרת דנה","header":0,"alert":null,"allBusinesses":1,"oldName":true,"newName":true,"fullLoad":false}
+BROKEN click סקירה on the dashboard (en)
+         {"path":"/en/businesses/<own>","h1":"Overview · השם החדש","nav":1,"navName":"מספרת דנה","header":0,"alert":null,"allBusinesses":1,"oldName":true,"newName":true,"fullLoad":false}
