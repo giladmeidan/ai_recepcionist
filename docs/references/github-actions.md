@@ -136,8 +136,10 @@ with the release API's asset `digest` before writing it in.
 - Matrix values reach a script through `env` only (`TARGETS: ${{ matrix.targets }}`, then
   `make $TARGETS`), like the pull request SHAs; nothing from the matrix or the event is written
   into a `run:` script.
-- A docs-only pull request runs `make secrets` in the `checks` leg only; the other legs find
-  nothing to do and end after the checkout.
+- A docs-only pull request installs gitleaks and runs `make secrets` in the `checks` leg only;
+  the other legs find nothing to do and end after the checkout, so a failed download there
+  cannot turn the run red. On a full run every leg installs it (`make setup` starts with the
+  doctor, which needs it).
 - Every `uses:` pinned by full SHA with a `# vX.Y.Z` comment; no third-party action that is not
   needed (pnpm and gitleaks are installed without one).
 - `permissions: contents: read` at the top; no secrets; no artifacts; no `github.event.*` inside
