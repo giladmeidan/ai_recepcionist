@@ -1,0 +1,29 @@
+# Base commit d863f01, next build + next start on 127.0.0.1:3075, Chromium. Language switch pressed twice on /businesses/new.
+before  {
+  url: 'http://127.0.0.1:3075/businesses/new',
+  lang: 'he',
+  dir: 'rtl',
+  mark: { n: 42 },
+  timeOrigin: 1796211858558.7,
+  navEntries: 1,
+  name: 'typed'
+}
+to en   {
+  url: 'http://127.0.0.1:3075/en/businesses/new',
+  lang: 'en',
+  dir: 'ltr',
+  mark: { n: 42 },
+  timeOrigin: 1796211858558.7,
+  navEntries: 1,
+  name: ''
+}
+back he {
+  url: 'http://127.0.0.1:3075/businesses/new',
+  lang: 'he',
+  dir: 'rtl',
+  mark: { n: 42 },
+  timeOrigin: 1796211858558.7,
+  navEntries: 1,
+  name: ''
+}
+document requests: [ 'http://127.0.0.1:3075/businesses/new' ] load events: [ 'http://127.0.0.1:3075/businesses/new' ]
