@@ -328,6 +328,139 @@ RESULT: pass
   are not started. The README and design docs for Part 2 (the create section's "values are kept across
   the switch" and the locale-switch comment in "Routing details") are not updated in this step either.
 
+### Step 2: Part 1 (account and sign-out in the shell)
+
+Commits: `3d53489` (code and unit tests), `81b8e4b` (e2e), `a18a968` (docs), the fix `T075: align the sidebar's sign-out label`,
+then this log and the evidence. Part 2 was not touched.
+
+#### What was built
+
+- `components/header-frame.tsx`: one optional prop, `account?: "link" | "current"`. With it the header's end is one group: a ghost link
+  `Account.title` to `/account` (`aria-current="page"` for `"current"`), `SignOutButton`, the language switch, in that DOM order, no `order-*`.
+  Without it the end is the bare `<LocaleSwitch />` as before. It reads no cookie and checks no session (a test greps for that).
+- `components/app-shell.tsx`: `wrapHeaderEnd` (default false) adds `flex-wrap` to the header row, only for a frame that has the group. The markup
+  without the prop is T073's, character for character (A2 test builds the expected string). `global-not-found` and `global-error` are untouched.
+- `components/app-sidebar.tsx`: after "כל העסקים" (still the `<nav>`'s own child; "סקירה" still a plain anchor) a row: account link (an inactive item),
+  the ghost sign-out button (`h-10`, `px-[11px]` for the 1 px transparent border, `text-start`), the switch. One wrapping row on a phone,
+  `md:flex-col` stacked at the bottom (`mt-auto`) from `md`.
+- `components/sign-out-button.tsx`: `variant` (default `ghost`) and `className`. Still a POST form to `signOutAction` with the hidden `locale`.
+- The five body buttons are gone: `account-view.tsx` (details and load error), `businesses-view.tsx`, `business-dashboard.tsx`,
+  `businesses/new/page.tsx`; their retry links stay. Comments that said the button is in the page are fixed (`account-view`, `businesses-view`,
+  `business-dashboard`, `new/page`, `[id]/layout`, `README`, the recovery e2e helper).
+- D5: `AllBusinessesLink` above the `h1` in `AccountDetails` and `AccountLoadError`. `AccountDetails` lost its unused `locale` prop.
+- Who passes the prop: `account/layout.tsx` (`"current"`, both branches), `(list)/layout.tsx` (`"link"`, both), `businesses/new/page.tsx` (both), the error
+  branch of `businesses/[id]/layout.tsx`. No other file does; `src/account-entries.test.ts` lists them.
+- Tests: `header-frame.test.tsx`, `app-sidebar.test.tsx`, `account/layout.test.tsx`, `account/page.test.tsx`, `(list)/page.test.tsx`, `new/page.test.tsx`,
+  `[id]/dashboard.test.tsx`, `auth-screens.test.tsx` and the new `account-entries.test.ts`; helpers `expectHeaderAccountEntries`,
+  `expectSidebarAccountEntries`, `expectNoAccountEntries` in `test-support/businesses.tsx` (`expectHeaderFrame` unchanged). Each sign-out assertion that
+  was in a page body moved to the layout or page that now carries the button; none was deleted.
+- e2e: `journey.spec.ts` has B1 between the empty-name check and the submit (switch to English, URL, `lang`, name, zone, category; back; same; then the
+  dashboard proves the business has them) and, at the end, dashboard sidebar to `/account` (current page, email, one sign-out button), "כל העסקים",
+  sign-out from the list's header ending at `/sign-in`, and `/businesses` redirecting to `/sign-in?next=%2Fbusinesses`. `urls.spec.ts` has the home check
+  (below). `recovery.spec.ts`, `keyboard.spec.ts`, `frames.test.ts`, `route-boundaries.test.ts` pass unedited (recovery: one comment line).
+- Docs: `apps/web/README.md` (intro, sign-out and account bullets, "The frame of a page", list, "Create a business" with the language switch (Part 2), routing),
+  `docs/design/README.md` Layout "Built so far", `docs/process/testing.md` "What it covers".
+
+#### Decisions and deviations
+
+- **Home stays static, now tested.** `tests/e2e/urls.spec.ts`: `/` and `/en` answer 200 with `x-nextjs-prerender: 1` and `cache-control: s-maxage=...`;
+  `/sign-in` has no `x-nextjs-prerender` and is `no-store`. Measured on `next start` first.
+- **"Exactly one link to `/account`" is counted by name** (`Account.title`). `/account`'s own error state has a reload link to the same address
+  (`Account.retry`); it is not an entry.
+- `SignOutButton` also gained `className` (the brief said only `variant`): the sidebar needs the alignment classes.
+- `AccountDetails` no longer takes `locale` (nothing used it any more).
+- The sidebar's sign-out label was centred by the browser's button default and sat 6 px off the items' start edge; found in the screenshot, fixed with
+  `text-start`, screenshots retaken, `make verify` run again on the final commit.
+- The base for A7's signed-out headers is T073's own C4 (`0 0 W 69`, base `f32f665` equal to the T073 branch; T073's fix pass touched only the sidebar). No base worktree was
+  built. The unit test also pins the signed-out header markup to T073's.
+- No design exists for these entries; built from the tokens (ghost buttons, an item like "כל העסקים"). The owner should look at the screens.
+
+#### Would it fail? (each mutation run once on the whole web unit suite, then reverted)
+
+| Mutation | First red tests |
+|---|---|
+| `account="link"` in `sign-in/layout.tsx` | `account-entries.test.ts`: is exactly the layouts and pages that have passed requireUser; `header-frame.test.tsx`: the sign-in layout has neither entry (he, en) |
+| the old `SignOutButton` left in `AccountDetails` | `account/page.test.tsx`: the details: the header has both entries once, and the body has neither (he, en); `auth-screens.test.tsx`: shows the email and the id left-to-right; the retry link as a secondary button |
+| drop the hidden `locale` | 36 tests, among them `account/layout.test.tsx` (header has the account link and the sign-out form), `account/page.test.tsx`, the sidebar's and the header's order tests |
+| `(list)/layout.tsx`, error branch without the prop | `(list)/page.test.tsx`: error: Auth unavailable shows the same state from the page and from the layout (he, en) |
+| `account/layout.tsx`, error branch without the prop | `account/layout.test.tsx` and `account/page.test.tsx`: Auth unavailable: the error state still has the account link and the sign-out form |
+| `new/page.tsx`, unavailable branch without the prop | `new/page.test.tsx`: Auth unavailable: in the header frame; Auth unavailable: the error state, with no create form |
+| `[id]/layout.tsx`, error branch without the prop | `account-entries.test.ts` (the list of files); `dashboard.test.tsx`: shows the error state, with no redirect, when Auth is unavailable; the error state's header has the account link and the sign-out form |
+| `await cookies()` in `(shell)/layout.tsx` | `make e2e E2E_ARGS=urls.spec.ts`: `urls: / is a prerendered page` and `urls: /en is a prerendered page` red (`x-nextjs-prerender` undefined), 9 others pass; reverted |
+
+#### `make verify` output (final commit, `T075: align the sidebar's sign-out label`; no stage printed `SKIP`)
+
+```
+$ make verify
+== doctor ==        ok
+== lint ==          ruff, eslint --max-warnings 0, prettier: all passed
+== typecheck ==     api, packages, apps/web (tsc), tests/e2e: done
+== imports ==       ok
+== test ==          api: 1032 passed, 1 skipped
+                    api-contracts: 5 passed; ui: 110 passed; apps/web: 63 files, 1991 passed
+== secrets-guard == / == secrets ==   ok
+== integration ==   753 passed, 1 skipped, 1 warning
+== tenant-isolation ==   234 passed
+== contract-check == ok
+== llm-replay ==    34 passed, 1 skipped (opt-in LLM_RECORD=1, real calls)
+== build ==         next build ok
+RESULT: pass
+```
+
+#### `make e2e` output (same code as the final commit)
+
+```
+Running 23 tests using 1 worker
+  ✓ 2 journey: sign up, create a business, see the dashboard in Hebrew RTL (1.9s)
+  ✓ 21 urls: / is a prerendered page, not rendered per request
+  ✓ 22 urls: /en is a prerendered page, not rendered per request
+  ✓ 23 urls: a page that checks the session is rendered per request, so the check above can fail
+  (all 23 passed; keyboard, recovery and create-error unedited)
+e2e cleanup: run 09b9ac62: removed 3 users and 1 businesses and 1 mail messages, 0 left
+  23 passed (10.2s)
+```
+
+`git diff origin/main...HEAD -- apps/web/messages` is empty (checked before this commit; the step touches no catalogue).
+
+#### Evidence per criterion (real stack: `next start` 3075, API 8075; full output `tasks/evidence/T075/part1-browser.txt`)
+
+- **A1, A2** unit (he, en): sidebar order and the header group, `aria-current`, header markup identical to T073's without the prop.
+- **A3** 109 `ok` lines: home, sign-in, sign-up, forgot, reset (redirect), unknown url, not-a-uuid, `/api/x`, random uuid, another user's id, he and en, with and
+  without a session in the browser: 0 account links, 0 sign-out buttons or forms. Unit tests per layout and page, Auth-down states included.
+  Not run in a browser: `error.tsx` (no way to force it); the source test says it passes no prop.
+- **A4** list, create, account, dashboard, he and en: 1 account link, 1 sign-out form, both in the header (the dashboard's in the `<nav>`); `aria-current` only on `/account`.
+  Error states: API stopped (list, account, dashboard) and Auth unreachable (a second server with a dead `SUPABASE_URL`: list, create, account, dashboard): the same, both entries in the
+  header, none in `<main>`.
+- **A5** dashboard, list, create, account in he and en: one press ends at `/sign-in` (`/en/sign-in`), the `sb-*` cookie is gone, `/businesses` then answers 307 to
+  `/sign-in?next=%2Fbusinesses`. From the list's error state with the API stopped: the same (he, en). From the create page's Auth-down state: the same (he).
+  Back after sign-out: the browser asks the server again and lands on `/sign-in?next=<the private page>`; the sign-in form shows, no private content (8 cases). Grep:
+  the only `signOut` call is in `auth/actions.ts`, the only route handler is `auth/recovery/route.ts` (a GET for the recovery link, does not sign out).
+- **A6** unit: the link above the `h1` in both states, to `/businesses` or `/en/businesses`; email, id and retry link still there.
+- **A7** `scrollWidth == clientWidth` on list, create, account, dashboard at 1280, 390, 375, he and en. 1280: header 0 0 1280 69 (one row, the three controls at y 12). 390 and 375: header
+  height 109, the three controls on one second row (top 52), all 44 px, no overlap, inside the viewport. Dashboard sidebar 232 px at 1280; at 390 and 375 it is 351 px high, the three
+  share one row, the `h1` ends at y 423 of 844. Signed-out home, sign-in, forgot-password headers: `0 0 W 69` at 1280, 390, 375, he and en.
+- **A8** he, 1280. Dashboard: overview, all businesses, account, sign-out, switch, then nothing (the dashboard's content has no control; the next Tab leaves the page).
+  Create: account, sign-out, switch, "כל העסקים", the name field. Every stop has the 2 px solid ring with a 2 px offset in the `--ring` colour and `:focus-visible`. Enter on sign-out: `/sign-in`,
+  `/businesses` 307. Screenshots `focus-dashboard-*`, `focus-create-*`.
+- **A9** the T073 C5 table, 56 rows, all as before (`part1-browser.txt`); `next build` lists `/he` and `/en` as `●` (static); the urls e2e proves it at runtime. `frames.test.ts`,
+  `route-boundaries.test.ts` and `keyboard.spec.ts` unedited and green.
+- **B1** e2e (journey) and by hand: after the switch there and back, submitting gives a dashboard with the name, `Europe/London` and the category. **B7** home, sign-in (query kept), dashboard switch both ways;
+  `/?x=1` to `/en?x=1`. **B6** `next dev`: no console error or warning on the eight pages of list, create, account and dashboard in both languages; `hydrate.mjs` ok. Part 2's `check.mjs` run again on the new
+  shell, unedited: ALL OK.
+- **G2** `tasks/evidence/T075/{list-found,create-form,account-details,dashboard-found}-{he,en}-{1280,390}.jpg`, `{list-error,dashboard-error}-he-{1280,390}.jpg`, `focus-*.jpg`. Dark theme (the system's). I looked at the
+  phone dashboard, phone list, phone account (en), desktop dashboard, both error screens and the create focus.
+
+#### Cleanup
+
+Servers on 3075 and 3076 and the API on 8075 stopped (no listener on any of the three). Deleted by exact id: 3 businesses, then the 2 users
+(`364e0e8d-ba8a-44d7-aa91-a71d7e9f4e4d`, `e9ca2cbc-86ec-4b1c-8db5-e55834a1fac4`): `businesses deleted 3`, `users deleted 2`, `left: 0 businesses, 0 users`. Ports 3000 and 8010 were not touched.
+
+#### Not done
+
+- `error.tsx` was not forced in a browser. The e2e does not check sign-out from the Auth-down create page (the browser script did).
+- The review panel and the `verifier`'s own pass have not run.
+- The look of the new entries has no design; the owner has not seen it.
+
 ---
 
 ## Review — written by the review panel (one round)
