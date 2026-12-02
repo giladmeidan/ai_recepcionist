@@ -343,7 +343,7 @@ Real stack: `next start` of the branch on :3073, of the base `f32f665` on :3173 
 - **C7** `focus-dashboard-tab1..3-he-1280.jpg` ("סקירה", "כל העסקים", "English"), `focus-create-tab1..3-he-1280.jpg` ("English", "כל העסקים", the name field), each with
   `2px solid rgb(63, 185, 132)`, offset 2 px. The dashboard's content has nothing focusable today, so the fourth Tab leaves the page.
 - **C8** `dashboard-found-{he,en}-{390,1280}.jpg`, `create-form-{he,en}-{390,1280}.jpg`, `dashboard-error-he-{390,1280}.jpg`. (The dark red line in the last four pixel
-  rows of the 390 x 844 pictures is the JPEG encoder: those rows are `rgb(23, 25, 26)` in a PNG of the same page.)
+  rows of the 390 x 844 pictures is most likely the JPEG encoder: in a PNG of the home page at the same size those rows are the page ground, `rgb(23, 25, 26)`. I did not repeat the PNG check on each page.)
 - **C9** A 120-letter name with no space: 8 lines in a 232 px sidebar, no sideways scroll at 390. "Dana Nails" in the Hebrew page ends at the right edge of its block (1253 = 1253).
   `dashboard-long-name-he-*.jpg`, `dashboard-latin-name-he-*.jpg`.
 - **C10** `frames.test.ts`, proofs below. `route-boundaries.test.ts` is unedited and passes.
@@ -406,7 +406,7 @@ SKIPPED [1] apps/api/tests/llm/test_llm_replay.py:377: opt-in: LLM_RECORD=1 make
 RESULT: pass
 ```
 
-No stage printed `SKIP`. The single skipped tests are pytest's own (opt-in or environment-dependent API tests), not part of this task.
+No stage printed `SKIP`. Pytest skipped two API tests, neither touched here: the LLM recording test (opt-in, `LLM_RECORD=1`; it is counted in both `test` and `llm-replay`) and one in `tests/integration/test_identity.py` that needs `JWT_SECRET`, which `make up` does not write to `.env`.
 
 ### `make e2e` output
 
