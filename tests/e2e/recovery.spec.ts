@@ -28,7 +28,7 @@ async function openLink(page: Page, link: string): Promise<void> {
   }
 }
 
-// Signs out with the account page's button (the list of businesses has none while it is empty).
+// Signs out with the button in the header of the account page (T075: the page's body has none).
 async function signOut(page: Page): Promise<void> {
   await page.goto("/account");
   await page.getByRole("button", { name: he("Account.signOut") }).click();

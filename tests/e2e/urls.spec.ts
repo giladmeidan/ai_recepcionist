@@ -67,3 +67,28 @@ test("urls: //evil.example stays on this site and ends at the Hebrew 404", async
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(he("NotFound.title"));
   await expect(page).toHaveTitle(he("NotFound.pageTitle"));
 });
+
+// T075 D3 (and T073 Q7). The home page stays static: its frame, `HeaderFrame`, reads no cookie and
+// checks no session, so `/` and `/en` are prerendered and served from the build. A cookie read
+// anywhere in their layouts (`await cookies()`) turns them dynamic, and then every visitor of the
+// home page pays for a render and, worse, a signed-in owner's session would be read in a page that
+// is meant to be the same for everyone. `next start` marks a prerendered response with
+// `x-nextjs-prerender`, and a dynamic page never has it (`/sign-in` is the example: it is private
+// and never cached).
+for (const path of ["/", "/en"]) {
+  test(`urls: ${path} is a prerendered page, not rendered per request`, async ({ request }) => {
+    const response = await request.get(`${webUrl}${path}`, { maxRedirects: 0 });
+    expect(response.status()).toBe(200);
+    expect(response.headers()["x-nextjs-prerender"]).toMatch(/^1\b/);
+    expect(response.headers()["cache-control"]).toMatch(/^s-maxage=/);
+  });
+}
+
+test("urls: a page that checks the session is rendered per request, so the check above can fail", async ({
+  request,
+}) => {
+  const response = await request.get(`${webUrl}/sign-in`, { maxRedirects: 0 });
+  expect(response.status()).toBe(200);
+  expect(response.headers()["x-nextjs-prerender"]).toBeUndefined();
+  expect(response.headers()["cache-control"]).toMatch(/no-store/);
+});
