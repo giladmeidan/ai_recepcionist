@@ -1,0 +1,46 @@
+Verifier's real-browser session (Claude Browser pane, one browser profile, own next start on 127.0.0.1:3092,
+API on 127.0.0.1:8092, Mailpit link redirector on 127.0.0.1:3093 so no token appears in any command or output).
+Users: t092-vc0ffee12-{a..h}@example.com (deleted afterwards). Cookie names are listed by a helper that reads the
+browser's own request cookies; values are never printed.
+
+1. TWO ACCOUNTS, TWO TABS (R1, S2)
+   tab 1: asked a link for A, B (both in this browser), opened A's link -> "בחירת סיסמה חדשה / לחשבון ...-a@..." (URL /reset-password, no fragment)
+   tab 2: opened B's link -> /forgot-password?error=link   [B's pending flow was already gone: the callback of A's link
+          removed every verifier cookie in the jar (D3/B1). Not a failure; see the Verification notes.]
+   tab 2: asked B's link again (after A's link was used), opened it -> form "לחשבון ...-b@..."; jar now holds B's session
+   tab 1 (still showing A's form): typed a new password, "שמירת הסיסמה" -> page went to /forgot-password?error=link
+          with the linkInvalid notice (shots/twotabs-1-tab1-save-refused-he.jpg). Nothing was changed:
+          twotabs-checks.txt: a old SIGNS IN, a new refused, b old SIGNS IN, b new refused
+   tab 2 (B's form): typed a new password, saved -> "הסיסמה עודכנה." + "המשך" (shots/twotabs-2-tab2-save-done-he.jpg)
+          twotabs-checks.txt: a old SIGNS IN, a new refused, b old refused, b new SIGNS IN   => only B's password changed
+
+2. SOMEONE ELSE SIGNED IN (B8)
+   2a. C signed in through the sign-in form (landed on /businesses). Asked D's link in the same browser. Cookie names then:
+       sb-127-auth-token, sb-127-auth-token-code-verifier, sb-127-auth-token-flow-<id>-code-verifier, sb-127-auth-token-flows-code-verifier
+       Opened D's link -> reset page "לחשבון ...-d@...". Cookie names after: sb-127-auth-token   (one session, no verifier).
+       Saved D's password -> done. b8-normal-checks.txt: c old SIGNS IN, c new refused, d old refused, d new SIGNS IN
+   2b. E signed in. Asked F's link. Then E's session cookie was edited by the helper (expires_at one hour in the past,
+       refresh_token made up; reply: "session cookie edited: expires_at in the past, refresh_token made up").
+       Cookie names: same four as in 2a. Opened F's link -> reset page "לחשבון ...-f@..."; cookie names after: sb-127-auth-token only.
+       Saved F's password -> done. b8-expired-checks.txt: e old SIGNS IN, e new refused, f old refused, f new SIGNS IN
+
+3. WHOLE FLOW
+   Hebrew (user h): sign-in page -> clicked "שכחתם את הסיסמה?" (client navigation to /forgot-password) -> typed the address, sent ->
+     sent text with the address and "פתחו את הקישור בדפדפן הזה בתוך 5 דקות." -> emailed link -> /reset-password for ...-h@... ->
+     7 characters: "הסיסמה צריכה להכיל לפחות 8 תווים." -> valid password -> "הסיסמה עודכנה." + "המשך" -> /businesses ->
+     /account sign out -> /sign-in -> old password: "האימייל או הסיסמה לא נכונים." -> new password -> /businesses.
+   English (user g): /en/sign-in -> "Forgot your password?" -> sent text "... Open the link in this browser within 5 minutes." ->
+     emailed link -> /en/reset-password "For ...-g@..." -> the OLD password again: "Your new password must be different from the old one." ->
+     new password -> "Your password has been changed." + "Continue" -> /en/businesses -> sign out -> old password:
+     "The email or password is not correct." -> new password -> /en/businesses.
+
+5. AFTER A USED LINK
+   Opened h's (used) link again in the browser, then read the address bar through the page:
+   {"href":"http://127.0.0.1:3092/forgot-password?error=link","hash":"","hashLen":0,"hasErrDesc":false,"search":"?error=link"}
+   and the page showed the linkInvalid notice (he).
+
+UNLISTED CHECKS
+   U1. G signed in normally (a password session), opened /en/reset-password directly -> /en/forgot-password?error=link (B4 in a browser).
+   U2. Asked a link for an address with no account (...-nobody@...) -> the same sent text as for a real address; Mailpit holds 0 messages for it.
+   U3. keyboard.mjs (keyboard-log.txt): Enter submits the forgot form and the reset form; a 73-character password gives passwordTooLong
+       (he and en) and focus returns to the field; after done focus is on the status region and one Tab reaches "Continue".

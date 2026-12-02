@@ -2,7 +2,8 @@ import { DEFAULT_NEXT_PATH } from "../auth/next-path";
 import { Link } from "../i18n/navigation";
 
 // The link between the sign-in and the sign-up page, for the `<link>` tag of the sentence under the
-// form. It keeps the person's `next` (already checked by `safeNextPath`), unless that is the
+// form, and the one from sign-in to "forgot your password" (T092 D12, which passes the default `next`
+// so none is added: there is no `next` in the recovery flow). It keeps the person's `next` (already checked by `safeNextPath`), unless that is the
 // default, so the other page ends where this one would have. The link is inline, so its focus ring
 // (the global one: 2 px emerald outline, 2 px offset) hugs the word instead of a 44 px tall box that
 // touches the sentence before it; `mx-1` leaves room for the ring beside the neighbouring text. The
@@ -13,7 +14,7 @@ export function AuthLink({
   next,
   children,
 }: {
-  to: "/sign-in" | "/sign-up";
+  to: "/sign-in" | "/sign-up" | "/forgot-password";
   next: string;
   children: React.ReactNode;
 }) {

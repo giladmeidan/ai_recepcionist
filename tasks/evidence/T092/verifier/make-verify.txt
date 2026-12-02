@@ -1,0 +1,332 @@
+
+== doctor ==
+  ok    uv          0.12.16, matches the pin in pyproject.toml (uv 0.12.16 (Homebrew 2026-09-17 aarch64-apple-darwin))
+  ok    python      Python 3.12.14 (/Users/giladmeidan/ai_recepcionist/.claude/worktrees/T092-password-reset/.venv/bin/python)
+  ok    node        v24.22.3
+  ok    pnpm        12.23.0
+  ok    gitleaks    8.30.1
+  ok    pre-commit  pre-commit 4.7.0
+  ok    docker      29.8.0 (daemon answers)
+  ok    supabase    3.4.0 (pinned in package.json)
+  ok    pre-commit-hook installed (/Users/giladmeidan/ai_recepcionist/.git/hooks/pre-commit)
+doctor: all required tools present
+
+== lint ==
+uv run --locked --all-packages ruff check .
+All checks passed!
+uv run --locked --all-packages ruff format --check .
+121 files already formatted
+pnpm --config.verify-deps-before-run=error exec eslint --max-warnings 0 .
+pnpm --config.verify-deps-before-run=error exec prettier --check .
+Checking formatting...
+All matched files use Prettier code style!
+
+== typecheck ==
+uv run --locked --all-packages mypy apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests
+Success: no issues found in 90 source files
+pnpm --config.verify-deps-before-run=error -r run typecheck
+Scope: 3 of 4 workspace projects
+packages/ui typecheck$ tsc --noEmit
+packages/api-contracts typecheck$ tsc --noEmit
+packages/api-contracts typecheck: Done
+packages/ui typecheck: Done
+apps/web typecheck$ NEXT_TELEMETRY_DISABLED=1 next typegen && tsc --noEmit
+apps/web typecheck: Generating route types...
+apps/web typecheck: ✓ Types generated successfully
+apps/web typecheck: Done
+pnpm --config.verify-deps-before-run=error exec tsc -p tests/e2e
+
+== imports ==
+COLUMNS=120 uv run --locked --all-packages lint-imports pyproject.toml --no-cache --no-logo
+
+---------
+Contracts
+---------
+
+Analyzed 49 files, 79 dependencies.
+-----------------------------------
+
+core imports no module and not aibos_api.app KEPT
+modules do not import aibos_api.app KEPT
+aibos_api and aibos_api.modules __init__ files import no module KEPT
+identity may import only audit (overview §3) KEPT
+audit imports no other module (overview §3) KEPT
+llm imports no other module (overview §3) KEPT
+brain may import only identity, audit (overview §3) KEPT
+proposals may import only identity, audit, brain (overview §3) KEPT
+sources may import only identity, audit, llm, brain, proposals (overview §3) KEPT
+onboarding may import only identity, audit, llm, brain, proposals, sources (overview §3) KEPT
+snapshots may import only identity, audit, brain (overview §3) KEPT
+integrations may import only identity, audit (overview §3) KEPT
+tools may import only identity, audit, snapshots, integrations (overview §3) KEPT
+receptionist may import only identity, audit, llm, snapshots, tools (overview §3) KEPT
+simulation may import only identity, audit, brain, snapshots, receptionist (overview §3) KEPT
+aibos_api does not import aibos_workers (ADR-001) KEPT
+a module whose name starts with _ is imported only from inside its parent package KEPT
+
+Contracts: 17 kept, 0 broken.
+
+== test ==
+env -u LLM_RECORD uv run --locked --all-packages pytest
+============================= test session starts ==============================
+platform darwin -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/T092-password-reset
+configfile: pyproject.toml
+testpaths: apps/api/tests, apps/workers/tests, packages/api-contracts/tests
+plugins: platformdirs-4.14.9, anyio-4.16.0
+collected 1033 items
+
+apps/api/tests/llm/test_llm_adapter.py ................................. [  3%]
+.........                                                                [  4%]
+apps/api/tests/llm/test_llm_boundaries.py ..................             [  5%]
+apps/api/tests/llm/test_llm_guards.py ......................             [  7%]
+apps/api/tests/llm/test_llm_port.py .................................... [ 11%]
+............                                                             [ 12%]
+apps/api/tests/llm/test_llm_replay.py ................s                  [ 14%]
+apps/api/tests/test_audit.py ........................................... [ 18%]
+.....                                                                    [ 18%]
+apps/api/tests/test_businesses.py ...................................... [ 22%]
+.................................................                        [ 27%]
+apps/api/tests/test_correlation_and_logs.py ............................ [ 30%]
+........................                                                 [ 32%]
+apps/api/tests/test_db.py .............................................. [ 36%]
+.........                                                                [ 37%]
+apps/api/tests/test_db_session_user.py .........                         [ 38%]
+apps/api/tests/test_docs_only.py ................                        [ 40%]
+apps/api/tests/test_errors.py ............                               [ 41%]
+apps/api/tests/test_health.py .....                                      [ 41%]
+apps/api/tests/test_identity_database_outage.py ................         [ 43%]
+apps/api/tests/test_identity_keys.py ................................... [ 46%]
+...........                                                              [ 47%]
+apps/api/tests/test_identity_tokens.py ................................. [ 50%]
+...................................                                      [ 54%]
+apps/api/tests/test_import_boundaries.py ............................... [ 57%]
+.........................                                                [ 59%]
+apps/api/tests/test_jobs.py ............................................ [ 63%]
+........................................................................ [ 70%]
+........                                                                 [ 71%]
+apps/api/tests/test_openapi.py ................                          [ 73%]
+apps/api/tests/test_package.py .                                         [ 73%]
+apps/api/tests/test_settings.py ........................................ [ 77%]
+................                                                         [ 78%]
+apps/api/tests/test_user_routes.py ..........                            [ 79%]
+apps/api/tests/test_user_server_bounds.py .....                          [ 80%]
+apps/api/tests/test_user_transaction_deadline.py ..............T036 scaled 503 (statement) after 0.52 s (limit 1.5 s)
+.T036 scaled 503 (elsewhere) after 0.71 s (limit 1.5 s)
+.T036 scaled 503 (quick) after 0.51 s (limit 1.5 s)
+..      [ 81%]
+apps/workers/tests/test_entrypoint.py ...........................        [ 84%]
+apps/workers/tests/test_handler_imports.py ............................. [ 87%]
+.........................                                                [ 89%]
+apps/workers/tests/test_library_log_policy.py ................           [ 91%]
+apps/workers/tests/test_package.py ..                                    [ 91%]
+apps/workers/tests/test_sample_job.py ........                           [ 92%]
+apps/workers/tests/test_worker_process.py .............................. [ 95%]
+........                                                                 [ 96%]
+packages/api-contracts/tests/test_contracts.py ......................... [ 98%]
+................                                                         [100%]
+
+================== 1032 passed, 1 skipped in 83.71s (0:01:23) ==================
+pnpm --config.verify-deps-before-run=error -r run test
+Scope: 3 of 4 workspace projects
+packages/ui test$ vitest run
+packages/api-contracts test$ vitest run
+packages/api-contracts test: 
+packages/api-contracts test:  RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/T092-password-reset/packages/api-contracts
+packages/api-contracts test: 
+packages/ui test: 
+packages/ui test:  RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/T092-password-reset/packages/ui
+packages/ui test: 
+packages/api-contracts test: 
+packages/api-contracts test:  Test Files  1 passed (1)
+packages/api-contracts test:       Tests  5 passed (5)
+packages/api-contracts test:    Start at  12:35:09
+packages/api-contracts test:    Duration  172ms (import 51%, worker 28%, transform 12%, tests 8%)
+packages/api-contracts test: 
+packages/api-contracts test: Done
+packages/ui test: 
+packages/ui test:  Test Files  5 passed (5)
+packages/ui test:       Tests  110 passed (110)
+packages/ui test:    Start at  12:35:09
+packages/ui test:    Duration  196ms (import 49%, tests 23%, transform 20%, worker 7%)
+packages/ui test: 
+packages/ui test: Done
+apps/web test$ vitest run
+apps/web test: 
+apps/web test:  RUN  v5.1.2 /Users/giladmeidan/ai_recepcionist/.claude/worktrees/T092-password-reset/apps/web
+apps/web test: 
+apps/web test: 
+apps/web test:  Test Files  57 passed (57)
+apps/web test:       Tests  1850 passed (1850)
+apps/web test:    Start at  12:35:10
+apps/web test:    Duration  2.04s (import 46%, tests 41%, transform 11%, worker 3%)
+apps/web test: 
+apps/web test:     Isolate  57 workers spawned · ~88ms startup each (spawn + environment, per file)
+apps/web test:              at least ~632ms faster with isolate: false — reuses workers across files instead of one per file
+apps/web test: 
+apps/web test: Done
+
+== secrets-guard ==
+ok   full clone: make secrets exited 0 and ran gitleaks once
+ok   shallow clone: make secrets exited 2, said 'this clone is shallow', gitleaks not run
+ok   not a repository: make secrets exited 2, said 'could not confirm a full git history', gitleaks not run
+ok   git cannot answer (older than 2.15, prints the option back): make secrets exited 2, said 'could not confirm a full git history', gitleaks not run
+ok   git cannot answer (fails with no output): make secrets exited 2, said 'could not confirm a full git history', gitleaks not run
+secrets-guard: pass
+
+== secrets ==
+gitleaks git --redact --no-banner .
+[90m12:35PM[0m [32mINF[0m [1m112 commits scanned.[0m
+[90m12:35PM[0m [32mINF[0m [1mscanned ~9163058 bytes (9.16 MB) in 1.46s[0m
+[90m12:35PM[0m [32mINF[0m [1mno leaks found[0m
+
+== integration ==
+uv run --locked --all-packages mypy tests/integration
+Success: no issues found in 22 source files
+uv run --locked --all-packages pytest tests/integration
+============================= test session starts ==============================
+platform darwin -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/T092-password-reset
+configfile: pyproject.toml
+plugins: platformdirs-4.14.9, anyio-4.16.0
+collected 754 items
+
+tests/integration/test_audit_events.py ................................. [  4%]
+....................                                                     [  7%]
+tests/integration/test_auth_context.py ................................. [ 11%]
+......................................................................   [ 20%]
+tests/integration/test_businesses.py ................................... [ 25%]
+............................                                             [ 29%]
+tests/integration/test_database.py ........                              [ 30%]
+tests/integration/test_engine_bypass_session_user.py ......              [ 30%]
+tests/integration/test_freezable_proxy.py .....                          [ 31%]
+tests/integration/test_identity.py .....s..................              [ 34%]
+tests/integration/test_job_principal.py ................................ [ 38%]
+..                                                                       [ 39%]
+tests/integration/test_job_queue.py .................................... [ 44%]
+......................                                                   [ 46%]
+tests/integration/test_job_role.py ..................................... [ 51%]
+............                                                             [ 53%]
+tests/integration/test_llm_calls.py ........................             [ 56%]
+tests/integration/test_queue_role_guard.py ..........                    [ 57%]
+tests/integration/test_queue_schema.py ................................. [ 62%]
+........................................................................ [ 71%]
+.......................                                                  [ 74%]
+tests/integration/test_rls_probe_dropped.py ...........................  [ 78%]
+tests/integration/test_stack_script.py ................                  [ 80%]
+tests/integration/test_stack_surface.py .....                            [ 81%]
+tests/integration/test_throwaway_db.py ................................. [ 85%]
+...................................................                      [ 92%]
+tests/integration/test_user_server_bounds.py .T068 orphan, live transaction: client gave up after 4.51 s; lock free 5.05 s after the last statement; backend gone
+.T068 orphan mid-statement: client gave up after 4.26 s; lock free 3.06 s after the statement started; backend 'idle in transaction (aborted)' (holds no lock; T090)
+.T068 healthy slow statement: context after {'pid': 62618, 'user': 'aibos_api', 'statement': '0', 'idle': '0'}, user B {'pid': 62618, 'sub': '461936f5-16b8-4926-af17-a2112e2ca4c9'}
+T068 healthy slow statement: 503 3.01 s, invalidated False, backend pid 62618 -> 62618
+.T068 server ended a live transaction: 503, driver error IdleInTransactionSessionTimeout, backend pid 62620 -> 62623
+.T068 beside: A 503 4.03 s on backend 62624; 18 B requests answered 200 meanwhile, on backends [62639]
+.T068 two stuck at once: 503 after 4.27 s, 4.27 s
+.                     [ 93%]
+tests/integration/test_user_statement_timeout.py ...                     [ 93%]
+tests/integration/test_user_transaction_deadline.py T036 silent mid-statement: 503 4.27 s from the request start, 4.21 s from the freeze
+.T036 silent pooled connection (pre-ping): 503 4.26 s
+.T036 silent at commit: 503 4.25 s from the freeze
+.T036 not reused: 503 4.26 s, checked out after 0, backend pid 62686 -> 62702
+.T036 healthy network, pool of one: invalidated True, backend pid 62704 -> 62707
+.T036 expiry outside a statement, silent: 503 4.51 s from the freeze, checked out 0
+.T036 expiry outside a statement, healthy: same backend 62720 -> 62720, user aibos_api, claims '', statement_timeout 0
+.T036 healthy network, slow statement: 503 4.03 s, statement gone 0.08 s after the answer
+.             [ 94%]
+tests/integration/test_worker_process.py ............................... [ 98%]
+........                                                                 [100%]
+
+=============================== warnings summary ===============================
+tests/integration/test_job_principal.py::test_a_handler_cannot_end_its_transaction_by_any_route[the connection's rollback]
+  sys:1: SAWarning: transaction already deassociated from connection
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+============ 753 passed, 1 skipped, 1 warning in 246.72s (0:04:06) =============
+
+== tenant-isolation ==
+uv run --locked --all-packages mypy tests/tenant-isolation
+Success: no issues found in 4 source files
+uv run --locked --all-packages pytest tests/tenant-isolation -rs
+============================= test session starts ==============================
+platform darwin -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/T092-password-reset
+configfile: pyproject.toml
+plugins: platformdirs-4.14.9, anyio-4.16.0
+collected 234 items
+
+tests/tenant-isolation/test_isolation_matrix.py ........................ [ 10%]
+................................                                         [ 23%]
+tests/tenant-isolation/test_job_isolation.py ........................... [ 35%]
+.............................                                            [ 47%]
+tests/tenant-isolation/test_schema_self_check.py ....................... [ 57%]
+........................................................................ [ 88%]
+...........................                                              [100%]
+
+============================= 234 passed in 56.36s =============================
+
+== contract-check ==
+uv run --locked --all-packages python packages/api-contracts/scripts/contracts.py check
+contract-check: in sync (openapi.json, src/schema.ts)
+
+== llm-replay ==
+env -u ANTHROPIC_API_KEY -u ANTHROPIC_BASE_URL -u ANTHROPIC_LOG -u LLM_RECORD uv run --locked --all-packages pytest apps/api/tests/llm/test_llm_replay.py apps/api/tests/llm/test_llm_boundaries.py -rs
+============================= test session starts ==============================
+platform darwin -- Python 3.12.14, pytest-9.2.0, pluggy-1.7.0
+rootdir: /Users/giladmeidan/ai_recepcionist/.claude/worktrees/T092-password-reset
+configfile: pyproject.toml
+plugins: platformdirs-4.14.9, anyio-4.16.0
+collected 35 items
+
+apps/api/tests/llm/test_llm_replay.py ................s                  [ 48%]
+apps/api/tests/llm/test_llm_boundaries.py ..................             [100%]
+
+=========================== short test summary info ============================
+SKIPPED [1] apps/api/tests/llm/test_llm_replay.py:377: opt-in: LLM_RECORD=1 makes real calls
+======================== 34 passed, 1 skipped in 0.21s =========================
+
+== build ==
+pnpm --config.verify-deps-before-run=error --filter @aibos/web --fail-if-no-match run build
+$ NEXT_TELEMETRY_DISABLED=1 next build
+▲ Next.js 16.4.6 (Turbopack)
+✓ Running next.config.ts took 115ms
+- Experiments (use with caution):
+  ✓ globalNotFound
+
+  Creating an optimized production build ...
+✓ Compiled successfully in 463ms
+  Running TypeScript ...
+  Finished TypeScript in 1957ms ...
+  Collecting page data using 7 workers ...
+  Generating static pages using 7 workers (0/18) ...
+  Generating static pages using 7 workers (4/18) 
+  Generating static pages using 7 workers (8/18) 
+  Generating static pages using 7 workers (13/18) 
+✓ Generating static pages using 7 workers (18/18) in 137ms
+  Finalizing page optimization ...
+
+Route (app)
+┌ ƒ /_not-found
+├   /[locale]
+│ ├ ● /he
+│ └ ● /en
+├ ƒ /[locale]/account
+├ ƒ /[locale]/auth/recovery
+├ ƒ /[locale]/businesses
+├ ƒ /[locale]/businesses/[id]
+├ ƒ /[locale]/businesses/new
+├ ƒ /[locale]/forgot-password
+├ ƒ /[locale]/reset-password
+├ ƒ /[locale]/sign-in
+└ ƒ /[locale]/sign-up
+
+
+ƒ Proxy (Middleware)
+
+●  (SSG)      prerendered as static HTML (uses generateStaticParams)
+ƒ  (Dynamic)  server-rendered on demand
+
+
+RESULT: pass
+EXIT 0

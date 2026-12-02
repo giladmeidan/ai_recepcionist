@@ -1,0 +1,34 @@
+sign-in he: email, password, submit, forgot, sign-up (from the top)
+  1. a "English" outline=solid 2px visible=true
+  2. input "email" outline=solid 2px visible=true
+  3. input "password" outline=solid 2px visible=true
+  4. button "התחברותמתחברים…" outline=solid 2px visible=true
+  5. a "שכחתם את הסיסמה?" outline=solid 2px visible=true
+  6. a "הרשמה" outline=solid 2px visible=true
+
+reset he: language switch, password, submit (from the top)
+  1. a "English" outline=solid 2px visible=true
+  2. input "password" outline=solid 2px visible=true
+  3. button "שמירת הסיסמהשומרים…" outline=solid 2px visible=true
+
+done he: focus when the message appears: div role=status
+done he: one Tab from the message reaches Continue
+  1. a "המשך" outline=solid 2px visible=true
+
+sign-in en: email, password, submit, forgot, sign-up (from the top)
+  1. a "עברית" outline=solid 2px visible=true
+  2. input "email" outline=solid 2px visible=true
+  3. input "password" outline=solid 2px visible=true
+  4. button "Sign inSigning in…" outline=solid 2px visible=true
+  5. a "Forgot your password?" outline=solid 2px visible=true
+  6. a "Sign up" outline=solid 2px visible=true
+
+reset en: language switch, password, submit (from the top)
+  1. a "עברית" outline=solid 2px visible=true
+  2. input "password" outline=solid 2px visible=true
+  3. button "Save passwordSaving…" outline=solid 2px visible=true
+
+done en: focus when the message appears: div role=status
+done en: one Tab from the message reaches Continue
+  1. a "Continue" outline=solid 2px visible=true
+

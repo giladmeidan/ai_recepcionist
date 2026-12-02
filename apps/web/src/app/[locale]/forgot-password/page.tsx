@@ -8,20 +8,28 @@ import { AuthLink } from "../../../components/auth-link";
 import { ForgotPasswordForm } from "../../../components/forgot-password-form";
 import { routing } from "../../../i18n/routing";
 
-type Props = { params: Promise<{ locale: string }> };
+type Props = {
+  params: Promise<{ locale: string }>;
+  searchParams: Promise<{ error?: string | string[] }>;
+};
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata({ params }: Pick<Props, "params">): Promise<Metadata> {
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) return {};
   const t = await getTranslations({ locale, namespace: "ForgotPassword" });
   return { title: t("pageTitle") };
 }
 
-// There is no `next` in this flow: the page does not read the query, and no link or field carries
-// one. The end of the flow is the fixed businesses page.
-export default async function ForgotPasswordPage({ params }: Props) {
+// There is no `next` in this flow: the page reads one thing from the query, `error`, and no link or
+// field carries a `next`. The end of the flow is the fixed businesses page. `?error=link` and
+// `?error=unavailable` are what the recovery callback (and the reset page, for a session that is no
+// longer usable) answer with; the form shows the matching notice until the first answer (T092 D9).
+// Any other value, or a repeated parameter, shows nothing.
+export default async function ForgotPasswordPage({ params, searchParams }: Props) {
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) notFound();
+  const { error } = await searchParams;
+  const notice = error === "link" || error === "unavailable" ? error : null;
   const t = await getTranslations({ locale, namespace: "ForgotPassword" });
 
   return (
@@ -29,7 +37,7 @@ export default async function ForgotPasswordPage({ params }: Props) {
       <AuthCard>
         <h1 className="text-2xl font-medium">{t("title")}</h1>
         <p className="mt-3 text-small text-muted-foreground">{t("intro")}</p>
-        <ForgotPasswordForm locale={locale} />
+        <ForgotPasswordForm locale={locale} notice={notice} />
         <p className="mt-6 text-small text-muted-foreground">
           {t.rich("backToSignIn", {
             link: (chunks) => (

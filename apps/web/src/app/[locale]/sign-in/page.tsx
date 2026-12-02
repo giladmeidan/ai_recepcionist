@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { hasLocale } from "next-intl";
 import { getTranslations } from "next-intl/server";
-import { safeNextPath } from "../../../auth/next-path";
+import { DEFAULT_NEXT_PATH, safeNextPath } from "../../../auth/next-path";
 import { AuthCard } from "../../../components/auth-card";
 import { AuthLink } from "../../../components/auth-link";
 import { SignInForm } from "../../../components/sign-in-form";
@@ -34,7 +34,16 @@ export default async function SignInPage({ params, searchParams }: Props) {
       <AuthCard>
         <h1 className="text-2xl font-medium">{t("title")}</h1>
         <SignInForm locale={locale} next={next} />
-        <p className="mt-6 text-small text-muted-foreground">
+        {/* Its own line, so the Tab order is email, password, submit, forgot, sign-up. No `next`: the
+            recovery flow has none. The link's invisible tap area reaches 14 px above and below its
+            text, so the sentence under it is 32 px away (28 px would be the least) and the two do
+            not overlap. */}
+        <p className="mt-4 text-small">
+          <AuthLink to="/forgot-password" next={DEFAULT_NEXT_PATH}>
+            {t("forgotPassword")}
+          </AuthLink>
+        </p>
+        <p className="mt-8 text-small text-muted-foreground">
           {t.rich("noAccount", {
             link: (chunks) => (
               <AuthLink to="/sign-up" next={next}>

@@ -17,7 +17,7 @@ vi.mock("next/headers", () => ({
 }));
 
 import { AUTH_DOWN_HEADER, AuthTimeoutError } from "./auth-timeout";
-import { AuthUnavailableError, requireUser } from "./session";
+import { AuthUnavailableError, requireRecoverySession, requireUser } from "./session";
 
 const CLAIMS = { sub: "11111111-1111-1111-1111-111111111111", email: "a@example.com" };
 const TOKEN = "header.payload.signature";
@@ -164,5 +164,74 @@ describe("the server client", () => {
     expect(() =>
       ssr.options?.cookies.setAll?.([{ name: "a", value: "b", options: {} }], {}),
     ).not.toThrow();
+  });
+});
+
+// T092 D6, B4: the recovery gate. Ages are set relative to the real clock (no fake clock: the real
+// library tests run real WebCrypto, and this file shares the habit).
+describe.each([
+  ["en", "/en/forgot-password?error=link"],
+  ["he", "/forgot-password?error=link"],
+] as const)("requireRecoverySession in %s", (locale, forgot) => {
+  const call = () => requireRecoverySession(locale);
+  const ago = (seconds: number) => Math.floor(Date.now() / 1000) - seconds;
+  const claimsWith = (amr: unknown) => ({ ...CLAIMS, amr });
+  const good = (amr: unknown) => ({ ...GOOD, claims: claimsWith(amr) });
+  const recovery = (ageSeconds: number) => [{ method: "recovery", timestamp: ago(ageSeconds) }];
+
+  it("returns the claims and the client for a recovery session 10 s old", async () => {
+    ssr.getClaims.mockResolvedValue({ data: good(recovery(10)), error: null });
+    const result = await call();
+    expect(result.claims).toEqual(claimsWith(recovery(10)));
+    expect(typeof result.supabase.auth.getClaims).toBe("function");
+  });
+
+  it.each([
+    ["no session", () => ({ data: null, error: null })],
+    ["a getClaims error", () => ({ data: null, error: new AuthSessionMissingError() })],
+    [
+      "an amr method of password",
+      () => ({ data: good([{ method: "password", timestamp: ago(1) }]), error: null }),
+    ],
+    ["a recovery entry 3601 s old", () => ({ data: good(recovery(3601)), error: null })],
+    ["no amr", () => ({ data: { ...GOOD, claims: CLAIMS }, error: null })],
+    ["amr as a list of strings", () => ({ data: good(["recovery"]), error: null })],
+    ["an entry with no timestamp", () => ({ data: good([{ method: "recovery" }]), error: null })],
+    [
+      "an entry whose timestamp is not a number",
+      () => ({ data: good([{ method: "recovery", timestamp: "now" }]), error: null }),
+    ],
+    [
+      "an HS256 token with a recovery amr",
+      () => ({
+        data: { ...good(recovery(1)), header: { alg: "HS256", kid: "k1" } },
+        error: null,
+      }),
+    ],
+    [
+      "an ES256 token with no key id",
+      () => ({ data: { ...good(recovery(1)), header: { alg: "ES256" } }, error: null }),
+    ],
+  ])("redirects to the forgot page with error=link for %s", async (_name, arrange) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    ssr.getClaims.mockResolvedValue(arrange());
+    expect(await redirectTarget(call)).toBe(forgot);
+  });
+
+  it("redirects when getClaims throws a plain Error", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    ssr.getClaims.mockRejectedValue(new Error("Unsupported algorithm none"));
+    expect(await redirectTarget(call)).toBe(forgot);
+  });
+
+  it("throws AuthUnavailableError, not a redirect, when Auth is unreachable, known down or unconfigured", async () => {
+    ssr.getClaims.mockResolvedValue({ data: null, error: new AuthRetryableFetchError("down", 0) });
+    await expect(call()).rejects.toBeInstanceOf(AuthUnavailableError);
+    store.headers = new Headers({ [AUTH_DOWN_HEADER]: "1" });
+    await expect(call()).rejects.toBeInstanceOf(AuthUnavailableError);
+    vi.stubEnv("SUPABASE_URL", "");
+    store.headers = new Headers();
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await expect(call()).rejects.toBeInstanceOf(AuthUnavailableError);
   });
 });

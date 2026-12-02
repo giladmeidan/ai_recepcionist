@@ -79,6 +79,11 @@ Sources: [webServer](https://playwright.dev/docs/test-webserver), [CI](https://p
 - The `list` reporter only: the HTML reporter writes `playwright-report/` full of JavaScript, and
   ESLint's flat config does not read `.gitignore`.
 
+- **Mail goes through Mailpit, one address at a time** (T092, `tests/e2e/support/mailpit.ts`). The helper
+  searches and deletes only `to:"<this run's address>"` and refuses any other shape, because the mailbox
+  is shared and an empty `to:` matches everything. A spec that makes Auth send mail adds its address
+  to `MAIL_RECIPIENTS` in `global-teardown.ts`. Never print the link: it holds a token.
+
 ## Gotchas
 - `.prettierignore` once listed `tests/`, which as a gitignore-style pattern matched every `tests`
   folder at any depth. Dropping it for `tests/e2e` made prettier see the recorded model responses in
