@@ -645,9 +645,102 @@ Verdict: changes needed (Q1, together with R1). Q2, Q3 and Q4 are a few lines ea
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Verified on `18b86c2` (last code commit `2a68346`; only docs and evidence after it), with my own scripts, not the builder's.
+Real stack: `next start` of the branch on :3073, my own build of the base `f32f665` on :3173, one API on :8073, headless Chromium.
+Files are in `tasks/evidence/T073/`, all starting `verify-`. `browser` = `verify-browser.txt`, `c4-c5` = `verify-c4-c5.txt`.
+
+**Result: C1 to C12 pass. 0 failed.** Parts checked only by a unit test are named under "Not seen on the running app".
+
+| # | Result | What I ran | What came out |
+|---|---|---|---|
+| C1 | pass | The sidebar read from the browser, `he` and `en` (`browser`, "C1"); `app-sidebar.test.tsx` | `he`: label "ניווט ראשי"; AI Business OS, מספרת אימות (in `bdi`), מספרת גברים, תפעול יומי, סקירה, כל העסקים, English. Three links: the dashboard (`aria-current="page"`), `/businesses`, the switch. `en` the same with `/en/…`. No console error |
+| C2 | pass | `getBoundingClientRect()` at 1280 x 800 ("C2") | `he`: sidebar width 232, right 1280 = client width, height 800 = the viewport; end border 1 px `rgb(44, 48, 47)` = the border token; `main` 32 to 1016, so no overlap. `en`: left 0, right 232, `main` 264 to 1248 |
+| C3 | pass | 390 x 844 and 375 x 812, both locales, after "כל העסקים" moved ("C3") | Sidebar 0 to 390 (375), height 351, border only at the bottom; `scrollWidth` = `clientWidth`; 0 buttons in it; `h1` at 391 to 423 px, visible without scrolling |
+| C4 | pass | 11 pages x 2 locales x 2 widths, base and branch (`c4-c5`) | `rows 44, not as expected 0, pixel-identical 40`. One `header` on every page. The other 4 are the create page: `main` 35.5 px taller. With the link's `<p>` removed in the browser all 44 elements there have the base's boxes, and 8 to 42 pixels differ by 1 of 255 (rounding) |
+| C5 | pass | curl, 28 addresses signed out and signed in, base and branch (`c4-c5`) | All 56 answers are the table's, `/en` locations included; `diff` with the base is empty. One `GET /v1/businesses/<own>` in the API log per curl and per browser load, both locales. The route lists of the two builds are identical; `/he` and `/en` are still prerendered |
+| C6 | pass | Browser: another user's business and a random id; then my API really stopped ("C6", "C6/R1") | 404: header 1, sidebar 0, the switch in the header, the other business not named; same text and same pixels for both ids. API down (full load): header 1, sidebar 0, the name nowhere in the document, "כל העסקים", "נסו שוב", "התנתקות" |
+| C6, R1 | pass | The dashboard drawn, the API stopped (`ECONNREFUSED`), then "סקירה" clicked; `he` and `en`, 1280 and 390 | See the lines below |
+| C7 | pass | Tab, `he`, 1280 ("C7"; `verify-focus-he-1280.jpg`) | Dashboard: סקירה, כל העסקים, English, then out of the page (its content has nothing to focus). Create page: English, כל העסקים, the name field. Every stop `2px solid rgb(63, 185, 132) offset 2px`. Tab, Tab, Enter on the dashboard opens `/businesses` |
+| C8 | pass | `verify-screens-desktop.jpg`, `verify-screens-phone.jpg`; I looked at each | Dashboard and create page `he` and `en`, error state `he`, all at 1280 and 390. Right to left and left to right are correct, nothing is cut |
+| C9 | pass | A 120-letter name with no space, and "Maya Beauty Lab", `he` and `en` ("C9") | Sidebar 232 px at 1280; sideways overflow 0 at 1280 and 390. The Latin name in the Hebrew page ends at 1253, the right edge of its block (1253) |
+| C10 | pass | `frames.test.ts`, `route-boundaries.test.ts` and 8 more files: 257 passed; then three changes in a scratch checkout | No frame in `sign-up/`: red, `sign-up/page.tsx`. A second one in `sign-in/`: red, `sign-in/page.tsx`. The base's root layout put back: red, "has no frame directly in [locale]…". `git diff f32f665 -- …/route-boundaries.test.ts` is empty |
+| C11 | pass | `make e2e`, below | `journey` passes; cleanup `0 left` |
+| C12 | pass | `make verify`, below; `git diff f32f665 -- apps/web/messages`; `git diff --name-only origin/main...HEAD` (`origin/main` = `f32f665`) | The four keys have exactly the approved text in both files. `design-rules.test.ts` and `physical-classes.test.ts` are in the web suite that passed. Every changed file is on the brief's list |
+
+R1, from `verify-browser.txt` (whole lines; 390 px gives the same two):
+
+```
+API stopped: ECONNREFUSED
+clicked Overview he 1280 {"path":"/businesses/<own>","header":1,"nav":0,"h1":"סקירה","alert":"לא הצלחנו לטעון את פרטי העסק.","nameInDocument":false,"links":["English","כל העסקים","נסו שוב","התנתקות"],"fullLoad":true}
+clicked Overview en 1280 {"path":"/en/businesses/<own>","header":1,"nav":0,"h1":"Overview","alert":"We couldn't load this business.","nameInDocument":false,"links":["עברית","All businesses","Try again","Sign out"],"fullLoad":true}
+API back, retry   {"path":"/businesses/<own>","header":0,"nav":1,"h1":"סקירה · מספרת אימות","nameInDocument":true,"links":["סקירה","כל העסקים","English"],"fullLoad":true}
+```
+
+**Things the brief does not list** (`verify-browser.txt`, "Extra"; all behaved well)
+
+- On a phone: the language switch stays on the same business; then the list, another business, Back, the first one. The sidebar and the title named the same business each time.
+- The session ends while the dashboard is open: "סקירה" goes to `/sign-in?next=%2Fbusinesses%2F<own>` and "כל העסקים" to `/sign-in?next=%2Fbusinesses`, each with one header and no sidebar.
+- The business is renamed elsewhere, then "סקירה" is clicked: the new name is in the sidebar and in the title.
+
+**`make verify`** on `18b86c2`, clean tree:
+
+```
+$ grep -E '^== [a-z-]+ ==$|^RESULT|[0-9] passed|^SKIP' verify.log
+== doctor ==
+== lint ==
+== typecheck ==
+== imports ==
+== test ==
+================== 1032 passed, 1 skipped in 85.42s (0:01:25) ==================
+packages/api-contracts test:  Test Files  1 passed (1)
+packages/api-contracts test:       Tests  5 passed (5)
+packages/ui test:  Test Files  5 passed (5)
+packages/ui test:       Tests  110 passed (110)
+apps/web test:  Test Files  61 passed (61)
+apps/web test:       Tests  1910 passed (1910)
+== secrets-guard ==
+== secrets ==
+== integration ==
+============ 753 passed, 1 skipped, 1 warning in 244.26s (0:04:04) =============
+== tenant-isolation ==
+============================= 234 passed in 55.89s =============================
+== contract-check ==
+== llm-replay ==
+SKIPPED [1] apps/api/tests/llm/test_llm_replay.py:377: opt-in: LLM_RECORD=1 makes real calls
+======================== 34 passed, 1 skipped in 0.22s =========================
+== build ==
+RESULT: pass
+```
+
+No stage is a `SKIP`. The `SKIPPED` line is one pytest case (the opt-in recording test), and one integration test was skipped too.
+
+**`make e2e`** on the same commit, after it:
+
+```
+$ grep -E '^Running|journey|recovery:|cleanup|[0-9] (passed|failed)|^exit' e2e.log
+Running 20 tests using 1 worker
+  ✓   2 [chromium] › tests/e2e/journey.spec.ts:12:1 › journey: sign up, create a business, see the dashboard in Hebrew RTL (1.5s)
+  ✓  12 [chromium] › tests/e2e/recovery.spec.ts:41:1 › recovery: forgot the password, use the emailed link, choose a new one (4.1s)
+e2e cleanup: run 172ed2c2: removed 3 users and 1 businesses and 1 mail messages, 0 left
+  20 passed (10.2s)
+exit 0
+```
+
+**Not seen on the running app**
+
+- `[locale]/error.tsx`: unit test only (the brief asks for that).
+- The Auth-down states of the create page, the reset page, the account and the list: unit tests only. Auth is in the shared stack, so I did not stop it.
+- A screen reader, and browsers other than Chromium.
+
+**Test data:** users `t073-vf-25408e63-{a,b,r}@example.com` and their four businesses, deleted by id, businesses first (4, then 3; 0 left), and two recovery mails (0 left).
+My servers on 3073, 3173 and 8073 are stopped, the scratch checkout is removed; 3000 and 8010 were not touched.
 
 Definition-of-done lines not met:
+
+- "Pull request merged with green CI …; board row moved to `done`; task file has its Outcome section": not yet, it is the orchestrator's step.
+- "minor findings are fixed or turned into board rows": Q5 (T093), the rest of Q6 and the notes R2, UX-3, UX-4 and Q7 are marked "proposed for" a row; I did not see them on the board. Also the orchestrator's.
+
+Every other line for "every task" and `ui` is met. The dashboard has no loading state of its own, on purpose (a boundary there would turn its 404 into a 200); it had none before.
 
 ---
 
