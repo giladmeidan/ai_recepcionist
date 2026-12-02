@@ -59,7 +59,7 @@ Sources: [webServer](https://playwright.dev/docs/test-webserver), [CI](https://p
   (308 to `/en/sign-in`, 308 to `/evil.example`, 404, 404).
 - **`install-deps` uses `sudo` itself.** In `playwright-core` 1.65.1 (`lib/coreBundle.js`), when
   the user is not root and `sudo` exists, it runs the apt commands as `sudo -- sh -c ...`. The CI
-  step is therefore a plain `pnpm exec playwright install-deps chromium`. Its first run on a real
+  step (only in the leg that runs e2e) is therefore a plain `pnpm exec playwright install-deps chromium`. Its first run on a real
   runner is shown by the pull request's CI run.
 - **The web servers' environment is stripped of secrets.** `make e2e` starts them as `env -u
   SUPABASE_SECRET_KEY -u DATABASE_URL -u ANTHROPIC_API_KEY -u GOOGLE_OAUTH_CLIENT_SECRET -u ... pnpm

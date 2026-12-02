@@ -1,9 +1,12 @@
-# CI (task T005): the same gate a laptop runs. This job only installs the pinned tools and calls
-# make targets (setup, up, verify, e2e); it holds no test logic of its own, so CI and the laptop
-# cannot drift apart. Facts behind every choice here: docs/references/github-actions.md.
+# CI (task T005, split in legs by T096): the same gate a laptop runs. The `gate` matrix runs the
+# stages of `make verify` plus `make e2e` as five legs side by side; each leg only installs the
+# pinned tools and calls make targets, so it holds no test logic of its own and CI and the laptop
+# cannot drift apart (apps/api/tests/test_ci_workflow.py fails when a stage is in no leg). The
+# `verify` job is the one required check: it passes only when every leg did.
+# Facts behind every choice here: docs/references/github-actions.md.
 # Docs-only pull requests (scripts/docs-only.sh decides; owner decision 2026-11-29) skip the
-# stack and `make verify` and run only the secret scan, so the required `verify` check still
-# reports, quickly. workflow_dispatch always runs everything.
+# stack and the stages and run only the secret scan (in the `checks` leg), so the required
+# `verify` check still reports, quickly. workflow_dispatch always runs everything.
 name: CI
 
 on:
@@ -30,9 +33,38 @@ defaults:
     shell: bash
 
 jobs:
-  verify:
+  gate:
+    name: gate (${{ matrix.leg }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      # A red leg must not cancel the others: one run then shows every failure.
+      fail-fast: false
+      matrix:
+        # targets: the make goals of the leg. The stages of scripts/verify.sh, plus e2e, each in
+        #   exactly one leg; `integration` in three, one INTEGRATION_GROUP each (see the Makefile).
+        # stack: the leg runs `make up`. browser: it also needs Playwright's Linux libraries.
+        include:
+          - leg: checks
+            stack: false
+            browser: false
+            targets: doctor lint typecheck imports test secrets-guard secrets contract-check llm-replay build
+          - leg: integration-worker
+            stack: true
+            browser: false
+            targets: integration INTEGRATION_GROUP=worker
+          - leg: integration-timeouts
+            stack: true
+            browser: false
+            targets: integration INTEGRATION_GROUP=timeouts
+          - leg: integration-rest
+            stack: true
+            browser: false
+            targets: integration INTEGRATION_GROUP=rest
+          - leg: isolation-e2e
+            stack: true
+            browser: true
+            targets: tenant-isolation e2e
     steps:
       - name: Check out (full history, for the gitleaks scan)
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -93,28 +125,28 @@ jobs:
         run: make setup
 
       # `make setup` has installed Chromium; this adds the Linux libraries it needs (apt, run with
-      # sudo by the command itself). No secret is involved, and no browser cache (T013).
+      # sudo by the command itself). Only the leg that runs e2e needs it. No secret is involved,
+      # and no browser cache (T013).
       - name: Install Playwright's Linux libraries
-        if: steps.changes.outputs.docs_only != 'true'
+        if: steps.changes.outputs.docs_only != 'true' && matrix.browser
         run: pnpm exec playwright install-deps chromium
 
       - name: make up
-        if: steps.changes.outputs.docs_only != 'true'
+        if: steps.changes.outputs.docs_only != 'true' && matrix.stack
         run: make up
 
-      - name: make verify
+      # The leg's goals, in order; make stops at the first one that fails. The value comes in
+      # through env and is split by the shell (no quotes on purpose), never written into the
+      # script. Browser tests (T013, `make e2e`) are not a verify stage: see docs/process/testing.md.
+      - name: make (the leg's targets)
         if: steps.changes.outputs.docs_only != 'true'
-        run: make verify
+        env:
+          TARGETS: ${{ matrix.targets }}
+        run: make $TARGETS
 
-      # Browser tests (T013): builds the web app again and starts its own API and web servers on
-      # free ports. Inside this job, so the required `verify` check covers it. Not a verify stage:
-      # see docs/process/testing.md.
-      - name: make e2e
-        if: steps.changes.outputs.docs_only != 'true'
-        run: make e2e
-
+      # Only one leg scans on a docs-only pull request; the other four have nothing to do.
       - name: make secrets (docs-only pull requests)
-        if: steps.changes.outputs.docs_only == 'true'
+        if: steps.changes.outputs.docs_only == 'true' && matrix.leg == 'checks'
         run: make secrets
 
       # Container states and disk only. Never print .env, `supabase status` or the environment.
@@ -124,3 +156,20 @@ jobs:
         run: |
           docker ps -a --format 'table {{.Names}}\t{{.Status}}'
           df -h /
+
+  # The one required check. `needs` alone would skip this job when a leg fails, and GitHub counts
+  # a skipped required check as passed, so it runs always and decides from the result itself.
+  verify:
+    needs: gate
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every gate leg passed
+        env:
+          GATE_RESULT: ${{ needs.gate.result }}
+        run: |
+          if [ "$GATE_RESULT" != "success" ]; then
+            echo "The gate matrix finished as '$GATE_RESULT', not 'success'." >&2
+            exit 1
+          fi

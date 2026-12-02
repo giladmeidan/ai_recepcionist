@@ -1,11 +1,11 @@
 # GitHub Actions (CI for this repo)
 
-Last verified: 2026-11-29 (task T023: the setup-uv and uv `required-version` paragraph; task
+Last verified: 2026-12-02 (task T096: the `gate` matrix and the `verify` job; 2026-11-29, task T023: the setup-uv and uv `required-version` paragraph; task
 T005: sources read through `gh api` on the `github/docs` source, the action repositories and this
 repo's own runs)
 
 ## Use this when
-Changing `.github/workflows/ci.yml`, adding a job or step (T013 added `make e2e` and Playwright's OS libraries), re-pinning an
+Changing `.github/workflows/ci.yml`, adding a job, a matrix leg or a step (T013 added `make e2e` and Playwright's OS libraries; T096 split the job in legs), re-pinning an
 action, or reasoning about what CI costs and what it can enforce on this plan.
 
 ## This account and repository
@@ -124,7 +124,20 @@ workflow. For a new gitleaks, take the SHA-256 from the release's `checksums.txt
 with the release API's asset `digest` before writing it in.
 
 ## Recommended approach for this project
-- One job; it installs tools and calls `make` only, so CI adds no logic the laptop does not run.
+- A matrix job `gate` (five legs, `fail-fast: false`) plus a job `verify` that needs it. Each leg
+  installs tools and calls `make` only, so CI adds no logic the laptop does not run. The legs and
+  their targets are in `docs/process/testing.md`; `apps/api/tests/test_ci_workflow.py` keeps them
+  equal to the stages of `scripts/verify.sh` plus `e2e`.
+- **The required check is the job `verify`, not the matrix legs.** A job that `needs` another is
+  skipped when that one fails, and GitHub counts a skipped required check as passed, so `verify`
+  has `if: always()` and fails unless `needs.gate.result` is `success`. The legs are named
+  `gate (<leg>)`; they are not required checks, so a leg can be renamed or added without touching
+  branch protection.
+- Matrix values reach a script through `env` only (`TARGETS: ${{ matrix.targets }}`, then
+  `make $TARGETS`), like the pull request SHAs; nothing from the matrix or the event is written
+  into a `run:` script.
+- A docs-only pull request runs `make secrets` in the `checks` leg only; the other legs find
+  nothing to do and end after the checkout.
 - Every `uses:` pinned by full SHA with a `# vX.Y.Z` comment; no third-party action that is not
   needed (pnpm and gitleaks are installed without one).
 - `permissions: contents: read` at the top; no secrets; no artifacts; no `github.event.*` inside
@@ -150,7 +163,7 @@ The first green `pull_request` run with T014's integration stage (run 4613813222
 1962a80) took 137 s: `make setup` 7 s, `make up` 77 s, `make verify` 44 s. Disk after `make up`
 (run 46138196024's diagnostics): `/` 145G, 83G available.
 
-T013 adds two steps to the `verify` job, after `make setup` and after `make verify`:
+T013 added two steps to the single job that then existed, after `make setup` and after `make verify`:
 `pnpm exec playwright install-deps chromium` (its source runs apt through `sudo` itself when the user
 is not root and `sudo` exists) and `make e2e`. Chromium comes from `make setup`; there is no browser
 cache (Playwright's CI page: "Caching browser binaries is not recommended"), no artifact and no
@@ -159,6 +172,11 @@ timings, measured in the pull request's own run 46768221928 (job `verify`, succe
 about 11 min in all): `make setup` 16 s, "Install Playwright's Linux libraries" 3 min 9 s (189 s,
 an apt update and install), `make up` 30 s, `make verify` 6 min 31 s (391 s), `make e2e` 13 s (build,
 four servers, 13 tests: `13 passed (8.5s)`).
+
+T096 (the split into legs, 2026-12-02) started from two green runs of 9 min 25 s and 9 min 16 s: integration
+alone took 239 to 250 s, `test` 97 s, tenant-isolation 53 to 57 s, and the three per-leg set-up steps (`make setup`,
+Playwright's libraries, `make up`) about a minute together. Each leg now pays its own set-up, and the libraries only
+the e2e leg. The runs of the new workflow are written here when the task is verified.
 
 ## Not verified
 - Whether the runner VM accepts inbound connections on the ports Docker publishes on `0.0.0.0`.
