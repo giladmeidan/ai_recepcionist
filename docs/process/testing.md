@@ -139,9 +139,8 @@ migration applied) and `real` (the shared database). It has three parts.
   here; read column-aware) is what keeps UPDATE, DELETE and TRUNCATE off the table; the table's own pin tests are in
   `tests/integration/test_audit_events.py`. No route or screen reads audit events.
   **The Brain and snapshot entries (T101).** Nine tables are registered (`business_locations`, `business_hours`,
-  `services`, `employees`, `policies`, `faqs`, `preferences`, `snapshots`, `active_snapshots`), each with
-  `absent_on={"real"}` until the merge window applies their migrations (then the commit that applies them removes
-  it). The plants of `SHAPE_PLANTS` give exactly the findings they list (the three shape plants of the brief, an update
+  `services`, `employees`, `policies`, `faqs`, `preferences`, `snapshots`, `active_snapshots`), with no
+  `absent_on`: their matrix cases run on every database. The plants of `SHAPE_PLANTS` give exactly the findings they list (the three shape plants of the brief, an update
   check, a re-created pinned policy, a pinned policy re-created `for all`, an extra policy on `audit_events`, a
   unique index on `id`, and grants and policies, user and job, on `audit_events`, `llm_calls` and `snapshots` that
   break `APPEND_ONLY`; a column-level UPDATE grant on each gives its T4a finding and its table's own), and the

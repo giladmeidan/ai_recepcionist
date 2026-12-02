@@ -8,7 +8,7 @@ States: `todo` → `planned` → `building` → `review` → `verifying` → `do
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
 **Current phase: 1 — Walking skeleton.** Phase 0 closed on 2026-12-02: the owner ran its demo and accepted it.
-**In progress:** T101 (building). **Next up:** T102 and T105, after T101.
+**In progress:** T101 (verifying). **Next up:** T102 and T105, after T101.
 
 ## Waiting on the owner
 
@@ -26,7 +26,7 @@ Regrouped on 2026-12-02 (owner): one task is one thing the owner can try. The ei
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T101 | **The Brain exists.** A realistic demo salon is seeded, published as an immutable snapshot, and rolled back (was T101 + T103) | full | `schema` `security` | — | `supabase/migrations`, `modules/brain`, `modules/snapshots`, `packages/domain-schemas`, `tests/tenant-isolation` | building |
+| T101 | **The Brain exists.** A realistic demo salon is seeded, published as an immutable snapshot, and rolled back (was T101 + T103) | full | `schema` `security` | — | `supabase/migrations`, `modules/brain`, `modules/snapshots`, `packages/domain-schemas`, `tests/tenant-isolation` | verifying |
 | T102 | **Fill in the salon's details** (services, prices, hours, staff, policies) on plain edit screens, through the Brain API, and **publish** them: a plain publish button and the live version number (was T102 + T060) | full | `ui` `security` | T101 | `modules/brain`, `apps/web`, `packages/api-contracts`, `tests/tenant-isolation`, `tests/e2e` | todo |
 | T105 | **Chat with the receptionist** in a playground, in Hebrew: it answers from the snapshot, says when it does not know, takes a message or hands off, and shows the facts and tools it used (was T105 + T106 + T107 + T082 + T083) | full | `ai` `schema` `security` `ui` | T101 | `modules/receptionist`, `modules/tools`, `modules/llm`, `supabase/migrations`, `apps/web`, `packages/api-contracts` | todo |
 | T108 | **Judge it.** `make eval` with about 30 Hebrew salon cases and a baseline, then the demo and the schema retro (was T108 + T109) | full | `ai` `owner` | T102, T105 | `packages/eval-datasets`, `Makefile`, `scripts/`, `docs/runbooks` | todo |

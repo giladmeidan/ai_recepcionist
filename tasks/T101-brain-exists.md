@@ -109,7 +109,7 @@ done and open questions.
 
 **Step 1 (migrations, ADR-022, tenant-isolation, DB tests).** Two migrations (`..200520_brain_tables`, `..200521_snapshots`): 7 Brain tables keyed `business_id` or `(business_id, id)`, `snapshots` `(business_id, id)` with unique `(business_id, version)`, `active_snapshots` keyed `business_id` with composite FK `(business_id, snapshot_id)`; no column grants; grants to `authenticated` only. Registry entries carry `grants` and `id_insert`; the matrix pins grants to the catalog and has the granted branch (no-WHERE update and delete reach only B's rows, because a WHERE hides A's rows through the SELECT policy and masks a broken UPDATE policy; checked by three mutations). Self-check: T5 positive (`PINNED_POLICIES`), `APPEND_ONLY` (T4a, T5a), 12 exactly-one-finding plants.
 **Step 3 note, publish serialisation.** Publish and rollback of one business start with `select pg_advisory_xact_lock(hashtext('snapshots.publish'), hashtext(<business id text>))` (executable by `authenticated`; two-int key space, so it cannot clash with Procrastinate's one-key locks; waits inside the 3 s statement timeout). After it: `max(version)+1`, insert snapshot, `insert ... on conflict (business_id) do update` the pointer (works with SELECT, INSERT, UPDATE; covers the first publish), audit event. Proven in `test_snapshots.py` with two real transactions; the lock of one business does not block another. Do not use `SELECT ... FOR UPDATE` (needs UPDATE, no row on first publish).
-**Deviations.** (1) Hours: the break lies strictly inside the hours; closing may be 24:00. (2) `published_by`, `updated_by`, `updated_at` are caller-written (no column grants, no trigger), so they are not evidence; `audit_events` is. (3) `snapshots.published_by` is `not null`, so a seed as `postgres` must name it. (4) Grants pin and granted branch replace T009's "needs its granted case" guard (same meaning, now exact). (5) `real` absent via `absent_on`; remove in the window commit.
+**Deviations.** (1) Hours: the break lies strictly inside the hours; closing is 23:59 at the latest (review S3). (2) `published_by`, `updated_by`, `updated_at` are caller-written (no column grants, no trigger), so they are not evidence; `audit_events` is. (3) `snapshots.published_by` is `not null`, so a seed as `postgres` must name it. (4) Grants pin and granted branch replace T009's "needs its granted case" guard (same meaning, now exact). (5) `real` absent via `absent_on`; remove in the window commit.
 
 **Step 2 (`brain`).** `models.py`: a frozen `*Data` model per table (refuses what the checks refuse; times are `"HH:MM"` text 00:00 to 23:59, dates 2020 to 2100, per the review) and `*Entry` for reads; `service.py`: `read_brain`, `create_entry`, `update_entry`, one table spec per kind, no per-table copies. Each write is one savepoint holding the statement and its audit event, so a refusal leaves nothing even if the caller carries on. Audit: `brain_entry.created` `{kind}`, `brain_entry.updated` `{kind, changed, fields}` (field names joined by `+`, cut at a whole name with `+more` over 64 characters).
 **Decisions.** `update_entry` replaces all fields (a `None` becomes "not known"); an update that changes nothing writes nothing. `DuplicateEntry(kind, field)` is a plain exception, not an `AppError`: a `conflict` error code would change the OpenAPI contract, so T102 adds the code and maps it to 409. The Brain is read table by table, not as one snapshot of the database. Order is by content in byte order (hours: Sunday to Saturday, then dates).
@@ -168,11 +168,11 @@ Verdict: ready, no blocker or major.
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| C1 | minor | `snapshots/document.py`, `service.py`, `test_snapshot_document.py` | Nothing protects the published v1 shape: a changed model plus the regenerate command passes every test and makes stored snapshots unreadable (ADR-005) | Add a required field to `Employee`, regenerate: all green; a stored v1 then raises `ValidationError` | end fix pass |
-| C2 | minor | `demo_salon.py` `add_missing` | A stopped `demo-versions` is not repaired by `demo-salon`, which can even publish the raised price | Stop after step 2, run `demo-salon`: live is ₪140 | end fix pass |
-| C3 | minor | `demo_salon.py` versions | Any difference from the file counts as a stopped run: the owner's own edit of that service is overwritten and published | Set the price to 135 by hand, run `demo-versions` | end fix pass |
-| C4 | minor | `demo_salon.py` `refusal` | `?host=` or `?hostaddr=` in the database URL gets past the loopback check | `postgresql://u:p@127.0.0.1/x?host=db.example.com`: no refusal | end fix pass |
-| C5 | minor | `test_snapshots.py` | The lock in `rollback` has no test | Delete it: all green | end fix pass |
+| C1 | minor | `snapshots/document.py`, `service.py`, `test_snapshot_document.py` | Nothing protects the published v1 shape: a changed model plus the regenerate command passes every test and makes stored snapshots unreadable (ADR-005) | Add a required field to `Employee`, regenerate: all green; a stored v1 then raises `ValidationError` | fixed in `f7bd87d` |
+| C2 | minor | `demo_salon.py` `add_missing` | A stopped `demo-versions` is not repaired by `demo-salon`, which can even publish the raised price | Stop after step 2, run `demo-salon`: live is ₪140 | fixed in `1fff0ff` |
+| C3 | minor | `demo_salon.py` versions | Any difference from the file counts as a stopped run: the owner's own edit of that service is overwritten and published | Set the price to 135 by hand, run `demo-versions` | fixed in `1fff0ff` |
+| C4 | minor | `demo_salon.py` `refusal` | `?host=` or `?hostaddr=` in the database URL gets past the loopback check | `postgresql://u:p@127.0.0.1/x?host=db.example.com`: no refusal | fixed in `cb110c3` |
+| C5 | minor | `test_snapshots.py` | The lock in `rollback` has no test | Delete it: all green | fixed in `c57e5a3` |
 
 Verdict: ready, no blocker or major. All 16 criteria met so far; 14 and 15 wait for the real run.
 
@@ -180,9 +180,9 @@ Verdict: ready, no blocker or major. All 16 criteria met so far; 14 and 15 wait 
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| E1 | minor | `model_config` in `brain/models.py`, `snapshots/document.py`, `snapshots/service.py` | An uncaught `ValidationError` puts salon text in the log | A bad `LocationData` in a scratch route: the phone number is in the traceback | end fix pass |
-| E2 | minor | `brain/models.py` text rules | Invisible and control characters reach the immutable document and later the prompt | Publish a name with tag characters, ESC, U+2028 | end fix pass; corrects N4 above (T077 covers only the business name) |
-| E3 | minor | `demo_salon.py` `refusal`, httpx client | Besides C4: `PGHOSTADDR`, `PGSERVICE`, `?service=` and proxy variables send the connection elsewhere | `HTTP_PROXY` set: the proxy receives the sign-in | end fix pass |
+| E1 | minor | `model_config` in `brain/models.py`, `snapshots/document.py`, `snapshots/service.py` | An uncaught `ValidationError` puts salon text in the log | A bad `LocationData` in a scratch route: the phone number is in the traceback | fixed in `89c035b` |
+| E2 | minor | `brain/models.py` text rules | Invisible and control characters reach the immutable document and later the prompt | Publish a name with tag characters, ESC, U+2028 | fixed in `7c7ddcc`; corrects N4 above (T077 covers only the business name) |
+| E3 | minor | `demo_salon.py` `refusal`, httpx client | Besides C4: `PGHOSTADDR`, `PGSERVICE`, `?service=` and proxy variables send the connection elsewhere | `HTTP_PROXY` set: the proxy receives the sign-in | fixed in `cb110c3` |
 | E5 | note | `create_entry`, `publish` | No cap on the number of entries | By reading | board note, T102 |
 | E7 | note | T105 | Which fields may steer the model; who reads a snapshot for a customer | — | board note, T105 |
 
@@ -192,11 +192,11 @@ Verdict: ready, no blocker or major. S1 to S4 and N1 are confirmed fixed.
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| Q6 | minor | `test_brain_models.py`, `LENGTH_LIMITS` | The models' length limits and the database's are not tied together | Raise `EmployeeData.name` to 200: all green | end fix pass |
-| Q7 | minor | `test_snapshots.py`, `test_brain.py` | The services' own `business_id` filter is untested: a member of two businesses could reach B's row through A's id | Drop the filter: all green | end fix pass |
-| Q8 | minor | `test_snapshots.py` | As C5 | As C5 | end fix pass |
-| Q9 | minor | `snapshots/service.py` `_full` | `SnapshotCorrupt` is untested | Disable the check: all green | end fix pass |
-| Q10 | minor | `test_demo_salon.py` | No test runs the printing or either command's success path, nor that `demo-versions` never signs up | Make `show_salon` raise: all green | end fix pass |
+| Q6 | minor | `test_brain_models.py`, `LENGTH_LIMITS` | The models' length limits and the database's are not tied together | Raise `EmployeeData.name` to 200: all green | fixed in `7c7ddcc` |
+| Q7 | minor | `test_snapshots.py`, `test_brain.py` | The services' own `business_id` filter is untested: a member of two businesses could reach B's row through A's id | Drop the filter: all green | fixed in `c57e5a3` |
+| Q8 | minor | `test_snapshots.py` | As C5 | As C5 | fixed in `c57e5a3` |
+| Q9 | minor | `snapshots/service.py` `_full` | `SnapshotCorrupt` is untested | Disable the check: all green | fixed in `6d257cd` |
+| Q10 | minor | `test_demo_salon.py` | No test runs the printing or either command's success path, nor that `demo-versions` never signs up | Make `show_salon` raise: all green | fixed in `1fff0ff` |
 
 Verdict: ready, no blocker or major; 36 of 43 mutations caught, the rest are Q6 to Q10.
 

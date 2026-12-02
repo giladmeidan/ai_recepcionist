@@ -298,8 +298,6 @@ def own_llm_call(user: uuid.UUID) -> list[SqlAndParams]:
 # T101: the Brain tables and the snapshot tables. Each hook is written by a small
 # builder, so an entry is one line of SQL per hook. `:business` is the business, `:id` a
 # row id, `{n}` keeps a second inserted row apart where a column is unique.
-# T101: lose this in the merge-window commit.
-ABSENT_UNTIL_WINDOW = frozenset({"real"})
 ALL_FOUR = frozenset({"SELECT", "INSERT", "UPDATE", "DELETE"})
 SeedRow = Callable[[Target, uuid.UUID, uuid.UUID], None]
 Forge = Callable[[uuid.UUID, uuid.UUID, uuid.UUID], SqlAndParams]
@@ -449,7 +447,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "values ('{business}', 'Haifa')"
         ),
         grants=ALL_FOUR,
-        absent_on=ABSENT_UNTIL_WINDOW,
     ),
     IsolationEntry(
         "public.business_hours",
@@ -465,7 +462,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "values (:business, :id, date '2031-01-01' + {n}, true)"
         ),
         grants=ALL_FOUR,
-        absent_on=ABSENT_UNTIL_WINDOW,
     ),
     IsolationEntry(
         "public.services",
@@ -481,7 +477,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "values (:business, :id, 'Service {n}')"
         ),
         grants=ALL_FOUR,
-        absent_on=ABSENT_UNTIL_WINDOW,
     ),
     IsolationEntry(
         "public.employees",
@@ -497,7 +492,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "values (:business, :id, 'Employee {n}')"
         ),
         grants=ALL_FOUR,
-        absent_on=ABSENT_UNTIL_WINDOW,
     ),
     IsolationEntry(
         "public.policies",
@@ -513,7 +507,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "values (:business, :id, 'topic_{n}', 'x')"
         ),
         grants=ALL_FOUR,
-        absent_on=ABSENT_UNTIL_WINDOW,
     ),
     IsolationEntry(
         "public.faqs",
@@ -529,7 +522,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "values (:business, :id, 'q{n}', 'a')"
         ),
         grants=ALL_FOUR,
-        absent_on=ABSENT_UNTIL_WINDOW,
     ),
     IsolationEntry(
         "public.preferences",
@@ -540,7 +532,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "insert into public.preferences (business_id) values ('{business}')"
         ),
         grants=ALL_FOUR,
-        absent_on=ABSENT_UNTIL_WINDOW,
     ),
     IsolationEntry(
         "public.snapshots",
@@ -556,7 +547,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "document, content_hash, size_chars) values (:business, :id, 2 + {n}, 1, "
             "cast('{}' as jsonb), repeat('b', 64), 2)"
         ),
-        absent_on=ABSENT_UNTIL_WINDOW,
     ),
     IsolationEntry(
         "public.active_snapshots",
@@ -565,7 +555,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         own_active_snapshot,
         seed_row=seed_active_snapshot,
         grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
-        absent_on=ABSENT_UNTIL_WINDOW,
     ),
 )
 
