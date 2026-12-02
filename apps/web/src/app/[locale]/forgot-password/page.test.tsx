@@ -19,8 +19,11 @@ vi.mock("../../../auth/recovery-actions", () => ({ requestPasswordResetAction: v
 
 import ForgotPasswordPage, { generateMetadata } from "./page";
 
-async function render(locale: string) {
-  const element = await ForgotPasswordPage({ params: Promise.resolve({ locale }) });
+async function render(locale: string, error?: string | string[]) {
+  const element = await ForgotPasswordPage({
+    params: Promise.resolve({ locale }),
+    searchParams: Promise.resolve(error === undefined ? {} : { error }),
+  });
   const l = locale === "en" ? "en" : "he";
   return renderToStaticMarkup(
     <NextIntlClientProvider locale={l} messages={catalogues[l]} timeZone="Asia/Jerusalem">
@@ -88,12 +91,57 @@ describe.each([
   });
 });
 
-describe("the page ignores the query", () => {
-  it("takes no searchParams, so ?next=//evil.example can reach nothing", async () => {
-    // The page's props are only `params`: a hostile query string has no way in.
-    const html = await render("en");
+// T092 B3, D9: the page reads one thing from the query, `error`, and only two values of it.
+describe.each([
+  ["he", he],
+  ["en", en],
+] as const)("the notice on the page in %s", (locale, m) => {
+  const textOf = (html: string) => html.replaceAll("&#x27;", "'");
+
+  it("?error=link shows linkInvalid above the form", async () => {
+    const html = textOf(await render(locale, "link"));
+    expect(html).toContain(m.ForgotPassword.linkInvalid);
+    expect(html.indexOf(m.ForgotPassword.linkInvalid)).toBeLessThan(html.indexOf("<form"));
+    expect(html).not.toContain(m.AuthErrors.resetUnavailable);
+  });
+
+  it("?error=unavailable shows AuthErrors.resetUnavailable above the form", async () => {
+    const html = textOf(await render(locale, "unavailable"));
+    expect(html).toContain(m.AuthErrors.resetUnavailable);
+    expect(html.indexOf(m.AuthErrors.resetUnavailable)).toBeLessThan(html.indexOf("<form"));
+    expect(html).not.toContain(m.ForgotPassword.linkInvalid);
+  });
+
+  it.each([
+    ["no error", undefined],
+    ["another value", "something"],
+    ["a different case", "Link"],
+    ["a value with a space", "link "],
+    ["a repeated parameter", ["link", "link"]],
+    ["a repeated parameter with another value", ["link", "unavailable"]],
+    ["an empty value", ""],
+    ["markup", "<script>x</script>"],
+  ])("shows nothing for %s", async (_name, error) => {
+    const html = textOf(await render(locale, error));
+    expect(html).not.toContain(m.ForgotPassword.linkInvalid);
+    expect(html).not.toContain(m.AuthErrors.resetUnavailable);
+    expect(html).not.toContain("<script>x");
+  });
+});
+
+describe("the page reads nothing but error", () => {
+  it("has no next in any link or field, whatever the query holds", async () => {
+    const element = await ForgotPasswordPage({
+      params: Promise.resolve({ locale: "en" }),
+      searchParams: Promise.resolve({ error: "link", next: "//evil.example" } as never),
+    });
+    const html = renderToStaticMarkup(
+      <NextIntlClientProvider locale="en" messages={en} timeZone="Asia/Jerusalem">
+        {element}
+      </NextIntlClientProvider>,
+    );
     expect(html).not.toContain("evil");
-    expect(ForgotPasswordPage.length).toBe(1);
+    expect(html).not.toMatch(/name="next"/);
   });
 });
 

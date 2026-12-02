@@ -1,0 +1,11 @@
+$ grep -rn "SUPABASE_SECRET_KEY\|SERVICE_ROLE\|sb_secret" apps/web/src tests/e2e
+apps/web/src/config/root-env.test.ts:33:        "SUPABASE_SECRET_KEY=fake-supabase",
+apps/web/src/config/root-env.test.ts:44:    for (const key of ["SUPABASE_SECRET_KEY", "DATABASE_URL", "ANTHROPIC_API_KEY", "JWT_SECRET"]) {
+tests/e2e/playwright.config.ts:21:  "SUPABASE_SECRET_KEY",
+(exit 0)
+
+Compared with origin/main... the same grep on the base commit beb7bdc:
+beb7bdc:apps/web/src/config/root-env.test.ts:33:        "SUPABASE_SECRET_KEY=fake-supabase",
+beb7bdc:apps/web/src/config/root-env.test.ts:44:    for (const key of ["SUPABASE_SECRET_KEY", "DATABASE_URL", "ANTHROPIC_API_KEY", "JWT_SECRET"]) {
+beb7bdc:tests/e2e/playwright.config.ts:21:  "SUPABASE_SECRET_KEY",
+(exit 0)

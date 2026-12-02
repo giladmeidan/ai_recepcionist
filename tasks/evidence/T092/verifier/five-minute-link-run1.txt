@@ -1,0 +1,7 @@
+asked at 12:41:49
+opening after 311 s at 12:47:00
+auth verify redirect (masked): http://127.0.0.1:3092/auth/recovery?code=<x>&sb_flow_id=<x>
+callback status 307 location /forgot-password?error=link#
+session cookies set: YES
+CLEANUP: users left 0, mail left 0
+NOTE (verifier): the line 'session cookies set: YES' above came from a flawed check in the first script (its pattern also matched the verifier-cookie deletions 'sb-127-auth-token-...-code-verifier; Max-Age=0'). Run 2 lists every Set-Cookie by name: only verifier deletions, 0 session cookies set or removed.

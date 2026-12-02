@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isStaticFilePath, malformedPathRewrite } from "./proxy-paths";
+import { isRecoveryCallbackPath, isStaticFilePath, malformedPathRewrite } from "./proxy-paths";
 
 describe("malformedPathRewrite", () => {
   const undecodableCases: [string, string, string][] = [
@@ -173,4 +173,35 @@ describe("isStaticFilePath", () => {
       expect(isStaticFilePath(pathname)).toBe(false);
     },
   );
+});
+
+// T092 D4: the proxy does not refresh the session on the recovery callback. The check is on the raw
+// path: a spelling it misses only brings the refresh back, which is the safe direction.
+describe("isRecoveryCallbackPath", () => {
+  it.each(["/auth/recovery", "/en/auth/recovery", "/he/auth/recovery"])(
+    "is true for %s",
+    (path) => {
+      expect(isRecoveryCallbackPath(path)).toBe(true);
+    },
+  );
+
+  it.each([
+    "/",
+    "/auth",
+    "/auth/recovery-x",
+    "/auth/recovery/",
+    "/auth/recovery/x",
+    "/en/auth/recoveryx",
+    "/xx/auth/recovery",
+    "/en/en/auth/recovery",
+    "/reset-password",
+    "/forgot-password",
+    "/en/forgot-password",
+    "/%61uth/recovery",
+    "/Auth/recovery",
+    "/en/auth/Recovery",
+    "/account/auth/recovery",
+  ])("is false for %s", (path) => {
+    expect(isRecoveryCallbackPath(path)).toBe(false);
+  });
 });

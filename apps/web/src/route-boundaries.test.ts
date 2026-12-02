@@ -49,6 +49,17 @@ describe("no loading boundary above the dashboard's 404 decision", () => {
     );
   });
 
+  // T092 D6: the reset page redirects a person who has no fresh recovery session. With a `loading`,
+  // `layout` or `template` file beside it the redirect would arrive after the loading shell's 200, and
+  // the page's real 307 (which E1 and the real-stack checks rely on) would be lost.
+  it("keeps the reset page free of loading, layout and template files", () => {
+    const reset = join(locale, "reset-password");
+    expect(existsSync(join(reset, "page.tsx"))).toBe(true);
+    expect(readdirSync(reset).filter((file) => /^(loading|layout|template)\./.test(file))).toEqual(
+      [],
+    );
+  });
+
   it("keeps the list's loading state in a group of its own, away from the dashboard", () => {
     expect(loadingFiles(businesses)).toEqual([
       join("[locale]", "businesses", "(list)", "loading.tsx"),

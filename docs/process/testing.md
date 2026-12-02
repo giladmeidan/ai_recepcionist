@@ -277,9 +277,25 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   made per run. Setup deletes `e2e-` users and their businesses older than an hour (killed runs). The
   teardown, which runs after failing tests too, deletes this run's businesses (`businesses.created_by`
   has no foreign key) and users through `docker exec ... psql -U postgres` (the same admin path as
-  `tests/integration/conftest.py`; no service-role key anywhere), then asserts none are left and prints
-  `e2e cleanup: run <tag>: removed <n> users and <n> businesses, 0 left`. A run makes two sign-ups; local Auth allows
-  30 sign-ups and sign-ins per 5 minutes per IP, shared with the integration tests.
+  `tests/integration/conftest.py`; no service-role key anywhere), and the mail the run caused (below),
+  then asserts none are left and prints
+  `e2e cleanup: run <tag>: removed <n> users and <n> businesses and <n> mail messages, 0 left`. The two cleanups are
+  independent: one that throws does not stop the other, and a leak in either fails the run. A run makes
+  three sign-ups, two sign-ins, one `/recover` and two `/verify`; local Auth allows about 30 of each
+  kind per 5 minutes per IP (sign-ups and sign-ins together), shared with the integration tests and every
+  other session.
+- **Mail (Mailpit, T092).** The recovery journey reads the emailed link from Mailpit, the local mail
+  catcher, shared by every session on the machine. Its port is `local_smtp.port` in
+  `supabase/config.jsonc` (read by `tests/e2e/support/mailpit.ts` as `admin-sql.ts` reads `project_id`; no
+  new variable). The helper works on **one address**: a search for `to:"<address>"`, polled for up to 15 s
+  until there is exactly one message, and it refuses an address that is not the shape `emailOf` makes, so an
+  empty query can never be sent (`tests/e2e/mailpit-guard.spec.ts` pins the guard with five bad addresses; it makes no request to Mailpit). The teardown deletes that run's messages with
+  `DELETE /api/v1/search?query=to:"<address>"` and asserts none are left. **Never** call
+  `DELETE /api/v1/messages` without ids: it empties the mailbox for everybody. A killed run leaves its one
+  message behind; nothing sweeps it (accepted). The emailed link holds a one-time token, so the spec never
+  prints it: a failing navigation is caught and rethrown without the URL, and URL assertions compare the
+  path only. A failed run's trace (under the git-ignored `test-results/`) does hold the link; CI uploads
+  nothing.
 - **Copy.** Tests read every user-facing string from `apps/web/messages/{he,en}.json`
   (`tests/e2e/support/messages.ts`) and invent none. Business names and emails are test data.
 - **Debugging.** A failing test keeps a trace under `tests/e2e/test-results/`:
@@ -287,8 +303,11 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   would write JavaScript that `eslint .` lints.
 - **What it covers.** The Phase 0 journey (sign up, create a business, dashboard in Hebrew RTL), the
   create error round trip (API 503 keeps the name, time zone and category), the focus ring of the
-  language switch and the Tab order of the Hebrew 404, and the T024 URL spellings (`/en//sign-in`,
-  `%20`, `%E2%80%A8`, `//evil.example`). Facts and sources: [`docs/references/playwright.md`](../references/playwright.md).
+  language switch and the Tab order of the Hebrew 404, the T024 URL spellings (`/en//sign-in`,
+  `%20`, `%E2%80%A8`, `//evil.example`), and the password recovery journey (T092): sign up, sign out,
+  "Forgot your password?", ask for the link, open the emailed link from Mailpit in the same browser, choose
+  a new password, "Continue", sign out, the old password is refused and the new one works, and the used
+  link leads back to the request page with its notice. Facts and sources: [`docs/references/playwright.md`](../references/playwright.md).
 
 ### Rules that keep the layers honest
 

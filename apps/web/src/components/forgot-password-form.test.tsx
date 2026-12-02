@@ -62,12 +62,16 @@ import { ForgotPasswordForm } from "./forgot-password-form";
 const catalogues = { he, en } as const;
 const START: ForgotPasswordState = { email: "", sent: false, error: null };
 
-function render(locale: "he" | "en", state: ForgotPasswordState = START) {
+function render(
+  locale: "he" | "en",
+  state: ForgotPasswordState = START,
+  notice: "link" | "unavailable" | null = null,
+) {
   dom.state = state;
   dom.effects.length = 0;
   return renderToStaticMarkup(
     <NextIntlClientProvider locale={locale} messages={catalogues[locale]} timeZone="Asia/Jerusalem">
-      <ForgotPasswordForm locale={locale} />
+      <ForgotPasswordForm locale={locale} notice={notice} />
     </NextIntlClientProvider>,
   );
 }
@@ -199,4 +203,75 @@ describe("focus after an answer", () => {
       expect(bdi).toContain(cls);
     }
   });
+});
+
+// T092 D9: the notice a rejected link leaves (`?error=link`, `?error=unavailable`) is shown above the
+// form until the first answer. Left on the page it would stand above "we've sent it a link".
+describe.each(["he", "en"] as const)("the notice in %s (T092 B3)", (locale) => {
+  const m = catalogues[locale];
+  const textOf = (html: string) => html.replaceAll("&#x27;", "'");
+
+  it("shows linkInvalid above the form, and the form stays usable", () => {
+    const html = render(locale, START, "link");
+    expect(textOf(html)).toContain(m.ForgotPassword.linkInvalid);
+    expect(html.indexOf(m.ForgotPassword.linkInvalid.slice(0, 12))).toBeLessThan(
+      html.indexOf("<form"),
+    );
+    expect(html).toMatch(/<input[^>]*name="email"/);
+    expect(html).not.toMatch(/<input[^>]*name="email"[^>]*disabled/);
+    expect(html).toMatch(new RegExp(`<button[^>]*type="submit"[^>]*>.*${m.ForgotPassword.submit}`));
+  });
+
+  it("shows AuthErrors.resetUnavailable for the unavailable notice, above the form", () => {
+    const html = render(locale, START, "unavailable");
+    expect(textOf(html)).toContain(m.AuthErrors.resetUnavailable);
+    expect(html.indexOf(m.AuthErrors.resetUnavailable.slice(0, 10))).toBeLessThan(
+      html.indexOf("<form"),
+    );
+    expect(textOf(html)).not.toContain(m.ForgotPassword.linkInvalid);
+  });
+
+  it("shows nothing without a notice", () => {
+    const html = textOf(render(locale));
+    expect(html).not.toContain(m.ForgotPassword.linkInvalid);
+    expect(html).not.toContain(m.AuthErrors.resetUnavailable);
+  });
+
+  it.each([
+    ["sent", { email: "a@example.com", sent: true, error: null }],
+    ["a field error", { email: "", sent: false, error: "emailRequired" }],
+    ["rateLimited", { email: "a@b", sent: false, error: "rateLimited" }],
+    ["an unavailable answer", { email: "a@b", sent: false, error: "resetUnavailable" }],
+  ] as const)("is gone after the first answer: %s", (_name, state) => {
+    for (const notice of ["link", "unavailable"] as const) {
+      const html = textOf(render(locale, state, notice));
+      expect(html).not.toContain(m.ForgotPassword.linkInvalid);
+      // The unavailable answer's own message is in the alert, once, not twice.
+      if (state.error === "resetUnavailable") {
+        expect(html.split(m.AuthErrors.resetUnavailable)).toHaveLength(2);
+      } else {
+        expect(html).not.toContain(m.AuthErrors.resetUnavailable);
+      }
+    }
+  });
+});
+
+describe("the sent message's cue (T092 D10)", () => {
+  it.each(["he", "en"] as const)(
+    "%s: the accent border and fill are behind not-empty:, so the empty region stays invisible, and the sent text is inside",
+    (locale) => {
+      for (const state of [START, { email: "a@example.com", sent: true, error: null }]) {
+        const html = render(locale, state);
+        const region = /<div role="status"[^>]*class="([^"]*)"/.exec(html)![1]!;
+        for (const cls of [
+          "not-empty:border-accent-border",
+          "not-empty:bg-accent-faint",
+          "not-empty:border",
+        ]) {
+          expect(region.split(" ")).toContain(cls);
+        }
+        for (const cls of region.split(" ")) expect(cls).toMatch(/^not-empty:/);
+      }
+    },
+  );
 });

@@ -1,0 +1,9 @@
+asked at 12:47:11
+opening after 311 s at 12:52:22
+auth verify redirect (masked): http://127.0.0.1:3092/auth/recovery?code=<x>&sb_flow_id=<x>
+callback status 307 location /forgot-password?error=link#
+Set-Cookie: sb-127-auth-token-flow-<id>-code-verifier ; Path=/; Max-Age=0; HttpOnly; SameSite=lax
+Set-Cookie: sb-127-auth-token-flows-code-verifier ; Path=/; Max-Age=0; HttpOnly; SameSite=lax
+session cookies set or removed: 0
+jar after: [] verifiers: ['sb-127-auth-token-code-verifier']
+CLEANUP: users left 0, mail left 0

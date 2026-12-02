@@ -1,0 +1,3 @@
+apps/web/src/config/root-env.test.ts:33:        "SUPABASE_SECRET_KEY=fake-supabase",
+apps/web/src/config/root-env.test.ts:44:    for (const key of ["SUPABASE_SECRET_KEY", "DATABASE_URL", "ANTHROPIC_API_KEY", "JWT_SECRET"]) {
+tests/e2e/playwright.config.ts:21:  "SUPABASE_SECRET_KEY",

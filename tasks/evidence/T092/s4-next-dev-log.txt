@@ -1,0 +1,19 @@
+S4: next dev on 127.0.0.1:3094, three requests: GET /forgot-password, GET /auth/recovery?code=<made-up>&sb_flow_id=<made-up>, GET /en/auth/recovery?code=<made-up>&sb_flow_id=<made-up>
+(the made-up code and flow id are not secrets; the point is that they do not reach the log)
+
+▲ Next.js 16.4.6 (Turbopack)
+- Local:         http://127.0.0.1:3094
+- Network:       http://127.0.0.1:3094
+✓ Ready in 231ms
+✓ Running next.config.ts took 31ms
+- Experiments (use with caution):
+  ✓ globalNotFound
+
+ GET /forgot-password 200 in 1893ms (next.js: 1477ms, proxy.ts: 63ms, generate-params: 217ms, application-code: 136ms)
+[web] password recovery callback: AuthPKCECodeVerifierMissingError code=pkce_code_verifier_not_found status=400
+[web] password recovery callback: AuthPKCECodeVerifierMissingError code=pkce_code_verifier_not_found status=400
+[?25h
+
+grep -c MADEUPCODE123 -> 0
+grep -c 0123456789abcdef -> 0
+request lines for the callback (GET .*auth/recovery) -> 0

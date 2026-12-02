@@ -1187,7 +1187,8 @@ machine counted that work as fake milliseconds. Now the clock moves only while t
 
 ## Outcome — written by the orchestrator
 
-- Merged as: part A, pull request #81 (squash), 2026-12-02. A10 passed before the merge (Verification).
+- Merged as: part A, pull request #81 (beb7bdc, squash), 2026-12-02. CI `verify` green on head d112c82
+  (https://github.com/giladmeidan/ai_recepcionist/actions/runs/46847539877). Part B is T092 (#82). A10 passed before the merge (Verification).
   The orchestrator's `make verify` and `make e2e` on the merged head are in a comment on the pull request.
 - Follow-up tasks created: T092 (part B: callback, new-password page, sign-in link, e2e recovery
   journey), T095 (Phase 4: Hebrew auth emails over real SMTP, a link that works on any device). T065's

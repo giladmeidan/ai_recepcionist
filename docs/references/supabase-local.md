@@ -101,6 +101,21 @@ Setting up, scripting, testing or running the local Supabase stack (Postgres, Au
   connection and a fetch that hit our deadline are the same class with status 0; `error.status`
   separates the first group from the second, and only our own fetch wrapper tells a timeout apart.
 
+## Verified on the local stack (2026-12-02, task T092; Auth v2.198.0, auth-js 2.119.2)
+- **A recovery link works for 5 minutes, not an hour.** Auth refuses the PKCE exchange 300 s after the
+  person asked (`flow_state_expired`, status 422). 300 s is the default and the minimum of
+  `GOTRUE_EXTERNAL_FLOW_STATE_EXPIRY_DURATION`, and Supabase CLI 3.4.0 has no setting for it.
+  `email.otp_expiry = 3600` is the email token's life, not the link's. T095 removes the limit.
+- The emailed `/auth/v1/verify` link answers 303 with `code` and `sb_flow_id`. A used link redirects with
+  `error=access_denied&error_code=otp_expired` in the query and in a fragment, and a browser carries the
+  fragment through a later redirect unless that `Location` has its own (ours ends in `#`).
+- A recovery session's `amr` is `[{"method":"recovery","timestamp":<seconds>}]`.
+- A password change ends the account's other sessions: their refresh fails with 400
+  `refresh_token_not_found`.
+- When a client reads an expired session whose refresh Auth refuses, auth-js removes the session **and
+  every verifier cookie**. So the proxy skips the refresh on the recovery callback, and the request and
+  exchange clients hide the session cookie.
+
 ## Recommended approach for this project
 - Pin CLI via exact `version:` in `supabase/setup-cli@v3` (e.g. `3.4.0`), and the same in a dev dependency/Brewfile, so local and CI match.
 - Set `db.major_version` in config to the hosted project's actual major (check `SHOW server_version;`), not the template default.
