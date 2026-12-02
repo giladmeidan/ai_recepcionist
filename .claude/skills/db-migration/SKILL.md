@@ -15,10 +15,20 @@ task tagged `schema` before you start.
    - `enable row level security`, plus policies for select, insert, update and delete that check
      membership through `business_members`
    - `created_at`, `updated_at`; who-did-it columns where the product plan asks for provenance
-   - `force row level security`; policies `to authenticated` using `(select auth.uid())`
+   - `force row level security`; policies `to authenticated` using `(select auth.uid())`, each
+     clause exactly the membership subquery of ADR-019 (the self-check reads the shape, T5: a
+     different body, such as `using (true)` or `business_id is not null`, is a finding unless
+     it is pinned on purpose in `PINNED_POLICIES`)
    - the table's own `id` has a server default (`gen_random_uuid()`) and is left out of
      `authenticated`'s INSERT column grant, so a user can never choose it and a held UUID
      reveals nothing (T052: `businesses`; the API reads it back with `RETURNING`)
+     Or, the cheaper way for a table the API edits (T101, ADR-022): key it `(business_id, id)`.
+     A key that starts with `business_id` cannot say whether an `id` exists in another
+     business, so no column grants are needed and the table stays out of `COLUMN_GRANT_TABLES`
+   - a table whose rows never change (T101: `snapshots`, like `audit_events` and `llm_calls`)
+     grants SELECT and INSERT only, has no UPDATE or DELETE policy, and goes into
+     `APPEND_ONLY` in the self-check; no trigger (rule T6). A table that grants UPDATE or
+     DELETE says so in its registry entry (`grants`)
    - explicit grants in the same migration: nothing is granted by default (ADR-017), so grant
      the table, its sequences and any function to the role that needs it (normally
      `authenticated`), never to `anon`. A function is executable by nobody until
@@ -27,8 +37,13 @@ task tagged `schema` before you start.
 4. Register the new table in `REGISTRY` in `tests/tenant-isolation/conftest.py` (T009). The
    isolation matrix then checks that user B cannot select, insert into, update or delete
    business A's rows, and the schema self-check checks the tenant rules above. `make verify`
-   fails while a tenant table is missing from the registry. A table that grants UPDATE or
-   DELETE to `authenticated` also needs the matrix's granted branch (first built in T101).
+   fails while a tenant table is missing from the registry. The entry also says exactly which
+   privileges `authenticated` holds (`grants`, default SELECT and INSERT; the matrix pins the
+   catalog to it, so a grant is a reviewed edit). A privilege listed gets the matrix's granted
+   branch (B's UPDATE or DELETE matches 0 rows, a row handed to another business is refused by
+   `with check`, the owner's own works); one not listed is 42501. A table keyed
+   `(business_id, id)` gives `id_insert` too, for the "an id held elsewhere answers like a
+   random one" case. Until the merge window the entry says `absent_on=frozenset({"real"})`.
 5. If the change alters what the receptionist can know or do, update the snapshot schema in
    `packages/domain-schemas` and the snapshot compiler in the same task.
 6. Never apply an unmerged migration to the shared database: test it on a throwaway database

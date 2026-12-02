@@ -102,7 +102,12 @@ migration applied) and `real` (the shared database). It has three parts.
   member of it), `business_id uuid not null` with a foreign key to `businesses(id)` and an index that starts
   with it, grants only for `postgres` and `authenticated` (only SELECT, INSERT, UPDATE, DELETE; no column
   grants; nothing `WITH GRANT OPTION`; the one exception is rule T4r below), policies only `to authenticated` that are not `true`, use
-  `(select auth.uid())` and mention no email or phone, and no triggers or rewrite rules. The `SECURITY DEFINER`
+  `(select auth.uid())`, mention no email or phone, and are exactly the membership shape (T5, positive, T101: the few
+  policies of `businesses`, `business_members` and `audit_events` that differ are pinned literally in `PINNED_POLICIES`;
+  `using (1 = 1)`, `business_id is not null` and `<membership> or true` are findings), and no triggers or rewrite rules.
+  **T4a and T5a (T101):** `APPEND_ONLY` lists `audit_events`, `llm_calls` and `snapshots`; a grant of UPDATE or DELETE to
+  `authenticated` on one, a column-level UPDATE, and any UPDATE, DELETE or ALL policy on one, is a finding (the facts
+  read the policy's command, `polcmd`). The `SECURITY DEFINER`
   functions are exactly two. The ACLs of the `public` and `private` schemas allow no CREATE but the
   owner's. No publication may publish a table of ours, and the role memberships among the API roles are
   pinned. Each rule has a mutation case that plants one violation in a rolled-back transaction and shows it is
@@ -115,8 +120,8 @@ migration applied) and `real` (the shared database). It has three parts.
   `id`, `actor_user_id` and `created_at` on `audit_events` (`business_id`, `action`, `target_type`, `target_id`,
   `payload` are the set). The server makes the id (`gen_random_uuid()`), so naming it is 42501 whether or not it
   exists and a held UUID reveals nothing. No column privilege other than that INSERT, for anyone, and nothing
-  `WITH GRANT OPTION`. A task that adds a column to one of these tables, or a table to the map (T101, the Brain
-  tables), edits the literal on purpose. A column grant on any other relation is still a finding. Twelve plants
+  `WITH GRANT OPTION`. A task that adds a column to one of these tables, or a table to the map, edits the literal on
+  purpose; T101's nine tables do not join it, because their keys start with `business_id` (ADR-022). A column grant on any other relation is still a finding. Twelve plants
   (the six root ones: INSERT on `id`, a table-level INSERT, SELECT on a column for `anon`, UPDATE on a column, a
   grant option, and a dropped column from the set; and six on `audit_events`: `grant insert (id)`,
   `grant insert (actor_user_id)`, a table-level `grant insert`, `grant update (payload)`, a dropped column from
@@ -126,9 +131,17 @@ migration applied) and `real` (the shared database). It has three parts.
   entries: the table is on every database (applied to the shared one in T010's merge window), so its six `real`
   matrix cases run everywhere. An `absent_on` target means the table must be absent there, not "may be": the
   self-check's "finds nothing" test then expects it missing, so a tolerance left in after a window turns the
-  stage red. The matrix's guard that `authenticated` holds exactly `{SELECT, INSERT}`
-  (read column-aware) is what keeps UPDATE, DELETE and TRUNCATE off the table; the table's own pin tests are in
+  stage red. The matrix's pin that `authenticated` holds exactly the privileges the registry entry lists (`{SELECT, INSERT}`
+  here; read column-aware) is what keeps UPDATE, DELETE and TRUNCATE off the table; the table's own pin tests are in
   `tests/integration/test_audit_events.py`. No route or screen reads audit events.
+  **The Brain and snapshot entries (T101).** Nine tables are registered (`business_locations`, `business_hours`,
+  `services`, `employees`, `policies`, `faqs`, `preferences`, `snapshots`, `active_snapshots`), each with
+  `absent_on={"real"}` until the merge window applies their migrations (then the commit that applies them removes
+  it). Twelve plants of `SHAPE_PLANTS` give exactly one finding each (the three shape plants of the brief, an update
+  check, a re-created pinned policy, and grants and policies on `audit_events`, `llm_calls` and `snapshots` that break
+  `APPEND_ONLY`), and one control plants the correct shape and gives none. What the database refuses on its own
+  (bad hours, prices, blank text, a pointer at another business's snapshot, the publish lock) is in
+  `tests/integration/test_brain.py` and `test_snapshots.py`, on a throwaway database only.
 - **The registry and the matrix.** Each tenant table has an entry in `REGISTRY` in
   `tests/tenant-isolation/conftest.py`. A tenant table without an entry, or an entry without a table, fails the
   build, so the task that adds a tenant table adds its entry in the same change, and nothing else in the
@@ -139,9 +152,16 @@ migration applied) and `real` (the shared database). It has three parts.
   use `:business`, and the matrix reads back and cleans up by that returned id. Each forge leg is refused by
   the policy ("row-level security"), never by a missing privilege. Every registered table runs the matrix as user B against business
   A's rows, through the API's own engine and `user_session_scope` as `aibos_api`: select, insert (42501, also
-  for a business that does not exist), update and delete, and every operation with no user context. A table that
-  grants UPDATE or DELETE to `authenticated` fails the matrix until it adds the granted-branch case (B's update or
-  delete matches 0 rows; handing a row to A's business is refused by `with check`). The granted-branch guard reads
+  for a business that does not exist), update and delete, and every operation with no user context. The entry's `grants` lists exactly the privileges `authenticated` holds (default
+  SELECT and INSERT) and the matrix pins the catalog to it: a grant added or dropped fails until the entry is edited
+  on purpose. **The granted branch (T101).** For a privilege the entry lists, UPDATE or DELETE is attacked: B's
+  statement with a WHERE on A's rows matches 0 rows and A's rows are unchanged; the same statement with no WHERE
+  (which needs no SELECT right, so only the UPDATE or DELETE policy filters) reaches B's rows and none of A's; moving
+  B's rows to A's business or to none, with and without a WHERE, is 42501 from `with check` ("row-level security");
+  and A's and B's own updates and deletes work (the control). A privilege the entry does not list is 42501 for B and
+  for A, and TRUNCATE is 42501 for everyone, for every table. A table keyed `(business_id, id)` (`id_insert`) also
+  shows that B inserting into its own business with an id that exists in A's gets the same success as a random id,
+  and the same for re-keying where UPDATE is granted (T101, no oracle). The pin reads
   privileges column-aware (`has_any_column_privilege` for SELECT, INSERT and UPDATE, `has_table_privilege`
   for DELETE and TRUNCATE), so a column-level UPDATE grant is seen. The residual that T009 pinned, B inserting
   a `businesses` row that names A's business id (23505, an oracle for "this id names a business"), is closed
