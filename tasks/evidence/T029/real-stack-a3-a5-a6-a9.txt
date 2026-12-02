@@ -1,0 +1,38 @@
+T029 part A, real stack (Supabase local, web `next start` on 127.0.0.1:3029, driven with
+tools/post_forgot.py: the form's own hidden fields posted as multipart, like a browser without JS).
+No token, cookie value or key is printed; flow ids are masked.
+
+== A3. known vs unknown email (same Origin, separate cookie jars)
+known   (t029-r2-known):  HTTP 200, answer SENT, 1.509 s, 3 Set-Cookie
+unknown (t029-r2-nobody): HTTP 200, answer SENT, 1.511 s, 3 Set-Cookie
+same answer: True | same Set-Cookie names + attributes: True
+Set-Cookie (both), no Max-Age=0 anywhere:
+  sb-127-auth-token-code-verifier              Path=/; Expires=<date>; Max-Age=34560000; HttpOnly; SameSite=lax
+  sb-127-auth-token-flow-<id>-code-verifier    Path=/; Expires=<date>; Max-Age=34560000; HttpOnly; SameSite=lax
+  sb-127-auth-token-flows-code-verifier        Path=/; Expires=<date>; Max-Age=34560000; HttpOnly; SameSite=lax
+Mailpit: messages for to:"t029-r2-nobody": 0 | messages for to:"t029-r2-known": 2 (one per request that reached Auth)
+
+== A3. two requests for the known email at the same moment (the account limit)
+c1: HTTP 200 SENT 1.509 s, 3 cookies (verifier names only)
+c2: HTTP 200 SENT 1.510 s, 3 cookies (verifier names only)
+web log line for the one Auth refused:
+  [web] password reset request: AuthApiError code=over_email_send_rate_limit status=429
+
+== A5. web started with SUPABASE_URL=http://127.0.0.1:1 (Node 24, port 3039)
+HTTP 200 in 1.598 s, alert text: "Password reset is unavailable right now. Try again in a moment."
+web log line: [web] password reset request: AuthRetryableFetchError code=- status=0
+
+== A6.1  Origin: http://evil.example, Host: 127.0.0.1:3029
+Next refused the action (HTTP 500, "Invalid Server Actions request", x-forwarded-host does not match origin).
+Mailpit messages for to:"t029-r2-known": 3 before, 3 after. No email.
+
+== A6.2  Host: evil.example and Origin: http://evil.example
+Next did NOT refuse it (host and origin agree). HTTP 200, answer SENT, 3 cookies.
+The email's decoded redirect_to is the site URL, Auth's fallback, never evil.example:
+  DECODED redirect_to: http://127.0.0.1:3000
+(Auth's allow-list is the guard here; hosting must keep site_url and the list to our domains.)
+
+== A9 "before": Host and Origin http://localhost:3029 (before the restart)
+HTTP 200, answer SENT. The email's decoded redirect_to:
+  DECODED redirect_to: http://127.0.0.1:3000
+That is the bug the restart fixes: Auth does not accept localhost today and falls back to site_url.

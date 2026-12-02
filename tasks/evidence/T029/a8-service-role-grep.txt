@@ -1,0 +1,2 @@
+$ grep -rn "SUPABASE_SECRET_KEY\|SERVICE_ROLE\|sb_secret" apps/web/src --include='*.ts' --include='*.tsx' | grep -v '\.test\.'
+(no output: no match outside test files)

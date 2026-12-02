@@ -34,6 +34,16 @@
     "passwordHint": "At least {min} characters.",
     "haveAccount": "Already have an account? <link>Sign in</link>"
   },
+  "ForgotPassword": {
+    "pageTitle": "Reset password – AI Business OS",
+    "title": "Reset your password",
+    "intro": "Enter your account's email and we'll send it a link to choose a new password.",
+    "submit": "Send link",
+    "submitting": "Sending…",
+    "sent": "If there is an account for <email>{email}</email>, we've sent it a link to reset the password. Open the link in this browser.",
+    "sentHelp": "No email? Check your spam folder, or try again in a few minutes.",
+    "backToSignIn": "<link>Back to sign in</link>"
+  },
   "AuthErrors": {
     "invalidCredentials": "The email or password is not correct.",
     "emailRequired": "Enter your email.",
@@ -46,7 +56,8 @@
     "weakPassword": "Your password must be at least {min} characters.",
     "passwordTooLong": "Your password is too long. Try a shorter one.",
     "signUpUnavailable": "Sign-up is unavailable right now. Try again in a moment.",
-    "signUpGeneric": "We could not create your account. Try again."
+    "signUpGeneric": "We could not create your account. Try again.",
+    "resetUnavailable": "Password reset is unavailable right now. Try again in a moment."
   },
   "Account": {
     "pageTitle": "My account – AI Business OS",

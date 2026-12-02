@@ -84,6 +84,23 @@ Setting up, scripting, testing or running the local Supabase stack (Postgres, Au
   bytes, so about 36 Hebrew letters).
 - It fills `raw_user_meta_data` with `email`, `email_verified`, `sub`, `phone_verified` on its own.
 
+## Verified on the local stack (2026-12-02, task T029; Auth v2.198.0, auth-js 2.119.2)
+- Auth accepts any loopback IP as `redirect_to` with no allow-list entry, so `http://127.0.0.1:<port>`
+  always works. `http://localhost:<port>` needs `auth.additional_redirect_urls`, now exactly
+  `http://localhost:3000/**`. The match covers the whole URL, query included. A URL that is refused
+  falls back to `site_url`.
+- **Never put a wildcard in the host or port of an allow-list entry.** The globs use only `.` and `/` as
+  separators, so `http://localhost:*/**` also matches `http://localhost:1@<another host>/x` and would
+  send a recovery code there. `apps/web/src/auth/redirect-urls.test.ts` fails on one.
+- A changed list takes effect only after `make down` and `make up`; check it with
+  `docker exec supabase_auth_ai_recepcionist printenv GOTRUE_URI_ALLOW_LIST`.
+- With email confirmations off, the hourly `email_sent` quota does not apply. One account can ask for
+  one recovery email a second (`over_email_send_rate_limit`). `/recover` answers an unknown email in
+  about 3 ms and a known one in 16 to 58 ms, so timing alone tells them apart without our 1.5 s floor.
+- auth-js reports 500, 501, 502, 503, 504 and 520 to 530 as `AuthRetryableFetchError`. A refused
+  connection and a fetch that hit our deadline are the same class with status 0; `error.status`
+  separates the first group from the second, and only our own fetch wrapper tells a timeout apart.
+
 ## Recommended approach for this project
 - Pin CLI via exact `version:` in `supabase/setup-cli@v3` (e.g. `3.4.0`), and the same in a dev dependency/Brewfile, so local and CI match.
 - Set `db.major_version` in config to the hosted project's actual major (check `SHOW server_version;`), not the template default.

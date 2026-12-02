@@ -1,0 +1,8 @@
+     × makes the client with the flow id flag, and no service-role key 3ms
+     × posts the email and a code challenge, and a redirect_to that ends in the flow id of the verifier cookie it wrote 12ms
+     × returns to the Hebrew path without a prefix 2ms
+     × sends the same redirect for a form that tries to add a next or a redirect_to 1ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 4 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  src/auth/recovery-actions.test.ts > requestPasswordResetAction: the request > makes the client with the flow id flag, and no service-role key
+ FAIL  src/auth/recovery-real-library.test.ts > the request to /recover (A2) > posts the email and a code challenge, and a redirect_to that ends in the flow id of the verifier cookie it wrote
+ FAIL  src/auth/recovery-real-library.test.ts > the request to /recover (A2) > returns to the Hebrew path without a prefix

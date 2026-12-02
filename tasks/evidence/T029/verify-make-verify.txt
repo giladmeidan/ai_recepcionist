@@ -1,0 +1,32 @@
+== doctor ==
+== lint ==
+All checks passed!
+== typecheck ==
+== imports ==
+== test ==
+============================= test session starts ==============================
+================== 1032 passed, 1 skipped in 83.19s (0:01:23) ==================
+packages/api-contracts test:  Test Files  1 passed (1)
+packages/api-contracts test:       Tests  5 passed (5)
+packages/ui test:  Test Files  5 passed (5)
+packages/ui test:       Tests  110 passed (110)
+apps/web test:  Test Files  50 passed (50)
+apps/web test:       Tests  1405 passed (1405)
+== secrets-guard ==
+== secrets ==
+== integration ==
+============================= test session starts ==============================
+=============================== warnings summary ===============================
+============ 753 passed, 1 skipped, 1 warning in 256.35s (0:04:16) =============
+== tenant-isolation ==
+============================= test session starts ==============================
+======================== 234 passed in 69.50s (0:01:09) ========================
+== contract-check ==
+== llm-replay ==
+============================= test session starts ==============================
+=========================== short test summary info ============================
+SKIPPED [1] apps/api/tests/llm/test_llm_replay.py:377: opt-in: LLM_RECORD=1 makes real calls
+======================== 34 passed, 1 skipped in 0.21s =========================
+== build ==
+RESULT: pass
+EXIT 0

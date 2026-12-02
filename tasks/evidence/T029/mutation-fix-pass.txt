@@ -1,0 +1,40 @@
+== F1 (Q-m1): delete the waitUntil line; real-library tests only
+56:  await waitUntil(started + RESET_FLOOR_MS);
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 8 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  src/auth/recovery-real-library.test.ts > the same answer and the same cookies, whatever Auth said (A3) > with 0 flows already pending: every case gives one state and one set of cookies
+ FAIL  src/auth/recovery-real-library.test.ts > the same answer and the same cookies, whatever Auth said (A3) > with 2 flows already pending: every case gives one state and one set of cookies
+ FAIL  src/auth/recovery-real-library.test.ts > an expired session cookie in the jar (the refresh must not change the verifier cookies) > the refresh works: /recover still gets the same three verifier cookies a
+ FAIL  src/auth/recovery-real-library.test.ts > an expired session cookie in the jar (the refresh must not change the verifier cookies) > the refresh is refused: /recover still gets the same three verifier cook
+ FAIL  src/auth/recovery-real-library.test.ts > the answers that do not depend on the account (A5, real library) > the IP limit
+ FAIL  src/auth/recovery-real-library.test.ts > the answers that do not depend on the account (A5, real library) > validation_failed
+ FAIL  src/auth/recovery-real-library.test.ts > the answers that do not depend on the account (A5, real library) > a refused connection
+ FAIL  src/auth/recovery-real-library.test.ts > the answers that do not depend on the account (A5, real library) > a 502
+      Tests  8 failed | 7 passed (15)
+
+== F2 (Q-m2): RESET_FLOOR_MS = 1000
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  src/auth/recovery-actions.test.ts > the floor > is 1500 ms (the brief's value; the known-email time against Auth is 16 to 58 ms)
+      Tests  1 failed | 41 passed (42)
+
+== F3 (Q-m4): the recovery client sees the session cookie again
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  src/auth/recovery-real-library.test.ts > an expired session cookie in the jar (the refresh must not change the verifier cookies) > the refresh works: /recover still gets the same three verifier cookies a
+ FAIL  src/auth/recovery-real-library.test.ts > an expired session cookie in the jar (the refresh must not change the verifier cookies) > the refresh is refused: /recover still gets the same three verifier cook
+      Tests  2 failed | 13 passed (15)
+
+== F4 (Q-m4): flag set by any request, session visible
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  src/auth/recovery-real-library.test.ts > an expired session cookie in the jar (the refresh must not change the verifier cookies) > the refresh works: /recover still gets the same three verifier cookies a
+ FAIL  src/auth/recovery-real-library.test.ts > an expired session cookie in the jar (the refresh must not change the verifier cookies) > the refresh is refused: /recover still gets the same three verifier cook
+      Tests  2 failed | 13 passed (15)
+
+== F5 (S-m1): email_address_invalid shows as emailInvalid again
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 3 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  src/auth/recovery-actions.test.ts > requestPasswordResetAction: every answer that reached Auth takes the floor > email_address_invalid (raised after the account lookup, so it must not show)
+ FAIL  src/auth/recovery-real-library.test.ts > the same answer and the same cookies, whatever Auth said (A3) > with 0 flows already pending: every case gives one state and one set of cookies
+ FAIL  src/auth/recovery-real-library.test.ts > the same answer and the same cookies, whatever Auth said (A3) > with 2 flows already pending: every case gives one state and one set of cookies
+      Tests  3 failed | 85 passed (88)
+
+== F5b (S-m1): same mutation, recovery.test.ts alone
+ FAIL  src/auth/recovery.test.ts > answerFor ... > email_address_invalid (raised after the account lookup, so it must not show) gets the sent answer (null)
+      Tests  1 failed | 31 passed (32)

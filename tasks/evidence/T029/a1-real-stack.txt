@@ -1,0 +1,17 @@
+T029 A1, real stack (next start on 127.0.0.1:3029, built from the branch head). curl output.
+GET /forgot-password -> HTTP 200
+   <html lang="he" dir="rtl">
+   occurrences of 'next=' in the page: 0 ; hidden field named next: 0
+   <title>: <title>איפוס סיסמה – AI Business OS</title>
+GET /en/forgot-password -> HTTP 200
+   <html lang="en" dir="ltr">
+   occurrences of 'next=' in the page: 0 ; hidden field named next: 0
+   <title>: <title>Reset password – AI Business OS</title>
+GET /en/forgot-password?next=//evil.example -> HTTP 200
+   <html lang="en" dir="ltr">
+   occurrences of 'next=' in the page: 0 ; hidden field named next: 0
+   <title>: <title>Reset password – AI Business OS</title>
+GET /forgot-password?next=//evil.example -> HTTP 200
+   <html lang="he" dir="rtl">
+   occurrences of 'next=' in the page: 0 ; hidden field named next: 0
+   <title>: <title>איפוס סיסמה – AI Business OS</title>

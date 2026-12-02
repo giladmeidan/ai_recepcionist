@@ -1,0 +1,31 @@
+== preflight
+== W4. make status shows every service ok
+  ok    off       supabase/config.jsonc                          realtime, edge runtime, analytics, pooler, S3 protocol not running
+STACK: up
+PASS  W4 make status: STACK: up
+== W1. GOTRUE_URI_ALLOW_LIST is exactly http://localhost:3000/**
+GOTRUE_URI_ALLOW_LIST=http://localhost:3000/**
+PASS  W1 the allow-list is the one entry
+== build the web app (always)
+built
+== start the web app on 127.0.0.1:3029
+== make a test user (t029-w105859-known@example.com)
+== W2. Auth accepts http://localhost:3000/** (direct call, redirect_to on localhost:3000)
+   POST /auth/v1/recover -> HTTP 200
+DECODED redirect_to: http://localhost:3000/en/auth/recovery?sb_flow_id=w2
+PASS  W2 redirect_to kept: http://localhost:3000/en/auth/recovery?sb_flow_id=...
+== W2-web. the same through the page, a request from http://localhost:3000/en/forgot-password
+SKIP  W2-web needs WEB_PORT=3000 (the allow-list admits only localhost:3000); this run used 3029
+== W3. the A2 check on 127.0.0.1:3029 (regression)
+   status 200 answer SENT
+DECODED redirect_to: http://127.0.0.1:3029/en/auth/recovery?sb_flow_id=<id>
+PASS  W3 127.0.0.1 redirect_to kept (Auth's loopback rule, no allow-list entry needed)
+== W5. a userinfo redirect to a non-loopback host must NOT be accepted
+   redirect_to=http://localhost:1@0xc0000201/x (0xc0000201 is 192.0.2.1, a documentation address)
+   POST /auth/v1/recover -> HTTP 200
+DECODED redirect_to: http://127.0.0.1:3000
+PASS  W5 Auth fell back to site_url (http://127.0.0.1:3000); 0xc0000201 is not in the link
+== clean up (own run only: t029-w105859-)
+users left for this run: 0
+our web (pid 1173) still running: no
+RESULT: 5 passed, 0 failed, 1 skipped

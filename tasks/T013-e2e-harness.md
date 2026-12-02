@@ -1164,7 +1164,8 @@ Definition-of-done lines not met: (1) merged PR / board row `done` / Outcome (or
 
 ## Outcome — written by the orchestrator
 
-- Merged as: (filled in after the merge)
+- Merged as: #80 (c86bf33), squash, 2026-12-02. CI `verify` green on head f618920
+  (https://github.com/giladmeidan/ai_recepcionist/actions/runs/46778351288).
 - Orchestrator check, 2026-12-02: `make verify` on head `a393737` in this worktree, `RESULT: pass`,
   no SKIP stage (web 1260, integration 753 passed / 1 skipped, tenant-isolation 234); `make e2e` on
   the same head, `13 passed (6.4s)`, cleanup `removed 2 users and 1 businesses, 0 left`.

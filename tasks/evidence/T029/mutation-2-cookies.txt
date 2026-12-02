@@ -1,0 +1,6 @@
+     × with 0 flows already pending: every case gives one state and one set of cookies 7ms
+     × with 2 flows already pending: every case gives one state and one set of cookies 5ms
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 2 ⎯⎯⎯⎯⎯⎯⎯
+ FAIL  src/auth/recovery-real-library.test.ts > the same answer and the same cookies, whatever Auth said (A3) > with 0 flows already pending: every case gives one state and one set of cookies
+ FAIL  src/auth/recovery-real-library.test.ts > the same answer and the same cookies, whatever Auth said (A3) > with 2 flows already pending: every case gives one state and one set of cookies
+      Tests  2 failed | 11 passed (13)

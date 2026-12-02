@@ -1,0 +1,14 @@
+messages for to:"t029-r2": 1 (found after 0.0s)
+SUBJECT: Reset your password | TO: ['t029-r2-known@example.com']
+TEXT:
+-------------------
+Reset your password
+-------------------
+
+We received a request to reset your password. Follow the link below to choose a new one.
+
+Reset password ( http://127.0.0.1:54321/auth/v1/verify?token=pkce_<token>&type=recovery&redirect_to=http%3A%2F%2F127.0.0.1%3A3029%2Fen%2Fauth%2Frecovery%3Fsb_flow_id%3D<id> )
+
+If you didn't request this, you can safely ignore this email.
+LINK: http://127.0.0.1:54321/auth/v1/verify?token=pkce_<token>&type=recovery&redirect_to=http%3A%2F%2F127.0.0.1%3A3029%2Fen%2Fauth%2Frecovery%3Fsb_flow_id%3D<id>
+DECODED redirect_to: http://127.0.0.1:3029/en/auth/recovery?sb_flow_id=<id>

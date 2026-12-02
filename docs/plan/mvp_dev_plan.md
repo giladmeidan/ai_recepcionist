@@ -77,7 +77,8 @@ Task tags used below: `schema` (database change), `security`, `ai` (prompt or mo
 | T007 | Identity API: the API verifies the Supabase JWT (ES256, JWKS), `UserContext`, user routes only through the user session, `GET /v1/me`, startup refusal of a bypass-RLS database login (the web half is T028, password recovery T029) | `security` | T006 |
 | T028 | Identity web: sign-in and sign-out with Supabase Auth, session refresh, account page from `GET /v1/me` (sign-up split to T031) | `security` `ui` | T007, T004 |
 | T031 | Sign-up (product plan WS-1), reusing T028's form, actions and error mapping; the form checks the 8-character minimum | `security` `ui` | T028 |
-| T029 | Password recovery (product plan WS-1) | `security` `ui` | T028 |
+| T029 | Password recovery (product plan WS-1), part A: the forgot-password page and the emailed link (part B split to T092) | `security` `ui` | T028 |
+| T092 | Password recovery, part B: the link's callback, the set-new-password page, the link on sign-in | `security` `ui` | T029 |
 | T008 | Business workspace: `businesses`, `business_members` with roles, create-business flow with an explicit time zone, RLS policies | `schema` `security` | T007, T028 |
 | T009 | Tenant-isolation harness: two-tenant fixture; a test that fails if any table with `business_id` lacks RLS or lacks an isolation test | `security` | T008 |
 | T010 | Audit module: append-only `audit_events` and a helper every mutating service calls | `schema` | T008 |

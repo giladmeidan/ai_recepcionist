@@ -198,8 +198,17 @@
     "site_url": "http://127.0.0.1:3000",
     // The public URL that Auth serves on. Defaults to the API external URL with `/auth/v1` appended.
     // "external_url": "",
-    // A list of *exact* URLs that auth providers are permitted to redirect to post authentication.
-    "additional_redirect_urls": ["https://127.0.0.1:3000"],
+    // URLs that Auth may redirect to after an emailed link (password recovery, T029). Entries are
+    // globs matched against the whole URL, query included, so the entry ends in `/**`: the recovery
+    // link returns to `.../auth/recovery?sb_flow_id=<id>`. Keep every wildcard AFTER the host and
+    // port: gotrue compiles the globs with only `.` and `/` as separators, so a `*` in the host or
+    // port slot also matches userinfo and a host of the attacker's choice (`http://localhost:1@evil`
+    // matches `http://localhost:*/**`), which would send a recovery code to that host. For the same
+    // reason there is no `127.0.0.1` entry: Auth already accepts any loopback host (any port) on its
+    // own, and `site_url` is `http://127.0.0.1:3000`. `localhost` is not covered by that rule, so it
+    // is listed, on the web's port only. The old entry was `https://127.0.0.1:3000`, the wrong
+    // scheme. T029 made this change; it takes effect when the local stack is restarted.
+    "additional_redirect_urls": ["http://localhost:3000/**"],
     // How long tokens are valid for, in seconds. Defaults to 3600 (1 hour), maximum 604,800 (1 week).
     "jwt_expiry": 3600,
     // JWT issuer URL. If not set, defaults to auth.external_url.

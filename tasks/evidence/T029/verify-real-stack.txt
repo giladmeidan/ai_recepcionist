@@ -1,0 +1,39 @@
+Verifier run on head b79d80e. Web: next start on 127.0.0.1:3049 (own), outage web on 3059 (SUPABASE_URL=http://127.0.0.1:1). Users t029-v1-*. Values masked.
+(Answer text below is read from the role="status" region; the builder's post_forgot.py "answer" flag is a loose substring match and was not relied on.)
+
+A1: /forgot-password 200 <html lang=he dir=rtl>; /en/forgot-password 200 <html lang=en dir=ltr>; ?next=//evil.example 200, 0 occurrences of "evil" in the page.
+
+(a) signed-in jar (real session cookie sb-127-auth-token from a password grant, present in the request):
+ POST -> 200, 1.615 s, Set-Cookie names: sb-127-auth-token-code-verifier, sb-127-auth-token-flow-<id>-code-verifier, sb-127-auth-token-flows-code-verifier
+ (Path=/; Max-Age=34560000; HttpOnly; SameSite=lax). No Set-Cookie for sb-127-auth-token. One email arrived.
+
+A2: Mailpit: subject "Reset your password"; link http://127.0.0.1:54321/auth/v1/verify?token=pkce_<token>&type=recovery&redirect_to=...
+ decoded redirect_to: http://127.0.0.1:3049/en/auth/recovery?sb_flow_id=<id>; email present 0.0 s after the response.
+
+(b)/A3/A4: 10 requests each, serial, no jar
+ known  : 200 x10, min/median/max 1.515 / 1.5195 / 1.529 s
+ unknown: 200 x10, min/median/max 1.508 / 1.5155 / 1.520 s ; median diff 4 ms
+ Set-Cookie names+attributes identical in all 20 (one signature): the 3 verifier cookies, HttpOnly, SameSite=lax, Path=/, none Max-Age=0.
+ Status-region text, known vs t029-v1-nobody: identical apart from the email ("If there is an account for <email>, we've sent it a link to reset the password. Open the link in this browser.No email? Check your spam folder, or try again in a few minutes.")
+ Mailpit: 11 messages for known after the 10 + the signed-in one; 0 for nobody.
+ Two simultaneous requests for the known email, plus one more pair 0.3 s apart: both 200 "sent", 3 cookies each; web log line for the second: "[web] password reset request: AuthApiError code=over_email_send_rate_limit status=429" (no email/token in it).
+ Auth direct POST /auth/v1/recover (no key), 3 each: known 200 in 11.7, 12.1, 15.5 ms; unknown 6.4, 5.5, 5.5 ms.
+
+A5 real stack: web with SUPABASE_URL=http://127.0.0.1:1: POST -> alert "Password reset is unavailable right now. Try again in a moment.", 1.616 s, then 3 verifier cookies. (Browser run: he and en, same alert, focus back on the email field.)
+
+A6: Origin http://evil.example with the page's Host: HTTP 500 in 0.008 s (Next refuses), mailbox count unchanged (22 -> 22).
+    Host and Origin both evil.example: HTTP 200 (Next did not refuse); the email's decoded redirect_to is http://127.0.0.1:3000 (site_url), not evil.example.
+
+A9 "before": request from Host/Origin localhost:3049: 200; the email's decoded redirect_to is http://127.0.0.1:3000 (site_url fallback), because the running Auth still has the old allow-list (a10 W1 below shows GOTRUE_URI_ALLOW_LIST=https://127.0.0.1:3000).
+
+Unlisted things a user would do:
+ 1. "  T029-V1-Known@Example.com  " (padded, mixed case): 200 sent, email shown trimmed, one email arrived for the known account (Auth matches case-insensitively).
+ 2. 300-char address and "a@b@c.com": 0.004 s, "This email address is not valid." with no call to Auth.
+    "<script>alert(1)</script>@x.com": passes the local check, reaches Auth (1.517 s), shows "This email address is not valid." (validation_failed from Auth); the text is rendered escaped.
+ 3. Keyboard: Tab order he and en: language switch, email, submit, back-to-sign-in link; each has a 2px solid outline.
+
+Browser (headless Chrome via CDP, he/en x 390/1280): verify-browser-{base,sent,un}.json have dir, lang, horizontal overflow (false everywhere), alert text, status text, active element, email input dir (ltr).
+Screenshots: verify-{he,en}-{390,1280}-{empty,field-error,field-error-invalid,pending,sent,unavailable}.png
+Focus after sent: DIV (role=status); after an error: the email INPUT; during pending: BODY.
+
+Cleanup: DELETE /api/v1/search?query=to:"t029-v1-" (not /messages); delete from auth.users where email like 't029-v1-%' -> 1 row; afterwards auth.users t029-% = 0, Mailpit to:"t029-" = 0. Webs on 3049, 3059, 3069 stopped.

@@ -1,0 +1,98 @@
+[
+ {
+  "tag": "v-he-390",
+  "label": "pending",
+  "dir": "rtl",
+  "lang": "he",
+  "overflowX": false,
+  "alert": "",
+  "status": "",
+  "active": "BODY:",
+  "emailDir": "ltr",
+  "emailVal": "t029-v1-known@example.com"
+ },
+ {
+  "tag": "v-he-390",
+  "label": "unavailable",
+  "dir": "rtl",
+  "lang": "he",
+  "overflowX": false,
+  "alert": "איפוס הסיסמה לא זמין כרגע. נסו שוב בעוד רגע.",
+  "status": "",
+  "active": "INPUT:email",
+  "emailDir": "ltr",
+  "emailVal": "t029-v1-known@example.com"
+ },
+ {
+  "tag": "v-he-1280",
+  "label": "pending",
+  "dir": "rtl",
+  "lang": "he",
+  "overflowX": false,
+  "alert": "",
+  "status": "",
+  "active": "BODY:",
+  "emailDir": "ltr",
+  "emailVal": "t029-v1-known@example.com"
+ },
+ {
+  "tag": "v-he-1280",
+  "label": "unavailable",
+  "dir": "rtl",
+  "lang": "he",
+  "overflowX": false,
+  "alert": "איפוס הסיסמה לא זמין כרגע. נסו שוב בעוד רגע.",
+  "status": "",
+  "active": "INPUT:email",
+  "emailDir": "ltr",
+  "emailVal": "t029-v1-known@example.com"
+ },
+ {
+  "tag": "v-en-390",
+  "label": "pending",
+  "dir": "ltr",
+  "lang": "en",
+  "overflowX": false,
+  "alert": "",
+  "status": "",
+  "active": "BODY:",
+  "emailDir": "ltr",
+  "emailVal": "t029-v1-known@example.com"
+ },
+ {
+  "tag": "v-en-390",
+  "label": "unavailable",
+  "dir": "ltr",
+  "lang": "en",
+  "overflowX": false,
+  "alert": "Password reset is unavailable right now. Try again in a moment.",
+  "status": "",
+  "active": "INPUT:email",
+  "emailDir": "ltr",
+  "emailVal": "t029-v1-known@example.com"
+ },
+ {
+  "tag": "v-en-1280",
+  "label": "pending",
+  "dir": "ltr",
+  "lang": "en",
+  "overflowX": false,
+  "alert": "",
+  "status": "",
+  "active": "BODY:",
+  "emailDir": "ltr",
+  "emailVal": "t029-v1-known@example.com"
+ },
+ {
+  "tag": "v-en-1280",
+  "label": "unavailable",
+  "dir": "ltr",
+  "lang": "en",
+  "overflowX": false,
+  "alert": "Password reset is unavailable right now. Try again in a moment.",
+  "status": "",
+  "active": "INPUT:email",
+  "emailDir": "ltr",
+  "emailVal": "t029-v1-known@example.com"
+ }
+]

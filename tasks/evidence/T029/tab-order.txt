@@ -1,0 +1,12 @@
+http://127.0.0.1:3029/en/forgot-password 
+  Tab order:
+   A[/forgot-password] outline=solid 2px
+   INPUT#email[type=email] outline=solid 2px
+   BUTTON[type=submit] outline=solid 2px
+   A[/en/sign-in] outline=solid 2px
+http://127.0.0.1:3029/forgot-password 
+  Tab order:
+   A[/en/forgot-password] outline=solid 2px
+   INPUT#email[type=email] outline=solid 2px
+   BUTTON[type=submit] outline=solid 2px
+   A[/sign-in] outline=solid 2px
