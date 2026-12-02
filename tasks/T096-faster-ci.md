@@ -116,9 +116,9 @@ docs-only and a full run; the fixed counts 5 and 6 are gone. gitleaks installs i
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| 1 | major | `apps/api/tests/test_ci_workflow.py:162` (`"always()" in`), `:133` (`"docs_only != 'true'" in`), `:53` (`words`) | Criterion 3 asks for a test that fails when `verify` would accept a failed, cancelled or skipped `gate`. The workflow itself is right today, but the conditions are compared as substrings, `continue-on-error` is never looked at, and extra make variables on a leg are ignored. So the guard misses the edits that make a red gate green. Cheap fix: compare exactly. `verify` job `if` is `always()`, its only step has no `if`; the `make $TARGETS` step's `if` is exactly the docs-only condition; no job or step has `continue-on-error`; the only `NAME=value` word in any leg is `INTEGRATION_GROUP` on `integration`. | Each edit to `ci.yml` alone, in a clone: all `20 passed`. (a) `verify` job `if: always() && needs.gate.result == 'success'` (skipped when a leg fails, and a skipped required check counts as passed); (b) the same condition as `if:` on its step; (c) `continue-on-error: true` on that step, (d) on the `gate` job, (e) on the `make $TARGETS` step; (f) `&& matrix.leg == 'checks'` on the `make $TARGETS` step: four legs run nothing; (g) `targets: tenant-isolation e2e E2E_ARGS=-gx`: e2e is filtered. | |
-| 2 | minor | `apps/api/tests/test_ci_workflow.py:289` | `len(named) == 6` forbids the change `docs/process/testing.md:50` tells people to make (add a slow file to a group list). Use "not empty", or compare with the two lists. | Add `tests/integration/test_llm_calls.py` to `INTEGRATION_TIMEOUTS_FILES`: a correct split, and `test_the_named_files_exist_so_a_rename_cannot_empty_a_group` fails. | |
-| 3 | minor | `docs/references/github-actions.md:139-140`, `ci.yml` step "Install gitleaks" | The doc says that on a docs-only pull request the other four legs "end after the checkout". They also download gitleaks, which they never use there, so a failed download in any of five legs turns a docs-only run red. Either skip the install there (`docs_only != 'true' \|\| matrix.leg == 'checks'`) or correct the sentence. | Read the step: it has no `if`. | |
+| 1 | major | `apps/api/tests/test_ci_workflow.py:162` (`"always()" in`), `:133` (`"docs_only != 'true'" in`), `:53` (`words`) | Criterion 3 asks for a test that fails when `verify` would accept a failed, cancelled or skipped `gate`. The workflow itself is right today, but the conditions are compared as substrings, `continue-on-error` is never looked at, and extra make variables on a leg are ignored. So the guard misses the edits that make a red gate green. Cheap fix: compare exactly. `verify` job `if` is `always()`, its only step has no `if`; the `make $TARGETS` step's `if` is exactly the docs-only condition; no job or step has `continue-on-error`; the only `NAME=value` word in any leg is `INTEGRATION_GROUP` on `integration`. | Each edit to `ci.yml` alone, in a clone: all `20 passed`. (a) `verify` job `if: always() && needs.gate.result == 'success'` (skipped when a leg fails, and a skipped required check counts as passed); (b) the same condition as `if:` on its step; (c) `continue-on-error: true` on that step, (d) on the `gate` job, (e) on the `make $TARGETS` step; (f) `&& matrix.leg == 'checks'` on the `make $TARGETS` step: four legs run nothing; (g) `targets: tenant-isolation e2e E2E_ARGS=-gx`: e2e is filtered. | fixed in `87aef66` |
+| 2 | minor | `apps/api/tests/test_ci_workflow.py:289` | `len(named) == 6` forbids the change `docs/process/testing.md:50` tells people to make (add a slow file to a group list). Use "not empty", or compare with the two lists. | Add `tests/integration/test_llm_calls.py` to `INTEGRATION_TIMEOUTS_FILES`: a correct split, and `test_the_named_files_exist_so_a_rename_cannot_empty_a_group` fails. | fixed in `87aef66` |
+| 3 | minor | `docs/references/github-actions.md:139-140`, `ci.yml` step "Install gitleaks" | The doc says that on a docs-only pull request the other four legs "end after the checkout". They also download gitleaks, which they never use there, so a failed download in any of five legs turns a docs-only run red. Either skip the install there (`docs_only != 'true' \|\| matrix.leg == 'checks'`) or correct the sentence. | Read the step: it has no `if`. | fixed in `87aef66` |
 
 Checked, no finding:
 
@@ -135,3 +135,17 @@ Checked, no finding:
 - Not run: the full `make verify`, the integration groups for real, GitHub runs (criteria 1, 2 and 6 are still open).
 
 Verdict: changes needed (0 blockers, 1 major, 2 minors).
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull requests: #86 (the split, merged before the review fixes) and #87 (the fixes, the proofs below, this file).
+- 1, time: run 46952762083 (#86, `pull_request`) took 3 min 36 s; run 46906814127 (#84) took 9 min 25 s. Same tests in both.
+- 2, red: run 46954404928, one failing test in a new, unlisted file. `integration-rest` failed, the other four legs passed, `verify`
+  failed ("finished as 'failure', not 'success'") and the merge was blocked. It took 5 min 33 s: late start and a slow apt mirror.
+- 6, docs-only: run 46955555231, with the decision step made to see only `HANDOFF.md`: 26 s, no setup and no stack in any leg, the secret scan
+  ran (94 commits, no leaks). Both temporary commits are reverted on the branch.
+- 3, 4, 5 and 7: `test_ci_workflow.py`, in the `checks` leg of every full run.
+- Added to `BEFORE_PILOT.md`: nothing.
+- Docs changed: `testing.md`, `github-actions.md`, `playwright.md`, `CLAUDE.md`, `README.md`.

@@ -7,8 +7,9 @@ Everything needed to verify a task must run on a laptop with no paid service.
 
 `make verify` is the gate for every task. CI runs all of it on every pull request, and that run is the
 evidence. Locally, a builder runs the targets for what changed; on the full track also one whole
-`make verify` before review. It runs, in order, and stops at the first failure (CI runs the same stages
-side by side, see below):
+`make verify` before review. One after the other the stages take about 7 minutes (423 s on a
+CI runner); CI runs them side by side, and a whole run takes about 3.5 minutes, 5.5 on a slow day (T096, below).
+`make verify` runs, in order, and stops at the first failure:
 
 0. Doctor — uv (exactly the version pinned by `required-version` in the root `pyproject.toml`, the one CI installs), Python 3.12, Node 24, pnpm 12 and gitleaks are installed at the right versions
 1. Format and lint — ruff (Python), eslint and prettier (web)

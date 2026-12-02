@@ -175,10 +175,20 @@ about 11 min in all): `make setup` 16 s, "Install Playwright's Linux libraries" 
 an apt update and install), `make up` 30 s, `make verify` 6 min 31 s (391 s), `make e2e` 13 s (build,
 four servers, 13 tests: `13 passed (8.5s)`).
 
-T096 (the split into legs, 2026-12-02) started from two green runs of 9 min 25 s and 9 min 16 s: integration
-alone took 239 to 250 s, `test` 97 s, tenant-isolation 53 to 57 s, and the three per-leg set-up steps (`make setup`,
-Playwright's libraries, `make up`) about a minute together. Each leg now pays its own set-up, and the libraries only
-the e2e leg. The runs of the new workflow are written here when the task is verified.
+T096 split the single job into legs (2026-12-02). Seconds, from creating the run to the end of `verify`:
+
+| | Before, run 46906814127 | After, run 46952762083 (pull request #86) |
+|---|---|---|
+| Whole run | 565 (9 min 25 s) | 216 (3 min 36 s) |
+| Longest part | `make verify` 423 (integration 239, unit tests 97, isolation 53) | `isolation-e2e` 203, `checks` 200 |
+| The other legs | | `integration-worker` 166, `integration-timeouts` 157, `integration-rest` 156 |
+
+Both ran the same tests: 753 integration (146 + 68 + 539 in the three groups), 234 isolation, 23 e2e and 2002 web;
+the unit tests grew from 1032 to 1052 with `test_ci_workflow.py`. Each leg pays its own set-up: 33 s without the stack, about 70 s with it, 121 s with the browser too.
+A bad day is slower: run 46954404928 (a deliberate failure in one leg) took 5 min 33 s, because the jobs started 41 s
+late and the apt download for Playwright's libraries made that step 77 s. `isolation-e2e` carries both that download and
+the isolation suite, so giving tenant-isolation a leg of its own is the first thing to try if runs stay near 5 minutes;
+after that, `checks`, whose unit tests (107 s) are the longest single stage.
 
 ## Not verified
 - Whether the runner VM accepts inbound connections on the ports Docker publishes on `0.0.0.0`.

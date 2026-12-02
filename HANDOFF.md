@@ -33,7 +33,6 @@ The owner found development too slow, we measured it, and the rules changed. If 
 
 1. **The Phase 0 demo** (`phase-demo` skill), when the owner says go. It also covers the screens with no canvas design.
 2. **T101, the Brain exists.** Full track, tagged `schema` and `security`: the owner approves the brief first.
-3. **T096, faster CI.** Fast track; can run beside either.
 
 ## Waiting on the owner
 
