@@ -218,7 +218,7 @@ No `qa-reviewer`: no `schema`, `security` or `ai` tag and no new test layer; the
 
 ### Owner approval
 
-Needed? Not for a tag (`ui` only) and not for copy (no new string). Open question 1 is a visible change the board row does not spell out; the owner's answer goes here. · Given on: —
+Needed? Not for a tag (`ui` only) and not for copy (no new string). Open question 1 is a visible change the board row does not spell out; the owner's answer goes here. · Given on: 2026-12-02, typed by the owner in the orchestrator session: **yes, remove them** (the sign-out buttons in the account page's body and on the error screens; D4 stands).
 
 ---
 
