@@ -8,7 +8,7 @@ States: `todo` → `planned` → `building` → `review` → `verifying` → `do
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
 **Current phase: 0 — Foundation.** Every planned task is merged; the phase closes with its demo (`phase-demo` skill, when
-the owner says go). **In progress:** nothing. **Next up:** the Phase 0 demo, then T101. T096 can run beside either.
+the owner says go). **In progress:** nothing. **Next up:** the Phase 0 demo, then T101.
 
 ## Waiting on the owner
 
@@ -31,7 +31,6 @@ Regrouped on 2026-12-02 (owner): one task is one thing the owner can try. The ei
 | T102 | **Fill in the salon's details** (services, prices, hours, staff, policies) on plain edit screens, through the Brain API (was T102 + T060) | full | `ui` `security` | T101 | `modules/brain`, `apps/web`, `packages/api-contracts`, `tests/tenant-isolation`, `tests/e2e` | todo |
 | T105 | **Chat with the receptionist** in a playground, in Hebrew: it answers from the snapshot, says when it does not know, takes a message or hands off, and shows the facts and tools it used (was T105 + T106 + T107 + T082 + T083) | full | `ai` `schema` `security` `ui` | T101 | `modules/receptionist`, `modules/tools`, `modules/llm`, `supabase/migrations`, `apps/web`, `packages/api-contracts` | todo |
 | T108 | **Judge it.** `make eval` with about 30 Hebrew salon cases and a baseline, then the demo and the schema retro (was T108 + T109) | full | `ai` `owner` | T102, T105 | `packages/eval-datasets`, `Makefile`, `scripts/`, `docs/runbooks` | todo |
-| T096 | **Faster CI:** the stages of the gate run in parallel jobs; target 5 minutes or less (9 to 10 today). The required check stays one job named `verify`, and no stage is dropped | fast | — | — | `.github/workflows/ci.yml`, `scripts/verify.sh`, `Makefile`, `docs/process/testing.md` | todo |
 
 **T101 and T105 both hold the migration slot**, one after the other. T102 may run beside T105 until T105's playground page,
 which waits for T102 (both change the sidebar).
@@ -157,3 +156,4 @@ How each task went is in its task file and pull request.
 | T092 | Password recovery, part B: link callback, new password, sign-in link, e2e journey | 2026-12-02, pull request #82 |
 | T073 | App-shell sidebar, and the way back to the businesses list | 2026-12-02, pull request #83 |
 | T075 | Account and sign-out on every signed-in page; the language switch keeps the create form | 2026-12-02, pull request #84 |
+| T096 | Faster CI: the gate in five parallel legs, 9 min 25 s down to 3 min 36 s | 2026-12-02, pull requests #86 and #87 |

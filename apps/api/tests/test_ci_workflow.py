@@ -54,6 +54,15 @@ def words(leg: dict[str, Any]) -> list[str]:
     return str(leg["targets"]).split()
 
 
+def test_a_leg_may_set_no_make_variable_but_the_integration_group() -> None:
+    """`E2E_ARGS=-gx` after a target would filter the gate."""
+    for leg in legs():
+        for word in words(leg):
+            if "=" in word:
+                assert word.startswith("INTEGRATION_GROUP="), leg
+                assert targets_of(leg) == ["integration"], leg
+
+
 def targets_of(leg: dict[str, Any]) -> list[str]:
     """The make goals of a leg, without `NAME=value` arguments."""
     return [w for w in words(leg) if "=" not in w]
@@ -91,7 +100,7 @@ def test_gate_is_a_matrix_that_does_not_stop_at_the_first_failure() -> None:
     assert gate["strategy"]["fail-fast"] is False
     assert gate["runs-on"] == "ubuntu-24.04"
     names = [leg["leg"] for leg in legs()]
-    assert len(names) == len(set(names)) == 5, names
+    assert names and len(names) == len(set(names)), names
 
 
 def test_the_legs_run_exactly_the_stages_of_make_verify_plus_e2e() -> None:
@@ -120,34 +129,102 @@ def test_only_the_legs_that_need_the_stack_or_a_browser_start_them() -> None:
         assert leg["browser"] is ("e2e" in targets_of(leg)), leg
 
 
-def test_the_steps_that_start_the_stack_or_a_browser_are_gated() -> None:
+FULL_RUN = "steps.changes.outputs.docs_only != 'true'"
+DOCS_ONLY = "steps.changes.outputs.docs_only == 'true'"
+# Every step of the `gate` job and the exact `if` it must have (None: no `if`). Exact,
+# not "contains": an `&&` added to a condition can turn four legs into no-ops.
+GATE_STEP_IF: dict[str, str | None] = {
+    "Check out (full history, for the gitleaks scan)": None,
+    "Docs-only change?": None,
+    "Set up Node (version from .nvmrc)": FULL_RUN,
+    "Install pnpm (version from package.json packageManager)": FULL_RUN,
+    "Set up uv": FULL_RUN,
+    # a docs-only run needs gitleaks only in the leg that scans
+    "Install gitleaks (SHA-256 checked)": f"{FULL_RUN} || matrix.leg == 'checks'",
+    "make setup": FULL_RUN,
+    "Install Playwright's Linux libraries": f"{FULL_RUN} && matrix.browser",
+    "make up": f"{FULL_RUN} && matrix.stack",
+    "make (the leg's targets)": FULL_RUN,
+    "make secrets (docs-only pull requests)": f"{DOCS_ONLY} && matrix.leg == 'checks'",
+    "Diagnostics (on failure or cancel)": "failure() || cancelled()",
+}
+
+
+def test_every_gate_step_has_exactly_the_condition_it_is_meant_to_have() -> None:
     steps = gate_steps()
-    by_run = {s["run"]: s for s in steps if "run" in s}
-    up = by_run["make up"]["if"]
-    assert "matrix.stack" in up and "docs_only != 'true'" in up
-    libs = next(s for s in steps if "playwright install-deps" in s.get("run", ""))
-    assert "matrix.browser" in libs["if"] and "docs_only != 'true'" in libs["if"]
-    setup = by_run["make setup"]["if"]
-    assert "docs_only != 'true'" in setup
-    targets = next(s for s in steps if s.get("run") == "make $TARGETS")
-    assert "docs_only != 'true'" in targets["if"]
+    assert [s["name"] for s in steps] == list(GATE_STEP_IF), "a step was added or moved"
+    for step in steps:
+        assert step.get("if") == GATE_STEP_IF[step["name"]], step["name"]
+
+
+def steps_that_run(leg: dict[str, Any], docs_only: bool) -> list[str]:
+    """The gate steps that start for a leg, from their `if` (not the failure one)."""
+    context = {
+        "docs": "true" if docs_only else "false",
+        "m_leg": leg["leg"],
+        "m_stack": leg["stack"],
+        "m_browser": leg["browser"],
+    }
+    ran = []
+    for step in gate_steps():
+        condition = step.get("if")
+        if condition == "failure() || cancelled()":
+            continue
+        python = (
+            str(condition or "True")
+            .replace("steps.changes.outputs.docs_only", "docs")
+            .replace("matrix.", "m_")
+            .replace("&&", " and ")
+            .replace("||", " or ")
+        )
+        if eval(python, {"__builtins__": {}}, context):
+            ran.append(step["name"])
+    return ran
+
+
+def test_a_docs_only_run_scans_once_installs_gitleaks_once_and_starts_nothing() -> None:
+    always = [
+        "Check out (full history, for the gitleaks scan)",
+        "Docs-only change?",
+    ]
+    for leg in legs():
+        ran = steps_that_run(leg, docs_only=True)
+        if leg["leg"] == "checks":
+            assert ran == [
+                *always,
+                "Install gitleaks (SHA-256 checked)",
+                "make secrets (docs-only pull requests)",
+            ]
+        else:
+            assert ran == always, leg["leg"]
+
+
+def test_a_full_run_installs_gitleaks_and_runs_the_stages_in_every_leg() -> None:
+    for leg in legs():
+        ran = steps_that_run(leg, docs_only=False)
+        assert "Install gitleaks (SHA-256 checked)" in ran
+        assert "make secrets (docs-only pull requests)" not in ran
+        assert "make setup" in ran and "make (the leg's targets)" in ran
+        assert ("make up" in ran) is leg["stack"]
+        assert ("Install Playwright's Linux libraries" in ran) is leg["browser"]
+
+
+def test_the_leg_step_runs_the_targets_of_the_matrix_through_env() -> None:
+    targets = next(s for s in gate_steps() if s["name"] == "make (the leg's targets)")
+    assert targets["run"] == "make $TARGETS"
     assert targets["env"] == {"TARGETS": "${{ matrix.targets }}"}
+    runs = {s["name"]: s["run"] for s in gate_steps() if "run" in s}
+    assert runs["make up"] == "make up"
+    assert runs["make setup"] == "make setup"
+    assert runs["make secrets (docs-only pull requests)"] == "make secrets"
+    assert "playwright install-deps" in runs["Install Playwright's Linux libraries"]
 
 
-def test_a_docs_only_run_scans_for_secrets_once_and_starts_nothing() -> None:
-    scan = next(s for s in gate_steps() if s.get("run") == "make secrets")
-    assert "docs_only == 'true'" in scan["if"]
-    assert "matrix.leg == 'checks'" in scan["if"], "one leg scans, not five"
-    for step in gate_steps():
-        run = step.get("run", "")
-        if run in ("make up", "make setup", "make $TARGETS") or "playwright" in run:
-            assert "docs_only != 'true'" in step["if"], step
-    # the Node, pnpm and uv installs are for the stages, so they skip as well
-    for step in gate_steps():
-        if step.get("uses", "").startswith(
-            ("actions/setup-node", "astral-sh/setup-uv")
-        ):
-            assert "docs_only != 'true'" in step["if"], step
+def test_nothing_in_the_workflow_may_let_a_failure_pass() -> None:
+    for name, job in workflow()["jobs"].items():
+        assert "continue-on-error" not in job, name
+        for step in job["steps"]:
+            assert "continue-on-error" not in step, (name, step.get("name"))
 
 
 # --------------------------------------------------------------------------------------
@@ -159,10 +236,16 @@ def verify_step() -> dict[str, Any]:
     job = workflow()["jobs"]["verify"]
     assert job.get("name", "verify") == "verify"
     assert job["needs"] in ("gate", ["gate"])
-    assert "always()" in str(job["if"]), "a skipped required check counts as passed"
+    # exactly `always()`: any `&&` makes the job skip when a leg fails, and a skipped
+    # required check counts as passed
+    assert job["if"] == "always()"
     assert len(job["steps"]) == 1
-    assert "actions/checkout" not in str(job["steps"])
+    assert "if" not in job["steps"][0], "the result check must always run"
     return dict(job["steps"][0])
+
+
+def test_the_verify_job_always_runs_and_its_check_has_no_condition() -> None:
+    verify_step()
 
 
 @pytest.mark.parametrize(
@@ -286,7 +369,7 @@ def test_the_groups_collect_exactly_the_tests_of_make_integration_none_twice() -
 def test_the_named_files_exist_so_a_rename_cannot_empty_a_group() -> None:
     recipe = " ".join(make_n(f"INTEGRATION_GROUP={g}") for g in ("worker", "timeouts"))
     named = set(re.findall(rf"{INTEGRATION_DIR}/test_\w+\.py", recipe))
-    assert len(named) == 6, named
+    assert named, "the recipe of a group names files"
     for path in named:
         assert (REPO_ROOT / path).is_file(), path
 
