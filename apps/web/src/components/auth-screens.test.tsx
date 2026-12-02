@@ -1,12 +1,17 @@
 import { NextIntlClientProvider } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import en from "../../messages/en.json";
 import he from "../../messages/he.json";
 import type { SignUpErrorKey } from "../auth/actions";
 import AccountLoading from "../app/[locale]/account/loading";
 import { AccountDetails, AccountLoadError } from "./account-view";
 import { SignInForm, SignUpForm } from "./sign-in-form";
+
+// `AccountDetails` has the link back to the list, which reads the pathname.
+vi.mock("next/navigation", async (original) =>
+  (await import("../test-support/navigation")).withNavigation(await original()),
+);
 
 const catalogues = { he, en } as const;
 const ID = "11111111-1111-1111-1111-111111111111";
@@ -315,40 +320,39 @@ describe.each(["he", "en"] as const)("account screens in %s", (locale) => {
   const m = catalogues[locale];
   const home = locale === "he" ? "/account" : "/en/account";
 
-  it("shows the email and the id left-to-right, and a sign-out form", () => {
-    const html = render(
-      locale,
-      <AccountDetails locale={locale} me={{ id: ID, email: "a@example.com" }} />,
-    );
+  it("shows the email and the id left-to-right", () => {
+    const html = render(locale, <AccountDetails me={{ id: ID, email: "a@example.com" }} />);
     expect(html).toContain(m.Account.title);
     expect(html).toContain('<bdi dir="ltr" class="break-all">a@example.com</bdi>');
     expect(html).toMatch(new RegExp(`<bdi dir="ltr"[^>]*>${ID}</bdi>`));
     expect(html).toContain(`>${m.Account.email}</dt>`);
     expect(html).toContain(`>${m.Account.userId}</dt>`);
-    expect(html).toMatch(new RegExp(`<button[^>]*>.*${m.Account.signOut}.*</button>`));
-    expect(html).toContain(`name="locale" value="${locale}"`);
+    // T075 D4: sign-out is in the frame (account/layout.test.tsx), not in the page body.
+    expect(html).not.toContain("<form");
+    expect(html).not.toContain("<button");
     expect(html).not.toContain(m.Account.noEmail);
   });
 
   it("has the design's page title: 24 px, weight 500", () => {
-    const html = render(locale, <AccountDetails locale={locale} me={{ id: ID, email: "a@b.c" }} />);
+    const html = render(locale, <AccountDetails me={{ id: ID, email: "a@b.c" }} />);
     expect(html).toMatch(/<h1 class="text-2xl font-medium">/);
     expect(render(locale, <AccountLoadError locale={locale} />)).toMatch(
       /<h1 class="text-2xl font-medium">/,
     );
   });
 
-  it("shows the id in the mono font and the secondary actions as secondary buttons", () => {
-    const html = render(locale, <AccountDetails locale={locale} me={{ id: ID, email: null }} />);
+  it("shows the id in the mono font and the retry link as a secondary button", () => {
+    const html = render(locale, <AccountDetails me={{ id: ID, email: null }} />);
     expect(html).toMatch(/<bdi dir="ltr" class="font-mono[^"]*">/);
-    expect(html).toContain('data-variant="secondary"');
+    // T075 D4: the sign-out button that was the details' secondary action is the frame's now.
+    expect(html).not.toContain("data-variant");
     expect(render(locale, <AccountLoadError locale={locale} />)).toMatch(
       /<a href="[^"]*" class="[^"]*bg-card[^"]*"/,
     );
   });
 
   it("shows the no-email text when the account has no email", () => {
-    const html = render(locale, <AccountDetails locale={locale} me={{ id: ID, email: null }} />);
+    const html = render(locale, <AccountDetails me={{ id: ID, email: null }} />);
     expect(html).toContain(m.Account.noEmail);
     expect(html).toContain(ID);
   });
@@ -361,10 +365,29 @@ describe.each(["he", "en"] as const)("account screens in %s", (locale) => {
     expect(html).toMatch(new RegExp(`<a href="${home}"[^>]*>${m.Account.retry}</a>`));
   });
 
-  it("lets a signed-in owner sign out from the load error", () => {
+  // T075 D4: an owner can still leave from the load error, through the frame's button: the layout's
+  // and the page's tests (account/layout.test.tsx, account/page.test.tsx) hold that. The body has none.
+  it("has no sign-out of its own in the load error: the frame has it", () => {
     const html = render(locale, <AccountLoadError locale={locale} />);
-    expect(html).toContain(`name="locale" value="${locale}"`);
-    expect(html).toMatch(new RegExp(`<button[^>]*>.*${m.Account.signOut}.*</button>`));
+    expect(html).not.toContain("<form");
+    expect(html).not.toContain(m.Account.signOut);
+    expect(html).toMatch(new RegExp(`<a href="${home}"[^>]*>${m.Account.retry}</a>`));
+  });
+
+  // T075 D5/A6: a way back, above the title, in both states, to the list in this page's locale.
+  it.each([
+    ["the details", <AccountDetails key="d" me={{ id: ID, email: "a@b.c" }} />],
+    ["the load error", <AccountLoadError key="e" locale={locale} />],
+  ])("%s: the link to all businesses is above the title and goes to the list", (_state, view) => {
+    const html = render(locale, view);
+    const prefix = locale === "he" ? "" : "/en";
+    const link = new RegExp(
+      `<a [^>]*href="${prefix}/businesses"[^>]*>${m.Sidebar.allBusinesses}</a>`,
+    ).exec(html);
+    expect(link).not.toBeNull();
+    expect(html.match(/href="[^"]*\/businesses"/g)).toHaveLength(1);
+    expect(html.indexOf("<main")).toBeLessThan(link!.index);
+    expect(link!.index).toBeLessThan(html.indexOf("<h1"));
   });
 
   it("shows the shared loading text while the page loads", () => {

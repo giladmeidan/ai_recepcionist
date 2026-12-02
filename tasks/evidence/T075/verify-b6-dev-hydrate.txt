@@ -1,0 +1,8 @@
+ok   hard load /businesses/new ["","Asia/Jerusalem",null,false]
+ok   hard load /en/businesses/new ["","Asia/Jerusalem",null,false]
+ok   switch to he ["dev","UTC","other",false]
+ok   switch to en ["dev","UTC","other",false]
+ok   console errors, warnings []
+ALL OK
+ok   next dev: console errors and warnings on the 8 pages (hydration included) []
+ALL OK

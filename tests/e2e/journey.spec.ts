@@ -1,23 +1,27 @@
 import { expect, test } from "@playwright/test";
 import { chooseCategory, expectHebrewRtl, signUp } from "./support/auth";
 import { emailOf, runTag } from "./support/admin-sql";
-import { he } from "./support/messages";
+import { en, he } from "./support/messages";
 import { webUrl } from "./support/ports";
 
 const CHOSEN_ZONE = "Europe/London";
 const CHOSEN_CATEGORY = "barbershop";
 
 // The Phase 0 journey: sign up, create a business, see its dashboard in Hebrew, right to left, and
-// go back to the list of businesses from the dashboard and from the create page (T073).
+// go back to the list of businesses from the dashboard and from the create page (T073). The create
+// form keeps what was typed across the language switch, both ways, and the business is made with it
+// (T075 B1). At the end the account page is reached from the sidebar and the owner signs out from the
+// shell (T075 Part 1).
 test("journey: sign up, create a business, see the dashboard in Hebrew RTL", async ({ page }) => {
   // The name is test data (Hebrew, so the dashboard shows Hebrew text in the RTL page), not copy.
   const name = `מספרת בדיקה ${runTag()}`;
+  const email = emailOf("journey");
 
   await page.goto("/");
   await expectHebrewRtl(page);
   await page.getByRole("link", { name: he("Home.signUp") }).click();
   await expect(page).toHaveURL(`${webUrl}/sign-up`);
-  await signUp(page, emailOf("journey"));
+  await signUp(page, email);
 
   // The list: no locale prefix, and empty even though other runs' users exist.
   await expect(page).toHaveURL(`${webUrl}/businesses`);
@@ -43,6 +47,27 @@ test("journey: sign up, create a business, see the dashboard in Hebrew RTL", asy
   await page.getByLabel(he("CreateBusiness.nameLabel")).fill(name);
   await zone.selectOption(CHOSEN_ZONE);
   await chooseCategory(page, CHOSEN_CATEGORY);
+
+  // T075 B1. The language switch is a client-side navigation to the same form in the other language,
+  // and the three values come along, both ways. (Only `getByLabel` and a role, by the page's own
+  // words, so a wrong value cannot hide behind a default.)
+  await page.getByRole("link", { name: he("LocaleSwitch.names.en") }).click();
+  await expect(page).toHaveURL(`${webUrl}/en/businesses/new`);
+  await expect(page.locator("html")).toHaveAttribute("lang", "en");
+  await expect(page.getByLabel(en("CreateBusiness.nameLabel"))).toHaveValue(name);
+  await expect(page.getByLabel(en("CreateBusiness.timeZoneLabel"))).toHaveValue(CHOSEN_ZONE);
+  await expect(
+    page.getByRole("radio", { name: en(`Categories.${CHOSEN_CATEGORY}`) }),
+  ).toBeChecked();
+  await page.getByRole("link", { name: en("LocaleSwitch.names.he") }).click();
+  await expect(page).toHaveURL(`${webUrl}/businesses/new`);
+  await expectHebrewRtl(page);
+  await expect(page.getByLabel(he("CreateBusiness.nameLabel"))).toHaveValue(name);
+  await expect(zone).toHaveValue(CHOSEN_ZONE);
+  await expect(
+    page.getByRole("radio", { name: he(`Categories.${CHOSEN_CATEGORY}`) }),
+  ).toBeChecked();
+
   await page.getByRole("button", { name: he("CreateBusiness.submit") }).click();
 
   // The dashboard.
@@ -103,4 +128,39 @@ test("journey: sign up, create a business, see the dashboard in Hebrew RTL", asy
   await page.getByRole("link", { name: he("Sidebar.allBusinesses") }).click();
   await expect(page).toHaveURL(`${webUrl}/businesses`);
   await expect(page.getByRole("link", { name })).toBeVisible();
+
+  // T075: the account, from the sidebar of the dashboard. `/account` marks its own link as the current
+  // page, shows who is signed in, has one sign-out button (the header's), and goes back to the list.
+  await page.getByRole("link", { name }).click();
+  await expect(page).toHaveURL(new RegExp(`^${webUrl}/businesses/[0-9a-f-]{36}$`));
+  await sidebar.getByRole("link", { name: he("Account.title") }).click();
+  await expect(page).toHaveURL(`${webUrl}/account`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(he("Account.title"));
+  await expect(page.getByText(email, { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: he("Account.title") })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(page.getByRole("button", { name: he("Account.signOut") })).toHaveCount(1);
+  await page.getByRole("link", { name: he("Sidebar.allBusinesses") }).click();
+  await expect(page).toHaveURL(`${webUrl}/businesses`);
+
+  // Signed out in another tab first (T075 S1): the cookie is gone before this tab presses the button, so
+  // the action changes no cookie. The tab has the dashboard, the account and the list in the router's
+  // memory (it got here by client-side links only).
+  const other = await page.context().newPage();
+  await other.goto("/account");
+  await other.getByRole("button", { name: he("Account.signOut") }).click();
+  await expect(other).toHaveURL(`${webUrl}/sign-in`);
+  await other.close();
+
+  // Sign out from the shell (the list's header). It ends at the sign-in page, and the list is closed,
+  // also on Back: the router forgets what it showed, so the list is asked for again and is refused.
+  await page.getByRole("button", { name: he("Account.signOut") }).click();
+  await expect(page).toHaveURL(`${webUrl}/sign-in`);
+  await page.goBack();
+  await expect(page).toHaveURL(`${webUrl}/sign-in?next=%2Fbusinesses`);
+  await expect(page.getByRole("link", { name })).toHaveCount(0);
+  await page.goto("/businesses");
+  await expect(page).toHaveURL(`${webUrl}/sign-in?next=%2Fbusinesses`);
 });

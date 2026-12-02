@@ -1,0 +1,55 @@
+S1: Back after sign-out, Chromium on the production build (next start :3075, API :8075; case 3 on a second server :3076 with SUPABASE_URL=http://127.0.0.1:9).
+Router memory is filled by client-side navigation only (list -> account -> list -> dashboard, then to the start page). Back is pressed in the first tab after its sign-out.
+Case 3: with Auth down every private page is its error state, which has the header's button; the page is reached by a hard load of /account on :3076 and client-side links to the list's error state.
+
+######## BEFORE: the same build without the refresh() line in signOutAction
+user id known: true
+== case 1: the session cookie is already gone (signed out in a second tab), then sign-out in the first
+  start on account (cookies left after the second tab: 0); first tab pressed sign-out -> /sign-in
+   Back -> /account | sees: "AI Business OS החשבון שלי התנתקות English כל העסקים החשבון שלי אימייל t075-97efbbe2-c@exam" | leaks: ["email","user id"]
+FAIL case 1 account: Back shows no email, user id or business name 
+  start on list (cookies left after the second tab: 0); first tab pressed sign-out -> /sign-in
+   Back -> /businesses | sees: "AI Business OS החשבון שלי התנתקות English העסקים שלי יצירת עסק חדש מספרת S1 דנה סלון שיער " | leaks: ["business name"]
+FAIL case 1 list: Back shows no email, user id or business name 
+  start on dashboard (cookies left after the second tab: 0); first tab pressed sign-out -> /sign-in
+   Back -> /businesses/0414a1c5-1bd7-44c6-906e-cde118150ddc | sees: "AI Business OS מספרת S1 דנה סלון שיער תפעול יומי סקירה כל העסקים החשבון שלי התנתקות Englis" | leaks: ["business name"]
+FAIL case 1 dashboard: Back shows no email, user id or business name 
+== case 2: a normal sign-out
+  start on account; sign-out -> /sign-in
+   Back -> /sign-in?next=%2Faccount | sees: "AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין " | leaks: []
+ok   case 2 account: Back shows no email, user id or business name 
+  start on dashboard; sign-out -> /sign-in
+   Back -> /sign-in?next=%2Fbusinesses%2F0414a1c5-1bd7-44c6-906e-cde118150ddc | sees: "AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין " | leaks: []
+ok   case 2 dashboard: Back shows no email, user id or business name 
+== case 3: sign-out with Auth down (second server on 3076, SUPABASE_URL dead; the real session cookie is shared by host)
+  /account on 3076 shows: לא הצלחנו לטעון את פרטי החשבון.
+  sign-out on 3076 -> /sign-in, sb-* cookies left 0
+   Back -> /sign-in?next=%2Fbusinesses | sees: "AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין " | leaks: []
+ok   case 3: Back shows no email, user id or business name 
+3 CHECKS FAILED
+
+######## AFTER: the build with refresh() first in signOutAction
+user id known: true
+== case 1: the session cookie is already gone (signed out in a second tab), then sign-out in the first
+  start on account (cookies left after the second tab: 0); first tab pressed sign-out -> /sign-in
+   Back -> /sign-in?next=%2Faccount | sees: "AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין " | leaks: []
+ok   case 1 account: Back shows no email, user id or business name 
+  start on list (cookies left after the second tab: 0); first tab pressed sign-out -> /sign-in
+   Back -> /sign-in?next=%2Fbusinesses | sees: "AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין " | leaks: []
+ok   case 1 list: Back shows no email, user id or business name 
+  start on dashboard (cookies left after the second tab: 0); first tab pressed sign-out -> /sign-in
+   Back -> /sign-in?next=%2Fbusinesses%2F0414a1c5-1bd7-44c6-906e-cde118150ddc | sees: "AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין " | leaks: []
+ok   case 1 dashboard: Back shows no email, user id or business name 
+== case 2: a normal sign-out
+  start on account; sign-out -> /sign-in
+   Back -> /sign-in?next=%2Faccount | sees: "AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין " | leaks: []
+ok   case 2 account: Back shows no email, user id or business name 
+  start on dashboard; sign-out -> /sign-in
+   Back -> /sign-in?next=%2Fbusinesses%2F0414a1c5-1bd7-44c6-906e-cde118150ddc | sees: "AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין " | leaks: []
+ok   case 2 dashboard: Back shows no email, user id or business name 
+== case 3: sign-out with Auth down (second server on 3076, SUPABASE_URL dead; the real session cookie is shared by host)
+  /account on 3076 shows: לא הצלחנו לטעון את פרטי החשבון.
+  sign-out on 3076 -> /sign-in, sb-* cookies left 0
+   Back -> /sign-in?next=%2Fbusinesses | sees: "AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין " | leaks: []
+ok   case 3: Back shows no email, user id or business name 
+ALL OK

@@ -1,0 +1,389 @@
+T075 Part 1, real stack: next start on 127.0.0.1:3075, API on 8075, local Supabase. Chromium (Playwright), system theme dark.
+Users t075-<run>-a and -b (one business each); every sign-out case signs in afresh in its own context.
+
+######## A3 (no entries on signed-out pages and 404s, with and without a session), A4 (once each), A9 (T073's C5 table, 56 rows)
+== A3: pages with no session check, and 404s. Counts: [links named Account.title, sign-out buttons]
+ok   A3 no session he home [200] [0,0,0,false]
+ok   A3 no session he sign-in [200] [0,0,0,false]
+ok   A3 no session he sign-up [200] [0,0,0,false]
+ok   A3 no session he forgot-password [200] [0,0,0,false]
+ok   A3 no session he reset-password (redirects to forgot-password) [200] [0,0,0,false]
+ok   A3 no session he 404 unknown url [404] [0,0,0,false]
+ok   A3 no session he 404 not a uuid [404] [0,0,0,false]
+ok   A3 no session he 404 global-not-found [404] [0,0,0,false]
+ok   A3 no session en home [200] [0,0,0,false]
+ok   A3 no session en sign-in [200] [0,0,0,false]
+ok   A3 no session en sign-up [200] [0,0,0,false]
+ok   A3 no session en forgot-password [200] [0,0,0,false]
+ok   A3 no session en reset-password (redirects to forgot-password) [200] [0,0,0,false]
+ok   A3 no session en 404 unknown url [404] [0,0,0,false]
+ok   A3 no session en 404 not a uuid [404] [0,0,0,false]
+ok   A3 no session en 404 global-not-found [404] [0,0,0,false]
+ok   A3 with a session he home [200] [0,0,0,false]
+ok   A3 with a session he sign-in [200] [0,0,0,false]
+ok   A3 with a session he sign-up [200] [0,0,0,false]
+ok   A3 with a session he forgot-password [200] [0,0,0,false]
+ok   A3 with a session he reset-password (redirects to forgot-password) [200] [0,0,0,false]
+ok   A3 with a session he 404 unknown url [404] [0,0,0,false]
+ok   A3 with a session he 404 not a uuid [404] [0,0,0,false]
+ok   A3 with a session he 404 global-not-found [404] [0,0,0,false]
+ok   A3 with a session he 404 random uuid (page's notFound) [404] [0,0,0,false]
+ok   A3 with a session he 404 another user's business [404] [0,0,0,false]
+ok   A3 with a session en home [200] [0,0,0,false]
+ok   A3 with a session en sign-in [200] [0,0,0,false]
+ok   A3 with a session en sign-up [200] [0,0,0,false]
+ok   A3 with a session en forgot-password [200] [0,0,0,false]
+ok   A3 with a session en reset-password (redirects to forgot-password) [200] [0,0,0,false]
+ok   A3 with a session en 404 unknown url [404] [0,0,0,false]
+ok   A3 with a session en 404 not a uuid [404] [0,0,0,false]
+ok   A3 with a session en 404 global-not-found [404] [0,0,0,false]
+ok   A3 with a session en 404 random uuid (page's notFound) [404] [0,0,0,false]
+ok   A3 with a session en 404 another user's business [404] [0,0,0,false]
+== A4 normal: one link to the account, one sign-out form, in the browser
+ok   A4 he list: [links, buttons, forms] and both in the header [1,1,1,2]
+ok   A4 he list: aria-current of the account link null
+ok   A4 he create: [links, buttons, forms] and both in the header [1,1,1,2]
+ok   A4 he create: aria-current of the account link null
+ok   A4 he account: [links, buttons, forms] and both in the header [1,1,1,2]
+ok   A4 he account: aria-current of the account link "page"
+ok   A4 he dashboard: [links, buttons, forms] and both in the nav [1,1,1,2]
+ok   A4 he dashboard: aria-current of the account link null
+ok   A4 en list: [links, buttons, forms] and both in the header [1,1,1,2]
+ok   A4 en list: aria-current of the account link null
+ok   A4 en create: [links, buttons, forms] and both in the header [1,1,1,2]
+ok   A4 en create: aria-current of the account link null
+ok   A4 en account: [links, buttons, forms] and both in the header [1,1,1,2]
+ok   A4 en account: aria-current of the account link "page"
+ok   A4 en dashboard: [links, buttons, forms] and both in the nav [1,1,1,2]
+ok   A4 en dashboard: aria-current of the account link null
+== A9: the T073 C5 status table, run again
+ok   /                            signed out  200
+ok   /                            signed in   200
+ok   /sign-in                     signed out  200
+ok   /sign-in                     signed in   200
+ok   /sign-up                     signed out  200
+ok   /sign-up                     signed in   200
+ok   /forgot-password             signed out  200
+ok   /forgot-password             signed in   200
+ok   /account                     signed out  307 /sign-in?next=%2Faccount
+ok   /account                     signed in   200
+ok   /businesses                  signed out  307 /sign-in?next=%2Fbusinesses
+ok   /businesses                  signed in   200
+ok   /businesses/new              signed out  307 /sign-in?next=%2Fbusinesses%2Fnew
+ok   /businesses/new              signed in   200
+ok   /businesses/<own>            signed out  307 /sign-in?next=%2Fbusinesses%2F5e349875-7ee8-46ec-b3d5-d2e8d9863206
+ok   /businesses/<own>            signed in   200
+ok   /businesses/<other>          signed out  307 /sign-in?next=%2Fbusinesses%2F96a79821-156f-4720-beaf-66c76d59b1c5
+ok   /businesses/<other>          signed in   404
+ok   /businesses/<random>         signed out  307 /sign-in?next=%2Fbusinesses%2F5f2b1c9e-3d4a-4b6c-8e7f-0a1b2c3d4e5f
+ok   /businesses/<random>         signed in   404
+ok   /businesses/not-a-uuid       signed out  404
+ok   /businesses/not-a-uuid       signed in   404
+ok   /reset-password              signed out  307 /forgot-password?error=link
+ok   /reset-password              signed in   307 /forgot-password?error=link
+ok   /no-such-page                signed out  404
+ok   /no-such-page                signed in   404
+ok   /sign-in%20                  signed out  404
+ok   /sign-in%20                  signed in   404
+ok   /en                          signed out  200
+ok   /en                          signed in   200
+ok   /en/sign-in                  signed out  200
+ok   /en/sign-in                  signed in   200
+ok   /en/sign-up                  signed out  200
+ok   /en/sign-up                  signed in   200
+ok   /en/forgot-password          signed out  200
+ok   /en/forgot-password          signed in   200
+ok   /en/account                  signed out  307 /en/sign-in?next=%2Faccount
+ok   /en/account                  signed in   200
+ok   /en/businesses               signed out  307 /en/sign-in?next=%2Fbusinesses
+ok   /en/businesses               signed in   200
+ok   /en/businesses/new           signed out  307 /en/sign-in?next=%2Fbusinesses%2Fnew
+ok   /en/businesses/new           signed in   200
+ok   /en/businesses/<own>         signed out  307 /en/sign-in?next=%2Fbusinesses%2F5e349875-7ee8-46ec-b3d5-d2e8d9863206
+ok   /en/businesses/<own>         signed in   200
+ok   /en/businesses/<other>       signed out  307 /en/sign-in?next=%2Fbusinesses%2F96a79821-156f-4720-beaf-66c76d59b1c5
+ok   /en/businesses/<other>       signed in   404
+ok   /en/businesses/<random>      signed out  307 /en/sign-in?next=%2Fbusinesses%2F5f2b1c9e-3d4a-4b6c-8e7f-0a1b2c3d4e5f
+ok   /en/businesses/<random>      signed in   404
+ok   /en/businesses/not-a-uuid    signed out  404
+ok   /en/businesses/not-a-uuid    signed in   404
+ok   /en/reset-password           signed out  307 /en/forgot-password?error=link
+ok   /en/reset-password           signed in   307 /en/forgot-password?error=link
+ok   /en/no-such-page             signed out  404
+ok   /en/no-such-page             signed in   404
+ok   /en/sign-in%20               signed out  404
+ok   /en/sign-in%20               signed in   404
+ok   A9 rows 56, not as in T073's table 0 
+ALL OK
+
+######## A5 sign out from the shell (dashboard, list, create, account; he, en) and what Back shows
+ok   A5 he dashboard: lands on /sign-in; cookies sb-* before/after [1, 0]; /businesses 307 -> /sign-in?next=%2Fbusinesses [true,true,0,307,"/sign-in?next=%2Fbusinesses"]
+ok   A5 he list: lands on /sign-in; cookies sb-* before/after [1, 0]; /businesses 307 -> /sign-in?next=%2Fbusinesses [true,true,0,307,"/sign-in?next=%2Fbusinesses"]
+ok   A5 he create: lands on /sign-in; cookies sb-* before/after [1, 0]; /businesses 307 -> /sign-in?next=%2Fbusinesses [true,true,0,307,"/sign-in?next=%2Fbusinesses"]
+ok   A5 he account: lands on /sign-in; cookies sb-* before/after [1, 0]; /businesses 307 -> /sign-in?next=%2Fbusinesses [true,true,0,307,"/sign-in?next=%2Fbusinesses"]
+ok   A5 en dashboard: lands on /en/sign-in; cookies sb-* before/after [1, 0]; /businesses 307 -> /en/sign-in?next=%2Fbusinesses [true,true,0,307,"/en/sign-in?next=%2Fbusinesses"]
+ok   A5 en list: lands on /en/sign-in; cookies sb-* before/after [1, 0]; /businesses 307 -> /en/sign-in?next=%2Fbusinesses [true,true,0,307,"/en/sign-in?next=%2Fbusinesses"]
+ok   A5 en create: lands on /en/sign-in; cookies sb-* before/after [1, 0]; /businesses 307 -> /en/sign-in?next=%2Fbusinesses [true,true,0,307,"/en/sign-in?next=%2Fbusinesses"]
+ok   A5 en account: lands on /en/sign-in; cookies sb-* before/after [1, 0]; /businesses 307 -> /en/sign-in?next=%2Fbusinesses [true,true,0,307,"/en/sign-in?next=%2Fbusinesses"]
+== Back after sign-out (what the browser shows)
+he dashboard: after Back: /sign-in?next=%2Fbusinesses%2F5e349875-7ee8-46ec-b3d5-d2e8d9863206 | account link/sign-out 0/0 | "AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין חשבון? הרשמה"
+he list: after Back: /sign-in?next=%2Fbusinesses | account link/sign-out 0/0 | "AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין חשבון? הרשמה"
+he create: after Back: /sign-in?next=%2Fbusinesses%2Fnew | account link/sign-out 0/0 | "AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין חשבון? הרשמה"
+he account: after Back: /sign-in?next=%2Faccount | account link/sign-out 0/0 | "AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין חשבון? הרשמה"
+en dashboard: after Back: /en/sign-in?next=%2Fbusinesses%2F5e349875-7ee8-46ec-b3d5-d2e8d9863206 | account link/sign-out 0/0 | "AI Business OS עברית Sign in to your account Email Password Sign in Forgot your password? No account yet? Sign up"
+en list: after Back: /en/sign-in?next=%2Fbusinesses | account link/sign-out 0/0 | "AI Business OS עברית Sign in to your account Email Password Sign in Forgot your password? No account yet? Sign up"
+en create: after Back: /en/sign-in?next=%2Fbusinesses%2Fnew | account link/sign-out 0/0 | "AI Business OS עברית Sign in to your account Email Password Sign in Forgot your password? No account yet? Sign up"
+en account: after Back: /en/sign-in?next=%2Faccount | account link/sign-out 0/0 | "AI Business OS עברית Sign in to your account Email Password Sign in Forgot your password? No account yet? Sign up"
+ALL OK
+
+######## A7 widths 1280 / 390 / 375, he and en, and the signed-out headers against the base (0 0 W 69, T073's C4)
+ok   A7 1280 he signed-out home: header rect (base: 0 0 1280 69) [0,0,1280,69]
+ok   A7 1280 he signed-out sign-in: header rect (base: 0 0 1280 69) [0,0,1280,69]
+ok   A7 1280 he signed-out forgot-password: header rect (base: 0 0 1280 69) [0,0,1280,69]
+ok   A7 1280 he list: scrollWidth 1280 == clientWidth 1280 
+ok   A7 1280 he list: controls heights 44,44,44 
+ok   A7 1280 he list: no overlap, inside the viewport 
+ok   A7 1280 he list: visual order link, sign-out, switch (right to left) [485,373,280]
+ok   A7 1280 he list: one row: header 0,0,1280,69, controls y 12,12,12, mark y 22 
+ok   A7 1280 he create: scrollWidth 1280 == clientWidth 1280 
+ok   A7 1280 he create: controls heights 44,44,44 
+ok   A7 1280 he create: no overlap, inside the viewport 
+ok   A7 1280 he create: visual order link, sign-out, switch (right to left) [485,373,280]
+ok   A7 1280 he create: one row: header 0,0,1280,69, controls y 12,12,12, mark y 22 
+ok   A7 1280 he account: scrollWidth 1280 == clientWidth 1280 
+ok   A7 1280 he account: controls heights 44,44,44 
+ok   A7 1280 he account: no overlap, inside the viewport 
+ok   A7 1280 he account: visual order link, sign-out, switch (right to left) [485,373,280]
+ok   A7 1280 he account: one row: header 0,0,1280,69, controls y 12,12,12, mark y 22 
+ok   A7 1280 he dashboard: scrollWidth 1280 == clientWidth 1280 
+ok   A7 1280 he dashboard: sidebar 232 wide 
+ok   A7 1280 en signed-out home: header rect (base: 0 0 1280 69) [0,0,1280,69]
+ok   A7 1280 en signed-out sign-in: header rect (base: 0 0 1280 69) [0,0,1280,69]
+ok   A7 1280 en signed-out forgot-password: header rect (base: 0 0 1280 69) [0,0,1280,69]
+ok   A7 1280 en list: scrollWidth 1280 == clientWidth 1280 
+ok   A7 1280 en list: controls heights 44,44,44 
+ok   A7 1280 en list: no overlap, inside the viewport 
+ok   A7 1280 en list: visual order link, sign-out, switch (left to right) [677,796,925]
+ok   A7 1280 en list: one row: header 0,0,1280,69, controls y 12,12,12, mark y 22 
+ok   A7 1280 en create: scrollWidth 1280 == clientWidth 1280 
+ok   A7 1280 en create: controls heights 44,44,44 
+ok   A7 1280 en create: no overlap, inside the viewport 
+ok   A7 1280 en create: visual order link, sign-out, switch (left to right) [677,796,925]
+ok   A7 1280 en create: one row: header 0,0,1280,69, controls y 12,12,12, mark y 22 
+ok   A7 1280 en account: scrollWidth 1280 == clientWidth 1280 
+ok   A7 1280 en account: controls heights 44,44,44 
+ok   A7 1280 en account: no overlap, inside the viewport 
+ok   A7 1280 en account: visual order link, sign-out, switch (left to right) [677,796,925]
+ok   A7 1280 en account: one row: header 0,0,1280,69, controls y 12,12,12, mark y 22 
+ok   A7 1280 en dashboard: scrollWidth 1280 == clientWidth 1280 
+ok   A7 1280 en dashboard: sidebar 232 wide 
+ok   A7 390 he signed-out home: header rect (base: 0 0 390 69) [0,0,390,69]
+ok   A7 390 he signed-out sign-in: header rect (base: 0 0 390 69) [0,0,390,69]
+ok   A7 390 he signed-out forgot-password: header rect (base: 0 0 390 69) [0,0,390,69]
+ok   A7 390 he list: scrollWidth 390 == clientWidth 390 
+ok   A7 390 he list: controls heights 44,44,44 
+ok   A7 390 he list: no overlap, inside the viewport 
+ok   A7 390 he list: visual order link, sign-out, switch (right to left) [267,154,62]
+ok   A7 390 he list: the three on a second row: header 0,0,390,109, controls top 52,52,52, mark bottom 36 
+ok   A7 390 he create: scrollWidth 390 == clientWidth 390 
+ok   A7 390 he create: controls heights 44,44,44 
+ok   A7 390 he create: no overlap, inside the viewport 
+ok   A7 390 he create: visual order link, sign-out, switch (right to left) [267,154,62]
+ok   A7 390 he create: the three on a second row: header 0,0,390,109, controls top 52,52,52, mark bottom 36 
+ok   A7 390 he account: scrollWidth 390 == clientWidth 390 
+ok   A7 390 he account: controls heights 44,44,44 
+ok   A7 390 he account: no overlap, inside the viewport 
+ok   A7 390 he account: visual order link, sign-out, switch (right to left) [267,154,62]
+ok   A7 390 he account: the three on a second row: header 0,0,390,109, controls top 52,52,52, mark bottom 36 
+ok   A7 390 he dashboard: scrollWidth 390 == clientWidth 390 
+ok   A7 390 he dashboard: the three share one row: link 285,288,91,40, sign-out 186,288,91,40, switch 93,286,85,44 
+ok   A7 390 he dashboard: sidebar 0,0,390,351 h1 16,391,358,32, h1 bottom 423 <= 844 (visible without scrolling) 
+ok   A7 390 en signed-out home: header rect (base: 0 0 390 69) [0,0,390,69]
+ok   A7 390 en signed-out sign-in: header rect (base: 0 0 390 69) [0,0,390,69]
+ok   A7 390 en signed-out forgot-password: header rect (base: 0 0 390 69) [0,0,390,69]
+ok   A7 390 en list: scrollWidth 390 == clientWidth 390 
+ok   A7 390 en list: controls heights 44,44,44 
+ok   A7 390 en list: no overlap, inside the viewport 
+ok   A7 390 en list: visual order link, sign-out, switch (left to right) [16,135,264]
+ok   A7 390 en list: the three on a second row: header 0,0,390,109, controls top 52,52,52, mark bottom 36 
+ok   A7 390 en create: scrollWidth 390 == clientWidth 390 
+ok   A7 390 en create: controls heights 44,44,44 
+ok   A7 390 en create: no overlap, inside the viewport 
+ok   A7 390 en create: visual order link, sign-out, switch (left to right) [16,135,264]
+ok   A7 390 en create: the three on a second row: header 0,0,390,109, controls top 52,52,52, mark bottom 36 
+ok   A7 390 en account: scrollWidth 390 == clientWidth 390 
+ok   A7 390 en account: controls heights 44,44,44 
+ok   A7 390 en account: no overlap, inside the viewport 
+ok   A7 390 en account: visual order link, sign-out, switch (left to right) [16,135,264]
+ok   A7 390 en account: the three on a second row: header 0,0,390,109, controls top 52,52,52, mark bottom 36 
+ok   A7 390 en dashboard: scrollWidth 390 == clientWidth 390 
+ok   A7 390 en dashboard: the three share one row: link 14,288,96,40, sign-out 118,288,107,40, switch 233,286,75,44 
+ok   A7 390 en dashboard: sidebar 0,0,390,351 h1 16,391,358,32, h1 bottom 423 <= 844 (visible without scrolling) 
+ok   A7 375 he signed-out home: header rect (base: 0 0 375 69) [0,0,375,69]
+ok   A7 375 he signed-out sign-in: header rect (base: 0 0 375 69) [0,0,375,69]
+ok   A7 375 he signed-out forgot-password: header rect (base: 0 0 375 69) [0,0,375,69]
+ok   A7 375 he list: scrollWidth 375 == clientWidth 375 
+ok   A7 375 he list: controls heights 44,44,44 
+ok   A7 375 he list: no overlap, inside the viewport 
+ok   A7 375 he list: visual order link, sign-out, switch (right to left) [252,139,47]
+ok   A7 375 he list: the three on a second row: header 0,0,375,109, controls top 52,52,52, mark bottom 36 
+ok   A7 375 he create: scrollWidth 375 == clientWidth 375 
+ok   A7 375 he create: controls heights 44,44,44 
+ok   A7 375 he create: no overlap, inside the viewport 
+ok   A7 375 he create: visual order link, sign-out, switch (right to left) [252,139,47]
+ok   A7 375 he create: the three on a second row: header 0,0,375,109, controls top 52,52,52, mark bottom 36 
+ok   A7 375 he account: scrollWidth 375 == clientWidth 375 
+ok   A7 375 he account: controls heights 44,44,44 
+ok   A7 375 he account: no overlap, inside the viewport 
+ok   A7 375 he account: visual order link, sign-out, switch (right to left) [252,139,47]
+ok   A7 375 he account: the three on a second row: header 0,0,375,109, controls top 52,52,52, mark bottom 36 
+ok   A7 375 he dashboard: scrollWidth 375 == clientWidth 375 
+ok   A7 375 he dashboard: the three share one row: link 270,288,91,40, sign-out 171,288,91,40, switch 78,286,85,44 
+ok   A7 375 he dashboard: sidebar 0,0,375,351 h1 16,391,343,32, h1 bottom 423 <= 844 (visible without scrolling) 
+ok   A7 375 en signed-out home: header rect (base: 0 0 375 69) [0,0,375,69]
+ok   A7 375 en signed-out sign-in: header rect (base: 0 0 375 69) [0,0,375,69]
+ok   A7 375 en signed-out forgot-password: header rect (base: 0 0 375 69) [0,0,375,69]
+ok   A7 375 en list: scrollWidth 375 == clientWidth 375 
+ok   A7 375 en list: controls heights 44,44,44 
+ok   A7 375 en list: no overlap, inside the viewport 
+ok   A7 375 en list: visual order link, sign-out, switch (left to right) [16,135,264]
+ok   A7 375 en list: the three on a second row: header 0,0,375,109, controls top 52,52,52, mark bottom 36 
+ok   A7 375 en create: scrollWidth 375 == clientWidth 375 
+ok   A7 375 en create: controls heights 44,44,44 
+ok   A7 375 en create: no overlap, inside the viewport 
+ok   A7 375 en create: visual order link, sign-out, switch (left to right) [16,135,264]
+ok   A7 375 en create: the three on a second row: header 0,0,375,109, controls top 52,52,52, mark bottom 36 
+ok   A7 375 en account: scrollWidth 375 == clientWidth 375 
+ok   A7 375 en account: controls heights 44,44,44 
+ok   A7 375 en account: no overlap, inside the viewport 
+ok   A7 375 en account: visual order link, sign-out, switch (left to right) [16,135,264]
+ok   A7 375 en account: the three on a second row: header 0,0,375,109, controls top 52,52,52, mark bottom 36 
+ok   A7 375 en dashboard: scrollWidth 375 == clientWidth 375 
+ok   A7 375 en dashboard: the three share one row: link 14,288,96,40, sign-out 118,288,107,40, switch 233,286,75,44 
+ok   A7 375 en dashboard: sidebar 0,0,375,351 h1 16,391,343,32, h1 bottom 423 <= 844 (visible without scrolling) 
+ALL OK
+
+######## A8 keyboard, he, 1280
+== A8 dashboard
+  tab 1: {"text":"סקירה","tag":"A","href":"/businesses/5e349875-7ee8-46ec-b3d5-d2e8d9863206","ringOk":true,"visible":true}
+  tab 2: {"text":"כל העסקים","tag":"A","href":"/businesses","ringOk":true,"visible":true}
+  tab 3: {"text":"החשבון שלי","tag":"A","href":"/account","ringOk":true,"visible":true}
+  tab 4: {"text":"התנתקות","tag":"BUTTON","href":null,"ringOk":true,"visible":true}
+  tab 5: {"text":"English","tag":"A","href":"/en/businesses/5e349875-7ee8-46ec-b3d5-d2e8d9863206","ringOk":true,"visible":true}
+  tab 6: null
+ok   A8 dashboard order ["סקירה","כל העסקים","החשבון שלי","התנתקות","English"]
+ok   A8 dashboard: every stop has the 2 px ring (solid, 2 px offset, the --ring colour) and :focus-visible 
+  after the switch, the next Tab lands on: null (the dashboard's content has no control)
+== A8 create page
+  tab 1: {"text":"החשבון שלי","tag":"A","href":"/account","ringOk":true,"visible":true}
+  tab 2: {"text":"התנתקות","tag":"BUTTON","href":null,"ringOk":true,"visible":true}
+  tab 3: {"text":"English","tag":"A","href":"/en/businesses/new","ringOk":true,"visible":true}
+  tab 4: {"text":"כל העסקים","tag":"A","href":"/businesses","ringOk":true,"visible":true}
+  tab 5: {"text":"name","tag":"INPUT","href":null,"ringOk":true,"visible":true}
+ok   A8 create order (name is the fifth: its label) ["החשבון שלי","התנתקות","English","כל העסקים"]
+  fifth stop: {"text":"name","tag":"INPUT","href":null,"ringOk":true,"visible":true}
+ok   A8 create: the name field is the fifth stop 
+ok   A8 create: every link/button stop has the 2 px ring 
+ok   A8 create: Shift+Tab ends on sign-out "התנתקות"
+ok   A8 Enter on sign-out: lands on /sign-in, then /businesses is ["http://127.0.0.1:3075/sign-in",307]
+ALL OK
+
+######## Error states, API stopped (list, account, dashboard) and sign-out from the list's error state
+ok   api error he list [200]: shows its message "לא הצלחנו לטעון את רשימת העסקים.", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   api error he list: aria-current null
+ok   api error he list 1280: no sideways scroll 1280,1280 
+ok   api error he list 390: no sideways scroll 390,390 
+ok   api error he account [200]: shows its message "לא הצלחנו לטעון את פרטי החשבון.", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   api error he account: aria-current "page"
+ok   api error he dashboard [200]: shows its message "לא הצלחנו לטעון את פרטי העסק.", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   api error he dashboard: aria-current null
+ok   api error he dashboard 1280: no sideways scroll 1280,1280 
+ok   api error he dashboard 390: no sideways scroll 390,390 
+ok   api error en list [200]: shows its message "We couldn't load your businesses.", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   api error en list: aria-current null
+ok   api error en account [200]: shows its message "We could not load your account details.", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   api error en account: aria-current "page"
+ok   api error en dashboard [200]: shows its message "We couldn't load this business.", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   api error en dashboard: aria-current null
+ok   api sign-out he: the page is the error state 
+ok   api sign-out he from the error state: /sign-in, sb-* cookies, then /businesses on the real server [0,307,"/sign-in?next=%2Fbusinesses"]
+ok   api sign-out en: the page is the error state 
+ok   api sign-out en from the error state: /en/sign-in, sb-* cookies, then /businesses on the real server [0,307,"/en/sign-in?next=%2Fbusinesses"]
+ALL OK
+
+######## Error states, Auth unreachable (second server on 3076, SUPABASE_URL=http://127.0.0.1:9), create page included
+ok   auth error he list [200]: shows its message "לא הצלחנו לטעון את רשימת העסקים.", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   auth error he list: aria-current null
+ok   auth error he create [200]: shows its message "לא הצלחנו לטעון את הדף. נסו שוב בעוד רגע", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   auth error he create: aria-current null
+ok   auth error he account [200]: shows its message "לא הצלחנו לטעון את פרטי החשבון.", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   auth error he account: aria-current "page"
+ok   auth error he dashboard [200]: shows its message "לא הצלחנו לטעון את פרטי העסק.", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   auth error he dashboard: aria-current null
+ok   auth error en list [200]: shows its message "We couldn't load your businesses.", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   auth error en list: aria-current null
+ok   auth error en create [200]: shows its message "We couldn't load this page. Try again in", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   auth error en create: aria-current null
+ok   auth error en account [200]: shows its message "We could not load your account details.", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   auth error en account: aria-current "page"
+ok   auth error en dashboard [200]: shows its message "We couldn't load this business.", [links, buttons, forms], both in the header, none in main [true,1,1,1,2,false]
+ok   auth error en dashboard: aria-current null
+ok   auth sign-out he: the page is the error state 
+ok   auth sign-out he from the error state: /sign-in, sb-* cookies, then /businesses on the real server [0,307,"/sign-in?next=%2Fbusinesses"]
+ALL OK
+
+######## B1 final submit and B7 (the other switches)
+# The two FAIL lines are the script's own mistake: it cleared the cookies of the session it then reused for the dashboard
+# (the 'sign-in' redirect shows it). The last two ok lines are the same two checks run again with the saved session.
+ok   B1 submit: the dashboard of the new business ["סקירה · מספרת מעבר T075",1,1]
+ok   B7 home he -> en "http://127.0.0.1:3075/en"
+ok   B7 home en -> he "http://127.0.0.1:3075/"
+ok   B7 home keeps the query "http://127.0.0.1:3075/en?x=1"
+ok   B7 sign-in he -> en, query kept "/en/sign-in?next=%2Faccount&x=1"
+FAIL B7 dashboard he -> en got ["http://127.0.0.1:3075/en/sign-in?next=%2Fbusinesses%2F5e349875-7ee8-46ec-b3d5-d2e8d9863206",0] want ["http://127.0.0.1:3075/en/businesses/5e349875-7ee8-46ec-b3d5-d2e8d9863206",1]
+FAIL B7 dashboard en -> he got "http://127.0.0.1:3075/sign-in?next=%2Fbusinesses%2F5e349875-7ee8-46ec-b3d5-d2e8d9863206" want "http://127.0.0.1:3075/businesses/5e349875-7ee8-46ec-b3d5-d2e8d9863206"
+2 FAILED
+ok   B7 dashboard he -> en ["http://127.0.0.1:3075/en/businesses/5e349875-7ee8-46ec-b3d5-d2e8d9863206",1]
+ok   B7 dashboard en -> he "http://127.0.0.1:3075/businesses/5e349875-7ee8-46ec-b3d5-d2e8d9863206"
+ALL OK
+
+######## Part 2 browser check again on the new shell (check.mjs, unedited)
+ok   B6 hard load he is fresh ["","Asia/Jerusalem",null]
+ok   B6 no focus on mount "BODY"
+ok   B1 he->en url "http://127.0.0.1:3075/en/businesses/new"
+ok   B1 he->en values ["סלון Dana & בניו","Europe/London","barbershop"]
+ok   B6 focus not in the form after the switch false
+ok   B1 en->he url "http://127.0.0.1:3075/businesses/new"
+ok   B1 en->he values ["סלון Dana & בניו","Europe/London","barbershop"]
+ok   B4 storage, query, cookies [0,0,"",false]
+ok   B4 no cookie (httpOnly too) holds a value false
+ok   B3 reload is fresh ["","Asia/Jerusalem",null]
+ok   B2 only a category ["","Asia/Jerusalem","other"]
+ok   B2 only a name ["x","Asia/Jerusalem",null]
+ok   B2 nothing typed ["","Asia/Jerusalem",null]
+ok   B3 leave, switch on the list, come back: fresh ["","Asia/Jerusalem",null]
+ok      (sanity: the switch does carry here) "after switch"
+ok   B3 Back after a switch: fresh ["","Asia/Jerusalem",null]
+ok   B5 cmd-click: new tab fresh ["","Asia/Jerusalem",null]
+ok   B5 cmd-click: this tab unchanged ["tab","Asia/Jerusalem",null]
+D11 landed on http://127.0.0.1:3075/en/businesses/new lang en
+ok   D11 pressed while sending: not refilled false
+ok   B3 expired, another user, same JavaScript memory 1
+ok   B3 expired, another user, en: fresh ["","Asia/Jerusalem",null]
+ok   B3 expired, another user, he: fresh ["","Asia/Jerusalem",null]
+ok      (sanity: carried) "private name"
+ok   B3 signed out, another user, same JavaScript memory 1
+ok   B3 signed out, another user, en: fresh ["","Asia/Jerusalem",null]
+ok   B3 signed out, another user, he: fresh ["","Asia/Jerusalem",null]
+console errors/warnings: ["Failed to load resource: net::ERR_FAILED"]
+ALL OK
+
+######## next dev: console on the 8 pages, then B6 (hydrate.mjs)
+ok   next dev: console errors and warnings on the 8 pages (hydration included) []
+ALL OK
+ok   hard load /businesses/new ["","Asia/Jerusalem",null,false]
+ok   hard load /en/businesses/new ["","Asia/Jerusalem",null,false]
+ok   switch to he ["dev","UTC","other",false]
+ok   switch to en ["dev","UTC","other",false]
+ok   console errors, warnings []
+ALL OK

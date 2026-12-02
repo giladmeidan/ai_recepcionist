@@ -1,0 +1,3 @@
+ok   B7 dashboard he -> en ["http://127.0.0.1:3075/en/businesses/0edcc234-b595-48f5-9c05-fd1da96fb61b",1]
+ok   B7 dashboard en -> he "http://127.0.0.1:3075/businesses/0edcc234-b595-48f5-9c05-fd1da96fb61b"
+ALL OK

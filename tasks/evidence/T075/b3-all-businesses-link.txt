@@ -1,0 +1,8 @@
+# B3 by the 'all businesses' link itself, run by the task session on dfcd54d (production build, web 3075, API 8075). Values are [name, time zone, category].
+user t075-097d9091-b@example.com
+ok   leave by all businesses, open again: fresh ["","Asia/Jerusalem",null]
+ok   the same with a language switch on the list in between: fresh ["","Asia/Jerusalem",null]
+ok   (the switch on the form itself carries, so the checks can fail) ["third","UTC","other"]
+ok   after a real hand-over, leave by all businesses, open again: fresh ["","Asia/Jerusalem",null]
+ok   every step was a client-side navigation (document requests) []
+ALL OK

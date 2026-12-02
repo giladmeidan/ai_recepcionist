@@ -1,0 +1,12 @@
+# S1 case 3, strong version, run by the task session on dfcd54d (production build, web 3075, API 8075).
+# SUPABASE_URL is a TCP forwarder in front of the local Auth. The private pages are seen with Auth up; then the forwarder is killed; then sign-out and Back twice.
+user t075-33cd2700-s@example.com
+ok   Auth up: the account page shows the email, so the check below can fail
+ok   Auth is now unreachable for the web server
+ok   sign-out ends at /sign-in with Auth down
+ok   no session cookie left
+   Back (towards /account) -> /sign-in?next=%2Faccount | AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין 
+ok   Back towards /account: no email, no business name
+   Back (towards /businesses) -> /sign-in?next=%2Fbusinesses | AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין 
+ok   Back towards /businesses: no email, no business name
+ALL OK

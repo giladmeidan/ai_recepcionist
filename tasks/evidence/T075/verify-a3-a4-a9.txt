@@ -1,0 +1,113 @@
+== A3: pages with no session check, and 404s. Counts: [links named Account.title, sign-out buttons]
+ok   A3 no session he home [200] [0,0,0,false]
+ok   A3 no session he sign-in [200] [0,0,0,false]
+ok   A3 no session he sign-up [200] [0,0,0,false]
+ok   A3 no session he forgot-password [200] [0,0,0,false]
+ok   A3 no session he reset-password (redirects to forgot-password) [200] [0,0,0,false]
+ok   A3 no session he 404 unknown url [404] [0,0,0,false]
+ok   A3 no session he 404 not a uuid [404] [0,0,0,false]
+ok   A3 no session he 404 global-not-found [404] [0,0,0,false]
+ok   A3 no session en home [200] [0,0,0,false]
+ok   A3 no session en sign-in [200] [0,0,0,false]
+ok   A3 no session en sign-up [200] [0,0,0,false]
+ok   A3 no session en forgot-password [200] [0,0,0,false]
+ok   A3 no session en reset-password (redirects to forgot-password) [200] [0,0,0,false]
+ok   A3 no session en 404 unknown url [404] [0,0,0,false]
+ok   A3 no session en 404 not a uuid [404] [0,0,0,false]
+ok   A3 no session en 404 global-not-found [404] [0,0,0,false]
+ok   A3 with a session he home [200] [0,0,0,false]
+ok   A3 with a session he sign-in [200] [0,0,0,false]
+ok   A3 with a session he sign-up [200] [0,0,0,false]
+ok   A3 with a session he forgot-password [200] [0,0,0,false]
+ok   A3 with a session he reset-password (redirects to forgot-password) [200] [0,0,0,false]
+ok   A3 with a session he 404 unknown url [404] [0,0,0,false]
+ok   A3 with a session he 404 not a uuid [404] [0,0,0,false]
+ok   A3 with a session he 404 global-not-found [404] [0,0,0,false]
+ok   A3 with a session he 404 random uuid (page's notFound) [404] [0,0,0,false]
+ok   A3 with a session he 404 another user's business [404] [0,0,0,false]
+ok   A3 with a session en home [200] [0,0,0,false]
+ok   A3 with a session en sign-in [200] [0,0,0,false]
+ok   A3 with a session en sign-up [200] [0,0,0,false]
+ok   A3 with a session en forgot-password [200] [0,0,0,false]
+ok   A3 with a session en reset-password (redirects to forgot-password) [200] [0,0,0,false]
+ok   A3 with a session en 404 unknown url [404] [0,0,0,false]
+ok   A3 with a session en 404 not a uuid [404] [0,0,0,false]
+ok   A3 with a session en 404 global-not-found [404] [0,0,0,false]
+ok   A3 with a session en 404 random uuid (page's notFound) [404] [0,0,0,false]
+ok   A3 with a session en 404 another user's business [404] [0,0,0,false]
+== A4 normal: one link to the account, one sign-out form, in the browser
+ok   A4 he list: [links, buttons, forms] and both in the header [1,1,1,2]
+ok   A4 he list: aria-current of the account link null
+ok   A4 he create: [links, buttons, forms] and both in the header [1,1,1,2]
+ok   A4 he create: aria-current of the account link null
+ok   A4 he account: [links, buttons, forms] and both in the header [1,1,1,2]
+ok   A4 he account: aria-current of the account link "page"
+ok   A4 he dashboard: [links, buttons, forms] and both in the nav [1,1,1,2]
+ok   A4 he dashboard: aria-current of the account link null
+ok   A4 en list: [links, buttons, forms] and both in the header [1,1,1,2]
+ok   A4 en list: aria-current of the account link null
+ok   A4 en create: [links, buttons, forms] and both in the header [1,1,1,2]
+ok   A4 en create: aria-current of the account link null
+ok   A4 en account: [links, buttons, forms] and both in the header [1,1,1,2]
+ok   A4 en account: aria-current of the account link "page"
+ok   A4 en dashboard: [links, buttons, forms] and both in the nav [1,1,1,2]
+ok   A4 en dashboard: aria-current of the account link null
+== A9: the T073 C5 status table, run again
+ok   /                            signed out  200
+ok   /                            signed in   200
+ok   /sign-in                     signed out  200
+ok   /sign-in                     signed in   200
+ok   /sign-up                     signed out  200
+ok   /sign-up                     signed in   200
+ok   /forgot-password             signed out  200
+ok   /forgot-password             signed in   200
+ok   /account                     signed out  307 /sign-in?next=%2Faccount
+ok   /account                     signed in   200
+ok   /businesses                  signed out  307 /sign-in?next=%2Fbusinesses
+ok   /businesses                  signed in   200
+ok   /businesses/new              signed out  307 /sign-in?next=%2Fbusinesses%2Fnew
+ok   /businesses/new              signed in   200
+ok   /businesses/<own>            signed out  307 /sign-in?next=%2Fbusinesses%2F0edcc234-b595-48f5-9c05-fd1da96fb61b
+ok   /businesses/<own>            signed in   200
+ok   /businesses/<other>          signed out  307 /sign-in?next=%2Fbusinesses%2F5aa5aa2b-ecbc-4690-a25a-f132898bdd32
+ok   /businesses/<other>          signed in   404
+ok   /businesses/<random>         signed out  307 /sign-in?next=%2Fbusinesses%2F5f2b1c9e-3d4a-4b6c-8e7f-0a1b2c3d4e5f
+ok   /businesses/<random>         signed in   404
+ok   /businesses/not-a-uuid       signed out  404
+ok   /businesses/not-a-uuid       signed in   404
+ok   /reset-password              signed out  307 /forgot-password?error=link
+ok   /reset-password              signed in   307 /forgot-password?error=link
+ok   /no-such-page                signed out  404
+ok   /no-such-page                signed in   404
+ok   /sign-in%20                  signed out  404
+ok   /sign-in%20                  signed in   404
+ok   /en                          signed out  200
+ok   /en                          signed in   200
+ok   /en/sign-in                  signed out  200
+ok   /en/sign-in                  signed in   200
+ok   /en/sign-up                  signed out  200
+ok   /en/sign-up                  signed in   200
+ok   /en/forgot-password          signed out  200
+ok   /en/forgot-password          signed in   200
+ok   /en/account                  signed out  307 /en/sign-in?next=%2Faccount
+ok   /en/account                  signed in   200
+ok   /en/businesses               signed out  307 /en/sign-in?next=%2Fbusinesses
+ok   /en/businesses               signed in   200
+ok   /en/businesses/new           signed out  307 /en/sign-in?next=%2Fbusinesses%2Fnew
+ok   /en/businesses/new           signed in   200
+ok   /en/businesses/<own>         signed out  307 /en/sign-in?next=%2Fbusinesses%2F0edcc234-b595-48f5-9c05-fd1da96fb61b
+ok   /en/businesses/<own>         signed in   200
+ok   /en/businesses/<other>       signed out  307 /en/sign-in?next=%2Fbusinesses%2F5aa5aa2b-ecbc-4690-a25a-f132898bdd32
+ok   /en/businesses/<other>       signed in   404
+ok   /en/businesses/<random>      signed out  307 /en/sign-in?next=%2Fbusinesses%2F5f2b1c9e-3d4a-4b6c-8e7f-0a1b2c3d4e5f
+ok   /en/businesses/<random>      signed in   404
+ok   /en/businesses/not-a-uuid    signed out  404
+ok   /en/businesses/not-a-uuid    signed in   404
+ok   /en/reset-password           signed out  307 /en/forgot-password?error=link
+ok   /en/reset-password           signed in   307 /en/forgot-password?error=link
+ok   /en/no-such-page             signed out  404
+ok   /en/no-such-page             signed in   404
+ok   /en/sign-in%20               signed out  404
+ok   /en/sign-in%20               signed in   404
+ok   A9 rows 56, not as in T073's table 0 
+ALL OK

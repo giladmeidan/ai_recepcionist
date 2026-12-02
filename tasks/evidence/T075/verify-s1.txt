@@ -1,0 +1,30 @@
+user id known: true
+== case 1: the session cookie is already gone (signed out in a second tab), then sign-out in the first
+  start on account (cookies left after the second tab: 0); first tab pressed sign-out -> /sign-in
+   Back -> /sign-in?next=%2Faccount | sees: "AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין " | leaks: []
+ok   case 1 account: Back shows no email, user id or business name 
+  start on list (cookies left after the second tab: 0); first tab pressed sign-out -> /sign-in
+   Back -> /sign-in?next=%2Fbusinesses | sees: "AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין " | leaks: []
+ok   case 1 list: Back shows no email, user id or business name 
+  start on dashboard (cookies left after the second tab: 0); first tab pressed sign-out -> /sign-in
+   Back -> /sign-in?next=%2Fbusinesses%2F5f3b17ff-61d2-4623-bc62-30d81d1d3831 | sees: "AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין " | leaks: []
+ok   case 1 dashboard: Back shows no email, user id or business name 
+== case 2: a normal sign-out
+  start on account; sign-out -> /sign-in
+   Back -> /sign-in?next=%2Faccount | sees: "AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין " | leaks: []
+ok   case 2 account: Back shows no email, user id or business name 
+  start on dashboard; sign-out -> /sign-in
+   Back -> /sign-in?next=%2Fbusinesses%2F5f3b17ff-61d2-4623-bc62-30d81d1d3831 | sees: "AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין " | leaks: []
+ok   case 2 dashboard: Back shows no email, user id or business name 
+== case 3: sign-out with Auth down (second server on 3076, SUPABASE_URL dead; the real session cookie is shared by host)
+  /account on 3076 shows: לא הצלחנו לטעון את פרטי החשבון.
+  sign-out on 3076 -> /sign-in, sb-* cookies left 0
+   Back -> /sign-in?next=%2Fbusinesses | sees: "AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין " | leaks: []
+ok   case 3: Back shows no email, user id or business name 
+ALL OK
+sanity (the leak check can see data): account shows email: false uid: false
+list shows business name: true "AI Business OS\nהחשבון שלי\nהתנתקות\nEnglish\nהעסקים שלי\nיצירת עסק חדש\nמספרת S1 דנה\nסלון שיער\n·\nבעלים"
+--- sanity rerun with waits
+"AI Business OS\nהחשבון שלי\nהתנתקות\nEnglish\n\nכל העסקים\n\nהחשבון שלי\nאימייל\nt075-2f9f32f6-vc@example.com\nמזהה משתמש\n48483dfa-fc17-4960-ac53-c93a4554e511"
+sanity (the leak check can see data): account shows email: true uid: true
+list shows business name: true "AI Business OS\nהחשבון שלי\nהתנתקות\nEnglish\nהעסקים שלי\nיצירת עסק חדש\nמספרת S1 דנה\nסלון שיער\n·\nבעלים"

@@ -5,7 +5,9 @@ import { redirectTarget } from "../../../../auth/test-support";
 import {
   catalogues,
   esc,
+  expectHeaderAccountEntries,
   expectHeaderFrame,
+  expectNoAccountEntries,
   html,
   ID,
   OTHER_ID,
@@ -230,15 +232,17 @@ describe.each(["he", "en"] as const)("businesses page states in %s", (locale) =>
     expect(out).toContain("&lt;img src=x onerror=alert(1)&gt;");
   });
 
-  it("error: the alert text, a retry link to this page and a sign-out form, no redirect", async () => {
+  it("error: the alert text and a retry link to this page, no sign-out of its own (the frame has it), no redirect", async () => {
     api.listBusinesses.mockResolvedValue({ status: "error" });
     const out = html(locale, await page(locale));
     expect(out).toMatch(new RegExp(`<p role="alert"[^>]*>${esc(m.Businesses.loadError)}</p>`));
     expect(out).toMatch(
       new RegExp(`<a href="${prefix}/businesses"[^>]*>${m.Businesses.retry}</a>`),
     );
-    expect(out).toMatch(new RegExp(`<button[^>]*>.*${m.Account.signOut}.*</button>`));
-    expect(out).toContain(`name="locale" value="${locale}"`);
+    // T075 D4: sign-out moved to the layout's header, so the page body holds neither entry.
+    expectNoAccountEntries(out, locale);
+    expect(out).not.toContain("<form");
+    expect(out).not.toContain("<button");
     // The error state has no call to action.
     expect(out).not.toContain("/businesses/new");
     expect(out).not.toContain(m.Businesses.createCta);
@@ -254,6 +258,30 @@ describe.each(["he", "en"] as const)("businesses page states in %s", (locale) =>
     expect(api.listBusinesses).not.toHaveBeenCalled();
     // The layout's own error state is the whole page, so the layout gives it the header.
     expectHeaderFrame(html(locale, await layout(locale)), locale);
+    expectHeaderAccountEntries(html(locale, await layout(locale)), locale);
+  });
+
+  // T075 D2/A3/A4: the layout is what carries the account link and sign-out for every state of the
+  // list: the page, its error state (the retry link stays in the page) and the layout's own Auth-down.
+  it("layout: the header holds the account link and the sign-out form once each, around the page", async () => {
+    const out = html(locale, await layout(locale));
+    expectHeaderFrame(out, locale);
+    expectHeaderAccountEntries(out, locale);
+  });
+
+  it("the list and its error state, inside the layout: still once each", async () => {
+    for (const result of [
+      { status: "ok", businesses: [view()] },
+      { status: "ok", businesses: [] },
+      { status: "error" },
+    ]) {
+      api.listBusinesses.mockResolvedValue(result);
+      const inside = BusinessesLayout({
+        params: Promise.resolve({ locale }),
+        children: await page(locale),
+      });
+      expectHeaderAccountEntries(html(locale, await inside), locale);
+    }
   });
 });
 

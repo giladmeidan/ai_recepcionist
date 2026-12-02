@@ -19,7 +19,8 @@ import { routing } from "../../../../i18n/routing";
 // `loadBusiness` (cached for the request: one API call).
 //
 // The sidebar shows the business's name, so it is drawn only from this request's `ok` answer. The
-// error state has no business and gets the header instead (T073 D5, D3). The page's column is beside
+// error state has no business and gets the header instead (T073 D5, D3), with the account link and
+// sign-out (T075 D2: the sidebar has them, so the header must, or the owner cannot leave). The page's column is beside
 // the sidebar from `md` and below it on a phone; it is fluid, and `min-w-0` lets a wide child shrink
 // it rather than scroll the page sideways.
 export default async function BusinessLayout({
@@ -37,7 +38,7 @@ export default async function BusinessLayout({
   const result = await loadBusiness(locale, id);
   if (result.status === "error") {
     return (
-      <HeaderFrame>
+      <HeaderFrame account="link">
         <BusinessLoadError locale={locale} id={id} />
       </HeaderFrame>
     );

@@ -23,11 +23,11 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
 Done: T001–T012, T014–T024, T028, T030, T031, T033–T036, T039, T044, T047, T049, T050, T052,
-T053, T063, T067, T068, T070, T076, T013 (#80), T029 (#81), T092 (#82) and T073 (#83), all 2026-12-02. Lane A's 2026-12-01 batches merged T049 (#64, edea212), T047
+T053, T063, T067, T068, T070, T076, T013 (#80), T029 (#81), T092 (#82), T073 (#83) and T075 (#84), all 2026-12-02. Lane A's 2026-12-01 batches merged T049 (#64, edea212), T047
 (#65, f8d7ef5), T068 (#69, 919faf6), T070 (#71, 8ad9166) and T076 (#76).
 `main` passes `make verify` with no SKIP stage: LLM replay runs since T104 (#73).
 
-In flight: the batch of 2026-12-02 (orchestrator session "Phase 0 original tasks", lane A numbering) is done: T013, T029, T092; nothing of it is left running. Lane B (orchestrator session "Tasks 073-079"): T073 merged (#83); T075 is building in its own session and owns `apps/web` and `tests/e2e`. Lane B merged T046 part A (#68, 1df4b09), T104 (#73, 1203121) and T072 (#77, f5a4852).
+In flight: the batch of 2026-12-02 (orchestrator session "Phase 0 original tasks", lane A numbering) is done: T013, T029, T092; nothing of it is left running. Lane B (orchestrator session "Tasks 073-079"): T073 (#83) and T075 (#84) merged; nothing in flight, and `apps/web` and `tests/e2e` are free. Lane B merged T046 part A (#68, 1df4b09), T104 (#73, 1203121) and T072 (#77, f5a4852).
 
 The shared DB carries every merged migration up to T047's three
 (`20261201144440_job_role`, `…442_job_principal`, `…443_procrastinate_enqueue_task_prefix`, applied
@@ -50,7 +50,7 @@ the Pilot and M4 Voice (Phases 4 and 5); T110 is dropped; T101, T105 and T106 ca
 notes; Phase 3 gains T314–T319. No code changed. Open owner question on the board: keep the web chat
 link (T308) beside WhatsApp?
 
-Last updated: 2026-12-02, after T013 (#80), T029 (#81), T092 (#82) and T073 (#83); earlier, 2026-12-01, lane B's T072 (#77); earlier T076 (#76), T104 (#73), T046
+Last updated: 2026-12-02, after T013 (#80), T029 (#81), T092 (#82), T073 (#83) and T075 (#84); earlier, 2026-12-01, lane B's T072 (#77); earlier T076 (#76), T104 (#73), T046
 part A (#68) and the WhatsApp-first plan change (#75).
 
 ## Current Work
@@ -69,12 +69,11 @@ T049 owns `tests/integration` and `apps/api/tests`. T053 merged earlier as #54.
 **Lane B — the second chat, batch of 2026-12-01:** T046 part A merged (#68). T104 (`LLMPort`,
 owner yes 2026-12-01) merged (#73); lane B applied `20261201165423_llm_calls.sql` to the shared DB in
 its window (zero-skip tenant-isolation, 234 passed), and the migration slot is free. T072 (create-business
-page) merged (#77). Batch of 2026-12-02 (owner's pick: T073 and T075): T073 merged (#83), T075 is
-building. T077, T078 and T079 were not picked and have no brief. Lane B's rows: T072–T075 and T077–T085 used;
+page) merged (#77). Batch of 2026-12-02 (owner's pick: T073 and T075): T073 (#83) and T075 (#84)
+merged. T077, T078 and T079 were not picked and have no brief. Lane B's rows: T072–T075 and T077–T086 used;
 lane A's from T090.
 
-Not now: T038 (`apps/web` is lane B's for T075; one owner at a
-time), T025 and T049 (`core/jobs`, free now that T053 merged; check them against lane B's files), T047 (migration; the slot is free since T010), T041 (if it takes the
+Not now: T025 and T049 (`core/jobs`, free now that T053 merged; check them against lane B's files), T047 (migration; the slot is free since T010), T041 (if it takes the
 migration route; `tests/integration` overlaps).
 
 **Rules between the two lanes:**
@@ -447,13 +446,23 @@ the sidebar. Its worktree and branch are already removed.
   - "סקירה" is a plain anchor on purpose: a client-side link to the same page does not run the layout again, so
     an error would show inside the sidebar. T102 decides this for a second page under `[id]/`.
   - Not tried: a screen reader, and browsers other than Chromium.
+- [x] T075 account and sign-out in the frame, pull request #84 (lane B, 2026-12-02). Every signed-in page, error
+  states included, has "החשבון שלי" and "התנתקות": in the sidebar on a business's dashboard, in the header
+  elsewhere. `/account` has a way back to the list. The language switch keeps the create form's three values.
+  - The entries are the frame's, never a page body's. **A new signed-in page that uses `HeaderFrame` must pass
+    `account`**, or `account-entries.test.ts` goes red.
+  - The kept values live in browser memory only (`business/create-draft.ts`); render may read them, never write.
+  - `signOutAction` calls `refresh()` first, so Back after sign-out shows no private page, also when another tab
+    signed out before. The rest of that gap (a late prefetch answer signs the browser in again) is T086.
+  - The recovery callback's bare `#` stays in the address bar until Next's router starts; e2e waits for it to go.
+  - No canvas design exists for the entries; the owner reviews the look (`tasks/evidence/T075/`). `error.tsx` was
+    not forced in a browser.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
 
-**Lane B** (2026-12-02): T075 (account and sign-out in the shell; a language switch that keeps the create
-form) is building in its own session, on `task/T075-account-entry-in-shell`. After it: the Phase 0 demo, or
-the owner picks from T077, T078, T079, T093 and T094 (all but T079 touch `apps/web` or `tests/e2e`).
+**Lane B** (2026-12-02): T073 and T075 are merged; nothing is in flight. Next: the Phase 0 demo, or the owner
+picks from T077, T078, T079, T086, T093 and T094 (all but T079 touch `apps/web` or `tests/e2e`).
 
 1. **Lane A:** T068 (#69), T070 (#71) and T076 (#76) merged. The owner picks the next batch. Free
    now: T025 (`core/db.py` and `core/jobs`). T064 is free now that T104 merged (`Makefile`,
@@ -489,7 +498,7 @@ the owner picks from T077, T078, T079, T093 and T094 (all but T079 touch `apps/w
    - A task that adds a tenant table registers it in `tests/tenant-isolation/conftest.py`
      `REGISTRY`, and a role migration pins itself in `CLUSTER_WIDE_PINS`
      (`tests/support/throwaway_db.py`), or `make verify` goes red.
-   - `apps/web` is one owner at a time (T075, T038, T077, T078, T094).
+   - `apps/web` is one owner at a time (T038, T077, T078, T086, T094).
    - `core/db.py` is one owner at a time (T025, T068).
    - `core/jobs` is one owner at a time (T025, T066, T070, T076).
    - `scripts/stack.sh`: T041. `Makefile`, `scripts/verify.sh`, root `pyproject.toml`, `uv.lock`:

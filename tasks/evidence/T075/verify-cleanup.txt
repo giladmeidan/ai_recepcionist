@@ -1,0 +1,5 @@
+BEGIN
+businesses deleted|4
+users deleted|3
+left|0|0
+COMMIT

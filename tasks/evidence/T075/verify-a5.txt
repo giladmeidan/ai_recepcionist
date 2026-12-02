@@ -1,0 +1,18 @@
+ok   A5 he dashboard: lands on /sign-in; cookies sb-* before/after [1, 0]; /businesses 307 -> /sign-in?next=%2Fbusinesses [true,true,0,307,"/sign-in?next=%2Fbusinesses"]
+ok   A5 he list: lands on /sign-in; cookies sb-* before/after [1, 0]; /businesses 307 -> /sign-in?next=%2Fbusinesses [true,true,0,307,"/sign-in?next=%2Fbusinesses"]
+ok   A5 he create: lands on /sign-in; cookies sb-* before/after [1, 0]; /businesses 307 -> /sign-in?next=%2Fbusinesses [true,true,0,307,"/sign-in?next=%2Fbusinesses"]
+ok   A5 he account: lands on /sign-in; cookies sb-* before/after [1, 0]; /businesses 307 -> /sign-in?next=%2Fbusinesses [true,true,0,307,"/sign-in?next=%2Fbusinesses"]
+ok   A5 en dashboard: lands on /en/sign-in; cookies sb-* before/after [1, 0]; /businesses 307 -> /en/sign-in?next=%2Fbusinesses [true,true,0,307,"/en/sign-in?next=%2Fbusinesses"]
+ok   A5 en list: lands on /en/sign-in; cookies sb-* before/after [1, 0]; /businesses 307 -> /en/sign-in?next=%2Fbusinesses [true,true,0,307,"/en/sign-in?next=%2Fbusinesses"]
+ok   A5 en create: lands on /en/sign-in; cookies sb-* before/after [1, 0]; /businesses 307 -> /en/sign-in?next=%2Fbusinesses [true,true,0,307,"/en/sign-in?next=%2Fbusinesses"]
+ok   A5 en account: lands on /en/sign-in; cookies sb-* before/after [1, 0]; /businesses 307 -> /en/sign-in?next=%2Fbusinesses [true,true,0,307,"/en/sign-in?next=%2Fbusinesses"]
+== Back after sign-out (what the browser shows)
+he dashboard: after Back: /sign-in?next=%2Fbusinesses%2F0edcc234-b595-48f5-9c05-fd1da96fb61b | account link/sign-out 0/0 | "AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין חשבון? הרשמה"
+he list: after Back: /sign-in?next=%2Fbusinesses | account link/sign-out 0/0 | "AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין חשבון? הרשמה"
+he create: after Back: /sign-in?next=%2Fbusinesses%2Fnew | account link/sign-out 0/0 | "AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין חשבון? הרשמה"
+he account: after Back: /sign-in?next=%2Faccount | account link/sign-out 0/0 | "AI Business OS English התחברות לחשבון אימייל סיסמה התחברות שכחתם את הסיסמה? אין לכם עדיין חשבון? הרשמה"
+en dashboard: after Back: /en/sign-in?next=%2Fbusinesses%2F0edcc234-b595-48f5-9c05-fd1da96fb61b | account link/sign-out 0/0 | "AI Business OS עברית Sign in to your account Email Password Sign in Forgot your password? No account yet? Sign up"
+en list: after Back: /en/sign-in?next=%2Fbusinesses | account link/sign-out 0/0 | "AI Business OS עברית Sign in to your account Email Password Sign in Forgot your password? No account yet? Sign up"
+en create: after Back: /en/sign-in?next=%2Fbusinesses%2Fnew | account link/sign-out 0/0 | "AI Business OS עברית Sign in to your account Email Password Sign in Forgot your password? No account yet? Sign up"
+en account: after Back: /en/sign-in?next=%2Faccount | account link/sign-out 0/0 | "AI Business OS עברית Sign in to your account Email Password Sign in Forgot your password? No account yet? Sign up"
+ALL OK

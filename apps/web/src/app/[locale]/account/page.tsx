@@ -38,5 +38,5 @@ export default async function AccountPage({ params }: Props) {
   const result = await fetchMe(accessToken);
   if (result.status === "unauthenticated") return redirectToSignIn(locale, PATH);
   if (result.status === "error") return <AccountLoadError locale={locale} />;
-  return <AccountDetails locale={locale} me={result.me} />;
+  return <AccountDetails me={result.me} />;
 }

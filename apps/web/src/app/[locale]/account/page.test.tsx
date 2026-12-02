@@ -5,7 +5,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import en from "../../../../messages/en.json";
 import he from "../../../../messages/he.json";
 import { redirectTarget } from "../../../auth/test-support";
+import {
+  expectHeaderAccountEntries,
+  expectNoAccountEntries,
+} from "../../../test-support/businesses";
 
+vi.mock("next/navigation", async (original) =>
+  (await import("../../../test-support/navigation")).withNavigation(await original()),
+);
 const session = vi.hoisted(() => ({ requireUser: vi.fn() }));
 vi.mock("../../../auth/session", async (original) => ({
   ...(await original<typeof import("../../../auth/session")>()),
@@ -16,6 +23,7 @@ vi.mock("../../../api/me", () => api);
 vi.mock("next-intl/server", () => ({ getTranslations: vi.fn() }));
 
 import { AuthUnavailableError } from "../../../auth/session";
+import AccountLayout from "./layout";
 import AccountPage from "./page";
 
 const ID = "11111111-1111-1111-1111-111111111111";
@@ -100,5 +108,39 @@ describe("account page", () => {
   it("shows the no-email state for an account with no email", async () => {
     api.fetchMe.mockResolvedValue({ status: "ok", me: { id: ID, email: null } });
     expect(html("en", await page("en"))).toContain(en.Account.noEmail);
+  });
+});
+
+// T075 A4/D4: the page and its layout together. Sign-out and the link to the account are the frame's,
+// once each, in every state; the page's own body has neither.
+describe.each(["he", "en"] as const)("account page inside its layout in %s", (locale) => {
+  const whole = async () =>
+    html(
+      locale,
+      await AccountLayout({
+        params: Promise.resolve({ locale }),
+        children: await page(locale),
+      }),
+    );
+
+  it("the details: the header has both entries once, and the body has neither", async () => {
+    const out = await whole();
+    expectHeaderAccountEntries(out, locale, { current: true });
+    expectNoAccountEntries(/<main\b.*<\/main>/s.exec(out)![0], locale);
+  });
+
+  it("the API's error state: the same", async () => {
+    api.fetchMe.mockResolvedValue({ status: "error" });
+    const out = await whole();
+    expect(out).toContain(catalogues[locale].Account.loadError);
+    expectHeaderAccountEntries(out, locale, { current: true });
+    expectNoAccountEntries(/<main\b.*<\/main>/s.exec(out)![0], locale);
+  });
+
+  it("Auth unavailable: the same", async () => {
+    session.requireUser.mockRejectedValue(new AuthUnavailableError("down"));
+    const out = await whole();
+    expect(out).toContain(catalogues[locale].Account.loadError);
+    expectHeaderAccountEntries(out, locale, { current: true });
   });
 });

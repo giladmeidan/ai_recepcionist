@@ -1,0 +1,7 @@
+FAIL extra 1 double-click sign-out: ends on /sign-in, no error alert, no sb cookie got ["http://127.0.0.1:3075/sign-in",3,0] want ["http://127.0.0.1:3075/sign-in",0,0]
+ok   extra 2 en account: aria-current + one sign-out ["page",1]
+ok   extra 2 ends on /en/sign-in "http://127.0.0.1:3075/en/sign-in"
+ok   extra 3 typing /account after sign-out redirects to sign-in with next "/sign-in?next=%2Faccount"
+FAILED
+double-click: [["P","_r_0_","alert",""],["P","_r_1_","alert",""],["DIV","__next-route-announcer__","alert","התחברות לחשבון"]]
+plain sign-in visit: [["P","_R_2av9fivb_",""],["P","_R_2av9fivbH1_",""],["DIV","__next-route-announcer__",""]]

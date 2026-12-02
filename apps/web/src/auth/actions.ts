@@ -1,5 +1,6 @@
 "use server";
 
+import { refresh } from "next/cache";
 import { cookies } from "next/headers";
 import { isAuthError, isAuthRetryableFetchError } from "@supabase/supabase-js";
 import { redirect } from "../i18n/navigation";
@@ -188,7 +189,13 @@ const AUTH_COOKIE = /^sb-.+-auth-token(\.\d+)?$/;
 // Sign-out is for this browser only (`scope: "local"`): the session is removed before Auth is
 // called, so it works while Auth is down. The default, `global`, would fail and keep the user signed
 // in when Auth is unreachable. It needs no session, so it does not call `requireUser`.
+//
+// `refresh()` (T075): Next empties the browser's memory of the pages it has shown only when an action
+// changed a cookie or asked for it. With the session cookie already gone (signed out in another tab
+// first) nothing changes, and Back would show the private pages again. It comes first so that nothing
+// below can skip it; a cookie deletion after it still sets the stronger mark it set before.
 export async function signOutAction(formData: FormData): Promise<void> {
+  refresh();
   const locale = localeOf(formData);
   const supabase = await createSupabaseServerClient();
   if (supabase) {

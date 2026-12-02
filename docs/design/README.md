@@ -97,12 +97,18 @@ Built so far: two frames.
 
 - **Sidebar** (T073), on a business's dashboard: the product, the business with its category (the city
   comes with T074), the group "תפעול יומי" with "סקירה" only, "כל העסקים" after the group (the way back to the
-  businesses list, not in the design), and the language switch where the design has the receptionist status. 232 px
-  from 768 px up; stacked above the page on a phone, with no drawer. The other items below come with
-  the screens they open.
+  businesses list, not in the design), then, above the language switch, "החשבון שלי" (an item like "כל העסקים")
+  and a quiet "התנתקות" button (T075; the design has neither). The language switch is where the design has
+  the receptionist status. 232 px from 768 px up; stacked above the page on a phone, with no drawer: the
+  account link, sign-out and the switch share one row that wraps. The other items below come with the
+  screens they open.
 - **Header** (T063), on every other page: a 24 px emerald mark, the product name at 16 px weight 500,
   the language switch at the end, and a centred column. The create page is the Onboarding screen, so it
-  has the header and a "כל העסקים" link above its title.
+  has the header and a "כל העסקים" link above its title. On a page that needs a signed-in owner (the
+  businesses list, the create page, `/account`, the dashboard's error state) the end holds, before the
+  switch, the link "החשבון שלי" and the "התנתקות" button, both the quiet 44 px button (T075; the design
+  has neither). Where the three do not fit beside the product name (390 px) they go together to a second
+  row of the header. The sign-in, sign-up and recovery pages, home and the 404 have none of this.
 
 - **App shell** (every screen except onboarding): a sidebar nav of about 232 px on the start
   side (right in Hebrew) with a border on its end side, then the content column.

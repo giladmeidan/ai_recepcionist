@@ -1,0 +1,29 @@
+ok   B6 hard load he is fresh ["","Asia/Jerusalem",null]
+ok   B6 no focus on mount "BODY"
+ok   B1 he->en url "http://127.0.0.1:3075/en/businesses/new"
+ok   B1 he->en values ["סלון Dana & בניו","Europe/London","barbershop"]
+ok   B6 focus not in the form after the switch false
+ok   B1 en->he url "http://127.0.0.1:3075/businesses/new"
+ok   B1 en->he values ["סלון Dana & בניו","Europe/London","barbershop"]
+ok   B4 storage, query, cookies [0,0,"",false]
+ok   B4 no cookie (httpOnly too) holds a value false
+ok   B3 reload is fresh ["","Asia/Jerusalem",null]
+ok   B2 only a category ["","Asia/Jerusalem","other"]
+ok   B2 only a name ["x","Asia/Jerusalem",null]
+ok   B2 nothing typed ["","Asia/Jerusalem",null]
+ok   B3 leave, switch on the list, come back: fresh ["","Asia/Jerusalem",null]
+ok      (sanity: the switch does carry here) "after switch"
+ok   B3 Back after a switch: fresh ["","Asia/Jerusalem",null]
+ok   B5 cmd-click: new tab fresh ["","Asia/Jerusalem",null]
+ok   B5 cmd-click: this tab unchanged ["tab","Asia/Jerusalem",null]
+D11 landed on http://127.0.0.1:3075/en/businesses/new lang en
+ok   D11 pressed while sending: not refilled false
+ok   B3 expired, another user, same JavaScript memory 1
+ok   B3 expired, another user, en: fresh ["","Asia/Jerusalem",null]
+ok   B3 expired, another user, he: fresh ["","Asia/Jerusalem",null]
+ok      (sanity: carried) "private name"
+ok   B3 signed out, another user, same JavaScript memory 1
+ok   B3 signed out, another user, en: fresh ["","Asia/Jerusalem",null]
+ok   B3 signed out, another user, he: fresh ["","Asia/Jerusalem",null]
+console errors/warnings: ["Failed to load resource: net::ERR_FAILED"]
+ALL OK

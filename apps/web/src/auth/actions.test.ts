@@ -17,6 +17,10 @@ vi.mock("next/headers", () => ({
   headers: async () => store.headers,
 }));
 
+// `refresh()` throws outside a Server Action, so the unit tests stand in for it.
+const cache = vi.hoisted(() => ({ refresh: vi.fn() }));
+vi.mock("next/cache", () => ({ refresh: cache.refresh }));
+
 import { AUTH_DOWN_HEADER, AuthTimeoutError } from "./auth-timeout";
 import { signInAction, signOutAction, signUpAction, type SignInState } from "./actions";
 import { MAX_PASSWORD_BYTES, MIN_PASSWORD_LENGTH } from "./password-rules";
@@ -31,6 +35,7 @@ function form(fields: Record<string, string | File>) {
 
 beforeEach(() => {
   resetSsr();
+  cache.refresh.mockReset();
   store.current = fakeCookieStore();
   store.headers = new Headers();
   for (const [k, v] of Object.entries(TEST_SUPABASE_ENV)) vi.stubEnv(k, v);
@@ -594,6 +599,45 @@ describe("signOutAction", () => {
   it("needs no session", async () => {
     expect(await out("en")).toBe("/en/sign-in");
     expect(ssr.getClaims).not.toHaveBeenCalled();
+  });
+
+  // T075 S1. The browser's router keeps the pages it has shown and, after a sign-out, empties that
+  // memory only if the action changed a cookie or asked for it. With the cookie already gone (the person
+  // signed out in another tab first) nothing changes, so Back would show the private pages again.
+  // `refresh()` asks, whatever the cookies were. It comes first, so a failure below cannot skip it.
+  describe("asks the router to forget what it has shown", () => {
+    it("when there is a session", async () => {
+      store.current = fakeCookieStore([{ name: "sb-127-auth-token", value: "x" }]);
+      expect(await out("en")).toBe("/en/sign-in");
+      expect(cache.refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it("when the session cookie is already gone", async () => {
+      store.current = fakeCookieStore([]);
+      expect(await out("he")).toBe("/sign-in");
+      expect(cache.refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it("when Auth fails, by throwing or by answering an error", async () => {
+      ssr.signOut.mockRejectedValue(new AuthRetryableFetchError("fetch failed", 0));
+      expect(await out("en")).toBe("/en/sign-in");
+      ssr.signOut.mockResolvedValue({ error: new AuthRetryableFetchError("fetch failed", 0) });
+      expect(await out("en")).toBe("/en/sign-in");
+      expect(cache.refresh).toHaveBeenCalledTimes(2);
+    });
+
+    it("when Supabase is not configured", async () => {
+      vi.stubEnv("SUPABASE_URL", "");
+      expect(await out("en")).toBe("/en/sign-in");
+      expect(cache.refresh).toHaveBeenCalledTimes(1);
+    });
+
+    it("before it calls Auth", async () => {
+      await out("en");
+      expect(cache.refresh.mock.invocationCallOrder[0]).toBeLessThan(
+        ssr.signOut.mock.invocationCallOrder[0] ?? 0,
+      );
+    });
   });
 
   it("clears the auth cookies by name when Supabase is not configured", async () => {

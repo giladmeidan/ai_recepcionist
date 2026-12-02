@@ -5,7 +5,6 @@ import { ROLE_LABEL_KEY } from "../business/labels";
 import { getPathname } from "../i18n/navigation";
 import type { AppLocale } from "../i18n/locale";
 import { AllBusinessesLink } from "./all-businesses-link";
-import { SignOutButton } from "./sign-out-button";
 
 // What the dashboard shows, for the answer of `GET /v1/businesses/{id}`: only what the API holds
 // about a business (the design's KPIs and charts come with later phases). The name is user content,
@@ -46,7 +45,8 @@ export function BusinessDashboard({ business }: { business: BusinessView }) {
 // The dashboard could not get its data. Its title is the plain "Overview" (`Dashboard.errorTitle`), because it names no business: the page has not been shown one. The
 // link reloads this dashboard (a plain anchor, so every check runs again); `id` is the validated,
 // lower-case id, never the raw request path. With no business there is no sidebar, so the state has
-// its own link back to the list (T073 D2).
+// its own link back to the list (T073 D2). Its frame is the header with the account link and sign-out
+// (`businesses/[id]/layout.tsx` passes them; T075 D4: the state has no button of its own).
 export function BusinessLoadError({ locale, id }: { locale: AppLocale; id: string }) {
   const t = useTranslations("Dashboard");
   const businesses = useTranslations("Businesses");
@@ -57,14 +57,13 @@ export function BusinessLoadError({ locale, id }: { locale: AppLocale; id: strin
       <p role="alert" className="mt-2 text-muted-foreground">
         {t("loadError")}
       </p>
-      <div className="mt-6 flex flex-wrap gap-3">
+      <div className="mt-6">
         <a
           href={getPathname({ href: `/businesses/${id}`, locale })}
           className={cn(buttonVariants({ variant: "secondary" }))}
         >
           {businesses("retry")}
         </a>
-        <SignOutButton locale={locale} />
       </div>
     </main>
   );

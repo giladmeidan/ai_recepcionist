@@ -8,7 +8,6 @@ import { timeZoneOptions } from "../../../../business/rules";
 import { AllBusinessesLink } from "../../../../components/all-businesses-link";
 import { CreateBusinessForm } from "../../../../components/create-business-form";
 import { HeaderFrame } from "../../../../components/header-frame";
-import { SignOutButton } from "../../../../components/sign-out-button";
 import { getPathname } from "../../../../i18n/navigation";
 import type { AppLocale } from "../../../../i18n/locale";
 import { routing } from "../../../../i18n/routing";
@@ -26,8 +25,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 }
 
 // The page could not check the session because Auth is down. The same shape as the businesses
-// page's error state: the title, a line that is an alert, a plain link that reloads this page (a full
-// request, so every check runs again) and sign-out. No form: there is no session to create for.
+// page's error state: the title, a line that is an alert and a plain link that reloads this page (a
+// full request, so every check runs again). Sign-out is the header's (T075 D4). No form: there is no
+// session to create for.
 function CreateBusinessUnavailable({ locale }: { locale: AppLocale }) {
   const t = useTranslations("CreateBusiness");
   const businesses = useTranslations("Businesses");
@@ -40,14 +40,13 @@ function CreateBusinessUnavailable({ locale }: { locale: AppLocale }) {
       <p role="alert" className="mt-2 text-muted-foreground">
         {loadError}
       </p>
-      <div className="mt-6 flex flex-wrap gap-3">
+      <div className="mt-6">
         <a
           href={getPathname({ href: PATH, locale })}
           className={cn(buttonVariants({ variant: "secondary" }))}
         >
           {businesses("retry")}
         </a>
-        <SignOutButton locale={locale} />
       </div>
     </main>
   );
@@ -75,7 +74,8 @@ function CreateBusinessPage({ locale }: { locale: AppLocale }) {
 //
 // It has the header, not the sidebar (the design's onboarding screen has none, and there is no
 // business yet to name), so the page has the link back to the list (T073 D1). The page wraps itself,
-// because `route-boundaries.test.ts` allows no layout here.
+// because `route-boundaries.test.ts` allows no layout here, and passes `account="link"` on both of its
+// branches: the header's account link and sign-out are the only way out of the Auth-down state.
 export default async function NewBusinessPage({ params }: Props) {
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) notFound();
@@ -86,7 +86,7 @@ export default async function NewBusinessPage({ params }: Props) {
     // Auth is down: say so. A redirect here would look like a sign-out.
     if (error instanceof AuthUnavailableError) {
       return (
-        <HeaderFrame>
+        <HeaderFrame account="link">
           <CreateBusinessUnavailable locale={locale} />
         </HeaderFrame>
       );
@@ -94,7 +94,7 @@ export default async function NewBusinessPage({ params }: Props) {
     throw error;
   }
   return (
-    <HeaderFrame>
+    <HeaderFrame account="link">
       <CreateBusinessPage locale={locale} />
     </HeaderFrame>
   );

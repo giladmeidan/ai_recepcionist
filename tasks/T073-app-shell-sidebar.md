@@ -748,7 +748,7 @@ Every other line for "every task" and `ui` is met. The dashboard has no loading 
 
 *Drafted by the task session, settled by the orchestrator on 2026-12-02.*
 
-- Merged as: pull request #83, squash commit: (to be filled in)
+- Merged as: pull request #83, squash commit e9e2a8b
 - Orchestrator's checks: read the code diff and the fix for each finding (R1, Q1 fixed; minors fixed or on a row). GitGuardian fails on #83 for incidents
   42549701 to 42549704, which are T092's test values already on `main` (random passwords and a message key; they came in with the merge commit 239744a),
   not this task's lines; it is not a required check.

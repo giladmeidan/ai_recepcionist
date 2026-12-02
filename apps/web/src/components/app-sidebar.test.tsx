@@ -39,7 +39,7 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     expect(out).not.toMatch(/<h[1-6]\b/);
   });
 
-  it("holds, in order: the mark and name, the business, the group, the two links, the switch", () => {
+  it("holds, in order: the mark and name, the business, the group, the two links, the account link, sign-out, the switch", () => {
     const order = [
       '<span aria-hidden="true" class="size-6 shrink-0 rounded-md bg-primary">',
       `<span lang="en" class="text-base font-medium">${m.Header.productName}</span>`,
@@ -50,6 +50,11 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
       m.Sidebar.overview,
       `href="${prefix}/businesses"`,
       m.Sidebar.allBusinesses,
+      `href="${prefix}/account"`,
+      m.Account.title,
+      "<form",
+      `name="locale" value="${locale}"`,
+      m.Account.signOut,
       `hrefLang="${locale === "he" ? "en" : "he"}"`,
     ];
     const positions = order.map((part) => out.indexOf(part));
@@ -71,9 +76,9 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     expect(out).not.toContain("barbershop");
   });
 
-  it("has exactly three links: this dashboard (current page), the list, and the language switch", () => {
+  it("has exactly four links: this dashboard (current page), the list, the account, and the language switch", () => {
     const links = [...out.matchAll(/<a\b([^>]*)>/g)].map((match) => match[1]!);
-    expect(links).toHaveLength(3);
+    expect(links).toHaveLength(4);
     const dashboard = links.filter((attrs) => attrs.includes(`href="${prefix}/businesses/${ID}"`));
     expect(dashboard).toHaveLength(1);
     expect(dashboard[0]).toContain('aria-current="page"');
@@ -81,6 +86,37 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     expect(list).toHaveLength(1);
     expect(list[0]).not.toContain("aria-current");
     expect(out.match(/aria-current/g)).toHaveLength(1);
+  });
+
+  // T075 A1/D6: after "all businesses", in this order: the account link, the sign-out form, the
+  // switch. The link is an inactive item like "all businesses"; sign-out is the quiet button, one
+  // POST form with the hidden locale; the three share one row that wraps on a phone and stacks from `md`.
+  it("ends with the account link, one sign-out form and the language switch, in a row that stacks from md", () => {
+    const tail = out.slice(out.indexOf(`href="${prefix}/businesses"`));
+    expect(tail).toMatch(
+      new RegExp(
+        `<a [^>]*href="${prefix}/account"><span>${m.Account.title}</span></a>` +
+          `<form [^>]*><input type="hidden" name="locale" value="${locale}"/><button [^>]*data-variant="ghost"[^>]*type="submit"[^>]*>.*?${m.Account.signOut}.*?</button></form>` +
+          `.*?<a [^>]*hrefLang="${locale === "he" ? "en" : "he"}"`,
+        "s",
+      ),
+    );
+    expect(out.match(/<form\b/g)).toHaveLength(1);
+    expect(out.match(/<button\b/g)).toHaveLength(1);
+    const row = /<div class="([^"]*\bmt-auto\b[^"]*)"><a [^>]*href="[^"]*\/account"/.exec(out)!;
+    expect(row[1]!.split(" ")).toEqual(
+      expect.arrayContaining(["flex", "flex-wrap", "md:flex-col"]),
+    );
+    const account = /<a [^>]*class="([^"]*)"[^>]*href="[^"]*\/account"/.exec(out)![1]!;
+    expect(account.split(" ")).toEqual(
+      expect.arrayContaining(["h-10", "rounded-lg", "text-muted-foreground"]),
+    );
+    expect(account).not.toContain("bg-accent-faint");
+    expect(tail).not.toMatch(/aria-current/);
+    // UX-1: the button's label has the items' weight (400), not the button's own 500.
+    const button = /<button [^>]*class="([^"]*)"/.exec(out)![1]!.split(" ");
+    expect(button).toContain("font-normal");
+    expect(button).toEqual(expect.arrayContaining(["h-10", "text-start", "justify-start"]));
   });
 
   // UX-1: leaving the business is not one of its daily operations. The link is the nav's own child,
@@ -118,8 +154,9 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     expect(nav.some((name) => /^(?:md:)?border-(?:l|r)\b/.test(name))).toBe(false);
   });
 
-  it("has no toggle button and none of the design's other items", () => {
-    expect(out).not.toContain("<button");
+  it("has no toggle button (its one button is sign-out) and none of the design's other items", () => {
+    expect(out.match(/<button\b/g)).toHaveLength(1);
+    expect(out).toMatch(new RegExp(`<button[^>]*type="submit"`));
     for (const label of OUT_OF_SCOPE) expect(out).not.toContain(label);
   });
 });

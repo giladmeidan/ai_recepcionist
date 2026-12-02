@@ -10,6 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeCookieStore, redirectTarget, TEST_SUPABASE_ENV } from "./test-support";
 
 const store = vi.hoisted(() => ({ current: undefined as unknown, headers: new Headers() }));
+// `refresh()` throws outside a Server Action; what it does is asserted in actions.test.ts.
+vi.mock("next/cache", () => ({ refresh: vi.fn() }));
 vi.mock("next/headers", () => ({
   cookies: async () => store.current,
   headers: async () => store.headers,
