@@ -291,12 +291,14 @@ def test_every_audit_action_and_target_fits_the_migration_check() -> None:
         assert len(target.value) <= 64
 
 
-def test_the_pinned_values_are_the_two_first_events() -> None:
+def test_the_pinned_values_are_the_events_written_so_far() -> None:
     assert {a.value for a in AuditAction} == {
         "business.created",
         "business_member.added",
+        "brain_entry.created",
+        "brain_entry.updated",
     }
-    assert {t.value for t in AuditTarget} == {"business", "user"}
+    assert {t.value for t in AuditTarget} == {"business", "user", "brain_entry"}
 
 
 def test_the_module_imports_no_other_module() -> None:

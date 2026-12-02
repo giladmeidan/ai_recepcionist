@@ -326,8 +326,8 @@ DRIFT: dict[str, tuple[str, str, str, str]] = {
     ),
     "cycle in the table": (
         "overview",
-        "`knowledge_facts` | identity, audit |",
-        "`knowledge_facts` | identity, audit, proposals |",
+        "`knowledge_facts` (Phase 2) | identity, audit |",
+        "`knowledge_facts` (Phase 2) | identity, audit, proposals |",
         "the may-import table has a cycle: brain -> proposals -> brain",
     ),
 }
