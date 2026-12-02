@@ -1020,11 +1020,11 @@ substance.
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| R1 | minor (security) | `supabase/config.jsonc:207`, `redirect-urls.test.ts:17` | The `*` in the port slot also matches userinfo (`.` and `/` are the only glob separators), so a non-loopback host passes. The `127.0.0.1` entry adds nothing (Auth's loopback rule already accepts it). Same issue as S-M1. | `http://localhost:1@2130706433/x` matches the glob | |
-| R2 | minor | `tasks/evidence/T029/tools/a10-restart-window.sh:24` | Builds only when `apps/web/.next` is missing, so the window would test a stale build | `.next` exists from `make verify` | |
-| R3 | nit | `apps/web/src/auth/recovery.ts:58` | `AuthTimeoutError` branch cannot be reached in this path | — | |
-| R4 | nit | `apps/web/src/auth/test-support.ts:20-21,33-34,51-52` | `exchangeCodeForSession`/`updateUser` stubs are part B scaffolding | — | |
-| R5 | nit | `apps/web/README.md:168` | Sign-up text says local Auth sends no email; contradicts the new recovery section | — | |
+| R1 | minor (security) | `supabase/config.jsonc:207`, `redirect-urls.test.ts:17` | The `*` in the port slot also matches userinfo (`.` and `/` are the only glob separators), so a non-loopback host passes. The `127.0.0.1` entry adds nothing (Auth's loopback rule already accepts it). Same issue as S-M1. | `http://localhost:1@2130706433/x` matches the glob | fixed in 7427f19 (checked: list is `["http://localhost:3000/**"]`, guard test) |
+| R2 | minor | `tasks/evidence/T029/tools/a10-restart-window.sh:24` | Builds only when `apps/web/.next` is missing, so the window would test a stale build | `.next` exists from `make verify` | fixed in 53d1613 |
+| R3 | nit | `apps/web/src/auth/recovery.ts:58` | `AuthTimeoutError` branch cannot be reached in this path | — | fixed in 7427f19 |
+| R4 | nit | `apps/web/src/auth/test-support.ts:20-21,33-34,51-52` | `exchangeCodeForSession`/`updateUser` stubs are part B scaffolding | — | fixed in 7427f19 |
+| R5 | nit | `apps/web/README.md:168` | Sign-up text says local Auth sends no email; contradicts the new recovery section | — | fixed in 7427f19 |
 | R6 | note | `apps/web/src/auth/recovery.ts:64-71` | A status-0 retryable error that is not our timeout (connection reset mid-SMTP, known email only) maps to `resetUnavailable`: an exotic enumeration residual, as D4 is written. Record with the residuals for T065 / Phase 4 | — | no change |
 
 Verdict: ready for verification once R1 is settled before the restart window.
@@ -1033,10 +1033,10 @@ Verdict: ready for verification once R1 is settled before the restart window.
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| S-M1 | **major** | `supabase/config.jsonc:207`, `redirect-urls.test.ts:17` | gotrue compiles entries with `glob.MustCompile(uri, '.', '/')`; `*` matches `:` and `@`. `http://localhost:1@0x4a7d2b0e/cb` passes `IsRedirectURLValid` (hex host is not all digits, not an IP literal) and browsers resolve it to a public IPv4. Attack: direct `POST /auth/v1/recover` (no key, F6) with the victim's email, the attacker's `code_challenge` and that `redirect_to`; the victim's genuine link sends `code=` to the attacker, who exchanges it → account takeover. Local only today (Kong on loopback), but the pattern is what hosting would copy. The web path cannot produce it (`requestOrigin` refuses userinfo) | W5 in the restart window (below) | |
-| S-m1 | minor | `apps/web/src/auth/recovery.ts:61`; tests `recovery.test.ts:44`, `recovery-actions.test.ts:202-206` | `email_address_invalid` comes only from `sendEmail` (after the user lookup, known users only; `mail.go:921-928`), so mapping it to `emailInvalid` is an enumeration oracle wherever extended email validation is on. F5/D4 are wrong on this point | not reachable locally (validation vars unset) | |
-| S-n1 | nit | `a10-restart-window.sh:48,50` | Deletes and counts every `t029-%` user; use `t029-$RUN-%` and a temp dir it owns | — | |
-| S-n2 | nit | A3 claim | "never `Max-Age=0`" holds only below 5 pending flows (auth-js evicts the oldest slot before the request leaves); account-independent, so wording only | — | |
+| S-M1 | **major** | `supabase/config.jsonc:207`, `redirect-urls.test.ts:17` | gotrue compiles entries with `glob.MustCompile(uri, '.', '/')`; `*` matches `:` and `@`. `http://localhost:1@0x4a7d2b0e/cb` passes `IsRedirectURLValid` (hex host is not all digits, not an IP literal) and browsers resolve it to a public IPv4. Attack: direct `POST /auth/v1/recover` (no key, F6) with the victim's email, the attacker's `code_challenge` and that `redirect_to`; the victim's genuine link sends `code=` to the attacker, who exchanges it → account takeover. Local only today (Kong on loopback), but the pattern is what hosting would copy. The web path cannot produce it (`requestOrigin` refuses userinfo) | W5 in the restart window (below) | fixed in 7427f19, W5 in 53d1613 (checked: no wildcard before the path, no 127.0.0.1 entry, metacharacter guard test; W5 passes on the running stack, the live proof after the restart is A10) |
+| S-m1 | minor | `apps/web/src/auth/recovery.ts:61`; tests `recovery.test.ts:44`, `recovery-actions.test.ts:202-206` | `email_address_invalid` comes only from `sendEmail` (after the user lookup, known users only; `mail.go:921-928`), so mapping it to `emailInvalid` is an enumeration oracle wherever extended email validation is on. F5/D4 are wrong on this point | not reachable locally (validation vars unset) | fixed in 7427f19 (checked: only `validation_failed` → `emailInvalid`) |
+| S-n1 | nit | `a10-restart-window.sh:48,50` | Deletes and counts every `t029-%` user; use `t029-$RUN-%` and a temp dir it owns | — | fixed in 53d1613 |
+| S-n2 | nit | A3 claim | "never `Max-Age=0`" holds only below 5 pending flows (auth-js evicts the oldest slot before the request leaves); account-independent, so wording only | — | fixed in 7427f19 |
 | S-notes | note | — | (1) no per-client rate limit; the web is one IP to Auth (T065); (2) Next trusts `Host`/`X-Forwarded-Host` matching `Origin`, so Auth's allow-list is the only guard on `redirectTo`; hosting proxy must overwrite them (T065 S4); (3) Auth's built-in loopback rule is upstream; (4) verifier cookies lack `Secure` (hosting); (5) mapping 502/503/504 to unavailable is sound only while our 3 s deadline fires first: a line for the Phase 4 SMTP row | — | no change |
 
 Verdict: changes needed (S-M1).
@@ -1045,16 +1045,16 @@ Verdict: changes needed (S-M1).
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| Q-m1 | minor | `recovery-real-library.test.ts` `run()` (~66-76) | Real-library timing asserts are tautological: the fake clock jumps 10 s before the floor timer is registered (`took` = 10000 in 45 of 46 runs) | deleting the `waitUntil` line leaves all 13 real-library tests green | |
-| Q-m2 | minor | `recovery-actions.test.ts` | No test pins the floor value; `RESET_FLOOR_MS = 1000` survives | mutation survives | |
-| Q-m3 | minor | `recovery-actions.test.ts` log test | Log content asserted only for `over_email_send_rate_limit`; the 500, timeout and unknown-code lines only counted | — | |
-| Q-m4 | minor | `createRecoveryClient` / `noteCalls` | With an expired session cookie, auth-js refreshes (`POST /token`) before `/recover`; `requestLeft` flips on that call, so the index and legacy verifier cookies are dropped and the part B link would likely fail | scratch real-library test with an expired `sb-127-auth-token` | |
-| Q-m5 | minor | Build log, A1 | A1 real-stack curl output claimed but not recorded | no file in `tasks/evidence/T029/` | |
-| Q-m6 | minor | `a10-restart-window.sh` | Deletes `t029-%` (not its own run); never checks port 3029 is free and `pkill -f` could kill another server; reuses a stale build; build output to `/dev/null`, no failure on a failed build or start; no `trap` cleanup | — | |
-| Q-n1 | nit | `a10-restart-window.sh` | Fixed `/tmp/t029-*` file names; use `mktemp` | — | |
-| Q-n2 | nit | `recovery-actions.test.ts` | `File`-instead-of-email case does not assert `took === 0` | — | |
-| Q-n3 | nit | — | `TimeoutError` classification tested only with a fabricated `DOMException` (real Node 24 behaviour confirmed by the reviewer) | — | |
-| Q-n4 | nit | `redirect-urls.test.ts` | A9 "config has a comment" verified by eye only | — | |
+| Q-m1 | minor | `recovery-real-library.test.ts` `run()` (~66-76) | Real-library timing asserts are tautological: the fake clock jumps 10 s before the floor timer is registered (`took` = 10000 in 45 of 46 runs) | deleting the `waitUntil` line leaves all 13 real-library tests green | fixed in 7427f19 (mutation proof `mutation-fix-pass.txt`) |
+| Q-m2 | minor | `recovery-actions.test.ts` | No test pins the floor value; `RESET_FLOOR_MS = 1000` survives | mutation survives | fixed in 7427f19 |
+| Q-m3 | minor | `recovery-actions.test.ts` log test | Log content asserted only for `over_email_send_rate_limit`; the 500, timeout and unknown-code lines only counted | — | fixed in 7427f19 |
+| Q-m4 | minor | `createRecoveryClient` / `noteCalls` | With an expired session cookie, auth-js refreshes (`POST /token`) before `/recover`; `requestLeft` flips on that call, so the index and legacy verifier cookies are dropped and the part B link would likely fail | scratch real-library test with an expired `sb-127-auth-token` | fixed in 7427f19 (checked: the recovery client hides the session cookie; `requestLeft`/`timedOut` count only `/recover`) |
+| Q-m5 | minor | Build log, A1 | A1 real-stack curl output claimed but not recorded | no file in `tasks/evidence/T029/` | fixed in 53d1613 (`a1-real-stack.txt`) |
+| Q-m6 | minor | `a10-restart-window.sh` | Deletes `t029-%` (not its own run); never checks port 3029 is free and `pkill -f` could kill another server; reuses a stale build; build output to `/dev/null`, no failure on a failed build or start; no `trap` cleanup | — | fixed in 53d1613 |
+| Q-n1 | nit | `a10-restart-window.sh` | Fixed `/tmp/t029-*` file names; use `mktemp` | — | fixed in 53d1613 |
+| Q-n2 | nit | `recovery-actions.test.ts` | `File`-instead-of-email case does not assert `took === 0` | — | fixed in 7427f19 |
+| Q-n3 | nit | — | `TimeoutError` classification tested only with a fabricated `DOMException` (real Node 24 behaviour confirmed by the reviewer) | — | not fixed (nit, skipped: real Node 24 behaviour confirmed by the reviewer) |
+| Q-n4 | nit | `redirect-urls.test.ts` | A9 "config has a comment" verified by eye only | — | fixed in 7427f19 |
 
 Verdict: ready, with minor and nit fixes.
 
@@ -1062,13 +1062,15 @@ Verdict: ready, with minor and nit fixes.
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| U1 | minor | `apps/web/src/components/forgot-password-form.tsx:97` | The email in the sent message breaks mid-address at `-` and `.` (he and en) | `forgot-en-390-sent.png`, `forgot-he-1280-sent.png` | |
-| U2 | minor | `forgot-password-form.tsx:84-90,94` | After "sent", focus falls to `<body>` (the field was disabled while pending; refocus only on error) | `document.activeElement` is `BODY` | |
-| U3 | nit | form, sent state | No visual cue beyond the text that the link is on its way (intro, filled field and active button remain) | — | |
+| U1 | minor | `apps/web/src/components/forgot-password-form.tsx:97` | The email in the sent message breaks mid-address at `-` and `.` (he and en) | `forgot-en-390-sent.png`, `forgot-he-1280-sent.png` | fixed in 7427f19, screenshots 53d1613 (side effect: a trailing comma can start the next line; accepted) |
+| U2 | minor | `forgot-password-form.tsx:84-90,94` | After "sent", focus falls to `<body>` (the field was disabled while pending; refocus only on error) | `document.activeElement` is `BODY` | fixed in 7427f19, without `focus:outline-none` (`design-rules.test.ts` allows one focus-ring removal; the global ring shows only on keyboard focus; accepted) |
+| U3 | nit | form, sent state | No visual cue beyond the text that the link is on its way (intro, filled field and active button remain) | — | not fixed (nit, deferred: visual cue for the sent state, a T092 / design follow-up) |
 | U4 | note | copy, part B | On a phone the link is often opened in another browser (mail app's in-app browser); T092's `linkInvalid` notice should say so plainly. Proposed he: "הקישור לא נפתח באותו דפדפן. בקשו קישור חדש ופתחו אותו בדפדפן שבו ביקשתם אותו." en: "The link was not opened in the same browser. Request a new link and open it in the browser where you asked for it." (for T092; the approved `linkInvalid` already names "a different browser") | — | to T092 |
 | U5 | nit | `auth-link.tsx` | `mx-1` on the back link; same as sign-in/sign-up | — | no change |
 
 Verdict: changes needed (minors only).
+
+Fix pass checked by the task session against each blocker, major and minor (diff `78f12ac..439932f`): every one is addressed. No blocker or major is disputed.
 
 ---
 
