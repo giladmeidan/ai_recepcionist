@@ -31,6 +31,14 @@
 --    at most 60,000; an exact token count needs a provider call, which `snapshots` may not
 --    make (amends ADR-009). T105 compares it with the real input tokens in `llm_calls`.
 --
+-- 5b. THE SIZE IS CHECKED ON THE DOCUMENT ITSELF. `size_chars` is written by the caller
+--    (no trigger, rule T6), so a member's own SQL could store 20 MB beside a size of 2.
+--    `snapshots_document_size_check` bounds the stored document in bytes of its text form:
+--    at most 500,000. That is generous on purpose: a legal document of 60,000 characters
+--    is at most 240,000 bytes (4 bytes for an emoji, 2 for a Hebrew letter), and jsonb's
+--    text form adds a space after each colon and comma (at most half as many bytes again
+--    on a document made of nothing but short numbers), so a legal document always fits.
+--
 -- 6. WHO MAY PUBLISH is the service's rule (only the owner publishes and rolls back,
 --    product plan 12.4), not the policies': like every tenant table, the policies check
 --    membership (ADR-019). `published_by` defaults to `auth.uid()`; with no column grants a
@@ -69,7 +77,10 @@ create table public.snapshots (
   published_by uuid not null default auth.uid(),
   created_at timestamptz not null default now(),
   primary key (business_id, id),
-  constraint snapshots_version_key unique (business_id, version)
+  constraint snapshots_version_key unique (business_id, version),
+  -- The stored document, whatever `size_chars` says (see 5b).
+  constraint snapshots_document_size_check check (
+    octet_length(document::text) <= 500000)
 );
 
 create table public.active_snapshots (

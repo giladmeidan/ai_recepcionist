@@ -77,15 +77,21 @@ create table public.business_locations (
 -- 2. Opening hours: one row per weekday (0 = Sunday) or per date; a dated row replaces the
 --    weekly one for that day. No row at all means "not known", which is not "closed".
 --    A day is closed (`is_closed`, no times) or open (`opens_at` before `closes_at`). The
---    optional break lies strictly inside the opening hours. A closing time of 24:00 is
---    allowed. `time` is a local clock time: the business's time zone is on `businesses`.
+--    optional break lies strictly inside the opening hours, so every time of an open day
+--    is before 24:00: `time` accepts `24:00` and the driver cannot read it back, so a day
+--    closes at 23:59 at the latest (a salon open until midnight closes at 23:59). A date
+--    lies from 2020-01-01 to 2100-12-31, both inclusive: `date` accepts `infinity`, which
+--    the driver cannot read either. Both limits are those of `modules/brain/models.py`.
+--    `time` is a local clock time: the business's time zone is on `businesses`.
 create table public.business_hours (
   id uuid not null default gen_random_uuid(),
   business_id uuid not null
     references public.businesses (id) on delete cascade,
   weekday smallint
     constraint business_hours_weekday_check check (weekday between 0 and 6),
-  on_date date,
+  on_date date
+    constraint business_hours_on_date_check check (
+      on_date between date '2020-01-01' and date '2100-12-31'),
   is_closed boolean not null default false,
   opens_at time,
   closes_at time,
@@ -109,6 +115,7 @@ create table public.business_hours (
     ) or (
       not is_closed
       and opens_at is not null and closes_at is not null and opens_at < closes_at
+      and closes_at < time '24:00'
       and (
         (break_starts_at is null and break_ends_at is null)
         or (

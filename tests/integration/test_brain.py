@@ -120,8 +120,11 @@ def test_valid_rows_are_accepted_and_nothing_is_not_known_by_accident(
         "break_day": hours(
             business,
             "weekday, opens_at, closes_at, break_starts_at, break_ends_at",
-            "2, '09:00', '24:00', '13:00', '14:00'",
+            "2, '09:00', '23:59', '13:00', '14:00'",
         ),
+        # The edges of the dates the models allow, both inclusive.
+        "first_date": hours(business, "on_date, is_closed", "date '2020-01-01', true"),
+        "last_date": hours(business, "on_date, is_closed", "date '2100-12-31', true"),
         "closed_day": hours(business, "weekday, is_closed", "6, true"),
         "dated_day": hours(
             business, "on_date, is_closed, note", "date '2027-04-22', true, 'holiday'"
@@ -249,6 +252,29 @@ def test_bad_data_is_refused_by_the_database_and_nothing_is_written(
                 "weekday, is_closed, break_starts_at, break_ends_at",
                 "3, true, '13:00', '14:00'",
             ),
+            CHECK,
+        ),
+        # `time` and `date` accept 24:00 and infinity, which the driver cannot read back
+        # (a row holding one would break reading the whole Brain): refused with the
+        # models' limits, 23:59 and 2020-01-01 to 2100-12-31.
+        "closing_at_midnight": (
+            hours(business, timed, "3, '09:00', '24:00'"),
+            CHECK,
+        ),
+        "date_infinity": (
+            hours(business, "on_date, is_closed", "'infinity', true"),
+            CHECK,
+        ),
+        "date_minus_infinity": (
+            hours(business, "on_date, is_closed", "'-infinity', true"),
+            CHECK,
+        ),
+        "date_before_2020": (
+            hours(business, "on_date, is_closed", "date '2019-12-31', true"),
+            CHECK,
+        ),
+        "date_after_2100": (
+            hours(business, "on_date, is_closed", "date '2101-01-01', true"),
             CHECK,
         ),
         "second_row_for_a_weekday": (
