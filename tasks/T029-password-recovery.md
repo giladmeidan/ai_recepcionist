@@ -812,7 +812,7 @@ on T029 and needs no restart. The builder must not build part B in this branch.
 
 Part A only (the brief's split; part B is T092). Branch `task/T029-password-recovery`.
 
-- `supabase/config.jsonc`: `auth.additional_redirect_urls` is now `["http://127.0.0.1:*/**", "http://localhost:*/**"]` with a comment (was the wrong-scheme `https://127.0.0.1:3000`). `site_url` unchanged.
+- `supabase/config.jsonc`: `auth.additional_redirect_urls` is now `["http://localhost:3000/**"]` (after the fix pass; the first build had two wildcard entries, see "Fix pass") with a comment (was the wrong-scheme `https://127.0.0.1:3000`). `site_url` unchanged.
 - `apps/web/src/auth/supabase-client.ts`: the shared client sets `auth.experimental.appendPkceFlowIdToRedirects: true` (D3) and takes optional fetch hooks (`onRequest`, `onTimeout`).
 - `apps/web/src/auth/supabase-server.ts`: `createRecoveryClient()` (D5): drops cookie writes made after the request to Auth left, and reports a deadline timeout. The cookie methods moved into one `cookieMethods` helper.
 - `apps/web/src/auth/recovery.ts` (new): `RESET_FLOOR_MS` (1500), `requestOrigin`, `recoveryRedirectUrl` (next-intl `getPathname`), `answerFor` (the D4 table), `waitUntil`, the state type.
@@ -833,13 +833,13 @@ Nothing of part B exists in this branch: no callback route, no reset page, no si
 |---|---|---|
 | A1 page | pass. Component tests he/en (title, intro, labelled email field, submit, back link, no `next`). Real stack: `/forgot-password` and `/en/forgot-password` answer 200, `<html dir>` rtl / ltr, `?next=//evil.example` leaves no `next` in the page | `forgot-password/page.test.tsx`; curl output in this log |
 | A2 request and flow id | pass. Unit, real library (redirect_to `<origin>/en/auth/recovery?sb_flow_id=<id>`, the id in the verifier cookie's name), real stack (email within 0 s, decoded redirect_to `http://127.0.0.1:3029/en/auth/recovery?sb_flow_id=<id>`) | `recovery-actions.test.ts`, `recovery-real-library.test.ts`, `a2-real-stack-email.txt` |
-| A3 same answer | pass. Six cases x (0 and 2 pending flows) in the real library: same state, same cookie names and attributes, never `Max-Age=0`, a log line for cases 3 to 6. Real stack: same text, same `Set-Cookie`, mail only for the known email, two simultaneous requests both "sent" with the second logging `over_email_send_rate_limit` | `real-stack-a3-a5-a6-a9.txt` |
+| A3 same answer | pass. Seven cases (the six plus `email_address_invalid`, see "Fix pass") x (0 and 2 pending flows, so below 5: auth-js evicts the oldest slot, with a removal, from the fifth pending flow on, independent of the account) in the real library: same state, same cookie names and attributes, never `Max-Age=0`, a log line for cases 3 to 6. Real stack: same text, same `Set-Cookie`, mail only for the known email, two simultaneous requests both "sent" with the second logging `over_email_send_rate_limit` | `real-stack-a3-a5-a6-a9.txt` |
 | A4 same time | pass. Unit (fake timers): every call-to-Auth case waits at least 1500 ms, the no-call cases take 0. Real stack, 10 each: known min/median/max 1.507/1.508/1.515 s, unknown 1.508/1.510/1.518 s, medians differ by 2 ms. Auth's own `/recover`: known 58, 16, 16 ms; unknown 7, 3, 3 ms | `a4-timing.txt` |
 | A5 account-independent answers | pass (unit table, real-library for the four Auth outcomes, real stack: `SUPABASE_URL=http://127.0.0.1:1` shows `resetUnavailable` in 1.6 s) | `recovery.test.ts`, `recovery-actions.test.ts`, `real-stack-a3-a5-a6-a9.txt` |
 | A6 other origin or host | pass. `Origin: http://evil.example` with the page's `Host`: Next refuses, no email (3 before, 3 after). Both `Host` and `Origin` `evil.example`: Next did not refuse; the email's `redirect_to` is the site URL `http://127.0.0.1:3000`, never `evil.example` | `real-stack-a3-a5-a6-a9.txt` |
 | A7 logs | pass. Unit and real library: the only line is `[web] password reset request: <name> code=<code> status=<status>`; no email, token, code, flow id, cookie value or origin. No route handler exists in part A | `recovery-actions.test.ts`, `recovery-real-library.test.ts` |
 | A8 no service-role key | pass | `a8-service-role-grep.txt` |
-| A9 config | pass before the restart: the list equals the two entries, no `https://`, `site_url` unchanged (test); `make status` exits 0 with `STACK: up` after the edit; "before" evidence: from `localhost:3029` the email's `redirect_to` is `http://127.0.0.1:3000` | `redirect-urls.test.ts`, `real-stack-a3-a5-a6-a9.txt` |
+| A9 config | pass before the restart (as amended in the fix pass): the list is exactly `["http://localhost:3000/**"]` (the brief wrote two wildcard entries; see "Fix pass"), no `https://`, no glob character before the first `/`, comment present, `site_url` unchanged (test); `make status` exits 0 with `STACK: up` after the edit; "before" evidence: from `localhost:3029` the email's `redirect_to` is `http://127.0.0.1:3000` | `redirect-urls.test.ts`, `real-stack-a3-a5-a6-a9.txt` |
 | A10 restart window | NOT RUN (the orchestrator's). Script below | `tools/a10-restart-window.sh` |
 | C1 screens | pass for part A: empty, field error (empty and malformed), sent, unavailable, pending, at 390 and 1280 px in `he` and `en` (the sign-in link screenshot is part B). Tab order: language switch, email, submit, sign-in link, each with a 2 px outline. Email reads left to right inside Hebrew (`<bdi dir="ltr">`). Sent text is in a `role="status"` region that is always in the page. `design-rules.test.ts` and `physical-classes.test.ts` pass. The owner reviews the look (no design exists) | `forgot-{he,en}-{390,1280}-{empty,field-error,field-error-invalid,sent,unavailable,pending}.png`, `tab-order.txt`, `forgot-*-1280-focus-ring-on-sign-in-link.png` |
 | C2 copy | pass. The 9 keys are in both catalogues exactly as approved; pinned in `messages.test.ts`. No new or changed string | `messages.test.ts` |
@@ -882,14 +882,16 @@ After the orchestrator restarts the stack (`make down && make up`; I did not tou
 bash tasks/evidence/T029/tools/a10-restart-window.sh
 ```
 
-It takes under 5 minutes and prints PASS or FAIL per check, then `RESULT: N passed, M failed`. It builds the web app if `apps/web/.next` is missing, starts its own `next start` on 127.0.0.1:3029 and stops it, makes its own `t029-w<time>-known@example.com` user, and cleans up only its own prefix (it deletes `t029-%` users and the `to:"t029-w…"` Mailpit messages, never `DELETE /api/v1/messages`). Port 3029 must be free. Checks:
+Rewritten in the fix pass. It takes under 5 minutes, prints PASS, FAIL or SKIP per check, then `RESULT: N passed, M failed, K skipped`, and exits 0 (all passed), 1 (a check failed) or 2 (it could not run). It always rebuilds the web app and fails loudly if the build fails; starts its own `next start` on `127.0.0.1:$WEB_PORT` (default **3000**, because only `localhost:3000` is allowed now) and kills only that process; aborts with a message if the port is busy, without touching the other server; uses `mktemp` for its files; creates `t029-w<time>-known@example.com` and deletes only users and Mailpit messages with that run's prefix (`t029-w<time>-`), never `DELETE /api/v1/messages`; cleans up through `trap cleanup EXIT INT TERM`. **Port 3000 must be free** (at the time of writing another session's server holds it). Checks:
 
 - **W4** `make status` ends `STACK: up`.
-- **W1** `docker exec supabase_auth_ai_recepcionist printenv GOTRUE_URI_ALLOW_LIST` contains `http://127.0.0.1:*/**` and `http://localhost:*/**`.
-- **W2** a request with `Host`/`Origin` `http://localhost:3029` sends an email whose decoded `redirect_to` starts `http://localhost:3029/en/auth/recovery?sb_flow_id=`. If the glob does not match, change the second entry to `http://localhost:3000/**` (record it, and use port 3000 only if it is free). With part B on the branch, follow the link in the same jar to the reset page (T092, not here).
-- **W3** the A2 check on 127.0.0.1 passes again (`redirect_to` `http://127.0.0.1:3029/en/auth/recovery?sb_flow_id=…`).
+- **W1** `docker exec supabase_auth_ai_recepcionist printenv GOTRUE_URI_ALLOW_LIST` is exactly `http://localhost:3000/**`.
+- **W2** a direct call to Auth with `redirect_to=http://localhost:3000/en/auth/recovery?sb_flow_id=…` sends an email whose decoded `redirect_to` starts `http://localhost:3000/en/auth/recovery?sb_flow_id=` (the allow-list entry works).
+- **W2-web** (only when `WEB_PORT=3000`) the same through the page: a request with `Host`/`Origin` `http://localhost:3000`. With part B on the branch, follow the link in the same cookie jar to the reset page (T092, not here).
+- **W3** the A2 check on `127.0.0.1:$WEB_PORT`: the decoded `redirect_to` is `http://127.0.0.1:$WEB_PORT/en/auth/recovery?sb_flow_id=…` (Auth's loopback rule, no entry needed).
+- **W5** a direct call with `redirect_to=http://localhost:1@0xc0000201/x` (userinfo, a hex host that browsers read as a public IPv4): the decoded `redirect_to` in the email must be the `site_url` `http://127.0.0.1:3000`, and must not contain `0xc0000201`. A wildcard in the host or port slot of an allow-list entry would let it through (S-M1).
 
-Before the restart W1 and W2 are expected to FAIL (the list still has the old entry and Auth falls back to `site_url`); W3 and W4 should pass. I ran it once before any restart as a mechanical check (`tasks/evidence/T029/a10-dry-run-before-restart.txt`): W4 and W3 PASS, W1 and W2 FAIL, `RESULT: 2 passed, 2 failed`.
+Before the restart W1 and W2 are expected to FAIL (the stack still has the old entry and Auth falls back to `site_url`); W3, W4 and W5 pass. I ran the script before any restart with `WEB_PORT=3029` because another session holds 3000 (`tasks/evidence/T029/a10-dry-run-before-restart.txt`): **W4 PASS, W1 FAIL (expected), W2 FAIL (expected), W2-web SKIP (needs WEB_PORT=3000), W3 PASS, W5 PASS, `RESULT: 3 passed, 2 failed, 1 skipped`**, and its own cleanup left no user, mail or process. A default run with port 3000 busy aborts with exit 2 (also tried).
 
 ### `make verify` output
 
@@ -936,6 +938,71 @@ No stage printed `SKIP`. The one skipped test in `llm-replay` is the opt-in real
 - **Copy:** no new or changed he/en string was needed. The nine approved keys are used as written.
 - Not verified: the pending and sent states with a screen reader; the Hebrew visual review is the owner's; a real browser with JavaScript was driven through headless Chrome (CDP), not a physical device.
 - The emailed link ends at the site (a 404 or `site_url`) until T092 lands, so nothing in this branch links to `/forgot-password`.
+
+### Fix pass (after the review panel's one round)
+
+Commits: `7427f19` (code, tests, README, config, mutation evidence), `53d1613` (the A10 script and the evidence files), and the commit that adds this section. The review tables are untouched.
+
+| Finding | Fixed in | What changed |
+|---|---|---|
+| S-M1 (major), R1 | `7427f19`; W5 in `53d1613` | `auth.additional_redirect_urls` is exactly `["http://localhost:3000/**"]`. No wildcard before the path, no `127.0.0.1` entry (Auth's loopback rule accepts it; `site_url` is `127.0.0.1:3000`). The config comment says why: gotrue globs use only `.` and `/` as separators, so a `*` in the host or port slot also matches userinfo. `redirect-urls.test.ts` pins the exact list, fails on any `* ? [ {` before the first `/` after `scheme://`, fails on a `127.0.0.1` entry, and asserts the comment (userinfo, separators, loopback, T029) is there (Q-n4 too). |
+| R2, Q-m6, Q-n1, S-n1 | `53d1613` | The A10 script always rebuilds (fails loudly), checks the port first and aborts if busy, kills only its own PID, `trap cleanup EXIT INT TERM`, `mktemp`, and deletes and counts only `t029-$RUN-%`; aborts if the web never answers. W2 now uses `localhost:3000` (a direct call to Auth, so it needs no web on 3000; W2-web runs the page only with `WEB_PORT=3000`). New **W5**. Dry run before any restart: see "A10" above. |
+| S-m1 | `7427f19` | `email_address_invalid` now gives the sent answer and is logged with name, code and status; only `validation_failed` maps to `emailInvalid`. Tests flipped (unit, action, real library). |
+| Q-m4 | `7427f19` | The "request left" flag (and the timeout note) count only the `POST /recover`. A real-library case with an expired session cookie in the jar (refresh works, and refresh refused) asserts `/recover` still gets the same three verifier cookies as a signed-out browser and that the session cookie is left untouched. See deviation 3 for the root cause. |
+| Q-m1, Q-m2 | `7427f19` | The real-library `run()` advances the fake clock in 10 ms steps until the action settles, and every "reached Auth" case asserts `1500 <= took < 1600` (`expectFloor`). A test pins `RESET_FLOOR_MS` at 1500. Proof in `tasks/evidence/T029/mutation-fix-pass.txt`: deleting the `waitUntil` line turns 8 real-library tests red (before, none); a floor of 1000 turns the pin red. |
+| Q-m3 | `7427f19` | The log test is a table asserting the exact line for 500 (as `AuthRetryableFetchError` and as `AuthApiError`), a timeout, an unknown code, `over_email_send_rate_limit`, `email_address_invalid` and a thrown `Error`, and that none carries the email, token, code, cookie or origin. |
+| Q-m5 | `53d1613` | `tasks/evidence/T029/a1-real-stack.txt`: 200 for both URLs (and with `?next=//evil.example`), `<html dir>` rtl and ltr, no `next` in the page. |
+| U1 | `7427f19`; screenshots `53d1613` | The `<bdi>` around the email has `inline-block max-w-full [overflow-wrap:anywhere]`. `forgot-{he,en}-{390,1280}-sent.png` re-shot with `t029-fix-very-long-hyphenated-address-r6@example.com`. See observation below. |
+| U2 | `7427f19` | The sent `role="status"` div has `tabIndex={-1}` and a ref, and is focused when `state.sent` turns true. Component test added; the real browser reports `document.activeElement` = `DIV` after "sent" (was `BODY`). See deviation 4. |
+| R3 | `7427f19` | The `AuthTimeoutError` branch is commented as defensive. |
+| R4 | `7427f19` | The part B stubs (`exchangeCodeForSession`, `updateUser`) are removed from `test-support.ts`. |
+| R5 | `7427f19` | README sign-up line: "(Sign-up sends no email and needs no confirmation.)". |
+| Q-n2 | `7427f19` | The `File` case asserts `took === 0`. |
+| S-n2 | `7427f19` | The A3 claim now says "below 5 pending flows" (README comment, test comment, criteria table). |
+| U3, Q-n3, U5 | not changed | As instructed. R6, the security notes and U4 (copy for T092) are recorded in the review and need no change here. |
+
+**Fix pass deviations and notes**
+
+1. **F5 and D4 were wrong about `email_address_invalid`.** The brief grouped it with `validation_failed` as "before the lookup". It is raised by the mail send, after the account is found, so showing it is an enumeration oracle wherever extended address validation is on (S-m1). It now gives the sent answer. Nothing local can produce it (the validation variables are unset), so the real stack could not confirm either way.
+2. **The brief's A9, D and F7 wording on the allow-list is superseded.** The brief wrote `["http://127.0.0.1:*/**", "http://localhost:*/**"]`. A `*` in the host or port slot also matches userinfo (`http://localhost:1@0x4a7d2b0e/cb`), so the first build would have accepted a redirect to a host of an attacker's choice, and with it the recovery code (S-M1). The brief section is not rewritten; this is the record. A9's "request from `localhost:3029`" check is replaced by `localhost:3000` (W2, W2-web).
+3. **Q-m4: the fix is bigger than the review proposed.** Restricting the flag to `/recover` is in, but a real-library case showed a second problem: with an expired session whose refresh is *refused*, auth-js clears the session and every verifier cookie *after* `resetPasswordForEmail` stored the new one, before `/recover` leaves, so the link would find no verifier (part B would answer "link invalid"). Awaiting `initialize()` first did not change the order. The recovery client therefore does not see the session cookie at all (`hideSession` in `supabase-server.ts`): a reset request needs no session, nothing is refreshed or cleared, and a signed-in session is left exactly as it was. The `/recover`-only flag stays as a defence.
+4. **U2 without `focus:outline-none`.** `design-rules.test.ts` allows removing a focus ring in one place only (the error heading focused by script); a second needs a change to that rule, which I did not make. The ring is left to the global `:focus-visible` style: it shows after a keyboard submit, which is when a keyboard user needs to see where focus went, and not after a mouse click. If the owner wants no ring, the rule's exception needs extending (one line in `design-rules.test.ts` and one in this form).
+5. **Observation on U1 (for the UX re-check).** With `inline-block`, an address too long for the line moves to its own lines and the comma that follows it can land alone at the start of the next line (", we've sent it a link", `forgot-en-390-sent.png`). The address no longer breaks mid-word except at its hyphens when it must. A shorter address is unaffected. Left as specified.
+6. **No new or changed he/en string** in the fix pass.
+7. **The shared Supabase stack was not restarted, stopped or `make up`/`make down`'d.** Port 3000 is held by another session's server (pid not mine), which the script's abort path left alone.
+
+**`make verify` output (fix pass)**
+
+```
+$ make verify
+== doctor ==
+== lint ==
+All checks passed!
+== typecheck ==
+== imports ==
+== test ==
+================== 1032 passed, 1 skipped in 83.77s (0:01:23) ==================
+packages/api-contracts test:  Test Files  1 passed (1)
+packages/api-contracts test:       Tests  5 passed (5)
+packages/ui test:  Test Files  5 passed (5)
+packages/ui test:       Tests  110 passed (110)
+apps/web test:  Test Files  50 passed (50)
+apps/web test:       Tests  1405 passed (1405)
+== secrets-guard ==
+== secrets ==
+== integration ==
+============ 753 passed, 1 skipped, 1 warning in 254.70s (0:04:14) =============
+== tenant-isolation ==
+============================= 234 passed in 56.96s =============================
+== contract-check ==
+== llm-replay ==
+SKIPPED [1] apps/api/tests/llm/test_llm_replay.py:377: opt-in: LLM_RECORD=1 makes real calls
+======================== 34 passed, 1 skipped in 0.22s =========================
+== build ==
+RESULT: pass
+```
+
+No stage printed `SKIP`. The one skipped `llm-replay` test is the opt-in real-call test (`LLM_RECORD=1`). `make e2e` is not part of the gate and was not run.
 
 ---
 
@@ -1023,8 +1090,9 @@ Definition-of-done lines not met:
   - **Builder's draft (part A), for files this task may not edit:**
     - `docs/references/supabase-local.md`: Auth's redirect check accepts any loopback host with no
       allow-list entry, so `http://127.0.0.1:<port>` works without one and `http://localhost:<port>`
-      needs `additional_redirect_urls` (now `http://127.0.0.1:*/**`, `http://localhost:*/**`, matched
-      against the whole URL, query included); `GOTRUE_MAILER_AUTOCONFIRM=true` locally, so the hourly
+      needs `additional_redirect_urls` (now exactly `http://localhost:3000/**`, matched against the
+      whole URL, query included; no wildcard before the first `/`, because gotrue globs use only `.` and
+      `/` as separators and a `*` in the host or port slot also matches userinfo); `GOTRUE_MAILER_AUTOCONFIRM=true` locally, so the hourly
       `email_sent` quota does not apply (5 recovery emails for one account arrived); the account limit
       is `over_email_send_rate_limit` (1 s); Auth's `/recover` answers an unknown email in about 3 ms
       and a known one in 16 to 58 ms.
