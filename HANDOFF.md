@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-02.
+`docs/process/gotchas.md`. Last updated: 2026-12-03.
 
 ## Where we are
 
@@ -10,12 +10,14 @@ What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/
 recover a password, create a business and see its dashboard in Hebrew, and `make start` runs all of it locally.
 The job queue, the audit log, tenant isolation and `LLMPort` are in place; nothing calls the model yet.
 
-**The receptionist does not exist yet.** That is Phase 1, which has started.
+**Phase 1 has started, and the Brain exists (T101).** A salon's details live in typed tables, are published as immutable
+versions and can be rolled back. `make demo-salon` fills in and publishes a Hebrew demo salon; `make demo-versions` shows
+a price change, a publish and a rollback. There is no screen or route for any of it yet (T102), and the receptionist
+does not exist yet (T105).
 
 ## In flight
 
-**T101, the Brain exists** (full track, `schema` `security`), branch `task/T101-brain-exists`. The owner
-approved the brief on 2026-12-02; the build runs in the brief's four steps. T101 holds the migration slot.
+Nothing. The migration slot is free; T105 takes it next.
 
 ## What changed on 2026-12-02: the process
 
@@ -32,8 +34,9 @@ The owner found development too slow, we measured it, and the rules changed. If 
 
 ## Next
 
-1. **T101**, then **T102** (edit screens) and **T105** (chat with the receptionist), which may run side by side until
-   T105's playground page.
+1. **T102** (edit screens and a plain publish button) and **T105** (chat with the receptionist). They may run side by side
+   until T105's playground page. Both are full track and need the owner's yes on the brief. The board has notes for each.
+2. **T108** (evals, demo, schema retro) after both.
 
 ## Waiting on the owner
 

@@ -989,7 +989,7 @@ def main(
         return 1
     except KeyboardInterrupt:
         term.say()
-        term.say("Stopped. Run the same command again: it picks up where it left off.")
+        term.say("Stopped. You can safely run the same command again.")
         return 1
     except AppError as error:
         term.say(

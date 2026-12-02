@@ -206,10 +206,48 @@ Verdict: ready, no blocker or major; 36 of 43 mutations caught, the rest are Q6 
 
 Per acceptance criterion: the command or steps, and the output lines that prove it.
 
+Run on the merge window (shared local stack, owner's app untouched), 2026-12-03. Before: 4 users, 2 businesses, 0 snapshots. After: 5 users (the demo account), 3 businesses (the salon); the owner's 4 users and 2 businesses unchanged. The demo password is not written here.
+
+**Criteria 1-5 (tenant isolation), pass.** `uv run --locked --all-packages pytest tests/tenant-isolation -rs -q` on the shared database: `557 passed in 217.61s`, no skips. User, business, snapshot, service and audit counts identical before and after the run (`5|3|12|15|97`).
+**Criterion 5 for real, pass.** Demo account (owner) under role `authenticated` with its JWT subject, SQL on the real database: `UPDATE snapshots`, `DELETE FROM snapshots`, `TRUNCATE snapshots` each `ERROR:  42501: permission denied for table snapshots`; snapshot count still 12.
+**Criterion 3 (other user), pass for reading.** Another existing user, same method: 0 rows of the salon in `businesses`, `snapshots`, `services`, `active_snapshots`, `audit_events`; `UPDATE services` and `DELETE FROM services` on the salon: `UPDATE 0`, `DELETE 0`; the salon still has 15 services.
+**Criteria 6-9, 11, 12 (integration), pass.** `pytest tests/integration/test_brain.py test_snapshots.py test_demo_salon.py -q`: `59 passed in 49.10s` (throwaway databases).
+**Criteria 7, 13, 16 (unit), pass.** `pytest apps/api/tests/test_brain_models.py test_snapshot_document.py test_demo_salon.py -q`: `190 passed in 2.30s`.
+**Criterion 10 on real data, pass.** v1 before: `1|ad983c3b...|md5(document)=4f022bf2963f692d501df5a5aab7a0eb`; after `make demo-versions` (and after 11 more runs and 2 interrupts) the same hash and md5. Step 3 printed `Published version 2. Live now says: ₪140. (Version 1 is kept, untouched.)`; v2 hash `b661ccef...` differs.
+**Criterion 11 on real data, pass.** `4. Rolled back to version 1. Live now says: ₪120.` Second run `Published version 3`, later runs 4 to 12: no number reused. Audit: `snapshot.published` and `snapshot.rolled_back` rows present; no snapshot row changed.
+**Criterion 14, pass with one wording note.**
+- `make demo-versions` before any salon: `There is no demo salon yet. Run:  make demo-salon   first.`, users still 4.
+- First `make demo-salon`: `Done. Added 46 entries (0 were already there). The live version is 1.`, sign-in block, Hebrew as stored.
+- Second run: `Everything was already in place. Nothing was changed. The live version is 1.`; body identical (diff empty); counts of snapshots, audit events, services and users equal before and after (`1|53|15|5`).
+- Refusals, one command each, counts `5|12|97` before and after:
+  - `APP_ENV=production make demo-salon`: `Stopped: ... APP_ENV is not 'local'. Nothing was done.`
+  - `DATABASE_URL=<local>?host=db.example.com make demo-versions`: `The database address has extra settings (host) ... Nothing was done.`
+  - `PGHOSTADDR=10.0.0.5 make demo-salon`: refused, same ending.
+- "Stack down, run make up" not exercised: I may not stop the stack (the integration test covers it, passes).
+**Criterion 15, pass.** Steps 1 to 5 as above, repeatable (12 runs). Web app: demo account signed in at http://127.0.0.1:3000/sign-in, `/businesses` lists "מספרת דנה, סלון שיער, בעלים" (`tasks/evidence/T101/businesses-list-he.jpg`); signed out afterwards, back on the sign-in page.
+**Stopped half way.**
+- Ctrl-C (SIGINT delivered after step 1, and after step 4): `Stopped. Run the same command again: it picks up where it left off.`; live v1, price 120 both times.
+- `kill -9` after step 4 (before the restore): live v1, price left at 140. `make demo-salon` then printed `An earlier run of demo-versions stopped half way: put the price of תספורת אישה back.`, price 120, live v1. Matches the docstring.
+- Not caught: an interrupt between publishing v2 and the rollback (the window is milliseconds).
+**Criterion 16, owner to judge the Hebrew.** 15 services (fixed, from, on consultation, one price not known), Saturday closed, short Friday, 3 dated days in 2027, 4 staff, 7 policies including no deposit, `Refunds: not in the salon`, 8 FAQs.
+
+**Unlisted things tried.** (1) Signed in to the web app with the demo account while the script's own address `127.0.0.1` is used; works. (2) Another user's UPDATE and DELETE on the salon's rows: 0 rows, data intact.
+
+**Definition of done.** Not exercised by me: `make verify` (builder and CI), contract and build stages. Nothing found failing.
+
+**Confusing as a user (for the builder).**
+- Hours show `closed` in English next to Hebrew notes, and labels are English with Hebrew values on their own line (as the brief decided).
+- `Getting here: ` has a trailing space.
+- Ctrl-C says "picks up where it left off", but the script has already put everything back; "nothing needs fixing" would be clearer.
+- A rerun of `demo-versions` after a rollback creates v3 with the same content (hash) as v2, because "nothing changed" compares with the live version only; version numbers grow by one per run (12 now).
+
 ---
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #88. All 16 criteria verified; the owner judges the Hebrew (criterion 16).
+- After the verifier: the Ctrl-C message no longer says the run "picks up where it left off" (it puts everything back).
+- Accepted: each `make demo-versions` run adds one version, because "nothing changed" compares with the live version.
+- Added to `BEFORE_PILOT.md`: the Data API entry also names the Brain and snapshot tables (N2).
+- Passed on to T102, T105 and T108 as board notes (E5, E6, E7, C1, N1 to N3 of the code review).
+- Docs changed: ADR-022 (and notes in ADR-004, 005, 009, 010), overview, testing, db-migration skill, design README row 7.
