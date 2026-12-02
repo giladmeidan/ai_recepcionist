@@ -297,8 +297,15 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "business_member.added",
         "brain_entry.created",
         "brain_entry.updated",
+        "snapshot.published",
+        "snapshot.rolled_back",
     }
-    assert {t.value for t in AuditTarget} == {"business", "user", "brain_entry"}
+    assert {t.value for t in AuditTarget} == {
+        "business",
+        "user",
+        "brain_entry",
+        "snapshot",
+    }
 
 
 def test_the_module_imports_no_other_module() -> None:

@@ -157,7 +157,9 @@ class LocationData(_Model):
 
 class HoursData(_Model):
     """One day: a weekday (0 = Sunday) or a date, closed or open. A dated day replaces
-    the weekly one. `is_closed` has no default: a day nobody described is not closed."""
+    the weekly one. `is_closed` defaults to False, so a day with no times is refused
+    (an open day needs its times); a day nobody described has no row at all and is not
+    known, never "closed"."""
 
     weekday: Annotated[int, Field(strict=True, ge=0, le=6)] | None = None
     on_date: Annotated[datetime.date, Field(ge=FIRST_DATE, le=LAST_DATE)] | None = None
