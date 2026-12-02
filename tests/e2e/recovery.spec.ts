@@ -7,8 +7,8 @@ import { webUrl } from "./support/ports";
 
 // The page's current URL without its query and fragment: a failing assertion must never print the
 // emailed link's code, which sits in the query while the callback runs. (When Auth refuses a used
-// link its `error=...` details arrive in the fragment, and the browser keeps a fragment across the
-// callback's redirect; the page does not read it.)
+// link it puts its `error=...` details in a fragment too; the callback's `Location` ends in an empty
+// fragment, so the browser drops it, and the step that opens the used link asserts that.)
 const currentPath = (page: Page) => () => {
   const url = new URL(page.url());
   return `${url.origin}${url.pathname}`;
@@ -67,6 +67,30 @@ test("recovery: forgot the password, use the emailed link, choose a new one", as
   expect(`${returnTo.origin}${returnTo.pathname}`).toBe(`${webUrl}/auth/recovery`);
   await openLink(page, link);
   await expect.poll(currentPath(page)).toBe(`${webUrl}/reset-password`);
+
+  // What the browser kept: one session (one unsplit cookie, or only chunks `.0`, `.1`, ... in a row,
+  // never both), HttpOnly, SameSite=Lax, Path=/, and no verifier cookie left. Only booleans are
+  // asserted, so a failure cannot print a cookie value.
+  const kept = await page.context().cookies();
+  const sessionCookies = kept.filter((c) => /^sb-.+-auth-token(\.\d+)?$/.test(c.name));
+  const chunks = sessionCookies
+    .map((c) => /\.(\d+)$/.exec(c.name)?.[1])
+    .filter((n): n is string => n !== undefined)
+    .map(Number)
+    .sort((a, b) => a - b);
+  const unsplit = sessionCookies.length - chunks.length;
+  const oneSession =
+    (unsplit === 1 && chunks.length === 0) ||
+    (unsplit === 0 && chunks.length > 0 && chunks.every((n, i) => n === i));
+  expect(oneSession, "the session cookies are one session, not two").toBe(true);
+  expect(
+    sessionCookies.every((c) => c.httpOnly && c.sameSite === "Lax" && c.path === "/"),
+    "the session cookies are HttpOnly, SameSite=Lax, Path=/",
+  ).toBe(true);
+  expect(
+    kept.some((c) => /-code-verifier$/.test(c.name)),
+    "a code-verifier cookie is left in the browser",
+  ).toBe(false);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(he("ResetPassword.title"));
   const account = page.locator("main bdi");
   await expect(account).toHaveText(email);
@@ -96,6 +120,14 @@ test("recovery: forgot the password, use the emailed link, choose a new one", as
   // session alone.
   await openLink(page, link);
   await expect.poll(currentPathAndQuery(page)).toBe(`${webUrl}/forgot-password?error=link`);
+  // Nothing of Auth's refusal (or of a token) is left in the address bar. Booleans only, so a failure
+  // cannot print the URL.
+  const address = page.url();
+  expect(address.includes("#"), "the address bar has a fragment").toBe(false);
+  expect(address.includes("error_description"), "error_description is in the address bar").toBe(
+    false,
+  );
+  expect(address.includes("access_token"), "access_token is in the address bar").toBe(false);
   await expect(page.getByText(he("ForgotPassword.linkInvalid"))).toBeVisible();
   await page.goto("/businesses");
   await expect(page).toHaveURL(`${webUrl}/businesses`);

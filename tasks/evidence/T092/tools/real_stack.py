@@ -293,6 +293,8 @@ def main() -> None:
         make_user(email[n], pw[n])
     try:
         scenarios(pw, email)
+        two_tabs(pw, email)
+        head_does_not_spend_the_code(email)
     finally:
         cleanup(email)
     fails = [n for ok, n in results if not ok]
@@ -317,8 +319,8 @@ def scenarios(pw: dict, email: dict) -> None:
         want = f"{prefix}/reset-password"
         loc = r.getheader("location")
         check(
-            r.status == 307 and loc == want,
-            f"B1 {locale}: callback answers 307 to the relative {want}",
+            r.status == 307 and loc == want + "#",
+            f"B1 {locale}: callback answers 307 to the relative {want}#",
             f"status {r.status}, location {loc}",
         )
         check(
@@ -365,10 +367,12 @@ def scenarios(pw: dict, email: dict) -> None:
     ask_for_link(b, email["b"])
     link_b1 = link_of(wait_mail(email["b"], 1)[0]["ID"])
     (r, _, _), _ = open_link(b, link_b1)
-    check(r.getheader("location") == "/reset-password", "B2 setup: the first use works")
+    check(
+        r.getheader("location") == "/reset-password#", "B2 setup: the first use works"
+    )
     (r, _, cookies), location = open_link(b, link_b1)
     check(
-        r.status == 307 and r.getheader("location") == "/forgot-password?error=link",
+        r.status == 307 and r.getheader("location") == "/forgot-password?error=link#",
         "B2: the same link a second time gives error=link",
         f"Auth sent the browser to {mask(location)[:90]}",
     )
@@ -388,13 +392,13 @@ def scenarios(pw: dict, email: dict) -> None:
     link_c = link_of(wait_mail(email["c"], 1)[0]["ID"])
     (r, _, cookies), _ = open_link(other, link_c)
     check(
-        r.getheader("location") == "/forgot-password?error=link"
+        r.getheader("location") == "/forgot-password?error=link#"
         and not session_cookie_names(other),
         "B2: a link opened in a second jar (no verifier) gives error=link, no session",
     )
     (r, _, _), _ = open_link(first, link_c)
     check(
-        r.getheader("location") == "/forgot-password?error=link",
+        r.getheader("location") == "/forgot-password?error=link#",
         "B2: the first jar's later attempt gives error=link (the link is used up)",
     )
     delete_mail(email["c"])
@@ -410,11 +414,11 @@ def scenarios(pw: dict, email: dict) -> None:
     link_new = link_of(new_id)
     (r, _, _), _ = open_link(older, link_old)
     check(
-        r.getheader("location") == "/forgot-password?error=link",
+        r.getheader("location") == "/forgot-password?error=link#",
         "B2: an older link after a newer request gives error=link",
     )
     (r, _, _), _ = open_link(older, link_new)
-    check(r.getheader("location") == "/reset-password", "B2: the newer link works")
+    check(r.getheader("location") == "/reset-password#", "B2: the newer link works")
     delete_mail(email["d"])
 
     # Direct requests to the callback: no Auth call is needed, and `next` is ignored.
@@ -444,7 +448,7 @@ def scenarios(pw: dict, email: dict) -> None:
         r, _, cookies = b.get(f"/auth/recovery?{query}")
         check(
             r.status == 307
-            and r.getheader("location") == "/forgot-password?error=link",
+            and r.getheader("location") == "/forgot-password?error=link#",
             f"B2: {name} gives /forgot-password?error=link",
             f"{r.status} {r.getheader('location')}",
         )
@@ -452,7 +456,7 @@ def scenarios(pw: dict, email: dict) -> None:
         "/en/auth/recovery?code=x&sb_flow_id=0123456789abcdef0123456789abcdef"
     )
     check(
-        r.getheader("location") == "/en/forgot-password?error=link",
+        r.getheader("location") == "/en/forgot-password?error=link#",
         "B2: /en goes to /en/forgot-password",
     )
     r, _, _ = b.post_fields({}, "/auth/recovery")
@@ -576,7 +580,7 @@ def scenarios(pw: dict, email: dict) -> None:
         link = link_of(wait_mail(email["e"], 1)[0]["ID"])
         (r, _, _), _ = open_link(shared, link)
         check(
-            r.getheader("location") == "/reset-password",
+            r.getheader("location") == "/reset-password#",
             f"B8 ({variant}): the link lands on /reset-password",
             f"{r.status} {r.getheader('location')}",
         )
@@ -605,6 +609,72 @@ def scenarios(pw: dict, email: dict) -> None:
         )
         pw["e"] = new_e
         delete_mail(email["e"])
+
+
+def two_tabs(pw: dict, email: dict) -> None:
+    """R1, S2: two accounts' links opened in one browser. Tab 1 shows B's form (for B),
+    tab 2 then opens C's link, and the one jar now holds C's session. Saving in
+    tab 1 must not change anyone's password."""
+    b_user, c_user = "e", "f"
+    jar = Browser()
+    ask_for_link(jar, email[b_user])
+    open_link(jar, link_of(wait_mail(email[b_user], 1)[0]["ID"]))
+    r, page, _ = jar.get("/reset-password")
+    check(
+        email[b_user] in page and 'name="account"' in page,
+        "R1: tab 1 shows the form for B, with B's account id in a hidden field",
+    )
+    tab1 = reset_form_fields(jar)  # what tab 1's form posts, fixed when it was shown
+    check(bool(tab1.get("account")), "R1: tab 1's form carries an account id")
+    delete_mail(email[b_user])
+
+    ask_for_link(jar, email[c_user])
+    open_link(jar, link_of(wait_mail(email[c_user], 1)[0]["ID"]))
+    r, page, _ = jar.get("/reset-password")
+    check(
+        email[c_user] in page and email[b_user] not in page,
+        "R1: tab 2 (the same jar) now shows C: the last link wins",
+    )
+    tab2 = reset_form_fields(jar)
+    check(
+        tab2["account"] != tab1["account"], "R1: the two forms name different accounts"
+    )
+    new_pw = "Tabs-" + uuid.uuid4().hex[:16]
+    r, _, _ = jar.post_fields(
+        {**tab1, "password": new_pw, "locale": "en"}, "/en/reset-password"
+    )
+    check(
+        r.status in (303, 307) and "forgot-password" in (r.getheader("location") or ""),
+        "S2: saving in tab 1 (shown for B) while C's session is in the jar is refused",
+        f"{r.status} {r.getheader('location')}",
+    )
+    check(
+        not signs_in(email[b_user], new_pw) and not signs_in(email[c_user], new_pw),
+        "S2: the new password signs in as neither B nor C",
+    )
+    check(
+        signs_in(email[b_user], pw[b_user]) and signs_in(email[c_user], pw[c_user]),
+        "S2: both accounts still sign in with their own passwords",
+    )
+    delete_mail(email[c_user])
+
+
+def head_does_not_spend_the_code(email: dict) -> None:
+    """R3: a HEAD on the callback answers 405 and leaves the code usable."""
+    b = Browser()
+    ask_for_link(b, email["a"])
+    link = link_of(wait_mail(email["a"], 1)[0]["ID"])
+    _, location = auth_verify(link)
+    target = web_target(location)
+    r, _, _ = b.request("HEAD", target)
+    check(r.status == 405, "R3: HEAD on the callback answers 405", str(r.status))
+    r, _, _ = b.get(target)
+    check(
+        r.status == 307 and r.getheader("location") == "/reset-password#",
+        "R3: the code was not spent: the GET after the HEAD still works",
+        f"{r.status} {r.getheader('location')}",
+    )
+    delete_mail(email["a"])
 
 
 def cleanup(email: dict) -> None:

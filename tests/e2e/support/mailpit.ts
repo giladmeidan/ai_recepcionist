@@ -21,7 +21,7 @@ export function mailpitUrl(): string {
 // query can never be sent (an empty `to:` would match every message).
 const RUN_EMAIL = /^e2e-[a-z]+-[0-9a-f]{8}@example\.com$/;
 
-function queryFor(address: string): string {
+export function queryFor(address: string): string {
   if (!RUN_EMAIL.test(address)) throw new Error("not an e2e test address");
   return `to:"${address}"`;
 }
@@ -51,6 +51,7 @@ export async function deleteMessagesTo(address: string): Promise<void> {
 // returns the `/auth/v1/verify` link in it with the HTML's `&amp;` decoded. Both the HTML and the text
 // of Auth's email hold the link. The result holds a token: never print it.
 export async function recoveryLinkTo(address: string): Promise<string> {
+  queryFor(address); // refuse a bad address before anything is polled
   await expect
     .poll(async () => (await search(address)).length, {
       message: "a message for this run's address in Mailpit",
@@ -59,7 +60,9 @@ export async function recoveryLinkTo(address: string): Promise<string> {
     })
     .toBeGreaterThan(0);
   const messages = await search(address);
-  expect(messages, "exactly one message for this run's address").toHaveLength(1);
+  // The number, not the list: a failed assertion prints what it was given, and Mailpit's summaries
+  // carry a snippet of the mail, which for Auth's email may hold the link and its token.
+  expect(messages.length, "messages for this run's address (exactly one)").toBe(1);
 
   const response = await fetch(`${mailpitUrl()}/api/v1/message/${messages[0]!.ID}`);
   if (!response.ok) throw new Error(`mailpit message answered ${response.status}`);
