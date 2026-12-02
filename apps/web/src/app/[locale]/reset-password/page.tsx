@@ -1,0 +1,76 @@
+import type { Metadata } from "next";
+import { notFound } from "next/navigation";
+import { hasLocale } from "next-intl";
+import { getTranslations } from "next-intl/server";
+import { AuthUnavailableError, requireRecoverySession } from "../../../auth/session";
+import { AuthCard } from "../../../components/auth-card";
+import { ResetPasswordForm } from "../../../components/reset-password-form";
+import { routing } from "../../../i18n/routing";
+
+type Props = { params: Promise<{ locale: string }> };
+
+export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  const { locale } = await params;
+  if (!hasLocale(routing.locales, locale)) return {};
+  const t = await getTranslations({ locale, namespace: "ResetPassword" });
+  return { title: t("pageTitle") };
+}
+
+// Where the emailed link lands after the callback (`../auth/recovery/route.ts`) has made a recovery
+// session. The page shows the form only to a fresh recovery session (`requireRecoverySession`, T092
+// D6): anything else, a normal sign-in included, goes to the forgot page to ask for a link. The
+// server action checks again; this check only decides what is shown. The page reads no query: there
+// is no `next` in this flow, and nothing from the URL reaches it. Reading the cookie makes it dynamic
+// (never cached), and it has no `loading.tsx` above or beside it: the redirect would arrive after a
+// 200 (`route-boundaries.test.ts`).
+//
+// When Auth cannot be asked (down, slow, not configured) the page is not a redirect, which would look
+// like a rejected link: it says so, and a reload works once Auth is back (D7).
+export default async function ResetPasswordPage({ params }: Props) {
+  const { locale } = await params;
+  if (!hasLocale(routing.locales, locale)) notFound();
+  const t = await getTranslations({ locale, namespace: "ResetPassword" });
+  const errors = await getTranslations({ locale, namespace: "AuthErrors" });
+
+  let email: string | null;
+  try {
+    const { claims } = await requireRecoverySession(locale);
+    email = typeof claims.email === "string" && claims.email !== "" ? claims.email : null;
+  } catch (error) {
+    if (!(error instanceof AuthUnavailableError)) throw error;
+    return (
+      <main>
+        <AuthCard>
+          <h1 className="text-2xl font-medium">{t("title")}</h1>
+          <p role="alert" className="mt-3 text-small font-medium text-destructive">
+            {errors("resetUnavailable")}
+          </p>
+        </AuthCard>
+      </main>
+    );
+  }
+
+  return (
+    <main>
+      <AuthCard>
+        <h1 className="text-2xl font-medium">{t("title")}</h1>
+        {email ? (
+          <p className="mt-3 text-small text-muted-foreground">
+            {/* The approved message names the tag and the argument alike (`<email>{email}</email>`),
+                and a rich-text value cannot be both. The tag's function ignores its content and
+                shows the email itself, isolated so it reads left to right inside Hebrew, and wrapped
+                so a long address cannot widen the card (as the forgot page's sent message does). */}
+            {t.rich("forAccount", {
+              email: () => (
+                <bdi dir="ltr" className="inline-block max-w-full [overflow-wrap:anywhere]">
+                  {email}
+                </bdi>
+              ),
+            })}
+          </p>
+        ) : null}
+        <ResetPasswordForm locale={locale} />
+      </AuthCard>
+    </main>
+  );
+}

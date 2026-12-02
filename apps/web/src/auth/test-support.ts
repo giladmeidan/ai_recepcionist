@@ -85,13 +85,19 @@ export function fakeCookieStore(initial: { name: string; value: string }[] = [])
   return {
     jar,
     getAll: vi.fn(() => [...jar].map(([name, value]) => ({ name, value }))),
-    set: vi.fn((name: string, value: string, options?: { maxAge?: number; expires?: Date }) => {
-      const expired =
-        options?.maxAge === 0 ||
-        (options?.expires !== undefined && options.expires.getTime() <= Date.now());
-      if (expired) jar.delete(name);
-      else jar.set(name, value);
-    }),
+    set: vi.fn(
+      (
+        name: string,
+        value: string,
+        options?: { maxAge?: number; expires?: Date; path?: string },
+      ) => {
+        const expired =
+          options?.maxAge === 0 ||
+          (options?.expires !== undefined && options.expires.getTime() <= Date.now());
+        if (expired) jar.delete(name);
+        else jar.set(name, value);
+      },
+    ),
     delete: vi.fn((name: string) => void jar.delete(name)),
   };
 }

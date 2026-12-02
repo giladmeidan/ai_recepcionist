@@ -112,6 +112,52 @@ describe("sign-in page", () => {
     });
   });
 
+  // T092 B9, D12: the way into password recovery. Its own line between the form and the sign-up
+  // sentence, and it never carries a `next`: there is none in the recovery flow.
+  describe.each([
+    ["he", "/forgot-password"],
+    ["en", "/en/forgot-password"],
+  ] as const)("the link to password recovery in %s", (locale, path) => {
+    const m = catalogues[locale];
+    const link = (html: string) =>
+      new RegExp(
+        `<a[^>]*href="${path}"[^>]*>${m.SignIn.forgotPassword.replace(/[?.*+^$]/g, "\\$&")}</a>`,
+      ).exec(html);
+
+    it("is on its own line, after the form and before the sign-up sentence", async () => {
+      const html = await render(locale);
+      expect(link(html), "the link").toBeTruthy();
+      const at = html.search(new RegExp(`<a[^>]*href="${path}"`));
+      expect(html.indexOf("</form>")).toBeLessThan(at);
+      expect(at).toBeLessThan(html.search(/<a[^>]*href="[^"]*sign-up/));
+      const own = /<p[^>]*>(<a[^>]*href="[^"]*forgot-password"[^>]*>[^<]*<\/a>)<\/p>/.exec(html);
+      expect(own, "a paragraph that holds nothing but the link").toBeTruthy();
+    });
+
+    it.each([undefined, "/a/b", "/account", "//evil.example", "https://evil.example"])(
+      "carries no next, even when sign-in has next=%s",
+      async (next) => {
+        const html = await render(locale, next);
+        expect(link(html)).toBeTruthy();
+        expect(html).not.toMatch(/<a[^>]*forgot-password[^"]*[?&]next=/);
+      },
+    );
+
+    it("leaves the sign-up link its next", async () => {
+      const html = await render(locale, "/a/b");
+      expect(html).toMatch(
+        new RegExp(`<a[^>]*href="${locale === "en" ? "/en" : ""}/sign-up\\?next=%2Fa%2Fb"`),
+      );
+    });
+
+    it("leaves 28 px between the two links' touch areas (each reaches 14 px past its text)", async () => {
+      const html = await render(locale);
+      const gap = /<p class="([^"]*)">[^<]*<a[^>]*href="[^"]*sign-up/.exec(html)![1]!;
+      const margin = /(?:^|\s)mt-(\d+)(?:\s|$)/.exec(gap)!;
+      expect(Number(margin[1]) * 4).toBeGreaterThanOrEqual(28);
+    });
+  });
+
   it("is a 404 for a locale that does not exist", async () => {
     await expect(render("xx")).rejects.toMatchObject({ digest: expect.stringContaining("404") });
   });

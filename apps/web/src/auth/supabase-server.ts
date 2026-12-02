@@ -97,7 +97,7 @@ export async function createExchangeClient() {
     ...methods,
     setAll(list, headers) {
       for (const { name } of list) written.add(name);
-      return methods.setAll(list, headers);
+      return methods.setAll?.(list, headers);
     },
   });
   if (!supabase) return null;
