@@ -303,7 +303,7 @@ Needed? No: tagged `ui` only, no scope beyond the board row. The split and the f
 Built on `f32f665` (T092 merged in). `find "apps/web/src/app/[locale]" -name page.tsx` gives the ten pages of the
 D3 table and no other. Code commits: `bdcf805` (strings), `5cdead1` (a first builder's draft of the components, kept
 after checking it against the brief and `Overview.dc.html`), `6468d50` (the frames and the layouts), `5402c4c` (journey, docs).
-`281c61d` is the evidence; nothing after it changes code.
+`281c61d` is the evidence. The review's fixes came after it: see "Fix pass" at the end of this log, which also has the newest gate output.
 
 ### What was built
 
@@ -333,7 +333,7 @@ Real stack: `next start` of the branch on :3073, of the base `f32f665` on :3173 
 - **C1** `app-sidebar.test.tsx`, `he` and `en`: the landmark, the order, `<bdi>`, the label and not the code, exactly three links, none of the design's other labels.
 - **C2** `c2-c9-browser.txt`. 1280 x 800: `he` sidebar width 232, left 1048, right 1280 = client width, end border 1 px `rgb(44, 48, 47)` (the border token),
   `main` 32 to 1016; `en` left 0, right 232, `main` 264 to 1248. Height 800 = the viewport. Also 232 at 768 px and full width at 767 px.
-- **C3** 390 and 375 px, both locales: sidebar full width, 0 to 333 px, border at the bottom only; `scrollWidth` = `clientWidth`; no button in it; the `h1` is at 373 to 405 px.
+- **C3** 390 and 375 px, both locales: sidebar full width, 0 to 351 px, border at the bottom only; `scrollWidth` = `clientWidth`; no button in it; the `h1` is at 391 to 423 px. (Numbers after the fix pass; 18 px lower than before UX-1.)
 - **C4** `c4-measurements.txt`: 11 pages x 2 locales x 2 widths = 44 rows. `header` is equal in all. `main` is equal in 40, and those 40 full-page screenshots are **byte-identical**
   to the base's. The four create-page rows differ only in the height of `main`, by 35.5 px (the new line). One `header` on each; none on the dashboard (C2).
 - **C5** `c5-statuses.txt`: 56 curl rows, all as in the table, and the same on the base. "Not yours" and "does not exist" give the same text and the same screenshot in a browser.
@@ -342,8 +342,8 @@ Real stack: `next start` of the branch on :3073, of the base `f32f665` on :3173 
   API stopped (nothing on :8073): header, no sidebar, the name nowhere in the document, "כל העסקים", retry and sign-out (`dashboard-error-he-*.jpg`; unit: `dashboard.test.tsx`).
 - **C7** `focus-dashboard-tab1..3-he-1280.jpg` ("סקירה", "כל העסקים", "English"), `focus-create-tab1..3-he-1280.jpg` ("English", "כל העסקים", the name field), each with
   `2px solid rgb(63, 185, 132)`, offset 2 px. The dashboard's content has nothing focusable today, so the fourth Tab leaves the page.
-- **C8** `dashboard-found-{he,en}-{390,1280}.jpg`, `create-form-{he,en}-{390,1280}.jpg`, `dashboard-error-he-{390,1280}.jpg`. (The dark red line in the last four pixel
-  rows of the 390 x 844 pictures is most likely the JPEG encoder: in a PNG of the home page at the same size those rows are the page ground, `rgb(23, 25, 26)`. I did not repeat the PNG check on each page.)
+- **C8** `dashboard-found-{he,en}-{390,1280}.jpg`, `create-form-{he,en}-{390,1280}.jpg`, `dashboard-error-he-{390,1280}.jpg`.
+  The dark red line I reported at the bottom of the 390 px pictures is not in the files: the ux-reviewer decoded them with three programs. It shows only in the agents' image viewer.
 - **C9** A 120-letter name with no space: 8 lines in a 232 px sidebar, no sideways scroll at 390. "Dana Nails" in the Hebrew page ends at the right edge of its block (1253 = 1253).
   `dashboard-long-name-he-*.jpg`, `dashboard-latin-name-he-*.jpg`.
 - **C10** `frames.test.ts`, proofs below. `route-boundaries.test.ts` is unedited and passes.
@@ -447,6 +447,96 @@ e2e cleanup: run f1571409: removed 3 users and 1 businesses and 1 mail messages,
 - Nothing in scope is left out. Not run by me: a screen reader, and browsers other than Chromium.
 - For T075: `HeaderFrame` is used by the static home page, so an account entry there must not read a cookie on the server.
 - For T102: `aria-current="page"` is fixed on "סקירה" (D5); the comment is in `app-sidebar.tsx`.
+
+### Fix pass
+
+| Finding | Commit | What changed, and the proof |
+|---|---|---|
+| R1 | `98a66a4` | "סקירה" is a plain `<a>` with `getPathname`: a full load, so the layout runs again. Real browser, my API stopped after the dashboard was drawn, then the click, `he` and `en`: header 1, sidebar 0, the name nowhere, one "כל העסקים" (`dashboard-overview-click-api-down-he-1280.jpg`). Business renamed in the database by id, then the click: the new name in the `h1` and in the sidebar. The same script on a build with the `Link` put back shows both of the review's failures (sidebar 1, header 0, the old name, two "כל העסקים"; `h1` new and sidebar old). All in `r1-client-navigation.txt`. |
+| Q1 | `98a66a4` | The journey sets a value on `window`, clicks "סקירה" and waits for it to be gone. With the old `Link`: red, `page.waitForFunction: Timeout 10000ms exceeded` at that line. |
+| Q4 | `98a66a4` | In the journey, the open dashboard at 390 x 844: the link is in the viewport, the whole `h1` is in the viewport and below the sidebar, no sideways overflow; then the viewport is put back. Red with `hidden ... md:flex` on the `<nav>` ("element(s) not found") and with `flex-col` dropped from the layout ("the title is below the sidebar"). |
+| UX-1 | `a0a0e34` | "כל העסקים" is the `<nav>`'s own child after the group, so the 20 px gap separates it. Same look and order. A unit test says the group has one item (red with the link back in it). C3 again: `h1` 391 to 423 px at 390 x 844 and at 375 x 812. C7 again: same order, same rings. |
+| Q2 | `2a68346` | `frames.test.ts` counts `AppShell` as a frame. The root layout of `f32f665` put back: red, "has no frame directly in [locale]". `AppShell` around `HeaderFrame` in `sign-in/layout.tsx` is one file, so that test stays green; Q3's test goes red on it. |
+| Q3 | `2a68346` | `header-frame.test.tsx` renders the four one-line layouts, `he` and `en`, with `expectHeaderFrame` and the page inside once. Red for each of the review's three changes (`{null}`, the frame twice, the dead branch). |
+| Q6, first part | `2a68346` | The same root check covers `[locale]/template.tsx`. A framed one: red. |
+
+Docs and evidence: `6820261`, `d51c945`. Retaken: `c2-c9-browser.txt` and every `dashboard-found`, `dashboard-long-name`, `dashboard-latin-name` and `focus-dashboard` picture. The create page, error and 404 pictures came out byte-identical.
+C4 and C5 were not run again: the fix pass changes only the sidebar, which is on none of C4's pages, and no layout, page or check.
+
+**The other client-side ways onto a dashboard** (`r1-client-navigation.txt`; none shows the error inside the sidebar, and the sidebar and the `h1` always name the same business):
+
+| Step, after the page was drawn | API stopped | Business renamed |
+|---|---|---|
+| From the list, click the business (also when that dashboard was open before in the tab) | header frame with the error, no sidebar | the new name in both places |
+| Language switch on the dashboard | header frame with the error, no sidebar | the new name in both places |
+| Browser Back to the dashboard (from the list, and after the language switch) | the dashboard as it was drawn: sidebar and page, no error | the dashboard as it was drawn: the old name in both places |
+
+Back shows the browser's copy of the page without asking the server, which is Next's normal behaviour; it is consistent with itself, and I built nothing for it.
+
+**Test data:** two users `t073-896a29d9-{a,b}@example.com` and four businesses, deleted by id: `DELETE 4`, `DELETE 2`, 0 left. 3073 and 8073 are free.
+
+**`make verify` and `make e2e`** on `d51c945` (last code commit `2a68346`; docs and evidence only after it). Stage headers and result lines, as printed:
+
+```
+$ make verify
+== doctor ==
+== lint ==
+All checks passed!
+== typecheck ==
+== imports ==
+Contracts: 17 kept, 0 broken.
+== test ==
+================== 1032 passed, 1 skipped in 83.63s (0:01:23) ==================
+packages/api-contracts test:  Test Files  1 passed (1)
+packages/api-contracts test:       Tests  5 passed (5)
+packages/ui test:  Test Files  5 passed (5)
+packages/ui test:       Tests  110 passed (110)
+apps/web test:  Test Files  61 passed (61)
+apps/web test:       Tests  1910 passed (1910)
+== secrets-guard ==
+== secrets ==
+2:15PM INF no leaks found
+== integration ==
+============ 753 passed, 1 skipped, 1 warning in 246.35s (0:04:06) =============
+== tenant-isolation ==
+============================= 234 passed in 56.09s =============================
+== contract-check ==
+== llm-replay ==
+SKIPPED [1] apps/api/tests/llm/test_llm_replay.py:377: opt-in: LLM_RECORD=1 makes real calls
+======================== 34 passed, 1 skipped in 0.21s =========================
+== build ==
+RESULT: pass
+
+$ make e2e
+Running 20 tests using 1 worker
+
+[WebServer] [web] POST /v1/businesses failed: status=503 code=database_unavailable request_id=stub
+  ✓   1 [chromium] › tests/e2e/create-error.spec.ts:10:1 › create error round trip: the API answers 503 and the form keeps everything (1.1s)
+  ✓   2 [chromium] › tests/e2e/journey.spec.ts:12:1 › journey: sign up, create a business, see the dashboard in Hebrew RTL (1.5s)
+  ✓   3 [chromium] › tests/e2e/keyboard.spec.ts:21:3 › keyboard: the language switch shows a focus ring on Tab (/) (135ms)
+  ✓   4 [chromium] › tests/e2e/keyboard.spec.ts:21:3 › keyboard: the language switch shows a focus ring on Tab (/en?x=1) (138ms)
+  ✓   5 [chromium] › tests/e2e/keyboard.spec.ts:56:1 › keyboard: Tab order on the Hebrew 404 is the language switch, then Home (138ms)
+  ✓   6 [chromium] › tests/e2e/mailpit-guard.spec.ts:17:3 › mailpit guard: refuses "" (1ms)
+  ✓   7 [chromium] › tests/e2e/mailpit-guard.spec.ts:17:3 › mailpit guard: refuses "e2e-" (0ms)
+  ✓   8 [chromium] › tests/e2e/mailpit-guard.spec.ts:17:3 › mailpit guard: refuses "x@y.com" (0ms)
+  ✓   9 [chromium] › tests/e2e/mailpit-guard.spec.ts:17:3 › mailpit guard: refuses "e2e-recovery-ABCDEF12@example.com" (1ms)
+  ✓  10 [chromium] › tests/e2e/mailpit-guard.spec.ts:17:3 › mailpit guard: refuses "a@example.com" (1ms)
+  ✓  11 [chromium] › tests/e2e/mailpit-guard.spec.ts:25:1 › mailpit guard: accepts the shape emailOf makes, and builds a query for that one address (0ms)
+  ✓  12 [chromium] › tests/e2e/recovery.spec.ts:41:1 › recovery: forgot the password, use the emailed link, choose a new one (4.0s)
+  ✓  13 [chromium] › tests/e2e/urls.spec.ts:9:1 › urls: /en//sign-in answers 308 to /en/sign-in (30ms)
+  ✓  14 [chromium] › tests/e2e/urls.spec.ts:17:1 › urls: /en//sign-in ends at the English sign-in page (139ms)
+  ✓  15 [chromium] › tests/e2e/urls.spec.ts:29:3 › urls: /en/sign-in with a trailing space is the English 404 (110ms)
+  ✓  16 [chromium] › tests/e2e/urls.spec.ts:29:3 › urls: /en/sign-in with a line separator is the English 404 (110ms)
+  ✓  17 [chromium] › tests/e2e/urls.spec.ts:39:1 › urls: //evil.example answers 308 to a path on this site (3ms)
+  ✓  18 [chromium] › tests/e2e/urls.spec.ts:52:3 › urls: ///evil.example never redirects off this site (2ms)
+  ✓  19 [chromium] › tests/e2e/urls.spec.ts:52:3 › urls: /\evil.example never redirects off this site (2ms)
+  ✓  20 [chromium] › tests/e2e/urls.spec.ts:59:1 › urls: //evil.example stays on this site and ends at the Hebrew 404 (114ms)
+e2e cleanup: run b2bc5269: removed 3 users and 1 businesses and 1 mail messages, 0 left
+
+  20 passed (10.3s)
+```
+
+No stage printed `SKIP`; the skipped API tests are the two named above.
 
 ---
 
