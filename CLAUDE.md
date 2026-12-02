@@ -84,7 +84,9 @@ stages that need the stack.
 `make contracts` regenerates `packages/api-contracts` (OpenAPI + TS types; no stack or `.env` needed);
 `make contract-check` fails if the committed files are stale (a stage of `make verify`).
 `make build` is `next build` of the web app, the last stage of `make verify`. CI runs
-`make setup`, `make up` and `make verify` on every pull request to `main` (`.github/workflows/ci.yml`).
+the same stages as five parallel legs (plus `make e2e`) on every pull request to `main`; the required `verify` check passes when all five
+did (`.github/workflows/ci.yml`). `make integration INTEGRATION_GROUP=worker|timeouts|rest` runs one third of the integration stage
+(the variable counts only on that command line; `make verify` always runs it all).
 Local Supabase stack (needs Docker running): `make up` (start, idempotent, prints health and
 writes the four local Supabase values into the root `.env`) · `make start` (`make up`, then the
 API on port 8010 and the web app on port 3000; Ctrl-C stops both) · `make status` (health only, starts
@@ -92,7 +94,7 @@ nothing) · `make down` (stop, data kept).
 Needs Node 24 (`nvm use`); commits run the pre-commit hook, so commit from a shell with Node 24.
 uv is pinned: `required-version` in the root `pyproject.toml` equals the version CI installs, uv
 refuses any other, and `make doctor` names the fix. Do not `brew upgrade uv`; a task bumps the pin.
-`make e2e` (Playwright in a real Chromium; builds the web app and starts its own servers; needs `make up` and `make setup`; CI runs it after `make verify`).
+`make e2e` (Playwright in a real Chromium; builds the web app and starts its own servers; needs `make up` and `make setup`; CI runs it in the `isolation-e2e` leg).
 Not built yet — they say which task delivers them, exit 2, never report a pass: `make eval` (real model, costs money, needs `EVAL_BUDGET_USD`; T108) · `make demo` (phase-demo).
 `make verify` prints `SKIP` for a stage not built yet; a `SKIP` is not a pass for that stage.
 Stage 9, `make llm-replay`, replays recorded model responses through the real adapter with no

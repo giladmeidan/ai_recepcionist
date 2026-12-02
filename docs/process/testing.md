@@ -7,8 +7,8 @@ Everything needed to verify a task must run on a laptop with no paid service.
 
 `make verify` is the gate for every task. CI runs all of it on every pull request, and that run is the
 evidence. Locally, a builder runs the targets for what changed; on the full track also one whole
-`make verify` before review. It should stay under about five minutes and does not today (CI takes 9 to
-10 minutes; T096). It runs, in order, and stops at the first failure:
+`make verify` before review. It runs, in order, and stops at the first failure (CI runs the same stages
+side by side, see below):
 
 0. Doctor — uv (exactly the version pinned by `required-version` in the root `pyproject.toml`, the one CI installs), Python 3.12, Node 24, pnpm 12 and gitleaks are installed at the right versions
 1. Format and lint — ruff (Python), eslint and prettier (web)
@@ -28,9 +28,26 @@ Other targets: `make e2e` (Playwright, [End-to-end (T013)](#end-to-end-t013)), `
 `make demo` (seed + run the current demo script), `make up` / `make down` / `make status`
 (local stack).
 
-CI (`.github/workflows/ci.yml`, task T005) runs `make setup`, `make up`, `make verify` and, since T013,
-`make e2e` (in the same required `verify` job) on every pull request to `main`, and on demand
-(`workflow_dispatch`); it adds no checks of its own.
+CI (`.github/workflows/ci.yml`, task T005, split in legs by T096) runs the stages of `make verify` and, since T013,
+`make e2e` as five parallel legs of one `gate` matrix, on every pull request to `main` and on demand
+(`workflow_dispatch`); it adds no checks of its own. Each leg runs `make setup`, then `make up` when it needs the
+stack, then `make <its targets>`:
+
+| Leg | Targets |
+|---|---|
+| `checks` (no stack) | doctor, lint, typecheck, imports, test, secrets-guard, secrets, contract-check, llm-replay, build |
+| `integration-worker` | `make integration INTEGRATION_GROUP=worker` (`test_worker_process`, `test_job_queue`, `test_job_role`) |
+| `integration-timeouts` | `make integration INTEGRATION_GROUP=timeouts` (`test_user_transaction_deadline`, `test_user_server_bounds`, `test_audit_events`) |
+| `integration-rest` | `make integration INTEGRATION_GROUP=rest` (the whole directory minus the files above, so a new test file always runs) |
+| `isolation-e2e` | tenant-isolation, e2e |
+
+The required check is the job named `verify`: it needs the matrix, runs `always()`, and passes only when the
+matrix result is `success` (a skipped required check counts as passed on GitHub, so a failed, cancelled or skipped
+leg must turn it red). `apps/api/tests/test_ci_workflow.py` fails when a stage of `scripts/verify.sh` is in no leg, when
+the integration legs are not the groups of the Makefile, when the three groups do not collect exactly the tests
+`make integration` collects, or when `verify` would accept a result other than `success`. `INTEGRATION_GROUP` counts
+only on the command line of `make integration`; the environment and `make verify INTEGRATION_GROUP=...` never shorten the gate.
+A new slow integration file goes into a group list in the `Makefile` and into the sentence above in the same change.
 
 What exists now (tasks T001, T012, T014, T005, T016, T009, T023, T104): stages 0 to 10 run for real, plus `make lint`, `make format`,
 `make typecheck`, `make imports`, `make test`, `make secrets-guard`, `make secrets`, `make doctor` and `make setup` (installs
@@ -250,7 +267,7 @@ migration has been on every database for good.
 
 `make e2e` runs the Playwright suite in `tests/e2e` in a real Chromium. It is its own target, not a
 stage of `make verify`: the build, four servers and a browser would slow every laptop run, including
-API-only tasks. CI runs it as a step of the required `verify` job, after `make verify`, so a failure
+API-only tasks. CI runs it in the `isolation-e2e` leg of the `gate` matrix, which the required `verify` job waits for, so a failure
 blocks the merge just the same. A task that touches `apps/web` or an API route the journey uses runs
 `make e2e` before review.
 
