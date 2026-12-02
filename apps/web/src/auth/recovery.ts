@@ -47,20 +47,23 @@ export function recoveryRedirectUrl(origin: string, locale: AppLocale): string {
 
 // What an error from Auth means for the person, or null for "show the sent answer". Only outcomes
 // that cannot depend on whether the account exists get their own message: the IP limit and the
-// input check run before Auth looks the account up, and a connection that failed never reached it.
-// The account-level limit (`over_email_send_rate_limit`, one recovery email per account per
-// second), a 500 from the mail send, a timeout after the request left and any other code can only
-// come from an account that exists, so they get the sent answer.
+// format check (`validation_failed`) run before Auth looks the account up, and a connection that
+// failed never reached it. The account-level limit (`over_email_send_rate_limit`, one recovery
+// email per account per second), a 500 from the mail send, a timeout after the request left and any
+// other code can only come from an account that exists, so they get the sent answer.
+// `email_address_invalid` is one of those: Auth raises it from the mail send (the extended address
+// check), which runs only after the account is found, so showing it as "invalid email" would tell a
+// stranger the account exists. (The brief's F5 and D4 listed it with `validation_failed`; wrong.)
 //
 // `timedOut`: auth-js reports a `fetch` that hit our deadline as an `AuthRetryableFetchError`, the
 // same as a refused connection. The client tells the two apart (see `createRecoveryClient`).
 export function answerFor(error: unknown, timedOut: boolean): ForgotErrorKey | null {
+  // Defensive: nothing in this path throws our own `AuthTimeoutError` (the deadline is the fetch
+  // timeout, noted through `timedOut`), but if one did it would be a timeout after the request left.
   if (error instanceof AuthTimeoutError) return null;
   if (!isAuthError(error)) return null;
   if (error.code === "over_request_rate_limit") return "rateLimited";
-  if (error.code === "validation_failed" || error.code === "email_address_invalid") {
-    return "emailInvalid";
-  }
+  if (error.code === "validation_failed") return "emailInvalid";
   if (isAuthRetryableFetchError(error)) {
     // auth-js calls every 5xx "retryable", a 500 included. A 500 is Auth's own answer when the mail
     // or the database failed, and it only gets that far for an account that exists; a refused

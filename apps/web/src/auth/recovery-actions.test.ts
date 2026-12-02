@@ -108,9 +108,10 @@ describe("requestPasswordResetAction: input checks make no Auth call and answer 
   });
 
   it("a File in place of the email is 'required'", async () => {
-    const { state } = await timed(form({ email: file, locale: "en" }));
+    const { state, took } = await timed(form({ email: file, locale: "en" }));
     expect(state).toEqual({ email: "", sent: false, error: "emailRequired" });
     expect(ssr.resetPasswordForEmail).not.toHaveBeenCalled();
+    expect(took).toBe(0);
   });
 });
 
@@ -199,13 +200,13 @@ describe("requestPasswordResetAction: every answer that reached Auth takes the f
       { email: "a@example.com", sent: false, error: "emailInvalid" },
     ],
     [
-      "email_address_invalid",
+      "email_address_invalid (raised after the account lookup, so it must not show)",
       () =>
         ssr.resetPasswordForEmail.mockResolvedValue({
           data: null,
           error: api(400, "email_address_invalid"),
         }),
-      { email: "a@example.com", sent: false, error: "emailInvalid" },
+      SENT,
     ],
     ...[0, 502, 503, 504].map((status): [string, () => void, ForgotPasswordState] => [
       `AuthRetryableFetchError ${status}`,
@@ -246,29 +247,77 @@ describe("requestPasswordResetAction: every answer that reached Auth takes the f
 });
 
 describe("requestPasswordResetAction: logs", () => {
-  it("log the error's name, code and status, and nothing the person typed or Auth returned", async () => {
-    const secret = "a@example.com";
-    ssr.resetPasswordForEmail.mockResolvedValue({
-      data: null,
-      error: new AuthApiError(
-        `bad ${secret} token=abc123 code=xyz`,
-        429,
-        "over_email_send_rate_limit",
-      ),
-    });
+  const secret = "a@example.com";
+  // Auth's message can echo what was typed and a token; it must never reach the log.
+  const message = `bad ${secret} token=abc123 code=xyz`;
+
+  // The exact line for every outcome that shows the sent answer but is not a plain 200.
+  it.each([
+    [
+      "over_email_send_rate_limit",
+      () =>
+        Promise.resolve({
+          data: null,
+          error: new AuthApiError(message, 429, "over_email_send_rate_limit"),
+        }),
+      "[web] password reset request: AuthApiError code=over_email_send_rate_limit status=429",
+    ],
+    [
+      "a 500",
+      () => Promise.resolve({ data: null, error: new AuthRetryableFetchError(message, 500) }),
+      "[web] password reset request: AuthRetryableFetchError code=- status=500",
+    ],
+    [
+      "a 500 as AuthApiError",
+      () =>
+        Promise.resolve({
+          data: null,
+          error: new AuthApiError(message, 500, "unexpected_failure"),
+        }),
+      "[web] password reset request: AuthApiError code=unexpected_failure status=500",
+    ],
+    [
+      "a timeout (AuthTimeoutError)",
+      () => Promise.reject(new AuthTimeoutError(message)),
+      "[web] password reset request: AuthTimeoutError",
+    ],
+    [
+      "an unknown code",
+      () => Promise.resolve({ data: null, error: new AuthApiError(message, 400, "something_new") }),
+      "[web] password reset request: AuthApiError code=something_new status=400",
+    ],
+    [
+      "email_address_invalid",
+      () =>
+        Promise.resolve({
+          data: null,
+          error: new AuthApiError(message, 400, "email_address_invalid"),
+        }),
+      "[web] password reset request: AuthApiError code=email_address_invalid status=400",
+    ],
+    [
+      "a thrown Error",
+      () => Promise.reject(new Error(message)),
+      "[web] password reset request: Error",
+    ],
+  ])("%s logs one exact line", async (_name, answer, line) => {
+    ssr.resetPasswordForEmail.mockImplementation(answer);
     await timed(form({ email: secret, locale: "en" }));
     const lines = vi.mocked(console.error).mock.calls.map((call) => call.map(String).join(" "));
-    expect(lines).toEqual([
-      "[web] password reset request: AuthApiError code=over_email_send_rate_limit status=429",
-    ]);
-    for (const line of lines) {
-      for (const leaked of [secret, "abc123", "xyz", "sb-", ORIGIN])
-        expect(line).not.toContain(leaked);
+    expect(lines).toEqual([line]);
+    for (const leaked of [secret, "abc123", "xyz", "sb-", ORIGIN]) {
+      expect(lines[0]).not.toContain(leaked);
     }
   });
 
   it("log nothing on success", async () => {
     await timed(form(ok));
     expect(console.error).not.toHaveBeenCalled();
+  });
+});
+
+describe("the floor", () => {
+  it("is 1500 ms (the brief's value; the known-email time against Auth is 16 to 58 ms)", () => {
+    expect(RESET_FLOOR_MS).toBe(1500);
   });
 });

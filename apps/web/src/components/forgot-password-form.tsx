@@ -88,8 +88,13 @@ export function ForgotPasswordForm({
   const error = state.error;
   const fieldProblem = error === "emailRequired" || error === "emailInvalid";
 
-  // The field is disabled while the action runs, and a disabled field loses focus: put it back
-  // after an error, which is where the person has to type.
+  // The field is disabled while the action runs, and a disabled field loses focus. After an error
+  // put it back where the person has to type: the email field. After "sent" move focus to the
+  // message (a status region, focusable by script only), so focus does not fall to the top of the
+  // page and a screen reader reads the message. The global focus ring stays: the design rules allow
+  // removing it in one place only (the error heading), and `:focus-visible` shows it after a
+  // keyboard submit, which is when a keyboard user needs to see where focus went.
+  const sentRef = useRef<HTMLDivElement>(null);
   const answered = useRef(false);
   useEffect(() => {
     if (!answered.current) {
@@ -97,19 +102,26 @@ export function ForgotPasswordForm({
       return;
     }
     if (state.error) emailRef.current?.focus();
+    else if (state.sent) sentRef.current?.focus();
   }, [state]);
 
   return (
     <>
       {/* The sent message is a live region that is always in the page, empty until the answer. */}
-      <div role="status" className="not-empty:mt-6">
+      <div ref={sentRef} role="status" tabIndex={-1} className="not-empty:mt-6">
         {state.sent ? (
           <>
             <p>
               {/* The approved message names the tag and the argument alike (`<email>{email}</email>`),
                   and a rich-text value cannot be both. The tag's function ignores its content and
                   shows the email itself, isolated so it reads left to right inside Hebrew. */}
-              {t.rich("sent", { email: () => <bdi dir="ltr">{state.email}</bdi> })}
+              {t.rich("sent", {
+                email: () => (
+                  <bdi dir="ltr" className="inline-block max-w-full [overflow-wrap:anywhere]">
+                    {state.email}
+                  </bdi>
+                ),
+              })}
             </p>
             <p className="mt-2 text-small text-muted-foreground">{t("sentHelp")}</p>
           </>

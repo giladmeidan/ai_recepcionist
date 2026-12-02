@@ -41,7 +41,6 @@ describe("answerFor: only what cannot depend on the account has its own answer",
   it.each([
     ["the IP limit", api(429, "over_request_rate_limit"), false, "rateLimited"],
     ["validation_failed", api(400, "validation_failed"), false, "emailInvalid"],
-    ["email_address_invalid", api(400, "email_address_invalid"), false, "emailInvalid"],
     [
       "a refused connection",
       new AuthRetryableFetchError("fetch failed", 0),
@@ -58,6 +57,11 @@ describe("answerFor: only what cannot depend on the account has its own answer",
   it.each([
     ["the one-per-second account limit", api(429, "over_email_send_rate_limit"), false],
     ["a 500", api(500, "unexpected_failure"), false],
+    [
+      "email_address_invalid (raised after the account lookup, so it must not show)",
+      api(400, "email_address_invalid"),
+      false,
+    ],
     [
       "a 500 as auth-js raises it (retryable, status 500)",
       new AuthRetryableFetchError("mail failed", 500),

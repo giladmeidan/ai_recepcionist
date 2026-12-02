@@ -13,12 +13,19 @@ export async function createSupabaseServerClient() {
 
 type CookieStore = Awaited<ReturnType<typeof cookies>>;
 
+const SESSION_COOKIE = /^sb-.+-auth-token(\.\d+)?$/;
+
+// `hideSession`: the client does not see the session cookie (the verifier cookies are still seen).
 function cookieMethods(
   store: CookieStore,
   accept: () => boolean = () => true,
+  hideSession = false,
 ): CookieMethodsServer {
   return {
-    getAll: () => store.getAll(),
+    getAll: () =>
+      hideSession
+        ? store.getAll().filter(({ name }) => !SESSION_COOKIE.test(name))
+        : store.getAll(),
     setAll(list) {
       if (!accept()) return;
       try {
@@ -38,19 +45,27 @@ function cookieMethods(
 //   (`Max-Age=0`). Only an account that exists can make Auth answer with an error, so letting that
 //   cleanup through would show the difference in the `Set-Cookie` headers. A verifier left behind
 //   matches no email and is harmless.
-// - it reports whether a call to Auth ran into the deadline, which auth-js hides.
+// - it does not see the session cookie. A reset request needs no session, and with an expired one
+//   auth-js would first refresh it, and when the refresh is refused it clears the session and every
+//   verifier cookie, after the new verifier was stored (seen in a real-library test). Hidden, there
+//   is nothing to refresh or clear, and the signed-in session is left exactly as it was.
+// - it reports whether the call to `/recover` ran into the deadline, which auth-js hides.
 export async function createRecoveryClient() {
   const store = await cookies();
   let requestLeft = false;
   let timedOut = false;
+  // Only the call to `/recover` counts (defence: the session cookie is hidden above, so no other
+  // call is expected). Another call, such as a `/token` refresh, must not stop the verifier cookies
+  // from being written, and its timeout says nothing about the reset request.
+  const isRecover = (url: string) => new URL(url).pathname.endsWith("/recover");
   const supabase = createSessionClient(
-    cookieMethods(store, () => !requestLeft),
+    cookieMethods(store, () => !requestLeft, true),
     {
-      onRequest: () => {
-        requestLeft = true;
+      onRequest: (url) => {
+        if (isRecover(url)) requestLeft = true;
       },
-      onTimeout: () => {
-        timedOut = true;
+      onTimeout: (url) => {
+        if (isRecover(url)) timedOut = true;
       },
     },
   );

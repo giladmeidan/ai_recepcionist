@@ -45,14 +45,23 @@ const answers = {
     error_code: "validation_failed",
     msg: "Unable to validate email address: invalid format",
   }),
+  invalidAddress: authError(400, {
+    code: 400,
+    error_code: "email_address_invalid",
+    msg: "Email address is invalid",
+  }),
   refused: () => {
     throw new TypeError("fetch failed");
   },
   badGateway: () => new Response("", { status: 502 }),
 };
 
-function stubAuth(answer: () => Response) {
-  const fetchStub = vi.fn<typeof fetch>(async () => answer());
+// `answer` is for `/recover`; `tokenAnswer` for the `/token` refresh auth-js makes first when the
+// session cookie has expired.
+function stubAuth(answer: () => Response, tokenAnswer?: () => Response) {
+  const fetchStub = vi.fn<typeof fetch>(async (input) =>
+    String(input).includes("/auth/v1/token") && tokenAnswer ? tokenAnswer() : answer(),
+  );
   vi.stubGlobal("fetch", fetchStub);
   return fetchStub;
 }
@@ -64,16 +73,27 @@ function form(email = "a@example.com", locale = "en") {
   return data;
 }
 
+// Runs the action under the fake clock, advancing it in small steps until the action settles, so
+// `took` is the time the action really waited (a single big jump would hide the floor).
 async function run(email?: string, locale?: string) {
   const started = Date.now();
-  let finishedAt = 0;
+  let finishedAt: number | undefined;
   const pending = requestPasswordResetAction(EMPTY, form(email, locale)).then((state) => {
     finishedAt = Date.now();
     return state;
   });
-  await vi.advanceTimersByTimeAsync(10_000);
+  for (let step = 0; step < 400 && finishedAt === undefined; step += 1) {
+    await vi.advanceTimersByTimeAsync(10);
+  }
+  if (finishedAt === undefined) throw new Error("the action did not settle in 4 s of fake time");
   return { state: await pending, took: finishedAt - started };
 }
+
+// An answer that reached Auth waits for the floor, and no more than a step or so beyond it.
+const expectFloor = (took: number, label?: string) => {
+  expect(took, label).toBeGreaterThanOrEqual(RESET_FLOOR_MS);
+  expect(took, label).toBeLessThan(RESET_FLOOR_MS + 100);
+};
 
 // The cookie writes as comparable text: the flow id in a name is random, so it is replaced.
 const shape = () =>
@@ -159,6 +179,7 @@ describe("the same answer and the same cookies, whatever Auth said (A3)", () => 
     ["500 unexpected_failure", answers.failure],
     ["a fetch that hit the deadline after the request left", answers.timeout],
     ["a 400 with an unknown code", answers.unknownCode],
+    ["email_address_invalid (raised only after the account lookup)", answers.invalidAddress],
   ] as const;
 
   async function outcome(answer: () => Response, pendingFlows: number) {
@@ -177,7 +198,9 @@ describe("the same answer and the same cookies, whatever Auth said (A3)", () => 
     async (pending) => {
       const reference = await outcome(answers.ok, pending);
       expect(reference.state).toEqual({ email: "a@example.com", sent: true, error: null });
-      // The three verifier cookies, HttpOnly, SameSite=Lax, Path=/, never removed.
+      // The three verifier cookies, HttpOnly, SameSite=Lax, Path=/, never removed. (That holds below
+      // 5 pending flows: auth-js evicts the oldest slot, with a removal, before the request leaves.
+      // The eviction does not depend on the account.)
       expect(reference.cookies).toHaveLength(3);
       for (const line of reference.cookies) {
         expect(line.split(" ")[0]).toMatch(VERIFIER_KEY);
@@ -192,7 +215,7 @@ describe("the same answer and the same cookies, whatever Auth said (A3)", () => 
         const result = await outcome(answer, pending);
         expect(result.state, name).toEqual(reference.state);
         expect(result.cookies, name).toEqual(reference.cookies);
-        expect(result.took, name).toBeGreaterThanOrEqual(RESET_FLOOR_MS);
+        expectFloor(result.took, name);
       }
     },
   );
@@ -233,6 +256,71 @@ describe("the same answer and the same cookies, whatever Auth said (A3)", () => 
   });
 });
 
+describe("an expired session cookie in the jar (the refresh must not change the verifier cookies)", () => {
+  const b64u = (value: string) => Buffer.from(value).toString("base64url");
+  const user = { id: "u1", aud: "authenticated", email: "a@example.com" };
+  const unsignedJwt = (exp: number) =>
+    `${b64u('{"alg":"ES256","typ":"JWT","kid":"k"}')}.${b64u(
+      JSON.stringify({ sub: "u1", aud: "authenticated", role: "authenticated", exp }),
+    )}.sig`;
+  const session = (expiresAt: number) => ({
+    access_token: unsignedJwt(expiresAt),
+    token_type: "bearer",
+    expires_in: 3600,
+    expires_at: expiresAt,
+    refresh_token: "refresh-value",
+    user,
+  });
+  const expiredCookie = () =>
+    `base64-${b64u(JSON.stringify(session(Math.floor(Date.now() / 1000) - 3600)))}`;
+  const refreshed = () => Response.json(session(Math.floor(Date.now() / 1000) + 3600));
+  const refused = authError(400, {
+    code: 400,
+    error_code: "refresh_token_not_found",
+    msg: "Invalid Refresh Token: Refresh Token Not Found",
+  });
+
+  // What the response ends up setting for each verifier cookie: the last write to a name wins (the
+  // cookie store is keyed by name). A refused refresh makes auth-js clear the old verifiers first
+  // (`Max-Age=0`), before the request to /recover leaves; the fresh three are written after that.
+  const verifierShape = () => {
+    const last = new Map<string, string>();
+    for (const [name, , options] of written()) {
+      if (VERIFIER_KEY.test(name)) {
+        last.set(name.replace(/flow-[\w-]+?-code/, "flow-ID-code"), JSON.stringify(options));
+      }
+    }
+    return [...last].map(([name, options]) => `${name} ${options}`).sort();
+  };
+
+  it.each([
+    ["the refresh works", refreshed],
+    ["the refresh is refused", refused],
+  ])(
+    "%s: /recover still gets the same three verifier cookies as for a signed-out browser",
+    async (_name, tokenAnswer) => {
+      stubAuth(answers.ok);
+      await run();
+      const signedOut = verifierShape();
+      expect(signedOut).toHaveLength(3);
+
+      store.current = fakeCookieStore([{ name: "sb-127-auth-token", value: expiredCookie() }]);
+      const fetchStub = stubAuth(answers.ok, tokenAnswer);
+      const { state, took } = await run();
+      const urls = fetchStub.mock.calls.map(([input]) => new URL(String(input)).pathname);
+      expect(urls, "the session is not read, so there is no refresh").toEqual(["/auth/v1/recover"]);
+      expect(
+        written().filter(([name]) => /^sb-127-auth-token(\.\d+)?$/.test(name)),
+        "the session cookie is left exactly as it was",
+      ).toEqual([]);
+      expect(state).toEqual({ email: "a@example.com", sent: true, error: null });
+      expectFloor(took);
+      expect(verifierShape()).toEqual(signedOut);
+      for (const line of verifierShape()) expect(line).not.toMatch(/"maxAge":0/);
+    },
+  );
+});
+
 describe("the answers that do not depend on the account (A5, real library)", () => {
   it.each([
     ["the IP limit", answers.ipLimit, "rateLimited"],
@@ -243,14 +331,15 @@ describe("the answers that do not depend on the account (A5, real library)", () 
     stubAuth(answer);
     const { state, took } = await run();
     expect(state).toEqual({ email: "a@example.com", sent: false, error });
-    expect(took).toBeGreaterThanOrEqual(RESET_FLOOR_MS);
+    expectFloor(took);
   });
 
   it("makes no call when there is no usable Origin", async () => {
     const fetchStub = stubAuth(answers.ok);
     store.headers = new Headers();
-    const { state } = await run();
+    const { state, took } = await run();
     expect(state.error).toBe("resetUnavailable");
+    expect(took).toBeLessThan(RESET_FLOOR_MS);
     expect(fetchStub).not.toHaveBeenCalled();
     expect(written()).toEqual([]);
   });

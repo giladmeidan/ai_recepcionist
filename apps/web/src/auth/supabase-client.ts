@@ -10,24 +10,31 @@ import { AuthTimeoutError, createTimeoutFetch } from "./auth-timeout";
 // its defaults (`httpOnly: false`, `sameSite: "lax"`, `path: "/"`, `maxAge` 400 days).
 export const SESSION_COOKIE_OPTIONS = { httpOnly: true, sameSite: "lax", path: "/" } as const;
 
-// What a caller can learn about its calls to Auth (the password-reset request uses both).
+// What a caller can learn about its calls to Auth (the password-reset request uses both). Each hook
+// gets the URL of the call, so a caller can tell `/recover` from a `/token` refresh that auth-js
+// makes first when the session cookie has expired.
 export type FetchHooks = {
   /** Called as each request to Auth starts, before it is sent. */
-  onRequest?: () => void;
+  onRequest?: (url: string) => void;
   /** Called when a request failed because it hit the deadline in auth-timeout.ts. */
-  onTimeout?: () => void;
+  onTimeout?: (url: string) => void;
 };
+
+function urlOf(input: Parameters<typeof fetch>[0]): string {
+  return input instanceof Request ? input.url : String(input);
+}
 
 // The deadline fetch, told about each call. auth-js turns any failed `fetch` into an
 // `AuthRetryableFetchError` (status 0), so the timeout is noted here, where it is still a
 // `TimeoutError`.
 function noteCalls(base: typeof fetch, hooks: FetchHooks): typeof fetch {
   return async (input, init) => {
-    hooks.onRequest?.();
+    const url = urlOf(input);
+    hooks.onRequest?.(url);
     try {
       return await base(input, init);
     } catch (error) {
-      if ((error as { name?: unknown } | null)?.name === "TimeoutError") hooks.onTimeout?.();
+      if ((error as { name?: unknown } | null)?.name === "TimeoutError") hooks.onTimeout?.(url);
       throw error;
     }
   };

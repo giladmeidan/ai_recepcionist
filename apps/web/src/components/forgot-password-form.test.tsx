@@ -11,19 +11,28 @@ import type { ForgotPasswordState } from "../auth/recovery";
 const dom = vi.hoisted(() => ({
   effects: [] as (() => void)[],
   focus: vi.fn(),
+  focusSent: vi.fn(),
   state: undefined as unknown,
   pending: false,
   actionCalls: [] as unknown[][],
 }));
 
-vi.mock("react", async (original) => ({
-  ...(await original<typeof import("react")>()),
-  useEffect: (effect: () => void) => void dom.effects.push(effect),
-  useActionState: (...args: unknown[]) => {
-    dom.actionCalls.push(args);
-    return [dom.state, "FORGOT-ACTION"];
-  },
-}));
+vi.mock("react", async (original) => {
+  const actual = await original<typeof import("react")>();
+  return {
+    ...actual,
+    // The static render attaches no refs. A ref made with `null` (the email field's, which the
+    // `Input` stand-in overwrites, and the sent message's) gets a fake element with a `focus` spy
+    // for the sent message; `useRef(false)` (the form's "answered" flag) stays real.
+    useRef: (initial: unknown) =>
+      initial === null ? { current: { focus: dom.focusSent } } : actual.useRef(initial),
+    useEffect: (effect: () => void) => void dom.effects.push(effect),
+    useActionState: (...args: unknown[]) => {
+      dom.actionCalls.push(args);
+      return [dom.state, "FORGOT-ACTION"];
+    },
+  };
+});
 vi.mock("react-dom", async (original) => ({
   ...(await original<typeof import("react-dom")>()),
   useFormStatus: () => ({ pending: dom.pending }),
@@ -65,6 +74,7 @@ function render(locale: "he" | "en", state: ForgotPasswordState = START) {
 
 beforeEach(() => {
   dom.focus.mockClear();
+  dom.focusSent.mockClear();
   dom.pending = false;
   dom.actionCalls.length = 0;
 });
@@ -82,7 +92,7 @@ describe.each(["he", "en"] as const)("the form in %s", (locale) => {
 
   it("starts with both live regions in the page and empty", () => {
     const html = render(locale);
-    expect(html).toMatch(/<div role="status" class="[^"]*"><\/div>/);
+    expect(html).toMatch(/<div role="status" tabindex="-1" class="[^"]*"><\/div>/);
     expect(html).toMatch(/<p id="[^"]+" role="alert" class="[^"]*"><\/p>/);
     expect(html).not.toContain(m.ForgotPassword.sentHelp);
   });
@@ -90,7 +100,7 @@ describe.each(["he", "en"] as const)("the form in %s", (locale) => {
   it("after 'sent' says so in the live region, with the email isolated left to right, and keeps the email in the field", () => {
     const html = render(locale, { email: "a@example.com", sent: true, error: null });
     const region = /<div role="status"[^>]*>(.*?)<\/div>/.exec(html)![1]!;
-    expect(region).toContain('<bdi dir="ltr">a@example.com</bdi>');
+    expect(region).toMatch(/<bdi dir="ltr"[^>]*>a@example\.com<\/bdi>/);
     expect(region.replace(/<[^>]+>/g, "").replaceAll("&#x27;", "'")).toContain(
       m.ForgotPassword.sent.replace(/<email>\{email\}<\/email>/, "a@example.com"),
     );
@@ -147,21 +157,46 @@ describe("focus after an answer", () => {
   };
 
   it.each(["emailRequired", "emailInvalid", "rateLimited", "resetUnavailable"] as const)(
-    "%s puts focus back on the email field",
+    "%s puts focus back on the email field, not on the sent message",
     (error) => {
       afterAnswer({ email: "a@b", sent: false, error });
       expect(dom.focus).toHaveBeenCalledTimes(1);
+      expect(dom.focusSent).not.toHaveBeenCalled();
     },
   );
 
-  it("does not move focus after 'sent' (the live region announces it)", () => {
+  it("moves focus to the sent message after 'sent', so it does not fall to <body>", () => {
     afterAnswer({ email: "a@example.com", sent: true, error: null });
+    expect(dom.focusSent).toHaveBeenCalledTimes(1);
     expect(dom.focus).not.toHaveBeenCalled();
   });
 
-  it("does not move focus on first render", () => {
+  it("does not move focus on first render, nor when nothing was answered", () => {
     render("en", { email: "", sent: false, error: "emailRequired" });
     dom.effects[0]!();
     expect(dom.focus).not.toHaveBeenCalled();
+    afterAnswer(START);
+    expect(dom.focus).not.toHaveBeenCalled();
+    expect(dom.focusSent).not.toHaveBeenCalled();
+  });
+
+  it("makes the sent message focusable by script only, and keeps the global focus ring", () => {
+    const html = render("en", { email: "a@example.com", sent: true, error: null });
+    const region = /<div[^>]*role="status"[^>]*>/.exec(html)![0];
+    expect(region).toContain('tabindex="-1"');
+    expect(region).not.toContain("outline-none");
+  });
+
+  it("lets a long email wrap anywhere inside its isolated run, so it cannot overflow the card", () => {
+    const html = render("en", {
+      email: "t029-r5-known@example.com",
+      sent: true,
+      error: null,
+    });
+    const bdi = /<bdi[^>]*>/.exec(html)![0];
+    expect(bdi).toContain('dir="ltr"');
+    for (const cls of ["inline-block", "max-w-full", "[overflow-wrap:anywhere]"]) {
+      expect(bdi).toContain(cls);
+    }
   });
 });

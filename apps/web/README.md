@@ -165,7 +165,7 @@ pnpm --filter @aibos/web dev
 
 Open `http://127.0.0.1:3000/sign-up` (Hebrew) or `/en/sign-up`, use your own email and a password of
 at least 8 characters. You land on your businesses page (empty at first), signed in; `/account` is the account page. Sign out, then use `/sign-in` or
-`/en/sign-in` to sign in again. (Local Auth sends no email, and sign-up needs no confirmation.)
+`/en/sign-in` to sign in again. (Sign-up sends no email and needs no confirmation.)
 
 ## Password recovery, asking for the link (T029 part A)
 
@@ -175,7 +175,7 @@ at least 8 characters. You land on your businesses page (empty at first), signed
   404 until T092 lands.
 - **The answer does not depend on whether the email has an account**: the same "sent" text, the same
   cookies and the same time. Only outcomes that cannot depend on the account get their own message
-  (a bad email, the IP limit, Auth unreachable, no usable `Origin`); the account-level limit (one
+  (a malformed email, the IP limit, Auth unreachable, no usable `Origin`); the account-level limit (one
   recovery email per account per second), a 500, a timeout and any other code all show "sent". Every
   answer that reached Auth takes at least 1.5 s (`RESET_FLOOR_MS`), because Auth answers an unknown
   email in about a millisecond and a known one in tens (it sends the mail inside the request). The
@@ -190,9 +190,13 @@ at least 8 characters. You land on your businesses page (empty at first), signed
   client sets `experimental.appendPkceFlowIdToRedirects` so auth-js adds `sb_flow_id`. There is no `next`
   anywhere in this flow.
 - **Auth's allow-list**: `auth.additional_redirect_urls` in `supabase/config.jsonc` is
-  `http://127.0.0.1:*/**` and `http://localhost:*/**` (a test reads it). `127.0.0.1` already passes Auth's
-  own loopback rule; `localhost` needs the entry, and it takes effect when the local stack is
-  restarted. Until then a request from `localhost` gets an email whose link goes to `site_url`.
+  `http://localhost:3000/**` and nothing else (a test pins it, and fails on any wildcard before the first
+  `/`). gotrue matches the entries as globs with only `.` and `/` as separators, so a `*` in the host or
+  port slot also matches userinfo (`http://localhost:1@evil/x`) and would let a caller pick the host that
+  receives the recovery code. There is no `127.0.0.1` entry: Auth already accepts any loopback host with
+  any port on its own, and `site_url` is `http://127.0.0.1:3000`. `localhost` needs the entry, which takes
+  effect when the local stack is restarted; until then a request from `localhost` gets an email whose link
+  goes to `site_url`.
 - **Auth's email** is its built-in English one, and the link works only in the browser that asked for
   it (the verifier cookie is there). The "sent" message says so.
 
