@@ -7,24 +7,24 @@ against business A's rows, through the API's own database path: an engine from
 have a case, plus the case with no user context at all. After every attack, A's rows
 are read back as `postgres`, by id only, and compared with what was seeded.
 
-Update and delete: no table grants them to `authenticated` today (T008), so the cases
-show the refusal (42501). A table that does grant one fails
-`test_a_table_that_grants_update_or_delete_needs_its_granted_case` with a message that
-tells its task to add the granted-branch case first (B's update or delete matches 0
-rows, and handing a row over to A's business is refused by `with check`). T101 is the
-first.
+Update and delete have two branches, chosen by the privileges the registry says
+`authenticated` holds on the table (`entry.grants`, pinned to the catalog, so a grant
+added or dropped is a reviewed edit). A privilege that is not granted is refused with
+42501 for everyone. A privilege that is granted (T101: the seven Brain tables grant
+UPDATE and DELETE, `active_snapshots` UPDATE only) is attacked in its granted branch:
+B's statement on A's rows matches 0 rows and A's data is unchanged, B moving its own
+row to A's business is refused by the policy's `with check` (42501, "row-level
+security"), and A's own update or delete works (the control, so "0 rows" is not a
+broken statement). TRUNCATE is refused for every table and every user. A table keyed
+`(business_id, id)` also shows that an id which exists in A's business gets the same
+answer from B, on insert and on re-key, as a random id (no oracle).
 
 The residual that T009 pinned, B naming A's business id on insert (23505, an oracle for
 "this id names a business"), is closed by T052: `authenticated` cannot name
 `public.businesses.id` at all, so the answer is 42501 whether or not the id exists. See
 `test_b_cannot_name_a_business_id_so_a_s_id_and_a_fresh_one_both_get_42501`.
-No test runs an UPDATE or DELETE policy body any more (T052 moved the T006 tests off
-the probe table, whose policies allowed both): no table grants either privilege, so
-they are refused for the privilege (42501) before any policy is read. The `using` and
-`with check` of an update or delete policy are first tested by the granted-branch case
-of the first task that grants one (T101).
-Because naming `id` is refused for the privilege before any policy runs, no forged
-insert here names it: each forge leg is refused by the policy ("row-level security").
+Because naming `id` is refused before any policy runs there, no forged insert here names
+it: each forge leg is refused by the policy ("row-level security").
 """
 
 import inspect
@@ -73,6 +73,12 @@ class Entry(Protocol):
     def touch(self) -> str: ...
     @property
     def absent_on(self) -> frozenset[str]: ...
+    @property
+    def grants(self) -> frozenset[str]: ...
+    @property
+    def id_insert(
+        self,
+    ) -> Callable[[uuid.UUID, uuid.UUID, int], SqlAndParams] | None: ...
     @property
     def forged_insert(
         self,
@@ -125,21 +131,24 @@ def snapshot(
     return state(target, businesses), rows
 
 
-# --- criterion 16: a table that grants update or delete needs its granted case ----
+# --- the privileges `authenticated` holds, pinned to the registry -----------------
 
-WRITE_PRIVILEGES = ("UPDATE", "DELETE")
+# What the registry can list for `authenticated`. TRUNCATE skips row-level security,
+# so no table may hold it: the pin reads it too.
+READ_PRIVILEGES = ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE")
 
 
-def granted_write_failures(held: dict[str, set[str]]) -> list[str]:
-    """`held` maps a table to the privileges `authenticated` holds on it."""
+def grant_drift(
+    held: dict[str, set[str]], expected: dict[str, frozenset[str]]
+) -> list[str]:
+    """`held` maps a table to the privileges `authenticated` holds on it, `expected` to
+    what its registry entry says. Any difference is a finding that names the table."""
     return [
-        f"{table}: `authenticated` holds {privilege}. The matrix has no granted-branch "
-        "case yet. Add it first, in the same change as the grant: B's "
-        f"{privilege.lower()} on A's rows matches 0 rows, and a hand-over of a row to "
-        "A's business is refused by `with check`."
+        f"{table}: `authenticated` holds {sorted(privileges)} but the registry says "
+        f"{sorted(expected[table])}. A grant added or dropped is edited in the "
+        "registry on purpose, in the same change, with its granted-branch case."
         for table, privileges in sorted(held.items())
-        for privilege in WRITE_PRIVILEGES
-        if privilege in privileges
+        if privileges != set(expected[table])
     ]
 
 
@@ -165,7 +174,7 @@ def held_sql(table: str, privilege: str) -> str:
 
 
 def held_by_authenticated(
-    target: Target, tables: list[str], privileges: tuple[str, ...] = WRITE_PRIVILEGES
+    target: Target, tables: list[str], privileges: tuple[str, ...] = READ_PRIVILEGES
 ) -> dict[str, set[str]]:
     return {
         table: {
@@ -177,34 +186,24 @@ def held_by_authenticated(
     }
 
 
-def test_the_granted_branch_guard_names_the_table_and_the_missing_case() -> None:
-    (message,) = granted_write_failures({"public.x": {"UPDATE"}})
-    assert "public.x" in message
-    assert "authenticated" in message and "UPDATE" in message
-    assert "granted-branch case" in message
-    assert len(granted_write_failures({"public.x": {"UPDATE", "DELETE"}})) == 2
-    assert granted_write_failures({"public.x": {"SELECT", "INSERT"}}) == []
+def test_the_grant_pin_names_the_table_and_what_differs() -> None:
+    expected = {"public.x": frozenset({"SELECT", "INSERT"})}
+    (message,) = grant_drift({"public.x": {"SELECT", "INSERT", "UPDATE"}}, expected)
+    assert "public.x" in message and "UPDATE" in message and "registry" in message
+    assert grant_drift({"public.x": {"SELECT"}}, expected) != []  # a dropped grant too
+    assert grant_drift({"public.x": {"SELECT", "INSERT"}}, expected) == []
 
 
-def test_a_table_that_grants_update_or_delete_needs_its_granted_case(
+def test_the_registry_pins_the_grants_of_authenticated(
     target: Target, entry: Entry
 ) -> None:
+    # Exact, per table: UPDATE or DELETE added to a table that does not list it, or
+    # dropped from one that does, fails here. Not vacuous: the catalog read sees the
+    # grants the entry lists and none of the others (TRUNCATE is never among them).
     present_or_skip(target, entry)
-    held = held_by_authenticated(target, [entry.table])
-    assert granted_write_failures(held) == []
-
-
-def test_the_catalog_read_behind_the_guard_sees_real_grants(
-    target: Target, entry: Entry
-) -> None:
-    # The guard is silent today, so show its query is not blind: it reports the
-    # privileges `authenticated` really holds (SELECT, INSERT) and not the ones it
-    # does not (TRUNCATE).
-    present_or_skip(target, entry)
-    held = held_by_authenticated(
-        target, [entry.table], ("SELECT", "INSERT", "TRUNCATE")
-    )
-    assert held == {entry.table: {"SELECT", "INSERT"}}
+    held = held_by_authenticated(target, [entry.table], READ_PRIVILEGES)
+    assert grant_drift(held, {entry.table: entry.grants}) == []
+    assert "SELECT" in held[entry.table] and "TRUNCATE" not in held[entry.table]
 
 
 def test_the_guard_sees_a_column_level_update_grant(throwaway_db: str) -> None:
@@ -352,23 +351,180 @@ async def test_b_cannot_name_a_business_id_so_a_s_id_and_a_fresh_one_both_get_42
     assert state(target, [business_a, business_b]) == before
 
 
-async def test_update_and_delete_are_refused_while_not_granted(
+async def attempt(
+    factory: SessionFactory, who: uuid.UUID, sql: str, /, **params: Any
+) -> tuple[str | None, int]:
+    """Run `sql` as `who` in its own transaction: (the SQLSTATE it raised or None, the
+    number of rows it matched; -1 if it was refused)."""
+    try:
+        async with user_session_scope(factory, UserContext(user_id=who)) as session:
+            result = await session.execute(text(sql), params)
+            return None, int(getattr(result, "rowcount", -1))
+    except DBAPIError as exc:
+        return str(getattr(exc.orig, "sqlstate", None)), -1
+
+
+def count_rows(target: Target, entry: Entry, business: uuid.UUID) -> int:
+    return int(
+        target.sql(
+            f"select count(*) from {entry.table} where {entry.key} = '{business}'"
+        )[0]
+    )
+
+
+async def test_update_is_refused_while_not_granted_and_attacked_when_granted(
     target: Target, factory: SessionFactory, auth_users: AuthUsers, entry: Entry
 ) -> None:
     present_or_skip(target, entry)
-    # Where a privilege is granted, this case means nothing: fail with the guard's text.
-    assert granted_write_failures(held_by_authenticated(target, [entry.table])) == []
     user_a, user_b = auth_users
     business_a, business_b = seed_two(target, entry, auth_users)
     before = snapshot(target, entry, [business_a, business_b])
     table, key, touch = entry.table, entry.key, entry.touch
-    for who in (user_b.id, user_a.id):  # B on A's rows, and A on its own
-        for sql in (
-            f"update {table} set {touch} = {touch} where {key} = :id",
-            f"delete from {table} where {key} = :id",
-        ):
+    if "UPDATE" not in entry.grants:
+        # Not granted: 42501 before any row or policy is read, for B on A's rows and for
+        # A on its own.
+        for who in (user_b.id, user_a.id):
+            sql = f"update {table} set {touch} = {touch} where {key} = :id"
             assert await refusal(factory, who, sql, id=business_a) == "42501", sql
+        assert snapshot(target, entry, [business_a, business_b]) == before
+        return
+    assert key == "business_id", "the granted branch moves rows by business_id"
+    bump = f"update {table} set {touch} = {touch} + interval '1 day' where {key} = :id"
+    # B on A's rows: no error, no row. The statement would change A's row if the policy
+    # let it through, so an unchanged snapshot proves the 0.
+    assert await attempt(factory, user_b.id, bump, id=business_a) == (None, 0)
+    # A statement with no WHERE that reads no column needs no SELECT right, so the
+    # SELECT policy does not filter it and only the UPDATE policy's `using` does: it
+    # reaches B's rows and not one of A's. (With a WHERE, the SELECT policy would hide
+    # A's rows first, and a broken UPDATE policy would go unseen.)
+    everyone = f"update {table} set {touch} = now()"
+    owned = count_rows(target, entry, business_b)
+    assert await attempt(factory, user_b.id, everyone) == (None, owned)
+    assert snapshot(target, entry, [business_a])[1] == before[1][:1]
+    # B handing its own rows to A's business, and to one that does not exist: the UPDATE
+    # policy's `with check` refuses both, in the same words, whether the statement has a
+    # WHERE or not, and it is not a key or foreign-key error.
+    for label, target_business in (
+        ("A's business", business_a),
+        ("a random business", uuid.uuid4()),
+    ):
+        moves = (
+            f"update {table} set {key} = :new where {key} = :own",
+            f"update {table} set {key} = :new",
+        )
+        for move in moves:
+            params = {"new": target_business, "own": business_b}
+            params = {k: v for k, v in params.items() if f":{k}" in move}
+            assert await refusal(factory, user_b.id, move, **params) == "42501", label
+            message = await refusal_message(factory, user_b.id, move, **params)
+            assert message is not None and "row-level security" in message, (
+                label,
+                message,
+            )
+    assert snapshot(target, entry, [business_a])[1] == before[1][:1]
+    # The controls: each user's own row can be updated, so the 0 and the 42501 above
+    # are the policy's, not a table nobody can write.
+    assert await attempt(factory, user_a.id, bump, id=business_a) == (None, 1)
+    assert await attempt(factory, user_b.id, bump, id=business_b) == (None, 1)
+    assert snapshot(target, entry, [business_a, business_b]) != before
+
+
+async def test_delete_is_refused_while_not_granted_and_attacked_when_granted(
+    target: Target, factory: SessionFactory, auth_users: AuthUsers, entry: Entry
+) -> None:
+    present_or_skip(target, entry)
+    user_a, user_b = auth_users
+    business_a, business_b = seed_two(target, entry, auth_users)
+    before = snapshot(target, entry, [business_a, business_b])
+    table, key = entry.table, entry.key
+    sql = f"delete from {table} where {key} = :id"
+    if "DELETE" not in entry.grants:
+        for who in (user_b.id, user_a.id):
+            assert await refusal(factory, who, sql, id=business_a) == "42501", sql
+        assert snapshot(target, entry, [business_a, business_b]) == before
+        return
+    assert await attempt(factory, user_b.id, sql, id=business_a) == (None, 0)
     assert snapshot(target, entry, [business_a, business_b]) == before
+    # With no WHERE no SELECT right is needed, so only the DELETE policy's `using`
+    # filters: B removes its own rows and not one of A's (see the update case).
+    owned = count_rows(target, entry, business_b)
+    assert await attempt(factory, user_b.id, f"delete from {table}") == (None, owned)
+    assert count_rows(target, entry, business_b) == 0
+    assert snapshot(target, entry, [business_a])[1] == before[1][:1]
+    business_a, business_b = seed_two(target, entry, auth_users)
+    # The controls: A deletes its own row, B its own, and only those rows are gone.
+    assert await attempt(factory, user_a.id, sql, id=business_a) == (None, 1)
+    assert count_rows(target, entry, business_a) == 0
+    assert count_rows(target, entry, business_b) == 1
+    assert await attempt(factory, user_b.id, sql, id=business_b) == (None, 1)
+    assert count_rows(target, entry, business_b) == 0
+
+
+async def test_truncate_is_refused_for_everyone(
+    target: Target, factory: SessionFactory, auth_users: AuthUsers, entry: Entry
+) -> None:
+    # TRUNCATE skips row-level security, so no table grants it: 42501 for B and for A.
+    present_or_skip(target, entry)
+    user_a, user_b = auth_users
+    business_a, business_b = seed_two(target, entry, auth_users)
+    before = snapshot(target, entry, [business_a, business_b])
+    for who in (user_b.id, user_a.id):
+        assert await refusal(factory, who, f"truncate table {entry.table}") == "42501"
+    assert snapshot(target, entry, [business_a, business_b]) == before
+
+
+def row_id(target: Target, entry: Entry, business: uuid.UUID) -> uuid.UUID:
+    rows = target.sql(
+        f"select id from {entry.table} where business_id = '{business}' order by id"
+    )
+    return uuid.UUID(rows[0])
+
+
+async def test_b_inserting_an_id_held_in_a_s_business_is_answered_as_a_random_id(
+    target: Target, factory: SessionFactory, auth_users: AuthUsers, entry: Entry
+) -> None:
+    """The key of a table with an `id` is `(business_id, id)`, so an id that exists in
+    another business answers nothing: B inserts a row into B's own business naming A's
+    row id, and then a random id, and both are the same success of a row that is B's
+    own. A table with no `id` has no such case."""
+    present_or_skip(target, entry)
+    if entry.id_insert is None:
+        return
+    business_a, business_b = seed_two(target, entry, auth_users)
+    a_id = row_id(target, entry, business_a)
+    before_a = snapshot(target, entry, [business_a])
+    answers = []
+    for n, taken in enumerate((a_id, uuid.uuid4())):
+        sql, params = entry.id_insert(business_b, taken, n)
+        answers.append(await attempt(factory, auth_users[1].id, sql, **params))
+    assert answers == [(None, 1), (None, 1)], answers
+    assert count_rows(target, entry, business_b) == 3
+    assert snapshot(target, entry, [business_a]) == before_a
+
+
+async def test_b_rekeying_to_an_id_held_in_a_s_business_is_answered_as_a_random_id(
+    target: Target, factory: SessionFactory, auth_users: AuthUsers, entry: Entry
+) -> None:
+    """The same, for an UPDATE that moves one of B's own rows to a new `id` (only where
+    UPDATE is granted): A's row id and a random one give the same success."""
+    present_or_skip(target, entry)
+    if entry.id_insert is None or "UPDATE" not in entry.grants:
+        return
+    user_b = auth_users[1]
+    business_a, business_b = seed_two(target, entry, auth_users)
+    a_id = row_id(target, entry, business_a)
+    before_a = snapshot(target, entry, [business_a])
+    seeded_id = row_id(target, entry, business_b)
+    second_id = uuid.uuid4()
+    sql, params = entry.id_insert(business_b, second_id, 0)
+    assert await attempt(factory, user_b.id, sql, **params) == (None, 1)
+    rekey = f"update {entry.table} set id = :new where business_id = :b and id = :old"
+    answers = [
+        await attempt(factory, user_b.id, rekey, new=new, b=business_b, old=old)
+        for old, new in ((seeded_id, a_id), (second_id, uuid.uuid4()))
+    ]
+    assert answers == [(None, 1), (None, 1)], answers
+    assert snapshot(target, entry, [business_a]) == before_a
 
 
 async def test_without_a_context_every_operation_is_refused(

@@ -149,10 +149,19 @@ class IsolationEntry:
       seeded businesses after T008's `seed` (which writes `businesses` and
       `business_members` only). It must leave exactly one row for the business. None
       means `seed` already does.
-    - `touch`: a column the update case sets to its own value.
+    - `touch`: a timestamptz column the update cases move or set to its own value.
     - `absent_on`: the targets (`throwaway`, `real`) where the table may legitimately
       not exist yet, such as a migration not applied to the shared database. The matrix
       skips there, and says so.
+    - `grants`: exactly the privileges `authenticated` holds on the table (read column
+      aware). The matrix pins the catalog to it, so a grant added or dropped is a
+      reviewed edit here, and branches on it: a privilege listed is attacked in its
+      granted branch (T101: B's UPDATE or DELETE matches 0 rows, moving B's row to A is
+      refused by `with check`, A's own works); one not listed is 42501.
+    - `id_insert(business, id, n)`: for a table keyed `(business_id, id)`, the insert of
+      one more row into `business` that names `id` (`n` is 0 or 1 and keeps any other
+      unique column apart). None for a table with no `id`. The matrix uses it to show
+      that an id which exists in another business gets the same answer as a random one.
     """
 
     table: str
@@ -162,6 +171,8 @@ class IsolationEntry:
     seed_row: Callable[[Target, uuid.UUID, uuid.UUID], None] | None = None
     touch: str = "created_at"
     absent_on: frozenset[str] = field(default_factory=frozenset)
+    grants: frozenset[str] = frozenset({"SELECT", "INSERT"})
+    id_insert: Callable[[uuid.UUID, uuid.UUID, int], SqlAndParams] | None = None
 
 
 def forge_business(
@@ -284,6 +295,129 @@ def own_llm_call(user: uuid.UUID) -> list[SqlAndParams]:
     return [*own_member(user), (LLM_CALL_INSERT, {})]
 
 
+# T101: the Brain tables and the snapshot tables. Each hook is written by a small
+# builder, so an entry is one line of SQL per hook. `:business` is the business, `:id` a
+# row id, `{n}` keeps a second inserted row apart where a column is unique.
+# T101: lose this in the merge-window commit.
+ABSENT_UNTIL_WINDOW = frozenset({"real"})
+ALL_FOUR = frozenset({"SELECT", "INSERT", "UPDATE", "DELETE"})
+SeedRow = Callable[[Target, uuid.UUID, uuid.UUID], None]
+Forge = Callable[[uuid.UUID, uuid.UUID, uuid.UUID], SqlAndParams]
+IdInsert = Callable[[uuid.UUID, uuid.UUID, int], SqlAndParams]
+
+
+def seeded(sql: str) -> SeedRow:
+    """`seed_row`: `sql` as `postgres`, with `{business}` and `{owner}` replaced."""
+
+    def seed_row(target: Target, business: uuid.UUID, owner: uuid.UUID) -> None:
+        target.sql(
+            sql.replace("{business}", str(business)).replace("{owner}", str(owner))
+        )
+
+    return seed_row
+
+
+def forging(sql: str) -> Forge:
+    """`forged_insert`: `sql` (with `:business`) naming the attacker's business."""
+
+    def forge(
+        business: uuid.UUID, business_owner: uuid.UUID, attacker: uuid.UUID
+    ) -> SqlAndParams:
+        return sql, {"business": business}
+
+    return forge
+
+
+def owning(sql: str) -> Callable[[uuid.UUID], list[SqlAndParams]]:
+    """`own_insert`: the user's business and membership, then `sql` for it."""
+
+    def own(user: uuid.UUID) -> list[SqlAndParams]:
+        return [*own_member(user), (sql, {})]
+
+    return own
+
+
+def with_id(sql: str) -> IdInsert:
+    """`id_insert`: `sql` (with `:business`, `:id`, `{n}`) for one more row."""
+
+    def insert(business: uuid.UUID, row: uuid.UUID, n: int) -> SqlAndParams:
+        return sql.replace("{n}", str(n)), {"business": business, "id": row}
+
+    return insert
+
+
+LOCATION_INSERT = (
+    "insert into public.business_locations (business_id, city) "
+    "values (:business, 'Tel Aviv')"
+)
+HOURS_INSERT = (
+    "insert into public.business_hours (business_id, weekday, opens_at, closes_at) "
+    "values (:business, 1, '09:00', '17:00')"
+)
+SERVICE_INSERT = (
+    "insert into public.services (business_id, name) values (:business, 'Haircut')"
+)
+EMPLOYEE_INSERT = (
+    "insert into public.employees (business_id, name) values (:business, 'Dana')"
+)
+POLICY_INSERT = (
+    "insert into public.policies (business_id, topic, statement) "
+    "values (:business, 'cancellation', 'x')"
+)
+FAQ_INSERT = (
+    "insert into public.faqs (business_id, question, answer) "
+    "values (:business, 'q', 'a')"
+)
+PREFERENCES_INSERT = "insert into public.preferences (business_id) values (:business)"
+# `published_by` defaults to the caller (auth.uid()), so a user names no column for it;
+# `postgres` has no caller, so the seeds name it.
+SNAPSHOT_COLUMNS = (
+    "business_id, version, schema_version, document, content_hash, size_chars"
+)
+SNAPSHOT_VALUES = "1, 1, cast('{}' as jsonb), repeat('a', 64), 2"
+SNAPSHOT_INSERT = (
+    f"insert into public.snapshots ({SNAPSHOT_COLUMNS}) "
+    f"values (:business, {SNAPSHOT_VALUES})"
+)
+
+
+ACTIVE_INSERT = (
+    "insert into public.active_snapshots (business_id, snapshot_id) "
+    "values (:business, :snap)"
+)
+
+
+def own_active_snapshot(user: uuid.UUID) -> list[SqlAndParams]:
+    # A pointer needs a snapshot of the same business: the user makes both.
+    snapshot_id = uuid.uuid4()
+    snapshot = (
+        f"insert into public.snapshots (id, {SNAPSHOT_COLUMNS}) "
+        f"values (:snap, :business, {SNAPSHOT_VALUES})"
+    )
+    return [
+        *own_member(user),
+        (snapshot, {"snap": snapshot_id}),
+        (ACTIVE_INSERT, {"snap": snapshot_id}),
+    ]
+
+
+def forge_active_snapshot(
+    business: uuid.UUID, business_owner: uuid.UUID, attacker: uuid.UUID
+) -> SqlAndParams:
+    # A snapshot of the business that is named (it exists as far as the check can tell:
+    # the attack must be stopped by the policy, which runs before the key check).
+    return ACTIVE_INSERT, {"business": business, "snap": uuid.uuid4()}
+
+
+def seed_active_snapshot(target: Target, business: uuid.UUID, owner: uuid.UUID) -> None:
+    target.sql(
+        f"insert into public.snapshots (id, {SNAPSHOT_COLUMNS}, published_by) "
+        f"values ('{business}', '{business}', {SNAPSHOT_VALUES}, '{owner}'); "
+        "insert into public.active_snapshots (business_id, snapshot_id) "
+        f"values ('{business}', '{business}')"
+    )
+
+
 REGISTRY: tuple[IsolationEntry, ...] = (
     IsolationEntry("public.businesses", "id", forge_business, own_business),
     IsolationEntry("public.business_members", "business_id", forge_member, own_member),
@@ -301,6 +435,137 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         forge_llm_call,
         own_llm_call,
         seed_row=seed_llm_call,
+    ),
+    # T101: the seven Brain tables (UPDATE and DELETE granted: T102 has no migration
+    # slot) and the two snapshot tables (`snapshots` append-only, `active_snapshots`
+    # UPDATE but never DELETE). Absent from `real` until the merge window.
+    IsolationEntry(
+        "public.business_locations",
+        "business_id",
+        forging(LOCATION_INSERT),
+        owning(LOCATION_INSERT),
+        seed_row=seeded(
+            "insert into public.business_locations (business_id, city) "
+            "values ('{business}', 'Haifa')"
+        ),
+        grants=ALL_FOUR,
+        absent_on=ABSENT_UNTIL_WINDOW,
+    ),
+    IsolationEntry(
+        "public.business_hours",
+        "business_id",
+        forging(HOURS_INSERT),
+        owning(HOURS_INSERT),
+        seed_row=seeded(
+            "insert into public.business_hours (business_id, weekday, opens_at, "
+            "closes_at) values ('{business}', 2, '08:00', '16:00')"
+        ),
+        id_insert=with_id(
+            "insert into public.business_hours (business_id, id, on_date, is_closed) "
+            "values (:business, :id, date '2031-01-01' + {n}, true)"
+        ),
+        grants=ALL_FOUR,
+        absent_on=ABSENT_UNTIL_WINDOW,
+    ),
+    IsolationEntry(
+        "public.services",
+        "business_id",
+        forging(SERVICE_INSERT),
+        owning(SERVICE_INSERT),
+        seed_row=seeded(
+            "insert into public.services (business_id, name) "
+            "values ('{business}', 'Cut')"
+        ),
+        id_insert=with_id(
+            "insert into public.services (business_id, id, name) "
+            "values (:business, :id, 'Service {n}')"
+        ),
+        grants=ALL_FOUR,
+        absent_on=ABSENT_UNTIL_WINDOW,
+    ),
+    IsolationEntry(
+        "public.employees",
+        "business_id",
+        forging(EMPLOYEE_INSERT),
+        owning(EMPLOYEE_INSERT),
+        seed_row=seeded(
+            "insert into public.employees (business_id, name) "
+            "values ('{business}', 'Noa')"
+        ),
+        id_insert=with_id(
+            "insert into public.employees (business_id, id, name) "
+            "values (:business, :id, 'Employee {n}')"
+        ),
+        grants=ALL_FOUR,
+        absent_on=ABSENT_UNTIL_WINDOW,
+    ),
+    IsolationEntry(
+        "public.policies",
+        "business_id",
+        forging(POLICY_INSERT),
+        owning(POLICY_INSERT),
+        seed_row=seeded(
+            "insert into public.policies (business_id, topic, statement) "
+            "values ('{business}', 'late_arrival', 'seed')"
+        ),
+        id_insert=with_id(
+            "insert into public.policies (business_id, id, topic, statement) "
+            "values (:business, :id, 'topic_{n}', 'x')"
+        ),
+        grants=ALL_FOUR,
+        absent_on=ABSENT_UNTIL_WINDOW,
+    ),
+    IsolationEntry(
+        "public.faqs",
+        "business_id",
+        forging(FAQ_INSERT),
+        owning(FAQ_INSERT),
+        seed_row=seeded(
+            "insert into public.faqs (business_id, question, answer) "
+            "values ('{business}', 'seed?', 'seed')"
+        ),
+        id_insert=with_id(
+            "insert into public.faqs (business_id, id, question, answer) "
+            "values (:business, :id, 'q{n}', 'a')"
+        ),
+        grants=ALL_FOUR,
+        absent_on=ABSENT_UNTIL_WINDOW,
+    ),
+    IsolationEntry(
+        "public.preferences",
+        "business_id",
+        forging(PREFERENCES_INSERT),
+        owning(PREFERENCES_INSERT),
+        seed_row=seeded(
+            "insert into public.preferences (business_id) values ('{business}')"
+        ),
+        grants=ALL_FOUR,
+        absent_on=ABSENT_UNTIL_WINDOW,
+    ),
+    IsolationEntry(
+        "public.snapshots",
+        "business_id",
+        forging(SNAPSHOT_INSERT),
+        owning(SNAPSHOT_INSERT),
+        seed_row=seeded(
+            f"insert into public.snapshots ({SNAPSHOT_COLUMNS}, published_by) "
+            f"values ('{{business}}', {SNAPSHOT_VALUES}, '{{owner}}')"
+        ),
+        id_insert=with_id(
+            "insert into public.snapshots (business_id, id, version, schema_version, "
+            "document, content_hash, size_chars) values (:business, :id, 2 + {n}, 1, "
+            "cast('{}' as jsonb), repeat('b', 64), 2)"
+        ),
+        absent_on=ABSENT_UNTIL_WINDOW,
+    ),
+    IsolationEntry(
+        "public.active_snapshots",
+        "business_id",
+        forge_active_snapshot,
+        own_active_snapshot,
+        seed_row=seed_active_snapshot,
+        grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
+        absent_on=ABSENT_UNTIL_WINDOW,
     ),
 )
 
