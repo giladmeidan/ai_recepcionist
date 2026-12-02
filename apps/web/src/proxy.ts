@@ -39,9 +39,12 @@ function withLocaleHeader(request: NextRequest, locale: string): Headers {
 // (`/robots.txt`), also under `next start`; those return in step 2, and the refresh is safe to run
 // twice anyway. The refresh is a convenience, not the auth gate: this function never redirects or
 // answers on the session's account, and protected pages and server actions check the session
-// themselves (`requireUser`). `request.nextUrl.pathname` is the raw path, so it is used only for
-// steps 1 and 2; a later branch on the path must use next-intl's decoded path or the rewrite
-// target, or `/%65n/account` and `/en/account` would be treated differently.
+// themselves (`requireUser`). `request.nextUrl.pathname` is the raw path, so it is used for
+// steps 1, 2 and 3. Steps 1 and 2 are safe on it by design. Step 3 (the recovery callback) is safe
+// because a spelling it misses (`/%61uth/recovery`) only brings the refresh back, which is the safe
+// direction. A branch that PROTECTS something, or skips something that matters the other way, must use
+// next-intl's decoded path or the rewrite target, or `/%65n/account` and `/en/account` would be treated
+// differently.
 export default async function proxy(request: NextRequest) {
   // Only the refresh below may set this header: a value from the client is never passed on.
   request.headers.delete(AUTH_DOWN_HEADER);

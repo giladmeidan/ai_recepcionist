@@ -18,6 +18,7 @@ vi.mock("next/headers", () => ({
 }));
 
 import { GET } from "../app/[locale]/auth/recovery/route";
+import proxy from "../proxy";
 
 const SUPABASE_URL = "http://127.0.0.1:54321";
 const PUBLISHABLE_KEY = "sb_publishable_testvalue";
@@ -110,8 +111,7 @@ async function signIn(target: Jar, who: string, expiresAt: number, padding = 0) 
 // Starts a password-reset flow the way the request action does, so the jar holds the real verifier
 // cookies. Returns the flow id from the redirect URL Auth would put in the email.
 async function startFlow(target: Jar): Promise<string> {
-  const { keys } = stubAuth({ recover: () => Response.json({}) });
-  void keys;
+  stubAuth({ recover: () => Response.json({}) });
   const client = createSessionClient({
     getAll: () => target.getAll(),
     setAll: (list) => list.forEach(({ name, value, options }) => target.set(name, value, options)),
@@ -163,8 +163,8 @@ afterEach(() => {
 
 describe("B1: a good link, real library", () => {
   it.each([
-    ["he", "/reset-password"],
-    ["en", "/en/reset-password"],
+    ["he", "/reset-password#"],
+    ["en", "/en/reset-password#"],
   ])(
     "%s: one exchange with the flow's own verifier, one session left, every verifier gone",
     async (locale, location) => {
@@ -195,14 +195,14 @@ describe("B1: a good link, real library", () => {
       }
       expect(names()).toEqual(["sb-127-auth-token"]);
       expect((await readBack()).who).toBe("user-b");
-      expect([older, later]).not.toContain(id);
+      expect(new Set([older, id, later]).size).toBe(3); // three different flows were pending
     },
   );
 });
 
 describe("B2: a link that cannot be used, real library", () => {
-  const link = "/forgot-password?error=link";
-  const unavailable = "/forgot-password?error=unavailable";
+  const link = "/forgot-password?error=link#";
+  const unavailable = "/forgot-password?error=unavailable#";
 
   async function withFlow() {
     const id = await startFlow(jar());
@@ -239,8 +239,9 @@ describe("B2: a link that cannot be used, real library", () => {
     expect(response.headers.get("location")).toBe(link);
     expect(auth.calls).toEqual([]);
     expect(names().filter((n) => SESSION_NAME.test(n))).toEqual([]);
-    expect(mine).toBeTruthy();
-    expect(before.length).toBeGreaterThan(0);
+    // The link of another flow does not burn this browser's own pending flow.
+    expect(names()).toContain(`sb-127-auth-token-flow-${mine}-code-verifier`);
+    expect(before).toContain(`sb-127-auth-token-flow-${mine}-code-verifier`);
   });
 
   it.each([
@@ -340,7 +341,7 @@ describe("B8: wrong user, real library: someone else is signed in in this browse
   async function expectOnlyB(auth: { keys: () => string[] }, response: Response, wanted: string[]) {
     // 1. the only call to Auth is the exchange: no refresh
     expect(auth.keys()).toEqual(["pkce"]);
-    expect(response.headers.get("location")).toBe("/reset-password");
+    expect(response.headers.get("location")).toBe("/reset-password#");
     // 2. a NEW client reading the jar returns B, without asking Auth
     const read = await readBack();
     expect(read).toEqual({ who: "user-b", asked: [] });
@@ -421,4 +422,58 @@ describe("the library behaviour this design rests on (a version bump that change
     await client.auth.getClaims();
     expect(names().filter((n) => VERIFIER_NAME.test(n))).toEqual([]);
   });
+});
+
+// Q2 (P6.1): the proxy runs first. With A's session expired and its refresh refused, a refresh in the
+// proxy would remove every verifier cookie from the request before the handler runs, and a good link
+// would show "no longer works". The proxy skips the refresh on the callback path (D4). Here the real
+// proxy (with the real next-intl and the real library) runs, then the handler, over the cookies the
+// way Next carries them: the proxy's own changes to the request cookies reach the handler as the
+// `x-middleware-request-cookie` header.
+describe("Q2: the proxy, then the callback, with A expired and refused", () => {
+  const parse = (header: string) =>
+    header
+      .split("; ")
+      .filter(Boolean)
+      .map((pair) => ({
+        name: pair.slice(0, pair.indexOf("=")),
+        value: pair.slice(pair.indexOf("=") + 1),
+      }));
+
+  it.each([
+    ["he", "", "/reset-password#"],
+    ["en", "/en", "/en/reset-password#"],
+  ])(
+    "%s: the link still lands on B's session, with no refresh and no cookie set by the proxy",
+    async (locale, prefix, location) => {
+      await signIn(jar(), "user-a", now() - 3600); // expired
+      const id = await startFlow(jar());
+      const before = jar()
+        .getAll()
+        .map(({ name, value }) => `${name}=${value}`)
+        .join("; ");
+
+      const auth = stubAuth({ ...goodAnswer, refresh: fail(400, "refresh_token_not_found") });
+      const proxied = await proxy(
+        new NextRequest(`http://127.0.0.1:3092${prefix}/auth/recovery?code=c-1&sb_flow_id=${id}`, {
+          headers: { cookie: before },
+        }),
+      );
+      expect(proxied.headers.getSetCookie().filter((c) => c.startsWith("sb-"))).toEqual([]);
+
+      // What the handler gets: the proxy's version of the request cookies, if it changed them.
+      store.current = fakeCookieStore(
+        parse(proxied.headers.get("x-middleware-request-cookie") ?? before),
+      );
+      const response = await call(`code=c-1&sb_flow_id=${id}`, locale);
+
+      expect(
+        auth.keys(),
+        "the proxy did not refresh, and the handler made the one exchange",
+      ).toEqual(["pkce"]);
+      expect(response.headers.get("location")).toBe(location);
+      expect(names()).toEqual(["sb-127-auth-token"]);
+      expect((await readBack()).who).toBe("user-b");
+    },
+  );
 });

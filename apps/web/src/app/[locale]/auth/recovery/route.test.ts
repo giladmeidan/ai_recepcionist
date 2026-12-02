@@ -18,7 +18,9 @@ vi.mock("next/headers", () => ({
 }));
 
 import { AuthTimeoutError } from "../../../../auth/auth-timeout";
-import { GET } from "./route";
+import * as route from "./route";
+
+const { GET } = route;
 
 const FLOW = "0123456789abcdef0123456789abcdef";
 const OTHER_FLOW = "fedcba9876543210fedcba9876543210";
@@ -56,8 +58,8 @@ afterEach(() => {
 
 describe("B1: a good link", () => {
   it.each([
-    ["he", "", "/reset-password"],
-    ["en", "/en", "/en/reset-password"],
+    ["he", "", "/reset-password#"],
+    ["en", "/en", "/en/reset-password#"],
   ])(
     "%s: exchanges once with the flow id and answers 307 to a relative path, not cached",
     async (locale, prefix, location) => {
@@ -140,8 +142,8 @@ describe("B1: a good link", () => {
 });
 
 describe("B2: a link that cannot be used", () => {
-  const link = "/forgot-password?error=link";
-  const unavailable = "/forgot-password?error=unavailable";
+  const link = "/forgot-password?error=link#";
+  const unavailable = "/forgot-password?error=unavailable#";
 
   it.each([
     ["no query", ""],
@@ -175,7 +177,7 @@ describe("B2: a link that cannot be used", () => {
 
   it("answers in English for /en", async () => {
     const response = await call(url("", "/en"), "en");
-    expect(response.headers.get("location")).toBe("/en/forgot-password?error=link");
+    expect(response.headers.get("location")).toBe("/en/forgot-password?error=link#");
   });
 
   it.each([
@@ -243,7 +245,7 @@ describe("B2: a link that cannot be used", () => {
       const extra = `&next=${encodeURIComponent(next)}&redirect_to=${encodeURIComponent("https://evil.example")}`;
       exchangeWritesSession();
       const ok = await call(url(good + extra));
-      expect(ok.headers.get("location")).toBe("/reset-password");
+      expect(ok.headers.get("location")).toBe("/reset-password#");
       ssr.exchangeCodeForSession.mockResolvedValue({
         data: {},
         error: new AuthApiError("m", 400, "bad_code_verifier"),
@@ -309,5 +311,41 @@ describe("B11: logs", () => {
   it("a request that never reaches Auth logs nothing", async () => {
     await call(url("error=access_denied&error_description=SECRET-DESCRIPTION"));
     expect(console.error).not.toHaveBeenCalled();
+  });
+});
+
+// R3, Q8: the route answers GET and nothing else. `HEAD` is exported only to refuse: without it Next
+// runs `GET` for a HEAD, which would spend the one-time code.
+describe("methods (R3, Q8)", () => {
+  it("exports GET and HEAD and nothing else, so no other method can be added by accident", () => {
+    expect(Object.keys(route).sort()).toEqual(["GET", "HEAD"]);
+  });
+
+  it("HEAD answers 405 and never exchanges the code", async () => {
+    const response = await route.HEAD();
+    expect(response.status).toBe(405);
+    expect(response.headers.get("allow")).toBe("GET");
+    expect(ssr.exchangeCodeForSession).not.toHaveBeenCalled();
+    expect(ssr.createServerClient).not.toHaveBeenCalled();
+  });
+
+  it("every Location ends in an empty fragment, so the browser drops one that Auth's redirect carried (S3, U7)", async () => {
+    exchangeWritesSession();
+    for (const [query, prefix, locale] of [
+      [good, "", "he"],
+      [good, "/en", "en"],
+      ["", "", "he"],
+      [`code=x&sb_flow_id=${FLOW}`, "/en", "en"],
+    ] as const) {
+      if (query === `code=x&sb_flow_id=${FLOW}`) {
+        ssr.exchangeCodeForSession.mockResolvedValue({
+          data: {},
+          error: new AuthApiError("m", 400, "flow_state_expired"),
+        });
+      }
+      const response = await call(url(query, prefix), locale);
+      expect(response.headers.get("location")?.endsWith("#"), `${prefix}/${query}`).toBe(true);
+      expect(response.headers.get("location")?.split("#")).toHaveLength(2);
+    }
   });
 });
