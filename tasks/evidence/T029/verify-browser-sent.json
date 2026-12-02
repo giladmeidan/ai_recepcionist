@@ -1,0 +1,98 @@
+[
+ {
+  "tag": "v-he-390",
+  "label": "pending",
+  "dir": "rtl",
+  "lang": "he",
+  "overflowX": false,
+  "alert": "",
+  "status": "",
+  "active": "BODY:",
+  "emailDir": "ltr",
+  "emailVal": "t029-v1-known@example.com"
+ },
+ {
+  "tag": "v-he-390",
+  "label": "sent",
+  "dir": "rtl",
+  "lang": "he",
+  "overflowX": false,
+  "alert": "",
+  "status": "אם קיים חשבון עם האימייל t029-v1-known@example.com, שלחנו אליו קישור לאיפוס הסיסמה. פתחו את הקישור בדפדפן הזה.לא הגיע אימייל? בדקו בתיקיית הספאם, או נסו שוב בעוד כמה דקות.",
+  "active": "DIV:status",
+  "emailDir": "ltr",
+  "emailVal": "t029-v1-known@example.com"
+ },
+ {
+  "tag": "v-he-1280",
+  "label": "pending",
+  "dir": "rtl",
+  "lang": "he",
+  "overflowX": false,
+  "alert": "",
+  "status": "",
+  "active": "BODY:",
+  "emailDir": "ltr",
+  "emailVal": "t029-v1-known@example.com"
+ },
+ {
+  "tag": "v-he-1280",
+  "label": "sent",
+  "dir": "rtl",
+  "lang": "he",
+  "overflowX": false,
+  "alert": "",
+  "status": "אם קיים חשבון עם האימייל t029-v1-known@example.com, שלחנו אליו קישור לאיפוס הסיסמה. פתחו את הקישור בדפדפן הזה.לא הגיע אימייל? בדקו בתיקיית הספאם, או נסו שוב בעוד כמה דקות.",
+  "active": "DIV:status",
+  "emailDir": "ltr",
+  "emailVal": "t029-v1-known@example.com"
+ },
+ {
+  "tag": "v-en-390",
+  "label": "pending",
+  "dir": "ltr",
+  "lang": "en",
+  "overflowX": false,
+  "alert": "",
+  "status": "",
+  "active": "BODY:",
+  "emailDir": "ltr",
+  "emailVal": "t029-v1-known@example.com"
+ },
+ {
+  "tag": "v-en-390",
+  "label": "sent",
+  "dir": "ltr",
+  "lang": "en",
+  "overflowX": false,
+  "alert": "",
+  "status": "If there is an account for t029-v1-known@example.com, we've sent it a link to reset the password. Open the link in this browser.No email? Check your spam folder, or try again in a few minutes.",
+  "active": "DIV:status",
+  "emailDir": "ltr",
+  "emailVal": "t029-v1-known@example.com"
+ },
+ {
+  "tag": "v-en-1280",
+  "label": "pending",
+  "dir": "ltr",
+  "lang": "en",
+  "overflowX": false,
+  "alert": "",
+  "status": "",
+  "active": "BODY:",
+  "emailDir": "ltr",
+  "emailVal": "t029-v1-known@example.com"
+ },
+ {
+  "tag": "v-en-1280",
+  "label": "sent",
+  "dir": "ltr",
+  "lang": "en",
+  "overflowX": false,
+  "alert": "",
+  "status": "If there is an account for t029-v1-known@example.com, we've sent it a link to reset the password. Open the link in this browser.No email? Check your spam folder, or try again in a few minutes.",
+  "active": "DIV:status",
+  "emailDir": "ltr",
+  "emailVal": "t029-v1-known@example.com"
+ }
+]

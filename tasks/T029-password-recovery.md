@@ -1076,9 +1076,49 @@ Fix pass checked by the task session against each blocker, major and minor (diff
 
 ## Verification — written by `verifier`
 
-Per acceptance criterion: the command or steps, and the actual output.
+Verifier run on head `b79d80e`, part A only (part B is T092). I ran my own `next start` on 127.0.0.1:3049
+(and 3059 with `SUPABASE_URL=http://127.0.0.1:1`, 3069 for the A10 dry run), all stopped afterwards. The shared stack
+was not restarted. Users `t029-v1-*`, deleted. Evidence files are `tasks/evidence/T029/verify-*`; the full real-stack
+transcript is `verify-real-stack.txt`. Values (tokens, codes, flow ids, cookie values) are masked. I did not trust the
+builder's `post_forgot.py` "answer" flag (loose substring match); the text below was read from the `role="status"` region.
 
-Definition-of-done lines not met:
+**`make verify` on this head: `RESULT: pass`** (`verify-make-verify.txt`). Stages: doctor, lint, typecheck, imports, test
+(1032 passed, 1 skipped; web 1405 passed), secrets-guard, secrets, integration (753 passed, 1 skipped), tenant-isolation
+(234 passed), contract-check, llm-replay (34 passed, 1 skipped: opt-in `LLM_RECORD=1`), build. No stage printed `SKIP`.
+
+| Criterion | Result | What I ran and saw |
+|---|---|---|
+| A1 page | pass | `/forgot-password` 200 `<html lang=he dir=rtl>`; `/en/forgot-password` 200 `dir=ltr`; with `?next=//evil.example` 200 and no "evil" in the page. Browser: email input `dir=ltr`, labelled; back link to `/sign-in` (`/en/sign-in`) in the tab order. (`verify-real-stack.txt`, `verify-browser-base.json`) |
+| A2 request + flow id | pass | Email in Mailpit 0.0 s after the response; subject "Reset your password"; link `http://127.0.0.1:54321/auth/v1/verify?token=pkce_<token>&type=recovery&redirect_to=...`; decoded `redirect_to` = `http://127.0.0.1:3049/en/auth/recovery?sb_flow_id=<id>` |
+| A3 same answer | pass | Known vs unknown: identical status-region text (apart from the email), one identical `Set-Cookie` signature in all 20 runs (3 verifier cookies, `HttpOnly`, `SameSite=lax`, `Path=/`, none `Max-Age=0`), mail only for the known one (11 vs 0). Two simultaneous requests for the known email: both "sent", second logged `[web] password reset request: AuthApiError code=over_email_send_rate_limit status=429`. (The first pair did not collide, a second pair 0.3 s apart did.) |
+| A4 same time | pass | 10 each, serial: known min/median/max 1.515/1.5195/1.529 s; unknown 1.508/1.5155/1.520 s; medians differ by 4 ms; all >= 1.5 s. Auth direct `/recover` (3 each, no key): known 11.7, 12.1, 15.5 ms; unknown 6.4, 5.5, 5.5 ms |
+| A5 account-independent answers | pass (real-stack part) | `SUPABASE_URL=http://127.0.0.1:1`: alert "Password reset is unavailable right now. Try again in a moment." in 1.616 s (he and en in the browser, focus back on the email field). Unit table: covered by `make verify`. Also: 300-char address and `a@b@c.com` answer in 0.004 s with the field message and no call to Auth |
+| A6 other origin/host | pass | `Origin: http://evil.example`, page's `Host`: HTTP 500 in 0.008 s (Next refuses), mailbox 22 -> 22. `Host` and `Origin` both `evil.example`: Next did not refuse (200); the email's `redirect_to` is `http://127.0.0.1:3000` (site_url), never `evil.example` |
+| A7 logs | pass (unit, in `make verify`); the one line I saw live is name, code, status only | `verify-real-stack.txt` |
+| A8 no service-role key | pass | `grep -rn "SUPABASE_SECRET_KEY\|SERVICE_ROLE\|sb_secret" apps/web/src` outside test files: no output (exit 1) |
+| A9 config | pass (pre-restart) | `additional_redirect_urls` is exactly `["http://localhost:3000/**"]` with the comment; `site_url` unchanged; `redirect-urls.test.ts` runs in `make verify`; `make status` ends `STACK: up` (A10 W4). "Before": a request from `localhost:3049` gives an email with `redirect_to` = `http://127.0.0.1:3000`, and the running Auth shows `GOTRUE_URI_ALLOW_LIST=https://127.0.0.1:3000` |
+| A10 restart window | NOT MINE, pre-restart dry run only | `WEB_PORT=3069 bash tasks/evidence/T029/tools/a10-restart-window.sh`: W4 PASS, W1 FAIL (expected), W2 FAIL (expected), W2-web SKIP, W3 PASS, W5 PASS, `RESULT: 3 passed, 2 failed, 1 skipped`, exit 1; its cleanup left no user, mail or process. Matches the builder's recorded result (`verify-a10-dry-run.txt`). W1, W2, W2-web must still be run after the orchestrator's restart; unverified here |
+| C1 screens | pass for part A | Headless Chrome (CDP), he/en x 390/1280: empty, empty-submit error, malformed error, pending, sent, unavailable; screenshots `verify-{he,en}-{390,1280}-*.png`; no horizontal overflow anywhere; `dir` rtl in he, ltr in en. Focus: error -> email input, sent -> the `role="status"` div, pending -> body. Tab order he and en: language switch, email, submit, back link, each with a 2px solid outline. Email reads ltr inside Hebrew (`verify-he-390-sent.png`). The sign-in link screenshot is part B |
+| C2 copy | pass | 9 keys in both catalogues, `messages.test.ts` in `make verify`; Hebrew seen in the screenshots; owner approved on 2026-12-02 |
+| C3 make verify | pass | above |
+| C4 ownership | pass | `git diff --name-only origin/main...HEAD` lists only `apps/web/`, `supabase/config.jsonc`, `tasks/T029-password-recovery.md`, `tasks/evidence/T029/` |
+| C5 clean up | pass | After my cleanup: `select count(*) from auth.users where email like 't029-%'` = 0; Mailpit `to:"t029-"` = 0 (deleted with `DELETE /api/v1/search?query=...`, never `/messages`) |
+
+Specific checks asked for:
+- **(a) signed-in user.** A jar with a real session cookie (`sb-127-auth-token`, from a password grant) posted the forgot form:
+  200, no `Set-Cookie` for `sb-*-auth-token` (only the three `...code-verifier` cookies, `HttpOnly`, `SameSite=lax`, `Path=/`),
+  one email sent. Pass.
+- **(b) known vs unknown.** Identical text and `Set-Cookie` names and attributes, medians 1.5195 vs 1.5155 s (all >= 1.5 s). Pass.
+
+Two things the brief did not list:
+1. A padded, mixed-case known address (`"  T029-V1-Known@Example.com  "`): sent answer showing the trimmed address, and the email arrived (Auth matches case-insensitively). No problem.
+2. `<script>alert(1)</script>@x.com` passes the local check, reaches Auth (1.517 s, so it takes the floor) and gets "This email address is not valid." from Auth's `validation_failed`; the text is not rendered as markup. An invalid-format address that passes the local check therefore takes 1.5 s, whereas a locally rejected one answers at once. That is the same for any account, so no enumeration, just a timing difference between two kinds of malformed input. Observation only.
+
+Observations (not failures): in the sent state the intro and the filled field remain on screen (U3, accepted in review); in the helper `post_forgot.py` the "answer" flag reports SENT even for the unavailable case (it matches text that is in the page payload), so it must not be used as evidence on its own.
+
+Unverified: A10 W1, W2, W2-web (need the orchestrator's restart); screen reader behaviour; a physical device.
+
+Definition-of-done lines not met (for the orchestrator to settle at merge): "Pull request merged with green CI ... board row moved to done ... Outcome section" (not yet, by design); the `security` line "findings are closed" holds as the fix pass is checked by the task session, but the live proof of S-M1's fix (W1, W2, W5 after restart) is A10. All other applicable lines are met.
 
 ---
 
