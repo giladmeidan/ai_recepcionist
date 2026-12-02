@@ -23,11 +23,11 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
 Done: T001–T012, T014–T024, T028, T030, T031, T033–T036, T039, T044, T047, T049, T050, T052,
-T053, T063, T067, T068, T070, T076. Lane A's 2026-12-01 batches merged T049 (#64, edea212), T047
+T053, T063, T067, T068, T070, T076, T013 (#80, 2026-12-02). Lane A's 2026-12-01 batches merged T049 (#64, edea212), T047
 (#65, f8d7ef5), T068 (#69, 919faf6), T070 (#71, 8ad9166) and T076 (#76).
 `main` passes `make verify` with no SKIP stage: LLM replay runs since T104 (#73).
 
-In flight: lane A none. Lane B (second chat): none. Lane B merged T046 part A (#68, 1df4b09), T104 (#73, 1203121) and T072 (#77, f5a4852).
+In flight: batch of 2026-12-02 (orchestrator session "Phase 0 original tasks", lane A numbering): T029 part A (password recovery request; part B is T092). Lane B (second chat): none. Lane B merged T046 part A (#68, 1df4b09), T104 (#73, 1203121) and T072 (#77, f5a4852).
 
 The shared DB carries every merged migration up to T047's three
 (`20261201144440_job_role`, `…442_job_principal`, `…443_procrastinate_enqueue_task_prefix`, applied
@@ -35,7 +35,7 @@ in lane A's window, 2026-12-01). **Every checkout must bring `main` in before it
 `make verify` on the shared stack:** older code fails the exact-membership tests, since `aibos_api`
 now has a third membership (`aibos_job`).
 
-Phase 0 exit path: T013 (T072 done, #77). T046 was split on 2026-12-01 (owner): part A merged as #68, part B
+Phase 0 exit path: T013 done (#80, 2026-12-02); T029 part A in flight, T092 (its part B) after it. T046 was split on 2026-12-01 (owner): part A merged as #68, part B
 is T072 (create-business page), part C is T073 (app-shell sidebar). The Hebrew for all three is
 owner-approved (38 strings plus `Dashboard.errorTitle`; barbershop = מספרת גברים).
 
@@ -45,7 +45,7 @@ the Pilot and M4 Voice (Phases 4 and 5); T110 is dropped; T101, T105 and T106 ca
 notes; Phase 3 gains T314–T319. No code changed. Open owner question on the board: keep the web chat
 link (T308) beside WhatsApp?
 
-Last updated: 2026-12-01, after lane B's T072 merged (#77); earlier T076 (#76), T104 (#73), T046
+Last updated: 2026-12-02, after T013 merged (#80); earlier, 2026-12-01, lane B's T072 (#77); earlier T076 (#76), T104 (#73), T046
 part A (#68) and the WhatsApp-first plan change (#75).
 
 ## Current Work
@@ -409,13 +409,21 @@ the sidebar. Its worktree and branch are already removed.
   before any public chat. `anthropic` brings `httpx2`: Starlette's TestClient returns
   `httpx2.Response`, and `core/logs.py` drops SDK and HTTP-client records below WARNING at the
   handler (also with `ANTHROPIC_LOG=debug`). Follow-ups T080–T085.
+- [x] T013 E2E harness, pull request #80 (2026-12-02). `make e2e` builds the web app, starts its
+  own API, web, a second web and a 503 stub on free ports, and runs 13 Playwright Chromium tests:
+  the journey sign up → create business → Hebrew RTL dashboard, the create error round trip (503
+  keeps name, zone and category), focus ring and 404 Tab order, and the T024 URL cases. It creates
+  and deletes its own `e2e-…@example.com` users (a killed run's users go at the next run's one-hour
+  sweep). Not a `make verify` stage; CI runs it in the `verify` job after `make verify` (the job is
+  about 11 min now). `make setup` installs Chromium. One `make e2e` per worktree at a time (it
+  shares `apps/web/.next` with `make build`). DoD `ui` now asks for `make e2e`. Follow-ups T093, T094.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
 
 **Lane B** (2026-12-01): nothing in flight; all its worktrees and branches are removed. When the
 owner says go: T073 (app-shell sidebar; brief in `tasks/T046-business-workspace-web.md` part C,
-copy owner-approved), then T013 (E2E; T046 and T072 done). Each starts as its own task session in a
+copy owner-approved). T013 merged (#80) from the 2026-12-02 batch. Each starts as its own task session in a
 fresh worktree from `origin/main`.
 
 1. **Lane A:** T068 (#69), T070 (#71) and T076 (#76) merged. The owner picks the next batch. Free
@@ -629,6 +637,7 @@ fresh worktree from `origin/main`.
   - `make imports`: the import-boundary contracts (ADR-001, overview §3). It needs no stack or
     `.env`.
   - `make integration`: run the integration tests on their own.
+  - `make e2e`: Playwright browser tests (T013); needs `make up` and `make setup`; `E2E_ARGS='-g journey'` runs one.
 - Run the API: `uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app --host
   127.0.0.1 --port 8010`.
 - Run the web: `pnpm --filter @aibos/web dev`, then open http://127.0.0.1:3000.

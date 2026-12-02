@@ -1164,9 +1164,17 @@ Definition-of-done lines not met: (1) merged PR / board row `done` / Outcome (or
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+- Merged as: (filled in after the merge)
+- Orchestrator check, 2026-12-02: `make verify` on head `a393737` in this worktree, `RESULT: pass`,
+  no SKIP stage (web 1260, integration 753 passed / 1 skipped, tenant-isolation 234); `make e2e` on
+  the same head, `13 passed (6.4s)`, cleanup `removed 2 users and 1 businesses, 0 left`.
+- Follow-up tasks created: T093 (real-browser status checks addressed to T013 but not on its row,
+  with QA-2's two cases), T094 (Hebrew label for the time zone on the dashboard, UX note 5).
+  T092 is reserved for T029 part B.
+- Docs, rules or skills changed because of what we learned: `docs/process/definition_of_done.md`
+  `ui` block: "`make e2e` passes" for a task that touches `apps/web` or an API route the journey uses.
+  `HANDOFF.md` and `tasks/BOARD.md` updated. Not adopted: a follow-up for CI time (the job grew to
+  about 11 min, 3 min of it Playwright's apt step); runners are free on this public repo.
 
 - Decisions: T018 Tab order on the Hebrew 404 is accepted as is (switch, then Home);
   orchestrator-chosen under owner delegation, 2026-12-02. No skip-link row now.
