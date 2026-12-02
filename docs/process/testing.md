@@ -301,7 +301,8 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
 - **Debugging.** A failing test keeps a trace under `tests/e2e/test-results/`:
   `pnpm exec playwright show-trace <path to trace.zip>`. The reporter is `list` only: an HTML report
   would write JavaScript that `eslint .` lints.
-- **What it covers.** The Phase 0 journey (sign up, create a business, dashboard in Hebrew RTL), the
+- **What it covers.** The Phase 0 journey (sign up, create a business, dashboard in Hebrew RTL,
+  and back to the businesses list from the sidebar and from the create page: T073), the
   create error round trip (API 503 keeps the name, time zone and category), the focus ring of the
   language switch and the Tab order of the Hebrew 404, the T024 URL spellings (`/en//sign-in`,
   `%20`, `%E2%80%A8`, `//evil.example`), and the password recovery journey (T092): sign up, sign out,

@@ -7,7 +7,8 @@ import { webUrl } from "./support/ports";
 const CHOSEN_ZONE = "Europe/London";
 const CHOSEN_CATEGORY = "barbershop";
 
-// The Phase 0 journey: sign up, create a business, see its dashboard in Hebrew, right to left.
+// The Phase 0 journey: sign up, create a business, see its dashboard in Hebrew, right to left, and
+// go back to the list of businesses from the dashboard and from the create page (T073).
 test("journey: sign up, create a business, see the dashboard in Hebrew RTL", async ({ page }) => {
   // The name is test data (Hebrew, so the dashboard shows Hebrew text in the RTL page), not copy.
   const name = `מספרת בדיקה ${runTag()}`;
@@ -62,4 +63,20 @@ test("journey: sign up, create a business, see the dashboard in Hebrew RTL", asy
   await expect(main.getByText(he(`Categories.${CHOSEN_CATEGORY}`), { exact: true })).toBeVisible();
   await expect(main.getByText(he("Categories.hair_salon"), { exact: true })).toHaveCount(0);
   await expect(main.getByText(he("Businesses.roleOwner"), { exact: true })).toBeVisible();
+
+  // The way back, from the dashboard: the sidebar's link, to a list that now has the business.
+  const sidebar = page.getByRole("navigation", { name: he("Sidebar.navLabel") });
+  await expect(sidebar).toBeVisible();
+  await sidebar.getByRole("link", { name: he("Sidebar.allBusinesses") }).click();
+  await expect(page).toHaveURL(`${webUrl}/businesses`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(he("Businesses.title"));
+  await expect(page.getByRole("link", { name })).toBeVisible();
+
+  // And from the create page, which has no sidebar.
+  await page.getByRole("link", { name: he("Businesses.createCta") }).click();
+  await expect(page).toHaveURL(`${webUrl}/businesses/new`);
+  await expect(sidebar).toHaveCount(0);
+  await page.getByRole("link", { name: he("Sidebar.allBusinesses") }).click();
+  await expect(page).toHaveURL(`${webUrl}/businesses`);
+  await expect(page.getByRole("link", { name })).toBeVisible();
 });
