@@ -1,0 +1,11 @@
+T092: every new real-library test file, run once with crypto.subtle.digest and verify slowed by 40 ms
+(a temporary vitest setup file wrapped both; not committed; testTimeout 30 s). No fake clock is used in
+these files, so nothing counts the slowed work as fake time.
+
+$ vitest run --config <slow config> src/auth/recovery-callback-real-library.test.ts src/auth/recovery-update-real-library.test.ts
+ Test Files  2 passed (2)
+      Tests  56 passed (56)
+   Duration  1.66s
+slowed calls per file (digest + verify, 40 ms each): slowed calls: 26 slowed calls: 33 
+
+Without the slowing: 0.3 s. (The wall time rose by about 1.3 s, which is the slowed calls.)

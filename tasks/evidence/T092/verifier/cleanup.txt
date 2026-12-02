@@ -1,0 +1,18 @@
+t092-vc0ffee12-: users left 0
+t092-va5f1ee01-: users left 0
+t092-va5f1ee02-: users left 0
+t092-vb7e2c9d4-: users left 0
+t092-v5c4ee115-: users left 0
+t092-v4b1d0e77-: users left 0
+t092-v4b1d0e78-: users left 0
+mail left for a: 0
+mail left for b: 0
+mail left for c: 0
+mail left for d: 0
+mail left for e: 0
+mail left for f: 0
+mail left for g: 0
+mail left for h: 0
+mail left for nobody: 0
+all t092-v users left: 0
+mailpit messages matching t092-v: 0

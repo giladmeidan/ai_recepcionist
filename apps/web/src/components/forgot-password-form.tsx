@@ -6,6 +6,7 @@ import { useTranslations } from "next-intl";
 import { Input, Label } from "@aibos/ui";
 import { requestPasswordResetAction } from "../auth/recovery-actions";
 import type { ForgotPasswordState } from "../auth/recovery";
+import { STATUS_CUE } from "./status-cue";
 import { SubmitButton } from "./submit-button";
 
 const START: ForgotPasswordState = { email: "", sent: false, error: null };
@@ -72,11 +73,17 @@ function Fields({
 // action uses it to build the link's return path); there is no `next` anywhere in this flow.
 // `noValidate`: the browser's own messages are in the browser's language, not the page's; the
 // server checks everything again. `initialState` is for tests.
+//
+// `notice` is what the callback left (`?error=link`, `?error=unavailable`, T092 D9): shown above the
+// form until the first answer, then gone. Left on the page, "this link no longer works" would stand
+// above "we've sent it a link". The answer is a `sent` or an `error`, never anything else.
 export function ForgotPasswordForm({
   locale,
+  notice = null,
   initialState = START,
 }: {
   locale: string;
+  notice?: "link" | "unavailable" | null;
   initialState?: ForgotPasswordState;
 }) {
   const t = useTranslations("ForgotPassword");
@@ -105,10 +112,18 @@ export function ForgotPasswordForm({
     else if (state.sent) sentRef.current?.focus();
   }, [state]);
 
+  const answeredNow = state.sent || state.error !== null;
+
   return (
     <>
-      {/* The sent message is a live region that is always in the page, empty until the answer. */}
-      <div ref={sentRef} role="status" tabIndex={-1} className="not-empty:mt-6">
+      {notice && !answeredNow ? (
+        <p className="mt-6 text-small font-medium text-destructive">
+          {notice === "link" ? t("linkInvalid") : errors("resetUnavailable")}
+        </p>
+      ) : null}
+      {/* The sent message is a live region that is always in the page, empty until the answer. It has
+          the accent border and fill only while it has text (`STATUS_CUE`, T092 D10). */}
+      <div ref={sentRef} role="status" tabIndex={-1} className={STATUS_CUE}>
         {state.sent ? (
           <>
             <p>

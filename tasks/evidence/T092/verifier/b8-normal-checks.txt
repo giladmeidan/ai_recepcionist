@@ -1,0 +1,5 @@
+== B8 normal: C signed in, link is D's; page showed D's email; one cookie (sb-127-auth-token) and no verifier left; saved D ==
+c old SIGNS IN
+c new refused
+d old refused
+d new SIGNS IN

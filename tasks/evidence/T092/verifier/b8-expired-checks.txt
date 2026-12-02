@@ -1,0 +1,5 @@
+== B8 expired+refused: E signed in, E's cookie edited (expires_at past, refresh_token made up) after asking for F's link; page showed F's email; one cookie left; saved F ==
+e old SIGNS IN
+e new refused
+f old refused
+f new SIGNS IN

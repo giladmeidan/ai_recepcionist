@@ -1,0 +1,10 @@
+== after the save in tab 1 (A's form, B's session in the jar) ==
+a old SIGNS IN
+a new refused
+b old SIGNS IN
+b new refused
+== after the save in tab 2 (B's form) ==
+a old SIGNS IN
+a new refused
+b old refused
+b new SIGNS IN

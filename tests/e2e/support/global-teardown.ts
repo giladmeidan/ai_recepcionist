@@ -1,13 +1,43 @@
-import { cleanRun } from "./admin-sql";
+import { cleanRun, emailOf } from "./admin-sql";
+import { countMessagesTo, deleteMessagesTo } from "./mailpit";
 
-// Runs after the tests, passed or failed. Deletes this run's businesses and users, then asserts
-// that none are left: a leak fails the run instead of piling up on the shared stack.
-export default function globalTeardown(): void {
+// Runs after the tests, passed or failed. Deletes this run's businesses and users, then asserts that
+// none are left, and does the same for the mail the run caused (Mailpit, by a search for each
+// address): a leak fails the run instead of piling up on the shared stack. The two cleanups are
+// independent: one that throws does not stop the other, and both are reported.
+//
+// Every address that a spec makes Auth send mail to is listed here, so the cleanup is a search for that
+// one address and never wider. A killed run leaves its message behind (accepted).
+const MAIL_RECIPIENTS = ["recovery"];
+
+export default async function globalTeardown(): Promise<void> {
   const tag = process.env.E2E_RUN;
   if (tag === undefined) return; // setup never ran, so nothing was made
-  const { businesses, users, left } = cleanRun(tag);
-  if (left !== 0) throw new Error(`e2e cleanup: ${left} rows of run ${tag} are left`);
-  console.log(
-    `e2e cleanup: run ${tag}: removed ${users} users and ${businesses} businesses, 0 left`,
-  );
+
+  const failures: string[] = [];
+  let removed = "";
+
+  try {
+    const { businesses, users, left } = cleanRun(tag);
+    if (left !== 0) failures.push(`e2e cleanup: ${left} rows of run ${tag} are left`);
+    removed = `removed ${users} users and ${businesses} businesses`;
+  } catch (error) {
+    failures.push(`e2e cleanup of users failed: ${(error as Error).message}`);
+  }
+
+  let mail = 0;
+  try {
+    for (const name of MAIL_RECIPIENTS) {
+      const address = emailOf(name);
+      mail += await countMessagesTo(address);
+      await deleteMessagesTo(address);
+      const left = await countMessagesTo(address);
+      if (left !== 0) failures.push(`e2e cleanup: ${left} mail messages of run ${tag} are left`);
+    }
+  } catch (error) {
+    failures.push(`e2e cleanup of mail failed: ${(error as Error).message}`);
+  }
+
+  if (failures.length > 0) throw new Error(failures.join("; "));
+  console.log(`e2e cleanup: run ${tag}: ${removed} and ${mail} mail messages, 0 left`);
 }

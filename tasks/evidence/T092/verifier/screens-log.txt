@@ -1,0 +1,53 @@
+signin-he-390: dir=rtl lang=he scrollWidth=390 innerWidth=390 overflow=false
+forgot-he-390-link-notice: dir=rtl lang=he scrollWidth=390 innerWidth=390 overflow=false
+forgot-he-390-unavailable-notice: dir=rtl lang=he scrollWidth=390 innerWidth=390 overflow=false
+forgot-he-390-sent text has "5": true
+forgot-he-390-sent: dir=rtl lang=he scrollWidth=390 innerWidth=390 overflow=false
+reset-he-390: URL after the link is http://127.0.0.1:3092/reset-password (no fragment: true)
+reset-he-390-empty: dir=rtl lang=he scrollWidth=390 innerWidth=390 overflow=false
+reset-he-390-weak-password: dir=rtl lang=he scrollWidth=390 innerWidth=390 overflow=false
+reset-he-390-same-password: dir=rtl lang=he scrollWidth=390 innerWidth=390 overflow=false
+reset-he-390-pending: dir=rtl lang=he scrollWidth=390 innerWidth=390 overflow=false
+reset-he-390-done: dir=rtl lang=he scrollWidth=390 innerWidth=390 overflow=false
+reset-he-390-unavailable: back-to-sign-in link count=1
+reset-he-390-unavailable: dir=rtl lang=he scrollWidth=390 innerWidth=390 overflow=false
+signin-he-1280: dir=rtl lang=he scrollWidth=1280 innerWidth=1280 overflow=false
+forgot-he-1280-link-notice: dir=rtl lang=he scrollWidth=1280 innerWidth=1280 overflow=false
+forgot-he-1280-unavailable-notice: dir=rtl lang=he scrollWidth=1280 innerWidth=1280 overflow=false
+forgot-he-1280-sent text has "5": true
+forgot-he-1280-sent: dir=rtl lang=he scrollWidth=1280 innerWidth=1280 overflow=false
+reset-he-1280: URL after the link is http://127.0.0.1:3092/reset-password (no fragment: true)
+reset-he-1280-empty: dir=rtl lang=he scrollWidth=1280 innerWidth=1280 overflow=false
+reset-he-1280-weak-password: dir=rtl lang=he scrollWidth=1280 innerWidth=1280 overflow=false
+reset-he-1280-same-password: dir=rtl lang=he scrollWidth=1280 innerWidth=1280 overflow=false
+reset-he-1280-pending: dir=rtl lang=he scrollWidth=1280 innerWidth=1280 overflow=false
+reset-he-1280-done: dir=rtl lang=he scrollWidth=1280 innerWidth=1280 overflow=false
+reset-he-1280-unavailable: back-to-sign-in link count=1
+reset-he-1280-unavailable: dir=rtl lang=he scrollWidth=1280 innerWidth=1280 overflow=false
+signin-en-390: dir=ltr lang=en scrollWidth=390 innerWidth=390 overflow=false
+forgot-en-390-link-notice: dir=ltr lang=en scrollWidth=390 innerWidth=390 overflow=false
+forgot-en-390-unavailable-notice: dir=ltr lang=en scrollWidth=390 innerWidth=390 overflow=false
+forgot-en-390-sent text has "5": true
+forgot-en-390-sent: dir=ltr lang=en scrollWidth=390 innerWidth=390 overflow=false
+reset-en-390: URL after the link is http://127.0.0.1:3092/en/reset-password (no fragment: true)
+reset-en-390-empty: dir=ltr lang=en scrollWidth=390 innerWidth=390 overflow=false
+reset-en-390-weak-password: dir=ltr lang=en scrollWidth=390 innerWidth=390 overflow=false
+reset-en-390-same-password: dir=ltr lang=en scrollWidth=390 innerWidth=390 overflow=false
+reset-en-390-pending: dir=ltr lang=en scrollWidth=390 innerWidth=390 overflow=false
+reset-en-390-done: dir=ltr lang=en scrollWidth=390 innerWidth=390 overflow=false
+reset-en-390-unavailable: back-to-sign-in link count=1
+reset-en-390-unavailable: dir=ltr lang=en scrollWidth=390 innerWidth=390 overflow=false
+signin-en-1280: dir=ltr lang=en scrollWidth=1280 innerWidth=1280 overflow=false
+forgot-en-1280-link-notice: dir=ltr lang=en scrollWidth=1280 innerWidth=1280 overflow=false
+forgot-en-1280-unavailable-notice: dir=ltr lang=en scrollWidth=1280 innerWidth=1280 overflow=false
+forgot-en-1280-sent text has "5": true
+forgot-en-1280-sent: dir=ltr lang=en scrollWidth=1280 innerWidth=1280 overflow=false
+reset-en-1280: URL after the link is http://127.0.0.1:3092/en/reset-password (no fragment: true)
+reset-en-1280-empty: dir=ltr lang=en scrollWidth=1280 innerWidth=1280 overflow=false
+reset-en-1280-weak-password: dir=ltr lang=en scrollWidth=1280 innerWidth=1280 overflow=false
+reset-en-1280-same-password: dir=ltr lang=en scrollWidth=1280 innerWidth=1280 overflow=false
+reset-en-1280-pending: dir=ltr lang=en scrollWidth=1280 innerWidth=1280 overflow=false
+reset-en-1280-done: dir=ltr lang=en scrollWidth=1280 innerWidth=1280 overflow=false
+reset-en-1280-unavailable: back-to-sign-in link count=1
+reset-en-1280-unavailable: dir=ltr lang=en scrollWidth=1280 innerWidth=1280 overflow=false
+CLEANUP: users left 0

@@ -24,7 +24,8 @@
     "password": "סיסמה",
     "submit": "התחברות",
     "submitting": "מתחברים…",
-    "noAccount": "אין לכם עדיין חשבון? <link>הרשמה</link>"
+    "noAccount": "אין לכם עדיין חשבון? <link>הרשמה</link>",
+    "forgotPassword": "שכחתם את הסיסמה?"
   },
   "SignUp": {
     "pageTitle": "הרשמה – AI Business OS",
@@ -40,9 +41,10 @@
     "intro": "הזינו את האימייל של החשבון, ונשלח אליו קישור לבחירת סיסמה חדשה.",
     "submit": "שליחת קישור",
     "submitting": "שולחים…",
-    "sent": "אם קיים חשבון עם האימייל <email>{email}</email>, שלחנו אליו קישור לאיפוס הסיסמה. פתחו את הקישור בדפדפן הזה.",
+    "sent": "אם קיים חשבון עם האימייל <email>{email}</email>, שלחנו אליו קישור לאיפוס הסיסמה. פתחו את הקישור בדפדפן הזה בתוך 5 דקות.",
     "sentHelp": "לא הגיע אימייל? בדקו בתיקיית הספאם, או נסו שוב בעוד כמה דקות.",
-    "backToSignIn": "<link>חזרה להתחברות</link>"
+    "backToSignIn": "<link>חזרה להתחברות</link>",
+    "linkInvalid": "הקישור הזה כבר לא תקף. ייתכן שפג תוקפו, שכבר השתמשו בו או שנפתח בדפדפן אחר. בקשו קישור חדש."
   },
   "AuthErrors": {
     "invalidCredentials": "האימייל או הסיסמה לא נכונים.",
@@ -57,7 +59,19 @@
     "passwordTooLong": "הסיסמה ארוכה מדי. נסו סיסמה קצרה יותר.",
     "signUpUnavailable": "ההרשמה לא זמינה כרגע. נסו שוב בעוד רגע.",
     "signUpGeneric": "לא הצלחנו ליצור את החשבון. נסו שוב.",
-    "resetUnavailable": "איפוס הסיסמה לא זמין כרגע. נסו שוב בעוד רגע."
+    "resetUnavailable": "איפוס הסיסמה לא זמין כרגע. נסו שוב בעוד רגע.",
+    "samePassword": "הסיסמה החדשה צריכה להיות שונה מהקודמת.",
+    "resetGeneric": "לא הצלחנו לשמור את הסיסמה. נסו שוב."
+  },
+  "ResetPassword": {
+    "pageTitle": "סיסמה חדשה – AI Business OS",
+    "title": "בחירת סיסמה חדשה",
+    "forAccount": "לחשבון <email>{email}</email>",
+    "newPassword": "סיסמה חדשה",
+    "submit": "שמירת הסיסמה",
+    "submitting": "שומרים…",
+    "done": "הסיסמה עודכנה.",
+    "continue": "המשך"
   },
   "Account": {
     "pageTitle": "החשבון שלי – AI Business OS",

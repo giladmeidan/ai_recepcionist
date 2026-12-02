@@ -1,0 +1,9 @@
+sign-in he Tab order: a ring=true -> input#email[type=email] ring=true -> input#password[type=password] ring=true -> button[type=submit] ring=true -> a ring=true -> a ring=true
+reset he Tab order: a ring=true -> input#password[type=password] ring=true -> button[type=submit] ring=true -> body ring=false
+reset he 73-char password + Enter: alert="הסיסמה ארוכה מדי. נסו סיסמה קצרה יותר." ; focus back in field: password
+reset he done: focus on role=status; Tab -> a ring=true
+sign-in en Tab order: a ring=true -> input#email[type=email] ring=true -> input#password[type=password] ring=true -> button[type=submit] ring=true -> a ring=true -> a ring=true
+reset en Tab order: a ring=true -> input#password[type=password] ring=true -> button[type=submit] ring=true -> body ring=false
+reset en 73-char password + Enter: alert="Your password is too long. Try a shorter one." ; focus back in field: password
+reset en done: focus on role=status; Tab -> a ring=true
+CLEANUP: users left 0

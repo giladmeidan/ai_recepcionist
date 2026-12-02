@@ -239,3 +239,63 @@ describe("cookies the library deletes (an unusable refresh token)", () => {
     expect(response.headers.get("location")).toBeNull();
   });
 });
+
+// T092 B10: the proxy leaves the recovery callback alone. With a session in the request, the refresh
+// would read it, and for an expired one that is refused it would remove the PKCE verifier from the
+// request before the handler runs (a good link would then show "no longer works").
+describe("the recovery callback (T092 B10)", () => {
+  const callback = (path: string, headers: Record<string, string> = {}) =>
+    new NextRequest(`http://127.0.0.1:3000${path}`, {
+      headers: {
+        cookie: "sb-127-auth-token.0=old; sb-127-auth-token-flow-abcdefgh-code-verifier=v",
+        ...headers,
+      },
+    });
+
+  it.each([
+    "/en/auth/recovery?code=c&sb_flow_id=abcdefgh",
+    "/auth/recovery?code=c&sb_flow_id=abcdefgh",
+  ])("%s: does not touch the session, and next-intl still routes it", async (path) => {
+    refreshingStub();
+    const response = await proxy(callback(path));
+    expect(ssr.getClaims).not.toHaveBeenCalled();
+    expect(ssr.createServerClient).not.toHaveBeenCalled();
+    expect(response.headers.getSetCookie()).toEqual([]);
+    expect(response.headers.get("cache-control")).toBeNull();
+    // Hebrew without a prefix is rewritten to /he, English passes through.
+    if (path.startsWith("/en")) expect(response.headers.get("x-middleware-next")).toBe("1");
+    else expect(response.headers.get("x-middleware-rewrite")).toContain("/he/auth/recovery");
+    // The handler gets the request's cookies exactly as the browser sent them.
+    const seen = response.headers.get("x-middleware-request-cookie") ?? "";
+    expect(seen).toContain("sb-127-auth-token.0=old");
+    expect(seen).toContain("sb-127-auth-token-flow-abcdefgh-code-verifier=v");
+    expect(response.headers.get("x-middleware-request-x-next-intl-locale")).toBe(
+      path.startsWith("/en") ? "en" : "he",
+    );
+  });
+
+  it("/he/auth/recovery is next-intl's usual redirect to the unprefixed path, query kept", async () => {
+    refreshingStub();
+    const response = await proxy(callback("/he/auth/recovery?code=c&sb_flow_id=abcdefgh"));
+    expect(ssr.getClaims).not.toHaveBeenCalled();
+    expect(response.headers.getSetCookie()).toEqual([]);
+    const location = new URL(response.headers.get("location") ?? "");
+    expect(location.pathname).toBe("/auth/recovery");
+    expect(location.search).toBe("?code=c&sb_flow_id=abcdefgh");
+  });
+
+  it("still removes a flag the client sent", async () => {
+    refreshingStub();
+    const response = await proxy(callback("/en/auth/recovery?code=c", { [AUTH_DOWN_HEADER]: "1" }));
+    expect(response.headers.get(`x-middleware-request-${AUTH_DOWN_HEADER}`)).toBeNull();
+  });
+
+  it.each(["/reset-password", "/forgot-password", "/en/reset-password", "/auth/recovery-x"])(
+    "%s still refreshes the session",
+    async (path) => {
+      refreshingStub();
+      await proxy(callback(path));
+      expect(ssr.getClaims).toHaveBeenCalledTimes(1);
+    },
+  );
+});
