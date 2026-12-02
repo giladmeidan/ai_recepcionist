@@ -36,6 +36,7 @@ from aibos_api.modules.snapshots import service as snapshots
 from aibos_api.modules.snapshots.document import MAX_SIZE_CHARS, PublishReason
 from aibos_api.modules.snapshots.service import (
     PublishRefused,
+    SnapshotCorrupt,
     get_live_snapshot,
     get_snapshot,
     list_snapshots,
@@ -765,6 +766,67 @@ async def test_a_member_of_two_businesses_cannot_reach_a_snapshot_through_the_ot
         assert [s.id for s in await list_snapshots(session, a)] == [a1.id]
         live = await get_live_snapshot(session, a)
     assert live is not None and live.id == a1.id
+
+
+async def test_a_stored_snapshot_that_does_not_match_its_hash_or_size_is_never_served(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    """Nothing in the API can change a stored snapshot, so a mismatch is a fault (a
+    restore gone wrong, someone's SQL as `postgres`): it is raised, never served to the
+    receptionist (review Q9). Each case changes one thing, so each check is proved."""
+    owner = auth_users[0].id
+    (business,) = seed(throwaway, Seed(owner))
+    fill(throwaway, business)
+    async with scope(sessions, owner) as session:
+        v1 = (await publish(session, business)).snapshot
+    where = f"where id = '{v1.id}'"
+
+    def swap(where: str, old: str, new: str) -> str:
+        return (
+            "update public.snapshots set document = "
+            f"replace(document::text, '\"{old}\"', '\"{new}\"')::jsonb {where}"
+        )
+
+    async def reads() -> list[bool]:
+        """Whether each way of reading the document is refused."""
+        refused = []
+        for call in (
+            lambda s: get_live_snapshot(s, business),
+            lambda s: get_snapshot(s, business, v1.id),
+        ):
+            async with scope(sessions, owner) as session:
+                try:
+                    await call(session)
+                except SnapshotCorrupt:
+                    refused.append(True)
+                else:
+                    refused.append(False)
+        return refused
+
+    assert await reads() == [False, False]  # the control: the snapshot as published
+    cases = {
+        "a wrong hash": (
+            f"update public.snapshots set content_hash = '{'b' * 64}' {where}",
+            f"update public.snapshots set content_hash = '{v1.content_hash}' {where}",
+        ),
+        # The document changed (a price, the same length) and the hash is the old one.
+        "a changed document with the old hash": (
+            swap(where, "180.00", "190.00"),
+            swap(where, "190.00", "180.00"),
+        ),
+        "a wrong size": (
+            f"update public.snapshots set size_chars = size_chars - 1 {where}",
+            f"update public.snapshots set size_chars = size_chars + 1 {where}",
+        ),
+    }
+    for name, (damage, repair) in cases.items():
+        throwaway.sql(damage)
+        assert await reads() == [True, True], name
+        async with scope(sessions, owner) as session:
+            # A list holds no document, so it does not read one.
+            assert [s.version for s in await list_snapshots(session, business)] == [1]
+        throwaway.sql(repair)
+        assert await reads() == [False, False], f"{name}: the repair did not hold"
 
 
 # --- two publishes at once, through the real service (criterion 9) --------------------
