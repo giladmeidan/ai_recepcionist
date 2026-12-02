@@ -24,14 +24,34 @@ none of the variables that can do the same is set (`PGHOSTADDR`, `PGSERVICE` ...
 check is the first thing that runs: nothing is sent anywhere before it. The sign-in
 client ignores proxy settings of the environment (`trust_env=False`).
 
-CAN BE REPEATED. `salon` only adds what is missing and publishes only when the Brain
-differs from the live version. `versions` begins by putting its one price back to the
-file's value and publishing if that differs from live, so a run that was stopped half
-way (price raised, version 2 live) is repaired by the next run of either command.
+CAN BE REPEATED. `salon` adds what is missing, puts back the price an interrupted
+`versions` left raised, and publishes when the Brain differs from the live version (the
+owner's own unpublished edits included: it is the publish of the demo salon). `versions`
+works on the salon as it is and puts back what it found.
+
+THE OWNER'S OWN EDITS. The one thing either command puts back on its own is the exact
+state an interrupted `versions` leaves: the file's service with nothing changed but its
+price, and that price the file's `demo_price_change.new_price`. Any other value of that
+service is the owner's: `salon` leaves it alone, and `versions` starts from it, raises
+that value, rolls back, and restores that same value with every other field untouched.
+If the Brain differs from the live version in anything else (unpublished edits),
+`versions` stops before writing anything, because its publish would put those edits live
+for a moment; the message says to publish them first.
+
+WHAT A STOP LEAVES. Ctrl-C or an error part way puts the live version and the price
+back in a `finally`. A kill (power, `kill -9`) cannot, and nothing is stored between
+runs to say what the service was before the raise, so that repair is only as good as
+the rule above. If the service was the file's but for a price the owner had set (say
+₪135, published), the next run cannot tell it from the demo's own raise and puts back
+the file's ₪120 (₪135 stays in the history of versions). If the owner had changed
+another field too, the raised service is no longer exactly the demo's, so it counts as
+the owner's: the demo says the price is already ₪140, writes nothing, and the owner
+puts the price right in the app. A full repair there would need the old value stored.
 """
 
 import argparse
 import asyncio
+import contextlib
 import ipaddress
 import json
 import os
@@ -78,7 +98,8 @@ from aibos_api.modules.identity.service import (
     create_token_verifier,
     user_session_scope,
 )
-from aibos_api.modules.snapshots.document import PolicyTopic
+from aibos_api.modules.snapshots.compiler import compile_document
+from aibos_api.modules.snapshots.document import BusinessFacts, PolicyTopic
 from aibos_api.modules.snapshots.service import (
     PublishRefused,
     Snapshot,
@@ -406,6 +427,7 @@ class SalonOutcome:
     counts: Counts
     published: bool
     live: Snapshot
+    repaired: bool = False
 
 
 async def find_salon(
@@ -472,14 +494,81 @@ async def live_snapshot(
     return live
 
 
+def raised_of(original: ServiceData, change: PriceChange) -> ServiceData:
+    """`original` with its price raised to the demo's new price. A `from` price stays a
+    `from` price; any other kind (none, on consultation) becomes a fixed price, because
+    only those two kinds hold an amount. Built without validation: `original` may be a
+    row the owner edited, and the new price is the data file's."""
+    kind = (
+        original.price_kind
+        if original.price_kind in (PriceKind.FIXED, PriceKind.FROM)
+        else PriceKind.FIXED
+    )
+    return ServiceData.model_construct(
+        **{
+            **original.model_dump(),
+            "price_kind": kind,
+            "price_amount": change.new_price,
+        }
+    )
+
+
+def as_data(entry: Any) -> ServiceData:
+    """A service as read from the Brain, as the data to write back, untouched."""
+    return ServiceData.model_construct(
+        **{name: getattr(entry, name) for name in ServiceData.model_fields}
+    )
+
+
+def service_of(brain: Brain, name: str) -> Any:
+    return next((s for s in brain.services if s.name == name), None)
+
+
+def is_demos_raise(current: Any, demo: Demo) -> bool:
+    """True only for the exact state `make demo-versions` leaves when it stops after
+    raising the price: the file's service with nothing but the price changed, and that
+    price the demo's new price. Anything else is the owner's own edit."""
+    base = demo.service(demo.price_change.service)
+    assert base is not None  # load_demo checked it
+    return same_values(current, raised_of(base, demo.price_change))
+
+
+async def read_the_brain(
+    factory: SessionFactory, user: UserContext, business_id: Any
+) -> Brain:
+    async with user_session_scope(factory, user) as session:
+        return await read_brain(session, business_id)
+
+
+async def put_back_demo_raise(
+    factory: SessionFactory,
+    user: UserContext,
+    business_id: Any,
+    demo: Demo,
+) -> Brain | None:
+    """If the Brain's demo service is exactly the demo's raised state, put the file's
+    value back, and return the Brain as it was before (raised). Otherwise leave
+    everything as it is and return None."""
+    brain = await read_the_brain(factory, user, business_id)
+    current = service_of(brain, demo.price_change.service)
+    if current is None or not is_demos_raise(current, demo):
+        return None
+    base = demo.service(demo.price_change.service)
+    assert base is not None
+    await set_service(factory, user, business_id, base)
+    return brain
+
+
 async def seed_salon(
     factory: SessionFactory,
     user: UserContext,
     demo: Demo,
     say: Callable[[str], None] = lambda _: None,
 ) -> SalonOutcome:
-    """Make the salon if it is not there, add what is missing, publish if the Brain
-    differs from the live version. A second run writes nothing."""
+    """Make the salon if it is not there, add what is missing, put back the price an
+    interrupted `demo-versions` left raised (only that exact state: any other value of
+    it is the owner's), and publish if the Brain differs from the live version. A second
+    run writes nothing."""
     business = await find_salon(factory, user, demo.business.name)
     made = business is None
     if business is None:
@@ -488,10 +577,16 @@ async def seed_salon(
             business = await create_business(session, user, demo.business)
     say("Filling in the salon ...")
     counts = await add_missing(factory, user, business.id, demo)
+    repaired = await put_back_demo_raise(factory, user, business.id, demo) is not None
+    if repaired:
+        say(
+            "An earlier run of demo-versions stopped half way: put the price of "
+            f"{demo.price_change.service} back."
+        )
     say("Publishing ...")
     _, created = await publish_brain(factory, user, business.id)
     live = await live_snapshot(factory, user, business.id)
-    return SalonOutcome(business, made, counts, created, live)
+    return SalonOutcome(business, made, counts, created, live, repaired)
 
 
 # --- the logic: versions -------------------------------------------------------------
@@ -513,6 +608,7 @@ def price_text(snapshot: Snapshot, service: str) -> str:
 @dataclass
 class VersionsOutcome:
     repaired: bool
+    own_value: bool  # the service was not the file's: the demo started from yours
     start_version: int
     raised_version: int
     price_start: str
@@ -530,9 +626,8 @@ async def set_service(
     data: ServiceData,
 ) -> bool:
     """Make the Brain's service of this name equal `data`. True when it changed."""
-    async with user_session_scope(factory, user) as session:
-        brain = await read_brain(session, business_id)
-    current = next((s for s in brain.services if s.name == data.name), None)
+    brain = await read_the_brain(factory, user, business_id)
+    current = service_of(brain, data.name)
     if current is None:
         raise DemoError(NO_SALON)
     if same_values(current, data):
@@ -542,6 +637,22 @@ async def set_service(
     return True
 
 
+def brain_hash(business: BusinessView, brain: Brain) -> str:
+    """The hash `publish` would give this Brain: equal to the live version's hash
+    exactly when there is nothing unpublished."""
+    facts = BusinessFacts(
+        name=business.name, category=business.category, time_zone=business.time_zone
+    )
+    return compile_document(facts, brain).content_hash
+
+
+UNPUBLISHED = (
+    "The salon has changes that are not published yet. This demo publishes, so they "
+    "would go live for a moment. Publish them first (in the app, or run:  make "
+    "demo-salon), then run this again. Nothing was changed."
+)
+
+
 async def run_versions(
     factory: SessionFactory,
     user: UserContext,
@@ -549,51 +660,109 @@ async def run_versions(
     say: Callable[[str], None],
 ) -> VersionsOutcome:
     """Raise a price, publish, roll back, restore. Every step is its own transaction and
-    is said as it is done."""
+    is said as it is done.
+
+    It works on the salon as it is, not as the file says. The service starts at whatever
+    the Brain holds (the owner's own edit of it included): that value is raised, and the
+    very same value (every field) is put back. Two cases are decided up front:
+
+    - The service is exactly what an interrupted run of this demo leaves (the file's
+      value with only the price raised): it is put back first, and published if the live
+      version still says the raised price.
+    - The Brain differs from the live version in anything else (the owner's unpublished
+      edits): the demo STOPS and writes nothing, because its publish would put those
+      edits live, however briefly.
+
+    An error or Ctrl-C part way puts the live version and the price back as far as it
+    can (`finally`)."""
     business = await find_salon(factory, user, demo.business.name)
     if business is None:
         raise DemoError(NO_SALON)
-    await live_snapshot(factory, user, business.id)  # no live version: NO_SALON
+    live_before = await live_snapshot(factory, user, business.id)  # none: NO_SALON
     name = demo.price_change.service
-    base = demo.service(name)
-    assert base is not None  # load_demo checked it
-    raised = ServiceData.model_validate(
-        {**base.model_dump(), "price_amount": demo.price_change.new_price}
-    )
 
-    # Start from the salon as `make demo-salon` leaves it: this puts the price back and
-    # publishes it, so an earlier run that stopped half way cannot confuse this one.
-    changed = await set_service(factory, user, business.id, base)
-    _, created = await publish_brain(factory, user, business.id)
-    repaired = changed or created
+    raised_brain = await put_back_demo_raise(factory, user, business.id, demo)
+    repaired = raised_brain is not None
     if repaired:
         say("An earlier run of this demo stopped half way. Put the salon back first.")
+    brain = await read_the_brain(factory, user, business.id)
+    current = service_of(brain, name)
+    if current is None:
+        raise DemoError(NO_SALON)
+    if brain_hash(business, brain) != live_before.content_hash:
+        # Live is not the Brain. Either the earlier run stopped after its publish (live
+        # is exactly the raised Brain), which is put right now, or the owner has
+        # unpublished edits, which the demo must not publish.
+        live_is_the_raise = (
+            raised_brain is not None
+            and brain_hash(business, raised_brain) == live_before.content_hash
+        )
+        if not live_is_the_raise:
+            raise DemoError(UNPUBLISHED)
+        await publish_brain(factory, user, business.id)
+
+    original = as_data(current)
+    raised = raised_of(original, demo.price_change)
+    if same_values(current, raised):
+        raise DemoError(
+            f"The price of {name} is already ₪{demo.price_change.new_price:.0f}, so "
+            "the demo has nothing to raise. Change it in the app and run this again. "
+            "Nothing was changed."
+        )
+    base = demo.service(name)
+    own_value = base is None or not same_values(current, base)
+
     start = await live_snapshot(factory, user, business.id)
     price_start = price_text(start, name)
     say(f"1. Live is version {start.version}. {name}: {price_start}.")
+    if own_value:
+        say(
+            "   (This is the salon as it is now, not the file's: the demo raises this "
+            "value and puts the very same value back.)"
+        )
 
-    await set_service(factory, user, business.id, raised)
-    say(
-        f"2. Raised the price in the Brain to ₪{demo.price_change.new_price:.0f}. "
-        "Customers still hear the live version, so nothing changed for them."
-    )
-    new_snapshot, _ = await publish_brain(factory, user, business.id)
-    after_raise = price_text(await live_snapshot(factory, user, business.id), name)
-    say(
-        f"3. Published version {new_snapshot.version}. Live now says: {after_raise}. "
-        f"(Version {start.version} is kept, untouched.)"
-    )
+    raise_is_live = False  # the raised version is live and not yet rolled back
+    restored = False
+    try:
+        await set_service(factory, user, business.id, raised)
+        say(
+            f"2. Raised the price in the Brain to ₪{demo.price_change.new_price:.0f}. "
+            "Customers still hear the live version, so nothing changed for them."
+        )
+        new_snapshot, _ = await publish_brain(factory, user, business.id)
+        raise_is_live = True
+        after_raise = price_text(await live_snapshot(factory, user, business.id), name)
+        say(
+            f"3. Published version {new_snapshot.version}. Live now says: "
+            f"{after_raise}. (Version {start.version} is kept, untouched.)"
+        )
 
-    async with user_session_scope(factory, user) as session:
-        await rollback(session, business.id, start.version)
-    back = await live_snapshot(factory, user, business.id)
-    after_rollback = price_text(back, name)
-    say(f"4. Rolled back to version {start.version}. Live now says: {after_rollback}.")
+        async with user_session_scope(factory, user) as session:
+            await rollback(session, business.id, start.version)
+        raise_is_live = False
+        back = await live_snapshot(factory, user, business.id)
+        after_rollback = price_text(back, name)
+        say(
+            f"4. Rolled back to version {start.version}. Live now says: "
+            f"{after_rollback}."
+        )
 
-    await set_service(factory, user, business.id, base)
-    say(f"5. Put the price in the Brain back to {price_start}.")
+        await set_service(factory, user, business.id, original)
+        restored = True
+        say(f"5. Put the price in the Brain back to {price_start}.")
+    finally:
+        if not restored:
+            # Stopped part way: put things back as far as possible. A second failure
+            # here must not hide the first, so it is dropped (the next run repairs the
+            # demo's own raise, see the module docstring for what it cannot).
+            with contextlib.suppress(Exception):
+                if raise_is_live:
+                    async with user_session_scope(factory, user) as session:
+                        await rollback(session, business.id, start.version)
+                await set_service(factory, user, business.id, original)
     return VersionsOutcome(
         repaired=repaired,
+        own_value=own_value,
         start_version=start.version,
         raised_version=new_snapshot.version,
         price_start=price_start,
@@ -732,7 +901,12 @@ async def command_salon(
     finally:
         await engine.dispose()
     term.say()
-    if outcome.business_created or outcome.counts.created or outcome.published:
+    if (
+        outcome.business_created
+        or outcome.counts.created
+        or outcome.published
+        or outcome.repaired
+    ):
         term.say(
             f"Done. Added {outcome.counts.created} entries "
             f"({outcome.counts.unchanged} were already there)."

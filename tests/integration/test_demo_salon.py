@@ -7,15 +7,21 @@ tests (`apps/api/tests/test_demo_salon.py`), everything after it runs here exact
 nothing else. The data file's own rules are the unit tests'.
 """
 
+import asyncio
 import importlib.util
+import re
 import sys
 from collections.abc import AsyncIterator, Iterator
+from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
-from aibos_api.modules.brain.service import read_brain
+from aibos_api.modules.brain.models import ServiceData
+from aibos_api.modules.brain.service import read_brain, update_entry
 from aibos_api.modules.identity.businesses import create_business
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.snapshots.service import list_snapshots
@@ -214,6 +220,196 @@ async def test_a_versions_run_stopped_after_publishing_the_raised_price_is_put_r
     assert await brain_price(sessions, user) == "120.00"
 
 
+async def service_row(sessions: SessionFactory, user: UserContext) -> dict[str, Any]:
+    """The demo service as the Brain holds it now: every writable field."""
+    business = await demo_salon.find_salon(sessions, user, "מספרת דנה")
+    async with user_session_scope(sessions, user) as session:
+        brain = await read_brain(session, business.id)
+    found = next(s for s in brain.services if s.name == SERVICE)
+    return {name: getattr(found, name) for name in ServiceData.model_fields}
+
+
+async def edit_service(
+    sessions: SessionFactory, user: UserContext, *, publish_it: bool, **fields: Any
+) -> None:
+    """The owner's own edit of the demo service, as T102's screen will make it."""
+    business = await demo_salon.find_salon(sessions, user, "מספרת דנה")
+    row = await service_row(sessions, user)
+    brain_id = next(
+        s.id
+        for s in (await demo_salon.read_the_brain(sessions, user, business.id)).services
+        if s.name == SERVICE
+    )
+    async with user_session_scope(sessions, user) as session:
+        await update_entry(
+            session,
+            business.id,
+            ServiceData.model_validate({**row, **fields}),
+            brain_id,
+        )
+    if publish_it:
+        await demo_salon.publish_brain(sessions, user, business.id)
+
+
+async def test_demo_salon_puts_back_what_an_interrupted_versions_left_raised(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    user, demo = user_of(auth_users), demo_salon.load_demo()
+    await demo_salon.seed_salon(sessions, user, demo)
+    # Stopped after raising the price in the Brain: the live version is still right.
+    await raise_price(sessions, user, demo, publish_it=False)
+    said: list[str] = []
+    done = await demo_salon.seed_salon(sessions, user, demo, said.append)
+    assert done.repaired and not done.published and done.live.version == 1
+    assert await brain_price(sessions, user) == "120.00"
+    assert any("stopped half way" in line for line in said)
+    # Stopped after publishing it: customers would hear 140. The salon is put right
+    # again, and it is a new version (versions are never edited or reused).
+    await raise_price(sessions, user, demo, publish_it=True)
+    assert await live_price(sessions, user) == "₪140"
+    done = await demo_salon.seed_salon(sessions, user, demo)
+    assert done.repaired and done.published and done.live.version == 3
+    assert await live_price(sessions, user) == "₪120"
+    assert await brain_price(sessions, user) == "120.00"
+    # Nothing to repair, nothing to publish: a plain second run.
+    again = await demo_salon.seed_salon(sessions, user, demo)
+    assert not again.repaired and not again.published and again.live.version == 3
+
+
+async def test_demo_salon_leaves_the_owners_own_edit_of_the_service_alone(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    user, demo = user_of(auth_users), demo_salon.load_demo()
+    await demo_salon.seed_salon(sessions, user, demo)
+    # Not the demo's raise: a different price, and the same price with another detail.
+    for edit in (
+        {"price_amount": Decimal(135)},
+        {"price_amount": Decimal(140), "duration_minutes": 50},
+        {"price_amount": Decimal(140), "description": "ידני"},
+    ):
+        await edit_service(sessions, user, publish_it=False, **edit)
+        mine = await service_row(sessions, user)
+        done = await demo_salon.seed_salon(sessions, user, demo)
+        assert not done.repaired
+        assert await service_row(sessions, user) == mine, edit
+
+
+async def test_versions_starts_from_the_owners_own_value_and_puts_that_value_back(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    user, demo = user_of(auth_users), demo_salon.load_demo()
+    await demo_salon.seed_salon(sessions, user, demo)
+    await edit_service(
+        sessions,
+        user,
+        publish_it=True,
+        price_amount=Decimal(135),
+        duration_minutes=50,
+        description="תיאור של הבעלים",
+    )  # version 2 is live
+    mine = await service_row(sessions, user)
+    said: list[str] = []
+    done = await demo_salon.run_versions(sessions, user, demo, said.append)
+    assert done.own_value and not done.repaired
+    assert (done.price_start, done.price_after_raise) == ("₪135", "₪140")
+    assert (done.price_after_rollback, done.start_version) == ("₪135", 2)
+    assert any("not the file's" in line for line in said)
+    # Every field is the owner's again, and the price in the file (120) never came back.
+    assert await service_row(sessions, user) == mine
+    assert await live_price(sessions, user) == "₪135"
+    assert await versions_of(sessions, user) == [3, 2, 1]
+
+
+async def test_versions_keeps_a_kind_that_has_no_amount_and_a_from_price(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    user, demo = user_of(auth_users), demo_salon.load_demo()
+    await demo_salon.seed_salon(sessions, user, demo)
+    for kind, amount, start, raised in (
+        ("on_consultation", None, "on consultation", "₪140"),  # only a fixed one can
+        ("from", Decimal(90), "from ₪90", "from ₪140"),
+        (None, None, "not known", "₪140"),
+    ):
+        await edit_service(
+            sessions, user, publish_it=True, price_kind=kind, price_amount=amount
+        )
+        mine = await service_row(sessions, user)
+        done = await demo_salon.run_versions(sessions, user, demo, lambda _: None)
+        assert (done.price_start, done.price_after_raise) == (start, raised), kind
+        assert done.price_after_rollback == start
+        assert await service_row(sessions, user) == mine, kind  # kind and amount
+
+
+async def test_versions_stops_without_writing_when_the_owner_has_unpublished_edits(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    """Its publish would put them live, however briefly."""
+    user, demo = user_of(auth_users), demo_salon.load_demo()
+    await demo_salon.seed_salon(sessions, user, demo)
+    await edit_service(sessions, user, publish_it=False, duration_minutes=50)
+    before = state(throwaway)
+    with pytest.raises(demo_salon.DemoError, match="not published yet"):
+        await demo_salon.run_versions(sessions, user, demo, lambda _: None)
+    assert state(throwaway) == before  # no price raised, no version, no event
+    assert await live_price(sessions, user) == "₪120"
+    # Once they are published, the demo runs.
+    business = await demo_salon.find_salon(sessions, user, "מספרת דנה")
+    await demo_salon.publish_brain(sessions, user, business.id)
+    done = await demo_salon.run_versions(sessions, user, demo, lambda _: None)
+    assert done.final_version == 2 and not done.repaired
+
+
+async def test_a_price_that_is_already_the_raised_one_but_not_the_demos_is_refused(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    """The edited salon whose run stopped after the raise: the service is no longer
+    exactly the demo's raised state (its duration is the owner's), so it is the owner's,
+    and the demo has nothing to raise. It says so and writes nothing."""
+    user, demo = user_of(auth_users), demo_salon.load_demo()
+    await demo_salon.seed_salon(sessions, user, demo)
+    await edit_service(
+        sessions, user, publish_it=True, duration_minutes=50, price_amount=Decimal(140)
+    )
+    before = state(throwaway)
+    with pytest.raises(demo_salon.DemoError, match="already ₪140"):
+        await demo_salon.run_versions(sessions, user, demo, lambda _: None)
+    assert state(throwaway) == before
+
+
+async def test_an_error_part_way_puts_the_live_version_and_the_price_back(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    sessions: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Ctrl-C or an error after the raised version went live, on a salon the owner has
+    edited: the live version goes back to the start and the owner's value with it."""
+    user, demo = user_of(auth_users), demo_salon.load_demo()
+    await demo_salon.seed_salon(sessions, user, demo)
+    await edit_service(
+        sessions,
+        user,
+        publish_it=True,
+        price_amount=Decimal(135),
+        duration_minutes=50,
+    )
+    mine = await service_row(sessions, user)
+    real_rollback, calls = demo_salon.rollback, []
+
+    async def fails_once(*args: Any, **kwargs: Any) -> Any:
+        calls.append(args)
+        if len(calls) == 1:
+            raise RuntimeError("the database went away")
+        return await real_rollback(*args, **kwargs)
+
+    monkeypatch.setattr(demo_salon, "rollback", fails_once)
+    with pytest.raises(RuntimeError, match="went away"):
+        await demo_salon.run_versions(sessions, user, demo, lambda _: None)
+    assert len(calls) == 2  # the second one was the clean-up
+    assert await live_price(sessions, user) == "₪135"  # live is the start again
+    assert await service_row(sessions, user) == mine
+
+
 async def test_versions_without_a_salon_says_to_run_demo_salon(
     throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
 ) -> None:
@@ -229,3 +425,172 @@ async def test_versions_without_a_salon_says_to_run_demo_salon(
     with pytest.raises(demo_salon.DemoError, match="make demo-salon"):
         await demo_salon.run_versions(sessions, nobody, demo, lambda _: None)
     assert state(throwaway) == before  # and nothing was written on the way
+
+
+# --- the two commands, end to end (review Q10) ----------------------------------------
+# `main` as `make demo-salon` and `make demo-versions` run it: the safety check, the
+# database probe, the sign-in, the logic and the printing. The stand-ins are Supabase
+# Auth (an in-memory answer), the check of its token (the test user's id) and the
+# database, which is the throwaway one.
+
+
+class FakeAuth:
+    """What Supabase Auth would answer, and what it was asked. `exists` is whether the
+    demo account is there; a sign-up makes it."""
+
+    def __init__(self, *, exists: bool) -> None:
+        self.exists = exists
+        self.paths: list[str] = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        self.paths.append(request.url.path)
+        if request.url.path.endswith("/token") and self.exists:
+            return httpx.Response(200, json={"access_token": "token"})
+        if request.url.path.endswith("/signup"):
+            self.exists = True
+            return httpx.Response(200, json={"access_token": "token"})
+        return httpx.Response(400, json={"error_code": "invalid_credentials"})
+
+
+class FakeVerifier:
+    def __init__(self, user_id: Any) -> None:
+        self.user_id = user_id
+
+    def verify(self, token: str) -> Any:
+        return SimpleNamespace(user_id=self.user_id, claims={})
+
+
+async def run_command(
+    command: str,
+    target: Target,
+    auth: FakeAuth,
+    user_id: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> tuple[int, str]:
+    for name in demo_salon.CONNECTION_VARIABLES:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("SUPABASE_PUBLISHABLE_KEY", "test-key")
+    monkeypatch.setattr(
+        demo_salon, "create_token_verifier", lambda _: FakeVerifier(user_id)
+    )
+    code = await asyncio.to_thread(
+        demo_salon.main,
+        [command],
+        settings=target.settings,
+        transport=httpx.MockTransport(auth),
+    )
+    return int(code), capsys.readouterr().out
+
+
+async def test_make_demo_salon_prints_the_sign_in_the_live_version_and_the_salon(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    demo = demo_salon.load_demo()
+    auth = FakeAuth(exists=False)  # a first run: the account is made
+    code, out = await run_command(
+        "salon", throwaway, auth, auth_users[0].id, monkeypatch, capsys
+    )
+    assert code == 0, out
+    assert auth.paths == ["/auth/v1/token", "/auth/v1/signup"]
+    # The sign-in details of the local web app.
+    for line in (
+        demo_salon.DEMO_EMAIL,
+        demo_salon.DEMO_PASSWORD,
+        demo_salon.WEB_ADDRESS,
+    ):
+        assert line in out
+    assert f"Done. Added {len(demo.entries)} entries (0 were already there)." in out
+    assert "The live version is 1." in out
+    # The salon, in Hebrew as it is stored (not reversed), each on its own line.
+    assert "Name:      מספרת דנה" in out
+    policy = next(e for e in demo.entries if type(e).__name__ == "PolicyData")
+    faq = next(e for e in demo.entries if type(e).__name__ == "FaqData")
+    for hebrew in (policy.statement, faq.question, faq.answer):
+        assert f"      {hebrew}\n" in out
+    # What the salon does not know says so: an unpriced service, a policy left out.
+    assert re.search(r"תוספות שיער +price not known", out)
+    assert "Refunds: not in the salon; the receptionist says it does not know." in out
+    assert re.search(r"תספורת אישה +price ₪120,", out)
+    assert state(throwaway)["snapshots"] == 1
+
+    # A second run: the account is there, nothing changes, the same version is live.
+    before = state(throwaway)
+    again = FakeAuth(exists=True)
+    code, out = await run_command(
+        "salon", throwaway, again, auth_users[0].id, monkeypatch, capsys
+    )
+    assert code == 0 and again.paths == ["/auth/v1/token"]
+    assert "Everything was already in place. Nothing was changed." in out
+    assert "The live version is 1." in out
+    assert state(throwaway) == before
+
+
+async def test_make_demo_versions_prints_each_step_and_never_signs_up(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # No demo account: it says to run demo-salon, asked once and made nothing.
+    nobody = FakeAuth(exists=False)
+    code, out = await run_command(
+        "versions", throwaway, nobody, auth_users[0].id, monkeypatch, capsys
+    )
+    assert code == 1 and "make demo-salon" in out
+    assert nobody.paths == ["/auth/v1/token"]  # never /signup
+    assert not nobody.exists and state(throwaway)["businesses"] == 0
+    # An account but no salon: the same words, and nothing written.
+    account = FakeAuth(exists=True)
+    code, out = await run_command(
+        "versions", throwaway, account, auth_users[0].id, monkeypatch, capsys
+    )
+    assert (
+        code == 1 and "make demo-salon" in out and account.paths == ["/auth/v1/token"]
+    )
+    assert state(throwaway)["businesses"] == 0
+
+    # With the salon: the five steps in plain words, then the closing lines.
+    await run_command(
+        "salon", throwaway, FakeAuth(exists=True), auth_users[0].id, monkeypatch, capsys
+    )
+    auth = FakeAuth(exists=True)
+    code, out = await run_command(
+        "versions", throwaway, auth, auth_users[0].id, monkeypatch, capsys
+    )
+    assert code == 0, out
+    assert auth.paths == ["/auth/v1/token"]
+    steps = [
+        line for line in out.splitlines() if line[:2] in {"1.", "2.", "3.", "4.", "5."}
+    ]
+    assert [line[:2] for line in steps] == ["1.", "2.", "3.", "4.", "5."]
+    assert "1. Live is version 1. תספורת אישה: ₪120." in steps[0]
+    assert "Raised the price in the Brain to ₪140" in steps[1]
+    assert "3. Published version 2. Live now says: ₪140." in steps[2]
+    assert "4. Rolled back to version 1. Live now says: ₪120." in steps[3]
+    assert "Done. Version 1 is live again and the Brain is back to ₪120." in out
+    assert "Version 2 stays in the history" in out
+    assert await versions_of_target(throwaway) == [2, 1]
+    # Repeated: the same story, a new version number, the same ending.
+    code, out = await run_command(
+        "versions",
+        throwaway,
+        FakeAuth(exists=True),
+        auth_users[0].id,
+        monkeypatch,
+        capsys,
+    )
+    assert code == 0 and "3. Published version 3. Live now says: ₪140." in out
+    assert "Done. Version 1 is live again" in out
+
+
+async def versions_of_target(target: Target) -> list[int]:
+    return [
+        int(v)
+        for v in target.sql(
+            "select version from public.snapshots order by version desc"
+        )
+    ]
