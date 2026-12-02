@@ -1122,11 +1122,68 @@ Definition-of-done lines not met (for the orchestrator to settle at merge): "Pul
 
 ---
 
+### A10: the restart window — run by the orchestrator, 2026-12-02
+
+`main` (c86bf33, T013) was merged into this branch first (90dc8ec). No test was running on the shared
+stack. `make down`, then `make up` from this worktree: 10:58:39 to 10:58:51, `STACK: up`. Data kept: the
+oldest user row is from 2026-11-29 and the owner's business from 2026-12-01 (no before-count was
+taken; a shell quoting mistake). The owner's own `make start` held port 3000 and was not touched, so the
+script ran with `WEB_PORT=3029`, and its skipped step W2-web was run separately: our `next start` on 3029,
+asked with `Host` and `Origin` `localhost:3000` (`post_forgot.py --host localhost:3000 --connect
+127.0.0.1:3029`). **All six checks pass.** Files: `a10-restart-window.txt`, `a10-w2-web.txt`.
+
+```
+== preflight
+== W4. make status shows every service ok
+  ok    off       supabase/config.jsonc                          realtime, edge runtime, analytics, pooler, S3 protocol not running
+STACK: up
+PASS  W4 make status: STACK: up
+== W1. GOTRUE_URI_ALLOW_LIST is exactly http://localhost:3000/**
+GOTRUE_URI_ALLOW_LIST=http://localhost:3000/**
+PASS  W1 the allow-list is the one entry
+== build the web app (always)
+built
+== start the web app on 127.0.0.1:3029
+== make a test user (t029-w105859-known@example.com)
+== W2. Auth accepts http://localhost:3000/** (direct call, redirect_to on localhost:3000)
+   POST /auth/v1/recover -> HTTP 200
+DECODED redirect_to: http://localhost:3000/en/auth/recovery?sb_flow_id=w2
+PASS  W2 redirect_to kept: http://localhost:3000/en/auth/recovery?sb_flow_id=...
+== W2-web. the same through the page, a request from http://localhost:3000/en/forgot-password
+SKIP  W2-web needs WEB_PORT=3000 (the allow-list admits only localhost:3000); this run used 3029
+== W3. the A2 check on 127.0.0.1:3029 (regression)
+   status 200 answer SENT
+DECODED redirect_to: http://127.0.0.1:3029/en/auth/recovery?sb_flow_id=<id>
+PASS  W3 127.0.0.1 redirect_to kept (Auth's loopback rule, no allow-list entry needed)
+== W5. a userinfo redirect to a non-loopback host must NOT be accepted
+   redirect_to=http://localhost:1@0xc0000201/x (0xc0000201 is 192.0.2.1, a documentation address)
+   POST /auth/v1/recover -> HTTP 200
+DECODED redirect_to: http://127.0.0.1:3000
+PASS  W5 Auth fell back to site_url (http://127.0.0.1:3000); 0xc0000201 is not in the link
+== clean up (own run only: t029-w105859-)
+users left for this run: 0
+our web (pid 1173) still running: no
+RESULT: 5 passed, 0 failed, 1 skipped
+```
+
+```
+== W2-web (our web on 127.0.0.1:3029, request sent with Host and Origin localhost:3000)
+   status 200 answer SENT
+DECODED redirect_to: http://localhost:3000/en/auth/recovery?sb_flow_id=<id>
+PASS  W2-web
+users left for this run: 0
+```
+
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+- Merged as: part A, pull request #81 (squash), 2026-12-02. A10 passed before the merge (Verification).
+  The orchestrator's `make verify` and `make e2e` on the merged head are in a comment on the pull request.
+- Follow-up tasks created: T092 (part B: callback, new-password page, sign-in link, e2e recovery
+  journey), T095 (Phase 4: Hebrew auth emails over real SMTP, a link that works on any device). T065's
+  row gained the recovery limits and the hosting notes.
+- Docs, rules or skills changed because of what we learned: `docs/references/supabase-local.md`
+  (redirect check, glob separators, recovery limits, auth-js error classes), `docs/plan/mvp_dev_plan.md`
+  (T029 split), `HANDOFF.md`, `tasks/BOARD.md`.
 - Draft follow-ups and handoff lines: see the Brief, "Proposed follow-ups". The builder adds its
   own here.
   - **Builder's draft (part A), for files this task may not edit:**

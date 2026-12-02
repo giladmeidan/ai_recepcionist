@@ -23,11 +23,11 @@ every task's status in `tasks/BOARD.md`. This file points to those; it does not 
 Overall: IN_PROGRESS. Phase 0 (Foundation).
 
 Done: T001–T012, T014–T024, T028, T030, T031, T033–T036, T039, T044, T047, T049, T050, T052,
-T053, T063, T067, T068, T070, T076, T013 (#80, 2026-12-02). Lane A's 2026-12-01 batches merged T049 (#64, edea212), T047
+T053, T063, T067, T068, T070, T076, T013 (#80) and T029 part A (#81), both 2026-12-02. Lane A's 2026-12-01 batches merged T049 (#64, edea212), T047
 (#65, f8d7ef5), T068 (#69, 919faf6), T070 (#71, 8ad9166) and T076 (#76).
 `main` passes `make verify` with no SKIP stage: LLM replay runs since T104 (#73).
 
-In flight: batch of 2026-12-02 (orchestrator session "Phase 0 original tasks", lane A numbering): T029 part A (password recovery request; part B is T092). Lane B (second chat): none. Lane B merged T046 part A (#68, 1df4b09), T104 (#73, 1203121) and T072 (#77, f5a4852).
+In flight: batch of 2026-12-02 (orchestrator session "Phase 0 original tasks", lane A numbering): T092 (password recovery part B; owner-approved scope and copy) is next, nothing else. Lane B (second chat): none. Lane B merged T046 part A (#68, 1df4b09), T104 (#73, 1203121) and T072 (#77, f5a4852).
 
 The shared DB carries every merged migration up to T047's three
 (`20261201144440_job_role`, `…442_job_principal`, `…443_procrastinate_enqueue_task_prefix`, applied
@@ -35,7 +35,11 @@ in lane A's window, 2026-12-01). **Every checkout must bring `main` in before it
 `make verify` on the shared stack:** older code fails the exact-membership tests, since `aibos_api`
 now has a third membership (`aibos_job`).
 
-Phase 0 exit path: T013 done (#80, 2026-12-02); T029 part A in flight, T092 (its part B) after it. T046 was split on 2026-12-01 (owner): part A merged as #68, part B
+**Shared stack restarted 2026-12-02 with T029's config** (redirect allow-list `http://localhost:3000/**`).
+A checkout without T029 must bring `main` in before `make up`, `make down` or `make verify`: an old
+`make up` with a container stopped puts the old list back.
+
+Phase 0 exit path: T013 done (#80) and T029 part A done (#81), 2026-12-02; T092 (its part B) is next. T046 was split on 2026-12-01 (owner): part A merged as #68, part B
 is T072 (create-business page), part C is T073 (app-shell sidebar). The Hebrew for all three is
 owner-approved (38 strings plus `Dashboard.errorTitle`; barbershop = מספרת גברים).
 
@@ -45,7 +49,7 @@ the Pilot and M4 Voice (Phases 4 and 5); T110 is dropped; T101, T105 and T106 ca
 notes; Phase 3 gains T314–T319. No code changed. Open owner question on the board: keep the web chat
 link (T308) beside WhatsApp?
 
-Last updated: 2026-12-02, after T013 merged (#80); earlier, 2026-12-01, lane B's T072 (#77); earlier T076 (#76), T104 (#73), T046
+Last updated: 2026-12-02, after T013 (#80) and T029 part A (#81); earlier, 2026-12-01, lane B's T072 (#77); earlier T076 (#76), T104 (#73), T046
 part A (#68) and the WhatsApp-first plan change (#75).
 
 ## Current Work
@@ -68,7 +72,7 @@ page) merged (#77). Nothing in flight in lane B. Next for lane B, when the owner
 (app-shell sidebar, `apps/web`), then T013 (E2E). Lane B's rows: T072–T075 and T077–T085 used;
 lane A's from T090.
 
-Not now: T038 and T029 (`apps/web` is lane B's until T073 merges; one owner at a
+Not now: T038 (`apps/web` is T092's, then T073's; one owner at a
 time), T025 and T049 (`core/jobs`, free now that T053 merged; check them against lane B's files), T047 (migration; the slot is free since T010), T041 (if it takes the
 migration route; `tests/integration` overlaps).
 
@@ -417,6 +421,12 @@ the sidebar. Its worktree and branch are already removed.
   sweep). Not a `make verify` stage; CI runs it in the `verify` job after `make verify` (the job is
   about 11 min now). `make setup` installs Chromium. One `make e2e` per worktree at a time (it
   shares `apps/web/.next` with `make build`). DoD `ui` now asks for `make e2e`. Follow-ups T093, T094.
+- [x] T029 password recovery, part A, pull request #81 (2026-12-02). `/forgot-password` (he, en) sends a
+  recovery email to local Mailpit with the same answer, cookies and time (at least 1.5 s) whether or not
+  the account exists. The link returns to the page's own origin with a flow id; there is no `next`.
+  The allow-list is exactly `http://localhost:3000/**`: a wildcard in the host or port would let a
+  recovery code go to another host (the review's major; a test guards it). **Until T092 merges,
+  nothing links to the page and the emailed link lands on a 404.** Follow-ups T092, T095.
 - [x] Process: pull requests #9 and #11 (orchestrator runs task sessions, verifies, merges and cleans up).
 
 ## Next Steps
@@ -458,7 +468,7 @@ fresh worktree from `origin/main`.
    - A task that adds a tenant table registers it in `tests/tenant-isolation/conftest.py`
      `REGISTRY`, and a role migration pins itself in `CLUSTER_WIDE_PINS`
      (`tests/support/throwaway_db.py`), or `make verify` goes red.
-   - `apps/web` is one owner at a time (T046, T038, T029).
+   - `apps/web` is one owner at a time (T092, T073, T038).
    - `core/db.py` is one owner at a time (T025, T068).
    - `core/jobs` is one owner at a time (T025, T066, T070, T076).
    - `scripts/stack.sh`: T041. `Makefile`, `scripts/verify.sh`, root `pyproject.toml`, `uv.lock`:

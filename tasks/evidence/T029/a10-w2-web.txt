@@ -1,0 +1,5 @@
+== W2-web (our web on 127.0.0.1:3029, request sent with Host and Origin localhost:3000)
+   status 200 answer SENT
+DECODED redirect_to: http://localhost:3000/en/auth/recovery?sb_flow_id=<id>
+PASS  W2-web
+users left for this run: 0
