@@ -57,6 +57,10 @@ The old rows' texts, unchanged.
 
 - **Publish button** (owner, 2026-12-02): a plain button and the live version number, owner role only, over T101's
   `publish`; without it an edit never reaches T105's receptionist. Gates, diffs and the full screen stay in T307.
+- **From T101:** `DuplicateEntry` and `PublishRefused` are plain exceptions: add the error codes and map them (409 and a
+  typed refusal), or they are a 500. Build the delete function with its audit action. Cap the number of entries per kind
+  (security E5). Tell the owner on the employee form that customers may hear the notes. `update_entry` is last write
+  wins; `updated_at` is returned if an expected value is wanted (code N1). Policy topics are add-only (code N3).
 - **Was T102:** Brain API and plain edit forms. **From T073:** with a second page under `businesses/[id]/`,
   `AppSidebar` computes `aria-current` from the path; a client-side link between two such pages does not run
   the layout again, so the sidebar could keep an old name and a page's error state would show inside it (R2);
@@ -69,6 +73,11 @@ The old rows' texts, unchanged.
 
 **T105** — build it in steps: conversation core, tools, streaming, playground.
 
+- **From T101:** only `tone`, `greeting`, `topics_to_avoid` and `handoff_rules` may steer the model; the rest of the
+  snapshot goes into the prompt as delimited data (security E7). A customer without a member session needs a narrow
+  principal pinned to one business and snapshot, never the service role. "Facts used" needs a section name plus an
+  optional id: `location`, `preferences` and `business` have no row id. Compare `size_chars` with real input tokens and
+  correct the 60,000 limit.
 - **Was T105:** Conversation core v0; **from ADR-021:** the turn interface takes a channel kind and an
   optional contact and returns a structured reply (plain-text parts, choice lists, no markup), see the dev
   plan row; from T017: if it adds the first streaming (SSE) route, decide that route's error declaration.

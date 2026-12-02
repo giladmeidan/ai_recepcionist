@@ -160,13 +160,41 @@ Verdict: ready, no blocker or major.
 
 Verdict: ready, no blocker or major.
 
-### Code — `reviewer`
+### Code, whole diff at `e8735a3` — `reviewer` (written down by the orchestrator from the report)
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| C1 | minor | `snapshots/document.py`, `service.py`, `test_snapshot_document.py` | Nothing protects the published v1 shape: a changed model plus the regenerate command passes every test and makes stored snapshots unreadable (ADR-005) | Add a required field to `Employee`, regenerate: all green; a stored v1 then raises `ValidationError` | end fix pass |
+| C2 | minor | `demo_salon.py` `add_missing` | A stopped `demo-versions` is not repaired by `demo-salon`, which can even publish the raised price | Stop after step 2, run `demo-salon`: live is ₪140 | end fix pass |
+| C3 | minor | `demo_salon.py` versions | Any difference from the file counts as a stopped run: the owner's own edit of that service is overwritten and published | Set the price to 135 by hand, run `demo-versions` | end fix pass |
+| C4 | minor | `demo_salon.py` `refusal` | `?host=` or `?hostaddr=` in the database URL gets past the loopback check | `postgresql://u:p@127.0.0.1/x?host=db.example.com`: no refusal | end fix pass |
+| C5 | minor | `test_snapshots.py` | The lock in `rollback` has no test | Delete it: all green | end fix pass |
 
-Verdict:
+Verdict: ready, no blocker or major. All 16 criteria met so far; 14 and 15 wait for the real run.
+
+### Security, steps 2 to 4 — `security-reviewer` (written down by the orchestrator from the report)
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| E1 | minor | `model_config` in `brain/models.py`, `snapshots/document.py`, `snapshots/service.py` | An uncaught `ValidationError` puts salon text in the log | A bad `LocationData` in a scratch route: the phone number is in the traceback | end fix pass |
+| E2 | minor | `brain/models.py` text rules | Invisible and control characters reach the immutable document and later the prompt | Publish a name with tag characters, ESC, U+2028 | end fix pass; corrects N4 above (T077 covers only the business name) |
+| E3 | minor | `demo_salon.py` `refusal`, httpx client | Besides C4: `PGHOSTADDR`, `PGSERVICE`, `?service=` and proxy variables send the connection elsewhere | `HTTP_PROXY` set: the proxy receives the sign-in | end fix pass |
+| E5 | note | `create_entry`, `publish` | No cap on the number of entries | By reading | board note, T102 |
+| E7 | note | T105 | Which fields may steer the model; who reads a snapshot for a customer | — | board note, T105 |
+
+Verdict: ready, no blocker or major. S1 to S4 and N1 are confirmed fixed.
+
+### QA, steps 2 to 4 — `qa-reviewer` (written down by the orchestrator from the report)
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| Q6 | minor | `test_brain_models.py`, `LENGTH_LIMITS` | The models' length limits and the database's are not tied together | Raise `EmployeeData.name` to 200: all green | end fix pass |
+| Q7 | minor | `test_snapshots.py`, `test_brain.py` | The services' own `business_id` filter is untested: a member of two businesses could reach B's row through A's id | Drop the filter: all green | end fix pass |
+| Q8 | minor | `test_snapshots.py` | As C5 | As C5 | end fix pass |
+| Q9 | minor | `snapshots/service.py` `_full` | `SnapshotCorrupt` is untested | Disable the check: all green | end fix pass |
+| Q10 | minor | `test_demo_salon.py` | No test runs the printing or either command's success path, nor that `demo-versions` never signs up | Make `show_salon` raise: all green | end fix pass |
+
+Verdict: ready, no blocker or major; 36 of 43 mutations caught, the rest are Q6 to Q10.
 
 ---
 
