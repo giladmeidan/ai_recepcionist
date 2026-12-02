@@ -1,0 +1,254 @@
+"""The snapshot document (schema version 1): the typed shape of what is published.
+
+A snapshot is the Brain compiled into one self-contained document. This module holds
+only the document's own types and the rules about its bytes; it imports no `brain`
+type, so `receptionist` can read a snapshot without knowing the Brain's tables
+(overview section 3). `compiler` builds a document from the Brain; `service` stores
+it.
+
+WHAT MAKES THE BYTES STABLE. The same Brain must give the same bytes and the same
+hash, so the document holds no timestamps and no user ids, every list has the Brain's
+stable order, and every value has one written form: a price is the text `"180.00"`
+(never a float, never `180`), a date is `"2027-04-22"`, a time is `"09:00"`, a weekday
+is a name. There are no floats at all, so a document read back from `jsonb` (which
+keeps neither key order nor number formatting) gives back the same value.
+
+WHAT THE HASH COVERS. `canonical_text` is the document as compact JSON with its keys
+sorted and Hebrew written as itself (not `\\uXXXX`). `content_hash` is the SHA-256 of
+that text in UTF-8; `size_chars` is the text's length in characters. A document read
+from the database is hashed from its parsed value in the same way, so it verifies
+against the stored hash whatever order `jsonb` returned its keys in.
+
+UNKNOWN STAYS UNKNOWN. Every optional field is present and `null` when the Brain does
+not know it: a service without a price has `price: null`, a service without a duration
+has `duration_minutes: null`, and a weekday nobody described is missing from
+`hours.weekly`; none of them becomes 0, "free" or "closed".
+
+Each entry keeps the id of its Brain row and its `source`, so a later task can show the
+facts an answer used. The two one-row sections (`location`, `preferences`) have no id.
+"""
+
+import datetime
+import hashlib
+import json
+import uuid
+from collections.abc import Mapping
+from enum import StrEnum
+from typing import Annotated, Any, Literal
+
+from pydantic import BaseModel, ConfigDict, StringConstraints
+
+from aibos_api.modules.identity.businesses import Category
+
+SCHEMA_VERSION = 1
+# The most characters a document may have. The same number as the `snapshots.size_chars`
+# check in the migration (a unit test compares them); the service refuses first.
+MAX_SIZE_CHARS = 60_000
+CURRENCY = "ILS"
+
+
+class Source(StrEnum):
+    """Where a fact came from. Only the owner, today (the same as the Brain's)."""
+
+    OWNER = "owner"
+
+
+class PriceKind(StrEnum):
+    FIXED = "fixed"
+    FROM = "from"
+    ON_CONSULTATION = "on_consultation"
+
+
+class PolicyTopic(StrEnum):
+    CANCELLATION = "cancellation"
+    LATE_ARRIVAL = "late_arrival"
+    NO_SHOW = "no_show"
+    DEPOSIT = "deposit"
+    PAYMENT_METHODS = "payment_methods"
+    CHILDREN = "children"
+    WALK_INS = "walk_ins"
+    REFUNDS = "refunds"
+
+
+class ReplyLength(StrEnum):
+    SHORT = "short"
+    BALANCED = "balanced"
+    DETAILED = "detailed"
+
+
+class Weekday(StrEnum):
+    """In the order of the Brain's numbers: 0 is Sunday."""
+
+    SUNDAY = "sunday"
+    MONDAY = "monday"
+    TUESDAY = "tuesday"
+    WEDNESDAY = "wednesday"
+    THURSDAY = "thursday"
+    FRIDAY = "friday"
+    SATURDAY = "saturday"
+
+
+Clock = Annotated[str, StringConstraints(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
+# Shekels with two decimals, as text: 0.00 to 100000.00.
+Amount = Annotated[str, StringConstraints(pattern=r"^\d{1,6}\.\d{2}$")]
+
+
+class _Model(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class BusinessFacts(_Model):
+    """From `businesses`, not from the Brain."""
+
+    name: str
+    category: Category
+    time_zone: str
+
+
+class Location(_Model):
+    source: Source
+    city: str
+    street: str | None
+    phone: str | None
+    email: str | None
+    website: str | None
+    arrival_notes: str | None
+
+
+class _Day(_Model):
+    """One day: closed (no times) or open (`opens_at` before `closes_at`, and an
+    optional break inside)."""
+
+    id: uuid.UUID
+    source: Source
+    is_closed: bool
+    opens_at: Clock | None
+    closes_at: Clock | None
+    break_starts_at: Clock | None
+    break_ends_at: Clock | None
+    note: str | None
+
+
+class WeeklyDay(_Day):
+    day: Weekday
+
+
+class DatedDay(_Day):
+    """A date that replaces the weekly day for that date."""
+
+    date: datetime.date
+
+
+class Hours(_Model):
+    """`weekly` lists the weekdays the owner described, Sunday first; a weekday that is
+    not there is not known. `dates` lists the dated days, earliest first."""
+
+    weekly: list[WeeklyDay]
+    dates: list[DatedDay]
+
+
+class Price(_Model):
+    """`amount` is null exactly when `kind` is `on_consultation`."""
+
+    kind: PriceKind
+    amount: Amount | None
+    currency: Literal["ILS"]
+
+
+class Service(_Model):
+    id: uuid.UUID
+    source: Source
+    name: str
+    description: str | None
+    price: Price | None
+    duration_minutes: int | None
+
+
+class Employee(_Model):
+    id: uuid.UUID
+    source: Source
+    name: str
+    role: str | None
+    specialties: str | None
+    notes: str | None
+
+
+class Policy(_Model):
+    id: uuid.UUID
+    source: Source
+    topic: PolicyTopic
+    statement: str
+
+
+class Faq(_Model):
+    id: uuid.UUID
+    source: Source
+    question: str
+    answer: str
+
+
+class Preferences(_Model):
+    source: Source
+    tone: str | None
+    reply_length: ReplyLength | None
+    greeting: str | None
+    languages: list[str]
+    topics_to_avoid: str | None
+    handoff_rules: str | None
+
+
+class SnapshotDocument(_Model):
+    """The compiled Brain of one business, schema version 1."""
+
+    schema_version: Literal[1]
+    business: BusinessFacts
+    location: Location | None
+    hours: Hours
+    services: list[Service]
+    employees: list[Employee]
+    policies: list[Policy]
+    faqs: list[Faq]
+    preferences: Preferences | None
+
+
+# The bytes -------------------------------------------------------------------------
+
+
+def canonical_text(document: Mapping[str, Any]) -> str:
+    """The one written form of a document (see the module docstring). `document` is a
+    parsed JSON object: what `model_dump(mode="json")` gives, or what `jsonb`
+    returns."""
+    return json.dumps(
+        document,
+        ensure_ascii=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        allow_nan=False,
+    )
+
+
+def content_hash_of(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+class PublishReason(StrEnum):
+    """Why a document cannot be published. Codes, never Brain text."""
+
+    NO_SERVICES = "no_services"
+    NO_WEEKLY_HOURS = "no_weekly_hours"
+    DOCUMENT_TOO_LARGE = "document_too_large"
+
+
+def publish_blockers(
+    document: SnapshotDocument, size_chars: int
+) -> tuple[PublishReason, ...]:
+    """The refusals of publishing, all of them, in a fixed order. A missing location or
+    preferences section is not one: the receptionist says it does not know."""
+    found: list[PublishReason] = []
+    if not document.services:
+        found.append(PublishReason.NO_SERVICES)
+    if not document.hours.weekly:
+        found.append(PublishReason.NO_WEEKLY_HOURS)
+    if size_chars > MAX_SIZE_CHARS:
+        found.append(PublishReason.DOCUMENT_TOO_LARGE)
+    return tuple(found)
