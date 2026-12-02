@@ -79,7 +79,7 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          if [ -n "$BASE_SHA" ] && echo HANDOFF.md | sh scripts/docs-only.sh; then
+          if [ -n "$BASE_SHA" ] && git diff --no-renames --name-only "$BASE_SHA...$HEAD_SHA" | sh scripts/docs-only.sh; then
             echo "docs_only=true" >> "$GITHUB_OUTPUT"
             echo "Docs-only pull request: only the secret scan runs."
           else
