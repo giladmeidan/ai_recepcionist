@@ -7,14 +7,13 @@ Work we chose to leave for later: [BEFORE_PILOT](BEFORE_PILOT.md)
 States: `todo` → `planned` → `building` → `review` → `verifying` → `done` · `blocked` (say why) · `dropped` (say why)
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
-**Current phase: 0 — Foundation.** Every planned task is merged; the phase closes with its demo (`phase-demo` skill, when
-the owner says go). **In progress:** nothing. **Next up:** the Phase 0 demo, then T101.
+**Current phase: 1 — Walking skeleton.** Phase 0 closed on 2026-12-02: the owner ran its demo and accepted it.
+**In progress:** T101 (building). **Next up:** T102 and T105, after T101.
 
 ## Waiting on the owner
 
 | What | Needed for | Status |
 |---|---|---|
-| Say go for the Phase 0 demo | Closing Phase 0 | open |
 | Anthropic API key in root `.env` as `ANTHROPIC_API_KEY`, and a monthly spend limit | T104 onward (Phase 1) | key done 2026-12-01 (root `.env`; copied by the orchestrator into T104's worktree only); monthly spend limit not confirmed |
 | WhatsApp-first (ADR-021, product plan v1.2): keep the public web chat link (T308, RC-6) in the MVP beside WhatsApp, or move it to Later? | Phase 3 scope | open |
 | A Meta developer app with a WhatsApp test number, for the M2 demo (free; T314 confirms) | T314, T318, T313 (Phase 3) | not needed yet |
@@ -27,8 +26,8 @@ Regrouped on 2026-12-02 (owner): one task is one thing the owner can try. The ei
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T101 | **The Brain exists.** A realistic demo salon is seeded, published as an immutable snapshot, and rolled back (was T101 + T103) | full | `schema` `security` | — | `supabase/migrations`, `modules/brain`, `modules/snapshots`, `packages/domain-schemas`, `tests/tenant-isolation` | todo |
-| T102 | **Fill in the salon's details** (services, prices, hours, staff, policies) on plain edit screens, through the Brain API (was T102 + T060) | full | `ui` `security` | T101 | `modules/brain`, `apps/web`, `packages/api-contracts`, `tests/tenant-isolation`, `tests/e2e` | todo |
+| T101 | **The Brain exists.** A realistic demo salon is seeded, published as an immutable snapshot, and rolled back (was T101 + T103) | full | `schema` `security` | — | `supabase/migrations`, `modules/brain`, `modules/snapshots`, `packages/domain-schemas`, `tests/tenant-isolation` | building |
+| T102 | **Fill in the salon's details** (services, prices, hours, staff, policies) on plain edit screens, through the Brain API, and **publish** them: a plain publish button and the live version number (was T102 + T060) | full | `ui` `security` | T101 | `modules/brain`, `apps/web`, `packages/api-contracts`, `tests/tenant-isolation`, `tests/e2e` | todo |
 | T105 | **Chat with the receptionist** in a playground, in Hebrew: it answers from the snapshot, says when it does not know, takes a message or hands off, and shows the facts and tools it used (was T105 + T106 + T107 + T082 + T083) | full | `ai` `schema` `security` `ui` | T101 | `modules/receptionist`, `modules/tools`, `modules/llm`, `supabase/migrations`, `apps/web`, `packages/api-contracts` | todo |
 | T108 | **Judge it.** `make eval` with about 30 Hebrew salon cases and a baseline, then the demo and the schema retro (was T108 + T109) | full | `ai` `owner` | T102, T105 | `packages/eval-datasets`, `Makefile`, `scripts/`, `docs/runbooks` | todo |
 
@@ -56,6 +55,8 @@ The old rows' texts, unchanged.
 
 **T102**
 
+- **Publish button** (owner, 2026-12-02): a plain button and the live version number, owner role only, over T101's
+  `publish`; without it an edit never reaches T105's receptionist. Gates, diffs and the full screen stay in T307.
 - **Was T102:** Brain API and plain edit forms. **From T073:** with a second page under `businesses/[id]/`,
   `AppSidebar` computes `aria-current` from the path; a client-side link between two such pages does not run
   the layout again, so the sidebar could keep an old name and a page's error state would show inside it (R2);

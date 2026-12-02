@@ -1,0 +1,137 @@
+# T101 — The Brain exists
+
+| | |
+|---|---|
+| Phase | 1 — Walking skeleton (old T101 + T103) |
+| Track | `full` |
+| Tags | `schema` `security` |
+| Depends on | T009 (done). Holds the migration slot until it merges |
+| Branch | `task/T101-brain-exists` |
+| Status | see `tasks/BOARD.md` |
+
+## Brief — written by `planner`
+
+### Goal
+One command gives the owner a realistic Hebrew salon in typed Brain tables, published as version 1. A second command changes a price, publishes version 2 and rolls back. This is the data T102 edits, T105 answers from and T108 judges; it serves the exit criteria "`make demo` seeds the demo salon, publishes a snapshot" and "a conversation on v1 keeps v1".
+
+### In scope
+**Brain tables** (module `brain`; final names and lengths are the builder's, the meaning is not). Each has `business_id`, `source text` (check: only `'owner'` today), `updated_by uuid default auth.uid()`, `created_at`, `updated_at`. Text is trimmed, non-empty and length-bounded; optional means null = **not known**.
+
+| Table | Key | Holds |
+|---|---|---|
+| `business_locations` | `business_id` (one location in the MVP) | street, city, public phone, email, website, arrival notes (parking, accessibility); all but city optional. Name, category and time zone stay on `businesses`, never copied here |
+| `business_hours` | `(business_id, id)` | one row per day: exactly one of `weekday` (0 = Sunday) or `on_date`; `is_closed`, or `opens_at` < `closes_at`; optional break inside them; note. Unique per weekday and per date. A dated row replaces the weekly one. No row = not known, which is not "closed" |
+| `services` | `(business_id, id)` | name (unique in the business), description, `price_kind` `fixed` / `from` / `on_consultation` or null, `price_amount` in shekels exactly when fixed or from, `duration_minutes` |
+| `employees` | `(business_id, id)` | name, role, specialties (text), notes such as working days. Nothing private |
+| `policies` | `(business_id, id)` | `topic` (code, unique in the business; format check in SQL, list in Python: cancellation, late arrival, no-show, deposit, payment methods, children, walk-ins, refunds), `statement` |
+| `faqs` | `(business_id, id)` | question, answer |
+| `preferences` | `business_id` | tone, reply length, greeting, languages (Hebrew first), topics to avoid, when to hand off. Nothing about a channel |
+
+**Snapshot tables** (module `snapshots`). `snapshots`: key `(business_id, id)`, `version` (1, 2, 3… unique in the business), `schema_version`, `document jsonb`, `content_hash`, `size_chars`, `published_by`, `created_at`. `active_snapshots`: key `business_id`, `snapshot_id`, with a foreign key `(business_id, snapshot_id)` to `snapshots (business_id, id)`.
+
+**Services, no routes.** `brain`: read the whole Brain as typed models; create an entry; update an entry. `snapshots`: `publish`, `rollback` to a version, get the live one, get one by id, list versions. Every write goes through the user's session and writes its audit event in the same transaction.
+
+**The document** is self-contained and typed (Pydantic in `snapshots`, schema version 1), with its JSON Schema committed in `packages/domain-schemas`. Sections: business, location, hours (named weekdays; dated days apart), services with currency `ILS`, employees, policies, FAQs, preferences. Each entry keeps its row id and source, so T105 can show the facts used. Order is stable and there are no timestamps or user ids, so the same Brain gives the same hash and prompt caching works.
+
+**Demo salon**: `make demo-salon` and `make demo-versions` (criteria 13 to 15), a reviewed Hebrew data file, and a `scripts/` program.
+
+### Decisions this brief makes (approving it approves them; the lasting ones go in a short ADR-022)
+1. **A row in a Brain table is approved by definition; there is no `status` column.** `proposed` and `rejected` will live only on `proposals` (T201), so no code can compile an unapproved fact by forgetting a filter. "Source = owner, status = approved" (T102) is therefore `source = 'owner'` plus being in the table. Until T201, `brain` is called directly and the audit event is the history (amends ADR-004 and ADR-010 for the interim).
+2. **Keys start with `business_id`.** A primary key on `(business_id, id)` cannot answer "this id exists" for another business, on insert or on update, so these tables need no column grants and do not join `COLUMN_GRANT_TABLES` (the "or record why not" of T052's note). It also makes same-business foreign keys natural. `id` keeps its server default.
+3. **Immutability is missing privilege, not a trigger.** `authenticated` gets SELECT and INSERT on `snapshots`, and no API role gets UPDATE, DELETE or TRUNCATE. ADR-005 also asks for a guard trigger; T010 rejected one for `audit_events` (self-check T6 and `database.md` forbid it, and it would block the cascade). The ADR is amended.
+4. **No snapshot status column**: live = the pointer, superseded = the rest, history = the audit events. Drafts wait for Phase 3.
+5. **Who:** owner and administrator edit the Brain; only the **owner** publishes and rolls back (product plan 12.4), through `require_role`. RLS checks membership, as everywhere (ADR-019). No grant to `aibos_job`.
+6. **"We don't take deposits" needs no extra field.** It is a `deposit` policy whose statement says so; no row means "not known". The parked "does not apply" idea adds nothing the receptionist needs today.
+7. **Size, not tokens.** An exact token count needs a model provider call, which `snapshots` may not make. Record characters and refuse over 60,000; T105 compares with the real input tokens in `llm_calls` and corrects the number (amends ADR-009).
+
+### Out of scope
+- HTTP routes, screens, delete and reset functions: T102. The publish screen and release gates: T307. Draft snapshots, diffs, receptionist workflows and channel settings: Phase 3.
+- `proposals`, `knowledge_facts`, sources, confidence, vertical templates: Phase 2 (FAQs carry the long tail until then).
+- Several locations, price ranges, staff-to-service links, effective dates: no user yet; the T108 retro decides.
+- Conversations and pinning (T105), job access, editing `businesses`, `make demo` (the phase demo will call `make demo-salon`).
+
+### Steps (one branch, one pull request; each ends with its checks green)
+1. Migrations (one for the Brain, one for snapshots), ADR-022, and the tenant-isolation work. This is the risky step: the panel may review it when ready.
+2. `brain`: models, read, create, update, audit actions.
+3. `snapshots`: document, JSON Schema, publish, rollback, reads.
+4. Demo data, the two commands, docs.
+
+### Acceptance criteria
+Layer in brackets: I = `tests/integration` on a throwaway database, T = `tests/tenant-isolation`, U = unit.
+1. Every new table has RLS and FORCE, membership policies and a `REGISTRY` entry, and passes the existing matrix and the job matrix. [T]
+2. The matrix has its **granted branch**, per table and per privilege. On A's rows, B's UPDATE and DELETE match 0 rows and A's data is unchanged; moving B's own row to A's business is 42501 from `with check`; A's update and delete of its own row work (control). A privilege that is not granted is still 42501. The seven Brain tables grant UPDATE and DELETE, because T102 has no migration slot; `active_snapshots` grants UPDATE only. [T]
+3. B inserting into, or re-keying within, B's own business with an id that exists in A's gets the same result as with a random id. [T]
+4. Self-check T5 is positive: a user policy must be the membership shape (the policies of `businesses`, `business_members` and `audit_events` that differ are pinned literally). Plants `using (1 = 1)`, `business_id is not null` and `<membership> or true` each give one finding. [T]
+5. Self-check `APPEND_ONLY` holds `audit_events`, `llm_calls` and `snapshots`: a planted UPDATE grant, and a planted UPDATE policy, are findings. Signed in as the business's owner, UPDATE, DELETE and TRUNCATE of a snapshot are 42501. [T, I]
+6. A live pointer to another business's snapshot is refused by the database, even as `postgres`. [I]
+7. Bad data is refused by the model and, for a direct insert, by the database: a day both closed and open, closing before opening, a break outside the hours, a second row for the same weekday, a fixed price without an amount, an amount with `on_consultation`, a negative price, a zero duration, blank text. Nothing is written, audit included. [U, I]
+8. Publish on a complete Brain creates version 1, makes it live and writes `snapshot.published`, all or nothing: a failing audit write leaves no snapshot and no pointer move. The audit payload holds versions and codes, never Brain text. [I]
+9. Publishing again with nothing changed returns the live version and writes no row and no event. Two publishes at the same moment never share a version number and never end in an unhandled database error: they run one after the other, so with the same Brain the second returns the first one's version. [I]
+10. After a price change, reading the live version and v1 by id still gives the old document with the same hash. Publish creates v2 with the new price; v1 is still identical. [I]
+11. Rollback to v1 makes v1 live, changes no snapshot row and writes `snapshot.rolled_back`. Publishing after it creates v3, never reuses a number. Rollback to the live version does nothing; to an unknown version, "not found". [I]
+12. Publish is refused with a typed reason and writes nothing when there are no services, no weekly hours, or the document is over the limit. Non-owners: an administrator, operator or viewer gets `forbidden` on publish and rollback, an operator or viewer on Brain writes, and a non-member `not_found` on every function, the same as for a business that does not exist. [I]
+13. `publish` validates the document with the typed model; the committed JSON Schema is generated from that model, and a stale file fails `make test`, naming the command that regenerates it (no new dependency). Null price, duration and hours stay "not known" in the document, never 0 or "closed"; compiling twice gives equal bytes. [U]
+14. **`make demo-salon`** signs in (or signs up) the demo account, seeds the salon as that user through the services, publishes, and prints the sign-in details, the live version and the salon in Hebrew. A second run changes nothing and prints the same version. It refuses unless `APP_ENV` is `local` and both the Auth and database addresses are loopback, and says "run make up" when the stack is down. [I for the logic with a test user; the verifier runs it]
+15. **`make demo-versions`** raises one price, publishes, shows the live price, rolls back, shows the old one, and restores the Brain. It prints each step in plain words, can be repeated, and says "run make demo-salon" when there is no salon. The demo account, opened in the web app, lists the salon. [I for the logic; the verifier runs it]
+16. The demo data is a believable Hebrew salon based on "מספרת דנה" in the design canvas: about 15 services (all price kinds, one price not known), a full week with Saturday closed and a short Friday, three dated days in 2027 (holiday dates checked against a calendar), 3 or 4 staff, 6 policies including "no deposit", 8 FAQs, preferences. One policy topic is left out on purpose, so T108 has an unknown. [U: the file loads and compiles; the owner judges the Hebrew]
+
+### Files likely touched
+- `supabase/migrations/` (two new), `supabase/seed.sql` (comment only: it runs only on a new volume, so the demo is a command)
+- `apps/api/src/aibos_api/modules/{brain,snapshots}/`, `modules/audit/service.py` (new enum values), `apps/api/tests/`
+- `packages/domain-schemas/` (schema, demo salon data), `scripts/demo_salon.py`, `Makefile` (two targets, mypy path), `.prettierignore` if needed
+- `tests/tenant-isolation/*`, `tests/integration/test_brain.py`, `test_snapshots.py`, `test_demo_salon.py`
+- `docs/architecture/overview.md` (§2, §3, §5c), ADR-022 and a dated note in ADR-004, 005, 009 and 010, `docs/process/testing.md`, `.claude/skills/db-migration/SKILL.md` (steps 3, 4), `CLAUDE.md` (commands), `docs/design/README.md` (row 7: the Publish screen is T307)
+
+### Tests
+As marked above, each behaviour once at the lowest layer. No browser, contract or model tests: there is no route, screen or prompt.
+
+### Review panel
+- `reviewer`: always. `security-reviewer`: nine tenant tables, the first UPDATE and DELETE policies, a wider self-check, a local sign-in with a known password. `qa-reviewer`: `schema`; the granted branch and immutability must have tests that would fail. Then `verifier`. Not `eval-engineer` (no prompt) or `ux-reviewer` (no screen).
+
+### Risks, invariants and what to read first
+- Invariants 1, 2, 3, 6 and 13 (`docs/architecture/overview.md` §6). `receptionist` may import `snapshots`, never `brain`, so the document's types live in `snapshots`.
+- **Never apply the migrations to the shared database**; build on throwaway ones. New `REGISTRY` entries use `absent_on={"real"}` while building and lose it in the window commit, or CI is red (T104 R10). `make demo-salon` can run for real only in that window, so the verifier checks 14 and 15 there, before the merge.
+- A user transaction has 4 s in total and 3 s per statement; do not commit inside `user_session_scope`.
+- Read: `.claude/skills/db-migration/SKILL.md`, `.claude/rules/{database,api}.md`, `docs/process/gotchas.md`, ADR-004, 005, 009, 010, 017, 019, 021, the `audit_events` migration, `modules/identity/businesses.py`, `tests/tenant-isolation/`.
+
+### Questions for the owner
+1. **Where does the owner press "publish" in Phase 1?** No row has it: T102 edits the salon, T105 answers from a published version, and the Publish screen is Phase 3. Without it an edit on screen never reaches the receptionist. Recommended: a plain publish button and the live version number in T102. T101 can start without the answer. **Answered 2026-12-02: yes, in T102.**
+
+### Owner approval
+Needed: yes (`schema`, `security`, and the seven decisions above) · Given on: 2026-12-02, by the owner in chat, for the brief as written
+
+---
+
+## Build log — written by `builder`
+
+What was built · decisions and deviations from the brief · commands run and their result lines · not
+done and open questions.
+
+---
+
+## Review — one round
+
+One heading per reviewer. The orchestrator fills Status after the fix pass (`fixed in <commit>`, `not
+fixed`, `before pilot` or `dropped`).
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier` (full track only)
+
+Per acceptance criterion: the command or steps, and the output lines that prove it.
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request:
+- Added to `BEFORE_PILOT.md`:
+- Docs, rules or skills changed because of what we learned:
