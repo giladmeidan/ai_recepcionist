@@ -646,37 +646,66 @@ No stage printed `SKIP`. The skipped test in `llm-replay` is the opt-in real-cal
 One heading per panel agent (Code, Security, QA, UI/UX), each with its own table and
 verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` or `not fixed`).
 
+Panel: `reviewer`, `security-reviewer`, `qa-reviewer`, `ux-reviewer`, all on `9aa9a84`, in parallel, one
+round. They returned findings by message, so that four agents did not edit this file at once; the task
+session recorded them here.
+
 ### Code — `reviewer`
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| R1 | minor | `recovery-actions.ts:82-106`, `reset-password-form.tsx:139` | The save goes to whichever recovery session is in the jar, not the account the page names (same as S2) | Open B's link in tab 1, C's in tab 2, save in tab 1: C's password changes | |
+| R2 | minor | `route-boundaries.test.ts:25-34` | Nothing guards "no `loading.tsx` beside the reset page" (D6) | Adding one leaves all 1805 tests green | |
+| R3 | nit | `auth/recovery/route.ts:15` | Next answers `HEAD` by calling `GET`, so a HEAD spends the code; the comment says GET only | `methods.HEAD === route.GET` | |
+| R4 | nit | `proxy.ts:41-44` | The comment says the raw path is used only for steps 1 and 2 | — | |
+| R5 | nit | `session.ts:90`; `recovery.ts:111,177` | Unused `nowMs` parameter; two copies of `isAuthOutage` | — | |
+| R6 | nit | `update-password-action.test.ts:2-3` | Header comment says no fake clock; the file uses one | — | |
+| R7 | nit | Build log, `make-e2e-run*.txt` | "70 screenshots" is 46; the e2e output files hold only tests 10–14, not the recovery line | — | |
 
-Verdict:
+Verdict: ready for verification; fix both minors.
 
 ### Security — `security-reviewer`
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| S1 | **major** | `auth/recovery/route.ts:47-58`, `recovery.ts:117-119`, `apps/web/README.md` | The link works only 5 minutes after asking: Auth measures a recovery PKCE flow from its creation, 300 s (default and minimum), while the email token lives 3600 s. The comment claims an hour. The CLI cannot set the limit (checked: no such string in the 3.4.0 binary), so the full fix is T095's `token_hash` link | First use of a link after 310 s: `?error=link`, log `flow_state_expired` (real stack) | |
+| S2 | minor | as R1, and `reset-password/page.tsx:72` | The form is not bound to the account it names. Proved on the real stack: tab 1 ("For A") changed B's password and said "done" | as R1 | |
+| S3 | nit | `auth/recovery/route.ts:37` | The 307 keeps the incoming fragment. If someone calls Auth's `/recover` for a victim without a `code_challenge`, the victim's own address bar ends with live tokens in `#access_token=…` | Proved in Chromium | |
+| S4 | nit | `apps/web/next.config.ts` | `next dev` logs the callback URL with its code and flow id (local, single use, useless without the verifier) | dev request log | |
 
-Verdict:
+Verdict: changes needed. Checked and sound: login CSRF and fixation, the recovery gate and `amr`, the action
+reached directly, path spellings, redirects, caching, production logs, e2e output and cleanup.
 
 ### QA — `qa-reviewer`
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| Q1 | minor | `test-support.ts:80-102`, E1 | What a browser keeps after the callback is proved only against a fake jar and a one-off script | A wrong `Path` on a delete stays green | |
+| Q2 | minor | `proxy-session.test.ts`, `recovery-callback-real-library.test.ts` | No automated test runs the proxy and then the callback with A expired and refused (P6.1) | A matcher change stays green | |
+| Q3 | minor | `tests/e2e/support/mailpit.ts:22-25` | The address-shape guard has no test | Relaxing it to `/.*/` stays green | |
+| Q4 | minor | `tests/e2e/support/mailpit.ts:62` | A failed count prints Mailpit's summaries, `Snippet` included; a longer snippet could hold the link | — | |
+| Q5 | minor | `update-password-action.test.ts:70` | Titled "no extra Auth client" but asserts no client count | A second client stays green | |
+| Q6 | nit | `recovery-callback-real-library.test.ts:198,226,236,242` | Vacuous or unused asserts | — | |
+| Q7 | nit | `recovery.test.ts` | A future `timestamp` counts as fresh, documented but not pinned | `Math.abs` stays green | |
+| Q8 | nit | `route.test.ts` | "GET only" is not pinned | `export const POST = GET` stays green | |
+| Q9 | nit | `global-teardown.ts:11`; B12; `recovery.spec.ts` | Hand-kept recipient list; B12 is a one-off grep; no explicit test timeout | — | |
 
-Verdict:
+Verdict: ready, with minors.
 
 ### UI/UX — `ux-reviewer`
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| U1 | minor | `reset-password-form.tsx` | No username field, so a password manager cannot attach the new password to an account | DOM | |
+| U2 | minor | `reset-password/page.tsx:36-45` | The Auth-unavailable card has no way out | `reset-he-390-unavailable.png` | |
+| U3 | minor | `reset-password-form.tsx:105-114` | After saving, the h1 "Choose a new password" and the "For …" line stay above "changed" | live, he and en | |
+| U4 | minor | `reset-password-form.tsx:48-60` | The previous error stays visible while the next save is pending | `reset-en-1280-pending.png` | |
+| U5 | minor | `components/status-cue.ts` | Sent and done messages are 16 px; every other line is 13 px and the design's body is 14 px | computed style | |
+| U6 | nit | cue, `auth-link.tsx:28`, long email, hint and error, no autofocus | Focus ring around the cue looks like a double frame; 4 px inset of the link; layout of a very long address; the hint repeats the error; no autofocus | — | |
+| U7 | nit | address bar | Auth's English `#error=…` fragment stays (same fix as S3) | live | |
 
-Verdict:
+Verdict: ready. The forgot page's link notice stays a plain paragraph (it is there at load, so a live region
+adds nothing).
 
 ---
 
