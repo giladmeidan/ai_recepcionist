@@ -459,25 +459,97 @@ fills Status after the fix pass (`fixed in <commit>` or `not fixed`).
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| R1 | major | `components/app-sidebar.tsx:46` (the "סקירה" `Link`), with `businesses/[id]/layout.tsx` and `page.tsx:30` | "סקירה" is a client-side link to the page it is on. Next then fetches only the page; the `[id]` layout is not run again. So the sidebar stays as first drawn while the page gets a new answer. Two wrong results: **(a)** the API is down at that moment: the error state shows **inside the sidebar**, with the business named, no header, and "כל העסקים" twice. C6 says header frame, no name, and the comments in the layout ("only from this request's `ok` answer") and in `BusinessLoadError` ("with no business there is no sidebar") say it cannot happen. **(b)** the business was renamed: the `h1` has the new name, the sidebar the old one. Before this task the dashboard had no link to itself. Suggested fix: make it a plain `<a>` with `getPathname`, as the error state's retry link already is "so every check runs again", and test it (a browser test is the only one that sees (a)). | Own build of `07e0165`, real Auth, a stub API on a free port. Open the dashboard, make the API answer 503, click "סקירה": `h1` "סקירה", the alert, `nav` 1, `header` 0, the old name in the `nav`, links "סקירה, כל העסקים, English, כל העסקים, נסו שוב". Reload: `nav` 0, `header` 1 (correct). With a changed name instead of the 503: `h1` "סקירה · NEW NAME", `nav` "OLD NAME". C6 was measured with a full load only. | |
+| R2 | note | `businesses/[id]/layout.tsx`, for T102 | The same holds for every later link between pages under `[id]/`: the layout does not run again, so the sidebar keeps its first name and a page's own error state lands inside the sidebar. A plain anchor fixes R1 today; T102 has to decide this when there is a second page (and then the README line "a page under `[id]/` adds nothing" needs the error state's answer too). | As R1. | |
 
-Verdict:
+Checked, nothing found:
+
+- **Order of checks.** In `account/`, `(list)/`, `[id]/layout.tsx`, `new/page.tsx` and `reset-password/page.tsx` the diff changes only what is returned: locale, id, session, API, in the same
+  order and with the same conditions. No new `await`, `<Suspense>` or `loading.tsx`. `route-boundaries.test.ts` is unedited.
+- **Unhappy paths in a browser** (same build): access lost and then "סקירה" clicked gives the 404 page in the header frame, no sidebar. One `GET /v1/businesses/<id>` per load with the sidebar's links
+  prefetched and hovered. No console or hydration error.
+- **Home stays static:** my own `next build` lists `/he` and `/en` as prerendered and the rest as dynamic.
+- **Tests:** 1900 pass. Four more mutations than the build log's, in a scratch copy, all red: no frame on the Auth-down state of `account/` and of `(list)/`, none in `error.tsx`, no id check in the `[id]` layout.
+  The one loosened assertion (`reset-password/page.test.tsx`, the `^`) is replaced by `expectHeaderFrame`.
+- **Invariants, scope:** 2 and 14 hold (the name is React text in `<bdi>`, every string is from the catalogues, the four match the approved copy). Every changed file is on the brief's list; no dependency, env var, API or migration change.
+
+Not run by me: `make verify`, `make e2e` (shared `.next`). Test user deleted, my servers stopped.
+
+Verdict: changes needed (R1).
 
 ### UI/UX — `ux-reviewer`
 
+Looked at the running app on `07e0165` (production build on :3073; a second server of the same build with its API address dead,
+for the error state), headless Chromium, `he` and `en`, at 320, 375, 390, 640, 767, 768, 1024, 1280 and 1440 px, beside a render of `Overview.dc.html`.
+
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| UX-1 | minor | Dashboard sidebar, `components/app-sidebar.tsx:42-74` | "כל העסקים" sits inside the group "תפעול יומי": same box, 2 px under "סקירה", under the same label. Leaving this business is not one of its daily operations. The brief gives the group one item, and `docs/design/README.md` ("Layout") says the group has "סקירה" only. When "שיחות" joins the group, the link ends up between two groups with nothing to set it apart. Moving the link out of the group's `div`, so the sidebar's own 20 px gap separates it, is enough: no new copy or rule. It moves the phone's `h1` down by about 18 px, which still meets C3. | `/businesses/<id>`, any width: the label, "סקירה" and "כל העסקים" read as one list of two. | |
+| UX-2 | note | Dashboard below `md`, `components/app-sidebar.tsx:28`, `businesses/[id]/layout.tsx:48` | The stacked sidebar's side padding is 14 px and the page's is 16 px (24 px from 640), so the edges of the business block and of the card below it miss by 2 px on a phone and by 10 px at 640 to 767. Both values are the brief's; the design has the same kind of step. No change needed. | 375 px: business block 14 to 361, card 16 to 359. | |
+| UX-3 | note, for T075 | Create page, `components/all-businesses-link.tsx` | The new link drops a half-filled form without a word, as the language switch does (T072 UX-9); Back then shows an empty form. Three short fields, so not worth a dialog now. T075 should cover both links if it solves one. | `/businesses/new`: type a name, tap "כל העסקים", go Back: the name is empty. | |
+| UX-4 | note, for T102 | Dashboard on a phone | The stacked sidebar takes 333 px before the page's title. That is fine with two links: at 375 x 667 the title and almost all of the card show. Each 40 px item a later task adds pushes every page of the business down by 42 px, and the design's full list would fill the first screen. The task that adds the second page should decide how the sidebar collapses. | 375 x 667. | |
 
-Verdict:
+**The two questions**
+
+- **The link above the `h1` in the dashboard's error state (deviation 1): right place, keep it.** It is the same spot as on the create page, so it is learned once. Retry and sign-out
+  stay a pair of actions on the problem, and the link is a way out of the page. Tab order is switch, link, retry, sign-out. The word is 17 px tall; its measured tap area is 44 px
+  and stops 4 px short of the title.
+- **The dark red line at the bottom of the 390 px pictures: not on the page, and not in the files either.** In PNGs of the dashboard, the create page and the error state at 390 x 844
+  the last rows are the page ground, `rgb(23, 25, 26)`, in every column. The builder's JPEGs, decoded with Chromium, ffmpeg and `sips`, are one even colour there too (about `rgb(23, 27, 30)`). The line shows
+  only in the image viewer the agents use, and it shows there for my clean PNG as well. Nothing to fix.
+
+**Checked, no finding**
+
+- RTL and LTR: sidebar on the start side (right edge 1280 in `he`, left 0 in `en`), border on its end side, text and direction flip on the switch, which stays on the same business.
+  Latin, mixed (`סטודיו Glow (תל אביב) 03-555`) and 120-letter names start at the start edge and wrap.
+- Design: mark, business block, label, active item, inactive colour, 232 px and the page's padding match `Overview.dc.html`. What is missing is out of scope.
+- Widths: no sideways scroll at any of the nine widths, nor with text at 200 % at 375 and 1280. 232 px at 768, full width at 767.
+- Keyboard and structure: one `nav` with its name, one `main`, one `h1`; every stop has the 2 px ring, not clipped; the order is the brief's. Hover changes the inactive link's colour.
+- Going between three businesses and the list by taps, and Back: the sidebar and the title always name the same business; one frame each time. No console errors.
+- Home, list, account, 404: one header, no sidebar, look as before. I did not rebuild the base; for "identical" I rely on `c4-measurements.txt`.
+- Not checked: a screen reader, and browsers other than Chromium.
+
+Test data: one user `t073-ux-1f23ce5c-a@example.com` with four businesses, deleted by id, 0 left. Servers on 3073, 3074 and 8073 stopped.
+
+Verdict: ready. 0 blockers, 0 majors, 1 minor (UX-1, a small move worth making in the fix pass), 3 notes.
 
 ### QA — `qa-reviewer`
 
+"Green" below means: the change made in a throwaway checkout of `07e0165`, the whole web suite run, 1900 of 1900 still passed.
+
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| Q1 | major | `businesses/[id]/dashboard.test.tsx` "the error state is in the header frame, never in the sidebar"; `journey.spec.ts` | The test side of the code reviewer's R1. C6 is tested by calling the layout alone, and measured with full page loads only. The other path, the page answering `error` under a layout that answered `ok` (`page.tsx:30`), has no test, and nothing clicks "סקירה". No static-markup test can see it: `Link` and `<a>` render the same HTML. If R1 is fixed with a plain anchor, pin it in the journey: on the dashboard set a value on `window`, click "סקירה", and wait for it to be gone (a full load happened). No failing API is needed. | R1's steps. I read the code for this and did not run it in a browser. | |
+| Q2 | minor | `src/frames.test.ts:16` (`isFrame`), `:52` | The guard knows two names, and the header is drawn by a third, `AppShell`. Put back the root layout **exactly as it was before this task** (a bad merge would do that) and every page has two headers, the dashboard a header and a sidebar: green. `AppShell` around `HeaderFrame` in `sign-in/layout.tsx`: green. The build log's proof used `HeaderFrame` in the root, not the old code. By reading, `keyboard.spec.ts` would fail on the root case (two `a[hreflang]`), by luck and not by name. Fix: count `AppShell` as a frame too. | `git show f32f665:"apps/web/src/app/[locale]/layout.tsx"` over the file, then `vitest run`. | |
+| Q3 | minor | `(shell)/`, `sign-in/`, `sign-up/`, `forgot-password/` `layout.tsx` | `frames.test.ts` reads source and leaves "which branch has the frame" to "that file's own tests". These four new files have none; every other framed file has. Green: `{null}` instead of `{children}` in `sign-up` (a blank page; the journey would catch that one), the frame twice in `sign-in`, the frame only in a dead branch in `forgot-password` (no header; no e2e step looks for one). Fix: one `it.each` over the four that renders each around `<main>` and calls `expectHeaderFrame`, plus the child's text. | The three changes above. | |
+| Q4 | minor | `app-sidebar.test.tsx` "… and stacked with a bottom border below"; `dashboard.test.tsx` (layout) | C3 (phone) rests on one manual measurement. The test named "stacked below" checks only the border classes. Green: `hidden … md:flex` on the `<nav>` (no way back to the list on a phone, which is this task's goal), and `flex-col` dropped from the layout (sidebar and page side by side at 390 px). The e2e runs only at 1280 x 720. Fix: in the journey, set 390 x 844 on the dashboard and assert that the "כל העסקים" link is visible, the `h1` is in the viewport and below the `nav`, and `scrollWidth` equals `clientWidth`. | The two changes above. | |
+| Q5 | minor | `src/route-boundaries.test.ts` (unedited, as C10 asks); C5 | The 307s and the "not yours" 404 have no automated status check: C5 is a one-time curl, and the source test can be walked around. Green: a `<Suspense>` around `{children}` in a new `businesses/template.tsx` or `[locale]/template.tsx`, `<React.Suspense>` in the root layout, and a Suspense inside a component that the root layout wraps around the page. By that file's own account each is a boundary above the decision, so a 200; I ran no server to confirm it. **Not this task:** T093 has the real checks. Ask: do T093 before T075 and T102 touch the frames, and add to its row `/account` and `/reset-password` signed out, `/businesses/not-a-uuid`, and one `/en` row. | The four changes above. | |
+| Q6 | note | `src/frames.test.ts:21,25` | Smaller ways past it, all green: a `template.tsx` directly in `[locale]` with a frame (the chain stops below that folder); a `page.jsx` (only `page.tsx` is read); an `error.tsx` in `businesses/new/`, which would show without a header because that page frames itself. A frame inside a page's component is also not seen by this test. None exists today. The first is one more line in the test. | As written. | |
+| Q7 | note | `(shell)/layout.tsx`; for T075 | "Home must stay static" has no test. `await cookies()` in the home layout: green, and `next build` would only change a letter in its list. Checked by hand in C5 and by the code reviewer. T075 should bring a check with its account entry. | As written. | |
 
-Verdict:
+**Can `frames.test.ts` be fooled?** Yes, see Q2, Q3 and Q6. It does what C10 literally asks, and it catches the likely mistake: a new `page.tsx` with no frame, or with a second `HeaderFrame` or `AppSidebar`.
+
+**Would each criterion's test go red?**
+
+| Criterion | Proof | Goes red? |
+|---|---|---|
+| C1 | component test, `he` and `en` | Yes. Mine: no switch; "סקירה" to another page. The build log's: no `<bdi>`, raw code |
+| C2, C7, C8, C9 | manual, numbers and screenshots committed | No automated geometry or Tab order on the new pages. DOM order, 232 px, `<bdi>` and wrapping are pinned by class or order (nav after the content: red). `min-h-dvh` off the body: green |
+| C3 | manual | No: Q4 |
+| C4 | manual, 44 rows against the base, 40 byte-identical | A before-and-after comparison; right as a one-time check. `expectHeaderFrame` keeps the header, except on the four pages of Q3 |
+| C5 | manual curl, 56 rows, plus unit tests and the source test | The decisions do: `not_found` drawn as an error, the layout not asking the API, the session check not awaited are all red. The real status does not: Q5 |
+| C6 | unit, browser | Full load: yes. Click on "סקירה": no, Q1 |
+| C10 | source test | Partly: Q2, Q3 |
+| C11 | journey | Yes: the list must show this run's business, so an empty or wrong list fails. Build log: red without the create page's link. I read it and did not run it |
+| C12 | `messages.test.ts` | Yes: literal text, and no extra `Sidebar` key |
+
+More changes that went red, as they should: no frame in `not-found.tsx`, on the list's success, on `/account`'s Auth-down state, on the reset form; no switch in `HeaderFrame`; no link in the dashboard's error state; a second sidebar in the `[id]` page; a `loading.tsx` in `new/`.
+
+Also checked: the changed assertions are not weaker (the dropped `^` in the reset test is replaced by `expectHeaderFrame`); `withNavigation` fakes two hooks only, so the redirect and not-found errors are Next's own; the new test files are collected by `make verify` (61 files); the journey adds no user, no sleep and no assumption of an empty database; the two skipped API tests are named and unrelated.
+
+Not run by me: `make verify`, `make e2e`, any server or browser. The throwaway checkout is removed.
+
+Verdict: changes needed (Q1, together with R1). Q2, Q3 and Q4 are a few lines each and belong in the same fix pass. Q5 goes to T093, Q7 to T075.
 
 ---
 
