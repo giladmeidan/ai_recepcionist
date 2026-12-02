@@ -3,17 +3,19 @@
 | | |
 |---|---|
 | Phase | |
+| Track | `fast` or `full` (`docs/process/workflow.md`, "Two tracks") |
 | Tags | |
 | Depends on | |
 | Branch | `task/T###-slug` |
 | Status | see `tasks/BOARD.md` |
 
----
+<!-- Limits: brief 60 lines (fast) or 100 (full), build log 30, outcome 10. Delete this comment, and any
+section your track does not use. -->
 
-## Brief — written by `planner`
+## Brief — written by the orchestrator (fast) or `planner` (full)
 
 ### Goal
-One or two sentences: what will be true when this is done, and which phase exit criterion it serves.
+One or two sentences: what the owner can do when this is done, and which phase exit criterion it serves.
 
 ### In scope
 -
@@ -21,38 +23,33 @@ One or two sentences: what will be true when this is done, and which phase exit 
 ### Out of scope
 -
 
+### Steps
+Only for a big task. Each step leaves the checks green.
+
 ### Acceptance criteria
-Each one checkable by a command or by looking at a screen. Include the unhappy paths.
+Each one checkable by a command or by looking at a screen. Include the unhappy paths that matter.
 
 1.
 2.
 
 ### Files likely touched
-Exact paths. This list decides what may run in parallel.
+Paths. This list decides what may run in parallel.
 
 -
 
-### Test plan
-Which layers (unit, integration, tenant isolation, contract, replay, e2e, eval) and the specific cases.
+### Tests
+Which layers, and the specific cases.
 
 -
 
 ### Review panel
-One round, all in parallel (`docs/process/workflow.md`, "The review panel"). `reviewer` always;
-each specialist with one line of reason.
+Full track only: `reviewer`, plus each specialist with one line of reason.
 
-- `reviewer`
-
-### Risks and invariants at stake
+### Risks, invariants and what to read first
 -
 
-### Read first
--
-
-### Open questions
-Anything the owner must answer. If this list is not empty, say whether work can start around it.
-
--
+### Questions for the owner
+None, or the question and whether work can start around it.
 
 ### Owner approval
 Needed? (yes for `schema`, `security`, `paid`, `owner`, or a scope change) · Given on: —
@@ -61,17 +58,15 @@ Needed? (yes for `schema`, `security`, `paid`, `owner`, or a scope change) · Gi
 
 ## Build log — written by `builder`
 
-### What was built
-### Decisions and deviations from the brief
-### `make verify` output
-### Not done / open questions
+What was built · decisions and deviations from the brief · commands run and their result lines · not
+done and open questions.
 
 ---
 
-## Review — written by the review panel (one round)
+## Review — one round
 
-One heading per panel agent (Code, Security, QA, UI/UX, Evals, …), each with its own table and
-verdict. The orchestrator fills Status after the fix pass (`fixed in <commit>` or `not fixed`).
+One heading per reviewer. The orchestrator fills Status after the fix pass (`fixed in <commit>`, `not
+fixed`, `before pilot` or `dropped`).
 
 ### Code — `reviewer`
 
@@ -83,16 +78,14 @@ Verdict:
 
 ---
 
-## Verification — written by `verifier`
+## Verification — written by `verifier` (full track only)
 
-Per acceptance criterion: the command or steps, and the actual output.
-
-Definition-of-done lines not met:
+Per acceptance criterion: the command or steps, and the output lines that prove it.
 
 ---
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
+- Pull request:
+- Added to `BEFORE_PILOT.md`:
 - Docs, rules or skills changed because of what we learned:

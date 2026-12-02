@@ -1,6 +1,10 @@
 # MVP development plan
 
-**Version:** 1.1 · **Date:** 1 December 2026 · **Source of scope:** [product plan v1.2](../product/product_plan.md)
+**Version:** 1.2 · **Date:** 2 December 2026 · **Source of scope:** [product plan v1.2](../product/product_plan.md)
+
+v1.2: one task is one thing the owner can try, so Phase 1's eight remaining core tasks are four (owner
+decision, 2026-12-02; [workflow](../process/workflow.md), "Sizing and slicing"). Scope and exit criteria are
+unchanged.
 
 v1.1: WhatsApp is the MVP's customer channel; the pilot comes before voice (owner decision,
 2026-12-01; [ADR-021](../decisions/ADR-021-whatsapp-first-channel-model.md)).
@@ -25,7 +29,7 @@ Rules for the whole route:
 1. **Nothing paid before Phase 4** except LLM API usage. A task tagged `paid` never starts without the owner's explicit yes.
 2. **Each phase ends with a demo the owner runs**, not a report. The phase is not done until the owner says so.
 3. **Thin first, then deep.** Phase 1 touches every layer with the least possible depth. Later phases deepen one layer at a time.
-4. **A later phase's tasks are only sketched here.** They are broken down into task briefs when the phase starts, using what the previous phase taught us.
+4. **A later phase's tasks are only sketched here.** They are broken down into task briefs when the phase starts, using what the previous phase taught us. The sketches of Phases 2 and 3 are finer than a task should be; `plan-phase` merges them.
 
 ## What needs the owner
 
@@ -104,15 +108,11 @@ consumer before the setup agent is built to fill it.
 
 | ID | Task | Tags | Depends on |
 |---|---|---|---|
-| T101 | Brain schema v0: typed tables for profile, locations, hours and exceptions, services, employees, policies, FAQs, preferences; RLS; isolation tests; a realistic demo-salon seed. Channel-neutral (ADR-021): no table or field describes one channel | `schema` `security` | T009 |
-| T102 | Brain API and plain edit forms. Owner-entered data is stored with source = owner, status = approved | `ui` | T101, T012 |
-| T103 | Snapshots: compile approved typed data into one immutable, versioned JSON document (schema in `packages/domain-schemas`); publish and roll back by moving a pointer | `schema` | T101 |
+| T101 | **The Brain exists** (was T101 + T103). (1) Brain schema v0: typed tables for profile, locations, hours and exceptions, services, employees, policies, FAQs, preferences; RLS; isolation tests; a realistic demo-salon seed. Channel-neutral (ADR-021): no table or field describes one channel. (2) Snapshots: compile approved typed data into one immutable, versioned JSON document (schema in `packages/domain-schemas`); publish and roll back by moving a pointer | `schema` `security` | T009 |
+| T102 | **Fill in the salon's details.** Brain API and plain edit forms. Owner-entered data is stored with source = owner, status = approved | `ui` `security` | T101, T012 |
 | T104 | `LLMPort`: Claude adapter, scripted fake, record/replay for tests, `llm_calls` logging, a hard cost cap per run | `ai` `owner` | T003 |
-| T105 | Conversation core v0: `conversations` and `conversation_events`; a turn = pinned snapshot in context + structured reply; says "I don't know" instead of guessing. The turn interface is the ADR-021 shape from day one: inbound turn with a channel kind (playground, simulation now) and an optional contact; reply = plain-text parts and choice lists, no markup | `ai` `schema` | T103, T104 |
-| T106 | Tool framework v0: contract registry (input/output schema, permission, idempotency, audit, simulation flag) with two tools — `take_message`, `handoff_to_human` (recorded as an escalation; the contract names no channel, and what a handoff does on a channel is decided outside the core) | `ai` `security` | T105, T010 |
-| T107 | Chat playground: streaming chat with the receptionist for a chosen snapshot, showing which facts and tools each reply used | `ui` | T105, T012 |
-| T108 | Eval harness v0: dataset format, runner, baseline file, `make eval`; about 30 Hebrew salon cases — known answers, unknown questions, out-of-policy requests, prompt injection, message taking | `ai` | T106 |
-| T109 | Skeleton demo and schema retro: demo script; list what the receptionist needed that the schema lacked or modelled badly; fix the schema now | `owner` | T107, T108 |
+| T105 | **Chat with the receptionist** (was T105 + T106 + T107). (1) Conversation core v0: `conversations` and `conversation_events`; a turn = pinned snapshot in context + structured reply; says "I don't know" instead of guessing. The turn interface is the ADR-021 shape from day one: inbound turn with a channel kind (playground, simulation now) and an optional contact; reply = plain-text parts and choice lists, no markup. (2) Tool framework v0: contract registry (input/output schema, permission, idempotency, audit, simulation flag) with two tools — `take_message`, `handoff_to_human` (recorded as an escalation; the contract names no channel, and what a handoff does on a channel is decided outside the core). (3) Chat playground: streaming chat with the receptionist for a chosen snapshot, showing which facts and tools each reply used | `ai` `schema` `security` `ui` | T101, T104, T010, T012 |
+| T108 | **Judge it** (was T108 + T109). (1) Eval harness v0: dataset format, runner, baseline file, `make eval`; about 30 Hebrew salon cases — known answers, unknown questions, out-of-policy requests, prompt injection, message taking. (2) Skeleton demo and schema retro: demo script; list what the receptionist needed that the schema lacked or modelled badly; fix the schema now | `ai` `owner` | T102, T105 |
 
 **Exit criteria**
 - `make demo` seeds the demo salon, publishes a snapshot and opens the playground; the owner asks ten questions in Hebrew and judges the answers.
@@ -120,7 +120,8 @@ consumer before the setup agent is built to fill it.
 - A conversation started on snapshot v1 keeps using v1 after v2 is published (tested).
 - The schema retro is written into the task file and its fixes are merged.
 
-**Can run in parallel:** T102 with T103 with T104; T107 with T108.
+**Can run in parallel:** T102 with T105, until T105's playground page (both change the sidebar). T101 and T105
+each write migrations, so they run one after the other.
 
 ---
 
@@ -161,7 +162,7 @@ website and files, and proposes facts they review. Ends with the Brain demo.
 appointments and fails safely. Everything is proven locally against the WhatsApp simulator and
 fakes; one real test number is used only in the demo.
 
-Order: T314 (the spike) comes first, before any WhatsApp code; T315 needs T105 and T106; T316 →
+Order: T314 (the spike) comes first, before any WhatsApp code; T315 needs T105; T316 →
 T317 → T318 and T319. The booking tasks (T301–T305) run beside the channel tasks.
 
 | ID | Task | Tags |

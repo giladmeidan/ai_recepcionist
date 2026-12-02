@@ -8,24 +8,28 @@ and `.claude/skills/`; this file is the map.
 Subagents run on **Opus or Sonnet only, at medium or high effort** (owner's rule).
 Judgement work gets Opus at high effort; execution work gets Sonnet.
 
+The **fast track** uses two of these agents, `builder` and `reviewer`; the orchestrator writes the
+brief. The **full track** uses the planner, the panel and the verifier. Which task is which:
+[workflow.md, "Two tracks"](workflow.md#two-tracks).
+
 | Agent | Stage | Model · effort | Writes to | Never |
 |---|---|---|---|---|
-| `planner` | 1 Plan | Opus · high | `tasks/`, `docs/` | Writes application code |
+| `planner` | 1 Plan (full track) | Opus · high | `tasks/`, `docs/` | Writes application code |
 | `builder` | 2 Build | Sonnet · high | Code, tests, migrations on its task branch; Build log | Commits to `main`, edits the board, uses paid services |
 | `reviewer` | 3 Review panel (always): code | Opus · high | Review section of the task file | Fixes code |
 | `security-reviewer` | 3 Review panel (`security` tasks; full pass before each milestone): security | Opus · high | Review section | Fixes code |
 | `qa-reviewer` | 3 Review panel (`schema`, `security`, `ai` tasks; new test layers): tests | Sonnet · high | Review section | Fixes code, writes the missing tests |
-| `ux-reviewer` | 3 Review panel (`ui` tasks): UI/UX, RTL, accessibility | Sonnet · high | Review section, `tasks/evidence/T###/review/` | Fixes code, decides Hebrew wording |
+| `ux-reviewer` | 3 Review panel (full-track `ui` tasks; all the phase's screens before its demo): UI/UX, RTL, accessibility | Sonnet · high | Review section, `tasks/evidence/T###/review/` | Fixes code, decides Hebrew wording |
 | `eval-engineer` | 3 Review panel (`ai` tasks): AI behaviour; owns eval datasets | Sonnet · high | `packages/eval-datasets`, Review section | Loosens a case to raise a score |
-| `verifier` | 4 Verify | Sonnet · medium | Verification section, `tasks/evidence/` | Fixes code, says "should work" |
+| `verifier` | 4 Verify (full track) | Sonnet · medium | Verification section, `tasks/evidence/` | Fixes code, says "should work" |
 
 The **orchestrator** is the main session. It is the only one that talks to the owner, updates
 `tasks/BOARD.md`, merges (including bringing `main` into a task branch), and updates
 `HANDOFF.md`. Task sessions it starts stop at an open pull request; see workflow.md "One
 orchestrator, several task sessions".
 
-Stage 3 is one round by a **review panel**: `reviewer` always, plus the specialists the task
-needs, all in parallel and once. Which agents join for which task is in
+Stage 3 is one round: `reviewer` alone on the fast track; on the full track a **review panel**, which
+is `reviewer` plus the specialists the task needs, all in parallel and once. Which agents join for which task is in
 [workflow.md, "The review panel"](workflow.md#the-review-panel).
 
 Why review and verification are separate agents with fresh contexts: an agent that wrote code
@@ -36,9 +40,9 @@ software instead of reading it.
 
 | Skill | Who uses it | What it does |
 |---|---|---|
-| `next-task` | orchestrator | Runs one task through plan → build → review → verify → ship |
+| `next-task` | orchestrator | Runs one task through its track, from brief to merge |
 | `plan-phase` | orchestrator + planner | Breaks the next phase into board rows at the start of a phase |
-| `verify` | builder, verifier | Runs `make verify` and reports in the evidence format |
+| `verify` | builder (full track, once before review) | Runs `make verify` and reports the result |
 | `db-migration` | builder | Checklist for a schema change: migration, RLS, isolation test, snapshot schema |
 | `run-evals` | eval-engineer, builder on `ai` tasks | Runs the eval suite within a budget and compares with the baseline |
 | `new-adr` | anyone making a hard-to-reverse decision | Creates the next ADR from the template and indexes it |

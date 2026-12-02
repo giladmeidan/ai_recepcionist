@@ -4,7 +4,7 @@ A Hebrew-first platform that takes a business owner from zero setup to a tested 
 A setup agent builds a structured, approved **Business Brain**; the receptionist answers customers
 from it and books appointments. First vertical: salons and beauty.
 
-**Status:** planning complete; repo tooling is in place, application code starts with T002 to T004. See [HANDOFF.md](HANDOFF.md).
+**Status:** see [HANDOFF.md](HANDOFF.md).
 
 ## Start here
 

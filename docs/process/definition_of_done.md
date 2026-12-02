@@ -1,21 +1,24 @@
 # Definition of done
 
-A task is done when every line below is true. The verifier checks them; the orchestrator
-confirms before merging.
+A task is done when every line below is true. The orchestrator checks them before merging; on the
+full track the verifier goes through them first. Which track a task is on:
+[workflow.md, "Two tracks"](workflow.md#two-tracks).
 
 ## Every task
 
-- [ ] Every acceptance criterion in the brief is shown working, with evidence in the task file.
-  Evidence is unedited command output, trimmed only by whole lines or `grep` ([testing](testing.md) "Evidence format").
-- [ ] `make verify` passes on the branch, output pasted.
+- [ ] Every acceptance criterion in the brief is met. Fast track: each one has a test CI runs, or was
+      looked at once by the orchestrator. Full track: the verifier saw each one working, with the output
+      in the task file ([testing](testing.md) "Evidence format").
+- [ ] CI is green on the latest push: the run is the evidence that the whole gate passes (a `SKIP` stage
+      is not a pass).
 - [ ] New behaviour has tests; a bug fix has a test that failed before the fix.
-- [ ] The review panel the task needed ran its one round. No open blocker or major finding from
-      any panel agent; minor findings are fixed or turned into board rows.
+- [ ] The review the track asks for ran its one round. No open blocker or major finding. Minors were
+      fixed on the spot, put in `tasks/BEFORE_PILOT.md`, or dropped; none became a board row.
 - [ ] Nothing outside the brief's scope was changed. Deviations are explained in the build log.
 - [ ] No secrets, real customer data, or commented-out code added.
 - [ ] Docs that the change made untrue are updated in the same pull request.
-- [ ] Pull request merged with green CI (`gh pr checks <N>`, run URL in the task file; a `SKIP`
-      stage is not a pass); board row moved to `done`; task file has its Outcome section.
+- [ ] The pull request carries its bookkeeping: the row in the board's Done table, the Outcome section,
+      and a `HANDOFF.md` that is still one page.
 
 ## Also, when the task is tagged…
 
@@ -36,9 +39,10 @@ confirms before merging.
 - [ ] Every model call goes through `LLMPort` and is logged in `llm_calls`.
 
 **`ui`**
-- [ ] `ux-reviewer` has reviewed it and its findings are closed.
+- [ ] Someone other than the builder looked at it: the orchestrator on the fast track, `ux-reviewer` on
+      the full track.
 - [ ] Matches its screen in `docs/design/` (or the task file says no design exists for it).
-- [ ] Works in Hebrew RTL and English, phone and desktop widths; screenshots in the task file.
+- [ ] Works in Hebrew RTL and English, phone and desktop widths; a new screen has a few screenshots for the owner.
 - [ ] No hard-coded user-facing strings; both locale files updated.
 - [ ] Empty, loading and error states exist.
 - [ ] Keyboard reachable; form fields have labels.
@@ -52,6 +56,7 @@ confirms before merging.
 ## A phase is done when
 
 - [ ] Every exit criterion in the [dev plan](../plan/mvp_dev_plan.md) for that phase is demonstrated by `make demo`.
+- [ ] `ux-reviewer` looked at all the phase's screens together, and blockers and majors are fixed.
 - [ ] The owner ran the demo and accepted it.
 - [ ] The phase retro is written and its doc and skill changes are made.
 - [ ] `HANDOFF.md` and the board describe the next phase's first tasks.

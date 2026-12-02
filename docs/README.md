@@ -7,7 +7,7 @@
 | [design/](design/) | `README.md` — the owner's screen design: style tokens, layout, screen map. `screens/` — each screen's source from the Claude Design canvas | The owner changes the canvas (re-sync) |
 | [architecture/](architecture/) | `overview.md` — diagram, module map, ports, data flows, invariants, glossary | The system's shape changes |
 | [decisions/](decisions/) | ADR-001 to ADR-015, index and template | A hard-to-reverse decision is made |
-| [process/](process/) | `workflow.md`, `agents.md`, `testing.md`, `definition_of_done.md` | A phase retro finds a better way |
+| [process/](process/) | `workflow.md`, `agents.md`, `testing.md`, `definition_of_done.md`, `gotchas.md` (traps that are not visible in the code) | A phase retro finds a better way |
 | [references/](references/) | Verified notes and links for each third-party tool, with a "Not verified" list per file | A task confirms or corrects a fact |
 | [runbooks/](runbooks/) | Demo scripts per phase; operational runbooks from Phase 5 | A phase demo is prepared |
 | [security/](security/) | Threat notes and security review results | A security review runs |
