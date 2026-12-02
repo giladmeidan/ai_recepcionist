@@ -204,7 +204,8 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   - A general rule in `core/logs.py` for third-party library logs that may name a host or port (T036 filters only
     psycopg's cancel warning; T036 security S2).
   - Before the Data API is enabled anywhere, or audit text reaches a screen or a model prompt: a role clause on the
-    `audit_events` insert policy, or writes through a definer function (T010 S2).
+    `audit_events` insert policy, or writes through a definer function (T010 S2). The same for writes to the
+    seven Brain tables, `snapshots` and `active_snapshots`, whose roles only the services enforce (T101 N2).
   - Retention and deletion: granting DELETE on `businesses` would let an owner erase the whole audit history through
     the cascade; decide with the cascade question (T010 S3, owner Q2).
   - `HEAD /health` returns 405.

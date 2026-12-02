@@ -126,6 +126,36 @@ done and open questions.
 One heading per reviewer. The orchestrator fills Status after the fix pass (`fixed in <commit>`, `not
 fixed`, `before pilot` or `dropped`).
 
+The panel read this task in two parts: `security-reviewer` and `qa-reviewer` read step 1 at `5c8020e`; the end review
+covers steps 2 to 4, and the whole diff for `reviewer`.
+
+### Security, step 1 — `security-reviewer` (written down by the orchestrator from the report)
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| S1 | minor | `test_isolation_matrix.py`, `conftest.py` `id_insert`, self-check T3 | The "no id oracle" protection is opt-in: a table with a user-chosen `id` and no `id_insert` passes, and no rule says unique keys start with `business_id` | Plant `primary key (id)` on `faqs`: self-check `[]` | fix pass |
+| S2 | minor | `test_schema_self_check.py` `PINNED_POLICIES` | Pins hold the clauses, not the command or the set of policies | Re-create `business_members_select` `for all`: self-check `[]` (the matrix catches it) | fix pass |
+| S3 | minor | `brain_tables.sql` hours | `closes_at = '24:00'` and `on_date = 'infinity'` are accepted, and the driver cannot read them | Insert one, then select it: `DataError` | fix pass (models done in step 2) |
+| S4 | minor | `test_isolation_matrix.py`, the attacks with no WHERE | They commit, and will run on the shared database after the window: a broken policy would delete every local business's rows | By reading | fix pass |
+| N1 | note | `snapshots.sql` | `size_chars` is caller-written: raw SQL stored 20 MB as size 2 | Insert on a throwaway database | fix pass: a size check on the document itself |
+| N2 | note | `BEFORE_PILOT.md` | "Before the Data API is enabled" names only `audit_events` | By reading | before pilot |
+| N3 | note | step 3 | A publish waiting over 3 s must give a clean error | — | done in step 3 (503, tested) |
+| N4 | note | text checks | A name of only U+200B is accepted | Insert it | covered by T077 in `BEFORE_PILOT.md` |
+
+Verdict: ready, no blocker or major.
+
+### QA, step 1 — `qa-reviewer` (written down by the orchestrator from the report)
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| Q1 | minor | `test_brain.py` | Text length limits are tested for one column only | Raise the FAQ answer limit to 2,000,000: all green | fix pass |
+| Q2 | minor | matrix, `active_snapshots` | "Same answer for A's id as for a random id" is not tested for the pointer as a user | Scratch test: equal today, nothing pins it | fix pass |
+| Q3 | minor | `test_brain.py` | "Same name, topic or weekday in another business is allowed" is caught only by a seeding error | `unique (name)`: `test_brain.py` green | fix pass |
+| Q4 | minor | `test_snapshots.py` | The race tests used a copy of the publish steps | — | done in step 3 (`482ca62`) |
+| Q5 | minor | `test_schema_self_check.py` T4a, T5a | No plant for a column-level UPDATE grant; T5a never runs for an `aibos_job` policy | By reading | fix pass |
+
+Verdict: ready, no blocker or major.
+
 ### Code — `reviewer`
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
