@@ -1,7 +1,7 @@
-import { useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { cn } from "@aibos/ui";
 import type { BusinessView } from "../api/businesses";
-import { Link } from "../i18n/navigation";
+import { getPathname, Link } from "../i18n/navigation";
 import { ProductMark } from "./app-shell";
 import { LocaleSwitch } from "./locale-switch";
 
@@ -18,6 +18,7 @@ export function AppSidebar({
 }: {
   business: Pick<BusinessView, "id" | "name" | "category">;
 }) {
+  const locale = useLocale();
   const t = useTranslations("Sidebar");
   const header = useTranslations("Header");
   const categories = useTranslations("Categories");
@@ -42,9 +43,12 @@ export function AppSidebar({
       <div className="flex flex-col gap-0.5">
         <span className="px-3 pb-1.5 text-xs text-muted-foreground">{t("groupDaily")}</span>
         {/* The only page under a business today, so it is always the current one. The first second
-            page (T102) must compute `aria-current` from the path. */}
-        <Link
-          href={`/businesses/${business.id}`}
+            page (T102) must compute `aria-current` from the path.
+            A plain anchor, so it is a full request and every check runs again: a client-side link to
+            the page it is on fetches the page but not the layout, so this sidebar would stay as drawn,
+            with the old name, around the page's new answer or its error state. */}
+        <a
+          href={getPathname({ href: `/businesses/${business.id}`, locale })}
           aria-current="page"
           className={cn(ITEM, "bg-accent-faint font-medium text-foreground")}
         >
@@ -64,7 +68,7 @@ export function AppSidebar({
             <rect x="9" y="9" width="5" height="5" rx="1" />
           </svg>
           <span>{t("overview")}</span>
-        </Link>
+        </a>
         <Link
           href="/businesses"
           className={cn(ITEM, "text-muted-foreground hover:text-foreground")}

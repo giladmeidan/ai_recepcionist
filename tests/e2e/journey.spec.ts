@@ -64,10 +64,34 @@ test("journey: sign up, create a business, see the dashboard in Hebrew RTL", asy
   await expect(main.getByText(he("Categories.hair_salon"), { exact: true })).toHaveCount(0);
   await expect(main.getByText(he("Businesses.roleOwner"), { exact: true })).toBeVisible();
 
-  // The way back, from the dashboard: the sidebar's link, to a list that now has the business.
+  // "Overview" must load the whole page again, so the layout checks again and the sidebar can never
+  // outlive its business (T073 R1). A value on `window` is gone after a full load and would survive a
+  // client-side navigation; the two look the same in every other way.
   const sidebar = page.getByRole("navigation", { name: he("Sidebar.navLabel") });
   await expect(sidebar).toBeVisible();
-  await sidebar.getByRole("link", { name: he("Sidebar.allBusinesses") }).click();
+  await page.evaluate(() => Object.assign(window, { beforeOverview: true }));
+  await sidebar.getByRole("link", { name: he("Sidebar.overview") }).click();
+  await page.waitForFunction(() => !("beforeOverview" in window), undefined, { timeout: 10_000 });
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(he("Dashboard.title", { name }));
+  await expect(sidebar).toBeVisible();
+
+  // On a phone the sidebar is above the page, with nothing to open, and the title still shows.
+  const back = sidebar.getByRole("link", { name: he("Sidebar.allBusinesses") });
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(back).toBeInViewport();
+  await expect(page.getByRole("heading", { level: 1 })).toBeInViewport({ ratio: 1 });
+  const phone = await page.evaluate(() => ({
+    sidebarEnd: document.querySelector("nav")!.getBoundingClientRect().bottom,
+    title: document.querySelector("h1")!.getBoundingClientRect().top,
+    overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  }));
+  expect(phone.title, "the title is below the sidebar").toBeGreaterThanOrEqual(phone.sidebarEnd);
+  expect(phone.overflow, "the page does not scroll sideways").toBe(0);
+  await page.setViewportSize(desktop);
+
+  // The way back, from the dashboard: the sidebar's link, to a list that now has the business.
+  await back.click();
   await expect(page).toHaveURL(`${webUrl}/businesses`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(he("Businesses.title"));
   await expect(page.getByRole("link", { name })).toBeVisible();
