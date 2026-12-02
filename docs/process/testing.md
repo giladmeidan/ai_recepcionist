@@ -302,10 +302,11 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   `pnpm exec playwright show-trace <path to trace.zip>`. The reporter is `list` only: an HTML report
   would write JavaScript that `eslint .` lints.
 - **What it covers.** The Phase 0 journey (sign up, create a business, dashboard in Hebrew RTL,
-  and back to the businesses list from the sidebar and from the create page: T073), the
-  create error round trip (API 503 keeps the name, time zone and category), the focus ring of the
+  and back to the businesses list from the sidebar and from the create page: T073; the create form
+  keeping its three values across the language switch, both ways, and the account page from the sidebar
+  and sign-out from the shell: T075), the create error round trip (API 503 keeps the name, time zone and category), the focus ring of the
   language switch and the Tab order of the Hebrew 404, the T024 URL spellings (`/en//sign-in`,
-  `%20`, `%E2%80%A8`, `//evil.example`), and the password recovery journey (T092): sign up, sign out,
+  `%20`, `%E2%80%A8`, `//evil.example`), that the home page is still prerendered (T075), and the password recovery journey (T092): sign up, sign out,
   "Forgot your password?", ask for the link, open the emailed link from Mailpit in the same browser, choose
   a new password, "Continue", sign out, the old password is refused and the new one works, and the used
   link leads back to the request page with its notice. Facts and sources: [`docs/references/playwright.md`](../references/playwright.md).

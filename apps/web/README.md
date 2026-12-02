@@ -8,7 +8,8 @@ T004 delivered the shell: a header (product name, language switch), one heading 
 the not-found, error and loading states. T028 adds sign-in, sign-out, the session refresh in the
 proxy, the server-side session check and an account page. Sign-up is T031; password recovery is T029 (asking for the link) and T092 (using it);
 the businesses list and a dashboard (T046); the create-business page is T072; the dashboard's sidebar is
-T073, which also moved the header out of the root layout (see "The frame of a page").
+T073, which also moved the header out of the root layout (see "The frame of a page"); the account link
+and sign-out in that frame, and the create form that survives a language switch, are T075.
 
 ## Run it
 
@@ -114,10 +115,15 @@ build with no network fails; `next dev` falls back to a local font after 3 s.
   fields are disabled while it runs.
   Next refuses a server action posted from another origin ("Invalid Server Actions request", 500).
 - **Sign-out** is a server action in a POST form (no GET route), with `scope: "local"`, so it works
-  while Auth is down.
+  while Auth is down, and it ends at the locale's `/sign-in`. Since T075 the button is in the page's
+  frame, never in a page's body (see "The frame of a page"): on the dashboard it is in the sidebar, on
+  every other page that has passed `requireUser` it is in the header, before the language switch, and it
+  is there in the error states too. `SignOutButton` is the one place that draws it.
 - **Account page** calls `GET {API_BASE_URL}/v1/me` with the access token (8 s timeout, no cache)
-  and shows the email and id left to right. Any API failure is an inline error state with a reload
-  link and a sign-out button; a 401 redirects to sign-in.
+  and shows the email and id left to right, under the link "כל העסקים" back to the list (T075). Any API
+  failure is an inline error state with a reload link; a 401 redirects to sign-in. Both states have the
+  header's account link (marked as the current page) and sign-out, drawn by `account/layout.tsx`. The
+  account page is reached from the "החשבון שלי" link in the header and in the dashboard's sidebar.
 - **Missing configuration.** `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` unset or invalid: the
   server logs the variable name once (never a value), the proxy skips the refresh, sign-in says
   "unavailable" and `/account` shows its error state. `/` and `/en` do not depend on them.
@@ -165,7 +171,7 @@ pnpm --filter @aibos/web dev
 ```
 
 Open `http://127.0.0.1:3000/sign-up` (Hebrew) or `/en/sign-up`, use your own email and a password of
-at least 8 characters. You land on your businesses page (empty at first), signed in; `/account` is the account page. Sign out, then use `/sign-in` or
+at least 8 characters. You land on your businesses page (empty at first), signed in; `/account` is the account page (the "החשבון שלי" link in the header). Sign out (the header's button), then use `/sign-in` or
 `/en/sign-in` to sign in again. (Sign-up sends no email and needs no confirmation.)
 
 ## Password recovery (T029 part A: asking for the link; T092: using it)
@@ -298,6 +304,26 @@ itself and `[locale]`:
   page under `[id]/` (T102) must compute that. It is a plain `<a>`, not a `Link`: a client-side link to
   the same page fetches the page but not the layout, so an old sidebar would stay around a new answer.
 
+**The account entries (T075).** `HeaderFrame` takes one optional prop, `account`. With `"link"` the end of
+the header holds, in this order, the link "החשבון שלי" to `/account`, the sign-out button and the language
+switch; with `"current"` (on `/account` itself) the link also has `aria-current="page"`. Without it the
+header is what T073 drew. The caller decides, the frame never looks: it reads no cookie and calls no
+`getClaims()`, which would make the home page dynamic. So only a layout or page that has passed
+`requireUser` passes it: `(list)/layout.tsx`, `account/layout.tsx`, `businesses/new/page.tsx` and the
+error branch of `businesses/[id]/layout.tsx` (the dashboard itself has the sidebar, which has both).
+**Pass it on every branch that builds its own frame**, error states included, or the owner on that
+screen cannot leave: `src/account-entries.test.ts` lists who passes it, and each file's own test checks
+each branch. Home, sign-in, sign-up, forgot and reset password, the not-found and error pages and the
+global pages have no entries, whatever the browser holds (a signed-in person on `/` sees none). The two
+buttons are the kit's quiet (`ghost`) button, 44 px; the language switch stays `secondary`. The three
+are one group in the markup: at 390 px it does not fit beside the product name, so the header's row wraps
+and the whole group goes to a second row, in the same order (no `order-*`, so Tab follows what is seen).
+The header's row wraps only when it has the group (`AppShell`'s `wrapHeaderEnd`), so the signed-out
+headers and the two global pages are unchanged. In the sidebar the account link is an item like "כל
+העסקים", sign-out is the quiet button lined up with the items, and on a phone the link, the button and
+the switch share one wrapping row.
+No design draws these entries; they are built from the tokens.
+
 `[locale]/not-found.tsx` and `error.tsx` render directly inside the root layout and wrap themselves.
 `global-not-found.tsx` and `global-error.tsx` build their own document with `AppShell`.
 `src/frames.test.ts` fails on a page with no frame, on one with two, and on a frame in the root layout.
@@ -309,7 +335,11 @@ itself and `[locale]`:
   is one business's dashboard: its name, time zone, category and the caller's role (the design's KPIs
   come later). The create page is T072 (below).
 - **Way back (T073):** the dashboard has the sidebar, whose "כל העסקים" link goes to the list. The
-  dashboard's error state and the create page have no sidebar and show the same link above their title.
+  dashboard's error state, the create page and `/account` (T075) have no sidebar and show the same link
+  above their title.
+- **Account and sign-out (T075):** every state of the list, and the dashboard's error state, has them in
+  the header (the dashboard in its sidebar). The states' own bodies hold only their retry link: the
+  button that used to sit beside it is the frame's now.
 - **Default landing:** `DEFAULT_NEXT_PATH` (`src/auth/next-path.ts`) is `/businesses`, for sign-in and
   sign-up alike, and for a refused `next`.
 - **API client** (`src/api/businesses.ts`, `server-only`): `listBusinesses(token)`,
@@ -374,6 +404,23 @@ itself and `[locale]`:
   The category is a radio group drawn as the design's segmented toggle: the radio is `sr-only`, so the
   **label draws the focus ring** (`has-focus-visible:`) and the checked fill (`has-checked:`). Do not drop
   those classes: the global `:focus-visible` outline would land on an invisible input.
+- **The language switch keeps what was typed (T075).** The switch on this page goes to the same form in
+  the other language, and the name, the time zone and the category come along, both ways, with no
+  question. It is one value in browser memory (`src/business/create-draft.ts`), handed over once: the
+  form registers a reader of its own three fields while it is mounted; `LocaleSwitch` calls `keepDraft()`
+  in its `Link`'s `onNavigate`, which Next runs only for a client-side navigation (not for a cmd-click
+  that opens a tab), and that stores what the reader returns; the next create form takes it as its first
+  state and clears it after it mounts (never while rendering, which React may do twice), and the form
+  that stored it clears it when it unmounts. Going from `/businesses/new` to `/en/businesses/new` is a
+  client-side navigation (the `[locale]` segment changes but the root layout does not), so the memory
+  survives it. Only the create form registers; the auth forms never do. What is kept is checked like any
+  other value (a zone not in the list or an unknown category gives the field's normal start; the
+  server action checks everything again). Nothing is kept while the form is being sent (its fields are
+  disabled, so there is no `name`), and error messages are not carried over. So a draft exists only
+  between the tap and the next form: "כל העסקים", a reload, Back, a sign-out or a closed tab leave
+  nothing, and nothing is written to the URL, a cookie, `localStorage` or `sessionStorage`. The module is
+  also loaded on the server, where only event handlers and effects may write to it. Without
+  JavaScript, or before hydration, the switch is a plain link and the values are lost, as before.
 - **Logs:** the API client logs `POST /v1/businesses`, a status or error class, and the error code and
   request id (`describeEnvelope`); never the token, the name, the zone or the API's `details`.
 
@@ -431,7 +478,8 @@ itself and `[locale]`:
   next-intl's decoded path or the rewrite target. Only the warning is dev-only: in
   `next dev` such a request logs a `MaxListenersExceededWarning` from Next's dev error render; it is
   harmless.
-- The language switch keeps the query string (`?x=1`), not the `#hash`. It reads `useSearchParams`,
+- The language switch keeps the query string (`?x=1`), not the `#hash`, and on the create page it also
+  keeps the form's values (see "Create a business"). It reads `useSearchParams`,
   which in a prerendered page (`/he`, `/en`) needs a `<Suspense>` boundary or `next build` fails. The
   fallback is the same link without the query, so under `next start` the server HTML has `href="/"`
   and the browser adds the query after hydration; in `next dev` the server HTML already has it.
