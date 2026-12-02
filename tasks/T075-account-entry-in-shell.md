@@ -216,6 +216,12 @@ No `qa-reviewer`: no `schema`, `security` or `ai` tag and no new test layer; the
 1. **Owner: sign-out moves from the page body to the shell.** The button disappears from the middle of the account page and from the error screens, because it is now always in the header or the sidebar. *Recommended: yes* (the alternative is the same button twice on one screen).
    The build can start on the recommendation; a "no" restores five lines.
 
+**Orchestrator notes for step 2 (2026-12-02, from T073's merge, #83, e9e2a8b):**
+- `HeaderFrame`, `AppSidebar` and `AllBusinessesLink` are on this branch. Read "The frame of a page" in `apps/web/README.md`.
+- In the sidebar, "כל העסקים" is the `<nav>`'s own child after the daily group (T073 UX-1), and "סקירה" is a plain anchor on purpose. Keep both.
+- Home must stay static, and no test says so yet (T073 Q7): add one if a small source or unit test can do it; otherwise A9's `next build` check stands.
+- T073 UX-3 (the create page's "כל העסקים" link drops a half-filled form) is settled: accepted, as this brief says. Only the language switch keeps it.
+
 ### Owner approval
 
 Needed? Not for a tag (`ui` only) and not for copy (no new string). Open question 1 is a visible change the board row does not spell out; the owner's answer goes here. · Given on: 2026-12-02, typed by the owner in the orchestrator session: **yes, remove them** (the sign-out buttons in the account page's body and on the error screens; D4 stands).
