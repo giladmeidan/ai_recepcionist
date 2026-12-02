@@ -1144,8 +1144,45 @@ Definition-of-done lines not met (for the orchestrator to settle at merge): "Pul
     - `HANDOFF.md`: T029 part A is built; the restart window (A10) must run before merge
       (`tasks/evidence/T029/tools/a10-restart-window.sh`); T092 (part B) needs no restart; until T092
       lands the emailed link ends at the site, and nothing links to `/forgot-password`.
-    - T092 can reuse `test-support.ts` stubs (`exchangeCodeForSession`, `updateUser` are already there),
-      `form-input.ts` and `createRecoveryClient`'s pattern. It must not rename `sb_flow_id`: the flag is
+    - T092 can reuse `form-input.ts` and `createRecoveryClient`'s pattern; it adds its own
+      `test-support.ts` stubs (`exchangeCodeForSession`, `updateUser`; removed here in the fix pass, R4). It must not rename `sb_flow_id`: the flag is
       already set on the shared client.
     - The orchestrator's rows T092 and the Phase 4 Hebrew-email row are already in the brief's
       "Proposed follow-ups".
+  - **Task session's Outcome draft (part A), for the orchestrator:**
+    - **A10 before merge.** Restart window, then from this worktree
+      `bash tasks/evidence/T029/tools/a10-restart-window.sh` (port 3000 must be free for W2-web;
+      W1, W2, W2-web and W5 are the live proof of the allow-list and of S-M1). Paste the output into
+      the Verification section.
+    - **New row T092** (owner-approved scope and copy, 2026-12-02, "Approve all"): "Password recovery
+      part 2 (WS-1), split from T029: callback route handler `/auth/recovery` (PKCE
+      `exchangeCodeForSession` with `sb_flow_id`; after success delete every `sb-…-code-verifier`
+      cookie, T031's leftovers included), set-new-password page and action (recovery-session gate on
+      `amr` within 3600 s, 8-character minimum, `same_password`), 'Forgot your password?' link on
+      sign-in. Criteria B1–B9 and C1–C5 in `tasks/T029-password-recovery.md`; the 12 part B keys there
+      are **already owner-approved** (2026-12-02). **From T029 review:** U3 (the sent state has no
+      visual cue beyond its text), U4 (the `link` notice: say plainly that the link must be opened in
+      the browser that asked for it; the approved `linkInvalid` text already names 'a different
+      browser'). Tags `security` `ui`. Depends on T029. Touches `apps/web`. No restart." Note for
+      T013: the sign-in link moves the sign-in page's DOM.
+    - **Phase 4 row** (owner-approved direction, Q1): "Auth emails in Hebrew through real SMTP
+      (recovery first), and a recovery link that works on any device: a `token_hash` template with a
+      confirm step against login CSRF. Revisit the 1.5 s floor against real SMTP time, and the
+      502/503/504 → unavailable mapping, which holds only while our 3 s deadline fires before any
+      gateway or SMTP timeout (T029 S-notes 5, R6)."
+    - **Add to T065's row:** `/recover` has no per-client limit and the web is one IP to Auth (one
+      client can exhaust the bucket or mail a victim every second); at hosting the proxy must
+      overwrite `Host` and `X-Forwarded-Host` (Next trusts a `Host` that matches `Origin`, so Auth's
+      allow-list is the only guard on `redirectTo`); verifier cookies need `Secure`; Auth's
+      `/recover` is reachable directly (per-account limit and timing visible there); hosted
+      allow-list entries must keep every wildcard after the host and port (S-M1); a status-0
+      connection reset mid-SMTP (known email only) answers "unavailable" (R6).
+    - **After T013:** an e2e recovery journey through Mailpit (sign up, forgot, link, new password,
+      sign in), once T092 is merged.
+    - **Docs at merge** (files T029 may not edit): the `supabase-local.md` and auth-js lines in the
+      builder's draft above. No `docs/references/supabase-auth-recovery.md` was added, so no index
+      line.
+    - **`HANDOFF.md` line:** "T029 (part A) merged: `/forgot-password` sends a recovery email to
+      Mailpit with the same answer, cookies and timing whether or not the account exists; the
+      allow-list is `http://localhost:3000/**` (no wildcard before the path). Nothing links to the page
+      and the emailed link lands on a 404 until T092."
