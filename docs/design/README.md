@@ -137,7 +137,7 @@ Built so far: two frames.
 | 4 | Receptionist settings: tone, permissions, skills, languages, handoff rules | [Config](screens/Config.dc.html) | brain preferences, policy | Phase 2 |
 | 5 | Integrations: calendar, phone line, health checks | [Integrations](screens/Integrations.dc.html) | integrations | Phase 3 |
 | 6 | Simulation: scenarios, transcript with tool calls, checks, fix proposal | [Simulation](screens/Simulation.dc.html) | simulation | T105 (playground), Phase 2 |
-| 7 | Publish: gate checks, diff between versions, version history, rollback | [Publish](screens/Publish.dc.html) | snapshots | T101 |
+| 7 | Publish: gate checks, diff between versions, version history, rollback | [Publish](screens/Publish.dc.html) | snapshots | T307 (T101 builds the publish and rollback services and the version data it shows; T102 adds the plain publish button) |
 | 8 | Overview after launch: KPIs, Brain health, recent calls, improvement queue | [Overview](screens/Overview.dc.html) | dashboard | T046 (dashboard), later phases |
 | 9 | Call detail: call list, transcript with actions, outcome, metadata | [Calls](screens/Calls.dc.html) | conversations | Phase 3 |
 

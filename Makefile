@@ -7,9 +7,9 @@ UV_RUN := uv run --locked --all-packages
 # pnpm 12 would otherwise install on its own and rewrite pnpm-lock.yaml when a manifest and the
 # lockfile disagree; fail instead, like `uv run --locked` does.
 PNPM := pnpm --config.verify-deps-before-run=error
-PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests
+PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests scripts
 
-.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo
+.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions
 
 help: ## Show this list
 	@echo "Targets:"
@@ -172,3 +172,12 @@ eval: ## Real-model evals, costs money (not implemented, delivered by T108)
 demo: ## Seed and run the current demo script (not implemented, added by the phase-demo skill)
 	@echo "not implemented yet - delivered by the Phase 0 phase-demo skill"
 	@exit 2
+
+# T101: the demo salon, for the owner to try on a laptop (needs make up). Both go through the
+# demo user's own session and the Brain and snapshot services, refuse unless the stack is
+# local, and can be repeated.
+demo-salon: ## Make the Hebrew demo salon, publish it as the live version and print it (needs make up; repeatable)
+	$(UV_RUN) python scripts/demo_salon.py salon
+
+demo-versions: ## Raise a price, publish, roll back and restore, step by step (after make demo-salon; repeatable)
+	$(UV_RUN) python scripts/demo_salon.py versions

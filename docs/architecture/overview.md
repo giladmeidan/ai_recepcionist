@@ -61,7 +61,7 @@ Details marked "to be confirmed in Phase 0" are decided by spikes at the start o
 | `apps/api` | Verify JWTs; set auth context per transaction (ADR-003); enforce roles; run business rules; call `LLMPort` and other ports; enqueue jobs; serve tools; receive provider webhooks after verifying their signature (M2, ADR-021). | Use the service-role key for user requests; let a module read another module's tables; let model output write data. |
 | `apps/workers` | Run queued jobs (crawl, extract, simulate, WhatsApp turns and sends) under a business-scoped context; call module services and ports. | Serve HTTP to users; hold logic the API lacks; run without a `business_id`. |
 | `apps/voice-agent` (M4) | Handle audio, STT, TTS, turn-taking; call the API once per turn. | Access the database; contain business rules; call booking systems directly. |
-| Supabase local | Store data, enforce RLS, issue JWTs, store files. | Run application logic beyond RLS, constraints and the guard triggers. |
+| Supabase local | Store data, enforce RLS, issue JWTs, store files. | Run application logic beyond RLS and constraints (no triggers, no business rules in functions). |
 | Claude API | Return text or schema-constrained output when asked. | Be authoritative; execute anything; see data from other businesses. |
 | Google Calendar | Answer free/busy; create the event. | Be treated as the source of business hours, services or durations. |
 | WhatsApp provider (M2) | Deliver customer messages to the webhook; send replies; report delivery status. | Choose the business (only the channel connection does); be trusted without a valid signature. |
@@ -81,15 +81,20 @@ only the modules in its right-hand column. Modules live in `aibos_api.modules`; 
 | identity | JWT verification, auth context, businesses (including profile), membership, roles | `businesses`, `business_members` | audit |
 | audit | Append-only record of security and change events | `audit_events` | (none) |
 | llm | Runs `LLMPort` calls; logs every call; prompt versions | `llm_calls` | (none) |
-| brain | Typed canonical business data; read and apply-change interfaces | `business_locations`, `services`, `business_hours`, `employees`, `policies`, `faqs`, `preferences`, `knowledge_facts` | identity, audit |
+| brain | Typed canonical business data; read and apply-change interfaces. A row is approved by definition: no `status` column (ADR-022); `proposals` (T201) carries `proposed` and `rejected` | `business_locations`, `business_hours`, `services`, `employees`, `policies`, `faqs`, `preferences` (T101); `knowledge_facts` (Phase 2) | identity, audit |
 | proposals | Proposal lifecycle, approval rules, applies changes to brain | `proposals` | identity, audit, brain |
 | sources | Source registration, safe crawl, file intake, text extraction, extraction proposals | `knowledge_sources`, `documents` | identity, audit, llm, brain (read), proposals |
 | onboarding | Setup interview, onboarding state, next-question choice | `onboarding_sessions`, `onboarding_messages` | identity, audit, llm, brain (read), proposals, sources (status) |
-| snapshots | Compile, validate, publish, roll back; active pointer | `snapshots`, `active_snapshots` | identity, audit, brain (read) |
+| snapshots | Compile, validate, publish, roll back; active pointer. Its document types live here, so `receptionist` reads a snapshot without importing `brain` | `snapshots`, `active_snapshots` (T101) | identity, audit, brain (read) |
 | integrations | Provider connections, OAuth tokens, adapter selection | `integrations` | identity, audit |
 | tools | Typed tool contracts, validation, execution, idempotency | `tool_invocations`, `bookings`, `leads`, `messages_taken` | identity, audit, snapshots (read), integrations |
 | receptionist | Conversation core: turns, pinned snapshot, tool loop, escalation | `conversations`, `conversation_events` | identity, audit, llm, snapshots (read), tools |
 | simulation | Scenario generation, runs, assertions, reports | `scenarios`, `simulation_runs`, `simulation_results` | identity, audit, brain (read), snapshots, receptionist |
+
+`scripts/demo_salon.py` (T101, `make demo-salon` and `make demo-versions`) is not a module and is not in
+this table or analysed by `make imports`: it calls the `identity`, `brain` and `snapshots` services as the
+demo user, through `user_session_scope`, like a route would, and only on a local stack. Its data is
+`packages/domain-schemas/demo-salon.he.json`.
 
 Planned (ADR-021), not in the table until T315 adds its folder and contract in the same change:
 a `channels` module owning `channel_connections` and `channel_messages`, which may import
@@ -133,11 +138,18 @@ never import `channels`, so the core stays channel-agnostic by contract, not by 
 
 **(c) Publish a snapshot**
 
-1. Owner requests publish; `snapshots` reads approved typed data from `brain`.
-2. It compiles one JSON document with `schema_version`, content hash and token count.
+1. Owner requests publish (only the owner publishes or rolls back); `snapshots` takes the
+   business's advisory lock (`pg_advisory_xact_lock`, so two publishes of one business take turns,
+   including the very first, which has no pointer row to lock) and reads the typed data from `brain`.
+2. It compiles one JSON document with `schema_version`, content hash and size in characters
+   (at most 60,000; a token count needs a provider call, ADR-009 note). The same Brain gives the
+   same bytes and hash, and publishing it again returns the live version and writes nothing.
 3. It validates required facts and configuration, and checks simulations required for release.
-4. It inserts the immutable snapshot, moves the active pointer and writes an audit event.
-5. Rollback moves the pointer to an earlier snapshot; nothing is modified.
+4. It inserts the immutable snapshot (next version = `max + 1`), inserts or moves the active
+   pointer and writes the audit event, all in one transaction. The pointer's foreign key keeps
+   it inside its business.
+5. Rollback moves the pointer to an earlier version under the same lock; nothing is modified
+   and the next publish never reuses a version number.
 
 **(d) A receptionist turn including a tool call**
 

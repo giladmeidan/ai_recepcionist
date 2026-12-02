@@ -1,0 +1,330 @@
+"""Publish the Brain as an immutable snapshot, roll back to one, and read them.
+
+Every function takes the user's session (`UserSessionDep`) and never opens or commits
+one, so Row-Level Security applies and the caller's transaction is the unit of work
+(ADR-017, ADR-019, ADR-022). Any member reads. Only the owner publishes and rolls back
+(`forbidden` for the other roles); a caller who is not a member, or names a business
+that does not exist, gets `not_found` from every function.
+
+TWO PUBLISHES TAKE TURNS. `publish` and `rollback` of one business begin with the same
+advisory lock (`take_publish_lock`; ADR-022 decision 7, and why `select ... for update`
+cannot do it). The lock lasts until the caller's transaction ends, so a caller that
+catches a refusal and carries on keeps it for the rest of its transaction. A second
+publish waits for the first inside the user transaction's 3 s statement timeout. A wait
+that long is cancelled by the server (SQLSTATE 57014, `OperationalError`), which
+`core.db.is_database_unavailable` counts as unavailable, so a route answers
+503 `database_unavailable` and nothing is written; this module does not catch it. After
+the lock every statement sees what the other publish committed: with the same Brain the
+second publish returns the first one's version, with a changed Brain it gets the next
+number.
+
+"NOTHING CHANGED" compares the new document's hash with the LIVE version's, not with
+the newest one: after a rollback to v1 with a Brain equal to v2's, publishing creates
+v3. A version number is `max + 1` and is never reused; a rollback moves the pointer
+and changes no snapshot.
+
+The snapshot, the pointer move and the audit event are one savepoint: a refused audit
+write leaves no snapshot and no pointer move, even if the caller carries on. Audit
+payloads hold versions, sizes and codes, never Brain text.
+
+The Brain is read after the lock, table by table (`brain.service.read_brain`). An edit
+committed in the middle of a publish may show in one table and not in another. That is
+accepted: every row is an approved fact, so the snapshot holds only true facts, and the
+next publish picks the edit up.
+
+Refusals (`PublishRefused`) are typed and write nothing. Like
+`brain.service.DuplicateEntry` it is a plain exception rather than an `AppError`: a
+new error code would change the OpenAPI contract, so the route task adds the code and
+maps it.
+"""
+
+import uuid
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from aibos_api.core.errors import AppError, ErrorCode
+from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
+from aibos_api.modules.brain.service import read_brain
+from aibos_api.modules.identity.businesses import Role, get_business, require_role
+from aibos_api.modules.snapshots.compiler import compile_document
+from aibos_api.modules.snapshots.document import (
+    SCHEMA_VERSION,
+    BusinessFacts,
+    PublishReason,
+    SnapshotDocument,
+    canonical_text,
+    content_hash_of,
+    publish_blockers,
+)
+
+PUBLISHERS = frozenset({Role.OWNER})
+READERS = frozenset(Role)
+
+_NOT_FOUND = "Not found."
+
+
+class _Model(BaseModel):
+    # A refused value is salon text or a phone number: an error that reaches a log must
+    # not carry it (the message names the field and the rule, never the input).
+    model_config = ConfigDict(extra="forbid", frozen=True, hide_input_in_errors=True)
+
+
+class SnapshotSummary(_Model):
+    """A snapshot without its document. `is_live` says whether the pointer is on it."""
+
+    id: uuid.UUID
+    version: int
+    schema_version: int
+    content_hash: str
+    size_chars: int
+    published_by: uuid.UUID
+    created_at: datetime
+    is_live: bool
+
+
+class Snapshot(SnapshotSummary):
+    """A snapshot with its typed document, checked against its stored hash and size."""
+
+    document: SnapshotDocument
+
+
+class PublishResult(_Model):
+    """`created` is False when nothing changed: `snapshot` is then the live version."""
+
+    snapshot: SnapshotSummary
+    created: bool
+
+
+class RollbackResult(_Model):
+    """`changed` is False when the version asked for was already live."""
+
+    snapshot: SnapshotSummary
+    changed: bool
+
+
+class PublishRefused(Exception):
+    """The Brain cannot be published yet. `reasons` are codes (`PublishReason`); a
+    document over the limit also has its `size_chars`. Nothing was written. The message
+    holds codes only."""
+
+    def __init__(self, reasons: tuple[PublishReason, ...], size_chars: int) -> None:
+        super().__init__("Publish refused: " + ", ".join(r.value for r in reasons))
+        self.reasons = reasons
+        self.size_chars = size_chars
+
+
+class SnapshotCorrupt(RuntimeError):
+    """A stored snapshot does not match its own hash or size. Nothing in the API can
+    cause it; it is read as a fault, never served."""
+
+
+def _not_found() -> AppError:
+    return AppError(ErrorCode.NOT_FOUND, 404, _NOT_FOUND)
+
+
+async def take_publish_lock(session: AsyncSession, business_id: uuid.UUID) -> None:
+    """Wait for the business's publish lock, then hold it until the transaction ends.
+    The two-int key cannot clash with the job queue's one-int advisory locks."""
+    await session.execute(
+        text(
+            "select pg_advisory_xact_lock(hashtext('snapshots.publish'), hashtext(:b))"
+        ),
+        {"b": str(business_id)},
+    )
+
+
+_SUMMARY = (
+    "s.id, s.version, s.schema_version, s.content_hash, s.size_chars, "
+    "s.published_by, s.created_at, (a.snapshot_id is not null) as is_live"
+)
+_FROM = (
+    "from public.snapshots s left join public.active_snapshots a "
+    "on a.business_id = s.business_id and a.snapshot_id = s.id "
+)
+
+
+async def _summary(
+    session: AsyncSession, business_id: uuid.UUID, where: str, **params: Any
+) -> SnapshotSummary | None:
+    row = (
+        (
+            await session.execute(
+                text(f"select {_SUMMARY} {_FROM} where s.business_id = :b and {where}"),
+                {"b": business_id, **params},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    return None if row is None else SnapshotSummary.model_validate(dict(row))
+
+
+async def _full(
+    session: AsyncSession, business_id: uuid.UUID, where: str, **params: Any
+) -> Snapshot | None:
+    row = (
+        (
+            await session.execute(
+                text(
+                    f"select {_SUMMARY}, s.document {_FROM} "
+                    f"where s.business_id = :b and {where}"
+                ),
+                {"b": business_id, **params},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    if row is None:
+        return None
+    stored = dict(row)
+    # `jsonb` keeps neither key order nor spacing: the hash is of the parsed value in
+    # its canonical form, as at publish.
+    written = canonical_text(stored["document"])
+    if (
+        content_hash_of(written) != stored["content_hash"]
+        or len(written) != stored["size_chars"]
+    ):
+        raise SnapshotCorrupt("A stored snapshot does not match its hash or size.")
+    return Snapshot.model_validate(stored)
+
+
+async def get_live_snapshot(
+    session: AsyncSession, business_id: uuid.UUID
+) -> Snapshot | None:
+    """The live snapshot, or `None` when the business has never published."""
+    await require_role(session, business_id, READERS)
+    return await _full(session, business_id, "a.snapshot_id is not null")
+
+
+async def get_snapshot(
+    session: AsyncSession, business_id: uuid.UUID, snapshot_id: uuid.UUID
+) -> Snapshot:
+    """One snapshot of the business, live or not. `not_found` for an id that is nowhere
+    or belongs to another business."""
+    await require_role(session, business_id, READERS)
+    found = await _full(session, business_id, "s.id = :id", id=snapshot_id)
+    if found is None:
+        raise _not_found()
+    return found
+
+
+async def list_snapshots(
+    session: AsyncSession, business_id: uuid.UUID
+) -> list[SnapshotSummary]:
+    """Every version, newest first, without documents."""
+    await require_role(session, business_id, READERS)
+    result = await session.execute(
+        text(
+            f"select {_SUMMARY} {_FROM} "
+            "where s.business_id = :b order by s.version desc"
+        ),
+        {"b": business_id},
+    )
+    return [SnapshotSummary.model_validate(dict(r)) for r in result.mappings().all()]
+
+
+_MOVE_POINTER = (
+    "insert into public.active_snapshots (business_id, snapshot_id) "
+    "values (:b, :s) on conflict (business_id) do update set "
+    "snapshot_id = excluded.snapshot_id, updated_by = (select auth.uid()), "
+    "updated_at = now()"
+)
+
+
+async def publish(session: AsyncSession, business_id: uuid.UUID) -> PublishResult:
+    """Compile the Brain and, unless it equals the live version, store it as the next
+    version, make it live and write `snapshot.published`.
+
+    Owner only. `PublishRefused` (nothing written) when there are no services, no weekly
+    hours, or the document is over `MAX_SIZE_CHARS`. The document that equals the live
+    one is not published again: `created` is False and nothing is written."""
+    await require_role(session, business_id, PUBLISHERS)
+    await take_publish_lock(session, business_id)
+    view = await get_business(session, business_id)
+    brain = await read_brain(session, business_id)
+    compiled = compile_document(
+        BusinessFacts(name=view.name, category=view.category, time_zone=view.time_zone),
+        brain,
+    )
+    reasons = publish_blockers(compiled.document, compiled.size_chars)
+    if reasons:
+        raise PublishRefused(reasons, compiled.size_chars)
+    live = await _summary(session, business_id, "a.snapshot_id is not null")
+    if live is not None and live.content_hash == compiled.content_hash:
+        return PublishResult(snapshot=live, created=False)
+    async with session.begin_nested():
+        snapshot_id, version = (
+            await session.execute(
+                text(
+                    "insert into public.snapshots (business_id, version, "
+                    "schema_version, document, content_hash, size_chars) values "
+                    "(:b, (select coalesce(max(version), 0) + 1 from public.snapshots "
+                    "where business_id = :b), :schema_version, "
+                    "cast(:document as jsonb), :hash, :size) returning id, version"
+                ),
+                {
+                    "b": business_id,
+                    "schema_version": SCHEMA_VERSION,
+                    "document": compiled.text,
+                    "hash": compiled.content_hash,
+                    "size": compiled.size_chars,
+                },
+            )
+        ).one()
+        await session.execute(text(_MOVE_POINTER), {"b": business_id, "s": snapshot_id})
+        await record(
+            session,
+            business_id=business_id,
+            action=AuditAction.SNAPSHOT_PUBLISHED,
+            target_type=AuditTarget.SNAPSHOT,
+            target_id=snapshot_id,
+            payload={
+                "version": version,
+                "previous_version": None if live is None else live.version,
+                "schema_version": SCHEMA_VERSION,
+                "size_chars": compiled.size_chars,
+            },
+        )
+    created = await _summary(session, business_id, "s.id = :id", id=snapshot_id)
+    if created is None:  # the policy hid what was just written: never answer a guess
+        raise RuntimeError("published snapshot is not visible to its publisher")
+    return PublishResult(snapshot=created, created=True)
+
+
+async def rollback(
+    session: AsyncSession, business_id: uuid.UUID, version: int
+) -> RollbackResult:
+    """Make an earlier (or any existing) version live and write `snapshot.rolled_back`.
+
+    Owner only. `not_found` for a version the business does not have. The version that
+    is already live changes nothing and writes nothing. No snapshot row is touched; the
+    next publish still takes `max + 1`."""
+    await require_role(session, business_id, PUBLISHERS)
+    await take_publish_lock(session, business_id)
+    target = await _summary(session, business_id, "s.version = :v", v=version)
+    if target is None:
+        raise _not_found()
+    if target.is_live:
+        return RollbackResult(snapshot=target, changed=False)
+    live = await _summary(session, business_id, "a.snapshot_id is not null")
+    async with session.begin_nested():
+        await session.execute(text(_MOVE_POINTER), {"b": business_id, "s": target.id})
+        await record(
+            session,
+            business_id=business_id,
+            action=AuditAction.SNAPSHOT_ROLLED_BACK,
+            target_type=AuditTarget.SNAPSHOT,
+            target_id=target.id,
+            payload={
+                "from_version": None if live is None else live.version,
+                "to_version": target.version,
+            },
+        )
+    return RollbackResult(
+        snapshot=target.model_copy(update={"is_live": True}), changed=True
+    )

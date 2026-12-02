@@ -4,6 +4,8 @@
 
 Accepted, 27 November 2026
 
+T101, 2 December 2026 (ADR-022): until `proposals` exists (T201) the `brain` module is called directly: a row in a typed table is approved by definition (no `status` column) with `source = 'owner'`, and the audit event is the history. The bullet that every change leaves a proposal row holds from T201 on; `proposals` alone will carry `proposed` and `rejected`.
+
 ## Context
 
 v1.0 described both typed domain tables (`services`, `business_hours`, `employees`, `policies`, ...)

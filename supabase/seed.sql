@@ -1,1 +1,5 @@
--- Demo seed data arrives in T101. Intentionally empty until then.
+-- Intentionally empty. A seed file runs only when the database is created or reset, so it
+-- cannot put the demo salon on a stack that already exists, and it would have to bypass the
+-- app's own rules to write it. The demo salon is made by `make demo-salon` (T101), as a real
+-- user, through the Brain and snapshot services; its Hebrew data is
+-- packages/domain-schemas/demo-salon.he.json.

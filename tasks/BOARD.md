@@ -7,14 +7,13 @@ Work we chose to leave for later: [BEFORE_PILOT](BEFORE_PILOT.md)
 States: `todo` → `planned` → `building` → `review` → `verifying` → `done` · `blocked` (say why) · `dropped` (say why)
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
-**Current phase: 0 — Foundation.** Every planned task is merged; the phase closes with its demo (`phase-demo` skill, when
-the owner says go). **In progress:** nothing. **Next up:** the Phase 0 demo, then T101.
+**Current phase: 1 — Walking skeleton.** Phase 0 closed on 2026-12-02: the owner ran its demo and accepted it.
+**In progress:** nothing. **Next up:** T102 and T105, which may run side by side (T105 holds the migration slot).
 
 ## Waiting on the owner
 
 | What | Needed for | Status |
 |---|---|---|
-| Say go for the Phase 0 demo | Closing Phase 0 | open |
 | Anthropic API key in root `.env` as `ANTHROPIC_API_KEY`, and a monthly spend limit | T104 onward (Phase 1) | key done 2026-12-01 (root `.env`; copied by the orchestrator into T104's worktree only); monthly spend limit not confirmed |
 | WhatsApp-first (ADR-021, product plan v1.2): keep the public web chat link (T308, RC-6) in the MVP beside WhatsApp, or move it to Later? | Phase 3 scope | open |
 | A Meta developer app with a WhatsApp test number, for the M2 demo (free; T314 confirms) | T314, T318, T313 (Phase 3) | not needed yet |
@@ -27,35 +26,25 @@ Regrouped on 2026-12-02 (owner): one task is one thing the owner can try. The ei
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T101 | **The Brain exists.** A realistic demo salon is seeded, published as an immutable snapshot, and rolled back (was T101 + T103) | full | `schema` `security` | — | `supabase/migrations`, `modules/brain`, `modules/snapshots`, `packages/domain-schemas`, `tests/tenant-isolation` | todo |
-| T102 | **Fill in the salon's details** (services, prices, hours, staff, policies) on plain edit screens, through the Brain API (was T102 + T060) | full | `ui` `security` | T101 | `modules/brain`, `apps/web`, `packages/api-contracts`, `tests/tenant-isolation`, `tests/e2e` | todo |
-| T105 | **Chat with the receptionist** in a playground, in Hebrew: it answers from the snapshot, says when it does not know, takes a message or hands off, and shows the facts and tools it used (was T105 + T106 + T107 + T082 + T083) | full | `ai` `schema` `security` `ui` | T101 | `modules/receptionist`, `modules/tools`, `modules/llm`, `supabase/migrations`, `apps/web`, `packages/api-contracts` | todo |
+| T102 | **Fill in the salon's details** (services, prices, hours, staff, policies) on plain edit screens, through the Brain API, and **publish** them: a plain publish button and the live version number (was T102 + T060) | full | `ui` `security` | T101 (done) | `modules/brain`, `apps/web`, `packages/api-contracts`, `tests/tenant-isolation`, `tests/e2e` | todo |
+| T105 | **Chat with the receptionist** in a playground, in Hebrew: it answers from the snapshot, says when it does not know, takes a message or hands off, and shows the facts and tools it used (was T105 + T106 + T107 + T082 + T083) | full | `ai` `schema` `security` `ui` | T101 (done) | `modules/receptionist`, `modules/tools`, `modules/llm`, `supabase/migrations`, `apps/web`, `packages/api-contracts` | todo |
 | T108 | **Judge it.** `make eval` with about 30 Hebrew salon cases and a baseline, then the demo and the schema retro (was T108 + T109) | full | `ai` `owner` | T102, T105 | `packages/eval-datasets`, `Makefile`, `scripts/`, `docs/runbooks` | todo |
 
-**T101 and T105 both hold the migration slot**, one after the other. T102 may run beside T105 until T105's playground page,
+**T105 holds the migration slot.** T102 may run beside T105 until T105's playground page,
 which waits for T102 (both change the sidebar).
 
 ### Notes the briefs must take in
 
 The old rows' texts, unchanged.
 
-**T101**
-
-- **Was T101:** Brain schema v0 + RLS + demo-salon seed; **from ADR-021:** channel-neutral, no table or field
-  describes one channel; from T009: register each table in the tenant-isolation `REGISTRY`; build the matrix's
-  granted UPDATE/DELETE branch with the first table that grants them, including "B's update matches 0 rows";
-  widen rule T5 beyond the literal `true` (`using (1 = 1)` and `business_id is not null` pass today, T009
-  security S10) **From T052:** a tenant table whose own primary key a user may choose has the `businesses.id`
-  oracle (23505 on another business's id): give the key a server default and leave it out of `authenticated`'s
-  INSERT column grant (T052's pattern, db-migration skill step 3), or record why not. The first table with
-  UPDATE/DELETE grants restores an executable update/delete policy test on the `aibos_api` path (lost with
-  `rls_probe`, T052 QA Q9). **From T010 (security S4, optional):** an `APPEND_ONLY = {"public.audit_events"}`
-  self-check rule (no UPDATE, DELETE or TRUNCATE grant for a non-owner, no UPDATE, DELETE or ALL policy) with
-  one plant; a Brain table with column grants joins `COLUMN_GRANT_TABLES` (rule T4r) on purpose.
-- **Was T103:** Snapshots: compile, publish, roll back
-
 **T102**
 
+- **Publish button** (owner, 2026-12-02): a plain button and the live version number, owner role only, over T101's
+  `publish`; without it an edit never reaches T105's receptionist. Gates, diffs and the full screen stay in T307.
+- **From T101:** `DuplicateEntry` and `PublishRefused` are plain exceptions: add the error codes and map them (409 and a
+  typed refusal), or they are a 500. Build the delete function with its audit action. Cap the number of entries per kind
+  (security E5). Tell the owner on the employee form that customers may hear the notes. `update_entry` is last write
+  wins; `updated_at` is returned if an expected value is wanted (code N1). Policy topics are add-only (code N3).
 - **Was T102:** Brain API and plain edit forms. **From T073:** with a second page under `businesses/[id]/`,
   `AppSidebar` computes `aria-current` from the path; a client-side link between two such pages does not run
   the layout again, so the sidebar could keep an old name and a page's error state would show inside it (R2);
@@ -68,6 +57,11 @@ The old rows' texts, unchanged.
 
 **T105** — build it in steps: conversation core, tools, streaming, playground.
 
+- **From T101:** only `tone`, `greeting`, `topics_to_avoid` and `handoff_rules` may steer the model; the rest of the
+  snapshot goes into the prompt as delimited data (security E7). A customer without a member session needs a narrow
+  principal pinned to one business and snapshot, never the service role. "Facts used" needs a section name plus an
+  optional id: `location`, `preferences` and `business` have no row id. Compare `size_chars` with real input tokens and
+  correct the 60,000 limit.
 - **Was T105:** Conversation core v0; **from ADR-021:** the turn interface takes a channel kind and an
   optional contact and returns a structured reply (plain-text parts, choice lists, no markup), see the dev
   plan row; from T017: if it adds the first streaming (SSE) route, decide that route's error declaration.
@@ -90,6 +84,9 @@ The old rows' texts, unchanged.
 
 **T108**
 
+- **From T101:** a schema change after the retro that a stored v1 snapshot does not fit needs `schema_version` 2 with its
+  own types, not a regenerated v1 (`snapshot-v1.frozen.json` fails otherwise). The demo salon leaves the refund policy and
+  the price of hair extensions unknown on purpose.
 - **Was T108:** Eval harness v0 and about 30 Hebrew salon cases
 - **Was T109:** Skeleton demo and schema retro
 
@@ -157,3 +154,4 @@ How each task went is in its task file and pull request.
 | T073 | App-shell sidebar, and the way back to the businesses list | 2026-12-02, pull request #83 |
 | T075 | Account and sign-out on every signed-in page; the language switch keeps the create form | 2026-12-02, pull request #84 |
 | T096 | Faster CI: the gate in five parallel legs, 9 min 25 s down to 3 min 36 s | 2026-12-02, pull requests #86 and #87 |
+| T101 | The Brain exists: typed Brain tables, immutable snapshots, publish and roll back, the Hebrew demo salon | 2026-12-03, pull request #88 |
