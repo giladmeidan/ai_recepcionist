@@ -75,6 +75,9 @@ function form(email = "a@example.com", locale = "en") {
 
 // Runs the action under the fake clock, advancing it in small steps until the action settles, so
 // `took` is the time the action really waited (a single big jump would hide the floor).
+// The clock moves only while the action waits on a timer. The PKCE challenge is real WebCrypto, which
+// runs on a thread pool in real time: stepping the clock meanwhile would count that work as fake
+// milliseconds, and a slow machine would overshoot the floor (seen in CI, T029).
 async function run(email?: string, locale?: string) {
   const started = Date.now();
   let finishedAt: number | undefined;
@@ -82,10 +85,15 @@ async function run(email?: string, locale?: string) {
     finishedAt = Date.now();
     return state;
   });
-  for (let step = 0; step < 400 && finishedAt === undefined; step += 1) {
-    await vi.advanceTimersByTimeAsync(10);
+  const realStart = performance.now();
+  while (finishedAt === undefined) {
+    if (Date.now() - started > 4_000)
+      throw new Error("the action did not settle in 4 s of fake time");
+    if (performance.now() - realStart > 4_000) throw new Error("the action did not settle in 4 s");
+    if (vi.getTimerCount() > 0) await vi.advanceTimersByTimeAsync(10);
+    // `setImmediate` is not faked: this lets real work (WebCrypto, I/O) finish.
+    else await new Promise((resolve) => setImmediate(resolve));
   }
-  if (finishedAt === undefined) throw new Error("the action did not settle in 4 s of fake time");
   return { state: await pending, took: finishedAt - started };
 }
 

@@ -1174,6 +1174,17 @@ PASS  W2-web
 users left for this run: 0
 ```
 
+### CI failure on the first merged head, fixed by the orchestrator, 2026-12-02
+
+CI run 46846686785 on `bc319b1` failed at `test`: 5 of 1405 web tests, all in
+`recovery-real-library.test.ts` (`expected 1990 to be less than 1600`). Test defect, not product: `run()`
+stepped the fake clock while the PKCE challenge (real WebCrypto, real time) was still running, so a slow
+machine counted that work as fake milliseconds. Now the clock moves only while the action waits on a timer.
+- Reproduced by slowing `crypto.subtle.digest` by 40 ms: 12 of 15 failed before, 15 of 15 pass after.
+- 10 of 10 runs pass with 8 busy loops on the CPU. All of `src/auth` and `src/components` (526 tests) pass
+  with the slowed digest.
+- Mutation: with the `waitUntil` line removed, 8 of 15 fail (`expected 0 to be greater than or equal to 1500`).
+
 ## Outcome — written by the orchestrator
 
 - Merged as: part A, pull request #81 (squash), 2026-12-02. A10 passed before the merge (Verification).
