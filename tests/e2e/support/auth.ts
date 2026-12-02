@@ -8,11 +8,23 @@ export function randomPassword(): string {
 }
 
 // Fills the sign-up form the way a person does and submits it. Local Auth has email confirmations
-// off, so a session exists at once and the action redirects on.
-export async function signUp(page: Page, email: string): Promise<void> {
+// off, so a session exists at once and the action redirects on. A test that signs in again later
+// passes the password; the others let it be made and forgotten.
+export async function signUp(
+  page: Page,
+  email: string,
+  password: string = randomPassword(),
+): Promise<void> {
   await page.getByLabel(he("SignIn.email")).fill(email);
-  await page.getByLabel(he("SignIn.password")).fill(randomPassword());
+  await page.getByLabel(he("SignIn.password")).fill(password);
   await page.getByRole("button", { name: he("SignUp.submit") }).click();
+}
+
+// Fills the sign-in form and submits it.
+export async function signIn(page: Page, email: string, password: string): Promise<void> {
+  await page.getByLabel(he("SignIn.email")).fill(email);
+  await page.getByLabel(he("SignIn.password")).fill(password);
+  await page.getByRole("button", { name: he("SignIn.submit") }).click();
 }
 
 export async function expectHebrewRtl(page: Page): Promise<void> {
