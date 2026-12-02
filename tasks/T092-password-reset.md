@@ -894,7 +894,12 @@ Definition-of-done lines not met:
 
 (Draft by the builder; the orchestrator edits.)
 
-- Merged as:
+- Merged as: pull request #82 (squash), 2026-12-02. The orchestrator's `make verify` and `make e2e` on the
+  merged head are in a comment on the pull request.
+- Settled by the orchestrator: T095's row now says it must land before any real owner uses recovery; U3's
+  done heading joined T094; no T073 row change (T075 already brings sign-out into the shell); the
+  reference lines below are in `supabase-local.md` and `playwright.md`. GitGuardian's 6 hits on this pull
+  request are false positives (variable names, a message key, a password made with `randomBytes`).
 - Follow-up tasks created (proposed):
   - **Sign-out on the empty businesses list.** The list has no sign-out button while it is empty, so an owner who just signed up must go to `/account` to sign out (E1 does). T073 (sidebar) is the natural home.
   - **T095 must land before any real owner uses password recovery.** Today the emailed link works for only 5 minutes from the request: on the first use of a link after 310 s the callback gets `flow_state_expired` from Auth (Auth v2.198.0 measures a recovery PKCE flow from its creation; 300 s is the default and the minimum; the Supabase CLI 3.4.0 has no setting for it), and the person sees `linkInvalid`, although the token in the email lives 3600 s. The fix is T095's `token_hash` link (verify the token hash on our own server instead of the PKCE exchange), together with the Hebrew or custom email, real SMTP and a link that works on another device. `ForgotPassword.sent` now says "within 5 minutes" as a stopgap.
