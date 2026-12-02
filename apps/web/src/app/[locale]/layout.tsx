@@ -2,8 +2,6 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { hasLocale, NextIntlClientProvider } from "next-intl";
 import { getTranslations } from "next-intl/server";
-import { AppShell } from "../../components/app-shell";
-import { LocaleSwitch } from "../../components/locale-switch";
 import { getDirection } from "../../i18n/direction";
 import { routing } from "../../i18n/routing";
 import { fontVariables } from "../fonts";
@@ -33,19 +31,16 @@ export async function generateMetadata({ params }: Pick<Props, "params">): Promi
   return { title: t("title") };
 }
 
+// No header here: a layout below could not remove it, and a business's dashboard has the sidebar
+// instead. Each page's own frame is `HeaderFrame` or `AppSidebar` (`frames.test.ts`).
 export default async function LocaleLayout({ children, params }: Props) {
   const { locale } = await params;
   if (!hasLocale(routing.locales, locale)) notFound();
-  const t = await getTranslations({ locale, namespace: "Header" });
 
   return (
     <html lang={locale} dir={getDirection(locale)} className={fontVariables}>
       <body className="flex min-h-dvh flex-col">
-        <NextIntlClientProvider>
-          <AppShell productName={t("productName")} headerEnd={<LocaleSwitch />}>
-            {children}
-          </AppShell>
-        </NextIntlClientProvider>
+        <NextIntlClientProvider>{children}</NextIntlClientProvider>
       </body>
     </html>
   );

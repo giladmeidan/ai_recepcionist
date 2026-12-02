@@ -1,0 +1,53 @@
+R1 and the other client-side ways onto a dashboard. Branch, next start on :3073, my own API on :8073 (really stopped), headless Chromium, 1280 x 800.
+Each row: the page is drawn with the API up and the business named "מספרת דנה"; then the API is stopped, or the business is renamed "השם החדש" in the database by id; then the step.
+nav/header: how many. navName: the name in the sidebar. allBusinesses: links to the list. fullLoad: true when the step loaded a new document.
+"ok" = one frame, no error inside the sidebar, and the sidebar and the h1 name the same business (it may still be the page as it was drawn: see the names).
+
+== API stopped after the page was drawn, then the step
+ok     click סקירה on the dashboard
+         {"path":"/businesses/<own>","h1":"סקירה","nav":0,"navName":null,"header":1,"alert":"לא הצלחנו לטעון את פרטי העסק.","allBusinesses":1,"oldName":false,"newName":false,"fullLoad":true}
+ok     click סקירה on the dashboard (en)
+         {"path":"/en/businesses/<own>","h1":"Overview","nav":0,"navName":null,"header":1,"alert":"We couldn't load this business.","allBusinesses":1,"oldName":false,"newName":false,"fullLoad":true}
+ok     list (first page of the tab), click the business
+         {"path":"/businesses/<own>","h1":"סקירה","nav":0,"navName":null,"header":1,"alert":"לא הצלחנו לטעון את פרטי העסק.","allBusinesses":1,"oldName":false,"newName":false,"fullLoad":false}
+ok     dashboard, list, click the same business
+         {"path":"/businesses/<own>","h1":"סקירה","nav":0,"navName":null,"header":1,"alert":"לא הצלחנו לטעון את פרטי העסק.","allBusinesses":1,"oldName":false,"newName":false,"fullLoad":false}
+ok     dashboard, list, browser Back
+         {"path":"/businesses/<own>","h1":"סקירה · מספרת דנה","nav":1,"navName":"מספרת דנה","header":0,"alert":null,"allBusinesses":1,"oldName":true,"newName":false,"fullLoad":false}
+ok     dashboard, סקירה, list, browser Back
+         {"path":"/businesses/<own>","h1":"סקירה · מספרת דנה","nav":1,"navName":"מספרת דנה","header":0,"alert":null,"allBusinesses":1,"oldName":true,"newName":false,"fullLoad":false}
+ok     dashboard, language switch
+         {"path":"/en/businesses/<own>","h1":"Overview","nav":0,"navName":null,"header":1,"alert":"We couldn't load this business.","allBusinesses":1,"oldName":false,"newName":false,"fullLoad":false}
+ok     dashboard he, switch to en, browser Back
+         {"path":"/businesses/<own>","h1":"סקירה · מספרת דנה","nav":1,"navName":"מספרת דנה","header":0,"alert":null,"allBusinesses":1,"oldName":true,"newName":false,"fullLoad":false}
+
+== business renamed after the page was drawn, then the step
+ok     click סקירה on the dashboard
+         {"path":"/businesses/<own>","h1":"סקירה · השם החדש","nav":1,"navName":"השם החדש","header":0,"alert":null,"allBusinesses":1,"oldName":false,"newName":true,"fullLoad":true}
+ok     click סקירה on the dashboard (en)
+         {"path":"/en/businesses/<own>","h1":"Overview · השם החדש","nav":1,"navName":"השם החדש","header":0,"alert":null,"allBusinesses":1,"oldName":false,"newName":true,"fullLoad":true}
+ok     list (first page of the tab), click the business
+         {"path":"/businesses/<own>","h1":"סקירה · השם החדש","nav":1,"navName":"השם החדש","header":0,"alert":null,"allBusinesses":1,"oldName":false,"newName":true,"fullLoad":false}
+ok     dashboard, list, click the same business
+         {"path":"/businesses/<own>","h1":"סקירה · השם החדש","nav":1,"navName":"השם החדש","header":0,"alert":null,"allBusinesses":1,"oldName":false,"newName":true,"fullLoad":false}
+ok     dashboard, list, browser Back
+         {"path":"/businesses/<own>","h1":"סקירה · מספרת דנה","nav":1,"navName":"מספרת דנה","header":0,"alert":null,"allBusinesses":1,"oldName":true,"newName":false,"fullLoad":false}
+ok     dashboard, סקירה, list, browser Back
+         {"path":"/businesses/<own>","h1":"סקירה · מספרת דנה","nav":1,"navName":"מספרת דנה","header":0,"alert":null,"allBusinesses":1,"oldName":true,"newName":false,"fullLoad":false}
+ok     dashboard, language switch
+         {"path":"/en/businesses/<own>","h1":"Overview · השם החדש","nav":1,"navName":"השם החדש","header":0,"alert":null,"allBusinesses":1,"oldName":false,"newName":true,"fullLoad":false}
+ok     dashboard he, switch to en, browser Back
+         {"path":"/businesses/<own>","h1":"סקירה · מספרת דנה","nav":1,"navName":"מספרת דנה","header":0,"alert":null,"allBusinesses":1,"oldName":true,"newName":false,"fullLoad":false}
+
+######## Before the fix: the same script on a build with the Link put back (the review's R1, two steps only)
+== API stopped after the page was drawn, then the step
+BROKEN click סקירה on the dashboard
+         {"path":"/businesses/<own>","h1":"סקירה","nav":1,"navName":"מספרת דנה","header":0,"alert":"לא הצלחנו לטעון את פרטי העסק.","allBusinesses":2,"oldName":true,"newName":false,"fullLoad":false}
+BROKEN click סקירה on the dashboard (en)
+         {"path":"/en/businesses/<own>","h1":"Overview","nav":1,"navName":"מספרת דנה","header":0,"alert":"We couldn't load this business.","allBusinesses":2,"oldName":true,"newName":false,"fullLoad":false}
+
+== business renamed after the page was drawn, then the step
+BROKEN click סקירה on the dashboard
+         {"path":"/businesses/<own>","h1":"סקירה · השם החדש","nav":1,"navName":"מספרת דנה","header":0,"alert":null,"allBusinesses":1,"oldName":true,"newName":true,"fullLoad":false}
+BROKEN click סקירה on the dashboard (en)
+         {"path":"/en/businesses/<own>","h1":"Overview · השם החדש","nav":1,"navName":"מספרת דנה","header":0,"alert":null,"allBusinesses":1,"oldName":true,"newName":true,"fullLoad":false}

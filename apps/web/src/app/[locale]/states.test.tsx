@@ -1,11 +1,34 @@
-import { NextIntlClientProvider } from "next-intl";
+import { createTranslator, NextIntlClientProvider } from "next-intl";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import en from "../../../messages/en.json";
 import he from "../../../messages/he.json";
 import { NotFoundView } from "../../components/not-found-view";
+import { expectHeaderFrame } from "../../test-support/businesses";
+
+// The two pages inside the root layout have the language switch in their header. `null` is what the
+// hook returns outside Next: the global error page must cope with it, the switch never meets it.
+const path = vi.hoisted(() => ({ current: "/" as string | null }));
+vi.mock("next/navigation", async (original) =>
+  (await import("../../test-support/navigation")).withNavigation(
+    await original(),
+    () => path.current,
+  ),
+);
+const request = vi.hoisted(() => ({ locale: "he" as "he" | "en" }));
+vi.mock("next-intl/server", () => ({
+  getLocale: async () => request.locale,
+  getTranslations: async (namespace: "NotFound") =>
+    createTranslator({
+      locale: request.locale,
+      messages: { he, en }[request.locale],
+      namespace,
+    }),
+}));
+
 import GlobalError from "../global-error";
 import ErrorPage from "./error";
+import NotFoundPage from "./not-found";
 import Loading from "./(shell)/loading";
 
 const catalogues = { he, en } as const;
@@ -49,6 +72,22 @@ describe.each(["he", "en"] as const)("error, not-found and loading states in %s"
     expect(html).toContain(`href="${homeHref[locale]}"`);
   });
 
+  // T073 C6: both render directly inside the root layout, which has no header of its own.
+  it("puts the error boundary in the header frame", () => {
+    expectHeaderFrame(
+      render(locale, <ErrorPage error={new Error("boom")} reset={() => {}} />),
+      locale,
+    );
+  });
+
+  it("puts the not-found page in the header frame, with the catalogue text", async () => {
+    request.locale = locale;
+    const html = render(locale, await NotFoundPage());
+    expectHeaderFrame(html, locale);
+    expect(html).toContain(messages.NotFound.title);
+    expect(html).toContain(messages.NotFound.home);
+  });
+
   it("renders the loading state with the catalogue text", () => {
     const html = render(locale, <Loading />);
     expect(html).toContain(messages.Loading.label);
@@ -74,6 +113,13 @@ describe.each(["he", "en"] as const)("error, not-found and loading states in %s"
 });
 
 describe("global error", () => {
+  beforeEach(() => {
+    path.current = null;
+  });
+  afterEach(() => {
+    path.current = "/";
+  });
+
   it("renders its own document in Hebrew when it cannot tell the locale", () => {
     const html = renderToStaticMarkup(<GlobalError error={new Error("boom")} reset={() => {}} />);
     expect(html).toMatch(/<html lang="he" dir="rtl" class="[^"]*variable---font-plex-mono[^"]*">/);

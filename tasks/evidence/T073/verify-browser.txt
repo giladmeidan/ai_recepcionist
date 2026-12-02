@@ -1,0 +1,74 @@
+The verifier's browser run on 18b86c2 (last code commit 2a68346): next start on :3073, own API on :8073, headless Chromium. l r t b w h = left right top bottom width height.
+
+== C1 the sidebar as the browser has it
+he {"label":"ניווט ראשי","text":["AI Business OS","מספרת אימות","מספרת גברים","תפעול יומי","סקירה","כל העסקים","English"],"bdi":"מספרת אימות","productLang":["AI Business OS","English (switch)"],"ariaHidden":2,"links":[["סקירה","/businesses/<own>","page"],["כל העסקים","/businesses",null],["English","/en/businesses/<own>",null]]} console errors []
+en {"label":"Main navigation","text":["AI Business OS","מספרת אימות","Barbershop","Daily operations","Overview","All businesses","עברית"],"bdi":"מספרת אימות","productLang":["AI Business OS"],"ariaHidden":2,"links":[["Overview","/en/businesses/<own>","page"],["All businesses","/en/businesses",null],["עברית","/businesses/<own>",null]]} console errors []
+
+== C2 desktop, 1280 x 800
+he 200 {"dir":"rtl","cw":1280,"sw":1280,"vh":800,"nav":{"l":1048,"r":1280,"t":0,"b":800,"w":232,"h":800},"border":{"right":"0px","left":"1px","bottom":"0px","endColor":"rgb(44, 48, 47)","bottomColor":"rgb(44, 48, 47)","token":"rgb(44, 48, 47)"},"main":{"l":32,"r":1016,"t":28,"b":234.78125,"w":984,"h":206.78125},"h1":{"l":32,"r":1016,"t":28,"b":60,"w":984,"h":32},"navButtons":0,"headers":0,"navs":1,"mains":1,"h1s":1}
+en 200 {"dir":"ltr","cw":1280,"sw":1280,"vh":800,"nav":{"l":0,"r":232,"t":0,"b":800,"w":232,"h":800},"border":{"right":"1px","left":"0px","bottom":"0px","endColor":"rgb(44, 48, 47)","bottomColor":"rgb(44, 48, 47)","token":"rgb(44, 48, 47)"},"main":{"l":264,"r":1248,"t":28,"b":234.78125,"w":984,"h":206.78125},"h1":{"l":264,"r":1248,"t":28,"b":60,"w":984,"h":32},"navButtons":0,"headers":0,"navs":1,"mains":1,"h1s":1}
+
+== C3 phone
+390 he {"dir":"rtl","cw":390,"sw":390,"vh":844,"nav":{"l":0,"r":390,"t":0,"b":351,"w":390,"h":351},"border":{"right":"0px","left":"0px","bottom":"1px","endColor":"rgb(44, 48, 47)","bottomColor":"rgb(44, 48, 47)","token":"rgb(44, 48, 47)"},"main":{"l":16,"r":374,"t":391,"b":686.5625,"w":358,"h":295.5625},"h1":{"l":16,"r":374,"t":391,"b":423,"w":358,"h":32},"navButtons":0,"headers":0,"navs":1,"mains":1,"h1s":1} overflow 0 h1 visible without scrolling true
+390 en {"dir":"ltr","cw":390,"sw":390,"vh":844,"nav":{"l":0,"r":390,"t":0,"b":351,"w":390,"h":351},"border":{"right":"0px","left":"0px","bottom":"1px","endColor":"rgb(44, 48, 47)","bottomColor":"rgb(44, 48, 47)","token":"rgb(44, 48, 47)"},"main":{"l":16,"r":374,"t":391,"b":686.5625,"w":358,"h":295.5625},"h1":{"l":16,"r":374,"t":391,"b":423,"w":358,"h":32},"navButtons":0,"headers":0,"navs":1,"mains":1,"h1s":1} overflow 0 h1 visible without scrolling true
+375 he {"dir":"rtl","cw":375,"sw":375,"vh":812,"nav":{"l":0,"r":375,"t":0,"b":351,"w":375,"h":351},"border":{"right":"0px","left":"0px","bottom":"1px","endColor":"rgb(44, 48, 47)","bottomColor":"rgb(44, 48, 47)","token":"rgb(44, 48, 47)"},"main":{"l":16,"r":359,"t":391,"b":686.5625,"w":343,"h":295.5625},"h1":{"l":16,"r":359,"t":391,"b":423,"w":343,"h":32},"navButtons":0,"headers":0,"navs":1,"mains":1,"h1s":1} overflow 0 h1 visible without scrolling true
+375 en {"dir":"ltr","cw":375,"sw":375,"vh":812,"nav":{"l":0,"r":375,"t":0,"b":351,"w":375,"h":351},"border":{"right":"0px","left":"0px","bottom":"1px","endColor":"rgb(44, 48, 47)","bottomColor":"rgb(44, 48, 47)","token":"rgb(44, 48, 47)"},"main":{"l":16,"r":359,"t":391,"b":686.5625,"w":343,"h":295.5625},"h1":{"l":16,"r":359,"t":391,"b":423,"w":343,"h":32},"navButtons":0,"headers":0,"navs":1,"mains":1,"h1s":1} overflow 0 h1 visible without scrolling true
+
+== C6 another user's business and a random id, in a browser
+he 404 header 1 nav 0 switch in header 1 ["AI Business OS","English","הדף לא נמצא","הכתובת שביקשתם לא קיימת או שהועברה.","חזרה לדף הבית"] names the other business: false
+he 404 header 1 nav 0 switch in header 1 ["AI Business OS","English","הדף לא נמצא","הכתובת שביקשתם לא קיימת או שהועברה.","חזרה לדף הבית"] names the other business: false
+he same text true same pixels true
+en 404 header 1 nav 0 switch in header 1 ["AI Business OS","עברית","Page not found","The address you asked for does not exist or has moved.","Back to home"] names the other business: false
+en 404 header 1 nav 0 switch in header 1 ["AI Business OS","עברית","Page not found","The address you asked for does not exist or has moved.","Back to home"] names the other business: false
+en same text true same pixels true
+
+== C7 keyboard, he, 1280
+dashboard tab 1 {"tag":"A","text":"סקירה","where":"nav","ring":"2px solid rgb(63, 185, 132) offset 2px","box":"none"}
+dashboard tab 2 {"tag":"A","text":"כל העסקים","where":"nav","ring":"2px solid rgb(63, 185, 132) offset 2px","box":"none"}
+dashboard tab 3 {"tag":"A","text":"English","where":"nav","ring":"2px solid rgb(63, 185, 132) offset 2px","box":"none"}
+dashboard tab 4 {"tag":"BODY","text":"AI Business OS\nמספרת אימות\nמספ","where":"-","ring":"3px none rgb(233, 238, 235) offset 0px","box":"none"}
+create tab 1 {"tag":"A","text":"English","where":"header","ring":"2px solid rgb(63, 185, 132) offset 2px","box":"none"}
+create tab 2 {"tag":"A","text":"כל העסקים","where":"main","ring":"2px solid rgb(63, 185, 132) offset 2px","box":"none"}
+create tab 3 {"tag":"INPUT","text":"name","where":"main","ring":"2px solid rgb(63, 185, 132) offset 2px","box":"none"}
+Tab Tab Enter from the dashboard -> /businesses
+
+== C8 create page
+he 1280 header 1 nav 0 overflow 0 link {"x":866.75,"y":110,"width":61.25,"height":17} h1 top 144.5 href /businesses
+he 390 header 1 nav 0 overflow 0 link {"x":312.75,"y":110,"width":61.25,"height":17} h1 top 144.5 href /businesses
+en 1280 header 1 nav 0 overflow 0 link {"x":352,"y":110,"width":85.296875,"height":17} h1 top 144.5 href /en/businesses
+en 390 header 1 nav 0 overflow 0 link {"x":16,"y":110,"width":85.296875,"height":17} h1 top 144.5 href /en/businesses
+
+== C9 long and Latin names
+long he 1280 sidebar w 232 h 800 overflow 0 {"chars":120,"lines":5,"text":[1078.40625,1253],"block":[1076,1253]}
+long he 390 sidebar w 390 h 391 overflow 0 {"chars":120,"lines":3,"text":[31.921875,363],"block":[27,363]}
+long en 1280 sidebar w 232 h 800 overflow 0 {"chars":120,"lines":5,"text":[27,201.59375],"block":[27,204]}
+long en 390 sidebar w 390 h 391 overflow 0 {"chars":120,"lines":3,"text":[27,358.078125],"block":[27,363]}
+latin he 1280 sidebar w 232 h 800 overflow 0 {"chars":15,"lines":1,"text":[1144.421875,1253],"block":[1076,1253]}
+latin he 390 sidebar w 390 h 351 overflow 0 {"chars":15,"lines":1,"text":[254.421875,363],"block":[27,363]}
+latin en 1280 sidebar w 232 h 800 overflow 0 {"chars":15,"lines":1,"text":[27,135.578125],"block":[27,204]}
+latin en 390 sidebar w 390 h 351 overflow 0 {"chars":15,"lines":1,"text":[27,135.578125],"block":[27,363]}
+
+== C6/R1 the API really stopped
+drawn, API up   he 1280 {"path":"/businesses/<own>","header":0,"nav":1,"h1":"סקירה · מספרת אימות","nameInDocument":true,"links":["סקירה","כל העסקים","English"],"fullLoad":false}
+drawn, API up   he 390 {"path":"/businesses/<own>","header":0,"nav":1,"h1":"סקירה · מספרת אימות","nameInDocument":true,"links":["סקירה","כל העסקים","English"],"fullLoad":false}
+drawn, API up   en 1280 {"path":"/en/businesses/<own>","header":0,"nav":1,"h1":"Overview · מספרת אימות","nameInDocument":true,"links":["Overview","All businesses","עברית"],"fullLoad":false}
+drawn, API up   en 390 {"path":"/en/businesses/<own>","header":0,"nav":1,"h1":"Overview · מספרת אימות","nameInDocument":true,"links":["Overview","All businesses","עברית"],"fullLoad":false}
+API stopped: ECONNREFUSED
+clicked Overview he 1280 {"path":"/businesses/<own>","header":1,"nav":0,"h1":"סקירה","alert":"לא הצלחנו לטעון את פרטי העסק.","nameInDocument":false,"links":["English","כל העסקים","נסו שוב","התנתקות"],"fullLoad":true}
+clicked Overview he 390 {"path":"/businesses/<own>","header":1,"nav":0,"h1":"סקירה","alert":"לא הצלחנו לטעון את פרטי העסק.","nameInDocument":false,"links":["English","כל העסקים","נסו שוב","התנתקות"],"fullLoad":true}
+clicked Overview en 1280 {"path":"/en/businesses/<own>","header":1,"nav":0,"h1":"Overview","alert":"We couldn't load this business.","nameInDocument":false,"links":["עברית","All businesses","Try again","Sign out"],"fullLoad":true}
+clicked Overview en 390 {"path":"/en/businesses/<own>","header":1,"nav":0,"h1":"Overview","alert":"We couldn't load this business.","nameInDocument":false,"links":["עברית","All businesses","Try again","Sign out"],"fullLoad":true}
+full load, down  he 1280 status 200 {"path":"/businesses/<own>","header":1,"nav":0,"h1":"סקירה","alert":"לא הצלחנו לטעון את פרטי העסק.","nameInDocument":false,"links":["English","כל העסקים","נסו שוב","התנתקות"],"fullLoad":true} overflow 0
+full load, down  he 390 status 200 {"path":"/businesses/<own>","header":1,"nav":0,"h1":"סקירה","alert":"לא הצלחנו לטעון את פרטי העסק.","nameInDocument":false,"links":["English","כל העסקים","נסו שוב","התנתקות"],"fullLoad":true} overflow 0
+full load, down  en 1280 status 200 {"path":"/en/businesses/<own>","header":1,"nav":0,"h1":"Overview","alert":"We couldn't load this business.","nameInDocument":false,"links":["עברית","All businesses","Try again","Sign out"],"fullLoad":true} overflow 0
+full load, down  en 390 status 200 {"path":"/en/businesses/<own>","header":1,"nav":0,"h1":"Overview","alert":"We couldn't load this business.","nameInDocument":false,"links":["עברית","All businesses","Try again","Sign out"],"fullLoad":true} overflow 0
+create page, API down: header 1 h1 בואו נכיר את העסק שלכם
+API back, retry   {"path":"/businesses/<own>","header":0,"nav":1,"h1":"סקירה · מספרת אימות","nameInDocument":true,"links":["סקירה","כל העסקים","English"],"fullLoad":true}
+
+== Extra: things a user would do
+phone, language switch -> /en/businesses/<own> ["AI Business OS","מספרת אימות","Barbershop","Daily operations","Overview","All businesses","עברית"]
+list -> another business: sidebar Maya Beauty Lab | h1 Overview · Maya Beauty Lab
+back, other one: sidebar מספרת אימות | h1 Overview · מספרת אימות
+session gone, click Overview -> /sign-in?next=%2Fbusinesses%2F<own> header 1 nav 0
+session gone, click All businesses -> /sign-in?next=%2Fbusinesses header 1 nav 0
+renamed, click Overview: sidebar מספרה בשם חדש | h1 סקירה · מספרה בשם חדש

@@ -93,9 +93,16 @@ Status pills are always text colour on its own soft fill (for example warning te
 
 ## Layout
 
-Built so far (T063): the app shell is the header only (a 24 px emerald mark, the product name at 16 px
-weight 500, the language switch at the end) and a centred column. The sidebar below comes with the
-first screen that sits inside it.
+Built so far: two frames.
+
+- **Sidebar** (T073), on a business's dashboard: the product, the business with its category (the city
+  comes with T074), the group "תפעול יומי" with "סקירה" only, "כל העסקים" after the group (the way back to the
+  businesses list, not in the design), and the language switch where the design has the receptionist status. 232 px
+  from 768 px up; stacked above the page on a phone, with no drawer. The other items below come with
+  the screens they open.
+- **Header** (T063), on every other page: a 24 px emerald mark, the product name at 16 px weight 500,
+  the language switch at the end, and a centred column. The create page is the Onboarding screen, so it
+  has the header and a "כל העסקים" link above its title.
 
 - **App shell** (every screen except onboarding): a sidebar nav of about 232 px on the start
   side (right in Hebrew) with a border on its end side, then the content column.
