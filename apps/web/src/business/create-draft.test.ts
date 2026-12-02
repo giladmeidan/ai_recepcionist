@@ -141,10 +141,11 @@ describe("the hand-over", () => {
     expect(peekDraft()).toBeNull();
   });
 
-  it("keepDraft with no form registered leaves a draft that is waiting alone", () => {
+  // There is no "no form registered, a draft waiting" state to test: `draft` is set only while a reader
+  // is registered, and whatever removes the reader clears it. What can happen is a second tap.
+  it("pressing the switch twice keeps the same values", () => {
     register(() => typed);
     keepDraft();
-    // A form that has not registered yet (the new page is still rendering) is not the reader's job.
     keepDraft();
     expect(peekDraft()).toEqual(typed);
   });

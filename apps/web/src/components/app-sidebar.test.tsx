@@ -113,6 +113,10 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     );
     expect(account).not.toContain("bg-accent-faint");
     expect(tail).not.toMatch(/aria-current/);
+    // UX-1: the button's label has the items' weight (400), not the button's own 500.
+    const button = /<button [^>]*class="([^"]*)"/.exec(out)![1]!.split(" ");
+    expect(button).toContain("font-normal");
+    expect(button).toEqual(expect.arrayContaining(["h-10", "text-start", "justify-start"]));
   });
 
   // UX-1: leaving the business is not one of its daily operations. The link is the nav's own child,

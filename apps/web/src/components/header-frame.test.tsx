@@ -122,6 +122,29 @@ describe.each(["he", "en"] as const)("HeaderFrame with the account entries in %s
     expect(header.match(/<form\b/g)).toHaveLength(1);
   });
 
+  // T075 UX-2: a sighted owner on `/account` sees which item is the current page, as the sidebar's
+  // current item does (the faint accent fill, the foreground text). Same box: only colours change.
+  it('with account="current": the link looks like the current page, with the same box as the other pages', () => {
+    const classesOf = (account: "link" | "current") =>
+      /<a [^>]*class="([^"]*)"[^>]*href="[^"]*\/account"/
+        .exec(headerOf(render(locale, account)))![1]!
+        .split(" ");
+    const current = classesOf("current");
+    const plain = classesOf("link");
+    expect(current).toEqual(expect.arrayContaining(["bg-accent-faint", "text-foreground"]));
+    expect(current).not.toContain("bg-transparent");
+    expect(current).not.toContain("text-muted-foreground");
+    expect(plain).not.toContain("bg-accent-faint");
+    expect(plain).toEqual(expect.arrayContaining(["bg-transparent", "text-muted-foreground"]));
+    const box = (list: string[]) =>
+      list
+        .filter((name) =>
+          /^(?:h|w|p[xy]?|m[a-z]?|gap|border|text-(?:sm|base|xs))(?:-|$)/.test(name),
+        )
+        .sort();
+    expect(box(current)).toEqual(box(plain));
+  });
+
   // D6: both are the kit's quiet button, 44 px; the switch stays secondary. The three controls are one
   // group, which wraps as a whole to a second row (the row may wrap only when it has the group).
   it("draws both entries as ghost buttons, keeps the switch secondary, and wraps the group as one", () => {

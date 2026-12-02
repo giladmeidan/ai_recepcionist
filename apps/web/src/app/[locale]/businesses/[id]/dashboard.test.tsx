@@ -234,7 +234,7 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
     },
   );
 
-  it("shows the error state when the API fails: title, alert, retry to this dashboard, sign-out, no business name", async () => {
+  it("shows the error state when the API fails: title, alert, retry to this dashboard, the way back to the list, no business name", async () => {
     // The result carries a business with a distinctive name that a page which read it on the error
     // path would print (and that the page's own metadata and the session claims would never hold).
     api.getBusiness.mockResolvedValue({

@@ -43,7 +43,11 @@ export function HeaderFrame({
         <Link
           href="/account"
           aria-current={account === "current" ? "page" : undefined}
-          className={cn(buttonVariants({ variant: "ghost" }))}
+          className={cn(
+            buttonVariants({ variant: "ghost" }),
+            // The current page looks like the sidebar's current item (colours only, the box is the same).
+            account === "current" && "bg-accent-faint text-foreground hover:bg-accent-faint",
+          )}
         >
           {entries("title")}
         </Link>
