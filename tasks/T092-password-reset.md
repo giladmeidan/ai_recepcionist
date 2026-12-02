@@ -702,13 +702,13 @@ session recorded them here.
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| R1 | minor | `recovery-actions.ts:82-106`, `reset-password-form.tsx:139` | The save goes to whichever recovery session is in the jar, not the account the page names (same as S2) | Open B's link in tab 1, C's in tab 2, save in tab 1: C's password changes | |
-| R2 | minor | `route-boundaries.test.ts:25-34` | Nothing guards "no `loading.tsx` beside the reset page" (D6) | Adding one leaves all 1805 tests green | |
-| R3 | nit | `auth/recovery/route.ts:15` | Next answers `HEAD` by calling `GET`, so a HEAD spends the code; the comment says GET only | `methods.HEAD === route.GET` | |
-| R4 | nit | `proxy.ts:41-44` | The comment says the raw path is used only for steps 1 and 2 | — | |
-| R5 | nit | `session.ts:90`; `recovery.ts:111,177` | Unused `nowMs` parameter; two copies of `isAuthOutage` | — | |
-| R6 | nit | `update-password-action.test.ts:2-3` | Header comment says no fake clock; the file uses one | — | |
-| R7 | nit | Build log, `make-e2e-run*.txt` | "70 screenshots" is 46; the e2e output files hold only tests 10–14, not the recovery line | — | |
+| R1 | minor | `recovery-actions.ts:82-106`, `reset-password-form.tsx:139` | The save goes to whichever recovery session is in the jar, not the account the page names (same as S2) | Open B's link in tab 1, C's in tab 2, save in tab 1: C's password changes | fixed in 9a387f1 (checked: `account` compared with the session's `sub` before the password is read; 10 tests red without it) |
+| R2 | minor | `route-boundaries.test.ts:25-34` | Nothing guards "no `loading.tsx` beside the reset page" (D6) | Adding one leaves all 1805 tests green | fixed in b9b4c40 |
+| R3 | nit | `auth/recovery/route.ts:15` | Next answers `HEAD` by calling `GET`, so a HEAD spends the code; the comment says GET only | `methods.HEAD === route.GET` | fixed in b9b4c40 |
+| R4 | nit | `proxy.ts:41-44` | The comment says the raw path is used only for steps 1 and 2 | — | fixed in b9b4c40 |
+| R5 | nit | `session.ts:90`; `recovery.ts:111,177` | Unused `nowMs` parameter; two copies of `isAuthOutage` | — | fixed in f3396cd |
+| R6 | nit | `update-password-action.test.ts:2-3` | Header comment says no fake clock; the file uses one | — | fixed in 9a387f1 |
+| R7 | nit | Build log, `make-e2e-run*.txt` | "70 screenshots" is 46; the e2e output files hold only tests 10–14, not the recovery line | — | fixed in bd7abc7 |
 
 Verdict: ready for verification; fix both minors.
 
@@ -716,10 +716,10 @@ Verdict: ready for verification; fix both minors.
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| S1 | **major** | `auth/recovery/route.ts:47-58`, `recovery.ts:117-119`, `apps/web/README.md` | The link works only 5 minutes after asking: Auth measures a recovery PKCE flow from its creation, 300 s (default and minimum), while the email token lives 3600 s. The comment claims an hour. The CLI cannot set the limit (checked: no such string in the 3.4.0 binary), so the full fix is T095's `token_hash` link | First use of a link after 310 s: `?error=link`, log `flow_state_expired` (real stack) | |
-| S2 | minor | as R1, and `reset-password/page.tsx:72` | The form is not bound to the account it names. Proved on the real stack: tab 1 ("For A") changed B's password and said "done" | as R1 | |
-| S3 | nit | `auth/recovery/route.ts:37` | The 307 keeps the incoming fragment. If someone calls Auth's `/recover` for a victim without a `code_challenge`, the victim's own address bar ends with live tokens in `#access_token=…` | Proved in Chromium | |
-| S4 | nit | `apps/web/next.config.ts` | `next dev` logs the callback URL with its code and flow id (local, single use, useless without the verifier) | dev request log | |
+| S1 | **major** | `auth/recovery/route.ts:47-58`, `recovery.ts:117-119`, `apps/web/README.md` | The link works only 5 minutes after asking: Auth measures a recovery PKCE flow from its creation, 300 s (default and minimum), while the email token lives 3600 s. The comment claims an hour. The CLI cannot set the limit (checked: no such string in the 3.4.0 binary), so the full fix is T095's `token_hash` link | First use of a link after 310 s: `?error=link`, log `flow_state_expired` (real stack) | limit accepted until T095 (orchestrator, 2026-12-02: T095 must land before real owners use recovery). Fixed in f3396cd: the sent copy says 5 minutes (orchestrator-chosen under owner delegation, 2026-12-02), comments and README corrected |
+| S2 | minor | as R1, and `reset-password/page.tsx:72` | The form is not bound to the account it names. Proved on the real stack: tab 1 ("For A") changed B's password and said "done" | as R1 | fixed in 9a387f1, as R1; must-fix by the orchestrator |
+| S3 | nit | `auth/recovery/route.ts:37` | The 307 keeps the incoming fragment. If someone calls Auth's `/recover` for a victim without a `code_challenge`, the victim's own address bar ends with live tokens in `#access_token=…` | Proved in Chromium | fixed in b9b4c40, E1 assertion in 8d71b1a |
+| S4 | nit | `apps/web/next.config.ts` | `next dev` logs the callback URL with its code and flow id (local, single use, useless without the verifier) | dev request log | fixed in b9b4c40 |
 
 Verdict: changes needed. Checked and sound: login CSRF and fixation, the recovery gate and `amr`, the action
 reached directly, path spellings, redirects, caching, production logs, e2e output and cleanup.
@@ -728,15 +728,15 @@ reached directly, path spellings, redirects, caching, production logs, e2e outpu
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| Q1 | minor | `test-support.ts:80-102`, E1 | What a browser keeps after the callback is proved only against a fake jar and a one-off script | A wrong `Path` on a delete stays green | |
-| Q2 | minor | `proxy-session.test.ts`, `recovery-callback-real-library.test.ts` | No automated test runs the proxy and then the callback with A expired and refused (P6.1) | A matcher change stays green | |
-| Q3 | minor | `tests/e2e/support/mailpit.ts:22-25` | The address-shape guard has no test | Relaxing it to `/.*/` stays green | |
-| Q4 | minor | `tests/e2e/support/mailpit.ts:62` | A failed count prints Mailpit's summaries, `Snippet` included; a longer snippet could hold the link | — | |
-| Q5 | minor | `update-password-action.test.ts:70` | Titled "no extra Auth client" but asserts no client count | A second client stays green | |
-| Q6 | nit | `recovery-callback-real-library.test.ts:198,226,236,242` | Vacuous or unused asserts | — | |
-| Q7 | nit | `recovery.test.ts` | A future `timestamp` counts as fresh, documented but not pinned | `Math.abs` stays green | |
-| Q8 | nit | `route.test.ts` | "GET only" is not pinned | `export const POST = GET` stays green | |
-| Q9 | nit | `global-teardown.ts:11`; B12; `recovery.spec.ts` | Hand-kept recipient list; B12 is a one-off grep; no explicit test timeout | — | |
+| Q1 | minor | `test-support.ts:80-102`, E1 | What a browser keeps after the callback is proved only against a fake jar and a one-off script | A wrong `Path` on a delete stays green | fixed in 8d71b1a |
+| Q2 | minor | `proxy-session.test.ts`, `recovery-callback-real-library.test.ts` | No automated test runs the proxy and then the callback with A expired and refused (P6.1) | A matcher change stays green | fixed in b9b4c40 (red without the proxy branch) |
+| Q3 | minor | `tests/e2e/support/mailpit.ts:22-25` | The address-shape guard has no test | Relaxing it to `/.*/` stays green | fixed in 8d71b1a |
+| Q4 | minor | `tests/e2e/support/mailpit.ts:62` | A failed count prints Mailpit's summaries, `Snippet` included; a longer snippet could hold the link | — | fixed in 8d71b1a |
+| Q5 | minor | `update-password-action.test.ts:70` | Titled "no extra Auth client" but asserts no client count | A second client stays green | fixed in 9a387f1 |
+| Q6 | nit | `recovery-callback-real-library.test.ts:198,226,236,242` | Vacuous or unused asserts | — | fixed in b9b4c40 |
+| Q7 | nit | `recovery.test.ts` | A future `timestamp` counts as fresh, documented but not pinned | `Math.abs` stays green | fixed in f3396cd |
+| Q8 | nit | `route.test.ts` | "GET only" is not pinned | `export const POST = GET` stays green | fixed in b9b4c40 |
+| Q9 | nit | `global-teardown.ts:11`; B12; `recovery.spec.ts` | Hand-kept recipient list; B12 is a one-off grep; no explicit test timeout | — | not fixed (nits: the list has a comment, B12 is checked per task, the suite is far under the default timeout) |
 
 Verdict: ready, with minors.
 
@@ -744,16 +744,19 @@ Verdict: ready, with minors.
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| U1 | minor | `reset-password-form.tsx` | No username field, so a password manager cannot attach the new password to an account | DOM | |
-| U2 | minor | `reset-password/page.tsx:36-45` | The Auth-unavailable card has no way out | `reset-he-390-unavailable.png` | |
-| U3 | minor | `reset-password-form.tsx:105-114` | After saving, the h1 "Choose a new password" and the "For …" line stay above "changed" | live, he and en | |
-| U4 | minor | `reset-password-form.tsx:48-60` | The previous error stays visible while the next save is pending | `reset-en-1280-pending.png` | |
-| U5 | minor | `components/status-cue.ts` | Sent and done messages are 16 px; every other line is 13 px and the design's body is 14 px | computed style | |
-| U6 | nit | cue, `auth-link.tsx:28`, long email, hint and error, no autofocus | Focus ring around the cue looks like a double frame; 4 px inset of the link; layout of a very long address; the hint repeats the error; no autofocus | — | |
-| U7 | nit | address bar | Auth's English `#error=…` fragment stays (same fix as S3) | live | |
+| U1 | minor | `reset-password-form.tsx` | No username field, so a password manager cannot attach the new password to an account | DOM | fixed in 9a387f1 |
+| U2 | minor | `reset-password/page.tsx:36-45` | The Auth-unavailable card has no way out | `reset-he-390-unavailable.png` | fixed in 9a387f1 (existing copy) |
+| U3 | minor | `reset-password-form.tsx:105-114` | After saving, the h1 "Choose a new password" and the "For …" line stay above "changed" | live, he and en | not changed: there is no intro line; the account line stays because it says whose password changed; a done title would need new copy |
+| U4 | minor | `reset-password-form.tsx:48-60` | The previous error stays visible while the next save is pending | `reset-en-1280-pending.png` | fixed in 9a387f1 |
+| U5 | minor | `components/status-cue.ts` | Sent and done messages are 16 px; every other line is 13 px and the design's body is 14 px | computed style | fixed in 9a387f1 |
+| U6 | nit | cue, `auth-link.tsx:28`, long email, hint and error, no autofocus | Focus ring around the cue looks like a double frame; 4 px inset of the link; layout of a very long address; the hint repeats the error; no autofocus | — | not fixed (nits; same look as the other auth pages) |
+| U7 | nit | address bar | Auth's English `#error=…` fragment stays (same fix as S3) | live | fixed in b9b4c40 |
 
 Verdict: ready. The forgot page's link notice stays a plain paragraph (it is there at load, so a live region
 adds nothing).
+
+Fix pass checked by the task session against every major and minor (`c3f370b..bd7abc7`): each is addressed as
+its Status says. S1's limit itself remains until T095, by the orchestrator's decision.
 
 ---
 
@@ -777,6 +780,6 @@ Definition-of-done lines not met:
   - **The forgot notice's role**: it is a plain paragraph; if the UX review wants it announced, `role="status"` is one attribute (`forgot-password-form.tsx`).
 - Docs, rules or skills changed because of what we learned:
   - Done in this PR: `apps/web/README.md` (the whole flow), `docs/process/testing.md` (e2e journey, counts, Mailpit rules, cleanup line).
-  - Proposed, outside the owned files, as its own line: `docs/references/supabase-local.md` (T029 section) gets this fact: **Auth v2.198.0 refuses the PKCE exchange of a recovery flow 300 s after the flow was created (`flow_state_expired`, a 400); 300 s is the default and the minimum of `GOTRUE_EXTERNAL_FLOW_STATE_EXPIRY_DURATION`, which Supabase CLI 3.4.0 does not expose, so `email.otp_expiry = 3600` is not the link's window.**
+  - Proposed, outside the owned files, as its own line: `docs/references/supabase-local.md` (T029 section) gets this fact: **Auth v2.198.0 refuses the PKCE exchange of a recovery flow 300 s after the flow was created (`flow_state_expired`, status 422 in the security review's live run); 300 s is the default and the minimum of `GOTRUE_EXTERNAL_FLOW_STATE_EXPIRY_DURATION`, which Supabase CLI 3.4.0 does not expose, so `email.otp_expiry = 3600` is not the link's window.**
   - Proposed, outside the owned files: `docs/references/supabase-local.md` (T029 section) also gets these facts: the verify link answers 303 with `code` and `sb_flow_id`; a used link's refusal redirect carries `error=access_denied&error_code=otp_expired` in the query and a fragment, and the browser keeps the fragment through our redirect; the recovery session's `amr` is `[{"method":"recovery","timestamp":<s>}]`; a password change ends the account's other sessions (refresh fails with 400 `refresh_token_not_found`); the library removes every verifier cookie when a client reads an expired, refused session (why the proxy skips the refresh on the callback and the exchange's client hides the session). `docs/references/playwright.md` gets a line on the Mailpit helper and the one-address rule. A `.claude/rules/web.md` line is not needed.
 - Handoff lines (for `HANDOFF.md`): T092 is built and green (`make verify` pass, `make e2e` twice); it adds a route handler under `[locale]/auth/recovery`, so any future change to the proxy or to the session cookie names must keep `isRecoveryCallbackPath`, `createExchangeClient` and `requireRecoverySession` in view; the e2e teardown's `MAIL_RECIPIENTS` lists the addresses that receive mail.
