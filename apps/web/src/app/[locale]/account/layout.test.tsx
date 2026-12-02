@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { redirectTarget } from "../../../auth/test-support";
-import { catalogues, expectHeaderFrame, html } from "../../../test-support/businesses";
+import {
+  catalogues,
+  expectHeaderAccountEntries,
+  expectHeaderFrame,
+  html,
+} from "../../../test-support/businesses";
 
 vi.mock("next/navigation", async (original) =>
   (await import("../../../test-support/navigation")).withNavigation(await original()),
@@ -33,6 +38,16 @@ describe("account layout", () => {
     expect(out).toContain("<main>page body</main>");
   });
 
+  // T075 D2: on `/account` the link to the account is the current page; sign-out is the frame's.
+  // The layout passes the prop on every branch: a forgotten one is an owner who cannot leave.
+  it.each(["he", "en"] as const)(
+    "the header has the account link (current page) and the sign-out form, once each (%s)",
+    async (locale) => {
+      session.requireUser.mockResolvedValue({ claims: {}, accessToken: "t" });
+      expectHeaderAccountEntries(html(locale, await layout(locale)), locale, { current: true });
+    },
+  );
+
   it("redirects to sign-in without rendering the page when there is no session", async () => {
     session.requireUser.mockImplementation(() => redirectToSignIn("en", "/account"));
     expect(await redirectTarget(() => layout("en"))).toBe("/en/sign-in?next=%2Faccount");
@@ -50,4 +65,12 @@ describe("account layout", () => {
     expect(out).toContain(catalogues.he.Account.loadError);
     expect(out).not.toContain("page body");
   });
+
+  it.each(["he", "en"] as const)(
+    "Auth unavailable: the error state still has the account link and the sign-out form (%s)",
+    async (locale) => {
+      session.requireUser.mockRejectedValue(new AuthUnavailableError("down"));
+      expectHeaderAccountEntries(html(locale, await layout(locale)), locale, { current: true });
+    },
+  );
 });

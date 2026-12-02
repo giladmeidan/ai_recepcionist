@@ -4,7 +4,10 @@ import { redirectTarget } from "../../../../auth/test-support";
 import {
   catalogues,
   esc,
+  expectHeaderAccountEntries,
   expectHeaderFrame,
+  expectNoAccountEntries,
+  expectSidebarAccountEntries,
   html,
   ID,
   view,
@@ -166,6 +169,20 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
     expect(nav).not.toContain("page body");
     expect(out).toMatch(/<\/nav><div class="[^"]*\bmin-w-0\b[^"]*"><main>page body<\/main><\/div>/);
     expect(out).not.toContain("<header");
+    // T075 D2/A4: the sidebar carries the account link and sign-out, once each.
+    expectSidebarAccountEntries(out, locale);
+  });
+
+  it("layout and page together: once each, and the page body holds neither", async () => {
+    const out = html(
+      locale,
+      await BusinessLayout({
+        params: Promise.resolve({ locale, id: ID }),
+        children: await page(locale, ID),
+      }),
+    );
+    expectSidebarAccountEntries(out, locale);
+    expectNoAccountEntries(/<main\b.*<\/main>/s.exec(out)![0], locale);
   });
 
   it("calls the API once for the layout and the page of one request", async () => {
@@ -231,7 +248,10 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
       expect(out).toMatch(
         new RegExp(`<a href="${prefix}/businesses/${ID}"[^>]*>${m.Businesses.retry}</a>`),
       );
-      expect(out).toMatch(new RegExp(`<button[^>]*>.*${m.Account.signOut}.*</button>`));
+      // T075 D4: the button is not in the state's body; the layout's header carries it (below).
+      const body = /<main\b.*<\/main>/s.exec(out)![0];
+      expect(body).not.toContain("<form");
+      expect(body).not.toContain("<button");
       expect(out).not.toContain("page body");
       expect(out).not.toContain("LEAKED-NAME-XYZ");
       expect(out).not.toContain("Mars/Base");
@@ -249,11 +269,22 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
     expectHeaderFrame(html(locale, await layout(locale, ID)), locale);
   });
 
+  // T075 D2/D4: the error state's way out. A forgotten prop here is an owner who cannot leave.
+  it("the error state's header has the account link and the sign-out form, once each; the page's own error body has neither", async () => {
+    api.getBusiness.mockResolvedValue({ status: "error", business: view() });
+    const out = html(locale, await layout(locale, ID));
+    expectHeaderFrame(out, locale);
+    expectHeaderAccountEntries(out, locale);
+    expect(out).not.toContain("<nav");
+    expectNoAccountEntries(html(locale, await page(locale, ID)), locale);
+  });
+
   it("shows the error state, with no redirect, when Auth is unavailable", async () => {
     session.requireUser.mockRejectedValue(new AuthUnavailableError("down"));
     const out = html(locale, await layout(locale, ID));
     expect(out).toContain(esc(m.Dashboard.loadError));
     expectHeaderFrame(out, locale);
+    expectHeaderAccountEntries(out, locale);
     expect(api.getBusiness).not.toHaveBeenCalled();
   });
 });

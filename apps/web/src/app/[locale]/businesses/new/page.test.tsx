@@ -1,7 +1,13 @@
 import { AuthRetryableFetchError } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { redirectTarget } from "../../../../auth/test-support";
-import { catalogues, esc, expectHeaderFrame, html } from "../../../../test-support/businesses";
+import {
+  catalogues,
+  esc,
+  expectHeaderAccountEntries,
+  expectHeaderFrame,
+  html,
+} from "../../../../test-support/businesses";
 
 vi.mock("next/navigation", async (original) =>
   (await import("../../../../test-support/navigation")).withNavigation(await original()),
@@ -74,6 +80,8 @@ describe.each(["he", "en"] as const)("the create-business page in %s", (locale) 
       arrange();
       const out = html(locale, await page(locale));
       expectHeaderFrame(out, locale);
+      // T075 D2/A4: the account link and sign-out are in the header, once each, in both states.
+      expectHeaderAccountEntries(out, locale);
       const links = [...out.matchAll(/<a [^>]*href="([^"]*)"[^>]*>([^<]*)<\/a>/g)].filter(
         (link) => link[2] === m.Sidebar.allBusinesses,
       );
@@ -87,8 +95,12 @@ describe.each(["he", "en"] as const)("the create-business page in %s", (locale) 
     const out = html(locale, await page(locale));
     expect(out).toContain(`<h1 class="text-2xl font-medium">${esc(m.CreateBusiness.title)}</h1>`);
     expect(out.match(/data-slot="card"/g)).toHaveLength(1);
-    expect(out.match(/<form\b/g)).toHaveLength(1);
-    expect(out).toContain(`name="locale" value="${locale}"`);
+    // Two forms: sign-out in the header, and the create form in the card. Only the create form is
+    // inside `<main>`.
+    expect(out.match(/<form\b/g)).toHaveLength(2);
+    const main = /<main\b.*<\/main>/s.exec(out)![0];
+    expect(main.match(/<form\b/g)).toHaveLength(1);
+    expect(main).toContain(`name="locale" value="${locale}"`);
     const offered = [...out.matchAll(/<option value="([^"]*)"/g)].map((match) => match[1]);
     expect(offered).toEqual([...timeZoneOptions()]);
     expect(offered).toContain("UTC");
@@ -103,10 +115,13 @@ describe.each(["he", "en"] as const)("the create-business page in %s", (locale) 
     expect(out).toMatch(
       new RegExp(`<a href="${prefix}/businesses/new"[^>]*>${esc(m.Businesses.retry)}</a>`),
     );
-    // The one form is the sign-out form.
+    // The one form is the header's sign-out form (T075 D4: the page's own button is gone), and
+    // nothing of the page's `<main>` is a form.
     expect(out.match(/<form\b/g)).toHaveLength(1);
+    const main = /<main\b.*<\/main>/s.exec(out)![0];
+    expect(main).not.toContain("<form");
+    expect(main).not.toContain("<button");
     expect(out).toMatch(new RegExp(`<button[^>]*>.*${esc(m.Account.signOut)}.*</button>`));
-    expect(out).toContain(`name="locale" value="${locale}"`);
     expect(out).not.toContain("time_zone");
     expect(out).not.toContain('name="category"');
     expect(out).not.toContain('name="name"');

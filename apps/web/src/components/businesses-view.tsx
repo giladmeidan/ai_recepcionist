@@ -4,7 +4,6 @@ import type { BusinessView } from "../api/businesses";
 import { ROLE_LABEL_KEY } from "../business/labels";
 import { getPathname, Link } from "../i18n/navigation";
 import type { AppLocale } from "../i18n/locale";
-import { SignOutButton } from "./sign-out-button";
 
 // The way to the create page: the primary button, a link (a page, not an action).
 function CreateBusinessLink() {
@@ -73,7 +72,8 @@ export function BusinessesList({ businesses }: { businesses: BusinessView[] }) {
 // The businesses page could not get its data (the API or Auth is down, or its answer was not
 // usable). The link reloads the page: a plain anchor, so it is a full request that runs the checks
 // again. The alert is on the message, not on `main`, so the page keeps its landmark. Sign-out stays
-// available: when the API keeps failing, a signed-in owner can still leave.
+// available: when the API keeps failing, a signed-in owner can still leave, through the frame's
+// button (`businesses/(list)/layout.tsx`), not one of this state's own (T075 D4).
 export function BusinessesLoadError({ locale }: { locale: AppLocale }) {
   const t = useTranslations("Businesses");
   return (
@@ -82,14 +82,13 @@ export function BusinessesLoadError({ locale }: { locale: AppLocale }) {
       <p role="alert" className="mt-2 text-muted-foreground">
         {t("loadError")}
       </p>
-      <div className="mt-6 flex flex-wrap gap-3">
+      <div className="mt-6">
         <a
           href={getPathname({ href: "/businesses", locale })}
           className={cn(buttonVariants({ variant: "secondary" }))}
         >
           {t("retry")}
         </a>
-        <SignOutButton locale={locale} />
       </div>
     </main>
   );

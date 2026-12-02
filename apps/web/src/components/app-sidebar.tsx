@@ -4,10 +4,15 @@ import type { BusinessView } from "../api/businesses";
 import { getPathname, Link } from "../i18n/navigation";
 import { ProductMark } from "./app-shell";
 import { LocaleSwitch } from "./locale-switch";
+import { SignOutButton } from "./sign-out-button";
 
 // The design's sidebar (Overview.dc.html), cut down to what exists: the product, the business, one
 // group with "Overview" and the way back to the list, and the language switch where the design has
 // the receptionist's status. The rest of the design's items come with the screens they open.
+// T075 adds, above the switch, the way to the account and sign-out (no design draws them): the account
+// link is an inactive item like "all businesses", sign-out is the quiet button lined up with the items.
+// On a phone the three share one row that wraps, so the stacked sidebar grows by a row at most; from
+// `md` they stack at the bottom, as the switch was alone.
 // The whole sidebar is one `<nav>`, the switch included; it has no heading, so the page keeps its one
 // `h1`. From `md` it is 232 px wide (border included) on the start side; below it, it stacks above
 // the page at full width (no drawer, no menu button: two links do not need client state).
@@ -20,6 +25,7 @@ export function AppSidebar({
 }) {
   const locale = useLocale();
   const t = useTranslations("Sidebar");
+  const account = useTranslations("Account");
   const header = useTranslations("Header");
   const categories = useTranslations("Categories");
 
@@ -74,8 +80,19 @@ export function AppSidebar({
       <Link href="/businesses" className={cn(ITEM, "text-muted-foreground hover:text-foreground")}>
         <span>{t("allBusinesses")}</span>
       </Link>
-      <div className="mt-auto">
-        <LocaleSwitch />
+      <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 md:flex-col md:items-stretch md:gap-0.5">
+        <Link href="/account" className={cn(ITEM, "text-muted-foreground hover:text-foreground")}>
+          <span>{account("title")}</span>
+        </Link>
+        {/* 40 px and 12 px of padding like the items; 11 px because the button has a 1 px (transparent)
+            border, so its label starts where the items' labels do. */}
+        <SignOutButton
+          locale={locale}
+          className="h-10 w-full justify-start rounded-lg px-[11px] text-sm"
+        />
+        <div className="md:pt-2.5">
+          <LocaleSwitch />
+        </div>
       </div>
     </nav>
   );

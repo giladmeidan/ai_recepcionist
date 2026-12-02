@@ -15,14 +15,15 @@ vi.mock("next/navigation", async (original) =>
 );
 
 const catalogues = { he, en } as const;
-const render = (locale: "he" | "en") =>
+const render = (locale: "he" | "en", account?: "link" | "current") =>
   renderToStaticMarkup(
     <NextIntlClientProvider locale={locale} messages={catalogues[locale]} timeZone="Asia/Jerusalem">
-      <HeaderFrame>
+      <HeaderFrame account={account}>
         <main>page body</main>
       </HeaderFrame>
     </NextIntlClientProvider>,
   );
+const headerOf = (out: string) => /<header\b.*?<\/header>/s.exec(out)![0];
 
 // T073 D3: the header that used to live in the root layout, now a component each page group puts
 // around itself (a nested layout cannot remove a header the root layout renders).
@@ -64,5 +65,99 @@ describe.each([
     );
     expectHeaderFrame(out, locale);
     expect(out.match(/<main>page body<\/main>/g)).toHaveLength(1);
+  });
+});
+
+// T075 D1-D3, D6: the two entries are drawn only when the caller says so. The frame reads no cookie.
+describe.each(["he", "en"] as const)("HeaderFrame with the account entries in %s", (locale) => {
+  const m = catalogues[locale];
+  const prefix = locale === "he" ? "" : "/en";
+  const other = locale === "he" ? "en" : "he";
+
+  // A2: no prop, no change. The header is what T073 drew, character for character: its row, the
+  // mark, the name, the switch; nothing wrapped, no group.
+  it("without the prop, the header's markup is exactly T073's: the row, the mark and name, the switch", () => {
+    const header = headerOf(render(locale));
+    const mark = /<div class="flex items-center gap-2\.5">.*?<\/span><\/div>/s.exec(header)![0];
+    const switchLink = /<a hrefLang=.*?<\/a>/s.exec(header)![0];
+    expect(header).toBe(
+      '<header class="border-b"><div class="mx-auto flex w-full max-w-3xl items-center justify-between gap-4 px-4 py-3 sm:px-6">' +
+        mark +
+        switchLink +
+        "</div></header>",
+    );
+    expect(header).not.toContain("flex-wrap");
+    expect(header).not.toContain("<form");
+    expect(header).not.toContain("/account");
+  });
+
+  it('with account="link": the link to the account, the sign-out form, then the switch, in that order, in the header', () => {
+    const out = render(locale, "link");
+    const header = headerOf(out);
+    const order = [
+      `href="${prefix}/account"`,
+      `>${m.Account.title}</a>`,
+      "<form",
+      `<input type="hidden" name="locale" value="${locale}"/>`,
+      `${m.Account.signOut}`,
+      `hrefLang="${other}"`,
+    ];
+    const positions = order.map((part) => header.indexOf(part));
+    expect(positions.every((at) => at >= 0)).toBe(true);
+    expect(positions).toEqual([...positions].sort((a, b) => a - b));
+    expect(out.indexOf("</header>")).toBeLessThan(out.indexOf("page body"));
+    expect(header).not.toContain("aria-current");
+    expect(header.match(/<form\b/g)).toHaveLength(1);
+    expect(header.match(/<button\b/g)).toHaveLength(1);
+  });
+
+  it('with account="current": the same, and the link is the current page', () => {
+    const header = headerOf(render(locale, "current"));
+    expect(header).toMatch(
+      new RegExp(
+        `<a [^>]*aria-current="page"[^>]*href="${prefix}/account"[^>]*>${m.Account.title}</a>`,
+      ),
+    );
+    expect(header.match(/aria-current/g)).toHaveLength(1);
+    expect(header.match(/<form\b/g)).toHaveLength(1);
+  });
+
+  // D6: both are the kit's quiet button, 44 px; the switch stays secondary. The three controls are one
+  // group, which wraps as a whole to a second row (the row may wrap only when it has the group).
+  it("draws both entries as ghost buttons, keeps the switch secondary, and wraps the group as one", () => {
+    const header = headerOf(render(locale, "link"));
+    const link = /<a [^>]*class="([^"]*)"[^>]*href="[^"]*\/account"/.exec(header)![1]!.split(" ");
+    expect(link).toEqual(expect.arrayContaining(["h-11", "text-muted-foreground"]));
+    expect(header).toMatch(/<button[^>]*data-variant="ghost"/);
+    expect(header).toMatch(/<a hrefLang=[^>]*class="[^"]*bg-card[^"]*"/);
+    const row = /<header[^>]*><div class="([^"]*)"/.exec(header)![1]!.split(" ");
+    expect(row).toEqual(expect.arrayContaining(["flex", "flex-wrap", "justify-between"]));
+    const group = /<\/div><div class="([^"]*)"><a [^>]*href="[^"]*\/account"/.exec(header);
+    expect(group, "one group around the three controls").not.toBeNull();
+    expect(group![1]!.split(" ")).toContain("flex");
+    expect(header).not.toMatch(/\border-\d|\border-first|\border-last/);
+    expect(header).not.toMatch(/\b(?:ml|mr|pl|pr|left|right)-/);
+  });
+});
+
+// D2: the pages that have not passed `requireUser`, and the frame's own default: no entries, whatever
+// the browser holds. `HeaderFrame` reads no cookie, so it cannot know.
+describe.each(["he", "en"] as const)("the pages with no session check, in %s", (locale) => {
+  it.each([
+    ["home", HomeLayout],
+    ["sign-in", SignInLayout],
+    ["sign-up", SignUpLayout],
+    ["forgot-password", ForgotPasswordLayout],
+  ])("the %s layout has neither entry", (_name, Layout) => {
+    const out = html(
+      locale,
+      <Layout>
+        <main>page body</main>
+      </Layout>,
+    );
+    expect(out).not.toContain("/account");
+    expect(out).not.toContain("<form");
+    expect(out).not.toContain("<button");
+    expect(out).not.toContain(catalogues[locale].Account.signOut);
   });
 });
