@@ -25,12 +25,6 @@ CAN BE REPEATED. `salon` only adds what is missing and publishes only when the B
 differs from the live version. `versions` begins by putting its one price back to the
 file's value and publishing if that differs from live, so a run that was stopped half
 way (price raised, version 2 live) is repaired by the next run of either command.
-
-HEBREW IN A TERMINAL. Most terminals (Terminal.app, the one in the Claude app) do not
-reorder right-to-left text, so Hebrew typed in its logical order shows letter by letter
-backwards. By default each Hebrew run is therefore printed in visual order and long text
-is wrapped first. A terminal that does the reordering itself shows that backwards: run
-with `HEBREW=logical` (make) or `--hebrew logical`.
 """
 
 import argparse
@@ -38,9 +32,7 @@ import asyncio
 import ipaddress
 import json
 import os
-import re
 import sys
-import textwrap
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
@@ -231,58 +223,21 @@ def refusal(settings: Settings) -> str | None:
     return None
 
 
-# --- Hebrew in a terminal ------------------------------------------------------------
-
-# A Hebrew run inside a line: from its first Hebrew letter (the geresh and gershayim
-# count) to the last Hebrew letter or digit of a stretch with no Latin letter in it, so
-# spaces, digits and punctuation between belong to it. Punctuation after the end stays
-# where it is. A line is written so that a Latin word (a label, `price`) stands between
-# a run and any number that is not part of it.
-_HEBREW = "\u05d0-\u05ea\u05f3\u05f4"
-_HEBREW_RUN = re.compile(f"[{_HEBREW}](?:[^A-Za-z]*[{_HEBREW}\\d])?")
-# What moves as one piece when a run is reversed: a number, a Latin word, a character.
-_PIECE = re.compile(r"\d+(?:[.,:/]\d+)*|[A-Za-z]+(?: [A-Za-z]+)*|.", re.DOTALL)
-_MIRROR = str.maketrans("()[]{}<>", ")(][}{><")
-
-
-def reverse_pieces(run: str) -> str:
-    """`run` in visual order: its pieces reversed, each number and Latin word kept
-    readable, brackets mirrored."""
-    return "".join(reversed(_PIECE.findall(run))).translate(_MIRROR)
-
-
-def visual(line: str) -> str:
-    """`line` as a terminal without right-to-left support must be given it, so that it
-    reads right: each Hebrew run reversed. A line with no Hebrew stays as it is."""
-    return _HEBREW_RUN.sub(lambda m: reverse_pieces(m.group(0)), line)
+# --- what is printed ---------------------------------------------------------------
 
 
 class Terminal:
-    """Everything printed goes through here, so Hebrew is put in visual order in one
-    place. `visual` (the default) is for terminals that do not do right-to-left; in
-    `logical` the text is printed as it is stored."""
-
-    def __init__(self, hebrew: str = "visual", width: int = 78) -> None:
-        self.hebrew = hebrew
-        self.width = width
-
-    def line(self, text_: str = "") -> str:
-        return visual(text_) if self.hebrew == "visual" else text_
+    """Everything printed goes through here. Hebrew is printed as it is stored; a line
+    that mixes it with numbers or English keeps the Hebrew value on its own, or after a
+    short English label, so it stays easy to read."""
 
     def say(self, text_: str = "") -> None:
-        print(self.line(text_), flush=True)
+        print(text_, flush=True)
 
-    def paragraph(self, label: str, body: str, indent: int = 2) -> None:
-        """`label`, then `body` as a block of its own. Wrapped first, so lines break in
-        reading order; in visual mode each line is reversed whole and set against the
-        right edge, the way Hebrew is read."""
-        print(" " * indent + label, flush=True)
-        width = self.width - indent - 2
-        for chunk in textwrap.wrap(body, width=width, break_long_words=False):
-            if self.hebrew == "visual":
-                print(reverse_pieces(chunk).rjust(self.width), flush=True)
-            else:
-                print(" " * (indent + 2) + chunk, flush=True)
+    def paragraph(self, label: str, body: str) -> None:
+        """A label, then the text on a line of its own, indented."""
+        self.say(f"  {label}")
+        self.say(f"      {body}")
 
 
 # --- Auth ----------------------------------------------------------------------------
@@ -644,7 +599,7 @@ def show_salon(term: Terminal, snapshot: Snapshot) -> None:
             if value:
                 say(f"  {label + ':':<10} {value}")
         if doc.location.arrival_notes:
-            term.paragraph("Getting here: ", doc.location.arrival_notes, 2)
+            term.paragraph("Getting here: ", doc.location.arrival_notes)
     say()
     say("Opening hours")
     for day in doc.hours.weekly:
@@ -680,7 +635,7 @@ def show_salon(term: Terminal, snapshot: Snapshot) -> None:
     say(f"Policies ({len(doc.policies)})")
     for policy in doc.policies:
         label = policy.topic.value.replace("_", " ").capitalize() + ": "
-        term.paragraph(label, policy.statement, 2)
+        term.paragraph(label, policy.statement)
     known = {p.topic for p in doc.policies}
     for topic in PolicyTopic:
         if topic not in known:
@@ -689,8 +644,8 @@ def show_salon(term: Terminal, snapshot: Snapshot) -> None:
     say()
     say(f"Frequently asked questions ({len(doc.faqs)})")
     for faq in doc.faqs:
-        term.paragraph("Q: ", faq.question, 2)
-        term.paragraph("A: ", faq.answer, 2)
+        term.paragraph("Q: ", faq.question)
+        term.paragraph("A: ", faq.answer)
     if doc.preferences is not None:
         say()
         say("How the receptionist speaks")
@@ -702,7 +657,7 @@ def show_salon(term: Terminal, snapshot: Snapshot) -> None:
             ("Hands over: ", pref.handoff_rules),
         ):
             if value:
-                term.paragraph(label, value, 2)
+                term.paragraph(label, value)
         say(f"  Languages: {', '.join(pref.languages)}")
 
 
@@ -747,9 +702,6 @@ async def command_salon(
     term.say()
     term.say(
         "Next:  make demo-versions   shows a price change, a publish and a rollback."
-    )
-    term.say(
-        "If the Hebrew above reads backwards, run:  make demo-salon HEBREW=logical"
     )
 
 
@@ -796,9 +748,8 @@ def main(
             stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(prog="demo_salon")
     parser.add_argument("command", choices=sorted(COMMANDS))
-    parser.add_argument("--hebrew", choices=("visual", "logical"), default="visual")
     args = parser.parse_args(argv)
-    term = Terminal(args.hebrew)
+    term = Terminal()
     try:
         settings = settings or load_settings()
     except ValidationError:

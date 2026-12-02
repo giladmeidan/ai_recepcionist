@@ -175,10 +175,9 @@ demo: ## Seed and run the current demo script (not implemented, added by the pha
 
 # T101: the demo salon, for the owner to try on a laptop (needs make up). Both go through the
 # demo user's own session and the Brain and snapshot services, refuse unless the stack is
-# local, and can be repeated. HEBREW=logical for a terminal that reorders right-to-left text.
-HEBREW ?=
+# local, and can be repeated.
 demo-salon: ## Make the Hebrew demo salon, publish it as the live version and print it (needs make up; repeatable)
-	$(UV_RUN) python scripts/demo_salon.py salon $(if $(HEBREW),--hebrew $(HEBREW))
+	$(UV_RUN) python scripts/demo_salon.py salon
 
 demo-versions: ## Raise a price, publish, roll back and restore, step by step (after make demo-salon; repeatable)
-	$(UV_RUN) python scripts/demo_salon.py versions $(if $(HEBREW),--hebrew $(HEBREW))
+	$(UV_RUN) python scripts/demo_salon.py versions
