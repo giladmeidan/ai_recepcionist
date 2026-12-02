@@ -5,6 +5,12 @@
 writes `packages/domain-schemas/snapshot-v1.schema.json`. A unit test fails when the
 committed file differs from `render()` and names that command. Other tools (the web app,
 the eval datasets) read the file; the model stays the source.
+
+REGENERATING IS NOT A MIGRATION. A snapshot is immutable and is read back through
+`SnapshotDocument` for as long as it exists (ADR-005). A change to the model that a
+stored v1 document no longer fits is a new `schema_version`, not a regenerate: see
+`packages/domain-schemas/snapshot-v1.frozen.json`, which `test_snapshot_document.py`
+keeps readable.
 """
 
 import json

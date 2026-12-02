@@ -9,8 +9,10 @@ business's real users.
 """
 
 import asyncio
+import json
 import uuid
 from collections.abc import AsyncIterator, Iterator
+from pathlib import Path
 from typing import Any
 
 import httpx
@@ -688,6 +690,45 @@ async def test_a_non_member_gets_the_answer_for_a_business_that_does_not_exist(
         with pytest.raises(AppError) as refused:
             await get_snapshot(session, theirs, v1.id)
     assert refused.value.code == "not_found"
+
+
+FROZEN = Path(__file__).parents[2] / "packages/domain-schemas/snapshot-v1.frozen.json"
+
+
+async def test_a_stored_version_one_snapshot_is_read_back_whatever_the_code_became(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    """The frozen v1 document, put in as a row exactly as an old publish left it, comes
+    back through the service with its hash verified. The unit test proves the model
+    parses it; this proves `get_snapshot` (the hash check, `jsonb`, the typed read)
+    does."""
+    owner = auth_users[0].id
+    (business,) = seed(throwaway, Seed(owner))
+    frozen = json.loads(FROZEN.read_text(encoding="utf-8"))
+    row = uuid.uuid4()
+    throwaway.sql(
+        snapshot_sql(
+            business,
+            1,
+            document="$j$" + json.dumps(frozen["document"], ensure_ascii=False) + "$j$",
+            content_hash=frozen["content_hash"],
+            size_chars=str(frozen["size_chars"]),
+            published_by=str(owner),
+            snapshot_id=row,
+        )
+        + f"; insert into public.active_snapshots (business_id, snapshot_id) "
+        f"values ('{business}', '{row}')"
+    )
+    async with scope(sessions, owner) as session:
+        live = await get_live_snapshot(session, business)
+        by_id = await get_snapshot(session, business, row)
+    assert live is not None and live == by_id
+    assert (live.content_hash, live.size_chars) == (
+        frozen["content_hash"],
+        frozen["size_chars"],
+    )
+    assert live.document.business.name == "מספרת דנה"
+    assert len(live.document.services) == 4
 
 
 # --- two publishes at once, through the real service (criterion 9) --------------------

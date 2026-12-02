@@ -265,10 +265,47 @@ def test_the_document_module_does_not_load_a_brain_type() -> None:
     assert result.returncode == 0, result.stderr.decode()
 
 
+FROZEN = Path(__file__).parents[3] / "packages/domain-schemas/snapshot-v1.frozen.json"
+
+
+def test_a_stored_version_one_document_still_reads() -> None:
+    """The frozen file is a published v1 document and its hash, written once. Stored
+    snapshots can never be rewritten (ADR-005), so today's model must still parse it,
+    write the same bytes and read back what the database would hold."""
+    frozen = json.loads(FROZEN.read_text(encoding="utf-8"))
+    stored = frozen["document"]
+    assert stored["schema_version"] == 1
+    try:
+        parsed = doc.SnapshotDocument.model_validate(stored)
+    except ValueError as error:
+        pytest.fail(
+            "A stored version-1 snapshot no longer parses, so the document's shape "
+            "changed. A changed shape needs a new schema_version with its own types; "
+            f"regenerating the JSON Schema does not help.\n{error}"
+        )
+    again = doc.canonical_text(parsed.model_dump(mode="json"))
+    assert again == doc.canonical_text(stored), (
+        "The model no longer writes a stored v1 document back as it was: a changed "
+        "shape needs a new schema_version, not a regenerate."
+    )
+    assert doc.content_hash_of(again) == frozen["content_hash"]
+    assert len(again) == frozen["size_chars"]
+    # It is a whole document, so a new optional section cannot slip past it: every
+    # field of every type in it is present.
+    assert parsed.location is not None and parsed.preferences is not None
+    assert parsed.hours.weekly and parsed.hours.dates and parsed.employees
+    assert {s.price.kind.value for s in parsed.services if s.price} == {
+        "fixed", "from", "on_consultation",
+    }  # fmt: skip
+    assert any(s.price is None for s in parsed.services)
+
+
 def test_the_committed_json_schema_is_the_models() -> None:
     committed = SCHEMA_PATH.read_text(encoding="utf-8") if SCHEMA_PATH.exists() else ""
     assert committed == render(), (
-        f"{SCHEMA_PATH.name} is stale: regenerate it with\n  {REGENERATE}"
+        f"{SCHEMA_PATH.name} is stale: regenerate it with\n  {REGENERATE}\n"
+        "But if test_a_stored_version_one_document_still_reads failed too, the model "
+        "changed a published shape: that needs a new schema_version, not a regenerate."
     )
     schema = json.loads(committed)
     assert schema["properties"]["schema_version"] == {

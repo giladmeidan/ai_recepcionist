@@ -24,6 +24,14 @@ not know it: a service without a price has `price: null`, a service without a du
 has `duration_minutes: null`, and a weekday nobody described is missing from
 `hours.weekly`; none of them becomes 0, "free" or "closed".
 
+A PUBLISHED SHAPE IS FROZEN. Snapshots are immutable and are read back through these
+types for as long as they exist, so a change to them that a stored version-1 document
+no longer fits (a new required field, a renamed one, a narrower pattern) is a new
+`schema_version` with its own types, never an edit of version 1 plus a regenerated
+JSON Schema. `packages/domain-schemas/snapshot-v1.frozen.json` is one such stored
+document; `test_snapshot_document.py` fails when it stops reading. (Reading several
+versions side by side is built when version 2 exists.)
+
 Each entry keeps the id of its Brain row and its `source`, so a later task can show the
 facts an answer used. The two one-row sections (`location`, `preferences`) have no id.
 """
