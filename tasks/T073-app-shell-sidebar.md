@@ -746,6 +746,19 @@ Every other line for "every task" and `ui` is met. The dashboard has no loading 
 
 ## Outcome — written by the orchestrator
 
-- Merged as:
-- Follow-up tasks created:
-- Docs, rules or skills changed because of what we learned:
+*Draft by the task session. The orchestrator edits the board and `HANDOFF.md`.*
+
+- Merged as: (fill in)
+- Follow-up tasks created: no new row proposed. Proposed additions to open rows:
+  - **T093** (Q5): also check the real status of `/account` and `/reset-password` signed out, `/businesses/not-a-uuid`, and one `/en` address.
+    The QA reviewer asks for T093 before T075 and T102 change the frames, because a boundary above a page can get past `route-boundaries.test.ts`.
+    T075 is already running, so that order is the orchestrator's call.
+  - **T075** (UX-3, Q7): the create page's "כל העסקים" link drops a half-filled form, as the language switch does, so one solution should cover both.
+    `HeaderFrame` is on the static home page: an account entry there must not read a cookie on the server, and nothing tests that home stays static.
+    `AllBusinessesLink` is ready for `/account`.
+  - **T102** (R2, UX-4, D5): a client-side link between two pages under `[id]/` does not run the layout again, so the sidebar can show an old name and a page's
+    error state would appear inside it. T102 also computes `aria-current`, and decides how the sidebar collapses on a phone when items are added (351 px tall today).
+- Proposed handoff line: T073 done: a business's dashboard has the sidebar (product, business, "סקירה", "כל העסקים", language switch); the create page and the
+  dashboard's error state have the "כל העסקים" link. A new page must put `HeaderFrame` or `AppSidebar` around itself (`frames.test.ts`).
+- Docs, rules or skills changed because of what we learned: `apps/web/README.md` "The frame of a page" (the frame rule, and why "סקירה" is a plain anchor),
+  `docs/design/README.md` "Layout", `docs/process/testing.md`. No ADR: nothing here is expensive to reverse.
