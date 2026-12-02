@@ -1,0 +1,10 @@
+$ make e2e   (run 2 of 2, in a row, never together with make build or make verify)
+[WebServer] [web] POST /v1/businesses failed: status=503 code=database_unavailable request_id=stub
+  ✓  10 [chromium] › tests/e2e/urls.spec.ts:29:3 › urls: /en/sign-in with a line separator is the English 404 (110ms)
+  ✓  11 [chromium] › tests/e2e/urls.spec.ts:39:1 › urls: //evil.example answers 308 to a path on this site (4ms)
+  ✓  12 [chromium] › tests/e2e/urls.spec.ts:52:3 › urls: ///evil.example never redirects off this site (2ms)
+  ✓  13 [chromium] › tests/e2e/urls.spec.ts:52:3 › urls: /\evil.example never redirects off this site (2ms)
+  ✓  14 [chromium] › tests/e2e/urls.spec.ts:59:1 › urls: //evil.example stays on this site and ends at the Hebrew 404 (110ms)
+e2e cleanup: run 7f893b34: removed 3 users and 1 businesses and 1 mail messages, 0 left
+  14 passed (11.6s)
+exit 0

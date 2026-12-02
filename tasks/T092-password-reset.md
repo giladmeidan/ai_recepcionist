@@ -516,9 +516,128 @@ orchestrator session ("Phase 0 original tasks"), for T029's scope, Q1–Q3 and a
 ## Build log — written by `builder`
 
 ### What was built
+
+Branch `task/T092-password-reset` (cut from `beb7bdc`). Commits: `624e6dc` (callback, proxy branch, recovery gate, 12 keys), `9748d26` (reset page and action, notice, cue, sign-in link), `3bd3e5c` (e2e journey, Mailpit helper, real-library tests for the gate and update), `837e112` (README, testing.md, real-stack and screenshot evidence), and the commit that fills this log.
+
+- `apps/web/src/app/[locale]/auth/recovery/route.ts` (new): the callback. `GET` only; reads only `code` and `sb_flow_id` (`callbackParams`); `exchangeCodeForSession(code, { flowId })`; relative 307, `Cache-Control: private, no-store`; failure table of B2; one log line (name, code, status).
+- `apps/web/src/auth/supabase-server.ts`: `createExchangeClient()` (session cookie hidden from the exchange's client; after success `leaveOnlyTheNewSession()` deletes every request session cookie the exchange did not write and every `sb-*-code-verifier` cookie).
+- `apps/web/src/proxy-paths.ts`, `proxy.ts`: `isRecoveryCallbackPath` and one branch before `refreshSession` (next-intl routes, no refresh).
+- `apps/web/src/auth/recovery.ts`: `callbackParams`, `callbackFailure`, `hasFreshRecovery`, `resetFailure`, `ResetPasswordState`, `ResetErrorKey`.
+- `apps/web/src/auth/session.ts`: `checkSession` split into `openClient` + `readSession` (shared) and `requireRecoverySession` (+ `redirectToForgotPassword`). `requireUser` behaves as before (its tests pass unchanged).
+- `apps/web/src/auth/recovery-actions.ts`: `updatePasswordAction`.
+- `apps/web/src/app/[locale]/reset-password/page.tsx`, `components/reset-password-form.tsx` (new), `components/status-cue.ts` (new, the D10 classes, shared by the forgot and reset forms).
+- `forgot-password/page.tsx`, `components/forgot-password-form.tsx`: `?error` notice until the first answer (D9); the sent region uses `STATUS_CUE` (D10).
+- `sign-in/page.tsx`, `components/auth-link.tsx`: the "Forgot your password?" link on its own line, no `next`, 32 px above the sign-up sentence (D12).
+- `messages/he.json`, `en.json`: the 12 approved keys exactly; `messages.test.ts` pins them literally.
+- Tests: `route.test.ts`, `recovery-callback-real-library.test.ts`, `recovery-update-real-library.test.ts`, `update-password-action.test.ts`, `reset-password-form.test.tsx`, `reset-password/page.test.tsx`, additions to `recovery.test.ts`, `session.test.ts`, `proxy-paths.test.ts`, `proxy-session.test.ts`, `forgot-password-form.test.tsx`, `forgot-password/page.test.tsx`, `sign-in/page.test.tsx`, `messages.test.ts`; `test-support.ts` got the `exchangeCodeForSession` and `updateUser` stubs and a cookie store that really deletes on `Max-Age=0` or a past `Expires`.
+- `tests/e2e/recovery.spec.ts`, `support/mailpit.ts` (new), `support/auth.ts` (`signUp` takes an optional password, new `signIn`), `support/global-teardown.ts` (mail cleanup).
+- `apps/web/README.md` (the whole flow), `docs/process/testing.md` ("End-to-end").
+- Evidence, `tasks/evidence/T092/`: `real-stack-b1-b2-b4-b6-b8.txt` (55 checks), `tools/real_stack.py`, `tools/screenshots.mjs`, 70 screenshots (`reset-*`, `forgot-*`, `signin-*`), `tab-order.txt`, `screens-log.txt` (no horizontal overflow in any shot), `mutations.txt`, `slow-crypto.txt`, `b12-service-role-grep.txt`, `make-e2e-run1.txt`, `make-e2e-run2.txt`.
+
+No dependency, migration, `supabase/config.jsonc` change or Makefile/CI change. The shared stack was not restarted or stopped; the owner's `make start` on 3000/8010 was never touched and still answers.
+
+### Criteria status
+
+| Criterion | Status | Evidence |
+|---|---|---|
+| B1 callback succeeds | pass | unit `route.test.ts` (B1); real library `recovery-callback-real-library.test.ts` (B1, he and en, three planted leftovers and two more pending flows); real stack: 307 to `/reset-password` and `/en/reset-password`, no-store, session cookie `HttpOnly; SameSite=lax; Path=/`, all 4 distinct verifier cookies expired (`real-stack-...txt`) |
+| B2 fails safely | pass | unit table; real library table; real stack: second use, second jar, the first jar's later attempt, older link after a newer request, direct requests with `next` and `redirect_to`, `/en`, POST refused (405) |
+| B3 notices | pass | `forgot-password-form.test.tsx`, `forgot-password/page.test.tsx` (he, en) |
+| B4 fresh recovery only | pass | `session.test.ts`, `update-password-action.test.ts`, `reset-password/page.test.tsx`; real library with a real ES256 token (accepted with recovery, refused with password, too old, no amr, other key, HS256); real stack: a normal jar gets 307 on `/reset-password` and `/en/reset-password`, the action posted with it redirects and the old password still signs in |
+| B5 form | pass | `reset-password-form.test.tsx`, `reset-password/page.test.tsx` |
+| B6 saving works | pass | unit; real library (`PUT /user` body untrimmed); E1; real stack: another session of the same user refreshes with **400 `refresh_token_not_found`** after the reset (P3 confirmed), and the person stays signed in |
+| B7 fails safely | pass | `recovery.test.ts` (`resetFailure`), `update-password-action.test.ts`, `recovery-update-real-library.test.ts` (real auth-js error classes); real stack: current password gives `samePassword`, 7 characters names 8 |
+| B8 wrong user | pass | real library: none, valid, expired+works, expired+refused, A split/B unsplit, A unsplit/B split (only call `POST /token?grant_type=pkce`, a new client reads B, nothing of A's or any verifier left) and a failing exchange leaves A's cookies as they were; real stack: A signed in normally, and A expired+refused (cookie edited after asking), the page shows B's email, B's password changes, A signs in with A's own |
+| B9 way in | pass | `sign-in/page.test.tsx`; E1 clicks it |
+| B10 proxy | pass | `proxy-session.test.ts`, `proxy-paths.test.ts` |
+| B11 logs | pass | log tests in `route.test.ts`, `update-password-action.test.ts`, both real-library files |
+| B12 no service-role key | pass | `b12-service-role-grep.txt`: the same three hits as on `beb7bdc` (two in `root-env.test.ts`, the existing unset list) |
+| E1 journey | pass | `tests/e2e/recovery.spec.ts` |
+| E2 `make e2e` | pass twice in a row, see below | `make-e2e-run1.txt`, `make-e2e-run2.txt` |
+| C1 screens | pass for the screenshots, tab orders, overflow and live regions; the look is the owner's to review | `tasks/evidence/T092/*.png`, `tab-order.txt`, `screens-log.txt`; not captured as screenshots: nothing missing from the brief's list (forgot with the link notice and the sent state, reset empty, `weakPassword`, `samePassword`, done, pending, Auth unavailable, sign-in with the link), all at 390 and 1280 in he and en, plus `unavailable` notice and focus-ring shots |
+| C2 copy | pass | `messages.test.ts` (12 keys, literal) |
+| C3 `make verify` | see below | |
+| C4 ownership | pass | every changed file is under `apps/web/`, `tests/e2e/`, `tasks/T092-password-reset.md`, `tasks/evidence/T092/` or is `docs/process/testing.md` (`git diff --name-only beb7bdc...HEAD`, filtered, is empty) |
+| C5 clean up | pass | 0 users and 0 Mailpit messages for each of my run prefixes (each script prints its `CLEANUP:` line); no process I started is running; the owner's server on 3000 still answers |
+
+### "Would it fail?" checks (`mutations.txt`; each reverted afterwards)
+
+| Change | Red tests (first one) |
+|---|---|
+| Drop the callback's flow-id requirement | 14 tests: `route.test.ts` "a code and no flow id: link, and Auth is not called ..."; `recovery-callback-real-library` "no flow id, with the legacy verifier in the jar"; `recovery.test.ts` `callbackParams` |
+| Skip the verifier cleanup | 3: `route.test.ts` "expires every verifier cookie of the request ..."; real library B1 he and en |
+| Skip the stale-session cleanup | 3: real library "A in one cookie, B's session split into .0 and .1: A's cookie is gone", "A split into .0 and .1, B's session in one cookie"; `route.test.ts` "leaves one session, the new one" |
+| Let the exchange's client see the session | 4: real library "an expired session whose refresh would work / is refused: B's session, and nothing of A's"; `route.test.ts` "hides the session cookie from the exchange's client" |
+| Remove the proxy branch | 3: `proxy-session.test.ts` "the recovery callback (T092 B10) ..." (three cases) |
+| Honour `next` on the callback | 4: `route.test.ts` "next=//evil.example ... change no Location" and the three others |
+| Drop the `amr` check | 33 tests in 4 files, page and action included (e.g. `page.test.tsx` "amr method password: redirects ...", `update-password-action.test.ts` "a password session: redirects ...") |
+| Then only its age check | 7 tests in 5 files (e.g. `page.test.tsx` "a recovery entry 3601 s old", `update-password-action.test.ts` "a recovery entry 3601 s old") |
+| Trim the new password | 3: `update-password-action.test.ts` "7 characters: weakPassword ... ' 1234567' ... untrimmed", "saving works"; real library "sends PUT /user with the password exactly as typed" |
+| Keep the notice after an answer | 8: `forgot-password-form.test.tsx` "the notice ... is gone after the first answer: sent" and the rest |
+| Answer "done" without calling `updateUser` | 40 unit tests, and E1 (`recovery.spec.ts`, fails at step 5: the old password is not refused) |
+
+### The clock
+
+No new test uses a fake clock for real WebCrypto: `amr` ages are set relative to now, and a timeout is a `fetch` stub throwing `TimeoutError`. The two unit tests that need the 4 s deadline fake only timers around a promise that never settles. `slow-crypto.txt`: both new real-library files passed with `crypto.subtle.digest` and `verify` slowed by 40 ms each (26 and 33 slowed calls).
+
 ### Decisions and deviations from the brief
+
+1. **The action checks the gate before the password.** D6 says both the page and the action check; order was not fixed. A lost session redirects at once instead of telling the person their password is too short first.
+2. **`requireRecoverySession` returns `{ claims, supabase }`** and the action calls `updateUser` on that same client, so there is one client and one session read per request.
+3. **Existing tests of part A changed, on purpose.** `forgot-password/page.test.tsx` had "takes no searchParams ... `ForgotPasswordPage.length` is 1"; the page now reads `error` (B3, D9), so it was replaced by the notice tests and a test that nothing but `error` is read. `fakeCookieStore.set` now honours `Max-Age=0`; all part A tests pass unchanged.
+4. **A failed exchange still applies the library's own verifier removal** (the used flow's verifier is removed by auth-js after the call, also on error). The brief says a failed exchange touches no *session* cookie, which holds (tests). The consequence is that a used or refused link burns that flow's verifier, which is what Auth's single-use code means anyway.
+5. **Auth's refusal redirect for a used link carries its details in the query and the browser keeps a fragment through our 307.** In Chromium the forgot page URL ends `?error=link#error=access_denied&...`. The server never sees the fragment, nothing reads it, and `?error=link` is what the page uses. E1 compares the URL without the fragment. Not a design change.
+6. **E1 signs out through `/account`**, because the empty businesses list has no sign-out button (only the account page, the dashboard and the load-error state have one). Follow-up below.
+7. **`components/status-cue.ts` is a new small file** (the D10 classes in one place for the sent and done regions). Inside `apps/web`.
+8. **The forgot page's notice is a plain `<p>`**, not a live region: it is page content at load, read in order after the intro. Style: the same red as the error lines. The UX review may want a role.
+9. **`MAIL_RECIPIENTS = ["recovery"]` in the teardown** lists the e2e addresses that receive mail; a later spec that sends mail adds its name there.
+10. **B8's "fails without B10" case was not run on the real stack without the proxy branch**: that would need a rebuild with the branch removed under the shared `.next`. The unit B10 mutation and the real-library B8 mutation (exchange client sees the session) cover both halves.
+11. **Real stack with curl-level jars (Python) for B1, B2, B4, B6, B7, B8; a real Chromium (Playwright) for E1 and the screenshots.** The Python client posts the form's own hidden fields (the no-JS submit). Only `127.0.0.1` origins were used; `localhost:3000` (the other allowed origin) was not exercised.
+12. **No new or changed he/en text** beyond the 12 approved keys.
+
+### `make e2e` output (twice in a row, never together with `make build` or `make verify`)
+
+Run 1 (`make-e2e-run1.txt`): `14 passed (11.4s)`, `e2e cleanup: run 5f1cf321: removed 3 users and 1 businesses and 1 mail messages, 0 left`.
+Run 2 (`make-e2e-run2.txt`): `14 passed (11.6s)`, `e2e cleanup: run 7f893b34: removed 3 users and 1 businesses and 1 mail messages, 0 left`. After it: 0 Mailpit messages and 0 users for `e2e-recovery-%`. No skipped test.
+
 ### `make verify` output
+
+```
+$ make verify
+== doctor ==
+== lint ==
+All checks passed!
+== typecheck ==
+== imports ==
+== test ==
+================== 1032 passed, 1 skipped in 89.48s (0:01:29) ==================
+packages/api-contracts test:  Test Files  1 passed (1)
+packages/api-contracts test:       Tests  5 passed (5)
+packages/ui test:  Test Files  5 passed (5)
+packages/ui test:       Tests  110 passed (110)
+apps/web test:  Test Files  56 passed (56)
+apps/web test:       Tests  1805 passed (1805)
+== secrets-guard ==
+== secrets ==
+== integration ==
+============ 753 passed, 1 skipped, 1 warning in 252.03s (0:04:12) =============
+== tenant-isolation ==
+============================= 234 passed in 57.65s =============================
+== contract-check ==
+== llm-replay ==
+SKIPPED [1] apps/api/tests/llm/test_llm_replay.py:377: opt-in: LLM_RECORD=1 makes real calls
+======================== 34 passed, 1 skipped in 0.21s =========================
+== build ==
+RESULT: pass
+```
+
+No stage printed `SKIP`. The skipped test in `llm-replay` is the opt-in real-call test (`LLM_RECORD=1`); the skipped integration test is the repo's existing one. `make e2e` is not part of the gate; it was run separately, twice (above).
+
 ### Not done / open questions
+
+- **Not verified:** the look (no design exists; the owner reviews the screenshots, in particular the accent cue on the sent and done messages and the red notice on the forgot page); a screen reader; a physical device; `localhost:3000` as the origin; B8's "expired and refused" case on the real stack with the proxy branch removed (see decision 10); the new e2e test in CI (nothing was pushed).
+- **Everything in the brief's "In scope" is built.** E1 is in.
+- Nothing needed the orchestrator's decision: no fact of the brief proved false in a way that changes the design (P3's 400 on the other session was confirmed; decision 5 is a detail of Auth's refusal redirect), and no he/en line beyond the 12 keys was needed.
 
 ---
 
@@ -571,6 +690,15 @@ Definition-of-done lines not met:
 
 ## Outcome — written by the orchestrator
 
+(Draft by the builder; the orchestrator edits.)
+
 - Merged as:
-- Follow-up tasks created:
+- Follow-up tasks created (proposed):
+  - **Sign-out on the empty businesses list.** The list has no sign-out button while it is empty, so an owner who just signed up must go to `/account` to sign out (E1 does). T073 (sidebar) is the natural home.
+  - **T095** (Hebrew or custom auth emails, real SMTP, a link that works on another device) stays as planned.
+  - **Owner's look at the new screens**: the accent cue on the sent and done messages (`components/status-cue.ts`), the red notice above the forgot form, the link on sign-in. A one-class change each.
+  - **The forgot notice's role**: it is a plain paragraph; if the UX review wants it announced, `role="status"` is one attribute (`forgot-password-form.tsx`).
 - Docs, rules or skills changed because of what we learned:
+  - Done in this PR: `apps/web/README.md` (the whole flow), `docs/process/testing.md` (e2e journey, counts, Mailpit rules, cleanup line).
+  - Proposed, outside the owned files: `docs/references/supabase-local.md` (T029 section) gets these facts: the verify link answers 303 with `code` and `sb_flow_id`; a used link's refusal redirect carries `error=access_denied&error_code=otp_expired` in the query and a fragment, and the browser keeps the fragment through our redirect; the recovery session's `amr` is `[{"method":"recovery","timestamp":<s>}]`; a password change ends the account's other sessions (refresh fails with 400 `refresh_token_not_found`); the library removes every verifier cookie when a client reads an expired, refused session (why the proxy skips the refresh on the callback and the exchange's client hides the session). `docs/references/playwright.md` gets a line on the Mailpit helper and the one-address rule. A `.claude/rules/web.md` line is not needed.
+- Handoff lines (for `HANDOFF.md`): T092 is built and green (`make verify` pass, `make e2e` twice); it adds a route handler under `[locale]/auth/recovery`, so any future change to the proxy or to the session cookie names must keep `isRecoveryCallbackPath`, `createExchangeClient` and `requireRecoverySession` in view; the e2e teardown's `MAIL_RECIPIENTS` lists the addresses that receive mail.
