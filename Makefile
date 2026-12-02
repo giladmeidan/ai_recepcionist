@@ -19,6 +19,7 @@ setup: ## Install Python and JS dependencies and the git pre-commit hook (idempo
 	@sh scripts/doctor.sh
 	uv sync --locked --all-packages
 	pnpm install --frozen-lockfile
+	$(PNPM) exec playwright install chromium
 	uv run --locked pre-commit install
 
 doctor: ## Check that uv (at the version pinned in pyproject.toml), Python 3.12, Node 24, pnpm 12, gitleaks and pre-commit are present
@@ -39,6 +40,7 @@ typecheck: ## mypy (strict) and tsc --noEmit
 	@node scripts/check-workspace-scripts.mjs
 	$(UV_RUN) mypy $(PY_PATHS)
 	$(PNPM) -r run typecheck
+	$(PNPM) exec tsc -p tests/e2e
 
 # T016: the import-boundary check of ADR-001. The contracts in pyproject.toml mirror the
 # may-import table of docs/architecture/overview.md section 3. No stack or .env needed;
@@ -124,9 +126,19 @@ tenant-isolation: ## Tenant-isolation suite against the local Postgres (needs ma
 llm-replay: ## LLM replay stage: recorded responses through the real adapter, no key, no network (a stage of make verify)
 	env -u ANTHROPIC_API_KEY -u ANTHROPIC_BASE_URL -u ANTHROPIC_LOG -u LLM_RECORD $(UV_RUN) pytest apps/api/tests/llm/test_llm_replay.py apps/api/tests/llm/test_llm_boundaries.py -rs
 
-e2e: ## Playwright end-to-end tests (not implemented, delivered by T013)
-	@echo "not implemented yet - delivered by T013"
-	@exit 2
+# T013: browser tests, not a stage of `make verify` (the build and four servers would slow every
+# laptop run). It builds the web app first so it never tests a stale build; Playwright then starts
+# the API, the web app, a 503 stub and a second web server (tests/e2e/playwright.config.ts) on four
+# free ports (picked by free-ports.mjs; a variable that is already set wins). One test:
+# make e2e E2E_ARGS='-g journey'
+E2E_ARGS ?=
+e2e: ## Playwright end-to-end tests: builds the web app, starts its own servers on free ports (needs make up and make setup)
+	@sh scripts/stack.sh status >/dev/null 2>&1 || { echo "e2e: the local stack is not up; run: make up" >&2; exit 1; }
+	@$(PNPM) exec node tests/e2e/support/check-browser.mjs || { echo "e2e: Playwright's Chromium is not installed; run: make setup" >&2; exit 1; }
+	$(MAKE) build
+	@ports=$$(node tests/e2e/support/free-ports.mjs) && eval "$$ports" && \
+		export E2E_API_PORT E2E_WEB_PORT E2E_STUB_PORT E2E_WEB_DOWN_PORT && \
+		$(PNPM) exec playwright test -c tests/e2e/playwright.config.ts $(E2E_ARGS)
 
 eval: ## Real-model evals, costs money (not implemented, delivered by T108)
 	@echo "not implemented yet - delivered by T108"
