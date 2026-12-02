@@ -23,11 +23,21 @@ accounted for; anything that is not is a finding, and the stage fails. Rules (se
   grant of UPDATE or DELETE to `authenticated` on one, and any UPDATE, DELETE or ALL
   policy on one, is a finding: their rows never change, and a trigger would not say so
   (T6 forbids one), so the privileges and the policies are what is read.
+- T3b (T101 fix pass, review S1): every unique index of a tenant table, a primary key
+  included, starts with `business_id`, so an id that exists in another business can
+  never answer "taken" to a user. The one exception is derived, not listed: on a table
+  of `COLUMN_GRANT_TABLES` an index on exactly one column the server makes (`id`),
+  which a user cannot name (T052, T010, T104); the root's own key is such a column. The
+  matrix fails, for its part, a table whose `id` a user may insert and that has no
+  `id_insert`.
 - T5 is positive for a user policy (T101): `authenticated`'s policies are the membership
   shape, `business_id IN (select m.business_id from business_members m where m.user_id =
   (select auth.uid()))`, or one of the few policies of `businesses`, `business_members`
-  and `audit_events` that differ, pinned literally in `PINNED_POLICIES`. Anything else,
-  `using (1 = 1)`, `business_id is not null`, `<membership> or true`, is a finding.
+  and `audit_events` that differ, pinned literally in `PINNED_POLICIES` together with
+  their command (a `for all` policy of the same clauses is a finding), and those three
+  tables hold exactly the user policies of `PINNED_POLICY_SETS`: another one is a
+  finding even in the membership shape. Anything else, `using (1 = 1)`,
+  `business_id is not null`, `<membership> or true`, is a finding.
 - T7 (registry): every tenant table has an isolation case, every case has a table.
 - T047, the job principal. A job policy is `to` exactly the job role (`aibos_job`; a
   throwaway name in the fixture's mode B) and exactly `<key> = (select
@@ -167,12 +177,15 @@ MEMBERSHIP = (
     "(business_id IN ( SELECT m.business_id FROM business_members m "
     "WHERE (m.user_id = ( SELECT auth.uid() AS uid))))"
 )
-# The policies that are not that shape, each as (qual, check) exactly. Only the policies
-# of `businesses`, `business_members` and `audit_events` differ: the bootstrap of a
+# The policies that are not that shape, each as (command, qual, check) exactly. The
+# command is `pg_policy.polcmd`: r select, a insert, w update, d delete, * all, so a
+# policy of the same clauses re-created `for all` is a finding. Only the policies of
+# `businesses`, `business_members` and `audit_events` differ: the bootstrap of a
 # business and its first member, and the audit insert that also names the actor.
 # `businesses_select_job` is a job policy (T047) and has its own shape rule.
-PINNED_POLICIES: dict[tuple[str, str], tuple[str | None, str | None]] = {
+PINNED_POLICIES: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
     ("public.businesses", "businesses_select"): (
+        "r",
         (
             "(private.is_business_member(id) OR "
             "(created_by = ( SELECT auth.uid() AS uid)))"
@@ -180,14 +193,17 @@ PINNED_POLICIES: dict[tuple[str, str], tuple[str | None, str | None]] = {
         None,
     ),
     ("public.businesses", "businesses_insert"): (
+        "a",
         None,
         "(created_by = ( SELECT auth.uid() AS uid))",
     ),
     ("public.business_members", "business_members_select"): (
+        "r",
         "(user_id = ( SELECT auth.uid() AS uid))",
         None,
     ),
     ("public.business_members", "business_members_insert"): (
+        "a",
         None,
         (
             "((user_id = ( SELECT auth.uid() AS uid)) AND (role = 'owner'::text) AND "
@@ -197,6 +213,7 @@ PINNED_POLICIES: dict[tuple[str, str], tuple[str | None, str | None]] = {
         ),
     ),
     ("public.audit_events", "audit_events_insert"): (
+        "a",
         None,
         (
             "((actor_user_id = ( SELECT auth.uid() AS uid)) AND (business_id IN ( "
@@ -204,6 +221,17 @@ PINNED_POLICIES: dict[tuple[str, str], tuple[str | None, str | None]] = {
             "SELECT auth.uid() AS uid)))))"
         ),
     ),
+}
+# The user policies (every policy that is not `to` exactly the job role) of the tables
+# that have pinned ones: exactly these names. A further policy, even one of the
+# membership shape, is a finding, because permissive policies add up: an extra INSERT
+# policy on `audit_events` or `business_members` would widen what the pinned one allows.
+PINNED_POLICY_SETS: dict[str, frozenset[str]] = {
+    "public.businesses": frozenset({"businesses_select", "businesses_insert"}),
+    "public.business_members": frozenset(
+        {"business_members_select", "business_members_insert"}
+    ),
+    "public.audit_events": frozenset({"audit_events_select", "audit_events_insert"}),
 }
 # `pg_policy.polcmd` letters that change a row: UPDATE, DELETE, ALL.
 CHANGING_POLICY_COMMANDS = ("w", "d", "*")
@@ -402,6 +430,19 @@ select jsonb_build_object(
           select coalesce(jsonb_agg(t.attname order by t.attnum), '[]'::jsonb)
           from pg_attribute t
           where t.attrelid = c.oid and t.attnum > 0 and not t.attisdropped
+        ),
+        'unique_indexes', (
+          select coalesce(jsonb_agg(jsonb_build_object(
+            'name', x.relname,
+            'columns', (
+              select coalesce(jsonb_agg(a.attname order by k.ord), '[]'::jsonb)
+              from unnest(i.indkey::int2[]) with ordinality k(n, ord)
+                left join pg_attribute a on a.attrelid = i.indrelid and a.attnum = k.n
+              where k.ord <= i.indnkeyatts
+            )
+          ) order by x.relname), '[]'::jsonb)
+          from pg_index i join pg_class x on x.oid = i.indexrelid
+          where i.indrelid = c.oid and i.indisunique
         ),
         'rules', (
           select coalesce(jsonb_agg(w.rulename order by w.rulename), '[]'::jsonb)
@@ -692,6 +733,24 @@ def column_grant_findings(rel: Mapping[str, Any], grant: ColumnGrant) -> list[st
     return found
 
 
+def unique_index_findings(rel: Mapping[str, Any]) -> list[str]:
+    """T3b, for a tenant table: every unique index (a primary key included) starts with
+    `business_id`. Allowed besides: on a table of `COLUMN_GRANT_TABLES`, an index on
+    exactly one column that the server makes, which a user cannot name."""
+    name = qualified(rel)
+    server_made = (
+        COLUMN_GRANT_TABLES[name].server_made if name in COLUMN_GRANT_TABLES else ()
+    )
+    return [
+        f"{name}: unique index {index['name']} starts with "
+        f"{index['columns'][0] if index['columns'] else None}, not business_id, "
+        'so an id held in another business could answer "taken" [T3b]'
+        for index in rel["unique_indexes"]
+        if index["columns"][:1] != ["business_id"]
+        and not (len(index["columns"]) == 1 and index["columns"][0] in server_made)
+    ]
+
+
 def squeeze(clause: str | None) -> str | None:
     """A policy expression with its whitespace squeezed: `pg_get_expr` breaks a subquery
     over several lines."""
@@ -705,7 +764,7 @@ def policy_has_the_expected_shape(table: str, policy: Mapping[str, Any]) -> bool
     qual, check = squeeze(policy["qual"]), squeeze(policy["check"])
     pinned = PINNED_POLICIES.get((table, policy["name"]))
     if pinned is not None:
-        return (qual, check) == pinned
+        return (policy.get("cmd"), qual, check) == pinned
     clauses = [clause for clause in (qual, check) if clause is not None]
     return bool(clauses) and all(clause == MEMBERSHIP for clause in clauses)
 
@@ -747,6 +806,8 @@ def tenant_findings(
             )
         if not rel["index_first"]:
             found.append(f"{name}: no key or index starts with business_id [T3]")
+    # T3b
+    found += unique_index_findings(rel)
     # T4
     for grantee, privilege, grantable in rel["acl"]:
         if grantee == rel["owner"] or grantee == OWNER:
@@ -796,6 +857,12 @@ def tenant_findings(
     for policy in rel["policies"]:
         label = f"{name}: policy {policy['name']}"
         clauses = [c for c in (policy["qual"], policy["check"]) if c is not None]
+        # T5a first: it holds for a job policy too (a job's UPDATE policy on an
+        # append-only table is as much a finding as a user's).
+        if name in APPEND_ONLY and policy.get("cmd") in CHANGING_POLICY_COMMANDS:
+            found.append(
+                f"{label} lets rows change, but the table is append-only [T5a]"
+            )
         if policy["roles"] == [job_role]:
             # A job policy has exactly one shape: nothing else is read as a job's
             # business (no auth.uid(), no request.jwt, no raw aibos.job_ setting).
@@ -822,10 +889,6 @@ def tenant_findings(
                 f"{label} is not the membership shape, and is not one of the pinned "
                 "policies [T5]"
             )
-        if name in APPEND_ONLY and policy.get("cmd") in CHANGING_POLICY_COMMANDS:
-            found.append(
-                f"{label} lets rows change, but the table is append-only [T5a]"
-            )
         if any(is_literal_true(c) for c in clauses):
             found.append(f"{label} is the literal true [T5]")
         text = " ".join(clauses)
@@ -833,6 +896,14 @@ def tenant_findings(
             found.append(f"{label} calls auth.uid() outside (select auth.uid()) [T5]")
         if re.search(r"email|phone", text, re.IGNORECASE):
             found.append(f"{label} authorizes on email or phone [T5]")
+    if name in PINNED_POLICY_SETS:
+        found += [
+            f"{name}: policy {policy['name']} is not one of the pinned policies "
+            f"{sorted(PINNED_POLICY_SETS[name])} [T5]"
+            for policy in rel["policies"]
+            if policy["roles"] != [job_role]
+            and policy["name"] not in PINNED_POLICY_SETS[name]
+        ]
     # T6
     if rel["triggers"]:
         found.append(f"{name}: has user trigger(s) {', '.join(rel['triggers'])} [T6]")
@@ -1722,6 +1793,13 @@ PLANTS: dict[str, tuple[str, str]] = {
             "WITH GRANT OPTION [T4r]"
         ),
     ),
+    "primary key on id alone (review S1)": (
+        (
+            "alter table public.faqs drop constraint faqs_pkey; "
+            "alter table public.faqs add primary key (id);"
+        ),
+        "public.faqs: unique index faqs_pkey starts with id, not business_id",
+    ),
     "membership between api roles": (
         "grant authenticated to anon;",
         "anon is a member of authenticated: not on the pinned list [S9]",
@@ -1735,7 +1813,7 @@ JOB_POLICY = (
     "create policy t047_p on public.business_members for select to {to} "
     "using ({using});"
 )
-JOB_PLANTS: dict[str, tuple[str, str]] = {
+JOB_PLANTS: dict[str, tuple[str, str | tuple[str, ...]]] = {
     "job: INSERT on businesses": (
         "grant insert on public.businesses to {job};",
         "public.businesses: {job} holds INSERT [T4]",
@@ -1760,7 +1838,10 @@ JOB_PLANTS: dict[str, tuple[str, str]] = {
         JOB_POLICY.format(
             to="authenticated, {job}", using="user_id = (select auth.uid())"
         ),
-        "policy t047_p applies to",
+        (
+            "policy t047_p applies to",
+            "public.business_members: policy t047_p is not one of the pinned policies",
+        ),
     ),
     "job policy keyed on auth.uid()": (
         JOB_POLICY.format(to="{job}", using="user_id = (select auth.uid())"),
@@ -1780,7 +1861,10 @@ JOB_PLANTS: dict[str, tuple[str, str]] = {
             to="authenticated",
             using="user_id = (select auth.uid()) and private.job_business_id() is null",
         ),
-        "policy t047_p names the job helper or an aibos.job_ setting",
+        (
+            "policy t047_p names the job helper or an aibos.job_ setting",
+            "public.business_members: policy t047_p is not one of the pinned policies",
+        ),
     ),
     "user policy that names a job setting": (
         JOB_POLICY.format(
@@ -1790,7 +1874,10 @@ JOB_PLANTS: dict[str, tuple[str, str]] = {
                 "and current_setting('aibos.job_xact', true) is null"
             ),
         ),
-        "policy t047_p names the job helper or an aibos.job_ setting",
+        (
+            "policy t047_p names the job helper or an aibos.job_ setting",
+            "public.business_members: policy t047_p is not one of the pinned policies",
+        ),
     ),
     "helper made a definer": (
         "alter function private.job_business_id() security definer;",
@@ -1858,7 +1945,12 @@ USER_POLICY = (
     "create policy t101_p on public.{table} for {command} to authenticated "
     "using ({using}){check};"
 )
-SHAPE_PLANTS: dict[str, tuple[str, str]] = {
+# A policy `to` the job role, over the helper's exact shape, on an append-only table.
+JOB_APPEND_ONLY = (
+    "create policy t101_j on public.{table} for {command} to {{job}} "
+    "using (business_id = (select private.job_business_id()));"
+)
+SHAPE_PLANTS: dict[str, tuple[str, str | tuple[str, ...]]] = {
     "shape: using (1 = 1)": (
         USER_POLICY.format(table="faqs", command="select", using="1 = 1", check=""),
         "public.faqs: policy t101_p is not the membership shape",
@@ -1892,6 +1984,31 @@ SHAPE_PLANTS: dict[str, tuple[str, str]] = {
         ),
         "public.business_members: policy business_members_select is not the membership",
     ),
+    # --- review S2: the command, and the set of policies of the pinned tables
+    "shape: a pinned select policy re-created for all": (
+        (
+            "drop policy business_members_select on public.business_members; "
+            "create policy business_members_select on public.business_members "
+            "for all to authenticated using (user_id = (select auth.uid()));"
+        ),
+        "public.business_members: policy business_members_select is not the membership",
+    ),
+    "pinned set: an extra insert policy on audit_events": (
+        (
+            "create policy t101_p on public.audit_events for insert to authenticated "
+            f"with check ({MEMBER_SQL});"
+        ),
+        "public.audit_events: policy t101_p is not one of the pinned policies",
+    ),
+    # --- review S1: a unique index that a held id could answer "taken" to
+    "unique: an index on id alone on faqs": (
+        "create unique index t101_u on public.faqs (id);",
+        "public.faqs: unique index t101_u starts with id, not business_id",
+    ),
+    "unique: an index on an expression on faqs": (
+        "create unique index t101_u on public.faqs ((id::text), business_id);",
+        "public.faqs: unique index t101_u starts with None, not business_id",
+    ),
     "append-only: UPDATE granted on audit_events": (
         "grant update on public.audit_events to authenticated;",
         "public.audit_events: authenticated holds UPDATE, but the table is append-only",
@@ -1924,9 +2041,10 @@ SHAPE_PLANTS: dict[str, tuple[str, str]] = {
         USER_POLICY.format(
             table="audit_events", command="delete", using=MEMBER_SQL, check=""
         ),
+        # An extra user policy on `audit_events` is also outside its pinned set.
         (
-            "public.audit_events: policy t101_p lets rows change, but the table is "
-            "append-only"
+            "public.audit_events: policy t101_p lets rows change, but the table",
+            "public.audit_events: policy t101_p is not one of the pinned policies",
         ),
     ),
     "append-only: an ALL policy on llm_calls": (
@@ -1941,7 +2059,64 @@ SHAPE_PLANTS: dict[str, tuple[str, str]] = {
             "append-only"
         ),
     ),
+    # --- review Q5: T5a also runs for a policy `to` the job role
+    "append-only: an UPDATE policy to the job role on snapshots": (
+        JOB_APPEND_ONLY.format(table="snapshots", command="update"),
+        (
+            "public.snapshots: policy t101_j lets rows change, but the table is "
+            "append-only"
+        ),
+    ),
+    "append-only: a DELETE policy to the job role on llm_calls": (
+        JOB_APPEND_ONLY.format(table="llm_calls", command="delete"),
+        (
+            "public.llm_calls: policy t101_j lets rows change, but the table is "
+            "append-only"
+        ),
+    ),
+    "append-only: an ALL policy to the job role on audit_events": (
+        JOB_APPEND_ONLY.format(table="audit_events", command="all"),
+        (
+            "public.audit_events: policy t101_j lets rows change, but the table is "
+            "append-only"
+        ),
+    ),
 }
+
+# The column-level UPDATE grant on an append-only table (review Q5) is found by T4a, and
+# also by the rule of the table's own kind (T4 for a table with no column grants, T4r
+# for one of `COLUMN_GRANT_TABLES`): two findings each, and no more.
+COLUMN_UPDATE_PLANTS: dict[str, tuple[str, tuple[str, str]]] = {
+    "snapshots": (
+        "grant update (document) on public.snapshots to authenticated;",
+        (
+            "public.snapshots: authenticated holds UPDATE on column document, but",
+            "public.snapshots: column-level grants on document [T4]",
+        ),
+    ),
+    "llm_calls": (
+        "grant update (outcome) on public.llm_calls to authenticated;",
+        (
+            "public.llm_calls: authenticated holds UPDATE on column outcome, but",
+            "public.llm_calls: authenticated holds UPDATE on column outcome [T4r]",
+        ),
+    ),
+    "audit_events": (
+        "grant update (payload) on public.audit_events to authenticated;",
+        (
+            "public.audit_events: authenticated holds UPDATE on column payload, but",
+            "public.audit_events: authenticated holds UPDATE on column payload [T4r]",
+        ),
+    ),
+}
+
+
+def assert_exactly(found: list[str], expected: str | tuple[str, ...]) -> None:
+    """One finding for each expected text, and no other."""
+    wanted = (expected,) if isinstance(expected, str) else expected
+    assert len(found) == len(wanted) and all(
+        any(text in finding for finding in found) for text in wanted
+    ), (wanted, found)
 
 
 @pytest.mark.parametrize("plant", sorted(SHAPE_PLANTS))
@@ -1955,25 +2130,57 @@ def test_each_shape_and_append_only_plant_gives_exactly_its_own_finding(
 ) -> None:
     monkeypatch.delenv("CI", raising=False)
     sql, expected = SHAPE_PLANTS[plant]
+    sql = sql.replace("{job}", throwaway_principal.role)
     facts = load_facts(throwaway_db, sql, throwaway_principal.role)
     found = inventory_from("throwaway", facts).findings(registry_names)
-    assert len(found) == 1 and expected in found[0], (expected, found)
+    assert_exactly(found, expected)
 
 
-def test_a_policy_with_exactly_the_membership_shape_is_not_a_finding(
+@pytest.mark.parametrize("table", sorted(COLUMN_UPDATE_PLANTS))
+def test_a_column_level_update_grant_on_an_append_only_table_is_found_by_t4a(
+    table: str,
     throwaway_db: str,
     throwaway_principal: JobPrincipal,
     baseline_facts: Facts,
     registry_names: dict[str, frozenset[str]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # The control for the plants above: they are found because of their shape, not
-    # because any extra policy is.
     monkeypatch.delenv("CI", raising=False)
-    plant = USER_POLICY.format(
+    sql, expected = COLUMN_UPDATE_PLANTS[table]
+    facts = load_facts(throwaway_db, sql, throwaway_principal.role)
+    found = inventory_from("throwaway", facts).findings(registry_names)
+    assert_exactly(found, expected)
+
+
+# Plants that are the allowed shape, so the plants above are found for what they are and
+# not because anything extra is. Each gives no finding.
+CONTROL_PLANTS: dict[str, str] = {
+    "a policy with exactly the membership shape": USER_POLICY.format(
         table="faqs", command="select", using=MEMBER_SQL, check=""
-    )
-    facts = load_facts(throwaway_db, plant, throwaway_principal.role)
+    ),
+    # T3b: the server makes the id of these tables, so a unique index on it alone is the
+    # allowed exception (the real ones are `audit_events_pkey` and `llm_calls_pkey`)...
+    "a unique index on the server-made id of audit_events": (
+        "create unique index t101_u on public.audit_events (id);"
+    ),
+    # ... and a unique index that starts with business_id is the rule.
+    "a unique index that starts with business_id": (
+        "create unique index t101_u on public.faqs (business_id, question);"
+    ),
+}
+
+
+@pytest.mark.parametrize("plant", sorted(CONTROL_PLANTS))
+def test_the_allowed_shapes_are_not_a_finding(
+    plant: str,
+    throwaway_db: str,
+    throwaway_principal: JobPrincipal,
+    baseline_facts: Facts,
+    registry_names: dict[str, frozenset[str]],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("CI", raising=False)
+    facts = load_facts(throwaway_db, CONTROL_PLANTS[plant], throwaway_principal.role)
     assert inventory_from("throwaway", facts).findings(registry_names) == []
 
 
@@ -2012,13 +2219,17 @@ def test_each_job_plant_gives_exactly_its_own_finding(
     and no other: the baseline has none, so the findings are the plant's own."""
     monkeypatch.delenv("CI", raising=False)
     job, login = throwaway_principal.role, throwaway_principal.login
-    sql, expected = (
-        text.replace("{job}", job).replace("{login}", login)
-        for text in JOB_PLANTS[plant]
+
+    def fill(text: str) -> str:
+        return text.replace("{job}", job).replace("{login}", login)
+
+    sql, wanted = JOB_PLANTS[plant]
+    expected = (
+        fill(wanted) if isinstance(wanted, str) else tuple(fill(t) for t in wanted)
     )
-    facts = load_facts(throwaway_db, sql, job)
+    facts = load_facts(throwaway_db, fill(sql), job)
     found = inventory_from("throwaway", facts).findings(registry_names)
-    assert len(found) == 1 and expected in found[0], (expected, found)
+    assert_exactly(found, expected)
 
 
 def test_the_plants_left_nothing_behind(
@@ -2102,6 +2313,7 @@ def doctored_relation(**changes: Any) -> dict[str, Any]:
         "column_acl": [],
         "policies": [],
         "triggers": [],
+        "unique_indexes": [{"name": "businesses_pkey", "columns": ["id"]}],
     }
     relation.update(changes)
     return relation

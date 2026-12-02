@@ -11,8 +11,8 @@ stays the backstop. Rules, all mirrored from the migration:
   times) or open (`opens_at` before `closes_at`, an optional break strictly inside).
   Times are `"HH:MM"` text from 00:00 to 23:59: a salon that closes at midnight closes
   at 23:59. A date lies from 2020-01-01 to 2100-12-31, both inclusive. (The database
-  accepts `24:00` and `infinity`; the driver cannot read them back, so a row holding
-  one would break reading the whole Brain. The migration is tightened to match.)
+  refuses `24:00` and `infinity` too, with the same limits: the driver cannot read them
+  back, so a row holding one would break reading the whole Brain.)
 - The models forbid extra fields, so a caller can never send `id`, `business_id`,
   `source`, `updated_by`, `updated_at` or `created_at`: the server makes them.
 

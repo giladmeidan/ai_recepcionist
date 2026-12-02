@@ -160,6 +160,79 @@ def test_a_snapshot_row_has_a_version_a_hash_a_size_and_a_document_object(
     ) == ["1", "2"]
 
 
+def test_the_stored_document_is_bounded_whatever_size_chars_says(
+    throwaway: Target, auth_users: AuthUsers
+) -> None:
+    """`size_chars` is written by the caller, so the database also bounds the document
+    it stores: at most 500,000 bytes of its text form (review N1: 20 MB beside a size
+    of 2). The limit is generous: the largest legal document, 60,000 characters of
+    4-byte emoji, and the worst whitespace blow-up of jsonb's text form, both fit."""
+    (business,) = seed(throwaway, Seed(auth_users[0].id))
+    who = str(auth_users[0].id)
+
+    def padded(octets: int) -> str:
+        # `{"a": "xxx"}` is 9 bytes more than the string inside it.
+        return f"jsonb_build_object('a', repeat('x', {octets - 9}))"
+
+    cases = {
+        # The edge: exactly 500,000 bytes is kept, one more is refused.
+        "at_the_limit": (
+            snapshot_sql(business, 1, document=padded(500_000), published_by=who),
+            None,
+        ),
+        "one_byte_over": (
+            snapshot_sql(business, 2, document=padded(500_001), published_by=who),
+            CHECK,
+        ),
+        # What the caller says about the size does not matter.
+        "twenty_megabytes": (
+            snapshot_sql(
+                business,
+                3,
+                document=padded(20_000_000),
+                size_chars="2",
+                published_by=who,
+            ),
+            CHECK,
+        ),
+        # The largest legal documents: 60,000 emoji (4 bytes each, 240,000 bytes)...
+        "legal_emoji": (
+            snapshot_sql(
+                business,
+                4,
+                document="jsonb_build_object('a', repeat('😀', 59_990))",
+                size_chars="60000",
+                published_by=who,
+            ),
+            None,
+        ),
+        # ... and 30,000 one-digit numbers, where jsonb adds a space after each comma
+        # (about 60,000 characters compact, 90,000 bytes as jsonb prints it).
+        "legal_numbers": (
+            snapshot_sql(
+                business,
+                5,
+                document=(
+                    "(select jsonb_build_object('a', jsonb_agg(1)) "
+                    "from generate_series(1, 29_995))"
+                ),
+                size_chars="60000",
+                published_by=who,
+            ),
+            None,
+        ),
+    }
+    # The statements pass `document` as a jsonb expression, which `snapshot_sql` casts.
+    found = throwaway.sqlstates({name: sql for name, (sql, _) in cases.items()})
+    assert found == {name: state for name, (_, state) in cases.items()}
+    kept = throwaway.sql(
+        f"select version, octet_length(document::text) from public.snapshots "
+        f"where business_id = '{business}' order by 1"
+    )
+    assert [line.split("|")[0] for line in kept] == ["1", "4", "5"]
+    assert kept[0] == "1|500000"
+
+
 def test_a_live_pointer_to_another_business_s_snapshot_is_refused_even_as_postgres(
     throwaway: Target, auth_users: AuthUsers
 ) -> None:

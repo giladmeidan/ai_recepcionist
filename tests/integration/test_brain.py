@@ -14,6 +14,7 @@ counts after the refusals are the counts of the valid rows before them.
 """
 
 import json
+import re
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from decimal import Decimal
@@ -120,8 +121,11 @@ def test_valid_rows_are_accepted_and_nothing_is_not_known_by_accident(
         "break_day": hours(
             business,
             "weekday, opens_at, closes_at, break_starts_at, break_ends_at",
-            "2, '09:00', '24:00', '13:00', '14:00'",
+            "2, '09:00', '23:59', '13:00', '14:00'",
         ),
+        # The edges of the dates the models allow, both inclusive.
+        "first_date": hours(business, "on_date, is_closed", "date '2020-01-01', true"),
+        "last_date": hours(business, "on_date, is_closed", "date '2100-12-31', true"),
         "closed_day": hours(business, "weekday, is_closed", "6, true"),
         "dated_day": hours(
             business, "on_date, is_closed, note", "date '2027-04-22', true, 'holiday'"
@@ -249,6 +253,29 @@ def test_bad_data_is_refused_by_the_database_and_nothing_is_written(
                 "weekday, is_closed, break_starts_at, break_ends_at",
                 "3, true, '13:00', '14:00'",
             ),
+            CHECK,
+        ),
+        # `time` and `date` accept 24:00 and infinity, which the driver cannot read back
+        # (a row holding one would break reading the whole Brain): refused with the
+        # models' limits, 23:59 and 2020-01-01 to 2100-12-31.
+        "closing_at_midnight": (
+            hours(business, timed, "3, '09:00', '24:00'"),
+            CHECK,
+        ),
+        "date_infinity": (
+            hours(business, "on_date, is_closed", "'infinity', true"),
+            CHECK,
+        ),
+        "date_minus_infinity": (
+            hours(business, "on_date, is_closed", "'-infinity', true"),
+            CHECK,
+        ),
+        "date_before_2020": (
+            hours(business, "on_date, is_closed", "date '2019-12-31', true"),
+            CHECK,
+        ),
+        "date_after_2100": (
+            hours(business, "on_date, is_closed", "date '2101-01-01', true"),
             CHECK,
         ),
         "second_row_for_a_weekday": (
@@ -422,6 +449,150 @@ def test_bad_data_is_refused_by_the_database_and_nothing_is_written(
         "select city, languages from public.business_locations l, public.preferences p "
         f"where l.business_id = '{b}' and p.business_id = '{b}'"
     ) == ["Haifa|{he}"]
+
+
+# Every length limit of a Brain table, as the migration states it. A literal on purpose:
+# it is the spec the database is held to, so raising a limit in the migration fails here
+# (read from the catalog, the test would agree with whatever the migration says). The
+# next test fails when a bounded column is missing from it.
+LENGTH_LIMITS: dict[tuple[str, str], int] = {
+    ("business_locations", "street"): 120,
+    ("business_locations", "city"): 80,
+    ("business_locations", "phone"): 32,
+    ("business_locations", "email"): 254,
+    ("business_locations", "website"): 300,
+    ("business_locations", "arrival_notes"): 1000,
+    ("business_hours", "note"): 200,
+    ("services", "name"): 120,
+    ("services", "description"): 1000,
+    ("employees", "name"): 120,
+    ("employees", "role"): 80,
+    ("employees", "specialties"): 300,
+    ("employees", "notes"): 500,
+    ("policies", "topic"): 64,
+    ("policies", "statement"): 1000,
+    ("faqs", "question"): 300,
+    ("faqs", "answer"): 2000,
+    ("preferences", "tone"): 300,
+    ("preferences", "reply_length"): 32,
+    ("preferences", "greeting"): 300,
+    ("preferences", "topics_to_avoid"): 1000,
+    ("preferences", "handoff_rules"): 1000,
+}
+# The columns a minimal valid row of each table needs, as SQL values.
+REQUIRED: dict[str, dict[str, str]] = {
+    "business_locations": {"city": "'x'"},
+    "business_hours": {"weekday": "1", "opens_at": "'09:00'", "closes_at": "'17:00'"},
+    "services": {"name": "'x'"},
+    "employees": {"name": "'x'"},
+    "policies": {"topic": "'x'", "statement": "'x'"},
+    "faqs": {"question": "'x'", "answer": "'x'"},
+    "preferences": {},
+}
+
+
+def with_value(business: uuid.UUID, table: str, column: str, value: str) -> str:
+    """A minimal valid row of `table` whose `column` is `value`."""
+    columns = {**REQUIRED[table], column: value}
+    return row(business, table, ", ".join(columns), ", ".join(columns.values()))
+
+
+def test_every_length_limit_holds_at_the_limit_and_fails_one_over(
+    throwaway: Target, auth_users: AuthUsers
+) -> None:
+    # One business per column, so a unique name, topic or weekday never gets in the way.
+    cases = list(LENGTH_LIMITS.items())
+    businesses = seed(throwaway, *[Seed(auth_users[0].id)] * len(cases))
+    statements: dict[str, str] = {}
+    for business, ((table, column), limit) in zip(businesses, cases, strict=True):
+        for label, length in (("at", limit), ("over", limit + 1)):
+            statements[f"{table}.{column}.{label}"] = with_value(
+                business, table, column, f"repeat('x', {length})"
+            )
+    found = throwaway.sqlstates(statements)
+    assert found == {
+        name: (None if name.endswith(".at") else CHECK) for name in statements
+    }
+    # What was kept is the rows at the limit, in full.
+    for business, ((table, column), limit) in zip(businesses, cases, strict=True):
+        assert throwaway.sql(
+            f"select char_length({column}) from public.{table} "
+            f"where business_id = '{business}'"
+        ) == [str(limit)]
+
+
+def test_every_bounded_column_is_in_the_table_of_limits(throwaway: Target) -> None:
+    # The table above is complete: every `char_length(column) <= n` check of the Brain
+    # tables is there with the same number, and nothing is there that the database
+    # does not bound. A new bounded column fails here until it has its two cases.
+    tables = ", ".join(f"'public.{table}'::regclass" for table in BRAIN_TABLES)
+    definitions = throwaway.sql(
+        "select conrelid::regclass::text || '|' || pg_get_constraintdef(oid) "
+        f"from pg_constraint where contype = 'c' and conrelid = any(array[{tables}])"
+    )
+    bounded = {
+        (table.removeprefix("public."), column): int(limit)
+        for table, definition in (line.split("|", 1) for line in definitions)
+        for column, limit in re.findall(r"char_length\((\w+)\) <= (\d+)", definition)
+    }
+    assert bounded == LENGTH_LIMITS
+
+
+def test_the_numbers_and_lists_with_a_limit_hold_at_it_and_fail_one_over(
+    throwaway: Target, auth_users: AuthUsers
+) -> None:
+    cases = {
+        # (column, value) -> the answer. A price of 100,000 shekels, a day, 8 languages.
+        "price_at": (("price_kind, price_amount", "'fixed', 100000"), None),
+        "price_over": (("price_kind, price_amount", "'fixed', 100000.01"), CHECK),
+        "duration_at": (("duration_minutes", "1440"), None),
+        "duration_over": (("duration_minutes", "1441"), CHECK),
+        "duration_first": (("duration_minutes", "1"), None),
+        "duration_below": (("duration_minutes", "0"), CHECK),
+    }
+    (business,) = seed(throwaway, Seed(auth_users[0].id))
+    statements = {
+        name: service(business, f"name, {columns}", f"'{name}', {values}")
+        for name, ((columns, values), _) in cases.items()
+    }
+    # Up to 8 languages, each a two-letter code.
+    expected = {name: state for name, (_, state) in cases.items()}
+    for name, count, state in (("languages_at", 8, None), ("languages_over", 9, CHECK)):
+        (other,) = seed(throwaway, Seed(auth_users[0].id))
+        codes = ", ".join(f"'{chr(97 + n)}{chr(97 + n)}'" for n in range(count))
+        statements[name] = row(other, "preferences", "languages", f"array[{codes}]")
+        expected[name] = state
+    assert throwaway.sqlstates(statements) == expected
+
+
+def test_the_same_name_topic_weekday_or_date_in_another_business_is_allowed(
+    throwaway: Target, auth_users: AuthUsers
+) -> None:
+    """Every unique key starts with `business_id`: two businesses may both have a
+    service called 'Cut', a policy for 'deposit', a Monday, a holiday, a location and
+    preferences. (A key on the name alone would pass every other test, which seeds one
+    business, and the second salon could never add 'Cut'.) The same business still may
+    not: the refusals are in the bad-data test."""
+    first, second = seed(throwaway, Seed(auth_users[0].id), Seed(auth_users[1].id))
+    statements: dict[str, str] = {}
+    for label, business in (("first", first), ("second", second)):
+        statements |= {
+            f"{label}_service": service(business, "name", "'Cut'"),
+            f"{label}_policy": row(
+                business, "policies", "topic, statement", "'deposit', 'none'"
+            ),
+            f"{label}_monday": hours(
+                business, "weekday, opens_at, closes_at", "1, '09:00', '17:00'"
+            ),
+            f"{label}_holiday": hours(
+                business, "on_date, is_closed", "date '2027-04-22', true"
+            ),
+            f"{label}_location": row(business, "business_locations", "city", "'Haifa'"),
+            f"{label}_preferences": row(business, "preferences", "tone", "'warm'"),
+        }
+    assert throwaway.sqlstates(statements) == dict.fromkeys(statements)
+    for business in (first, second):
+        assert sum(counts(throwaway, business).values()) == 6
 
 
 def test_deleting_a_business_deletes_its_brain(

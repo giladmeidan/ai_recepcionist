@@ -24,7 +24,14 @@ task tagged `schema` before you start.
      reveals nothing (T052: `businesses`; the API reads it back with `RETURNING`)
      Or, the cheaper way for a table the API edits (T101, ADR-022): key it `(business_id, id)`.
      A key that starts with `business_id` cannot say whether an `id` exists in another
-     business, so no column grants are needed and the table stays out of `COLUMN_GRANT_TABLES`
+     business, so no column grants are needed and the table stays out of `COLUMN_GRANT_TABLES`.
+     Every unique index of a tenant table starts with `business_id` (self-check T3b), `unique
+     (name)` included; the only exception is an index on a server-made `id` of a table in
+     `COLUMN_GRANT_TABLES`. A table whose `id` a user may insert needs `id_insert` in its
+     registry entry, or the matrix fails
+   - a value the driver cannot read back (`24:00`, `infinity`) is refused by a check, and a
+     column the caller writes that bounds something (a size) is also bounded on the stored
+     data itself, not only by the caller's own number (T101 review S3, N1)
    - a table whose rows never change (T101: `snapshots`, like `audit_events` and `llm_calls`)
      grants SELECT and INSERT only, has no UPDATE or DELETE policy, and goes into
      `APPEND_ONLY` in the self-check; no trigger (rule T6). A table that grants UPDATE or

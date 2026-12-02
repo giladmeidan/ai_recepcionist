@@ -103,11 +103,15 @@ migration applied) and `real` (the shared database). It has three parts.
   with it, grants only for `postgres` and `authenticated` (only SELECT, INSERT, UPDATE, DELETE; no column
   grants; nothing `WITH GRANT OPTION`; the one exception is rule T4r below), policies only `to authenticated` that are not `true`, use
   `(select auth.uid())`, mention no email or phone, and are exactly the membership shape (T5, positive, T101: the few
-  policies of `businesses`, `business_members` and `audit_events` that differ are pinned literally in `PINNED_POLICIES`;
-  `using (1 = 1)`, `business_id is not null` and `<membership> or true` are findings), and no triggers or rewrite rules.
+  policies of `businesses`, `business_members` and `audit_events` that differ are pinned literally in `PINNED_POLICIES`,
+  together with their command, and those three tables hold exactly the user policies of `PINNED_POLICY_SETS`: a select
+  policy re-created `for all`, or one more insert policy, is a finding; `using (1 = 1)`, `business_id is not null`
+  and `<membership> or true` are findings), and no triggers or rewrite rules. **T3b:** every unique index of a tenant
+  table, a primary key included, starts with `business_id`, so an id held in another business can never answer "taken";
+  the only exception is derived, an index on exactly one server-made column of a `COLUMN_GRANT_TABLES` table.
   **T4a and T5a (T101):** `APPEND_ONLY` lists `audit_events`, `llm_calls` and `snapshots`; a grant of UPDATE or DELETE to
   `authenticated` on one, a column-level UPDATE, and any UPDATE, DELETE or ALL policy on one, is a finding (the facts
-  read the policy's command, `polcmd`). The `SECURITY DEFINER`
+  read the policy's command, `polcmd`; T5a also runs for a policy `to` the job role). The `SECURITY DEFINER`
   functions are exactly two. The ACLs of the `public` and `private` schemas allow no CREATE but the
   owner's. No publication may publish a table of ours, and the role memberships among the API roles are
   pinned. Each rule has a mutation case that plants one violation in a rolled-back transaction and shows it is
@@ -137,9 +141,11 @@ migration applied) and `real` (the shared database). It has three parts.
   **The Brain and snapshot entries (T101).** Nine tables are registered (`business_locations`, `business_hours`,
   `services`, `employees`, `policies`, `faqs`, `preferences`, `snapshots`, `active_snapshots`), each with
   `absent_on={"real"}` until the merge window applies their migrations (then the commit that applies them removes
-  it). Twelve plants of `SHAPE_PLANTS` give exactly one finding each (the three shape plants of the brief, an update
-  check, a re-created pinned policy, and grants and policies on `audit_events`, `llm_calls` and `snapshots` that break
-  `APPEND_ONLY`), and one control plants the correct shape and gives none. What the database refuses on its own
+  it). The plants of `SHAPE_PLANTS` give exactly the findings they list (the three shape plants of the brief, an update
+  check, a re-created pinned policy, a pinned policy re-created `for all`, an extra policy on `audit_events`, a
+  unique index on `id`, and grants and policies, user and job, on `audit_events`, `llm_calls` and `snapshots` that
+  break `APPEND_ONLY`; a column-level UPDATE grant on each gives its T4a finding and its table's own), and the
+  controls of `CONTROL_PLANTS` plant an allowed shape and give none. What the database refuses on its own
   (bad hours, prices, blank text, a pointer at another business's snapshot, the publish lock) is in
   `tests/integration/test_brain.py` and `test_snapshots.py`, on a throwaway database only.
 - **The registry and the matrix.** Each tenant table has an entry in `REGISTRY` in
@@ -159,9 +165,14 @@ migration applied) and `real` (the shared database). It has three parts.
   (which needs no SELECT right, so only the UPDATE or DELETE policy filters) reaches B's rows and none of A's; moving
   B's rows to A's business or to none, with and without a WHERE, is 42501 from `with check` ("row-level security");
   and A's and B's own updates and deletes work (the control). A privilege the entry does not list is 42501 for B and
-  for A, and TRUNCATE is 42501 for everyone, for every table. A table keyed `(business_id, id)` (`id_insert`) also
+  for A, and TRUNCATE is 42501 for everyone, for every table. Every attack of an attacker runs in a transaction that is always rolled back (`trial`), so a broken policy
+  never commits damage to the shared development database (an UPDATE or DELETE with no WHERE, a hand-over of every
+  row, a TRUNCATE); it is judged by the statement's own row count, read inside the transaction. Only the controls,
+  each aimed at one row of a seeded business by its id, commit. A table keyed `(business_id, id)` (`id_insert`) also
   shows that B inserting into its own business with an id that exists in A's gets the same success as a random id,
-  and the same for re-keying where UPDATE is granted (T101, no oracle). The pin reads
+  and the same for re-keying where UPDATE is granted (T101, no oracle). A table whose `id` a user may insert and
+  that has no `id_insert` fails the case rather than skipping it, and the live pointer, which has no `id`, has its own:
+  naming a snapshot id held in A's business gets B the same refusal as a random one. The pin reads
   privileges column-aware (`has_any_column_privilege` for SELECT, INSERT and UPDATE, `has_table_privilege`
   for DELETE and TRUNCATE), so a column-level UPDATE grant is seen. The residual that T009 pinned, B inserting
   a `businesses` row that names A's business id (23505, an oracle for "this id names a business"), is closed

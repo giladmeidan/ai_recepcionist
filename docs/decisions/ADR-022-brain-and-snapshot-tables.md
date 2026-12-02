@@ -31,10 +31,16 @@ approved the seven decisions below with the brief. The tenant rules (ADR-017, AD
    `active_snapshots` grants UPDATE, never DELETE. Nothing is granted to `aibos_job`, `anon` or the service role.
 6. **Size, not tokens.** `size_chars` is the compiled document's length in characters, refused over 60,000. An exact
    token count needs a provider call, which `snapshots` may not make; T105 compares with `llm_calls` and corrects it.
+   `size_chars` is written by the caller, so the database also bounds the stored document itself:
+   `octet_length(document::text) <= 500000` (a legal 60,000-character document is at most 270,000 bytes, so it
+   always fits).
 7. **Two publishes of one business take turns.** The publisher has no row to lock on the first publish and no UPDATE on
    `businesses`, so publish and rollback begin with `pg_advisory_xact_lock(hashtext('snapshots.publish'),
    hashtext(<business id>))`. The version is then `max(version) + 1`, the pointer is inserted or moved, and the unique
    `(business_id, version)` stays as a backstop. The audit payload of a publish holds versions and codes, never Brain text.
+8. **What the driver cannot read, the database refuses.** `business_hours` accepts no `24:00` (an open day's
+   closing time is before it, so a day closes at 23:59 at the latest) and no date outside 2020-01-01 to 2100-12-31
+   (no `infinity`), the limits of the typed models: one such row would break reading the whole Brain.
 
 ## Consequences
 
