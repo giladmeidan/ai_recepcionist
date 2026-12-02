@@ -28,9 +28,10 @@ it: each forge leg is refused by the policy ("row-level security").
 """
 
 import inspect
+import re
 import uuid
 from collections.abc import Callable
-from typing import Any, Protocol
+from typing import Any, NamedTuple, Protocol
 
 import httpx
 import pytest
@@ -295,11 +296,12 @@ async def test_b_cannot_insert_into_a_s_business(
     }
     for label, (business, owner) in cases.items():
         sql, params = entry.forged_insert(business, owner, user_b.id)
-        assert await refusal(factory, user_b.id, sql, **params) == "42501", label
+        forged = await trial(factory, user_b.id, sql, **params)
+        assert forged.sqlstate == "42501", label
         # By the policy, not by a missing privilege: a forge that named `id` would be
         # "permission denied for table" and pass for the wrong reason.
-        message = await refusal_message(factory, user_b.id, sql, **params)
-        assert message is not None and "row-level security" in message, (label, message)
+        assert forged.message is not None, label
+        assert "row-level security" in forged.message, (label, forged.message)
     assert snapshot(target, entry, [business_a, business_b]) == before
 
 
@@ -351,11 +353,58 @@ async def test_b_cannot_name_a_business_id_so_a_s_id_and_a_fresh_one_both_get_42
     assert state(target, [business_a, business_b]) == before
 
 
+class Undo(Exception):
+    """Raised inside the user's scope after the statement ran, so the transaction is
+    rolled back (`user_session_scope` rolls back on any exception)."""
+
+    def __init__(self, rows: int) -> None:
+        super().__init__(rows)
+        self.rows = rows
+
+
+class Trial(NamedTuple):
+    """What one attack did: the SQLSTATE and the database's message if it was refused
+    (else None), and the number of rows it matched (-1 if it was refused)."""
+
+    sqlstate: str | None
+    message: str | None
+    rows: int
+
+
+async def trial(
+    factory: SessionFactory, who: uuid.UUID | None, sql: str, /, **params: Any
+) -> Trial:
+    """Run `sql` as `who` (no user context at all if None) in a transaction that is
+    ALWAYS rolled back, and report what it did. Every statement of an attacker goes
+    through this: the matrix also runs on the shared development database, and an
+    attack that a broken policy let through (an UPDATE or DELETE with no WHERE, a
+    hand-over of every row to one business, a TRUNCATE) would otherwise commit damage
+    to every local business's rows. The row count is the statement's own, read inside
+    the transaction, so it counts rows the user could not see too. Only the controls,
+    each aimed at one row of one seeded business by its id, commit (see `attempt`)."""
+    scope = (
+        session_scope(factory)
+        if who is None
+        else user_session_scope(factory, UserContext(user_id=who))
+    )
+    try:
+        async with scope as session:
+            result = await session.execute(text(sql), params)
+            raise Undo(int(getattr(result, "rowcount", -1)))
+    except Undo as undone:
+        return Trial(None, None, undone.rows)
+    except DBAPIError as exc:
+        return Trial(str(getattr(exc.orig, "sqlstate", None)), str(exc.orig), -1)
+
+
 async def attempt(
     factory: SessionFactory, who: uuid.UUID, sql: str, /, **params: Any
 ) -> tuple[str | None, int]:
-    """Run `sql` as `who` in its own transaction: (the SQLSTATE it raised or None, the
-    number of rows it matched; -1 if it was refused)."""
+    """A CONTROL, and only a control: `sql` as `who` in its own transaction, which is
+    committed when it works. Aimed at one row of a seeded business by its id (or an
+    insert into B's own seeded business), so it cannot reach another business's rows
+    even if every policy were broken. Returns
+    (the SQLSTATE it raised or None, the rows it matched; -1 if it was refused)."""
     try:
         async with user_session_scope(factory, UserContext(user_id=who)) as session:
             result = await session.execute(text(sql), params)
@@ -385,21 +434,27 @@ async def test_update_is_refused_while_not_granted_and_attacked_when_granted(
         # A on its own.
         for who in (user_b.id, user_a.id):
             sql = f"update {table} set {touch} = {touch} where {key} = :id"
-            assert await refusal(factory, who, sql, id=business_a) == "42501", sql
+            assert (await trial(factory, who, sql, id=business_a)).sqlstate == "42501"
         assert snapshot(target, entry, [business_a, business_b]) == before
         return
     assert key == "business_id", "the granted branch moves rows by business_id"
     bump = f"update {table} set {touch} = {touch} + interval '1 day' where {key} = :id"
     # B on A's rows: no error, no row. The statement would change A's row if the policy
     # let it through, so an unchanged snapshot proves the 0.
-    assert await attempt(factory, user_b.id, bump, id=business_a) == (None, 0)
+    assert await trial(factory, user_b.id, bump, id=business_a) == (None, None, 0)
     # A statement with no WHERE that reads no column needs no SELECT right, so the
     # SELECT policy does not filter it and only the UPDATE policy's `using` does: it
     # reaches B's rows and not one of A's. (With a WHERE, the SELECT policy would hide
-    # A's rows first, and a broken UPDATE policy would go unseen.)
+    # A's rows first, and a broken UPDATE policy would go unseen.) It runs in a
+    # transaction that is always rolled back (`trial`): with a broken policy it would
+    # touch every local business's rows on the shared database. The row count is read
+    # inside that transaction and counts rows B cannot see, so a policy that lets A's
+    # rows through shows as a count above B's own. A's rows themselves cannot be read
+    # from B's transaction (hiding them is what is under test): they are read after
+    # the rollback, which also shows the rollback worked.
     everyone = f"update {table} set {touch} = now()"
     owned = count_rows(target, entry, business_b)
-    assert await attempt(factory, user_b.id, everyone) == (None, owned)
+    assert await trial(factory, user_b.id, everyone) == (None, None, owned)
     assert snapshot(target, entry, [business_a])[1] == before[1][:1]
     # B handing its own rows to A's business, and to one that does not exist: the UPDATE
     # policy's `with check` refuses both, in the same words, whether the statement has a
@@ -415,12 +470,10 @@ async def test_update_is_refused_while_not_granted_and_attacked_when_granted(
         for move in moves:
             params = {"new": target_business, "own": business_b}
             params = {k: v for k, v in params.items() if f":{k}" in move}
-            assert await refusal(factory, user_b.id, move, **params) == "42501", label
-            message = await refusal_message(factory, user_b.id, move, **params)
-            assert message is not None and "row-level security" in message, (
-                label,
-                message,
-            )
+            moved = await trial(factory, user_b.id, move, **params)
+            assert moved.sqlstate == "42501", label
+            assert moved.message is not None, label
+            assert "row-level security" in moved.message, (label, moved.message)
     assert snapshot(target, entry, [business_a])[1] == before[1][:1]
     # The controls: each user's own row can be updated, so the 0 and the 42501 above
     # are the policy's, not a table nobody can write.
@@ -440,18 +493,23 @@ async def test_delete_is_refused_while_not_granted_and_attacked_when_granted(
     sql = f"delete from {table} where {key} = :id"
     if "DELETE" not in entry.grants:
         for who in (user_b.id, user_a.id):
-            assert await refusal(factory, who, sql, id=business_a) == "42501", sql
+            assert (await trial(factory, who, sql, id=business_a)).sqlstate == "42501"
         assert snapshot(target, entry, [business_a, business_b]) == before
         return
-    assert await attempt(factory, user_b.id, sql, id=business_a) == (None, 0)
+    assert await trial(factory, user_b.id, sql, id=business_a) == (None, None, 0)
     assert snapshot(target, entry, [business_a, business_b]) == before
     # With no WHERE no SELECT right is needed, so only the DELETE policy's `using`
-    # filters: B removes its own rows and not one of A's (see the update case).
+    # filters: B's statement reaches its own rows and not one of A's (see the update
+    # case: it runs in a transaction that is always rolled back, and its row count is
+    # the proof). Nothing is deleted, so B's rows are still there for the controls.
     owned = count_rows(target, entry, business_b)
-    assert await attempt(factory, user_b.id, f"delete from {table}") == (None, owned)
-    assert count_rows(target, entry, business_b) == 0
-    assert snapshot(target, entry, [business_a])[1] == before[1][:1]
-    business_a, business_b = seed_two(target, entry, auth_users)
+    assert await trial(factory, user_b.id, f"delete from {table}") == (
+        None,
+        None,
+        owned,
+    )
+    assert count_rows(target, entry, business_b) == owned
+    assert snapshot(target, entry, [business_a, business_b]) == before
     # The controls: A deletes its own row, B its own, and only those rows are gone.
     assert await attempt(factory, user_a.id, sql, id=business_a) == (None, 1)
     assert count_rows(target, entry, business_a) == 0
@@ -469,7 +527,8 @@ async def test_truncate_is_refused_for_everyone(
     business_a, business_b = seed_two(target, entry, auth_users)
     before = snapshot(target, entry, [business_a, business_b])
     for who in (user_b.id, user_a.id):
-        assert await refusal(factory, who, f"truncate table {entry.table}") == "42501"
+        truncated = await trial(factory, who, f"truncate table {entry.table}")
+        assert truncated.sqlstate == "42501", who
     assert snapshot(target, entry, [business_a, business_b]) == before
 
 
@@ -480,6 +539,52 @@ def row_id(target: Target, entry: Entry, business: uuid.UUID) -> uuid.UUID:
     return uuid.UUID(rows[0])
 
 
+def id_insertable_sql(table: str) -> str:
+    """Does `table` have an `id` column that `authenticated` may name in an INSERT
+    (the privilege held on the table or on that column)?"""
+    return (
+        f"select exists (select 1 from pg_attribute where attrelid = "
+        f"'{table}'::regclass and attname = 'id' and attnum > 0 and not attisdropped) "
+        f"and has_column_privilege('authenticated', '{table}', 'id', 'INSERT')"
+    )
+
+
+def id_insert_gap(table: str, insertable: bool, has_hook: bool) -> str | None:
+    """A table whose `id` a user may name must have an `id_insert` in its registry
+    entry: without it the "no id oracle" case would silently not run for it (review
+    S1: opt-in protection). A table whose `id` the server makes (the root,
+    `audit_events`, `llm_calls`) and a table with no `id` need none."""
+    if insertable and not has_hook:
+        return (
+            f"{table}: `authenticated` may insert its `id`, but its registry entry has "
+            "no `id_insert`, so the case that an id held in another business is "
+            "answered like a random one does not run for it. Add `id_insert` to the "
+            "entry in conftest.py."
+        )
+    return None
+
+
+def test_the_id_insert_gap_fires_for_a_table_with_a_user_chosen_id(
+    throwaway_db: str,
+) -> None:
+    # On the real catalog: `faqs` has an `id` a user may insert, `audit_events` has one
+    # the server makes, `active_snapshots` has none. Only the first, without the hook,
+    # is a finding; with the hook it is not.
+    def insertable(table: str) -> bool:
+        return psql(throwaway_db, id_insertable_sql(table)) == ["t"]
+
+    assert insertable("public.faqs") and insertable("public.snapshots")
+    assert not insertable("public.audit_events")
+    assert not insertable("public.llm_calls")
+    assert not insertable("public.businesses")
+    assert not insertable("public.active_snapshots")
+    found = id_insert_gap("public.faqs", insertable("public.faqs"), has_hook=False)
+    assert found is not None and "public.faqs" in found and "id_insert" in found
+    assert id_insert_gap("public.faqs", True, has_hook=True) is None
+    for table in ("public.audit_events", "public.active_snapshots"):
+        assert id_insert_gap(table, insertable(table), has_hook=False) is None
+
+
 async def test_b_inserting_an_id_held_in_a_s_business_is_answered_as_a_random_id(
     target: Target, factory: SessionFactory, auth_users: AuthUsers, entry: Entry
 ) -> None:
@@ -488,6 +593,9 @@ async def test_b_inserting_an_id_held_in_a_s_business_is_answered_as_a_random_id
     row id, and then a random id, and both are the same success of a row that is B's
     own. A table with no `id` has no such case."""
     present_or_skip(target, entry)
+    # Not silent: a table with a user-chosen `id` and no hook fails here.
+    insertable = target.sql(id_insertable_sql(entry.table)) == ["t"]
+    assert id_insert_gap(entry.table, insertable, entry.id_insert is not None) is None
     if entry.id_insert is None:
         return
     business_a, business_b = seed_two(target, entry, auth_users)
@@ -527,6 +635,105 @@ async def test_b_rekeying_to_an_id_held_in_a_s_business_is_answered_as_a_random_
     assert snapshot(target, entry, [business_a]) == before_a
 
 
+POINTER_TABLE = "public.active_snapshots"
+UUID_TEXT = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
+
+
+async def point_in_a_new_business(
+    factory: SessionFactory, who: uuid.UUID, snapshot: uuid.UUID
+) -> Trial:
+    """As `who`, in a transaction that is always rolled back: create a business and
+    its owner's membership, then insert a live pointer for it naming `snapshot` (a
+    snapshot the new business does not have). The answer is the pointer insert's."""
+    try:
+        async with user_session_scope(factory, UserContext(user_id=who)) as session:
+            business = (
+                await session.execute(
+                    text(
+                        "insert into public.businesses (name, time_zone, category) "
+                        "values ('mine', 'UTC', 'other') returning id"
+                    )
+                )
+            ).scalar_one()
+            await session.execute(
+                text(
+                    "insert into public.business_members (business_id, user_id, role) "
+                    "values (:business, :user, 'owner')"
+                ),
+                {"business": business, "user": who},
+            )
+            await session.execute(
+                text(
+                    f"insert into {POINTER_TABLE} (business_id, snapshot_id) "
+                    "values (:business, :snapshot)"
+                ),
+                {"business": business, "snapshot": snapshot},
+            )
+            raise Undo(1)
+    except Undo as undone:
+        return Trial(None, None, undone.rows)
+    except DBAPIError as exc:
+        return Trial(str(getattr(exc.orig, "sqlstate", None)), str(exc.orig), -1)
+
+
+async def test_b_pointing_at_an_id_held_in_a_s_business_is_answered_as_a_random_id(
+    target: Target,
+    factory: SessionFactory,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """Criterion 3 for the live pointer, which has no `id` of its own: B points its
+    own business (by an insert, and by moving its existing pointer) at a snapshot id
+    that exists in A's business, and then at a random id. The foreign key is
+    `(business_id, snapshot_id)`, so B's business has neither: the same refusal, with
+    the same words once the ids are masked, so A's id says nothing about A."""
+    exists = target.sql(f"select to_regclass('{POINTER_TABLE}') is not null")
+    if exists != ["t"]:
+        if target.name in registry_names[POINTER_TABLE]:
+            pytest.skip(
+                f"{POINTER_TABLE} is not on the {target.name} ({DECLARED_ABSENT})"
+            )
+        pytest.fail(f"{POINTER_TABLE} is registered but absent from {target.name}")
+    user_a, user_b = auth_users
+    business_a, business_b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
+    for business, owner in ((business_a, user_a.id), (business_b, user_b.id)):
+        target.sql(
+            f"insert into public.snapshots (id, business_id, version, schema_version, "
+            f"document, content_hash, size_chars, published_by) values "
+            f"('{business}', '{business}', 1, 1, '{{}}', repeat('a', 64), 2, "
+            f"'{owner}'); "
+            f"insert into {POINTER_TABLE} (business_id, snapshot_id) "
+            f"values ('{business}', '{business}')"
+        )
+    (held,) = target.sql(
+        f"select snapshot_id from {POINTER_TABLE} where business_id = '{business_a}'"
+    )
+
+    def pointers() -> list[str]:
+        return target.sql(
+            f"select md5(t::text) from {POINTER_TABLE} t "
+            f"where business_id in ('{business_a}', '{business_b}') order by 1"
+        )
+
+    before = pointers()
+    move = f"update {POINTER_TABLE} set snapshot_id = :id where business_id = :b"
+    answers: dict[str, list[Trial]] = {"move": [], "insert": []}
+    for named in (uuid.UUID(held), uuid.uuid4()):
+        answers["move"].append(
+            await trial(factory, user_b.id, move, id=named, b=business_b)
+        )
+        answers["insert"].append(
+            await point_in_a_new_business(factory, user_b.id, named)
+        )
+    for kind, (held_answer, random_answer) in answers.items():
+        assert held_answer.sqlstate == random_answer.sqlstate == "23503", kind
+        assert held_answer.message is not None and random_answer.message is not None
+        assert UUID_TEXT.sub("<id>", held_answer.message) == UUID_TEXT.sub(
+            "<id>", random_answer.message
+        ), kind
+    assert pointers() == before
+
+
 async def test_without_a_context_every_operation_is_refused(
     target: Target, factory: SessionFactory, auth_users: AuthUsers, entry: Entry
 ) -> None:
@@ -550,10 +757,8 @@ async def test_without_a_context_every_operation_is_refused(
         f"update {table} set {touch} = {touch}",
         f"delete from {table}",
     ):
-        with pytest.raises(DBAPIError) as excinfo:
-            async with session_scope(factory) as session:
-                await session.execute(text(statement))
-        assert getattr(excinfo.value.orig, "sqlstate", None) == "42501", statement
+        refused = await trial(factory, None, statement)
+        assert refused.sqlstate == "42501", statement
     assert snapshot(target, entry, [business_a, business_b]) == before
 
 
@@ -561,6 +766,9 @@ async def test_without_a_context_every_operation_is_refused(
 NOT_PER_TABLE = {
     "test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one",
     "test_b_cannot_name_a_business_id_so_a_s_id_and_a_fresh_one_both_get_42501",
+    # The live pointer has no `id`: one case, for the one table that has a foreign key
+    # to another table's `id`.
+    "test_b_pointing_at_an_id_held_in_a_s_business_is_answered_as_a_random_id",
 }
 
 
