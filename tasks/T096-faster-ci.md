@@ -67,3 +67,41 @@ each result (`success`, `failure`, `cancelled`, `skipped`, empty). Use `make -n`
 
 ### Questions for the owner
 None. Nothing paid: standard runners are free on this public repository.
+
+## Build log — written by the builder
+
+**Built.** `.github/workflows/ci.yml`: job `gate` is a matrix (`fail-fast: false`, five `include` legs with
+`leg`, `stack`, `browser`, `targets`); each leg keeps the old steps and runs `make $TARGETS` (value through
+`env`). `make up` runs only where `matrix.stack`, Playwright's libraries only where `matrix.browser`
+(`isolation-e2e`). Job `verify`: `needs: gate`, `if: always()`, one step that fails unless
+`GATE_RESULT` (from `needs.gate.result`, through `env`) is `success`. `Makefile`: `INTEGRATION_GROUPS`,
+`INTEGRATION_GROUP=worker|timeouts|rest`; `rest` is `tests/integration` plus six `--ignore=`. New
+`apps/api/tests/test_ci_workflow.py` (20 tests). Docs: `testing.md` (leg table), `github-actions.md`
+(recommended approach, history kept short), `playwright.md`, `CLAUDE.md`, `README.md`.
+
+**Decisions.**
+- The variable counts only when `$(origin INTEGRATION_GROUP)` is `command line`. `make verify INTEGRATION_GROUP=x`
+  reaches the stage as an environment variable (command-line variables are exported; `verify.sh` clears
+  `MAKEFLAGS`), so it is ignored. The unknown-group check is the first recipe line, before mypy and pytest,
+  and a value like `worker rest` is unknown too.
+- Docs-only run: every leg checks out and decides; only `checks` runs `make secrets`. The gitleaks install stays
+  unconditional in all legs, as the brief says the steps stay.
+- Criterion 5 is tested by running the real `make verify MAKE=<stub>` (the stub records each stage and prints
+  `make -n integration` for the integration one); `make -n verify` would re-run `verify.sh` for real.
+- PyYAML is loaded with `importlib.import_module` typed `Any`: mypy strict has no stubs for `yaml`
+  (`import-untyped`) and no dependency may be added. No `type: ignore`.
+- The test collects with real `pytest --collect-only` (4 calls, about 6 s added to `make test`, which now
+  ends `1052 passed, 1 skipped in 94.20s`).
+
+**Evidence.**
+- `make doctor lint typecheck imports test secrets-guard secrets contract-check llm-replay build`: exit 0
+  (`All checks passed!`, `Success: no issues found in 91 source files`, `Contracts: 17 kept, 0 broken.`,
+  `1052 passed, 1 skipped`, `no leaks found`, `next build` ok).
+- `make integration INTEGRATION_GROUP=worker` against the shared stack: `146 passed in 82.08s`.
+- Mutations: a stage removed from `checks`, and `verify` only rejecting `failure`, each turn the tests red.
+- Not run: `make verify` as a whole, the other two integration groups for real (their collection is covered),
+  `make e2e`, the workflow itself on GitHub (criteria 1, 2, 6: the orchestrator's runs).
+
+**Open.** None for the owner. Timings and run numbers of the new workflow are not in the docs yet. After the
+first merge the branch-protection check name `verify` is unchanged, but the old single job's name is now the
+job `verify` with no steps of its own besides the result check.
