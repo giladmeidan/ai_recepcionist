@@ -145,9 +145,22 @@ test("journey: sign up, create a business, see the dashboard in Hebrew RTL", asy
   await page.getByRole("link", { name: he("Sidebar.allBusinesses") }).click();
   await expect(page).toHaveURL(`${webUrl}/businesses`);
 
-  // Sign out from the shell (the list's header). It ends at the sign-in page, and the list is closed.
+  // Signed out in another tab first (T075 S1): the cookie is gone before this tab presses the button, so
+  // the action changes no cookie. The tab has the dashboard, the account and the list in the router's
+  // memory (it got here by client-side links only).
+  const other = await page.context().newPage();
+  await other.goto("/account");
+  await other.getByRole("button", { name: he("Account.signOut") }).click();
+  await expect(other).toHaveURL(`${webUrl}/sign-in`);
+  await other.close();
+
+  // Sign out from the shell (the list's header). It ends at the sign-in page, and the list is closed,
+  // also on Back: the router forgets what it showed, so the list is asked for again and is refused.
   await page.getByRole("button", { name: he("Account.signOut") }).click();
   await expect(page).toHaveURL(`${webUrl}/sign-in`);
+  await page.goBack();
+  await expect(page).toHaveURL(`${webUrl}/sign-in?next=%2Fbusinesses`);
+  await expect(page.getByRole("link", { name })).toHaveCount(0);
   await page.goto("/businesses");
   await expect(page).toHaveURL(`${webUrl}/sign-in?next=%2Fbusinesses`);
 });
