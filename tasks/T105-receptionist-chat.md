@@ -182,6 +182,62 @@ fixed`, `before pilot` or `dropped`).
 
 Verdict:
 
+### Code, step 4 — `reviewer` (at `2f18d9c`, like the next three)
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| PC1 | blocker | `tests/e2e/playground.spec.ts` | Sends the next message while a turn is still streaming; the page ignores it, so the spec cannot pass | Timed: text visible at 0.7 s, turn ends at 2 s | to fix |
+| PC2 | major | `playground.tsx` `start`, `chat/state.ts` | A new chat started while a turn runs gets the old chat's answer | Reducer: OLD's `done` lands in NEW | to fix |
+| PC3 | major | `playground.tsx` re-read loop | One failed read stops the loop for good and locks the chat; the limit (100 s) is below the 120 s of a dead turn | Stop the API in mid-stream, start it 3 s later | to fix |
+| PC4 | major | `chat/state.ts` `refused` | A refused message is lost, and "try again" sends something else, when the composer is not empty | Send A, type B, refusal: B is sent | to fix |
+| PC5 | major | signed-out link | `next` with a query is refused by `safeNextPath`, so the person does not come back | `safeNextPath(…?chat=…)` gives `/businesses` | to fix |
+| PC6 | major | retry links | "Try again" on a chat that could not be read drops the chat from the address | Fail one read, press it | to fix |
+| PC7 | minor | `relay.ts`, `client.ts` | An unclear failure is told as "not sent" and the retry gets a new key: the message can be answered twice (same as PS1) | API dies after the claim | to fix |
+| PC8 | minor | `open` in the reducer | "New chat" from a full chat empties the typed text | 41st message | to fix |
+| PC9 | minor | `chat/facts.ts` | A special day's date is shown as `2026-12-25` | Ask about a holiday | to fix |
+| PC10 | minor | messages, `testing.md` | Two unused strings; the e2e API with its scripted model is not documented | grep | to fix |
+
+Verdict: changes needed.
+
+### Security, step 4 — `security-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| PS1 | minor | as PC7 | as PC7 | Stub API that takes the post and never answers | to fix |
+| PS2 | minor | `relay.ts` `readBody` | No deadline and no catch on the body, before the session check | 50 sockets with one byte each stay open | to fix |
+
+Verdict: ready.
+
+### QA, step 4 — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| PQ1 | blocker | `playground.spec.ts`, "nothing published" | The second sign-up replaces the session, so the first business is a 404 | Reading it | to fix |
+| PQ2 | major | `chat/failure.ts` | The words of a code are checked for existence only | Nine changed values, all tests green | to fix |
+| PQ3 | major | `playground.tsx` | The wiring (re-read loop, refusals, start errors, double submit, announcements) has no test | Reading it | to fix: logic moved to plain tested functions, the rest in e2e; no new test library |
+| PQ4 | minor | e2e broken stream | Passes before the break is processed | Reading it | to fix |
+| PQ5 | minor | `sse.test.ts` | CRLF split over two pieces is not tested | Mutation green | to fix |
+| PQ6 | minor | `state.test.ts` | Typed text after a refusal is tested in one case only | Mutation green | to fix |
+| PQ7 | minor | `relay.test.ts` | Loose 5xx assertion; an already aborted request is not tested | Mutation green | to fix |
+| PQ8 | minor | e2e token check | Looks at one header and one port only | Reading it | to fix |
+
+Verdict: changes needed.
+
+### UX, step 4 — `ux-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| PU1 | major | picker, chat header | Not clear which version is being tested: after a reload the picker says live above a chat on version 1 | Screens 1 and 2 of the review | to fix |
+| PU2 | major | fact rows, technical details, choices | Tap targets of 16 to 20 px, and a scroll box inside the page | 375 px, 40 facts | to fix |
+| PU3 | major | "connection dropped" | Red alert for something that repairs itself, and the text shown so far disappears | Break a stream | to fix: calm, red only when the owner must act |
+| PU4 | minor | `Playground` strings | Technical words ("המודל", "פורמט"), several names for one thing | he.json | to fix, the reviewer's suggestions |
+| PU5 | minor | transcript | No visible speaker label and no status pill, unlike the design | Any chat | to fix |
+| PU6 | minor | announcements | A screen reader hears the reply but not the action | Leave a message | to fix |
+| PU7 | minor | phone layout | The header card takes most of the first screen; "new chat" leaves no way back | 375 px | to fix as far as it is cheap |
+| PU8 | minor | composer | After a failed turn the text is both in the composer and on the button; a full chat can be sent to again | Send a failing text | to fix |
+
+Verdict: changes needed.
+
 ---
 
 ## Verification — written by `verifier` (full track only)
