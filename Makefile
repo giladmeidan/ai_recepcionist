@@ -131,7 +131,7 @@ INTEGRATION_PATHS = $(strip \
 integration: ## Integration tests against the local Postgres (needs make up; INTEGRATION_GROUP=worker, timeouts or rest runs one third)
 	@case "$(INTEGRATION_SELECTED)" in ""|$(subst $(space),|,$(INTEGRATION_GROUPS))) ;; *) echo "integration: unknown INTEGRATION_GROUP '$(INTEGRATION_SELECTED)'; use one of: $(INTEGRATION_GROUPS)" >&2; exit 2 ;; esac
 	$(UV_RUN) mypy tests/integration
-	$(UV_RUN) pytest $(INTEGRATION_PATHS)
+	env -u LLM_RECORD $(UV_RUN) pytest $(INTEGRATION_PATHS)
 
 # T009: the tenant-isolation stage of `make verify` (a make target since T023). Like
 # `make integration`: mypy first (`make typecheck` does not cover tests/), then pytest, which
@@ -147,6 +147,15 @@ tenant-isolation: ## Tenant-isolation suite against the local Postgres (needs ma
 # the shell can neither make a replay pass nor spend money (ANTHROPIC_LOG would make the
 # SDK log prompts). `make test` also drops LLM_RECORD, so it can never record. Recording is opt-in and is not
 # a target: see "Re-recording" in docs/process/testing.md.
+# T105 step 3: the one recording session of the receptionist's cassettes. NOT a stage of
+# `make verify`: it makes about four real Haiku calls (an estimated 0.01 USD; the budget the
+# run enforces on itself is 0.25) and needs ANTHROPIC_API_KEY in the root .env and the stack
+# (`make up`; the tool loop writes to a throwaway database). It refuses when a cassette
+# exists. The budget is set here and the test refuses any value above 0.25.
+.PHONY: record-receptionist
+record-receptionist: ## Record the receptionist's cassettes: ~4 real Haiku calls, cap 0.25 USD, one attempt (owner or orchestrator only)
+	LLM_RECORD=1 LLM_RUN_BUDGET_USD=0.25 $(UV_RUN) pytest tests/integration/test_receptionist_cassettes.py -k test_record_receptionist_cassettes -rs -s
+
 .PHONY: llm-replay
 llm-replay: ## LLM replay stage: recorded responses through the real adapter, no key, no network (a stage of make verify)
 	env -u ANTHROPIC_API_KEY -u ANTHROPIC_BASE_URL -u ANTHROPIC_LOG -u LLM_RECORD $(UV_RUN) pytest apps/api/tests/llm/test_llm_replay.py apps/api/tests/llm/test_llm_boundaries.py -rs
