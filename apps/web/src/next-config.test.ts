@@ -27,4 +27,8 @@ describe("the dev request log", () => {
   ])("still logs %s", (url) => {
     expect(ignored(url)).toBe(false);
   });
+
+  it("has no line for a server action: it would hold what was typed", () => {
+    expect(config.logging).toMatchObject({ serverFunctions: false });
+  });
 });
