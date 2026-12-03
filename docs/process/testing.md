@@ -177,8 +177,13 @@ migration applied) and `real` (the shared database). It has three parts.
   a `businesses` row that names A's business id (23505, an oracle for "this id names a business"), is closed
   by T052: the test now shows 42501, with the same message, for A's id and for a fresh one. A skip in this
   directory fails the run, unless the entry declared the table absent from that target.
-- **The route walk.** Every route whose path has a parameter must be in `ROUTE_CASES`, and the case checks that
-  B gets the same 404 for A's business as for a missing one.
+- **The route walk.** Every route whose path has a parameter, whatever its method, must be in `ROUTE_CASES` with a
+  valid body. Its case checks that B gets the same 404 for A's business as for a missing one; where the path also
+  names an entry, that B on B's own business gets for A's entry what a random id gets; that no row of A's changed;
+  and that the same call works for A. The walk also lists every query, header, cookie and (nested) body field that
+  is a UUID or is named `*_id`, every WebSocket, Mount and other non-API route, and routes hidden from the OpenAPI
+  spec: each needs an entry in `OTHER_CASES` naming the test that attacks it (none today). One plant per kind gives
+  exactly one finding. It cannot see a handler that reads `Request` itself (T102, T060).
 
 On the `real` target only, schemas named exactly `aibos_jobs_test_<32 hex>` (left by other tests' queue seams)
 are left out of the self-check; their names are printed, and with `CI` set they are a finding. So `CI=true` on
