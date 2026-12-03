@@ -27,8 +27,11 @@ export const FAILURE_WORDS = {
   internal_error: "error",
 } as const satisfies Record<FailureCode, string>;
 
-// The codes this web app's own relay adds to the API's (`relay.ts`).
+// Codes that are the relay's own (`relay.ts`) or that the API sends before the committed contract names them
+// (`receptionist_busy`, 429: too many turns run at once, nothing was stored). A code that is in none of the
+// tables is "unavailable" (`refusalOf`), so a newer API never leaves the page without words.
 export type RelayErrorCode =
+  | "receptionist_busy"
   | "forbidden_origin"
   | "bad_request"
   | "unsupported_media_type"
@@ -45,12 +48,14 @@ export type RefusalKind =
   | "notPublished"
   | "signedOut"
   | "invalidText"
+  | "overloaded"
   | "unavailable";
 
 export const REFUSAL_OF: Record<ApiErrorCode | RelayErrorCode, RefusalKind> = {
   not_found: "gone",
   conversation_full: "full",
   turn_in_progress: "busy",
+  receptionist_busy: "overloaded",
   model_unavailable: "modelUnavailable",
   not_published: "notPublished",
   unauthenticated: "signedOut",

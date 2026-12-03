@@ -42,10 +42,13 @@ function NoticeText({
   notice,
   signInHref,
   onNewChat,
+  onRetry,
 }: {
   notice: Notice;
   signInHref: string;
   onNewChat: () => void;
+  // Sends what the composer holds again (a new message with a new key).
+  onRetry: () => void;
 }) {
   const t = useTranslations("Playground");
   if (notice.kind !== "refusal") return <p>{t(`notice.${notice.kind}`)}</p>;
@@ -69,6 +72,11 @@ function NoticeText({
       {(kind === "gone" || kind === "full") && (
         <Button type="button" variant="outline" size="sm" onClick={onNewChat}>
           {t("newChat")}
+        </Button>
+      )}
+      {(kind === "overloaded" || kind === "unavailable") && (
+        <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+          {t("tryAgain")}
         </Button>
       )}
     </div>
@@ -298,7 +306,8 @@ export function Playground({ businessId, versions, truncated, initial, problem }
             onChoose={(label) => void send(label)}
             onTryAgain={(text) => void send(text)}
           />
-          <div ref={end} />
+          {/* The scroll margin keeps the end of the chat above the composer, which sticks to the window's bottom. */}
+          <div ref={end} className="scroll-mb-40" />
           <div className="sticky bottom-0 border-t bg-background py-3">
             {/* In the page from the start and empty until there is something to say, so it is announced. */}
             <div
@@ -310,6 +319,7 @@ export function Playground({ businessId, versions, truncated, initial, problem }
                   notice={state.notice}
                   signInHref={signInHref}
                   onNewChat={() => form.current?.requestSubmit()}
+                  onRetry={submit}
                 />
               )}
             </div>

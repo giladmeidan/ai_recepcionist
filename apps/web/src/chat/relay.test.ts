@@ -280,6 +280,7 @@ describe("what comes back", () => {
     [422, "validation_error"],
     [503, "model_unavailable"],
     [401, "unauthenticated"],
+    [429, "receptionist_busy"],
   ])("keeps a %i %s", async (status, code) => {
     const response = await relay(
       post(),

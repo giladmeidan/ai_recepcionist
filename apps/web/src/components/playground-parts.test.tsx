@@ -111,6 +111,26 @@ describe.each(["he", "en"] as const)("the transcript in %s", (locale) => {
     }
   });
 
+  it("keeps a long list of facts usable: few are open entries, many are one folded line each", () => {
+    const entry = (n: number) => ({
+      key: `services/${n}`,
+      section: "services",
+      id: ENTRY_ID,
+      fields: { name: `שירות ${n}`, price: "fixed 100.00 ILS" },
+    });
+    const many = turn({ facts_used: Array.from({ length: 40 }, (_, n) => entry(n + 1)) });
+    const out = draw(locale, [many]);
+    expect(out).toContain(m.facts.summary.replace("{count}", "40"));
+    // The whole list, and each entry in its own folded <details>, with its first value on the line.
+    expect(out.match(/<details/g)).toHaveLength(41);
+    expect(out).toContain("שירות 40");
+    expect(out).toContain("max-h-96");
+    const few = draw(locale, [
+      turn({ facts_used: Array.from({ length: 3 }, (_, n) => entry(n + 1)) }),
+    ]);
+    expect(few.match(/<details/g)).toHaveLength(1);
+  });
+
   it("has a word for every field a fact can show", () => {
     for (const field of FACT_FIELDS) expect(m.facts.fields[field], field).toBeTruthy();
   });

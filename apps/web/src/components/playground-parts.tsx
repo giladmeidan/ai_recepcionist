@@ -123,37 +123,69 @@ function Value({ value }: { value: FactValue }) {
   }
 }
 
-function FactEntry({ fact }: { fact: FactDescription }) {
+// A reply may stand on many entries (a whole price list, up to about 40). Up to this many they are shown
+// open, one after the other; beyond it each is one folded line, its section and its first value, so the list
+// stays short enough to scroll past and each entry opens on its own.
+const COMPACT_FROM = 6;
+
+function FactRows({ fact }: { fact: FactDescription }) {
   const t = useTranslations("Playground.facts");
+  return (
+    <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-small">
+      {fact.rows.map((row) => (
+        <div key={row.field} className="contents">
+          <dt className="text-muted-foreground">{t(`fields.${row.field}`)}</dt>
+          <dd className="text-foreground wrap-anywhere">
+            <Value value={row.value} />
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function FactEntry({ fact, compact }: { fact: FactDescription; compact: boolean }) {
+  const t = useTranslations("Playground.facts");
+  const first = fact.rows[0];
+  if (compact) {
+    return (
+      <li className="rounded-md bg-background px-3 py-1.5">
+        <details>
+          <summary className="cursor-pointer text-small">
+            <span className="font-medium text-foreground">{t(`sections.${fact.section}`)}</span>
+            {first !== undefined && (
+              <span className="text-muted-foreground">
+                {" · "}
+                <Value value={first.value} />
+              </span>
+            )}
+          </summary>
+          <FactRows fact={fact} />
+        </details>
+      </li>
+    );
+  }
   return (
     <li className="rounded-md bg-background px-3 py-2">
       <div className="text-xs font-medium text-foreground">{t(`sections.${fact.section}`)}</div>
-      <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-small">
-        {fact.rows.map((row) => (
-          <div key={row.field} className="contents">
-            <dt className="text-muted-foreground">{t(`fields.${row.field}`)}</dt>
-            <dd className="text-foreground wrap-anywhere">
-              <Value value={row.value} />
-            </dd>
-          </div>
-        ))}
-      </dl>
+      <FactRows fact={fact} />
     </li>
   );
 }
 
 // "Facts used", under a reply: the entries of the pinned version the reply stands on, by section and
-// field in words. Nothing when it used none.
+// field in words. Nothing when it used none. Folded as a whole, and compact when there are many.
 export function FactsUsed({ turn }: { turn: TurnView }) {
   const t = useTranslations("Playground.facts");
   const facts = (turn.facts_used ?? []).map(describeFact);
   if (facts.length === 0) return null;
+  const compact = facts.length > COMPACT_FROM;
   return (
     <details className="text-small text-muted-foreground">
       <summary className="cursor-pointer py-1">{t("summary", { count: facts.length })}</summary>
-      <ul className="mt-1.5 flex flex-col gap-1.5">
+      <ul className="mt-1.5 flex max-h-96 flex-col gap-1.5 overflow-y-auto">
         {facts.map((fact, index) => (
-          <FactEntry key={index} fact={fact} />
+          <FactEntry key={index} fact={fact} compact={compact} />
         ))}
       </ul>
     </details>

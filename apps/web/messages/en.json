@@ -393,7 +393,8 @@
       "notPublished": "No version has been published yet, so the receptionist has no details to answer from.",
       "signedOut": "You were signed out. <link>Sign in again</link> and come back. Your message is still in the box.",
       "invalidText": "This message can't be sent. It can have up to 2,000 characters, with no special characters.",
-      "unavailable": "The message wasn't sent. Try again in a moment. Your message is still in the box."
+      "unavailable": "The message wasn't sent. Try again in a moment. Your message is still in the box.",
+      "overloaded": "The receptionist is handling many chats right now, so the message wasn't sent. Try again in a moment. Your message is still in the box."
     },
     "failure": {
       "busy": "The model is busy right now, so no answer came. You can try again in a moment.",

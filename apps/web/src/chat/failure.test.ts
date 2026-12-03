@@ -64,4 +64,9 @@ describe("the words for a refused send", () => {
     expect(refusalOf(undefined)).toBe("unavailable");
     expect(refusalOf("conversation_full")).toBe("full");
   });
+
+  it("knows the busy code the contract does not name yet, and says something general for a code from the future", () => {
+    expect(refusalOf("receptionist_busy")).toBe("overloaded");
+    expect(refusalOf("a_code_from_the_future")).toBe("unavailable");
+  });
 });
