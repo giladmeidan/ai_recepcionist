@@ -197,7 +197,30 @@ async def finish_turn(
             },
         )
         return await append_ending(scope, turn, "turn_failed", {"code": code})
-    stored = await append_ending(scope, turn, "reply", payload)
+    try:
+        stored = await append_ending(scope, turn, "reply", payload)
+    except asyncio.CancelledError:
+        await asyncio.shield(
+            append_ending(scope, turn, "turn_failed", {"code": "interrupted"})
+        )
+        raise
+    except Exception as error:  # noqa: BLE001 - the reply could not be stored
+        # A reply the database refuses (or a database that blinked) must not leave the
+        # chat busy for 120 s (review C3): close the turn with a code instead.
+        _log.warning(
+            "reply could not be stored",
+            extra={
+                "fields": {
+                    "error": type(error).__name__,
+                    "business_id": str(turn.business_id),
+                    "conversation_id": str(turn.conversation_id),
+                    "turn": turn.turn,
+                }
+            },
+        )
+        return await append_ending(
+            scope, turn, "turn_failed", {"code": "internal_error"}
+        )
     # Only a reply that is the stored ending: a late writer (closed as `interrupted`
     # meanwhile) gets what is true.
     if stored.state == "replied":

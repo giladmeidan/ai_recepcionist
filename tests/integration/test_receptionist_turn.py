@@ -72,6 +72,7 @@ __all__ = ["throwaway"]
 pytestmark = pytest.mark.anyio
 
 DB_PREFIX = "t105t_"
+RLO = chr(0x202E)  # built, not written: see `test_receptionist_replies.py`
 SERVICE_ID = uuid.UUID(int=7)
 SECRET = "PRIVATE-EXCEPTION-TEXT"
 
@@ -1413,3 +1414,45 @@ async def test_a_member_removed_while_the_model_works_costs_no_second_call(
     assert len(world.model.requests) == 1  # the tool call ended the turn: no second ask
     assert counts(world) == {"messages_taken": 0, "handoffs": 0, "tool_invocations": 0}
     assert world.events(conversation) == ["1:customer_message:"]
+
+
+# --- a reply that cannot be stored (C3) -----------------------------------------------
+
+
+async def test_a_reply_the_database_refuses_closes_the_turn_as_internal_error(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    world.target.sql(
+        "create function public.t105_refuse_reply() returns trigger "
+        "language plpgsql as $$ begin raise exception 'no reply'; end $$; "
+        "create trigger t105_refuse_reply before insert on "
+        "public.conversation_events for each row when (new.kind = 'reply') "
+        "execute function public.t105_refuse_reply()"
+    )
+    try:
+        turn = await world.say(conversation)
+    finally:
+        world.target.sql(
+            "drop trigger t105_refuse_reply on public.conversation_events; "
+            "drop function public.t105_refuse_reply()"
+        )
+    assert turn.state == "failed" and turn.failure_code == "internal_error"
+    assert world.events(conversation) == [
+        "1:customer_message:",
+        "1:turn_failed:internal_error",
+    ]
+    # The chat is free at once: the next send is a new turn, not a 409.
+    again = await world.say(conversation, text="שוב")
+    assert again.turn == 2 and again.state == "replied"
+
+
+async def test_unreadable_characters_in_the_models_text_are_stripped_not_a_failure(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    world.model.queue += [scripted_reply(answer("שלום\x00 עולם" + RLO))]
+    turn = await world.say(conversation)
+    assert turn.state == "replied" and turn.reply is not None
+    assert turn.reply.parts[0].text == "שלום עולם"
+    assert world.events(conversation) == ["1:customer_message:", "1:reply:"]

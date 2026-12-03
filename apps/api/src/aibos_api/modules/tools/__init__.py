@@ -23,7 +23,11 @@ from aibos_api.modules.tools.service import (
     describe_tools,
     execute,
 )
-from aibos_api.modules.tools.validation import normalize_phone, phone_in_texts
+from aibos_api.modules.tools.validation import (
+    is_unsafe_character,
+    normalize_phone,
+    phone_in_texts,
+)
 
 __all__ = [
     "HINTS",
@@ -40,6 +44,7 @@ __all__ = [
     "ToolResult",
     "describe_tools",
     "execute",
+    "is_unsafe_character",
     "normalize_phone",
     "phone_in_texts",
 ]

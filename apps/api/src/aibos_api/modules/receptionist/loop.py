@@ -69,7 +69,7 @@ from aibos_api.modules.receptionist.models import (
     TurnOutput,
 )
 from aibos_api.modules.receptionist.prompt import PROMPT_VERSION, Prompt
-from aibos_api.modules.receptionist.replies import strip_markdown
+from aibos_api.modules.receptionist.replies import shown_text
 from aibos_api.modules.tools import ToolContext, ToolOutcome, execute
 
 _log = logging.getLogger("aibos_api.modules.receptionist")
@@ -79,6 +79,9 @@ MAX_MODEL_CALLS = 4
 # model does first: thinking tokens count against `max_tokens`.
 MAX_OUTPUT_TOKENS = 4000
 PURPOSE = "receptionist_turn"
+# The streamer reads no more than this of one call's JSON (the text is cut at
+# `MAX_REPLY_CHARS`; the rest is the other fields and escapes).
+MAX_RAW_CHARS = 8 * MAX_REPLY_CHARS
 
 # The two outcomes that say an action was done.
 ACTION_OUTCOMES = frozenset({"message_taken", "handed_off"})
@@ -108,19 +111,30 @@ class ReplyStreamer:
     of another, so a complete one cannot grow into a different one). An outcome that
     claims an action nobody confirmed (`confirmed` is the set of this turn's results)
     stops this call's text for good. What goes out is the stored reply's own cleaning
-    of the text so far, and only when it changed."""
+    of the text so far (`shown_text`), and only when it changed.
+
+    THE WORK IS BOUNDED (review S2, C10). The text is cut before it is cleaned; it is
+    cleaned again only when it grew by a twentieth (or when the next field began, so the
+    text is whole), so the characters cleaned over a whole reply are a small multiple of
+    its length, not its square; and once the text passes the bound nothing more is read.
+    The `done` event carries the final text anyway."""
 
     def __init__(self, sink: TurnSink, confirmed: set[str]) -> None:
         self._sink = sink
         self._confirmed = confirmed
         self._raw = ""
         self._sent = ""
+        self._seen = 0  # the length of the text at the last cleaning
         self._held = False
+        self._finished = False
 
     async def on_text(self, piece: str) -> None:
-        if self._held:
+        if self._held or self._finished:
             return
         self._raw += piece
+        if len(self._raw) > MAX_RAW_CHARS:
+            self._finished = True
+            return
         try:
             found = from_json(self._raw.encode(), allow_partial="trailing-strings")
         except ValueError:  # not readable yet (or not JSON): nothing to say
@@ -136,7 +150,14 @@ class ReplyStreamer:
         text = found.get("text")
         if not isinstance(text, str):
             return
-        shown = strip_markdown(text)[:MAX_REPLY_CHARS]
+        over = len(text) > MAX_REPLY_CHARS
+        whole = over or "choices" in found  # the next field began: the text is complete
+        if not whole and len(text) < self._seen + max(1, self._seen // 20):
+            return
+        self._seen = len(text)
+        shown = shown_text(text)
+        if over:
+            self._finished = True  # the text is cut here for good
         if shown and shown != self._sent:
             self._sent = shown
             await self._sink.partial(shown)

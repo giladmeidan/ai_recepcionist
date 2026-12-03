@@ -530,6 +530,15 @@ async def test_bad_input_is_422_and_writes_nothing_and_a_body_cannot_name_a_chan
         assert response.status_code == 422, payload
         assert response.json()["error"]["code"] == "validation_error"
         assert "x00" not in response.text and "שלום" not in response.text  # no echo
+    # Half an emoji (a lone surrogate, as a browser can send it) is a 422, not a 500.
+    for half in ("a\\ud83d", "x \\ud800 y"):
+        raw = f'{{"message_key": "{uuid.uuid4()}", "text": "{half}"}}'.encode()
+        response = await rig.client.post(
+            rig.send_url(conversation),
+            content=raw,
+            headers={**bearer(rig.user_a), "content-type": "application/json"},
+        )
+        assert response.status_code == 422, half
     assert rig.events(conversation) == [] and rig.model.requests == []
     # A line break is fine, 2,000 characters is the limit.
     ok = await rig.send(conversation, "שורה\nשנייה")

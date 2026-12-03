@@ -35,6 +35,16 @@ _ISRAEL = "972"
 _ISRAELI_NATIONAL = re.compile(r"[2-9][0-9]{7,8}")
 
 
+def is_unsafe_character(character: str) -> bool:
+    """A character a person could not safely read: control, a lone surrogate, private
+    use, unassigned, or a bidirectional override or isolate. Line breaks are control
+    characters too; a caller that keeps them says so."""
+    return (
+        unicodedata.category(character) in _REFUSED_CATEGORIES
+        or character in _BIDI_OVERRIDES
+    )
+
+
 def clean_text(value: str) -> str:
     """The text trimmed, its runs of whitespace (a line break included) made one
     space. `ValueError` when it is blank or holds a character a person could not safely
@@ -42,12 +52,8 @@ def clean_text(value: str) -> str:
     collapsed = " ".join(value.split())
     if not collapsed:
         raise ValueError("the text is blank")
-    for character in collapsed:
-        if (
-            unicodedata.category(character) in _REFUSED_CATEGORIES
-            or character in _BIDI_OVERRIDES
-        ):
-            raise ValueError("the text holds a character that is not allowed")
+    if any(is_unsafe_character(character) for character in collapsed):
+        raise ValueError("the text holds a character that is not allowed")
     return collapsed
 
 
