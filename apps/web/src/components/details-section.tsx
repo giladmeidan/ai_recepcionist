@@ -15,6 +15,7 @@ import {
 import { canEdit } from "../business/labels";
 import { detailsPath, type Section } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
+import { BACK_LINE, BACK_LINK } from "./back-link";
 import { DayText } from "./day-fields";
 import { DeleteEntry, DetailsForm } from "./details-form";
 import { DraftBanner } from "./draft-banner";
@@ -42,10 +43,10 @@ function Frame({
   return (
     <main className="flex flex-col gap-5">
       <header>
-        <p className="mb-4 text-small">
+        <p className={BACK_LINE}>
           <a
             href={getPathname({ href: detailsPath(details.business.id, back), locale })}
-            className="relative rounded-sm font-medium text-primary underline underline-offset-4 after:absolute after:-inset-x-1 after:-inset-y-3.5 after:content-[''] hover:text-primary-hover"
+            className={BACK_LINK}
           >
             {back ? t(`sections.${back}.title`) : t("title")}
           </a>

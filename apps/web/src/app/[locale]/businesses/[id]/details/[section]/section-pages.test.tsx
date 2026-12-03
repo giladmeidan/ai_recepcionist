@@ -109,6 +109,17 @@ describe("a section", () => {
     }
   });
 
+  // The keyboard comes from `inputmode`: `type="email"` and `type="url"` change what is typed.
+  it.each([
+    ["phone", "tel"],
+    ["email", "email"],
+    ["website", "url"],
+  ])("contact: %s has the %s keyboard and is sent as it was typed", async (field, keyboard) => {
+    const input = control(await draw(SectionPage, "contact"), field);
+    expect(input).toContain(`inputMode="${keyboard}"`);
+    expect(input).not.toContain("type=");
+  });
+
   it.each([
     ["services", ENTRY.services, ["תספורת", "החל מ־", "180.50", "45 דקות"]],
     ["staff", ENTRY.staff, ["נועה", "ספרית"]],

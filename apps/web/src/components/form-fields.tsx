@@ -85,7 +85,9 @@ export function Fact({ label, children }: { label: string; children?: React.Reac
 
 // A line or (`block`) a paragraph of text. One that may stay empty says "not filled in" while it is: empty is
 // "not known", and never 0 or "none". No `maxLength`: the browser would cut a pasted text without a word.
-// Numbers are text too, because an `<input type="number">` sends nothing at all for what is not a number.
+// Numbers are text too, because an `<input type="number">` sends nothing at all for what is not a number, and
+// so are addresses, because an `<input type="email">` rewrites what is typed. `inputMode` gives a phone the
+// right keyboard and changes no text.
 export function TextField({
   name,
   label,
@@ -131,6 +133,8 @@ export function TextField({
           <Input
             {...props}
             inputMode={inputMode}
+            // A phone starts a line with a capital letter, which is wrong in an address.
+            autoCapitalize={inputMode === "email" || inputMode === "url" ? "none" : undefined}
             dir={ltr ? "ltr" : undefined}
             className={cn(ltr && "rtl:text-end")}
           />

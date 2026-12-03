@@ -20,15 +20,15 @@ describe.each(["he", "en"] as const)("AllBusinessesLink in %s", (locale) => {
     expect(out).not.toContain("<svg");
   });
 
-  it("looks like the app's inline text link: emerald, underlined, with the invisible 44 px tap area", () => {
+  it("looks like the app's inline text link: emerald, underlined, in a box of 44 px", () => {
     const classes = /<a [^>]*class="([^"]*)"/.exec(out)![1]!.split(" ");
     expect(classes).toEqual(
       expect.arrayContaining([
         "text-primary",
         "underline",
         "underline-offset-4",
-        "relative",
-        "after:absolute",
+        "inline-flex",
+        "h-11",
       ]),
     );
   });

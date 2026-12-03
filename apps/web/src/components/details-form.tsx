@@ -22,6 +22,8 @@ import { FormContext, PROBLEM } from "./form-fields";
 import { STATUS_CUE } from "./status-cue";
 import { SubmitButton } from "./submit-button";
 
+// No line of a form is wider than is easy to fill in and to read (672 px), however wide the page.
+const WIDTH = "max-w-2xl";
 const START: SaveState = { status: "idle" };
 const KEEP: DeleteState = { status: "idle" };
 const save = orUnavailable<SaveState>(saveDetailsAction, (formData) => ({
@@ -108,13 +110,13 @@ export function DetailsForm({
   );
   if (readOnly) {
     return (
-      <Card>
+      <Card className={WIDTH}>
         <dl className="flex flex-col gap-4">{fields}</dl>
       </Card>
     );
   }
   return (
-    <form ref={element} action={formAction} noValidate>
+    <form ref={element} action={formAction} noValidate className={WIDTH}>
       <Target form={form} businessId={businessId} entryId={entryId} />
       <Card className="p-4 sm:p-5">
         <fieldset disabled={pending} className="flex min-w-0 flex-col gap-4.5">
