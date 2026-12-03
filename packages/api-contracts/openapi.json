@@ -139,7 +139,11 @@
           "database_unavailable",
           "unauthenticated",
           "auth_unavailable",
-          "forbidden"
+          "forbidden",
+          "not_published",
+          "turn_in_progress",
+          "conversation_full",
+          "model_unavailable"
         ],
         "title": "ErrorCode",
         "type": "string"

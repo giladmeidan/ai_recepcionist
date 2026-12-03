@@ -68,6 +68,21 @@ def _not_found() -> AppError:
     return AppError(ErrorCode.NOT_FOUND, 404, _NOT_FOUND)
 
 
+async def require_member(session: AsyncSession, business_id: uuid.UUID) -> None:
+    """Any member may. A non-member and a missing business get the one answer every
+    receptionist lookup gives for "not yours or not there": the same text as a missing
+    conversation, so no message tells them apart."""
+    try:
+        await require_role(session, business_id, READERS)
+    except AppError as error:
+        if error.code != ErrorCode.NOT_FOUND:
+            raise
+        failure = _not_found()
+    else:
+        return
+    raise failure
+
+
 def greeting_of(document: SnapshotDocument) -> str:
     preferences = document.preferences
     if preferences is not None and preferences.greeting:
@@ -85,7 +100,7 @@ async def start_conversation(
     """Start a chat on the live version, or on `version`, for good. Any member may.
     `not_found` for a version the business does not have (and for a non-member),
     409 `not_published` when no version is live and none was named."""
-    await require_role(session, business_id, READERS)
+    await require_member(session, business_id)
     if version is None:
         snapshot = await get_live_snapshot(session, business_id)
         if snapshot is None:
@@ -265,7 +280,7 @@ async def get_conversation(
 ) -> ConversationView:
     """The chat as a page reads it. `not_found` for a conversation that is nowhere, is
     another business's, or is read by a non-member: one answer for all three."""
-    await require_role(session, business_id, READERS)
+    await require_member(session, business_id)
     row = await _conversation_row(session, business_id, conversation_id)
     snapshot: Snapshot = await get_snapshot(session, business_id, row.snapshot_id)
     rows = await read_events(session, business_id, conversation_id)
@@ -323,7 +338,7 @@ async def begin_turn(
     while
     the last turn runs (younger than `stale_seconds`), 409 `conversation_full` after
     `MAX_TURNS` turns; an older open turn is closed as `interrupted` first."""
-    await require_role(session, business_id, READERS)
+    await require_member(session, business_id)
     row = await _conversation_row(session, business_id, inbound.conversation_id)
     if row.channel != inbound.channel:
         raise _not_found()

@@ -117,6 +117,21 @@ Needed: yes (`schema`, `security`, the decisions above, up to 1 USD of Haiku) ·
 What was built · decisions and deviations from the brief · commands run and their result lines · not
 done and open questions.
 
+**Step 1 (builder, 2026-12-03).** The migration `20261203100000_conversations.sql` (five tables, the `llm_calls` key),
+their `REGISTRY` entries (`absent_on real`) and `APPEND_ONLY`, ADR-023, the receptionist core (`prompt`, `replies`,
+`conversations` with `begin_turn`, `turn` with `finish_turn` and `run_turn`), `deps.py` and the `app.py` wiring, `with_sinks`
+on the runner. Not applied to the shared database. Start with `modules/receptionist/turn.py` and `conversations.py`.
+- Deviation 1: every event write takes a per-conversation advisory lock (ADR-023 decision 4); the keys alone are the backstop,
+  because a late `action` at a higher `seq` would pass them. Deviation 2: four new `ErrorCode`s, so `packages/api-contracts` is
+  regenerated here (T102's merge regenerates it again). Deviation 3: a non-member and a missing conversation get the message
+  "Not found." (identity's own says "Business not found."), so the 404s are identical.
+- Not built, on purpose: tools, thinking blocks, `stream()`, routes, hold-back of a false `message_taken` (criterion 8), audit.
+  `finish_turn` marks where the tool loop and `on_text` go; `TurnView.actions` already carries stored `action` payloads.
+- Hebrew drafts for the owner: `modules/receptionist/texts.py` (greeting, reply length, languages) and the Hebrew-facing rules
+  in `prompt.py` (`RULES`, English for the model). Bare `create_app()` in `test_settings.py` now also builds the port from `.env`.
+- Ran: `pytest tests/tenant-isolation` 632 passed, 75 skipped (declared absent on real); `test_receptionist_tables.py` 5,
+  `test_receptionist_turn.py` 30, unit 35+4 passed; `make lint typecheck imports` green; `make test` and `make contracts` see below.
+
 ---
 
 ## Review — one round

@@ -145,6 +145,22 @@ def insert_sql(**changes: str) -> str:
 INSERT = insert_sql()
 
 
+def make_conversation(
+    target: Target, business: uuid.UUID, owner: uuid.UUID
+) -> uuid.UUID:
+    """A snapshot and a conversation of `business`, as `postgres`: since T105 a cost
+    row's conversation must exist, in the same business."""
+    snapshot, conversation = uuid.uuid4(), uuid.uuid4()
+    target.sql(
+        "insert into public.snapshots (id, business_id, version, schema_version, "
+        "document, content_hash, size_chars, published_by) values "
+        f"('{snapshot}', '{business}', 1, 1, '{{}}', repeat('a', 64), 2, '{owner}'); "
+        "insert into public.conversations (id, business_id, snapshot_id, channel) "
+        f"values ('{conversation}', '{business}', '{snapshot}', 'playground')"
+    )
+    return conversation
+
+
 def seed_call(target: Target, business: uuid.UUID) -> None:
     target.sql(
         "insert into public.llm_calls (business_id, provider, requested_model, "
@@ -209,8 +225,8 @@ def test_llm_calls_shape_row_security_and_policies(throwaway: Target) -> None:
     ]
     assert throwaway.sql(
         "select confrelid::regclass::text, confdeltype::text from pg_constraint "
-        "where conrelid = 'public.llm_calls'::regclass and contype = 'f'"
-    ) == ["businesses|c"]
+        "where conrelid = 'public.llm_calls'::regclass and contype = 'f' order by 1"
+    ) == ["businesses|c", "conversations|a"]  # T105 added the conversation key
     assert throwaway.sql(
         "select count(*) from pg_trigger "
         "where tgrelid = 'public.llm_calls'::regclass and not tgisinternal"
@@ -431,7 +447,7 @@ async def test_the_sink_writes_one_row_matching_the_log_line(
 ) -> None:
     user_a, _ = auth_users
     (business,) = seed(throwaway, Seed(user_a.id, "A", role="viewer"))
-    conversation = uuid.uuid4()
+    conversation = make_conversation(throwaway, business, user_a.id)
     configure_logging("INFO")
     port = ScriptedLLM(
         [

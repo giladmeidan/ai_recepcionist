@@ -43,6 +43,8 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 - Migrations go one at a time, and no unmerged migration stays on the shared database.
 - A new tenant table is registered in `REGISTRY` (`tests/tenant-isolation/conftest.py`). `absent_on` there means
   "must be absent", not "may be": remove it in the change the merge window applies.
+- T105's migration (`20261203100000_conversations`) is applied to the shared database only in the orchestrator's window; its
+  five tables are `absent_on={"real"}` in the registry until then. Test it on a throwaway database.
 - A migration that creates or alters a role pins its file in `CLUSTER_WIDE_PINS` (`tests/support/throwaway_db.py`).
 - Never call `auth.uid()` inside a `SECURITY DEFINER` function: a planted `pg_temp` type ran as `postgres` (ADR-019).
 - A statement in a user transaction has 3 s, the whole transaction about 4.5 s. A deadline during COMMIT leaves the
@@ -59,8 +61,10 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 - A job handler reaches the database only through `JobContext.session`. It has no access to a tenant table without a
   `to aibos_job` policy and a grant (ADR-020).
 - A Procrastinate upgrade must re-check that the fetch orders by `priority, id` (job-queue runbook §2 step 7).
-- `LLMPort` refuses any model but Haiku 5.5, has a $1 budget per process (`LLM_RUN_BUDGET_USD`), and has no caller until
-  T105. Re-recording cassettes needs the owner's go.
+- `create_app()` with no arguments is the real process and builds the Claude port from the root `.env`; an app given settings
+  never does (it gets the `llm` it is handed, or 503 `model_unavailable`). A test that needs a model passes a fake.
+- `LLMPort` refuses any model but Haiku 5.5, has a $1 budget per process (`LLM_RUN_BUDGET_USD`), and its first caller is
+  the receptionist turn (T105). Re-recording cassettes needs the owner's go.
 - The root `.env` holds the owner's real `ANTHROPIC_API_KEY`. Agents never read, print or copy it.
 
 ## Web
