@@ -43,8 +43,13 @@ const brain = (over: Partial<Record<keyof Brain, unknown>> = {}) => ({
 });
 const params = (locale: string) => ({ params: Promise.resolve({ locale, id: ID }) });
 const draw = async (locale: "he" | "en") => html(locale, await DetailsPage(params(locale)));
-const shows = (role: string, read: object = brain(), live: object | null = null) => {
-  api.getBusiness.mockResolvedValue({ status: "ok", business: view({ role }) });
+const shows = (
+  role: string,
+  read: object = brain(),
+  live: object | null = null,
+  time_zone = "Asia/Jerusalem",
+) => {
+  api.getBusiness.mockResolvedValue({ status: "ok", business: view({ role, time_zone }) });
   api.readBrain.mockResolvedValue({ status: "ok", brain: read });
   api.readLiveVersion.mockResolvedValue({ status: "ok", live });
 };
@@ -79,12 +84,12 @@ describe.each(["he", "en"] as const)("the details landing page in %s", (locale) 
   });
 
   it("the live version is in the banner and the panel, with its time in the business's time zone", async () => {
-    // 22:30 UTC is already the next day in Jerusalem.
-    shows("owner", brain(), { version: 7, created_at: "2026-12-03T22:30:00Z" });
+    // 22:30 UTC is 7:30 of the next day in Tokyo. The page's own zone is Jerusalem, where it is 0:30.
+    shows("owner", brain(), { version: 7, created_at: "2026-12-03T22:30:00Z" }, "Asia/Tokyo");
     const out = await draw(locale);
     expect(out).toContain(esc(m.Details.draftLive.replace("{version}", "7")));
     expect(out).toContain(m.Publish.liveVersion.replace("{version}", "7"));
-    expect(out).toMatch(/4[^<]*2026[^<]*(\s0:30|12:30\sAM)/);
+    expect(out).toMatch(/4[^<]*2026[^<]*\s0?7:30/);
   });
 
   // Criterion 19: what each role is drawn. The API decides.
@@ -164,7 +169,7 @@ describe("what a section's row counts", () => {
         employees: [{}, {}],
         policies: [{}, {}, {}],
         faqs: [{}],
-        preferences: {},
+        preferences: { tone: "חם", languages: ["he"] },
       }),
     );
     const out = rows(await draw("he")).map((row) => row.text.split("|").filter(Boolean).at(-1));
@@ -177,6 +182,21 @@ describe("what a section's row counts", () => {
       "שאלה אחת",
       "מולא",
     ]);
+  });
+
+  // Criterion 13: a form that was saved empty is "not filled in", although its row exists.
+  it.each([
+    [{ languages: ["he"], tone: null, reply_length: null }, "לא מולא"],
+    [{ languages: ["he", "en"], tone: null, reply_length: null }, "מולא"],
+    [{ languages: ["he"], handoff_rules: "תלונה" }, "מולא"],
+  ])("preferences %j: %s", async (preferences, text) => {
+    shows("owner", brain({ preferences }));
+    expect(rows(await draw("he")).at(-1)!.text).toContain(`|${text}`);
+    expect(
+      rows(await draw("he"))
+        .at(-1)!
+        .text.includes("לא מולא"),
+    ).toBe(text === "לא מולא");
   });
 
   it("dated days alone are not a week", async () => {

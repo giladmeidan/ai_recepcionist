@@ -34,6 +34,18 @@ type Count = {
 const counted = (of: Count["of"], list: unknown[]): Count[] =>
   list.length > 0 ? [{ of, count: list.length }] : [];
 
+// Saving the form empty still stores a row, whose languages are then the default: that is not filled in.
+const hasPreferences = (stored: Brain["preferences"]) =>
+  stored != null &&
+  [
+    stored.greeting,
+    stored.tone,
+    stored.reply_length,
+    stored.topics_to_avoid,
+    stored.handoff_rules,
+    stored.languages?.find((language) => language !== "he"),
+  ].some((value) => value != null);
+
 export function filledIn(section: Section, brain: Brain): Count[] | "filled" {
   switch (section) {
     case "contact":
@@ -55,6 +67,6 @@ export function filledIn(section: Section, brain: Brain): Count[] | "filled" {
     case "faqs":
       return counted("faqs", brain.faqs);
     case "preferences":
-      return brain.preferences ? "filled" : [];
+      return hasPreferences(brain.preferences) ? "filled" : [];
   }
 }

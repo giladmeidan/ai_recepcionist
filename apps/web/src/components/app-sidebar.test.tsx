@@ -169,7 +169,7 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     expect(nav.some((name) => /^(?:md:)?border-(?:l|r)\b/.test(name))).toBe(false);
   });
 
-  // Decision 6. The open state is checked in a browser (tests/e2e/details.spec.ts).
+  // Decision 6. The open state is checked in a browser (tests/e2e/journey.spec.ts).
   it("starts closed on a phone: the button says so and names the rest, which only a phone hides", () => {
     const button = /<button [^>]*aria-expanded[^>]*>/.exec(out)![0];
     expect(button).toContain('aria-expanded="false"');

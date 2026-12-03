@@ -51,6 +51,11 @@ describe("what a form starts with is what it sends", () => {
     expect(values!.price_amount).toBe("180");
   });
 
+  it("a new date starts as closed, and a day of the week as not known", () => {
+    expect(storedValues("dates", EMPTY_BRAIN)).toMatchObject({ on_date: "", state: "closed" });
+    expect(storedValues("week", EMPTY_BRAIN)).toMatchObject({ "0.state": "" });
+  });
+
   it("knows no entry of another list, and no weekday among the dates", () => {
     expect(storedValues("services", BRAIN, ENTRY.staff)).toBeNull();
     expect(storedValues("dates", BRAIN, ENTRY.weekday)).toBeNull();
