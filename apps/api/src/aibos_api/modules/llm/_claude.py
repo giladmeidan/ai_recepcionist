@@ -169,7 +169,7 @@ def build_params(request: LLMRequest, model: str) -> dict[str, Any]:
             {
                 "name": t.name,
                 "description": t.description,
-                "input_schema": anthropic.transform_schema(t.input_schema),
+                "input_schema": _transformed(t.input_schema),
                 "strict": True,
             }
             for t in request.tools
@@ -179,10 +179,34 @@ def build_params(request: LLMRequest, model: str) -> dict[str, Any]:
         params["output_config"] = {
             "format": {
                 "type": "json_schema",
-                "schema": anthropic.transform_schema(schema),
+                "schema": _transformed(schema),
             }
         }
     return params
+
+
+def _transformed(schema: dict[str, Any]) -> dict[str, Any]:
+    """The schema as the provider takes it: the SDK's transform (`additionalProperties:
+    false`, unsupported keywords moved into the description), then `"type": "string"`
+    put back on every `enum`, which the transform leaves without one."""
+    typed: dict[str, Any] = _typed_enums(anthropic.transform_schema(schema))
+    return typed
+
+
+def _typed_enums(node: Any) -> Any:
+    if isinstance(node, dict):
+        typed = {key: _typed_enums(value) for key, value in node.items()}
+        values = typed.get("enum")
+        if (
+            isinstance(values, list)
+            and "type" not in typed
+            and all(isinstance(v, str) for v in values)
+        ):
+            typed["type"] = "string"
+        return typed
+    if isinstance(node, list):
+        return [_typed_enums(item) for item in node]
+    return node
 
 
 def _message(message: Message) -> dict[str, Any]:

@@ -286,6 +286,39 @@ def test_the_output_schema_is_accepted_by_the_adapter_in_the_promised_order() ->
     ]
 
 
+def test_every_enum_in_what_we_send_carries_its_type_after_the_sdk_transform() -> None:
+    """The SDK's `transform_schema` drops `type` from an `enum`; the provider's grammar
+    wants it (the first real call's likeliest 400), so the adapter puts it back."""
+    prompt = build_prompt(document(), [], "x", now=MORNING)
+    request = LLMRequest(
+        max_tokens=100,
+        messages=prompt.messages,
+        tools=prompt.tools,
+        output_model=TurnOutput,
+        purpose="p",
+        prompt_version=PROMPT_VERSION,
+    )
+    params = build_params(request, "claude-haiku-5-5")
+    schemas = [t["input_schema"] for t in params["tools"]]
+    schemas.append(params["output_config"]["format"]["schema"])
+
+    def enums(node: Any) -> list[dict[str, Any]]:
+        found: list[dict[str, Any]] = []
+        if isinstance(node, dict):
+            if "enum" in node:
+                found.append(node)
+            for value in node.values():
+                found += enums(value)
+        elif isinstance(node, list):
+            for item in node:
+                found += enums(item)
+        return found
+
+    seen = [e for schema in schemas for e in enums(schema)]
+    assert len(seen) >= 2  # the outcome and the handoff reason
+    assert all(e["type"] == "string" for e in seen)
+
+
 def test_past_turns_are_sent_as_the_customer_wrote_them_and_the_reply_as_json() -> None:
     prompt = build_prompt(document(), [], "x", now=MORNING)
     reply, _ = build_reply(
