@@ -23,7 +23,7 @@ from aibos_api.modules.llm.budget import (
     Reservation,
     cost_usd,
     price_for,
-    reservation_usd,
+    request_reservation_usd,
 )
 from aibos_api.modules.llm.calls import CallSink, LLMCallRecord, LogCallSink
 from aibos_api.modules.llm.errors import (
@@ -289,7 +289,7 @@ class CallRunner:
     ) -> LLMResponse:
         price_for(model)  # unknown model: refused before anything else happens
         attempt.reservation = self._budget.reserve(
-            reservation_usd(model, request.max_tokens)
+            request_reservation_usd(model, request)
         )
         reply = await call(request, model, attempt)
         attempt.reply = reply

@@ -43,6 +43,8 @@ class ErrorCode(StrEnum):
     TURN_IN_PROGRESS = "turn_in_progress"  # the chat is busy with another message
     CONVERSATION_FULL = "conversation_full"  # the chat has reached its last turn
     MODEL_UNAVAILABLE = "model_unavailable"  # no model is wired into this process
+    # Too many turns are running (per business, or in this process): try again shortly.
+    RECEPTIONIST_BUSY = "receptionist_busy"
 
 
 class ErrorDetail(BaseModel):

@@ -25,6 +25,7 @@ from aibos_api.modules.llm import (
     LLMPort,
     LLMRequest,
     LLMSettings,
+    Message,
     ModelRefused,
     Outcome,
     OutputTruncated,
@@ -41,7 +42,11 @@ from aibos_api.modules.llm import (
     persisting_sinks,
     scripted_reply,
 )
-from aibos_api.modules.llm.budget import Reservation, reservation_usd
+from aibos_api.modules.llm.budget import (
+    Reservation,
+    request_reservation_usd,
+    reservation_usd,
+)
 from aibos_api.modules.llm.runner import CallRunner
 from pydantic import SecretStr, ValidationError
 
@@ -249,7 +254,12 @@ async def test_unknown_model_price_is_refused_before_anything_is_sent() -> None:
 # --- AC 9: the budget ----------------------------------------------------------------
 
 # One call asking for 1000 output tokens reserves 1000 * $2.50 / 1e6 = $0.0025 (the
-# highest output rate: a long prompt is billed at it).
+# highest output rate: a long prompt is billed at it) and the bound on its input
+# (`bounds.input_token_bound`: its bytes and a constant, at the dearest input rate).
+
+
+def per_call(max_tokens: int = 1000) -> Decimal:
+    return request_reservation_usd(HAIKU, make_request(max_tokens=max_tokens))
 
 
 async def test_budget_refuses_a_call_that_would_pass_the_limit_and_sends_nothing() -> (
@@ -337,7 +347,7 @@ class _WatchedBudget(Budget):
 
 async def test_budget_ten_concurrent_calls_never_hold_more_than_the_limit() -> None:
     backend = _GatedBackend()
-    budget = _WatchedBudget(Decimal("0.0075"))  # room for three $0.0025 reservations
+    budget = _WatchedBudget(3 * per_call())  # room for three reservations
     sink = CollectingSink()
     port = CallRunner(backend, default_model=HAIKU, budget=budget, sinks=[sink])
 
@@ -349,7 +359,7 @@ async def test_budget_ten_concurrent_calls_never_hold_more_than_the_limit() -> N
     # other seven are refused. Only then does the gate open.
     while backend.sent < 3 or sum(t.done() for t in tasks) < 7:
         await asyncio.sleep(0)
-    assert budget.reserved == Decimal("0.0075")
+    assert budget.reserved == 3 * per_call()
     backend.gate.set()
     results = await asyncio.gather(*tasks, return_exceptions=True)
     refused = [r for r in results if isinstance(r, BudgetExceeded)]
@@ -362,6 +372,114 @@ async def test_budget_ten_concurrent_calls_never_hold_more_than_the_limit() -> N
     assert (
         sorted(r.outcome for r in sink.records) == ["budget_exceeded"] * 7 + ["ok"] * 3
     )
+
+
+async def test_the_cap_holds_for_many_calls_in_flight_with_a_long_input() -> None:
+    """S1: before the bound on the input was reserved, 100 parallel calls of a long
+    prompt (150,000 tokens each, cache writes at the long-prompt rate) spent nine times
+    a limit of $1. Now what is reserved plus what is spent never passes the limit, and
+    what is spent at the end does not either."""
+    big = "ש" * 80_000  # 160,000 bytes: more tokens than the provider will report
+    usage = Usage(input_tokens=0, output_tokens=100, cache_creation_tokens=150_000)
+
+    class Held:
+        provider = "held"
+        capabilities = Capabilities(
+            structured_output=True, tools=True, cache_hints=True, streaming=False
+        )
+
+        def __init__(self) -> None:
+            self.sent = 0
+            self.gate = asyncio.Event()
+
+        async def send(self, request: LLMRequest, model: str) -> Reply:
+            self.sent += 1
+            await self.gate.wait()
+            return scripted_reply(text="ok", usage=usage)
+
+    backend, budget = Held(), _WatchedBudget(Decimal("1.00"))
+    port = CallRunner(backend, default_model=HAIKU, budget=budget, sinks=[])
+    request = make_request(messages=(Message(role="user", content=big),))
+    tasks = [asyncio.create_task(port.complete(request)) for _ in range(100)]
+    for _ in range(50):
+        await asyncio.sleep(0)
+    in_flight = backend.sent
+    assert 0 < in_flight < 100  # the cap refused the rest while these were held
+    assert budget.reserved <= budget.limit
+    backend.gate.set()
+    results = await asyncio.gather(*tasks, return_exceptions=True)
+    assert sum(not isinstance(r, BaseException) for r in results) == in_flight
+    assert all(
+        isinstance(r, BudgetExceeded) for r in results if isinstance(r, BaseException)
+    )
+    assert budget.high_water <= budget.limit and budget.spent <= budget.limit
+    assert budget.reserved == 0
+
+
+def test_the_bound_on_the_input_counts_every_part_of_a_request_in_bytes() -> None:
+    from aibos_api.modules.llm import (
+        ProviderBlock,
+        SystemBlock,
+        TextBlock,
+        ToolResultBlock,
+        ToolSpec,
+        ToolUseBlock,
+    )
+    from aibos_api.modules.llm.bounds import INPUT_OVERHEAD_TOKENS, input_token_bound
+
+    bare = input_token_bound(
+        make_request(messages=(Message(role="user", content="x"),))
+    )
+    assert bare == INPUT_OVERHEAD_TOKENS + 1
+    # Hebrew is two bytes a letter: the bound counts bytes, not characters.
+    assert input_token_bound(make_request()) == INPUT_OVERHEAD_TOKENS + len(
+        "שלום".encode()
+    )
+    parts: dict[str, dict[str, Any]] = {
+        "system": {"system": (SystemBlock(text="s" * 1000),)},
+        "message": {"messages": (Message(role="user", content="m" * 1000),)},
+        "blocks": {
+            "messages": (
+                Message(
+                    role="assistant",
+                    content=(
+                        TextBlock(text="t" * 300),
+                        ToolUseBlock(id="i", name="n", input={"k": "u" * 300}),
+                        ProviderBlock(raw={"type": "thinking", "thinking": "p" * 300}),
+                    ),
+                ),
+                Message(
+                    role="user",
+                    content=(ToolResultBlock(tool_use_id="i", content="r" * 300),),
+                ),
+            )
+        },
+        "tools": {
+            "tools": (
+                ToolSpec(
+                    name="n", description="d" * 500, input_schema={"x": "q" * 500}
+                ),
+            )
+        },
+        "schema": {"output_model": Booking},
+    }
+    for name, given in parts.items():
+        base = {"messages": (Message(role="user", content="x"),), **given}
+        assert input_token_bound(make_request(**base)) > bare + 20, name
+    # Text in a block counts as much as the same text in a message.
+    assert (
+        input_token_bound(make_request(**parts["blocks"]))
+        >= INPUT_OVERHEAD_TOKENS + 1200
+    )
+
+
+def test_a_bound_over_the_long_prompt_threshold_reserves_at_the_long_rates() -> None:
+    short = reservation_usd(HAIKU, 1000, 50_000)
+    long = reservation_usd(HAIKU, 1000, 100_001)
+    # 0.0025 for the output either way; the whole input at the cache-write rate of its
+    # tier ($0.125 or $0.625 per million).
+    assert short == Decimal("0.0025") + Decimal(50_000) * Decimal("0.125") / 1_000_000
+    assert long == Decimal("0.0025") + Decimal(100_001) * Decimal("0.625") / 1_000_000
 
 
 def test_budget_refuses_a_non_positive_limit() -> None:
@@ -578,7 +696,7 @@ async def test_budget_counts_settled_spend_against_the_limit() -> None:
 
 async def test_cancelled_calls_each_leave_a_record_and_stop_at_the_cap() -> None:
     backend = _GatedBackend()  # never opened: every call is cut off mid-flight
-    budget = Budget(Decimal("0.01"))  # room for four $0.0025 reservations
+    budget = Budget(4 * per_call())  # room for four reservations
     sink = CollectingSink()
     port = CallRunner(backend, default_model=HAIKU, budget=budget, sinks=[sink])
 
@@ -592,13 +710,13 @@ async def test_cancelled_calls_each_leave_a_record_and_stop_at_the_cap() -> None
             refused += 1
     assert (cut_off, refused) == (4, 16)  # the cap stops what cancellation used to free
     assert backend.sent == 4
-    assert budget.spent == Decimal("0.01") and budget.reserved == 0
+    assert budget.spent == 4 * per_call() and budget.reserved == 0
     assert (
         sorted(r.outcome for r in sink.records)
         == ["budget_exceeded"] * 16 + ["cancelled"] * 4
     )
     cancelled = [r for r in sink.records if r.outcome == "cancelled"]
-    assert all(r.cost_usd == Decimal("0.0025") for r in cancelled)  # the upper bound
+    assert all(r.cost_usd == per_call() for r in cancelled)  # the upper bound
 
 
 async def test_a_cancelled_task_is_still_cancelled_and_logged(
@@ -836,5 +954,5 @@ async def test_a_bug_after_a_stream_began_settles_the_full_reservation() -> None
         await port.stream(make_request(), ignore)
     (record,) = sink.records
     assert record.outcome == "internal_error"
-    assert record.cost_usd == reservation_usd(HAIKU, 200)
-    assert port.budget.spent == reservation_usd(HAIKU, 200)
+    assert record.cost_usd == per_call(200)
+    assert port.budget.spent == per_call(200)

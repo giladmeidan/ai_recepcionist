@@ -715,12 +715,19 @@ class Driven:
         ).decode()
 
 
-def drive(rig: Rig, conversation: uuid.UUID, text: str = "שלום") -> Driven:
+def drive(
+    rig: Rig,
+    conversation: uuid.UUID,
+    text: str = "שלום",
+    *,
+    business: uuid.UUID | None = None,
+    user: Any = None,
+) -> Driven:
     return Driven(
         rig.app,
-        rig.send_url(conversation),
+        rig.send_url(conversation, business),
         {"message_key": str(uuid.uuid4()), "text": text},
-        rig.user_a.token,
+        (user or rig.user_a).token,
     )
 
 
@@ -838,6 +845,98 @@ async def test_shutdown_waits_then_cancels_and_the_turn_ends_interrupted(
     assert rig.sql(
         f"select outcome from public.llm_calls where conversation_id = '{conversation}'"
     ) == ["cancelled"]
+
+
+async def wait_for_running(rig: Rig, count: int) -> None:
+    for _ in range(200):
+        if rig.app.state.turn_runner.running == count:
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError(f"{rig.app.state.turn_runner.running} running, not {count}")
+
+
+async def test_one_business_may_run_five_turns_and_the_sixth_is_429_with_nothing_stored(
+    rig: Rig,
+) -> None:
+    """S1: N+1 parallel sends. The sixth is answered `receptionist_busy` before anything
+    is stored, no model is asked for it, and another business is not hurt."""
+    conversations = [await rig.start() for _ in range(6)]
+    rig.model.hold = True
+    running = [drive(rig, c) for c in conversations[:5]]
+    await wait_for_running(rig, 5)
+    sixth = await rig.send(conversations[5])
+    assert sixth.status_code == 429
+    assert sixth.json()["error"]["code"] == "receptionist_busy"
+    assert sixth.headers["retry-after"]
+    assert rig.events(conversations[5]) == []
+    assert len(rig.model.requests) == 5
+    # Business B has its own five.
+    made = await rig.client.post(
+        f"{rig.base(rig.b)}/conversations", json={}, headers=bearer(rig.user_b)
+    )
+    other = uuid.UUID(made.json()["conversation_id"])
+    theirs = drive(rig, other, business=rig.b, user=rig.user_b)
+    await wait_for_running(rig, 6)
+    rig.model.release.set()
+    rig.model.hold = False
+    for request in (*running, theirs):
+        await asyncio.wait_for(request.finished.wait(), 20)
+        assert names(parse(request.body)[0])[-1] in {"done", "failed"}
+    await wait_for_running(rig, 0)
+    # The slot is free again.
+    again = await rig.send(conversations[5])
+    assert names(parse(again.text)[0])[-1] == "done"
+
+
+async def test_the_process_runs_at_most_its_limit_of_turns_across_businesses(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("aibos_api.modules.receptionist.runner.MAX_RUNNING_TURNS", 2)
+    first, second = await rig.start(), await rig.start()
+    made = await rig.client.post(
+        f"{rig.base(rig.b)}/conversations", json={}, headers=bearer(rig.user_b)
+    )
+    other = uuid.UUID(made.json()["conversation_id"])
+    rig.model.hold = True
+    held = [drive(rig, first), drive(rig, second)]
+    await wait_for_running(rig, 2)
+    refused = await rig.client.post(
+        rig.send_url(other, rig.b),
+        json={"message_key": str(uuid.uuid4()), "text": "שלום"},
+        headers=bearer(rig.user_b),
+    )
+    assert refused.status_code == 429
+    assert refused.json()["error"]["code"] == "receptionist_busy"
+    assert rig.events(other) == []
+    rig.model.hold = False
+    rig.model.release.set()
+    for request in held:
+        await asyncio.wait_for(request.finished.wait(), 20)
+
+
+async def test_a_claim_that_fails_gives_its_slot_back_and_a_non_member_learns_nothing(
+    rig: Rig,
+) -> None:
+    ghost = uuid.uuid4()
+    for _ in range(12):  # more than the per-business limit: a leak would show
+        missing = await rig.send(ghost)
+        assert missing.status_code == 404
+    # A stranger's request for A's business is the 404 of a missing one, even while A
+    # is at its limit: the limit says nothing to someone who is not a member.
+    conversations = [await rig.start() for _ in range(5)]
+    rig.model.hold = True
+    held = [drive(rig, c) for c in conversations]
+    await wait_for_running(rig, 5)
+    stranger = await rig.client.post(
+        rig.send_url(ghost, rig.a),
+        json={"message_key": str(uuid.uuid4()), "text": "שלום"},
+        headers=bearer(rig.user_b),
+    )
+    assert stranger.status_code == 404
+    rig.model.hold = False
+    rig.model.release.set()
+    for request in held:
+        await asyncio.wait_for(request.finished.wait(), 20)
 
 
 async def test_the_apps_own_shutdown_ends_a_running_turn_and_keeps_its_cost_row(
