@@ -1737,6 +1737,55 @@
         "title": "SnapshotSummary",
         "type": "object"
       },
+      "SnapshotVersion": {
+        "additionalProperties": false,
+        "description": "One entry of the version picker: the number, whether it is live and when it was\npublished. No document, hash or user.",
+        "properties": {
+          "is_live": {
+            "title": "Is Live",
+            "type": "boolean"
+          },
+          "published_at": {
+            "format": "date-time",
+            "title": "Published At",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "is_live",
+          "published_at"
+        ],
+        "title": "SnapshotVersion",
+        "type": "object"
+      },
+      "SnapshotVersions": {
+        "additionalProperties": false,
+        "description": "The newest versions first. `truncated` is True when older ones are left out (the\nlive version is never left out).",
+        "properties": {
+          "truncated": {
+            "title": "Truncated",
+            "type": "boolean"
+          },
+          "versions": {
+            "items": {
+              "$ref": "#/components/schemas/SnapshotVersion"
+            },
+            "title": "Versions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "versions",
+          "truncated"
+        ],
+        "title": "SnapshotVersions",
+        "type": "object"
+      },
       "Source": {
         "description": "The same strings as the tables' `source` check. Only the owner, today.",
         "enum": [
@@ -4497,6 +4546,93 @@
       }
     },
     "/v1/businesses/{business_id}/snapshots": {
+      "get": {
+        "description": "The versions, newest first, with the live one marked and when each was\npublished: no document, hash or user. At most 50 newest, plus the live one if it is\nolder; `truncated` says that some were left out.",
+        "operationId": "list_snapshot_versions",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SnapshotVersions"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Snapshot Versions",
+        "tags": [
+          "snapshots"
+        ]
+      },
       "post": {
         "description": "Publish the Brain. `created` is false when nothing changed since the live\nversion.",
         "operationId": "publish_snapshot",

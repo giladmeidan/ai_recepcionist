@@ -94,6 +94,23 @@ class Snapshot(SnapshotSummary):
     document: SnapshotDocument
 
 
+class SnapshotVersion(_Model):
+    """One entry of the version picker: the number, whether it is live and when it was
+    published. No document, hash or user."""
+
+    version: int
+    is_live: bool
+    published_at: datetime
+
+
+class SnapshotVersions(_Model):
+    """The newest versions first. `truncated` is True when older ones are left out (the
+    live version is never left out)."""
+
+    versions: list[SnapshotVersion]
+    truncated: bool
+
+
 class PublishResult(_Model):
     """`created` is False when nothing changed: `snapshot` is then the live version."""
 
@@ -252,6 +269,33 @@ async def list_snapshots(
         {"b": business_id},
     )
     return [SnapshotSummary.model_validate(dict(r)) for r in result.mappings().all()]
+
+
+MAX_LISTED_VERSIONS = 50
+
+
+def pick_versions(
+    newest_first: list[SnapshotSummary], limit: int = MAX_LISTED_VERSIONS
+) -> SnapshotVersions:
+    """The `limit` newest versions, and the live one even when it is older (a rollback
+    can leave the pointer far behind). Nothing else of a summary is kept."""
+    kept = [s for i, s in enumerate(newest_first) if i < limit or s.is_live]
+    return SnapshotVersions(
+        versions=[
+            SnapshotVersion(
+                version=s.version, is_live=s.is_live, published_at=s.created_at
+            )
+            for s in kept
+        ],
+        truncated=len(kept) < len(newest_first),
+    )
+
+
+async def list_versions(
+    session: AsyncSession, business_id: uuid.UUID, limit: int = MAX_LISTED_VERSIONS
+) -> SnapshotVersions:
+    """What the playground's version picker shows, over `list_snapshots`. Any member."""
+    return pick_versions(await list_snapshots(session, business_id), limit)
 
 
 _MOVE_POINTER = (

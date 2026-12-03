@@ -635,6 +635,7 @@ PUBLISH: tuple[str, str, Json | None] = ("POST", "/snapshots", None)
 READS: list[tuple[str, str, Json | None]] = [
     ("GET", "/brain", None),
     ("GET", "/snapshots/live", None),
+    ("GET", "/snapshots", None),
 ]
 
 
@@ -688,6 +689,35 @@ async def test_publish_makes_a_version_only_when_something_changed(
         assert now == {"live": result["snapshot"]}
         assert now["live"]["is_live"] and "document" not in now["live"]
     assert seen == [(True, 1), (False, 1), (True, 2)]
+
+
+async def test_the_version_list_is_newest_first_with_the_live_one_and_nothing_else(
+    salon: Salon,
+) -> None:
+    """The playground's picker (T105): version, live, published_at; no document, hash or
+    user. Before the first publish it is empty."""
+    assert (await salon.call("GET", "/snapshots", ok=200)).json() == {
+        "versions": [],
+        "truncated": False,
+    }
+    fill(salon.target, salon.id)
+    await salon.call(*PUBLISH, ok=200)
+    await salon.call("POST", "/brain/services", {"name": "חדש"}, ok=201)
+    await salon.call(*PUBLISH, ok=200)
+    audited = salon.events()
+    listed = await salon.call("GET", "/snapshots", ok=200)
+    body = listed.json()
+    assert [(v["version"], v["is_live"]) for v in body["versions"]] == [
+        (2, True),
+        (1, False),
+    ]
+    assert body["truncated"] is False
+    assert all(
+        set(v) == {"version", "is_live", "published_at"} for v in body["versions"]
+    )
+    assert salon.events() == audited  # reading writes nothing
+    for word in ("document", "content_hash", "published_by", 'id"'):
+        assert word not in listed.text
 
 
 async def test_a_refused_publish_gives_every_reason_and_writes_nothing(

@@ -409,7 +409,13 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List Snapshot Versions
+         * @description The versions, newest first, with the live one marked and when each was
+         *     published: no document, hash or user. At most 50 newest, plus the live one if it is
+         *     older; `truncated` says that some were left out.
+         */
+        get: operations["list_snapshot_versions"];
         put?: never;
         /**
          * Publish Snapshot
@@ -1117,6 +1123,33 @@ export interface components {
             size_chars: number;
             /** Version */
             version: number;
+        };
+        /**
+         * SnapshotVersion
+         * @description One entry of the version picker: the number, whether it is live and when it was
+         *     published. No document, hash or user.
+         */
+        SnapshotVersion: {
+            /** Is Live */
+            is_live: boolean;
+            /**
+             * Published At
+             * Format: date-time
+             */
+            published_at: string;
+            /** Version */
+            version: number;
+        };
+        /**
+         * SnapshotVersions
+         * @description The newest versions first. `truncated` is True when older ones are left out (the
+         *     live version is never left out).
+         */
+        SnapshotVersions: {
+            /** Truncated */
+            truncated: boolean;
+            /** Versions */
+            versions: components["schemas"]["SnapshotVersion"][];
         };
         /**
          * Source
@@ -3043,6 +3076,73 @@ export interface operations {
                 };
             };
             /** @description error.code is model_unavailable (no model is wired into this process), auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_snapshot_versions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotVersions"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;

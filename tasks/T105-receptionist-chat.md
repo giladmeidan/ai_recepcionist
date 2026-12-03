@@ -154,6 +154,9 @@ the turn in an app-held task, contracts (the event union under `text/event-strea
   walk got the three routes (non-GET cases, own-status table, skipped on `real` for the two that need the new tables).
 - Not done: the recording (cassettes absent; their replay tests skip by name via `PENDING_RECORDING`, a marker test fails on a mismatch), ADR-009's
   tokens per character (the replay test prints them), step 4 (page, T102's wider walk). Never run: `make e2e`, any real model.
+- **Step 4 pieces (builder, after T102).** Route walk: the three chat routes and `message_key` have their cases (REAL chats of A's, scripted model, B's
+  answer equals a random value's, A's rows and the model untouched; skipped on `real` by the declared-absent marker only). `GET /snapshots` (newest 50
+  plus the live one, `truncated`; `version`, `is_live`, `published_at` only) over `list_snapshots`, with a walk case and contracts. No page yet.
 ---
 
 ## Review — one round
