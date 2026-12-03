@@ -43,7 +43,7 @@ build with no network fails; `next dev` falls back to a local font after 3 s.
 | `src/components/`                                                                                            | `app-shell` (header with the mark and name, and a centred column), `header-frame` (the same with the language switch, and from T075 the account link and sign-out when the caller passes `account`: the frame of every page but the dashboard), `app-sidebar` (the dashboard's frame) and `all-businesses-link` (the way back to the list where there is no sidebar) (T073), `auth-card`, `locale-switch`, `not-found-view`, `error-view`; `sign-in-form` (the sign-in and sign-up forms, one component), `forgot-password-form` (T029) and `reset-password-form` (T092), `status-cue`, `auth-link`, `submit-button`, `sign-out-button` (T075: drawn by the two frames only), `account-view` (T028, T031). |
 | `src/config/root-env.ts`, `server-env.ts`                                                                    | Reads the repo-root `.env` and copies only allowlisted keys (`APP_ENV`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `API_BASE_URL`) into the process; `server-env.ts` reads and checks them at request time.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `src/auth/`                                                                                                  | `supabase-client.ts` (the server client and the cookie options), `supabase-server.ts` (over `next/headers`), `session.ts` (`requireUser`, `requireRecoverySession`), `actions.ts` (sign-in, sign-up, sign-out), `recovery-actions.ts` and `recovery.ts` (the password-reset request, T029; the new password and the callback's pure parts, T092), `form-input.ts` (the email check and the form's locale), `password-rules.ts` (`MIN_PASSWORD_LENGTH`), `next-path.ts`, `test-support.ts` (test helpers only).                                                                                                                                                                                             |
-| `src/api/me.ts`, `businesses.ts`, `envelope.ts`                                                              | `GET /v1/me`; `GET /v1/businesses` and `GET /v1/businesses/{id}` (T046) and `POST /v1/businesses` (`createBusiness`, T072), typed by `@aibos/api-contracts`, all through one request helper; `envelope.ts` is the one place an API error code and request id are made safe to log (a plain token or `-`).                                                                                                                                                                                                                                                                                                                                                                                                  |
+| `src/api/me.ts`, `businesses.ts`, `brain.ts`, `request.ts`, `envelope.ts`                                                              | `GET /v1/me`; `GET /v1/businesses` and `GET /v1/businesses/{id}` (T046) and `POST /v1/businesses` (`createBusiness`, T072), typed by `@aibos/api-contracts`; `brain.ts` is the Business Brain and publishing (T102). Both go through `request.ts`, whose log line hides every id; `envelope.ts` is the one place an API error code and request id are made safe to log (a plain token or `-`).                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `src/app/[locale]/sign-in/`, `sign-up/`, `forgot-password/`, `reset-password/`, `auth/recovery/`, `account/` | The sign-in, sign-up, forgot-password and reset-password pages; the recovery callback (`route.ts`, T092); the account page, its `layout.tsx` (the session check that runs before `loading.tsx`) and `loading.tsx`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `src/app/[locale]/businesses/`                                                                               | T046: `(list)/` (the list page, its `layout.tsx` session check, `loading.tsx`) and `[id]/` (the dashboard: `layout.tsx` makes the id, session, 404 and error decisions, `page.tsx` shows it).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `src/business/`                                                                                              | T046: `id.ts` (`parseBusinessId`, the UUID check), `load.ts` (`loadBusiness`, one cached API call per request), `labels.ts` (role label keys). T072: `rules.ts` (category codes, `checkName`, the time-zone list), `actions.ts` (`createBusinessAction`). T075: `create-draft.ts` (the create form's values, kept in browser memory across the language switch).                                                                                                                                                                                                                                                                                                                                           |
@@ -300,9 +300,13 @@ itself and `[locale]`:
   (`businesses/new/`, `reset-password/`). It must not read a cookie or a header: the home page is static.
 - `AppSidebar` (`app-sidebar.tsx`): for a page of one business. `businesses/[id]/layout.tsx` draws it from
   the business it has loaded, so a page under `[id]/` adds nothing. The layout's error state has no
-  business, so it uses `HeaderFrame`. "סקירה" is always marked as the current page; the first second
-  page under `[id]/` (T102) must compute that. It is a plain `<a>`, not a `Link`: a client-side link to
-  the same page fetches the page but not the layout, so an old sidebar would stay around a new answer.
+  business, so it uses `HeaderFrame`. Its items are the one list in
+  `sidebar-items.tsx` (T102): **a new page under `[id]/` is one entry there** and a label in `Sidebar.*`.
+  The current item comes from the path: the longest one the page is at or under, the overview when there is
+  none. Links between pages of one business are plain `<a>`, not `Link`: a client-side link fetches the page
+  but not the layout, so an old sidebar would stay around a new answer. Under the name is the city from the
+  Brain, or the category while there is none or the Brain cannot be read. Below `md` only the mark, the
+  business and the "תפריט" button show (139 px tall at 375 px); the rest opens under them, and needs JavaScript.
 
 **The account entries (T075).** `HeaderFrame` takes one optional prop, `account`. With `"link"` the end of
 the header holds, in this order, the link "החשבון שלי" to `/account`, the sign-out button and the language
@@ -320,8 +324,8 @@ are one group in the markup: at 390 px it does not fit beside the product name, 
 and the whole group goes to a second row, in the same order (no `order-*`, so Tab follows what is seen).
 The header's row wraps only when it has the group (`AppShell`'s `wrapHeaderEnd`), so the signed-out
 headers and the two global pages are unchanged. In the sidebar the account link is an item like "כל
-העסקים", sign-out is the quiet button lined up with the items, and on a phone the link, the button and
-the switch share one wrapping row.
+העסקים", sign-out is the quiet button lined up with the items, and in the phone's open menu the link, the
+button and the switch share one wrapping row.
 No design draws these entries; they are built from the tokens.
 
 `[locale]/not-found.tsx` and `error.tsx` render directly inside the root layout and wrap themselves.
@@ -423,6 +427,27 @@ No design draws these entries; they are built from the tokens.
   JavaScript, or before hydration, the switch is a plain link and the values are lost, as before.
 - **Logs:** the API client logs `POST /v1/businesses`, a status or error class, and the error code and
   request id (`describeEnvelope`); never the token, the name, the zone or the API's `details`.
+
+## Business details and publishing (T102)
+
+- **Routes:** `/businesses/<id>/details` is the landing page: the draft banner, the publish panel and one row
+  per section with what is in it. The sections (`src/business/sections.ts`) are at `/details/<section>`.
+- **Reading:** a page calls `businessParams(params)` (locale and checked id, or 404), then
+  `loadDetails(locale, id)` (`src/business/load.ts`): the business, its Brain and the live version, each one
+  API call per request, shared with the layout. An `error` is `DetailsLoadError` with the page's own title and
+  a retry of that page. When the business itself cannot be read, the layout shows `BusinessLoadError`, which
+  takes both from the path.
+- **Writing:** a server action starts with `openAction(formData, pathOf)` (`src/business/action-context.ts`:
+  the hidden `locale` and `business` fields and the session) and sends one `saveBrain` or `publishBrain`
+  (`src/api/brain.ts`). Every answer of the API is one status: `ok`, `invalid` (`fields` are paths such as
+  `name`, `days.2.opens_at`, and `""` for a rule between fields), `duplicate` (`field`), `limit`,
+  `forbidden`, `not_found`, `unauthenticated`, `unavailable`, `error`, and for a publish `refused` with its
+  reasons. The API's own text is never read. After a save that worked, call `refresh()`.
+- **Roles:** `canEdit` and `canPublish` (`src/business/labels.ts`) choose what is drawn. The API decides, and
+  a role that changed behind the page's back is its 403.
+- **Publishing** is the owner's button. A second click cannot send it (the button is disabled), and a second
+  post would only find that nothing changed. The panel does not say whether there are unpublished changes:
+  nothing tells us that before a publish.
 
 ## Routing details worth knowing
 

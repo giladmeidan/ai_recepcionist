@@ -121,6 +121,12 @@ Needed: yes (`security`): who may edit and publish is ADR-022's, already approve
 **Results** (`make verify`, 2026-12-03, `RESULT: pass`): test 1247 passed, 1 skipped (the opt-in real-model recording), web 2002 passed; integration 838 passed, 1 skipped; tenant-isolation 605 passed; contract-check in sync; build done.
 **Not done:** steps 2 to 4. The walk cannot see a handler that reads `Request` itself.
 
+### Step 2: web frame
+**Built.** T093's checks (`statuses.spec.ts`), the request helper and Brain client, the sidebar list with the city and the phone menu, the landing page with publish; `apps/web/README.md`, "Business details and publishing", is what step 3 builds on.
+**Deviations.** Copy: `messages.test.ts` no longer says `Sidebar.*` has only T073's keys (its four stay pinned). `Select` and `Textarea` are in `packages/ui`; the create form now uses `Select`. The e2e fills the Brain through the API with the browser's token until step 3 has forms.
+**Results** (2026-12-03): lint and typecheck pass; web 2103 and ui 112 unit tests pass; `make e2e` (builds the web app) 31 passed. `make verify` was not run (step 4).
+**Not done:** steps 3 and 4; section links are a 404 until step 3. No e2e of the API-down pages (unit, and looked at once).
+
 ---
 
 ## Review — one round
