@@ -83,6 +83,13 @@ describe("describeFact", () => {
     });
   });
 
+  it("takes a special day's date as a date, and keeps anything that is not one as plain text", () => {
+    const value = (date: string) => describeFact(fact("hours", { date })).rows[0]!.value;
+    expect(value("2026-12-25")).toEqual({ kind: "date", date: "2026-12-25" });
+    expect(value("2026-02-30")).toEqual({ kind: "ltr", text: "2026-02-30" });
+    expect(value("25 בדצמבר")).toEqual({ kind: "ltr", text: "25 בדצמבר" });
+  });
+
   it("joins a list of text, and takes a policy topic and a category by code", () => {
     expect(
       describeFact(fact("employees", { specialties: ["צבע", "גוונים"] })).rows[0]!.value,

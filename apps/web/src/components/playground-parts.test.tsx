@@ -131,6 +131,22 @@ describe.each(["he", "en"] as const)("the transcript in %s", (locale) => {
     expect(few.match(/<details/g)).toHaveLength(1);
   });
 
+  it("shows a special day's date for the reader's language, never as 2026-12-25", () => {
+    const holiday = turn({
+      facts_used: [
+        {
+          key: "hours/9",
+          section: "hours",
+          id: ENTRY_ID,
+          fields: { date: "2026-12-25", closed: true },
+        },
+      ],
+    });
+    const out = draw(locale, [holiday]);
+    expect(out).not.toContain("2026-12-25");
+    expect(out).toContain(locale === "he" ? "25 בדצמ׳ 2026" : "Dec 25, 2026");
+  });
+
   it("has a word for every field a fact can show", () => {
     for (const field of FACT_FIELDS) expect(m.facts.fields[field], field).toBeTruthy();
   });

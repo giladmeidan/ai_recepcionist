@@ -99,6 +99,16 @@ function Value({ value }: { value: FactValue }) {
       return <span dir="auto">{value.text}</span>;
     case "ltr":
       return <bdi dir="ltr">{value.text}</bdi>;
+    case "date":
+      // The day, not an instant: read as UTC and shown in UTC, so no time zone moves it.
+      return (
+        <bdi>
+          {format.dateTime(new Date(`${value.date}T00:00:00Z`), {
+            dateStyle: "medium",
+            timeZone: "UTC",
+          })}
+        </bdi>
+      );
     case "yesno":
       return t(value.yes ? "yes" : "no");
     case "minutes":
