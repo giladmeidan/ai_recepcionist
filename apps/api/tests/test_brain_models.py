@@ -58,6 +58,7 @@ BAD: list[tuple[str, type[BaseModel], dict[str, Any]]] = [
     ("hours_date_infinity", HoursData, {"on_date": "infinity", "is_closed": True}),
     ("hours_a_time_with_seconds", HoursData, {**OPEN, "opens_at": "09:00:30"}),
     ("hours_not_a_time", HoursData, {**OPEN, "opens_at": "9am"}),
+    ("hours_arabic_digits", HoursData, {**OPEN, "opens_at": "0\u0669:0\u0660"}),
     ("hours_a_time_object", HoursData, {**OPEN, "opens_at": datetime.time(9)}),
     ("hours_break_before_opening", HoursData, {**BREAK, "break_starts_at": "08:00"}),
     ("hours_break_after_closing", HoursData, {**BREAK, "break_ends_at": "17:30"}),
@@ -262,6 +263,9 @@ def test_valid_data_is_accepted_and_not_known_stays_none() -> None:
         duration_minutes=90,
     )
     assert colour.price_amount == Decimal("250.50")
+    # A zero with a giant exponent is a legal number that Postgres cannot read.
+    tiny = make(ServiceData, name="A", price_kind="fixed", price_amount="0e-999999999")
+    assert tiny.model_dump(mode="json")["price_amount"] == "0.00"
     bridal = make(ServiceData, name="Bridal", price_kind="on_consultation")
     assert bridal.price_amount is None
     # A day nobody described is not a day marked closed: there is no default for it.
@@ -331,6 +335,15 @@ def test_the_length_is_counted_after_the_invisible_marks_are_stripped() -> None:
     assert written(MULTI_LINE, RLM + notes + RLM) == notes
     with pytest.raises(ValidationError, match="at most 500"):
         written(MULTI_LINE, notes + "n")
+
+
+def test_a_text_far_over_its_limit_is_refused_before_it_is_cleaned() -> None:
+    """Cleaning reads every character: one huge request must not stall the process."""
+    for field, limit in ((ONE_LINE, 120), (MULTI_LINE, 500)):
+        most = "a" + ZWJ * (limit * models.RAW_FACTOR - 1)
+        assert written(field, most) == "a"
+        with pytest.raises(ValidationError, match=f"at most {limit} characters"):
+            written(field, most + ZWJ)
 
 
 @pytest.mark.parametrize(
