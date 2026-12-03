@@ -131,8 +131,8 @@ Needed: yes (`security`): who may edit and publish is ADR-022's, already approve
 **Built.** The seven sections on one table of forms; the owner journey and the week through the real forms; the refusals, repeats, deletes and 404s of the brief.
 **Decisions.** No `maxLength` and no number inputs (the browser cuts or drops text unseen); languages are a choice of two, so a stored third language is lost on save. A stale `PUT` (404) keeps the text and says it was deleted. "New" for a read-only role is the read-only line and no form.
 **Deviations.** Sign-in after an ended session returns to the section, not to the entry.
-**Results** (2026-12-03): lint and typecheck pass; web 2222 and ui 112 unit tests pass; build done; `make e2e` 32 passed.
-**Not done:** `make verify`; screenshots as evidence; no e2e of a role change (unit, and the viewer looked at once).
+**Results** (2026-12-03): lint and typecheck pass; web 2222 and ui 112 unit tests pass; build done; `make e2e` 32 passed; `make verify` `RESULT: pass` (a289e86 plus docs; integration 838 passed, 1 skipped; tenant-isolation 605 passed).
+**Not done:** screenshots as evidence; no e2e of a role change (unit, and the viewer looked at once).
 
 ---
 
