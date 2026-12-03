@@ -75,6 +75,9 @@ from aibos_api.modules.tools import ToolContext, ToolOutcome, execute
 _log = logging.getLogger("aibos_api.modules.receptionist")
 
 MAX_MODEL_CALLS = 4
+# A reply that asks for more tool calls than this gets the rest refused (review S6): one
+# turn must not write dozens of messages for the salon.
+MAX_TOOL_CALLS_PER_REPLY = 3
 # Room for a reply of 2,000 characters in JSON, Hebrew included, and the thinking the
 # model does first: thinking tokens count against `max_tokens`.
 MAX_OUTPUT_TOKENS = 4000
@@ -92,6 +95,11 @@ CORRECTION = (
     "succeeded for it in this turn, so nothing was done. Reply again with the same "
     "JSON format. Either call the tool first, or use another outcome and do not say "
     "or suggest that it was done."
+)
+TOO_MANY_CALLS = (
+    '{"status": "error", "error": "too_many_calls", "hint": "Only the first '
+    f"{MAX_TOOL_CALLS_PER_REPLY} calls of a reply are run. This one was not run and "
+    'nothing was done."}'
 )
 TOOL_FAILED = (
     '{"status": "error", "error": "tool_failed", "hint": "The action could not be '
@@ -239,7 +247,14 @@ async def _run_tools(
     sink: TurnSink | None = None,
 ) -> Message:
     results: list[ToolResultBlock] = []
-    for call in calls:
+    for position, call in enumerate(calls):
+        if position >= MAX_TOOL_CALLS_PER_REPLY:
+            results.append(
+                ToolResultBlock(
+                    tool_use_id=call.id, content=TOO_MANY_CALLS, is_error=True
+                )
+            )
+            continue
         try:
             outcome = await run_tool_call(scope, turn, call, permissions)
         except TurnClosed:

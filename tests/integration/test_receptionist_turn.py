@@ -1554,3 +1554,25 @@ async def test_a_retried_key_of_an_open_turn_is_busy_while_young_and_interrupted
     again = await world.say(conversation, text="תקועה", key=key)
     assert (again.state, again.failure_code) == ("failed", "interrupted")
     assert world.model.requests == []  # a retry never asks the model
+
+
+# --- at most three tool calls in one reply (S6) ---------------------------------------
+
+
+async def test_sixty_tool_calls_in_one_reply_run_three_and_refuse_the_rest(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    calls = tuple(take(message=f"הודעה {n}", id=f"toolu_{n}") for n in range(60))
+    world.model.queue += [
+        asking(*calls),
+        scripted_reply(answer("רשמתי", outcome="message_taken", facts=())),
+    ]
+    turn = await world.say(conversation, text=PHONE_TEXT)
+    assert turn.state == "replied"
+    assert counts(world)["messages_taken"] == 3
+    results = tool_results(world.model.requests[1])
+    assert len(results) == 60  # every call gets its answer, as the API requires
+    assert [r.is_error for r in results] == [False] * 3 + [True] * 57
+    assert {json.loads(r.content)["error"] for r in results[3:]} == {"too_many_calls"}
+    assert len(turn.actions) == 3
