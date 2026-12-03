@@ -137,6 +137,13 @@ while a model works (a user transaction lasts about 4.5 s; a model call can last
 24. **A harness can see what happened.** `finish_turn` and `run_turn` take `extra_sinks` that hear every call's record beside the
     one that writes `llm_calls` (unchanged), and a stored reply carries `held_back`, how many false claims of an action were held
     back and asked about again (0 or 1).
+25. **Code decides the reply language.** A model told to follow the customer's language answered an English customer in Hebrew
+    when the chat, greeting and data were Hebrew (verification F2). `receptionist/language.py` reads the customer's own letters:
+    the latest customer message of the chat with a letter decides (a phone number or an emoji has none); any Hebrew letter is
+    Hebrew; otherwise the first language of the salon's `languages` whose script is in it (Latin, Arabic, Cyrillic); anything else
+    is Hebrew. The result is a line `<reply_language>English</reply_language>` in the last user message beside `<current_time>`,
+    never in the system text, so the cached prefix and the earlier messages do not change. One rule (rule 9) points to it. The
+    customer's text has `<` escaped, so it cannot write the tag.
 
 ## Consequences
 

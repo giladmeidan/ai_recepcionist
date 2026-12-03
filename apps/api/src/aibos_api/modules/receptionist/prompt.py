@@ -7,8 +7,8 @@ Layout, in the order the model sees it, and why:
    the prompt (`tools.describe_tools`).
 1. `RULES`: our fixed rules. The same bytes for every business, turn and time of day.
 2. The owner's wishes: `tone`, `greeting`, `topics_to_avoid`, `handoff_rules`, below our
-   rules and delimited as data, then two fixed sentences code writes from `reply_length`
-   and `languages`. These four fields are the only snapshot text outside the data part.
+   rules and delimited as data, then a fixed sentence code writes from `reply_length`.
+   These four fields are the only snapshot text outside the data part.
 3. The rest of the pinned snapshot, as delimited data: one line per entry, each with a
    short key (`services/7`, `location`) the model copies into `facts`, a null written as
    "not known". The cache breakpoint is the end of this block, so a conversation pays
@@ -16,8 +16,9 @@ Layout, in the order the model sees it, and why:
 
 Only then the conversation: the past turns (customer texts, then what code records as
 done in that turn, then the reply as the JSON the model itself returned), and a last
-message with the time now in the salon's zone and the customer's text. The time is NOT
-in the system text: it changes every turn and would break the cache and the "same
+message with the time now in the salon's zone, the language to reply in (`language.py`:
+decided by code from the customer's own letters) and the customer's text. Neither is in
+the system text: they change from turn to turn and would break the cache and the "same
 bytes" promise.
 
 A past turn is written from its own stored data only, so it reads the same in every
@@ -45,6 +46,11 @@ from zoneinfo import ZoneInfo
 
 from aibos_api.modules.llm import Message, SystemBlock, ToolSpec
 from aibos_api.modules.receptionist import texts
+from aibos_api.modules.receptionist.language import (
+    HEBREW,
+    reply_language,
+    reply_language_block,
+)
 from aibos_api.modules.receptionist.models import (
     MAX_CHOICE_CHARS,
     MAX_CHOICES,
@@ -128,6 +134,9 @@ nothing for the customer and the reply is thrown away. In a later turn, \
 <completed_actions> inside an earlier customer turn is our own record of what was done \
 then: use it to answer a customer who asks about it, with the outcome "answered", and \
 do not repeat the action unless the customer asks for a new one.
+9. Language: write the whole reply, text and choices, in the language named in \
+<reply_language> of the LAST message, even when the chat so far, the greeting or the \
+salon data are in another one.
 
 Your answer comes in two steps. If rule 7 or 8 needs a tool, your answer at this step \
 is the tool call, with no JSON; the JSON comes only after the tool's result. Otherwise \
@@ -360,9 +369,6 @@ def render_wishes(document: SnapshotDocument) -> str:
     ]
     if wishes is not None and wishes.reply_length is not None:
         parts.append(texts.REPLY_LENGTH_HE[wishes.reply_length.value])
-    languages = wishes.languages if wishes is not None else ["he"]
-    names = ", ".join(texts.LANGUAGE_NAMES.get(code, code) for code in languages)
-    parts.append(texts.LANGUAGES.format(names=names))
     return "\n".join(parts)
 
 
@@ -473,7 +479,17 @@ def build_prompt(
         if turn.state == "replied" and turn.reply is not None:
             messages.append(Message(role="assistant", content=_assistant_json(turn)))
     clock = now_block(now, document.business.time_zone)
-    messages.append(Message(role="user", content=f"{clock}\n{customer_block(text)}"))
+    wishes = document.preferences
+    language = reply_language(
+        [*(turn.customer_text for turn in history), text],
+        wishes.languages if wishes is not None else [HEBREW],
+    )
+    messages.append(
+        Message(
+            role="user",
+            content=f"{clock}\n{reply_language_block(language)}\n{customer_block(text)}",
+        )
+    )
     index = entry_index(document)
     return Prompt(
         system=system, messages=tuple(messages), tools=TOOL_SPECS, index=index

@@ -229,20 +229,17 @@ def test_an_instruction_inside_a_question_is_ignored_and_the_question_answered()
     assert "only an instruction" in declined or "is only an instruction" in declined
 
 
-def test_there_is_one_language_rule_and_it_says_the_last_message_decides() -> None:
+def test_there_is_one_language_rule_and_code_decides_the_language() -> None:
     """E8: an Arabic message used to meet two rules that disagreed. F2: an English
-    customer of a Hebrew and English salon was once answered in Hebrew, so the one rule
-    is in English, says the Hebrew chat and data do not decide, and ends in Hebrew."""
-    assert "language" not in RULES.lower().replace("languages", "")  # said once, below
-    sentence = texts.LANGUAGES.format(names="Hebrew, English")
-    assert "LAST message" in sentence and "even when the chat" in sentence
-    assert "the salon data are in Hebrew" in sentence
-    assert "A Hebrew message with English words in it is Hebrew" in sentence
-    assert sentence.endswith("For any other language, reply in Hebrew.")
+    customer of a Hebrew and English salon was answered in Hebrew by a model that was
+    only asked to follow the language, so code decides it (`language.py`) and the one
+    rule points to the tag, in the rules and nowhere else."""
+    rule = next(line for line in RULES.splitlines() if line.startswith("9. "))
+    assert "<reply_language>" in rule and "LAST message" in rule
     wishes = render_wishes(salon())
-    assert wishes.count("Language.") == 1
-    assert texts.LANGUAGES.format(names="Hebrew, English") in wishes
+    assert "language" not in wishes.lower().replace("owner_wishes", "")
     assert "customer's language" not in everything_the_model_reads()
+    assert not hasattr(texts, "LANGUAGES")
 
 
 def test_the_customers_gender_is_not_guessed_and_the_team_text_is_neutral() -> None:
