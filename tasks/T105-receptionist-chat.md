@@ -167,6 +167,7 @@ the turn in an app-held task, contracts (the event union under `text/event-strea
 - Hebrew for the owner: `messages/he.json` keys `Playground.*` (all, incl. `refusal.*`, `failure.*`, `facts.*`) and `Sidebar.playground` ("שיחת ניסיון").
 - Deviations: `receptionist_busy` (429) is named in `chat/failure.ts` ahead of the contract (unknown codes fall back to "unavailable"); no `loading.tsx`.
   Composer text is restored after a refusal or a failed turn only when empty; "try again" resends the failed turn's text with a new key.
+- **Step 4, fix pass (builder).** After the second review the state is one machine (`chat/state.ts`: every send has its key, a stale event is dropped, a refused message keeps its text and key) and the send and the re-read are plain tested functions (`chat/flow.ts`); the retry reuses the key when it is unclear whether the API got the message. Run: web suite, lint, typecheck, build; seen in a browser against a fake API (he 375 px and desktop, en); not run: `make e2e` (its window), any model.
 ---
 
 ## Review — one round
@@ -186,16 +187,16 @@ Verdict:
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| PC1 | blocker | `tests/e2e/playground.spec.ts` | Sends the next message while a turn is still streaming; the page ignores it, so the spec cannot pass | Timed: text visible at 0.7 s, turn ends at 2 s | to fix |
-| PC2 | major | `playground.tsx` `start`, `chat/state.ts` | A new chat started while a turn runs gets the old chat's answer | Reducer: OLD's `done` lands in NEW | to fix |
-| PC3 | major | `playground.tsx` re-read loop | One failed read stops the loop for good and locks the chat; the limit (100 s) is below the 120 s of a dead turn | Stop the API in mid-stream, start it 3 s later | to fix |
-| PC4 | major | `chat/state.ts` `refused` | A refused message is lost, and "try again" sends something else, when the composer is not empty | Send A, type B, refusal: B is sent | to fix |
-| PC5 | major | signed-out link | `next` with a query is refused by `safeNextPath`, so the person does not come back | `safeNextPath(…?chat=…)` gives `/businesses` | to fix |
-| PC6 | major | retry links | "Try again" on a chat that could not be read drops the chat from the address | Fail one read, press it | to fix |
-| PC7 | minor | `relay.ts`, `client.ts` | An unclear failure is told as "not sent" and the retry gets a new key: the message can be answered twice (same as PS1) | API dies after the claim | to fix |
-| PC8 | minor | `open` in the reducer | "New chat" from a full chat empties the typed text | 41st message | to fix |
-| PC9 | minor | `chat/facts.ts` | A special day's date is shown as `2026-12-25` | Ask about a holiday | to fix |
-| PC10 | minor | messages, `testing.md` | Two unused strings; the e2e API with its scripted model is not documented | grep | to fix |
+| PC1 | blocker | `tests/e2e/playground.spec.ts` | Sends the next message while a turn is still streaming; the page ignores it, so the spec cannot pass | Timed: text visible at 0.7 s, turn ends at 2 s | fixed in e2e4fe5 |
+| PC2 | major | `playground.tsx` `start`, `chat/state.ts` | A new chat started while a turn runs gets the old chat's answer | Reducer: OLD's `done` lands in NEW | fixed in bd89cd3 |
+| PC3 | major | `playground.tsx` re-read loop | One failed read stops the loop for good and locks the chat; the limit (100 s) is below the 120 s of a dead turn | Stop the API in mid-stream, start it 3 s later | fixed in bd89cd3 |
+| PC4 | major | `chat/state.ts` `refused` | A refused message is lost, and "try again" sends something else, when the composer is not empty | Send A, type B, refusal: B is sent | fixed in bd89cd3 |
+| PC5 | major | signed-out link | `next` with a query is refused by `safeNextPath`, so the person does not come back | `safeNextPath(…?chat=…)` gives `/businesses` | fixed in bd89cd3 |
+| PC6 | major | retry links | "Try again" on a chat that could not be read drops the chat from the address | Fail one read, press it | fixed in bd89cd3 |
+| PC7 | minor | `relay.ts`, `client.ts` | An unclear failure is told as "not sent" and the retry gets a new key: the message can be answered twice (same as PS1) | API dies after the claim | fixed in bd89cd3 |
+| PC8 | minor | `open` in the reducer | "New chat" from a full chat empties the typed text | 41st message | fixed in bd89cd3 |
+| PC9 | minor | `chat/facts.ts` | A special day's date is shown as `2026-12-25` | Ask about a holiday | fixed in 154ec7a |
+| PC10 | minor | messages, `testing.md` | Two unused strings; the e2e API with its scripted model is not documented | grep | fixed in bd89cd3, e2e4fe5 |
 
 Verdict: changes needed.
 
@@ -203,8 +204,8 @@ Verdict: changes needed.
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| PS1 | minor | as PC7 | as PC7 | Stub API that takes the post and never answers | to fix |
-| PS2 | minor | `relay.ts` `readBody` | No deadline and no catch on the body, before the session check | 50 sockets with one byte each stay open | to fix |
+| PS1 | minor | as PC7 | as PC7 | Stub API that takes the post and never answers | fixed in bd89cd3 |
+| PS2 | minor | `relay.ts` `readBody` | No deadline and no catch on the body, before the session check | 50 sockets with one byte each stay open | fixed in 297a3e3 |
 
 Verdict: ready.
 
@@ -212,14 +213,14 @@ Verdict: ready.
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| PQ1 | blocker | `playground.spec.ts`, "nothing published" | The second sign-up replaces the session, so the first business is a 404 | Reading it | to fix |
-| PQ2 | major | `chat/failure.ts` | The words of a code are checked for existence only | Nine changed values, all tests green | to fix |
-| PQ3 | major | `playground.tsx` | The wiring (re-read loop, refusals, start errors, double submit, announcements) has no test | Reading it | to fix: logic moved to plain tested functions, the rest in e2e; no new test library |
-| PQ4 | minor | e2e broken stream | Passes before the break is processed | Reading it | to fix |
-| PQ5 | minor | `sse.test.ts` | CRLF split over two pieces is not tested | Mutation green | to fix |
-| PQ6 | minor | `state.test.ts` | Typed text after a refusal is tested in one case only | Mutation green | to fix |
-| PQ7 | minor | `relay.test.ts` | Loose 5xx assertion; an already aborted request is not tested | Mutation green | to fix |
-| PQ8 | minor | e2e token check | Looks at one header and one port only | Reading it | to fix |
+| PQ1 | blocker | `playground.spec.ts`, "nothing published" | The second sign-up replaces the session, so the first business is a 404 | Reading it | fixed in e2e4fe5 |
+| PQ2 | major | `chat/failure.ts` | The words of a code are checked for existence only | Nine changed values, all tests green | fixed in 297a3e3 |
+| PQ3 | major | `playground.tsx` | The wiring (re-read loop, refusals, start errors, double submit, announcements) has no test | Reading it | fixed in bd89cd3, e2e4fe5 |
+| PQ4 | minor | e2e broken stream | Passes before the break is processed | Reading it | fixed in e2e4fe5 |
+| PQ5 | minor | `sse.test.ts` | CRLF split over two pieces is not tested | Mutation green | fixed in 297a3e3 |
+| PQ6 | minor | `state.test.ts` | Typed text after a refusal is tested in one case only | Mutation green | fixed in bd89cd3 |
+| PQ7 | minor | `relay.test.ts` | Loose 5xx assertion; an already aborted request is not tested | Mutation green | fixed in 297a3e3 |
+| PQ8 | minor | e2e token check | Looks at one header and one port only | Reading it | fixed in e2e4fe5 |
 
 Verdict: changes needed.
 
@@ -227,14 +228,14 @@ Verdict: changes needed.
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| PU1 | major | picker, chat header | Not clear which version is being tested: after a reload the picker says live above a chat on version 1 | Screens 1 and 2 of the review | to fix |
-| PU2 | major | fact rows, technical details, choices | Tap targets of 16 to 20 px, and a scroll box inside the page | 375 px, 40 facts | to fix |
-| PU3 | major | "connection dropped" | Red alert for something that repairs itself, and the text shown so far disappears | Break a stream | to fix: calm, red only when the owner must act |
-| PU4 | minor | `Playground` strings | Technical words ("המודל", "פורמט"), several names for one thing | he.json | to fix, the reviewer's suggestions |
-| PU5 | minor | transcript | No visible speaker label and no status pill, unlike the design | Any chat | to fix |
-| PU6 | minor | announcements | A screen reader hears the reply but not the action | Leave a message | to fix |
-| PU7 | minor | phone layout | The header card takes most of the first screen; "new chat" leaves no way back | 375 px | to fix as far as it is cheap |
-| PU8 | minor | composer | After a failed turn the text is both in the composer and on the button; a full chat can be sent to again | Send a failing text | to fix |
+| PU1 | major | picker, chat header | Not clear which version is being tested: after a reload the picker says live above a chat on version 1 | Screens 1 and 2 of the review | fixed in bd89cd3 |
+| PU2 | major | fact rows, technical details, choices | Tap targets of 16 to 20 px, and a scroll box inside the page | 375 px, 40 facts | fixed in bd89cd3 |
+| PU3 | major | "connection dropped" | Red alert for something that repairs itself, and the text shown so far disappears | Break a stream | fixed in bd89cd3 |
+| PU4 | minor | `Playground` strings | Technical words ("המודל", "פורמט"), several names for one thing | he.json | fixed in bd89cd3 |
+| PU5 | minor | transcript | No visible speaker label and no status pill, unlike the design | Any chat | fixed in bd89cd3 |
+| PU6 | minor | announcements | A screen reader hears the reply but not the action | Leave a message | fixed in bd89cd3 |
+| PU7 | minor | phone layout | The header card takes most of the first screen; "new chat" leaves no way back | 375 px | fixed in bd89cd3 (the card is one line on a phone; Back is left as it is: the old chat stays reachable by its address) |
+| PU8 | minor | composer | After a failed turn the text is both in the composer and on the button; a full chat can be sent to again | Send a failing text | fixed in bd89cd3 |
 
 Verdict: changes needed.
 
