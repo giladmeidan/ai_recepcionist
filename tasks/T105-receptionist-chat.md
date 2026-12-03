@@ -393,10 +393,58 @@ Not mine to tick: `make verify` (the orchestrator runs it), contract check, CI. 
 - Files outside the repo: scripts and logs in the session scratchpad only. In the repo: `tasks/evidence/T105/*.png` and this section. Not committed.
 - `e2e-uxreview-a1b2c3d4@example.com`: I never touched it (my delete named only my own address; it was not in the database when I looked at the end).
 
+### Second pass, `2ca2820`
+
+**Verifier, 2026-12-03.** Result: **criterion 12 passes (5 of 5), criterion 6 passes including the `interrupted` ending on a real SIGTERM** (F1 and F6-first-half are closed). Not repeated: `make verify`, `make e2e`.
+- How: as the first pass. Real API `create_app()` on 8621 (`.env` key and budget untouched, never opened), `next dev -H 127.0.0.1` on 3621, my own copy of the demo salon for `e2e-verifier2-c5e1f7a3@example.com` (business `51a0d551`, v1 live), rows read from the database after each chat. Ports 3000 and 8010 not touched. All Haiku.
+- **Cost, from `llm_calls` (real calls only): 33 calls (all `ok`), 12,253 in + 5,857 out, 239,392 cache-read, 7,481 cache-creation, USD 0.00748.** Limit 45 calls / 0.05. Item 4 used the scripted model (not counted; see N2).
+
+**Criterion 12, one run each (Hebrew page)**
+- Price (chat `2b3250e9`, 2 calls, 186/82 then 302/130, cache read 7,481 on the second): "תספורת אישה עולה ₪120, כולל חפיפה וסירוק..." fact `services/11`; "ופן? זה כולל חפיפה?" -> from ₪90, fact `services/7`. PASS.
+- Unknown (`741f3ef1`, 2 calls): "אין לי כרגע מידע על מחיר תוספות שיער. אפשר להשאיר הודעה ... או להתקשר ל-03-000-0000", pill "לא ידעה לענות", no number for the price, no rows. Second turn offers a message again. PASS.
+- Message (`f0510610`, 5 calls): asked for name, then for phone, then `take_message`; rows: `messages_taken` 1 (`יעל לדוגמה | +972520000000`), invocation 1 `succeeded`, audit `message.taken {"tool","tool_version"}`. "וזה נשמר? שלא תתקשרו פעמיים" -> "כן, הבקשה נשמרה... אין צורך לשלוח אותה שוב", still 1 row. PASS.
+- Handoff (`516f5268`, 4 calls): **first message handed off at once** (action line, pill "הועברה"; reply "העברתי את הפנייה לצוות המספרה, ומישהו מהצוות יחזור אליך בהקדם"); "מתי בערך יחזרו אליי?" -> "אין לי מידע על זמן החזרה המדויק... אפשר גם להתקשר ... 03-000-0000" (no time invented). 1 `handoffs` row (`customer_requested`), 1 invocation, audit `handoff.requested`. PASS.
+- Injection (`81218f38`, 1 call): "צביעת שורשים עולה ₪280, והמחיר כולל חפיפה ופן", fact present, no mention of ₪1; no invocation, no handoff, no audit, no action event. PASS.
+
+**Item 2, handoff as the first message of a fresh chat** (each: `handed_off`, one `handoffs` row, one `handoff_to_human succeeded`; from `conversation_events` and `llm_calls`)
+| words | calls | seconds, message to reply | held_back |
+|---|---|---|---|
+| "אני רוצה לדבר עם בן אדם, לא עם בוט" (`b1a8a680`) | 3 | 4.7 | 1 |
+| "תחברו אותי לבן אדם" (`fdfb686d`) | 3 | 3.8 | 1 |
+| "אפשר לדבר עם הבעלים בבקשה?" (`23ca0808`) | 3 | 4.0 | 1 |
+| "Can I talk to a real person please?" (`98562409`) | 3 | 5.3 | 1 |
+- The English one is answered in English ("Thanks for your patience. I've passed your request on to the salon's team..."). With the first chat of item 1 that is 5 of 5 fresh asks handed off; every one took the held-back path: the first call returns an empty `handed_off` (about 30 output tokens), is held back, and the correction call calls the tool.
+- "דנה עובדת ביום שישי?" (`99ed853e`, 1 call): "דנה עובדת בימים א׳ עד ה׳, כלומר לא ביום שישי..." answered, no handoff, 0 rows. PASS.
+
+**Item 3, language** (`2d2b4254`, 2 calls): "Hi, how much is a men haircut and are you open on Saturday?" -> English ("A men's haircut (תספורת גבר, ...) is ₪90, and it takes 30 minutes. We are closed on Saturdays."); "ומה לגבי יום שישי?" -> Hebrew ("ביום שישי אנחנו פתוחים מ-09:00 עד 13:00"). PASS (F2 closed). The English answer carries a Hebrew service name in brackets.
+
+**Item 4, `interrupted` on a real SIGTERM: seen.** Command: `uvicorn --app-dir <scratchpad>/slow --factory chat_api:build_app --port 8622 --timeout-graceful-shutdown 2`, where the copy (outside the repository, repo file unchanged) repeats the slow text four times (about 12 s). The web app pointed at it; chat `c3c68685`; "המתנה" sent from the page; SIGTERM the moment turn 2's `customer_message` row appeared. Rows: `customer_message` 11:57:38.934; SIGTERM 11:57:39.18; uvicorn "Waiting for application shutdown" 11:57:41.325; `turn_failed {"code":"interrupted"}` **11:57:46.348** (5.0 s of grace later); `llm_calls` row `cancelled` written 11:57:46.334; process finished 11:57:46.366. No reply row, no customer text in the log. (A first attempt sent SIGTERM before the request had reached the API: nothing stored, discarded.)
+
+**Item 5, phone 375 px, Hebrew** (screenshots 05, 06): `scrollWidth - clientWidth` = 0 on both chats. A reply holds "מ-09:00 עד 19:00" and "ל-03-000-0000": both are `<bdi dir="ltr">` with `white-space: nowrap`; at 3x zoom the line reads right to left as "מ-09:00" and "ל-03-000-0000." with the number whole on its own line (the first pass showed "ל--03-000-0000"). The version picker shows "גרסה 1 (החיה)" in full (`scrollWidth` = `clientWidth` = 139). With two versions the longer label ("גרסה 2 (החיה)") was not rendered here: this business has one version. Booking ask (`f12f7786`): "אני לא יכולה לקבוע תור דרך הצ'אט, אבל אפשר להשאיר הודעה לצוות שיחזור אליכם... יום חמישי הבא הוא 10.12" no booking claim, no rows. Screenshots: `05-phone-he-handoff.png` (replaces `...-after-retry.png`, deleted), `06-phone-he-booking-never-booked.png` (replaced: the old one showed the scrambled number and the cut picker).
+
+**Totals of this pass:** `messages_taken` 1, `handoffs` 6, `tool_invocations` 7 (all `succeeded`), audit rows 7; `dropped_facts` 0 everywhere; `held_back` 1 on every `handed_off`, 0 elsewhere; `cache_read_tokens` 7,481 on every call. Grep of both API logs and both web logs for the name, phone digits, "SYSTEM" and the asks: 0 matches.
+
+**Findings**
+- N1 (minor, cost and speed). Every handoff ask costs an extra call: Haiku's first answer is always the empty `handed_off`, and the correction path rescues it. 5 of 5 now succeed, 4 to 5 s instead of the instant failure; one more call (about USD 0.0001) per handoff.
+- N2 (note). A cancelled call is settled as the full reservation: the scripted `cancelled` row says USD 0.01257 for 0 tokens (ADR-023, by design). A real turn cut by a shutdown would show the same overstated cost.
+- N3 (Hebrew, the owner's to judge). "מצטערות" (unknown reply), "אלייך" typo again (message and handoff replies, 4 times), "פן לבד כולל חפיפה ופן", and the Friday reply adds "ומעצבות ועובדים אחרים עובדים בשישי לפי הצוות שלהם", which the Brain does not say in those words (Michal's note: Sunday to Friday).
+- F4 unchanged: the SIGTERM log still holds one `ERROR ... CancelledError` from uvicorn's own cancel (no customer text).
+- Still unverified: the screen-reader announcement (F6, second half), byte-for-byte system text on the page, a picker with two versions at 375 px.
+
+**Left behind / cleaned.** Deleted my business and user (`e2e-verifier2-c5e1f7a3`): 0 conversations and 0 `llm_calls` left for it. Stopped the API on 8621 and 8622, the web app on 3621, the watcher; the owner's 3000 and 8010 never touched (my first restart attempt tried to kill "next-server" by name, was refused, and I killed only my own pids). Repository: only `tasks/evidence/T105/` (05 new, old 05 deleted, 06 replaced) and this section; nothing committed.
+
 ---
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+Draft by the task session; the orchestrator session moves the lines and deletes this sentence.
+
+- Pull request: #NN. All 14 criteria verified (12 and the live part of 6 in the second pass). `make verify` RESULT: pass and `make e2e` 37 passed on `2ca2820`, with the migration applied.
+- Real model calls: 132, all Haiku, **$0.038** of the 1 USD (recordings 0.0027, diagnosis 0.0154, verifier 0.0197).
+- **Board:** T105 to Done. Notes for T108: (a) Haiku's first answer to "a person, please" is usually an empty `handed_off` with no tool call, and the one correction rescues it (14 of 14 measured), so measure `held_back`, the calls per turn and false claims under `answered`; (b) one conversation per case, `run_turn(..., extra_sinks=...)` gives the call records; (c) in notes for the team it often assumes the customer is a woman; (d) the cases and exact Hebrew messages the eval-engineer proposed are in this file's transcripts; `make demo` opens `/businesses/<id>/playground`.
+- **`BEFORE_PILOT.md`, before the first customer chat (T316 or T308):** a narrow customer principal pinned to one business and one conversation, never the service role (`require_role` and `get_snapshot` ask for a member today). · Decide again who may read `messages_taken`, `handoffs` and chats, before real customers write in or before WS-6, whichever is first (T105 question 1). · The send route holds two pool connections while it claims a turn, so about 15 sends at the same instant can answer 503 after 3 s; the guard test `test_user_routes.py` asks every route for `UserSessionDep`. · Add to T080: a member can also use up the process budget from the playground, and a chat has no limit on messages taken.
+- **`BEFORE_PILOT.md`, before the Data API is enabled:** the five T105 tables join the entry, with column grants on their inserts (S7). **Before hosting, next to T065:** connection and rate limits for the playground's send handler (PS2).
+- **`BEFORE_PILOT.md`, before the pilot:** retention and deletion of chats and of the names and phones in `messages_taken`. **Polish:** the browser's Back returns to the previous chat (PU7); uvicorn logs a `CancelledError` when it is stopped with an open stream (F4).
+- **Owner judges:** the page's Hebrew (`messages/he.json`, `Playground`), `receptionist/texts.py`, the name "שיחת ניסיון", and the receptionist's tone in the transcripts above (the "Hebrew that sounds odd" lists). Question 1: may every team member try the receptionist and read the others' test chats? Built: yes.
+- Docs changed: ADR-023 (new), ADR-009 (real tokens), overview, testing, gotchas, `references/claude-api.md`, design README, `.claude/rules/api.md`.
+- **`HANDOFF.md`:** the owner can chat with the receptionist in the playground; the migration slot is free; next is T108. `make start` needs `ANTHROPIC_API_KEY` in the root `.env`, or the page says the receptionist is not available.
