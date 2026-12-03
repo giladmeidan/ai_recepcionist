@@ -437,8 +437,6 @@ Not mine to tick: `make verify` (the orchestrator runs it), contract check, CI. 
 
 ## Outcome — written by the orchestrator
 
-Draft by the task session; the orchestrator session moves the lines and deletes this sentence.
-
 - Pull request: #90. All 14 criteria verified (12 and the live part of 6 in the second pass). `make verify` RESULT: pass and `make e2e` 37 passed on `2ca2820`, with the migration applied.
 - Real model calls: 132, all Haiku, **$0.038** of the 1 USD (recordings 0.0027, diagnosis 0.0154, verifier 0.0197).
 - **Board:** T105 to Done. Notes for T108: (a) Haiku's first answer to "a person, please" is usually an empty `handed_off` with no tool call, and the one correction rescued it every time (0 failures in 9 measured first messages and 5 real chats), so measure `held_back`, the calls per turn and false claims under `answered`; (b) one conversation per case, `run_turn(..., extra_sinks=...)` gives the call records; (c) in notes for the team it often assumes the customer is a woman; (d) the cases and exact Hebrew messages the eval-engineer proposed are in this file's transcripts; `make demo` opens `/businesses/<id>/playground`.

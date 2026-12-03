@@ -63,7 +63,18 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   Per-business model spend policy (T104 Q2): a limit per business and period on top of the per-process
   `LLM_RUN_BUDGET_USD`. **Needed before any public chat (T104 N1):** today one customer of one business can
-  exhaust the process's $1 budget and stop every tenant's receptionist until restart
+  exhaust the process's $1 budget and stop every tenant's receptionist until restart. From T105: a member can do the
+  same from the playground, and a chat has no limit on messages taken
+
+- **First customer chat** `security` · *before any customer can chat (T316, or T308 if it stays)*
+
+  A narrow customer principal pinned to one business and one conversation, never the service role (`require_role` and
+  `get_snapshot` ask for a member today). The send route holds two pool connections while it claims a turn, so about 15
+  sends at the same instant can answer 503 after 3 s (T105)
+
+- **Who may read chats** `security` `owner` · *before real customers write in, or before WS-6, whichever is first*
+
+  Decide again who may read `messages_taken`, `handoffs` and chats: today every member, a viewer included (T105)
 
 - **T040** `security` · *the next Supabase CLI upgrade*
 
@@ -211,9 +222,12 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
     psycopg's cancel warning; T036 security S2).
   - Before the Data API is enabled anywhere, or audit text reaches a screen or a model prompt: a role clause on the
     `audit_events` insert policy, or writes through a definer function (T010 S2). The same for writes to the
-    seven Brain tables, `snapshots` and `active_snapshots`, whose roles only the services enforce (T101 N2).
+    seven Brain tables, `snapshots` and `active_snapshots`, whose roles only the services enforce (T101 N2), and to T105's
+    five tables, with column grants on their inserts (T105 S7).
   - Retention and deletion: granting DELETE on `businesses` would let an owner erase the whole audit history through
-    the cascade; decide with the cascade question (T010 S3, owner Q2).
+    the cascade; decide with the cascade question (T010 S3, owner Q2). With it: how long chats, and the names and phones in
+    `messages_taken`, are kept, and how they are deleted (T105).
+  - Connection and rate limits for the playground's send handler, next to T065 (T105 PS2).
   - `HEAD /health` returns 405.
   - Trust a client `X-Request-ID` only from the web app or a proxy.
   - uvicorn `--no-server-header` and `nosniff`.
@@ -235,6 +249,11 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   Email and website are checked for format (U2); "save and add another" in the lists (U3); text typed in a form is lost
   on the language switch, on leaving the page and when the session has ended (T102)
+
+- **Playground** `ui`
+
+  The browser's Back returns to the previous chat (PU7); uvicorn logs a `CancelledError` when it is stopped with an open
+  stream (F4) (T105)
 
 - **T078** `ui`
 
