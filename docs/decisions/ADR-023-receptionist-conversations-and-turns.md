@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 3 December 2026 (approved with the T105 brief). Builds on ADR-005 (a conversation pins a snapshot),
+Accepted, 3 December 2026 (approved with the T105 brief; step 2 added decisions 12 to 15). Builds on ADR-005 (a conversation pins a snapshot),
 ADR-017 and ADR-019 (user sessions, membership policies), ADR-021 (the turn interface) and ADR-022 (keys that start
 with `business_id`, immutability by missing privilege).
 
@@ -51,11 +51,46 @@ while a model works (a user transaction lasts about 4.5 s; a model call can last
    Claude port; an app given settings gets the model it is handed, or none (503 `model_unavailable`). The port hands
    out a copy with other sinks (`with_sinks`) that shares its backend and budget.
 10. **Starting a chat and its turns write no audit event** (the tables are append-only already). `message.taken` and
-    `handoff.requested` do (step 2), with the tool version and a reason code only, never a name, phone or text.
+    `handoff.requested` do, with the tool name, its version and (for a handoff) the reason code only, never a name, phone or
+    text. The audit target is the row the tool made (`message_taken`, `handoff`).
 11. **Failures end a turn with a stable code** (`model_overloaded`, `model_timeout`, `model_rate_limited`,
     `model_refused`, `model_truncated`, `model_invalid_output`, `model_unavailable`, `budget_exhausted`, `model_error`,
-    `turn_timeout`, `too_many_steps`, `interrupted`, `internal_error`). Only the class of an exception is logged, never
-    its text.
+    `turn_timeout`, `too_many_steps`, `unconfirmed_action`, `interrupted`, `internal_error`). Only the class of an
+    exception is logged, never its text.
+12. **Tools are a registry in `tools`; the turn owns the transaction around a call.** A definition holds name, version,
+    input and output model, a permission code, idempotency (`take_message` by its validated input, `handoff_to_human` once
+    per conversation), an audit action, and whether it runs in a simulation; the contract has no channel. `tools.execute`
+    takes the caller's session, never a scope, and imports nothing from `receptionist`. The receptionist opens ONE short
+    transaction per call, takes the conversation lock, refuses to write when the turn already has an ending (a late call
+    after `interrupted` writes nothing and no success reaches the model), runs `execute` (row, invocation, audit) and writes
+    the `action` event, then commits. The result goes to the model only after the commit; a call that cannot commit gives
+    the model a fixed `tool_failed` error and no event. A refusal (unknown tool, no permission, invalid input, a phone the
+    customer never wrote) writes only a `refused` invocation (the name of an unknown tool is not stored) and returns an
+    `is_error` result with a stable code and a fixed hint, never an exception text. A repeat of an earlier identical call
+    writes no new row: it returns the first row's id, with an `action` event marked `repeat`. Tool input is model output
+    and is validated against the contract's input model: texts are trimmed and free of control characters, and a phone is
+    read to E.164 (Israeli local forms, `+972`, `00972`) and accepted only when its digits are in the customer's own
+    messages of this conversation (local and international forms are the same number, spaces and dashes are ignored, and a
+    number may be spread over two consecutive messages), or when the channel's contact carries a verified phone, which
+    wins over the model's. The caller grants permissions, never the model.
+13. **A claim of an action is about THIS turn.** The outcomes `message_taken` and `handed_off` are allowed only when a tool
+    of the same turn succeeded for them (a repeated identical call counts: its result says the work is done). A reply that
+    claims one without that is held back, never stored or streamed: the model is asked once more with a fixed correction,
+    and a second false claim, or no call left, fails the turn `unconfirmed_action`. We chose the turn, not the
+    conversation, because "the conversation has a row" would let a new request ("also tell them I am late") be answered
+    "message taken" with no new row, which is false; a truthful "yes, your message was taken" one turn later uses the
+    outcome `answered`, from the `<completed_actions>` record below, and is not held back. At most 4 model calls per turn;
+    a fourth call that still asks for tools ends the turn `too_many_steps` and its tools do not run.
+14. **Thinking blocks are opaque.** The port returns them as `ProviderBlock`s and the loop sends them back first in the
+    assistant message, unchanged, inside a turn (the API requires it and Haiku 5.5 may check the prefix). They are never
+    read, logged, dumped, stored or recorded: cassettes replace the text, signature and data of a thinking block with a
+    fixed word in the request and the response, so a replay still matches. They are dropped when the turn ends; later turns
+    are built from stored texts and actions only.
+15. **Past actions are visible to the model as our own data.** A past turn's user message holds the customer's text, then
+    `<completed_actions>` (tool, version, outcome; never a name, number or text), written by code from the stored `action`
+    events; a repeat is not listed. A turn is rendered from its own stored data only, so the system text, the tools and the
+    earlier messages are byte for byte the same in every later turn, and the cache holds. `max_tokens` is 4,000 per call,
+    because thinking tokens count against it.
 
 ## Consequences
 

@@ -36,20 +36,56 @@ class _Strict(BaseModel):
 
 
 class TakeMessageInput(_Strict):
-    """Leave a message for the salon. `phone` is the number as the customer wrote it; it
-    is None only when the chat already knows it (a contact the channel verified)."""
+    """The input of `take_message`. Its field descriptions are prompt text."""
 
-    name: Annotated[Text, Field(min_length=1, max_length=MAX_NAME_CHARS)]
-    phone: Annotated[str, Field(min_length=1, max_length=40)] | None
-    message: Annotated[Text, Field(min_length=1, max_length=MAX_MESSAGE_CHARS)]
+    name: Annotated[
+        Text,
+        Field(
+            min_length=1,
+            max_length=MAX_NAME_CHARS,
+            description="The customer's name, as they gave it in this chat.",
+        ),
+    ]
+    phone: (
+        Annotated[
+            str,
+            Field(
+                min_length=1,
+                max_length=40,
+                description=(
+                    "The phone number exactly as the customer wrote it in this chat."
+                ),
+            ),
+        ]
+        | None
+    )
+    message: Annotated[
+        Text,
+        Field(
+            min_length=1,
+            max_length=MAX_MESSAGE_CHARS,
+            description="The message to leave, in a few clear words.",
+        ),
+    ]
 
 
 HandoffReason = Literal["customer_requested", "complaint", "cannot_answer", "other"]
 
 
 class HandoffInput(_Strict):
-    reason: HandoffReason
-    summary: Annotated[Text, Field(min_length=1, max_length=MAX_SUMMARY_CHARS)]
+    """The input of `handoff_to_human`. Its field descriptions are prompt text."""
+
+    reason: Annotated[
+        HandoffReason, Field(description="Why a person is needed: a code.")
+    ]
+    summary: Annotated[
+        Text,
+        Field(
+            min_length=1,
+            max_length=MAX_SUMMARY_CHARS,
+            description="One or two sentences for the person who will read it.",
+        ),
+    ]
 
 
 class ToolResult(_Strict):

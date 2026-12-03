@@ -132,6 +132,17 @@ on the runner. Not applied to the shared database. Start with `modules/reception
 - Ran: `make tenant-isolation` suite 632 passed, 75 skipped (declared absent on real); `make integration` 847 passed, 1 skipped
   (new: `test_receptionist_tables.py` 5, `test_receptionist_turn.py` 30; `test_llm_calls.py` now makes a conversation per cost row);
   `make test` 1287 passed, 1 skipped; `make lint typecheck imports contract-check` green. Not run: `make verify`, `make e2e`, any model.
+
+**Step 2 (builder, 2026-12-03).** `tools` (registry, `take_message`, `handoff_to_human`, `execute` on the caller's session), the loop
+in `receptionist/loop.py` (one transaction per tool call with the lock and the `action` event; at most 4 model calls; a claim of an action
+needs a tool of the same turn, else asked once more, then `unconfirmed_action`), `ProviderBlock` on the port (thinking, opaque, scrubbed
+from cassettes), `<completed_actions>` in later turns, audit `message.taken` and `handoff.requested`. ADR-023 decisions 12 to 15.
+- Decisions: "this turn", not "this conversation" (ADR-023 13); a repeat of an identical call returns the first row and writes an `action`
+  event with `repeat: true`; a commit that fails gives the model a fixed `tool_failed`; `max_tokens` 2000 to 4000 (thinking counts).
+- Deviation: new failure code `unconfirmed_action`; `ending_of` is public in `conversations.py`. Step 1's broken docstring wrapping fixed.
+- Ran: `make lint typecheck imports test contract-check` green (1356 passed, 1 skipped); `test_receptionist_turn/tables`, `test_llm_calls`,
+  `test_audit_events` 140 passed on throwaway databases. Not run: `make verify`, tenant-isolation (untouched), any real model.
+- Open for step 3: structured output together with strict tools in one real request is documented but untried; the enum schemas carry no `type`.
 ---
 
 ## Review — one round

@@ -160,8 +160,13 @@ never import `channels`, so the core stays channel-agnostic by contract, not by 
    with no database connection held while the model works.
 3. If the model requests a tool, `tools` validates name and arguments against the contract
    and checks permissions, ignoring any claim of authority in the model's text.
-4. `tools` executes through the owning port and records the invocation.
-5. The result returns to the model; the loop stops at its iteration limit or a final reply.
+4. `tools` executes through the owning port and records the invocation. Each call is one short
+   transaction opened by `receptionist` (conversation lock, no ending yet, the tool's row, the
+   invocation, the audit event and the `action` event together); only after it commits does the
+   result return to the model (ADR-023).
+5. The result returns to the model with its thinking blocks handed back unchanged; the loop stops at
+   4 model calls or a final reply. A reply that claims `message_taken` or `handed_off` is held back
+   unless a tool of this turn succeeded for it.
 6. The reply and any events return to the channel; `llm_calls` and `audit_events` hold the trail.
 
 **(e) Booking**

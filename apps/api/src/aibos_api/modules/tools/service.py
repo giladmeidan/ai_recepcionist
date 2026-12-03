@@ -26,7 +26,7 @@ import uuid
 from collections.abc import Mapping
 from typing import Any
 
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -176,6 +176,17 @@ RECEPTIONIST_PERMISSIONS = frozenset(
 )
 
 
+def _schema_for_model(model: type[BaseModel]) -> dict[str, Any]:
+    """The input schema as the model should read it: no class name, no docstring and no
+    titles (Python's words, not its)."""
+    schema = model.model_json_schema()
+    schema.pop("title", None)
+    schema.pop("description", None)
+    for field in schema.get("properties", {}).values():
+        field.pop("title", None)
+    return schema
+
+
 def describe_tools() -> list[ToolDescription]:
     """What the model is shown, in a fixed order (the order is part of the cached
     prefix)."""
@@ -183,7 +194,7 @@ def describe_tools() -> list[ToolDescription]:
         ToolDescription(
             name=d.name,
             description=d.description,
-            input_schema=d.input_model.model_json_schema(),
+            input_schema=_schema_for_model(d.input_model),
         )
         for d in sorted(REGISTRY.values(), key=lambda d: d.name)
     ]

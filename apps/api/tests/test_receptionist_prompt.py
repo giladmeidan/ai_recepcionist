@@ -412,3 +412,25 @@ def test_the_rules_say_when_an_action_may_be_claimed() -> None:
     assert "THIS turn" in rules and "<completed_actions>" in rules
     assert "take_message" in rules and "handoff_to_human" in rules
     assert "rule 7" in rules and "7." in rules
+
+
+def test_the_tools_are_accepted_by_the_adapter_and_hold_no_python_words() -> None:
+    prompt = build_prompt(document(), [], "x", now=MORNING)
+    request = LLMRequest(
+        max_tokens=100,
+        messages=prompt.messages,
+        tools=prompt.tools,
+        output_model=TurnOutput,
+        purpose="p",
+        prompt_version=PROMPT_VERSION,
+    )
+    params = build_params(request, "claude-haiku-5-5")
+    assert [t["name"] for t in params["tools"]] == ["handoff_to_human", "take_message"]
+    for tool in params["tools"]:
+        assert tool["strict"] is True
+        schema = tool["input_schema"]
+        assert schema["additionalProperties"] is False
+        text = str(schema)
+        assert "title" not in text and "TakeMessageInput" not in text
+        assert "HandoffInput" not in text and "None" not in text
+        assert sorted(schema["required"]) == sorted(schema["properties"])
