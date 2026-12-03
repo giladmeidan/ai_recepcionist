@@ -88,7 +88,7 @@ only the modules in its right-hand column. Modules live in `aibos_api.modules`; 
 | snapshots | Compile, validate, publish, roll back; active pointer. Its document types live here, so `receptionist` reads a snapshot without importing `brain` | `snapshots`, `active_snapshots` (T101) | identity, audit, brain (read) |
 | integrations | Provider connections, OAuth tokens, adapter selection | `integrations` | identity, audit |
 | tools | Typed tool contracts, validation, execution, idempotency | `tool_invocations`, `messages_taken`, `handoffs` (T105); `bookings`, `leads` (Phase 2) | identity, audit, snapshots (read), integrations |
-| receptionist | Conversation core: turns, pinned snapshot, tool loop, escalation | `conversations`, `conversation_events` (T105, ADR-023) | identity, audit, llm, snapshots (read), tools |
+| receptionist | Conversation core: turns, pinned snapshot, tool loop, escalation; the chat routes and their event stream (`router.py`, `events.py`) | `conversations`, `conversation_events` (T105, ADR-023) | identity, audit, llm, snapshots (read), tools |
 | simulation | Scenario generation, runs, assertions, reports | `scenarios`, `simulation_runs`, `simulation_results` | identity, audit, brain (read), snapshots, receptionist |
 
 `scripts/demo_salon.py` (T101, `make demo-salon` and `make demo-versions`) is not a module and is not in
@@ -168,6 +168,11 @@ never import `channels`, so the core stays channel-agnostic by contract, not by 
    4 model calls or a final reply. A reply that claims `message_taken` or `handed_off` is held back
    unless a tool of this turn succeeded for it.
 6. The reply and any events return to the channel; `llm_calls` and `audit_events` hold the trail.
+   On the playground the turn is streamed: the claim commits before the response starts, the turn runs
+   in a task the app holds (up to 90 s, not cancelled by a browser that leaves), and the response only
+   listens: `partial` (the whole text so far, from `LLMPort.stream`, and only text the stored reply may
+   also say: nothing before the outcome is read, nothing of a claim no tool confirmed), `action` (after
+   its commit), then one `done` or `failed` with the stored turn and the facts it used (ADR-023, 16).
 
 **(e) Booking**
 

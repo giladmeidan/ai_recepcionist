@@ -143,6 +143,17 @@ from cassettes), `<completed_actions>` in later turns, audit `message.taken` and
 - Ran: `make lint typecheck imports test contract-check` green (1356 passed, 1 skipped); `test_receptionist_turn/tables`, `test_llm_calls`,
   `test_audit_events` 140 passed on throwaway databases. Not run: `make verify`, tenant-isolation (untouched), any real model.
 - Open for step 3: structured output together with strict tools in one real request is documented but untried; the enum schemas carry no `type`.
+
+**Step 3 (builder, 2026-12-03).** `LLMPort.stream(request, on_text)` through the same runner (one reservation and record; a failure after the
+answer began is settled in full), the three chat routes with their typed event stream (`partial`, `action`, `done`, `failed`), `UserScopeDep`,
+the turn in an app-held task, contracts (the event union under `text/event-stream`), the cassette harness and `make record-receptionist`
+(prepared, NOT run: no real call was made). ADR-023 decisions 16 to 19. Start with `receptionist/router.py`, `events.py`, `loop.py` (`ReplyStreamer`).
+- Decisions: `TurnView.actions` is now typed (`ActionRecord`) and carries `facts_used` (entries from the pinned snapshot; `done` and GET have them);
+  OpenAPI: `install_event_streams` moves the 200 of a marked route to `text/event-stream` (FastAPI's own SSE needs a generator route); a backend
+  that cannot stream answers whole (`on_text` once). Deviations: `make integration` now runs under `env -u LLM_RECORD`; the isolation matrix
+  walk got the three routes (non-GET cases, own-status table, skipped on `real` for the two that need the new tables).
+- Not done: the recording (cassettes absent; their replay tests skip by name via `PENDING_RECORDING`, a marker test fails on a mismatch), ADR-009's
+  tokens per character (the replay test prints them), step 4 (page, T102's wider walk). Never run: `make e2e`, any real model.
 ---
 
 ## Review — one round

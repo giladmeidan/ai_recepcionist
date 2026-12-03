@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 3 December 2026 (approved with the T105 brief; step 2 added decisions 12 to 15). Builds on ADR-005 (a conversation pins a snapshot),
+Accepted, 3 December 2026 (approved with the T105 brief; step 2 added decisions 12 to 15, step 3 decisions 16 to 19). Builds on ADR-005 (a conversation pins a snapshot),
 ADR-017 and ADR-019 (user sessions, membership policies), ADR-021 (the turn interface) and ADR-022 (keys that start
 with `business_id`, immutability by missing privilege).
 
@@ -91,6 +91,24 @@ while a model works (a user transaction lasts about 4.5 s; a model call can last
     events; a repeat is not listed. A turn is rendered from its own stored data only, so the system text, the tools and the
     earlier messages are byte for byte the same in every later turn, and the cache holds. `max_tokens` is 4,000 per call,
     because thinking tokens count against it.
+
+16. **Streaming is `stream(request, on_text)` on the port, through the same runner as `complete`.** One reservation, one cost,
+    one record. `on_text` gets pieces of text only (never thinking or tool JSON, nothing after the first tool call of the
+    reply). A failure before the provider began costs nothing; one after it (an `error` event, which has HTTP status 200 and is
+    mapped by its own type, a lost connection, an error in `on_text`, a cancel) is settled as the full reservation, once.
+17. **What may be streamed.** The reply is JSON that starts with `outcome`, so no text goes out before the outcome is a whole word
+    of the six; a reply whose outcome claims an action no tool of this turn confirmed is held back whole, not even in part; what
+    goes out is cleaned like the stored reply (Markdown stripped, length cut). A `partial` holds the whole text so far. Text of a
+    call that then asks for a tool, or fails, stays on the page until the next `partial`, `done` or `failed` replaces it: no event
+    withdraws text. `action` goes out after the tool's commit.
+18. **The send route.** The claim runs in the route's `UserSessionDep`, which commits before the response body starts, and the model is
+    checked before the claim. The turn runs in a task the app holds (strong reference, 90 s, not cancelled by a disconnect;
+    shutdown waits briefly, then cancels and the turn ends `interrupted`). It opens its sessions through `UserScopeDep`: the token is
+    verified once, at the start, and every scope of the turn (90 s at most) runs as that verified user. The stream carries typed events
+    (`partial`, `action`, `done`, `failed`), a comment ping while the model thinks, `Cache-Control: no-store` and no proxy buffering;
+    it never raises and never holds exception text. A retried key streams just the stored `done` or `failed`.
+19. **Facts come with their entries.** `done` and the read of a chat carry, for each fact of a reply, the entry read from the pinned
+    snapshot (section, id, fields); the entries are never stored in a turn.
 
 ## Consequences
 

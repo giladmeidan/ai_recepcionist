@@ -58,7 +58,7 @@ the tests in `tests/integration` against the local Postgres. Stage 7 (tenant iso
 `mypy tests/tenant-isolation` and then pytest on that directory, which fails and never skips when Postgres is unreachable. Stage 9 (LLM replay, task T104) runs `make llm-replay`:
 the cassettes in `apps/api/tests/llm/cassettes` are replayed through the real Claude adapter with `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `LLM_RECORD` removed from
 the environment and outside connections blocked; it needs no key and makes no call, and fails if a cassette is missing or holds a key. Re-recording is opt-in, one session, Haiku only,
-under `LLM_RUN_BUDGET_USD`: `LLM_RECORD=1 uv run pytest apps/api/tests/llm/test_llm_replay.py -k test_record_cassettes -s`, then review the diff and commit it on its own. `make e2e` is built since T013 (below). `make eval` (T108) and `make demo`
+under `LLM_RUN_BUDGET_USD`: `LLM_RECORD=1 uv run pytest apps/api/tests/llm/test_llm_replay.py -k test_record_cassettes -s`, then review the diff and commit it on its own. Since T105 the port also has `stream()`: its failures (error events under status 200, a lost connection, an error in the callback, a cancel) are tested with hand-built event streams (`apps/api/tests/llm/test_llm_stream.py`) and the recorded stream is replayed through it. The receptionist's own two conversations (a price and a cache read; a message with a tool loop) are replayed in `make integration` (`tests/integration/test_receptionist_cassettes.py`) because the tool loop needs the stack; they are recorded by `make record-receptionist`. `make e2e` is built since T013 (below). `make eval` (T108) and `make demo`
 (added by the `phase-demo` skill) print that they are not implemented and exit 2, so they can never
 read as a pass.
 

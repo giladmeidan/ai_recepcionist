@@ -13,7 +13,7 @@ paths:
   applies (ADR-003). No user request uses the service-role key or a superuser connection.
 - A route that serves a signed-in user takes `UserSessionDep` (identity) and declares `responses=AUTH_RESPONSES`. It never takes `SessionDep`, and `UserContext` is built only from a verified token. `apps/api/tests/test_user_routes.py` fails a route that breaks this.
 - `business_id` comes from verified membership on the server, never from the request body alone.
-- Validate input with Pydantic at the edge. Return the standard error envelope with a stable code; do not override the `default` error response, and give an explicit error status `ErrorEnvelope`. Operation IDs are handler names and must be unique. Non-JSON routes (SSE) are not covered yet: the first streaming task decides their error declaration.
+- Validate input with Pydantic at the edge. Return the standard error envelope with a stable code; do not override the `default` error response, and give an explicit error status `ErrorEnvelope`. Operation IDs are handler names and must be unique. A streaming route (SSE) takes `response_class=StreamingResponse` (errors stay the JSON envelope), declares its 200 with `event_stream_response(<event model>)` and `openapi_extra=EVENT_STREAM` (`core/openapi.py`), and never raises inside its body generator. Work that outlives its request (a turn) takes `UserScopeDep` beside `UserSessionDep` and runs in a task the app holds.
 - Mutations that can be retried take an idempotency key. Mutations write an audit event.
 - External systems are reached only through a port (`LLMPort`, `StoragePort`, `JobQueuePort`,
   `CalendarPort`). Each port has a fake; tests use the fake.

@@ -262,9 +262,15 @@ never appears. Two rules for route authors:
 - Never override `default` in a route's `responses`.
 - An explicit error status (`404`, `409`, `503`) uses `{"model": ErrorEnvelope}`.
 
-Not covered yet: a non-JSON route (SSE, `EventSourceResponse`), because FastAPI puts the app
-`default` under that route's own media type. The first streaming task decides its error
-declaration and updates the checker.
+A streaming route (server-sent events, the receptionist's chat) takes
+`response_class=StreamingResponse`, whose media type is None, so its errors are declared
+under `application/json` and the checker passes as it is. Its 200 is declared with
+`event_stream_response(<event model>)` plus `openapi_extra=EVENT_STREAM`, and
+`install_event_streams` (called by `create_app`) moves it to `text/event-stream`: the
+generated TypeScript types then hold the event union (`ChatEvent`) under that media type.
+FastAPI's own `EventSourceResponse` is not used: it needs a generator route, and the user's
+session must commit before the stream starts. The events and the way a turn reaches them are
+in `modules/receptionist/events.py` and `router.py`.
 
 The operation ID is the handler's function name: unique across the API, one method per route.
 A duplicate fails `make contracts`; rename the handler or pass `operation_id=`.

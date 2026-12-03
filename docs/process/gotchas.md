@@ -65,6 +65,15 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
   never does (it gets the `llm` it is handed, or 503 `model_unavailable`). A test that needs a model passes a fake.
 - `LLMPort` refuses any model but Haiku 5.5, has a $1 budget per process (`LLM_RUN_BUDGET_USD`), and its first caller is
   the receptionist turn (T105). Re-recording cassettes needs the owner's go.
+- Streaming (T105): an `error` event inside a stream arrives with HTTP status 200 (the SDK raises `APIStatusError` with
+  `status_code` 200; map it by `body["error"]["type"]`), a streamed message has no `_request_id` (read the `request-id`
+  header), and `httpx.ASGITransport` returns only when the whole body is done, so a test about WHEN something happens drives
+  the ASGI app by hand (`tests/integration/test_receptionist_routes.py`, `Driven`). A reader that is slower than the model
+  sees fewer `partial` events (each holds the whole text), by design. Starlette only cancels the body of a disconnected
+  client for ASGI spec below 2.4; the turn does not depend on it (it is not cancelled by a disconnect either way).
+- Cassettes of the receptionist (`tests/integration/cassettes/receptionist/`) are replayed by `make integration`, not by
+  `make llm-replay` (the tool loop needs the stack). Until they are recorded their replay tests skip by name
+  (`PENDING_RECORDING`); `make record-receptionist` records them (4 calls, cap 0.25 USD, refuses over an existing cassette).
 - The root `.env` holds the owner's real `ANTHROPIC_API_KEY`. Agents never read, print or copy it.
 
 ## Web
