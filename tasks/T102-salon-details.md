@@ -141,6 +141,29 @@ Needed: yes (`security`): who may edit and publish is ADR-022's, already approve
 One heading per reviewer. The orchestrator fills Status after the fix pass (`fixed in <commit>`, `not
 fixed`, `before pilot` or `dropped`).
 
+### QA, step 1 (API) at `01ecd14` — `qa-reviewer` (written down by the task's orchestrator from the report)
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| Q1 | minor | `brain/service.py` `update_entry`, `delete_entry` | That PUT and DELETE of one entry take the write lock is not tested | Replace `_begin_write` with `require_role` there: all green | fixed in `b3f43e6` |
+| Q2 | minor | `_begin_write` | "The role before the lock" is not tested | Swap the two lines: all green | fixed in `b3f43e6` |
+| Q3 | minor | `service.py` docstring | "A wait over the timeout is a 503" is not tested for this lock | Hold the lock, POST an employee | fixed in `b3f43e6` |
+| Q4 | minor | `_insert`, `_save_set`, hours cap | Weekly and dated rows counting together, and changing a day of a full list, are not tested | Count only dated rows: all green | fixed in `b3f43e6` |
+| Q5 | minor | `test_brain_routes.py` | `languages` is never sent over HTTP | Drop it from the update: all green | fixed in `b3f43e6` |
+
+Verdict: ready, no blocker or major.
+
+### Security, step 1 (API) at `01ecd14` — `security-reviewer` (written down by the task's orchestrator from the report)
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| S1 | minor | `test_isolation_matrix.py` `NAMED_ID`, `id_fields` | The walk misses a bare `id`, camelCase, aliases, and bodies it cannot open (dataclass, `TypedDict`, `dict`) | Plant one of each: no finding | fixed in `fb4533c` |
+| S2 | minor | `test_brain_routes.py`, two-business case | The `business_id` filter of the set's first select has no test (the code is right; writes have their own filter) | Remove the filter: all green | fixed in `b3f43e6` |
+| S3 | minor | `brain/models.py` `_CLOCK`, `price_amount` | Two inputs pass the model and are a 500: non-ASCII digits in a time, `0e-999999999` as a price | POST them | fixed in `92de895` |
+| S4 | minor | `Text.clean`, no body cap in `app.py` | One huge request stalls the process for everyone (30 MB: 7 s) | POST a 20 MB FAQ answer | fixed in `92de895`; the request-body cap: before pilot |
+
+Verdict: ready, no blocker or major. No hole between businesses, no data loss, no access without signing in.
+
 ### Code — `reviewer`
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
