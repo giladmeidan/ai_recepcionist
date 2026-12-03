@@ -9,7 +9,14 @@ import {
   type DeleteState,
   type SaveState,
 } from "../business/details-actions";
-import type { FormName, FormValues, ListForm } from "../business/details-forms";
+import {
+  formOf,
+  typedValues,
+  type FormName,
+  type FormValues,
+  type ListForm,
+} from "../business/details-forms";
+import { orUnavailable } from "../business/or-unavailable";
 import { FIELDS } from "./details-fields";
 import { FormContext, PROBLEM } from "./form-fields";
 import { STATUS_CUE } from "./status-cue";
@@ -17,6 +24,16 @@ import { SubmitButton } from "./submit-button";
 
 const START: SaveState = { status: "idle" };
 const KEEP: DeleteState = { status: "idle" };
+const save = orUnavailable<SaveState>(saveDetailsAction, (formData) => ({
+  status: "refused",
+  values: typedValues(formOf(formData.get("form") as FormName), formData),
+  fields: {},
+  problem: "unavailable",
+}));
+const remove = orUnavailable<DeleteState>(deleteEntryAction, () => ({
+  status: "refused",
+  problem: "unavailable",
+}));
 
 // The hidden fields every action reads: what is saved or deleted, and in which business.
 function Target({
@@ -58,7 +75,7 @@ export function DetailsForm({
 }) {
   const t = useTranslations("DetailsForm");
   const id = useId();
-  const [state, formAction, pending] = useActionState(saveDetailsAction, START);
+  const [state, formAction, pending] = useActionState(save, START);
   const element = useRef<HTMLFormElement>(null);
   const button = useRef<HTMLButtonElement>(null);
   const refused = state.status === "refused" ? state : null;
@@ -129,7 +146,7 @@ export function DeleteEntry({
   entryId: string;
 }) {
   const t = useTranslations("DetailsForm");
-  const [state, formAction] = useActionState(deleteEntryAction, KEEP);
+  const [state, formAction] = useActionState(remove, KEEP);
   const button = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (state.status === "refused") button.current?.focus();

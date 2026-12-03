@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { useTranslations } from "next-intl";
 import { cn, Input, Label, Select, Textarea } from "@aibos/ui";
 import { known, type FieldProblem, type FormValues } from "../business/details-forms";
@@ -35,6 +35,26 @@ export function useField(name: string) {
       defaultValue: value,
       "aria-invalid": problem ? true : undefined,
       "aria-describedby": problem ? `${fieldId}-error` : undefined,
+    },
+  };
+}
+
+// What a select says now, for the fields that show with a choice, and what its `Select` needs. React does not
+// hear of a choice that was made before it ran: the browser puts one back after Back, and a person can choose
+// before the JavaScript is there. So the select itself is read, after the mount and after every answer.
+export function useChoice(name: string) {
+  const { values } = useContext(FormContext);
+  const [chosen, setChosen] = useState(values[name] ?? "");
+  const ref = useRef<HTMLSelectElement>(null);
+  // Every answer comes with new `values`.
+  useEffect(() => {
+    if (ref.current) setChosen(ref.current.value);
+  }, [values]);
+  return {
+    chosen,
+    select: {
+      ref,
+      onChange: (event: React.ChangeEvent<HTMLSelectElement>) => setChosen(event.target.value),
     },
   };
 }
@@ -131,12 +151,13 @@ export function SelectField({
   name,
   label,
   options,
-  onChoose,
+  select,
 }: {
   name: string;
   label: string;
   options: [value: string, label: string][];
-  onChoose?: (value: string) => void;
+  // From `useChoice`, when other fields show with this one.
+  select?: ReturnType<typeof useChoice>["select"];
 }) {
   const { input, value, problem, errorId, readOnly } = useField(name);
   if (readOnly) {
@@ -148,7 +169,7 @@ export function SelectField({
     <div>
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={input.id}>{label}</Label>
-        <Select {...input} onChange={(event) => onChoose?.(event.target.value)}>
+        <Select {...input} {...select}>
           {options.map(([option, text]) => (
             <option key={option} value={option}>
               {text}

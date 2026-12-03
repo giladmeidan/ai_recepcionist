@@ -79,6 +79,47 @@ test("details: refused saves keep what was typed, a repeated one counts once, an
   await expect(saturday.getByRole("combobox")).toHaveValue("closed");
   expect((await brain()).hours).toEqual([]);
 
+  // Leaving and going Back: the browser puts the choices back, and the hours show with them. An open day with
+  // no times is then refused at that day, which is the second one sent and the third of the week.
+  await page.goto(`${details}/hours`);
+  const tuesday = main.getByRole("group", { name: "יום שלישי" });
+  const opens = tuesday.getByLabel(form("day.opensAt"));
+  await sunday.getByRole("combobox").selectOption("closed");
+  await tuesday.getByRole("combobox").selectOption("open");
+  await main.getByRole("link", { name: he("Details.title") }).click();
+  await expect(page).toHaveURL(details);
+  await page.goBack();
+  await expect(tuesday.getByRole("combobox")).toHaveValue("open");
+  await expect(opens).toBeVisible();
+  await saveButton(page).click();
+  await expect(tuesday.getByRole("alert").filter({ hasText: /./ })).toHaveText([
+    form("problems.timesMissing"),
+  ]);
+  await expect(opens).toBeFocused();
+  await opens.fill("09:00");
+  await tuesday.getByLabel(form("day.closesAt")).fill("18:00");
+
+  // With no network the form stays, with what was typed. Back on the network it is saved.
+  await page.context().setOffline(true);
+  await saveButton(page).click();
+  await expect(alert.filter({ hasText: form("problems.unavailable") })).toBeVisible();
+  await expect(opens).toHaveValue("09:00");
+  await page.context().setOffline(false);
+  await saveButton(page).click();
+  await expect(main.getByRole("status")).toHaveText(form("saved"));
+
+  // A special date, closed unless it is said to be open, is added after the week.
+  await page.goto(`${details}/hours/new`);
+  await field(page, "dates.date").fill("2027-04-21");
+  await saveButton(page).click();
+  await expect(page).toHaveURL(`${details}/hours`);
+  await expect(row).toHaveText(new RegExp(`21 באפריל 2027.*${form("day.closed")}`));
+  expect((await brain()).hours).toMatchObject([
+    { weekday: 0, is_closed: true },
+    { weekday: 2, opens_at: "09:00", closes_at: "18:00" },
+    { on_date: "2027-04-21", is_closed: true },
+  ]);
+
   // The real form posted from another site is refused before the action runs; from here it is taken.
   const contact = `${details}/contact`;
   await page.goto(contact);

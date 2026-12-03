@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { cn } from "@aibos/ui";
+import { orUnavailable } from "../business/or-unavailable";
 import { publishAction, type PublishState } from "../business/publish-action";
 import { detailsPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
@@ -10,6 +11,7 @@ import { STATUS_CUE } from "./status-cue";
 import { SubmitButton } from "./submit-button";
 
 const START: PublishState = { status: "idle" };
+const publish = orUnavailable<PublishState>(publishAction, () => ({ status: "unavailable" }));
 // Where each refusal is put right. Too much text has no one place.
 const FIX = { no_services: "services", no_weekly_hours: "hours" } as const;
 const LINK = "font-medium text-primary underline underline-offset-4 hover:text-primary-hover";
@@ -65,7 +67,7 @@ export function PublishForm({
 }) {
   const t = useTranslations("Publish");
   const locale = useLocale();
-  const [state, formAction] = useActionState(publishAction, START);
+  const [state, formAction] = useActionState(publish, START);
 
   // The button is disabled while the action runs, and a disabled button loses focus: give it back, unless
   // the person has gone somewhere else. Not on the mount.

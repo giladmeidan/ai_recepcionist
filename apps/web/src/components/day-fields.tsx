@@ -1,10 +1,10 @@
 "use client";
 
-import { useContext, useState } from "react";
+import { useContext } from "react";
 import { useTranslations } from "next-intl";
 import { cn, Input, Label, Select } from "@aibos/ui";
 import { known, type FormValues } from "../business/details-forms";
-import { FieldProblemText, FormContext, TextField, useField } from "./form-fields";
+import { FieldProblemText, FormContext, TextField, useChoice, useField } from "./form-fields";
 
 // A stored day in one line: its hours with the break and the note, "closed", or nothing when it is not known.
 // `prefix` is the weekday's, in the values of a week.
@@ -56,7 +56,7 @@ export function DayFields({ prefix = "", label }: { prefix?: string; label?: str
   const details = useTranslations("Details");
   const { values } = useContext(FormContext);
   const state = useField(`${prefix}state`);
-  const [chosen, setChosen] = useState(state.value);
+  const { chosen, select } = useChoice(state.input.name);
   const opens = useField(`${prefix}opens_at`);
   const closes = useField(`${prefix}closes_at`);
   const breakStarts = useField(`${prefix}break_starts_at`);
@@ -82,7 +82,7 @@ export function DayFields({ prefix = "", label }: { prefix?: string; label?: str
           <Label htmlFor={state.input.id} className={cn(label && "text-base text-foreground")}>
             {label ?? t("state")}
           </Label>
-          <Select {...state.input} onChange={(event) => setChosen(event.target.value)}>
+          <Select {...state.input} {...select}>
             {label && <option value="">{details("notFilled")}</option>}
             <option value="open">{t("open")}</option>
             <option value="closed">{t("closed")}</option>

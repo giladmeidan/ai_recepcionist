@@ -5,7 +5,14 @@ import { saveBrain, type WriteFailure } from "../api/brain";
 import { redirectToSignIn } from "../auth/session";
 import { redirect } from "../i18n/navigation";
 import { openAction } from "./action-context";
-import { formOf, isFormName, problemOf, type FieldProblem, type FormValues } from "./details-forms";
+import {
+  formOf,
+  isFormName,
+  problemOf,
+  typedValues,
+  type FieldProblem,
+  type FormValues,
+} from "./details-forms";
 import { detailsPath } from "./sections";
 
 // Keys of `DetailsForm.problems`, for what is about no field.
@@ -51,7 +58,7 @@ export async function saveDetailsAction(
     return { status: "refused", values: {}, fields: {}, problem: "generic" };
   }
   const form = formOf(name);
-  const values = Object.fromEntries(form.fields.map((field) => [field, text(formData.get(field))]));
+  const values = typedValues(form, formData);
   const refused = (problem: FormProblem | null, fields: Record<string, FieldProblem> = {}) => ({
     status: "refused" as const,
     values,

@@ -452,7 +452,10 @@ No design draws these entries; they are built from the tokens.
   name in the table, one in its body and one `TextField`; a test fails when a form does not draw a field it
   sends. The same fields are text for a role that may not edit.
 - **Hidden, not removed:** the hours of a closed day and the amount of a price that has none stay in the form,
-  so changing the choice back finds them; they are not sent.
+  so changing the choice back finds them; they are not sent. What shows follows the select itself
+  (`useChoice`), because the browser and a person can both change it before React runs.
+- **A call that fails in the browser** (no network) must not replace the page: a form of these pages gives
+  `useActionState` its action through `orUnavailable` (`src/business/or-unavailable.ts`).
 - **Roles:** `canEdit` and `canPublish` (`src/business/labels.ts`) choose what is drawn. The API decides, and
   a role that changed behind the page's back is its 403.
 - **Publishing** is the owner's button. A second click cannot send it (the button is disabled), and a second

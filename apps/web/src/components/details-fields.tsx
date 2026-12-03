@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext, useState } from "react";
+import { useContext } from "react";
 import { useFormatter, useTranslations } from "next-intl";
 import { Input, Label } from "@aibos/ui";
 import {
@@ -17,6 +17,7 @@ import {
   FormContext,
   SelectField,
   TextField,
+  useChoice,
   useField,
 } from "./form-fields";
 
@@ -44,8 +45,7 @@ function Contact() {
 function Services() {
   const t = useTranslations("DetailsForm.services");
   const details = useTranslations("Details");
-  const kind = useField("price_kind").value;
-  const [chosen, setChosen] = useState(kind);
+  const { chosen, select } = useChoice("price_kind");
   return (
     <>
       <TextField name="name" label={t("name")} required />
@@ -53,7 +53,7 @@ function Services() {
       <SelectField
         name="price_kind"
         label={t("priceKind")}
-        onChoose={setChosen}
+        select={select}
         options={[
           ["", details("notFilled")],
           ["fixed", t("kinds.fixed")],

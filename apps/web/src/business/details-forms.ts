@@ -208,6 +208,15 @@ export const LIST_OF: Partial<Record<Section, ListForm>> = {
 
 export const hasAmount = (kind: string | null) => kind === "fixed" || kind === "from";
 
+// What was typed in a form: its own fields only, each as text.
+export const typedValues = (form: Form, formData: FormData): FormValues =>
+  Object.fromEntries(
+    form.fields.map((field) => {
+      const value = formData.get(field);
+      return [field, typeof value === "string" ? value : ""];
+    }),
+  );
+
 // What is stored, as the text a form starts with -------------------------------------------------
 
 // The entries a list shows: of the hours, the dated days.
