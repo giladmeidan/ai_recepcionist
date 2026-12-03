@@ -13,15 +13,16 @@ non-member gets the same 404 as for a missing id:
 `channel` is `playground`, set here and never read from a body. Permissions come from
 the code of `tools`, never from a body.
 
-THE SEND. The claim (the customer's message) runs in the route's own `UserSessionDep`,
-which commits when the handler returns, before the response body is read (the session
-has `scope="function"`), so every refusal is an ordinary JSON error and nothing is
-stored for one. The model is checked BEFORE the claim (`LLMDep`: 503
-`model_unavailable`, nothing stored). The turn then runs in a task the app holds
-(`runner.TurnRunner`), up to
-90 s, which the stream only listens to: a browser that leaves cancels nothing. Its
-events reach the response through an `EventChannel`. A repeated `message_key` never asks
-the model again: its stream is just the one closing event with the stored turn.
+THE SEND. The claim (the customer's message) runs in its OWN `async with scope()` block,
+which has COMMITTED before the turn's task is started (T105 review C1): every refusal,
+and a claim that cannot commit, is an ordinary JSON error, nothing is stored for one and
+no model is asked. (`UserSessionDep` stays in the signature: it checks the token and
+keeps every route under the rule that it is served through the user's session.) The
+model is checked first (`LLMDep`: 503 `model_unavailable`, nothing stored). The turn
+then runs in a task the app holds (`runner.TurnRunner`), up to 90 s, which the stream
+only listens to: a browser that leaves cancels nothing. Its events reach the response
+through an `EventChannel`. A repeated `message_key` never asks the model again: its
+stream is just the one closing event with the stored turn.
 
 THE STREAM never raises and never carries exception text: whatever goes wrong inside it
 ends the body quietly (the class name is logged), and the turn's own failure is the
@@ -38,13 +39,14 @@ from fastapi import APIRouter, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 
-from aibos_api.core.errors import ErrorEnvelope
+from aibos_api.core.db import is_database_unavailable
+from aibos_api.core.errors import AppError, ErrorCode, ErrorEnvelope
 from aibos_api.core.openapi import (
     AUTH_RESPONSES,
     EVENT_STREAM,
     event_stream_response,
 )
-from aibos_api.modules.identity.service import UserScopeDep, UserSessionDep
+from aibos_api.modules.identity.service import UserScope, UserScopeDep, UserSessionDep
 from aibos_api.modules.llm import SinkBinder
 from aibos_api.modules.receptionist import events
 from aibos_api.modules.receptionist.conversations import (
@@ -179,7 +181,7 @@ async def send_chat_message(
     conversation_id: uuid.UUID,
     body: SendMessageRequest,
     request: Request,
-    session: UserSessionDep,
+    _session: UserSessionDep,
     scope: UserScopeDep,
     llm: LLMDep,
 ) -> StreamingResponse:
@@ -190,7 +192,7 @@ async def send_chat_message(
         message_key=body.message_key,
         text=body.text,
     )
-    begun = await begin_turn(session, business_id, inbound)
+    begun = await _claim(scope, business_id, inbound)
     channel = EventChannel()
     if begun.stored is not None:
         # A retried key: the stored ending, and the model is not asked again.
@@ -204,6 +206,29 @@ async def send_chat_message(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
+
+
+async def _claim(
+    scope: UserScope, business_id: uuid.UUID, inbound: Inbound
+) -> BegunTurn:
+    """Claim the turn in a transaction of its own and COMMIT it before returning, so the
+    turn's task starts only on a claim that is stored. A database that cannot be used is
+    the same 503 every user route gives; anything else is raised as it is."""
+    try:
+        async with scope() as claim:
+            return await begin_turn(claim, business_id, inbound)
+    except AppError:
+        raise
+    except Exception as error:
+        if is_database_unavailable(error):
+            _log.warning(
+                "database unavailable",
+                extra={"fields": {"error": type(error).__name__}},
+            )
+            raise AppError(
+                ErrorCode.DATABASE_UNAVAILABLE, 503, "The database is unavailable."
+            ) from None
+        raise
 
 
 def _closing(view: TurnView) -> DoneEvent | FailedEvent:

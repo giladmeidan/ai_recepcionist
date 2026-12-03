@@ -23,7 +23,7 @@ while a model works (a user transaction lasts about 4.5 s; a model call can last
    `business_id`, so a row naming another business's conversation fails for every role, `postgres` included. Keys are
    `(business_id, id)`; `conversation_events` is keyed `(business_id, conversation_id, seq)`.
 3. **A turn is short transactions with no model call inside one:** the claim (the customer's message), one per tool
-   call, the ending. The claim runs in the caller's own session and commits before anything else; the rest use a
+   call, the ending. The claim runs in a scope of its own and has committed before anything else starts (the route starts the turn's task only after it); the rest use a
    session scope (a function that opens a fresh user session), so the core takes a scope and never a user or a token.
    Between the claim and the ending the model works with no connection checked out. A model call writes its own
    `llm_calls` row through a sink in its own scope, so a cancelled or failed turn still keeps its cost row.
@@ -31,7 +31,10 @@ while a model works (a user transaction lasts about 4.5 s; a model call can last
    hashtext(<conversation id>))`, then it reads the events and writes (the pattern of ADR-022 decision 7). Two sends
    at once take turns: the second sees an open turn and is refused `turn_in_progress` (409). A turn is busy while its
    last turn has no ending and is younger than 120 s; an older one is closed as `interrupted` by the next claim. A late
-   writer, whose turn was closed meanwhile, sees the ending under the lock and writes nothing. The unique indexes
+   writer, whose turn was closed meanwhile, sees the ending under the lock and writes nothing; so does a turn whose own
+   customer message is not there (a member removed after the claim: Row-Level Security shows nothing). The read of the
+   context, every tool call and the ending require that message, and a turn without it ends quietly as closed, with no
+   further model call. The unique indexes
    (one customer message and one ending per turn, one `message_key` per conversation) remain as the backstop. The
    brief said "the keys are the lock"; keys alone leave a late `action` writable at a higher sequence number.
 5. **A retried send never asks the model again.** The same `message_key` returns the stored ending, or 409 while
@@ -101,8 +104,9 @@ while a model works (a user transaction lasts about 4.5 s; a model call can last
     goes out is cleaned like the stored reply (Markdown stripped, length cut). A `partial` holds the whole text so far. Text of a
     call that then asks for a tool, or fails, stays on the page until the next `partial`, `done` or `failed` replaces it: no event
     withdraws text. `action` goes out after the tool's commit.
-18. **The send route.** The claim runs in the route's `UserSessionDep`, which commits before the response body starts, and the model is
-    checked before the claim. The turn runs in a task the app holds (strong reference, 90 s, not cancelled by a disconnect;
+18. **The send route.** The claim runs in its own `async with scope()` block, committed before the turn's task is started (review
+    C1: a claim that cannot commit is an ordinary JSON error, no model is asked); `UserSessionDep` only checks the token. The model
+    is checked before the claim. The turn runs in a task the app holds (strong reference, 90 s, not cancelled by a disconnect;
     shutdown waits briefly, then cancels and the turn ends `interrupted`). It opens its sessions through `UserScopeDep`: the token is
     verified once, at the start, and every scope of the turn (90 s at most) runs as that verified user. The stream carries typed events
     (`partial`, `action`, `done`, `failed`), a comment ping while the model thinks, `Cache-Control: no-store` and no proxy buffering;

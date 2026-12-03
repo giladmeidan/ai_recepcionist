@@ -1368,3 +1368,48 @@ async def test_a_simulation_chat_may_use_the_tools_too(world: World) -> None:
     ]
     turn = await world.say(conversation, text=PHONE_TEXT, channel="simulation")
     assert turn.reply is not None and turn.reply.outcome == "message_taken"
+
+
+# --- the turn's own message (S3) ------------------------------------------------------
+
+
+async def test_a_turn_whose_message_is_gone_calls_no_model_and_writes_nothing(
+    world: World,
+) -> None:
+    """The member was removed after the claim: every write is refused by RLS and the
+    read finds no message. No model call, no `IndexError`, nothing stored."""
+    conversation = await world.start()
+    async with world.scope() as session:
+        claimed = await begin_turn(session, world.a, world.inbound(conversation))
+    world.target.sql(
+        f"delete from public.business_members where user_id = '{world.user_a}' "
+        f"and business_id = '{world.a}'"
+    )
+    ended = await finish_turn(world.scope, world.llm, claimed)
+    assert ended.state == "failed" and ended.failure_code == "interrupted"
+    assert world.model.requests == []
+    assert world.events(conversation) == ["1:customer_message:"]
+
+
+async def test_a_member_removed_while_the_model_works_costs_no_second_call(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    async with world.scope() as session:
+        claimed = await begin_turn(
+            session, world.a, world.inbound(conversation, text=PHONE_TEXT)
+        )
+    world.model.hold = True
+    world.model.queue += [asking(take())]
+    task = asyncio.create_task(finish_turn(world.scope, world.llm, claimed))
+    await asyncio.wait_for(world.model.entered.wait(), 10)
+    world.target.sql(
+        f"delete from public.business_members where user_id = '{world.user_a}' "
+        f"and business_id = '{world.a}'"
+    )
+    world.model.release.set()
+    ended = await asyncio.wait_for(task, 10)
+    assert ended.state == "failed" and ended.failure_code == "interrupted"
+    assert len(world.model.requests) == 1  # the tool call ended the turn: no second ask
+    assert counts(world) == {"messages_taken": 0, "handoffs": 0, "tool_invocations": 0}
+    assert world.events(conversation) == ["1:customer_message:"]

@@ -1,11 +1,12 @@
 """The model-and-tools loop of one turn (T105 step 2, decisions 7, 8 and 10).
 
 The model answers, or asks for tools. A tool call runs in ONE short transaction of its
-own (`run_tool_call`): the conversation's lock, a check that the turn has no ending yet,
-the tool (`tools.execute`: its row, the invocation, the audit event) and the `action`
-event, committed together. Only after the commit does its result go to the model. A call
-that cannot commit gives the model a plain failure and no success. A turn that was
-closed meanwhile (`interrupted`, a late tool call) writes nothing and ends the loop.
+own (`run_tool_call`): the conversation's lock, a check that the turn is still open (its
+own customer message is there and it has no ending yet), the tool (`tools.execute`: its
+row, the invocation, the audit event) and the `action` event, committed together. Only
+after the commit does its result go to the model. A call that cannot commit gives the
+model a plain failure and no success. A turn that was closed meanwhile (`interrupted`, a
+late tool call) writes nothing and ends the loop.
 
 At most `MAX_MODEL_CALLS` model calls per turn. A fourth call that still asks for tools
 ends the turn `too_many_steps`, and its tools are not run. Thinking blocks go back with
@@ -55,7 +56,7 @@ from aibos_api.modules.llm import (
 from aibos_api.modules.receptionist.conversations import (
     BegunTurn,
     SessionScope,
-    ending_of,
+    is_open,
     lock_conversation,
     read_events,
     write_event,
@@ -160,11 +161,12 @@ async def run_tool_call(
     permissions: frozenset[str],
 ) -> ToolOutcome:
     """One tool call in one transaction, as the module docstring says. Raises
-    `TurnClosed` when the turn has an ending; the transaction then wrote nothing."""
+    `TurnClosed` when the turn is not open (it has an ending, or its message is not
+    there); the transaction then wrote nothing."""
     async with scope() as session:
         await lock_conversation(session, turn.conversation_id)
         rows = await read_events(session, turn.business_id, turn.conversation_id)
-        if ending_of(rows, turn.turn) is not None:
+        if not is_open(rows, turn.turn):
             raise TurnClosed
         context = ToolContext(
             business_id=turn.business_id,

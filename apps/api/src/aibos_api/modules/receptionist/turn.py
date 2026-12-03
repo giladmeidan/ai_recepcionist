@@ -50,6 +50,7 @@ from aibos_api.modules.receptionist.conversations import (
     SessionScope,
     append_ending,
     begin_turn,
+    is_open,
     read_events,
     turn_views,
 )
@@ -119,10 +120,15 @@ def failure_code(error: BaseException) -> FailureCode:
 async def read_context(
     scope: SessionScope, turn: BegunTurn
 ) -> tuple[Snapshot, list[TurnView]]:
-    """The pinned snapshot and the turns before this one, in one short transaction."""
+    """The pinned snapshot and the turns before this one, in one short transaction.
+    Raises `TurnClosed` when the turn is not open (S3): its own customer message is not
+    there (the member was removed after the claim) or it has an ending already. Then no
+    model is asked."""
     async with scope() as session:
-        snapshot = await get_snapshot(session, turn.business_id, turn.snapshot_id)
         rows = await read_events(session, turn.business_id, turn.conversation_id)
+        if not is_open(rows, turn.turn):
+            raise TurnClosed
+        snapshot = await get_snapshot(session, turn.business_id, turn.snapshot_id)
     return snapshot, [v for v in turn_views(rows) if v.turn < turn.turn]
 
 

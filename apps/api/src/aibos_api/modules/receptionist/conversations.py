@@ -211,6 +211,20 @@ def ending_of(rows: list[EventRow], turn: int) -> EventRow | None:
     return next((r for r in rows if r.turn == turn and r.kind in _ENDINGS), None)
 
 
+def message_of(rows: list[EventRow], turn: int) -> EventRow | None:
+    return next(
+        (r for r in rows if r.turn == turn and r.kind == "customer_message"), None
+    )
+
+
+def is_open(rows: list[EventRow], turn: int) -> bool:
+    """The turn has its own customer message and no ending yet: the only state in which
+    anything may be written for it. A turn whose message is not there (a member removed
+    after the claim: Row-Level Security shows nothing) or that was closed meanwhile is
+    not open."""
+    return message_of(rows, turn) is not None and ending_of(rows, turn) is None
+
+
 def turn_views(rows: list[EventRow]) -> list[TurnView]:
     """The events grouped by turn, in order."""
     views: list[TurnView] = []
@@ -373,9 +387,8 @@ async def begin_turn(
 
     async def close_if_stale(turn: int) -> list[EventRow]:
         """The turn has no ending: busy while young, else closed as interrupted."""
-        message = next(
-            r for r in rows if r.turn == turn and r.kind == "customer_message"
-        )
+        message = message_of(rows, turn)
+        assert message is not None  # a turn of `rows` has its message
         if message.age_seconds < stale_seconds:
             raise _busy()
         await write_event(
@@ -431,10 +444,19 @@ async def append_ending(
 ) -> TurnView:
     """Store a turn's ending in its own short transaction, unless it already has one
     (a late writer after `interrupted`): then nothing is written. Returns the turn as
-    stored, so a caller always reports what is true."""
+    stored, so a caller always reports what is true. A turn whose own customer message
+    is not there writes nothing either, and is reported as `interrupted` without having
+    been stored."""
     async with scope() as session:
         await lock_conversation(session, turn.conversation_id)
         rows = await read_events(session, turn.business_id, turn.conversation_id)
+        if message_of(rows, turn.turn) is None:
+            return TurnView(
+                turn=turn.turn,
+                customer_text=turn.text,
+                state="failed",
+                failure_code="interrupted",
+            )
         if ending_of(rows, turn.turn) is None:
             await write_event(
                 session,

@@ -731,6 +731,40 @@ async def test_the_claim_is_committed_before_the_stream_starts(rig: Rig) -> None
     assert names(found)[-1] == "done"
 
 
+async def test_a_claim_that_cannot_commit_is_a_json_error_and_no_model_is_asked(
+    rig: Rig,
+) -> None:
+    """C1/S3: the turn starts only after the claim committed, so a commit that fails
+    stores nothing, asks no model and answers an ordinary JSON error."""
+    conversation = await rig.start()
+    rig.sql(
+        "create function public.t105_refuse_claim() returns trigger "
+        "language plpgsql as $$ begin raise exception 'refused at commit'; end $$; "
+        "create constraint trigger t105_refuse_claim after insert on "
+        "public.conversation_events deferrable initially deferred for each row "
+        "when (new.kind = 'customer_message') "
+        "execute function public.t105_refuse_claim()"
+    )
+    key = uuid.uuid4()
+    try:
+        refused = await rig.send(conversation, "שלום", key=key)
+    finally:
+        rig.sql(
+            "drop trigger t105_refuse_claim on public.conversation_events; "
+            "drop function public.t105_refuse_claim()"
+        )
+    assert refused.headers["content-type"].startswith("application/json")
+    assert refused.json()["error"]["code"] == "internal_error"
+    assert "refused at commit" not in refused.text
+    await asyncio.sleep(0.2)  # a task that was started anyway would show by now
+    assert rig.model.requests == []
+    assert rig.events(conversation) == []
+    # The same key works afterwards, as a new turn 1.
+    again = await rig.send(conversation, "שלום", key=key)
+    assert names(parse(again.text)[0])[-1] == "done"
+    assert rig.events(conversation) == ["1:customer_message:", "1:reply:"]
+
+
 async def test_a_browser_that_leaves_cancels_nothing_and_the_next_turn_works(
     rig: Rig,
 ) -> None:
