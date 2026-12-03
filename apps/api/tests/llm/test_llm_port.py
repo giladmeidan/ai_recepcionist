@@ -41,7 +41,7 @@ from aibos_api.modules.llm import (
     persisting_sinks,
     scripted_reply,
 )
-from aibos_api.modules.llm.budget import Reservation
+from aibos_api.modules.llm.budget import Reservation, reservation_usd
 from aibos_api.modules.llm.runner import CallRunner
 from pydantic import SecretStr, ValidationError
 
@@ -638,6 +638,31 @@ async def test_a_cancel_while_a_sink_waits_still_ends_cancelled() -> None:
         await asyncio.wait_for(task, 1)
 
 
+async def test_a_cancel_while_the_cost_row_is_written_waits_for_it_then_cancels() -> (
+    None
+):
+    """C7: the write of the record is shielded and the cancel is re-raised after it.
+    Before, the cancel was swallowed inside the sink loop: the row was lost, the turn
+    carried on and a second model call was paid."""
+    started, written = asyncio.Event(), asyncio.Event()
+
+    class SlowSink:
+        async def record(self, record: object) -> None:
+            started.set()
+            await asyncio.sleep(0.2)
+            written.set()
+
+    port = ScriptedLLM([scripted_reply(text="ok")], sinks=[SlowSink()])
+    task = asyncio.create_task(port.complete(make_request()))
+    await asyncio.wait_for(started.wait(), 5)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert task.cancelled()
+    assert written.is_set()  # the row was written before the cancel went on
+    assert port.budget.reserved == 0
+
+
 # --- Q7: a backend bug is recorded as internal_error ---------------------------------
 
 
@@ -780,3 +805,36 @@ async def test_a_copy_with_other_sinks_shares_the_script_and_the_budget() -> Non
     records = first.records + second.records
     assert port.budget.spent == sum(r.cost_usd for r in records)
     assert copy.budget is port.budget
+
+
+async def test_a_bug_after_a_stream_began_settles_the_full_reservation() -> None:
+    """The port's promise for a stream that fails after the provider began to answer
+    holds for any exception, not only an `LLMError`: what was generated is unknown."""
+
+    class BuggyStream:
+        provider = "buggy"
+        capabilities = Capabilities(
+            structured_output=True, tools=True, cache_hints=True, streaming=True
+        )
+
+        async def send(self, request: LLMRequest, model: str) -> Reply:
+            raise AssertionError
+
+        async def stream(self, request: LLMRequest, model: str, sink: Any) -> Reply:
+            sink.begun()
+            raise RuntimeError("a bug after the first byte")
+
+    sink = CollectingSink()
+    port = CallRunner(
+        BuggyStream(), default_model=HAIKU, budget=Budget(Decimal(1)), sinks=[sink]
+    )
+
+    async def ignore(piece: str) -> None:
+        return None
+
+    with pytest.raises(RuntimeError):
+        await port.stream(make_request(), ignore)
+    (record,) = sink.records
+    assert record.outcome == "internal_error"
+    assert record.cost_usd == reservation_usd(HAIKU, 200)
+    assert port.budget.spent == reservation_usd(HAIKU, 200)

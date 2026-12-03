@@ -65,6 +65,55 @@ async def test_thinking_comes_back_as_opaque_provider_blocks_in_order() -> None:
     assert [c.name for c in response.tool_calls] == ["take_message"]
 
 
+def interleaved_turn() -> dict[str, Any]:
+    return message_body(
+        stop_reason="tool_use",
+        content=[
+            THINKING,
+            {"type": "text", "text": "first"},
+            REDACTED_BLOCK,
+            tool_use_block("toolu_1", "take_message", {"name": "דנה"}),
+        ],
+    )
+
+
+async def test_the_order_of_the_blocks_is_kept_for_the_way_back() -> None:
+    """C6: [thinking, text, thinking, tool_use] comes back in that order, so the next
+    request can send it unchanged (a reordered one is a 400 after the tool has run)."""
+    port = claude_port(Wire(json_response(interleaved_turn())).transport)
+    response = await port.complete(make_request())
+    assert [b.type for b in response.content] == [
+        "provider_block",
+        "text",
+        "provider_block",
+        "tool_use",
+    ]
+    assert response.content[0].raw == THINKING  # type: ignore[union-attr]
+    assert response.content[2].raw == REDACTED_BLOCK  # type: ignore[union-attr]
+    assert response.text == "first" and len(response.provider_blocks) == 2
+
+
+async def test_a_reply_without_an_order_has_thinking_then_text_then_tools() -> None:
+    from aibos_api.modules.llm import ScriptedLLM, ToolCall
+
+    fake = ScriptedLLM(
+        [
+            scripted_reply(
+                text="t",
+                tool_calls=(ToolCall(id="x", name="n", input={}),),
+                provider_blocks=(ProviderBlock(raw=dict(THINKING)),),
+                stop_reason="tool_use",
+            )
+        ]
+    )
+    response = await fake.complete(make_request())
+    assert [b.type for b in response.content] == [
+        "provider_block",
+        "text",
+        "tool_use",
+    ]
+
+
 async def test_the_blocks_go_back_on_the_wire_unchanged_and_first() -> None:
     wire = Wire(json_response(tool_turn()), json_response(message_body()))
     port = claude_port(wire.transport)

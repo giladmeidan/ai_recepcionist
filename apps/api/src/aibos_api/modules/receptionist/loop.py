@@ -217,18 +217,16 @@ async def run_tool_call(
 
 
 def _assistant(response: LLMResponse, *, with_tools: bool) -> Message:
-    """The model's own message, as it must go back: thinking first, then its text, then
-    its tool calls."""
-    blocks: list[TextBlock | ToolUseBlock | ProviderBlock] = list(
-        response.provider_blocks
-    )
-    if response.text.strip():
-        blocks.append(TextBlock(text=response.text))
-    if with_tools:
-        blocks.extend(
-            ToolUseBlock(id=c.id, name=c.name, input=c.input)
-            for c in response.tool_calls
-        )
+    """The model's own message, as it must go back: its blocks in the order it sent them
+    (thinking beside text beside tool calls; a reordered thinking block is a 400 after
+    the tool has run). A blank text block is left out (the API refuses one), and so are
+    the tool calls when they are not being answered."""
+    blocks: list[TextBlock | ToolUseBlock | ProviderBlock] = [
+        b
+        for b in response.content
+        if not (isinstance(b, TextBlock) and not b.text.strip())
+        and (with_tools or not isinstance(b, ToolUseBlock))
+    ]
     return Message(role="assistant", content=tuple(blocks))
 
 

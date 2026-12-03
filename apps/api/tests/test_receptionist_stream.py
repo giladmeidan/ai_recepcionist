@@ -12,7 +12,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from aibos_api.modules.llm import ScriptedLLM, scripted_reply
+from aibos_api.modules.llm import LLMRequest, ScriptedLLM, scripted_reply
 from aibos_api.modules.receptionist.conversations import BegunTurn
 from aibos_api.modules.receptionist.loop import ReplyStreamer, converse
 from aibos_api.modules.receptionist.models import ActionRecord
@@ -221,3 +221,53 @@ async def test_without_a_sink_the_model_is_asked_the_old_way() -> None:
     prompt = build_prompt(document(), [], "היי", now=NOW)
     await converse(no_scope, fake, begun(), prompt, permissions=frozenset())
     assert len(fake.requests) == 1
+
+
+async def test_the_assistant_message_keeps_the_order_the_model_sent_its_blocks_in() -> (
+    None
+):
+    """C6: thinking beside text beside a tool call goes back in the same order."""
+    from aibos_api.modules.llm import (
+        ProviderBlock,
+        TextBlock,
+        ToolCall,
+        ToolUseBlock,
+    )
+    from aibos_api.modules.receptionist.loop import _assistant
+
+    think_1 = ProviderBlock(raw={"type": "thinking", "thinking": "a", "signature": "s"})
+    think_2 = ProviderBlock(raw={"type": "redacted_thinking", "data": "d"})
+    use = ToolUseBlock(id="t1", name="take_message", input={})
+    fake = ScriptedLLM(
+        [
+            scripted_reply(
+                "x",
+                tool_calls=(ToolCall(id="t1", name="take_message", input={}),),
+                provider_blocks=(think_1, think_2),
+                content=(
+                    think_1,
+                    TextBlock(text="x"),
+                    TextBlock(text="  "),
+                    think_2,
+                    use,
+                ),
+                stop_reason="tool_use",
+            )
+        ]
+    )
+    prompt = build_prompt(document(), [], "היי", now=NOW)
+    response = await fake.complete(
+        LLMRequest(
+            max_tokens=100,
+            messages=prompt.messages,
+            purpose="p",
+            prompt_version="v",
+        )
+    )
+    sent = _assistant(response, with_tools=True).content
+    assert sent == (think_1, TextBlock(text="x"), think_2, use)
+    assert _assistant(response, with_tools=False).content == (
+        think_1,
+        TextBlock(text="x"),
+        think_2,
+    )

@@ -97,6 +97,11 @@ ContentBlock = Annotated[
 ]
 
 
+AssistantBlock = Annotated[
+    TextBlock | ToolUseBlock | ProviderBlock, Field(discriminator="type")
+]
+
+
 class Message(_Frozen):
     role: Literal["user", "assistant"]
     content: str | tuple[ContentBlock, ...]
@@ -165,14 +170,18 @@ class LLMResponse(_Frozen):
     was requested and the reply holds no tool call; a reply that calls a tool is not a
     structured answer, so `parsed` is None then and nothing is validated.
     `latency_ms` is the time to the provider's answer; `prompt_version` is the
-    request's. `provider_blocks` are the thinking blocks of the reply, to be sent back
-    first when the answer to a tool call is.
+    request's. `provider_blocks` are the thinking blocks of the reply. `content` is the
+    reply's blocks (thinking, text and tool calls) in the ORDER the provider sent them:
+    the assistant message that goes back with a tool result must repeat that order, or
+    the provider answers 400 after the tool has already run. It is not in a dump or a
+    repr (the thinking is opaque, the text is `text`).
     """
 
     text: str
     parsed: BaseModel | None = None
     tool_calls: tuple[ToolCall, ...] = ()
     provider_blocks: tuple[ProviderBlock, ...] = Field(default=(), repr=False)
+    content: tuple[AssistantBlock, ...] = Field(default=(), repr=False, exclude=True)
     stop_reason: StopReason
     usage: Usage
     model: str
