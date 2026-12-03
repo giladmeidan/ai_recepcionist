@@ -164,13 +164,69 @@ the turn in an app-held task, contracts (the event union under `text/event-strea
 One heading per reviewer. The orchestrator fills Status after the fix pass (`fixed in <commit>`, `not
 fixed`, `before pilot` or `dropped`).
 
-### Code — `reviewer`
+Four reviewers on steps 1 to 3 at `e2807eb`, written down by the task's orchestrator from their reports.
+
+### Code, steps 1 to 3 — `reviewer`
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| C1 | major | `receptionist/router.py` | The turn starts before the claim is committed: a failed commit answers 500 while the model is asked and a reply is stored for a message that does not exist | A deferred trigger fails the commit: 500, 3 model calls, `reply` without its message | to fix |
+| C2 | major | `models.TurnOutput`, `prompt.py` | More than 12 facts or 4 choices, or a choice over 40 characters, fails the whole turn after the text was shown; the demo salon has 15 services | Reply naming 15 services: `model_invalid_output` | to fix |
+| C3 | major | `turn.finish_turn` | A reply that cannot be stored leaves the turn open for 120 s | `\u0000` in the model's text: next send is 409 | to fix |
+| C4 | major | `runner.shutdown`, `scripts/start.sh` | uvicorn waits for open streams before the lifespan shutdown, so a turn is never closed and its cost row is lost | Real uvicorn, a listening `curl`, SIGTERM: shutdown not reached in 11 s | to fix |
+| C5 | major | `tools/validation.py` | A mobile number with a digit missing is accepted; numbers with a Hebrew maqaf, en dash or bidi mark are refused | `050-123456` gives `+97250123456` | to fix |
+| C6 | minor | `loop._assistant`, `_claude._to_reply` | Order of thinking, text and tool blocks is not kept when handed back | `[thinking, text, thinking, tool_use]` comes back reordered | to fix |
+| C7 | minor | `llm/runner.py` | A cancel during the cost row's write is swallowed: row lost, turn carries on | Slow sink, shutdown: a second model call | to fix |
+| C8 | minor | `conversations.turn_views` | A dead turn reads `running` for ever, with the chat's own `running: false` | GET with a 10 minute old open turn | to fix |
+| C9 | minor | `models.clean_customer_text` | Half an emoji gives 500, not 422 | `a\ud83d` | to fix |
+| C10 | minor | `loop.ReplyStreamer` | Cleaning is quadratic and runs before the cut (same as S2) | 2,000 `[`: 1.5 s of blocked loop | to fix |
 
-Verdict:
+Verdict: changes needed.
+
+### Security, steps 1 to 3 — `security-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| S1 | major | `llm/budget.py`, `receptionist/runner.py` | The process cap does not hold under parallel calls: only output is reserved, and running turns have no limit | 100 calls in flight: spent 9.39 against a limit of 1.00 | to fix: input bound in the reservation, and a limit on running turns |
+| S2 | major | `loop.ReplyStreamer`, `replies.py` | A crafted reply blocks the event loop for every business | ` *a` repeated to 4,000 characters: 14.5 s of CPU | to fix |
+| S3 | minor | `router.py`, `loop.py`, `conversations.py` | Nothing checks that the turn's own message exists (claim not committed, member removed meanwhile) | Member removed while the model works: `IndexError`, turn open | to fix |
+| S4 | minor | `TurnOutput` | Control and bidi characters in the model's text (same cause as C3) | as C3 | to fix |
+| S5 | minor | `clean_customer_text` | as C9 | as C9 | to fix |
+| S6 | minor | `loop._run_tools` | No limit on tool calls in one reply | 60 `take_message` calls: 60 rows | to fix: 3 per reply |
+| S7 | minor | migration, INSERT grants on every column | A member with direct SQL could forge rows in their own business; not reachable while the Data API is off | By reading | before pilot |
+
+Verdict: changes needed. No way from one business to another's data was found.
+
+### QA, steps 1 to 3 — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| Q1 | major | `app._lifespan`, `runner.shutdown` | Nothing tests that the app's own shutdown ends running turns, or waits first | No-op `shutdown()`: 131 tests pass | to fix |
+| Q2 | minor | `test_receptionist_prompt.py` | No summer, DST or other-day instant for the clock in the prompt | Fixed +2 h: tests pass | to fix |
+| Q3 | minor | `lock_conversation` | No test fails without the advisory lock | Lock as no-op: 82 pass | to fix |
+| Q4 | minor | `test_receptionist_cassettes.py` | The checks of the paid recording have never run | They first run after the real calls | to fix |
+| Q5 | minor | `MAX_TURNS`, stale and retry branches | Limits tested from one side | `MAX_TURNS = 39`: 82 pass | to fix |
+| Q6 | minor | `router._run` | The branch where an ending cannot be stored has no test | `append_ending` raises | to fix |
+
+Verdict: changes needed (Q1).
+
+### AI behaviour, steps 1 to 3 — `eval-engineer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| E1 | blocker | `prompt.RULES` | No rule says it cannot book, move or cancel; the FAQ in the data says customers can book by message | "רוצה תור ליום חמישי בעשר" may be answered "קבענו" | to fix |
+| E2 | major | `RULES`, wishes header | The owner's hand-off rules and topics to avoid are called tone only, and conflict with rule 6 | A cancellation for tomorrow gets no handoff | to fix |
+| E3 | major | wishes | The greeting was already shown; the model is not told | Every reply greets again | to fix |
+| E4 | major | prices | `from`, `on_consultation` and not known are not explained | "פן" quoted as a flat 90 | to fix |
+| E5 | major | hours, `now_block` | A dated line over the weekday line, and tomorrow, are not explained | 22.4.2027 answered from the weekly hours | to fix |
+| E6 | major | `RULES`, tool texts | Message or handoff, offer first, `unknown` or `declined`, promised times, being a bot: undefined | "מתי יתקשרו?" gets an invented hour | to fix |
+| E7 | major | `TurnOutput` | as C2, from the API side: the limits are not enforced by the grammar | as C2 | to fix |
+| E8 | major | `texts.py`, rule 5 | Two language rules conflict for a language the salon does not speak | An Arabic message | to fix |
+| E9 | major | `turn.finish_turn` | T108 cannot read per-call records or held-back claims through `run_turn` | A corrected false claim looks like a pass | to fix without a `turn` column on `llm_calls`: T108 runs one conversation per case |
+| E10 | major | recording script | The message conversation shows no collection over several turns and no "taken once" | Reading it | to fix |
+| E11 | minor | five prompt details (m1 to m5) | Null hour fields, phone may be null, language of the message, weekday names from the locale, the correction's end | Rendered prompt | to fix |
+
+Verdict: do not record before the fixes.
 
 ---
 
