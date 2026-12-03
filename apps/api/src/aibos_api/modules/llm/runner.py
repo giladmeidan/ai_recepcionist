@@ -23,7 +23,7 @@ from aibos_api.modules.llm.budget import (
     Reservation,
     cost_usd,
     price_for,
-    reservation_usd,
+    request_reservation_usd,
 )
 from aibos_api.modules.llm.calls import CallSink, LLMCallRecord, LogCallSink
 from aibos_api.modules.llm.errors import (
@@ -39,12 +39,18 @@ from aibos_api.modules.llm.port import (
     LLMResponse,
     ProviderBlock,
     StopReason,
+    TextBlock,
     TextCallback,
     ToolCall,
+    ToolUseBlock,
     Usage,
 )
 
 logger = logging.getLogger("aibos_api.modules.llm")
+
+# The writes of call records that are running: a strong reference, so a write that its
+# caller stopped waiting for is not collected half way.
+_WRITES: set["asyncio.Future[None]"] = set()
 
 _ANSWERS: tuple[StopReason, ...] = ("end_turn", "tool_use", "stop_sequence")
 _CUT_OFF = ("max_tokens", "model_context_window_exceeded")
@@ -63,6 +69,9 @@ class Reply:
     text: str = ""
     tool_calls: tuple[ToolCall, ...] = ()
     provider_blocks: tuple[ProviderBlock, ...] = ()
+    # The blocks in the order the provider sent them. Empty means thinking first, then
+    # the text, then the tool calls.
+    content: tuple[TextBlock | ToolUseBlock | ProviderBlock, ...] = ()
     stop_reason: str = "end_turn"
     model: str | None = None
     request_id: str | None = None
@@ -254,7 +263,9 @@ class CallRunner:
             raise failure.original from None
         except Exception:
             # A bug of ours (a backend that raised something that is not an `LLMError`).
-            # Whether anything was sent is unknown, so nothing is counted as spent.
+            # Before the provider began to answer nothing was sent as far as we know, so
+            # nothing is spent; after it, what was generated is unknown: in full.
+            self._spend_in_full_if_begun(attempt)
             await self._finish(request, model, attempt, started, "internal_error", None)
             raise
         await self._finish(request, model, attempt, started, "ok", None, response)
@@ -278,7 +289,7 @@ class CallRunner:
     ) -> LLMResponse:
         price_for(model)  # unknown model: refused before anything else happens
         attempt.reservation = self._budget.reserve(
-            reservation_usd(model, request.max_tokens)
+            request_reservation_usd(model, request)
         )
         reply = await call(request, model, attempt)
         attempt.reply = reply
@@ -342,12 +353,34 @@ class CallRunner:
                 128,
             ),
         )
+        await self._write(record, already_cancelled=outcome == "cancelled")
+
+    async def _write(self, record: LLMCallRecord, *, already_cancelled: bool) -> None:
+        """Give the record to every sink in a task of its own, shielded: a cancel that
+        lands during the write (a shutdown, the turn's deadline) does not lose the row.
+        The write is waited for, then the cancel goes on. A call that was cancelled
+        already, whose cancel is being re-raised, does not wait again: a second cancel
+        ends the wait and the write finishes in the background."""
+        writing = asyncio.ensure_future(self._deliver(record))
+        _WRITES.add(writing)
+        writing.add_done_callback(_WRITES.discard)
+        try:
+            await asyncio.shield(writing)
+        except asyncio.CancelledError:
+            if not already_cancelled:
+                try:
+                    await asyncio.shield(writing)
+                except asyncio.CancelledError:
+                    pass  # a second cancel: stop waiting, the write goes on
+            raise
+
+    async def _deliver(self, record: LLMCallRecord) -> None:
         for sink in self._sinks:
             try:
                 await sink.record(record)
-            except (Exception, asyncio.CancelledError) as sink_error:  # noqa: BLE001
-                # A sink must never hide the call (or turn a cancel into a failure),
-                # and a failing sink must not starve the ones after it.
+            except Exception as sink_error:  # noqa: BLE001
+                # A sink must never hide the call, and a failing sink must not starve
+                # the ones after it.
                 logger.error(
                     "llm call sink failed",
                     extra={
@@ -362,6 +395,18 @@ class CallRunner:
 
 def _elapsed_ms(started: float) -> int:
     return round((time.perf_counter() - started) * 1000)
+
+
+def _default_order(
+    reply: Reply,
+) -> tuple[TextBlock | ToolUseBlock | ProviderBlock, ...]:
+    blocks: list[TextBlock | ToolUseBlock | ProviderBlock] = list(reply.provider_blocks)
+    if reply.text:
+        blocks.append(TextBlock(text=reply.text))
+    blocks.extend(
+        ToolUseBlock(id=c.id, name=c.name, input=c.input) for c in reply.tool_calls
+    )
+    return tuple(blocks)
 
 
 def _interpret(
@@ -405,6 +450,7 @@ def _interpret(
         parsed=parsed,
         tool_calls=reply.tool_calls,
         provider_blocks=reply.provider_blocks,
+        content=reply.content or _default_order(reply),
         stop_reason=stop,
         usage=reply.usage,
         model=reply.model or model,

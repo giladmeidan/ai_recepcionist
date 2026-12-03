@@ -117,57 +117,25 @@ Needed: yes (`schema`, `security`, the decisions above, up to 1 USD of Haiku) ·
 What was built · decisions and deviations from the brief · commands run and their result lines · not
 done and open questions.
 
-**Step 1 (builder, 2026-12-03).** The migration `20261203100000_conversations.sql` (five tables, the `llm_calls` key),
-their `REGISTRY` entries (`absent_on real`) and `APPEND_ONLY`, ADR-023, the receptionist core (`prompt`, `replies`,
-`conversations` with `begin_turn`, `turn` with `finish_turn` and `run_turn`), `deps.py` and the `app.py` wiring, `with_sinks`
-on the runner. Not applied to the shared database. Start with `modules/receptionist/turn.py` and `conversations.py`.
-- Deviation 1: every event write takes a per-conversation advisory lock (ADR-023 decision 4); the keys alone are the backstop,
-  because a late `action` at a higher `seq` would pass them. Deviation 2: four new `ErrorCode`s, so `packages/api-contracts` is
-  regenerated here (T102's merge regenerates it again). Deviation 3: a non-member and a missing conversation get the message
-  "Not found." (identity's own says "Business not found."), so the 404s are identical.
-- Not built, on purpose: tools, thinking blocks, `stream()`, routes, hold-back of a false `message_taken` (criterion 8), audit.
-  `finish_turn` marks where the tool loop and `on_text` go; `TurnView.actions` already carries stored `action` payloads.
-- Hebrew drafts for the owner: `modules/receptionist/texts.py` (greeting, reply length, languages) and the Hebrew-facing rules
-  in `prompt.py` (`RULES`, English for the model). Bare `create_app()` in `test_settings.py` now also builds the port from `.env`.
-- Ran: `make tenant-isolation` suite 632 passed, 75 skipped (declared absent on real); `make integration` 847 passed, 1 skipped
-  (new: `test_receptionist_tables.py` 5, `test_receptionist_turn.py` 30; `test_llm_calls.py` now makes a conversation per cost row);
-  `make test` 1287 passed, 1 skipped; `make lint typecheck imports contract-check` green. Not run: `make verify`, `make e2e`, any model.
+**Step 1 (2026-12-03).** Migration `20261203100000_conversations.sql` (five tables, the `llm_calls` key; not applied to the shared database), registry
+entries, ADR-023, the core (`prompt`, `replies`, `conversations`, `turn`), `deps.py`, `app.py` wiring, `with_sinks` on the runner. Deviations: every event
+write takes a per-conversation advisory lock (ADR-023 4); four new `ErrorCode`s; a non-member and a missing chat both get "Not found.". Hebrew drafts for
+the owner: `texts.py` and the rules in `prompt.py`.
+**Step 2.** `tools` (registry, `take_message`, `handoff_to_human`), the loop in `loop.py` (one transaction per tool call; at most 4 model calls; a claim needs
+a tool of this turn, else asked once more, then `unconfirmed_action`), thinking blocks on the port, `<completed_actions>`, audit events (ADR-023 12 to 15).
+**Step 3.** `LLMPort.stream` through the same runner, the three chat routes and their typed event stream, `UserScopeDep`, the turn in an app-held task,
+contracts, the cassette harness and `make record-receptionist` (NOT run: no real call was made). ADR-023 16 to 19. `make integration` runs under `env -u LLM_RECORD`.
+**Step 4 pieces.** Route-walk cases for the chat routes and `message_key` (real chats of A's, scripted model); `GET /snapshots` (newest 50 plus the live one).
+**First review round, fix pass (2026-12-03).** Every finding fixed but S7 (before pilot), a commit per group, test first; ADR-023 20 to 24;
+`PROMPT_VERSION` stays `receptionist-v1`. New: 429 `receptionist_busy`, `StoredReply.held_back`, `LLMResponse.content`, the reservation takes an input bound (contracts regenerated).
+- Ran: `make lint typecheck imports contract-check` green; `pytest apps/api/tests` 1291 passed, 1 skipped; `make integration` 961 passed, 4 skipped; `make tenant-isolation` 689 passed, 79 skipped.
+- Not done: cassettes still unrecorded (5 calls, owner's go); `tests/e2e/playwright.config.ts` starts uvicorn without `--timeout-graceful-shutdown`; no `make verify`, `make e2e` or model call.
+**Step 4, the page.** `/businesses/<id>/playground` and its sidebar entry. Logic in `apps/web/src/chat/`: `state.ts` (one reducer; every send has its key, a stale
+answer is dropped, a refused message keeps its text and key), `flow.ts` (send and re-read, tested with a fake clock), `sse.ts`, `facts.ts`, `failure.ts`, and `relay.ts`, the
+handler that holds the session (own origin only, JSON, 16 KB, three headers sent on, unbuffered). Every P-finding fixed but the browser's Back to the previous chat (PU7).
+- The e2e API is `tests/e2e/support/chat_api.py`, a scripted model, so `make e2e` cannot reach the key. Seen in a browser against a fake API (he 375 px and desktop, en).
+- Hebrew for the owner: `messages/he.json` `Playground.*` and `Sidebar.playground` ("שיחת ניסיון"); `receptionist/texts.py`; what the model writes follows `RULES` in `prompt.py`.
 
-**Step 2 (builder, 2026-12-03).** `tools` (registry, `take_message`, `handoff_to_human`, `execute` on the caller's session), the loop
-in `receptionist/loop.py` (one transaction per tool call with the lock and the `action` event; at most 4 model calls; a claim of an action
-needs a tool of the same turn, else asked once more, then `unconfirmed_action`), `ProviderBlock` on the port (thinking, opaque, scrubbed
-from cassettes), `<completed_actions>` in later turns, audit `message.taken` and `handoff.requested`. ADR-023 decisions 12 to 15.
-- Decisions: "this turn", not "this conversation" (ADR-023 13); a repeat of an identical call returns the first row and writes an `action`
-  event with `repeat: true`; a commit that fails gives the model a fixed `tool_failed`; `max_tokens` 2000 to 4000 (thinking counts).
-- Deviation: new failure code `unconfirmed_action`; `ending_of` is public in `conversations.py`. Step 1's broken docstring wrapping fixed.
-- Ran: `make lint typecheck imports test contract-check` green (1356 passed, 1 skipped); `test_receptionist_turn/tables`, `test_llm_calls`,
-  `test_audit_events` 140 passed on throwaway databases. Not run: `make verify`, tenant-isolation (untouched), any real model.
-- Open for step 3: structured output together with strict tools in one real request is documented but untried; the enum schemas carry no `type`.
-
-**Step 3 (builder, 2026-12-03).** `LLMPort.stream(request, on_text)` through the same runner (one reservation and record; a failure after the
-answer began is settled in full), the three chat routes with their typed event stream (`partial`, `action`, `done`, `failed`), `UserScopeDep`,
-the turn in an app-held task, contracts (the event union under `text/event-stream`), the cassette harness and `make record-receptionist`
-(prepared, NOT run: no real call was made). ADR-023 decisions 16 to 19. Start with `receptionist/router.py`, `events.py`, `loop.py` (`ReplyStreamer`).
-- Decisions: `TurnView.actions` is now typed (`ActionRecord`) and carries `facts_used` (entries from the pinned snapshot; `done` and GET have them);
-  OpenAPI: `install_event_streams` moves the 200 of a marked route to `text/event-stream` (FastAPI's own SSE needs a generator route); a backend
-  that cannot stream answers whole (`on_text` once). Deviations: `make integration` now runs under `env -u LLM_RECORD`; the isolation matrix
-  walk got the three routes (non-GET cases, own-status table, skipped on `real` for the two that need the new tables).
-- Not done: the recording (cassettes absent; their replay tests skip by name via `PENDING_RECORDING`, a marker test fails on a mismatch), ADR-009's
-  tokens per character (the replay test prints them), step 4 (page, T102's wider walk). Never run: `make e2e`, any real model.
-- **Step 4 pieces (builder, after T102).** Route walk: the three chat routes and `message_key` have their cases (REAL chats of A's, scripted model, B's
-  answer equals a random value's, A's rows and the model untouched; skipped on `real` by the declared-absent marker only). `GET /snapshots` (newest 50
-  plus the live one, `truncated`; `version`, `is_live`, `published_at` only) over `list_snapshots`, with a walk case and contracts.
-- **Step 4, the page (builder, 2026-12-03).** `/businesses/<id>/playground` + sidebar entry; logic in `apps/web/src/chat/` (SSE parser, reducer,
-  facts in words, failure words, `relay.ts`), page in `components/playground*.tsx`. The relay is `.../playground/conversations/<id>/messages/route.ts`:
-  Origin must be present and this host (and `Sec-Fetch-Site` same-origin; no Origin fails closed), JSON only, 16 KB, exact two fields, session on
-  the server (401, not a redirect), only 3 headers sent on, stream passed through unbuffered (`no-store, no-transform`). Start and re-read are server actions.
-- Seen in a real browser (production build, `next start`, a fake API, no model): he/en, 375 px (no sideways scroll), growth, facts, action line, reload, choice,
-  failure + try again, chat full, streaming unbuffered, 403/415/405 of the handler. Not seen: the real API. Not run: `make e2e` and the spec
-  `tests/e2e/playground.spec.ts` (written, `tsc` and eslint clean; its API is `support/chat_api.py`, a scripted model); a dry run against a fake was refused by the sandbox.
-- Hebrew for the owner: `messages/he.json` keys `Playground.*` (all, incl. `refusal.*`, `failure.*`, `facts.*`) and `Sidebar.playground` ("שיחת ניסיון").
-- Deviations: `receptionist_busy` (429) is named in `chat/failure.ts` ahead of the contract (unknown codes fall back to "unavailable"); no `loading.tsx`.
-  Composer text is restored after a refusal or a failed turn only when empty; "try again" resends the failed turn's text with a new key.
-- **Step 4, fix pass (builder).** After the second review the state is one machine (`chat/state.ts`: every send has its key, a stale event is dropped, a refused message keeps its text and key) and the send and the re-read are plain tested functions (`chat/flow.ts`); the retry reuses the key when it is unclear whether the API got the message. Run: web suite, lint, typecheck, build; seen in a browser against a fake API (he 375 px and desktop, en); not run: `make e2e` (its window), any model.
 ---
 
 ## Review — one round
@@ -175,13 +143,69 @@ the turn in an app-held task, contracts (the event union under `text/event-strea
 One heading per reviewer. The orchestrator fills Status after the fix pass (`fixed in <commit>`, `not
 fixed`, `before pilot` or `dropped`).
 
-### Code — `reviewer`
+Four reviewers on steps 1 to 3 at `e2807eb`, written down by the task's orchestrator from their reports.
+
+### Code, steps 1 to 3 — `reviewer`
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| C1 | major | `receptionist/router.py` | The turn starts before the claim is committed: a failed commit answers 500 while the model is asked and a reply is stored for a message that does not exist | A deferred trigger fails the commit: 500, 3 model calls, `reply` without its message | fixed in b816fce |
+| C2 | major | `models.TurnOutput`, `prompt.py` | More than 12 facts or 4 choices, or a choice over 40 characters, fails the whole turn after the text was shown; the demo salon has 15 services | Reply naming 15 services: `model_invalid_output` | fixed in c858c37 |
+| C3 | major | `turn.finish_turn` | A reply that cannot be stored leaves the turn open for 120 s | `\u0000` in the model's text: next send is 409 | fixed in c858c37 |
+| C4 | major | `runner.shutdown`, `scripts/start.sh` | uvicorn waits for open streams before the lifespan shutdown, so a turn is never closed and its cost row is lost | Real uvicorn, a listening `curl`, SIGTERM: shutdown not reached in 11 s | fixed in e33ae4a |
+| C5 | major | `tools/validation.py` | A mobile number with a digit missing is accepted; numbers with a Hebrew maqaf, en dash or bidi mark are refused | `050-123456` gives `+97250123456` | fixed in f82b511 |
+| C6 | minor | `loop._assistant`, `_claude._to_reply` | Order of thinking, text and tool blocks is not kept when handed back | `[thinking, text, thinking, tool_use]` comes back reordered | fixed in cbf1707 |
+| C7 | minor | `llm/runner.py` | A cancel during the cost row's write is swallowed: row lost, turn carries on | Slow sink, shutdown: a second model call | fixed in cbf1707 |
+| C8 | minor | `conversations.turn_views` | A dead turn reads `running` for ever, with the chat's own `running: false` | GET with a 10 minute old open turn | fixed in fc65848 |
+| C9 | minor | `models.clean_customer_text` | Half an emoji gives 500, not 422 | `a\ud83d` | fixed in c858c37 |
+| C10 | minor | `loop.ReplyStreamer` | Cleaning is quadratic and runs before the cut (same as S2) | 2,000 `[`: 1.5 s of blocked loop | fixed in c858c37 |
 
-Verdict:
+Verdict: changes needed.
+
+### Security, steps 1 to 3 — `security-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| S1 | major | `llm/budget.py`, `receptionist/runner.py` | The process cap does not hold under parallel calls: only output is reserved, and running turns have no limit | 100 calls in flight: spent 9.39 against a limit of 1.00 | fixed in d3cd358 |
+| S2 | major | `loop.ReplyStreamer`, `replies.py` | A crafted reply blocks the event loop for every business | ` *a` repeated to 4,000 characters: 14.5 s of CPU | fixed in c858c37 |
+| S3 | minor | `router.py`, `loop.py`, `conversations.py` | Nothing checks that the turn's own message exists (claim not committed, member removed meanwhile) | Member removed while the model works: `IndexError`, turn open | fixed in b816fce |
+| S4 | minor | `TurnOutput` | Control and bidi characters in the model's text (same cause as C3) | as C3 | fixed in c858c37 |
+| S5 | minor | `clean_customer_text` | as C9 | as C9 | fixed in c858c37 |
+| S6 | minor | `loop._run_tools` | No limit on tool calls in one reply | 60 `take_message` calls: 60 rows | fixed in ca88530 |
+| S7 | minor | migration, INSERT grants on every column | A member with direct SQL could forge rows in their own business; not reachable while the Data API is off | By reading | before pilot |
+
+Verdict: changes needed. No way from one business to another's data was found.
+
+### QA, steps 1 to 3 — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| Q1 | major | `app._lifespan`, `runner.shutdown` | Nothing tests that the app's own shutdown ends running turns, or waits first | No-op `shutdown()`: 131 tests pass | fixed in e33ae4a |
+| Q2 | minor | `test_receptionist_prompt.py` | No summer, DST or other-day instant for the clock in the prompt | Fixed +2 h: tests pass | fixed in 7deb2a4 |
+| Q3 | minor | `lock_conversation` | No test fails without the advisory lock | Lock as no-op: 82 pass | fixed in d9f3c9d |
+| Q4 | minor | `test_receptionist_cassettes.py` | The checks of the paid recording have never run | They first run after the real calls | fixed in 8beaf21 |
+| Q5 | minor | `MAX_TURNS`, stale and retry branches | Limits tested from one side | `MAX_TURNS = 39`: 82 pass | fixed in fc65848 |
+| Q6 | minor | `router._run` | The branch where an ending cannot be stored has no test | `append_ending` raises | fixed in d9f3c9d |
+
+Verdict: changes needed (Q1).
+
+### AI behaviour, steps 1 to 3 — `eval-engineer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| E1 | blocker | `prompt.RULES` | No rule says it cannot book, move or cancel; the FAQ in the data says customers can book by message | "רוצה תור ליום חמישי בעשר" may be answered "קבענו" | fixed in 7deb2a4 |
+| E2 | major | `RULES`, wishes header | The owner's hand-off rules and topics to avoid are called tone only, and conflict with rule 6 | A cancellation for tomorrow gets no handoff | fixed in 7deb2a4 |
+| E3 | major | wishes | The greeting was already shown; the model is not told | Every reply greets again | fixed in 7deb2a4 |
+| E4 | major | prices | `from`, `on_consultation` and not known are not explained | "פן" quoted as a flat 90 | fixed in 7deb2a4 |
+| E5 | major | hours, `now_block` | A dated line over the weekday line, and tomorrow, are not explained | 22.4.2027 answered from the weekly hours | fixed in 7deb2a4 |
+| E6 | major | `RULES`, tool texts | Message or handoff, offer first, `unknown` or `declined`, promised times, being a bot: undefined | "מתי יתקשרו?" gets an invented hour | fixed in 7deb2a4 |
+| E7 | major | `TurnOutput` | as C2, from the API side: the limits are not enforced by the grammar | as C2 | fixed in c858c37 |
+| E8 | major | `texts.py`, rule 5 | Two language rules conflict for a language the salon does not speak | An Arabic message | fixed in 7deb2a4 |
+| E9 | major | `turn.finish_turn` | T108 cannot read per-call records or held-back claims through `run_turn` | A corrected false claim looks like a pass | fixed in 26bac04 |
+| E10 | major | recording script | The message conversation shows no collection over several turns and no "taken once" | Reading it | fixed in 8beaf21 |
+| E11 | minor | five prompt details (m1 to m5) | Null hour fields, phone may be null, language of the message, weekday names from the locale, the correction's end | Rendered prompt | fixed in 7deb2a4 |
+
+Verdict: do not record before the fixes.
 
 ### Code, step 4 — `reviewer` (at `2f18d9c`, like the next three)
 

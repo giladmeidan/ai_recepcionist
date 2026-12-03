@@ -120,9 +120,10 @@ TAKE_MESSAGE = ToolDefinition(
         "Leave a message for the salon's team, so that someone calls the customer back "
         "or deals with a request you cannot answer. Call it only after the customer "
         "has given their name and a phone number in this chat: pass the number exactly "
-        "as the customer wrote it (null only if the chat already knows it), and write "
-        "the message in a few clear words in the customer's language. Never invent or "
-        "complete a name or a number. It has succeeded only when the result says so."
+        "as the customer wrote it (null only if you were told the number is already "
+        "known), and write the message in a few clear words in Hebrew, for the team. "
+        "Never invent or complete a name or a number. It has succeeded only when the "
+        "result says so."
     ),
     input_model=TakeMessageInput,
     output_model=ToolResult,

@@ -30,6 +30,7 @@ from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.llm import (
     Budget,
     Capabilities,
+    CollectingSink,
     LLMError,
     LLMRequest,
     ProviderBlock,
@@ -72,6 +73,7 @@ __all__ = ["throwaway"]
 pytestmark = pytest.mark.anyio
 
 DB_PREFIX = "t105t_"
+RLO = chr(0x202E)  # built, not written: see `test_receptionist_replies.py`
 SERVICE_ID = uuid.UUID(int=7)
 SECRET = "PRIVATE-EXCEPTION-TEXT"
 
@@ -662,7 +664,7 @@ async def test_the_spent_budget_ends_the_turn_and_a_deadline_ends_it_too(
         world.llm,
         world.a,
         world.inbound(conversation),
-        deadline_seconds=0.3,
+        deadline_seconds=1.5,
     )
     assert slow.failure_code == "turn_timeout"
     assert world.events(conversation)[-1] == "2:turn_failed:turn_timeout"
@@ -1368,3 +1370,296 @@ async def test_a_simulation_chat_may_use_the_tools_too(world: World) -> None:
     ]
     turn = await world.say(conversation, text=PHONE_TEXT, channel="simulation")
     assert turn.reply is not None and turn.reply.outcome == "message_taken"
+
+
+# --- the turn's own message (S3) ------------------------------------------------------
+
+
+async def test_a_turn_whose_message_is_gone_calls_no_model_and_writes_nothing(
+    world: World,
+) -> None:
+    """The member was removed after the claim: every write is refused by RLS and the
+    read finds no message. No model call, no `IndexError`, nothing stored."""
+    conversation = await world.start()
+    async with world.scope() as session:
+        claimed = await begin_turn(session, world.a, world.inbound(conversation))
+    world.target.sql(
+        f"delete from public.business_members where user_id = '{world.user_a}' "
+        f"and business_id = '{world.a}'"
+    )
+    ended = await finish_turn(world.scope, world.llm, claimed)
+    assert ended.state == "failed" and ended.failure_code == "interrupted"
+    assert world.model.requests == []
+    assert world.events(conversation) == ["1:customer_message:"]
+
+
+async def test_a_member_removed_while_the_model_works_costs_no_second_call(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    async with world.scope() as session:
+        claimed = await begin_turn(
+            session, world.a, world.inbound(conversation, text=PHONE_TEXT)
+        )
+    world.model.hold = True
+    world.model.queue += [asking(take())]
+    task = asyncio.create_task(finish_turn(world.scope, world.llm, claimed))
+    await asyncio.wait_for(world.model.entered.wait(), 10)
+    world.target.sql(
+        f"delete from public.business_members where user_id = '{world.user_a}' "
+        f"and business_id = '{world.a}'"
+    )
+    world.model.release.set()
+    ended = await asyncio.wait_for(task, 10)
+    assert ended.state == "failed" and ended.failure_code == "interrupted"
+    assert len(world.model.requests) == 1  # the tool call ended the turn: no second ask
+    assert counts(world) == {"messages_taken": 0, "handoffs": 0, "tool_invocations": 0}
+    assert world.events(conversation) == ["1:customer_message:"]
+
+
+# --- a reply that cannot be stored (C3) -----------------------------------------------
+
+
+async def test_a_reply_the_database_refuses_closes_the_turn_as_internal_error(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    world.target.sql(
+        "create function public.t105_refuse_reply() returns trigger "
+        "language plpgsql as $$ begin raise exception 'no reply'; end $$; "
+        "create trigger t105_refuse_reply before insert on "
+        "public.conversation_events for each row when (new.kind = 'reply') "
+        "execute function public.t105_refuse_reply()"
+    )
+    try:
+        turn = await world.say(conversation)
+    finally:
+        world.target.sql(
+            "drop trigger t105_refuse_reply on public.conversation_events; "
+            "drop function public.t105_refuse_reply()"
+        )
+    assert turn.state == "failed" and turn.failure_code == "internal_error"
+    assert world.events(conversation) == [
+        "1:customer_message:",
+        "1:turn_failed:internal_error",
+    ]
+    # The chat is free at once: the next send is a new turn, not a 409.
+    again = await world.say(conversation, text="שוב")
+    assert again.turn == 2 and again.state == "replied"
+
+
+async def test_unreadable_characters_in_the_models_text_are_stripped_not_a_failure(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    world.model.queue += [scripted_reply(answer("שלום\x00 עולם" + RLO))]
+    turn = await world.say(conversation)
+    assert turn.state == "replied" and turn.reply is not None
+    assert turn.reply.parts[0].text == "שלום עולם"
+    assert world.events(conversation) == ["1:customer_message:", "1:reply:"]
+
+
+# --- a dead turn reads as failed (C8) and the limits from both sides (Q5) -----------
+
+
+def fill_turns(world: World, conversation: uuid.UUID, count: int) -> None:
+    rows = ", ".join(
+        f"('{world.a}', '{conversation}', {2 * n - 1}, {n}, 'customer_message', "
+        f'\'{{"text": "x"}}\', gen_random_uuid()), '
+        f"('{world.a}', '{conversation}', {2 * n}, {n}, 'turn_failed', "
+        '\'{"code": "model_error"}\', null)'
+        for n in range(1, count + 1)
+    )
+    world.target.sql(
+        "insert into public.conversation_events (business_id, conversation_id, seq, "
+        f"turn, kind, payload, message_key) values {rows}"
+    )
+
+
+def age_the_open_turn(world: World, conversation: uuid.UUID, seconds: int) -> None:
+    world.target.sql(
+        "update public.conversation_events "
+        f"set created_at = now() - interval '{seconds} seconds' "
+        f"where conversation_id = '{conversation}' and kind = 'customer_message' "
+        "and turn = (select max(turn) from public.conversation_events "
+        f"where conversation_id = '{conversation}')"
+    )
+
+
+async def test_an_open_turn_older_than_the_limit_reads_as_interrupted(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    async with world.scope() as session:
+        await begin_turn(session, world.a, world.inbound(conversation, text="תקועה"))
+    age_the_open_turn(world, conversation, 119)
+    young = await get_conversation_view(world, conversation)
+    assert young.running is True and young.turns[0].state == "running"
+    age_the_open_turn(world, conversation, 121)
+    old = await get_conversation_view(world, conversation)
+    assert old.running is False
+    assert (old.turns[0].state, old.turns[0].failure_code) == ("failed", "interrupted")
+    # The log still has it open until a claim closes it there.
+    assert world.events(conversation) == ["1:customer_message:"]
+    fresh = await world.say(conversation, text="חדשה")
+    assert fresh.state == "replied"
+    assert world.events(conversation)[:2] == [
+        "1:customer_message:",
+        "1:turn_failed:interrupted",
+    ]
+
+
+async def test_a_dead_turn_40_reads_as_failed_not_as_a_spinner_for_ever(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    fill_turns(world, conversation, 39)
+    async with world.scope() as session:
+        await begin_turn(session, world.a, world.inbound(conversation, text="ארבעים"))
+    age_the_open_turn(world, conversation, 121)
+    with pytest.raises(AppError) as full:
+        await world.say(conversation)
+    assert full.value.code == ErrorCode.CONVERSATION_FULL
+    view = await get_conversation_view(world, conversation)
+    assert view.running is False
+    last = view.turns[-1]
+    assert (last.turn, last.state, last.failure_code) == (40, "failed", "interrupted")
+
+
+async def test_the_fortieth_turn_is_accepted_and_the_forty_first_is_refused(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    fill_turns(world, conversation, 39)
+    last = await world.say(conversation, text="ארבעים")
+    assert last.turn == 40 and last.state == "replied"
+    with pytest.raises(AppError) as full:
+        await world.say(conversation, text="ארבעים ואחד")
+    assert full.value.code == ErrorCode.CONVERSATION_FULL
+
+
+async def test_a_retried_key_of_an_open_turn_is_busy_while_young_and_interrupted_after(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    key = uuid.uuid4()
+    async with world.scope() as session:
+        await begin_turn(
+            session, world.a, world.inbound(conversation, text="תקועה", key=key)
+        )
+    age_the_open_turn(world, conversation, 119)
+    with pytest.raises(AppError) as busy:
+        await world.say(conversation, text="תקועה", key=key)
+    assert busy.value.code == ErrorCode.TURN_IN_PROGRESS
+    age_the_open_turn(world, conversation, 121)
+    again = await world.say(conversation, text="תקועה", key=key)
+    assert (again.state, again.failure_code) == ("failed", "interrupted")
+    assert world.model.requests == []  # a retry never asks the model
+
+
+# --- at most three tool calls in one reply (S6) ---------------------------------------
+
+
+async def test_sixty_tool_calls_in_one_reply_run_three_and_refuse_the_rest(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    calls = tuple(take(message=f"הודעה {n}", id=f"toolu_{n}") for n in range(60))
+    world.model.queue += [
+        asking(*calls),
+        scripted_reply(answer("רשמתי", outcome="message_taken", facts=())),
+    ]
+    turn = await world.say(conversation, text=PHONE_TEXT)
+    assert turn.state == "replied"
+    assert counts(world)["messages_taken"] == 3
+    results = tool_results(world.model.requests[1])
+    assert len(results) == 60  # every call gets its answer, as the API requires
+    assert [r.is_error for r in results] == [False] * 3 + [True] * 57
+    assert {json.loads(r.content)["error"] for r in results[3:]} == {"too_many_calls"}
+    assert len(turn.actions) == 3
+
+
+# --- what T108 can read through run_turn (E9) -----------------------------------------
+
+
+async def test_a_harness_can_hear_every_call_record_through_run_turn(
+    world: World,
+) -> None:
+    """E9: `finish_turn` used to replace any sink the caller passed, so a harness never
+    saw the per-call records. `extra_sinks` come after the persisting ones."""
+    conversation = await world.start()
+    heard = CollectingSink()
+    world.model.queue += [
+        asking(take()),
+        scripted_reply(answer("רשמתי", outcome="message_taken", facts=())),
+    ]
+    turn = await run_turn(
+        world.scope,
+        world.llm,
+        world.a,
+        world.inbound(conversation, text=PHONE_TEXT),
+        extra_sinks=(heard,),
+    )
+    assert turn.state == "replied"
+    assert [(r.outcome, r.purpose) for r in heard.records] == [
+        ("ok", "receptionist_turn"),
+        ("ok", "receptionist_turn"),
+    ]
+    assert heard.records[1].input_tokens >= 0 and heard.records[0].conversation_id == (
+        conversation
+    )
+    # The cost rows are still written, once each: no change to `llm_calls`.
+    assert world.calls(conversation) == ["receptionist_turn:receptionist-v1:ok"] * 2
+
+
+async def test_a_corrected_false_claim_is_counted_on_the_stored_reply(
+    world: World,
+) -> None:
+    """A model that falsely claimed `message_taken` and was fixed by the retry must not
+    look like a clean pass."""
+    conversation = await world.start()
+    world.model.queue += [
+        scripted_reply(answer("רשמתי", outcome="message_taken", facts=())),
+        scripted_reply(answer("עוד לא רשמתי. מה הטלפון?", outcome="clarify", facts=())),
+    ]
+    turn = await world.say(conversation, text="תרשמו הודעה")
+    assert turn.reply is not None and turn.reply.held_back == 1
+    # It is stored with the reply, so a page or a harness that reads the chat sees it.
+    view = await get_conversation_view(world, conversation)
+    assert view.turns[0].reply is not None and view.turns[0].reply.held_back == 1
+    clean = await world.say(conversation, text="כמה עולה?")
+    assert clean.reply is not None and clean.reply.held_back == 0
+
+
+# --- the lock is what makes a writer wait for the claim (Q3) --------------------------
+
+
+async def test_a_writer_waits_for_the_claim_it_depends_on_instead_of_reading_around_it(
+    world: World,
+) -> None:
+    """Q3: the conversation's advisory lock. A claim that has not committed holds it;
+    the ending of that turn, written from another connection, waits for it and then
+    finds the message. Without the lock the writer reads the events as they were, sees
+    no message of this turn and writes nothing."""
+    conversation = await world.start()
+    claim = world.scope()
+    session = await claim.__aenter__()
+    begun = await begin_turn(session, world.a, world.inbound(conversation))
+    writer = asyncio.create_task(
+        append_ending(
+            world.scope,
+            begun,
+            "reply",
+            {
+                "outcome": "answered",
+                "parts": [{"type": "text", "text": "x"}],
+                "facts": [],
+            },
+        )
+    )
+    await asyncio.sleep(0.5)
+    assert not writer.done(), "the writer did not wait for the claim's lock"
+    await claim.__aexit__(None, None, None)  # the claim commits
+    ended = await asyncio.wait_for(writer, 10)
+    assert world.events(conversation) == ["1:customer_message:", "1:reply:"]
+    assert ended.state == "replied"

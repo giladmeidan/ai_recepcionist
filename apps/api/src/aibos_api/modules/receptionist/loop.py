@@ -1,11 +1,12 @@
 """The model-and-tools loop of one turn (T105 step 2, decisions 7, 8 and 10).
 
 The model answers, or asks for tools. A tool call runs in ONE short transaction of its
-own (`run_tool_call`): the conversation's lock, a check that the turn has no ending yet,
-the tool (`tools.execute`: its row, the invocation, the audit event) and the `action`
-event, committed together. Only after the commit does its result go to the model. A call
-that cannot commit gives the model a plain failure and no success. A turn that was
-closed meanwhile (`interrupted`, a late tool call) writes nothing and ends the loop.
+own (`run_tool_call`): the conversation's lock, a check that the turn is still open (its
+own customer message is there and it has no ending yet), the tool (`tools.execute`: its
+row, the invocation, the audit event) and the `action` event, committed together. Only
+after the commit does its result go to the model. A call that cannot commit gives the
+model a plain failure and no success. A turn that was closed meanwhile (`interrupted`, a
+late tool call) writes nothing and ends the loop.
 
 At most `MAX_MODEL_CALLS` model calls per turn. A fourth call that still asks for tools
 ends the turn `too_many_steps`, and its tools are not run. Thinking blocks go back with
@@ -36,6 +37,7 @@ its commit.
 
 import logging
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import get_args
 
 from pydantic_core import from_json
@@ -55,7 +57,7 @@ from aibos_api.modules.llm import (
 from aibos_api.modules.receptionist.conversations import (
     BegunTurn,
     SessionScope,
-    ending_of,
+    is_open,
     lock_conversation,
     read_events,
     write_event,
@@ -68,16 +70,22 @@ from aibos_api.modules.receptionist.models import (
     TurnOutput,
 )
 from aibos_api.modules.receptionist.prompt import PROMPT_VERSION, Prompt
-from aibos_api.modules.receptionist.replies import strip_markdown
+from aibos_api.modules.receptionist.replies import shown_text
 from aibos_api.modules.tools import ToolContext, ToolOutcome, execute
 
 _log = logging.getLogger("aibos_api.modules.receptionist")
 
 MAX_MODEL_CALLS = 4
+# A reply that asks for more tool calls than this gets the rest refused (review S6): one
+# turn must not write dozens of messages for the salon.
+MAX_TOOL_CALLS_PER_REPLY = 3
 # Room for a reply of 2,000 characters in JSON, Hebrew included, and the thinking the
 # model does first: thinking tokens count against `max_tokens`.
 MAX_OUTPUT_TOKENS = 4000
 PURPOSE = "receptionist_turn"
+# The streamer reads no more than this of one call's JSON (the text is cut at
+# `MAX_REPLY_CHARS`; the rest is the other fields and escapes).
+MAX_RAW_CHARS = 8 * MAX_REPLY_CHARS
 
 # The two outcomes that say an action was done.
 ACTION_OUTCOMES = frozenset({"message_taken", "handed_off"})
@@ -87,7 +95,13 @@ CORRECTION = (
     "Our system check: your reply used the outcome {outcome}, but no tool call "
     "succeeded for it in this turn, so nothing was done. Reply again with the same "
     "JSON format. Either call the tool first, or use another outcome and do not say "
-    "or suggest that it was done."
+    "or suggest that it was done. If you still need the customer's name or phone, ask "
+    "for it."
+)
+TOO_MANY_CALLS = (
+    '{"status": "error", "error": "too_many_calls", "hint": "Only the first '
+    f"{MAX_TOOL_CALLS_PER_REPLY} calls of a reply are run. This one was not run and "
+    'nothing was done."}'
 )
 TOOL_FAILED = (
     '{"status": "error", "error": "tool_failed", "hint": "The action could not be '
@@ -107,19 +121,30 @@ class ReplyStreamer:
     of another, so a complete one cannot grow into a different one). An outcome that
     claims an action nobody confirmed (`confirmed` is the set of this turn's results)
     stops this call's text for good. What goes out is the stored reply's own cleaning
-    of the text so far, and only when it changed."""
+    of the text so far (`shown_text`), and only when it changed.
+
+    THE WORK IS BOUNDED (review S2, C10). The text is cut before it is cleaned; it is
+    cleaned again only when it grew by a twentieth (or when the next field began, so the
+    text is whole), so the characters cleaned over a whole reply are a small multiple of
+    its length, not its square; and once the text passes the bound nothing more is read.
+    The `done` event carries the final text anyway."""
 
     def __init__(self, sink: TurnSink, confirmed: set[str]) -> None:
         self._sink = sink
         self._confirmed = confirmed
         self._raw = ""
         self._sent = ""
+        self._seen = 0  # the length of the text at the last cleaning
         self._held = False
+        self._finished = False
 
     async def on_text(self, piece: str) -> None:
-        if self._held:
+        if self._held or self._finished:
             return
         self._raw += piece
+        if len(self._raw) > MAX_RAW_CHARS:
+            self._finished = True
+            return
         try:
             found = from_json(self._raw.encode(), allow_partial="trailing-strings")
         except ValueError:  # not readable yet (or not JSON): nothing to say
@@ -135,10 +160,27 @@ class ReplyStreamer:
         text = found.get("text")
         if not isinstance(text, str):
             return
-        shown = strip_markdown(text)[:MAX_REPLY_CHARS]
+        over = len(text) > MAX_REPLY_CHARS
+        whole = over or "choices" in found  # the next field began: the text is complete
+        if not whole and len(text) < self._seen + max(1, self._seen // 20):
+            return
+        self._seen = len(text)
+        shown = shown_text(text)
+        if over:
+            self._finished = True  # the text is cut here for good
         if shown and shown != self._sent:
             self._sent = shown
             await self._sink.partial(shown)
+
+
+@dataclass(frozen=True)
+class Answer:
+    """The verified answer of a turn, and how many false claims of an action were held
+    back and asked about again on the way (0 or 1: a second one fails the turn). A
+    harness reads it from the stored reply: a corrected claim is not a clean pass."""
+
+    output: TurnOutput
+    held_back: int = 0
 
 
 class TurnClosed(Exception):
@@ -160,11 +202,12 @@ async def run_tool_call(
     permissions: frozenset[str],
 ) -> ToolOutcome:
     """One tool call in one transaction, as the module docstring says. Raises
-    `TurnClosed` when the turn has an ending; the transaction then wrote nothing."""
+    `TurnClosed` when the turn is not open (it has an ending, or its message is not
+    there); the transaction then wrote nothing."""
     async with scope() as session:
         await lock_conversation(session, turn.conversation_id)
         rows = await read_events(session, turn.business_id, turn.conversation_id)
-        if ending_of(rows, turn.turn) is not None:
+        if not is_open(rows, turn.turn):
             raise TurnClosed
         context = ToolContext(
             business_id=turn.business_id,
@@ -194,18 +237,16 @@ async def run_tool_call(
 
 
 def _assistant(response: LLMResponse, *, with_tools: bool) -> Message:
-    """The model's own message, as it must go back: thinking first, then its text, then
-    its tool calls."""
-    blocks: list[TextBlock | ToolUseBlock | ProviderBlock] = list(
-        response.provider_blocks
-    )
-    if response.text.strip():
-        blocks.append(TextBlock(text=response.text))
-    if with_tools:
-        blocks.extend(
-            ToolUseBlock(id=c.id, name=c.name, input=c.input)
-            for c in response.tool_calls
-        )
+    """The model's own message, as it must go back: its blocks in the order it sent them
+    (thinking beside text beside tool calls; a reordered thinking block is a 400 after
+    the tool has run). A blank text block is left out (the API refuses one), and so are
+    the tool calls when they are not being answered."""
+    blocks: list[TextBlock | ToolUseBlock | ProviderBlock] = [
+        b
+        for b in response.content
+        if not (isinstance(b, TextBlock) and not b.text.strip())
+        and (with_tools or not isinstance(b, ToolUseBlock))
+    ]
     return Message(role="assistant", content=tuple(blocks))
 
 
@@ -218,7 +259,14 @@ async def _run_tools(
     sink: TurnSink | None = None,
 ) -> Message:
     results: list[ToolResultBlock] = []
-    for call in calls:
+    for position, call in enumerate(calls):
+        if position >= MAX_TOOL_CALLS_PER_REPLY:
+            results.append(
+                ToolResultBlock(
+                    tool_use_id=call.id, content=TOO_MANY_CALLS, is_error=True
+                )
+            )
+            continue
         try:
             outcome = await run_tool_call(scope, turn, call, permissions)
         except TurnClosed:
@@ -261,7 +309,7 @@ async def converse(
     *,
     permissions: frozenset[str],
     sink: TurnSink | None = None,
-) -> TurnOutput:
+) -> Answer:
     """Ask the model, run its tools, and return the verified answer of this turn. With a
     `sink` the model is streamed and the sink hears the text and the actions."""
     messages = list(prompt.messages)
@@ -299,7 +347,7 @@ async def converse(
         if not isinstance(output, TurnOutput):
             raise InvalidOutput("the model returned no structured answer")
         if output.outcome not in ACTION_OUTCOMES or output.outcome in confirmed:
-            return output
+            return Answer(output, held_back=int(held_back))
         if last or held_back:
             raise UnconfirmedAction
         held_back = True
@@ -315,6 +363,7 @@ __all__ = [
     "MAX_MODEL_CALLS",
     "MAX_OUTPUT_TOKENS",
     "PURPOSE",
+    "Answer",
     "ReplyStreamer",
     "TooManySteps",
     "TurnClosed",

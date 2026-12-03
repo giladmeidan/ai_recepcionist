@@ -92,7 +92,7 @@ To try sign-in, run the stack (`make up`), the API on the port the web app expec
 [apps/web/README.md](apps/web/README.md)):
 
 ```sh
-uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app --host 127.0.0.1 --port 8010
+uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app --host 127.0.0.1 --port 8010 --timeout-graceful-shutdown 2
 pnpm --filter @aibos/web dev      # then open http://127.0.0.1:3000/sign-in
 ```
 
@@ -108,7 +108,7 @@ The API is a FastAPI app built by a factory. It reads the root `.env` (and real 
 variables, which win) from any working directory. Run it from the repo root:
 
 ```sh
-uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app --host 127.0.0.1 --port 8010
+uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app --host 127.0.0.1 --port 8010 --timeout-graceful-shutdown 2
 curl -si http://127.0.0.1:8010/health    # 200 {"status":"ok","database":"ok"} and an x-request-id header
 ```
 

@@ -19,7 +19,10 @@ REPLY_LENGTH_HE = {
 }
 
 # The salon speaks these languages (`languages`, Hebrew first); `{names}` is a list.
-LANGUAGES_HE = "הלקוחות שלנו מדברים בשפות האלה: {names}. ענו בשפה שבה הלקוח כתב."
+LANGUAGES_HE = (
+    "הלקוחות שלנו מדברים בשפות האלה: {names}. ענו בשפת ההודעה האחרונה של הלקוח; "
+    "עברית עם מילים באנגלית נחשבת עברית; אם הלקוח כותב בשפה אחרת, ענו בעברית."
+)
 LANGUAGE_NAMES_HE = {
     "he": "עברית",
     "en": "אנגלית",

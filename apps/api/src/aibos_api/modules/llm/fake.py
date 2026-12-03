@@ -22,7 +22,9 @@ from aibos_api.modules.llm.port import (
     Capabilities,
     LLMRequest,
     ProviderBlock,
+    TextBlock,
     ToolCall,
+    ToolUseBlock,
     Usage,
 )
 from aibos_api.modules.llm.runner import CallRunner, Reply, StreamSink
@@ -51,6 +53,7 @@ def scripted_reply(
     usage: Usage = DEFAULT_TEST_USAGE,
     tool_calls: tuple[ToolCall, ...] = (),
     provider_blocks: tuple[ProviderBlock, ...] = (),
+    content: tuple[TextBlock | ToolUseBlock | ProviderBlock, ...] = (),
     stop_reason: str = "end_turn",
     model: str | None = None,
     request_id: str | None = None,
@@ -67,6 +70,7 @@ def scripted_reply(
         usage=usage,
         tool_calls=tool_calls,
         provider_blocks=provider_blocks,
+        content=content,
         stop_reason=stop_reason,
         model=model,
         request_id=request_id,

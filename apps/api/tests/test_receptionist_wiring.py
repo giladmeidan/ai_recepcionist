@@ -6,8 +6,10 @@ arguments) builds one client and one budget, and builds nothing when there is no
 No test here reads the root `.env` or a key: the loaders are replaced.
 """
 
+import re
 from collections.abc import Callable
 from decimal import Decimal
+from pathlib import Path
 
 import pytest
 from aibos_api import app as app_module
@@ -16,12 +18,14 @@ from aibos_api.core.errors import install_error_handlers
 from aibos_api.core.settings import Settings
 from aibos_api.modules.llm import LLMSettings, ScriptedLLM, _claude
 from aibos_api.modules.llm.runner import CallRunner
+from aibos_api.modules.receptionist import runner as runner_module
 from aibos_api.modules.receptionist.deps import LLMDep, process_llm
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
+REPO = Path(__file__).resolve().parents[3]
 
 
 def test_an_app_given_settings_has_no_model_unless_it_is_handed_one(
@@ -76,3 +80,18 @@ def test_a_route_that_needs_the_model_answers_503_when_none_is_wired() -> None:
     assert answer.status_code == 503
     assert answer.json()["error"]["code"] == "model_unavailable"
     assert probe(ScriptedLLM()).get("/probe").json() == {"has_model": True}
+
+
+def test_start_sh_gives_uvicorn_time_to_close_streams_before_its_own_kill() -> None:
+    """C4: uvicorn waits for open connections before it runs the lifespan shutdown
+    (which ends the running turns), and `scripts/start.sh` sends `kill -9` after
+    `STOP_SECONDS`. The wait for connections, the runner's grace and a moment to write
+    the `interrupted` endings must fit inside that."""
+    script = (REPO / "scripts" / "start.sh").read_text()
+    wait = re.search(r"--timeout-graceful-shutdown\s+(\d+)", script)
+    stop = re.search(r"^STOP_SECONDS=(\d+)", script, re.MULTILINE)
+    assert wait is not None, "uvicorn must be started with --timeout-graceful-shutdown"
+    assert stop is not None
+    assert int(wait.group(1)) + runner_module.SHUTDOWN_GRACE_SECONDS + 2 <= int(
+        stop.group(1)
+    )

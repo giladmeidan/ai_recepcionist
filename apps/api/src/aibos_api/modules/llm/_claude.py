@@ -48,6 +48,7 @@ from aibos_api.modules.llm.port import (
     LLMRequest,
     Message,
     ProviderBlock,
+    TextBlock,
     ToolCall,
     ToolResultBlock,
     ToolUseBlock,
@@ -168,7 +169,7 @@ def build_params(request: LLMRequest, model: str) -> dict[str, Any]:
             {
                 "name": t.name,
                 "description": t.description,
-                "input_schema": anthropic.transform_schema(t.input_schema),
+                "input_schema": _transformed(t.input_schema),
                 "strict": True,
             }
             for t in request.tools
@@ -178,10 +179,34 @@ def build_params(request: LLMRequest, model: str) -> dict[str, Any]:
         params["output_config"] = {
             "format": {
                 "type": "json_schema",
-                "schema": anthropic.transform_schema(schema),
+                "schema": _transformed(schema),
             }
         }
     return params
+
+
+def _transformed(schema: dict[str, Any]) -> dict[str, Any]:
+    """The schema as the provider takes it: the SDK's transform (`additionalProperties:
+    false`, unsupported keywords moved into the description), then `"type": "string"`
+    put back on every `enum`, which the transform leaves without one."""
+    typed: dict[str, Any] = _typed_enums(anthropic.transform_schema(schema))
+    return typed
+
+
+def _typed_enums(node: Any) -> Any:
+    if isinstance(node, dict):
+        typed = {key: _typed_enums(value) for key, value in node.items()}
+        values = typed.get("enum")
+        if (
+            isinstance(values, list)
+            and "type" not in typed
+            and all(isinstance(v, str) for v in values)
+        ):
+            typed["type"] = "string"
+        return typed
+    if isinstance(node, list):
+        return [_typed_enums(item) for item in node]
+    return node
 
 
 def _message(message: Message) -> dict[str, Any]:
@@ -223,6 +248,17 @@ def _to_reply(message: anthropic.types.Message, request_id: str | None = None) -
         for b in message.content
         if b.type in ("thinking", "redacted_thinking")
     )
+    # The same blocks in the order the provider sent them (review C6).
+    ordered: list[TextBlock | ToolUseBlock | ProviderBlock] = []
+    for b in message.content:
+        if b.type in ("thinking", "redacted_thinking"):
+            ordered.append(ProviderBlock(raw=b.to_dict()))
+        elif b.type == "text":
+            ordered.append(TextBlock(text=b.text))
+        elif b.type == "tool_use":
+            ordered.append(
+                ToolUseBlock(id=b.id, name=b.name, input=cast(dict[str, Any], b.input))
+            )
     usage = message.usage
     details = message.stop_details
     _warn_if_not_priced(message)
@@ -230,6 +266,7 @@ def _to_reply(message: anthropic.types.Message, request_id: str | None = None) -
         text=text,
         tool_calls=calls,
         provider_blocks=blocks,
+        content=tuple(ordered),
         stop_reason=message.stop_reason or "unknown",
         usage=Usage(
             input_tokens=usage.input_tokens,

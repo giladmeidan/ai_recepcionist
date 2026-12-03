@@ -31,8 +31,11 @@ MAX_TEXT_CHARS = 2000
 MAX_TURNS = 40
 MAX_CHOICES = 4
 MAX_CHOICE_CHARS = 40
-MAX_FACTS = 12
-# The most characters of one reply, the same bound the schema tells the model.
+# Room for the whole price list of a salon (the demo has 15 services) and what else a
+# reply states. Facts beyond it are cut by code, never a failed turn.
+MAX_FACTS = 40
+# The most characters of one reply. The prompt tells the model the same number, and code
+# cuts a longer text (the API does not enforce lengths).
 MAX_REPLY_CHARS = 2000
 
 # What a turn that did not get a reply ends with. Stable codes the web app translates;
@@ -60,30 +63,48 @@ class _Frozen(BaseModel):
 
 
 class TurnOutput(_Frozen):
-    """What the model returns for one turn. Field order is the order the API keeps."""
+    """What the model returns for one turn. Field order is the order the API keeps.
 
-    outcome: Outcome
-    text: Annotated[str, Field(min_length=1, max_length=MAX_REPLY_CHARS)]
-    choices: Annotated[
-        list[Annotated[str, Field(min_length=1, max_length=MAX_CHOICE_CHARS)]],
-        Field(max_length=MAX_CHOICES),
-    ]
-    facts: Annotated[
-        list[Annotated[str, Field(min_length=1, max_length=40)]],
-        Field(max_length=MAX_FACTS),
-    ]
+    Only `outcome` and a `text` of at least one character are strict. The API does not
+    enforce lengths (the SDK moves them into the description), so a reply with a fifth
+    button, a long label, a long list of facts or a long text is not a failed turn:
+    `replies.build_reply` trims it. The prompt says the same numbers."""
+
+    outcome: Outcome = Field(
+        description=(
+            "What this reply is: answered, unknown, clarify, declined, message_taken "
+            "or handed_off."
+        )
+    )
+    text: str = Field(
+        min_length=1,
+        description="The reply to the customer, as plain text with no Markdown.",
+    )
+    choices: list[str] = Field(
+        description=(
+            f"Short answers the customer can tap: at most {MAX_CHOICES}, each at most "
+            f"{MAX_CHOICE_CHARS} characters; an empty list when none help."
+        )
+    )
+    facts: list[str] = Field(
+        description=(
+            "The keys, copied exactly, of the salon_data entries the reply states; an "
+            "empty list when it states none."
+        )
+    )
 
 
 def clean_customer_text(value: str) -> str:
     """The customer's text as it is stored and sent on: line endings `\\n`, trimmed.
     Refused (a `ValueError`, so 422 at the edge): blank, over 2,000 characters, or any
-    control character other than a line break."""
+    control character other than a line break, or a lone surrogate (half an emoji, which
+    the database could not store)."""
     text = value.replace("\r\n", "\n").replace("\r", "\n").strip()
     if not text:
         raise ValueError("the message is blank")
     if len(text) > MAX_TEXT_CHARS:
         raise ValueError(f"the message is longer than {MAX_TEXT_CHARS} characters")
-    if any(c != "\n" and unicodedata.category(c) == "Cc" for c in text):
+    if any(c != "\n" and unicodedata.category(c) in ("Cc", "Cs") for c in text):
         raise ValueError("the message holds a control character")
     return text
 
@@ -147,6 +168,9 @@ class StoredReply(_Frozen):
     facts: list[FactRef]
     # Fact keys the model wrote that the pinned version does not have: dropped, counted.
     dropped_facts: int = 0
+    # How many times this turn's reply claimed an action no tool had confirmed and was
+    # asked again (0 or 1). A harness reads it: a corrected claim is not a clean pass.
+    held_back: int = 0
 
 
 class ActionRecord(_Frozen):

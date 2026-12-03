@@ -6,18 +6,22 @@ larger model applies (CLAUDE.md rule 7). Today only `claude-haiku-5-5` has a row
 request for any other model is refused before anything is sent.
 
 The cap works by reservation. Before a call the budget reserves `max_tokens` times the
-model's highest output price and refuses the call if spent plus reserved would pass the
-limit; after the call it settles to the actual cost (zero for a call that failed). The
-input cost is not estimated beforehand (a pre-flight `count_tokens` is a network call
-per request), so the cap can be passed by at most the input cost of the calls in flight.
+model's highest output price PLUS an upper bound on the input
+(`bounds.input_token_bound`: the request's UTF-8 bytes, which is more tokens than any
+text has, plus a small constant) at the dearest input rate of the tier that bound falls
+in, the long-prompt tier included. It refuses the call if spent plus reserved would pass
+the limit; after the call it settles to the actual cost (zero for a call that failed).
+So the cap holds for any number of calls in flight (review S1): what is reserved plus
+what is spent never passes it.
 """
 
 import threading
 from dataclasses import dataclass, field
 from decimal import Decimal
 
+from aibos_api.modules.llm.bounds import input_token_bound
 from aibos_api.modules.llm.errors import BudgetExceeded, UnknownModelPrice
-from aibos_api.modules.llm.port import Usage
+from aibos_api.modules.llm.port import LLMRequest, Usage
 
 _MILLION = Decimal(1_000_000)
 
@@ -97,9 +101,25 @@ def cost_usd(model: str, usage: Usage) -> Decimal:
     return total / _MILLION
 
 
-def reservation_usd(model: str, max_tokens: int) -> Decimal:
-    """What a call can cost at most on the output side."""
-    return max_tokens * price_for(model).max_output_rate / _MILLION
+def reservation_usd(
+    model: str, max_tokens: int, input_bound_tokens: int = 0
+) -> Decimal:
+    """What a call can cost at most: `max_tokens` of output at the highest output rate,
+    and `input_bound_tokens` (more than the input can have, `bounds.input_token_bound`)
+    at the dearest input rate of the tier that bound falls in. Cache writes cost more
+    than plain input, so they set the rate; a prompt over the long-prompt threshold is
+    billed whole at the long-prompt rates, so a bound over it reserves at them."""
+    price = price_for(model)
+    rates = price.rates_for(input_bound_tokens)
+    input_rate = max(rates.input, rates.cache_write, rates.cache_read)
+    return (max_tokens * price.max_output_rate + input_bound_tokens * input_rate) / (
+        _MILLION
+    )
+
+
+def request_reservation_usd(model: str, request: LLMRequest) -> Decimal:
+    """The reservation of one request: output and the bound on its input."""
+    return reservation_usd(model, request.max_tokens, input_token_bound(request))
 
 
 @dataclass

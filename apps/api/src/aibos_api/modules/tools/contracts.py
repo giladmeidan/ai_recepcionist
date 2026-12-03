@@ -53,7 +53,9 @@ class TakeMessageInput(_Strict):
                 min_length=1,
                 max_length=40,
                 description=(
-                    "The phone number exactly as the customer wrote it in this chat."
+                    "The phone number exactly as the customer wrote it in this chat; "
+                    "ask for it first. null only if you were told the number is "
+                    "already known."
                 ),
             ),
         ]
@@ -64,7 +66,10 @@ class TakeMessageInput(_Strict):
         Field(
             min_length=1,
             max_length=MAX_MESSAGE_CHARS,
-            description="The message to leave, in a few clear words.",
+            description=(
+                "The message to leave, in a few clear words in Hebrew, for the "
+                "salon's team."
+            ),
         ),
     ]
 
@@ -83,7 +88,9 @@ class HandoffInput(_Strict):
         Field(
             min_length=1,
             max_length=MAX_SUMMARY_CHARS,
-            description="One or two sentences for the person who will read it.",
+            description=(
+                "One or two sentences in Hebrew for the person who will read it."
+            ),
         ),
     ]
 

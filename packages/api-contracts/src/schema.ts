@@ -706,7 +706,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable";
+        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy";
         /** ErrorDetail */
         ErrorDetail: {
             /** Loc */
@@ -1174,6 +1174,11 @@ export interface components {
             dropped_facts: number;
             /** Facts */
             facts: components["schemas"]["FactRef"][];
+            /**
+             * Held Back
+             * @default 0
+             */
+            held_back: number;
             /**
              * Outcome
              * @enum {string}
@@ -3068,6 +3073,15 @@ export interface operations {
             };
             /** @description The input is not valid. */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description error.code is receptionist_busy: too many turns are running for this business or in this process. Nothing was stored; try again shortly (`Retry-After`). */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -211,13 +211,37 @@ def ending_of(rows: list[EventRow], turn: int) -> EventRow | None:
     return next((r for r in rows if r.turn == turn and r.kind in _ENDINGS), None)
 
 
-def turn_views(rows: list[EventRow]) -> list[TurnView]:
-    """The events grouped by turn, in order."""
+def message_of(rows: list[EventRow], turn: int) -> EventRow | None:
+    return next(
+        (r for r in rows if r.turn == turn and r.kind == "customer_message"), None
+    )
+
+
+def is_open(rows: list[EventRow], turn: int) -> bool:
+    """The turn has its own customer message and no ending yet: the only state in which
+    anything may be written for it. A turn whose message is not there (a member removed
+    after the claim: Row-Level Security shows nothing) or that was closed meanwhile is
+    not open."""
+    return message_of(rows, turn) is not None and ending_of(rows, turn) is None
+
+
+def turn_views(
+    rows: list[EventRow], stale_seconds: float = STALE_TURN_SECONDS
+) -> list[TurnView]:
+    """The events grouped by turn, in order. A turn with no ending that is older than
+    `stale_seconds` is a dead one (a crash, a restart): it reads as `failed` with the
+    code `interrupted`, as the next claim will close it in the log, so a page never
+    shows a spinner for ever (on turn 40 no claim can follow)."""
     views: list[TurnView] = []
     for number in sorted({r.turn for r in rows}):
         mine = [r for r in rows if r.turn == number]
         message = next((r for r in mine if r.kind == "customer_message"), None)
         ending = ending_of(rows, number)
+        dead = (
+            ending is None
+            and message is not None
+            and message.age_seconds >= stale_seconds
+        )
         reply = (
             StoredReply.model_validate(ending.payload)
             if ending is not None and ending.kind == "reply"
@@ -228,7 +252,7 @@ def turn_views(rows: list[EventRow]) -> list[TurnView]:
                 turn=number,
                 customer_text="" if message is None else str(message.payload["text"]),
                 state=(
-                    "running"
+                    ("failed" if dead else "running")
                     if ending is None
                     else ("replied" if reply is not None else "failed")
                 ),
@@ -236,7 +260,7 @@ def turn_views(rows: list[EventRow]) -> list[TurnView]:
                 failure_code=(
                     ending.payload["code"]
                     if ending is not None and ending.kind == "turn_failed"
-                    else None
+                    else ("interrupted" if dead else None)
                 ),
                 actions=[
                     ActionRecord.model_validate(r.payload)
@@ -373,9 +397,8 @@ async def begin_turn(
 
     async def close_if_stale(turn: int) -> list[EventRow]:
         """The turn has no ending: busy while young, else closed as interrupted."""
-        message = next(
-            r for r in rows if r.turn == turn and r.kind == "customer_message"
-        )
+        message = message_of(rows, turn)
+        assert message is not None  # a turn of `rows` has its message
         if message.age_seconds < stale_seconds:
             raise _busy()
         await write_event(
@@ -431,10 +454,19 @@ async def append_ending(
 ) -> TurnView:
     """Store a turn's ending in its own short transaction, unless it already has one
     (a late writer after `interrupted`): then nothing is written. Returns the turn as
-    stored, so a caller always reports what is true."""
+    stored, so a caller always reports what is true. A turn whose own customer message
+    is not there writes nothing either, and is reported as `interrupted` without having
+    been stored."""
     async with scope() as session:
         await lock_conversation(session, turn.conversation_id)
         rows = await read_events(session, turn.business_id, turn.conversation_id)
+        if message_of(rows, turn.turn) is None:
+            return TurnView(
+                turn=turn.turn,
+                customer_text=turn.text,
+                state="failed",
+                failure_code="interrupted",
+            )
         if ending_of(rows, turn.turn) is None:
             await write_event(
                 session,

@@ -530,6 +530,15 @@ async def test_bad_input_is_422_and_writes_nothing_and_a_body_cannot_name_a_chan
         assert response.status_code == 422, payload
         assert response.json()["error"]["code"] == "validation_error"
         assert "x00" not in response.text and "שלום" not in response.text  # no echo
+    # Half an emoji (a lone surrogate, as a browser can send it) is a 422, not a 500.
+    for half in ("a\\ud83d", "x \\ud800 y"):
+        raw = f'{{"message_key": "{uuid.uuid4()}", "text": "{half}"}}'.encode()
+        response = await rig.client.post(
+            rig.send_url(conversation),
+            content=raw,
+            headers={**bearer(rig.user_a), "content-type": "application/json"},
+        )
+        assert response.status_code == 422, half
     assert rig.events(conversation) == [] and rig.model.requests == []
     # A line break is fine, 2,000 characters is the limit.
     ok = await rig.send(conversation, "שורה\nשנייה")
@@ -706,12 +715,19 @@ class Driven:
         ).decode()
 
 
-def drive(rig: Rig, conversation: uuid.UUID, text: str = "שלום") -> Driven:
+def drive(
+    rig: Rig,
+    conversation: uuid.UUID,
+    text: str = "שלום",
+    *,
+    business: uuid.UUID | None = None,
+    user: Any = None,
+) -> Driven:
     return Driven(
         rig.app,
-        rig.send_url(conversation),
+        rig.send_url(conversation, business),
         {"message_key": str(uuid.uuid4()), "text": text},
-        rig.user_a.token,
+        (user or rig.user_a).token,
     )
 
 
@@ -729,6 +745,87 @@ async def test_the_claim_is_committed_before_the_stream_starts(rig: Rig) -> None
     await asyncio.wait_for(request.finished.wait(), 20)
     found, _ = parse(request.body)
     assert names(found)[-1] == "done"
+
+
+async def test_a_claim_that_cannot_commit_is_a_json_error_and_no_model_is_asked(
+    rig: Rig,
+) -> None:
+    """C1/S3: the turn starts only after the claim committed, so a commit that fails
+    stores nothing, asks no model and answers an ordinary JSON error."""
+    conversation = await rig.start()
+    rig.sql(
+        "create function public.t105_refuse_claim() returns trigger "
+        "language plpgsql as $$ begin raise exception 'refused at commit'; end $$; "
+        "create constraint trigger t105_refuse_claim after insert on "
+        "public.conversation_events deferrable initially deferred for each row "
+        "when (new.kind = 'customer_message') "
+        "execute function public.t105_refuse_claim()"
+    )
+    key = uuid.uuid4()
+    try:
+        refused = await rig.send(conversation, "שלום", key=key)
+    finally:
+        rig.sql(
+            "drop trigger t105_refuse_claim on public.conversation_events; "
+            "drop function public.t105_refuse_claim()"
+        )
+    assert refused.headers["content-type"].startswith("application/json")
+    assert refused.json()["error"]["code"] == "internal_error"
+    assert "refused at commit" not in refused.text
+    await asyncio.sleep(0.2)  # a task that was started anyway would show by now
+    assert rig.model.requests == []
+    assert rig.events(conversation) == []
+    # The same key works afterwards, as a new turn 1.
+    again = await rig.send(conversation, "שלום", key=key)
+    assert names(parse(again.text)[0])[-1] == "done"
+    assert rig.events(conversation) == ["1:customer_message:", "1:reply:"]
+
+
+async def test_an_ending_that_cannot_be_stored_still_ends_the_stream_and_chat_recovers(
+    rig: Rig,
+) -> None:
+    """Q6: not even `turn_failed` can be written (the database blinks). The stream says
+    `failed internal_error` and holds no exception text; the turn stays open in the log
+    and reads as busy, then as interrupted once it is old, and the next send works."""
+    conversation = await rig.start()
+    rig.sql(
+        "create function public.t105_refuse_ending() returns trigger "
+        "language plpgsql as $$ begin raise exception 'PRIVATE-ENDING-TEXT'; end $$; "
+        "create trigger t105_refuse_ending before insert on "
+        "public.conversation_events for each row "
+        "when (new.kind in ('reply', 'turn_failed')) "
+        "execute function public.t105_refuse_ending()"
+    )
+    try:
+        answered = await rig.send(conversation)
+    finally:
+        rig.sql(
+            "drop trigger t105_refuse_ending on public.conversation_events; "
+            "drop function public.t105_refuse_ending()"
+        )
+    found, _ = parse(answered.text)
+    assert (
+        names(found) == ["partial", "partial", "failed"] or names(found)[-1] == "failed"
+    )
+    assert found[-1][1]["turn"]["failure_code"] == "internal_error"
+    assert "PRIVATE-ENDING-TEXT" not in answered.text
+    assert rig.events(conversation) == ["1:customer_message:"]  # still open in the log
+    view = await rig.client.get(
+        f"{rig.base()}/conversations/{conversation}", headers=bearer(rig.user_a)
+    )
+    assert view.json()["running"] is True  # busy, as the claim says, until it is old
+    busy = await rig.send(conversation, "עוד")
+    assert (busy.status_code, busy.json()["error"]["code"]) == (409, "turn_in_progress")
+    rig.sql(
+        "update public.conversation_events set created_at = now() - interval "
+        f"'121 seconds' where conversation_id = '{conversation}'"
+    )
+    aged = await rig.client.get(
+        f"{rig.base()}/conversations/{conversation}", headers=bearer(rig.user_a)
+    )
+    assert aged.json()["turns"][0]["failure_code"] == "interrupted"
+    fine = await rig.send(conversation, "עוד")
+    assert names(parse(fine.text)[0])[-1] == "done"
 
 
 async def test_a_browser_that_leaves_cancels_nothing_and_the_next_turn_works(
@@ -795,6 +892,144 @@ async def test_shutdown_waits_then_cancels_and_the_turn_ends_interrupted(
     assert rig.sql(
         f"select outcome from public.llm_calls where conversation_id = '{conversation}'"
     ) == ["cancelled"]
+
+
+async def wait_for_running(rig: Rig, count: int) -> None:
+    for _ in range(200):
+        if rig.app.state.turn_runner.running == count:
+            return
+        await asyncio.sleep(0.02)
+    raise AssertionError(f"{rig.app.state.turn_runner.running} running, not {count}")
+
+
+async def test_one_business_may_run_five_turns_and_the_sixth_is_429_with_nothing_stored(
+    rig: Rig,
+) -> None:
+    """S1: N+1 parallel sends. The sixth is answered `receptionist_busy` before anything
+    is stored, no model is asked for it, and another business is not hurt."""
+    conversations = [await rig.start() for _ in range(6)]
+    rig.model.hold = True
+    running = [drive(rig, c) for c in conversations[:5]]
+    await wait_for_running(rig, 5)
+    sixth = await rig.send(conversations[5])
+    assert sixth.status_code == 429
+    assert sixth.json()["error"]["code"] == "receptionist_busy"
+    assert sixth.headers["retry-after"]
+    assert rig.events(conversations[5]) == []
+    assert len(rig.model.requests) == 5
+    # Business B has its own five.
+    made = await rig.client.post(
+        f"{rig.base(rig.b)}/conversations", json={}, headers=bearer(rig.user_b)
+    )
+    other = uuid.UUID(made.json()["conversation_id"])
+    theirs = drive(rig, other, business=rig.b, user=rig.user_b)
+    await wait_for_running(rig, 6)
+    rig.model.release.set()
+    rig.model.hold = False
+    for request in (*running, theirs):
+        await asyncio.wait_for(request.finished.wait(), 20)
+        assert names(parse(request.body)[0])[-1] in {"done", "failed"}
+    await wait_for_running(rig, 0)
+    # The slot is free again.
+    again = await rig.send(conversations[5])
+    assert names(parse(again.text)[0])[-1] == "done"
+
+
+async def test_the_process_runs_at_most_its_limit_of_turns_across_businesses(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("aibos_api.modules.receptionist.runner.MAX_RUNNING_TURNS", 2)
+    first, second = await rig.start(), await rig.start()
+    made = await rig.client.post(
+        f"{rig.base(rig.b)}/conversations", json={}, headers=bearer(rig.user_b)
+    )
+    other = uuid.UUID(made.json()["conversation_id"])
+    rig.model.hold = True
+    held = [drive(rig, first), drive(rig, second)]
+    await wait_for_running(rig, 2)
+    refused = await rig.client.post(
+        rig.send_url(other, rig.b),
+        json={"message_key": str(uuid.uuid4()), "text": "שלום"},
+        headers=bearer(rig.user_b),
+    )
+    assert refused.status_code == 429
+    assert refused.json()["error"]["code"] == "receptionist_busy"
+    assert rig.events(other) == []
+    rig.model.hold = False
+    rig.model.release.set()
+    for request in held:
+        await asyncio.wait_for(request.finished.wait(), 20)
+
+
+async def test_a_claim_that_fails_gives_its_slot_back_and_a_non_member_learns_nothing(
+    rig: Rig,
+) -> None:
+    ghost = uuid.uuid4()
+    for _ in range(12):  # more than the per-business limit: a leak would show
+        missing = await rig.send(ghost)
+        assert missing.status_code == 404
+    # A stranger's request for A's business is the 404 of a missing one, even while A
+    # is at its limit: the limit says nothing to someone who is not a member.
+    conversations = [await rig.start() for _ in range(5)]
+    rig.model.hold = True
+    held = [drive(rig, c) for c in conversations]
+    await wait_for_running(rig, 5)
+    stranger = await rig.client.post(
+        rig.send_url(ghost, rig.a),
+        json={"message_key": str(uuid.uuid4()), "text": "שלום"},
+        headers=bearer(rig.user_b),
+    )
+    assert stranger.status_code == 404
+    rig.model.hold = False
+    rig.model.release.set()
+    for request in held:
+        await asyncio.wait_for(request.finished.wait(), 20)
+
+
+async def test_the_apps_own_shutdown_ends_a_running_turn_and_keeps_its_cost_row(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Q1, through the real lifespan: leaving it cancels the turn that is running (after
+    the grace), writes `interrupted` and the `cancelled` cost row, while the engine is
+    still there. A no-op shutdown call leaves the chat busy and the cost row lost."""
+    monkeypatch.setattr(
+        "aibos_api.modules.receptionist.runner.SHUTDOWN_GRACE_SECONDS", 0.1
+    )
+    async with rig.app.router.lifespan_context(rig.app):
+        conversation = await rig.start()
+        rig.model.hold = True
+        request = drive(rig, conversation)
+        await asyncio.wait_for(rig.model.entered.wait(), 10)
+        assert rig.app.state.turn_runner.running == 1
+    assert rig.app.state.turn_runner.running == 0
+    assert rig.events(conversation) == [
+        "1:customer_message:",
+        "1:turn_failed:interrupted",
+    ]
+    assert rig.sql(
+        f"select outcome from public.llm_calls where conversation_id = '{conversation}'"
+    ) == ["cancelled"]
+    await asyncio.wait_for(request.finished.wait(), 10)
+    assert parse(request.body)[0][0][1]["turn"]["failure_code"] == "interrupted"
+
+
+async def test_the_apps_own_shutdown_waits_for_a_turn_that_finishes_in_time(
+    rig: Rig,
+) -> None:
+    """The other half of Q1: a turn that ends inside the grace period is answered, not
+    cut. A shutdown that cancels at once turns this into `interrupted`."""
+    async with rig.app.router.lifespan_context(rig.app):
+        conversation = await rig.start()
+        rig.model.pause_seconds = 0.4
+        request = drive(rig, conversation)
+        await asyncio.wait_for(rig.model.entered.wait(), 10)
+        assert rig.app.state.turn_runner.running == 1
+    assert rig.events(conversation) == ["1:customer_message:", "1:reply:"]
+    assert rig.sql(
+        f"select outcome from public.llm_calls where conversation_id = '{conversation}'"
+    ) == ["ok"]
+    await asyncio.wait_for(request.finished.wait(), 10)
+    assert names(parse(request.body)[0])[-1] == "done"
 
 
 # --- the scope of a request

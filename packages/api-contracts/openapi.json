@@ -558,7 +558,8 @@
           "not_published",
           "turn_in_progress",
           "conversation_full",
-          "model_unavailable"
+          "model_unavailable",
+          "receptionist_busy"
         ],
         "title": "ErrorCode",
         "type": "string"
@@ -1829,6 +1830,11 @@
             },
             "title": "Facts",
             "type": "array"
+          },
+          "held_back": {
+            "default": 0,
+            "title": "Held Back",
+            "type": "integer"
           },
           "outcome": {
             "enum": [
@@ -4512,6 +4518,16 @@
               }
             },
             "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error.code is receptionist_busy: too many turns are running for this business or in this process. Nothing was stored; try again shortly (`Retry-After`)."
           },
           "503": {
             "content": {

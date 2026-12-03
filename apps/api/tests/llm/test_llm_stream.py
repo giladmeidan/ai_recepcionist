@@ -31,7 +31,7 @@ from aibos_api.modules.llm import (
     ScriptedLLM,
     scripted_reply,
 )
-from aibos_api.modules.llm.budget import reservation_usd
+from aibos_api.modules.llm.budget import request_reservation_usd
 from aibos_api.modules.llm.recording import RecordTransport, ReplayTransport
 
 from .handbuilt import (
@@ -59,7 +59,8 @@ class Collector:
 
 
 def reserved_for(max_tokens: int = 200) -> Decimal:
-    return reservation_usd(MODEL, max_tokens)
+    """What `make_request()` reserves: its output and the bound on its input."""
+    return request_reservation_usd(MODEL, make_request(max_tokens=max_tokens))
 
 
 def one_text(pieces: list[str] = PIECES) -> httpx2.Response:

@@ -73,7 +73,12 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
   client for ASGI spec below 2.4; the turn does not depend on it (it is not cancelled by a disconnect either way).
 - Cassettes of the receptionist (`tests/integration/cassettes/receptionist/`) are replayed by `make integration`, not by
   `make llm-replay` (the tool loop needs the stack). Until they are recorded their replay tests skip by name
-  (`PENDING_RECORDING`); `make record-receptionist` records them (4 calls, cap 0.25 USD, refuses over an existing cassette).
+  (`PENDING_RECORDING`); `make record-receptionist` records them (5 calls, cap 0.25 USD, refuses over an existing cassette).
+  Each answer is written to the cassette as it arrives, so a wrong `check_*` after the paid calls costs no second recording:
+  empty `PENDING_RECORDING` and fix the check on replay.
+- uvicorn waits for open connections (a browser listening to a chat stream is one) before the app's shutdown runs. Every place
+  that starts the API for a person passes `--timeout-graceful-shutdown 2` (`scripts/start.sh`, the README), so the receptionist's
+  running turns are ended `interrupted` inside the script's 10 s kill (`test_receptionist_wiring.py` pins the sum).
 - The root `.env` holds the owner's real `ANTHROPIC_API_KEY`. Agents never read, print or copy it.
 
 ## Web
