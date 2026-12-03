@@ -33,8 +33,8 @@ test("statuses: a business page signed out is a 307 to sign-in, and a malformed 
   const id = randomUUID();
   // The layout decides for every page under it, and it knows the business but not the page: `next` is the
   // overview.
-  for (const path of [`/businesses/${id}`, `/businesses/${id}/details`]) {
-    const asked = await request.get(`${webUrl}${path}`, { maxRedirects: 0 });
+  for (const path of ["", "/details", "/details/contact", "/details/services/new"]) {
+    const asked = await request.get(`${webUrl}/businesses/${id}${path}`, { maxRedirects: 0 });
     expect(asked.status(), path).toBe(307);
     expect(asked.headers()["location"]).toBe(`/sign-in?next=%2Fbusinesses%2F${id}`);
   }
@@ -99,6 +99,8 @@ test("statuses: create refuses a foreign Origin, a double click makes one busine
   for (const path of [own, `/businesses/${randomUUID()}`, "/businesses/not-a-uuid"]) {
     await expectNotFound(other, path);
     await expectNotFound(other, `${path}/details`);
+    await expectNotFound(other, `${path}/details/contact`);
+    await expectNotFound(other, `${path}/details/services/new`);
   }
   await context.close();
 });

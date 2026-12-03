@@ -3,8 +3,8 @@ import { defineConfig } from "@playwright/test";
 import { ports } from "./support/ports";
 
 // `make e2e` builds the web app, picks four free ports and runs this. Four processes, all on
-// 127.0.0.1: the API, the web app (a production build), a stub that answers every /v1 call with
-// 503, and a second web server of the same build that talks to the stub. Playwright starts them,
+// 127.0.0.1: the API, the web app (a production build), a stub that answers every /v1 write with
+// 503 and passes reads to the API, and a second web server of the same build that talks to the stub. Playwright starts them,
 // waits until each answers, and stops them whatever the result. See docs/process/testing.md.
 const root = path.resolve(__dirname, "../..");
 const api = `http://127.0.0.1:${ports.api}`;
@@ -69,7 +69,7 @@ export default defineConfig({
     },
     {
       ...common,
-      command: `node tests/e2e/support/api-503-stub.mjs ${ports.stub}`,
+      command: `node tests/e2e/support/api-503-stub.mjs ${ports.stub} ${ports.api}`,
       url: stub,
     },
     {
