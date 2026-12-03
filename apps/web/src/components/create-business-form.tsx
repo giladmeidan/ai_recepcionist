@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useId, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { useTranslations } from "next-intl";
-import { Input, Label } from "@aibos/ui";
+import { Input, Label, Select } from "@aibos/ui";
 import { createBusinessAction, type CreateBusinessState } from "../business/actions";
 import {
   draftFromForm,
@@ -14,16 +14,10 @@ import {
 import { CATEGORIES, DEFAULT_TIME_ZONE, NAME_MAX } from "../business/rules";
 import { SubmitButton } from "./submit-button";
 
-// The class list of `Input` (packages/ui/src/components/input.tsx), without its `file:` and
-// `placeholder:` parts, for the native `<select>`: 44 px, 8 px radius, `bg-background`, the input
-// border, 12 px inline padding, 16 px text on phones and 14 px from `sm`, and a red border when
-// invalid. A copy rather than a new `NativeSelect` in `packages/ui`: no second screen needs one yet.
-// `min-w-0` and `w-full` keep the 400-odd option names from widening the page. The select keeps
-// `dir="ltr"` (the Latin name reads left to right), but on a right-to-left page its text is aligned to
-// the start of the page like the fields above it (`rtl:text-end`: the select's own direction is
-// left to right, so its end is the right side).
-const SELECT_CLASS =
-  "h-11 w-full min-w-0 rounded-lg border border-input bg-background px-3 text-base text-foreground transition-[color,background-color,border-color] disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive sm:text-sm rtl:text-end rtl:[text-align-last:end]";
+// The time-zone select keeps `dir="ltr"` (a Latin name reads left to right), but on a right-to-left page
+// its text is aligned to the start of the page like the fields above it (`rtl:text-end`: the select's own
+// direction is left to right, so its end is the right side).
+const ZONE_CLASS = "rtl:text-end rtl:[text-align-last:end]";
 
 // The design's segmented toggle (docs/design/README.md): 36 px tall, 14 px inline padding, 8 px
 // radius, an outline of `border` and no fill; selected, the accent soft fill and border. The radio
@@ -96,11 +90,7 @@ function Fields({
       <div className="mt-4.5 flex flex-col gap-1.5">
         <Label htmlFor="business-time-zone">{t("timeZoneLabel")}</Label>
         {/* IANA names are data, not copy: they are the same in every language. */}
-        {/* `key`: React does not move an uncontrolled select when its `defaultValue` changes, so after
-            an error the zone the person chose would be shown as the preselected one. A new key mounts
-            a fresh select with the returned zone (measured in a browser, T072). */}
-        <select
-          key={state.timeZone}
+        <Select
           ref={zoneRef}
           id="business-time-zone"
           name="time_zone"
@@ -109,14 +99,14 @@ function Fields({
           defaultValue={state.timeZone || DEFAULT_TIME_ZONE}
           aria-invalid={errors.timeZone ? true : undefined}
           aria-describedby={errors.timeZone ? ids.timeZone : undefined}
-          className={SELECT_CLASS}
+          className={ZONE_CLASS}
         >
           {timeZones.map((zone) => (
             <option key={zone} value={zone}>
               {zone}
             </option>
           ))}
-        </select>
+        </Select>
       </div>
       <p id={ids.timeZone} role="alert" className={REGION_CLASS}>
         {message(errors.timeZone)}

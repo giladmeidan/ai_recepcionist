@@ -1,9 +1,9 @@
 import { notFound } from "next/navigation";
 import { hasLocale } from "next-intl";
 import { AppSidebar } from "../../../../components/app-sidebar";
-import { BusinessLoadError } from "../../../../components/business-dashboard";
+import { BusinessLoadError } from "../../../../components/business-load-error";
 import { HeaderFrame } from "../../../../components/header-frame";
-import { loadBusiness } from "../../../../business/load";
+import { loadBrain, loadBusiness } from "../../../../business/load";
 import { parseBusinessId } from "../../../../business/id";
 import { routing } from "../../../../i18n/routing";
 
@@ -15,8 +15,8 @@ import { routing } from "../../../../i18n/routing";
 //
 // In order: the id is checked as a UUID first, so a malformed id reaches neither the session check
 // nor the API and the answer reveals nothing about any business; then the session; then the API.
-// "Not yours" and "does not exist" are the same 404 page. The page reads the same data through
-// `loadBusiness` (cached for the request: one API call).
+// "Not yours" and "does not exist" are the same 404 page. A page reads the same data through
+// `business/load.ts` (cached for the request: one API call each).
 //
 // The sidebar shows the business's name, so it is drawn only from this request's `ok` answer. The
 // error state has no business and gets the header instead (T073 D5, D3), with the account link and
@@ -39,13 +39,16 @@ export default async function BusinessLayout({
   if (result.status === "error") {
     return (
       <HeaderFrame account="link">
-        <BusinessLoadError locale={locale} id={id} />
+        <BusinessLoadError id={id} />
       </HeaderFrame>
     );
   }
+  // Only for the city under the name, so a Brain that cannot be read costs the city and not the page.
+  const read = await loadBrain(locale, id);
+  const city = read.status === "ok" ? (read.brain.location?.city ?? null) : null;
   return (
     <div className="flex flex-1 flex-col md:flex-row">
-      <AppSidebar business={result.business} />
+      <AppSidebar business={result.business} city={city} />
       <div className="min-w-0 flex-1 px-4 py-10 sm:px-6 md:px-8 md:pt-7">{children}</div>
     </div>
   );

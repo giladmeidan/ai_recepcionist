@@ -132,7 +132,204 @@
     "navLabel": "Main navigation",
     "groupDaily": "Daily operations",
     "overview": "Overview",
-    "allBusinesses": "All businesses"
+    "allBusinesses": "All businesses",
+    "menu": "Menu",
+    "groupSetup": "Setup and settings",
+    "details": "Business details"
+  },
+  "Details": {
+    "pageTitle": "Business details – AI Business OS",
+    "title": "Business details",
+    "intro": "This is what the receptionist knows about the business. What isn't filled in, she doesn't know.",
+    "readOnly": "You can view the details. Only owners and administrators can edit them.",
+    "draftLive": "The receptionist answers from version {version}. What you change here reaches her only after a publish.",
+    "draftNever": "The business isn't published yet. The receptionist can answer customers only after the first publish.",
+    "sectionsTitle": "What the receptionist knows",
+    "notFilled": "Not filled in",
+    "filled": "Filled in",
+    "counts": {
+      "weekdays": "{count} of 7 days",
+      "dates": "{count, plural, one {# special date} other {# special dates}}",
+      "services": "{count, plural, one {# service} other {# services}}",
+      "staff": "{count, plural, one {# staff member} other {# staff members}}",
+      "policies": "{count, plural, one {# topic} other {# topics}}",
+      "faqs": "{count, plural, one {# question} other {# questions}}"
+    },
+    "sections": {
+      "contact": {
+        "title": "Address and contact",
+        "description": "Where the business is and how to reach it"
+      },
+      "hours": {
+        "title": "Opening hours",
+        "description": "Every day of the week, holidays and special dates"
+      },
+      "services": {
+        "title": "Services and prices",
+        "description": "What you offer, what it costs and how long it takes"
+      },
+      "staff": {
+        "title": "Staff",
+        "description": "Who works here and what each person specialises in"
+      },
+      "policies": {
+        "title": "Policies",
+        "description": "Cancellations, late arrivals, deposits and payment"
+      },
+      "faqs": {
+        "title": "Common questions",
+        "description": "Your answers to the questions that keep coming up"
+      },
+      "preferences": {
+        "title": "Receptionist style",
+        "description": "How she speaks, in which languages, and when she hands over to a person"
+      }
+    },
+    "sectionPageTitle": "{section} – AI Business OS"
+  },
+  "Publish": {
+    "title": "Publish",
+    "liveVersion": "Version {version}",
+    "live": "Live",
+    "publishedAt": "Published on {date}",
+    "never": "No version has been published yet",
+    "explain": "Publishing turns all the details into a new version, and from then on the receptionist answers from it.",
+    "submit": "Publish",
+    "pending": "Publishing…",
+    "done": "Version {version} is published. The receptionist answers from it now.",
+    "unchanged": "There is nothing new to publish. Version {version} is up to date.",
+    "refused": "This can't be published yet:",
+    "reasons": {
+      "no_services": "Add at least one service. <link>Go to services</link>",
+      "no_weekly_hours": "Fill in the opening hours of at least one day. <link>Go to opening hours</link>",
+      "document_too_large": "There is too much text for one version. Shorten service descriptions, answers to common questions or policies."
+    },
+    "ownerOnly": "Only the owner of the business can publish.",
+    "errorUnavailable": "The service is unavailable right now, and the publish may not have finished. Try again in a moment.",
+    "errorGeneric": "We couldn't publish. Try again."
+  },
+  "DetailsForm": {
+    "save": "Save",
+    "pending": "Saving…",
+    "saved": "Saved.",
+    "contact": {
+      "city": "City",
+      "street": "Street and number",
+      "phone": "Phone",
+      "email": "Email",
+      "website": "Website",
+      "arrivalNotes": "How to get here",
+      "arrivalNotesHint": "Parking, floor, entrance and anything else that helps."
+    },
+    "services": {
+      "add": "Add a service",
+      "new": "New service",
+      "empty": "No services yet.",
+      "name": "Service name",
+      "description": "Description",
+      "priceKind": "Price",
+      "kinds": {
+        "fixed": "Fixed price",
+        "from": "Starting from",
+        "on_consultation": "After a consultation"
+      },
+      "priceAmount": "Amount in shekels",
+      "duration": "Duration in minutes",
+      "fromPrice": "From {price}",
+      "noPrice": "Price not filled in",
+      "minutes": "{count, plural, one {# minute} other {# minutes}}"
+    },
+    "staff": {
+      "add": "Add to the staff",
+      "new": "Add to the staff",
+      "empty": "Nobody is on the staff list yet.",
+      "name": "Name",
+      "role": "Role",
+      "specialties": "Specialities",
+      "notes": "Notes",
+      "notesHint": "The receptionist may tell this to customers, so leave private things out."
+    },
+    "faqs": {
+      "add": "Add a question",
+      "new": "New question",
+      "empty": "No questions yet.",
+      "question": "Question",
+      "answer": "Answer"
+    },
+    "week": {
+      "title": "The regular week",
+      "hint": "For a day that isn't filled in, the receptionist doesn't know whether you are open or closed."
+    },
+    "dates": {
+      "title": "Special dates",
+      "add": "Add a date",
+      "new": "Special date",
+      "empty": "No special dates yet. Add holidays and days with other hours here.",
+      "date": "Date",
+      "hint": "On this date, these hours replace those of the regular week."
+    },
+    "day": {
+      "state": "Open or closed",
+      "open": "Open",
+      "closed": "Closed",
+      "opensAt": "Opens",
+      "closesAt": "Closes",
+      "breakStartsAt": "Break starts",
+      "breakEndsAt": "Break ends",
+      "note": "Note",
+      "more": "Break and note",
+      "breakText": "Break <times></times>"
+    },
+    "policies": {
+      "cancellation": "Cancellations",
+      "late_arrival": "Late arrivals",
+      "no_show": "No-shows",
+      "deposit": "Deposit",
+      "payment_methods": "Payment methods",
+      "children": "Children",
+      "walk_ins": "Walk-ins",
+      "refunds": "Refunds"
+    },
+    "preferences": {
+      "greeting": "Opening line",
+      "tone": "Tone",
+      "toneHint": "For example: warm and brief.",
+      "replyLength": "Length of answers",
+      "lengths": {
+        "short": "Short",
+        "balanced": "Regular",
+        "detailed": "Detailed"
+      },
+      "languages": "Languages",
+      "he": "Hebrew",
+      "he_en": "Hebrew and English",
+      "topicsToAvoid": "What the receptionist doesn't talk about",
+      "handoffRules": "When to hand over to a person",
+      "handoffRulesHint": "For example: a complaint, or when someone asks for a member of staff."
+    },
+    "delete": {
+      "open": "Delete",
+      "question": "Delete this? It can't be restored.",
+      "confirm": "Yes, delete",
+      "pending": "Deleting…"
+    },
+    "problems": {
+      "required": "Fill in this field.",
+      "text": "The text is too long, or has a character that can't be saved. Shorten it or type it again.",
+      "amount": "Enter an amount in digits, up to ₪100,000, such as 180 or 180.50.",
+      "minutes": "Enter a whole number of minutes from 1 to 1,440, such as 45.",
+      "date": "Choose a date from 2020 to 2100.",
+      "timesMissing": "An open day needs both an opening and a closing time.",
+      "times": "Closing must be after opening on the same day (for midnight, enter 23:59), and a break, with a start and an end, must be between them.",
+      "nameTaken": "There is already a service with this name.",
+      "dateTaken": "This date is already in the list.",
+      "limit": "The list is full. Delete something you no longer need and try again.",
+      "limitHours": "There are too many special dates. Delete past dates and try again.",
+      "forbidden": "You don't have permission to edit. Only owners and administrators can edit the details.",
+      "gone": "Someone has already deleted this, so it can't be saved.",
+      "unavailable": "The service is unavailable right now, and this may not have finished. What you filled in is still here; try again in a moment.",
+      "generic": "That didn't work. Try again."
+    }
   },
   "NotFound": {
     "pageTitle": "Page not found – AI Business OS",

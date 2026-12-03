@@ -32,6 +32,12 @@ class ErrorCode(StrEnum):
     AUTH_UNAVAILABLE = "auth_unavailable"
     # Signed in and a member, but the role does not allow this action (`require_role`).
     FORBIDDEN = "forbidden"
+    # The Brain already has a row with this key; the detail's `loc` names the field.
+    DUPLICATE_ENTRY = "duplicate_entry"
+    # The list is full (`brain.service`, the cap of its kind).
+    ENTRY_LIMIT_REACHED = "entry_limit_reached"
+    # The Brain cannot be published; one detail per reason, `type` is the reason's code.
+    PUBLISH_REFUSED = "publish_refused"
     # T105: the receptionist's chat.
     NOT_PUBLISHED = "not_published"  # nothing is live to chat with
     TURN_IN_PROGRESS = "turn_in_progress"  # the chat is busy with another message
@@ -57,7 +63,8 @@ class ErrorEnvelope(BaseModel):
 
 
 class AppError(Exception):
-    """What module code raises for an expected failure."""
+    """What module code raises for an expected failure. `details` is sent as it is, so
+    it names fields and codes, never a value."""
 
     def __init__(
         self,
@@ -66,12 +73,14 @@ class AppError(Exception):
         message: str,
         *,
         headers: dict[str, str] | None = None,
+        details: list[ErrorDetail] | None = None,
     ) -> None:
         super().__init__(message)
         self.code = code
         self.status_code = status_code
         self.message = message
         self.headers = headers
+        self.details = details
 
 
 def _response(
@@ -100,7 +109,12 @@ def _response(
 async def _app_error(request: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, AppError)
     return _response(
-        request, exc.status_code, exc.code, exc.message, headers=exc.headers
+        request,
+        exc.status_code,
+        exc.code,
+        exc.message,
+        details=exc.details,
+        headers=exc.headers,
     )
 
 

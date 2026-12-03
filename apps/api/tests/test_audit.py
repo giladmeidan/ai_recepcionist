@@ -297,6 +297,7 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "business_member.added",
         "brain_entry.created",
         "brain_entry.updated",
+        "brain_entry.deleted",
         "snapshot.published",
         "snapshot.rolled_back",
         "message.taken",

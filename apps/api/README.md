@@ -228,8 +228,8 @@ Every error response has one shape:
 - `code` is stable. The web app translates by `code` (Hebrew first); it never shows `message`,
   which is English text for developers and logs.
 - `request_id` equals the `X-Request-ID` response header.
-- `details` appears only for `validation_error`: a list of `{loc, msg, type}`. The request
-  input is never echoed back.
+- `details` is a list of `{loc, msg, type}`. `validation_error`, `duplicate_entry` and
+  `publish_refused` have it. The request input is never echoed back.
 - Unexpected exceptions give `internal_error` (500) with no exception text; the traceback is
   logged with the request ID.
 
@@ -243,8 +243,12 @@ Every error response has one shape:
 | `database_unavailable` | 503 | `/health`, or a route that serves a signed-in user, could not use the database: it was unreachable, the connection broke, the pool was full, the server cancelled the work, or the login was refused (fixed message, no driver text) |
 | `unauthenticated` | 401 | No valid access token (one fixed message, header `WWW-Authenticate: Bearer`) |
 | `auth_unavailable` | 503 | The keys that check access tokens could not be fetched |
+| `forbidden` | 403 | A member of the business whose role may not do this |
+| `duplicate_entry` | 409 | The Brain already has this name, date or weekday; the detail's `loc` is `["body", <field>]` |
+| `entry_limit_reached` | 409 | The list is full (services 200, employees 50, FAQs 100, hours 100: `limit` in `brain/service.py`) |
+| `publish_refused` | 409 | The Brain cannot be published; one detail per reason, its `type` is `no_services`, `no_weekly_hours` or `document_too_large` |
 
-Module code raises `AppError(code, status_code, message)` (in `aibos_api.core.errors`) for
+Module code raises `AppError(code, status_code, message, details=...)` (in `aibos_api.core.errors`) for
 expected failures.
 
 For module authors: `message` and validator error text go back to the client as written. Never
@@ -314,7 +318,23 @@ to Python's `zoneinfo` (`Asia/Jerusalem`, `UTC`); an offset, a padded or a lower
 (`list_businesses`) answers `{"businesses": [view, ...]}`, the caller's, oldest first.
 `GET /v1/businesses/{business_id}` (`get_business`) answers the view, or `404` `not_found` for an id
 that does not exist or is not the caller's (the same answer), or `422` for a malformed id. All three
-answer `401`, and `503` when the database cannot be used. There is no update or delete route yet.
+answer `401`, and `503` when the database cannot be used. There is no update or delete route for the business itself yet.
+
+**The Brain and publishing (T102)**, under `/v1/businesses/{business_id}`. Any member reads, the owner
+and an administrator edit, only the owner publishes (`403` `forbidden`).
+
+| Route | Does |
+|---|---|
+| `GET /brain` | The whole Brain; a null is "not known" |
+| `POST /brain/<list>`, `PUT` and `DELETE /brain/<list>/{entry_id}` | `services`, `employees`, `faqs`, `hours`. `PUT` replaces every field; a delete is for good |
+| `PUT /brain/location`, `PUT /brain/preferences` | Create or replace the one row |
+| `PUT /brain/weekly-hours` `{days}`, `PUT /brain/policies` `{policies}` | The whole set in one transaction: a weekday or topic that is not sent loses its row. Dated days are not touched |
+| `GET /snapshots/live`, `POST /snapshots` | The live version without its document, or null; publish (`created` is false when nothing changed) |
+
+In a `422` the `loc` ends in the field (`["body", "name"]`, `["body", "days", 2, "opens_at"]`). The rules between
+fields have no field name: `["body"]` for a service's price pair, a day's times or the languages,
+`["body", "days", 2]` for one day of the week.
+
 There are no other routes; Swagger, ReDoc and `/openapi.json` are
 switched off; the schema is exported offline by `make contracts` into `packages/api-contracts`.
 

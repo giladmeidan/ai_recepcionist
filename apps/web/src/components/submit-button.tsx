@@ -12,15 +12,17 @@ export function SubmitButton({
   pendingLabel,
   variant,
   className,
+  ref,
 }: {
   label: string;
   pendingLabel: string;
   variant?: React.ComponentProps<typeof Button>["variant"];
   className?: string;
+  ref?: React.Ref<HTMLButtonElement>;
 }) {
   const { pending } = useFormStatus();
   return (
-    <Button type="submit" variant={variant} className={className} disabled={pending}>
+    <Button ref={ref} type="submit" variant={variant} className={className} disabled={pending}>
       <span className="inline-grid">
         <span
           className={cn("col-start-1 row-start-1", pending && "invisible")}

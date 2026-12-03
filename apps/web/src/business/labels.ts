@@ -9,3 +9,8 @@ export const ROLE_LABEL_KEY = {
   operator: "roleOperator",
   viewer: "roleViewer",
 } as const satisfies Record<Role, `role${string}`>;
+
+// Which controls a page draws for a role (ADR-022). It decides nothing: the API checks the role again on
+// every call, and a role that changed since the page was drawn gets its 403.
+export const canEdit = (role: Role) => role === "owner" || role === "administrator";
+export const canPublish = (role: Role) => role === "owner";

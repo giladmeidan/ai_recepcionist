@@ -2,13 +2,15 @@ import { describe, expect, it, vi } from "vitest";
 import { catalogues, esc, html, ID, view } from "../test-support/businesses";
 import { AppSidebar } from "./app-sidebar";
 
+// The address in the browser, with the locale: what Next's own `usePathname` gives.
+const at = vi.hoisted(() => ({ path: "/" }));
 vi.mock("next/navigation", async (original) =>
-  (await import("../test-support/navigation")).withNavigation(await original()),
+  (await import("../test-support/navigation")).withNavigation(await original(), () => at.path),
 );
 
 const business = view({ name: "Dana & <b>Sons</b>", category: "barbershop" });
 
-// The design's labels this task does not build (Overview.dc.html): none may appear, not even disabled.
+// The design's labels that have no screen yet (Overview.dc.html): none may appear, not even disabled.
 const OUT_OF_SCOPE = [
   "שיחות",
   "סוכן הקמה",
@@ -17,7 +19,6 @@ const OUT_OF_SCOPE = [
   "חיבורים",
   "סימולציה",
   "פרסום",
-  "הקמה והגדרות",
   "המזכירה פעילה",
   "Calls",
   "Setup agent",
@@ -31,7 +32,11 @@ const OUT_OF_SCOPE = [
 describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
   const m = catalogues[locale];
   const prefix = locale === "he" ? "" : "/en";
-  const out = html(locale, <AppSidebar business={business} />);
+  const draw = (subpath = "", city: string | null = null) => {
+    at.path = `${prefix}/businesses/${ID}${subpath}`;
+    return html(locale, <AppSidebar business={business} city={city} />);
+  };
+  const out = draw();
 
   it("is one navigation landmark with the catalogue's label, and no heading", () => {
     expect(out.match(/<nav\b/g)).toHaveLength(1);
@@ -39,15 +44,19 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     expect(out).not.toMatch(/<h[1-6]\b/);
   });
 
-  it("holds, in order: the mark and name, the business, the group, the two links, the account link, sign-out, the switch", () => {
+  it("holds, in order: the mark and name, the menu button, the business, the groups, the list, the account link, sign-out, the switch", () => {
     const order = [
       '<span aria-hidden="true" class="size-6 shrink-0 rounded-md bg-primary">',
       `<span lang="en" class="text-base font-medium">${m.Header.productName}</span>`,
+      m.Sidebar.menu,
       "<bdi>Dana &amp; &lt;b&gt;Sons&lt;/b&gt;</bdi>",
       m.Categories.barbershop,
       m.Sidebar.groupDaily,
       `href="${prefix}/businesses/${ID}"`,
       m.Sidebar.overview,
+      m.Sidebar.groupSetup,
+      `href="${prefix}/businesses/${ID}/details"`,
+      m.Sidebar.details,
       `href="${prefix}/businesses"`,
       m.Sidebar.allBusinesses,
       `href="${prefix}/account"`,
@@ -71,21 +80,27 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     expect(out).not.toMatch(/<div[^>]* dir=/);
   });
 
-  it("shows the category by its label, never the raw code", () => {
+  it("shows the category by its label until there is a city, which then replaces it", () => {
     expect(out).toContain(`>${esc(m.Categories.barbershop)}<`);
     expect(out).not.toContain("barbershop");
+    const withCity = draw("", "Tel <Aviv>");
+    expect(withCity).toContain("<bdi>Tel &lt;Aviv&gt;</bdi>");
+    expect(withCity).not.toContain(esc(m.Categories.barbershop));
   });
 
-  it("has exactly four links: this dashboard (current page), the list, the account, and the language switch", () => {
-    const links = [...out.matchAll(/<a\b([^>]*)>/g)].map((match) => match[1]!);
-    expect(links).toHaveLength(4);
-    const dashboard = links.filter((attrs) => attrs.includes(`href="${prefix}/businesses/${ID}"`));
-    expect(dashboard).toHaveLength(1);
-    expect(dashboard[0]).toContain('aria-current="page"');
-    const list = links.filter((attrs) => attrs.includes(`href="${prefix}/businesses"`));
-    expect(list).toHaveLength(1);
-    expect(list[0]).not.toContain("aria-current");
-    expect(out.match(/aria-current/g)).toHaveLength(1);
+  // T102 criterion 18. Exactly one, on every page of a business, a page with no item of its own included.
+  it.each([
+    ["", ""],
+    ["/details", "/details"],
+    ["/details/services", "/details"],
+    [`/details/services/${ID}`, "/details"],
+    ["/detailsx", ""],
+    ["/something-else", ""],
+  ])("on /businesses/<id>%s the one current item is <id>%s", (subpath, item) => {
+    const current = [...draw(subpath).matchAll(/<a\b[^>]*aria-current[^>]*>/g)].map(([tag]) => tag);
+    expect(current).toHaveLength(1);
+    expect(current[0]).toContain(`href="${prefix}/businesses/${ID}${item}"`);
+    expect(current[0]).toContain('aria-current="page"');
   });
 
   // T075 A1/D6: after "all businesses", in this order: the account link, the sign-out form, the
@@ -102,7 +117,6 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
       ),
     );
     expect(out.match(/<form\b/g)).toHaveLength(1);
-    expect(out.match(/<button\b/g)).toHaveLength(1);
     const row = /<div class="([^"]*\bmt-auto\b[^"]*)"><a [^>]*href="[^"]*\/account"/.exec(out)!;
     expect(row[1]!.split(" ")).toEqual(
       expect.arrayContaining(["flex", "flex-wrap", "md:flex-col"]),
@@ -114,36 +128,37 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     expect(account).not.toContain("bg-accent-faint");
     expect(tail).not.toMatch(/aria-current/);
     // UX-1: the button's label has the items' weight (400), not the button's own 500.
-    const button = /<button [^>]*class="([^"]*)"/.exec(out)![1]!.split(" ");
+    const button = /<button [^>]*class="([^"]*)"/.exec(tail)![1]!.split(" ");
     expect(button).toContain("font-normal");
     expect(button).toEqual(expect.arrayContaining(["h-10", "text-start", "justify-start"]));
   });
 
-  // UX-1: leaving the business is not one of its daily operations. The link is the nav's own child,
-  // after the group, so the sidebar's gap sets it apart.
-  it("has one item in the daily group, and the link to the list after it, outside the group", () => {
-    const group = new RegExp(
-      `<div class="[^"]*"><span[^>]*>${m.Sidebar.groupDaily}</span>(.*?)</div>(.*?)<div `,
-    ).exec(out)!;
-    expect(group[1]!.match(/<a /g)).toHaveLength(1);
-    expect(group[1]).toContain(m.Sidebar.overview);
-    expect(group[2]).toMatch(new RegExp(`^<a [^>]*>(<span>)?${m.Sidebar.allBusinesses}`));
+  // UX-1: leaving the business is not one of its pages. The link comes after the groups, outside them.
+  it("has the link to the list after the groups, outside them", () => {
+    const groups = [
+      ...out.matchAll(/<div class="[^"]*"><span[^>]*>([^<]*)<\/span>(<a .*?)<\/div>/g),
+    ];
+    expect(groups.map((group) => group[1])).toEqual([m.Sidebar.groupDaily, m.Sidebar.groupSetup]);
+    for (const group of groups) expect(group[2]!.match(/<a /g)).toHaveLength(1);
+    const last = groups.at(-1)!;
+    expect(out.slice(last.index + last[0].length)).toMatch(
+      new RegExp(`^<a [^>]*href="${prefix}/businesses"><span>${m.Sidebar.allBusinesses}`),
+    );
   });
 
-  it("styles the two items as the design's: 40 px, 8 px radius; the current one filled, weight 500, with the icon", () => {
+  it("styles the items as the design's: 40 px, 8 px radius; the current one filled, weight 500, with its icon in the accent", () => {
     const current = /<a [^>]*aria-current="page"[^>]*>(.*?)<\/a>/.exec(out)!;
     expect(current[0]).toMatch(
       /class="[^"]*\bh-10\b[^"]*\brounded-lg\b[^"]*\bbg-accent-faint\b[^"]*\bfont-medium\b/,
     );
     expect(current[1]).toMatch(/^<svg aria-hidden="true"[^>]*\bstroke-primary\b/);
     expect(current[1]).toContain(`<span>${m.Sidebar.overview}</span>`);
-    const other = /<a [^>]*href="[^"]*\/businesses"[^>]*>(.*?)<\/a>/.exec(out)!;
+    const other = /<a [^>]*href="[^"]*\/details"[^>]*>(.*?)<\/a>/.exec(out)!;
     expect(other[0]).toMatch(
       /class="[^"]*\bh-10\b[^"]*\brounded-lg\b[^"]*\btext-muted-foreground\b/,
     );
     expect(other[0]).not.toContain("bg-accent-faint");
-    expect(other[1]).not.toContain("<svg");
-    expect(other[1]).toBe(`<span>${m.Sidebar.allBusinesses}</span>`);
+    expect(other[1]).toMatch(/^<svg aria-hidden="true"[^>]*\bstroke-current\b/);
   });
 
   it("is 232 px wide from md up, with its border on the end side, and stacked with a bottom border below", () => {
@@ -154,9 +169,19 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     expect(nav.some((name) => /^(?:md:)?border-(?:l|r)\b/.test(name))).toBe(false);
   });
 
-  it("has no toggle button (its one button is sign-out) and none of the design's other items", () => {
-    expect(out.match(/<button\b/g)).toHaveLength(1);
-    expect(out).toMatch(new RegExp(`<button[^>]*type="submit"`));
+  // Decision 6. The open state is checked in a browser (tests/e2e/journey.spec.ts).
+  it("starts closed on a phone: the button says so and names the rest, which only a phone hides", () => {
+    const button = /<button [^>]*aria-expanded[^>]*>/.exec(out)![0];
+    expect(button).toContain('aria-expanded="false"');
+    expect(button).toMatch(/class="[^"]*\bmd:hidden\b/);
+    const menu = /aria-controls="([^"]+)"/.exec(button)![1]!;
+    const rest = out.indexOf(`<div id="${menu}" class="`);
+    expect(out.slice(rest)).toMatch(/^<div [^>]*\bmax-md:hidden\b/);
+    expect(out.indexOf("<bdi>Dana")).toBeLessThan(rest);
+    expect(out.indexOf(m.Sidebar.groupDaily)).toBeGreaterThan(rest);
+  });
+
+  it("has none of the design's other items", () => {
     for (const label of OUT_OF_SCOPE) expect(out).not.toContain(label);
   });
 });

@@ -30,8 +30,22 @@ it: each forge leg is refused by the policy ("row-level security").
 import inspect
 import re
 import uuid
-from collections.abc import AsyncIterator, Callable
-from typing import Any, NamedTuple, Protocol
+from collections.abc import AsyncIterator, Callable, Collection, Iterator
+from datetime import date, time
+from decimal import Decimal
+from enum import Enum
+from types import UnionType
+from typing import (
+    Annotated,
+    Any,
+    Literal,
+    NamedTuple,
+    Protocol,
+    TypeAliasType,
+    Union,
+    get_args,
+    get_origin,
+)
 
 import httpx
 import pytest
@@ -45,10 +59,14 @@ from aibos_api.core.db import (
 from aibos_api.core.settings import Settings
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.llm import ScriptedLLM
-from fastapi import FastAPI
-from fastapi.routing import iter_route_contexts
+from fastapi import Cookie, Depends, FastAPI, Header, WebSocket
+from fastapi.dependencies.models import Dependant
+from fastapi.routing import APIRoute, iter_route_contexts
+from pydantic import AliasChoices, AliasPath, BaseModel, Field
+from pydantic.fields import FieldInfo
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
+from starlette.routing import WebSocketRoute
 
 from tests.integration.test_businesses import (
     AuthUser,
@@ -799,82 +817,308 @@ def test_every_matrix_case_is_parametrized_from_the_registry() -> None:
     assert len(per_target - NOT_PER_TABLE) >= 5
 
 
-# --- the route walk (criteria 19 and 20) ------------------------------------------
-
-# Every route whose path has a parameter, and the name of the parameter that carries a
-# business id. A new route with a path parameter fails the walk until it is listed here
-# and its wrong-business case runs below.
-ROUTE_CASES: dict[str, str] = {
-    "GET /v1/businesses/{business_id}": "business_id",
-    # T105 step 3, the receptionist's chat. Kept to what the walk can say with no
-    # published chat in the database: A's business gets the same answer as a missing
-    # business, with the model wired in so the 404 is reached (step 4 adds, after T102's
-    # walk, the cases for `conversation_id` in two paths and `message_key` in the body).
-    "POST /v1/businesses/{business_id}/conversations": "business_id",
-    "GET /v1/businesses/{business_id}/conversations/{conversation_id}": "business_id",
-    "POST /v1/businesses/{business_id}/conversations/{conversation_id}/messages": (
-        "business_id"
-    ),
-}
-# What each non-GET route is sent: a JSON body, and the status A itself gets for it on a
-# business that has nothing published (None: the same 404 a random chat id gets).
-ROUTE_BODIES: dict[str, tuple[dict[str, Any] | None, int | None]] = {
-    "GET /v1/businesses/{business_id}/conversations/{conversation_id}": (None, None),
-    "POST /v1/businesses/{business_id}/conversations": ({}, 409),
-    "POST /v1/businesses/{business_id}/conversations/{conversation_id}/messages": (
-        {"message_key": "00000000-0000-4000-8000-000000000001", "text": "שלום"},
-        None,
-    ),
-}
+# --- the route walk (criteria 19 and 20; T060, T102) ------------------------------
 
 
-def parameterized_routes(app: FastAPI) -> set[str]:
-    # FastAPI keeps an included router lazy; `iter_route_contexts` resolves each route
-    # with the prefix of the routers it was included through (as the T007 route walk).
+class RouteCase(NamedTuple):
+    """How to call a route that names a business: a body that is valid (so the answer is
+    about the business, never a 422), the table whose row `{entry_id}` names, and the
+    status the owner gets."""
+
+    ok: int = 200
+    body: Any = None
+    table: str | None = None
+
+
+BUSINESS = "/v1/businesses/{business_id}"
+
+
+def list_cases(path: str, table: str, body: dict[str, Any]) -> dict[str, RouteCase]:
+    """The three routes of one list of the Brain."""
+    one = f"{BUSINESS}/brain/{path}/{{entry_id}}"
     return {
-        f"{method} {route.path}"
-        for route in iter_route_contexts(app.routes)
-        if "{" in (route.path or "")
-        for method in sorted((route.methods or set()) - {"HEAD", "OPTIONS"})
+        f"POST {BUSINESS}/brain/{path}": RouteCase(201, body),
+        f"PUT {one}": RouteCase(200, body, table),
+        f"DELETE {one}": RouteCase(204, None, table),
     }
 
 
-def route_walk_failures(app: FastAPI, cases: dict[str, str]) -> list[str]:
-    found = parameterized_routes(app)
+# Every route whose path has a parameter. A new one fails the walk until it is listed
+# here, and then its wrong-business case runs below.
+ROUTE_CASES: dict[str, RouteCase] = {
+    f"GET {BUSINESS}": RouteCase(),
+    f"GET {BUSINESS}/brain": RouteCase(),
+    f"PUT {BUSINESS}/brain/location": RouteCase(200, {"city": "x"}),
+    f"PUT {BUSINESS}/brain/preferences": RouteCase(200, {"tone": "x"}),
+    f"PUT {BUSINESS}/brain/weekly-hours": RouteCase(200, {"days": []}),
+    f"PUT {BUSINESS}/brain/policies": RouteCase(200, {"policies": []}),
+    **list_cases("services", "public.services", {"name": "x"}),
+    **list_cases("employees", "public.employees", {"name": "x"}),
+    **list_cases("faqs", "public.faqs", {"question": "x", "answer": "x"}),
+    **list_cases(
+        "hours", "public.business_hours", {"on_date": "2031-01-01", "is_closed": True}
+    ),
+    f"GET {BUSINESS}/snapshots/live": RouteCase(),
+    f"POST {BUSINESS}/snapshots": RouteCase(),
+}
+
+# Everything else that could carry a tenant's id, and the test that attacks it: a query,
+# header, cookie or body field that is a UUID, is named like an id or has a type the
+# walk cannot open, a WebSocket, a Mount, and a route the OpenAPI spec does not show.
+# None today. The value is the name of a test function in this module.
+OTHER_CASES: dict[str, str] = {}
+
+
+# `id`, `service_id`, `x-business-id` (a header's name has a dash), `businessId`.
+NAMED_ID = re.compile(r"(?i:(?:^|[_-])ids?)$|[a-z0-9]I[dD]s?$")
+# The types that hold one plain value. A type that is neither here nor opened below is a
+# finding of its own: the walk cannot say what is in it.
+PLAIN = (str, bytes, int, float, Decimal, date, time, Enum, type(None))
+CARRIES_ID = "a field that can carry an id"
+OPAQUE = "a type the walk cannot open"
+
+
+def sent_names(name: str, info: FieldInfo) -> list[str]:
+    """The field's own name and every name a caller may send it under."""
+    names = [name]
+    for alias in (info.alias, info.validation_alias):
+        choices = alias.choices if isinstance(alias, AliasChoices) else [alias]
+        for choice in choices:
+            path = choice.path if isinstance(choice, AliasPath) else [choice]
+            names += [part for part in path if isinstance(part, str)]
+    return names
+
+
+def id_fields(
+    annotation: Any, name: str, sent: Collection[str], seen: tuple[Any, ...] = ()
+) -> dict[str, str]:
+    """`name`, or the fields inside it (`items[].service_id`), each with what it is: a
+    UUID or a field with an id's name among its `sent` names, or a type that cannot be
+    opened. `seen` stops at a model that contains itself."""
+    if isinstance(annotation, TypeAliasType):
+        return id_fields(annotation.__value__, name, sent, seen)
+    if annotation is uuid.UUID or any(NAMED_ID.search(n) for n in sent):
+        return {name: CARRIES_ID}
+    found: dict[str, str] = {}
+    if isinstance(annotation, type) and issubclass(annotation, BaseModel):
+        if annotation not in seen:
+            for field, info in annotation.model_fields.items():
+                path = f"{name}.{info.alias or field}"
+                names = sent_names(field, info)
+                found |= id_fields(info.annotation, path, names, (*seen, annotation))
+        return found
+    if isinstance(annotation, type) and issubclass(annotation, PLAIN):
+        return found
+    origin, inner = get_origin(annotation), get_args(annotation)
+    if origin is Literal:
+        return found
+    if origin is Annotated:
+        inner = inner[:1]  # the rest is metadata, not a type
+    elif origin not in (Union, UnionType, list, set):
+        return {name: OPAQUE}
+    many = "[]" if origin in (list, set) else ""
+    for part in inner:
+        found |= id_fields(part, f"{name}{many}", (), seen)
+    return found
+
+
+def parameters(dependant: Dependant) -> Iterator[tuple[str, Any]]:
+    """Every query, header, cookie and body parameter, those of sub-dependencies too."""
+    yield from (("query", p) for p in dependant.query_params)
+    yield from (("header", p) for p in dependant.header_params)
+    yield from (("cookie", p) for p in dependant.cookie_params)
+    yield from (("body", p) for p in dependant.body_params)
+    for sub in dependant.dependencies:
+        yield from parameters(sub)
+
+
+def surfaces(app: FastAPI) -> tuple[set[str], dict[str, str]]:
+    """The routes with a path parameter, and every other place an id could come in, each
+    with what it is. What it cannot see is a handler that reads `Request` itself."""
+    paths: set[str] = set()
+    others: dict[str, str] = {}
+    # FastAPI keeps an included router lazy; `iter_route_contexts` resolves each route
+    # with the prefix of the routers it was included through (as the T007 route walk).
+    for route in iter_route_contexts(app.routes):
+        original = route.original_route
+        if isinstance(original, WebSocketRoute):
+            others[f"WEBSOCKET {route.path}"] = "a WebSocket"
+            continue
+        if not isinstance(original, APIRoute):  # a Mount, or a plain Starlette route
+            others[f"{type(original).__name__.upper()} {route.path}"] = (
+                "not an API route"
+            )
+            continue
+        for method in sorted((route.methods or set()) - {"HEAD", "OPTIONS"}):
+            where = f"{method} {route.path}"
+            if "{" in (route.path or ""):
+                paths.add(where)
+            elif not route.include_in_schema:
+                others[where] = "a route hidden from the schema"
+            for source, field in parameters(route.dependant):
+                # One body model is sent bare: its fields are at the top of the body.
+                info = field.field_info
+                names = sent_names(field.name, info)
+                found = id_fields(info.annotation, field.alias, names)
+                for name, what in found.items():
+                    others[f"{where} {source}:{name}"] = what
+    return paths, others
+
+
+def route_walk_failures(
+    app: FastAPI, cases: Collection[str], other_cases: Collection[str]
+) -> list[str]:
+    paths, others = surfaces(app)
     return [
         *[
             f"{route}: a route with a path parameter has no wrong-business case in "
             "ROUTE_CASES"
-            for route in sorted(found - set(cases))
+            for route in sorted(paths - set(cases))
         ],
         *[
-            f"{route}: stale ROUTE_CASES entry, no such route"
-            for route in sorted(set(cases) - found)
+            f"{place}: {what} has no case in OTHER_CASES"
+            for place, what in sorted(others.items())
+            if place not in other_cases
+        ],
+        *[
+            f"{place}: stale case, no such route or field"
+            for place in sorted(
+                (set(cases) - paths) | (set(other_cases) - others.keys())
+            )
         ],
     ]
 
 
-def test_every_route_with_a_path_parameter_has_a_wrong_business_case(
-    settings: Settings,
-) -> None:
+def test_every_place_an_id_can_come_in_has_a_case(settings: Settings) -> None:
     app = create_app(settings)
-    assert parameterized_routes(app) == set(ROUTE_CASES)
-    assert route_walk_failures(app, ROUTE_CASES) == []
+    paths, _ = surfaces(app)
+    assert f"DELETE {BUSINESS}/brain/faqs/{{entry_id}}" in paths  # it sees routers
+    assert route_walk_failures(app, ROUTE_CASES, OTHER_CASES) == []
+    assert set(OTHER_CASES.values()) <= set(globals())
+    stale = {**ROUTE_CASES, "GET /v1/gone/{business_id}": RouteCase()}
+    assert route_walk_failures(app, stale, ["GET /v1/me query:business_id"]) == [
+        "GET /v1/gone/{business_id}: stale case, no such route or field",
+        "GET /v1/me query:business_id: stale case, no such route or field",
+    ]
 
-    async def things(business_id: uuid.UUID) -> dict[str, str]:
-        return {}
 
-    app.add_api_route("/v1/businesses/{business_id}/things", things, methods=["GET"])
-    assert route_walk_failures(app, ROUTE_CASES) == [
-        (
-            "GET /v1/businesses/{business_id}/things: a route with a path parameter "
-            "has no wrong-business case in ROUTE_CASES"
+class PlantedItem(BaseModel):
+    service: uuid.UUID | None = None
+
+
+class PlantedBody(BaseModel):
+    name: str
+    items: list[PlantedItem] = []
+
+
+class PlantedId(BaseModel):
+    id: str
+
+
+class PlantedAlias(BaseModel):
+    place: Annotated[str, Field(validation_alias="businessId")]
+
+
+async def in_path(business_id: str) -> None: ...
+async def in_query(business: uuid.UUID | None = None) -> None: ...
+async def in_header(x_business_id: Annotated[str, Header()]) -> None: ...
+async def in_cookie(business_id: Annotated[str, Cookie()]) -> None: ...
+async def in_body(body: PlantedBody) -> None: ...
+async def in_plain_id(body: PlantedId) -> None: ...
+async def in_alias(body: PlantedAlias) -> None: ...
+async def in_opaque_body(body: dict[str, str]) -> None: ...
+async def in_dependency(found: Annotated[None, Depends(in_query)]) -> None: ...
+async def nothing() -> None: ...
+async def socket(websocket: WebSocket) -> None: ...
+
+
+NO_PATH_CASE = "a route with a path parameter has no wrong-business case in ROUTE_CASES"
+NO_FIELD_CASE = f"{CARRIES_ID} has no case in OTHER_CASES"
+PLANTS: dict[str, tuple[Callable[[FastAPI], Any], str]] = {
+    "path": (
+        lambda app: app.delete("/p/{business_id}")(in_path),
+        f"DELETE /p/{{business_id}}: {NO_PATH_CASE}",
+    ),
+    "hidden-path": (
+        lambda app: app.get("/p/{business_id}", include_in_schema=False)(in_path),
+        f"GET /p/{{business_id}}: {NO_PATH_CASE}",
+    ),
+    "query": (
+        lambda app: app.get("/p")(in_query),
+        f"GET /p query:business: {NO_FIELD_CASE}",
+    ),
+    "query-of-a-dependency": (
+        lambda app: app.get("/p")(in_dependency),
+        f"GET /p query:business: {NO_FIELD_CASE}",
+    ),
+    "header": (
+        lambda app: app.get("/p")(in_header),
+        f"GET /p header:x-business-id: {NO_FIELD_CASE}",
+    ),
+    "cookie": (
+        lambda app: app.get("/p")(in_cookie),
+        f"GET /p cookie:business_id: {NO_FIELD_CASE}",
+    ),
+    "nested-body": (
+        lambda app: app.post("/p")(in_body),
+        f"POST /p body:body.items[].service: {NO_FIELD_CASE}",
+    ),
+    "plain-id": (
+        lambda app: app.post("/p")(in_plain_id),
+        f"POST /p body:body.id: {NO_FIELD_CASE}",
+    ),
+    "alias": (
+        lambda app: app.post("/p")(in_alias),
+        f"POST /p body:body.place: {NO_FIELD_CASE}",
+    ),
+    "opaque-body": (
+        lambda app: app.post("/p")(in_opaque_body),
+        f"POST /p body:body: {OPAQUE} has no case in OTHER_CASES",
+    ),
+    "hidden": (
+        lambda app: app.get("/p", include_in_schema=False)(nothing),
+        "GET /p: a route hidden from the schema has no case in OTHER_CASES",
+    ),
+    "websocket": (
+        lambda app: app.websocket("/p")(socket),
+        "WEBSOCKET /p: a WebSocket has no case in OTHER_CASES",
+    ),
+    "mount": (
+        lambda app: app.mount("/p", FastAPI()),
+        "MOUNT /p: not an API route has no case in OTHER_CASES",
+    ),
+}
+
+
+@pytest.mark.parametrize("plant", PLANTS)
+def test_the_walk_gives_exactly_one_finding_for_a_planted_route(
+    settings: Settings, plant: str
+) -> None:
+    add, finding = PLANTS[plant]
+    app = create_app(settings)
+    add(app)
+    assert route_walk_failures(app, ROUTE_CASES, OTHER_CASES) == [finding]
+
+
+def seed_salon(target: Target, owner: uuid.UUID, name: str) -> uuid.UUID:
+    """A business with one row in every table of the Brain, so it can be published."""
+    (business,) = seed(target, Seed(owner, name))
+    target.sql(
+        "".join(
+            f"insert into public.{table} (business_id, {columns}) "
+            f"values ('{business}', {values}); "
+            for table, columns, values in (
+                ("business_locations", "city", "'private'"),
+                ("business_hours", "weekday, is_closed", "1, true"),
+                ("services", "name", "'private'"),
+                ("employees", "name", "'private'"),
+                ("policies", "topic, statement", "'deposit', 'private'"),
+                ("faqs", "question, answer", "'private', 'private'"),
+                ("preferences", "tone", "'private'"),
+            )
         )
-    ]
-    stale = {**ROUTE_CASES, "GET /v1/gone/{business_id}": "business_id"}
-    assert route_walk_failures(create_app(settings), stale) == [
-        "GET /v1/gone/{business_id}: stale ROUTE_CASES entry, no such route"
-    ]
+    )
+    return business
 
 
 @pytest.fixture
@@ -897,47 +1141,63 @@ async def http_with_model(target: Target) -> AsyncIterator[httpx.AsyncClient]:
 async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
     route: str,
     target: Target,
-    http_with_model: httpx.AsyncClient,
+    http: httpx.AsyncClient,
     auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
 ) -> None:
-    http = http_with_model
+    """Every route that names a business, whatever its method. Where it also names an
+    entry: B, on B's own business, gets for A's entry what a random id gets."""
     method, path = route.split(" ", 1)
-    if "{conversation_id}" in path and target.sql(
-        "select to_regclass('public.conversations') is not null"
-    ) != ["t"]:
-        # The five tables are declared absent on the shared database until the
-        # orchestrator's window (`absent_on` in the registry): there is no table to look
-        # in. Anywhere else a missing table is a failure.
-        if target.name != "real":
-            pytest.fail("public.conversations is registered but absent")
-        pytest.skip(f"public.conversations is not on the real ({DECLARED_ABSENT})")
+    case = ROUTE_CASES[route]
     user_a, user_b = auth_users
-    (business_a,) = seed(target, Seed(user_a.id, "private"))
-    parameter = ROUTE_CASES[route]
-    body, own_status = ROUTE_BODIES.get(route, (None, 200))
-
-    def url(business: uuid.UUID) -> str:
-        return path.format(
-            **{parameter: business, "conversation_id": uuid.UUID(int=99)}
+    business_a = seed_salon(target, user_a.id, "private")
+    business_b = seed_salon(target, user_b.id, "mine")
+    entry_a = uuid.uuid4()
+    if case.table is not None:
+        (held,) = target.sql(
+            f"select id from {case.table} where business_id = '{business_a}'"
         )
+        entry_a = uuid.UUID(held)
 
-    async def call(business: uuid.UUID, user: AuthUser) -> httpx.Response:
-        return await http.request(
-            method, url(business), json=body, headers=bearer(user)
+    def everything_of_a() -> list[str]:
+        """Every row of A's in every tenant table, the audit events included. Only a
+        table the registry declares absent from this target may be missing."""
+        tables = sorted(
+            table
+            for table, absent_on in registry_names.items()
+            if table != "public.businesses"
+            and (
+                target.name not in absent_on
+                or target.sql(f"select to_regclass('{table}') is not null") == ["t"]
+            )
         )
+        rows = " union all ".join(
+            f"select '{table}:' || md5(t::text) from {table} t "
+            f"where business_id = '{business_a}'"
+            for table in tables
+        )
+        return target.sql(f"{rows} order by 1")
 
-    own = await call(business_a, user_a)
-    expected = own_status if own_status is not None else 404
-    assert own.status_code == expected, own.text
-    foreign = await call(business_a, user_b)
-    missing = await call(uuid.uuid4(), user_b)
-    assert foreign.status_code == missing.status_code == 404
-    assert foreign.json()["error"]["code"] == "not_found"
+    async def call(
+        who: AuthUser, business: uuid.UUID, entry: uuid.UUID
+    ) -> httpx.Response:
+        url = path.format(business_id=business, entry_id=entry)
+        return await http.request(method, url, json=case.body, headers=bearer(who))
 
-    def without_request_id(response: httpx.Response) -> dict[str, Any]:
+    def answer(response: httpx.Response) -> dict[str, Any]:
         error = dict(response.json()["error"])
         error.pop("request_id")
+        assert (response.status_code, error["code"]) == (404, "not_found")
+        assert "private" not in response.text
         return error
 
-    assert without_request_id(foreign) == without_request_id(missing)
-    assert "private" not in foreign.text
+    before = everything_of_a()
+    foreign = await call(user_b, business_a, entry_a)
+    assert answer(foreign) == answer(await call(user_b, uuid.uuid4(), entry_a))
+    if case.table is not None:
+        through_b = await call(user_b, business_b, entry_a)
+        assert answer(through_b) == answer(await call(user_b, business_b, uuid.uuid4()))
+    assert everything_of_a() == before
+    # The control, last because it may change A's rows: the same call works for A.
+    own = await call(user_a, business_a, entry_a)
+    assert own.status_code == case.ok, own.text

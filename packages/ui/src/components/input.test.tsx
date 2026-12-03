@@ -2,6 +2,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { Input } from "./input";
 import { Label } from "./label";
+import { Select } from "./select";
+import { Textarea } from "./textarea";
 
 describe("Input", () => {
   it("renders an input and passes attributes through", () => {
@@ -63,5 +65,25 @@ describe("Label", () => {
     expect(html).toContain("text-small");
     expect(html).toContain("text-muted-foreground");
     expect(html).not.toContain("font-medium");
+  });
+});
+
+// The other two fields are the input's box: the same classes, but for the height of a text area.
+describe.each([
+  ["Select", <Select key="s" name="x" className="mt-1" />, ["h-11"]],
+  [
+    "Textarea",
+    <Textarea key="t" name="x" className="mt-1" />,
+    ["min-h-22", "field-sizing-content"],
+  ],
+] as const)("%s", (_name, element, own) => {
+  const classes = (html: string) => /class="([^"]*)"/.exec(html)![1]!.split(" ");
+  const found = classes(renderToStaticMarkup(element));
+
+  it("has the input's radius, fill, border, text size, transition and invalid border", () => {
+    const shared = classes(renderToStaticMarkup(<Input />)).filter(
+      (name) => !/^(h-11|file:|placeholder:)/.test(name),
+    );
+    expect(found).toEqual(expect.arrayContaining([...shared, ...own, "mt-1"]));
   });
 });

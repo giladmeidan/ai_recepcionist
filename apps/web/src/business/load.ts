@@ -1,22 +1,29 @@
 import "server-only";
 import { cache } from "react";
 import { notFound } from "next/navigation";
-import { getBusiness, type BusinessView } from "../api/businesses";
+import { hasLocale } from "next-intl";
+import { readBrain, readLiveVersion } from "../api/brain";
+import { getBusiness } from "../api/businesses";
 import { AuthUnavailableError, redirectToSignIn, requireUser } from "../auth/session";
 import type { AppLocale } from "../i18n/locale";
+import { routing } from "../i18n/routing";
+import { parseBusinessId } from "./id";
 
-export type BusinessLoad = { status: "ok"; business: BusinessView } | { status: "error" };
+type ReadResult =
+  { status: "ok" } | { status: "unauthenticated" } | { status: "not_found" } | { status: "error" };
 
-// The one place the dashboard's data is read: the session check, then `GET /v1/businesses/{id}`.
-// The segment's layout and its page both call it, and React `cache` makes that one API call per
-// request (outside a server render, in the unit tests, it does not cache). It ends the request
-// itself where the answer is not a business to show:
+// The session check, then one read of one business. It ends the request itself where the answer is not
+// something to show:
 //  - no session, or the API refuses the token: a redirect to sign-in, whose `next` is built from the
 //    validated id, never from the request path;
 //  - the API says 404 (another user's business and an id that does not exist look the same): the
 //    not-found page, which the layout can send as a real 404 because no loading boundary is above it.
 // Auth or the API being down is a result, not a throw: the caller shows its error state.
-export const loadBusiness = cache(async (locale: AppLocale, id: string): Promise<BusinessLoad> => {
+async function load<R extends ReadResult>(
+  locale: AppLocale,
+  id: string,
+  read: (accessToken: string, id: string) => Promise<R>,
+): Promise<Extract<R, { status: "ok" }> | { status: "error" }> {
   const path = `/businesses/${id}`;
   let accessToken: string;
   try {
@@ -27,9 +34,45 @@ export const loadBusiness = cache(async (locale: AppLocale, id: string): Promise
     throw error;
   }
 
-  const result = await getBusiness(accessToken, id);
+  const result = await read(accessToken, id);
   if (result.status === "unauthenticated") return redirectToSignIn(locale, path);
   if (result.status === "not_found") notFound();
   if (result.status === "error") return { status: "error" };
-  return { status: "ok", business: result.business };
-});
+  return result as Extract<R, { status: "ok" }>;
+}
+
+// The reads of the pages under `/businesses/<id>`. The segment's layout and its pages ask for the same
+// ones, and React `cache` makes each one API call per request (outside a server render, in the unit
+// tests, it does not cache).
+export const loadBusiness = cache((locale: AppLocale, id: string) => load(locale, id, getBusiness));
+export const loadBrain = cache((locale: AppLocale, id: string) => load(locale, id, readBrain));
+export const loadLiveVersion = cache((locale: AppLocale, id: string) =>
+  load(locale, id, readLiveVersion),
+);
+
+// The locale and the checked, lower-case id of a page under `/businesses/<id>`, or its 404.
+export async function businessParams(
+  params: Promise<{ locale: string; id: string }>,
+): Promise<{ locale: AppLocale; id: string }> {
+  const { locale, id: rawId } = await params;
+  if (!hasLocale(routing.locales, locale)) notFound();
+  const id = parseBusinessId(rawId);
+  if (id === null) notFound();
+  return { locale, id };
+}
+
+// What every details page shows: the business, its Brain, and the version customers are answered from.
+// One of them missing is the page's error state.
+export async function loadDetails(locale: AppLocale, id: string) {
+  const business = await loadBusiness(locale, id);
+  if (business.status === "error") return business;
+  const [brain, live] = await Promise.all([loadBrain(locale, id), loadLiveVersion(locale, id)]);
+  if (brain.status === "error") return brain;
+  if (live.status === "error") return live;
+  return {
+    status: "ok" as const,
+    business: business.business,
+    brain: brain.brain,
+    live: live.live,
+  };
+}

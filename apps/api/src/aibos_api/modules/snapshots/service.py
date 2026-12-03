@@ -32,10 +32,7 @@ committed in the middle of a publish may show in one table and not in another. T
 accepted: every row is an approved fact, so the snapshot holds only true facts, and the
 next publish picks the edit up.
 
-Refusals (`PublishRefused`) are typed and write nothing. Like
-`brain.service.DuplicateEntry` it is a plain exception rather than an `AppError`: a
-new error code would change the OpenAPI contract, so the route task adds the code and
-maps it.
+A refusal (`PublishRefused`) is a 409 with one detail per reason, and writes nothing.
 """
 
 import uuid
@@ -46,7 +43,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aibos_api.core.errors import AppError, ErrorCode
+from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.brain.service import read_brain
 from aibos_api.modules.identity.businesses import Role, get_business, require_role
@@ -65,6 +62,11 @@ PUBLISHERS = frozenset({Role.OWNER})
 READERS = frozenset(Role)
 
 _NOT_FOUND = "Not found."
+_REASONS = {
+    PublishReason.NO_SERVICES: "The Brain has no services.",
+    PublishReason.NO_WEEKLY_HOURS: "The Brain has no weekly hours.",
+    PublishReason.DOCUMENT_TOO_LARGE: "The compiled Brain is too long.",
+}
 
 
 class _Model(BaseModel):
@@ -106,13 +108,27 @@ class RollbackResult(_Model):
     changed: bool
 
 
-class PublishRefused(Exception):
+class LiveSnapshot(_Model):
+    """The live version without its document, or `None`: never published."""
+
+    live: SnapshotSummary | None
+
+
+class PublishRefused(AppError):
     """The Brain cannot be published yet. `reasons` are codes (`PublishReason`); a
     document over the limit also has its `size_chars`. Nothing was written. The message
     holds codes only."""
 
     def __init__(self, reasons: tuple[PublishReason, ...], size_chars: int) -> None:
-        super().__init__("Publish refused: " + ", ".join(r.value for r in reasons))
+        super().__init__(
+            ErrorCode.PUBLISH_REFUSED,
+            409,
+            "Publish refused: " + ", ".join(r.value for r in reasons),
+            details=[
+                ErrorDetail(loc=[], msg=_REASONS[reason], type=reason.value)
+                for reason in reasons
+            ],
+        )
         self.reasons = reasons
         self.size_chars = size_chars
 
@@ -199,6 +215,16 @@ async def get_live_snapshot(
     """The live snapshot, or `None` when the business has never published."""
     await require_role(session, business_id, READERS)
     return await _full(session, business_id, "a.snapshot_id is not null")
+
+
+async def get_live_summary(
+    session: AsyncSession, business_id: uuid.UUID
+) -> LiveSnapshot:
+    """The live version without its document."""
+    await require_role(session, business_id, READERS)
+    return LiveSnapshot(
+        live=await _summary(session, business_id, "a.snapshot_id is not null")
+    )
 
 
 async def get_snapshot(

@@ -32,8 +32,12 @@ vi.mock("react", async (original) => ({
     }) as F;
   },
 }));
+const at = vi.hoisted(() => ({ path: "/" }));
 vi.mock("next/navigation", async (original) =>
-  (await import("../../../../test-support/navigation")).withNavigation(await original()),
+  (await import("../../../../test-support/navigation")).withNavigation(
+    await original(),
+    () => at.path,
+  ),
 );
 const session = vi.hoisted(() => ({ requireUser: vi.fn() }));
 vi.mock("../../../../auth/session", async (original) => ({
@@ -42,6 +46,8 @@ vi.mock("../../../../auth/session", async (original) => ({
 }));
 const api = vi.hoisted(() => ({ getBusiness: vi.fn() }));
 vi.mock("../../../../api/businesses", () => api);
+const brainApi = vi.hoisted(() => ({ readBrain: vi.fn(), readLiveVersion: vi.fn() }));
+vi.mock("../../../../api/brain", () => brainApi);
 vi.mock("next-intl/server", () => ({ getTranslations: vi.fn() }));
 
 import { AuthUnavailableError, redirectToSignIn } from "../../../../auth/session";
@@ -56,6 +62,9 @@ const is404 = { digest: expect.stringContaining("404") };
 
 beforeEach(() => {
   requests.reset();
+  at.path = "/";
+  brainApi.readBrain.mockReset();
+  brainApi.readBrain.mockResolvedValue({ status: "ok", brain: { location: null } });
   session.requireUser.mockReset();
   api.getBusiness.mockReset();
   session.requireUser.mockResolvedValue({ claims: {}, accessToken: "tok" });
@@ -173,6 +182,23 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
     expectSidebarAccountEntries(out, locale);
   });
 
+  // T074 and T102 criterion 18.
+  it.each([
+    ["the city", { status: "ok", brain: { location: { city: "חולון" } } }, "חולון"],
+    [
+      "the category while the address is not filled in",
+      { status: "ok", brain: { location: null } },
+      "",
+    ],
+    ["the category when the Brain cannot be read", { status: "error" }, ""],
+  ])("layout: the sidebar shows %s", async (_name, read, city) => {
+    brainApi.readBrain.mockResolvedValue(read);
+    const nav = /<nav\b.*<\/nav>/s.exec(html(locale, await layout(locale, ID)))![0];
+    expect(brainApi.readBrain).toHaveBeenCalledWith("tok", ID);
+    expect(nav.includes(m.Categories.hair_salon)).toBe(city === "");
+    expect(nav).toContain(city === "" ? m.Categories.hair_salon : `<bdi>${city}</bdi>`);
+  });
+
   it("layout and page together: once each, and the page body holds neither", async () => {
     const out = html(
       locale,
@@ -189,7 +215,7 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
     await layout(locale, ID);
     await page(locale, ID);
     expect(api.getBusiness).toHaveBeenCalledTimes(1);
-    expect(session.requireUser).toHaveBeenCalledTimes(1);
+    expect(brainApi.readBrain).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -262,6 +288,24 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
       );
     }
   });
+
+  // T102 criterion 17: the layout draws this for every page under `[id]`, so the title and the retry are
+  // the page's own, not the overview's.
+  it.each([
+    ["/details", "/details"],
+    ["/details/services", "/details/services"],
+  ])(
+    "the error state of <id>%s is named after that page and retries it",
+    async (subpath, retry) => {
+      api.getBusiness.mockResolvedValue({ status: "error" });
+      at.path = `${prefix}/businesses/${ID.toUpperCase()}${subpath}`;
+      const out = html(locale, await layout(locale, ID));
+      expect(out).toContain(`<h1 class="text-2xl font-medium">${m.Sidebar.details}</h1>`);
+      expect(out).not.toContain(`>${m.Dashboard.errorTitle}<`);
+      expect(out).toContain(`<a href="${prefix}/businesses/${ID}${retry}"`);
+      expect(brainApi.readBrain).not.toHaveBeenCalled();
+    },
+  );
 
   // T073 C6: no business was loaded, so there is none to put in a sidebar, whatever the result holds.
   it("the error state is in the header frame, never in the sidebar", async () => {

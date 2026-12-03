@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { hasLocale } from "next-intl";
 import { getTranslations } from "next-intl/server";
-import { BusinessDashboard, BusinessLoadError } from "../../../../components/business-dashboard";
+import { BusinessDashboard } from "../../../../components/business-dashboard";
+import { BusinessLoadError } from "../../../../components/business-load-error";
 import { loadBusiness } from "../../../../business/load";
 import { parseBusinessId } from "../../../../business/id";
 import { routing } from "../../../../i18n/routing";
@@ -27,6 +28,6 @@ export default async function BusinessPage({ params }: Props) {
   if (id === null) notFound();
 
   const result = await loadBusiness(locale, id);
-  if (result.status === "error") return <BusinessLoadError locale={locale} id={id} />;
+  if (result.status === "error") return <BusinessLoadError id={id} />;
   return <BusinessDashboard business={result.business} />;
 }
