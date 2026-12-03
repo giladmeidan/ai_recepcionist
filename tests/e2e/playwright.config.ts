@@ -3,7 +3,7 @@ import { defineConfig } from "@playwright/test";
 import { ports } from "./support/ports";
 
 // `make e2e` builds the web app, picks four free ports and runs this. Four processes, all on
-// 127.0.0.1: the API, the web app (a production build), a stub that answers every /v1 write with
+// 127.0.0.1: the API (with a scripted model, `support/chat_api.py`), the web app (a production build), a stub that answers every /v1 write with
 // 503 and passes reads to the API, and a second web server of the same build that talks to the stub. Playwright starts them,
 // waits until each answers, and stops them whatever the result. See docs/process/testing.md.
 const root = path.resolve(__dirname, "../..");
@@ -64,7 +64,10 @@ export default defineConfig({
   webServer: [
     {
       ...common,
-      command: `uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app --host 127.0.0.1 --port ${ports.api}`,
+      // Not `aibos_api.app:create_app`: that factory builds the real Claude port from the root .env.
+      // `chat_api` is the same app with a scripted model, so a run can never read the key or spend. The key is
+      // also taken out of this process's environment, like the web servers' (nothing here reads it).
+      command: `env -u ANTHROPIC_API_KEY uv run --locked --all-packages uvicorn --app-dir tests/e2e/support --factory chat_api:build_app --host 127.0.0.1 --port ${ports.api} --timeout-graceful-shutdown 2`,
       url: `${api}/health`,
     },
     {

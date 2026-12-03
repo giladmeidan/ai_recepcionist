@@ -1,0 +1,231 @@
+"""The receptionist's types: what the model returns, what a customer sends, what is
+stored.
+
+The model returns `TurnOutput` (decision 6 of T105): `outcome`, `text`, `choices`,
+`facts`, all required, in that order. Code, not the model, makes the option ids, strips
+Markdown and turns the fact keys into a section and an id (`prompt.resolve_facts`).
+What is stored for a turn is `StoredReply`: ordered plain-text parts and choice lists
+(ADR-021 decision 3) that a channel adapter renders. No Markdown or HTML ever reaches a
+channel.
+"""
+
+import unicodedata
+import uuid
+from datetime import datetime
+from typing import Annotated, Literal
+
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+)
+
+Channel = Literal["playground", "simulation"]
+Outcome = Literal[
+    "answered", "unknown", "clarify", "declined", "message_taken", "handed_off"
+]
+
+MAX_TEXT_CHARS = 2000
+MAX_TURNS = 40
+MAX_CHOICES = 4
+MAX_CHOICE_CHARS = 40
+# Room for the whole price list of a salon (the demo has 15 services) and what else a
+# reply states. Facts beyond it are cut by code, never a failed turn.
+MAX_FACTS = 40
+# The most characters of one reply. The prompt tells the model the same number, and code
+# cuts a longer text (the API does not enforce lengths).
+MAX_REPLY_CHARS = 2000
+
+# What a turn that did not get a reply ends with. Stable codes the web app translates;
+# never an exception's text.
+FailureCode = Literal[
+    "model_overloaded",
+    "model_timeout",
+    "model_rate_limited",
+    "model_refused",
+    "model_truncated",
+    "model_invalid_output",
+    "model_unavailable",
+    "budget_exhausted",
+    "model_error",
+    "turn_timeout",
+    "too_many_steps",
+    "unconfirmed_action",
+    "interrupted",
+    "internal_error",
+]
+
+
+class _Frozen(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid", hide_input_in_errors=True)
+
+
+class TurnOutput(_Frozen):
+    """What the model returns for one turn. Field order is the order the API keeps.
+
+    Only `outcome` is strict. The API does not enforce lengths (the SDK moves them into
+    the description), so a reply with a fifth button, a long label, a long list of
+    facts or a long text is not a failed turn: `replies.build_reply` trims it. An EMPTY
+    text is well formed too (the model answered `handed_off` with none, T105 F1): the
+    loop holds it back and asks once more (`loop.correction`), so the port must not
+    fail it first. The prompt says the same numbers."""
+
+    outcome: Outcome = Field(
+        description=(
+            "What this reply is: answered, unknown, clarify or declined; "
+            "message_taken or handed_off only after take_message or handoff_to_human "
+            "succeeded in this turn (call the tool first; this field does not do it)."
+        )
+    )
+    text: str = Field(
+        description=(
+            "The reply to the customer, as plain text with no Markdown. Never empty."
+        ),
+    )
+    choices: list[str] = Field(
+        description=(
+            f"Short answers the customer can tap: at most {MAX_CHOICES}, each at most "
+            f"{MAX_CHOICE_CHARS} characters; an empty list when none help."
+        )
+    )
+    facts: list[str] = Field(
+        description=(
+            "The keys, copied exactly, of the salon_data entries the reply states; an "
+            "empty list when it states none."
+        )
+    )
+
+
+def clean_customer_text(value: str) -> str:
+    """The customer's text as it is stored and sent on: line endings `\\n`, trimmed.
+    Refused (a `ValueError`, so 422 at the edge): blank, over 2,000 characters, or any
+    control character other than a line break, or a lone surrogate (half an emoji, which
+    the database could not store)."""
+    text = value.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not text:
+        raise ValueError("the message is blank")
+    if len(text) > MAX_TEXT_CHARS:
+        raise ValueError(f"the message is longer than {MAX_TEXT_CHARS} characters")
+    if any(c != "\n" and unicodedata.category(c) in ("Cc", "Cs") for c in text):
+        raise ValueError("the message holds a control character")
+    return text
+
+
+CustomerText = Annotated[str, AfterValidator(clean_customer_text)]
+
+
+class Contact(_Frozen):
+    """Who the channel says is writing. Empty on the playground; a WhatsApp contact
+    (ADR-021) has a verified phone that tools take instead of the model's."""
+
+    phone: Annotated[str, StringConstraints(pattern=r"^\+[1-9][0-9]{6,14}$")] | None = (
+        None
+    )
+    name: Annotated[str, StringConstraints(min_length=1, max_length=100)] | None = None
+
+
+class Inbound(_Frozen):
+    """One customer message into the core (ADR-021 decision 3). `channel` is set by the
+    caller's own code, never by a request body; `message_key` is the caller's
+    idempotency key: a retry with the same key never asks the model again."""
+
+    conversation_id: uuid.UUID
+    channel: Channel
+    message_key: uuid.UUID
+    text: CustomerText
+    contact: Contact | None = None
+
+
+class TextPart(_Frozen):
+    type: Literal["text"] = "text"
+    text: str
+
+
+class ChoiceOption(_Frozen):
+    id: str
+    label: str
+
+
+class ChoicesPart(_Frozen):
+    type: Literal["choices"] = "choices"
+    options: list[ChoiceOption]
+
+
+ReplyPart = Annotated[TextPart | ChoicesPart, Field(discriminator="type")]
+
+
+class FactRef(_Frozen):
+    """A fact a reply used: the key the model wrote, the section it is in and the id of
+    the entry (none for the one-row sections). The entry itself is read from the pinned
+    snapshot, so it is never copied into a turn."""
+
+    key: str
+    section: str
+    id: uuid.UUID | None = None
+
+
+class StoredReply(_Frozen):
+    outcome: Outcome
+    parts: list[ReplyPart]
+    facts: list[FactRef]
+    # Fact keys the model wrote that the pinned version does not have: dropped, counted.
+    dropped_facts: int = 0
+    # How many times this turn's reply claimed an action no tool had confirmed and was
+    # asked again (0 or 1). A harness reads it: a corrected claim is not a clean pass.
+    held_back: int = 0
+
+
+class ActionRecord(_Frozen):
+    """What a tool call did, as stored in its `action` event, written by code after the
+    transaction that made the row committed. Never a name, a phone or a text."""
+
+    tool: str
+    version: int
+    result: str
+    result_id: uuid.UUID
+    repeat: bool = False
+
+
+class FactView(_Frozen):
+    """A fact a reply used, as the page shows it: the entry read from the pinned
+    snapshot (never copied into a turn), with its fields in the order of the prompt.
+    A value is text, a number, a yes or no, a list of text, or None (not known)."""
+
+    key: str
+    section: str
+    id: uuid.UUID | None = None
+    fields: dict[str, str | int | float | bool | list[str] | None]
+
+
+class TurnView(_Frozen):
+    """One turn as a page or a test reads it. `actions` are the stored `action` events
+    in order (tool calls with their committed result). `facts_used` are the entries the
+    reply's facts point at, read from the pinned snapshot; empty where the reader has no
+    snapshot at hand (a plain read of the events)."""
+
+    turn: int
+    customer_text: str
+    state: Literal["running", "replied", "failed"]
+    reply: StoredReply | None = None
+    failure_code: FailureCode | None = None
+    actions: list[ActionRecord] = Field(default_factory=list)
+    facts_used: list[FactView] = Field(default_factory=list)
+
+
+class ConversationStart(_Frozen):
+    conversation_id: uuid.UUID
+    version: int
+    greeting: str
+    channel: Channel
+
+
+class ConversationView(_Frozen):
+    conversation_id: uuid.UUID
+    channel: Channel
+    version: int
+    greeting: str
+    started_at: datetime
+    turns: list[TurnView]
+    running: bool

@@ -87,8 +87,8 @@ only the modules in its right-hand column. Modules live in `aibos_api.modules`; 
 | onboarding | Setup interview, onboarding state, next-question choice | `onboarding_sessions`, `onboarding_messages` | identity, audit, llm, brain (read), proposals, sources (status) |
 | snapshots | Compile, validate, publish, roll back; active pointer. Its document types live here, so `receptionist` reads a snapshot without importing `brain` | `snapshots`, `active_snapshots` (T101) | identity, audit, brain (read) |
 | integrations | Provider connections, OAuth tokens, adapter selection | `integrations` | identity, audit |
-| tools | Typed tool contracts, validation, execution, idempotency | `tool_invocations`, `bookings`, `leads`, `messages_taken` | identity, audit, snapshots (read), integrations |
-| receptionist | Conversation core: turns, pinned snapshot, tool loop, escalation | `conversations`, `conversation_events` | identity, audit, llm, snapshots (read), tools |
+| tools | Typed tool contracts, validation, execution, idempotency | `tool_invocations`, `messages_taken`, `handoffs` (T105); `bookings`, `leads` (Phase 2) | identity, audit, snapshots (read), integrations |
+| receptionist | Conversation core: turns, pinned snapshot, tool loop, escalation; the chat routes and their event stream (`router.py`, `events.py`) | `conversations`, `conversation_events` (T105, ADR-023) | identity, audit, llm, snapshots (read), tools |
 | simulation | Scenario generation, runs, assertions, reports | `scenarios`, `simulation_runs`, `simulation_results` | identity, audit, brain (read), snapshots, receptionist |
 
 `scripts/demo_salon.py` (T101, `make demo-salon` and `make demo-versions`) is not a module and is not in
@@ -154,13 +154,25 @@ never import `channels`, so the core stays channel-agnostic by contract, not by 
 **(d) A receptionist turn including a tool call**
 
 1. The channel posts a customer message; `receptionist` loads or creates the conversation,
-   pinning the active snapshot at creation.
-2. It builds the context from the pinned snapshot, history and channel settings, and calls `llm`.
+   pinning the active snapshot at creation, and stores the message as the claim of a turn (one
+   short transaction; two sends at once take turns under a per-conversation lock, ADR-023).
+2. It builds the context from the pinned snapshot, history and channel settings, and calls `llm`
+   with no database connection held while the model works.
 3. If the model requests a tool, `tools` validates name and arguments against the contract
    and checks permissions, ignoring any claim of authority in the model's text.
-4. `tools` executes through the owning port and records the invocation.
-5. The result returns to the model; the loop stops at its iteration limit or a final reply.
+4. `tools` executes through the owning port and records the invocation. Each call is one short
+   transaction opened by `receptionist` (conversation lock, no ending yet, the tool's row, the
+   invocation, the audit event and the `action` event together); only after it commits does the
+   result return to the model (ADR-023).
+5. The result returns to the model with its thinking blocks handed back unchanged; the loop stops at
+   4 model calls or a final reply. A reply that claims `message_taken` or `handed_off` is held back
+   unless a tool of this turn succeeded for it.
 6. The reply and any events return to the channel; `llm_calls` and `audit_events` hold the trail.
+   On the playground the turn is streamed: the claim commits before the response starts, the turn runs
+   in a task the app holds (up to 90 s, not cancelled by a browser that leaves), and the response only
+   listens: `partial` (the whole text so far, from `LLMPort.stream`, and only text the stored reply may
+   also say: nothing before the outcome is read, nothing of a claim no tool confirmed), `action` (after
+   its commit), then one `done` or `failed` with the stored turn and the facts it used (ADR-023, 16).
 
 **(e) Booking**
 

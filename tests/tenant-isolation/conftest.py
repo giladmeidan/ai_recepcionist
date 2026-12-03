@@ -416,6 +416,106 @@ def seed_active_snapshot(target: Target, business: uuid.UUID, owner: uuid.UUID) 
     )
 
 
+# T105: the conversation tables and the tool tables, all append-only (SELECT and
+# INSERT). A conversation pins a snapshot of its own business, so every seed first
+# makes one; the snapshot's id, the conversation's id and the business's id are the
+# same uuid, so a seed needs no lookup. `{business}` is replaced as in `seeded`.
+SEED_CONVERSATION = (
+    f"insert into public.snapshots (id, {SNAPSHOT_COLUMNS}, published_by) "
+    f"values ('{{business}}', '{{business}}', {SNAPSHOT_VALUES}, '{{owner}}'); "
+    "insert into public.conversations (id, business_id, snapshot_id, channel) "
+    "values ('{business}', '{business}', '{business}', 'playground'); "
+)
+CONVERSATION_FOR_SNAPSHOT = (
+    "insert into public.conversations (business_id, snapshot_id, channel) "
+    "values (:business, :snap, 'playground')"
+)
+EVENT_INSERT = (
+    "insert into public.conversation_events (business_id, conversation_id, seq, turn, "
+    "kind, payload, message_key) values (:business, :conv, 1, 1, 'customer_message', "
+    "cast('{}' as jsonb), gen_random_uuid())"
+)
+INVOCATION_INSERT = (
+    "insert into public.tool_invocations (business_id, conversation_id, turn, status, "
+    "error_code) values (:business, :conv, 1, 'refused', 'unknown_tool')"
+)
+MESSAGE_INSERT = (
+    "insert into public.messages_taken (business_id, conversation_id, customer_name, "
+    "phone, message) values (:business, :conv, 'Dana', '+972501234567', 'call me')"
+)
+HANDOFF_INSERT = (
+    "insert into public.handoffs (business_id, conversation_id, reason, summary) "
+    "values (:business, :conv, 'asked_for_person', 'wants to talk')"
+)
+
+
+def own_conversation_rows(sql: str) -> Callable[[uuid.UUID], list[SqlAndParams]]:
+    """`own_insert` for a table that hangs off a conversation: the user's business and
+    membership, a snapshot, a conversation, then `sql` (with `:conv`) for it."""
+
+    def own(user: uuid.UUID) -> list[SqlAndParams]:
+        snapshot_id, conversation_id = uuid.uuid4(), uuid.uuid4()
+        snapshot = (
+            f"insert into public.snapshots (id, {SNAPSHOT_COLUMNS}) "
+            f"values (:snap, :business, {SNAPSHOT_VALUES})"
+        )
+        conversation = (
+            "insert into public.conversations (id, business_id, snapshot_id, channel) "
+            "values (:conv, :business, :snap, 'playground')"
+        )
+        return [
+            *own_member(user),
+            (snapshot, {"snap": snapshot_id}),
+            (conversation, {"conv": conversation_id, "snap": snapshot_id}),
+            (sql, {"conv": conversation_id}),
+        ]
+
+    return own
+
+
+def forging_conversation(sql: str) -> Forge:
+    """`forged_insert` for those tables: names the attacker's business and a
+    conversation id (a policy refuses before any key is checked)."""
+
+    def forge(
+        business: uuid.UUID, business_owner: uuid.UUID, attacker: uuid.UUID
+    ) -> SqlAndParams:
+        return sql, {"business": business, "conv": business}
+
+    return forge
+
+
+def forge_conversation(
+    business: uuid.UUID, business_owner: uuid.UUID, attacker: uuid.UUID
+) -> SqlAndParams:
+    sql = (
+        "insert into public.conversations (business_id, snapshot_id, channel) "
+        "values (:business, :business, 'playground')"
+    )
+    return sql, {"business": business}
+
+
+def own_conversation(user: uuid.UUID) -> list[SqlAndParams]:
+    snapshot_id = uuid.uuid4()
+    snapshot = (
+        f"insert into public.snapshots (id, {SNAPSHOT_COLUMNS}) "
+        f"values (:snap, :business, {SNAPSHOT_VALUES})"
+    )
+    return [
+        *own_member(user),
+        (snapshot, {"snap": snapshot_id}),
+        (CONVERSATION_FOR_SNAPSHOT, {"snap": snapshot_id}),
+    ]
+
+
+def conversation_child(row_sql: str) -> SeedRow:
+    """`seed_row` for a table that hangs off a conversation (its id is the business)."""
+    return seeded(
+        SEED_CONVERSATION
+        + row_sql.replace(":business", "'{business}'").replace(":conv", "'{business}'")
+    )
+
+
 REGISTRY: tuple[IsolationEntry, ...] = (
     IsolationEntry("public.businesses", "id", forge_business, own_business),
     IsolationEntry("public.business_members", "business_id", forge_member, own_member),
@@ -555,6 +655,74 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         own_active_snapshot,
         seed_row=seed_active_snapshot,
         grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
+    ),
+    # T105: the conversation tables and the tool tables, append-only.
+    IsolationEntry(
+        "public.conversations",
+        "business_id",
+        forge_conversation,
+        own_conversation,
+        seed_row=seeded(SEED_CONVERSATION),
+        id_insert=with_id(
+            "insert into public.conversations (business_id, id, snapshot_id, channel) "
+            "values (:business, :id, :business, 'simulation')"
+        ),
+    ),
+    IsolationEntry(
+        "public.conversation_events",
+        "business_id",
+        forging_conversation(EVENT_INSERT),
+        own_conversation_rows(EVENT_INSERT),
+        seed_row=conversation_child(
+            "insert into public.conversation_events (business_id, conversation_id, "
+            "seq, turn, kind, payload, message_key) values (:business, :conv, 1, 1, "
+            "'customer_message', cast('{}' as jsonb), gen_random_uuid())"
+        ),
+    ),
+    IsolationEntry(
+        "public.tool_invocations",
+        "business_id",
+        forging_conversation(INVOCATION_INSERT),
+        own_conversation_rows(INVOCATION_INSERT),
+        seed_row=conversation_child(
+            "insert into public.tool_invocations (business_id, conversation_id, turn, "
+            "status, error_code) values (:business, :conv, 1, 'refused', 'seed')"
+        ),
+        id_insert=with_id(
+            "insert into public.tool_invocations (business_id, id, conversation_id, "
+            "turn, status, error_code) values (:business, :id, :business, {n} + 1, "
+            "'refused', 'unknown_tool')"
+        ),
+    ),
+    IsolationEntry(
+        "public.messages_taken",
+        "business_id",
+        forging_conversation(MESSAGE_INSERT),
+        own_conversation_rows(MESSAGE_INSERT),
+        seed_row=conversation_child(
+            "insert into public.messages_taken (business_id, conversation_id, "
+            "customer_name, phone, message) values (:business, :conv, 'Noa', "
+            "'+972509999999', 'seed')"
+        ),
+        id_insert=with_id(
+            "insert into public.messages_taken (business_id, id, conversation_id, "
+            "customer_name, phone, message) values (:business, :id, :business, "
+            "'N{n}', '+972501234567', 'x')"
+        ),
+    ),
+    IsolationEntry(
+        "public.handoffs",
+        "business_id",
+        forging_conversation(HANDOFF_INSERT),
+        own_conversation_rows(HANDOFF_INSERT),
+        seed_row=conversation_child(
+            "insert into public.handoffs (business_id, conversation_id, reason, "
+            "summary) values (:business, :conv, 'seed', 'seed')"
+        ),
+        id_insert=with_id(
+            "insert into public.handoffs (business_id, id, conversation_id, reason, "
+            "summary) values (:business, :id, :business, 'r{n}', 'x')"
+        ),
     ),
 )
 

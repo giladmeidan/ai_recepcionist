@@ -1,0 +1,268 @@
+"""One turn, end to end: `finish_turn` and `run_turn` (T105 decisions 1, 4 and 5).
+
+A turn is short transactions with NO model call inside one: (a) claim and store the
+customer message (`begin_turn`); (b) one per tool call (`loop.run_tool_call`); (c) the
+ending, written by `append_ending`. In between, the model works while no connection is
+checked out: the context is read in one short scope, each call goes through `LLMPort`,
+and its cost row is written by the port's own sink, in its own scope, even if this task
+is cancelled.
+
+The core takes a SCOPE, not a user: a function that returns a fresh async session in its
+own transaction (`llm.SessionScope`). A route builds it from the caller's verified user
+(`identity`), a test from a test user; the core never sees a token. No code here uses
+the service role. The tools get the session of their transaction, never the scope.
+
+What is stored is what is true. Whatever happens (a provider error, a refusal, invalid
+output, the deadline, a bug, too many steps, a reply that claims an action no tool
+confirmed), the turn ends with a `turn_failed` event holding a stable code, the
+customer's message and any completed action stay, and the chat is free again. An
+exception's text is never stored, streamed or logged: only its class name.
+
+The loop of model calls and tool calls, and the rule that no success is claimed without
+a row, are in `loop.py`, and so is the streaming of the text (`ReplyStreamer`): with a
+`TurnSink` the model is asked through `stream()`, and only text that the stored reply
+may also say goes out. The events and the way to the browser are in `events.py`; the
+route that runs a turn in a task of its own is `router.py`.
+"""
+
+import asyncio
+import logging
+import uuid
+from collections.abc import Callable, Sequence
+from datetime import UTC, datetime
+
+from aibos_api.modules.llm import (
+    AuthenticationFailed,
+    BudgetExceeded,
+    CallSink,
+    InvalidOutput,
+    LLMError,
+    ModelRefused,
+    OutputTruncated,
+    ProviderOverloaded,
+    ProviderTimeout,
+    RateLimited,
+    SinkBinder,
+    SpendLimitReached,
+    persisting_sinks,
+)
+from aibos_api.modules.receptionist.conversations import (
+    BegunTurn,
+    SessionScope,
+    append_ending,
+    begin_turn,
+    is_open,
+    read_events,
+    turn_views,
+)
+from aibos_api.modules.receptionist.events import TurnSink
+from aibos_api.modules.receptionist.loop import (
+    TooManySteps,
+    TurnClosed,
+    UnconfirmedAction,
+    converse,
+)
+from aibos_api.modules.receptionist.models import (
+    FactView,
+    FailureCode,
+    Inbound,
+    TurnView,
+)
+from aibos_api.modules.receptionist.prompt import build_prompt
+from aibos_api.modules.receptionist.replies import build_reply
+from aibos_api.modules.snapshots.service import Snapshot, get_snapshot
+from aibos_api.modules.tools import RECEPTIONIST_PERMISSIONS
+
+_log = logging.getLogger("aibos_api.modules.receptionist")
+
+# The whole turn after the claim, model included (decision 4). Beyond it the turn ends
+# `turn_timeout`.
+TURN_DEADLINE_SECONDS = 90.0
+type Clock = Callable[[], datetime]
+
+
+def utc_now() -> datetime:
+    return datetime.now(UTC)
+
+
+def failure_code(error: BaseException) -> FailureCode:
+    """The stable code a failure ends a turn with. Never the error's text."""
+    if isinstance(error, ProviderOverloaded):
+        return "model_overloaded"
+    if isinstance(error, ProviderTimeout):
+        return "model_timeout"
+    if isinstance(error, RateLimited):
+        return "model_rate_limited"
+    if isinstance(error, ModelRefused):
+        return "model_refused"
+    if isinstance(error, OutputTruncated):
+        return "model_truncated"
+    if isinstance(error, InvalidOutput):
+        return "model_invalid_output"
+    if isinstance(error, BudgetExceeded | SpendLimitReached):
+        return "budget_exhausted"
+    if isinstance(error, AuthenticationFailed):
+        return "model_unavailable"
+    if isinstance(error, LLMError):
+        # Unavailable, rejected, a missing recording, an empty script: the provider
+        # side.
+        return "model_error"
+    if isinstance(error, TimeoutError):
+        return "turn_timeout"
+    if isinstance(error, TooManySteps):
+        return "too_many_steps"
+    if isinstance(error, UnconfirmedAction):
+        return "unconfirmed_action"
+    if isinstance(error, TurnClosed):
+        return "interrupted"
+    return "internal_error"
+
+
+async def read_context(
+    scope: SessionScope, turn: BegunTurn
+) -> tuple[Snapshot, list[TurnView]]:
+    """The pinned snapshot and the turns before this one, in one short transaction.
+    Raises `TurnClosed` when the turn is not open (S3): its own customer message is not
+    there (the member was removed after the claim) or it has an ending already. Then no
+    model is asked."""
+    async with scope() as session:
+        rows = await read_events(session, turn.business_id, turn.conversation_id)
+        if not is_open(rows, turn.turn):
+            raise TurnClosed
+        snapshot = await get_snapshot(session, turn.business_id, turn.snapshot_id)
+    return snapshot, [v for v in turn_views(rows) if v.turn < turn.turn]
+
+
+async def _ask(
+    scope: SessionScope,
+    llm: SinkBinder,
+    turn: BegunTurn,
+    clock: Clock,
+    permissions: frozenset[str],
+    sink: TurnSink | None,
+    extra_sinks: Sequence[CallSink],
+) -> tuple[dict[str, object], list[FactView]]:
+    """Everything between the claim and the ending: read, prompt, model and tools,
+    reply. Returns the payload of a `reply` event and the entries its facts point at
+    (read from the pinned snapshot, never stored). Raises whatever fails."""
+    snapshot, history = await read_context(scope, turn)
+    prompt = build_prompt(snapshot.document, history, turn.text, now=clock())
+    port = llm.with_sinks([*persisting_sinks(scope), *extra_sinks])
+    answer = await converse(
+        scope, port, turn, prompt, permissions=permissions, sink=sink
+    )
+    reply, found = build_reply(answer.output, prompt.index)
+    reply = reply.model_copy(update={"held_back": answer.held_back})
+    return reply.model_dump(mode="json"), found
+
+
+async def finish_turn(
+    scope: SessionScope,
+    llm: SinkBinder,
+    turn: BegunTurn,
+    *,
+    clock: Clock = utc_now,
+    deadline_seconds: float = TURN_DEADLINE_SECONDS,
+    permissions: frozenset[str] = RECEPTIONIST_PERMISSIONS,
+    sink: TurnSink | None = None,
+    extra_sinks: Sequence[CallSink] = (),
+) -> TurnView:
+    """Answer a claimed turn and store its ending. Returns the turn as stored, with the
+    entries its facts point at (`facts_used`) when it replied. With a `sink` the model
+    is streamed and the sink hears the text and the actions as they happen.
+    `extra_sinks` hear every model call's record (a harness reads tokens, cost and
+    latency per call there); they come after the one that writes `llm_calls`, which is
+    always there.
+
+    Never raises for a failure of the model or of our own code: the turn ends
+    `turn_failed` with a code. A cancellation (shutdown) closes the turn as
+    `interrupted` and is re-raised. A turn that was closed as `interrupted` while the
+    model worked keeps that ending: the late reply, and a late tool call, write
+    nothing."""
+    try:
+        async with asyncio.timeout(deadline_seconds):
+            payload, found = await _ask(
+                scope, llm, turn, clock, permissions, sink, extra_sinks
+            )
+    except asyncio.CancelledError:
+        await asyncio.shield(
+            append_ending(scope, turn, "turn_failed", {"code": "interrupted"})
+        )
+        raise
+    except Exception as error:  # noqa: BLE001 - every failure becomes a code
+        code = failure_code(error)
+        # The class name only: the text of a provider or database error can hold the
+        # customer's words or the salon's.
+        _log.warning(
+            "turn failed",
+            extra={
+                "fields": {
+                    "code": code,
+                    "error": type(error).__name__,
+                    "business_id": str(turn.business_id),
+                    "conversation_id": str(turn.conversation_id),
+                    "turn": turn.turn,
+                }
+            },
+        )
+        return await append_ending(scope, turn, "turn_failed", {"code": code})
+    try:
+        stored = await append_ending(scope, turn, "reply", payload)
+    except asyncio.CancelledError:
+        await asyncio.shield(
+            append_ending(scope, turn, "turn_failed", {"code": "interrupted"})
+        )
+        raise
+    except Exception as error:  # noqa: BLE001 - the reply could not be stored
+        # A reply the database refuses (or a database that blinked) must not leave the
+        # chat busy for 120 s (review C3): close the turn with a code instead.
+        _log.warning(
+            "reply could not be stored",
+            extra={
+                "fields": {
+                    "error": type(error).__name__,
+                    "business_id": str(turn.business_id),
+                    "conversation_id": str(turn.conversation_id),
+                    "turn": turn.turn,
+                }
+            },
+        )
+        return await append_ending(
+            scope, turn, "turn_failed", {"code": "internal_error"}
+        )
+    # Only a reply that is the stored ending: a late writer (closed as `interrupted`
+    # meanwhile) gets what is true.
+    if stored.state == "replied":
+        return stored.model_copy(update={"facts_used": found})
+    return stored
+
+
+async def run_turn(
+    scope: SessionScope,
+    llm: SinkBinder,
+    business_id: uuid.UUID,
+    inbound: Inbound,
+    *,
+    clock: Clock = utc_now,
+    deadline_seconds: float = TURN_DEADLINE_SECONDS,
+    permissions: frozenset[str] = RECEPTIONIST_PERMISSIONS,
+    sink: TurnSink | None = None,
+    extra_sinks: Sequence[CallSink] = (),
+) -> TurnView:
+    """Claim and answer one inbound message with no HTTP in between: the call T108's
+    simulation and the tests make. The claim's refusals (`turn_in_progress`,
+    `conversation_full`, `not_found`) are raised as `AppError`s."""
+    async with scope() as session:
+        begun = await begin_turn(session, business_id, inbound)
+    if begun.stored is not None:
+        return begun.stored
+    return await finish_turn(
+        scope,
+        llm,
+        begun,
+        clock=clock,
+        deadline_seconds=deadline_seconds,
+        permissions=permissions,
+        sink=sink,
+        extra_sinks=extra_sinks,
+    )

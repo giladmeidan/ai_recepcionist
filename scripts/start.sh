@@ -70,8 +70,11 @@ stop_servers() {
 }
 trap 'stop_servers; exit 0' INT TERM HUP
 
+# --timeout-graceful-shutdown: uvicorn waits for open connections (a chat stream is one)
+# before the app's own shutdown ends the running turns; that wait, the turns' 5 s grace
+# and the writes must fit inside STOP_SECONDS (a test pins the sum).
 uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app \
-  --host 127.0.0.1 --port "$API_PORT" &
+  --host 127.0.0.1 --port "$API_PORT" --timeout-graceful-shutdown 2 &
 api_pid=$!
 pnpm --config.verify-deps-before-run=error --filter @aibos/web --fail-if-no-match run dev -p "$WEB_PORT" &
 web_pid=$!

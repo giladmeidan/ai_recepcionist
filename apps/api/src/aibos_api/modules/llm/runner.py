@@ -11,10 +11,10 @@ only turns a request into a provider call and a `Reply`, or raises an `LLMError`
 import asyncio
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Protocol
+from typing import Protocol, cast
 
 from pydantic import ValidationError
 
@@ -23,7 +23,7 @@ from aibos_api.modules.llm.budget import (
     Reservation,
     cost_usd,
     price_for,
-    reservation_usd,
+    request_reservation_usd,
 )
 from aibos_api.modules.llm.calls import CallSink, LLMCallRecord, LogCallSink
 from aibos_api.modules.llm.errors import (
@@ -37,12 +37,20 @@ from aibos_api.modules.llm.port import (
     Capabilities,
     LLMRequest,
     LLMResponse,
+    ProviderBlock,
     StopReason,
+    TextBlock,
+    TextCallback,
     ToolCall,
+    ToolUseBlock,
     Usage,
 )
 
 logger = logging.getLogger("aibos_api.modules.llm")
+
+# The writes of call records that are running: a strong reference, so a write that its
+# caller stopped waiting for is not collected half way.
+_WRITES: set["asyncio.Future[None]"] = set()
 
 _ANSWERS: tuple[StopReason, ...] = ("end_turn", "tool_use", "stop_sequence")
 _CUT_OFF = ("max_tokens", "model_context_window_exceeded")
@@ -60,10 +68,60 @@ class Reply:
     usage: Usage
     text: str = ""
     tool_calls: tuple[ToolCall, ...] = ()
+    provider_blocks: tuple[ProviderBlock, ...] = ()
+    # The blocks in the order the provider sent them. Empty means thinking first, then
+    # the text, then the tool calls.
+    content: tuple[TextBlock | ToolUseBlock | ProviderBlock, ...] = ()
     stop_reason: str = "end_turn"
     model: str | None = None
     request_id: str | None = None
     refusal_category: str | None = None
+    # Only the scripted fake reads this: the pieces its `stream()` sends the text in.
+    chunks: tuple[str, ...] = ()
+
+
+class SinkBinder(Protocol):
+    """An `LLMPort` that can hand out a copy of itself with other call sinks."""
+
+    capabilities: Capabilities
+
+    async def complete(self, request: LLMRequest) -> LLMResponse: ...
+
+    async def stream(
+        self, request: LLMRequest, on_text: TextCallback
+    ) -> LLMResponse: ...
+
+    def with_sinks(self, sinks: Sequence[CallSink]) -> "SinkBinder": ...
+
+
+class SinkFailure(Exception):
+    """`on_text` raised. Carries the original, so a backend can let it through untouched
+    (a backend turns every other exception into a provider error) and the runner can
+    raise the original again."""
+
+    def __init__(self, original: Exception) -> None:
+        super().__init__(type(original).__name__)
+        self.original = original
+
+
+class StreamSink:
+    """What a backend gets for a streamed call: `begun()` once the provider has
+    accepted the request and started to answer, and `text()` for each piece of text."""
+
+    def __init__(self, on_text: TextCallback, attempt: "_Attempt") -> None:
+        self._on_text = on_text
+        self._attempt = attempt
+
+    def begun(self) -> None:
+        self._attempt.begun = True
+
+    async def text(self, piece: str) -> None:
+        if not piece:
+            return
+        try:
+            await self._on_text(piece)
+        except Exception as error:  # noqa: BLE001 - re-raised by the runner as it is
+            raise SinkFailure(error) from None
 
 
 class Backend(Protocol):
@@ -75,12 +133,26 @@ class Backend(Protocol):
         ...
 
 
+class StreamingBackend(Backend, Protocol):
+    """A backend that can also stream (`capabilities.streaming` is true)."""
+
+    async def stream(self, request: LLMRequest, model: str, sink: StreamSink) -> Reply:
+        """Make the call and hand its text to `sink`. Must let a `SinkFailure` through
+        unchanged."""
+        ...
+
+
 @dataclass
 class _Attempt:
     reservation: Reservation | None = None
     reply: Reply | None = None
     cost: Decimal = Decimal(0)
     latency_ms: int | None = None
+    # A streamed call whose answer started: what it used is unknown until it ends.
+    begun: bool = False
+
+
+type _Call = Callable[[LLMRequest, str, _Attempt], Awaitable[Reply]]
 
 
 def _clip(value: str | None, limit: int) -> str | None:
@@ -98,6 +170,11 @@ class CallRunner:
     record with outcome `cancelled` carries that amount, and the cancellation is
     re-raised. A request cut at its deadline or by a client disconnect is the normal way
     this happens, so it must count against the cap and be logged.
+
+    A streamed call is settled the same way whenever it fails after the provider began
+    to answer (`StreamSink.begun`): an error event in the stream, a broken connection,
+    an error raised by `on_text`. Its usage is unknown, so the full reservation is
+    spent; one settlement and one record, whichever of these happens.
     """
 
     def __init__(
@@ -120,13 +197,56 @@ class CallRunner:
     def budget(self) -> Budget:
         return self._budget
 
+    def with_sinks(self, sinks: Sequence[CallSink]) -> "CallRunner":
+        """The same backend and the same budget, with other sinks: one port and one
+        budget per process, one sink per turn (T105). The sinks carry the caller's
+        session scope, which only the caller has, so they cannot be set at start-up.
+        Spending through the copy counts against this runner's budget."""
+        return CallRunner(
+            self._backend,
+            default_model=self._default_model,
+            budget=self._budget,
+            sinks=sinks,
+        )
+
     async def complete(self, request: LLMRequest) -> LLMResponse:
+        return await self._run(request, self._send)
+
+    async def stream(self, request: LLMRequest, on_text: TextCallback) -> LLMResponse:
+        """`complete`, handing the reply's text to `on_text` as it is written. A backend
+        that cannot stream answers whole and hands the text over once."""
+        if not self._backend.capabilities.streaming:
+            return await self._run(request, self._send_whole(on_text))
+        return await self._run(request, self._stream_to(on_text))
+
+    async def _send(self, request: LLMRequest, model: str, attempt: _Attempt) -> Reply:
+        return await self._backend.send(request, model)
+
+    def _stream_to(self, on_text: TextCallback) -> _Call:
+        async def streamed(request: LLMRequest, model: str, attempt: _Attempt) -> Reply:
+            backend = cast(StreamingBackend, self._backend)
+            return await backend.stream(request, model, StreamSink(on_text, attempt))
+
+        return streamed
+
+    def _send_whole(self, on_text: TextCallback) -> _Call:
+        async def whole(request: LLMRequest, model: str, attempt: _Attempt) -> Reply:
+            reply = await self._backend.send(request, model)
+            sink = StreamSink(on_text, attempt)
+            sink.begun()
+            await sink.text(reply.text)
+            return reply
+
+        return whole
+
+    async def _run(self, request: LLMRequest, call: _Call) -> LLMResponse:
         model = request.model or self._default_model
         started = time.perf_counter()
         attempt = _Attempt()
         try:
-            response = await self._attempt(request, model, attempt, started)
+            response = await self._attempt(request, model, attempt, started, call)
         except LLMError as error:
+            self._spend_in_full_if_begun(attempt)
             await self._finish(request, model, attempt, started, error.outcome, error)
             raise
         except asyncio.CancelledError:
@@ -136,22 +256,42 @@ class CallRunner:
             )
             await self._finish(request, model, attempt, started, "cancelled", None)
             raise
+        except SinkFailure as failure:
+            # The caller's `on_text` failed while the provider was answering.
+            self._spend_in_full_if_begun(attempt)
+            await self._finish(request, model, attempt, started, "internal_error", None)
+            raise failure.original from None
         except Exception:
             # A bug of ours (a backend that raised something that is not an `LLMError`).
-            # Whether anything was sent is unknown, so nothing is counted as spent.
+            # Before the provider began to answer nothing was sent as far as we know, so
+            # nothing is spent; after it, what was generated is unknown: in full.
+            self._spend_in_full_if_begun(attempt)
             await self._finish(request, model, attempt, started, "internal_error", None)
             raise
         await self._finish(request, model, attempt, started, "ok", None, response)
         return response
 
+    @staticmethod
+    def _spend_in_full_if_begun(attempt: _Attempt) -> None:
+        """A stream that failed after it began used an unknown amount: the whole
+        reservation is spent (the safe upper bound), like a cancelled call. A call that
+        got its reply keeps the cost its usage gave."""
+        if attempt.begun and attempt.reply is None and attempt.reservation is not None:
+            attempt.cost = attempt.reservation.amount
+
     async def _attempt(
-        self, request: LLMRequest, model: str, attempt: _Attempt, started: float
+        self,
+        request: LLMRequest,
+        model: str,
+        attempt: _Attempt,
+        started: float,
+        call: _Call,
     ) -> LLMResponse:
         price_for(model)  # unknown model: refused before anything else happens
         attempt.reservation = self._budget.reserve(
-            reservation_usd(model, request.max_tokens)
+            request_reservation_usd(model, request)
         )
-        reply = await self._backend.send(request, model)
+        reply = await call(request, model, attempt)
         attempt.reply = reply
         attempt.cost = cost_usd(model, reply.usage)
         attempt.latency_ms = _elapsed_ms(started)
@@ -213,12 +353,34 @@ class CallRunner:
                 128,
             ),
         )
+        await self._write(record, already_cancelled=outcome == "cancelled")
+
+    async def _write(self, record: LLMCallRecord, *, already_cancelled: bool) -> None:
+        """Give the record to every sink in a task of its own, shielded: a cancel that
+        lands during the write (a shutdown, the turn's deadline) does not lose the row.
+        The write is waited for, then the cancel goes on. A call that was cancelled
+        already, whose cancel is being re-raised, does not wait again: a second cancel
+        ends the wait and the write finishes in the background."""
+        writing = asyncio.ensure_future(self._deliver(record))
+        _WRITES.add(writing)
+        writing.add_done_callback(_WRITES.discard)
+        try:
+            await asyncio.shield(writing)
+        except asyncio.CancelledError:
+            if not already_cancelled:
+                try:
+                    await asyncio.shield(writing)
+                except asyncio.CancelledError:
+                    pass  # a second cancel: stop waiting, the write goes on
+            raise
+
+    async def _deliver(self, record: LLMCallRecord) -> None:
         for sink in self._sinks:
             try:
                 await sink.record(record)
-            except (Exception, asyncio.CancelledError) as sink_error:  # noqa: BLE001
-                # A sink must never hide the call (or turn a cancel into a failure),
-                # and a failing sink must not starve the ones after it.
+            except Exception as sink_error:  # noqa: BLE001
+                # A sink must never hide the call, and a failing sink must not starve
+                # the ones after it.
                 logger.error(
                     "llm call sink failed",
                     extra={
@@ -233,6 +395,18 @@ class CallRunner:
 
 def _elapsed_ms(started: float) -> int:
     return round((time.perf_counter() - started) * 1000)
+
+
+def _default_order(
+    reply: Reply,
+) -> tuple[TextBlock | ToolUseBlock | ProviderBlock, ...]:
+    blocks: list[TextBlock | ToolUseBlock | ProviderBlock] = list(reply.provider_blocks)
+    if reply.text:
+        blocks.append(TextBlock(text=reply.text))
+    blocks.extend(
+        ToolUseBlock(id=c.id, name=c.name, input=c.input) for c in reply.tool_calls
+    )
+    return tuple(blocks)
 
 
 def _interpret(
@@ -275,6 +449,8 @@ def _interpret(
         text=reply.text,
         parsed=parsed,
         tool_calls=reply.tool_calls,
+        provider_blocks=reply.provider_blocks,
+        content=reply.content or _default_order(reply),
         stop_reason=stop,
         usage=reply.usage,
         model=reply.model or model,

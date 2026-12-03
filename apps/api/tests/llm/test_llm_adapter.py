@@ -227,7 +227,7 @@ async def test_adapter_maps_structured_output_to_an_instance_of_the_model() -> N
     assert response.parsed == Booking(name="דנה", party_size=4)
 
 
-async def test_adapter_ignores_thinking_blocks() -> None:
+async def test_adapter_keeps_thinking_out_of_the_text_and_the_dump() -> None:
     body = message_body(
         content=[
             {"type": "thinking", "thinking": "THINK-SENTINEL", "signature": "sig"},

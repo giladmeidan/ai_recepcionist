@@ -1,0 +1,347 @@
+"""The tool registry and `execute` (T105 step 2, decision 8).
+
+`execute` runs ONE tool call inside the caller's session and transaction: it never opens
+a session, takes no scope and imports no channel code. The caller (the receptionist's
+turn) opens a short transaction, takes the conversation's lock, checks the turn is still
+open, calls `execute`, writes the `action` event it returns, and commits. So the row the
+tool made, the invocation, the audit event and the `action` event are all there or none
+is, and nothing is reported to the model before the commit.
+
+A call is checked in this order, and the first failure is a REFUSAL: a `refused`
+invocation row (the only trace, never the input; an unknown tool has no name in it) and
+an `is_error` result for the model with a stable code and a fixed hint, never an
+exception text. Unknown tool, no permission, not available in a simulation, invalid
+input (the contract's input model), then the tool's own check (the phone). A call that
+passes is a success: the same idempotency key in this conversation gives back the first
+call's row and writes nothing; otherwise the tool's row, the `succeeded` invocation and
+the audit event are written.
+
+AUDIT. `message.taken` and `handoff.requested` carry the tool, its version and for a
+handoff the reason code. Never a name, a phone or a text.
+"""
+
+import hashlib
+import json
+import uuid
+from collections.abc import Mapping
+from typing import Any
+
+from pydantic import BaseModel, ValidationError
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
+from aibos_api.modules.tools.contracts import (
+    PERMISSION_REQUEST_HANDOFF,
+    PERMISSION_TAKE_MESSAGE,
+    Checked,
+    HandoffInput,
+    TakeMessageInput,
+    ToolContext,
+    ToolDefinition,
+    ToolDescription,
+    ToolOutcome,
+    ToolResult,
+)
+from aibos_api.modules.tools.validation import normalize_phone, phone_in_texts
+
+# Codes the model is told, each with one fixed hint. They never hold the input.
+HINTS: Mapping[str, str] = {
+    "unknown_tool": "That tool does not exist. Use only the tools you were given.",
+    "not_permitted": (
+        "This chat may not use that tool. Do not try again: tell the customer plainly "
+        "what you cannot do and offer what you can."
+    ),
+    "not_available": "That tool is not available in this chat. Do not try again.",
+    "invalid_input": (
+        "The input was not valid. Check every field against the tool's schema and "
+        "call it again."
+    ),
+    "phone_missing": (
+        "There is no phone number yet. Ask the customer for it, then call the tool "
+        "again."
+    ),
+    "phone_invalid": (
+        "That is not a phone number. Ask the customer to write it again, then call "
+        "the tool again."
+    ),
+    "phone_unverified": (
+        "The customer has not written that number in this chat. Ask for it and pass "
+        "exactly what they write."
+    ),
+}
+
+
+class ToolRefusal(Exception):
+    """A tool's own check said no. `code` is one of `HINTS`."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
+
+
+def _check_take_message(given: TakeMessageInput, context: ToolContext) -> Checked:
+    if context.contact_phone is not None:
+        phone = context.contact_phone  # verified by the channel: the model's is ignored
+    else:
+        if given.phone is None:
+            raise ToolRefusal("phone_missing")
+        normalized = normalize_phone(given.phone)
+        if normalized is None:
+            raise ToolRefusal("phone_invalid")
+        if not phone_in_texts(normalized, context.customer_texts):
+            raise ToolRefusal("phone_unverified")
+        phone = normalized
+    wanted = json.dumps(
+        [given.name, phone, given.message], ensure_ascii=False, separators=(",", ":")
+    )
+    return Checked(
+        key="take_message:" + hashlib.sha256(wanted.encode("utf-8")).hexdigest(),
+        values={
+            "customer_name": given.name,
+            "phone": phone,
+            "message": given.message,
+        },
+    )
+
+
+def _check_handoff(given: HandoffInput, context: ToolContext) -> Checked:
+    return Checked(
+        key="handoff_to_human",
+        values={"reason": given.reason, "summary": given.summary},
+        audit={"reason": given.reason},
+    )
+
+
+TAKE_MESSAGE = ToolDefinition(
+    name="take_message",
+    version=1,
+    description=(
+        "Leave a message for the salon's team, so that someone calls the customer back "
+        "or deals with a request you cannot answer. Call it only after the customer "
+        "has given their name and a phone number in this chat: pass the number exactly "
+        "as the customer wrote it (null only if you were told the number is already "
+        "known), and write the message in a few clear words in Hebrew, for the team. "
+        "Never invent or complete a name or a number. It has succeeded only when the "
+        "result says so."
+    ),
+    input_model=TakeMessageInput,
+    output_model=ToolResult,
+    permission=PERMISSION_TAKE_MESSAGE,
+    idempotency="input",
+    audit_action=AuditAction.MESSAGE_TAKEN,
+    audit_target=AuditTarget.MESSAGE_TAKEN,
+    runs_in_simulation=True,
+    outcome="message_taken",
+    check=_check_take_message,
+    insert_sql=(
+        "insert into public.messages_taken (business_id, conversation_id, "
+        "customer_name, phone, message) values (:business_id, :conversation_id, "
+        ":customer_name, :phone, :message) returning id"
+    ),
+)
+
+HANDOFF_TO_HUMAN = ToolDefinition(
+    name="handoff_to_human",
+    version=1,
+    description=(
+        "Ask a person at the salon to take over this chat: when the customer asks for "
+        "a person, has a complaint, or you cannot help and a message is not enough. "
+        "Give a reason code and a summary of one or two sentences for the person who "
+        "will read it. It is done once per chat. It has succeeded only when the "
+        "result says so."
+    ),
+    input_model=HandoffInput,
+    output_model=ToolResult,
+    permission=PERMISSION_REQUEST_HANDOFF,
+    idempotency="conversation",
+    audit_action=AuditAction.HANDOFF_REQUESTED,
+    audit_target=AuditTarget.HANDOFF,
+    runs_in_simulation=True,
+    outcome="handed_off",
+    check=_check_handoff,
+    insert_sql=(
+        "insert into public.handoffs (business_id, conversation_id, reason, summary) "
+        "values (:business_id, :conversation_id, :reason, :summary) returning id"
+    ),
+)
+
+REGISTRY: Mapping[str, ToolDefinition] = {
+    d.name: d for d in (HANDOFF_TO_HUMAN, TAKE_MESSAGE)
+}
+
+# The permissions a chat with the receptionist is given by default: the caller's code
+# grants them, so a channel that must not take messages simply does not.
+RECEPTIONIST_PERMISSIONS = frozenset(
+    {PERMISSION_TAKE_MESSAGE, PERMISSION_REQUEST_HANDOFF}
+)
+
+
+def _schema_for_model(model: type[BaseModel]) -> dict[str, Any]:
+    """The input schema as the model should read it: no class name, no docstring and no
+    titles (Python's words, not its)."""
+    schema = model.model_json_schema()
+    schema.pop("title", None)
+    schema.pop("description", None)
+    for field in schema.get("properties", {}).values():
+        field.pop("title", None)
+    return schema
+
+
+def describe_tools() -> list[ToolDescription]:
+    """What the model is shown, in a fixed order (the order is part of the cached
+    prefix)."""
+    return [
+        ToolDescription(
+            name=d.name,
+            description=d.description,
+            input_schema=_schema_for_model(d.input_model),
+        )
+        for d in sorted(REGISTRY.values(), key=lambda d: d.name)
+    ]
+
+
+async def _invocation(
+    session: AsyncSession,
+    context: ToolContext,
+    definition: ToolDefinition | None,
+    *,
+    error_code: str | None = None,
+    key: str | None = None,
+    result_id: uuid.UUID | None = None,
+) -> None:
+    await session.execute(
+        text(
+            "insert into public.tool_invocations (business_id, conversation_id, turn, "
+            "tool, version, status, error_code, idempotency_key, result_id) values "
+            "(:business_id, :conversation_id, :turn, :tool, :version, :status, "
+            ":error_code, :key, :result_id)"
+        ),
+        {
+            "business_id": context.business_id,
+            "conversation_id": context.conversation_id,
+            "turn": context.turn,
+            "tool": None if definition is None else definition.name,
+            "version": None if definition is None else definition.version,
+            "status": "refused" if error_code is not None else "succeeded",
+            "error_code": error_code,
+            "key": key,
+            "result_id": result_id,
+        },
+    )
+
+
+async def _refuse(
+    session: AsyncSession,
+    context: ToolContext,
+    definition: ToolDefinition | None,
+    code: str,
+    fields: list[str] | None = None,
+) -> ToolOutcome:
+    await _invocation(session, context, definition, error_code=code)
+    body: dict[str, Any] = {"status": "error", "error": code, "hint": HINTS[code]}
+    if fields:
+        body["fields"] = fields
+    return ToolOutcome(
+        status="refused",
+        content=json.dumps(body, ensure_ascii=False),
+        is_error=True,
+        tool=None if definition is None else definition.name,
+        version=None if definition is None else definition.version,
+        error_code=code,
+    )
+
+
+def _success(
+    definition: ToolDefinition, result_id: uuid.UUID, *, repeat: bool
+) -> ToolOutcome:
+    return ToolOutcome(
+        status="succeeded",
+        content=ToolResult(
+            result=definition.outcome, already_done=repeat
+        ).model_dump_json(),
+        is_error=False,
+        tool=definition.name,
+        version=definition.version,
+        result_id=result_id,
+        outcome=definition.outcome,
+        repeat=repeat,
+        action={
+            "tool": definition.name,
+            "version": definition.version,
+            "result": definition.outcome,
+            "result_id": str(result_id),
+            "repeat": repeat,
+        },
+    )
+
+
+async def execute(
+    session: AsyncSession, context: ToolContext, name: str, given: object
+) -> ToolOutcome:
+    """Run one tool call in the caller's transaction. See the module docstring."""
+    definition = REGISTRY.get(name)
+    if definition is None:
+        return await _refuse(session, context, None, "unknown_tool")
+    if definition.permission not in context.permissions:
+        return await _refuse(session, context, definition, "not_permitted")
+    if context.simulation and not definition.runs_in_simulation:
+        return await _refuse(session, context, definition, "not_available")
+    try:
+        parsed = definition.input_model.model_validate(given)
+    except ValidationError as error:
+        known = definition.input_model.model_fields
+        fields = sorted(
+            {
+                str(e["loc"][0])
+                for e in error.errors(include_input=False, include_url=False)
+                if e["loc"] and e["loc"][0] in known
+            }
+        )
+        return await _refuse(session, context, definition, "invalid_input", fields)
+    try:
+        checked = definition.check(parsed, context)
+    except ToolRefusal as refusal:
+        return await _refuse(session, context, definition, refusal.code)
+    first = (
+        await session.execute(
+            text(
+                "select result_id from public.tool_invocations where "
+                "business_id = :b and conversation_id = :c and idempotency_key = :k "
+                "and status = 'succeeded'"
+            ),
+            {
+                "b": context.business_id,
+                "c": context.conversation_id,
+                "k": checked.key,
+            },
+        )
+    ).scalar_one_or_none()
+    if first is not None:
+        return _success(definition, first, repeat=True)
+    result_id = (
+        await session.execute(
+            text(definition.insert_sql),
+            {
+                "business_id": context.business_id,
+                "conversation_id": context.conversation_id,
+                **checked.values,
+            },
+        )
+    ).scalar_one()
+    await _invocation(
+        session, context, definition, key=checked.key, result_id=result_id
+    )
+    await record(
+        session,
+        business_id=context.business_id,
+        action=definition.audit_action,
+        target_type=definition.audit_target,
+        target_id=result_id,
+        payload={
+            "tool": definition.name,
+            "tool_version": definition.version,
+            **checked.audit,
+        },
+    )
+    return _success(definition, result_id, repeat=False)

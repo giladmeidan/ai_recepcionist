@@ -37,27 +37,30 @@ from aibos_api.modules.llm.errors import (
     SpendLimitReached,
     UnknownModelPrice,
 )
-from aibos_api.modules.llm.fake import ScriptedLLM, scripted_reply
+from aibos_api.modules.llm.fake import Broken, ScriptedLLM, scripted_reply
 from aibos_api.modules.llm.port import (
     Capabilities,
     LLMPort,
     LLMRequest,
     LLMResponse,
     Message,
+    ProviderBlock,
     SystemBlock,
     TextBlock,
+    TextCallback,
     ToolCall,
     ToolResultBlock,
     ToolSpec,
     ToolUseBlock,
     Usage,
 )
-from aibos_api.modules.llm.runner import Reply
+from aibos_api.modules.llm.runner import Reply, SinkBinder
 from aibos_api.modules.llm.settings import LLMSettings, load_llm_settings
 
 __all__ = [
     "PRICES",
     "AuthenticationFailed",
+    "Broken",
     "Budget",
     "BudgetExceeded",
     "CallSink",
@@ -78,6 +81,7 @@ __all__ = [
     "Outcome",
     "OutputTruncated",
     "PersistingCallSink",
+    "ProviderBlock",
     "ProviderOverloaded",
     "ProviderTimeout",
     "ProviderUnavailable",
@@ -88,9 +92,11 @@ __all__ = [
     "ScriptExhausted",
     "ScriptedLLM",
     "SessionScope",
+    "SinkBinder",
     "SpendLimitReached",
     "SystemBlock",
     "TextBlock",
+    "TextCallback",
     "ToolCall",
     "ToolResultBlock",
     "ToolSpec",

@@ -145,3 +145,107 @@ def handbuilt_answers() -> dict[str, httpx2.Response]:
         ),
         STREAM: sse_response(sse_body(["שלו", "ם!"])),
     }
+
+
+def stream_events(
+    blocks: list[dict[str, Any]],
+    *,
+    stop_reason: str = "end_turn",
+    input_tokens: int = 40,
+    output_tokens: int = 9,
+    then: list[tuple[str, dict[str, Any]]] | None = None,
+) -> str:
+    """A streamed Messages response, shaped as the streaming docs show it. Each block is
+    one of `{"text": [pieces]}`, `{"thinking": text, "signature": text}`,
+    `{"redacted": data}` and `{"tool": id, "name": name, "input": {..}}`. `then` are
+    events sent instead of the closing ones (an `error` event, say)."""
+
+    def event(name: str, data: dict[str, Any]) -> str:
+        return f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n"
+
+    start = message_body(
+        text=None, usage={"input_tokens": input_tokens, "output_tokens": 1}
+    )
+    start["stop_reason"] = None
+    parts = [event("message_start", {"type": "message_start", "message": start})]
+    for index, block in enumerate(blocks):
+        if "text" in block:
+            opening: dict[str, Any] = {"type": "text", "text": ""}
+            deltas = [{"type": "text_delta", "text": piece} for piece in block["text"]]
+        elif "thinking" in block:
+            opening = {"type": "thinking", "thinking": "", "signature": ""}
+            deltas = [
+                {"type": "thinking_delta", "thinking": block["thinking"]},
+                {"type": "signature_delta", "signature": block["signature"]},
+            ]
+        elif "redacted" in block:
+            opening = {"type": "redacted_thinking", "data": block["redacted"]}
+            deltas = []
+        else:
+            opening = {
+                "type": "tool_use",
+                "id": block["tool"],
+                "name": block["name"],
+                "input": {},
+            }
+            encoded = json.dumps(block["input"], ensure_ascii=False)
+            middle = len(encoded) // 2
+            deltas = [
+                {"type": "input_json_delta", "partial_json": encoded[:middle]},
+                {"type": "input_json_delta", "partial_json": encoded[middle:]},
+            ]
+        parts.append(
+            event(
+                "content_block_start",
+                {
+                    "type": "content_block_start",
+                    "index": index,
+                    "content_block": opening,
+                },
+            )
+        )
+        parts.append(event("ping", {"type": "ping"}))
+        for delta in deltas:
+            parts.append(
+                event(
+                    "content_block_delta",
+                    {"type": "content_block_delta", "index": index, "delta": delta},
+                )
+            )
+        parts.append(
+            event("content_block_stop", {"type": "content_block_stop", "index": index})
+        )
+    if then is not None:
+        parts += [event(name, data) for name, data in then]
+        return "".join(parts)
+    parts += [
+        event(
+            "message_delta",
+            {
+                "type": "message_delta",
+                "delta": {"stop_reason": stop_reason, "stop_sequence": None},
+                "usage": {"output_tokens": output_tokens},
+            },
+        ),
+        event("message_stop", {"type": "message_stop"}),
+    ]
+    return "".join(parts)
+
+
+class BrokenBody(httpx2.AsyncByteStream):
+    """A response body that sends `sent` and then loses the connection."""
+
+    def __init__(self, sent: str) -> None:
+        self._sent = sent
+
+    async def __aiter__(self) -> Any:
+        yield self._sent.encode("utf-8")
+        raise httpx2.ReadError("connection lost")
+
+
+def broken_response(sent: str) -> httpx2.Response:
+    return httpx2.Response(
+        200,
+        headers={"content-type": "text/event-stream", "request-id": "req_01HandBuilt"},
+        stream=BrokenBody(sent),
+    )

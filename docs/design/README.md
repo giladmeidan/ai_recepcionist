@@ -96,7 +96,7 @@ Status pills are always text colour on its own soft fill (for example warning te
 Built so far: two frames.
 
 - **Sidebar** (T073), on every page of a business: the product, the business with its city (its category
-  until there is one), the group "תפעול יומי" with "סקירה", the group "הקמה והגדרות" with "פרטי העסק" (T102),
+  until there is one), the group "תפעול יומי" with "סקירה", the group "הקמה והגדרות" with "פרטי העסק" (T102), "שיחת ניסיון" (T105),
   "כל העסקים" after the groups (the way back to the businesses list, not in the design), then, above the
   language switch, "החשבון שלי" (an item like "כל העסקים") and a quiet "התנתקות" button (T075; the design has
   neither). The language switch is where the design has the receptionist status. 232 px from 768 px up. On a
@@ -136,7 +136,7 @@ Built so far: two frames.
 | 3 | Business Brain and knowledge review: facts table, sources, conflict resolution | [Knowledge](screens/Knowledge.dc.html) | brain, proposals | T102 (plain forms first) |
 | 4 | Receptionist settings: tone, permissions, skills, languages, handoff rules | [Config](screens/Config.dc.html) | brain preferences, policy | Phase 2 |
 | 5 | Integrations: calendar, phone line, health checks | [Integrations](screens/Integrations.dc.html) | integrations | Phase 3 |
-| 6 | Simulation: scenarios, transcript with tool calls, checks, fix proposal | [Simulation](screens/Simulation.dc.html) | simulation | T105 (playground), Phase 2 |
+| 6 | Simulation: scenarios, transcript with tool calls, checks, fix proposal | [Simulation](screens/Simulation.dc.html) | simulation | T105 builds the playground at `/businesses/<id>/playground` (the transcript, its action lines and folded technical details, with chat bubbles from the Setup screen, the receptionist's name above her bubbles and a status pill on an action line; the chat's version always shown, and whether it is the live one; no scenarios, checks or scores), Phase 2 the rest |
 | 7 | Publish: gate checks, diff between versions, version history, rollback | [Publish](screens/Publish.dc.html) | snapshots | T307 (T101 builds the publish and rollback services and the version data it shows; T102 adds the plain publish button) |
 | 8 | Overview after launch: KPIs, Brain health, recent calls, improvement queue | [Overview](screens/Overview.dc.html) | dashboard | T046 (dashboard), later phases |
 | 9 | Call detail: call list, transcript with actions, outcome, metadata | [Calls](screens/Calls.dc.html) | conversations | Phase 3 |

@@ -12,6 +12,11 @@ A cassette is one UTF-8 JSON file (Hebrew stored literally, every string in NFC)
   is on exactly those three, the body compared as parsed JSON (key order is irrelevant).
   Any change to a request therefore makes replay fail loudly instead of silently
   serving a stale answer (ADR-013); re-recording is a deliberate act.
+* **No thinking is ever stored.** The three opaque fields of a thinking block (its text,
+  its signature, the data of a redacted block) are replaced by a fixed word, in the
+  request and in the response, so the stored request still equals the one the adapter
+  builds from the stored response. A replay never reaches the provider, so it needs no
+  real signature.
 * **No request header is ever stored** (the API key travels in one). Response headers
   are limited to `ALLOWED_RESPONSE_HEADERS`.
 * Entries are consumed in order: a second identical request needs a second entry.
@@ -53,12 +58,39 @@ def _nfc(value: Any) -> Any:
     return value
 
 
+_SCRUBBED = "scrubbed"
+_THINKING_FIELDS = {
+    "thinking": "thinking",
+    "redacted_thinking": "data",
+    # The same text and signature, as they arrive piece by piece in a stream.
+    "thinking_delta": "thinking",
+    "signature_delta": "signature",
+}
+
+
+def scrub_thinking(value: Any) -> Any:
+    """The JSON value with every thinking block's opaque fields replaced. A block of
+    type `thinking` has `thinking` and `signature`; `redacted_thinking` has `data`; in a
+    stream the `thinking_delta` and `signature_delta` events carry them."""
+    if isinstance(value, list):
+        return [scrub_thinking(v) for v in value]
+    if not isinstance(value, dict):
+        return value
+    scrubbed = {k: scrub_thinking(v) for k, v in value.items()}
+    kind = scrubbed.get("type")
+    if kind in _THINKING_FIELDS:
+        for name in (_THINKING_FIELDS[kind], "signature"):
+            if name in scrubbed:
+                scrubbed[name] = _SCRUBBED
+    return scrubbed
+
+
 def request_key(request: httpx2.Request) -> dict[str, Any]:
     """What a request is matched on: method, path with query, and the JSON body."""
     body: Any = None
     if request.content:
         try:
-            body = _nfc(json.loads(request.content))
+            body = scrub_thinking(_nfc(json.loads(request.content)))
         except ValueError:
             body = {
                 "unparseable_body_sha256": hashlib.sha256(request.content).hexdigest()
@@ -78,6 +110,27 @@ def short_hash(key: dict[str, Any]) -> str:
     return hashlib.sha256(_canonical(key).encode("utf-8")).hexdigest()[:8]
 
 
+def scrub_event_stream(text: str) -> str:
+    """A server-sent-events body with the thinking taken out of its `data:` lines. A
+    line that holds none is kept byte for byte, so a stream without thinking is stored
+    exactly as it came."""
+    lines = []
+    for line in text.split("\n"):
+        if line.startswith("data:"):
+            try:
+                data = json.loads(line[5:])
+            except ValueError:
+                data = None
+            if data is not None:
+                scrubbed = scrub_thinking(data)
+                if scrubbed != data:
+                    line = "data: " + json.dumps(
+                        scrubbed, ensure_ascii=False, separators=(",", ":")
+                    )
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def _entry_response(response: httpx2.Response, body: bytes) -> dict[str, Any]:
     headers = {
         name: response.headers[name]
@@ -88,10 +141,12 @@ def _entry_response(response: httpx2.Response, body: bytes) -> dict[str, Any]:
     text = body.decode("utf-8")
     if "json" in response.headers.get("content-type", ""):
         try:
-            stored["json"] = _nfc(json.loads(text))
+            stored["json"] = scrub_thinking(_nfc(json.loads(text)))
             return stored
         except ValueError:
             pass
+    if "event-stream" in response.headers.get("content-type", ""):
+        text = scrub_event_stream(text)
     stored["text"] = unicodedata.normalize("NFC", text)
     return stored
 

@@ -8,7 +8,7 @@ States: `todo` → `planned` → `building` → `review` → `verifying` → `do
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
 **Current phase: 1 — Walking skeleton.** Phase 0 closed on 2026-12-02: the owner ran its demo and accepted it.
-**In progress:** T105 (building; it holds the migration slot). **Next up:** T108.
+**In progress:** nothing. **Next up:** T108 (tagged `owner`: it starts with the owner's yes).
 
 ## Waiting on the owner
 
@@ -20,6 +20,8 @@ Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `a
 | GitGuardian: mark incidents 42404184, 42549701 to 42549704 and 41732732 as false positives (test values and names, no real secret) | Quiet pull requests; the check is not required | open |
 | Look at the screens that have no canvas design: T063 (`tasks/evidence/T063/`), T092 (`tasks/evidence/T092/verifier/shots/`), T075 (`tasks/evidence/T075/`) | Their look; best done in the Phase 0 demo | open |
 | Read the draft Hebrew of the salon's details screens: five questions at the end of `tasks/T102-salon-details.md`, first of all one name for the receptionist ("המזכירה" there, "פקידת הקבלה הדיגיטלית" on the home page) | Wording only; nothing waits for it | open |
+| Read the receptionist's Hebrew: the page "שיחת ניסיון" and its replies ("Hebrew that sounds odd" in `tasks/T105-receptionist-chat.md`), best while trying it | Wording only; nothing waits for it | open |
+| May every team member, a viewer included, try the receptionist and read the others' test chats? Built: yes; one line to change | Before anyone can be invited (WS-6) | open |
 
 ## Phase 1 — Walking skeleton
 
@@ -27,47 +29,24 @@ Regrouped on 2026-12-02 (owner): one task is one thing the owner can try. The ei
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T105 | **Chat with the receptionist** in a playground, in Hebrew: it answers from the snapshot, says when it does not know, takes a message or hands off, and shows the facts and tools it used (was T105 + T106 + T107 + T082 + T083) | full | `ai` `schema` `security` `ui` | T101, T102 (done) | `modules/receptionist`, `modules/tools`, `modules/llm`, `supabase/migrations`, `apps/web`, `packages/api-contracts` | building |
-| T108 | **Judge it.** `make eval` with about 30 Hebrew salon cases and a baseline, then the demo and the schema retro (was T108 + T109) | full | `ai` `owner` | T102 (done), T105 | `packages/eval-datasets`, `Makefile`, `scripts/`, `docs/runbooks` | todo |
+| T108 | **Judge it.** `make eval` with about 30 Hebrew salon cases and a baseline, then the demo and the schema retro (was T108 + T109) | full | `ai` `owner` | T102, T105 (done) | `packages/eval-datasets`, `Makefile`, `scripts/`, `docs/runbooks` | todo |
 
-**T105 holds the migration slot.** T102 is merged, so nothing holds T105's playground page back.
+The migration slot is free.
 
 ### Notes the briefs must take in
 
 The old rows' texts, unchanged.
-
-**T105** — build it in steps: conversation core, tools, streaming, playground.
-
-- **From T101:** only `tone`, `greeting`, `topics_to_avoid` and `handoff_rules` may steer the model; the rest of the
-  snapshot goes into the prompt as delimited data (security E7). A customer without a member session needs a narrow
-  principal pinned to one business and snapshot, never the service role. "Facts used" needs a section name plus an
-  optional id: `location`, `preferences` and `business` have no row id. Compare `size_chars` with real input tokens and
-  correct the 60,000 limit.
-- **Was T105:** Conversation core v0; **from ADR-021:** the turn interface takes a channel kind and an
-  optional contact and returns a structured reply (plain-text parts, choice lists, no markup), see the dev
-  plan row; from T017: if it adds the first streaming (SSE) route, decide that route's error declaration.
-  FastAPI puts the app-level `default` `ErrorEnvelope` under the route's own media type, so
-  `apps/api/tests/test_openapi.py` fails it: declare the JSON error body explicitly and update the checker and
-  `.claude/rules/api.md` (T017 Code #2)
-- **Was T106:** Tool framework v0: `take_message`, `handoff_to_human` (**from ADR-021:** the contract names no
-  channel) **From T010 (security S1, S2):** `audit.record`'s payload check is a format guard only (ASCII
-  codes, no spaces); phone numbers, transliterated names and many token formats pass. Each new `record` caller
-  passes enum values, ids, counts and flags only, and its `security-reviewer` checks what goes in. Any member
-  (a `viewer` included) can insert a well-formed event at the database; `record` is the only writer while
-  PostgREST is off.
-- **Was T107:** Chat playground
-- **Was T082:** Wire the real `LLMPort` and the database sink into `app.py` and the worker with the first
-  caller (T105). N2: a public customer chat has no member session, so the sink needs its own principal there,
-  never the service role. N4: decide whether a non-`LLMError` from a backend is wrapped so its text cannot
-  reach a caller. Under an anyio cancel scope the sink's write after a cancel must not itself be cancelled
-- **Was T083:** Streaming on the port (with T107): a `stream()` method with its own budget, cost and record
-  path; replay coverage for a mid-stream error event, a streamed `tool_use` and a streamed 4xx/5xx (T104 E3)
 
 **T108**
 
 - **From T101:** a schema change after the retro that a stored v1 snapshot does not fit needs `schema_version` 2 with its
   own types, not a regenerated v1 (`snapshot-v1.frozen.json` fails otherwise). The demo salon leaves the refund policy and
   the price of hair extensions unknown on purpose.
+- **From T105:** Haiku's first answer to "a person, please" is usually an empty `handed_off` with no tool call; the one
+  correction rescued it every time, so measure `held_back`, calls per turn and false claims under `answered`. One
+  conversation per case; `run_turn(..., extra_sinks=...)` gives the call records. In notes for the team it often assumes the
+  customer is a woman. Real transcripts to start the cases from: `tasks/T105-receptionist-chat.md`. `make demo` opens
+  `/businesses/<id>/playground`.
 - **Was T108:** Eval harness v0 and about 30 Hebrew salon cases
 - **Was T109:** Skeleton demo and schema retro
 
@@ -137,3 +116,4 @@ How each task went is in its task file and pull request.
 | T096 | Faster CI: the gate in five parallel legs, 9 min 25 s down to 3 min 36 s | 2026-12-02, pull requests #86 and #87 |
 | T101 | The Brain exists: typed Brain tables, immutable snapshots, publish and roll back, the Hebrew demo salon | 2026-12-03, pull request #88 |
 | T102 | Fill in the salon's details and publish them: the Brain API, the Hebrew edit screens, the publish button with the live version | 2026-12-03, pull request #89 |
+| T105 | Chat with the receptionist in a Hebrew playground: answers from the pinned version, takes a message, hands off, shows its facts and actions | 2026-12-03, pull request #90 |

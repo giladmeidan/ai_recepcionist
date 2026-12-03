@@ -300,12 +300,16 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "brain_entry.deleted",
         "snapshot.published",
         "snapshot.rolled_back",
+        "message.taken",
+        "handoff.requested",
     }
     assert {t.value for t in AuditTarget} == {
         "business",
         "user",
         "brain_entry",
         "snapshot",
+        "message_taken",
+        "handoff",
     }
 
 

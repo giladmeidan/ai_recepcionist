@@ -10,13 +10,32 @@ a typed error (`aibos_api.modules.llm.errors`), never a half-filled object. Tool
 are returned as plain dicts: the tool layer validates them (T106).
 
 Nothing in a request or response is logged or recorded by the port (see `calls.py`).
+
+STREAMING. `stream(request, on_text)` is `complete` with the answer's text handed on as
+it is written: `on_text` gets each new piece of TEXT (never thinking, never a tool
+call's JSON, and nothing after the first tool call of the reply), and the call still
+returns the whole `LLMResponse`, which is authoritative. It goes through the same runner
+as `complete`: one budget reservation, one cost, one call record, whatever happens. A
+failure before the provider began to answer costs nothing; one after it (an error event
+in the stream, a broken connection, an error raised by `on_text`, a cancellation) is
+settled as spent in full, because what the provider generated before we stopped
+listening is unknown. An exception raised by `on_text` ends the call and is re-raised as
+it is.
+
+THINKING. The current models think before they answer, and inside a tool loop the API
+requires their thinking blocks to go back unchanged beside the `tool_use` they came
+with. The port carries them as `ProviderBlock`s: opaque, never read by us, never in a
+dump, a repr, a log line or a call record. A caller copies `LLMResponse.provider_blocks`
+first into the assistant message it sends back, and drops them when the turn is over
+(outside a tool loop they are optional, and we keep none).
 """
 
+from collections.abc import Awaitable, Callable
 from decimal import Decimal
 from typing import Annotated, Any, Literal, Protocol
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class _Frozen(BaseModel):
@@ -53,8 +72,33 @@ class ToolResultBlock(_Frozen):
     is_error: bool = False
 
 
+class ProviderBlock(_Frozen):
+    """A thinking or redacted-thinking block, exactly as the provider sent it.
+
+    `raw` is never read, logged, dumped or shown in a repr (`exclude` and `repr` are
+    off), and is sent back byte for byte. Only those two block types are accepted, so no
+    other content can be smuggled through this door.
+    """
+
+    type: Literal["provider_block"] = "provider_block"
+    raw: dict[str, Any] = Field(exclude=True, repr=False)
+
+    @field_validator("raw")
+    @classmethod
+    def _only_thinking(cls, raw: dict[str, Any]) -> dict[str, Any]:
+        if raw.get("type") not in ("thinking", "redacted_thinking"):
+            raise ValueError("only thinking blocks can be passed through")
+        return raw
+
+
 ContentBlock = Annotated[
-    TextBlock | ToolUseBlock | ToolResultBlock, Field(discriminator="type")
+    TextBlock | ToolUseBlock | ToolResultBlock | ProviderBlock,
+    Field(discriminator="type"),
+]
+
+
+AssistantBlock = Annotated[
+    TextBlock | ToolUseBlock | ProviderBlock, Field(discriminator="type")
 ]
 
 
@@ -126,12 +170,18 @@ class LLMResponse(_Frozen):
     was requested and the reply holds no tool call; a reply that calls a tool is not a
     structured answer, so `parsed` is None then and nothing is validated.
     `latency_ms` is the time to the provider's answer; `prompt_version` is the
-    request's.
+    request's. `provider_blocks` are the thinking blocks of the reply. `content` is the
+    reply's blocks (thinking, text and tool calls) in the ORDER the provider sent them:
+    the assistant message that goes back with a tool result must repeat that order, or
+    the provider answers 400 after the tool has already run. It is not in a dump or a
+    repr (the thinking is opaque, the text is `text`).
     """
 
     text: str
     parsed: BaseModel | None = None
     tool_calls: tuple[ToolCall, ...] = ()
+    provider_blocks: tuple[ProviderBlock, ...] = Field(default=(), repr=False)
+    content: tuple[AssistantBlock, ...] = Field(default=(), repr=False, exclude=True)
     stop_reason: StopReason
     usage: Usage
     model: str
@@ -139,6 +189,9 @@ class LLMResponse(_Frozen):
     cost_usd: Decimal
     latency_ms: int = Field(ge=0)
     prompt_version: str
+
+
+type TextCallback = Callable[[str], Awaitable[None]]
 
 
 class Capabilities(_Frozen):
@@ -155,4 +208,8 @@ class LLMPort(Protocol):
 
     async def complete(self, request: LLMRequest) -> LLMResponse:
         """Run one call, or raise an `LLMError` (the call is recorded either way)."""
+        ...
+
+    async def stream(self, request: LLMRequest, on_text: TextCallback) -> LLMResponse:
+        """`complete`, with the reply's text passed to `on_text` piece by piece."""
         ...

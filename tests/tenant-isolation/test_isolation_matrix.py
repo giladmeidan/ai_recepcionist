@@ -28,9 +28,10 @@ it: each forge leg is refused by the policy ("row-level security").
 """
 
 import inspect
+import json
 import re
 import uuid
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import AsyncIterator, Callable, Collection, Iterator
 from datetime import date, time
 from decimal import Decimal
 from enum import Enum
@@ -50,9 +51,15 @@ from typing import (
 import httpx
 import pytest
 from aibos_api.app import create_app
-from aibos_api.core.db import SessionFactory, session_scope
+from aibos_api.core.db import (
+    SessionFactory,
+    create_engine,
+    create_session_factory,
+    session_scope,
+)
 from aibos_api.core.settings import Settings
 from aibos_api.modules.identity.service import UserContext, user_session_scope
+from aibos_api.modules.llm import ScriptedLLM, scripted_reply
 from fastapi import Cookie, Depends, FastAPI, Header, WebSocket
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, iter_route_contexts
@@ -781,9 +788,11 @@ async def test_without_a_context_every_operation_is_refused(
     assert snapshot(target, entry, [business_a, business_b]) == before
 
 
-# Cases that are not per table: the route walk's case and the closed id oracle.
+# Cases that are not per table: the route walk's cases and the closed id oracle.
 NOT_PER_TABLE = {
     "test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one",
+    "test_b_gets_the_same_404_on_the_chat_routes_as_for_a_missing_one",
+    "test_b_sending_a_s_message_key_in_b_s_own_chat_is_answered_as_a_random_key",
     "test_b_cannot_name_a_business_id_so_a_s_id_and_a_fresh_one_both_get_42501",
     # The live pointer has no `id`: one case, for the one table that has a foreign key
     # to another table's `id`.
@@ -817,14 +826,18 @@ def test_every_matrix_case_is_parametrized_from_the_registry() -> None:
 class RouteCase(NamedTuple):
     """How to call a route that names a business: a body that is valid (so the answer is
     about the business, never a 422), the table whose row `{entry_id}` names, and the
-    status the owner gets."""
+    status the owner gets. `chat` marks the receptionist's routes (T105): they need a
+    published salon and a real chat of A's, a scripted model, and tables the shared
+    database does not have yet, so they run in their own test below the walk."""
 
     ok: int = 200
     body: Any = None
     table: str | None = None
+    chat: bool = False
 
 
 BUSINESS = "/v1/businesses/{business_id}"
+SEND_KEY = "the key of the message a case sends"  # replaced by a real uuid when called
 
 
 def list_cases(path: str, table: str, body: dict[str, Any]) -> dict[str, RouteCase]:
@@ -852,15 +865,33 @@ ROUTE_CASES: dict[str, RouteCase] = {
     **list_cases(
         "hours", "public.business_hours", {"on_date": "2031-01-01", "is_closed": True}
     ),
+    f"GET {BUSINESS}/snapshots": RouteCase(),
     f"GET {BUSINESS}/snapshots/live": RouteCase(),
     f"POST {BUSINESS}/snapshots": RouteCase(),
+    # T105: the receptionist's chat. `{conversation_id}` names a row of `conversations`;
+    # the message route is also attacked with A's real `message_key`.
+    f"POST {BUSINESS}/conversations": RouteCase(201, {}, chat=True),
+    f"GET {BUSINESS}/conversations/{{conversation_id}}": RouteCase(
+        200, None, "public.conversations", chat=True
+    ),
+    f"POST {BUSINESS}/conversations/{{conversation_id}}/messages": RouteCase(
+        200,
+        {"message_key": SEND_KEY, "text": "שלום"},
+        "public.conversations",
+        chat=True,
+    ),
 }
 
 # Everything else that could carry a tenant's id, and the test that attacks it: a query,
 # header, cookie or body field that is a UUID, is named like an id or has a type the
 # walk cannot open, a WebSocket, a Mount, and a route the OpenAPI spec does not show.
-# None today. The value is the name of a test function in this module.
-OTHER_CASES: dict[str, str] = {}
+# The value is the name of a test function in this module.
+OTHER_CASES: dict[str, str] = {
+    f"POST {BUSINESS}/conversations/{{conversation_id}}/messages "
+    "body:body.message_key": (
+        "test_b_sending_a_s_message_key_in_b_s_own_chat_is_answered_as_a_random_key"
+    ),
+}
 
 
 # `id`, `service_id`, `x-business-id` (a header's name has a dash), `businessId`.
@@ -990,7 +1021,8 @@ def test_every_place_an_id_can_come_in_has_a_case(settings: Settings) -> None:
     assert route_walk_failures(app, ROUTE_CASES, OTHER_CASES) == []
     assert set(OTHER_CASES.values()) <= set(globals())
     stale = {**ROUTE_CASES, "GET /v1/gone/{business_id}": RouteCase()}
-    assert route_walk_failures(app, stale, ["GET /v1/me query:business_id"]) == [
+    stale_others = [*OTHER_CASES, "GET /v1/me query:business_id"]
+    assert route_walk_failures(app, stale, stale_others) == [
         "GET /v1/gone/{business_id}: stale case, no such route or field",
         "GET /v1/me query:business_id: stale case, no such route or field",
     ]
@@ -1115,7 +1147,68 @@ def seed_salon(target: Target, owner: uuid.UUID, name: str) -> uuid.UUID:
     return business
 
 
-@pytest.mark.parametrize("route", sorted(ROUTE_CASES))
+@pytest.fixture
+def scripted() -> ScriptedLLM:
+    """The model of the chat cases: it answers only what a test queued, and records
+    every request, so "the model was not called" is a count."""
+    return ScriptedLLM()
+
+
+@pytest.fixture
+async def http_with_model(
+    target: Target, scripted: ScriptedLLM
+) -> AsyncIterator[httpx.AsyncClient]:
+    """`http`, with the scripted model wired in: a send reaches its 404, not a 503."""
+    app = create_app(target.settings, llm=scripted)
+    engine = create_engine(target.settings)
+    app.state.session_factory = create_session_factory(engine)
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    try:
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://t"
+        ) as client:
+            yield client
+    finally:
+        await app.state.turn_runner.shutdown(0.1)
+        await engine.dispose()
+
+
+def everything_of(
+    target: Target, registry_names: dict[str, frozenset[str]], business: uuid.UUID
+) -> list[str]:
+    """Every row of the business in every tenant table, the audit events and the model's
+    cost rows included. Only a table the registry declares absent from this target may
+    be missing."""
+    tables = sorted(
+        table
+        for table, absent_on in registry_names.items()
+        if table != "public.businesses"
+        and (
+            target.name not in absent_on
+            or target.sql(f"select to_regclass('{table}') is not null") == ["t"]
+        )
+    )
+    rows = " union all ".join(
+        f"select '{table}:' || md5(t::text) from {table} t "
+        f"where business_id = '{business}'"
+        for table in tables
+    )
+    return target.sql(f"{rows} order by 1")
+
+
+def the_not_found_answer(response: httpx.Response) -> dict[str, Any]:
+    """The one answer for "not yours or not there": 404, code `not_found`, no word
+    of A's, and the body without its request id."""
+    error = dict(response.json()["error"])
+    error.pop("request_id")
+    assert (response.status_code, error["code"]) == (404, "not_found")
+    assert "private" not in response.text
+    return error
+
+
+@pytest.mark.parametrize(
+    "route", sorted(route for route, case in ROUTE_CASES.items() if not case.chat)
+)
 async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
     route: str,
     target: Target,
@@ -1138,14 +1231,7 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
         entry_a = uuid.UUID(held)
 
     def everything_of_a() -> list[str]:
-        """Every row of A's in every tenant table, the audit events included."""
-        tables = sorted(registry_names.keys() - {"public.businesses"})
-        rows = " union all ".join(
-            f"select '{table}:' || md5(t::text) from {table} t "
-            f"where business_id = '{business_a}'"
-            for table in tables
-        )
-        return target.sql(f"{rows} order by 1")
+        return everything_of(target, registry_names, business_a)
 
     async def call(
         who: AuthUser, business: uuid.UUID, entry: uuid.UUID
@@ -1153,12 +1239,7 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
         url = path.format(business_id=business, entry_id=entry)
         return await http.request(method, url, json=case.body, headers=bearer(who))
 
-    def answer(response: httpx.Response) -> dict[str, Any]:
-        error = dict(response.json()["error"])
-        error.pop("request_id")
-        assert (response.status_code, error["code"]) == (404, "not_found")
-        assert "private" not in response.text
-        return error
+    answer = the_not_found_answer
 
     before = everything_of_a()
     foreign = await call(user_b, business_a, entry_a)
@@ -1170,3 +1251,186 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
     # The control, last because it may change A's rows: the same call works for A.
     own = await call(user_a, business_a, entry_a)
     assert own.status_code == case.ok, own.text
+
+
+# --- the chat routes (T105) -------------------------------------------------------
+#
+# These use REAL chats of A's, started and answered through the API with a scripted
+# model, so "A's own value" is a value that exists and works for A, and the test can
+# tell it from a random one. Each attack must get exactly what a random value gets
+# (status and body), write nothing of A's (every tenant table, the model's cost rows
+# included) and never reach the model. They need the T105 tables, which the shared
+# database does not have until the orchestrator's window: there they are skipped with
+# the registry's own declared-absent marker, and that is the only way they skip.
+
+CHAT_TABLES = ("public.conversations", "public.conversation_events")
+REPLY = json.dumps(
+    {
+        "outcome": "answered",
+        "text": "שלום, איך אפשר לעזור?",
+        "choices": [],
+        "facts": [],
+    },
+    ensure_ascii=False,
+)
+
+
+def chat_tables_or_skip(
+    target: Target, registry_names: dict[str, frozenset[str]]
+) -> None:
+    for table in CHAT_TABLES:
+        if target.sql(f"select to_regclass('{table}') is not null") == ["t"]:
+            continue
+        if target.name in registry_names[table]:
+            pytest.skip(f"{table} is not on the {target.name} ({DECLARED_ABSENT})")
+        pytest.fail(f"{table} is registered but absent from {target.name}")
+
+
+class Chat(NamedTuple):
+    conversation: uuid.UUID
+    key: uuid.UUID
+
+
+async def publish(
+    http: httpx.AsyncClient, owner: AuthUser, business: uuid.UUID
+) -> None:
+    done = await http.post(
+        f"/v1/businesses/{business}/snapshots", headers=bearer(owner)
+    )
+    assert done.status_code == 200, done.text
+
+
+async def start_chat(
+    http: httpx.AsyncClient, who: AuthUser, business: uuid.UUID
+) -> uuid.UUID:
+    made = await http.post(
+        f"/v1/businesses/{business}/conversations", json={}, headers=bearer(who)
+    )
+    assert made.status_code == 201, made.text
+    return uuid.UUID(made.json()["conversation_id"])
+
+
+async def send(
+    http: httpx.AsyncClient,
+    who: AuthUser,
+    business: uuid.UUID,
+    conversation: uuid.UUID,
+    key: uuid.UUID,
+) -> httpx.Response:
+    return await http.post(
+        f"/v1/businesses/{business}/conversations/{conversation}/messages",
+        json={"message_key": str(key), "text": "שלום"},
+        headers=bearer(who),
+    )
+
+
+async def real_chat(
+    http: httpx.AsyncClient,
+    scripted: ScriptedLLM,
+    who: AuthUser,
+    business: uuid.UUID,
+) -> Chat:
+    """A chat on the published salon with one turn the model answered: a conversation, a
+    customer message with its key, a reply and a cost row, all stored."""
+    scripted.add(scripted_reply(REPLY))
+    conversation = await start_chat(http, who, business)
+    key = uuid.uuid4()
+    sent = await send(http, who, business, conversation, key)
+    assert sent.status_code == 200 and "event: done" in sent.text, sent.text
+    return Chat(conversation, key)
+
+
+@pytest.mark.parametrize(
+    "route", sorted(route for route, case in ROUTE_CASES.items() if case.chat)
+)
+async def test_b_gets_the_same_404_on_the_chat_routes_as_for_a_missing_one(
+    route: str,
+    target: Target,
+    http_with_model: httpx.AsyncClient,
+    scripted: ScriptedLLM,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """B names A's business, or B's own business with A's chat: the answer is the one a
+    random business or chat gets. A's chat is real, so a leak would show."""
+    chat_tables_or_skip(target, registry_names)
+    http = http_with_model
+    method, path = route.split(" ", 1)
+    case = ROUTE_CASES[route]
+    user_a, user_b = auth_users
+    business_a = seed_salon(target, user_a.id, "private")
+    business_b = seed_salon(target, user_b.id, "mine")
+    await publish(http, user_a, business_a)
+    await publish(http, user_b, business_b)
+    chat_a = await real_chat(http, scripted, user_a, business_a)
+    assert len(scripted.requests) == 1
+
+    def body(key: uuid.UUID) -> Any:
+        if case.body is None:
+            return None
+        return {k: str(key) if v == SEND_KEY else v for k, v in case.body.items()}
+
+    async def call(
+        who: AuthUser, business: uuid.UUID, conversation: uuid.UUID, key: uuid.UUID
+    ) -> httpx.Response:
+        url = path.format(business_id=business, conversation_id=conversation)
+        return await http.request(method, url, json=body(key), headers=bearer(who))
+
+    before = everything_of(target, registry_names, business_a)
+    # A's business, with A's real chat and A's real key.
+    foreign = await call(user_b, business_a, chat_a.conversation, chat_a.key)
+    random_business = await call(user_b, uuid.uuid4(), chat_a.conversation, chat_a.key)
+    assert the_not_found_answer(foreign) == the_not_found_answer(random_business)
+    if "{conversation_id}" in path:
+        # B's own business, A's chat id: what a random chat id gets there.
+        through_b = await call(user_b, business_b, chat_a.conversation, chat_a.key)
+        random_chat = await call(user_b, business_b, uuid.uuid4(), chat_a.key)
+        assert the_not_found_answer(through_b) == the_not_found_answer(random_chat)
+    assert everything_of(target, registry_names, business_a) == before
+    assert len(scripted.requests) == 1  # no refused request reached the model
+    # The control, last because it writes: the same call works for A, so the 404s above
+    # are about B and not about a broken route.
+    scripted.add(scripted_reply(REPLY))
+    own = await call(user_a, business_a, chat_a.conversation, uuid.uuid4())
+    assert own.status_code == case.ok, own.text
+
+
+async def test_b_sending_a_s_message_key_in_b_s_own_chat_is_answered_as_a_random_key(
+    target: Target,
+    http_with_model: httpx.AsyncClient,
+    scripted: ScriptedLLM,
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """A message key is only unique inside its chat: B using the key A really sent gets,
+    in B's own chat, what a fresh key gets (a normal turn), writes nothing of A's, and
+    cannot learn that the key exists."""
+    chat_tables_or_skip(target, registry_names)
+    http = http_with_model
+    user_a, user_b = auth_users
+    business_a = seed_salon(target, user_a.id, "private")
+    business_b = seed_salon(target, user_b.id, "mine")
+    await publish(http, user_a, business_a)
+    await publish(http, user_b, business_b)
+    chat_a = await real_chat(http, scripted, user_a, business_a)
+    mine = await start_chat(http, user_b, business_b)
+    other = await start_chat(http, user_b, business_b)
+    scripted.add(scripted_reply(REPLY))
+    scripted.add(scripted_reply(REPLY))
+
+    before = everything_of(target, registry_names, business_a)
+    with_a_key = await send(http, user_b, business_b, mine, chat_a.key)
+    with_random = await send(http, user_b, business_b, other, uuid.uuid4())
+    assert with_a_key.status_code == with_random.status_code == 200
+    assert "event: done" in with_a_key.text, with_a_key.text
+    assert (
+        with_a_key.text.split("event: done")[1]
+        == with_random.text.split("event: done")[1]
+    )
+    assert everything_of(target, registry_names, business_a) == before
+    # Both were real turns, and the key now sits in A's chat and in B's: nothing merged.
+    assert len(scripted.requests) == 3
+    assert target.sql(
+        f"select business_id || ':' || conversation_id from public.conversation_events "
+        f"where message_key = '{chat_a.key}' order by 1"
+    ) == sorted([f"{business_a}:{chat_a.conversation}", f"{business_b}:{mine}"])

@@ -131,7 +131,7 @@ INTEGRATION_PATHS = $(strip \
 integration: ## Integration tests against the local Postgres (needs make up; INTEGRATION_GROUP=worker, timeouts or rest runs one third)
 	@case "$(INTEGRATION_SELECTED)" in ""|$(subst $(space),|,$(INTEGRATION_GROUPS))) ;; *) echo "integration: unknown INTEGRATION_GROUP '$(INTEGRATION_SELECTED)'; use one of: $(INTEGRATION_GROUPS)" >&2; exit 2 ;; esac
 	$(UV_RUN) mypy tests/integration
-	$(UV_RUN) pytest $(INTEGRATION_PATHS)
+	env -u LLM_RECORD $(UV_RUN) pytest $(INTEGRATION_PATHS)
 
 # T009: the tenant-isolation stage of `make verify` (a make target since T023). Like
 # `make integration`: mypy first (`make typecheck` does not cover tests/), then pytest, which
@@ -140,6 +140,15 @@ integration: ## Integration tests against the local Postgres (needs make up; INT
 tenant-isolation: ## Tenant-isolation suite against the local Postgres (needs make up; fails, never skips, if Postgres is unreachable)
 	$(UV_RUN) mypy tests/tenant-isolation
 	$(UV_RUN) pytest tests/tenant-isolation -rs
+
+# T105: the one recording session of the receptionist's cassettes. NOT a stage of
+# `make verify`: it makes five real Haiku calls (about 0.002 USD; the budget the run
+# enforces on itself is 0.25) and needs ANTHROPIC_API_KEY in the root .env and the stack
+# (`make up`; the tool loop writes to a throwaway database). It refuses when a cassette
+# exists. The budget is set here and the test refuses any value above 0.25.
+.PHONY: record-receptionist
+record-receptionist: ## Record the receptionist's cassettes: 5 real Haiku calls, cap 0.25 USD, one attempt (owner or orchestrator only)
+	LLM_RECORD=1 LLM_RUN_BUDGET_USD=0.25 $(UV_RUN) pytest tests/integration/test_receptionist_cassettes.py -k test_record_receptionist_cassettes -rs -s
 
 # T104: stage 9 of `make verify`. Replays the recorded cassettes through the real Claude
 # adapter, plus the static checks on the cassettes and the SDK import boundary. No key, no

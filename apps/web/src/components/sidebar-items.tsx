@@ -25,6 +25,13 @@ export const SIDEBAR_ITEMS = [
       </>
     ),
   },
+  {
+    path: "/playground",
+    group: "groupSetup",
+    label: "playground",
+    // The design's flask (Simulation.dc.html): a try-out.
+    icon: <path d="M6 2h4M7 2v4l-4 7a1 1 0 0 0 1 1.5h8a1 1 0 0 0 1-1.5l-4-7V2" />,
+  },
 ] as const;
 
 export type SidebarItem = (typeof SIDEBAR_ITEMS)[number];

@@ -58,7 +58,7 @@ the tests in `tests/integration` against the local Postgres. Stage 7 (tenant iso
 `mypy tests/tenant-isolation` and then pytest on that directory, which fails and never skips when Postgres is unreachable. Stage 9 (LLM replay, task T104) runs `make llm-replay`:
 the cassettes in `apps/api/tests/llm/cassettes` are replayed through the real Claude adapter with `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `LLM_RECORD` removed from
 the environment and outside connections blocked; it needs no key and makes no call, and fails if a cassette is missing or holds a key. Re-recording is opt-in, one session, Haiku only,
-under `LLM_RUN_BUDGET_USD`: `LLM_RECORD=1 uv run pytest apps/api/tests/llm/test_llm_replay.py -k test_record_cassettes -s`, then review the diff and commit it on its own. `make e2e` is built since T013 (below). `make eval` (T108) and `make demo`
+under `LLM_RUN_BUDGET_USD`: `LLM_RECORD=1 uv run pytest apps/api/tests/llm/test_llm_replay.py -k test_record_cassettes -s`, then review the diff and commit it on its own. Since T105 the port also has `stream()`: its failures (error events under status 200, a lost connection, an error in the callback, a cancel) are tested with hand-built event streams (`apps/api/tests/llm/test_llm_stream.py`) and the recorded stream is replayed through it. The receptionist's own two conversations (a price and a cache read; a message with a tool loop) are replayed in `make integration` (`tests/integration/test_receptionist_cassettes.py`) because the tool loop needs the stack; they are recorded by `make record-receptionist`. `make e2e` is built since T013 (below). `make eval` (T108) and `make demo`
 (added by the `phase-demo` skill) print that they are not implemented and exit 2, so they can never
 read as a pass.
 
@@ -313,7 +313,11 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   build; picks four free loopback ports; runs `playwright test -c tests/e2e/playwright.config.ts`.
   `make e2e E2E_ARGS='-g journey'` runs one test.
 - **What it starts** (Playwright's `webServer` array, all on `127.0.0.1`, never reusing a running
-  server): the API (`uvicorn`), the web app as a production build (`next start`), a small stub that
+  server): the API (`uvicorn`, started as `chat_api:build_app` from `tests/e2e/support/chat_api.py`: the same
+  app with a **scripted model**, so a run can never build the real Claude port, read `ANTHROPIC_API_KEY` (the
+  command also unsets it) or spend. The script answers by a few words of what the spec writes, streams in small
+  pieces, fails once for one text, streams one text slowly (for a reload or a second tab in the middle of a
+  turn), and never offers to book; a new behaviour of the chat needs a word in that file), the web app as a production build (`next start`), a small stub that
   answers every `/v1` write with 503 and passes reads to the API (so a details page opens and its save fails: T102), and a second `next start` of the same build whose `API_BASE_URL`
   is the stub. The stub exists because a save is a server action: it runs on the Next server,
   so `page.route()` never sees it, and only a server pointed at a failing API returns a real 503. The

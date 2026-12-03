@@ -14,11 +14,19 @@ from aibos_api.core.db import (
 )
 from aibos_api.core.errors import install_error_handlers
 from aibos_api.core.logs import configure_logging
-from aibos_api.core.openapi import ERROR_RESPONSES, operation_id
+from aibos_api.core.openapi import (
+    ERROR_RESPONSES,
+    install_event_streams,
+    operation_id,
+)
 from aibos_api.core.settings import Settings, load_settings
 from aibos_api.modules.brain.router import router as brain_router
 from aibos_api.modules.identity.router import router as identity_router
 from aibos_api.modules.identity.service import create_token_verifier
+from aibos_api.modules.llm import SinkBinder
+from aibos_api.modules.receptionist.deps import process_llm
+from aibos_api.modules.receptionist.router import router as receptionist_router
+from aibos_api.modules.receptionist.runner import TurnRunner
 from aibos_api.modules.snapshots.router import router as snapshots_router
 
 
@@ -35,10 +43,19 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         await check_role_at_startup(engine)
         yield
     finally:
+        # Turns that are running get a moment to finish, then end `interrupted`; the
+        # engine is still there for them to write it.
+        await app.state.turn_runner.shutdown()
         await engine.dispose()
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(
+    settings: Settings | None = None, *, llm: SinkBinder | None = None
+) -> FastAPI:
+    # Only the real process, `create_app()` with nothing given, builds the Claude port
+    # (one client, one budget); an app given settings gets the `llm` it is handed, or
+    # none (T105 decision 11). A missing key is none too: routes answer 503.
+    real_process = settings is None
     settings = settings or load_settings()
     configure_logging(settings.log_level)
     # No Swagger/ReDoc/openapi routes: /health is the only route for now. The OpenAPI
@@ -53,6 +70,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         generate_unique_id_function=operation_id,
     )
     app.state.settings = settings
+    app.state.turn_runner = TurnRunner()
+    app.state.llm = (
+        llm if llm is not None else (process_llm() if real_process else None)
+    )
     # Fetches nothing until the first token, so the app starts while Auth is down.
     app.state.token_verifier = create_token_verifier(settings)
     app.add_middleware(RequestContextMiddleware)
@@ -61,4 +82,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(identity_router)
     app.include_router(brain_router)
     app.include_router(snapshots_router)
+    app.include_router(receptionist_router)
+    install_event_streams(app)
     return app

@@ -1,0 +1,187 @@
+"""The API of `make e2e`, with a scripted model (T105 step 4). Test-only.
+
+`playwright.config.ts` starts the API as
+`uvicorn --app-dir tests/e2e/support --factory chat_api:build_app`, not as
+`aibos_api.app:create_app`. The real factory, called with no arguments, builds the
+Claude port from the root `.env` (T105 decision 11); this one hands `create_app` its
+settings and a model made here, so the app never builds that port and nothing in this
+module reads a key. A run of `make e2e` can therefore never spend.
+
+The model answers by what the customer wrote (a few words each answer listens for),
+the way the e2e spec asks. It streams the reply in small pieces with a short pause, so
+a browser can see the text grow, and it goes through the same `CallRunner` as the real
+port (budget, cost, the `llm_calls` row). One text fails the first time it is sent, so
+the spec can press "try again":
+
+    price (מחיר, price) a service's price, with its fact (`services/1`), two choices
+    slow (המתנה)       a long answer, streamed for seconds: a test can reload or use
+                       a second tab in the middle of a turn
+    message (הודעה)    `take_message` with the phone found in the text, then the answer
+    person (נציג)      `handoff_to_human`, then the answer
+    hair extensions    does not know (`unknown`), offers a message
+    failure (תקלה)     overloaded the first time the same text is sent, then an answer
+    anything else      a short greeting with two choices
+
+No text offers to book: the real receptionist has no booking tool yet (T105 brief), so
+a script that said "shall I book?" would show the owner what the product cannot do.
+"""
+
+import asyncio
+import json
+import re
+from decimal import Decimal
+
+from aibos_api.app import create_app
+from aibos_api.core.settings import load_settings
+from aibos_api.modules.llm.budget import Budget
+from aibos_api.modules.llm.errors import ProviderOverloaded
+from aibos_api.modules.llm.fake import DEFAULT_TEST_MODEL, scripted_reply
+from aibos_api.modules.llm.port import (
+    Capabilities,
+    LLMRequest,
+    Message,
+    ToolCall,
+    ToolUseBlock,
+)
+from aibos_api.modules.llm.runner import CallRunner, Reply, StreamSink
+from fastapi import FastAPI
+
+PIECE_CHARS = 6
+PIECE_SECONDS = 0.08
+SLOW_PIECE_SECONDS = 0.25
+PHONE = re.compile(r"0\d{1,2}[- ]?\d{3}[- ]?\d{4}")
+SLOW_TEXT = "תודה על הסבלנות. התשובה הזאת מגיעה לאט, כדי שאפשר יהיה לרענן את הדף באמצע."
+CUSTOMER = re.compile(r"<customer_message>\n(.*?)\n</customer_message>", re.DOTALL)
+
+
+def _answer(
+    text: str,
+    outcome: str = "answered",
+    choices: tuple[str, ...] = (),
+    facts: tuple[str, ...] = (),
+) -> Reply:
+    body = {
+        "outcome": outcome,
+        "text": text,
+        "choices": list(choices),
+        "facts": list(facts),
+    }
+    return scripted_reply(text=json.dumps(body, ensure_ascii=False))
+
+
+def _asking(call: ToolCall) -> Reply:
+    return scripted_reply(tool_calls=(call,), stop_reason="tool_use")
+
+
+def _customer_text(messages: tuple[Message, ...]) -> str:
+    for message in reversed(messages):
+        if message.role == "user" and isinstance(message.content, str):
+            found = CUSTOMER.search(message.content)
+            if found:
+                return found.group(1).replace("&lt;", "<")
+    return ""
+
+
+def _last_tool(messages: tuple[Message, ...]) -> str | None:
+    for message in reversed(messages):
+        if message.role == "assistant" and not isinstance(message.content, str):
+            for block in message.content:
+                if isinstance(block, ToolUseBlock):
+                    return block.name
+        if message.role == "user" and isinstance(message.content, str):
+            return None  # the customer's own message: no tool ran since
+    return None
+
+
+class _Script:
+    provider = "scripted"
+    capabilities = Capabilities(
+        structured_output=True, tools=True, cache_hints=True, streaming=True
+    )
+
+    def __init__(self) -> None:
+        self._failed: set[str] = set()
+
+    def _reply(self, request: LLMRequest) -> Reply:
+        tool = _last_tool(request.messages)
+        if tool == "take_message":
+            return _answer("רשמתי את ההודעה, והצוות יחזור אליכם.", "message_taken")
+        if tool == "handoff_to_human":
+            return _answer("העברתי את השיחה לנציג.", "handed_off")
+        text = _customer_text(request.messages)
+        if "תקלה" in text and text not in self._failed:
+            self._failed.add(text)
+            raise ProviderOverloaded("scripted: overloaded the first time")
+        if "המתנה" in text:
+            return _answer(SLOW_TEXT)
+        if "מחיר" in text or "price" in text.lower():
+            return _answer(
+                "תספורת אישה עולה לפי המחירון. אפשר גם להשאיר הודעה.",
+                choices=("מה שעות הפעילות?", "להשאיר הודעה"),
+                facts=("services/1",),
+            )
+        if "הודעה" in text:
+            found = PHONE.search(text)
+            return _asking(
+                ToolCall(
+                    id="toolu_e2e_1",
+                    name="take_message",
+                    input={
+                        "name": "דנה כהן",
+                        "phone": found.group(0) if found else None,
+                        "message": "לחזור אליה בנוגע לתור",
+                    },
+                )
+            )
+        if "נציג" in text:
+            return _asking(
+                ToolCall(
+                    id="toolu_e2e_2",
+                    name="handoff_to_human",
+                    input={
+                        "reason": "customer_requested",
+                        "summary": "פנייה של לקוח: ביקשו לדבר עם נציג",
+                    },
+                )
+            )
+        if "תוספות" in text:
+            return _answer(
+                "אין לי מידע על תוספות שיער. אפשר להשאיר הודעה והצוות יחזור אליכם.",
+                outcome="unknown",
+                choices=("להשאיר הודעה",),
+            )
+        return _answer(
+            "שלום, אני המזכירה של הסלון. במה אפשר לעזור?",
+            choices=("מה המחיר של תספורת?", "להשאיר הודעה"),
+        )
+
+    async def send(self, request: LLMRequest, model: str) -> Reply:
+        return self._reply(request)
+
+    async def stream(self, request: LLMRequest, model: str, sink: StreamSink) -> Reply:
+        reply = self._reply(request)
+        pause = SLOW_PIECE_SECONDS if SLOW_TEXT in reply.text else PIECE_SECONDS
+        sink.begun()
+        for start in range(0, len(reply.text), PIECE_CHARS):
+            await sink.text(reply.text[start : start + PIECE_CHARS])
+            await asyncio.sleep(pause)
+        return reply
+
+
+class _Model(CallRunner):
+    def __init__(self) -> None:
+        super().__init__(
+            _Script(),
+            default_model=DEFAULT_TEST_MODEL,
+            budget=Budget(Decimal("1.00")),
+        )
+
+
+def build_app() -> FastAPI:
+    # `load_settings()` is what the real process reads for the database and Auth; it
+    # holds no model key. Given settings, `create_app` wires only the `llm` it is
+    # handed.
+    return create_app(load_settings(), llm=_Model())
+
+
+__all__: list[str] = ["build_app"]

@@ -1,0 +1,96 @@
+import type { components } from "@aibos/api-contracts";
+
+// What can go wrong with a turn or a send, and the key of its words under `Playground.failure.*` and
+// `Playground.refusal.*`. `satisfies Record<...>` makes `tsc` fail when the contract gains a code that has no
+// entry here, and `failure.test.ts` checks the keys exist in both catalogues.
+type Schemas = components["schemas"];
+type Failure = NonNullable<Schemas["TurnView"]["failure_code"]>;
+export type FailureCode = Failure;
+export type ApiErrorCode = Schemas["ErrorCode"];
+
+// A turn that ended `failed` (the customer's message is kept; nothing else was lost). The words say what the
+// owner can do, never what the provider said.
+export const FAILURE_WORDS = {
+  model_overloaded: "busy",
+  model_timeout: "slow",
+  model_rate_limited: "busy",
+  model_refused: "refused",
+  model_truncated: "tooLong",
+  model_invalid_output: "invalidOutput",
+  model_unavailable: "unavailable",
+  budget_exhausted: "budget",
+  model_error: "error",
+  turn_timeout: "slow",
+  too_many_steps: "tooManySteps",
+  unconfirmed_action: "unconfirmedAction",
+  interrupted: "interrupted",
+  internal_error: "error",
+} as const satisfies Record<FailureCode, string>;
+
+// Codes that are the relay's own (`relay.ts`). A code that is in none of the tables is "unavailable"
+// (`refusalOf`), so a newer API never leaves the page without words.
+export type RelayErrorCode =
+  | "forbidden_origin"
+  | "bad_request"
+  | "unsupported_media_type"
+  | "payload_too_large"
+  | "api_unreachable"
+  | "upstream_error";
+
+// A send that was refused before a turn was stored: nothing was stored, so the typed text stays.
+export type RefusalKind =
+  | "gone"
+  | "full"
+  | "busy"
+  | "modelUnavailable"
+  | "notPublished"
+  | "signedOut"
+  | "invalidText"
+  | "overloaded"
+  | "unavailable";
+
+export const REFUSAL_OF: Record<ApiErrorCode | RelayErrorCode, RefusalKind> = {
+  not_found: "gone",
+  conversation_full: "full",
+  turn_in_progress: "busy",
+  receptionist_busy: "overloaded",
+  model_unavailable: "modelUnavailable",
+  not_published: "notPublished",
+  unauthenticated: "signedOut",
+  validation_error: "invalidText",
+  bad_request: "invalidText",
+  payload_too_large: "invalidText",
+  forbidden: "unavailable",
+  method_not_allowed: "unavailable",
+  http_error: "unavailable",
+  internal_error: "unavailable",
+  database_unavailable: "unavailable",
+  auth_unavailable: "unavailable",
+  duplicate_entry: "unavailable",
+  entry_limit_reached: "unavailable",
+  publish_refused: "unavailable",
+  forbidden_origin: "unavailable",
+  unsupported_media_type: "unavailable",
+  api_unreachable: "unavailable",
+  upstream_error: "unavailable",
+};
+
+export function refusalOf(code: unknown): RefusalKind {
+  return typeof code === "string" && Object.hasOwn(REFUSAL_OF, code)
+    ? REFUSAL_OF[code as keyof typeof REFUSAL_OF]
+    : "unavailable";
+}
+
+export type FailureWords = (typeof FAILURE_WORDS)[FailureCode];
+
+export function failureWords(code: FailureCode | null | undefined): FailureWords {
+  return code != null && Object.hasOwn(FAILURE_WORDS, code) ? FAILURE_WORDS[code] : "error";
+}
+
+// A send that was refused with this code (null: no envelope at all): did the API possibly get the message
+// and store it? The relay's "nothing answered" and "the answer was not ours" can come after the API committed
+// the message, so a second try must be the same message (the same key). A code the API itself sent, or one the
+// relay sent before it called, means nothing was stored.
+export function isUnclear(code: string | null): boolean {
+  return code === null || code === "api_unreachable" || code === "upstream_error";
+}
