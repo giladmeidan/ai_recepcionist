@@ -94,7 +94,8 @@ CORRECTION = (
     "Our system check: your reply used the outcome {outcome}, but no tool call "
     "succeeded for it in this turn, so nothing was done. Reply again with the same "
     "JSON format. Either call the tool first, or use another outcome and do not say "
-    "or suggest that it was done."
+    "or suggest that it was done. If you still need the customer's name or phone, ask "
+    "for it."
 )
 TOO_MANY_CALLS = (
     '{"status": "error", "error": "too_many_calls", "hint": "Only the first '

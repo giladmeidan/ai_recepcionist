@@ -8,6 +8,7 @@ id, one it does not have is dropped and counted; a reply holds plain text and co
 option ids.
 """
 
+import re
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -127,8 +128,8 @@ def test_the_system_text_is_the_same_between_turns_and_at_another_time_of_day() 
     assert first.system == later.system
     assert first.system[-1].cache and not any(b.cache for b in first.system[:-1])
     # The time is in the last user message, never in the system text.
-    assert "2027-03-01 10:05" in first.messages[-1].content  # 08:05 UTC, Jerusalem
-    assert "2027-03-01 23:40" in later.messages[-1].content
+    assert "today 2027-03-01 Monday 10:05" in first.messages[-1].content  # 08:05 UTC
+    assert "today 2027-03-01 Monday 23:40" in later.messages[-1].content
     assert "2027" not in "".join(b.text for b in first.system)
 
 
@@ -147,7 +148,9 @@ def test_only_the_four_wishes_sit_outside_the_data_part() -> None:
         assert value in wishes
         assert value not in data and value not in rules
     # reply_length and languages are codes: only our fixed sentences are written.
-    assert "short" not in wishes and "en" not in wishes.split("<owner_wishes>")[0]
+    assert "short" not in wishes and "en" not in re.findall(
+        r"\b[a-z]{2}\b", wishes.split("<owner_wishes>")[0]
+    )
     assert changed.system[1].text != wishes
 
 
