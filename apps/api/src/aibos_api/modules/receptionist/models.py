@@ -1,14 +1,12 @@
-"""The receptionist's types: what the model returns, what a customer sends, what
-is stored.
+"""The receptionist's types: what the model returns, what a customer sends, what is
+stored.
 
 The model returns `TurnOutput` (decision 6 of T105): `outcome`, `text`, `choices`,
-`facts`,
-all required, in that order. Code, not the model, makes the option ids, strips Markdown
-and turns the fact keys into a section and an id (`prompt.resolve_facts`). What is
-stored
-for a turn is `StoredReply`: ordered plain-text parts and choice lists (ADR-021
-decision 3)
-that a channel adapter renders. No Markdown or HTML ever reaches a channel.
+`facts`, all required, in that order. Code, not the model, makes the option ids, strips
+Markdown and turns the fact keys into a section and an id (`prompt.resolve_facts`).
+What is stored for a turn is `StoredReply`: ordered plain-text parts and choice lists
+(ADR-021 decision 3) that a channel adapter renders. No Markdown or HTML ever reaches a
+channel.
 """
 
 import unicodedata
@@ -51,6 +49,7 @@ FailureCode = Literal[
     "model_error",
     "turn_timeout",
     "too_many_steps",
+    "unconfirmed_action",
     "interrupted",
     "internal_error",
 ]
@@ -105,8 +104,7 @@ class Contact(_Frozen):
 class Inbound(_Frozen):
     """One customer message into the core (ADR-021 decision 3). `channel` is set by the
     caller's own code, never by a request body; `message_key` is the caller's
-    idempotency
-    key: a retry with the same key never asks the model again."""
+    idempotency key: a retry with the same key never asks the model again."""
 
     conversation_id: uuid.UUID
     channel: Channel

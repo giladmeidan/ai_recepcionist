@@ -2,24 +2,22 @@
 
 A conversation pins one snapshot for good: the live version, or the one named when the
 chat starts (decision 12). Its history is `conversation_events`, append-only. A TURN IS
-RUNNING while its customer message has no ending (a `reply` or a `turn_failed`)
-after it.
+RUNNING while its customer message has no ending (a `reply` or a `turn_failed`) after
+it.
 
 EVERY EVENT WRITE TAKES THE CONVERSATION'S LOCK. `pg_advisory_xact_lock` on the
 conversation id, like a publish takes its business's (ADR-022 decision 7), then reads
-the
-events and writes. So two sends at once take turns: the second sees the first's
+the events and writes. So two sends at once take turns: the second sees the first's
 message and is refused `turn_in_progress`; a late writer (a turn that was closed as
-`interrupted` meanwhile) sees the ending and writes nothing. The unique indexes of the
-table (one message and one ending per turn, one key per message) are the backstop, and
-the sequence number is `max + 1` under the lock. This amends the brief's "the keys are
-the
-lock" (ADR-023): the keys alone leave a late action writable at a higher `seq`.
+`interrupted` meanwhile, a tool call included) sees the ending and writes nothing. The
+unique indexes of the table (one message and one ending per turn, one key per message)
+are the backstop, and the sequence number is `max + 1` under the lock. This amends the
+brief's "the keys are the lock" (ADR-023): the keys alone leave a late action writable
+at a higher `seq`.
 
 `begin_turn` runs in the caller's session and commits with it, before any model call or
-stream starts; `finish_turn` (`turn.py`) uses short scopes of its own. Nothing
-here holds
-a connection while a model works.
+stream starts; `finish_turn` (`turn.py`) and the tool calls (`loop.py`) use short
+scopes of their own. Nothing here holds a connection while a model works.
 """
 
 import json
@@ -136,8 +134,7 @@ async def start_conversation(
     )
 
 
-# --- the events of a conversation
-# ------------------------------------------------------
+# --- the events of a conversation -----------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -208,7 +205,7 @@ async def write_event(
     )
 
 
-def _ending_of(rows: list[EventRow], turn: int) -> EventRow | None:
+def ending_of(rows: list[EventRow], turn: int) -> EventRow | None:
     return next((r for r in rows if r.turn == turn and r.kind in _ENDINGS), None)
 
 
@@ -218,7 +215,7 @@ def turn_views(rows: list[EventRow]) -> list[TurnView]:
     for number in sorted({r.turn for r in rows}):
         mine = [r for r in rows if r.turn == number]
         message = next((r for r in mine if r.kind == "customer_message"), None)
-        ending = _ending_of(rows, number)
+        ending = ending_of(rows, number)
         reply = (
             StoredReply.model_validate(ending.payload)
             if ending is not None and ending.kind == "reply"
@@ -250,7 +247,7 @@ def is_running(rows: list[EventRow], stale_seconds: float = STALE_TURN_SECONDS) 
     if not rows:
         return False
     last = rows[-1].turn
-    if _ending_of(rows, last) is not None:
+    if ending_of(rows, last) is not None:
         return False
     message = next(
         (r for r in rows if r.turn == last and r.kind == "customer_message"), None
@@ -295,8 +292,7 @@ async def get_conversation(
     )
 
 
-# --- the claim of a turn
-# ---------------------------------------------------------------
+# --- the claim of a turn --------------------------------------------------------------
 
 
 @dataclass(frozen=True)
@@ -335,9 +331,8 @@ async def begin_turn(
     may. `not_found` for a conversation that is not this business's, or whose channel is
     not `inbound.channel`. A retried key returns its stored ending (`stored`), and 409
     `turn_in_progress` while that turn runs. A new key meets 409 `turn_in_progress`
-    while
-    the last turn runs (younger than `stale_seconds`), 409 `conversation_full` after
-    `MAX_TURNS` turns; an older open turn is closed as `interrupted` first."""
+    while the last turn runs (younger than `stale_seconds`), 409 `conversation_full`
+    after `MAX_TURNS` turns; an older open turn is closed as `interrupted` first."""
     await require_member(session, business_id)
     row = await _conversation_row(session, business_id, inbound.conversation_id)
     if row.channel != inbound.channel:
@@ -379,13 +374,13 @@ async def begin_turn(
 
     retried = next((r for r in rows if r.message_key == inbound.message_key), None)
     if retried is not None:
-        if _ending_of(rows, retried.turn) is None:
+        if ending_of(rows, retried.turn) is None:
             rows = await close_if_stale(retried.turn)
         view = next(v for v in turn_views(rows) if v.turn == retried.turn)
         return begun(retried.turn, stored=view)
 
     last_turn = rows[-1].turn if rows else 0
-    if last_turn and _ending_of(rows, last_turn) is None:
+    if last_turn and ending_of(rows, last_turn) is None:
         rows = await close_if_stale(last_turn)
     if last_turn >= MAX_TURNS:
         raise AppError(
@@ -419,7 +414,7 @@ async def append_ending(
     async with scope() as session:
         await lock_conversation(session, turn.conversation_id)
         rows = await read_events(session, turn.business_id, turn.conversation_id)
-        if _ending_of(rows, turn.turn) is None:
+        if ending_of(rows, turn.turn) is None:
             await write_event(
                 session,
                 turn.business_id,

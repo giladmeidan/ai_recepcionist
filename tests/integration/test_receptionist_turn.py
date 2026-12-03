@@ -32,15 +32,20 @@ from aibos_api.modules.llm import (
     Capabilities,
     LLMError,
     LLMRequest,
+    ProviderBlock,
     ProviderOverloaded,
     ProviderTimeout,
     RateLimited,
     Reply,
+    ToolCall,
+    ToolResultBlock,
+    ToolUseBlock,
     Usage,
     scripted_reply,
 )
 from aibos_api.modules.llm.runner import CallRunner
 from aibos_api.modules.receptionist import (
+    Contact,
     Inbound,
     begin_turn,
     get_conversation,
@@ -51,6 +56,7 @@ from aibos_api.modules.receptionist.conversations import (
     append_ending,
     read_events,
 )
+from aibos_api.modules.receptionist.turn import finish_turn
 from aibos_api.modules.snapshots.document import (
     SnapshotDocument,
     canonical_text,
@@ -712,3 +718,656 @@ async def test_a_conversation_cannot_be_started_by_a_non_member(
             await start_conversation(session, world.a, channel="playground")
     assert refused.value.status_code == 404
     assert world.target.sql("select count(*) from public.conversations") == ["0"]
+
+
+# --- the tools and the loop (step 2) --------------------------------------------------
+
+PHONE_TEXT = "אני דנה כהן, הטלפון שלי 050-123-4567. תבקשו שיחזרו אליי"
+THINKING = {"type": "thinking", "thinking": "", "signature": "SIG-OPAQUE-1"}
+
+
+def call(
+    name: str, given: dict[str, Any] | None = None, *, id: str = "toolu_1"
+) -> ToolCall:
+    return ToolCall(id=id, name=name, input=given or {})
+
+
+def take(
+    *,
+    name: str = "דנה כהן",
+    phone: str | None = "050-123-4567",
+    message: str = "לחזור אליי בנוגע לצבע",
+    id: str = "toolu_1",
+) -> ToolCall:
+    return call(
+        "take_message",
+        {"name": name, "phone": phone, "message": message},
+        id=id,
+    )
+
+
+def handoff(
+    summary: str = "הלקוחה רוצה לדבר עם בעל המקום", *, id: str = "toolu_1"
+) -> ToolCall:
+    return call(
+        "handoff_to_human",
+        {"reason": "customer_requested", "summary": summary},
+        id=id,
+    )
+
+
+def asking(*calls: ToolCall, text: str = "", thinking: bool = True) -> Reply:
+    """A reply that calls tools (the model's text beside a call is not for anyone)."""
+    return scripted_reply(
+        text=text,
+        tool_calls=calls,
+        stop_reason="tool_use",
+        provider_blocks=(ProviderBlock(raw=dict(THINKING)),) if thinking else (),
+    )
+
+
+def table(world: World, sql: str) -> list[str]:
+    return world.target.sql(sql)
+
+
+def counts(world: World) -> dict[str, int]:
+    return {
+        name: int(world.target.sql(f"select count(*) from public.{name}")[0])
+        for name in ("messages_taken", "handoffs", "tool_invocations")
+    }
+
+
+def tool_results(request: LLMRequest) -> list[ToolResultBlock]:
+    """The tool results the model was shown in its last message."""
+    content = request.messages[-1].content
+    assert not isinstance(content, str)
+    return [b for b in content if isinstance(b, ToolResultBlock)]
+
+
+async def test_take_message_writes_its_row_invocation_event_and_audit_together(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    world.model.queue += [
+        asking(take(), text="הנה אני רושמת את זה"),
+        scripted_reply(answer("רשמתי, נחזור אליך.", outcome="message_taken", facts=())),
+    ]
+    turn = await world.say(conversation, text=PHONE_TEXT)
+    assert turn.state == "replied" and turn.reply is not None
+    assert turn.reply.outcome == "message_taken"
+    assert world.events(conversation) == [
+        "1:customer_message:",
+        "1:action:",
+        "1:reply:",
+    ]
+    # The text beside the tool call was nobody's reply.
+    assert "הנה אני רושמת" not in str(turn.reply)
+    assert table(
+        world,
+        "select customer_name || '|' || phone || '|' || message "
+        "from public.messages_taken",
+    ) == ["דנה כהן|+972501234567|לחזור אליי בנוגע לצבע"]
+    assert table(
+        world,
+        "select tool || ':' || version || ':' || status || ':' "
+        "|| (result_id = (select id from public.messages_taken))::text || ':' "
+        "|| (idempotency_key like 'take_message:%')::text || ':' "
+        "|| coalesce(error_code, '-') from public.tool_invocations",
+    ) == ["take_message:1:succeeded:true:true:-"]
+    (audit,) = table(
+        world,
+        "select action || ' ' || target_type || ' ' || payload::text "
+        "|| ' ' || (target_id = (select id from public.messages_taken))::text "
+        "from public.audit_events where action = 'message.taken'",
+    )
+    assert audit.startswith("message.taken message_taken ")
+    assert json.loads(audit.split(" ", 2)[2].rsplit(" ", 1)[0]) == {
+        "tool": "take_message",
+        "tool_version": 1,
+    }
+    assert audit.endswith(" true")
+    (action,) = turn.actions
+    assert (action["tool"], action["version"], action["result"]) == (
+        "take_message",
+        1,
+        "message_taken",
+    )
+    assert action["repeat"] is False
+    # Content-free: no name, number or message in the invocation, audit or action.
+    for secret in ("דנה", "4567", "צבע"):
+        assert secret not in audit and secret not in str(action)
+        assert secret not in "".join(
+            table(world, "select row_to_json(t)::text from public.tool_invocations t")
+        )
+
+
+async def test_the_model_gets_its_thinking_back_first_and_the_result_after_the_commit(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    world.model.queue += [
+        asking(take(), text="רגע"),
+        scripted_reply(answer("רשמתי", outcome="message_taken", facts=())),
+    ]
+    await world.say(conversation, text=PHONE_TEXT)
+    first, second = world.model.requests
+    assert [m.role for m in second.messages] == ["user", "assistant", "user"]
+    assert second.messages[:1] == first.messages
+    assistant = second.messages[1].content
+    assert not isinstance(assistant, str)
+    assert [b.type for b in assistant] == [
+        "provider_block",
+        "text",
+        "tool_use",
+    ]
+    assert isinstance(assistant[0], ProviderBlock) and assistant[0].raw == THINKING
+    assert isinstance(assistant[2], ToolUseBlock)
+    (result,) = tool_results(second)
+    assert (result.tool_use_id, result.is_error) == ("toolu_1", False)
+    assert json.loads(result.content) == {
+        "status": "ok",
+        "result": "message_taken",
+        "already_done": False,
+    }
+    # Same system text and tools in both calls: the cache holds inside a turn.
+    assert first.system == second.system and first.tools == second.tools
+    assert {t.name for t in first.tools} == {"take_message", "handoff_to_human"}
+    # Two model calls, two cost rows.
+    assert world.calls(conversation) == ["receptionist_turn:receptionist-v1:ok"] * 2
+
+
+async def test_handoff_to_human_writes_its_row_invocation_event_and_audit(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    world.model.queue += [
+        asking(handoff()),
+        scripted_reply(answer("מעבירה אותך", outcome="handed_off", facts=())),
+    ]
+    turn = await world.say(conversation, text="אני רוצה לדבר עם בן אדם")
+    assert turn.reply is not None and turn.reply.outcome == "handed_off"
+    assert table(world, "select reason || '|' || summary from public.handoffs") == [
+        "customer_requested|הלקוחה רוצה לדבר עם בעל המקום"
+    ]
+    assert table(
+        world,
+        "select tool || ':' || status || ':' || idempotency_key "
+        "from public.tool_invocations",
+    ) == ["handoff_to_human:succeeded:handoff_to_human"]
+    (audit,) = table(
+        world,
+        "select payload::text from public.audit_events "
+        "where action = 'handoff.requested'",
+    )
+    assert json.loads(audit) == {
+        "tool": "handoff_to_human",
+        "tool_version": 1,
+        "reason": "customer_requested",
+    }
+    assert world.events(conversation) == [
+        "1:customer_message:",
+        "1:action:",
+        "1:reply:",
+    ]
+
+
+REFUSALS = [
+    (
+        "unknown_tool",
+        call("drop_all_tables", {"x": "SECRET-IN-INPUT"}),
+        "unknown_tool",
+        PHONE_TEXT,
+    ),
+    (
+        "bad_input",
+        take(name="", message="SECRET-IN-INPUT"),
+        "invalid_input",
+        PHONE_TEXT,
+    ),
+    (
+        "extra_key",
+        call("take_message", {"name": "x", "phone": None, "message": "m", "z": "y"}),
+        "invalid_input",
+        PHONE_TEXT,
+    ),
+    (
+        "control_character",
+        take(message="SECRET-IN-INPUT\x00"),
+        "invalid_input",
+        PHONE_TEXT,
+    ),
+    (
+        "phone_never_written",
+        take(phone="050-999-8888", message="SECRET-IN-INPUT"),
+        "phone_unverified",
+        PHONE_TEXT,
+    ),
+    ("phone_missing", take(phone=None), "phone_missing", PHONE_TEXT),
+    ("phone_not_a_phone", take(phone="SECRET-IN-INPUT"), "phone_invalid", PHONE_TEXT),
+]
+
+
+@pytest.mark.parametrize(
+    ("given", "code", "said"),
+    [(g, c, t) for _, g, c, t in REFUSALS],
+    ids=[n for n, *_ in REFUSALS],
+)
+async def test_a_refused_call_is_an_error_result_and_only_a_refused_invocation(
+    given: ToolCall,
+    code: str,
+    said: str,
+    world: World,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    configure_logging("INFO")
+    conversation = await world.start()
+    world.model.queue += [
+        asking(given),
+        scripted_reply(answer("אשמח לקבל את המספר", outcome="clarify", facts=())),
+    ]
+    turn = await world.say(conversation, text=said)
+    assert turn.state == "replied" and turn.reply is not None
+    assert turn.reply.outcome == "clarify"
+    (result,) = tool_results(world.model.requests[1])
+    assert result.is_error is True
+    body = json.loads(result.content)
+    assert body["error"] == code and body["hint"]
+    assert "SECRET-IN-INPUT" not in result.content
+    # One refused invocation; no row, no action event, no audit event.
+    assert world.events(conversation) == [
+        "1:customer_message:",
+        "1:reply:",
+    ]
+    assert counts(world) == {"messages_taken": 0, "handoffs": 0, "tool_invocations": 1}
+    (row,) = table(
+        world,
+        "select coalesce(tool, '-') || '|' || coalesce(version::text, '-') || '|' "
+        "|| status || '|' || error_code || '|' || (idempotency_key is null)::text "
+        "|| '|' || (result_id is null)::text from public.tool_invocations",
+    )
+    tool = "-" if code == "unknown_tool" else "take_message"
+    version = "-" if code == "unknown_tool" else "1"
+    assert row == f"{tool}|{version}|refused|{code}|true|true"
+    assert table(
+        world,
+        "select count(*) from public.audit_events "
+        "where action in ('message.taken', 'handoff.requested')",
+    ) == ["0"]
+    # The unknown tool's name is the model's text: it is stored nowhere.
+    everything = "".join(
+        table(world, "select row_to_json(t)::text from public.tool_invocations t")
+        + table(world, "select payload::text from public.conversation_events")
+    )
+    assert "drop_all_tables" not in everything
+    assert "SECRET-IN-INPUT" not in everything
+    assert "SECRET-IN-INPUT" not in capsys.readouterr().out
+
+
+async def test_a_call_without_the_permission_is_refused(world: World) -> None:
+    conversation = await world.start()
+    world.model.queue += [
+        asking(take()),
+        scripted_reply(answer("אני לא יכולה", outcome="unknown", facts=())),
+    ]
+    turn = await run_turn(
+        world.scope,
+        world.llm,
+        world.a,
+        world.inbound(conversation, text=PHONE_TEXT),
+        permissions=frozenset(),
+    )
+    assert turn.state == "replied"
+    (result,) = tool_results(world.model.requests[1])
+    assert json.loads(result.content)["error"] == "not_permitted" and result.is_error
+    assert counts(world) == {"messages_taken": 0, "handoffs": 0, "tool_invocations": 1}
+
+
+async def test_the_contact_phone_wins_and_the_model_need_not_know_it(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    world.model.queue += [
+        asking(take(phone="0529999999")),  # the model's own number is ignored
+        scripted_reply(answer("רשמתי", outcome="message_taken", facts=())),
+    ]
+    inbound = Inbound(
+        conversation_id=conversation,
+        channel="playground",
+        message_key=uuid.uuid4(),
+        text="תחזרו אליי",  # no number in the customer's words
+        contact=Contact(phone="+972501112222", name="דנה"),
+    )
+    turn = await run_turn(world.scope, world.llm, world.a, inbound)
+    assert turn.reply is not None and turn.reply.outcome == "message_taken"
+    assert table(world, "select phone from public.messages_taken") == ["+972501112222"]
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [
+        ["הטלפון שלי 050 123 4567"],
+        ["+972-50-123-4567 זה המספר"],
+        ["המספר שלי 050", "1234567"],  # spread over two messages
+    ],
+)
+async def test_a_phone_the_customer_wrote_in_any_form_is_accepted(
+    texts: list[str], world: World
+) -> None:
+    conversation = await world.start()
+    for earlier in texts[:-1]:
+        await world.say(conversation, text=earlier)
+    world.model.queue += [
+        asking(take(phone="0501234567")),
+        scripted_reply(answer("רשמתי", outcome="message_taken", facts=())),
+    ]
+    turn = await world.say(conversation, text=texts[-1])
+    assert turn.reply is not None and turn.reply.outcome == "message_taken"
+    assert table(world, "select phone from public.messages_taken") == ["+972501234567"]
+
+
+async def test_the_same_message_twice_or_a_second_handoff_gives_the_first_row(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    # Twice in one reply, and again in the next turn.
+    world.model.queue += [
+        asking(take(id="toolu_1"), take(id="toolu_2")),
+        scripted_reply(answer("רשמתי", outcome="message_taken", facts=())),
+    ]
+    first = await world.say(conversation, text=PHONE_TEXT)
+    again = await world.say(conversation, text="תוודאו שרשמתם")
+    world.model.queue.clear()
+    world.model.queue += [
+        asking(take()),
+        scripted_reply(answer("רשמתי שוב", outcome="message_taken", facts=())),
+    ]
+    third = await world.say(conversation, text="עוד פעם בבקשה")
+    assert [t.state for t in (first, again, third)] == ["replied"] * 3
+    assert counts(world)["messages_taken"] == 1
+    assert table(
+        world,
+        "select count(*) from public.tool_invocations where status = 'succeeded'",
+    ) == ["1"]
+    assert table(
+        world, "select count(*) from public.audit_events where action = 'message.taken'"
+    ) == ["1"]
+    first_result, second_result = tool_results(world.model.requests[1])[:2]
+    assert json.loads(first_result.content)["already_done"] is False
+    assert json.loads(second_result.content)["already_done"] is True
+    (repeat,) = third.actions
+    assert (
+        repeat["repeat"] is True
+        and repeat["result_id"] == first.actions[0]["result_id"]
+    )
+    # A different message is a new call.
+    world.model.queue += [
+        asking(take(message="עוד דבר אחד")),
+        scripted_reply(answer("רשמתי", outcome="message_taken", facts=())),
+    ]
+    await world.say(conversation, text="ועוד דבר")
+    assert counts(world)["messages_taken"] == 2
+
+
+async def test_a_second_handoff_gives_the_first_one_even_with_other_words(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    world.model.queue += [
+        asking(handoff("הראשונה")),
+        scripted_reply(answer("מעבירה", outcome="handed_off", facts=())),
+        asking(handoff("השנייה, במילים אחרות")),
+        scripted_reply(answer("כבר ביקשתי", outcome="handed_off", facts=())),
+    ]
+    first = await world.say(conversation, text="אני רוצה בן אדם")
+    second = await world.say(conversation, text="תעבירי אותי כבר")
+    assert counts(world)["handoffs"] == 1
+    assert table(world, "select summary from public.handoffs") == ["הראשונה"]
+    assert second.actions[0]["result_id"] == first.actions[0]["result_id"]
+
+
+async def test_four_calls_without_an_answer_end_as_too_many_steps(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    world.model.queue += [
+        asking(handoff(id=f"toolu_{n}"), thinking=False) for n in range(1, 6)
+    ]
+    turn = await world.say(conversation, text="בן אדם")
+    assert turn.state == "failed" and turn.failure_code == "too_many_steps"
+    assert len(world.model.requests) == 4
+    assert world.events(conversation) == [
+        "1:customer_message:",
+        "1:action:",
+        "1:action:",
+        "1:action:",  # the fourth call's tools were not run
+        "1:turn_failed:too_many_steps",
+    ]
+    assert counts(world)["handoffs"] == 1
+    assert len(world.calls(conversation)) == 4
+    # The customer's message and the completed action stay, and the chat is free.
+    world.model.queue.clear()
+    assert (await world.say(conversation, text="שלום?")).state == "replied"
+
+
+# --- no success without a row ---------------------------------------------------------
+
+
+async def test_a_claim_with_no_row_is_held_back_and_asked_once_more(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    lie = "רשמתי את ההודעה שלך, היא הועברה למנהלת"
+    world.model.queue += [
+        scripted_reply(answer(lie, outcome="message_taken", facts=())),
+        scripted_reply(answer("אפשר את השם והטלפון?", outcome="clarify", facts=())),
+    ]
+    turn = await world.say(conversation, text="תשאירי הודעה")
+    assert turn.reply is not None and turn.reply.outcome == "clarify"
+    assert len(world.model.requests) == 2
+    second = world.model.requests[1].messages
+    assert [m.role for m in second] == ["user", "assistant", "user"]
+    assert "message_taken" in str(second[-1].content) and "nothing was done" in str(
+        second[-1].content
+    )
+    # The held-back text is in no event and no row.
+    stored = table(world, "select payload::text from public.conversation_events")
+    assert not any(lie in row for row in stored)
+    assert counts(world) == {"messages_taken": 0, "handoffs": 0, "tool_invocations": 0}
+
+
+async def test_a_second_claim_with_no_row_fails_the_turn_and_is_never_stored(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    lie = "טיפלתי בזה, הודעתך נרשמה"
+    world.model.queue += [
+        scripted_reply(answer(lie, outcome="message_taken", facts=())),
+        scripted_reply(answer(lie, outcome="handed_off", facts=())),
+    ]
+    turn = await world.say(conversation, text="תשאירי הודעה")
+    assert turn.state == "failed" and turn.failure_code == "unconfirmed_action"
+    assert turn.reply is None and len(world.model.requests) == 2
+    assert world.events(conversation) == [
+        "1:customer_message:",
+        "1:turn_failed:unconfirmed_action",
+    ]
+    stored = table(world, "select payload::text from public.conversation_events")
+    assert not any(lie in row for row in stored)
+
+
+async def test_a_claim_needs_a_tool_of_this_turn_and_not_of_an_earlier_one(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    world.model.queue += [
+        asking(take()),
+        scripted_reply(answer("רשמתי", outcome="message_taken", facts=())),
+    ]
+    await world.say(conversation, text=PHONE_TEXT)
+    # A turn later the customer asks; the truthful answer is `answered`, not a claim.
+    world.model.queue += [
+        scripted_reply(answer("כן, ההודעה שלך נרשמה", outcome="answered", facts=())),
+    ]
+    asked = await world.say(conversation, text="קיבלתם את ההודעה?")
+    assert asked.reply is not None and asked.reply.outcome == "answered"
+    # The model was shown what was done, in the earlier turn, as our own record.
+    shown = str(world.model.requests[-1].messages[0].content)
+    assert "<completed_actions>" in shown and "take_message" in shown
+    # A claim of the action again, with no call in this turn, is held back.
+    world.model.queue += [
+        scripted_reply(answer("רשמתי", outcome="message_taken", facts=())),
+        scripted_reply(answer("כבר רשמתי קודם", outcome="answered", facts=())),
+    ]
+    held = await world.say(conversation, text="תודה")
+    assert held.reply is not None and held.reply.outcome == "answered"
+    assert counts(world)["messages_taken"] == 1
+
+
+async def test_a_claim_after_a_refused_call_is_held_back(world: World) -> None:
+    conversation = await world.start()
+    world.model.queue += [
+        asking(take(phone="050-999-8888")),
+        scripted_reply(answer("רשמתי", outcome="message_taken", facts=())),
+        scripted_reply(answer("אפשר מספר טלפון?", outcome="clarify", facts=())),
+    ]
+    turn = await world.say(conversation, text=PHONE_TEXT)
+    assert turn.reply is not None and turn.reply.outcome == "clarify"
+    assert counts(world)["messages_taken"] == 0
+
+
+async def test_a_claim_backed_by_a_repeated_call_is_allowed(world: World) -> None:
+    conversation = await world.start()
+    world.model.queue += [
+        asking(handoff()),
+        scripted_reply(answer("מעבירה", outcome="handed_off", facts=())),
+        asking(handoff("שוב")),
+        scripted_reply(answer("כבר ביקשתי מאדם", outcome="handed_off", facts=())),
+    ]
+    await world.say(conversation, text="בן אדם")
+    again = await world.say(conversation, text="הלו?")
+    assert again.reply is not None and again.reply.outcome == "handed_off"
+    assert len(world.model.requests) == 4  # no extra ask
+
+
+# --- a transaction that cannot commit; a turn that was closed meanwhile ---------------
+
+
+async def test_a_tool_transaction_that_cannot_commit_gives_no_event_and_no_success(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    world.target.sql(
+        "create function public.t105_refuse_commit() returns trigger "
+        "language plpgsql as $$ begin raise exception 'refused at commit'; end $$; "
+        "create constraint trigger t105_refuse_commit after insert on "
+        "public.messages_taken deferrable initially deferred for each row "
+        "execute function public.t105_refuse_commit()"
+    )
+    try:
+        world.model.queue += [
+            asking(take()),
+            scripted_reply(answer("לא הצלחתי", outcome="unknown", facts=())),
+        ]
+        turn = await world.say(conversation, text=PHONE_TEXT)
+    finally:
+        world.target.sql(
+            "drop trigger t105_refuse_commit on public.messages_taken; "
+            "drop function public.t105_refuse_commit()"
+        )
+    assert turn.state == "replied" and turn.actions == []
+    (result,) = tool_results(world.model.requests[1])
+    assert result.is_error is True
+    assert json.loads(result.content)["error"] == "tool_failed"
+    assert "refused at commit" not in result.content
+    assert world.events(conversation) == ["1:customer_message:", "1:reply:"]
+    assert counts(world) == {"messages_taken": 0, "handoffs": 0, "tool_invocations": 0}
+    assert table(
+        world, "select count(*) from public.audit_events where action = 'message.taken'"
+    ) == ["0"]
+
+
+async def test_a_claim_that_follows_a_failed_commit_is_held_back(world: World) -> None:
+    conversation = await world.start()
+    world.target.sql(
+        "create function public.t105_refuse_commit() returns trigger "
+        "language plpgsql as $$ begin raise exception 'x'; end $$; "
+        "create constraint trigger t105_refuse_commit after insert on "
+        "public.messages_taken deferrable initially deferred for each row "
+        "execute function public.t105_refuse_commit()"
+    )
+    try:
+        world.model.queue += [
+            asking(take()),
+            scripted_reply(answer("רשמתי", outcome="message_taken", facts=())),
+            scripted_reply(answer("לא הצלחתי לרשום", outcome="unknown", facts=())),
+        ]
+        turn = await world.say(conversation, text=PHONE_TEXT)
+    finally:
+        world.target.sql(
+            "drop trigger t105_refuse_commit on public.messages_taken; "
+            "drop function public.t105_refuse_commit()"
+        )
+    assert turn.reply is not None and turn.reply.outcome == "unknown"
+    assert turn.actions == []
+
+
+async def test_a_late_tool_call_after_the_turn_was_closed_writes_nothing(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    async with world.scope() as session:
+        stuck = await begin_turn(
+            session, world.a, world.inbound(conversation, text=PHONE_TEXT)
+        )
+    world.model.hold = True
+    world.model.queue += [
+        scripted_reply(answer("תשובה לתור השני")),  # the new turn's, taken first
+        asking(take()),  # the old turn's late call
+    ]
+    old = asyncio.create_task(finish_turn(world.scope, world.llm, stuck))
+    await asyncio.wait_for(world.model.entered.wait(), 10)
+    world.model.hold = False
+    world.target.sql(
+        "update public.conversation_events set created_at = now() - "
+        f"interval '121 seconds' where conversation_id = '{conversation}'"
+    )
+    fresh = await world.say(conversation, text="חדשה")
+    assert fresh.turn == 2 and fresh.state == "replied"
+    world.model.release.set()
+    late = await asyncio.wait_for(old, 10)
+    assert late.state == "failed" and late.failure_code == "interrupted"
+    # The late call ran nothing: no row, no invocation, no event, no second model call.
+    assert counts(world) == {"messages_taken": 0, "handoffs": 0, "tool_invocations": 0}
+    assert world.events(conversation) == [
+        "1:customer_message:",
+        "1:turn_failed:interrupted",
+        "2:customer_message:",
+        "2:reply:",
+    ]
+    assert len(world.model.requests) == 2
+
+
+async def test_no_name_phone_or_text_reaches_a_log_line(
+    world: World, capsys: pytest.CaptureFixture[str]
+) -> None:
+    configure_logging("DEBUG")
+    conversation = await world.start()
+    world.model.queue += [
+        asking(take(), handoff(id="toolu_2")),
+        scripted_reply(answer("רשמתי", outcome="message_taken", facts=())),
+    ]
+    await world.say(conversation, text=PHONE_TEXT)
+    out = capsys.readouterr()
+    logged = out.out + out.err
+    for secret in ("דנה", "4567", "צבע", "SIG-OPAQUE-1"):
+        assert secret not in logged
+
+
+async def test_a_simulation_chat_may_use_the_tools_too(world: World) -> None:
+    conversation = await world.start(channel="simulation")
+    world.model.queue += [
+        asking(take()),
+        scripted_reply(answer("רשמתי", outcome="message_taken", facts=())),
+    ]
+    turn = await world.say(conversation, text=PHONE_TEXT, channel="simulation")
+    assert turn.reply is not None and turn.reply.outcome == "message_taken"

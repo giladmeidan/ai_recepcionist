@@ -52,6 +52,8 @@ class AuditAction(StrEnum):
     BRAIN_ENTRY_UPDATED = "brain_entry.updated"
     SNAPSHOT_PUBLISHED = "snapshot.published"
     SNAPSHOT_ROLLED_BACK = "snapshot.rolled_back"
+    MESSAGE_TAKEN = "message.taken"
+    HANDOFF_REQUESTED = "handoff.requested"
 
 
 class AuditTarget(StrEnum):
@@ -62,6 +64,8 @@ class AuditTarget(StrEnum):
     USER = "user"
     BRAIN_ENTRY = "brain_entry"
     SNAPSHOT = "snapshot"
+    MESSAGE_TAKEN = "message_taken"
+    HANDOFF = "handoff"
 
 
 AuditValue = str | int | bool | None

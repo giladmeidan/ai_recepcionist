@@ -1,8 +1,7 @@
 """receptionist: the conversation core (T105, ADR-023). A conversation pins one
-snapshot;
-a turn stores the customer's message, asks the model through `LLMPort`, and stores one
-ending. Tools (`tools`) are called from the turn; channels (playground, simulation) call
-the core with an `Inbound` and a session scope.
+snapshot; a turn stores the customer's message, asks the model through `LLMPort`, runs
+the tools it asks for (`tools`) and stores one ending. Channels (playground, simulation)
+call the core with an `Inbound` and a session scope.
 """
 
 from aibos_api.modules.receptionist.conversations import (

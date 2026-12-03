@@ -1,6 +1,6 @@
-"""From what the model returned to what is stored and sent: plain text, option ids made
-by code, facts turned into a section and an id (T105 decisions 5 and 6, ADR-021 decision
-3).
+"""From what the model returned to what is stored and sent: plain text, option ids
+made by code, facts turned into a section and an id (T105 decisions 5 and 6, ADR-021
+decision 3).
 """
 
 import re

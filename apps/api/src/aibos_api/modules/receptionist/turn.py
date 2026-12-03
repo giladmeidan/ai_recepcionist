@@ -1,28 +1,27 @@
 """One turn, end to end: `finish_turn` and `run_turn` (T105 decisions 1, 4 and 5).
 
 A turn is short transactions with NO model call inside one: (a) claim and store the
-customer message (`begin_turn`); (b) one per tool call (step 2); (c) the ending,
-written by
-`append_ending`. In between, the model works while no connection is checked out: the
-context is read in one short scope, the call goes through `LLMPort`, and the cost row is
-written by the port's own sink, in its own scope, even if this task is cancelled.
+customer message (`begin_turn`); (b) one per tool call (`loop.run_tool_call`); (c) the
+ending, written by `append_ending`. In between, the model works while no connection is
+checked out: the context is read in one short scope, each call goes through `LLMPort`,
+and its cost row is written by the port's own sink, in its own scope, even if this task
+is cancelled.
 
 The core takes a SCOPE, not a user: a function that returns a fresh async session in its
 own transaction (`llm.SessionScope`). A route builds it from the caller's verified user
 (`identity`), a test from a test user; the core never sees a token. No code here uses
-the
-service role.
+the service role. The tools get the session of their transaction, never the scope.
 
 What is stored is what is true. Whatever happens (a provider error, a refusal, invalid
-output, the deadline, a bug), the turn ends with a `turn_failed` event holding a stable
-code, the customer's message and any completed action stay, and the chat is free again.
-An exception's text is never stored, streamed or logged: only its class name.
+output, the deadline, a bug, too many steps, a reply that claims an action no tool
+confirmed), the turn ends with a `turn_failed` event holding a stable code, the
+customer's message and any completed action stay, and the chat is free again. An
+exception's text is never stored, streamed or logged: only its class name.
 
-STEP 2 slots in here: the tool loop replaces the single `complete` call in `_ask` (at
-most
-4 model calls, thinking blocks handed back inside the loop), and the reply that claims
-`message_taken` or `handed_off` is held back until an action row exists for the turn.
-STEP 3 adds `stream()` on the port and calls it from the same place, with `on_text`.
+The loop of model calls and tool calls, and the rule that no success is claimed without
+a row, are in `loop.py`. STEP 3 adds `stream()` on the port and calls it from the same
+place, with `on_text`: text may be sent on only from a call that is final (no tool
+call) and whose outcome is not an unconfirmed action claim.
 """
 
 import asyncio
@@ -36,7 +35,6 @@ from aibos_api.modules.llm import (
     BudgetExceeded,
     InvalidOutput,
     LLMError,
-    LLMRequest,
     ModelRefused,
     OutputTruncated,
     ProviderOverloaded,
@@ -54,25 +52,23 @@ from aibos_api.modules.receptionist.conversations import (
     read_events,
     turn_views,
 )
-from aibos_api.modules.receptionist.models import (
-    FailureCode,
-    Inbound,
-    TurnOutput,
-    TurnView,
+from aibos_api.modules.receptionist.loop import (
+    TooManySteps,
+    TurnClosed,
+    UnconfirmedAction,
+    converse,
 )
-from aibos_api.modules.receptionist.prompt import PROMPT_VERSION, build_prompt
+from aibos_api.modules.receptionist.models import FailureCode, Inbound, TurnView
+from aibos_api.modules.receptionist.prompt import build_prompt
 from aibos_api.modules.receptionist.replies import build_reply
 from aibos_api.modules.snapshots.service import Snapshot, get_snapshot
+from aibos_api.modules.tools import RECEPTIONIST_PERMISSIONS
 
 _log = logging.getLogger("aibos_api.modules.receptionist")
 
 # The whole turn after the claim, model included (decision 4). Beyond it the turn ends
 # `turn_timeout`.
 TURN_DEADLINE_SECONDS = 90.0
-# Room for a reply of 2,000 characters in JSON, Hebrew included.
-MAX_OUTPUT_TOKENS = 2000
-PURPOSE = "receptionist_turn"
-
 type Clock = Callable[[], datetime]
 
 
@@ -104,6 +100,12 @@ def failure_code(error: BaseException) -> FailureCode:
         return "model_error"
     if isinstance(error, TimeoutError):
         return "turn_timeout"
+    if isinstance(error, TooManySteps):
+        return "too_many_steps"
+    if isinstance(error, UnconfirmedAction):
+        return "unconfirmed_action"
+    if isinstance(error, TurnClosed):
+        return "interrupted"
     return "internal_error"
 
 
@@ -118,28 +120,18 @@ async def read_context(
 
 
 async def _ask(
-    scope: SessionScope, llm: SinkBinder, turn: BegunTurn, clock: Clock
+    scope: SessionScope,
+    llm: SinkBinder,
+    turn: BegunTurn,
+    clock: Clock,
+    permissions: frozenset[str],
 ) -> dict[str, object]:
-    """Everything between the claim and the ending: read, prompt, model, reply. Returns
-    the payload of a `reply` event. Raises whatever fails."""
+    """Everything between the claim and the ending: read, prompt, model and tools,
+    reply. Returns the payload of a `reply` event. Raises whatever fails."""
     snapshot, history = await read_context(scope, turn)
     prompt = build_prompt(snapshot.document, history, turn.text, now=clock())
     port = llm.with_sinks(persisting_sinks(scope))
-    response = await port.complete(
-        LLMRequest(
-            max_tokens=MAX_OUTPUT_TOKENS,
-            system=prompt.system,
-            messages=prompt.messages,
-            output_model=TurnOutput,
-            purpose=PURPOSE,
-            prompt_version=PROMPT_VERSION,
-            business_id=turn.business_id,
-            conversation_id=turn.conversation_id,
-        )
-    )
-    output = response.parsed
-    if not isinstance(output, TurnOutput):
-        raise InvalidOutput("the model returned no structured answer")
+    output = await converse(scope, port, turn, prompt, permissions=permissions)
     reply, _entries = build_reply(output, prompt.index)
     return reply.model_dump(mode="json")
 
@@ -151,18 +143,18 @@ async def finish_turn(
     *,
     clock: Clock = utc_now,
     deadline_seconds: float = TURN_DEADLINE_SECONDS,
+    permissions: frozenset[str] = RECEPTIONIST_PERMISSIONS,
 ) -> TurnView:
     """Answer a claimed turn and store its ending. Returns the turn as stored.
 
     Never raises for a failure of the model or of our own code: the turn ends
     `turn_failed` with a code. A cancellation (shutdown) closes the turn as
-    `interrupted`
-    and is re-raised. A turn that was closed as `interrupted` while the model worked
-    keeps
-    that ending: the late reply writes nothing."""
+    `interrupted` and is re-raised. A turn that was closed as `interrupted` while the
+    model worked keeps that ending: the late reply, and a late tool call, write
+    nothing."""
     try:
         async with asyncio.timeout(deadline_seconds):
-            payload = await _ask(scope, llm, turn, clock)
+            payload = await _ask(scope, llm, turn, clock, permissions)
     except asyncio.CancelledError:
         await asyncio.shield(
             append_ending(scope, turn, "turn_failed", {"code": "interrupted"})
@@ -196,6 +188,7 @@ async def run_turn(
     *,
     clock: Clock = utc_now,
     deadline_seconds: float = TURN_DEADLINE_SECONDS,
+    permissions: frozenset[str] = RECEPTIONIST_PERMISSIONS,
 ) -> TurnView:
     """Claim and answer one inbound message with no HTTP in between: the call T108's
     simulation and the tests make. The claim's refusals (`turn_in_progress`,
@@ -205,5 +198,10 @@ async def run_turn(
     if begun.stored is not None:
         return begun.stored
     return await finish_turn(
-        scope, llm, begun, clock=clock, deadline_seconds=deadline_seconds
+        scope,
+        llm,
+        begun,
+        clock=clock,
+        deadline_seconds=deadline_seconds,
+        permissions=permissions,
     )
