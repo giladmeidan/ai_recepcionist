@@ -129,9 +129,9 @@ on the runner. Not applied to the shared database. Start with `modules/reception
   `finish_turn` marks where the tool loop and `on_text` go; `TurnView.actions` already carries stored `action` payloads.
 - Hebrew drafts for the owner: `modules/receptionist/texts.py` (greeting, reply length, languages) and the Hebrew-facing rules
   in `prompt.py` (`RULES`, English for the model). Bare `create_app()` in `test_settings.py` now also builds the port from `.env`.
-- Ran: `pytest tests/tenant-isolation` 632 passed, 75 skipped (declared absent on real); `test_receptionist_tables.py` 5,
-  `test_receptionist_turn.py` 30, unit 35+4 passed; `make lint typecheck imports` green; `make test` and `make contracts` see below.
-
+- Ran: `make tenant-isolation` suite 632 passed, 75 skipped (declared absent on real); `make integration` 847 passed, 1 skipped
+  (new: `test_receptionist_tables.py` 5, `test_receptionist_turn.py` 30; `test_llm_calls.py` now makes a conversation per cost row);
+  `make test` 1287 passed, 1 skipped; `make lint typecheck imports contract-check` green. Not run: `make verify`, `make e2e`, any model.
 ---
 
 ## Review — one round
