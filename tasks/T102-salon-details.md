@@ -221,7 +221,358 @@ Verdict: changes needed (U1).
 
 ## Verification — written by `verifier` (full track only)
 
-Per acceptance criterion: the command or steps, and the output lines that prove it.
+On 2026-12-03 at `2fb316e`, by `verifier`. **19 of 19 pass**, none failed, none unverified. I read each test named here
+against its criterion. `pytest` is run as `uv run --locked --all-packages pytest`; the whole integration file is
+`32 passed in 23.07s`, the isolation selection `54 passed, 242 deselected in 22.95s`, the e2e selection
+`9 passed (15.9s)`.
+
+`node sN.mjs` is my own throwaway Playwright script (not committed): real Chromium, Hebrew, the production build on port
+3431 and the real API on 8431, with two small proxies between them and the API and Auth that I could stop. An `ok` line
+is a comparison that held, with the value seen. Each command ran once with its output saved to a file; the `grep` shown ran on that file.
+Four checks of mine failed, none of them the app's fault: a tab count compared with `true` (AC18: the menu button is the first Tab
+stop), a wrong column and a wrong table name in two of my own queries (both asked again), and the first "Auth down" try (AC12).
+The first special date was made through the API, because my script did not open the note; the second went through the form.
+
+**AC1 pass.** Create, read, replace, delete; one audit event per change, with no text; an old row still reads.
+The last two commands are over HTTP on my own salon, and its audit table.
+
+```
+$ pytest tests/integration/test_brain_routes.py -v | grep -E 'test_a_list_entry_is|location_and_the_pref|stored_before'
+tests/integration/test_brain_routes.py::test_a_list_entry_is_created_replaced_and_deleted_with_one_event_each[services] PASSED [  3%]
+tests/integration/test_brain_routes.py::test_a_list_entry_is_created_replaced_and_deleted_with_one_event_each[employees] PASSED [  6%]
+tests/integration/test_brain_routes.py::test_a_list_entry_is_created_replaced_and_deleted_with_one_event_each[faqs] PASSED [  9%]
+tests/integration/test_brain_routes.py::test_a_list_entry_is_created_replaced_and_deleted_with_one_event_each[hours] PASSED [ 12%]
+tests/integration/test_brain_routes.py::test_the_location_and_the_preferences_are_created_then_replaced PASSED [ 15%]
+tests/integration/test_brain_routes.py::test_a_row_that_was_stored_before_the_text_rules_still_reads PASSED [ 18%]
+$ node s1.mjs | grep -E 'services (->|\{)|brain/services|DELETE'
+POST /brain/services -> 201 ["תספורת אישה","180.00",45]
+POST /brain/services -> 409 ["duplicate_entry",[["body","name"]]]
+POST /brain/services -> 422 ["validation_error",[["body","business_id"]]]
+PUT /brain/services/{id} -> 200 "190.00"
+DELETE /brain/faqs/{id} -> 204
+DELETE /brain/faqs/{id} -> 404
+$ node s2.mjs | grep -E '^(brain_entry|snapshot)'
+brain_entry.created {"kind": "service"}
+brain_entry.created {"kind": "hours"}
+brain_entry.created {"kind": "hours"}
+snapshot.published {"version": 1, "size_chars": 802, "schema_version": 1, "previous_version": null}
+brain_entry.updated {"kind": "service", "fields": "price_amount", "changed": 1}
+snapshot.published {"version": 2, "size_chars": 802, "schema_version": 1, "previous_version": 1}
+brain_entry.created {"kind": "faq"}
+brain_entry.deleted {"kind": "faq"}
+```
+
+**AC2 pass. Whole sets**
+
+```
+$ pytest tests/integration/test_brain_routes.py -v | grep -E 'whole_set_is|bad_set|audit_write|two_sets'
+tests/integration/test_brain_routes.py::test_a_whole_set_is_saved_by_comparing_and_touches_only_what_changed[week] PASSED [ 21%]
+tests/integration/test_brain_routes.py::test_a_whole_set_is_saved_by_comparing_and_touches_only_what_changed[policies] PASSED [ 25%]
+tests/integration/test_brain_routes.py::test_a_bad_set_names_the_place_and_changes_nothing[week] PASSED [ 28%]
+tests/integration/test_brain_routes.py::test_a_bad_set_names_the_place_and_changes_nothing[policies] PASSED [ 31%]
+tests/integration/test_brain_routes.py::test_an_audit_write_that_fails_keeps_nothing_of_the_set PASSED [ 34%]
+tests/integration/test_brain_routes.py::test_two_sets_saved_at_once_both_work_and_one_whole_set_wins[week] PASSED [ 37%]
+tests/integration/test_brain_routes.py::test_two_sets_saved_at_once_both_work_and_one_whole_set_wins[policies] PASSED [ 40%]
+$ node s1.mjs | grep -E 'weekly-hours'
+PUT /brain/weekly-hours -> 200 [[0,"09:00",false],[6,null,true]]
+PUT /brain/weekly-hours -> 422 ["validation_error",[["body","days",0]]]
+```
+
+**AC3 pass. Two first saves of the location**
+
+```
+$ pytest tests/integration/test_brain_routes.py -v | grep -E 'two_first_saves'
+tests/integration/test_brain_routes.py::test_two_first_saves_of_the_location_at_once_make_one_row PASSED [ 43%]
+```
+
+**AC4 pass. Taken, full, forbidden field, second delete (the second delete is in AC1's list test)**
+
+```
+$ pytest tests/integration/test_brain_routes.py -v | grep -E 'taken_key|full_list|one_place_left|may_not_name|fill_one_list'
+tests/integration/test_brain_routes.py::test_two_creates_at_once_with_one_place_left_make_one_entry PASSED [ 46%]
+tests/integration/test_brain_routes.py::test_a_taken_key_is_a_409_that_names_the_field PASSED [ 59%]
+tests/integration/test_brain_routes.py::test_a_full_list_refuses_one_more_and_still_allows_an_edit PASSED [ 62%]
+tests/integration/test_brain_routes.py::test_weekly_and_dated_days_fill_one_list_and_a_full_one_can_change_a_day PASSED [ 65%]
+tests/integration/test_brain_routes.py::test_a_body_may_not_name_what_the_server_makes PASSED [ 68%]
+```
+
+**AC5 pass. Roles and signed out**
+
+```
+$ pytest tests/integration/test_brain_routes.py -v | grep -E 'administrator_edits|signed_out'
+tests/integration/test_brain_routes.py::test_an_administrator_edits_the_others_only_read_and_only_the_owner_publishes[administrator] PASSED [ 75%]
+tests/integration/test_brain_routes.py::test_an_administrator_edits_the_others_only_read_and_only_the_owner_publishes[operator] PASSED [ 78%]
+tests/integration/test_brain_routes.py::test_an_administrator_edits_the_others_only_read_and_only_the_owner_publishes[viewer] PASSED [ 81%]
+tests/integration/test_brain_routes.py::test_signed_out_is_401_everywhere PASSED [ 84%]
+```
+
+**AC6 pass. Publish**
+
+```
+$ pytest tests/integration/test_brain_routes.py -v | grep -E 'test_publish_makes|refused_publish'
+tests/integration/test_brain_routes.py::test_publish_makes_a_version_only_when_something_changed PASSED [ 87%]
+tests/integration/test_brain_routes.py::test_a_refused_publish_gives_every_reason_and_writes_nothing PASSED [ 90%]
+$ node s1.mjs | grep -E 'snapshots'
+GET /snapshots/live -> 200 {"live":null}
+POST /snapshots -> 409 ["publish_refused",["no_services","no_weekly_hours"]]
+POST /snapshots -> 200 [true,1]
+POST /snapshots -> 200 [false,1]
+POST /snapshots -> 200 [true,2]
+GET /snapshots/live -> 200 [2,true]
+```
+
+**AC7 pass. Every route with a path parameter is attacked** (20 routes, each on the two targets of the suite)
+
+```
+$ pytest tests/tenant-isolation/test_isolation_matrix.py -v -k "walk or every_place or b_gets_the_same_404" > iso.txt; grep -c 'b_gets_the_same_404.*PASSED' iso.txt; grep -c FAILED iso.txt
+40
+0
+```
+
+**AC8 pass. The walk, and 13 plants with exactly one finding each**
+
+```
+$ grep -c 'walk_gives.*PASSED' iso.txt; grep 'every_place' iso.txt
+13
+tests/tenant-isolation/test_isolation_matrix.py::test_every_place_an_id_can_come_in_has_a_case PASSED [  1%]
+```
+
+**AC9 pass.** `test_openapi.py` fails on a duplicate operation ID and on an error body that is not the envelope
+
+```
+$ pytest apps/api/tests/test_openapi.py apps/api/tests/test_audit.py -v | tail -1
+============================== 64 passed in 1.03s ==============================
+$ make contract-check | tail -1
+contract-check: in sync (openapi.json, src/schema.ts)
+```
+
+**AC10 pass. The owner's journey**
+
+```
+$ make e2e E2E_ARGS="details statuses" | grep -E 'owner fills in'
+  ✓  2 [chromium] › tests/e2e/details.spec.ts:8:1 › details: the owner fills in the salon, publishes version 1, raises a price and publishes version 2 (4.6s)
+$ node s5.mjs | grep -E 'live version after'
+ok   10 live version after a reload: true
+```
+
+**AC11 pass. The week at 375 px, and no sideways scroll on any of 16 pages**
+
+```
+$ node s2.mjs | grep -E ' 11 |^11 '
+ok   11 stored week reads back: ["open","","","","","","closed"]
+ok   11 times hidden for a closed day: false
+ok   11 times hidden for a day not known: false
+ok   11 posts for the whole week: 1
+ok   11 read back after a reload: ["open","closed","","open","open","open","closed"]
+ok   11 Friday, the break and the note: ["08:30","14:00","תספורות ילדים עד 16:00"]
+11 in the API: [[0,"09:00-19:00",null,null],[1,"closed",null,null],[3,"09:00-19:00","13:00","תספורות ילדים עד 16:00"],[4,"09:00-19:00",null,null],[5,"08:30-14:00",null,null],[6,"closed",null,null]]
+$ node s3.mjs | grep -E ' 11 '
+ok   11 landing 200 scrollWidth/clientWidth: [375,375]
+ok   11 /contact 200 scrollWidth/clientWidth: [375,375]
+ok   11 /hours 200 scrollWidth/clientWidth: [375,375]
+ok   11 /services 200 scrollWidth/clientWidth: [375,375]
+ok   11 /staff 200 scrollWidth/clientWidth: [375,375]
+ok   11 /policies 200 scrollWidth/clientWidth: [375,375]
+ok   11 /faqs 200 scrollWidth/clientWidth: [375,375]
+ok   11 /preferences 200 scrollWidth/clientWidth: [375,375]
+ok   11 /hours/new 200 scrollWidth/clientWidth: [375,375]
+ok   11 /services/new 200 scrollWidth/clientWidth: [375,375]
+ok   11 /staff/new 200 scrollWidth/clientWidth: [375,375]
+ok   11 /faqs/new 200 scrollWidth/clientWidth: [375,375]
+ok   11 /services/<id> 200 scrollWidth/clientWidth: [375,375]
+ok   11 /staff/<id> 200 scrollWidth/clientWidth: [375,375]
+ok   11 /faqs/<id> 200 scrollWidth/clientWidth: [375,375]
+ok   11 /hours/<id> 200 scrollWidth/clientWidth: [375,375]
+$ node s6.mjs | grep -E 'special date'
+11 special date: ["יום רביעי, 21 באפריל 2027\nסגור · ערב חג","יום רביעי, 12 במאי 2027\n09:00–13:00 · יום קצר"]
+```
+
+**AC12 pass. A refused save keeps everything and moves the focus.** A first try with Auth stopped and a session still valid was
+*saved*, not refused: it was stored, so the web app did not need Auth for it. With a session that has to be renewed it is
+refused, as below. The 403 is in AC19.
+
+```
+$ make e2e E2E_ARGS="details statuses" | grep -E 'refused saves'
+  ✓  1 [chromium] › tests/e2e/details-refusals.spec.ts:19:1 › details: refused saves keep what was typed, a repeated one counts once, and delete asks first (4.8s)
+$ node s3.mjs | grep -E '^(ok  |) ?12 '
+12 messages: ["צריך סכום במספרים, עד 100,000 שקלים. למשל 180 או 180.50.","צריך מספר שלם של דקות, מ־1 עד 1,440. למשל 45."]
+ok   12 bad amount and minutes: focus: "input[price_amount]"
+ok   12 everything typed is kept: ["גוונים","כולל טונר","from","150000","שעתיים"]
+12 filled the staff list to 50
+ok   12 cap: kept, focus: ["שירה","חדשה","button שמירהשומרים…"]
+ok   12 API not listening: day states and times kept: ["open","10:00","16:00","closed",""]
+ok   12 API not listening: focus: "button שמירהשומרים…"
+ok   12 API not listening: nothing written: true
+ok   12 ended session: "/sign-in?next=/businesses/a51fb1b5-ced3-4a1f-b445-3c17d47cd165/details/contact"
+ok   12 after sign-in, back at the section: true
+$ node s4.mjs | grep -E '^ok   12'
+ok   12 Auth not listening, session to be renewed: kept: ["open","09:00","closed"]
+ok   12 focus: "button שמירהשומרים…"
+ok   12 nothing written: true
+ok   12 the same form saves once Auth is back: "09:00"
+$ node s5.mjs | grep -E '12 taken'
+ok   12 taken name: focus and choices: ["input[name]","fixed","300"]
+```
+
+**AC13 pass. Cleared is "not known", and the four kinds of price**
+
+```
+$ node s2.mjs | grep -E '^13 '
+13 services in the API: [["החלקה","on_consultation",null,180],["צבע שורשים","from","260.00",90],["תספורת אישה","fixed","190.00",45],["תספורת ילדים עד גיל 12",null,null,null]]
+13 services in the list: ["החלקה\nאחרי ייעוץ · 180 דקות","צבע שורשים\nהחל מ־‏260 ‏₪ · 90 דקות","תספורת אישה\n‏190 ‏₪ · 45 דקות","תספורת ילדים עד גיל 12\nהמחיר לא מולא"]
+13 preferences: [["he","en"],"short",null]
+$ node s6.mjs | grep -E ' 13 '
+ok   13 cleared phone: [API, field, placeholder]: [null,"","לא מולא"]
+$ make e2e E2E_ARGS="details statuses" | grep -E 'refused saves'
+  ✓  1 [chromium] › tests/e2e/details-refusals.spec.ts:19:1 › details: refused saves keep what was typed, a repeated one counts once, and delete asks first (4.8s)
+```
+
+**AC14 pass. Delete by touch (touch emulation) and by keyboard, in all four lists; gone already is in the e2e**
+
+```
+$ node s3.mjs | grep -E ' 14 '
+ok   14 touch services: [in the list, confirm visible before asking, still there after asking, link after delete]: [1,false,true,0]
+ok   14 touch staff: [in the list, confirm visible before asking, still there after asking, link after delete]: [1,false,true,0]
+ok   14 touch faqs: [in the list, confirm visible before asking, still there after asking, link after delete]: [1,false,true,0]
+ok   14 touch hours: [in the list, confirm visible before asking, still there after asking, link after delete]: [1,false,true,0]
+ok   14 keyboard services: [in the list, confirm visible before asking, still there after asking, link after delete]: [1,false,true,0]
+ok   14 keyboard staff: [in the list, confirm visible before asking, still there after asking, link after delete]: [1,false,true,0]
+ok   14 keyboard faqs: [in the list, confirm visible before asking, still there after asking, link after delete]: [1,false,true,0]
+ok   14 keyboard hours: [in the list, confirm visible before asking, still there after asking, link after delete]: [1,false,true,0]
+$ make e2e E2E_ARGS="details statuses" | grep -E 'refused saves'
+  ✓  1 [chromium] › tests/e2e/details-refusals.spec.ts:19:1 › details: refused saves keep what was typed, a repeated one counts once, and delete asks first (4.8s)
+```
+
+**AC15 pass. The e2e counts one person after a double click and refuses a foreign `Origin`; on publish:**
+
+```
+$ node s5.mjs | grep -E 'versions'
+versions before: 1,2,3
+10/15 after a double click on publish: ["גרסה 4 פורסמה. מעכשיו המזכירה עונה לפיה."] versions: 1,2,3,4
+$ make e2e E2E_ARGS="details statuses" | grep -E 'refused saves'
+  ✓  1 [chromium] › tests/e2e/details-refusals.spec.ts:19:1 › details: refused saves keep what was typed, a repeated one counts once, and delete asks first (4.8s)
+```
+
+**AC16 pass. T093's statuses**
+
+```
+$ make e2e E2E_ARGS="details statuses" | grep -E 'statuses:'
+  ✓  3 [chromium] › tests/e2e/statuses.spec.ts:23:3 › statuses: /businesses signed out is a real 307 to /sign-in?next=%2Fbusinesses (36ms)
+  ✓  4 [chromium] › tests/e2e/statuses.spec.ts:23:3 › statuses: /businesses/new signed out is a real 307 to /sign-in?next=%2Fbusinesses%2Fnew (13ms)
+  ✓  5 [chromium] › tests/e2e/statuses.spec.ts:23:3 › statuses: /account signed out is a real 307 to /sign-in?next=%2Faccount (9ms)
+  ✓  6 [chromium] › tests/e2e/statuses.spec.ts:23:3 › statuses: /en/account signed out is a real 307 to /en/sign-in?next=%2Faccount (11ms)
+  ✓  7 [chromium] › tests/e2e/statuses.spec.ts:23:3 › statuses: /reset-password signed out is a real 307 to /forgot-password?error=link (15ms)
+  ✓  8 [chromium] › tests/e2e/statuses.spec.ts:30:1 › statuses: a business page signed out is a 307 to sign-in, and a malformed id a 404 (40ms)
+  ✓  9 [chromium] › tests/e2e/statuses.spec.ts:59:1 › statuses: create refuses a foreign Origin, a double click makes one business, and nobody else finds it (3.2s)
+```
+
+**AC17 pass. Refusals and API down on load (the two links are in the e2e of AC10)**
+
+```
+$ node s4.mjs | grep -E '17 too'
+17 too large: ["אי אפשר לפרסם עדיין:יש יותר מדי טקסט לגרסה אחת. קצרו את התיאורים של השירותים, את התשובות לשאלות הנפוצות או את המדיניות."]
+$ node s3.mjs | grep -E '17 '
+17 status 200
+ok   17 API down landing: heading: "פרטי העסק"
+ok   17 alert: ["לא הצלחנו לטעון את פרטי העסק."]
+ok   17 retry address: "/businesses/a51fb1b5-ced3-4a1f-b445-3c17d47cd165/details"
+ok   17 retry works once the API is back: true
+17 status 200
+ok   17 API down /services: heading: "פרטי העסק"
+ok   17 alert: ["לא הצלחנו לטעון את פרטי העסק."]
+ok   17 retry address: "/businesses/a51fb1b5-ced3-4a1f-b445-3c17d47cd165/details/services"
+ok   17 retry works once the API is back: true
+ok   17 only the Brain fails: heading: "שירותים ומחירים"
+ok   17 retry address: "/businesses/a51fb1b5-ced3-4a1f-b445-3c17d47cd165/details/services"
+```
+
+**AC18 pass. Sidebar and phone menu**
+
+```
+$ node s2.mjs | grep -E 'ok   18|^18 '
+ok   18 category before a city: true
+ok   18 closed menu at 375 px is 139 px tall, at most 150: true
+ok   18 city in the closed menu right after the save, no reload: true
+ok   18 the category is gone: false
+ok   18 aria-expanded before: "false"
+ok   18 account hidden while closed: false
+ok   18 aria-expanded after Enter: "true"
+18 Tab order in the open menu: סקירה | פרטי העסק | כל העסקים | החשבון שלי | התנתקותמתנתקים… | English | פרסוםמפרסמים… | כתובת ופרטי קשראיפה העסק נמצא ואיך יוצרים קשרמולא
+ok   18 exactly one current: ["פרטי העסק"]
+ok   18 Space closes: "false"
+$ node s3.mjs | grep -E 'ok   18'
+ok   18 the Brain cannot be read: the category shows: true
+$ node s5.mjs | grep -E 'ok   18'
+ok   18 current items on the overview: ["סקירה"]
+ok   18 current items on /details: ["פרטי העסק"]
+ok   18 current items on /details/contact: ["פרטי העסק"]
+ok   18 current items on /details/hours: ["פרטי העסק"]
+ok   18 current items on /details/services: ["פרטי העסק"]
+ok   18 current items on /details/staff: ["פרטי העסק"]
+ok   18 current items on /details/policies: ["פרטי העסק"]
+ok   18 current items on /details/faqs: ["פרטי העסק"]
+ok   18 current items on /details/preferences: ["פרטי העסק"]
+ok   18 current items on /details/services/new: ["פרטי העסק"]
+ok   18 current items on /details/services/<id>: ["פרטי העסק"]
+```
+
+**AC19 pass. Roles set by SQL on my test user.** `inputs` counts what can be typed in or chosen.
+
+```
+$ node s4.mjs | grep -E '19 (role|403|noth|publish|delete|admin.*(landing|contact|saves|<id>)|operator|viewer (landing|hours|services))'
+19 role changed behind an open form: viewer
+ok   19 403 message, choice kept, focus: [["אין לכם הרשאה לערוך. רק בעלים ומנהלים יכולים לערוך את הפרטים."],"closed","button שמירהשומרים…"]
+ok   19 nothing written: true
+19 publish after the role changed: ["רק הבעלים של העסק יכולים לפרסם."]
+ok   19 delete after the role changed: refused, still there: [["אין לכם הרשאה לערוך. רק בעלים ומנהלים יכולים לערוך את הפרטים."],true]
+19 administrator landing: publish button 0, "רק הבעלים של העסק יכולים לפרסם." 1, read-only line 0
+19 administrator contact: save 1, inputs 6, delete 0, add links 0, filled text true
+19 administrator services/<id>: save 1, inputs 5, delete 1, add links 0, filled text true
+ok   19 administrator saves: "03-5550143"
+19 operator landing: publish button 0, "רק הבעלים של העסק יכולים לפרסם." 1, read-only line 1
+19 operator contact: save 0, inputs 0, delete 0, add links 0, filled text true
+19 operator hours: save 0, inputs 0, delete 0, add links 0, filled text true
+19 operator services: save 0, inputs 0, delete 0, add links 0, filled text true
+19 operator staff: save 0, inputs 0, delete 0, add links 0, filled text true
+19 operator policies: save 0, inputs 0, delete 0, add links 0, filled text true
+19 operator faqs: save 0, inputs 0, delete 0, add links 0, filled text true
+19 operator preferences: save 0, inputs 0, delete 0, add links 0, filled text true
+19 operator services/<id>: save 0, inputs 0, delete 0, add links 0, filled text true
+19 operator services/new: save 0, inputs 0, delete 0, add links 0, filled text true
+19 viewer landing: publish button 0, "רק הבעלים של העסק יכולים לפרסם." 1, read-only line 1
+19 viewer hours: save 0, inputs 0, delete 0, add links 0, filled text true
+19 viewer services: save 0, inputs 0, delete 0, add links 0, filled text true
+19 viewer services/<id>: save 0, inputs 0, delete 0, add links 0, filled text true
+19 viewer services/new: save 0, inputs 0, delete 0, add links 0, filled text true
+```
+
+**Not in the brief, tried as a user would**
+
+```
+$ node s4.mjs | grep -E 'extra|English'
+ok   extra: Enter in a field saves; a long link does not widen the list: 375
+ok   extra: saving what another tab deleted keeps the text: "30"
+ok   English 375 landing [lang, dir, overflow, Hebrew in labels]: ["en","ltr",0,false]
+ok   English 375 /hours [lang, dir, overflow, Hebrew in labels]: ["en","ltr",0,false]
+ok   English 1280 landing [lang, dir, overflow, Hebrew in labels]: ["en","ltr",0,false]
+ok   English 1280 /hours [lang, dir, overflow, Hebrew in labels]: ["en","ltr",0,false]
+ok   English 1280 /services [lang, dir, overflow, Hebrew in labels]: ["en","ltr",0,false]
+```
+
+Seen on the way, none a failure: when the API is down the page answers status 200 with the error state, and for a
+section its heading is "פרטי העסק", not the section's name (by design: the business itself could not be read). No Brain
+text in the logs: `grep -cE "סטודיו|צבע|תספורת|5550142"` gives 0 in my API log and in my web log.
+
+**Screenshots** (`tasks/evidence/T102/`, all opened and looked at; an invented salon): `01` landing with the live version, `02` contact,
+`03` the week on a phone, `04` a service with two errors, `05` services, `06` policies, `07` phone menu open,
+`08` a taken name, `09` a role changed behind an open form, `10` API down, `11` the week as a viewer sees it.
+
+**Definition of done.** Met: criteria, tests for new behaviour, one review round with no open blocker or major, docs in
+the branch, no secrets, `security` (reviewed, wrong user and wrong business tested), `ui` (Hebrew and English, 375 and 1280,
+empty and error states, labels, keyboard; the "שומרים…" state of the button I did not capture on screen; `make e2e` in full is the builder's run, 32 passed). Not yet, they come with the pull
+request: green CI on the latest push, the board's Done row, the Outcome section, `HANDOFF.md`.
+
+**Left behind:** nothing. My user and salon are deleted, and my two servers are stopped.
 
 ---
 
