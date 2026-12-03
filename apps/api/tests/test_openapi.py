@@ -343,3 +343,81 @@ def test_the_identity_route_declares_its_errors_and_a_bearer_scheme(
     unavailable = me["responses"]["503"]["description"]
     assert "auth_unavailable" in unavailable
     assert "database_unavailable" in unavailable
+
+
+# --- a stream route (T105): the 200 is `text/event-stream`, errors stay JSON ----
+
+
+class ProbeEvent(BaseModel):
+    kind: str
+
+
+def stream_probe(app: FastAPI) -> FastAPI:
+    from aibos_api.core.openapi import (
+        EVENT_STREAM,
+        event_stream_response,
+        install_event_streams,
+    )
+    from fastapi.responses import StreamingResponse
+
+    @app.get(
+        "/v1/_probe/stream",
+        response_class=StreamingResponse,
+        openapi_extra=EVENT_STREAM,
+        responses={
+            **event_stream_response(ProbeEvent, "events"),
+            409: {"model": ErrorEnvelope},
+        },
+    )
+    async def probe_stream() -> StreamingResponse:
+        raise AppError(ErrorCode.HTTP_ERROR, 409, "busy for tests")
+
+    @app.get("/v1/_probe/plain-stream", response_class=StreamingResponse)
+    async def probe_plain_stream() -> StreamingResponse:
+        return StreamingResponse(iter([b"x"]), media_type="text/event-stream")
+
+    install_event_streams(app)
+    return app
+
+
+def test_a_stream_route_declares_its_events_and_its_errors_as_json(
+    app: FastAPI,
+) -> None:
+    spec = stream_probe(app).openapi()
+    ok = operation(spec, "/v1/_probe/stream", "get")["responses"]["200"]
+    assert list(ok["content"]) == ["text/event-stream"]  # no JSON claim for the 200
+    assert ok["content"]["text/event-stream"]["schema"] == {
+        "$ref": "#/components/schemas/ProbeEvent"
+    }
+    assert "x-event-stream" not in operation(spec, "/v1/_probe/stream", "get")
+    assert problems(spec) == []  # every error status is still the JSON envelope
+    responses = operation(spec, "/v1/_probe/stream", "get")["responses"]
+    assert list(responses["409"]["content"]) == ["application/json"]
+    assert list(responses["default"]["content"]) == ["application/json"]
+    # A stream route that declared no event model keeps FastAPI's own output.
+    plain = operation(spec, "/v1/_probe/plain-stream", "get")["responses"]
+    assert "200" in plain and problems(spec) == []
+
+
+def test_the_chat_send_route_of_the_real_app_declares_the_event_union(
+    app: FastAPI,
+) -> None:
+    spec = app.openapi()
+    path = "/v1/businesses/{business_id}/conversations/{conversation_id}/messages"
+    send = operation(spec, path, "post")
+    ok = send["responses"]["200"]["content"]
+    assert list(ok) == ["text/event-stream"]
+    assert ok["text/event-stream"]["schema"] == {
+        "$ref": "#/components/schemas/ChatEvent"
+    }
+    union = spec["components"]["schemas"]["ChatEvent"]
+    assert {r["$ref"].rsplit("/", 1)[1] for r in union["oneOf"]} == {
+        "PartialEvent",
+        "ActionEvent",
+        "DoneEvent",
+        "FailedEvent",
+    }
+    assert union["discriminator"]["propertyName"] == "type"
+    for status in ("401", "404", "409", "422", "503", "default"):
+        assert _ref_of(send["responses"][status]) == ENVELOPE_REF
+    assert problems(spec) == []

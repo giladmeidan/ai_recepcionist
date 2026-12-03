@@ -5,12 +5,12 @@ decision 3).
 
 import re
 from collections.abc import Mapping
-from typing import Any
 
 from aibos_api.modules.llm import InvalidOutput
 from aibos_api.modules.receptionist.models import (
     ChoiceOption,
     ChoicesPart,
+    FactView,
     ReplyPart,
     StoredReply,
     TextPart,
@@ -47,7 +47,7 @@ def strip_markdown(text: str) -> str:
 
 def build_reply(
     output: TurnOutput, index: Mapping[str, Entry]
-) -> tuple[StoredReply, list[dict[str, Any]]]:
+) -> tuple[StoredReply, list[FactView]]:
     """The stored reply, and the entries its facts point at (for the stream only).
     The option ids are `c1`, `c2`, ... in order: stable inside a reply, made by code."""
     text = strip_markdown(output.text)

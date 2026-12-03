@@ -19,9 +19,10 @@ customer's message and any completed action stay, and the chat is free again. An
 exception's text is never stored, streamed or logged: only its class name.
 
 The loop of model calls and tool calls, and the rule that no success is claimed without
-a row, are in `loop.py`. STEP 3 adds `stream()` on the port and calls it from the same
-place, with `on_text`: text may be sent on only from a call that is final (no tool
-call) and whose outcome is not an unconfirmed action claim.
+a row, are in `loop.py`, and so is the streaming of the text (`ReplyStreamer`): with a
+`TurnSink` the model is asked through `stream()`, and only text that the stored reply
+may also say goes out. The events and the way to the browser are in `events.py`; the
+route that runs a turn in a task of its own is `router.py`.
 """
 
 import asyncio
@@ -52,13 +53,19 @@ from aibos_api.modules.receptionist.conversations import (
     read_events,
     turn_views,
 )
+from aibos_api.modules.receptionist.events import TurnSink
 from aibos_api.modules.receptionist.loop import (
     TooManySteps,
     TurnClosed,
     UnconfirmedAction,
     converse,
 )
-from aibos_api.modules.receptionist.models import FailureCode, Inbound, TurnView
+from aibos_api.modules.receptionist.models import (
+    FactView,
+    FailureCode,
+    Inbound,
+    TurnView,
+)
 from aibos_api.modules.receptionist.prompt import build_prompt
 from aibos_api.modules.receptionist.replies import build_reply
 from aibos_api.modules.snapshots.service import Snapshot, get_snapshot
@@ -125,15 +132,19 @@ async def _ask(
     turn: BegunTurn,
     clock: Clock,
     permissions: frozenset[str],
-) -> dict[str, object]:
+    sink: TurnSink | None,
+) -> tuple[dict[str, object], list[FactView]]:
     """Everything between the claim and the ending: read, prompt, model and tools,
-    reply. Returns the payload of a `reply` event. Raises whatever fails."""
+    reply. Returns the payload of a `reply` event and the entries its facts point at
+    (read from the pinned snapshot, never stored). Raises whatever fails."""
     snapshot, history = await read_context(scope, turn)
     prompt = build_prompt(snapshot.document, history, turn.text, now=clock())
     port = llm.with_sinks(persisting_sinks(scope))
-    output = await converse(scope, port, turn, prompt, permissions=permissions)
-    reply, _entries = build_reply(output, prompt.index)
-    return reply.model_dump(mode="json")
+    output = await converse(
+        scope, port, turn, prompt, permissions=permissions, sink=sink
+    )
+    reply, found = build_reply(output, prompt.index)
+    return reply.model_dump(mode="json"), found
 
 
 async def finish_turn(
@@ -144,8 +155,11 @@ async def finish_turn(
     clock: Clock = utc_now,
     deadline_seconds: float = TURN_DEADLINE_SECONDS,
     permissions: frozenset[str] = RECEPTIONIST_PERMISSIONS,
+    sink: TurnSink | None = None,
 ) -> TurnView:
-    """Answer a claimed turn and store its ending. Returns the turn as stored.
+    """Answer a claimed turn and store its ending. Returns the turn as stored, with the
+    entries its facts point at (`facts_used`) when it replied. With a `sink` the model
+    is streamed and the sink hears the text and the actions as they happen.
 
     Never raises for a failure of the model or of our own code: the turn ends
     `turn_failed` with a code. A cancellation (shutdown) closes the turn as
@@ -154,7 +168,7 @@ async def finish_turn(
     nothing."""
     try:
         async with asyncio.timeout(deadline_seconds):
-            payload = await _ask(scope, llm, turn, clock, permissions)
+            payload, found = await _ask(scope, llm, turn, clock, permissions, sink)
     except asyncio.CancelledError:
         await asyncio.shield(
             append_ending(scope, turn, "turn_failed", {"code": "interrupted"})
@@ -177,7 +191,12 @@ async def finish_turn(
             },
         )
         return await append_ending(scope, turn, "turn_failed", {"code": code})
-    return await append_ending(scope, turn, "reply", payload)
+    stored = await append_ending(scope, turn, "reply", payload)
+    # Only a reply that is the stored ending: a late writer (closed as `interrupted`
+    # meanwhile) gets what is true.
+    if stored.state == "replied":
+        return stored.model_copy(update={"facts_used": found})
+    return stored
 
 
 async def run_turn(
@@ -189,6 +208,7 @@ async def run_turn(
     clock: Clock = utc_now,
     deadline_seconds: float = TURN_DEADLINE_SECONDS,
     permissions: frozenset[str] = RECEPTIONIST_PERMISSIONS,
+    sink: TurnSink | None = None,
 ) -> TurnView:
     """Claim and answer one inbound message with no HTTP in between: the call T108's
     simulation and the tests make. The claim's refusals (`turn_in_progress`,
@@ -204,4 +224,5 @@ async def run_turn(
         clock=clock,
         deadline_seconds=deadline_seconds,
         permissions=permissions,
+        sink=sink,
     )

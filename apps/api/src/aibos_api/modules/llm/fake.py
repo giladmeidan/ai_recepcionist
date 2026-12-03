@@ -3,10 +3,16 @@
 It returns the replies a test queued and raises the errors it queued, in order, and
 keeps every request it received. It goes through the same `CallRunner` as the real
 adapter, so price, budget, cost and the call record cannot differ between test and real.
+
+STREAMING. `stream()` hands the text of the next reply to `on_text` in pieces: the
+`chunks` the test gave `scripted_reply`, or else the text cut into pieces of
+`DEFAULT_CHUNK_CHARS`, so a test sees text grow in more than one step. A `Broken` item
+streams some text and then fails, as a provider that drops the answer half way does.
 """
 
 from collections import deque
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from decimal import Decimal
 
 from aibos_api.modules.llm.budget import Budget
@@ -19,11 +25,22 @@ from aibos_api.modules.llm.port import (
     ToolCall,
     Usage,
 )
-from aibos_api.modules.llm.runner import CallRunner, Reply
+from aibos_api.modules.llm.runner import CallRunner, Reply, StreamSink
 
 DEFAULT_TEST_MODEL = "claude-haiku-5-5"
+DEFAULT_CHUNK_CHARS = 8
 
-type ScriptItem = Reply | LLMError
+
+@dataclass(frozen=True)
+class Broken:
+    """A streamed answer that fails after `text` was sent: `error` is raised once the
+    provider had begun to answer, so the call is settled in full."""
+
+    text: str
+    error: LLMError
+
+
+type ScriptItem = Reply | LLMError | Broken
 
 DEFAULT_TEST_USAGE = Usage(input_tokens=10, output_tokens=5)
 
@@ -38,9 +55,13 @@ def scripted_reply(
     model: str | None = None,
     request_id: str | None = None,
     refusal_category: str | None = None,
+    chunks: tuple[str, ...] = (),
 ) -> Reply:
     """A `Reply` for a test, with small made-up usage. Only the fake has this default:
-    a real backend must report what a call used."""
+    a real backend must report what a call used. `chunks` are the pieces `stream()`
+    sends the text in (they must add up to `text`)."""
+    if chunks and "".join(chunks) != text:
+        raise ValueError("the chunks of a scripted reply must add up to its text")
     return Reply(
         text=text,
         usage=usage,
@@ -50,13 +71,14 @@ def scripted_reply(
         model=model,
         request_id=request_id,
         refusal_category=refusal_category,
+        chunks=chunks,
     )
 
 
 class _ScriptBackend:
     provider = "scripted"
     capabilities = Capabilities(
-        structured_output=True, tools=True, cache_hints=True, streaming=False
+        structured_output=True, tools=True, cache_hints=True, streaming=True
     )
 
     def __init__(self, items: Iterable[ScriptItem]) -> None:
@@ -72,7 +94,36 @@ class _ScriptBackend:
         item = self.queue.popleft()
         if isinstance(item, LLMError):
             raise item
+        if isinstance(item, Broken):
+            raise item.error
         return item
+
+    async def stream(self, request: LLMRequest, model: str, sink: StreamSink) -> Reply:
+        self.requests.append(request)
+        if not self.queue:
+            raise ScriptExhausted(
+                "the scripted fake has no reply left: queue one with `.add(...)`"
+            )
+        item = self.queue.popleft()
+        if isinstance(item, LLMError):
+            raise item  # the provider refused before it began
+        sink.begun()
+        if isinstance(item, Broken):
+            for piece in _pieces(item.text, ()):
+                await sink.text(piece)
+            raise item.error
+        for piece in _pieces(item.text, item.chunks):
+            await sink.text(piece)
+        return item
+
+
+def _pieces(text: str, chunks: tuple[str, ...]) -> tuple[str, ...]:
+    if chunks:
+        return chunks
+    return tuple(
+        text[i : i + DEFAULT_CHUNK_CHARS]
+        for i in range(0, len(text), DEFAULT_CHUNK_CHARS)
+    )
 
 
 class ScriptedLLM(CallRunner):

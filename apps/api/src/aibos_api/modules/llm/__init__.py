@@ -37,7 +37,7 @@ from aibos_api.modules.llm.errors import (
     SpendLimitReached,
     UnknownModelPrice,
 )
-from aibos_api.modules.llm.fake import ScriptedLLM, scripted_reply
+from aibos_api.modules.llm.fake import Broken, ScriptedLLM, scripted_reply
 from aibos_api.modules.llm.port import (
     Capabilities,
     LLMPort,
@@ -47,6 +47,7 @@ from aibos_api.modules.llm.port import (
     ProviderBlock,
     SystemBlock,
     TextBlock,
+    TextCallback,
     ToolCall,
     ToolResultBlock,
     ToolSpec,
@@ -59,6 +60,7 @@ from aibos_api.modules.llm.settings import LLMSettings, load_llm_settings
 __all__ = [
     "PRICES",
     "AuthenticationFailed",
+    "Broken",
     "Budget",
     "BudgetExceeded",
     "CallSink",
@@ -94,6 +96,7 @@ __all__ = [
     "SpendLimitReached",
     "SystemBlock",
     "TextBlock",
+    "TextCallback",
     "ToolCall",
     "ToolResultBlock",
     "ToolSpec",

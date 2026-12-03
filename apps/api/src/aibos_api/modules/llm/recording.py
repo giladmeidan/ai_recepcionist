@@ -59,12 +59,19 @@ def _nfc(value: Any) -> Any:
 
 
 _SCRUBBED = "scrubbed"
-_THINKING_FIELDS = {"thinking": "thinking", "redacted_thinking": "data"}
+_THINKING_FIELDS = {
+    "thinking": "thinking",
+    "redacted_thinking": "data",
+    # The same text and signature, as they arrive piece by piece in a stream.
+    "thinking_delta": "thinking",
+    "signature_delta": "signature",
+}
 
 
 def scrub_thinking(value: Any) -> Any:
     """The JSON value with every thinking block's opaque fields replaced. A block of
-    type `thinking` has `thinking` and `signature`; `redacted_thinking` has `data`."""
+    type `thinking` has `thinking` and `signature`; `redacted_thinking` has `data`; in a
+    stream the `thinking_delta` and `signature_delta` events carry them."""
     if isinstance(value, list):
         return [scrub_thinking(v) for v in value]
     if not isinstance(value, dict):
@@ -103,6 +110,27 @@ def short_hash(key: dict[str, Any]) -> str:
     return hashlib.sha256(_canonical(key).encode("utf-8")).hexdigest()[:8]
 
 
+def scrub_event_stream(text: str) -> str:
+    """A server-sent-events body with the thinking taken out of its `data:` lines. A
+    line that holds none is kept byte for byte, so a stream without thinking is stored
+    exactly as it came."""
+    lines = []
+    for line in text.split("\n"):
+        if line.startswith("data:"):
+            try:
+                data = json.loads(line[5:])
+            except ValueError:
+                data = None
+            if data is not None:
+                scrubbed = scrub_thinking(data)
+                if scrubbed != data:
+                    line = "data: " + json.dumps(
+                        scrubbed, ensure_ascii=False, separators=(",", ":")
+                    )
+        lines.append(line)
+    return "\n".join(lines)
+
+
 def _entry_response(response: httpx2.Response, body: bytes) -> dict[str, Any]:
     headers = {
         name: response.headers[name]
@@ -117,6 +145,8 @@ def _entry_response(response: httpx2.Response, body: bytes) -> dict[str, Any]:
             return stored
         except ValueError:
             pass
+    if "event-stream" in response.headers.get("content-type", ""):
+        text = scrub_event_stream(text)
     stored["text"] = unicodedata.normalize("NFC", text)
     return stored
 

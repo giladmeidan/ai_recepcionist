@@ -11,6 +11,17 @@ are returned as plain dicts: the tool layer validates them (T106).
 
 Nothing in a request or response is logged or recorded by the port (see `calls.py`).
 
+STREAMING. `stream(request, on_text)` is `complete` with the answer's text handed on as
+it is written: `on_text` gets each new piece of TEXT (never thinking, never a tool
+call's JSON, and nothing after the first tool call of the reply), and the call still
+returns the whole `LLMResponse`, which is authoritative. It goes through the same runner
+as `complete`: one budget reservation, one cost, one call record, whatever happens. A
+failure before the provider began to answer costs nothing; one after it (an error event
+in the stream, a broken connection, an error raised by `on_text`, a cancellation) is
+settled as spent in full, because what the provider generated before we stopped
+listening is unknown. An exception raised by `on_text` ends the call and is re-raised as
+it is.
+
 THINKING. The current models think before they answer, and inside a tool loop the API
 requires their thinking blocks to go back unchanged beside the `tool_use` they came
 with. The port carries them as `ProviderBlock`s: opaque, never read by us, never in a
@@ -19,6 +30,7 @@ first into the assistant message it sends back, and drops them when the turn is 
 (outside a tool loop they are optional, and we keep none).
 """
 
+from collections.abc import Awaitable, Callable
 from decimal import Decimal
 from typing import Annotated, Any, Literal, Protocol
 from uuid import UUID
@@ -170,6 +182,9 @@ class LLMResponse(_Frozen):
     prompt_version: str
 
 
+type TextCallback = Callable[[str], Awaitable[None]]
+
+
 class Capabilities(_Frozen):
     """What an adapter supports; code does not assume every provider has everything."""
 
@@ -184,4 +199,8 @@ class LLMPort(Protocol):
 
     async def complete(self, request: LLMRequest) -> LLMResponse:
         """Run one call, or raise an `LLMError` (the call is recorded either way)."""
+        ...
+
+    async def stream(self, request: LLMRequest, on_text: TextCallback) -> LLMResponse:
+        """`complete`, with the reply's text passed to `on_text` piece by piece."""
         ...

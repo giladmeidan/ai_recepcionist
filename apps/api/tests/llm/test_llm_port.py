@@ -55,13 +55,13 @@ HAIKU = "claude-haiku-5-5"
 # --- AC 1: the request ---------------------------------------------------------------
 
 
-def test_request_port_has_exactly_one_method() -> None:
+def test_request_port_has_exactly_two_methods_complete_and_stream() -> None:
     methods = [
         n
         for n in dir(LLMPort)
         if not n.startswith("_") and callable(getattr(LLMPort, n))
     ]
-    assert methods == ["complete"]
+    assert methods == ["complete", "stream"]
 
 
 @pytest.mark.parametrize(

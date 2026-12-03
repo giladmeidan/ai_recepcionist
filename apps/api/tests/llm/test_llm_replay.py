@@ -131,6 +131,36 @@ async def test_replay_streamed_probe_reaches_the_same_final_text() -> None:
     assert final.usage.output_tokens > 0
 
 
+async def test_replay_the_recorded_stream_through_the_ports_own_stream() -> None:
+    """T105 step 3: the same recording, now through `LLMPort.stream` (the request the
+    port builds equals the one the SDK helper made), so text arrives in pieces, ends
+    equal to the answer, and the call is accounted like any other."""
+    transport = ReplayTransport(cassette(STREAM))
+    sink = CollectingSink()
+    port = claude_port(transport, sinks=[sink])
+    pieces: list[str] = []
+
+    async def on_text(piece: str) -> None:
+        pieces.append(piece)
+
+    request = make_request(
+        max_tokens=STREAM_MAX_TOKENS,
+        messages=(Message(role="user", content=STREAM_PROMPT),),
+        purpose="replay-stream",
+        prompt_version="replay-v1",
+    )
+    response = await port.stream(request, on_text)
+    assert len(pieces) > 1 and "".join(pieces) == response.text
+    assert HEBREW.search(response.text) and response.stop_reason == "end_turn"
+    (record,) = sink.records
+    assert (
+        record.outcome == "ok"
+        and record.cost_usd == cost_usd(MODEL, response.usage) > 0
+    )
+    assert record.provider_request_id and record.provider_request_id.startswith("req_")
+    assert port.budget.spent == record.cost_usd and port.budget.reserved == 0
+
+
 def test_the_stages_strip_the_variables_themselves() -> None:
     """The conftest clears them for every test, so a test cannot see whether a stage
     does; read the make targets instead (and that settings see no key here)."""

@@ -22,7 +22,7 @@ scopes of their own. Nothing here holds a connection while a model works.
 
 import json
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from typing import Any
@@ -36,6 +36,7 @@ from aibos_api.modules.identity.businesses import Role, require_role
 from aibos_api.modules.receptionist import texts
 from aibos_api.modules.receptionist.models import (
     MAX_TURNS,
+    ActionRecord,
     Channel,
     ConversationStart,
     ConversationView,
@@ -43,6 +44,7 @@ from aibos_api.modules.receptionist.models import (
     StoredReply,
     TurnView,
 )
+from aibos_api.modules.receptionist.prompt import Entry, entry_index
 from aibos_api.modules.snapshots.document import SnapshotDocument
 from aibos_api.modules.snapshots.service import (
     Snapshot,
@@ -236,10 +238,24 @@ def turn_views(rows: list[EventRow]) -> list[TurnView]:
                     if ending is not None and ending.kind == "turn_failed"
                     else None
                 ),
-                actions=[r.payload for r in mine if r.kind == "action"],
+                actions=[
+                    ActionRecord.model_validate(r.payload)
+                    for r in mine
+                    if r.kind == "action"
+                ],
             )
         )
     return views
+
+
+def with_facts(view: TurnView, index: Mapping[str, Entry]) -> TurnView:
+    """The turn with the entries its reply's facts point at, read from the pinned
+    snapshot's index (they are never stored in a turn). A fact the snapshot lacks was
+    dropped when the reply was made, so none is missing here."""
+    if view.reply is None:
+        return view
+    found = [index[f.key].view() for f in view.reply.facts if f.key in index]
+    return view.model_copy(update={"facts_used": found})
 
 
 def is_running(rows: list[EventRow], stale_seconds: float = STALE_TURN_SECONDS) -> bool:
@@ -281,13 +297,14 @@ async def get_conversation(
     row = await _conversation_row(session, business_id, conversation_id)
     snapshot: Snapshot = await get_snapshot(session, business_id, row.snapshot_id)
     rows = await read_events(session, business_id, conversation_id)
+    index = entry_index(snapshot.document)
     return ConversationView(
         conversation_id=conversation_id,
         channel=row.channel,
         version=snapshot.version,
         greeting=greeting_of(snapshot.document),
         started_at=row.created_at,
-        turns=turn_views(rows),
+        turns=[with_facts(v, index) for v in turn_views(rows)],
         running=is_running(rows),
     )
 

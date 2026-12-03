@@ -21,10 +21,24 @@ if it claims again, or the calls are used up, the turn fails `unconfirmed_action
 held text is never stored or sent. A customer who asks a turn later "was my message
 taken?" gets `answered`, from the `<completed_actions>` record of the earlier turn.
 Prose that is false under `answered` cannot be caught here (T108 measures it).
+
+STREAMING (step 3). With a `TurnSink` the model is asked through `port.stream`, and the
+text of the reply goes out as `partial` events while it is written, under rules that
+keep the stream no more than the stored reply may say (`ReplyStreamer`): the reply is
+JSON that starts with `outcome`, so nothing is sent before the outcome is fully read; a
+reply whose outcome claims an action that no tool of this turn confirmed is held back
+WHOLE, not even in part; and what is sent is cleaned as the stored reply is (Markdown
+stripped, length cut). Text from a call that then turns out to ask for a tool, or that
+fails, has been seen by the page; the next `partial`, `done` or `failed` replaces it
+(`events.py`). An `action` event goes out right after `run_tool_call` returned, so after
+its commit.
 """
 
 import logging
 from collections.abc import Sequence
+from typing import get_args
+
+from pydantic_core import from_json
 
 from aibos_api.modules.llm import (
     InvalidOutput,
@@ -46,8 +60,15 @@ from aibos_api.modules.receptionist.conversations import (
     read_events,
     write_event,
 )
-from aibos_api.modules.receptionist.models import TurnOutput
+from aibos_api.modules.receptionist.events import TurnSink
+from aibos_api.modules.receptionist.models import (
+    MAX_REPLY_CHARS,
+    ActionRecord,
+    Outcome,
+    TurnOutput,
+)
 from aibos_api.modules.receptionist.prompt import PROMPT_VERSION, Prompt
+from aibos_api.modules.receptionist.replies import strip_markdown
 from aibos_api.modules.tools import ToolContext, ToolOutcome, execute
 
 _log = logging.getLogger("aibos_api.modules.receptionist")
@@ -73,6 +94,51 @@ TOOL_FAILED = (
     "completed and nothing was done. Tell the customer it did not work, and offer to "
     'try again or to hand them to a person."}'
 )
+
+
+_OUTCOMES: frozenset[str] = frozenset(get_args(Outcome))
+
+
+class ReplyStreamer:
+    """Turns the growing JSON text of one model call into `partial` events.
+
+    The text of a reply is the `text` of a JSON object whose first key is `outcome`.
+    Nothing goes out until `outcome` is a complete word of the six (none is the start
+    of another, so a complete one cannot grow into a different one). An outcome that
+    claims an action nobody confirmed (`confirmed` is the set of this turn's results)
+    stops this call's text for good. What goes out is the stored reply's own cleaning
+    of the text so far, and only when it changed."""
+
+    def __init__(self, sink: TurnSink, confirmed: set[str]) -> None:
+        self._sink = sink
+        self._confirmed = confirmed
+        self._raw = ""
+        self._sent = ""
+        self._held = False
+
+    async def on_text(self, piece: str) -> None:
+        if self._held:
+            return
+        self._raw += piece
+        try:
+            found = from_json(self._raw.encode(), allow_partial="trailing-strings")
+        except ValueError:  # not readable yet (or not JSON): nothing to say
+            return
+        if not isinstance(found, dict):
+            return
+        outcome = found.get("outcome")
+        if outcome not in _OUTCOMES:
+            return
+        if outcome in ACTION_OUTCOMES and outcome not in self._confirmed:
+            self._held = True
+            return
+        text = found.get("text")
+        if not isinstance(text, str):
+            return
+        shown = strip_markdown(text)[:MAX_REPLY_CHARS]
+        if shown and shown != self._sent:
+            self._sent = shown
+            await self._sink.partial(shown)
 
 
 class TurnClosed(Exception):
@@ -149,6 +215,7 @@ async def _run_tools(
     calls: Sequence[ToolCall],
     permissions: frozenset[str],
     confirmed: set[str],
+    sink: TurnSink | None = None,
 ) -> Message:
     results: list[ToolResultBlock] = []
     for call in calls:
@@ -175,6 +242,9 @@ async def _run_tools(
             continue
         if outcome.outcome is not None:
             confirmed.add(outcome.outcome)
+        if outcome.action is not None and sink is not None:
+            # After the commit of `run_tool_call`: the row is there.
+            await sink.action(ActionRecord.model_validate(outcome.action))
         results.append(
             ToolResultBlock(
                 tool_use_id=call.id, content=outcome.content, is_error=outcome.is_error
@@ -190,25 +260,30 @@ async def converse(
     prompt: Prompt,
     *,
     permissions: frozenset[str],
+    sink: TurnSink | None = None,
 ) -> TurnOutput:
-    """Ask the model, run its tools, and return the verified answer of this turn."""
+    """Ask the model, run its tools, and return the verified answer of this turn. With a
+    `sink` the model is streamed and the sink hears the text and the actions."""
     messages = list(prompt.messages)
     confirmed: set[str] = set()
     held_back = False  # a false claim is asked about once
     for number in range(1, MAX_MODEL_CALLS + 1):
         last = number == MAX_MODEL_CALLS
-        response = await port.complete(
-            LLMRequest(
-                max_tokens=MAX_OUTPUT_TOKENS,
-                system=prompt.system,
-                messages=tuple(messages),
-                tools=prompt.tools,
-                output_model=TurnOutput,
-                purpose=PURPOSE,
-                prompt_version=PROMPT_VERSION,
-                business_id=turn.business_id,
-                conversation_id=turn.conversation_id,
-            )
+        request = LLMRequest(
+            max_tokens=MAX_OUTPUT_TOKENS,
+            system=prompt.system,
+            messages=tuple(messages),
+            tools=prompt.tools,
+            output_model=TurnOutput,
+            purpose=PURPOSE,
+            prompt_version=PROMPT_VERSION,
+            business_id=turn.business_id,
+            conversation_id=turn.conversation_id,
+        )
+        response = await (
+            port.complete(request)
+            if sink is None
+            else port.stream(request, ReplyStreamer(sink, confirmed).on_text)
         )
         if response.tool_calls:
             if last:
@@ -216,7 +291,7 @@ async def converse(
             messages.append(_assistant(response, with_tools=True))
             messages.append(
                 await _run_tools(
-                    scope, turn, response.tool_calls, permissions, confirmed
+                    scope, turn, response.tool_calls, permissions, confirmed, sink
                 )
             )
             continue
@@ -240,6 +315,7 @@ __all__ = [
     "MAX_MODEL_CALLS",
     "MAX_OUTPUT_TOKENS",
     "PURPOSE",
+    "ReplyStreamer",
     "TooManySteps",
     "TurnClosed",
     "UnconfirmedAction",

@@ -827,12 +827,12 @@ async def test_take_message_writes_its_row_invocation_event_and_audit_together(
     }
     assert audit.endswith(" true")
     (action,) = turn.actions
-    assert (action["tool"], action["version"], action["result"]) == (
+    assert (action.tool, action.version, action.result) == (
         "take_message",
         1,
         "message_taken",
     )
-    assert action["repeat"] is False
+    assert action.repeat is False
     # Content-free: no name, number or message in the invocation, audit or action.
     for secret in ("דנה", "4567", "צבע"):
         assert secret not in audit and secret not in str(action)
@@ -1095,10 +1095,7 @@ async def test_the_same_message_twice_or_a_second_handoff_gives_the_first_row(
     assert json.loads(first_result.content)["already_done"] is False
     assert json.loads(second_result.content)["already_done"] is True
     (repeat,) = third.actions
-    assert (
-        repeat["repeat"] is True
-        and repeat["result_id"] == first.actions[0]["result_id"]
-    )
+    assert repeat.repeat is True and repeat.result_id == first.actions[0].result_id
     # A different message is a new call.
     world.model.queue += [
         asking(take(message="עוד דבר אחד")),
@@ -1122,7 +1119,7 @@ async def test_a_second_handoff_gives_the_first_one_even_with_other_words(
     second = await world.say(conversation, text="תעבירי אותי כבר")
     assert counts(world)["handoffs"] == 1
     assert table(world, "select summary from public.handoffs") == ["הראשונה"]
-    assert second.actions[0]["result_id"] == first.actions[0]["result_id"]
+    assert second.actions[0].result_id == first.actions[0].result_id
 
 
 async def test_four_calls_without_an_answer_end_as_too_many_steps(

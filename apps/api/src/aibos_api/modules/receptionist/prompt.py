@@ -50,8 +50,10 @@ from aibos_api.modules.receptionist.models import (
     MAX_CHOICES,
     MAX_FACTS,
     MAX_REPLY_CHARS,
+    ActionRecord,
     ChoicesPart,
     FactRef,
+    FactView,
     TextPart,
     TurnView,
 )
@@ -135,8 +137,23 @@ class Entry:
         body = " | ".join(f"{name}: {_flat(value)}" for name, value in self.fields)
         return f"[{self.key}] {body}"
 
-    def entry_dict(self) -> dict[str, Any]:
-        return {name: value for name, value in self.fields}
+    def view(self) -> FactView:
+        """The entry as a page shows it: its fields in the order of the prompt, values
+        made plain (text, number, yes or no, list of text, or None)."""
+        return FactView(
+            key=self.key,
+            section=self.section,
+            id=self.id,
+            fields={name: _plain(value) for name, value in self.fields},
+        )
+
+
+def _plain(value: object) -> str | int | float | bool | list[str] | None:
+    if value is None or isinstance(value, bool | int | float | str):
+        return value
+    if isinstance(value, list | tuple | set | frozenset):
+        return [str(getattr(item, "value", item)) for item in value]
+    return str(getattr(value, "value", value))
 
 
 def _price(price: Any) -> str | None:
@@ -249,6 +266,11 @@ def entries(document: SnapshotDocument) -> list[Entry]:
     return found
 
 
+def entry_index(document: SnapshotDocument) -> dict[str, Entry]:
+    """Every entry of the pinned version by its key."""
+    return {entry.key: entry for entry in entries(document)}
+
+
 def render_data(document: SnapshotDocument) -> str:
     lines = [entry.line() for entry in entries(document)]
     if document.location is None:
@@ -282,15 +304,15 @@ def customer_block(text: str) -> str:
     return f"<customer_message>\n{escape(text)}\n</customer_message>"
 
 
-def actions_block(actions: Sequence[Mapping[str, Any]]) -> str:
+def actions_block(actions: Sequence[ActionRecord]) -> str:
     """What code records as done in a past turn, from its stored `action` events: one
     line per action, never the customer's name, number or text. An action that only
     repeated an earlier one is not listed. An empty string when nothing was done."""
     lines = [
-        f"- {_flat(a.get('tool'))} (version {_flat(a.get('version'))}): done, "
-        f"outcome {_flat(a.get('result'))}"
+        f"- {_flat(a.tool)} (version {_flat(a.version)}): done, "
+        f"outcome {_flat(a.result)}"
         for a in actions
-        if not a.get("repeat")
+        if not a.repeat
     ]
     if not lines:
         return ""
@@ -368,7 +390,7 @@ def build_prompt(
             messages.append(Message(role="assistant", content=_assistant_json(turn)))
     clock = now_block(now, document.business.time_zone)
     messages.append(Message(role="user", content=f"{clock}\n{customer_block(text)}"))
-    index = {entry.key: entry for entry in entries(document)}
+    index = entry_index(document)
     return Prompt(
         system=system, messages=tuple(messages), tools=TOOL_SPECS, index=index
     )
@@ -376,13 +398,14 @@ def build_prompt(
 
 def resolve_facts(
     keys: Sequence[str], index: Mapping[str, Entry]
-) -> tuple[list[FactRef], int, list[dict[str, Any]]]:
+) -> tuple[list[FactRef], int, list[FactView]]:
     """The fact keys the model wrote, as section and id with the entry from the pinned
     version. A key the version does not have is dropped and counted; a key written
     twice counts once. The third result is the entries, in the same order, for the
-    stream's `done` event (they are read from the snapshot, never stored in a turn)."""
+    stream's `done` event and for a page that reloads (they are read from the snapshot,
+    never stored in a turn)."""
     known: list[FactRef] = []
-    entries_found: list[dict[str, Any]] = []
+    entries_found: list[FactView] = []
     seen: set[str] = set()
     dropped = 0
     for key in keys:
@@ -394,5 +417,5 @@ def resolve_facts(
             dropped += 1
             continue
         known.append(FactRef(key=key, section=entry.section, id=entry.id))
-        entries_found.append(entry.entry_dict())
+        entries_found.append(entry.view())
     return known, dropped, entries_found

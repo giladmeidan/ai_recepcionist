@@ -65,6 +65,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Chat
+         * @description Start a chat with the receptionist, on the live version or on `version`.
+         */
+        post: operations["start_chat"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/conversations/{conversation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read Chat
+         * @description The chat: its turns with the reply, the facts and actions of each, or the failure
+         *     code, and whether a turn is running.
+         */
+        get: operations["read_chat"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/conversations/{conversation_id}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Chat Message
+         * @description One customer message, answered as an event stream (see `events.py`).
+         */
+        post: operations["send_chat_message"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me": {
         parameters: {
             query?: never;
@@ -89,6 +150,38 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ActionEvent */
+        ActionEvent: {
+            action: components["schemas"]["ActionRecord"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "action";
+        };
+        /**
+         * ActionRecord
+         * @description What a tool call did, as stored in its `action` event, written by code after the
+         *     transaction that made the row committed. Never a name, a phone or a text.
+         */
+        ActionRecord: {
+            /**
+             * Repeat
+             * @default false
+             */
+            repeat: boolean;
+            /** Result */
+            result: string;
+            /**
+             * Result Id
+             * Format: uuid
+             */
+            result_id: string;
+            /** Tool */
+            tool: string;
+            /** Version */
+            version: number;
+        };
         /**
          * BusinessList
          * @description The body of `GET /v1/businesses`: the caller's businesses, oldest first.
@@ -126,6 +219,72 @@ export interface components {
          */
         Category: "hair_salon" | "barbershop" | "nail_studio" | "beauty_salon" | "other";
         /**
+         * ChatEvent
+         * @description The schema of every event of the stream (what the OpenAPI document declares as
+         *     the body of `text/event-stream`).
+         */
+        ChatEvent: components["schemas"]["PartialEvent"] | components["schemas"]["ActionEvent"] | components["schemas"]["DoneEvent"] | components["schemas"]["FailedEvent"];
+        /** ChoiceOption */
+        ChoiceOption: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+        };
+        /** ChoicesPart */
+        ChoicesPart: {
+            /** Options */
+            options: components["schemas"]["ChoiceOption"][];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "choices";
+        };
+        /** ConversationStart */
+        ConversationStart: {
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "playground" | "simulation";
+            /**
+             * Conversation Id
+             * Format: uuid
+             */
+            conversation_id: string;
+            /** Greeting */
+            greeting: string;
+            /** Version */
+            version: number;
+        };
+        /** ConversationView */
+        ConversationView: {
+            /**
+             * Channel
+             * @enum {string}
+             */
+            channel: "playground" | "simulation";
+            /**
+             * Conversation Id
+             * Format: uuid
+             */
+            conversation_id: string;
+            /** Greeting */
+            greeting: string;
+            /** Running */
+            running: boolean;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Turns */
+            turns: components["schemas"]["TurnView"][];
+            /** Version */
+            version: number;
+        };
+        /**
          * CreateBusinessRequest
          * @description The body of `POST /v1/businesses`. Extra fields are refused, so a client cannot
          *     send `id`, `created_by` or `role`.
@@ -136,6 +295,15 @@ export interface components {
             name: string;
             /** Time Zone */
             time_zone: string;
+        };
+        /** DoneEvent */
+        DoneEvent: {
+            turn: components["schemas"]["TurnView"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "done";
         };
         /** ErrorBody */
         ErrorBody: {
@@ -165,6 +333,47 @@ export interface components {
         ErrorEnvelope: {
             error: components["schemas"]["ErrorBody"];
         };
+        /**
+         * FactRef
+         * @description A fact a reply used: the key the model wrote, the section it is in and the id of
+         *     the entry (none for the one-row sections). The entry itself is read from the pinned
+         *     snapshot, so it is never copied into a turn.
+         */
+        FactRef: {
+            /** Id */
+            id?: string | null;
+            /** Key */
+            key: string;
+            /** Section */
+            section: string;
+        };
+        /**
+         * FactView
+         * @description A fact a reply used, as the page shows it: the entry read from the pinned
+         *     snapshot (never copied into a turn), with its fields in the order of the prompt.
+         *     A value is text, a number, a yes or no, a list of text, or None (not known).
+         */
+        FactView: {
+            /** Fields */
+            fields: {
+                [key: string]: string | number | boolean | string[] | null;
+            };
+            /** Id */
+            id?: string | null;
+            /** Key */
+            key: string;
+            /** Section */
+            section: string;
+        };
+        /** FailedEvent */
+        FailedEvent: {
+            turn: components["schemas"]["TurnView"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "failed";
+        };
         /** HealthResponse */
         HealthResponse: {
             /**
@@ -191,12 +400,97 @@ export interface components {
              */
             id: string;
         };
+        /** PartialEvent */
+        PartialEvent: {
+            /** Text */
+            text: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "partial";
+        };
         /**
          * Role
          * @description The same four strings as the `business_members.role` check constraint.
          * @enum {string}
          */
         Role: "owner" | "administrator" | "operator" | "viewer";
+        /**
+         * SendMessageRequest
+         * @description `message_key` is the caller's idempotency key: the same key never asks the model
+         *     again. The text is at most 2,000 characters, not blank, with no control character
+         *     other than a line break.
+         */
+        SendMessageRequest: {
+            /**
+             * Message Key
+             * Format: uuid
+             */
+            message_key: string;
+            /** Text */
+            text: string;
+        };
+        /**
+         * StartConversationRequest
+         * @description `version` None means the live one.
+         */
+        StartConversationRequest: {
+            /** Version */
+            version?: number | null;
+        };
+        /** StoredReply */
+        StoredReply: {
+            /**
+             * Dropped Facts
+             * @default 0
+             */
+            dropped_facts: number;
+            /** Facts */
+            facts: components["schemas"]["FactRef"][];
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "answered" | "unknown" | "clarify" | "declined" | "message_taken" | "handed_off";
+            /** Parts */
+            parts: (components["schemas"]["TextPart"] | components["schemas"]["ChoicesPart"])[];
+        };
+        /** TextPart */
+        TextPart: {
+            /** Text */
+            text: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "text";
+        };
+        /**
+         * TurnView
+         * @description One turn as a page or a test reads it. `actions` are the stored `action` events
+         *     in order (tool calls with their committed result). `facts_used` are the entries the
+         *     reply's facts point at, read from the pinned snapshot; empty where the reader has no
+         *     snapshot at hand (a plain read of the events).
+         */
+        TurnView: {
+            /** Actions */
+            actions?: components["schemas"]["ActionRecord"][];
+            /** Customer Text */
+            customer_text: string;
+            /** Facts Used */
+            facts_used?: components["schemas"]["FactView"][];
+            /** Failure Code */
+            failure_code?: ("model_overloaded" | "model_timeout" | "model_rate_limited" | "model_refused" | "model_truncated" | "model_invalid_output" | "model_unavailable" | "budget_exhausted" | "model_error" | "turn_timeout" | "too_many_steps" | "unconfirmed_action" | "interrupted" | "internal_error") | null;
+            reply?: components["schemas"]["StoredReply"] | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "running" | "replied" | "failed";
+            /** Turn */
+            turn: number;
+        };
     };
     responses: never;
     parameters: never;
@@ -399,6 +693,235 @@ export interface operations {
                 };
             };
             /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    start_chat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StartConversationRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationStart"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such business, chat or version, or not the caller's: one answer. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description error.code is not_published: nothing is live to chat with. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    read_chat: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConversationView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such business, chat or version, or not the caller's: one answer. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    send_chat_message: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                conversation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendMessageRequest"];
+            };
+        };
+        responses: {
+            /** @description A stream of server-sent events: `partial` (the text so far), `action` (after its commit), then one `done` or `failed` with the stored turn. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["ChatEvent"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description No such business, chat or version, or not the caller's: one answer. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description error.code is turn_in_progress (the chat is busy with another message, or this message is still being answered) or conversation_full. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description error.code is model_unavailable (no model is wired into this process), auth_unavailable or database_unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;

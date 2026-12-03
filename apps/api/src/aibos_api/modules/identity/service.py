@@ -15,8 +15,8 @@ connection. Never take `SessionDep` in a user route.
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Mapping
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable, Mapping
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from types import MappingProxyType
 from typing import Annotated, Any
 from uuid import UUID
@@ -233,3 +233,32 @@ async def get_user_session(
 
 # `scope="function"`: the commit happens before the response is sent (see `core.db`).
 UserSessionDep = Annotated[AsyncSession, Depends(get_user_session, scope="function")]
+
+# A function that opens a fresh session, in its own transaction, as one verified user.
+UserScope = Callable[[], AbstractAsyncContextManager[AsyncSession]]
+
+
+async def get_user_scope(
+    request: Request, user: Annotated[UserContext, Depends(get_current_user)]
+) -> UserScope:
+    """The dependency behind `UserScopeDep`: `user_session_scope` for the caller, as a
+    function a long piece of work can call again and again.
+
+    For work that outlives its request (a receptionist turn runs up to 90 s, in a task
+    of its own, with no database connection held while the model works) and so cannot
+    keep the request's session. THE TOKEN IS VERIFIED ONCE, here, when the request
+    starts; every scope this returns runs as that verified user, for as long as the work
+    lasts (90 s at most), without checking the token again. A token that expires or is
+    revoked meanwhile does not stop the turn that was already accepted; the next request
+    is checked again. Each scope is its own short transaction with the caller's context
+    set first and the same deadline as `UserSessionDep`; a scope must be entered and
+    exited inside one task. This is the only place a session scope is built from a
+    request, so no code outside this file opens a user session (`test_user_routes.py`).
+    A route that takes it also takes `UserSessionDep`, which keeps every route under the
+    rule that it is served through the user's session.
+    """
+    factory: SessionFactory = request.app.state.session_factory
+    return lambda: user_session_scope(factory, user)
+
+
+UserScopeDep = Annotated[UserScope, Depends(get_user_scope)]

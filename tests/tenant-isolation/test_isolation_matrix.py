@@ -30,21 +30,28 @@ it: each forge leg is refused by the policy ("row-level security").
 import inspect
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from typing import Any, NamedTuple, Protocol
 
 import httpx
 import pytest
 from aibos_api.app import create_app
-from aibos_api.core.db import SessionFactory, session_scope
+from aibos_api.core.db import (
+    SessionFactory,
+    create_engine,
+    create_session_factory,
+    session_scope,
+)
 from aibos_api.core.settings import Settings
 from aibos_api.modules.identity.service import UserContext, user_session_scope
+from aibos_api.modules.llm import ScriptedLLM
 from fastapi import FastAPI
 from fastapi.routing import iter_route_contexts
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 
 from tests.integration.test_businesses import (
+    AuthUser,
     AuthUsers,
     Seed,
     Target,
@@ -797,7 +804,28 @@ def test_every_matrix_case_is_parametrized_from_the_registry() -> None:
 # Every route whose path has a parameter, and the name of the parameter that carries a
 # business id. A new route with a path parameter fails the walk until it is listed here
 # and its wrong-business case runs below.
-ROUTE_CASES: dict[str, str] = {"GET /v1/businesses/{business_id}": "business_id"}
+ROUTE_CASES: dict[str, str] = {
+    "GET /v1/businesses/{business_id}": "business_id",
+    # T105 step 3, the receptionist's chat. Kept to what the walk can say with no
+    # published chat in the database: A's business gets the same answer as a missing
+    # business, with the model wired in so the 404 is reached (step 4 adds, after T102's
+    # walk, the cases for `conversation_id` in two paths and `message_key` in the body).
+    "POST /v1/businesses/{business_id}/conversations": "business_id",
+    "GET /v1/businesses/{business_id}/conversations/{conversation_id}": "business_id",
+    "POST /v1/businesses/{business_id}/conversations/{conversation_id}/messages": (
+        "business_id"
+    ),
+}
+# What each non-GET route is sent: a JSON body, and the status A itself gets for it on a
+# business that has nothing published (None: the same 404 a random chat id gets).
+ROUTE_BODIES: dict[str, tuple[dict[str, Any] | None, int | None]] = {
+    "GET /v1/businesses/{business_id}/conversations/{conversation_id}": (None, None),
+    "POST /v1/businesses/{business_id}/conversations": ({}, 409),
+    "POST /v1/businesses/{business_id}/conversations/{conversation_id}/messages": (
+        {"message_key": "00000000-0000-4000-8000-000000000001", "text": "שלום"},
+        None,
+    ),
+}
 
 
 def parameterized_routes(app: FastAPI) -> set[str]:
@@ -830,7 +858,7 @@ def test_every_route_with_a_path_parameter_has_a_wrong_business_case(
     settings: Settings,
 ) -> None:
     app = create_app(settings)
-    assert parameterized_routes(app) == {"GET /v1/businesses/{business_id}"}
+    assert parameterized_routes(app) == set(ROUTE_CASES)
     assert route_walk_failures(app, ROUTE_CASES) == []
 
     async def things(business_id: uuid.UUID) -> dict[str, str]:
@@ -849,23 +877,57 @@ def test_every_route_with_a_path_parameter_has_a_wrong_business_case(
     ]
 
 
+@pytest.fixture
+async def http_with_model(target: Target) -> AsyncIterator[httpx.AsyncClient]:
+    """`http`, with a scripted model wired in: a send reaches its 404 instead of 503."""
+    app = create_app(target.settings, llm=ScriptedLLM())
+    engine = create_engine(target.settings)
+    app.state.session_factory = create_session_factory(engine)
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    try:
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://t"
+        ) as client:
+            yield client
+    finally:
+        await engine.dispose()
+
+
 @pytest.mark.parametrize("route", sorted(ROUTE_CASES))
 async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
-    route: str, target: Target, http: httpx.AsyncClient, auth_users: AuthUsers
+    route: str,
+    target: Target,
+    http_with_model: httpx.AsyncClient,
+    auth_users: AuthUsers,
 ) -> None:
+    http = http_with_model
     method, path = route.split(" ", 1)
-    assert method == "GET", "the walk only knows how to attack GET routes"
+    if "{conversation_id}" in path and target.sql(
+        "select to_regclass('public.conversations') is not null"
+    ) != ["t"]:
+        # Declared absent on the shared database until the orchestrator's window
+        # (the five tables' `absent_on` in REGISTRY): there is no table to look in.
+        pytest.skip("the T105 migration is not applied to this database")
     user_a, user_b = auth_users
     (business_a,) = seed(target, Seed(user_a.id, "private"))
     parameter = ROUTE_CASES[route]
+    body, own_status = ROUTE_BODIES.get(route, (None, 200))
 
     def url(business: uuid.UUID) -> str:
-        return path.format(**{parameter: business})
+        return path.format(
+            **{parameter: business, "conversation_id": uuid.UUID(int=99)}
+        )
 
-    own = await http.get(url(business_a), headers=bearer(user_a))
-    assert own.status_code == 200, own.text
-    foreign = await http.get(url(business_a), headers=bearer(user_b))
-    missing = await http.get(url(uuid.uuid4()), headers=bearer(user_b))
+    async def call(business: uuid.UUID, user: AuthUser) -> httpx.Response:
+        return await http.request(
+            method, url(business), json=body, headers=bearer(user)
+        )
+
+    own = await call(business_a, user_a)
+    expected = own_status if own_status is not None else 404
+    assert own.status_code == expected, own.text
+    foreign = await call(business_a, user_b)
+    missing = await call(uuid.uuid4(), user_b)
     assert foreign.status_code == missing.status_code == 404
     assert foreign.json()["error"]["code"] == "not_found"
 

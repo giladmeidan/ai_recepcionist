@@ -1,6 +1,61 @@
 {
   "components": {
     "schemas": {
+      "ActionEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ActionRecord"
+          },
+          "type": {
+            "const": "action",
+            "default": "action",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "title": "ActionEvent",
+        "type": "object"
+      },
+      "ActionRecord": {
+        "additionalProperties": false,
+        "description": "What a tool call did, as stored in its `action` event, written by code after the\ntransaction that made the row committed. Never a name, a phone or a text.",
+        "properties": {
+          "repeat": {
+            "default": false,
+            "title": "Repeat",
+            "type": "boolean"
+          },
+          "result": {
+            "title": "Result",
+            "type": "string"
+          },
+          "result_id": {
+            "format": "uuid",
+            "title": "Result Id",
+            "type": "string"
+          },
+          "tool": {
+            "title": "Tool",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "tool",
+          "version",
+          "result",
+          "result_id"
+        ],
+        "title": "ActionRecord",
+        "type": "object"
+      },
       "BusinessList": {
         "description": "The body of `GET /v1/businesses`: the caller's businesses, oldest first.",
         "properties": {
@@ -69,6 +124,162 @@
         "title": "Category",
         "type": "string"
       },
+      "ChatEvent": {
+        "description": "The schema of every event of the stream (what the OpenAPI document declares as\nthe body of `text/event-stream`).",
+        "discriminator": {
+          "mapping": {
+            "action": "#/components/schemas/ActionEvent",
+            "done": "#/components/schemas/DoneEvent",
+            "failed": "#/components/schemas/FailedEvent",
+            "partial": "#/components/schemas/PartialEvent"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/PartialEvent"
+          },
+          {
+            "$ref": "#/components/schemas/ActionEvent"
+          },
+          {
+            "$ref": "#/components/schemas/DoneEvent"
+          },
+          {
+            "$ref": "#/components/schemas/FailedEvent"
+          }
+        ],
+        "title": "ChatEvent"
+      },
+      "ChoiceOption": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "label"
+        ],
+        "title": "ChoiceOption",
+        "type": "object"
+      },
+      "ChoicesPart": {
+        "additionalProperties": false,
+        "properties": {
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/ChoiceOption"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "type": {
+            "const": "choices",
+            "default": "choices",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "options"
+        ],
+        "title": "ChoicesPart",
+        "type": "object"
+      },
+      "ConversationStart": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "enum": [
+              "playground",
+              "simulation"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "conversation_id": {
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "greeting": {
+            "title": "Greeting",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "version",
+          "greeting",
+          "channel"
+        ],
+        "title": "ConversationStart",
+        "type": "object"
+      },
+      "ConversationView": {
+        "additionalProperties": false,
+        "properties": {
+          "channel": {
+            "enum": [
+              "playground",
+              "simulation"
+            ],
+            "title": "Channel",
+            "type": "string"
+          },
+          "conversation_id": {
+            "format": "uuid",
+            "title": "Conversation Id",
+            "type": "string"
+          },
+          "greeting": {
+            "title": "Greeting",
+            "type": "string"
+          },
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "turns": {
+            "items": {
+              "$ref": "#/components/schemas/TurnView"
+            },
+            "title": "Turns",
+            "type": "array"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "conversation_id",
+          "channel",
+          "version",
+          "greeting",
+          "started_at",
+          "turns",
+          "running"
+        ],
+        "title": "ConversationView",
+        "type": "object"
+      },
       "CreateBusinessRequest": {
         "additionalProperties": false,
         "description": "The body of `POST /v1/businesses`. Extra fields are refused, so a client cannot\nsend `id`, `created_by` or `role`.",
@@ -91,6 +302,25 @@
           "category"
         ],
         "title": "CreateBusinessRequest",
+        "type": "object"
+      },
+      "DoneEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "turn": {
+            "$ref": "#/components/schemas/TurnView"
+          },
+          "type": {
+            "const": "done",
+            "default": "done",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "turn"
+        ],
+        "title": "DoneEvent",
         "type": "object"
       },
       "ErrorBody": {
@@ -193,6 +423,119 @@
         "title": "ErrorEnvelope",
         "type": "object"
       },
+      "FactRef": {
+        "additionalProperties": false,
+        "description": "A fact a reply used: the key the model wrote, the section it is in and the id of\nthe entry (none for the one-row sections). The entry itself is read from the pinned\nsnapshot, so it is never copied into a turn.",
+        "properties": {
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "section"
+        ],
+        "title": "FactRef",
+        "type": "object"
+      },
+      "FactView": {
+        "additionalProperties": false,
+        "description": "A fact a reply used, as the page shows it: the entry read from the pinned\nsnapshot (never copied into a turn), with its fields in the order of the prompt.\nA value is text, a number, a yes or no, a list of text, or None (not known).",
+        "properties": {
+          "fields": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Fields",
+            "type": "object"
+          },
+          "id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Id"
+          },
+          "key": {
+            "title": "Key",
+            "type": "string"
+          },
+          "section": {
+            "title": "Section",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "section",
+          "fields"
+        ],
+        "title": "FactView",
+        "type": "object"
+      },
+      "FailedEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "turn": {
+            "$ref": "#/components/schemas/TurnView"
+          },
+          "type": {
+            "const": "failed",
+            "default": "failed",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "turn"
+        ],
+        "title": "FailedEvent",
+        "type": "object"
+      },
       "HealthResponse": {
         "properties": {
           "database": {
@@ -240,6 +583,26 @@
         "title": "MeResponse",
         "type": "object"
       },
+      "PartialEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "type": {
+            "const": "partial",
+            "default": "partial",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "PartialEvent",
+        "type": "object"
+      },
       "Role": {
         "description": "The same four strings as the `business_members.role` check constraint.",
         "enum": [
@@ -250,6 +613,206 @@
         ],
         "title": "Role",
         "type": "string"
+      },
+      "SendMessageRequest": {
+        "additionalProperties": false,
+        "description": "`message_key` is the caller's idempotency key: the same key never asks the model\nagain. The text is at most 2,000 characters, not blank, with no control character\nother than a line break.",
+        "properties": {
+          "message_key": {
+            "format": "uuid",
+            "title": "Message Key",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_key",
+          "text"
+        ],
+        "title": "SendMessageRequest",
+        "type": "object"
+      },
+      "StartConversationRequest": {
+        "additionalProperties": false,
+        "description": "`version` None means the live one.",
+        "properties": {
+          "version": {
+            "anyOf": [
+              {
+                "maximum": 2147483647.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "title": "StartConversationRequest",
+        "type": "object"
+      },
+      "StoredReply": {
+        "additionalProperties": false,
+        "properties": {
+          "dropped_facts": {
+            "default": 0,
+            "title": "Dropped Facts",
+            "type": "integer"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/FactRef"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "outcome": {
+            "enum": [
+              "answered",
+              "unknown",
+              "clarify",
+              "declined",
+              "message_taken",
+              "handed_off"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "parts": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "choices": "#/components/schemas/ChoicesPart",
+                  "text": "#/components/schemas/TextPart"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/TextPart"
+                },
+                {
+                  "$ref": "#/components/schemas/ChoicesPart"
+                }
+              ]
+            },
+            "title": "Parts",
+            "type": "array"
+          }
+        },
+        "required": [
+          "outcome",
+          "parts",
+          "facts"
+        ],
+        "title": "StoredReply",
+        "type": "object"
+      },
+      "TextPart": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "type": {
+            "const": "text",
+            "default": "text",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "TextPart",
+        "type": "object"
+      },
+      "TurnView": {
+        "additionalProperties": false,
+        "description": "One turn as a page or a test reads it. `actions` are the stored `action` events\nin order (tool calls with their committed result). `facts_used` are the entries the\nreply's facts point at, read from the pinned snapshot; empty where the reader has no\nsnapshot at hand (a plain read of the events).",
+        "properties": {
+          "actions": {
+            "items": {
+              "$ref": "#/components/schemas/ActionRecord"
+            },
+            "title": "Actions",
+            "type": "array"
+          },
+          "customer_text": {
+            "title": "Customer Text",
+            "type": "string"
+          },
+          "facts_used": {
+            "items": {
+              "$ref": "#/components/schemas/FactView"
+            },
+            "title": "Facts Used",
+            "type": "array"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "enum": [
+                  "model_overloaded",
+                  "model_timeout",
+                  "model_rate_limited",
+                  "model_refused",
+                  "model_truncated",
+                  "model_invalid_output",
+                  "model_unavailable",
+                  "budget_exhausted",
+                  "model_error",
+                  "turn_timeout",
+                  "too_many_steps",
+                  "unconfirmed_action",
+                  "interrupted",
+                  "internal_error"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "reply": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StoredReply"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "state": {
+            "enum": [
+              "running",
+              "replied",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "turn",
+          "customer_text",
+          "state"
+        ],
+        "title": "TurnView",
+        "type": "object"
       }
     },
     "securitySchemes": {
@@ -522,6 +1085,340 @@
         "summary": "Get Business",
         "tags": [
           "identity"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/conversations": {
+      "post": {
+        "description": "Start a chat with the receptionist, on the live version or on `version`.",
+        "operationId": "start_chat",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/StartConversationRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Body"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationStart"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No such business, chat or version, or not the caller's: one answer."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error.code is not_published: nothing is live to chat with."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start Chat",
+        "tags": [
+          "receptionist"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/conversations/{conversation_id}": {
+      "get": {
+        "description": "The chat: its turns with the reply, the facts and actions of each, or the failure\ncode, and whether a turn is running.",
+        "operationId": "read_chat",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConversationView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No such business, chat or version, or not the caller's: one answer."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Read Chat",
+        "tags": [
+          "receptionist"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/conversations/{conversation_id}/messages": {
+      "post": {
+        "description": "One customer message, answered as an event stream (see `events.py`).",
+        "operationId": "send_chat_message",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "conversation_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Conversation Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendMessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatEvent"
+                }
+              }
+            },
+            "description": "A stream of server-sent events: `partial` (the text so far), `action` (after its commit), then one `done` or `failed` with the stored turn."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No such business, chat or version, or not the caller's: one answer."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error.code is turn_in_progress (the chat is busy with another message, or this message is still being answered) or conversation_full."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "error.code is model_unavailable (no model is wired into this process), auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Send Chat Message",
+        "tags": [
+          "receptionist"
         ]
       }
     },

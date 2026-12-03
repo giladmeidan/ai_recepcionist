@@ -12,7 +12,7 @@ channel.
 import unicodedata
 import uuid
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Literal
 
 from pydantic import (
     AfterValidator,
@@ -149,16 +149,41 @@ class StoredReply(_Frozen):
     dropped_facts: int = 0
 
 
+class ActionRecord(_Frozen):
+    """What a tool call did, as stored in its `action` event, written by code after the
+    transaction that made the row committed. Never a name, a phone or a text."""
+
+    tool: str
+    version: int
+    result: str
+    result_id: uuid.UUID
+    repeat: bool = False
+
+
+class FactView(_Frozen):
+    """A fact a reply used, as the page shows it: the entry read from the pinned
+    snapshot (never copied into a turn), with its fields in the order of the prompt.
+    A value is text, a number, a yes or no, a list of text, or None (not known)."""
+
+    key: str
+    section: str
+    id: uuid.UUID | None = None
+    fields: dict[str, str | int | float | bool | list[str] | None]
+
+
 class TurnView(_Frozen):
     """One turn as a page or a test reads it. `actions` are the stored `action` events
-    in order (tool calls with their committed result; step 2 defines their payload)."""
+    in order (tool calls with their committed result). `facts_used` are the entries the
+    reply's facts point at, read from the pinned snapshot; empty where the reader has no
+    snapshot at hand (a plain read of the events)."""
 
     turn: int
     customer_text: str
     state: Literal["running", "replied", "failed"]
     reply: StoredReply | None = None
     failure_code: FailureCode | None = None
-    actions: list[dict[str, Any]] = Field(default_factory=list)
+    actions: list[ActionRecord] = Field(default_factory=list)
+    facts_used: list[FactView] = Field(default_factory=list)
 
 
 class ConversationStart(_Frozen):

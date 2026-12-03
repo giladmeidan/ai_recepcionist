@@ -9,7 +9,12 @@ Request rules, from `docs/references/claude-api.md` and the installed SDK:
 * tools always carry `strict: true`; schemas go through `anthropic.transform_schema`
   (`additionalProperties: false`, unsupported keywords moved into the description);
 * structured output is `output_config.format` (json_schema), validated by the runner;
-* `cache_control` only on system blocks flagged `cache`.
+* `cache_control` only on system blocks flagged `cache`;
+* `stream()` uses the SDK's stream helper (`messages.stream`), which accumulates the
+  message, thinking blocks and tool inputs the same way `create` returns them. Text is
+  handed on until the first tool call of the reply; thinking and tool JSON never are.
+  An `error` event inside the stream arrives with HTTP status 200, so it is mapped by
+  its own `type` (`translate_error`), not by status.
 
 The client is built with `api_key`, `base_url` and `max_retries` passed explicitly, so
 the SDK never reads `ANTHROPIC_API_KEY` or `ANTHROPIC_BASE_URL` from the process
@@ -49,7 +54,7 @@ from aibos_api.modules.llm.port import (
     Usage,
 )
 from aibos_api.modules.llm.recording import RecordTransport, ReplayTransport
-from aibos_api.modules.llm.runner import CallRunner, Reply
+from aibos_api.modules.llm.runner import CallRunner, Reply, SinkFailure, StreamSink
 from aibos_api.modules.llm.settings import LLMSettings, load_llm_settings
 
 logger = logging.getLogger("aibos_api.modules.llm")
@@ -66,7 +71,7 @@ _CAUSE_DEPTH = 8
 class ClaudeBackend:
     provider = "anthropic"
     capabilities = Capabilities(
-        structured_output=True, tools=True, cache_hints=True, streaming=False
+        structured_output=True, tools=True, cache_hints=True, streaming=True
     )
 
     def __init__(
@@ -117,6 +122,33 @@ class ClaudeBackend:
             # `.response.request` holds the Authorization header.
             raise translated
         return _to_reply(message)
+
+    async def stream(self, request: LLMRequest, model: str, sink: StreamSink) -> Reply:
+        params = build_params(request, model)
+        translated: LLMError | None = None
+        message: anthropic.types.Message | None = None
+        request_id: str | None = None
+        try:
+            async with self._client.messages.stream(**params) as answer:
+                sink.begun()
+                request_id = answer.request_id
+                tools_started = False
+                async for event in answer:
+                    if event.type == "content_block_start":
+                        if event.content_block.type == "tool_use":
+                            tools_started = True
+                    elif event.type == "text" and not tools_started:
+                        await sink.text(event.text)
+                message = await answer.get_final_message()
+        except SinkFailure:
+            raise  # the caller's own error: not a provider failure
+        except Exception as error:  # noqa: BLE001 - every SDK failure is translated
+            translated = translate_error(error)
+        if translated is not None:
+            # Raised outside the `except`: see `send`.
+            raise translated
+        assert message is not None
+        return _to_reply(message, request_id)
 
 
 def build_params(request: LLMRequest, model: str) -> dict[str, Any]:
@@ -178,7 +210,7 @@ def _block(block: ContentBlock) -> dict[str, Any]:
     return {"type": "text", "text": block.text}
 
 
-def _to_reply(message: anthropic.types.Message) -> Reply:
+def _to_reply(message: anthropic.types.Message, request_id: str | None = None) -> Reply:
     text = "".join(b.text for b in message.content if b.type == "text")
     calls = tuple(
         ToolCall(id=b.id, name=b.name, input=cast(dict[str, Any], b.input))
@@ -206,7 +238,8 @@ def _to_reply(message: anthropic.types.Message) -> Reply:
             cache_creation_tokens=usage.cache_creation_input_tokens or 0,
         ),
         model=str(message.model),
-        request_id=message._request_id,
+        # A streamed message has no `_request_id` (the header is read from the stream).
+        request_id=getattr(message, "_request_id", None) or request_id,
         refusal_category=details.category if details is not None else None,
     )
 
@@ -234,7 +267,7 @@ def _warn_if_not_priced(message: anthropic.types.Message) -> None:
             extra={
                 "fields": {
                     "model": str(message.model),
-                    "provider_request_id": message._request_id,
+                    "provider_request_id": getattr(message, "_request_id", None),
                     "unpriced": unpriced,
                 }
             },
@@ -250,7 +283,9 @@ def translate_error(error: BaseException) -> LLMError:
         if isinstance(chained, LLMError):  # e.g. replay's `RecordingMissing`
             return chained
         chained = chained.__cause__ or chained.__context__
-    if isinstance(error, anthropic.APITimeoutError):
+    if isinstance(error, anthropic.APITimeoutError | httpx2.TimeoutException):
+        # The second is what a stream that stalls after it began raises: the SDK wraps
+        # only the connecting part of a request.
         return ProviderTimeout("the request to the model timed out")
     if isinstance(error, anthropic.APIConnectionError):
         return ProviderUnavailable("could not connect to the model provider")
@@ -259,8 +294,41 @@ def translate_error(error: BaseException) -> LLMError:
     return ProviderUnavailable(f"model call failed ({type(error).__name__})")
 
 
+# The `type` of an `error` event inside a stream, which comes with HTTP status 200.
+_STREAM_ERRORS: dict[str, tuple[type[LLMError], str]] = {
+    "overloaded_error": (ProviderOverloaded, "the provider is overloaded"),
+    "rate_limit_error": (RateLimited, "rate limited"),
+    "timeout_error": (ProviderTimeout, "the provider timed out"),
+    "authentication_error": (
+        AuthenticationFailed,
+        "the provider refused our credentials",
+    ),
+    "permission_error": (AuthenticationFailed, "the provider refused our credentials"),
+    "invalid_request_error": (RequestRejected, "the provider rejected the request"),
+}
+
+
+def _from_stream_error(error: anthropic.APIStatusError) -> LLMError:
+    """An `error` event that arrived inside a 200 stream. The body is never copied."""
+    body = error.body
+    kind = ""
+    if isinstance(body, dict):
+        inner = body.get("error")
+        found = inner.get("type") if isinstance(inner, dict) else body.get("type")
+        kind = found if isinstance(found, str) else ""
+    mapped, what = _STREAM_ERRORS.get(
+        kind, (ProviderUnavailable, "the provider failed while answering")
+    )
+    return mapped(
+        f"{what} (error event in the stream, request {error.request_id})",
+        provider_request_id=error.request_id,
+    )
+
+
 def _from_status(error: anthropic.APIStatusError) -> LLMError:
     status = error.status_code
+    if status < 400:  # an error event inside a stream that was answered with 200
+        return _from_stream_error(error)
     kind: type[LLMError]
     if status == 429 and error.error_code == _SPEND_LIMIT_CODE:
         kind, what = SpendLimitReached, "the account's spend limit is reached"

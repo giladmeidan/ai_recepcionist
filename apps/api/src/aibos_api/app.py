@@ -14,12 +14,18 @@ from aibos_api.core.db import (
 )
 from aibos_api.core.errors import install_error_handlers
 from aibos_api.core.logs import configure_logging
-from aibos_api.core.openapi import ERROR_RESPONSES, operation_id
+from aibos_api.core.openapi import (
+    ERROR_RESPONSES,
+    install_event_streams,
+    operation_id,
+)
 from aibos_api.core.settings import Settings, load_settings
 from aibos_api.modules.identity.router import router as identity_router
 from aibos_api.modules.identity.service import create_token_verifier
 from aibos_api.modules.llm import SinkBinder
 from aibos_api.modules.receptionist.deps import process_llm
+from aibos_api.modules.receptionist.router import router as receptionist_router
+from aibos_api.modules.receptionist.runner import TurnRunner
 
 
 @asynccontextmanager
@@ -35,6 +41,9 @@ async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
         await check_role_at_startup(engine)
         yield
     finally:
+        # Turns that are running get a moment to finish, then end `interrupted`; the
+        # engine is still there for them to write it.
+        await app.state.turn_runner.shutdown()
         await engine.dispose()
 
 
@@ -59,6 +68,7 @@ def create_app(
         generate_unique_id_function=operation_id,
     )
     app.state.settings = settings
+    app.state.turn_runner = TurnRunner()
     app.state.llm = (
         llm if llm is not None else (process_llm() if real_process else None)
     )
@@ -68,4 +78,6 @@ def create_app(
     install_error_handlers(app)
     app.include_router(health.router)
     app.include_router(identity_router)
+    app.include_router(receptionist_router)
+    install_event_streams(app)
     return app

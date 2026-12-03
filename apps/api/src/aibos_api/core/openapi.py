@@ -8,9 +8,16 @@ routes in included routers alike. Two rules for module authors:
   `HTTPValidationError`, a body this API never returns.
 - An explicit error status (`404`, `409`, `503`) uses `{"model": ErrorEnvelope}`.
 
-A non-JSON route (SSE, `EventSourceResponse`) is not covered yet: FastAPI puts the app
-`default` under that route's own media type. The first streaming task decides its error
-declaration and updates the checker.
+A STREAMING ROUTE (server-sent events, T105) takes `response_class=StreamingResponse`,
+whose media type is None, so FastAPI declares every error under `application/json` and
+the envelope checker passes as it is. Its 200 is declared with `event_stream_response(
+<event model>)` and the route's `openapi_extra=EVENT_STREAM`; `install_event_streams`
+(called by `create_app`) then moves that 200 from `application/json` to
+`text/event-stream`, so the spec says the body is a stream whose events are that model
+(a union of event types, discriminated by `type`). Do not use FastAPI's
+`EventSourceResponse`: it needs a generator route, and a user session that commits
+before the stream starts cannot be a dependency of one. Errors a stream route can answer
+before it starts stay the ordinary JSON envelope.
 
 The operation ID is the handler function's name. It must be unique across the API, so
 name a handler for what it does (`create_proposal`), declare one method per route, and
@@ -19,7 +26,9 @@ pass `operation_id=` to resolve a collision. `make contracts` fails on a duplica
 
 from typing import Any
 
+from fastapi import FastAPI
 from fastapi.routing import APIRoute
+from pydantic import BaseModel
 
 from aibos_api.core.errors import ErrorEnvelope
 
@@ -45,3 +54,42 @@ AUTH_RESPONSES: dict[int | str, dict[str, Any]] = {
 
 def operation_id(route: APIRoute) -> str:
     return route.name
+
+
+# A route whose 200 is a `text/event-stream` carries this in `openapi_extra`.
+EVENT_STREAM: dict[str, Any] = {"x-event-stream": True}
+_MARK = "x-event-stream"
+_JSON = "application/json"
+_STREAM = "text/event-stream"
+
+
+def event_stream_response(
+    model: type[BaseModel], description: str
+) -> dict[int | str, dict[str, Any]]:
+    """The `responses` entry of a streaming route's 200: `model` is the schema of ONE
+    event of the stream."""
+    return {200: {"model": model, "description": description}}
+
+
+def install_event_streams(app: FastAPI) -> None:
+    """Make `app.openapi()` declare the 200 of every route marked `EVENT_STREAM` under
+    `text/event-stream` instead of `application/json` (FastAPI puts a declared model
+    under the route's own media type, and a `StreamingResponse` has none)."""
+    original = app.openapi
+
+    def openapi() -> dict[str, Any]:
+        if app.openapi_schema is None:
+            _move_streams(original())
+        return app.openapi_schema or original()
+
+    app.openapi = openapi  # type: ignore[method-assign]
+
+
+def _move_streams(spec: dict[str, Any]) -> None:
+    for item in spec.get("paths", {}).values():
+        for operation in item.values():
+            if not isinstance(operation, dict) or operation.pop(_MARK, None) is None:
+                continue
+            content = operation["responses"]["200"]["content"]
+            if _JSON in content:
+                content[_STREAM] = content.pop(_JSON)
