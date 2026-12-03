@@ -37,6 +37,7 @@ from aibos_api.modules.llm.port import (
     Capabilities,
     LLMRequest,
     LLMResponse,
+    ProviderBlock,
     StopReason,
     ToolCall,
     Usage,
@@ -60,6 +61,7 @@ class Reply:
     usage: Usage
     text: str = ""
     tool_calls: tuple[ToolCall, ...] = ()
+    provider_blocks: tuple[ProviderBlock, ...] = ()
     stop_reason: str = "end_turn"
     model: str | None = None
     request_id: str | None = None
@@ -297,6 +299,7 @@ def _interpret(
         text=reply.text,
         parsed=parsed,
         tool_calls=reply.tool_calls,
+        provider_blocks=reply.provider_blocks,
         stop_reason=stop,
         usage=reply.usage,
         model=reply.model or model,

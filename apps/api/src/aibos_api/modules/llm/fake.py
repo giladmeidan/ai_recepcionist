@@ -12,7 +12,13 @@ from decimal import Decimal
 from aibos_api.modules.llm.budget import Budget
 from aibos_api.modules.llm.calls import CallSink
 from aibos_api.modules.llm.errors import LLMError, ScriptExhausted
-from aibos_api.modules.llm.port import Capabilities, LLMRequest, ToolCall, Usage
+from aibos_api.modules.llm.port import (
+    Capabilities,
+    LLMRequest,
+    ProviderBlock,
+    ToolCall,
+    Usage,
+)
 from aibos_api.modules.llm.runner import CallRunner, Reply
 
 DEFAULT_TEST_MODEL = "claude-haiku-5-5"
@@ -27,6 +33,7 @@ def scripted_reply(
     *,
     usage: Usage = DEFAULT_TEST_USAGE,
     tool_calls: tuple[ToolCall, ...] = (),
+    provider_blocks: tuple[ProviderBlock, ...] = (),
     stop_reason: str = "end_turn",
     model: str | None = None,
     request_id: str | None = None,
@@ -38,6 +45,7 @@ def scripted_reply(
         text=text,
         usage=usage,
         tool_calls=tool_calls,
+        provider_blocks=provider_blocks,
         stop_reason=stop_reason,
         model=model,
         request_id=request_id,

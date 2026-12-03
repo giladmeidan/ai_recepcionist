@@ -42,6 +42,7 @@ from aibos_api.modules.llm.port import (
     ContentBlock,
     LLMRequest,
     Message,
+    ProviderBlock,
     ToolCall,
     ToolResultBlock,
     ToolUseBlock,
@@ -158,6 +159,8 @@ def _message(message: Message) -> dict[str, Any]:
 
 
 def _block(block: ContentBlock) -> dict[str, Any]:
+    if isinstance(block, ProviderBlock):
+        return block.raw
     if isinstance(block, ToolUseBlock):
         return {
             "type": "tool_use",
@@ -182,12 +185,19 @@ def _to_reply(message: anthropic.types.Message) -> Reply:
         for b in message.content
         if b.type == "tool_use"
     )
+    # Thinking and redacted thinking, kept as the SDK read them and never looked into.
+    blocks = tuple(
+        ProviderBlock(raw=b.to_dict())
+        for b in message.content
+        if b.type in ("thinking", "redacted_thinking")
+    )
     usage = message.usage
     details = message.stop_details
     _warn_if_not_priced(message)
     return Reply(
         text=text,
         tool_calls=calls,
+        provider_blocks=blocks,
         stop_reason=message.stop_reason or "unknown",
         usage=Usage(
             input_tokens=usage.input_tokens,
