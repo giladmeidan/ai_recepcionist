@@ -781,6 +781,53 @@ async def test_a_claim_that_cannot_commit_is_a_json_error_and_no_model_is_asked(
     assert rig.events(conversation) == ["1:customer_message:", "1:reply:"]
 
 
+async def test_an_ending_that_cannot_be_stored_still_ends_the_stream_and_chat_recovers(
+    rig: Rig,
+) -> None:
+    """Q6: not even `turn_failed` can be written (the database blinks). The stream says
+    `failed internal_error` and holds no exception text; the turn stays open in the log
+    and reads as busy, then as interrupted once it is old, and the next send works."""
+    conversation = await rig.start()
+    rig.sql(
+        "create function public.t105_refuse_ending() returns trigger "
+        "language plpgsql as $$ begin raise exception 'PRIVATE-ENDING-TEXT'; end $$; "
+        "create trigger t105_refuse_ending before insert on "
+        "public.conversation_events for each row "
+        "when (new.kind in ('reply', 'turn_failed')) "
+        "execute function public.t105_refuse_ending()"
+    )
+    try:
+        answered = await rig.send(conversation)
+    finally:
+        rig.sql(
+            "drop trigger t105_refuse_ending on public.conversation_events; "
+            "drop function public.t105_refuse_ending()"
+        )
+    found, _ = parse(answered.text)
+    assert (
+        names(found) == ["partial", "partial", "failed"] or names(found)[-1] == "failed"
+    )
+    assert found[-1][1]["turn"]["failure_code"] == "internal_error"
+    assert "PRIVATE-ENDING-TEXT" not in answered.text
+    assert rig.events(conversation) == ["1:customer_message:"]  # still open in the log
+    view = await rig.client.get(
+        f"{rig.base()}/conversations/{conversation}", headers=bearer(rig.user_a)
+    )
+    assert view.json()["running"] is True  # busy, as the claim says, until it is old
+    busy = await rig.send(conversation, "עוד")
+    assert (busy.status_code, busy.json()["error"]["code"]) == (409, "turn_in_progress")
+    rig.sql(
+        "update public.conversation_events set created_at = now() - interval "
+        f"'121 seconds' where conversation_id = '{conversation}'"
+    )
+    aged = await rig.client.get(
+        f"{rig.base()}/conversations/{conversation}", headers=bearer(rig.user_a)
+    )
+    assert aged.json()["turns"][0]["failure_code"] == "interrupted"
+    fine = await rig.send(conversation, "עוד")
+    assert names(parse(fine.text)[0])[-1] == "done"
+
+
 async def test_a_browser_that_leaves_cancels_nothing_and_the_next_turn_works(
     rig: Rig,
 ) -> None:

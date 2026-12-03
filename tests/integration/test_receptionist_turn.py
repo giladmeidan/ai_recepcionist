@@ -664,7 +664,7 @@ async def test_the_spent_budget_ends_the_turn_and_a_deadline_ends_it_too(
         world.llm,
         world.a,
         world.inbound(conversation),
-        deadline_seconds=0.3,
+        deadline_seconds=1.5,
     )
     assert slow.failure_code == "turn_timeout"
     assert world.events(conversation)[-1] == "2:turn_failed:turn_timeout"
@@ -1629,3 +1629,37 @@ async def test_a_corrected_false_claim_is_counted_on_the_stored_reply(
     assert view.turns[0].reply is not None and view.turns[0].reply.held_back == 1
     clean = await world.say(conversation, text="כמה עולה?")
     assert clean.reply is not None and clean.reply.held_back == 0
+
+
+# --- the lock is what makes a writer wait for the claim (Q3) --------------------------
+
+
+async def test_a_writer_waits_for_the_claim_it_depends_on_instead_of_reading_around_it(
+    world: World,
+) -> None:
+    """Q3: the conversation's advisory lock. A claim that has not committed holds it;
+    the ending of that turn, written from another connection, waits for it and then
+    finds the message. Without the lock the writer reads the events as they were, sees
+    no message of this turn and writes nothing."""
+    conversation = await world.start()
+    claim = world.scope()
+    session = await claim.__aenter__()
+    begun = await begin_turn(session, world.a, world.inbound(conversation))
+    writer = asyncio.create_task(
+        append_ending(
+            world.scope,
+            begun,
+            "reply",
+            {
+                "outcome": "answered",
+                "parts": [{"type": "text", "text": "x"}],
+                "facts": [],
+            },
+        )
+    )
+    await asyncio.sleep(0.5)
+    assert not writer.done(), "the writer did not wait for the claim's lock"
+    await claim.__aexit__(None, None, None)  # the claim commits
+    ended = await asyncio.wait_for(writer, 10)
+    assert world.events(conversation) == ["1:customer_message:", "1:reply:"]
+    assert ended.state == "replied"
