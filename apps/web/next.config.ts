@@ -29,7 +29,12 @@ const nextConfig: NextConfig = {
   // one-time `code` and the flow id, so that request is not logged (T092 S4). `ignore` is matched against
   // the request URL (path and query), with or without a locale prefix. Production logs nothing of the
   // kind; this only changes the dev server.
-  logging: { incomingRequests: { ignore: [/^\/(?:(?:he|en)\/)?auth\/recovery(?:\?|$)/] } },
+  // It also writes a line for every server action with its arguments, which hold what people typed (the
+  // details of a business, an email address): that line is off (T102 W1).
+  logging: {
+    incomingRequests: { ignore: [/^\/(?:(?:he|en)\/)?auth\/recovery(?:\?|$)/] },
+    serverFunctions: false,
+  },
   // Lets src/app/global-not-found.tsx render the 404 for URLs no route matches, on the server.
   experimental: { globalNotFound: true },
 };

@@ -1,0 +1,23 @@
+import { loadDetails } from "../../../../../../business/load";
+import {
+  sectionMetadata,
+  sectionParams,
+  sectionTitle,
+  type SectionParams,
+} from "../../../../../../business/details-page";
+import { detailsPath } from "../../../../../../business/sections";
+import { DetailsLoadError } from "../../../../../../components/details-load-error";
+import { SectionView } from "../../../../../../components/details-section";
+
+export const generateMetadata = sectionMetadata;
+
+// One section of a business's details. Who may be here is the layout's decision, as on the landing page.
+export default async function SectionPage({ params }: { params: SectionParams }) {
+  const { locale, id, section } = await sectionParams(params);
+  const details = await loadDetails(locale, id);
+  if (details.status === "error") {
+    const title = await sectionTitle(locale, section);
+    return <DetailsLoadError locale={locale} title={title} path={detailsPath(id, section)} />;
+  }
+  return <SectionView section={section} details={details} />;
+}

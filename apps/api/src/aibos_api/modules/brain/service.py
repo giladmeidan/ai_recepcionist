@@ -1,4 +1,5 @@
-"""The Brain's services: read it whole, create an entry, update an entry.
+"""The Brain's services: read it whole; create, update and delete an entry; save a
+one-row section, the whole week or all the policies.
 
 Every function takes the user's session (`UserSessionDep`) and never opens or commits
 one, so Row-Level Security applies and the caller's transaction is the unit of work
@@ -6,16 +7,28 @@ one, so Row-Level Security applies and the caller's transaction is the unit of w
 a member, or names a business that does not exist, gets `not_found` from every function;
 a member whose role may not write gets `forbidden` (`require_role`).
 
+WRITES OF ONE BUSINESS TAKE TURNS. Every write, once the role is checked, takes the
+business's advisory lock (`take_write_lock`: the pattern of the publish lock, with its
+own key) and holds it until the caller's transaction ends. What a write reads after it
+(the count for the cap, whether the one row exists, the days of the week) is therefore
+still true when it writes. Reading and publishing do not take it. A wait longer than the
+statement timeout is the typed 503.
+
 A write is one savepoint holding the statement and its audit event (`audit.record`), so
 it leaves nothing behind when either is refused, even if the caller carries on in the
-same transaction. A second row for a weekday, a date, a service name or a policy topic
-(and a second location or preferences row) is `DuplicateEntry`, never a raw database
-error. The database sets `id`, `source` and `created_at`; the statement sets
+same transaction. A set (`save_week`, `save_policies`) is one savepoint around all its
+rows: one whole set, or nothing. A second row for a weekday, a date, a service name or a
+policy topic (and a second location or preferences row) is `DuplicateEntry`, never a raw
+database error. The database sets `id`, `source` and `created_at`; the statement sets
 `updated_by` (`auth.uid()`) and `updated_at`; a caller supplies none of them.
 
 `update_entry` REPLACES every writable field of the entry with the given model (the
 model is complete, so its cross-field rules hold): a field left `None` becomes "not
-known". An update that changes nothing writes nothing, audit included.
+known". An update that changes nothing writes nothing, audit included. A set compares by
+weekday or topic, so a row that did not change keeps its `id` and `updated_at`.
+
+A refusal here is an `AppError`, so a route needs no `try`: `DuplicateEntry` and
+`EntryLimitReached` are 409s.
 
 Audit payloads hold the kind, a count and field names: never Brain text, names, phone
 numbers or prices.
@@ -31,7 +44,7 @@ from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aibos_api.core.errors import AppError, ErrorCode
+from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
 from aibos_api.modules.audit.service import (
     AuditAction,
     AuditTarget,
@@ -52,12 +65,16 @@ from aibos_api.modules.brain.models import (
     HoursEntry,
     LocationData,
     LocationEntry,
+    Policies,
+    PoliciesData,
     PolicyData,
     PolicyEntry,
     PreferencesData,
     PreferencesEntry,
     ServiceData,
     ServiceEntry,
+    WeeklyHours,
+    WeeklyHoursData,
 )
 from aibos_api.modules.identity.businesses import Role, require_role
 
@@ -65,15 +82,35 @@ WRITERS = frozenset({Role.OWNER, Role.ADMINISTRATOR})
 READERS = frozenset(Role)
 
 
-class DuplicateEntry(Exception):
+class DuplicateEntry(AppError):
     """The Brain already has this: a row for the weekday or date, a service of the name,
-    a policy for the topic, or (for the two one-row kinds) the row itself. T102 maps it
-    to a 409. The message names the kind and the field, never a value."""
+    a policy for the topic, or (for the two one-row kinds) the row itself. The message
+    and the detail name the kind and the field, never a value."""
 
     def __init__(self, kind: EntryKind, field: str) -> None:
-        super().__init__(f"A {kind.value} with the same {field} already exists.")
+        message = f"A {kind.value} with the same {field} already exists."
+        code = ErrorCode.DUPLICATE_ENTRY
+        super().__init__(
+            code,
+            409,
+            message,
+            details=[ErrorDetail(loc=["body", field], msg=message, type=code.value)],
+        )
         self.kind = kind
         self.field = field
+
+
+class EntryLimitReached(AppError):
+    """The business has as many entries of this kind as it may have (`Table.limit`)."""
+
+    def __init__(self, kind: EntryKind, limit: int) -> None:
+        super().__init__(
+            ErrorCode.ENTRY_LIMIT_REACHED,
+            409,
+            f"A business has at most {limit} entries of the kind {kind.value}.",
+        )
+        self.kind = kind
+        self.limit = limit
 
 
 @dataclass(frozen=True)
@@ -92,6 +129,8 @@ class Table:
     # Violated unique constraint -> the field to name in `DuplicateEntry`.
     unique: Mapping[str, str]
     keyed_by_id: bool = True
+    # The most rows a business may have; None where a unique key already bounds them.
+    limit: int | None = None
 
     @property
     def columns(self) -> list[str]:
@@ -144,6 +183,7 @@ TABLES: dict[EntryKind, Table] = {
                 "business_hours_weekday_key": "weekday",
                 "business_hours_on_date_key": "on_date",
             },
+            limit=100,
         ),
         Table(
             EntryKind.SERVICE,
@@ -156,6 +196,7 @@ TABLES: dict[EntryKind, Table] = {
                 "duration_minutes": "integer",
             },
             {"services_name_key": "name"},
+            limit=200,
         ),
         Table(
             EntryKind.EMPLOYEE,
@@ -165,6 +206,7 @@ TABLES: dict[EntryKind, Table] = {
             f"name {_BYTES}, id",
             {},
             {},
+            limit=50,
         ),
         Table(
             EntryKind.POLICY,
@@ -183,6 +225,7 @@ TABLES: dict[EntryKind, Table] = {
             f"question {_BYTES}, id",
             {},
             {},
+            limit=100,
         ),
         Table(
             EntryKind.PREFERENCES,
@@ -217,7 +260,22 @@ def _cast(spec: Table, column: str) -> str:
     return f"cast(:{column} as {spec.types.get(column, 'text')})"
 
 
+async def take_write_lock(session: AsyncSession, business_id: uuid.UUID) -> None:
+    """Wait for the business's write lock, then hold it until the transaction ends."""
+    await session.execute(
+        text("select pg_advisory_xact_lock(hashtext('brain.write'), hashtext(:b))"),
+        {"b": str(business_id)},
+    )
+
+
+async def _begin_write(session: AsyncSession, business_id: uuid.UUID) -> None:
+    # The role first: a stranger must not be able to hold a business's lock.
+    await require_role(session, business_id, WRITERS)
+    await take_write_lock(session, business_id)
+
+
 def created_payload(spec: Table) -> dict[str, AuditValue]:
+    """Also the payload of a delete."""
     return {"kind": spec.kind.value}
 
 
@@ -293,9 +351,25 @@ async def create_entry(
     """Add one entry (`data` is the model of one table) and write `brain_entry.created`.
 
     `DuplicateEntry` when the table's unique key is taken (for the one-row kinds: the
-    business already has it)."""
+    business already has it). `EntryLimitReached` when the list is full."""
     spec = _table_of(data)
-    await require_role(session, business_id, WRITERS)
+    await _begin_write(session, business_id)
+    return await _insert(session, business_id, spec, data)
+
+
+async def _insert(
+    session: AsyncSession, business_id: uuid.UUID, spec: Table, data: EntryData
+) -> Entry:
+    if spec.limit is not None:
+        count = await session.scalar(
+            text(
+                f"select count(*) from public.{spec.table} "
+                "where business_id = :business_id"
+            ),
+            {"business_id": business_id},
+        )
+        if count is None or count >= spec.limit:
+            raise EntryLimitReached(spec.kind, spec.limit)
     columns = spec.columns
     sql = (
         f"insert into public.{spec.table} (business_id, {', '.join(columns)}) "
@@ -345,7 +419,21 @@ async def update_entry(
             if spec.keyed_by_id
             else "this kind has one row per business: entry_id must be None"
         )
-    await require_role(session, business_id, WRITERS)
+    await _begin_write(session, business_id)
+    entry = await _replace(session, business_id, spec, data, entry_id)
+    if entry is None:
+        raise _not_found()
+    return entry
+
+
+async def _replace(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    spec: Table,
+    data: EntryData,
+    entry_id: uuid.UUID | None,
+) -> Entry | None:
+    """`None` when there is no such row."""
     where = "business_id = :business_id" + (" and id = :id" if spec.keyed_by_id else "")
     keys: dict[str, Any] = {"business_id": business_id}
     if entry_id is not None:
@@ -364,7 +452,7 @@ async def update_entry(
         .one_or_none()
     )
     if current_row is None:
-        raise _not_found()
+        return None
     current = _entry(spec, current_row)
     new_values = data.model_dump()
     old_values = current.model_dump()
@@ -403,3 +491,117 @@ async def update_entry(
             raise
         raise duplicate from None
     return entry
+
+
+async def delete_entry(
+    session: AsyncSession, business_id: uuid.UUID, kind: EntryKind, entry_id: uuid.UUID
+) -> None:
+    """Delete one entry of a kind that has ids and write `brain_entry.deleted`. The row
+    is gone for good: the audit event says that it was there, not what it said.
+    `not_found` for an entry that does not exist, is already deleted or is another
+    business's."""
+    spec = TABLES[kind]
+    if not spec.keyed_by_id:
+        raise ValueError("this kind has one row per business and is not deleted")
+    await _begin_write(session, business_id)
+    if not await _remove(session, business_id, spec, entry_id):
+        raise _not_found()
+
+
+async def _remove(
+    session: AsyncSession, business_id: uuid.UUID, spec: Table, entry_id: uuid.UUID
+) -> bool:
+    async with session.begin_nested():
+        removed = await session.scalar(
+            text(
+                f"delete from public.{spec.table} "
+                "where business_id = :business_id and id = :id returning id"
+            ),
+            {"business_id": business_id, "id": entry_id},
+        )
+        if removed is None:
+            return False
+        await record(
+            session,
+            business_id=business_id,
+            action=AuditAction.BRAIN_ENTRY_DELETED,
+            target_type=AuditTarget.BRAIN_ENTRY,
+            target_id=entry_id,
+            payload=created_payload(spec),
+        )
+    return True
+
+
+async def save_location(
+    session: AsyncSession, business_id: uuid.UUID, data: LocationData
+) -> LocationEntry:
+    """Create or replace the one location."""
+    return cast(LocationEntry, await _save_one(session, business_id, data))
+
+
+async def save_preferences(
+    session: AsyncSession, business_id: uuid.UUID, data: PreferencesData
+) -> PreferencesEntry:
+    """Create or replace the one row of preferences."""
+    return cast(PreferencesEntry, await _save_one(session, business_id, data))
+
+
+async def _save_one(
+    session: AsyncSession, business_id: uuid.UUID, data: EntryData
+) -> Entry:
+    spec = _table_of(data)
+    await _begin_write(session, business_id)
+    found = await _replace(session, business_id, spec, data, None)
+    return found or await _insert(session, business_id, spec, data)
+
+
+async def save_week(
+    session: AsyncSession, business_id: uuid.UUID, week: WeeklyHoursData
+) -> WeeklyHours:
+    """Make the weekly days exactly `week`: a weekday that is not in it loses its row.
+    Dated days are not touched."""
+    rows = await _save_set(session, business_id, EntryKind.HOURS, "weekday", week.days)
+    return WeeklyHours(days=cast(list[HoursEntry], rows))
+
+
+async def save_policies(
+    session: AsyncSession, business_id: uuid.UUID, policies: PoliciesData
+) -> Policies:
+    """Make the policies exactly `policies`: a topic that is not in it loses its row."""
+    rows = await _save_set(
+        session, business_id, EntryKind.POLICY, "topic", policies.policies
+    )
+    return Policies(policies=cast(list[PolicyEntry], rows))
+
+
+async def _save_set(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    kind: EntryKind,
+    key: str,
+    wanted: Sequence[HoursData] | Sequence[PolicyData],
+) -> list[Entry]:
+    """The rows whose `key` is not null become exactly `wanted` (each key once, which
+    the set's model checks), returned in the order of `key`. Deletes come first, so a
+    full list can still change a day for another."""
+    spec = TABLES[kind]
+    await _begin_write(session, business_id)
+    result = await session.execute(
+        text(
+            f"select id, {key} from public.{spec.table} "
+            f"where business_id = :business_id and {key} is not null"
+        ),
+        {"business_id": business_id},
+    )
+    ids: dict[Any, uuid.UUID] = {row[1]: row[0] for row in result.all()}
+    by_key = {getattr(data, key): data for data in wanted}
+    saved: list[Entry] = []
+    async with session.begin_nested():
+        for gone in sorted(ids.keys() - by_key.keys()):
+            await _remove(session, business_id, spec, ids[gone])
+        for value, data in sorted(by_key.items()):
+            entry = None
+            if value in ids:
+                entry = await _replace(session, business_id, spec, data, ids[value])
+            saved.append(entry or await _insert(session, business_id, spec, data))
+    return saved

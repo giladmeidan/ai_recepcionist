@@ -1,7 +1,7 @@
 // React does not move an uncontrolled `<select>` when its `defaultValue` changes. After an error the
 // form's state holds the zone the person chose, and without a new element the select would show the
-// preselected `Asia/Jerusalem` again (found in a browser, T072). The fix is `key={state.timeZone}` on
-// the select: a new key mounts a fresh select with the returned default. A `key` is not in the markup,
+// preselected `Asia/Jerusalem` again (found in a browser, T072). The fix is in `Select` (packages/ui): its
+// `key` is its default value, so a new default mounts a fresh select. A `key` is not in the markup,
 // so `renderToStaticMarkup` cannot see it. This test records every element the JSX runtime creates
 // and reads the select's key, standing in for that browser check (T013 should make it a Playwright
 // case: a 503 stub, then read `select.value`, `input.value` and the checked radio).
@@ -68,7 +68,7 @@ describe("the time-zone select is keyed by the returned zone", () => {
     expect(selectKey("Europe/London")).not.toBe(selectKey("UTC"));
   });
 
-  it("an empty zone (nothing returned yet) has the empty key", () => {
-    expect(selectKey("")).toBe("");
+  it("nothing returned yet: the preselected zone", () => {
+    expect(selectKey("")).toBe("Asia/Jerusalem");
   });
 });

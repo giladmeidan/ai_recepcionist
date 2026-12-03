@@ -50,6 +50,7 @@ class AuditAction(StrEnum):
     BUSINESS_MEMBER_ADDED = "business_member.added"
     BRAIN_ENTRY_CREATED = "brain_entry.created"
     BRAIN_ENTRY_UPDATED = "brain_entry.updated"
+    BRAIN_ENTRY_DELETED = "brain_entry.deleted"
     SNAPSHOT_PUBLISHED = "snapshot.published"
     SNAPSHOT_ROLLED_BACK = "snapshot.rolled_back"
 

@@ -28,6 +28,7 @@ import datetime
 import re
 import unicodedata
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
@@ -41,10 +42,11 @@ from pydantic import (
     GetCoreSchemaHandler,
     StrictStr,
     StringConstraints,
+    ValidationError,
     ValidationInfo,
     model_validator,
 )
-from pydantic_core import core_schema
+from pydantic_core import InitErrorDetails, PydanticCustomError, core_schema
 
 
 class EntryKind(StrEnum):
@@ -107,11 +109,15 @@ class ReplyLength(StrEnum):
 #   4. A lone surrogate is refused (it cannot be sent as UTF-8).
 #   5. The text is trimmed, must not be empty (a text of only invisible marks is
 #      empty), and its length is counted AFTER all of this.
+#   6. A text longer than `RAW_FACTOR` times its limit is refused as too long before any
+#      of this: the steps above read it character by character, and the whole process
+#      waits for them.
 # The database's checks stay the backstop: they allow more (a tab in a one-line field,
 # an ESC), so a row written before these rules, or by raw SQL, still reads: a stored
 # row is validated with `STORED` as the context, which skips the cleaning (the
 # database already guaranteed it is trimmed, non-blank and short enough).
 STORED = {"stored": True}
+RAW_FACTOR = 20
 
 # `\S` and `strip()` agree with the database's `^\S([^\r\n]*\S)?$` on what is left.
 _LINE = re.compile(r"\S([^\r\n]*\S)?")
@@ -140,6 +146,9 @@ class Text:
     def clean(self, value: str, info: ValidationInfo) -> str:
         if info.context is not None and info.context.get("stored"):
             return value
+        too_long = f"must be at most {self.limit} characters"
+        if len(value) > self.limit * RAW_FACTOR:
+            raise ValueError(too_long)
         if _SURROGATE.search(value):
             raise ValueError("must not contain a lone surrogate")
         kept = "".join(c for c in value if unicodedata.category(c) != "Cf")
@@ -162,7 +171,7 @@ class Text:
         if (_TEXT if self.lines else _LINE).fullmatch(trimmed) is None:
             raise ValueError("must not be blank")
         if len(trimmed) > self.limit:
-            raise ValueError(f"must be at most {self.limit} characters")
+            raise ValueError(too_long)
         return trimmed
 
 
@@ -178,7 +187,8 @@ def block(limit: int) -> Text:
 
 # Times ----------------------------------------------------------------------------
 
-_CLOCK = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d")
+# `[0-9]`, not `\d`: that one takes every script's digits, and Postgres does not.
+_CLOCK = re.compile(r"(?:[01][0-9]|2[0-3]):[0-5][0-9]")
 FIRST_DATE = datetime.date(2020, 1, 1)
 LAST_DATE = datetime.date(2100, 12, 31)
 
@@ -256,6 +266,12 @@ class HoursData(_Model):
         return self
 
 
+def _two_decimals(value: Decimal) -> Decimal:
+    """The form the column holds. The field's limits are already checked, so this never
+    rounds; it turns a zero like `0e-999999999`, which Postgres refuses, into `0.00`."""
+    return value.quantize(Decimal("0.01"))
+
+
 class ServiceData(_Model):
     """A service. `price_amount` is in shekels; with `price_kind` null or
     `on_consultation` there is no amount. A null duration is not known."""
@@ -267,6 +283,7 @@ class ServiceData(_Model):
         Annotated[
             Decimal,
             Field(ge=0, le=100000, max_digits=9, decimal_places=2, allow_inf_nan=False),
+            AfterValidator(_two_decimals),
         ]
         | None
     ) = None
@@ -325,6 +342,48 @@ class PreferencesData(_Model):
         if len(set(self.languages)) != len(self.languages):
             raise ValueError("a language is listed once")
         return self
+
+
+def _one_row_each[T: BaseModel](key: str) -> Callable[[list[T]], list[T]]:
+    """Every item has `key`, and each value once. The error names the item and the
+    field (`days`, 3, `weekday`), so a caller can show it in the right place."""
+
+    def check(items: list[T]) -> list[T]:
+        errors: list[InitErrorDetails] = []
+        seen: set[Any] = set()
+        for index, item in enumerate(items):
+            value = getattr(item, key)
+            if value is None:
+                error = PydanticCustomError("missing", "Field required")
+            elif value in seen:
+                error = PydanticCustomError("duplicate_entry", "Listed more than once")
+            else:
+                seen.add(value)
+                continue
+            errors.append(InitErrorDetails(type=error, loc=(index, key), input=None))
+        if errors:
+            raise ValidationError.from_exception_data("items", errors)
+        return items
+
+    return check
+
+
+class WeeklyHoursData(_Model):
+    """The whole week: a weekday that is not listed is not known. No dated days."""
+
+    days: Annotated[
+        list[HoursData], Field(max_length=7), AfterValidator(_one_row_each("weekday"))
+    ]
+
+
+class PoliciesData(_Model):
+    """All the policies: a topic that is not listed is not known."""
+
+    policies: Annotated[
+        list[PolicyData],
+        Field(max_length=len(PolicyTopic)),
+        AfterValidator(_one_row_each("topic")),
+    ]
 
 
 EntryData = (
@@ -393,6 +452,18 @@ Entry = (
     | FaqEntry
     | PreferencesEntry
 )
+
+
+class WeeklyHours(_Model):
+    """The weekly days as they are stored, Sunday to Saturday."""
+
+    days: list[HoursEntry]
+
+
+class Policies(_Model):
+    """The policies as they are stored, by topic."""
+
+    policies: list[PolicyEntry]
 
 
 class Brain(_Model):
