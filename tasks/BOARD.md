@@ -8,7 +8,7 @@ States: `todo` → `planned` → `building` → `review` → `verifying` → `do
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
 **Current phase: 1 — Walking skeleton.** Phase 0 closed on 2026-12-02: the owner ran its demo and accepted it.
-**In progress:** nothing. **Next up:** T102 and T105, which may run side by side (T105 holds the migration slot).
+**In progress:** T105 (building; it holds the migration slot). **Next up:** T108.
 
 ## Waiting on the owner
 
@@ -19,6 +19,7 @@ Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `a
 | A Meta developer app with a WhatsApp test number, for the M2 demo (free; T314 confirms) | T314, T318, T313 (Phase 3) | not needed yet |
 | GitGuardian: mark incidents 42404184, 42549701 to 42549704 and 41732732 as false positives (test values and names, no real secret) | Quiet pull requests; the check is not required | open |
 | Look at the screens that have no canvas design: T063 (`tasks/evidence/T063/`), T092 (`tasks/evidence/T092/verifier/shots/`), T075 (`tasks/evidence/T075/`) | Their look; best done in the Phase 0 demo | open |
+| Read the draft Hebrew of the salon's details screens: five questions at the end of `tasks/T102-salon-details.md`, first of all one name for the receptionist ("המזכירה" there, "פקידת הקבלה הדיגיטלית" on the home page) | Wording only; nothing waits for it | open |
 
 ## Phase 1 — Walking skeleton
 
@@ -26,34 +27,14 @@ Regrouped on 2026-12-02 (owner): one task is one thing the owner can try. The ei
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T102 | **Fill in the salon's details** (services, prices, hours, staff, policies) on plain edit screens, through the Brain API, and **publish** them: a plain publish button and the live version number (was T102 + T060) | full | `ui` `security` | T101 (done) | `modules/brain`, `apps/web`, `packages/api-contracts`, `tests/tenant-isolation`, `tests/e2e` | todo |
-| T105 | **Chat with the receptionist** in a playground, in Hebrew: it answers from the snapshot, says when it does not know, takes a message or hands off, and shows the facts and tools it used (was T105 + T106 + T107 + T082 + T083) | full | `ai` `schema` `security` `ui` | T101 (done) | `modules/receptionist`, `modules/tools`, `modules/llm`, `supabase/migrations`, `apps/web`, `packages/api-contracts` | todo |
-| T108 | **Judge it.** `make eval` with about 30 Hebrew salon cases and a baseline, then the demo and the schema retro (was T108 + T109) | full | `ai` `owner` | T102, T105 | `packages/eval-datasets`, `Makefile`, `scripts/`, `docs/runbooks` | todo |
+| T105 | **Chat with the receptionist** in a playground, in Hebrew: it answers from the snapshot, says when it does not know, takes a message or hands off, and shows the facts and tools it used (was T105 + T106 + T107 + T082 + T083) | full | `ai` `schema` `security` `ui` | T101, T102 (done) | `modules/receptionist`, `modules/tools`, `modules/llm`, `supabase/migrations`, `apps/web`, `packages/api-contracts` | building |
+| T108 | **Judge it.** `make eval` with about 30 Hebrew salon cases and a baseline, then the demo and the schema retro (was T108 + T109) | full | `ai` `owner` | T102 (done), T105 | `packages/eval-datasets`, `Makefile`, `scripts/`, `docs/runbooks` | todo |
 
-**T105 holds the migration slot.** T102 may run beside T105 until T105's playground page,
-which waits for T102 (both change the sidebar).
+**T105 holds the migration slot.** T102 is merged, so nothing holds T105's playground page back.
 
 ### Notes the briefs must take in
 
 The old rows' texts, unchanged.
-
-**T102**
-
-- **Publish button** (owner, 2026-12-02): a plain button and the live version number, owner role only, over T101's
-  `publish`; without it an edit never reaches T105's receptionist. Gates, diffs and the full screen stay in T307.
-- **From T101:** `DuplicateEntry` and `PublishRefused` are plain exceptions: add the error codes and map them (409 and a
-  typed refusal), or they are a 500. Build the delete function with its audit action. Cap the number of entries per kind
-  (security E5). Tell the owner on the employee form that customers may hear the notes. `update_entry` is last write
-  wins; `updated_at` is returned if an expected value is wanted (code N1). Policy topics are add-only (code N3).
-- **Was T102:** Brain API and plain edit forms. **From T073:** with a second page under `businesses/[id]/`,
-  `AppSidebar` computes `aria-current` from the path; a client-side link between two such pages does not run
-  the layout again, so the sidebar could keep an old name and a page's error state would show inside it (R2);
-  decide how the stacked sidebar collapses on a phone as items are added (351 px tall today, UX-4; **from
-  T075:** 395 px in English at 320 px, where the header takes three rows)
-- **Was T060:** Tenant-isolation route walk beyond path parameters (T009 security S7): also walk query, body
-  and header parameters typed `UUID` or named `*_id`, and list WebSocket and Mount routes instead of dropping
-  them; moved from Phase 0 (2026-11-29): it matters once the Brain API adds routes with query and body IDs
-- From `BEFORE_PILOT.md`, trigger T102: T093 and T074.
 
 **T105** — build it in steps: conversation core, tools, streaming, playground.
 
@@ -155,3 +136,4 @@ How each task went is in its task file and pull request.
 | T075 | Account and sign-out on every signed-in page; the language switch keeps the create form | 2026-12-02, pull request #84 |
 | T096 | Faster CI: the gate in five parallel legs, 9 min 25 s down to 3 min 36 s | 2026-12-02, pull requests #86 and #87 |
 | T101 | The Brain exists: typed Brain tables, immutable snapshots, publish and roll back, the Hebrew demo salon | 2026-12-03, pull request #88 |
+| T102 | Fill in the salon's details and publish them: the Brain API, the Hebrew edit screens, the publish button with the live version | 2026-12-03, pull request #89 |

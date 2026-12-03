@@ -578,7 +578,7 @@ request: green CI on the latest push, the board's Done row, the Outcome section,
 
 ## Outcome — written by the orchestrator
 
-- Pull request: opened from `task/T102-salon-details`; the number is added by the orchestrator session when it merges.
+- Pull request: #89.
 - **Works now:** the owner or an administrator fills in contact, hours, services, staff, policies, FAQs and style under "פרטי העסק"; the owner publishes and sees the live version number. Try it: `make up`, `make start`, sign in, open a business.
 - **Evidence:** 19 of 19 criteria verified; the review panel's 2 majors (R1, U1) and the minors are fixed, except those below and the two dropped (Q9, U5).
 - **Not checked:** a real phone, Safari or Firefox. Only Chromium ran.
@@ -586,7 +586,7 @@ request: green CI on the latest push, the board's Done row, the Outcome section,
 - **For T105:** one entry in `components/sidebar-items.tsx` and a `Sidebar.*` label add the playground to the menu.
 - Docs changed: `apps/web/README.md`, `apps/api/README.md`, `docs/design/README.md`, `docs/process/testing.md`.
 
-### Proposed lines for the orchestrator (not applied here)
+### Proposed lines for the orchestrator (all applied in the last commit, shortened)
 
 **`tasks/BOARD.md`:** move T102 to Done: "T102 | Fill in the salon's details and publish them: Brain API, edit screens, publish button with the live version | <merge date>, pull request #<N>". Take T102's notes out; T105's playground page is no longer waiting.
 

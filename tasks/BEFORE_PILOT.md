@@ -13,20 +13,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Before a specific feature
 
-- **T093** `ui` · *with T102, before it changes the page frames*
-
-  Real-browser status checks addressed to T013 but not on its row: `/businesses/<random uuid>` is a real 404
-  (T046 QA-5); `/businesses/new` signed out is a real 307 to sign-in (T072 QA-7); a double click on create
-  makes one business, and a create posted with a foreign `Origin` is refused (T072 QA-4); a second user cannot
-  open the first user's `/businesses/<id>` (404) and signed-out `/businesses` redirects to sign-in (T013
-  QA-2); **from T073 (Q5):** also `/account` and `/reset-password` signed out, `/businesses/not-a-uuid` (404)
-  and one `/en` address, because a boundary above a page can get past `route-boundaries.test.ts`; before T102
-  changes the frames
-
-- **T074** `ui` · *with T102, once the Brain has an address*
-
-  Sidebar shows the business's city once the Brain has an address (T046 Q4); until then it shows the category
-
 - **T066** · *before the first crawl job (T207)*
 
   Stalled-job recovery (from T053, O5): a SIGKILL, a second SIGTERM, a host kill after its grace period or a
@@ -85,7 +71,26 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   postgres/postgres; re-check on the next Supabase CLI upgrade or try `pg_hba`; cover `supabase_admin` and the
   service roles that also accept `postgres` from the host
 
+- **Stale saves of the Brain** · *before a second person can edit a business (WS-6)*
+
+  Saves are last write wins; a stale week or policies page also undoes changes to the other days or topics. Send back the
+  `updated_at` (or a hash of the set) that was read and answer 409 (T102, T101 N1)
+
+- **`website` as a link** `security` · *before anything renders it as a link*
+
+  Allow only `http` and `https`: `javascript:` can be stored today (T102 W2)
+
 ## Before the pilot
+
+- **Edit the business itself** `schema`
+
+  The owner can change the business's name, category and time zone (WS-4). It needs an UPDATE grant and policy on
+  `businesses`, an audit action and a form (T102)
+
+- **Request limits** `security`
+
+  A request-body cap before JSON parsing (for example 256 KB), a cap on the error `details`, and rate limits on Brain
+  writes and publish: one 30 MB request stalled the process for 7 s (T102 S4)
 
 - **T025** `security`
 
@@ -175,7 +180,8 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   Ambiguous commit on a 503 (from T036 security S6): a deadline during COMMIT answers 503 while the server may
   still commit, so a retry can create a second business; `POST /v1/businesses` and later mutations take an
   idempotency key (or decide another rule) so a retry after a 503 creates nothing twice. ; from T072 (Q5):
-  once the key lands, the web create form must send it
+  once the key lands, the web create form must send it;
+  from T102: staff and FAQs have no unique key, so a retry after an ambiguous 503 can add one twice
 
 - **T037** `security`
 
@@ -224,6 +230,11 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   Names pasted with invisible format marks just work: strip RLM/LRM, ZWJ and similar format characters quietly
   in both the web (create form) and the API (`_clean_name`), instead of refusing them (T072 Q2, owner
   2026-12-01)
+
+- **Details forms** `ui`
+
+  Email and website are checked for format (U2); "save and add another" in the lists (U3); text typed in a form is lost
+  on the language switch, on leaving the page and when the session has ended (T102)
 
 - **T078** `ui`
 
