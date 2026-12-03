@@ -46,6 +46,57 @@ describe("the words for a failure", () => {
   });
 });
 
+// The tables as the owner reads them: a value moved to another code would tell the owner something false
+// (a busy chat that "no longer exists"), and a test that only looks for a key would not notice.
+describe("what each code means to the owner", () => {
+  it("maps every failure code to its own words", () => {
+    expect(FAILURE_WORDS).toEqual({
+      model_overloaded: "busy",
+      model_timeout: "slow",
+      model_rate_limited: "busy",
+      model_refused: "refused",
+      model_truncated: "tooLong",
+      model_invalid_output: "invalidOutput",
+      model_unavailable: "unavailable",
+      budget_exhausted: "budget",
+      model_error: "error",
+      turn_timeout: "slow",
+      too_many_steps: "tooManySteps",
+      unconfirmed_action: "unconfirmedAction",
+      interrupted: "interrupted",
+      internal_error: "error",
+    });
+  });
+
+  it("maps every refusal code to its own kind", () => {
+    expect(REFUSAL_OF).toEqual({
+      not_found: "gone",
+      conversation_full: "full",
+      turn_in_progress: "busy",
+      receptionist_busy: "overloaded",
+      model_unavailable: "modelUnavailable",
+      not_published: "notPublished",
+      unauthenticated: "signedOut",
+      validation_error: "invalidText",
+      bad_request: "invalidText",
+      payload_too_large: "invalidText",
+      forbidden: "unavailable",
+      method_not_allowed: "unavailable",
+      http_error: "unavailable",
+      internal_error: "unavailable",
+      database_unavailable: "unavailable",
+      auth_unavailable: "unavailable",
+      duplicate_entry: "unavailable",
+      entry_limit_reached: "unavailable",
+      publish_refused: "unavailable",
+      forbidden_origin: "unavailable",
+      unsupported_media_type: "unavailable",
+      api_unreachable: "unavailable",
+      upstream_error: "unavailable",
+    });
+  });
+});
+
 describe("the words for a refused send", () => {
   it("has an entry for every error code of the contract", () => {
     for (const code of errorCodes) expect(Object.hasOwn(REFUSAL_OF, code), code).toBe(true);

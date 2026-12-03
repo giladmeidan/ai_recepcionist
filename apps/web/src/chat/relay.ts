@@ -35,12 +35,16 @@ import type { ApiErrorCode, RelayErrorCode } from "./failure";
 const MAX_BODY_BYTES = 16 * 1024;
 const MAX_ERROR_BYTES = 8 * 1024;
 const HEADERS_TIMEOUT_MS = 15_000;
+// The body is read before the session is looked at, so anyone with a matching `Origin` could hold a request
+// open by sending one byte of a longer body. Past this the read is cancelled and the answer is a 400.
+const BODY_TIMEOUT_MS = 10_000;
 
 export type RelayParams = { locale: string; id: string; conversationId: string };
 export type RelayDeps = {
   fetch?: typeof fetch;
   env?: Record<string, string | undefined>;
   session?: () => Promise<Session | null>;
+  bodyTimeoutMs?: number;
 };
 
 const SAFE_TOKEN = /^[A-Za-z0-9._-]{1,64}$/;
@@ -79,24 +83,40 @@ function sameOrigin(request: Request): boolean {
   }
 }
 
-// The request's body as text, or the status to refuse it with. Counts what arrives.
-async function readBody(request: Request): Promise<{ text: string } | { status: 400 | 413 }> {
+// The request's body as text, or the status to refuse it with. Counts what arrives, and gives up on a body
+// that stops coming or breaks (a status of 400, never a throw).
+async function readBody(
+  request: Request,
+  timeoutMs: number,
+): Promise<{ text: string } | { status: 400 | 413 }> {
   const declared = Number(request.headers.get("content-length"));
   if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) return { status: 413 };
   const reader = request.body?.getReader();
   if (reader === undefined) return { status: 400 };
   const chunks: Uint8Array[] = [];
   let size = 0;
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    size += value.byteLength;
-    if (size > MAX_BODY_BYTES) {
-      await reader.cancel().catch(() => undefined);
-      return { status: 413 };
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    void reader.cancel().catch(() => undefined);
+  }, timeoutMs);
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_BODY_BYTES) {
+        await reader.cancel().catch(() => undefined);
+        return { status: 413 };
+      }
+      chunks.push(value);
     }
-    chunks.push(value);
+  } catch {
+    return { status: 400 };
+  } finally {
+    clearTimeout(timer);
   }
+  if (timedOut) return { status: 400 };
   const bytes = new Uint8Array(size);
   let at = 0;
   for (const chunk of chunks) {
@@ -161,7 +181,7 @@ export async function relayMessage(
 
   const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   if (type !== "application/json") return refuse("content type", 415, "unsupported_media_type");
-  const body = await readBody(request);
+  const body = await readBody(request, deps.bodyTimeoutMs ?? BODY_TIMEOUT_MS);
   if ("status" in body) {
     return body.status === 413
       ? refuse("body too large", 413, "payload_too_large")

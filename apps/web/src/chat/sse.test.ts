@@ -51,11 +51,18 @@ describe("createSseParser", () => {
     expect(out.map((e) => e.event)).toEqual(["partial"]);
   });
 
-  it("reads CRLF line ends", () => {
-    const body = bytes('event: partial\r\ndata: {"type":"partial","text":"x"}\r\n\r\n');
-    expect(feedAll(body, [])).toEqual([
+  it("reads CRLF line ends, wherever the body is cut, between the CR and its LF too", () => {
+    const body = bytes(
+      'event: partial\r\ndata: {"type":"partial","text":"x"}\r\n\r\nevent: partial\r\ndata: {"type":"partial","text":"y"}\r\n\r\n',
+    );
+    const whole = feedAll(body, []);
+    expect(whole).toEqual([
       { event: "partial", data: '{"type":"partial","text":"x"}' },
+      { event: "partial", data: '{"type":"partial","text":"y"}' },
     ]);
+    for (let cut = 1; cut < body.length; cut++) {
+      expect(feedAll(body, [cut]), `cut at ${cut}`).toEqual(whole);
+    }
   });
 
   it("joins several data lines with a line break, and takes a value with no space after the colon", () => {

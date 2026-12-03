@@ -191,6 +191,46 @@ describe("what it will read", () => {
     expect(streamed.status).toBe(413);
     expect(fetcher).not.toHaveBeenCalled();
   });
+
+  // A body that stops coming, or breaks, is read before the session is looked at: it must end in a plain 400
+  // and not hold the request open, or throw out of the handler (the log then holds a stack, not our line).
+  const streamBody = (start: (controller: ReadableStreamDefaultController<Uint8Array>) => void) =>
+    new Request(post().url, {
+      method: "POST",
+      headers: post().headers,
+      body: new ReadableStream<Uint8Array>({ start }),
+      duplex: "half",
+    } as RequestInit);
+
+  it("gives up on a body that stops coming, with a 400 and without asking the session or the API", async () => {
+    const fetcher = upstream();
+    const who = vi.fn(session);
+    const response = await relayMessage(
+      streamBody((controller) => controller.enqueue(new TextEncoder().encode("{"))),
+      PARAMS,
+      { fetch: fetcher as typeof fetch, env: ENV, session: who, bodyTimeoutMs: 20 },
+    );
+    expect(response.status).toBe(400);
+    expect(await codeOf(response)).toBe("bad_request");
+    expect(who).not.toHaveBeenCalled();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+
+  it("answers 400, and does not throw, when the connection breaks in the middle of the body", async () => {
+    const fetcher = upstream();
+    const response = await relayMessage(
+      streamBody((controller) => {
+        controller.enqueue(new TextEncoder().encode("{"));
+        setTimeout(() => controller.error(new Error("aborted ECONNRESET")), 5);
+      }),
+      PARAMS,
+      { fetch: fetcher as typeof fetch, env: ENV, session },
+    );
+    expect(response.status).toBe(400);
+    expect(await codeOf(response)).toBe("bad_request");
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(log.mock.calls.flat().join(" ")).not.toContain("ECONNRESET");
+  });
 });
 
 describe("what it sends on", () => {
@@ -220,6 +260,14 @@ describe("what it sends on", () => {
     expect(response.status).toBe(502);
     expect(response.headers.get("location")).toBeNull();
     expect(await codeOf(response)).toBe("upstream_error");
+  });
+
+  it("cancels the call at once for a browser that had already left", async () => {
+    const left = new AbortController();
+    left.abort();
+    const fetcher = upstream();
+    await relay(post({ signal: left.signal }), fetcher);
+    expect(fetcher.mock.calls[0]![1].signal!.aborted).toBe(true);
   });
 
   it("lets the browser's leaving cancel the call to the API", async () => {
@@ -297,7 +345,8 @@ describe("what comes back", () => {
       () => json(200, { ok: true }),
     ]) {
       const response = await relay(post(), upstream(make));
-      expect(response.status === 502 || response.status === 500).toBe(true);
+      expect(response.status).toBe(502);
+      expect(await codeOf(response.clone())).toBe("upstream_error");
       const text = await response.text();
       expect(text).not.toContain("SECRET");
       expect(text).not.toContain("forged");
