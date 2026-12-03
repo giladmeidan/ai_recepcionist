@@ -2,7 +2,7 @@
 
 ## Status
 
-Accepted, 3 December 2026 (approved with the T105 brief; step 2 added decisions 12 to 15, step 3 decisions 16 to 19). Builds on ADR-005 (a conversation pins a snapshot),
+Accepted, 3 December 2026 (approved with the T105 brief; step 2 added decisions 12 to 15, step 3 decisions 16 to 19, the first review round decisions 20 to 24 and amended 3, 4, 17 and 18). Builds on ADR-005 (a conversation pins a snapshot),
 ADR-017 and ADR-019 (user sessions, membership policies), ADR-021 (the turn interface) and ADR-022 (keys that start
 with `business_id`, immutability by missing privilege).
 
@@ -113,6 +113,27 @@ while a model works (a user transaction lasts about 4.5 s; a model call can last
     it never raises and never holds exception text. A retried key streams just the stored `done` or `failed`.
 19. **Facts come with their entries.** `done` and the read of a chat carry, for each fact of a reply, the entry read from the pinned
     snapshot (section, id, fields); the entries are never stored in a turn.
+20. **Code trims what the API does not enforce.** The provider does not hold a model to `maxLength` or `maxItems`, so only
+    `outcome` and a `text` of at least one character are strict in `TurnOutput`. Choices over 40 characters are dropped and the
+    first 4 stay, facts go to 40 (the demo salon has 15 services), a text over 2,000 characters is cut, in the stream and the stored
+    reply alike (`shown_text`); every character a person could not safely read (`tools.is_unsafe_character`: control but line breaks,
+    surrogates, bidirectional overrides) is stripped from the model's text and choices. A reply the database still refuses closes the
+    turn `internal_error`. The cleaning is bounded: cut first, Markdown patterns that look a few hundred characters ahead at most,
+    and the streamer cleans again only after a twentieth more text, so a crafted reply cannot hold the event loop.
+21. **The cap holds under parallel calls.** A reservation is `max_tokens` of output plus a bound on the input: the request's UTF-8
+    bytes (a token is at least one byte, so bytes bound tokens) plus 1,024, at the dearest input rate of the tier the bound is in,
+    the long-prompt tier included (`llm/bounds.py`). Settlement stays one, at the real cost. At most 20 turns run per process and 5
+    per business (`TurnRunner.reserve`): a slot is taken after the member check and before the claim, else 429
+    `receptionist_busy` with `Retry-After` and nothing stored; a stranger still gets the 404, whatever the load.
+22. **Shutdown fits the script's kill.** uvicorn waits for open connections before the app's shutdown runs, and `scripts/start.sh`
+    kills after 10 s: it passes `--timeout-graceful-shutdown 2`, the runner waits 5 s for running turns and then cancels them
+    (`interrupted`, cost row kept), and a test pins that the three add up.
+23. **A dead turn reads as failed.** An open turn older than 120 s is shown as `failed` with `interrupted` by every read, and the
+    next claim writes that ending in the log (on turn 40 only the read can). A cancel that lands while a cost row is written waits
+    for the row, then goes on; blocks of a model reply (thinking, text, tool calls) go back in the order they came.
+24. **A harness can see what happened.** `finish_turn` and `run_turn` take `extra_sinks` that hear every call's record beside the
+    one that writes `llm_calls` (unchanged), and a stored reply carries `held_back`, how many false claims of an action were held
+    back and asked about again (0 or 1).
 
 ## Consequences
 
