@@ -136,6 +136,10 @@ handler that holds the session (own origin only, JSON, 16 KB, three headers sent
 - The e2e API is `tests/e2e/support/chat_api.py`, a scripted model, so `make e2e` cannot reach the key. Seen in a browser against a fake API (he 375 px and desktop, en).
 - Hebrew for the owner: `messages/he.json` `Playground.*` and `Sidebar.playground` ("שיחת ניסיון"); `receptionist/texts.py`; what the model writes follows `RULES` in `prompt.py`.
 
+
+**Verifier fix pass (F1 to F3).** F1: an empty text is well formed (no `min_length`), held back with a correction that names the tool to call first, one correction per turn; F2 and F3: one English language sentence in the wishes block, neutral wording for the customer and for the team (rule 5, tool field descriptions, scripted e2e Hebrew).
+Real Haiku still answers "אני רוצה לדבר עם בן אדם, לא עם בוט" cold with an empty `handed_off` (4 of 5 person-asks failed the same way) and one English question in Hebrew: the correction path rescues the first (real call: tool called), F2 is open. Both cassettes are stale until re-recorded.
+
 ---
 
 ## Review — one round

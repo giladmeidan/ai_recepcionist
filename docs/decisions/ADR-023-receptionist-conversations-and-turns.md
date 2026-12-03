@@ -78,8 +78,11 @@ while a model works (a user transaction lasts about 4.5 s; a model call can last
     wins over the model's. The caller grants permissions, never the model.
 13. **A claim of an action is about THIS turn.** The outcomes `message_taken` and `handed_off` are allowed only when a tool
     of the same turn succeeded for them (a repeated identical call counts: its result says the work is done). A reply that
-    claims one without that is held back, never stored or streamed: the model is asked once more with a fixed correction,
-    and a second false claim, or no call left, fails the turn `unconfirmed_action`. We chose the turn, not the
+    claims one without that is held back, never stored or streamed: the model is asked once more with a fixed correction
+    that names the tool to call first (`handoff_to_human`, `take_message`), and a second false claim, or no call left, fails
+    the turn `unconfirmed_action`. An answer with no text once cleaned is held back and asked about the same way (one
+    correction per turn for both); a text still empty fails `model_invalid_output`. Real Haiku answered a first message
+    asking for a person with `handed_off` and an empty text, no tool call (verification F1), so the port must not fail it first. We chose the turn, not the
     conversation, because "the conversation has a row" would let a new request ("also tell them I am late") be answered
     "message taken" with no new row, which is false; a truthful "yes, your message was taken" one turn later uses the
     outcome `answered`, from the `<completed_actions>` record below, and is not held back. At most 4 model calls per turn;
@@ -114,7 +117,7 @@ while a model works (a user transaction lasts about 4.5 s; a model call can last
 19. **Facts come with their entries.** `done` and the read of a chat carry, for each fact of a reply, the entry read from the pinned
     snapshot (section, id, fields); the entries are never stored in a turn.
 20. **Code trims what the API does not enforce.** The provider does not hold a model to `maxLength` or `maxItems`, so only
-    `outcome` and a `text` of at least one character are strict in `TurnOutput`. Choices over 40 characters are dropped and the
+    only `outcome` is strict in `TurnOutput` (an empty `text` is well formed: decision 13 holds it back and asks again). Choices over 40 characters are dropped and the
     first 4 stay, facts go to 40 (the demo salon has 15 services), a text over 2,000 characters is cut, in the stream and the stored
     reply alike (`shown_text`); every character a person could not safely read (`tools.is_unsafe_character`: control but line breaks,
     surrogates, bidirectional overrides) is stripped from the model's text and choices. A reply the database still refuses closes the
