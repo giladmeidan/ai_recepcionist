@@ -14,11 +14,16 @@ port (budget, cost, the `llm_calls` row). One text fails the first time it is se
 the spec can press "try again":
 
     price (מחיר, price) a service's price, with its fact (`services/1`), two choices
+    slow (המתנה)       a long answer, streamed for seconds: a test can reload or use
+                       a second tab in the middle of a turn
     message (הודעה)    `take_message` with the phone found in the text, then the answer
     person (נציג)      `handoff_to_human`, then the answer
     hair extensions    does not know (`unknown`), offers a message
     failure (תקלה)     overloaded the first time the same text is sent, then an answer
     anything else      a short greeting with two choices
+
+No text offers to book: the real receptionist has no booking tool yet (T105 brief), so
+a script that said "shall I book?" would show the owner what the product cannot do.
 """
 
 import asyncio
@@ -43,7 +48,9 @@ from fastapi import FastAPI
 
 PIECE_CHARS = 6
 PIECE_SECONDS = 0.08
+SLOW_PIECE_SECONDS = 0.25
 PHONE = re.compile(r"0\d{1,2}[- ]?\d{3}[- ]?\d{4}")
+SLOW_TEXT = "תודה על הסבלנות. התשובה הזאת מגיעה לאט, כדי שאפשר יהיה לרענן את הדף באמצע."
 CUSTOMER = re.compile(r"<customer_message>\n(.*?)\n</customer_message>", re.DOTALL)
 
 
@@ -105,10 +112,12 @@ class _Script:
         if "תקלה" in text and text not in self._failed:
             self._failed.add(text)
             raise ProviderOverloaded("scripted: overloaded the first time")
+        if "המתנה" in text:
+            return _answer(SLOW_TEXT)
         if "מחיר" in text or "price" in text.lower():
             return _answer(
-                "תספורת אישה עולה לפי המחירון, ואפשר לקבוע תור. רוצה שאקבע?",
-                choices=("כן, בבקשה", "לא תודה"),
+                "תספורת אישה עולה לפי המחירון. אפשר גם להשאיר הודעה.",
+                choices=("מה שעות הפעילות?", "להשאיר הודעה"),
                 facts=("services/1",),
             )
         if "הודעה" in text:
@@ -151,10 +160,11 @@ class _Script:
 
     async def stream(self, request: LLMRequest, model: str, sink: StreamSink) -> Reply:
         reply = self._reply(request)
+        pause = SLOW_PIECE_SECONDS if SLOW_TEXT in reply.text else PIECE_SECONDS
         sink.begun()
         for start in range(0, len(reply.text), PIECE_CHARS):
             await sink.text(reply.text[start : start + PIECE_CHARS])
-            await asyncio.sleep(PIECE_SECONDS)
+            await asyncio.sleep(pause)
         return reply
 
 

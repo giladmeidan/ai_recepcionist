@@ -65,8 +65,9 @@ export default defineConfig({
     {
       ...common,
       // Not `aibos_api.app:create_app`: that factory builds the real Claude port from the root .env.
-      // `chat_api` is the same app with a scripted model, so a run can never read the key or spend.
-      command: `uv run --locked --all-packages uvicorn --app-dir tests/e2e/support --factory chat_api:build_app --host 127.0.0.1 --port ${ports.api}`,
+      // `chat_api` is the same app with a scripted model, so a run can never read the key or spend. The key is
+      // also taken out of this process's environment, like the web servers' (nothing here reads it).
+      command: `env -u ANTHROPIC_API_KEY uv run --locked --all-packages uvicorn --app-dir tests/e2e/support --factory chat_api:build_app --host 127.0.0.1 --port ${ports.api}`,
       url: `${api}/health`,
     },
     {

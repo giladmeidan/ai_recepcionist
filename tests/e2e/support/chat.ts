@@ -47,12 +47,21 @@ export async function republish(page: Page, businessId: string, serviceId: strin
 
 export const playgroundUrl = (id: string) => `${webUrl}/businesses/${id}/playground`;
 
+// The button that opens a chat names the version it opens ("New chat on version 2").
+const NEW_CHAT = new RegExp(
+  `^${t("newChatOn", { version: "@" })
+    .replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    .replace("@", "\\d+")}$`,
+);
+
 export function chat(page: Page) {
   return {
     transcript: page.getByRole("region", { name: t("transcript") }),
     composer: page.getByLabel(t("composerLabel")),
     picker: page.getByLabel(t("versionLabel")),
-    newChat: page.getByRole("button", { name: t("newChat"), exact: true }),
+    newChat: page.getByRole("button", { name: NEW_CHAT }),
+    // "Send" while idle, "Sending…" for as long as a turn is on its way.
+    send: page.getByRole("button", { name: t("send"), exact: true }),
     // The two live regions that read a finished reply out.
     announced: page.locator('[role="status"].sr-only'),
   };
@@ -67,11 +76,23 @@ export async function startChat(page: Page): Promise<string> {
   return new URL(page.url()).searchParams.get("chat")!;
 }
 
-// Types a message and sends it with Enter.
-export async function say(page: Page, text: string): Promise<void> {
-  const { composer } = chat(page);
+// Types a message and sends it with Enter, and does not wait for the answer (to look at it while it grows).
+// It does wait for the page to be idle first: the page ignores Enter while a turn is running, so a message
+// typed into a busy composer would just sit there.
+export async function ask(page: Page, text: string): Promise<void> {
+  const { composer, send } = chat(page);
+  await expect(send).toBeVisible();
   await composer.fill(text);
   await composer.press("Enter");
+}
+
+// Types a message, sends it, and waits for the end of the turn: the composer was emptied (the page took the
+// message) and the button says "Send" again (nothing is on its way). The next step can then start at once.
+export async function say(page: Page, text: string): Promise<void> {
+  const { composer, send } = chat(page);
+  await ask(page, text);
+  await expect(composer).toHaveValue("");
+  await expect(send).toBeVisible();
 }
 
 // The last paragraph of the last turn: the reply's text, or, while nothing has come, the customer's own.

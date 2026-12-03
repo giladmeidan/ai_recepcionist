@@ -313,7 +313,11 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   build; picks four free loopback ports; runs `playwright test -c tests/e2e/playwright.config.ts`.
   `make e2e E2E_ARGS='-g journey'` runs one test.
 - **What it starts** (Playwright's `webServer` array, all on `127.0.0.1`, never reusing a running
-  server): the API (`uvicorn`), the web app as a production build (`next start`), a small stub that
+  server): the API (`uvicorn`, started as `chat_api:build_app` from `tests/e2e/support/chat_api.py`: the same
+  app with a **scripted model**, so a run can never build the real Claude port, read `ANTHROPIC_API_KEY` (the
+  command also unsets it) or spend. The script answers by a few words of what the spec writes, streams in small
+  pieces, fails once for one text, streams one text slowly (for a reload or a second tab in the middle of a
+  turn), and never offers to book; a new behaviour of the chat needs a word in that file), the web app as a production build (`next start`), a small stub that
   answers every `/v1` write with 503 and passes reads to the API (so a details page opens and its save fails: T102), and a second `next start` of the same build whose `API_BASE_URL`
   is the stub. The stub exists because a save is a server action: it runs on the Next server,
   so `page.route()` never sees it, and only a server pointed at a failing API returns a real 503. The
