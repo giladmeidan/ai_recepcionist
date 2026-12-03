@@ -129,7 +129,7 @@ contracts, the cassette harness and `make record-receptionist` (NOT run: no real
 **First review round, fix pass (2026-12-03).** Every finding fixed but S7 (before pilot), a commit per group, test first; ADR-023 20 to 24;
 `PROMPT_VERSION` stays `receptionist-v1`. New: 429 `receptionist_busy`, `StoredReply.held_back`, `LLMResponse.content`, the reservation takes an input bound (contracts regenerated).
 - Ran: `make lint typecheck imports contract-check` green; `pytest apps/api/tests` 1291 passed, 1 skipped; `make integration` 961 passed, 4 skipped; `make tenant-isolation` 689 passed, 79 skipped.
-- Not done: cassettes still unrecorded (5 calls, owner's go); `tests/e2e/playwright.config.ts` starts uvicorn without `--timeout-graceful-shutdown`; no `make verify`, `make e2e` or model call.
+- **Recording (2026-12-03, one attempt, by the task's orchestrator):** 5 Haiku calls, $0.001734; both cassettes scanned (no key, invented customer only) and replayed with no key. **Running total of the task: $0.0017.**
 **Step 4, the page.** `/businesses/<id>/playground` and its sidebar entry. Logic in `apps/web/src/chat/`: `state.ts` (one reducer; every send has its key, a stale
 answer is dropped, a refused message keeps its text and key), `flow.ts` (send and re-read, tested with a fake clock), `sse.ts`, `facts.ts`, `failure.ts`, and `relay.ts`, the
 handler that holds the session (own origin only, JSON, 16 KB, three headers sent on, unbuffered). Every P-finding fixed but the browser's Back to the previous chat (PU7).

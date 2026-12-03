@@ -9,6 +9,7 @@ supabase/
 # any depth, and dropping it for tests/e2e (T013) made prettier see two of the four files in this
 # directory, so the whole directory is named.
 apps/api/tests/llm/cassettes/
+tests/integration/cassettes/
 *.lock
 pnpm-lock.yaml
 uv.lock

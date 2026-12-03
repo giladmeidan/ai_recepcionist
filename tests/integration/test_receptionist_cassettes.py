@@ -110,8 +110,9 @@ SCENARIOS: dict[str, tuple[str, ...]] = {
         "יעל לדוגמה, 050-000-0000",
     ),
 }
-# The cassettes that are not recorded yet. Empty this when they are.
-PENDING_RECORDING = frozenset({PRICE, MESSAGE})
+# The cassettes that are not recorded yet: none since 2026-12-03. A new conversation, or
+# one whose prompt changed, is named here until it is recorded.
+PENDING_RECORDING: frozenset[str] = frozenset()
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"
 
