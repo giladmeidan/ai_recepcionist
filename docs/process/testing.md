@@ -181,7 +181,8 @@ migration applied) and `real` (the shared database). It has three parts.
   valid body. Its case checks that B gets the same 404 for A's business as for a missing one; where the path also
   names an entry, that B on B's own business gets for A's entry what a random id gets; that no row of A's changed;
   and that the same call works for A. The walk also lists every query, header, cookie and (nested) body field that
-  is a UUID or is named `*_id`, every WebSocket, Mount and other non-API route, and routes hidden from the OpenAPI
+  is a UUID, has an id's name (`id`, `*_id`, `*Id`; its own name or an alias), or has a type the walk cannot open (a
+  `dict`, a dataclass, `Any`), every WebSocket, Mount and other non-API route, and routes hidden from the OpenAPI
   spec: each needs an entry in `OTHER_CASES` naming the test that attacks it (none today). One plant per kind gives
   exactly one finding. It cannot see a handler that reads `Request` itself (T102, T060).
 

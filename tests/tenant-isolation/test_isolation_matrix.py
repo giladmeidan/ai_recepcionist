@@ -31,12 +31,18 @@ import inspect
 import re
 import uuid
 from collections.abc import Callable, Collection, Iterator
+from datetime import date, time
+from decimal import Decimal
+from enum import Enum
+from types import UnionType
 from typing import (
     Annotated,
     Any,
+    Literal,
     NamedTuple,
     Protocol,
     TypeAliasType,
+    Union,
     get_args,
     get_origin,
 )
@@ -50,7 +56,8 @@ from aibos_api.modules.identity.service import UserContext, user_session_scope
 from fastapi import Cookie, Depends, FastAPI, Header, WebSocket
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, iter_route_contexts
-from pydantic import BaseModel
+from pydantic import AliasChoices, AliasPath, BaseModel, Field
+from pydantic.fields import FieldInfo
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from starlette.routing import WebSocketRoute
@@ -850,38 +857,63 @@ ROUTE_CASES: dict[str, RouteCase] = {
 }
 
 # Everything else that could carry a tenant's id, and the test that attacks it: a query,
-# header, cookie or body field that is a UUID or is named `*_id`, a WebSocket, a Mount,
-# and a route the OpenAPI spec does not show. None today. The value is the name of a
-# test function in this module.
+# header, cookie or body field that is a UUID, is named like an id or has a type the
+# walk cannot open, a WebSocket, a Mount, and a route the OpenAPI spec does not show.
+# None today. The value is the name of a test function in this module.
 OTHER_CASES: dict[str, str] = {}
 
 
-# A header's name has a dash: `x-business-id`.
-NAMED_ID = re.compile(r"[_-]ids?$", re.IGNORECASE)
+# `id`, `service_id`, `x-business-id` (a header's name has a dash), `businessId`.
+NAMED_ID = re.compile(r"(?i:(?:^|[_-])ids?)$|[a-z0-9]I[dD]s?$")
+# The types that hold one plain value. A type that is neither here nor opened below is a
+# finding of its own: the walk cannot say what is in it.
+PLAIN = (str, bytes, int, float, Decimal, date, time, Enum, type(None))
+CARRIES_ID = "a field that can carry an id"
+OPAQUE = "a type the walk cannot open"
 
 
-def id_fields(annotation: Any, name: str, seen: tuple[Any, ...] = ()) -> set[str]:
-    """`name`, and the fields inside it (`items[].service_id`), that are a UUID or are
-    named `*_id`. `seen` stops at a model that contains itself."""
+def sent_names(name: str, info: FieldInfo) -> list[str]:
+    """The field's own name and every name a caller may send it under."""
+    names = [name]
+    for alias in (info.alias, info.validation_alias):
+        choices = alias.choices if isinstance(alias, AliasChoices) else [alias]
+        for choice in choices:
+            path = choice.path if isinstance(choice, AliasPath) else [choice]
+            names += [part for part in path if isinstance(part, str)]
+    return names
+
+
+def id_fields(
+    annotation: Any, name: str, sent: Collection[str], seen: tuple[Any, ...] = ()
+) -> dict[str, str]:
+    """`name`, or the fields inside it (`items[].service_id`), each with what it is: a
+    UUID or a field with an id's name among its `sent` names, or a type that cannot be
+    opened. `seen` stops at a model that contains itself."""
     if isinstance(annotation, TypeAliasType):
-        return id_fields(annotation.__value__, name, seen)
-    if annotation is uuid.UUID or NAMED_ID.search(name):
-        return {name}
+        return id_fields(annotation.__value__, name, sent, seen)
+    if annotation is uuid.UUID or any(NAMED_ID.search(n) for n in sent):
+        return {name: CARRIES_ID}
+    found: dict[str, str] = {}
     if isinstance(annotation, type) and issubclass(annotation, BaseModel):
-        if annotation in seen:
-            return set()
-        return {
-            found
-            for field, info in annotation.model_fields.items()
-            for found in id_fields(
-                info.annotation, f"{name}.{info.alias or field}", (*seen, annotation)
-            )
-        }
-    inner = get_args(annotation)
-    if get_origin(annotation) is Annotated:
+        if annotation not in seen:
+            for field, info in annotation.model_fields.items():
+                path = f"{name}.{info.alias or field}"
+                names = sent_names(field, info)
+                found |= id_fields(info.annotation, path, names, (*seen, annotation))
+        return found
+    if isinstance(annotation, type) and issubclass(annotation, PLAIN):
+        return found
+    origin, inner = get_origin(annotation), get_args(annotation)
+    if origin is Literal:
+        return found
+    if origin is Annotated:
         inner = inner[:1]  # the rest is metadata, not a type
-    many = "[]" if get_origin(annotation) in (list, set, tuple, dict) else ""
-    return {found for part in inner for found in id_fields(part, f"{name}{many}", seen)}
+    elif origin not in (Union, UnionType, list, set):
+        return {name: OPAQUE}
+    many = "[]" if origin in (list, set) else ""
+    for part in inner:
+        found |= id_fields(part, f"{name}{many}", (), seen)
+    return found
 
 
 def parameters(dependant: Dependant) -> Iterator[tuple[str, Any]]:
@@ -919,8 +951,11 @@ def surfaces(app: FastAPI) -> tuple[set[str], dict[str, str]]:
                 others[where] = "a route hidden from the schema"
             for source, field in parameters(route.dependant):
                 # One body model is sent bare: its fields are at the top of the body.
-                for name in id_fields(field.field_info.annotation, field.alias):
-                    others[f"{where} {source}:{name}"] = "a field that can carry an id"
+                info = field.field_info
+                names = sent_names(field.name, info)
+                found = id_fields(info.annotation, field.alias, names)
+                for name, what in found.items():
+                    others[f"{where} {source}:{name}"] = what
     return paths, others
 
 
@@ -970,18 +1005,29 @@ class PlantedBody(BaseModel):
     items: list[PlantedItem] = []
 
 
+class PlantedId(BaseModel):
+    id: str
+
+
+class PlantedAlias(BaseModel):
+    place: Annotated[str, Field(validation_alias="businessId")]
+
+
 async def in_path(business_id: str) -> None: ...
 async def in_query(business: uuid.UUID | None = None) -> None: ...
 async def in_header(x_business_id: Annotated[str, Header()]) -> None: ...
 async def in_cookie(business_id: Annotated[str, Cookie()]) -> None: ...
 async def in_body(body: PlantedBody) -> None: ...
+async def in_plain_id(body: PlantedId) -> None: ...
+async def in_alias(body: PlantedAlias) -> None: ...
+async def in_opaque_body(body: dict[str, str]) -> None: ...
 async def in_dependency(found: Annotated[None, Depends(in_query)]) -> None: ...
 async def nothing() -> None: ...
 async def socket(websocket: WebSocket) -> None: ...
 
 
 NO_PATH_CASE = "a route with a path parameter has no wrong-business case in ROUTE_CASES"
-NO_FIELD_CASE = "a field that can carry an id has no case in OTHER_CASES"
+NO_FIELD_CASE = f"{CARRIES_ID} has no case in OTHER_CASES"
 PLANTS: dict[str, tuple[Callable[[FastAPI], Any], str]] = {
     "path": (
         lambda app: app.delete("/p/{business_id}")(in_path),
@@ -1010,6 +1056,18 @@ PLANTS: dict[str, tuple[Callable[[FastAPI], Any], str]] = {
     "nested-body": (
         lambda app: app.post("/p")(in_body),
         f"POST /p body:body.items[].service: {NO_FIELD_CASE}",
+    ),
+    "plain-id": (
+        lambda app: app.post("/p")(in_plain_id),
+        f"POST /p body:body.id: {NO_FIELD_CASE}",
+    ),
+    "alias": (
+        lambda app: app.post("/p")(in_alias),
+        f"POST /p body:body.place: {NO_FIELD_CASE}",
+    ),
+    "opaque-body": (
+        lambda app: app.post("/p")(in_opaque_body),
+        f"POST /p body:body: {OPAQUE} has no case in OTHER_CASES",
     ),
     "hidden": (
         lambda app: app.get("/p", include_in_schema=False)(nothing),
