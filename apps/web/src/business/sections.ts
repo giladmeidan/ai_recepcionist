@@ -14,6 +14,10 @@ export const SECTIONS = [
 
 export type Section = (typeof SECTIONS)[number];
 
+// The section an address names, or null.
+export const parseSection = (value: string): Section | null =>
+  SECTIONS.find((section) => section === value) ?? null;
+
 // The details page of a business, or one section of it, with no locale. `businessId` is a checked id.
 export function detailsPath(businessId: string, section?: Section): string {
   const path = `/businesses/${businessId}/details`;

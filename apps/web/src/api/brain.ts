@@ -15,7 +15,7 @@ export type PublishRefusal = "no_services" | "no_weekly_hours" | "document_too_l
 
 // The lists, whose entries are added, replaced and deleted one by one, and the sections that are saved
 // whole. The keys are the API's own path segments.
-type ListBodies = {
+export type ListBodies = {
   services: Schemas["ServiceData"];
   employees: Schemas["EmployeeData"];
   faqs: Schemas["FaqData"];
