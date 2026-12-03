@@ -134,6 +134,11 @@ Needed: yes (`security`): who may edit and publish is ADR-022's, already approve
 **Results** (2026-12-03): lint and typecheck pass; web 2222 and ui 112 unit tests pass; build done; `make e2e` 32 passed; `make verify` `RESULT: pass` (a289e86 plus docs; integration 838 passed, 1 skipped; tenant-isolation 605 passed).
 **Not done:** screenshots as evidence; no e2e of a role change (unit, and the viewer looked at once).
 
+### Fix pass after the review
+**Fixed:** R1, R2, Q8 `11e13dc`; U1, U2, U6 `da3a60f`; R3, U4 `25ce461`; R5, R6, Q6, Q7 `0e014df`; W1 `b7c46c0`. Two were partly there: the tap area of the back link was already 45 px (an invisible `::after`; now the box is 44 px), and email and website already had `inputMode` (now pinned by a test, with no automatic capital).
+**Checked by hand, not kept as tests:** a choice made while every script was held back (hours and price), and delete and publish with no network.
+**Results** (2026-12-03, `b7c46c0`): lint and typecheck pass; web 2235 and ui 112 unit tests pass; `make e2e` 32 passed. `make verify` runs on the commit of this log; its result is in the report.
+
 ---
 
 ## Review — one round
