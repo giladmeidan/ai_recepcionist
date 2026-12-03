@@ -132,7 +132,7 @@ test("playground: start, ask, see the text grow, the facts and the action line, 
   await expect(transcript.getByText("רשמתי את ההודעה")).toBeVisible();
   await expect(transcript.getByText(t("actions.technical"))).toBeVisible();
   expect((await announced.allInnerTexts()).join("")).toBe(
-    `${t("actions.message_taken")}. רשמתי את ההודעה, ומישהו יחזור אלייך.`,
+    `${t("actions.message_taken")}. רשמתי את ההודעה, והצוות יחזור אליכם.`,
   );
 
   // A person is asked for; hair extensions are not known (and the page says so).

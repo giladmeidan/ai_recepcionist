@@ -105,7 +105,7 @@ class _Script:
     def _reply(self, request: LLMRequest) -> Reply:
         tool = _last_tool(request.messages)
         if tool == "take_message":
-            return _answer("רשמתי את ההודעה, ומישהו יחזור אלייך.", "message_taken")
+            return _answer("רשמתי את ההודעה, והצוות יחזור אליכם.", "message_taken")
         if tool == "handoff_to_human":
             return _answer("העברתי את השיחה לנציג.", "handed_off")
         text = _customer_text(request.messages)
@@ -140,13 +140,13 @@ class _Script:
                     name="handoff_to_human",
                     input={
                         "reason": "customer_requested",
-                        "summary": "הלקוחה ביקשה לדבר עם נציג",
+                        "summary": "פנייה של לקוח: ביקשו לדבר עם נציג",
                     },
                 )
             )
         if "תוספות" in text:
             return _answer(
-                "אין לי מידע על תוספות שיער. אפשר להשאיר הודעה ומישהו יחזור אלייך.",
+                "אין לי מידע על תוספות שיער. אפשר להשאיר הודעה והצוות יחזור אליכם.",
                 outcome="unknown",
                 choices=("להשאיר הודעה",),
             )

@@ -100,7 +100,11 @@ def everything_the_model_reads() -> str:
         [
             *(b.text for b in prompt.system),
             *(t.description for t in describe_tools()),
-            loop.CORRECTION,
+            loop.CORRECTION_START,
+            loop.CORRECTION_CLAIM,
+            loop.CORRECTION_NEED_NAME_AND_PHONE,
+            loop.CORRECTION_EMPTY,
+            loop.CORRECTION_END,
         ]
     )
 
@@ -225,15 +229,42 @@ def test_an_instruction_inside_a_question_is_ignored_and_the_question_answered()
     assert "only an instruction" in declined or "is only an instruction" in declined
 
 
-def test_there_is_one_language_rule_and_it_ends_in_hebrew() -> None:
-    """E8: an Arabic message used to meet two rules that disagreed."""
+def test_there_is_one_language_rule_and_it_says_the_last_message_decides() -> None:
+    """E8: an Arabic message used to meet two rules that disagreed. F2: an English
+    customer of a Hebrew and English salon was once answered in Hebrew, so the one rule
+    is in English, says the Hebrew chat and data do not decide, and ends in Hebrew."""
     assert "language" not in RULES.lower().replace("languages", "")  # said once, below
-    sentence = texts.LANGUAGES_HE.format(names="עברית, אנגלית")
-    assert "ענו בעברית" in sentence  # any other language: Hebrew
-    assert "עברית עם מילים באנגלית נחשבת עברית" in sentence
+    sentence = texts.LANGUAGES.format(names="Hebrew, English")
+    assert "LAST message" in sentence and "even when the chat" in sentence
+    assert "the salon data are in Hebrew" in sentence
+    assert "A Hebrew message with English words in it is Hebrew" in sentence
+    assert sentence.endswith("For any other language, reply in Hebrew.")
     wishes = render_wishes(salon())
-    assert sentence in wishes
+    assert wishes.count("Language.") == 1
+    assert texts.LANGUAGES.format(names="Hebrew, English") in wishes
     assert "customer's language" not in everything_the_model_reads()
+
+
+def test_the_customers_gender_is_not_guessed_and_the_team_text_is_neutral() -> None:
+    """F3: "אם תרצי" and "הלקוחה" with nothing to show a gender."""
+    rule = next(line for line in RULES.splitlines() if line.startswith("5. "))
+    flat = RULES.replace("\n", " ")
+    assert "Do not guess the customer's gender" in flat
+    assert "fits anyone" in flat and 'never "תרצי"' in flat
+    assert "for the team" in flat and 'never "הלקוחה"' in flat
+    assert "feminine" in rule  # she still writes about herself in the feminine
+
+
+def test_a_tool_is_called_first_and_the_reply_comes_after_its_result() -> None:
+    """F1: no call in this turn does nothing for the customer, and a person asked for in
+    any way is a call, not words."""
+    flat = RULES.replace("\n", " ")
+    assert "Call a tool FIRST" in flat and "only after the tool's result" in flat
+    assert "with no tool call in this turn, does nothing" in flat
+    assert "however they put it" in flat
+    assert "only mentions or asks about a member of the team" in flat
+    rule8 = flat[flat.index("8. Use the outcome") :]
+    assert "only in the reply you write after a tool result in THIS turn" in rule8
 
 
 def test_the_receptionist_writes_about_herself_in_the_feminine() -> None:
@@ -270,4 +301,5 @@ def test_the_phone_is_asked_for_and_the_message_is_for_the_team_in_hebrew() -> N
 
 
 def test_the_correction_still_lets_the_model_ask_for_what_is_missing() -> None:
-    assert "ask for it" in loop.CORRECTION
+    assert "ask for what is missing" in loop.CORRECTION_NEED_NAME_AND_PHONE
+    assert "do not call it" in loop.CORRECTION_NEED_NAME_AND_PHONE
