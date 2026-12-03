@@ -225,13 +225,23 @@ def is_open(rows: list[EventRow], turn: int) -> bool:
     return message_of(rows, turn) is not None and ending_of(rows, turn) is None
 
 
-def turn_views(rows: list[EventRow]) -> list[TurnView]:
-    """The events grouped by turn, in order."""
+def turn_views(
+    rows: list[EventRow], stale_seconds: float = STALE_TURN_SECONDS
+) -> list[TurnView]:
+    """The events grouped by turn, in order. A turn with no ending that is older than
+    `stale_seconds` is a dead one (a crash, a restart): it reads as `failed` with the
+    code `interrupted`, as the next claim will close it in the log, so a page never
+    shows a spinner for ever (on turn 40 no claim can follow)."""
     views: list[TurnView] = []
     for number in sorted({r.turn for r in rows}):
         mine = [r for r in rows if r.turn == number]
         message = next((r for r in mine if r.kind == "customer_message"), None)
         ending = ending_of(rows, number)
+        dead = (
+            ending is None
+            and message is not None
+            and message.age_seconds >= stale_seconds
+        )
         reply = (
             StoredReply.model_validate(ending.payload)
             if ending is not None and ending.kind == "reply"
@@ -242,7 +252,7 @@ def turn_views(rows: list[EventRow]) -> list[TurnView]:
                 turn=number,
                 customer_text="" if message is None else str(message.payload["text"]),
                 state=(
-                    "running"
+                    ("failed" if dead else "running")
                     if ending is None
                     else ("replied" if reply is not None else "failed")
                 ),
@@ -250,7 +260,7 @@ def turn_views(rows: list[EventRow]) -> list[TurnView]:
                 failure_code=(
                     ending.payload["code"]
                     if ending is not None and ending.kind == "turn_failed"
-                    else None
+                    else ("interrupted" if dead else None)
                 ),
                 actions=[
                     ActionRecord.model_validate(r.payload)

@@ -1456,3 +1456,101 @@ async def test_unreadable_characters_in_the_models_text_are_stripped_not_a_failu
     assert turn.state == "replied" and turn.reply is not None
     assert turn.reply.parts[0].text == "שלום עולם"
     assert world.events(conversation) == ["1:customer_message:", "1:reply:"]
+
+
+# --- a dead turn reads as failed (C8) and the limits from both sides (Q5) -----------
+
+
+def fill_turns(world: World, conversation: uuid.UUID, count: int) -> None:
+    rows = ", ".join(
+        f"('{world.a}', '{conversation}', {2 * n - 1}, {n}, 'customer_message', "
+        f'\'{{"text": "x"}}\', gen_random_uuid()), '
+        f"('{world.a}', '{conversation}', {2 * n}, {n}, 'turn_failed', "
+        '\'{"code": "model_error"}\', null)'
+        for n in range(1, count + 1)
+    )
+    world.target.sql(
+        "insert into public.conversation_events (business_id, conversation_id, seq, "
+        f"turn, kind, payload, message_key) values {rows}"
+    )
+
+
+def age_the_open_turn(world: World, conversation: uuid.UUID, seconds: int) -> None:
+    world.target.sql(
+        "update public.conversation_events "
+        f"set created_at = now() - interval '{seconds} seconds' "
+        f"where conversation_id = '{conversation}' and kind = 'customer_message' "
+        "and turn = (select max(turn) from public.conversation_events "
+        f"where conversation_id = '{conversation}')"
+    )
+
+
+async def test_an_open_turn_older_than_the_limit_reads_as_interrupted(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    async with world.scope() as session:
+        await begin_turn(session, world.a, world.inbound(conversation, text="תקועה"))
+    age_the_open_turn(world, conversation, 119)
+    young = await get_conversation_view(world, conversation)
+    assert young.running is True and young.turns[0].state == "running"
+    age_the_open_turn(world, conversation, 121)
+    old = await get_conversation_view(world, conversation)
+    assert old.running is False
+    assert (old.turns[0].state, old.turns[0].failure_code) == ("failed", "interrupted")
+    # The log still has it open until a claim closes it there.
+    assert world.events(conversation) == ["1:customer_message:"]
+    fresh = await world.say(conversation, text="חדשה")
+    assert fresh.state == "replied"
+    assert world.events(conversation)[:2] == [
+        "1:customer_message:",
+        "1:turn_failed:interrupted",
+    ]
+
+
+async def test_a_dead_turn_40_reads_as_failed_not_as_a_spinner_for_ever(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    fill_turns(world, conversation, 39)
+    async with world.scope() as session:
+        await begin_turn(session, world.a, world.inbound(conversation, text="ארבעים"))
+    age_the_open_turn(world, conversation, 121)
+    with pytest.raises(AppError) as full:
+        await world.say(conversation)
+    assert full.value.code == ErrorCode.CONVERSATION_FULL
+    view = await get_conversation_view(world, conversation)
+    assert view.running is False
+    last = view.turns[-1]
+    assert (last.turn, last.state, last.failure_code) == (40, "failed", "interrupted")
+
+
+async def test_the_fortieth_turn_is_accepted_and_the_forty_first_is_refused(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    fill_turns(world, conversation, 39)
+    last = await world.say(conversation, text="ארבעים")
+    assert last.turn == 40 and last.state == "replied"
+    with pytest.raises(AppError) as full:
+        await world.say(conversation, text="ארבעים ואחד")
+    assert full.value.code == ErrorCode.CONVERSATION_FULL
+
+
+async def test_a_retried_key_of_an_open_turn_is_busy_while_young_and_interrupted_after(
+    world: World,
+) -> None:
+    conversation = await world.start()
+    key = uuid.uuid4()
+    async with world.scope() as session:
+        await begin_turn(
+            session, world.a, world.inbound(conversation, text="תקועה", key=key)
+        )
+    age_the_open_turn(world, conversation, 119)
+    with pytest.raises(AppError) as busy:
+        await world.say(conversation, text="תקועה", key=key)
+    assert busy.value.code == ErrorCode.TURN_IN_PROGRESS
+    age_the_open_turn(world, conversation, 121)
+    again = await world.say(conversation, text="תקועה", key=key)
+    assert (again.state, again.failure_code) == ("failed", "interrupted")
+    assert world.model.requests == []  # a retry never asks the model
