@@ -578,10 +578,35 @@ request: green CI on the latest push, the board's Done row, the Outcome section,
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- **Proposed `BEFORE_PILOT.md` lines** (planner's draft; T093 and T074 come out when this merges):
-  - *Before a second person can edit a business (WS-6):* saves of the Brain are last write wins; a stale week or policies page also undoes changes to the other days or topics. Send back the `updated_at` (or a hash of the set) that was read and answer 409.
-  - *Before the pilot*, `schema`: the owner can change the business's name, category and time zone (WS-4); needs an UPDATE grant and policy on `businesses`, an audit action and a form.
-  - *Before the pilot*, add to T069: staff and FAQs have no unique key, so a retry after an ambiguous 503 can add one twice.
-  - *Polish:* text typed in a details form is lost on the language switch, on leaving the page and when the session has ended (the create form keeps it across the language switch only).
-- Docs, rules or skills changed because of what we learned:
+- Pull request: opened from `task/T102-salon-details`; the number is added by the orchestrator session when it merges.
+- **Works now:** the owner or an administrator fills in contact, hours, services, staff, policies, FAQs and style under "פרטי העסק"; the owner publishes and sees the live version number. Try it: `make up`, `make start`, sign in, open a business.
+- **Evidence:** 19 of 19 criteria verified; the review panel's 2 majors (R1, U1) and the minors are fixed, except those below and the two dropped (Q9, U5).
+- **Not checked:** a real phone, Safari or Firefox. Only Chromium ran.
+- **Owner approval:** the orchestrator session approved the brief; the owner did not type a yes on it.
+- **For T105:** one entry in `components/sidebar-items.tsx` and a `Sidebar.*` label add the playground to the menu.
+- Docs changed: `apps/web/README.md`, `apps/api/README.md`, `docs/design/README.md`, `docs/process/testing.md`.
+
+### Proposed lines for the orchestrator (not applied here)
+
+**`tasks/BOARD.md`:** move T102 to Done: "T102 | Fill in the salon's details and publish them: Brain API, edit screens, publish button with the live version | <merge date>, pull request #<N>". Take T102's notes out; T105's playground page is no longer waiting.
+
+**`HANDOFF.md`:** "T102 is merged: the salon's details are edited on Hebrew screens under `/businesses/<id>/details` and published by the owner. The receptionist does not exist yet (T105)." Replace "There is no screen or route for any of it yet (T102)". New under "Waiting on the owner": the draft Hebrew of these screens (below).
+
+**`tasks/BEFORE_PILOT.md`, take out:** T093 and T074 (both done here).
+
+**`tasks/BEFORE_PILOT.md`, add:**
+- *Before a second person can edit a business (WS-6):* saves of the Brain are last write wins; a stale week or policies page also undoes changes to the other days or topics. Send back the `updated_at` (or a hash of the set) that was read and answer 409.
+- *Before anything renders `website` as a link:* allow only `http` and `https`; `javascript:` can be stored today (W2).
+- *Before the pilot*, `schema`: the owner can change the business's name, category and time zone (WS-4); needs an UPDATE grant and policy on `businesses`, an audit action and a form.
+- *Before the pilot*, `security`: a request-body cap before JSON parsing (for example 256 KB), a cap on the error `details`, and rate limits on Brain writes and publish (S4).
+- *Before the pilot*, add to T069: staff and FAQs have no unique key, so a retry after an ambiguous 503 can add one twice.
+- *Polish*, `ui`: email and website are checked for format (U2); "save and add another" in the lists (U3); text typed in a details form is lost on the language switch, on leaving the page and when the session has ended.
+
+### Draft Hebrew for the owner to judge
+
+All of it is in `apps/web/messages/he.json`: `Details`, `DetailsForm`, `Publish`, and `Sidebar.menu`, `.groupSetup`, `.details`. Screenshots: `tasks/evidence/T102/`. Worth a decision:
+1. These screens say "המזכירה"; the home page says "פקידת הקבלה הדיגיטלית". One name for both?
+2. "לא מולא" for everything not filled in, also as the grey text inside an empty field.
+3. The names of the eight policy topics, and the hint that customers may hear the notes on a staff member.
+4. The banner on every section: "המזכירה עונה לפי גרסה {version}. מה שמשנים כאן יגיע אליה רק אחרי פרסום."
+5. The messages for a price, a duration or a date that is out of range.
