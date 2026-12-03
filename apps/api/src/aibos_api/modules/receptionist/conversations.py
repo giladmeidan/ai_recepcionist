@@ -394,6 +394,10 @@ async def begin_turn(
         if ending_of(rows, retried.turn) is None:
             rows = await close_if_stale(retried.turn)
         view = next(v for v in turn_views(rows) if v.turn == retried.turn)
+        if view.state == "replied":
+            # The same turn a first send returns: with the entries its facts point at.
+            snapshot = await get_snapshot(session, business_id, row.snapshot_id)
+            view = with_facts(view, entry_index(snapshot.document))
         return begun(retried.turn, stored=view)
 
     last_turn = rows[-1].turn if rows else 0

@@ -52,7 +52,6 @@ from aibos_api.modules.receptionist.conversations import (
     begin_turn,
     get_conversation,
     start_conversation,
-    with_facts,
 )
 from aibos_api.modules.receptionist.deps import LLMDep
 from aibos_api.modules.receptionist.events import (
@@ -69,10 +68,8 @@ from aibos_api.modules.receptionist.models import (
     Inbound,
     TurnView,
 )
-from aibos_api.modules.receptionist.prompt import entry_index
 from aibos_api.modules.receptionist.runner import TurnRunner
 from aibos_api.modules.receptionist.turn import finish_turn
-from aibos_api.modules.snapshots.service import get_snapshot
 
 _log = logging.getLogger("aibos_api.modules.receptionist")
 
@@ -197,8 +194,7 @@ async def send_chat_message(
     channel = EventChannel()
     if begun.stored is not None:
         # A retried key: the stored ending, and the model is not asked again.
-        snapshot = await get_snapshot(session, business_id, begun.snapshot_id)
-        channel.put(_closing(with_facts(begun.stored, entry_index(snapshot.document))))
+        channel.put(_closing(begun.stored))
         channel.close()
     else:
         runner: TurnRunner = request.app.state.turn_runner
