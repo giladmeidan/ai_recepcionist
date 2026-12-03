@@ -44,12 +44,13 @@ const turn = (over: Partial<TurnView> = {}): TurnView => ({
 const draw = (
   locale: "he" | "en",
   turns: TurnView[],
-  over: { pending?: Pending | null; idle?: boolean } = {},
+  over: { pending?: Pending | null; idle?: boolean; live?: boolean } = {},
 ) =>
   html(
     locale,
     <Transcript
       chat={CHAT}
+      live={over.live ?? true}
       turns={turns}
       pending={over.pending ?? null}
       idle={over.idle ?? true}
@@ -64,9 +65,16 @@ describe.each(["he", "en"] as const)("the transcript in %s", (locale) => {
   it("starts with the greeting, says which version the chat is on, and lists the turns in order", () => {
     const out = draw(locale, [turn(), turn({ turn: 2, customer_text: "תודה" })]);
     expect(out).toContain(esc(CHAT.greeting));
-    expect(out).toContain(m.chatOn.replace("{version}", "2"));
+    expect(out).toContain(m.chatOnLive.replace("{version}", "2"));
     expect(out.indexOf("כמה עולה")).toBeLessThan(out.indexOf("תודה"));
     expect(out).toContain(`aria-label="${m.transcript}"`);
+  });
+
+  it("says whether the chat's version is the live one, in words, so a chat on an old version is never mistaken for a live one", () => {
+    expect(draw(locale, [], { live: true })).toContain(m.chatOnLive.replace("{version}", "2"));
+    const old = draw(locale, [], { live: false });
+    expect(old).toContain(m.chatOnOld.replace("{version}", "2"));
+    expect(old).not.toContain(m.chatOnLive.replace("{version}", "2"));
   });
 
   it("renders what the customer and the model wrote as text, never as markup, with dir=auto", () => {
@@ -124,7 +132,9 @@ describe.each(["he", "en"] as const)("the transcript in %s", (locale) => {
     // The whole list, and each entry in its own folded <details>, with its first value on the line.
     expect(out.match(/<details/g)).toHaveLength(41);
     expect(out).toContain("שירות 40");
-    expect(out).toContain("max-h-96");
+    // The page scrolls, not the list: no scroll box inside the page.
+    expect(out).not.toContain("max-h-96");
+    expect(out).not.toContain("overflow-y-auto");
     const few = draw(locale, [
       turn({ facts_used: Array.from({ length: 3 }, (_, n) => entry(n + 1)) }),
     ]);
@@ -203,6 +213,10 @@ describe.each(["he", "en"] as const)("the transcript in %s", (locale) => {
     expect(out).toContain(m.actions.other);
     expect(out.match(new RegExp(m.actions.technical, "g"))).toHaveLength(3);
     expect(out).toContain("take_message.v1 → message_taken");
+    // A small status pill for the two actions it knows, none for the unknown one.
+    expect(out).toContain(`>${m.actions.status.message_taken}</span>`);
+    expect(out).toContain(`>${m.actions.status.handed_off}</span>`);
+    expect(out.match(/inline-flex h-5\.5/g)).toHaveLength(2);
     // The line before the reply, the technical part in its own left-to-right block.
     expect(out.indexOf(m.actions.message_taken)).toBeLessThan(out.indexOf("תספורת אישה עולה"));
     expect(out).toContain('dir="ltr"');
@@ -269,13 +283,40 @@ describe.each(["he", "en"] as const)("the transcript in %s", (locale) => {
     expect(out).toContain("אני בודק");
     expect(out).toContain('aria-busy="true"');
     expect(draw(locale, [], { pending: { ...pending, partial: "" } })).toContain(m.writing);
-    // The stored running turn stands in for the send waiting on it: the text is not drawn twice.
-    expect(draw(locale, [running], { pending }).match(/שאלה חדשה/g) ?? []).toHaveLength(0);
+    // The stored running turn stands in for the send waiting on it: the text is not drawn twice, and the text
+    // shown so far stays, not "waiting".
+    const both = draw(locale, [running], { pending });
+    expect(both.match(/אני בודק/g)).toHaveLength(1);
+    expect(both).not.toContain(m.waiting);
   });
 
-  it("gives every bubble its speaker for a screen reader", () => {
+  it("gives every bubble its speaker: the customer's for a screen reader, the receptionist's in sight", () => {
     const out = draw(locale, [turn()]);
     expect(out).toContain(`<span class="sr-only">${m.customer}: </span>`);
-    expect(out).toContain(`<span class="sr-only">${m.receptionist}: </span>`);
+    expect(out).toContain(`text-xs font-medium text-primary">${m.receptionist}</span>`);
+  });
+
+  it("makes what is tapped on a phone big enough: the technical summary, the facts, the choices", () => {
+    const withChoices = turn({
+      actions: [
+        {
+          tool: "take_message",
+          version: 1,
+          result: "message_taken",
+          result_id: ENTRY_ID,
+          repeat: false,
+        },
+      ],
+      reply: {
+        outcome: "clarify",
+        parts: [{ type: "choices", options: [{ id: "c1", label: "תספורת" }] }],
+        facts: [],
+        dropped_facts: 0,
+      },
+    });
+    const out = draw(locale, [withChoices]);
+    expect(out).toMatch(/<summary class="cursor-pointer py-3\.5">/);
+    expect(out).toMatch(/<summary class="cursor-pointer py-3">/);
+    expect(out).toContain("min-h-11");
   });
 });

@@ -2,31 +2,38 @@
 
 import { useEffect, useId, useReducer, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
-import { Button, Card, Label, Select, Textarea } from "@aibos/ui";
+import { Button, Card, cn, Label, Select, Textarea } from "@aibos/ui";
 import type { VersionChoice } from "../api/chat";
 import { readChatAction, startChatAction, type StartState } from "../chat/actions";
+import { actionWords } from "../chat/action-words";
 import { streamMessage } from "../chat/client";
-import { refusalOf, type RefusalKind } from "../chat/failure";
+import { failureWords, type RefusalKind } from "../chat/failure";
+import { browserClock, followChat, sendMessage, type FlowDeps } from "../chat/flow";
 import { playgroundPath, sendPath } from "../chat/paths";
-import { INITIAL, isRunning, reduce, type Chat, type Notice } from "../chat/state";
+import {
+  INITIAL,
+  isClosed,
+  isRunning,
+  keyFor,
+  reduce,
+  type Chat,
+  type Notice,
+  type RefusedMessage,
+} from "../chat/state";
 import type { TurnView } from "../chat/sse";
 import { newKey } from "../chat/uuid";
-import { failureWords } from "../chat/failure";
 import { getPathname } from "../i18n/navigation";
 import { Transcript } from "./playground-parts";
 
 // The playground (T105): a version picker and "new chat", then the transcript of one chat and its composer.
-// What happens on the page, step by step, is the reducer's (`chat/state.ts`); this file is the wiring: the
-// start form (a server action), the send (a POST to the relay that streams back, `chat/client.ts`), the
-// reading of the chat again when a stream breaks or a turn is still running after a reload, and the focus,
-// the scrolling and the announcements. The chat's id is in the address (`?chat=`), so a reload shows the
-// same chat. Nothing the model or the customer wrote is ever markup.
-const POLL_FIRST_MS = 800;
-const POLL_MS = 1500;
-const POLL_GIVE_UP_MS = 100_000;
+// What happens on the page, step by step, is the reducer's (`chat/state.ts`) and the two long-running things
+// are plain functions (`chat/flow.ts`: a send, and the reading of the chat again until a turn is stored);
+// this file is the wiring: the start form (a server action), the focus, the scrolling, the announcements and
+// what is drawn. Opening another chat aborts whatever the old one was doing, and everything that still
+// arrives from it is dropped by the reducer. The chat's id is in the address (`?chat=`), so a reload shows
+// the same chat. Nothing the model or the customer wrote is ever markup.
 const MAX_CHARS = 2000;
 type StartProblem = Exclude<StartState["status"], "ok">;
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export type PlaygroundProps = {
   businessId: string;
@@ -34,25 +41,48 @@ export type PlaygroundProps = {
   truncated: boolean;
   // The chat named in the address, read on the server.
   initial: { chat: Chat; turns: TurnView[] } | null;
-  // The address names a chat that cannot be shown.
-  problem: "gone" | "unreadable" | null;
+  // The address names a chat that cannot be shown, and which one (so "try again" comes back to it).
+  problem: { kind: "gone" | "unreadable"; chat: string } | null;
 };
+
+// The refusals whose message is worth sending again as it is, and so keep it on the notice with a button.
+const RETRYABLE: readonly RefusalKind[] = [
+  "busy",
+  "modelUnavailable",
+  "signedOut",
+  "unavailable",
+  "overloaded",
+];
 
 function NoticeText({
   notice,
   signInHref,
+  newChatLabel,
   onNewChat,
   onRetry,
+  onCheckAgain,
 }: {
-  notice: Notice;
+  notice: Exclude<Notice, { kind: "lost" }>;
+  // Opens in a new tab: the chat and its text stay on this page.
   signInHref: string;
+  newChatLabel: string;
   onNewChat: () => void;
-  // Sends what the composer holds again (a new message with a new key).
-  onRetry: () => void;
+  onRetry: (message: RefusedMessage) => void;
+  onCheckAgain: () => void;
 }) {
   const t = useTranslations("Playground");
-  if (notice.kind !== "refusal") return <p>{t(`notice.${notice.kind}`)}</p>;
-  const kind: RefusalKind = notice.refusal;
+  if (notice.kind !== "refusal") {
+    return (
+      <div className="flex flex-col items-start gap-2">
+        <p>{t(`notice.${notice.kind}`)}</p>
+        <Button type="button" variant="outline" size="sm" onClick={onCheckAgain}>
+          {t("notice.checkAgain")}
+        </Button>
+      </div>
+    );
+  }
+  const kind = notice.refusal;
+  const retryable = RETRYABLE.includes(kind);
   return (
     <div className="flex flex-col items-start gap-2">
       <p>
@@ -61,6 +91,8 @@ function NoticeText({
               link: (text) => (
                 <a
                   href={signInHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="font-medium underline underline-offset-4 hover:text-primary-hover"
                 >
                   {text}
@@ -68,14 +100,17 @@ function NoticeText({
               ),
             })
           : t(`refusal.${kind}`)}
+        {retryable && notice.text !== "" && (
+          <> {t(notice.restored ? "refusal.inField" : "refusal.inButton")}</>
+        )}
       </p>
       {(kind === "gone" || kind === "full") && (
-        <Button type="button" variant="outline" size="sm" onClick={onNewChat}>
-          {t("newChat")}
+        <Button type="button" size="sm" onClick={onNewChat}>
+          {newChatLabel}
         </Button>
       )}
-      {(kind === "overloaded" || kind === "unavailable") && (
-        <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+      {retryable && notice.text !== "" && (
+        <Button type="button" variant="outline" size="sm" onClick={() => onRetry(notice)}>
           {t("tryAgain")}
         </Button>
       )}
@@ -91,58 +126,48 @@ export function Playground({ businessId, versions, truncated, initial, problem }
   );
   const [starting, setStarting] = useState(false);
   const [startError, setStartError] = useState<StartProblem | null>(null);
-  const [streaming, setStreaming] = useState(false);
+  // The version the NEXT chat will run on ("" is the live one). The open chat has its own, shown above it.
+  const [pick, setPick] = useState("");
   const composer = useRef<HTMLTextAreaElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const end = useRef<HTMLDivElement>(null);
-  const leave = useRef<AbortController | null>(null);
+  // One controller per open chat: aborted when another chat is opened or the page is left.
+  const session = useRef<AbortController>(new AbortController());
+  // The send that is on its way, so a second submit in the same moment is not a second message.
+  const inFlight = useRef<symbol | null>(null);
   const focusNewChat = useRef(false);
   const ids = useId();
 
   const chatId = state.chat?.id ?? null;
   const running = isRunning(state);
-  // A turn is running and no stream of ours is listening to it: a reload in the middle, a stream that broke,
-  // another tab's turn. The page asks again until it is stored.
-  const waiting = running && !streaming;
+  const closed = isClosed(state);
   const busy = running || starting;
+  const compact = state.chat !== null;
 
-  const readForm = (id: string) => {
-    const data = new FormData();
-    data.set("locale", locale);
-    data.set("business", businessId);
-    data.set("chat", id);
-    return data;
+  const deps: FlowDeps = {
+    dispatch,
+    read: async (chat) => {
+      const data = new FormData();
+      data.set("locale", locale);
+      data.set("business", businessId);
+      data.set("chat", chat);
+      return readChatAction(data);
+    },
+    stream: streamMessage,
+    clock: browserClock,
   };
 
-  useEffect(() => () => leave.current?.abort(), []);
-
+  // A chat opened with a turn still running (a reload in the middle of it) is followed until it is stored.
   useEffect(() => {
-    if (!waiting || chatId === null) return;
-    let stopped = false;
-    const started = Date.now();
-    (async () => {
-      for (let attempt = 0; !stopped; attempt++) {
-        await sleep(attempt === 0 ? POLL_FIRST_MS : POLL_MS);
-        if (stopped) return;
-        if (Date.now() - started > POLL_GIVE_UP_MS) return dispatch({ type: "giveUp" });
-        let result;
-        try {
-          result = await readChatAction(readForm(chatId));
-        } catch {
-          result = { status: "error" } as const;
-        }
-        if (stopped) return;
-        if (result.status !== "ok") return dispatch({ type: "readFailed" });
-        dispatch({ type: "read", turns: result.turns });
-        if (!result.running) return;
-      }
-    })();
-    return () => {
-      stopped = true;
-    };
-    // `readForm` only closes over the business and the locale, which do not change.
+    const controller = new AbortController();
+    session.current = controller;
+    if (initial !== null && initial.turns.some((turn) => turn.state === "running")) {
+      void followChat(deps, { chat: initial.chat.id, key: null, signal: controller.signal });
+    }
+    return () => controller.abort();
+    // Once, for the chat the page was opened on; `deps` closes over values that do not change.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [waiting, chatId]);
+  }, []);
 
   // New text is followed when the end of the chat is near the bottom of the window.
   useEffect(() => {
@@ -160,6 +185,23 @@ export function Playground({ businessId, versions, truncated, initial, problem }
     }
   }, [chatId]);
 
+  const pickedVersion = versions.find(
+    (version) => (version.is_live ? "" : String(version.version)) === pick,
+  )?.version;
+  const newChatLabel = t("newChatOn", { version: pickedVersion ?? "" });
+  const liveVersion = versions.find((version) => version.is_live)?.version;
+  const live = state.chat !== null && state.chat.version === liveVersion;
+
+  function openChat(chat: Chat) {
+    // Whatever the old chat was doing is left behind: its stream is closed (the API's turn goes on and is
+    // stored) and nothing of it reaches the new chat.
+    session.current.abort();
+    session.current = new AbortController();
+    inFlight.current = null;
+    focusNewChat.current = true;
+    dispatch({ type: "open", chat, turns: [] });
+  }
+
   async function start(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (starting) return;
@@ -174,8 +216,7 @@ export function Playground({ businessId, versions, truncated, initial, problem }
           locale,
         });
         window.history.replaceState(null, "", href);
-        focusNewChat.current = true;
-        dispatch({ type: "open", chat: result.chat, turns: [] });
+        openChat(result.chat);
       } else {
         setStartError(result.status);
       }
@@ -186,76 +227,94 @@ export function Playground({ businessId, versions, truncated, initial, problem }
     }
   }
 
-  async function send(text: string) {
-    if (state.chat === null || busy) return;
-    const chat = state.chat;
-    const key = newKey();
-    const controller = new AbortController();
-    leave.current = controller;
-    setStreaming(true);
-    dispatch({ type: "send", key, text });
+  function send(text: string) {
+    if (state.chat === null || busy || closed || inFlight.current !== null) return;
+    const token = Symbol("send");
+    inFlight.current = token;
+    const chat = state.chat.id;
+    // A message that may have reached the API goes again with its own key, so it is answered once.
+    const key = keyFor(state, text, newKey);
     composer.current?.focus();
-    const outcome = await streamMessage({
-      url: getPathname({ href: sendPath(businessId, chat.id), locale }),
+    void sendMessage(deps, {
+      chat,
       key,
       text,
-      signal: controller.signal,
-      onEvent: (message) => dispatch({ type: "event", event: message }),
+      url: getPathname({ href: sendPath(businessId, chat), locale }),
+      signal: session.current.signal,
+    }).finally(() => {
+      if (inFlight.current === token) inFlight.current = null;
     });
-    setStreaming(false);
-    if (outcome.kind === "broken") {
-      dispatch({ type: "broken" });
-    } else if (outcome.kind === "refused") {
-      const refusal = refusalOf(outcome.code);
-      dispatch({ type: "refused", refusal });
-      if (refusal === "busy") {
-        // Another turn of this chat is running (another tab): show it, and wait for it.
-        const read = await readChatAction(readForm(chat.id)).catch(() => null);
-        if (read?.status === "ok") dispatch({ type: "read", turns: read.turns });
-      }
-    }
   }
 
   function submit() {
     const text = state.draft.trim();
-    if (text !== "") void send(text);
+    if (text !== "") send(text);
   }
 
+  function checkAgain() {
+    if (chatId === null) return;
+    dispatch({ type: "checking", chat: chatId });
+    void followChat(deps, {
+      chat: chatId,
+      key: state.pending?.key ?? null,
+      signal: session.current.signal,
+      firstMs: 0,
+    });
+  }
+
+  // The sign-in page opens in a new tab and returns to the playground (not to this chat: only a plain path
+  // is ever accepted as `next`). The chat and the text stay on this page.
   const signInHref = getPathname({
-    href: {
-      pathname: "/sign-in",
-      query: {
-        next:
-          chatId === null
-            ? playgroundPath(businessId)
-            : `${playgroundPath(businessId)}?chat=${chatId}`,
-      },
-    },
+    href: { pathname: "/sign-in", query: { next: playgroundPath(businessId) } },
     locale,
   });
   const hint = `${ids}-hint`;
   const parity = (state.announcement?.n ?? 0) % 2;
   const announce = (slot: 0 | 1) => {
-    if (state.announcement === null || parity !== slot) return "";
-    return state.announcement.kind === "reply"
-      ? state.announcement.text
-      : t(`failure.${failureWords(state.announcement.code)}`);
+    const said = state.announcement;
+    if (said === null || parity !== slot) return "";
+    if (said.kind === "failed") return t(`failure.${failureWords(said.code)}`);
+    // What she did first (a message taken is the outcome that matters), then what she wrote.
+    return [...said.actions.map((result) => t(`actions.${actionWords(result)}`)), said.text]
+      .filter((part) => part !== "")
+      .join(". ");
   };
+  const refusalOrCheck =
+    state.notice !== null && state.notice.kind !== "lost" ? state.notice : null;
 
   return (
     <main className="flex flex-col gap-5">
       <header>
         <h1 className="text-2xl font-medium">{t("title")}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">{t("intro")}</p>
+        <p className={cn("mt-1 text-sm text-muted-foreground", compact && "max-sm:hidden")}>
+          {t("intro")}
+        </p>
       </header>
 
       <Card>
-        <form ref={form} onSubmit={start} className="flex flex-wrap items-end gap-3">
+        <form
+          ref={form}
+          onSubmit={start}
+          className={cn("flex items-end gap-3", compact ? "flex-nowrap sm:flex-wrap" : "flex-wrap")}
+        >
           <input type="hidden" name="locale" value={locale} />
           <input type="hidden" name="business" value={businessId} />
-          <div className="flex min-w-0 flex-1 basis-60 flex-col gap-1.5">
-            <Label htmlFor={`${ids}-version`}>{t("versionLabel")}</Label>
-            <Select id={`${ids}-version`} name="version" defaultValue="" disabled={starting}>
+          <div
+            className={cn(
+              "flex min-w-0 flex-1 flex-col gap-1.5",
+              compact ? "basis-32 sm:basis-60" : "basis-60",
+            )}
+          >
+            <Label htmlFor={`${ids}-version`} className={cn(compact && "max-sm:sr-only")}>
+              {t("versionLabel")}
+            </Label>
+            <Select
+              id={`${ids}-version`}
+              name="version"
+              value={pick}
+              onChange={(event) => setPick(event.target.value)}
+              disabled={starting}
+            >
               {versions.map((version) => (
                 <option key={version.version} value={version.is_live ? "" : version.version}>
                   {t(version.is_live ? "versionLive" : "versionOld", { version: version.version })}
@@ -263,11 +322,16 @@ export function Playground({ businessId, versions, truncated, initial, problem }
               ))}
             </Select>
           </div>
-          <Button type="submit" disabled={starting}>
-            {starting ? t("starting") : t("newChat")}
+          <Button
+            type="submit"
+            variant={closed ? "outline" : "default"}
+            disabled={starting}
+            className="shrink-0 max-sm:whitespace-normal"
+          >
+            {starting ? t("starting") : newChatLabel}
           </Button>
         </form>
-        <p className="mt-3 text-small text-muted-foreground">
+        <p className={cn("mt-3 text-small text-muted-foreground", compact && "max-sm:hidden")}>
           {t("versionHelp")}
           {truncated && <> {t("versionsTruncated")}</>}
         </p>
@@ -278,16 +342,19 @@ export function Playground({ businessId, versions, truncated, initial, problem }
 
       {problem !== null && state.chat === null && (
         <div role="alert" className="text-sm text-muted-foreground">
-          {problem === "gone" ? (
+          {problem.kind === "gone" ? (
             t("chatGone")
           ) : (
             <>
               <p>{t("chatLoadError")}</p>
               <a
-                href={getPathname({ href: playgroundPath(businessId), locale })}
+                href={getPathname({
+                  href: { pathname: playgroundPath(businessId), query: { chat: problem.chat } },
+                  locale,
+                })}
                 className="mt-2 inline-block font-medium text-primary underline underline-offset-4 hover:text-primary-hover"
               >
-                {t("retry")}
+                {t("tryAgain")}
               </a>
             </>
           )}
@@ -300,26 +367,36 @@ export function Playground({ businessId, versions, truncated, initial, problem }
         <>
           <Transcript
             chat={state.chat}
+            live={live}
             turns={state.turns}
             pending={state.pending}
-            idle={!busy}
-            onChoose={(label) => void send(label)}
-            onTryAgain={(text) => void send(text)}
+            idle={!busy && !closed}
+            onChoose={(label) => send(label)}
+            onTryAgain={(text) => send(text)}
           />
           {/* The scroll margin keeps the end of the chat above the composer, which sticks to the window's bottom. */}
           <div ref={end} className="scroll-mb-40" />
           <div className="sticky bottom-0 border-t bg-background py-3">
-            {/* In the page from the start and empty until there is something to say, so it is announced. */}
+            {/* Both are in the page from the start and empty until there is something to say, so what comes is
+                announced. The calm one is for what repairs itself; the red one is for what needs the person. */}
+            <div
+              role="status"
+              className="text-small text-info not-empty:mb-2 not-empty:rounded-lg not-empty:bg-info-soft not-empty:px-3 not-empty:py-2.5"
+            >
+              {state.notice?.kind === "lost" && t("notice.lost")}
+            </div>
             <div
               role="alert"
               className="text-small text-destructive not-empty:mb-2 not-empty:rounded-lg not-empty:bg-destructive-soft not-empty:px-3 not-empty:py-2.5"
             >
-              {state.notice !== null && (
+              {refusalOrCheck !== null && (
                 <NoticeText
-                  notice={state.notice}
+                  notice={refusalOrCheck}
                   signInHref={signInHref}
+                  newChatLabel={newChatLabel}
                   onNewChat={() => form.current?.requestSubmit()}
-                  onRetry={submit}
+                  onRetry={(message) => send(message.text)}
+                  onCheckAgain={checkAgain}
                 />
               )}
             </div>
@@ -351,11 +428,11 @@ export function Playground({ businessId, versions, truncated, initial, problem }
                       !event.nativeEvent.isComposing
                     ) {
                       event.preventDefault();
-                      if (!busy) submit();
+                      submit();
                     }
                   }}
                 />
-                <Button type="submit" disabled={busy || state.draft.trim() === ""}>
+                <Button type="submit" disabled={busy || closed || state.draft.trim() === ""}>
                   {running ? t("sending") : t("send")}
                 </Button>
               </div>

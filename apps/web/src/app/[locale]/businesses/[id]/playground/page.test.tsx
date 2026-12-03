@@ -94,7 +94,8 @@ describe.each(["he", "en"] as const)("the playground page in %s", (locale) => {
     ]);
     expect(out).toMatch(/<label[^>]*>[^<]*<\/label>/);
     expect(out).toContain(m.versionLabel);
-    expect(out).toContain(`>${m.newChat}</button>`);
+    // The button names the version it will open: the live one is picked at first.
+    expect(out).toContain(`>${m.newChatOn.replace("{version}", "2")}</button>`);
     expect(out).toContain(esc(m.empty));
     expect(out).not.toContain("<textarea");
     expect(api.readChat).not.toHaveBeenCalled();
@@ -112,7 +113,10 @@ describe.each(["he", "en"] as const)("the playground page in %s", (locale) => {
     expect(api.readChat).toHaveBeenCalledExactlyOnceWith("tok", ID, CHAT);
     expect(out).toContain("שלום מהגרסה הראשונה");
     expect(out).toContain("היי לך");
-    expect(out).toContain(m.chatOn.replace("{version}", "1"));
+    // Version 1 is not the live one (2 is), and the page says so above the chat.
+    expect(out).toContain(m.chatOnOld.replace("{version}", "1"));
+    expect(out).not.toContain(m.chatOnLive.replace("{version}", "1"));
+    expect(out).toContain(m.versionLabel);
     expect(out).toContain("<textarea");
     expect(out).toContain(`>${m.composerLabel}</label>`);
     expect(out).toContain(m.composerHint);
@@ -138,7 +142,7 @@ describe.each(["he", "en"] as const)("the playground page in %s", (locale) => {
     api.readChat.mockResolvedValue({ status: "not_found" });
     const out = await draw(locale, { chat: CHAT });
     expect(out).toContain(esc(m.chatGone));
-    expect(out).toContain(`>${m.newChat}</button>`);
+    expect(out).toContain(`>${m.newChatOn.replace("{version}", "2")}</button>`);
     expect(out).not.toContain("<textarea");
   });
 
@@ -146,7 +150,11 @@ describe.each(["he", "en"] as const)("the playground page in %s", (locale) => {
     api.readChat.mockResolvedValue({ status: "error" });
     const out = await draw(locale, { chat: CHAT });
     expect(out).toContain(esc(m.chatLoadError));
-    expect(out).toContain(`href="${locale === "he" ? "" : "/en"}/businesses/${ID}/playground"`);
+    // The retry comes back to this chat, not to an empty page.
+    expect(out).toContain(
+      `href="${locale === "he" ? "" : "/en"}/businesses/${ID}/playground?chat=${CHAT}"`,
+    );
+    expect(out).toContain(`>${m.tryAgain}</a>`);
   });
 
   it("the versions cannot be read: the page's error state with a retry of it", async () => {
@@ -155,6 +163,14 @@ describe.each(["he", "en"] as const)("the playground page in %s", (locale) => {
     expect(out).toContain(`<h1 class="text-2xl font-medium">${m.title}</h1>`);
     expect(out).toMatch(/<p role="alert"[^>]*>[^<]+<\/p>/);
     expect(out).not.toContain("<select");
+  });
+
+  it("the versions cannot be read, with a chat in the address: the retry keeps the chat", async () => {
+    api.readVersions.mockResolvedValue({ status: "error" });
+    const out = await draw(locale, { chat: CHAT });
+    expect(out).toContain(
+      `href="${locale === "he" ? "" : "/en"}/businesses/${ID}/playground?chat=${CHAT}"`,
+    );
   });
 
   it("says when older versions are left out of the picker", async () => {

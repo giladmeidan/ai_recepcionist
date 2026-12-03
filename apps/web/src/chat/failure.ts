@@ -88,3 +88,11 @@ export type FailureWords = (typeof FAILURE_WORDS)[FailureCode];
 export function failureWords(code: FailureCode | null | undefined): FailureWords {
   return code != null && Object.hasOwn(FAILURE_WORDS, code) ? FAILURE_WORDS[code] : "error";
 }
+
+// A send that was refused with this code (null: no envelope at all): did the API possibly get the message
+// and store it? The relay's "nothing answered" and "the answer was not ours" can come after the API committed
+// the message, so a second try must be the same message (the same key). A code the API itself sent, or one the
+// relay sent before it called, means nothing was stored.
+export function isUnclear(code: string | null): boolean {
+  return code === null || code === "api_unreachable" || code === "upstream_error";
+}

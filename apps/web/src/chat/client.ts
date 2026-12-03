@@ -5,8 +5,10 @@ import { createSseParser, parseChatEvent, type ChatEvent } from "./sse";
 export type SendOutcome =
   // The stream ended with its `done` or `failed`: the turn is stored and was given to `onEvent`.
   | { kind: "ended" }
-  // The relay or the API answered with an error before any stream: nothing was stored. `code` is the
-  // envelope's, when there was one.
+  // The relay or the API answered with an error before any stream. `code` is the envelope's, when there was
+  // one. Mostly nothing was stored, but not for `api_unreachable` and `upstream_error` (the relay's: the call
+  // went out and nothing usable came back, so the API may have stored it): `isUnclear` (`failure.ts`) says
+  // which, and the page then sends the same message again with the same key.
   | { kind: "refused"; code: string | null }
   // The call or the stream broke before its end: the turn may well be stored, so the page reads the chat.
   | { kind: "broken" };

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import en from "../../messages/en.json";
 import he from "../../messages/he.json";
-import { FAILURE_WORDS, failureWords, REFUSAL_OF, refusalOf } from "./failure";
+import { FAILURE_WORDS, failureWords, isUnclear, REFUSAL_OF, refusalOf } from "./failure";
 
 // The contract's own lists, read from the committed OpenAPI document, so a code the API gains fails here
 // until it has words.
@@ -119,5 +119,30 @@ describe("the words for a refused send", () => {
   it("knows the busy code the contract does not name yet, and says something general for a code from the future", () => {
     expect(refusalOf("receptionist_busy")).toBe("overloaded");
     expect(refusalOf("a_code_from_the_future")).toBe("unavailable");
+  });
+});
+
+describe("whether the API may have stored the message", () => {
+  it("is unclear for what the relay says when the call went out and nothing came back, and for no code at all", () => {
+    for (const code of ["api_unreachable", "upstream_error", null])
+      expect(isUnclear(code), String(code)).toBe(true);
+  });
+
+  it("is clear for what the API itself said, and for what the relay refused before the call", () => {
+    for (const code of [
+      "conversation_full",
+      "turn_in_progress",
+      "receptionist_busy",
+      "model_unavailable",
+      "not_published",
+      "unauthenticated",
+      "not_found",
+      "forbidden_origin",
+      "bad_request",
+      "payload_too_large",
+      "from_the_future",
+    ]) {
+      expect(isUnclear(code), code).toBe(false);
+    }
   });
 });

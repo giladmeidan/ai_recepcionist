@@ -2,6 +2,7 @@
 
 import { useFormatter, useTranslations } from "next-intl";
 import { Button, cn } from "@aibos/ui";
+import { actionWords } from "../chat/action-words";
 import { describeFact, type FactDescription, type FactValue } from "../chat/facts";
 import { failureWords, type FailureCode } from "../chat/failure";
 import type { Chat, Pending } from "../chat/state";
@@ -34,7 +35,12 @@ export function Bubble({
         className,
       )}
     >
-      <span className="sr-only">{t(who)}: </span>
+      {who === "customer" ? (
+        <span className="sr-only">{t(who)}: </span>
+      ) : (
+        // The design's label above the receptionist's bubble ("Simulation": the agent's name in the accent).
+        <span className="mb-1 block text-xs font-medium text-primary">{t(who)}</span>
+      )}
       {children}
     </div>
   );
@@ -51,14 +57,12 @@ const ICON = {
   "aria-hidden": true,
 } as const;
 
-const ACTION_WORDS = { message_taken: "message_taken", handed_off: "handed_off" } as const;
-
-// What a tool did, from the stored record: a line with its words and, folded, the technical details. The
-// record has no name, phone or text (the API never stores them in it), so there are none to show.
+// What a tool did, from the stored record: a line with its words, a small status pill and, folded, the
+// technical details. The record has no name, phone or text (the API never stores them in it), so there are
+// none to show.
 export function ActionLine({ action }: { action: ActionRecord }) {
   const t = useTranslations("Playground");
-  const known = Object.hasOwn(ACTION_WORDS, action.result);
-  const words = known ? ACTION_WORDS[action.result as keyof typeof ACTION_WORDS] : "other";
+  const words = actionWords(action.result);
   const handoff = action.result === "handed_off";
   const technical = `${action.tool}.v${action.version} → ${action.result}${action.repeat ? " repeat" : ""}`;
   return (
@@ -72,13 +76,18 @@ export function ActionLine({ action }: { action: ActionRecord }) {
         <svg {...ICON} className={cn(ICON.className, handoff ? "stroke-warning" : "stroke-info")}>
           <path d="M9 2L4 9h4l-1 5 5-7H8z" />
         </svg>
-        <span>
+        <span className="min-w-0 flex-1">
           {t(`actions.${words}`)}
           {action.repeat && <> {t("actions.repeat")}</>}
         </span>
+        {words !== "other" && (
+          <span className="inline-flex h-5.5 shrink-0 items-center rounded-sm bg-background px-2 text-xs font-medium">
+            {t(`actions.status.${words}`)}
+          </span>
+        )}
       </span>
       <details className="text-xs text-muted-foreground">
-        <summary className="cursor-pointer">{t("actions.technical")}</summary>
+        <summary className="cursor-pointer py-3.5">{t("actions.technical")}</summary>
         <div
           dir="ltr"
           className="mt-1.5 rounded-md bg-background px-2.5 py-2 text-start font-mono text-xs wrap-anywhere"
@@ -135,7 +144,8 @@ function Value({ value }: { value: FactValue }) {
 
 // A reply may stand on many entries (a whole price list, up to about 40). Up to this many they are shown
 // open, one after the other; beyond it each is one folded line, its section and its first value, so the list
-// stays short enough to scroll past and each entry opens on its own.
+// stays short enough to scroll past and each entry opens on its own. The page scrolls, not the list: a scroll
+// box inside the page is a trap on a touch screen.
 const COMPACT_FROM = 6;
 
 function FactRows({ fact }: { fact: FactDescription }) {
@@ -159,9 +169,9 @@ function FactEntry({ fact, compact }: { fact: FactDescription; compact: boolean 
   const first = fact.rows[0];
   if (compact) {
     return (
-      <li className="rounded-md bg-background px-3 py-1.5">
+      <li className="rounded-md bg-background px-3">
         <details>
-          <summary className="cursor-pointer text-small">
+          <summary className="cursor-pointer py-2.5 text-small">
             <span className="font-medium text-foreground">{t(`sections.${fact.section}`)}</span>
             {first !== undefined && (
               <span className="text-muted-foreground">
@@ -170,7 +180,9 @@ function FactEntry({ fact, compact }: { fact: FactDescription; compact: boolean 
               </span>
             )}
           </summary>
-          <FactRows fact={fact} />
+          <div className="pb-2.5">
+            <FactRows fact={fact} />
+          </div>
         </details>
       </li>
     );
@@ -192,8 +204,8 @@ export function FactsUsed({ turn }: { turn: TurnView }) {
   const compact = facts.length > COMPACT_FROM;
   return (
     <details className="text-small text-muted-foreground">
-      <summary className="cursor-pointer py-1">{t("summary", { count: facts.length })}</summary>
-      <ul className="mt-1.5 flex max-h-96 flex-col gap-1.5 overflow-y-auto">
+      <summary className="cursor-pointer py-3">{t("summary", { count: facts.length })}</summary>
+      <ul className="mt-1.5 flex flex-col gap-1.5">
         {facts.map((fact, index) => (
           <FactEntry key={index} fact={fact} compact={compact} />
         ))}
@@ -247,7 +259,7 @@ function Choices({
           type="button"
           variant="outline"
           size="sm"
-          className="h-9 max-w-full whitespace-normal"
+          className="min-h-11 max-w-full whitespace-normal"
           onClick={() => onChoose(option.label)}
         >
           <span dir="auto" className="wrap-anywhere">
@@ -360,6 +372,7 @@ function PendingBlock({ pending }: { pending: Pending }) {
 
 export function Transcript({
   chat,
+  live,
   turns,
   pending,
   idle,
@@ -367,6 +380,8 @@ export function Transcript({
   onTryAgain,
 }: {
   chat: Chat;
+  // The chat's version is the one that is live now.
+  live: boolean;
   turns: TurnView[];
   pending: Pending | null;
   idle: boolean;
@@ -374,11 +389,14 @@ export function Transcript({
   onTryAgain: (text: string) => void;
 }) {
   const t = useTranslations("Playground");
-  // A turn read from the API that is still running stands in for the send that is waiting on it.
-  const showPending = pending !== null && !turns.some((turn) => turn.state === "running");
+  // The send that is waiting stands in for the turn it made, which may already be running in the API: the
+  // text shown so far stays on screen until the stored reply replaces it, and the turn is not drawn twice.
+  const shown = pending === null ? turns : turns.filter((turn) => turn.state !== "running");
   return (
     <section aria-label={t("transcript")} className="flex flex-col gap-3">
-      <p className="text-small text-muted-foreground">{t("chatOn", { version: chat.version })}</p>
+      <p className="text-small font-medium text-foreground">
+        {t(live ? "chatOnLive" : "chatOnOld", { version: chat.version })}
+      </p>
       <ol className="flex list-none flex-col gap-4 p-0">
         <li className="flex flex-col gap-2">
           <Bubble who="receptionist">
@@ -387,17 +405,17 @@ export function Transcript({
             </p>
           </Bubble>
         </li>
-        {turns.map((turn, index) => (
+        {shown.map((turn, index) => (
           <TurnBlock
             key={turn.turn}
             turn={turn}
-            last={index === turns.length - 1 && !showPending}
+            last={index === shown.length - 1 && pending === null}
             idle={idle}
             onChoose={onChoose}
             onTryAgain={onTryAgain}
           />
         ))}
-        {showPending && <PendingBlock pending={pending} />}
+        {pending !== null && <PendingBlock pending={pending} />}
       </ol>
     </section>
   );

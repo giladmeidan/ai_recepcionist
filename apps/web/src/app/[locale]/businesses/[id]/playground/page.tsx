@@ -4,7 +4,7 @@ import { getTranslations } from "next-intl/server";
 import { businessParams } from "../../../../../business/load";
 import { parseBusinessId } from "../../../../../business/id";
 import { loadPlayground } from "../../../../../chat/load";
-import { playgroundPath } from "../../../../../chat/paths";
+import { CHAT_PARAM, playgroundPath } from "../../../../../chat/paths";
 import { DetailsLoadError } from "../../../../../components/details-load-error";
 import { Playground } from "../../../../../components/playground";
 import { PlaygroundNeverPublished } from "../../../../../components/playground-never-published";
@@ -34,7 +34,10 @@ export default async function PlaygroundPage({ params, searchParams }: Props) {
   const data = await loadPlayground(locale, id, chatId);
   if (data.status === "error") {
     const t = await getTranslations({ locale, namespace: "Playground" });
-    return <DetailsLoadError locale={locale} title={t("title")} path={playgroundPath(id)} />;
+    // The retry comes back to the chat named in the address, not to an empty page.
+    const path =
+      chatId === null ? playgroundPath(id) : `${playgroundPath(id)}?${CHAT_PARAM}=${chatId}`;
+    return <DetailsLoadError locale={locale} title={t("title")} path={path} />;
   }
   if (!data.versions.some((version) => version.is_live)) {
     return <PlaygroundNeverPublished businessId={id} />;
@@ -57,7 +60,11 @@ export default async function PlaygroundPage({ params, searchParams }: Props) {
             }
           : null
       }
-      problem={chat.status === "gone" || chat.status === "unreadable" ? chat.status : null}
+      problem={
+        (chat.status === "gone" || chat.status === "unreadable") && chatId !== null
+          ? { kind: chat.status, chat: chatId }
+          : null
+      }
     />
   );
 }
