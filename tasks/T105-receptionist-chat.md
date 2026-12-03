@@ -138,7 +138,7 @@ handler that holds the session (own origin only, JSON, 16 KB, three headers sent
 
 
 **Verifier fix pass (F1 to F3).** F1: an empty text is well formed (no `min_length`), held back with a correction that names the tool to call first, one correction per turn; F2 and F3: one English language sentence in the wishes block, neutral wording for the customer and for the team (rule 5, tool field descriptions, scripted e2e Hebrew).
-Real Haiku still answers "אני רוצה לדבר עם בן אדם, לא עם בוט" cold with an empty `handed_off` (4 of 5 person-asks failed the same way) and one English question in Hebrew: the correction path rescues the first (real call: tool called), F2 then moved to code (`language.py`, ADR-023 25: a `<reply_language>` line beside the clock; real-call check pending). Both cassettes are stale until re-recorded.
+Real Haiku still answers "אני רוצה לדבר עם בן אדם, לא עם בוט" cold with an empty `handed_off` (4 of 5 person-asks failed the same way) and one English question in Hebrew: the correction path rescues the first (real call: tool called), F2 then moved to code (`language.py`, ADR-023 25: a `<reply_language>` line beside the clock; measured on Haiku: 9 asks for a person or a message, 3 called the tool at once, 6 after the correction, 0 failed; English answered in English). Both cassettes are stale until re-recorded.
 
 ---
 
