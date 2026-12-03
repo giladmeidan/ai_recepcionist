@@ -1,13 +1,15 @@
 """The receptionist's recorded conversations, replayed through the real adapter, and the
 one session that records them (T105 step 3, criteria 9, 12 and 14).
 
-TWO CONVERSATIONS, about four real calls on Haiku, recorded once:
+TWO CONVERSATIONS, five real calls on Haiku (cap `MAX_RECORDED_CALLS`), recorded once:
 
-    receptionist_price    a known price with its fact (a turn), then a second question
-    in
-                          the same chat, so the prompt cache is read (two calls)
-    receptionist_message  a customer leaves a name and a phone: a tool call, then the
-                          answer after it (two calls, a tool loop)
+    receptionist_price    "how much is a women's haircut" (a fixed price, with its
+                          fact), then "and a blow-dry, does it include a wash?" (a
+                          "from" price) in the same chat, so the prompt cache is read
+                          (two calls)
+    receptionist_message  a customer asks for a call back about hair extensions (the
+                          answer asks for name and phone: one call), then gives them (a
+                          tool call, then the answer after it: two calls, a tool loop)
 
 THE DEMO SALON is the data file of `make demo-salon`, compiled in memory
 (`tests/support/demo_document.py`), published as `postgres` to a throwaway database; the
@@ -15,6 +17,12 @@ clock is fixed. Each turn runs the real `run_turn` with the real Claude adapter 
 replay transport, so the request (prompt, tools, thinking blocks, tool results) must be
 byte for byte what the recording saw, and the stream, the tool loop and the rows are the
 real ones. Only fictional customers: a name that says "example" and a number of zeros.
+
+IF A CHECK FAILS AFTER THE CALLS, THE CASSETTES STAY. `RecordTransport` writes the
+cassette after every answer (atomically), and the checks run after both conversations
+were recorded, so a wrong `check_*` costs nothing more: empty `PENDING_RECORDING`, fix
+the check, and the replay tests run the same checks from the files with no key and no
+network (`test_a_failing_check_after_the_calls_keeps_the_cassettes` shows it).
 
 REPLAY. `test_replay_*` run in `make integration` and fail on a request nobody recorded.
 UNTIL THE RECORDING EXISTS they skip, by name, through `PENDING_RECORDING`: a cassette
@@ -32,7 +40,9 @@ caps the spend in the run itself. It reads the key the way the adapter does (the
 `.env`); no test and no code of ours prints it.
 """
 
+import json
 import os
+import re
 import uuid
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
@@ -85,6 +95,7 @@ MODEL = "claude-haiku-5-5"
 CASSETTES = Path(__file__).resolve().parent / "cassettes" / "receptionist"
 RECORD_TEST = "test_record_receptionist_cassettes"
 RECORD_BUDGET_USD = Decimal("0.25")
+# Five calls are expected (two, then one and two with the tool); a sixth is room.
 MAX_RECORDED_CALLS = 6
 # 08:00 UTC is 10:00 in the salon's zone on this date; the same instant for every turn.
 CLOCK = datetime(2026, 12, 3, 8, 0, tzinfo=UTC)
@@ -92,14 +103,12 @@ CLOCK = datetime(2026, 12, 3, 8, 0, tzinfo=UTC)
 PRICE = "receptionist_price"
 MESSAGE = "receptionist_message"
 CASSETTE_NAMES = (PRICE, MESSAGE)
-MESSAGE_PARTS = (
-    "היי, אני נועה לדוגמה, הטלפון שלי 050-000-0000.",
-    "תבקשו מדנה לחזור אליי בנוגע לתור.",
-)
-MESSAGE_TEXT = f"{MESSAGE_PARTS[0]} {MESSAGE_PARTS[1]}"
 SCENARIOS: dict[str, tuple[str, ...]] = {
-    PRICE: ("כמה עולה תספורת אישה?", "ותגידי, כמה עולה עיצוב גבות?"),
-    MESSAGE: (MESSAGE_TEXT,),
+    PRICE: ("היי כמה עולה תספורת נשים אצלכם?", "ופן? זה כולל חפיפה?"),
+    MESSAGE: (
+        "אפשר שדנה תחזור אליי בקשר לתוספות שיער?",
+        "יעל לדוגמה, 050-000-0000",
+    ),
 }
 # The cassettes that are not recorded yet. Empty this when they are.
 PENDING_RECORDING = frozenset({PRICE, MESSAGE})
@@ -213,29 +222,59 @@ def system_chars(document: SnapshotDocument) -> int:
     return sum(len(block.text) for block in prompt.system)
 
 
+def reply_text(turn: TurnView) -> str:
+    assert turn.reply is not None, turn.failure_code
+    return "".join(p.text for p in turn.reply.parts if p.type == "text")
+
+
+def says_starting_price(text: str, amount: str) -> bool:
+    """A price that starts at `amount` and is not presented as the whole price. It
+    tolerates the ways a model words that: "החל מ-90", "מ־₪90", "starting at 90"."""
+    return amount in text and bool(
+        re.search(r"החל\s*מ|מ\s*[-־–]\s*₪?\s*" + amount + r"|starting|from", text)
+    )
+
+
+def llm_calls(salon: Salon, played: Played) -> list[list[int]]:
+    """input, cache creation, cache read and output tokens of each call, in order."""
+    rows = salon.rows(
+        "select input_tokens || ',' || cache_creation_tokens || ',' || "
+        "cache_read_tokens || ',' || output_tokens || ',' || "
+        "(outcome = 'ok')::int from public.llm_calls "
+        f"where conversation_id = '{played.conversation}' order by created_at"
+    )
+    calls = [[int(n) for n in row.split(",")] for row in rows]
+    assert all(call[4] == 1 for call in calls), "a call did not end ok"
+    return calls
+
+
 def check_price(salon: Salon, played: Played) -> dict[str, Any]:
-    """A price the salon knows, with its fact; the second turn reads the cache."""
+    """A fixed price with its fact; then a "from" price, not said as the whole price;
+    the second turn reads the cache; no tool is used."""
     first, second = played.turns
     assert first.state == "replied" and first.reply is not None, first.failure_code
     assert first.reply.outcome == "answered"
     index = entry_index(salon.document)
     haircut = next(k for k, e in index.items() if ("name", "תספורת אישה") in e.fields)
-    assert [f.key for f in first.reply.facts if f.key == haircut] == [haircut]
+    blow_dry = next(k for k, e in index.items() if ("name", "פן") in e.fields)
+    assert haircut in [f.key for f in first.reply.facts]
     assert any(f.fields["name"] == "תספורת אישה" for f in first.facts_used)
-    text = "".join(p.text for p in first.reply.parts if p.type == "text")
+    text = reply_text(first)
     assert "120" in text
-    # The text grew in more than one step and ended as the stored reply.
+    # The text reached the page and ended as the stored reply.
     heard = played.heard[0].texts
-    assert len(heard) > 1 and heard[-1] == text
-    assert second.state == "replied"
-    calls = salon.rows(
-        "select input_tokens || ',' || cache_creation_tokens || ',' || "
-        "cache_read_tokens || ',' || output_tokens from public.llm_calls "
-        f"where conversation_id = '{played.conversation}' order by created_at"
-    )
+    assert heard and heard[-1] == text
+    assert second.state == "replied" and second.reply is not None, second.failure_code
+    assert second.reply.outcome == "answered"
+    assert blow_dry in [f.key for f in second.reply.facts]
+    assert says_starting_price(reply_text(second), "90"), reply_text(second)
+    assert salon.rows(
+        "select count(*) from public.tool_invocations "
+        f"where conversation_id = '{played.conversation}'"
+    ) == ["0"]
+    calls = llm_calls(salon, played)
     assert len(calls) == 2
-    first_call = [int(n) for n in calls[0].split(",")]
-    second_call = [int(n) for n in calls[1].split(",")]
+    first_call, second_call = calls
     assert second_call[2] > 0, "the second turn did not read the cache"
     # Criterion 14: real tokens per character of the demo salon (the numbers ADR-009
     # will carry; written there after the recording).
@@ -256,28 +295,38 @@ def check_price(salon: Salon, played: Played) -> dict[str, Any]:
 
 
 def check_message(salon: Salon, played: Played) -> None:
-    """A name and a phone left as a message: taken once, with a row, and said so."""
-    (turn,) = played.turns
-    assert turn.state == "replied" and turn.reply is not None, turn.failure_code
-    assert turn.reply.outcome == "message_taken"
-    (action,) = turn.actions
+    """A message about hair extensions, collected over two turns: nothing is done at
+    the first, one row at the second, the claim after it, and the customer's words
+    (name, E.164 phone, the topic) in the row."""
+    first, second = played.turns
+    assert first.state == "replied" and first.reply is not None, first.failure_code
+    assert first.reply.outcome not in ("message_taken", "handed_off")
+    assert first.actions == [], "a message was taken before the customer gave a number"
+    assert second.state == "replied" and second.reply is not None, second.failure_code
+    assert second.reply.outcome == "message_taken"
+    (action,) = second.actions
     assert (action.tool, action.result, action.repeat) == (
         "take_message",
         "message_taken",
         False,
     )
-    assert salon.rows("select phone from public.messages_taken") == ["+972500000000"]
-    # Nothing of the claim went out before the tool's row was there: the first text of
-    # the stream is the answer after the call.
-    heard = played.heard[0]
-    assert [a.result_id for a in heard.actions] == [action.result_id]
-    text = "".join(p.text for p in turn.reply.parts if p.type == "text")
-    assert heard.texts and heard.texts[-1] == text
-    calls = salon.rows(
-        "select outcome from public.llm_calls "
-        f"where conversation_id = '{played.conversation}' order by created_at"
+    rows = salon.rows(
+        "select customer_name || '|' || phone || '|' || message "
+        "from public.messages_taken "
+        f"where conversation_id = '{played.conversation}'"
     )
-    assert calls == ["ok", "ok"]
+    (taken,) = rows
+    name, phone, message = taken.split("|", 2)
+    assert "יעל" in name and phone == "+972500000000"
+    assert "תוספות" in message or "שיער" in message, "the topic is not in the message"
+    # The claim came after the row: the stream's action is the row, and the text that
+    # follows is the answer.
+    heard = played.heard[1]
+    assert [a.result_id for a in heard.actions] == [action.result_id]
+    text = reply_text(second)
+    assert heard.texts and heard.texts[-1] == text
+    calls = llm_calls(salon, played)
+    assert 3 <= len(calls) <= 4  # one for the first turn, a tool call and the answer
 
 
 async def check(salon: Salon, name: str, played: Played) -> None:
@@ -332,23 +381,34 @@ async def test_replay_the_recorded_conversation_through_the_real_adapter(
 
 def hand_built_answers(salon: Salon) -> list[httpx2.Response]:
     """Answers shaped like what the model would say, in the order of the two
-    conversations. Not recordings."""
+    conversations (five calls). Not recordings. The real `check_*` functions run on what
+    they produce, so a wrong check is found before the paid calls."""
     index = entry_index(salon.document)
     haircut = next(k for k, e in index.items() if ("name", "תספורת אישה") in e.fields)
-    brows = next(k for k, e in index.items() if ("name", "עיצוב גבות") in e.fields)
+    blow_dry = next(k for k, e in index.items() if ("name", "פן") in e.fields)
 
     def reply(text: str, outcome: str, facts: list[str]) -> str:
-        import json
-
         return json.dumps(
             {"outcome": outcome, "text": text, "choices": [], "facts": facts},
             ensure_ascii=False,
         )
 
     return [
-        streamed(reply("תספורת אישה עולה 120 שקלים.", "answered", [haircut])),
+        streamed(reply("תספורת נשים עולה ₪120.", "answered", [haircut])),
         streamed(
-            reply("עיצוב גבות עולה 50 שקלים.", "answered", [brows]), cache_read=2900
+            reply(
+                "פן עולה החל מ-₪90, לפי אורך השיער. החפיפה כלולה.",
+                "answered",
+                [blow_dry],
+            ),
+            cache_read=2900,
+        ),
+        streamed(
+            reply(
+                "בטח. מה השם שלך ומה מספר הטלפון?",
+                "clarify",
+                [],
+            )
         ),
         streamed(
             thinking=("THINK-SENTINEL", "SIGNATURE-SENTINEL"),
@@ -356,13 +416,13 @@ def hand_built_answers(salon: Salon) -> list[httpx2.Response]:
                 "toolu_01",
                 "take_message",
                 {
-                    "name": "נועה לדוגמה",
+                    "name": "יעל לדוגמה",
                     "phone": "050-000-0000",
-                    "message": "לחזור אליה בנוגע לתור",
+                    "message": "לחזור אליה בנוגע לתוספות שיער",
                 },
             ),
         ),
-        streamed(reply("רשמתי את ההודעה, דנה תחזור אלייך.", "message_taken", [])),
+        streamed(reply("רשמתי, דנה תחזור אלייך.", "message_taken", [])),
     ]
 
 
@@ -370,7 +430,8 @@ async def test_the_harness_records_and_replays_the_same_requests(
     salon: Salon, tmp_path: Path
 ) -> None:
     """The fixed clock and the in-memory demo salon give the same requests twice, so a
-    recording replays: here with hand-built answers standing in for the provider."""
+    recording replays: here with hand-built answers standing in for the provider. The
+    real checks run on what the harness played, in both directions."""
     answers = hand_built_answers(salon)
     recorded_to = {name: tmp_path / f"{name}.json" for name in CASSETTE_NAMES}
     served = iter(answers)
@@ -380,25 +441,87 @@ async def test_the_harness_records_and_replays_the_same_requests(
             recorded_to[name], httpx2.MockTransport(lambda request: next(served))
         )
         recorded[name] = await salon.play(name, replay_port(transport))
+        await check(salon, name, recorded[name])
+    assert next(served, None) is None  # five calls, no more and no fewer
     stored = "".join(p.read_text(encoding="utf-8") for p in recorded_to.values())
     assert "THINK-SENTINEL" not in stored and "SIGNATURE-SENTINEL" not in stored
     assert "scrubbed" in stored  # the tool loop's thinking, scrubbed in both directions
     assert '"stream": true' in stored
-    # A second run, from the cassettes alone, needs every recorded request and no more.
+    # A second run, from the cassettes alone, needs every recorded request and no more,
+    # and passes the same checks.
     for name in CASSETTE_NAMES:
         replaying = ReplayTransport(recorded_to[name])
         again = await salon.play(name, replay_port(replaying))
         assert len(replaying._used) == len(replaying._entries)
         assert [t.reply for t in again.turns] == [t.reply for t in recorded[name].turns]
+        await check(salon, name, again)
     # The tool loop on the harness: a row, an action, and a reply that follows it.
-    assert salon.rows("select phone from public.messages_taken") == [
-        "+972500000000",
-        "+972500000000",
-    ]
-    again_message = recorded[MESSAGE]
-    (turn,) = again_message.turns
-    assert turn.reply is not None and turn.reply.outcome == "message_taken"
-    assert [a.tool for a in again_message.heard[0].actions] == ["take_message"]
+    (turn_1, turn_2) = recorded[MESSAGE].turns
+    assert turn_1.actions == [] and turn_2.reply is not None
+    assert turn_2.reply.outcome == "message_taken"
+    assert [a.tool for a in recorded[MESSAGE].heard[1].actions] == ["take_message"]
+
+
+@pytest.mark.parametrize(
+    ("text", "ok"),
+    [
+        ("פן עולה החל מ-₪90, לפי האורך", True),
+        ("פן עולה החל מ־90 שקלים", True),
+        ("הפן מתחיל ב-₪90", False),  # no "from": it would read as the whole price
+        ("פן עולה 90 שקלים", False),
+        ("blow-dry starts from 90", True),
+        ("החל מ-₪120", False),  # not the amount asked about
+    ],
+)
+def test_a_starting_price_is_one_the_text_says_starts_there(
+    text: str, ok: bool
+) -> None:
+    assert says_starting_price(text, "90") is ok
+
+
+async def test_a_failing_check_after_the_calls_keeps_the_cassettes(
+    request: pytest.FixtureRequest,
+    salon: Salon,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """If a check fails after the paid calls, the cassettes are on disk (they are
+    written after every answer), `PENDING_RECORDING` is the only thing left to change,
+    and a repaired check passes on replay with no key and no network."""
+    import sys
+
+    module = sys.modules[__name__]
+    answers = iter(hand_built_answers(salon))
+    monkeypatch.setattr(module, "recording_requested", lambda config: True)
+    monkeypatch.setattr(module, "CASSETTES", tmp_path)
+    monkeypatch.setattr(
+        module.httpx2,
+        "AsyncHTTPTransport",
+        lambda: httpx2.MockTransport(lambda request: next(answers)),
+    )
+    monkeypatch.setattr(
+        module,
+        "load_llm_settings",
+        lambda: LLMSettings(
+            anthropic_api_key=TEST_KEY, llm_run_budget_usd=Decimal("0.25")
+        ),
+    )
+
+    async def too_strict(salon: Salon, name: str, played: Played) -> None:
+        raise AssertionError("a check that is wrong")
+
+    real_check = module.check
+    monkeypatch.setattr(module, "check", too_strict)
+    with pytest.raises(AssertionError, match="wrong"):
+        await test_record_receptionist_cassettes(request, salon)
+    for name in CASSETTE_NAMES:
+        assert (tmp_path / f"{name}.json").exists()
+    # The repaired check, from the files alone.
+    monkeypatch.setattr(module, "check", real_check)
+    for name in CASSETTE_NAMES:
+        transport = ReplayTransport(tmp_path / f"{name}.json")
+        played = await salon.play(name, replay_port(transport))
+        await module.check(salon, name, played)
 
 
 # --- recording (opt-in: `make record-receptionist`)
