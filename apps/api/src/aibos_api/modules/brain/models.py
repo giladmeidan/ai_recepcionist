@@ -28,6 +28,7 @@ import datetime
 import re
 import unicodedata
 import uuid
+from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
 from enum import StrEnum
@@ -41,10 +42,11 @@ from pydantic import (
     GetCoreSchemaHandler,
     StrictStr,
     StringConstraints,
+    ValidationError,
     ValidationInfo,
     model_validator,
 )
-from pydantic_core import core_schema
+from pydantic_core import InitErrorDetails, PydanticCustomError, core_schema
 
 
 class EntryKind(StrEnum):
@@ -327,6 +329,48 @@ class PreferencesData(_Model):
         return self
 
 
+def _one_row_each[T: BaseModel](key: str) -> Callable[[list[T]], list[T]]:
+    """Every item has `key`, and each value once. The error names the item and the
+    field (`days`, 3, `weekday`), so a caller can show it in the right place."""
+
+    def check(items: list[T]) -> list[T]:
+        errors: list[InitErrorDetails] = []
+        seen: set[Any] = set()
+        for index, item in enumerate(items):
+            value = getattr(item, key)
+            if value is None:
+                error = PydanticCustomError("missing", "Field required")
+            elif value in seen:
+                error = PydanticCustomError("duplicate_entry", "Listed more than once")
+            else:
+                seen.add(value)
+                continue
+            errors.append(InitErrorDetails(type=error, loc=(index, key), input=None))
+        if errors:
+            raise ValidationError.from_exception_data("items", errors)
+        return items
+
+    return check
+
+
+class WeeklyHoursData(_Model):
+    """The whole week: a weekday that is not listed is not known. No dated days."""
+
+    days: Annotated[
+        list[HoursData], Field(max_length=7), AfterValidator(_one_row_each("weekday"))
+    ]
+
+
+class PoliciesData(_Model):
+    """All the policies: a topic that is not listed is not known."""
+
+    policies: Annotated[
+        list[PolicyData],
+        Field(max_length=len(PolicyTopic)),
+        AfterValidator(_one_row_each("topic")),
+    ]
+
+
 EntryData = (
     LocationData
     | HoursData
@@ -393,6 +437,18 @@ Entry = (
     | FaqEntry
     | PreferencesEntry
 )
+
+
+class WeeklyHours(_Model):
+    """The weekly days as they are stored, Sunday to Saturday."""
+
+    days: list[HoursEntry]
+
+
+class Policies(_Model):
+    """The policies as they are stored, by topic."""
+
+    policies: list[PolicyEntry]
 
 
 class Brain(_Model):

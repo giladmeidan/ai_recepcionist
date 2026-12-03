@@ -42,6 +42,20 @@ AUTH_RESPONSES: dict[int | str, dict[str, Any]] = {
     },
 }
 
+# For a route under `/v1/businesses/{business_id}`: who is asking, whether the business
+# is theirs, and whether the path and the body are valid. A write adds `ROLE_RESPONSES`.
+BUSINESS_RESPONSES: dict[int | str, dict[str, Any]] = {
+    **AUTH_RESPONSES,
+    404: {
+        "model": ErrorEnvelope,
+        "description": "Not there, or not the caller's (the same answer).",
+    },
+    422: {"model": ErrorEnvelope, "description": "The input is not valid."},
+}
+ROLE_RESPONSES: dict[int | str, dict[str, Any]] = {
+    403: {"model": ErrorEnvelope, "description": "The caller's role may not do this."}
+}
+
 
 def operation_id(route: APIRoute) -> str:
     return route.name
