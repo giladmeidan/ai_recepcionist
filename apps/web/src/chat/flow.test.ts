@@ -18,7 +18,13 @@ const reply = (turn: number, text = "תשובה"): TurnView => ({
   turn,
   customer_text: `q${turn}`,
   state: "replied",
-  reply: { outcome: "answered", parts: [{ type: "text", text }], facts: [], dropped_facts: 0 },
+  reply: {
+    outcome: "answered",
+    parts: [{ type: "text", text }],
+    facts: [],
+    dropped_facts: 0,
+    held_back: 0,
+  },
   actions: [],
   facts_used: [],
 });

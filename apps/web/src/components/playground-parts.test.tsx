@@ -22,6 +22,7 @@ const turn = (over: Partial<TurnView> = {}): TurnView => ({
     parts: [{ type: "text", text: "תספורת אישה עולה 120 שקלים." }],
     facts: [{ key: "services/1", section: "services", id: ENTRY_ID }],
     dropped_facts: 0,
+    held_back: 0,
   },
   actions: [],
   facts_used: [
@@ -87,6 +88,7 @@ describe.each(["he", "en"] as const)("the transcript in %s", (locale) => {
           parts: [{ type: "text", text: `<script>alert(2)</script> ${evil}` }],
           facts: [],
           dropped_facts: 0,
+          held_back: 0,
         },
         facts_used: [],
       }),
@@ -172,6 +174,7 @@ describe.each(["he", "en"] as const)("the transcript in %s", (locale) => {
         parts: [{ type: "text", text: "אין לי את הפרט הזה." }],
         facts: [],
         dropped_facts: 0,
+        held_back: 0,
       },
       facts_used: [],
     });
@@ -241,6 +244,7 @@ describe.each(["he", "en"] as const)("the transcript in %s", (locale) => {
           ],
           facts: [],
           dropped_facts: 0,
+          held_back: 0,
         },
         facts_used: [],
       });
@@ -312,6 +316,7 @@ describe.each(["he", "en"] as const)("the transcript in %s", (locale) => {
         parts: [{ type: "choices", options: [{ id: "c1", label: "תספורת" }] }],
         facts: [],
         dropped_facts: 0,
+        held_back: 0,
       },
     });
     const out = draw(locale, [withChoices]);
