@@ -113,8 +113,13 @@ Needed: yes (`security`): who may edit and publish is ADR-022's, already approve
 
 ## Build log — written by `builder`
 
-What was built · decisions and deviations from the brief · commands run and their result lines · not
-done and open questions.
+### Step 1: API
+**Built.** The routes of the brief's table, the three new codes, `brain_entry.deleted`, the caps, the widened walk, contracts.
+**Decisions.** Every write takes the business's lock, `PUT` and `DELETE` too (the brief: saves that may insert): a `PUT /hours/{id}` can take a weekday that a week save is about to insert. The role is checked before the lock, so a stranger cannot hold it. A duplicate inside a set names the item (`["body", "days", 3, "weekday"]`). `GET /snapshots/live` does not read the document.
+**Deviations.** `core/openapi.py` (not in the list) got two additive constants for the 403, 404 and 422 both routers declare; `apps/api/README.md` got the codes and routes. The hours cap counts weekly and dated rows together, so a salon with 100 dated days gets `entry_limit_reached` from `PUT /brain/weekly-hours` too. `languages` is a third cross-field rule with `loc` `["body"]`; the form cannot trigger it.
+**Tests shown to fail:** without the lock, 4 of 4 races; without the set's savepoint, the audit case; without `business_id` in the delete, the two-businesses case.
+**Results** (`make verify`, 2026-12-03, `RESULT: pass`): test 1247 passed, 1 skipped (the opt-in real-model recording), web 2002 passed; integration 838 passed, 1 skipped; tenant-isolation 605 passed; contract-check in sync; build done.
+**Not done:** steps 2 to 4. The walk cannot see a handler that reads `Request` itself.
 
 ---
 
