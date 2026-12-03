@@ -18,6 +18,7 @@ from aibos_api.core.db import SessionFactory, create_engine, create_session_fact
 from aibos_api.modules.audit.service import record
 from aibos_api.modules.brain import service as brain_service
 from aibos_api.modules.brain.models import WeeklyHoursData
+from aibos_api.modules.identity import _auth_context
 
 from tests.integration.test_brain import counts, events, scope, sessions
 from tests.integration.test_businesses import (
@@ -201,22 +202,34 @@ async def test_the_location_and_the_preferences_are_created_then_replaced(
 ) -> None:
     empty = await salon.brain()
     assert (empty["location"], empty["preferences"]) == (None, None)
-    cases: list[tuple[str, Json, Json, str]] = [
-        ("location", {"city": "חיפה", "phone": "04-1"}, {"city": "חיפה"}, "phone"),
-        ("preferences", {"tone": "חם"}, {}, "tone"),
+    # The path, a first body, a second one, and what the second one clears.
+    cases: list[tuple[str, Json, Json, Json]] = [
+        (
+            "location",
+            {"city": "חיפה", "phone": "04-1"},
+            {"city": "חיפה"},
+            {"phone": None},
+        ),
+        (
+            "preferences",
+            {"tone": "חם", "languages": ["he", "en"]},
+            {},
+            {"tone": None, "languages": ["he"]},
+        ),
     ]
     for path, first, second, cleared in cases:
-        await salon.call("PUT", f"/brain/{path}", first, ok=200)
+        made = (await salon.call("PUT", f"/brain/{path}", first, ok=200)).json()
+        assert {k: made[k] for k in first} == first
         for _ in range(2):  # the second time nothing changes
             saved = (await salon.call("PUT", f"/brain/{path}", second, ok=200)).json()
-        assert saved[cleared] is None
+        assert {k: saved[k] for k in cleared} == cleared
         assert (await salon.brain())[path] == saved
+        update = {"kind": path, "changed": len(cleared), "fields": "+".join(cleared)}
         assert salon.events()[-2:] == [
             ("brain_entry.created", {"kind": path}),
-            ("brain_entry.updated", {"kind": path, "changed": 1, "fields": cleared}),
+            ("brain_entry.updated", update),
         ]
     assert len(salon.events()) == 4
-    assert saved["languages"] == ["he"]
 
 
 async def test_a_row_that_was_stored_before_the_text_rules_still_reads(
@@ -392,7 +405,7 @@ async def race(
     salon: Salon,
     monkeypatch: pytest.MonkeyPatch,
     first: tuple[str, str, Json],
-    second: tuple[str, str, Json],
+    second: tuple[str, str, Json | None],
 ) -> list[httpx.Response]:
     """Start `first`, stop it after its first audit event (its row is written and not
     yet committed), start `second` and go on only once it is seen waiting for the write
@@ -461,6 +474,44 @@ async def test_two_creates_at_once_with_one_place_left_make_one_entry(
     assert counts(salon.target, salon.id)["employees"] == 50
 
 
+@pytest.mark.parametrize(("method", "status"), [("PUT", 200), ("DELETE", 204)])
+async def test_a_change_to_one_entry_waits_for_the_write_before_it(
+    salon: Salon, monkeypatch: pytest.MonkeyPatch, method: str, status: int
+) -> None:
+    """The first write is of another table, so only the business's lock can hold it."""
+    made = (await salon.call("POST", "/brain/services", {"name": "a"}, ok=201)).json()
+    body = {"name": "b"} if method == "PUT" else None
+    answers = await race(
+        salon,
+        monkeypatch,
+        ("POST", "/brain/employees", {"name": "a"}),
+        (method, f"/brain/services/{made['id']}", body),
+    )
+    assert [a.status_code for a in answers] == [201, status]
+    names = [s["name"] for s in (await salon.brain())["services"]]
+    assert names == (["b"] if method == "PUT" else [])
+
+
+async def test_a_held_write_lock_is_a_503_for_the_owner_and_nothing_to_a_stranger(
+    salon: Salon,
+    sessions: SessionFactory,
+    auth_users: AuthUsers,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(_auth_context, "USER_STATEMENT_TIMEOUT", "300ms")
+    call = ("POST", "/brain/employees", {"name": "a"})
+    async with scope(sessions, salon.user.id) as session:
+        await brain_service.take_write_lock(session, salon.id)
+        assert refused(await salon.call(*call)) == (503, "database_unavailable", [])
+        # The role is checked before the lock, so a stranger never waits for it (and
+        # never holds it).
+        owner, salon.user = salon.user, auth_users[1]
+        assert refused(await salon.call(*call)) == (404, "not_found", [])
+        salon.user = owner
+    await salon.call(*call, ok=201)
+    assert counts(salon.target, salon.id)["employees"] == 1  # the 503 wrote nothing
+
+
 # --- refusals -------------------------------------------------------------------------
 
 
@@ -515,6 +566,26 @@ async def test_a_full_list_refuses_one_more_and_still_allows_an_edit(
         entry = (await salon.brain())[path][0]["id"]
         await salon.call("PUT", f"/brain/{path}/{entry}", fuller, ok=200)
     assert len(salon.events()) == len(full)
+
+
+async def test_weekly_and_dated_days_fill_one_list_and_a_full_one_can_change_a_day(
+    salon: Salon,
+) -> None:
+    salon.add_rows(
+        "business_hours", "on_date, is_closed", "date '2030-01-01' + g, true", 99
+    )
+    week = "/brain/weekly-hours"
+    await salon.call("PUT", week, {"days": [day(1)]}, ok=200)
+    full: Any = (409, "entry_limit_reached", [])
+    dated = {"on_date": "2027-04-22", "is_closed": True}
+    assert refused(await salon.call("POST", "/brain/hours", dated)) == full
+    # One day for another: the old one goes first, so there is a place.
+    await salon.call("PUT", week, {"days": [day(0)]}, ok=200)
+    before = (salon.rows("business_hours"), salon.events())
+    # One more is too many, and the day that was free to change did not change either.
+    assert refused(await salon.call("PUT", week, {"days": [day(2), day(3)]})) == full
+    assert (salon.rows("business_hours"), salon.events()) == before
+    assert len(before[0]) == 100
 
 
 async def test_a_body_may_not_name_what_the_server_makes(salon: Salon) -> None:
@@ -642,21 +713,39 @@ async def test_the_owner_of_two_businesses_changes_only_the_one_in_the_path(
     http: httpx.AsyncClient, throwaway: Target, auth_users: AuthUsers
 ) -> None:
     """Row-Level Security lets this user see both, so only the services' own
-    `business_id` filter keeps a write, a set and a cap inside the business named."""
+    `business_id` filter keeps a write and a cap inside the business named."""
     a = Salon(http, throwaway, auth_users[0], "owner")
     b = Salon(http, throwaway, auth_users[0], "owner")
     fill(throwaway, b.id)
     b.add_rows("employees", "name", "'עובדת ' || g", 50)
-    b.add_rows("policies", "topic, statement", "'deposit', 'x'", 1)
     tables = list(counts(throwaway, b.id))
     before = [b.rows(table) for table in tables]
     theirs = (await b.brain())["employees"][0]["id"]
     for method, body in (("PUT", {"name": "a"}), ("DELETE", None)):
         answer = await a.call(method, f"/brain/employees/{theirs}", body)
         assert refused(answer) == (404, "not_found", [])
-    await a.call("PUT", "/brain/weekly-hours", {"days": []}, ok=200)
-    await a.call("PUT", "/brain/policies", {"policies": []}, ok=200)
     await a.call("PUT", "/brain/location", {"city": "a"}, ok=200)
     await a.call("POST", "/brain/employees", {"name": "a"}, ok=201)
     assert [b.rows(table) for table in tables] == before
     assert b.events() == []
+
+
+@pytest.mark.parametrize("name", SETS)
+async def test_a_set_never_reads_or_touches_the_same_keys_of_the_other_business(
+    http: httpx.AsyncClient, throwaway: Target, auth_users: AuthUsers, name: str
+) -> None:
+    path, body, table, _, first, second, _ = SETS[name]
+    url = f"/brain/{path}"
+    a = Salon(http, throwaway, auth_users[0], "owner")
+    b = Salon(http, throwaway, auth_users[0], "owner")
+    for salon in (a, b):
+        await salon.call("PUT", url, {body: first}, ok=200)
+    # Both ways round, so it does not matter whose rows the database returns last.
+    for one, other, wanted in ((a, b, second), (b, a, second), (a, b, [])):
+        before = (other.rows(table), other.events())
+        saved = (await one.call("PUT", url, {body: wanted}, ok=200)).json()[body]
+        assert [{k: s[k] for k in w} for s, w in zip(saved, wanted, strict=True)] == (
+            wanted
+        )
+        assert list(stored(await one.brain(), name).values()) == saved
+        assert (other.rows(table), other.events()) == before
