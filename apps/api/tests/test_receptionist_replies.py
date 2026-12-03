@@ -110,7 +110,7 @@ def test_text_over_the_bound_is_cut_in_the_stored_reply_and_the_stream_alike() -
     assert shown_text("א" * 2600) == "א" * MAX_REPLY_CHARS
 
 
-def test_only_outcome_and_a_non_empty_text_are_strict() -> None:
+def test_only_outcome_and_the_presence_of_a_text_are_strict() -> None:
     TurnOutput.model_validate(
         {
             "outcome": "answered",
@@ -119,9 +119,11 @@ def test_only_outcome_and_a_non_empty_text_are_strict() -> None:
             "facts": ["k" * 90] * 99,
         }
     )
+    # An empty text is well formed: the loop holds it back and asks once more (T105 F1);
+    # `build_reply` still refuses to store one.
+    assert output(text="").text == ""
     for bad in (
         {"outcome": "booked"},
-        {"text": ""},
         {"text": None},
     ):
         with pytest.raises(ValidationError):

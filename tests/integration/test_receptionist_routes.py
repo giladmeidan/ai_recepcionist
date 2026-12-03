@@ -51,6 +51,7 @@ from tests.integration.test_receptionist_turn import (
     answer,
     asking,
     engine,
+    handoff,
     publish_as_postgres,
     take,
     throwaway_db,
@@ -311,6 +312,52 @@ async def test_a_claim_with_no_row_never_reaches_the_stream_not_even_in_part(
     assert "רשמתי" not in answered.text
     stored = rig.sql("select payload::text from public.conversation_events")
     assert not any("רשמתי" in row for row in stored)
+
+
+async def test_a_person_asked_for_with_an_empty_answer_first_streams_no_empty_text(
+    rig: Rig,
+) -> None:
+    """F1 through the real route: the empty reply is held back whole, the tool runs,
+    and the page hears an action and then the real answer."""
+    conversation = await rig.start()
+    rig.model.queue += [
+        scripted_reply(
+            json.dumps(
+                {"outcome": "handed_off", "text": "", "choices": [], "facts": []}
+            )
+        ),
+        asking(handoff()),
+        scripted_reply(
+            answer("העברתי את הפנייה לצוות.", outcome="handed_off", facts=())
+        ),
+    ]
+    answered = await rig.send(conversation, "אני רוצה לדבר עם בן אדם, לא עם בוט")
+    found, _ = parse(answered.text)
+    kinds = names(found)
+    assert kinds[-1] == "done" and kinds.count("action") == 1
+    assert kinds.index("action") < kinds.index("partial")
+    assert all(data["text"] for name, data in found if name == "partial")
+    done = found[-1][1]["turn"]
+    assert done["state"] == "replied" and done["reply"]["outcome"] == "handed_off"
+    assert done["reply"]["held_back"] == 1 and len(rig.model.requests) == 3
+    assert rig.sql("select count(*) from public.handoffs") == ["1"]
+
+
+async def test_an_empty_text_twice_ends_the_turn_with_a_code_and_streams_nothing(
+    rig: Rig,
+) -> None:
+    conversation = await rig.start()
+    empty = json.dumps({"outcome": "answered", "text": "", "choices": [], "facts": []})
+    rig.model.queue += [scripted_reply(empty), scripted_reply(empty)]
+    answered = await rig.send(conversation, "אני רוצה נציג")
+    found, _ = parse(answered.text)
+    assert names(found) == ["failed"]
+    assert found[0][1]["turn"]["failure_code"] == "model_invalid_output"
+    assert rig.events(conversation)[-1] == "1:turn_failed:model_invalid_output"
+    # The chat is free again.
+    rig.model.queue.clear()
+    again, _ = parse((await rig.send(conversation, "שלום")).text)
+    assert names(again)[-1] == "done"
 
 
 async def test_a_commit_that_fails_gives_no_action_event_and_no_success(

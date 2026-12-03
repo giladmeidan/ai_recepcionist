@@ -749,7 +749,7 @@ def take(
 
 
 def handoff(
-    summary: str = "הלקוחה רוצה לדבר עם בעל המקום", *, id: str = "toolu_1"
+    summary: str = "פנייה של לקוח: רוצים לדבר עם בעל המקום", *, id: str = "toolu_1"
 ) -> ToolCall:
     return call(
         "handoff_to_human",
@@ -889,7 +889,7 @@ async def test_handoff_to_human_writes_its_row_invocation_event_and_audit(
     turn = await world.say(conversation, text="אני רוצה לדבר עם בן אדם")
     assert turn.reply is not None and turn.reply.outcome == "handed_off"
     assert table(world, "select reason || '|' || summary from public.handoffs") == [
-        "customer_requested|הלקוחה רוצה לדבר עם בעל המקום"
+        "customer_requested|פנייה של לקוח: רוצים לדבר עם בעל המקום"
     ]
     assert table(
         world,
@@ -1192,6 +1192,59 @@ async def test_a_second_claim_with_no_row_fails_the_turn_and_is_never_stored(
     ]
     stored = table(world, "select payload::text from public.conversation_events")
     assert not any(lie in row for row in stored)
+
+
+EMPTY_HANDOFF = json.dumps(
+    {"outcome": "handed_off", "text": "", "choices": [], "facts": []}
+)
+
+
+async def test_a_handoff_claim_with_no_text_and_no_call_is_asked_once_and_hands_off(
+    world: World,
+) -> None:
+    """F1 of the verifier: real Haiku answered a first message asking for a person with
+    exactly this JSON. The turn used to fail `model_invalid_output` in the port."""
+    conversation = await world.start()
+    world.model.queue += [
+        scripted_reply(EMPTY_HANDOFF),
+        asking(handoff()),
+        scripted_reply(
+            answer("העברתי את הפנייה לצוות.", outcome="handed_off", facts=())
+        ),
+    ]
+    turn = await world.say(conversation, text="אני רוצה לדבר עם בן אדם, לא עם בוט")
+    assert turn.reply is not None and turn.reply.outcome == "handed_off"
+    assert turn.reply.held_back == 1 and len(world.model.requests) == 3
+    assert counts(world)["handoffs"] == 1
+    correction = str(world.model.requests[1].messages[-1].content)
+    assert "handoff_to_human" in correction and "no text" in correction
+    assert world.events(conversation) == [
+        "1:customer_message:",
+        "1:action:",
+        "1:reply:",
+    ]
+
+
+@pytest.mark.parametrize(
+    ("outcome", "code"),
+    [("answered", "model_invalid_output"), ("handed_off", "unconfirmed_action")],
+)
+async def test_an_empty_text_twice_fails_honestly_and_frees_the_chat(
+    world: World, outcome: str, code: str
+) -> None:
+    conversation = await world.start()
+    empty = json.dumps({"outcome": outcome, "text": "", "choices": [], "facts": []})
+    world.model.queue += [scripted_reply(empty), scripted_reply(empty)]
+    turn = await world.say(conversation, text="אני רוצה נציג")
+    assert turn.state == "failed" and turn.failure_code == code
+    assert turn.reply is None and len(world.model.requests) == 2
+    assert world.events(conversation) == [
+        "1:customer_message:",
+        f"1:turn_failed:{code}",
+    ]
+    assert counts(world) == {"messages_taken": 0, "handoffs": 0, "tool_invocations": 0}
+    world.model.queue.clear()
+    assert (await world.say(conversation, text="שלום?")).state == "replied"
 
 
 async def test_a_claim_needs_a_tool_of_this_turn_and_not_of_an_earlier_one(

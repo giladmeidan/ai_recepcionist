@@ -65,20 +65,24 @@ class _Frozen(BaseModel):
 class TurnOutput(_Frozen):
     """What the model returns for one turn. Field order is the order the API keeps.
 
-    Only `outcome` and a `text` of at least one character are strict. The API does not
-    enforce lengths (the SDK moves them into the description), so a reply with a fifth
-    button, a long label, a long list of facts or a long text is not a failed turn:
-    `replies.build_reply` trims it. The prompt says the same numbers."""
+    Only `outcome` is strict. The API does not enforce lengths (the SDK moves them into
+    the description), so a reply with a fifth button, a long label, a long list of
+    facts or a long text is not a failed turn: `replies.build_reply` trims it. An EMPTY
+    text is well formed too (the model answered `handed_off` with none, T105 F1): the
+    loop holds it back and asks once more (`loop.correction`), so the port must not
+    fail it first. The prompt says the same numbers."""
 
     outcome: Outcome = Field(
         description=(
-            "What this reply is: answered, unknown, clarify, declined, message_taken "
-            "or handed_off."
+            "What this reply is: answered, unknown, clarify or declined; "
+            "message_taken or handed_off only after take_message or handoff_to_human "
+            "succeeded in this turn (call the tool first; this field does not do it)."
         )
     )
     text: str = Field(
-        min_length=1,
-        description="The reply to the customer, as plain text with no Markdown.",
+        description=(
+            "The reply to the customer, as plain text with no Markdown. Never empty."
+        ),
     )
     choices: list[str] = Field(
         description=(

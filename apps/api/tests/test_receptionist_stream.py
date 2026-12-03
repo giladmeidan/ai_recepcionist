@@ -12,12 +12,17 @@ from datetime import UTC, datetime
 from typing import Any
 
 import pytest
-from aibos_api.modules.llm import LLMRequest, ScriptedLLM, scripted_reply
+from aibos_api.modules.llm import InvalidOutput, LLMRequest, ScriptedLLM, scripted_reply
 from aibos_api.modules.receptionist.conversations import BegunTurn
-from aibos_api.modules.receptionist.loop import ReplyStreamer, converse
+from aibos_api.modules.receptionist.loop import (
+    ReplyStreamer,
+    UnconfirmedAction,
+    converse,
+)
 from aibos_api.modules.receptionist.models import ActionRecord
 from aibos_api.modules.receptionist.prompt import build_prompt
 from aibos_api.modules.receptionist.replies import strip_markdown
+from aibos_api.modules.receptionist.turn import failure_code
 from aibos_api.modules.snapshots.document import SnapshotDocument
 
 pytestmark = pytest.mark.anyio
@@ -218,6 +223,121 @@ async def test_a_false_claim_is_never_streamed_and_the_second_try_is() -> None:
     # Nothing of the false claim, not a word; only the second answer.
     assert heard.texts and all("רשמתי" not in t for t in heard.texts)
     assert heard.texts[-1] == "אני לא יודעת, אפשר להשאיר הודעה."
+
+
+# The F1 reply of the verifier: real Haiku answered "I want a person, not a bot" with no
+# tool call and an empty text. It is well formed, so it must reach the loop (not fail in
+# the port), be held back and be asked about once.
+EMPTY_HANDOFF = '{"outcome":"handed_off","text":"","choices":[],"facts":[]}'
+
+
+async def test_an_empty_text_is_held_back_and_the_correction_names_the_tool() -> None:
+    honest = reply_json("אפשר להשאיר הודעה ונחזור אליכם.", "unknown", ())
+    fake = ScriptedLLM([scripted_reply(EMPTY_HANDOFF), scripted_reply(honest)])
+    heard = Heard()
+    prompt = build_prompt(document(), [], "אני רוצה לדבר עם בן אדם", now=NOW)
+    answer = await converse(
+        no_scope, fake, begun(), prompt, permissions=frozenset(), sink=heard
+    )
+    assert answer.held_back == 1 and answer.output.outcome == "unknown"
+    assert len(fake.requests) == 2
+    correction = str(fake.requests[1].messages[-1].content)
+    assert correction.startswith("Our system check.")
+    assert "handoff_to_human" in correction and "no text" in correction
+    assert heard.texts and heard.texts[-1] == answer.output.text  # no empty partial
+    assert all(heard.texts)
+
+
+@pytest.mark.parametrize(
+    ("outcome", "tool"),
+    [("handed_off", "handoff_to_human"), ("message_taken", "take_message")],
+)
+async def test_the_correction_names_the_tool_of_the_claimed_outcome(
+    outcome: str, tool: str
+) -> None:
+    claim = reply_json("סידרתי", outcome, ())
+    fake = ScriptedLLM(
+        [scripted_reply(claim), scripted_reply(reply_json("שלום", "answered", ()))]
+    )
+    prompt = build_prompt(document(), [], "היי", now=NOW)
+    await converse(no_scope, fake, begun(), prompt, permissions=frozenset())
+    correction = str(fake.requests[1].messages[-1].content)
+    assert tool in correction and outcome in correction
+    assert "no text" not in correction  # the text was not the problem
+    assert ("name and phone" in correction) == (tool == "take_message")
+
+
+@pytest.mark.parametrize("empty", ["", "   ", "```"])
+async def test_a_text_with_nothing_left_after_cleaning_is_asked_about_once(
+    empty: str,
+) -> None:
+    fake = ScriptedLLM(
+        [
+            scripted_reply(reply_json(empty, "answered", ())),
+            scripted_reply(reply_json("שלום", "answered", ())),
+        ]
+    )
+    heard = Heard()
+    prompt = build_prompt(document(), [], "היי", now=NOW)
+    answer = await converse(
+        no_scope, fake, begun(), prompt, permissions=frozenset(), sink=heard
+    )
+    assert answer.held_back == 1 and answer.output.text == "שלום"
+    correction = str(fake.requests[1].messages[-1].content)
+    assert "no text" in correction and "nothing was done" not in correction
+    assert heard.texts == ["שלום"]
+
+
+async def test_an_empty_text_twice_fails_as_invalid_output_nothing_streamed() -> None:
+    empty = reply_json("", "answered", ())
+    fake = ScriptedLLM([scripted_reply(empty), scripted_reply(empty)])
+    heard = Heard()
+    prompt = build_prompt(document(), [], "מה שעות הפעילות", now=NOW)
+    with pytest.raises(InvalidOutput) as raised:
+        await converse(
+            no_scope, fake, begun(), prompt, permissions=frozenset(), sink=heard
+        )
+    assert len(fake.requests) == 2 and heard.texts == [] and fake.budget.reserved == 0
+    assert failure_code(raised.value) == "model_invalid_output"
+
+
+async def test_a_handoff_with_no_text_twice_keeps_the_false_claims_code() -> None:
+    fake = ScriptedLLM([scripted_reply(EMPTY_HANDOFF), scripted_reply(EMPTY_HANDOFF)])
+    heard = Heard()
+    prompt = build_prompt(document(), [], "אני רוצה נציג", now=NOW)
+    with pytest.raises(UnconfirmedAction) as raised:
+        await converse(
+            no_scope, fake, begun(), prompt, permissions=frozenset(), sink=heard
+        )
+    assert len(fake.requests) == 2 and heard.texts == []
+    assert failure_code(raised.value) == "unconfirmed_action"
+
+
+async def test_a_claim_twice_fails_as_unconfirmed_and_nothing_is_streamed() -> None:
+    claim = reply_json("רשמתי", "message_taken", ())
+    fake = ScriptedLLM([scripted_reply(claim), scripted_reply(claim)])
+    heard = Heard()
+    prompt = build_prompt(document(), [], "תרשמו הודעה", now=NOW)
+    with pytest.raises(UnconfirmedAction):
+        await converse(
+            no_scope, fake, begun(), prompt, permissions=frozenset(), sink=heard
+        )
+    assert len(fake.requests) == 2 and heard.texts == []
+
+
+async def test_one_correction_per_turn_whichever_problem_comes_first() -> None:
+    """An empty text, then a claim nobody confirmed: the second problem is not asked
+    about again, the turn fails with the code of the second one."""
+    fake = ScriptedLLM(
+        [
+            scripted_reply(reply_json("", "answered", ())),
+            scripted_reply(reply_json("רשמתי", "message_taken", ())),
+        ]
+    )
+    prompt = build_prompt(document(), [], "היי", now=NOW)
+    with pytest.raises(UnconfirmedAction):
+        await converse(no_scope, fake, begun(), prompt, permissions=frozenset())
+    assert len(fake.requests) == 2
 
 
 async def test_without_a_sink_the_model_is_asked_the_old_way() -> None:

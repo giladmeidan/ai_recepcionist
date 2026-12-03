@@ -17,11 +17,14 @@ customer: only the final structured answer is a reply.
 NO SUCCESS WITHOUT A ROW. `message_taken` and `handed_off` are claims about THIS
 turn: they are allowed only when a tool of this turn succeeded for them (a repeat of an
 earlier identical call counts: its result says the work is done). A reply that claims
-one without that is held back: it is asked for once more with a fixed correction, and
-if it claims again, or the calls are used up, the turn fails `unconfirmed_action`. The
-held text is never stored or sent. A customer who asks a turn later "was my message
-taken?" gets `answered`, from the `<completed_actions>` record of the earlier turn.
-Prose that is false under `answered` cannot be caught here (T108 measures it).
+one without that, or that has no text once cleaned, is held back: it is asked for once
+more with a fixed correction that names the tool to call first (`correction`), and if
+it still claims, or the calls are used up, the turn fails `unconfirmed_action`; a text
+still empty fails `model_invalid_output`. One correction per turn, whichever problem
+came first. The held text is never stored or sent. A customer who asks a turn later
+"was my message taken?" gets `answered`, from the `<completed_actions>` record of the
+earlier turn. Prose that is false under `answered` cannot be caught here (T108
+measures it).
 
 STREAMING (step 3). With a `TurnSink` the model is asked through `port.stream`, and the
 text of the reply goes out as `partial` events while it is written, under rules that
@@ -90,14 +93,27 @@ MAX_RAW_CHARS = 8 * MAX_REPLY_CHARS
 # The two outcomes that say an action was done.
 ACTION_OUTCOMES = frozenset({"message_taken", "handed_off"})
 
-# Written by code, so it can never hold the customer's words.
-CORRECTION = (
-    "Our system check: your reply used the outcome {outcome}, but no tool call "
-    "succeeded for it in this turn, so nothing was done. Reply again with the same "
-    "JSON format. Either call the tool first, or use another outcome and do not say "
-    "or suggest that it was done. If you still need the customer's name or phone, ask "
-    "for it."
+# Written by code, so they can never hold the customer's words. A correction is the
+# parts that apply to the held answer, then `CORRECTION_END`.
+CORRECTION_START = "Our system check. "
+CORRECTION_CLAIM = (
+    "Your reply used the outcome {outcome}, but no tool call succeeded for it in this "
+    "turn, so nothing was done. If the customer asked for it, call {tool} now, as your "
+    "whole answer at this step, and reply with {outcome} only after its result says it "
+    "worked. {need}Otherwise use another outcome and do not say or suggest that it was "
+    "done. "
 )
+CORRECTION_NEED_NAME_AND_PHONE = (
+    "It needs the customer's name and phone: if you do not have them, do not call it, "
+    "ask for what is missing. "
+)
+CORRECTION_EMPTY = (
+    "Your reply had no text for the customer: the text field must hold what you say to "
+    "them, in their language. "
+)
+CORRECTION_END = "Reply again with the same JSON format."
+# The tool that backs each outcome that says an action was done.
+TOOL_OF_OUTCOME = {"message_taken": "take_message", "handed_off": "handoff_to_human"}
 TOO_MANY_CALLS = (
     '{"status": "error", "error": "too_many_calls", "hint": "Only the first '
     f"{MAX_TOOL_CALLS_PER_REPLY} calls of a reply are run. This one was not run and "
@@ -193,6 +209,25 @@ class TooManySteps(Exception):
 
 class UnconfirmedAction(Exception):
     """The model claimed an action no tool confirmed in this turn, twice."""
+
+
+def correction(output: TurnOutput, confirmed: set[str]) -> str | None:
+    """What is wrong with a well-formed answer, as the fixed message that asks for it
+    again, or None when it is usable. Two things are wrong: it claims an action no tool
+    of this turn confirmed, or its text is empty once cleaned (nothing to show; the
+    verifier's F1 was `handed_off` with no text and no call)."""
+    parts: list[str] = []
+    if output.outcome in ACTION_OUTCOMES and output.outcome not in confirmed:
+        tool = TOOL_OF_OUTCOME[output.outcome]
+        need = CORRECTION_NEED_NAME_AND_PHONE if tool == "take_message" else ""
+        parts.append(
+            CORRECTION_CLAIM.format(outcome=output.outcome, tool=tool, need=need)
+        )
+    if not shown_text(output.text):
+        parts.append(CORRECTION_EMPTY)
+    if not parts:
+        return None
+    return CORRECTION_START + "".join(parts) + CORRECTION_END
 
 
 async def run_tool_call(
@@ -346,20 +381,28 @@ async def converse(
         output = response.parsed
         if not isinstance(output, TurnOutput):
             raise InvalidOutput("the model returned no structured answer")
-        if output.outcome not in ACTION_OUTCOMES or output.outcome in confirmed:
+        asked_again = correction(output, confirmed)
+        if asked_again is None:
             return Answer(output, held_back=int(held_back))
         if last or held_back:
-            raise UnconfirmedAction
+            # Still not usable after the one correction (or no call left to ask with):
+            # a false claim keeps its own code; an empty text is an invalid output.
+            if output.outcome in ACTION_OUTCOMES and output.outcome not in confirmed:
+                raise UnconfirmedAction
+            raise InvalidOutput("the model returned no text for the customer")
         held_back = True
         messages.append(_assistant(response, with_tools=False))
-        messages.append(
-            Message(role="user", content=CORRECTION.format(outcome=output.outcome))
-        )
+        messages.append(Message(role="user", content=asked_again))
     raise TooManySteps  # unreachable: the last call returns or raises
 
 
 __all__ = [
     "ACTION_OUTCOMES",
+    "CORRECTION_CLAIM",
+    "CORRECTION_EMPTY",
+    "CORRECTION_END",
+    "CORRECTION_NEED_NAME_AND_PHONE",
+    "CORRECTION_START",
     "MAX_MODEL_CALLS",
     "MAX_OUTPUT_TOKENS",
     "PURPOSE",
@@ -369,5 +412,6 @@ __all__ = [
     "TurnClosed",
     "UnconfirmedAction",
     "converse",
+    "correction",
     "run_tool_call",
 ]
