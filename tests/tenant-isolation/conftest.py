@@ -656,8 +656,7 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         seed_row=seed_active_snapshot,
         grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
     ),
-    # T105: the conversation tables and the tool tables, append-only, absent from `real`
-    # until the merge window.
+    # T105: the conversation tables and the tool tables, append-only.
     IsolationEntry(
         "public.conversations",
         "business_id",
@@ -668,7 +667,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "insert into public.conversations (business_id, id, snapshot_id, channel) "
             "values (:business, :id, :business, 'simulation')"
         ),
-        absent_on=frozenset({"real"}),
     ),
     IsolationEntry(
         "public.conversation_events",
@@ -680,7 +678,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "seq, turn, kind, payload, message_key) values (:business, :conv, 1, 1, "
             "'customer_message', cast('{}' as jsonb), gen_random_uuid())"
         ),
-        absent_on=frozenset({"real"}),
     ),
     IsolationEntry(
         "public.tool_invocations",
@@ -696,7 +693,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "turn, status, error_code) values (:business, :id, :business, {n} + 1, "
             "'refused', 'unknown_tool')"
         ),
-        absent_on=frozenset({"real"}),
     ),
     IsolationEntry(
         "public.messages_taken",
@@ -713,7 +709,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "customer_name, phone, message) values (:business, :id, :business, "
             "'N{n}', '+972501234567', 'x')"
         ),
-        absent_on=frozenset({"real"}),
     ),
     IsolationEntry(
         "public.handoffs",
@@ -728,7 +723,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "insert into public.handoffs (business_id, id, conversation_id, reason, "
             "summary) values (:business, :id, :business, 'r{n}', 'x')"
         ),
-        absent_on=frozenset({"real"}),
     ),
 )
 
