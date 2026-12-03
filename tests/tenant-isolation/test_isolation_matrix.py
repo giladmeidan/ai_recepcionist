@@ -905,9 +905,12 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
     if "{conversation_id}" in path and target.sql(
         "select to_regclass('public.conversations') is not null"
     ) != ["t"]:
-        # Declared absent on the shared database until the orchestrator's window
-        # (the five tables' `absent_on` in REGISTRY): there is no table to look in.
-        pytest.skip("the T105 migration is not applied to this database")
+        # The five tables are declared absent on the shared database until the
+        # orchestrator's window (`absent_on` in the registry): there is no table to look
+        # in. Anywhere else a missing table is a failure.
+        if target.name != "real":
+            pytest.fail("public.conversations is registered but absent")
+        pytest.skip(f"public.conversations is not on the real ({DECLARED_ABSENT})")
     user_a, user_b = auth_users
     (business_a,) = seed(target, Seed(user_a.id, "private"))
     parameter = ROUTE_CASES[route]
