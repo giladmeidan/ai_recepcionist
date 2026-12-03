@@ -1,9 +1,8 @@
 import "server-only";
 import type { components, paths } from "@aibos/api-contracts";
-import { getApiBaseUrl } from "../config/server-env";
 import { UUID_PATTERN } from "../business/id";
 import { CATEGORY_CODES, type Category } from "../business/rules";
-import { describeEnvelope } from "./envelope";
+import { apiRequest, errorDetails, logFailure, logRoute, type Options } from "./request";
 
 // What `GET /v1/businesses` and `GET /v1/businesses/{id}` answer, from the generated contract:
 // never a hand-written type.
@@ -55,10 +54,6 @@ export type CreateResult =
   // Anything else, including a 3xx and a 201 whose body is not a business.
   | { status: "error" };
 
-const TIMEOUT_MS = 8000;
-
-type Options = { fetch?: typeof fetch; env?: Record<string, string | undefined> };
-
 function isOwn<T extends object>(table: T, key: unknown): key is keyof T {
   return typeof key === "string" && Object.hasOwn(table, key);
 }
@@ -87,72 +82,6 @@ function toBusinessList(value: unknown): BusinessList | null {
     businesses.push(business);
   }
   return { businesses };
-}
-
-// What one call came to. `none`: no answer at all (no usable `API_BASE_URL`, a refused connection or
-// the timeout), logged by error class only. `redirect`: a 3xx, which is refused and logged with no
-// location.
-type Answer =
-  { kind: "answer"; status: number; body: unknown } | { kind: "redirect" } | { kind: "none" };
-
-type Method = "GET" | "POST";
-
-// One call to the API with the user's token: a GET, or a POST with a JSON body. A log line holds a
-// method, a route, a status, an error code and a request id: never the token, and never a business
-// name or any other input, which only a body holds.
-async function apiRequest(
-  method: Method,
-  route: string,
-  accessToken: string,
-  options: Options,
-  body?: unknown,
-): Promise<Answer> {
-  const baseUrl = getApiBaseUrl(options.env);
-  if (!baseUrl) return { kind: "none" };
-  const doFetch = options.fetch ?? fetch;
-  try {
-    const response = await doFetch(`${baseUrl}${route}`, {
-      method,
-      headers: {
-        authorization: `Bearer ${accessToken}`,
-        accept: "application/json",
-        ...(body === undefined ? {} : { "content-type": "application/json" }),
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-      cache: "no-store",
-      // The API never redirects. A 3xx (something in the way) is not an answer: it is the error state,
-      // and the user's token is not sent on to wherever it points.
-      redirect: "manual",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
-    if (response.status >= 300 && response.status < 400) {
-      console.error(
-        `[web] ${method} ${logRoute(route)} failed: status=${response.status} redirect refused`,
-      );
-      return { kind: "redirect" };
-    }
-    const parsed: unknown = await response.json().catch(() => null);
-    return { kind: "answer", status: response.status, body: parsed };
-  } catch (error) {
-    const kind = error instanceof Error ? error.name : "unknown";
-    console.error(`[web] ${method} ${logRoute(route)} did not answer: ${kind}`);
-    return { kind: "none" };
-  }
-}
-
-// The route as it appears in the log: the id of one business is replaced, so a line does not name it.
-function logRoute(route: string): string {
-  return route.startsWith("/v1/businesses/") ? "/v1/businesses/{id}" : route;
-}
-
-function logFailure(
-  method: Method,
-  route: string,
-  answer: { status: number; body: unknown },
-): void {
-  console.error(
-    `[web] ${method} ${logRoute(route)} failed: status=${answer.status} ${describeEnvelope(answer.body)}`,
-  );
 }
 
 // The caller's businesses, oldest first, as the API orders them. Every failure becomes a result,
@@ -210,12 +139,9 @@ export async function getBusiness(
 // The fields a 422 names, from `error.details[].loc` (`["body", "name"]`...). The API's own text
 // (`msg`) is never read, so it cannot reach the page or a log. Anything odd gives an empty list.
 function invalidFields(body: unknown): CreateField[] {
-  const details = (body as { error?: { details?: unknown } } | null)?.error?.details;
-  if (!Array.isArray(details)) return [];
   const named = new Set<string>();
-  for (const item of details) {
-    const loc = (item as { loc?: unknown } | null)?.loc;
-    if (Array.isArray(loc) && loc[0] === "body" && isOwn(CREATE_FIELDS, loc[1])) named.add(loc[1]);
+  for (const { loc } of errorDetails(body)) {
+    if (loc[0] === "body" && isOwn(CREATE_FIELDS, loc[1])) named.add(loc[1]);
   }
   return (Object.keys(CREATE_FIELDS) as CreateField[]).filter((field) => named.has(field));
 }
