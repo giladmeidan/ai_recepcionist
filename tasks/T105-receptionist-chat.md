@@ -156,7 +156,17 @@ the turn in an app-held task, contracts (the event union under `text/event-strea
   tokens per character (the replay test prints them), step 4 (page, T102's wider walk). Never run: `make e2e`, any real model.
 - **Step 4 pieces (builder, after T102).** Route walk: the three chat routes and `message_key` have their cases (REAL chats of A's, scripted model, B's
   answer equals a random value's, A's rows and the model untouched; skipped on `real` by the declared-absent marker only). `GET /snapshots` (newest 50
-  plus the live one, `truncated`; `version`, `is_live`, `published_at` only) over `list_snapshots`, with a walk case and contracts. No page yet.
+  plus the live one, `truncated`; `version`, `is_live`, `published_at` only) over `list_snapshots`, with a walk case and contracts.
+- **Step 4, the page (builder, 2026-12-03).** `/businesses/<id>/playground` + sidebar entry; logic in `apps/web/src/chat/` (SSE parser, reducer,
+  facts in words, failure words, `relay.ts`), page in `components/playground*.tsx`. The relay is `.../playground/conversations/<id>/messages/route.ts`:
+  Origin must be present and this host (and `Sec-Fetch-Site` same-origin; no Origin fails closed), JSON only, 16 KB, exact two fields, session on
+  the server (401, not a redirect), only 3 headers sent on, stream passed through unbuffered (`no-store, no-transform`). Start and re-read are server actions.
+- Seen in a real browser (production build, `next start`, a fake API, no model): he/en, 375 px (no sideways scroll), growth, facts, action line, reload, choice,
+  failure + try again, chat full, streaming unbuffered, 403/415/405 of the handler. Not seen: the real API. Not run: `make e2e` and the spec
+  `tests/e2e/playground.spec.ts` (written, `tsc` and eslint clean; its API is `support/chat_api.py`, a scripted model); a dry run against a fake was refused by the sandbox.
+- Hebrew for the owner: `messages/he.json` keys `Playground.*` (all, incl. `refusal.*`, `failure.*`, `facts.*`) and `Sidebar.playground` ("שיחת ניסיון").
+- Deviations: `receptionist_busy` (429) is named in `chat/failure.ts` ahead of the contract (unknown codes fall back to "unavailable"); no `loading.tsx`.
+  Composer text is restored after a refusal or a failed turn only when empty; "try again" resends the failed turn's text with a new key.
 ---
 
 ## Review — one round
