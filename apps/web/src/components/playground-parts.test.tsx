@@ -1,0 +1,245 @@
+import { describe, expect, it, vi } from "vitest";
+import { catalogues, esc, html } from "../test-support/businesses";
+import { FACT_FIELDS } from "../chat/facts";
+import type { Pending } from "../chat/state";
+import type { TurnView } from "../chat/sse";
+import { Transcript } from "./playground-parts";
+
+const CHAT = {
+  id: "33333333-3333-4333-8333-333333333333",
+  version: 2,
+  greeting: "שלום, כאן מספרת דנה",
+};
+const ENTRY_ID = "22222222-2222-4222-8222-222222222221";
+const noop = vi.fn();
+
+const turn = (over: Partial<TurnView> = {}): TurnView => ({
+  turn: 1,
+  customer_text: "כמה עולה תספורת?",
+  state: "replied",
+  reply: {
+    outcome: "answered",
+    parts: [{ type: "text", text: "תספורת אישה עולה 120 שקלים." }],
+    facts: [{ key: "services/1", section: "services", id: ENTRY_ID }],
+    dropped_facts: 0,
+  },
+  actions: [],
+  facts_used: [
+    {
+      key: "services/1",
+      section: "services",
+      id: ENTRY_ID,
+      fields: {
+        name: "תספורת אישה",
+        description: null,
+        price: "fixed 120.00 ILS",
+        duration_minutes: 45,
+        secret_internal: "NOT-FOR-THE-PAGE",
+      },
+    },
+  ],
+  ...over,
+});
+
+const draw = (
+  locale: "he" | "en",
+  turns: TurnView[],
+  over: { pending?: Pending | null; idle?: boolean } = {},
+) =>
+  html(
+    locale,
+    <Transcript
+      chat={CHAT}
+      turns={turns}
+      pending={over.pending ?? null}
+      idle={over.idle ?? true}
+      onChoose={noop}
+      onTryAgain={noop}
+    />,
+  );
+
+describe.each(["he", "en"] as const)("the transcript in %s", (locale) => {
+  const m = catalogues[locale].Playground;
+
+  it("starts with the greeting, says which version the chat is on, and lists the turns in order", () => {
+    const out = draw(locale, [turn(), turn({ turn: 2, customer_text: "תודה" })]);
+    expect(out).toContain(esc(CHAT.greeting));
+    expect(out).toContain(m.chatOn.replace("{version}", "2"));
+    expect(out.indexOf("כמה עולה")).toBeLessThan(out.indexOf("תודה"));
+    expect(out).toContain(`aria-label="${m.transcript}"`);
+  });
+
+  it("renders what the customer and the model wrote as text, never as markup, with dir=auto", () => {
+    const evil = '<img src=x onerror="alert(1)"> **bold** [link](http://evil.example)';
+    const out = draw(locale, [
+      turn({
+        customer_text: evil,
+        reply: {
+          outcome: "answered",
+          parts: [{ type: "text", text: `<script>alert(2)</script> ${evil}` }],
+          facts: [],
+          dropped_facts: 0,
+        },
+        facts_used: [],
+      }),
+    ]);
+    expect(out).not.toMatch(/<img|<script|<a href="http:\/\/evil/);
+    expect(out).toContain(esc(evil));
+    expect(out).toContain('dir="auto"');
+    expect(out).not.toContain("dangerouslySetInnerHTML");
+  });
+
+  it("shows the facts used in words: the section and the fields, with the price as money and no key or id", () => {
+    const out = draw(locale, [turn()]);
+    expect(out).toContain(m.facts.summary.replace("{count}", "1"));
+    expect(out).toContain(m.facts.sections.services);
+    expect(out).toContain(m.facts.fields.name);
+    expect(out).toContain(m.facts.fields.price);
+    expect(out).toContain("תספורת אישה");
+    expect(out).toMatch(/120/);
+    expect(out).toContain("₪");
+    expect(out).toContain(m.facts.minutes.replace("{minutes}", "45"));
+    for (const raw of [
+      "services/1",
+      ENTRY_ID,
+      "duration_minutes",
+      "NOT-FOR-THE-PAGE",
+      "secret_internal",
+      "fixed 120",
+    ]) {
+      expect(out, raw).not.toContain(raw);
+    }
+  });
+
+  it("has a word for every field a fact can show", () => {
+    for (const field of FACT_FIELDS) expect(m.facts.fields[field], field).toBeTruthy();
+  });
+
+  it("shows no facts block for a reply that used none", () => {
+    expect(draw(locale, [turn({ facts_used: [] })])).not.toContain("<details");
+  });
+
+  it("says when the receptionist did not know", () => {
+    const unknown = turn({
+      reply: {
+        outcome: "unknown",
+        parts: [{ type: "text", text: "אין לי את הפרט הזה." }],
+        facts: [],
+        dropped_facts: 0,
+      },
+      facts_used: [],
+    });
+    expect(draw(locale, [unknown])).toContain(m.outcomeUnknown);
+    expect(draw(locale, [turn()])).not.toContain(m.outcomeUnknown);
+  });
+
+  it("shows an action line with its words and folded technical details, for each action", () => {
+    const out = draw(locale, [
+      turn({
+        actions: [
+          {
+            tool: "take_message",
+            version: 1,
+            result: "message_taken",
+            result_id: ENTRY_ID,
+            repeat: false,
+          },
+          {
+            tool: "handoff_to_human",
+            version: 1,
+            result: "handed_off",
+            result_id: ENTRY_ID,
+            repeat: true,
+          },
+          {
+            tool: "from_the_future",
+            version: 3,
+            result: "something_new",
+            result_id: ENTRY_ID,
+            repeat: false,
+          },
+        ],
+      }),
+    ]);
+    expect(out).toContain(m.actions.message_taken);
+    expect(out).toContain(m.actions.handed_off);
+    expect(out).toContain(m.actions.repeat);
+    expect(out).toContain(m.actions.other);
+    expect(out.match(new RegExp(m.actions.technical, "g"))).toHaveLength(3);
+    expect(out).toContain("take_message.v1 → message_taken");
+    // The line before the reply, the technical part in its own left-to-right block.
+    expect(out.indexOf(m.actions.message_taken)).toBeLessThan(out.indexOf("תספורת אישה עולה"));
+    expect(out).toContain('dir="ltr"');
+    expect(out).not.toContain(ENTRY_ID);
+  });
+
+  it("offers the choices on the last reply only, and never while something runs", () => {
+    const withChoices = (n: number) =>
+      turn({
+        turn: n,
+        reply: {
+          outcome: "clarify",
+          parts: [
+            { type: "text", text: "איזה שירות?" },
+            {
+              type: "choices",
+              options: [
+                { id: "c1", label: "תספורת" },
+                { id: "c2", label: "צבע" },
+              ],
+            },
+          ],
+          facts: [],
+          dropped_facts: 0,
+        },
+        facts_used: [],
+      });
+    const out = draw(locale, [withChoices(1), withChoices(2)]);
+    expect(out.match(/<button\b/g)).toHaveLength(2);
+    expect(out).toContain(`aria-label="${m.choices}"`);
+    expect(draw(locale, [withChoices(1)], { idle: false })).not.toContain("<button");
+  });
+
+  it.each([
+    ["model_overloaded", "busy"],
+    ["budget_exhausted", "budget"],
+    ["unconfirmed_action", "unconfirmedAction"],
+  ] as const)(
+    "shows a failed turn (%s) in plain words and offers a retry on the last turn",
+    (code, words) => {
+      const failed = turn({ state: "failed", reply: null, failure_code: code, facts_used: [] });
+      const out = draw(locale, [failed]);
+      expect(out).toContain(esc(m.failure[words]));
+      expect(out).toContain(esc(failed.customer_text));
+      expect(out).toContain(m.tryAgain);
+      expect(out).not.toContain(code);
+      expect(draw(locale, [failed, turn({ turn: 2 })])).not.toContain(m.tryAgain);
+      expect(draw(locale, [failed], { idle: false })).not.toContain(m.tryAgain);
+    },
+  );
+
+  it("shows a turn that is running as waiting, and the send on its way with the text so far", () => {
+    const running = turn({ state: "running", reply: null, facts_used: [] });
+    expect(draw(locale, [running])).toContain(m.waiting);
+    const pending: Pending = {
+      key: "k",
+      text: "שאלה חדשה",
+      partial: "אני בודק",
+      actions: [],
+      before: 0,
+    };
+    const out = draw(locale, [], { pending });
+    expect(out).toContain("שאלה חדשה");
+    expect(out).toContain("אני בודק");
+    expect(out).toContain('aria-busy="true"');
+    expect(draw(locale, [], { pending: { ...pending, partial: "" } })).toContain(m.writing);
+    // The stored running turn stands in for the send waiting on it: the text is not drawn twice.
+    expect(draw(locale, [running], { pending }).match(/שאלה חדשה/g) ?? []).toHaveLength(0);
+  });
+
+  it("gives every bubble its speaker for a screen reader", () => {
+    const out = draw(locale, [turn()]);
+    expect(out).toContain(`<span class="sr-only">${m.customer}: </span>`);
+    expect(out).toContain(`<span class="sr-only">${m.receptionist}: </span>`);
+  });
+});

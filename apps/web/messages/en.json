@@ -135,7 +135,8 @@
     "allBusinesses": "All businesses",
     "menu": "Menu",
     "groupSetup": "Setup and settings",
-    "details": "Business details"
+    "details": "Business details",
+    "playground": "Try the receptionist"
   },
   "Details": {
     "pageTitle": "Business details – AI Business OS",
@@ -345,5 +346,148 @@
   },
   "Loading": {
     "label": "Loading…"
+  },
+  "Playground": {
+    "pageTitle": "Try the receptionist – AI Business OS",
+    "title": "Try the receptionist",
+    "intro": "Write as a customer and see how the receptionist answers and which details she relies on. These are test chats: they never reach real customers.",
+    "startTitle": "New chat",
+    "versionLabel": "Version the chat will run on",
+    "versionLive": "Version {version} (live)",
+    "versionOld": "Version {version}",
+    "versionsTruncated": "Only the latest versions are listed.",
+    "versionHelp": "A chat stays on the version you pick, even after a new one is published.",
+    "newChat": "New chat",
+    "starting": "Starting the chat…",
+    "chatOn": "Chat on version {version}",
+    "transcript": "The chat with the receptionist",
+    "customer": "Customer",
+    "receptionist": "Receptionist",
+    "empty": "You haven't started a chat yet. Pick a version and press “New chat”.",
+    "neverPublished": "No version has been published yet, so the receptionist has no details to answer from.",
+    "neverPublishedLink": "To publish, on the business details page",
+    "composerLabel": "Your message, as a customer",
+    "composerHint": "Enter sends, Shift+Enter starts a new line.",
+    "send": "Send",
+    "sending": "Sending…",
+    "writing": "The receptionist is writing…",
+    "waiting": "Waiting for the answer…",
+    "tryAgain": "Try again",
+    "choices": "Quick replies",
+    "outcomeUnknown": "Did not know the answer",
+    "loadError": "We couldn't load this page.",
+    "chatLoadError": "We couldn't load this chat.",
+    "retry": "Try again",
+    "chatGone": "This chat doesn't exist. You can start a new one.",
+    "startError": {
+      "not_published": "No version has been published yet, so a chat can't be started.",
+      "not_found": "The version you picked wasn't found. Pick another one.",
+      "unavailable": "The service is unavailable right now. Try again in a moment.",
+      "error": "We couldn't start a chat. Try again."
+    },
+    "refusal": {
+      "gone": "This chat no longer exists. Start a new one.",
+      "full": "This chat has reached its maximum length. Start a new one to continue.",
+      "busy": "The receptionist is still answering an earlier message in this chat. Wait a moment and try again. Your message is still in the box.",
+      "modelUnavailable": "The receptionist isn't available in this environment right now, so there is no one to chat with. Your message is still in the box.",
+      "notPublished": "No version has been published yet, so the receptionist has no details to answer from.",
+      "signedOut": "You were signed out. <link>Sign in again</link> and come back. Your message is still in the box.",
+      "invalidText": "This message can't be sent. It can have up to 2,000 characters, with no special characters.",
+      "unavailable": "The message wasn't sent. Try again in a moment. Your message is still in the box."
+    },
+    "failure": {
+      "busy": "The model is busy right now, so no answer came. You can try again in a moment.",
+      "slow": "The answer took too long. You can try again.",
+      "refused": "The model declined to answer this message. You can word it differently.",
+      "tooLong": "The answer came out too long and was cut off. Try again, or ask something shorter.",
+      "invalidOutput": "The answer wasn't in a valid format. You can try again.",
+      "unavailable": "The model isn't available right now. You can try again in a moment.",
+      "budget": "The model's usage budget for this period is used up, so there is no answer.",
+      "error": "Something went wrong and no answer came. You can try again.",
+      "tooManySteps": "The receptionist tried too many actions and didn't finish. You can try again.",
+      "unconfirmedAction": "The receptionist said she did something that wasn't recorded, so her answer wasn't shown. You can try again.",
+      "interrupted": "The answer was cut off before it finished. You can try again."
+    },
+    "notice": {
+      "lost": "The connection dropped midway. Checking what was saved…",
+      "readFailed": "We couldn't read the chat. Refresh the page in a moment.",
+      "stillRunning": "The answer hasn't arrived yet. Refresh the page in a moment to see it."
+    },
+    "actions": {
+      "message_taken": "The receptionist took a message for the owner",
+      "handed_off": "The receptionist handed the chat to a person",
+      "other": "The receptionist did something",
+      "repeat": "(again, with no second record)",
+      "technical": "Technical details"
+    },
+    "facts": {
+      "summary": "Details the receptionist used: {count}",
+      "sections": {
+        "business": "About the business",
+        "location": "Address and contact",
+        "hours": "Opening hours",
+        "services": "Service",
+        "employees": "Staff",
+        "policies": "Policy",
+        "faqs": "Frequently asked question",
+        "other": "Detail"
+      },
+      "fields": {
+        "name": "Name",
+        "category": "Type",
+        "time_zone": "Time zone",
+        "city": "City",
+        "street": "Street",
+        "phone": "Phone",
+        "email": "Email",
+        "website": "Website",
+        "arrival_notes": "How to get here",
+        "day": "Day",
+        "date": "Date",
+        "closed": "Closed",
+        "opens_at": "Opens",
+        "closes_at": "Closes",
+        "break_starts_at": "Break starts",
+        "break_ends_at": "Break ends",
+        "note": "Note",
+        "description": "Description",
+        "price": "Price",
+        "duration_minutes": "Duration",
+        "role": "Role",
+        "specialties": "Specialties",
+        "notes": "Notes",
+        "topic": "Topic",
+        "statement": "Policy",
+        "question": "Question",
+        "answer": "Answer"
+      },
+      "days": {
+        "sunday": "Sunday",
+        "monday": "Monday",
+        "tuesday": "Tuesday",
+        "wednesday": "Wednesday",
+        "thursday": "Thursday",
+        "friday": "Friday",
+        "saturday": "Saturday"
+      },
+      "topics": {
+        "cancellation": "Cancellations",
+        "late_arrival": "Late arrival",
+        "no_show": "No-shows",
+        "deposit": "Deposit",
+        "payment_methods": "Payment methods",
+        "children": "Children",
+        "walk_ins": "Walk-ins",
+        "refunds": "Refunds"
+      },
+      "price": {
+        "fixed": "{amount}",
+        "from": "From {amount}",
+        "on_consultation": "On consultation"
+      },
+      "minutes": "{minutes} min",
+      "yes": "Yes",
+      "no": "No"
+    }
   }
 }

@@ -1,0 +1,362 @@
+"use client";
+
+import { useFormatter, useTranslations } from "next-intl";
+import { Button, cn } from "@aibos/ui";
+import { describeFact, type FactDescription, type FactValue } from "../chat/facts";
+import { failureWords, type FailureCode } from "../chat/failure";
+import type { Chat, Pending } from "../chat/state";
+import type { ActionRecord, TurnView } from "../chat/sse";
+
+// The pieces of the playground's transcript, in the design's pattern (Simulation.dc.html: a chat with the
+// receptionist's actions between the bubbles, and "technical details" folded away) and its tokens: the
+// customer's bubble is the accent's faint fill with its border, the receptionist's the raised surface.
+// Everything the customer or the model wrote is rendered as TEXT (never as markup), with `dir="auto"` so a
+// Latin name inside Hebrew, or the other way round, starts at the right edge.
+const TEXT = "whitespace-pre-line wrap-anywhere";
+
+export function Bubble({
+  who,
+  children,
+  className,
+}: {
+  who: "customer" | "receptionist";
+  children: React.ReactNode;
+  className?: string;
+}) {
+  const t = useTranslations("Playground");
+  return (
+    <div
+      className={cn(
+        "max-w-[90%] rounded-xl px-3.5 py-2.5 text-sm leading-[1.6] sm:max-w-[78%]",
+        who === "customer"
+          ? "self-end border border-accent-border bg-accent-faint"
+          : "self-start bg-secondary",
+        className,
+      )}
+    >
+      <span className="sr-only">{t(who)}: </span>
+      {children}
+    </div>
+  );
+}
+
+const ICON = {
+  width: 14,
+  height: 14,
+  viewBox: "0 0 16 16",
+  strokeWidth: 1.5,
+  strokeLinecap: "round",
+  strokeLinejoin: "round",
+  className: "mt-0.5 shrink-0 fill-none stroke-current",
+  "aria-hidden": true,
+} as const;
+
+const ACTION_WORDS = { message_taken: "message_taken", handed_off: "handed_off" } as const;
+
+// What a tool did, from the stored record: a line with its words and, folded, the technical details. The
+// record has no name, phone or text (the API never stores them in it), so there are none to show.
+export function ActionLine({ action }: { action: ActionRecord }) {
+  const t = useTranslations("Playground");
+  const known = Object.hasOwn(ACTION_WORDS, action.result);
+  const words = known ? ACTION_WORDS[action.result as keyof typeof ACTION_WORDS] : "other";
+  const handoff = action.result === "handed_off";
+  const technical = `${action.tool}.v${action.version} → ${action.result}${action.repeat ? " repeat" : ""}`;
+  return (
+    <div
+      className={cn(
+        "flex flex-col gap-1.5 rounded-lg px-3 py-2.5 text-small sm:ms-0",
+        handoff ? "bg-warning-soft text-warning" : "bg-info-soft text-info",
+      )}
+    >
+      <span className="flex items-start gap-2 text-foreground">
+        <svg {...ICON} className={cn(ICON.className, handoff ? "stroke-warning" : "stroke-info")}>
+          <path d="M9 2L4 9h4l-1 5 5-7H8z" />
+        </svg>
+        <span>
+          {t(`actions.${words}`)}
+          {action.repeat && <> {t("actions.repeat")}</>}
+        </span>
+      </span>
+      <details className="text-xs text-muted-foreground">
+        <summary className="cursor-pointer">{t("actions.technical")}</summary>
+        <div
+          dir="ltr"
+          className="mt-1.5 rounded-md bg-background px-2.5 py-2 text-start font-mono text-xs wrap-anywhere"
+        >
+          {technical}
+        </div>
+      </details>
+    </div>
+  );
+}
+
+function Value({ value }: { value: FactValue }) {
+  const t = useTranslations("Playground.facts");
+  const categories = useTranslations("Categories");
+  const format = useFormatter();
+  switch (value.kind) {
+    case "text":
+      return <span dir="auto">{value.text}</span>;
+    case "ltr":
+      return <bdi dir="ltr">{value.text}</bdi>;
+    case "yesno":
+      return t(value.yes ? "yes" : "no");
+    case "minutes":
+      return t("minutes", { minutes: value.minutes });
+    case "day":
+      return t(`days.${value.day}`);
+    case "topic":
+      return t(`topics.${value.topic}`);
+    case "category":
+      return categories(value.category);
+    case "price": {
+      const amount =
+        value.amount === null
+          ? ""
+          : format.number(value.amount, {
+              style: "currency",
+              currency: "ILS",
+              minimumFractionDigits: Number.isInteger(value.amount) ? 0 : 2,
+            });
+      return <bdi>{t(`price.${value.price}`, { amount })}</bdi>;
+    }
+  }
+}
+
+function FactEntry({ fact }: { fact: FactDescription }) {
+  const t = useTranslations("Playground.facts");
+  return (
+    <li className="rounded-md bg-background px-3 py-2">
+      <div className="text-xs font-medium text-foreground">{t(`sections.${fact.section}`)}</div>
+      <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-small">
+        {fact.rows.map((row) => (
+          <div key={row.field} className="contents">
+            <dt className="text-muted-foreground">{t(`fields.${row.field}`)}</dt>
+            <dd className="text-foreground wrap-anywhere">
+              <Value value={row.value} />
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </li>
+  );
+}
+
+// "Facts used", under a reply: the entries of the pinned version the reply stands on, by section and
+// field in words. Nothing when it used none.
+export function FactsUsed({ turn }: { turn: TurnView }) {
+  const t = useTranslations("Playground.facts");
+  const facts = (turn.facts_used ?? []).map(describeFact);
+  if (facts.length === 0) return null;
+  return (
+    <details className="text-small text-muted-foreground">
+      <summary className="cursor-pointer py-1">{t("summary", { count: facts.length })}</summary>
+      <ul className="mt-1.5 flex flex-col gap-1.5">
+        {facts.map((fact, index) => (
+          <FactEntry key={index} fact={fact} />
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function TypingBubble({ label }: { label: string }) {
+  return (
+    <Bubble who="receptionist" className="text-muted-foreground">
+      {label}
+    </Bubble>
+  );
+}
+
+export function FailureNotice({
+  code,
+  onTryAgain,
+}: {
+  code: FailureCode | null | undefined;
+  // Only the last turn, and only while nothing else is running.
+  onTryAgain: (() => void) | null;
+}) {
+  const t = useTranslations("Playground");
+  return (
+    <div className="flex flex-col items-start gap-2 rounded-lg bg-destructive-soft px-3 py-2.5 text-small text-destructive">
+      <p>{t(`failure.${failureWords(code)}`)}</p>
+      {onTryAgain !== null && (
+        <Button type="button" variant="outline" size="sm" onClick={onTryAgain}>
+          {t("tryAgain")}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function Choices({
+  options,
+  onChoose,
+}: {
+  options: { id: string; label: string }[];
+  onChoose: (label: string) => void;
+}) {
+  const t = useTranslations("Playground");
+  return (
+    <div role="group" aria-label={t("choices")} className="flex flex-wrap gap-2">
+      {options.map((option) => (
+        <Button
+          key={option.id}
+          type="button"
+          variant="outline"
+          size="sm"
+          className="h-9 max-w-full whitespace-normal"
+          onClick={() => onChoose(option.label)}
+        >
+          <span dir="auto" className="wrap-anywhere">
+            {option.label}
+          </span>
+        </Button>
+      ))}
+    </div>
+  );
+}
+
+function ReplyBlock({
+  turn,
+  onChoose,
+}: {
+  turn: TurnView;
+  // Null: the choices are not offered (an older turn, or one is running).
+  onChoose: ((label: string) => void) | null;
+}) {
+  const t = useTranslations("Playground");
+  const parts = turn.reply?.parts ?? [];
+  const texts = parts.flatMap((part) => (part.type === "text" ? [part.text] : []));
+  const options = parts.flatMap((part) => (part.type === "choices" ? part.options : []));
+  return (
+    <>
+      <Bubble who="receptionist">
+        {texts.map((text, index) => (
+          <p key={index} dir="auto" className={cn(TEXT, index > 0 && "mt-2")}>
+            {text}
+          </p>
+        ))}
+      </Bubble>
+      {turn.reply?.outcome === "unknown" && (
+        <span className="inline-flex h-5.5 items-center self-start rounded-sm bg-warning-soft px-2 text-xs text-warning">
+          {t("outcomeUnknown")}
+        </span>
+      )}
+      <FactsUsed turn={turn} />
+      {onChoose !== null && options.length > 0 && <Choices options={options} onChoose={onChoose} />}
+    </>
+  );
+}
+
+// One turn: what the customer wrote, the actions the receptionist took, then her reply, her failure or the
+// wait. `last` turns offer the choices and "try again".
+export function TurnBlock({
+  turn,
+  last,
+  idle,
+  onChoose,
+  onTryAgain,
+}: {
+  turn: TurnView;
+  last: boolean;
+  idle: boolean;
+  onChoose: (label: string) => void;
+  onTryAgain: (text: string) => void;
+}) {
+  const t = useTranslations("Playground");
+  return (
+    <li className="flex flex-col gap-2">
+      <Bubble who="customer">
+        <p dir="auto" className={TEXT}>
+          {turn.customer_text}
+        </p>
+      </Bubble>
+      {(turn.actions ?? []).map((action, index) => (
+        <ActionLine key={index} action={action} />
+      ))}
+      {turn.state === "replied" && (
+        <ReplyBlock turn={turn} onChoose={last && idle ? onChoose : null} />
+      )}
+      {turn.state === "failed" && (
+        <FailureNotice
+          code={turn.failure_code}
+          onTryAgain={last && idle ? () => onTryAgain(turn.customer_text) : null}
+        />
+      )}
+      {turn.state === "running" && <TypingBubble label={t("waiting")} />}
+    </li>
+  );
+}
+
+// The send that is still on its way: the customer's text, the actions so far and the reply as it grows. The
+// growing text is not announced; a screen reader hears the finished reply once (`playground.tsx`).
+function PendingBlock({ pending }: { pending: Pending }) {
+  const t = useTranslations("Playground");
+  return (
+    <li className="flex flex-col gap-2" aria-busy="true">
+      <Bubble who="customer">
+        <p dir="auto" className={TEXT}>
+          {pending.text}
+        </p>
+      </Bubble>
+      {pending.actions.map((action, index) => (
+        <ActionLine key={index} action={action} />
+      ))}
+      <Bubble who="receptionist" className={pending.partial === "" ? "text-muted-foreground" : ""}>
+        {pending.partial === "" ? (
+          t("writing")
+        ) : (
+          <p dir="auto" className={TEXT}>
+            {pending.partial}
+          </p>
+        )}
+      </Bubble>
+    </li>
+  );
+}
+
+export function Transcript({
+  chat,
+  turns,
+  pending,
+  idle,
+  onChoose,
+  onTryAgain,
+}: {
+  chat: Chat;
+  turns: TurnView[];
+  pending: Pending | null;
+  idle: boolean;
+  onChoose: (label: string) => void;
+  onTryAgain: (text: string) => void;
+}) {
+  const t = useTranslations("Playground");
+  // A turn read from the API that is still running stands in for the send that is waiting on it.
+  const showPending = pending !== null && !turns.some((turn) => turn.state === "running");
+  return (
+    <section aria-label={t("transcript")} className="flex flex-col gap-3">
+      <p className="text-small text-muted-foreground">{t("chatOn", { version: chat.version })}</p>
+      <ol className="flex list-none flex-col gap-4 p-0">
+        <li className="flex flex-col gap-2">
+          <Bubble who="receptionist">
+            <p dir="auto" className={TEXT}>
+              {chat.greeting}
+            </p>
+          </Bubble>
+        </li>
+        {turns.map((turn, index) => (
+          <TurnBlock
+            key={turn.turn}
+            turn={turn}
+            last={index === turns.length - 1 && !showPending}
+            idle={idle}
+            onChoose={onChoose}
+            onTryAgain={onTryAgain}
+          />
+        ))}
+        {showPending && <PendingBlock pending={pending} />}
+      </ol>
+    </section>
+  );
+}

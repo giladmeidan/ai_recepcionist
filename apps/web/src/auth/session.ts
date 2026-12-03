@@ -75,6 +75,13 @@ async function checkSession(locale: AppLocale, path: string): Promise<Session> {
   return session ?? redirectToSignIn(locale, path);
 }
 
+// The session for a route handler that answers a script (a `fetch` of the page), where a redirect to the
+// sign-in page would be an answer nobody can use: the verified session, or null for "not signed in". The same
+// check as `requireUser`; Auth being down is the same `AuthUnavailableError`.
+export async function currentSession(): Promise<Session | null> {
+  return readSession(await openClient());
+}
+
 // Where a recovery page or action sends a person whose session is not a fresh recovery session.
 // The forgot page shows `ForgotPassword.linkInvalid` for `error=link`.
 export function redirectToForgotPassword(locale: AppLocale): never {

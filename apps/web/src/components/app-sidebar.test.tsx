@@ -57,6 +57,8 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
       m.Sidebar.groupSetup,
       `href="${prefix}/businesses/${ID}/details"`,
       m.Sidebar.details,
+      `href="${prefix}/businesses/${ID}/playground"`,
+      m.Sidebar.playground,
       `href="${prefix}/businesses"`,
       m.Sidebar.allBusinesses,
       `href="${prefix}/account"`,
@@ -94,7 +96,10 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     ["/details", "/details"],
     ["/details/services", "/details"],
     [`/details/services/${ID}`, "/details"],
+    ["/playground", "/playground"],
+    [`/playground/conversations/${ID}/messages`, "/playground"],
     ["/detailsx", ""],
+    ["/playgroundx", ""],
     ["/something-else", ""],
   ])("on /businesses/<id>%s the one current item is <id>%s", (subpath, item) => {
     const current = [...draw(subpath).matchAll(/<a\b[^>]*aria-current[^>]*>/g)].map(([tag]) => tag);
@@ -139,7 +144,8 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
       ...out.matchAll(/<div class="[^"]*"><span[^>]*>([^<]*)<\/span>(<a .*?)<\/div>/g),
     ];
     expect(groups.map((group) => group[1])).toEqual([m.Sidebar.groupDaily, m.Sidebar.groupSetup]);
-    for (const group of groups) expect(group[2]!.match(/<a /g)).toHaveLength(1);
+    // The daily group has the overview; the setup group has the details and the playground.
+    expect(groups.map((group) => group[2]!.match(/<a /g)!.length)).toEqual([1, 2]);
     const last = groups.at(-1)!;
     expect(out.slice(last.index + last[0].length)).toMatch(
       new RegExp(`^<a [^>]*href="${prefix}/businesses"><span>${m.Sidebar.allBusinesses}`),
