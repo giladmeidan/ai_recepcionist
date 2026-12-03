@@ -6,7 +6,9 @@ it refused: a `ValueError` holds one fixed sentence.
 
 PHONE. The model hands over a phone as the customer wrote it. `normalize_phone` reads it
 to E.164 (Israeli local forms such as `050-1234567`, spaces, dashes and dots, `+972`,
-`972` and `00972`, and other countries with an explicit `+` or `00`), and refuses
+`972` and `00972`, other dashes and direction marks of a pasted number, and other
+countries with an explicit `+` or `00`; an Israeli number has the digits its prefix
+needs), and refuses
 anything that is not exactly one number. `phone_in_texts` then asks whether the customer
 really wrote that number in this chat: the number must be read from the customer's own
 messages, in the local or the international form (they are the same number), with
@@ -32,7 +34,21 @@ _REFUSED_CATEGORIES = frozenset({"Cc", "Cs", "Co", "Cn"})
 _E164 = re.compile(r"\+[1-9][0-9]{6,14}")
 _PHONE_CHARS = re.compile(r"\+?\(?[0-9][0-9\s\-.()]*")
 _ISRAEL = "972"
-_ISRAELI_NATIONAL = re.compile(r"[2-9][0-9]{7,8}")
+# Nine national digits for a mobile (5x) or a 07x number, eight for a landline (2, 3, 4,
+# 8, 9): one digit too few or too many is a number nobody can call (review C5).
+_ISRAELI_NATIONAL = re.compile(r"[2-489][0-9]{7}|[57][0-9]{8}")
+
+# What a pasted number carries besides digits: other dashes (en dash, the non-breaking
+# hyphen, the Hebrew maqaf, the minus sign) read as the plain one, and the invisible
+# direction marks a right-to-left page puts in front of a number are dropped.
+_DASHES = dict.fromkeys(
+    [*range(0x2010, 0x2016), 0x2212, 0x05BE, 0xFE58, 0xFE63, 0xFF0D], "-"
+)
+_MARKS = dict.fromkeys(
+    [*range(0x200B, 0x2010), *range(0x202A, 0x202F), *range(0x2066, 0x206A), 0xFEFF],
+    None,
+)
+_PASTED = str.maketrans({**_DASHES, **_MARKS})
 
 
 def is_unsafe_character(character: str) -> bool:
@@ -59,7 +75,7 @@ def clean_text(value: str) -> str:
 
 def normalize_phone(written: str) -> str | None:
     """`+<country><number>` for a phone number written by a person, or None."""
-    text = " ".join(written.split()).replace("(0)", "")
+    text = " ".join(written.translate(_PASTED).split()).replace("(0)", "")
     if not _PHONE_CHARS.fullmatch(text):
         return None
     plus = text.startswith("+")
@@ -99,7 +115,7 @@ class _Group:
 
 
 def _groups(text: str) -> list[_Group]:
-    stripped = text.replace("(0)", "").strip()
+    stripped = text.translate(_PASTED).replace("(0)", "").strip()
     found: list[_Group] = []
     for match in _GROUP.finditer(stripped):
         found.append(

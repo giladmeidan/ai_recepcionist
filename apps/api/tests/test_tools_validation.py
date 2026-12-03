@@ -119,6 +119,13 @@ def test_a_phone_is_read_to_e164(written: str, e164: str) -> None:
         "+972 0 50",
         "1234567",  # no country, no leading zero: not a number we can place
         "+972501234567890123",
+        # A digit missing (C5): a mobile or 07x number has nine national digits, a
+        # landline eight, and a number nobody can call is not valid.
+        "050-123456",
+        "05012345",
+        "072-123456",
+        "0355512345",  # nine digits is too many for a landline
+        "0212345",
     ],
 )
 def test_a_text_that_is_not_one_phone_is_refused(written: str) -> None:
@@ -131,6 +138,39 @@ def test_the_phone_must_be_in_the_customers_own_messages() -> None:
     assert not phone_in_texts("+972501234568", texts)
     assert not phone_in_texts("+972501234567", [])
     assert not phone_in_texts("+972501234567", ["שלום", "תודה"])
+
+
+DASHES = {
+    "en dash": chr(0x2013),
+    "non-breaking hyphen": chr(0x2011),
+    "Hebrew maqaf": chr(0x05BE),
+    "minus sign": chr(0x2212),
+    "figure dash": chr(0x2012),
+}
+LRM, RLM, RLE = chr(0x200E), chr(0x200F), chr(0x202B)
+
+
+@pytest.mark.parametrize("dash", DASHES.values(), ids=DASHES.keys())
+def test_a_pasted_number_with_another_dash_is_read_like_any_other(dash: str) -> None:
+    assert normalize_phone(f"050{dash}1234567") == "+972501234567"
+    assert phone_in_texts("+972501234567", [f"המספר 050{dash}123{dash}4567 תודה"])
+
+
+@pytest.mark.parametrize("mark", [LRM, RLM, RLE], ids=["lrm", "rlm", "rle"])
+def test_a_number_that_starts_with_a_direction_mark_is_read_as_written(
+    mark: str,
+) -> None:
+    """The model copies the number 'exactly as written', and a phone pasted from a
+    right-to-left page carries such a mark in front."""
+    assert normalize_phone(f"{mark}050-1234567") == "+972501234567"
+    assert normalize_phone(f"050-1234567{mark}") == "+972501234567"
+    assert phone_in_texts("+972501234567", [f"{mark}050-1234567{mark}"])
+
+
+def test_nine_digits_after_a_landline_prefix_are_not_found_in_a_longer_figure() -> None:
+    texts = ["03-5551234 5 בבוקר"]
+    assert not phone_in_texts("+972355512345", texts)  # was accepted before
+    assert phone_in_texts("+97235551234", texts)
 
 
 @pytest.mark.parametrize(
