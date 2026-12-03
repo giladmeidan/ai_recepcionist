@@ -302,7 +302,7 @@ export function Playground({ businessId, versions, truncated, initial, problem }
           <div
             className={cn(
               "flex min-w-0 flex-1 flex-col gap-1.5",
-              compact ? "basis-32 sm:basis-60" : "basis-60",
+              compact ? "basis-40 sm:basis-60" : "basis-60",
             )}
           >
             <Label htmlFor={`${ids}-version`} className={cn(compact && "max-sm:sr-only")}>
@@ -326,7 +326,10 @@ export function Playground({ businessId, versions, truncated, initial, problem }
             type="submit"
             variant={closed ? "outline" : "default"}
             disabled={starting}
-            className="shrink-0 max-sm:whitespace-normal"
+            className={cn(
+              "shrink-0",
+              compact && "max-sm:shrink max-sm:px-3 max-sm:leading-tight max-sm:whitespace-normal",
+            )}
           >
             {starting ? t("starting") : newChatLabel}
           </Button>

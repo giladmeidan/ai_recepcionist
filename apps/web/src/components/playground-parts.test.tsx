@@ -325,3 +325,32 @@ describe.each(["he", "en"] as const)("the transcript in %s", (locale) => {
     expect(out).toContain("min-h-11");
   });
 });
+
+describe("numbers inside a Hebrew line", () => {
+  const said = (text: string) =>
+    draw("he", [
+      turn({
+        customer_text: "שאלה",
+        reply: {
+          outcome: "answered",
+          parts: [{ type: "text", text }],
+          facts: [],
+          dropped_facts: 0,
+          held_back: 0,
+        },
+      }),
+    ]);
+  const run = (text: string) => `<bdi dir="ltr" class="whitespace-nowrap">${text}</bdi>`;
+
+  it("keeps a phone number, a time range and a date together, left to right", () => {
+    const page = said("פתוח 09:00-18:00, ב-10.12, טלפון 03-000-0000 או +972520000000.");
+    for (const number of ["09:00-18:00", "10.12", "03-000-0000", "+972520000000"]) {
+      expect(page).toContain(run(number));
+    }
+  });
+
+  it("leaves plain numbers and prices in the line, and lets a long row of digits wrap", () => {
+    const page = said(`תספורת עולה ₪120 ונמשכת 60 דקות ${"1".repeat(60)}`);
+    expect(page).toContain(`תספורת עולה ₪120 ונמשכת 60 דקות ${"1".repeat(60)}`);
+  });
+});

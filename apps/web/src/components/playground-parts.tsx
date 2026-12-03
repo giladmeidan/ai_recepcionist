@@ -15,6 +15,29 @@ import type { ActionRecord, TurnView } from "../chat/sse";
 // Latin name inside Hebrew, or the other way round, starts at the right edge.
 const TEXT = "whitespace-pre-line wrap-anywhere";
 
+// A phone number, a time range or a date inside a Hebrew line: digits joined by marks such as `-` and `:`.
+// The marks have no direction of their own, so in a right-to-left line the parts change places ("03-000--0000",
+// "18:00-09:00") and a line break can fall inside. Each run is kept together, left to right. Bounded, so a long
+// row of digits still wraps.
+const NUMBER_RUN = /(\+\d{6,15}|\+?\d{1,10}(?:[-–:./]\d{1,10}){1,4})/;
+
+function Said({ text, className }: { text: string; className?: string }) {
+  return (
+    <p dir="auto" className={cn(TEXT, className)}>
+      {text.split(NUMBER_RUN).map((piece, index) =>
+        // `split` with one group puts the matches at the odd places.
+        index % 2 === 1 ? (
+          <bdi key={index} dir="ltr" className="whitespace-nowrap">
+            {piece}
+          </bdi>
+        ) : (
+          piece
+        ),
+      )}
+    </p>
+  );
+}
+
 export function Bubble({
   who,
   children,
@@ -287,9 +310,7 @@ function ReplyBlock({
     <>
       <Bubble who="receptionist">
         {texts.map((text, index) => (
-          <p key={index} dir="auto" className={cn(TEXT, index > 0 && "mt-2")}>
-            {text}
-          </p>
+          <Said key={index} text={text} className={index > 0 ? "mt-2" : undefined} />
         ))}
       </Bubble>
       {turn.reply?.outcome === "unknown" && (
@@ -322,9 +343,7 @@ export function TurnBlock({
   return (
     <li className="flex flex-col gap-2">
       <Bubble who="customer">
-        <p dir="auto" className={TEXT}>
-          {turn.customer_text}
-        </p>
+        <Said text={turn.customer_text} />
       </Bubble>
       {(turn.actions ?? []).map((action, index) => (
         <ActionLine key={index} action={action} />
@@ -350,21 +369,13 @@ function PendingBlock({ pending }: { pending: Pending }) {
   return (
     <li className="flex flex-col gap-2" aria-busy="true">
       <Bubble who="customer">
-        <p dir="auto" className={TEXT}>
-          {pending.text}
-        </p>
+        <Said text={pending.text} />
       </Bubble>
       {pending.actions.map((action, index) => (
         <ActionLine key={index} action={action} />
       ))}
       <Bubble who="receptionist" className={pending.partial === "" ? "text-muted-foreground" : ""}>
-        {pending.partial === "" ? (
-          t("writing")
-        ) : (
-          <p dir="auto" className={TEXT}>
-            {pending.partial}
-          </p>
-        )}
+        {pending.partial === "" ? t("writing") : <Said text={pending.partial} />}
       </Bubble>
     </li>
   );
@@ -400,9 +411,7 @@ export function Transcript({
       <ol className="flex list-none flex-col gap-4 p-0">
         <li className="flex flex-col gap-2">
           <Bubble who="receptionist">
-            <p dir="auto" className={TEXT}>
-              {chat.greeting}
-            </p>
+            <Said text={chat.greeting} />
           </Bubble>
         </li>
         {shown.map((turn, index) => (
