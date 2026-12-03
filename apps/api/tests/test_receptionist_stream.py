@@ -194,9 +194,11 @@ async def test_converse_streams_text_and_returns_the_verified_answer() -> None:
     fake = ScriptedLLM([scripted_reply(reply_json(text))])
     heard = Heard()
     prompt = build_prompt(document(), [], "כמה עולה?", now=NOW)
-    output = await converse(
+    answer = await converse(
         no_scope, fake, begun(), prompt, permissions=frozenset(), sink=heard
     )
+    output = answer.output
+    assert answer.held_back == 0
     assert output.text == text and heard.texts[-1] == text and len(heard.texts) > 1
     assert fake.budget.reserved == 0
 
@@ -207,9 +209,11 @@ async def test_a_false_claim_is_never_streamed_and_the_second_try_is() -> None:
     fake = ScriptedLLM([scripted_reply(claim), scripted_reply(honest)])
     heard = Heard()
     prompt = build_prompt(document(), [], "תרשמי הודעה", now=NOW)
-    output = await converse(
+    answer = await converse(
         no_scope, fake, begun(), prompt, permissions=frozenset(), sink=heard
     )
+    output = answer.output
+    assert answer.held_back == 1  # the false claim was held back once
     assert output.outcome == "unknown"
     # Nothing of the false claim, not a word; only the second answer.
     assert heard.texts and all("רשמתי" not in t for t in heard.texts)

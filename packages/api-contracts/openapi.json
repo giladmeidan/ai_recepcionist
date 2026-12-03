@@ -1831,6 +1831,11 @@
             "title": "Facts",
             "type": "array"
           },
+          "held_back": {
+            "default": 0,
+            "title": "Held Back",
+            "type": "integer"
+          },
           "outcome": {
             "enum": [
               "answered",

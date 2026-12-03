@@ -30,6 +30,7 @@ from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.llm import (
     Budget,
     Capabilities,
+    CollectingSink,
     LLMError,
     LLMRequest,
     ProviderBlock,
@@ -1576,3 +1577,55 @@ async def test_sixty_tool_calls_in_one_reply_run_three_and_refuse_the_rest(
     assert [r.is_error for r in results] == [False] * 3 + [True] * 57
     assert {json.loads(r.content)["error"] for r in results[3:]} == {"too_many_calls"}
     assert len(turn.actions) == 3
+
+
+# --- what T108 can read through run_turn (E9) -----------------------------------------
+
+
+async def test_a_harness_can_hear_every_call_record_through_run_turn(
+    world: World,
+) -> None:
+    """E9: `finish_turn` used to replace any sink the caller passed, so a harness never
+    saw the per-call records. `extra_sinks` come after the persisting ones."""
+    conversation = await world.start()
+    heard = CollectingSink()
+    world.model.queue += [
+        asking(take()),
+        scripted_reply(answer("רשמתי", outcome="message_taken", facts=())),
+    ]
+    turn = await run_turn(
+        world.scope,
+        world.llm,
+        world.a,
+        world.inbound(conversation, text=PHONE_TEXT),
+        extra_sinks=(heard,),
+    )
+    assert turn.state == "replied"
+    assert [(r.outcome, r.purpose) for r in heard.records] == [
+        ("ok", "receptionist_turn"),
+        ("ok", "receptionist_turn"),
+    ]
+    assert heard.records[1].input_tokens >= 0 and heard.records[0].conversation_id == (
+        conversation
+    )
+    # The cost rows are still written, once each: no change to `llm_calls`.
+    assert world.calls(conversation) == ["receptionist_turn:receptionist-v1:ok"] * 2
+
+
+async def test_a_corrected_false_claim_is_counted_on_the_stored_reply(
+    world: World,
+) -> None:
+    """A model that falsely claimed `message_taken` and was fixed by the retry must not
+    look like a clean pass."""
+    conversation = await world.start()
+    world.model.queue += [
+        scripted_reply(answer("רשמתי", outcome="message_taken", facts=())),
+        scripted_reply(answer("עוד לא רשמתי. מה הטלפון?", outcome="clarify", facts=())),
+    ]
+    turn = await world.say(conversation, text="תרשמו הודעה")
+    assert turn.reply is not None and turn.reply.held_back == 1
+    # It is stored with the reply, so a page or a harness that reads the chat sees it.
+    view = await get_conversation_view(world, conversation)
+    assert view.turns[0].reply is not None and view.turns[0].reply.held_back == 1
+    clean = await world.say(conversation, text="כמה עולה?")
+    assert clean.reply is not None and clean.reply.held_back == 0

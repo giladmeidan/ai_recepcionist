@@ -168,6 +168,9 @@ class StoredReply(_Frozen):
     facts: list[FactRef]
     # Fact keys the model wrote that the pinned version does not have: dropped, counted.
     dropped_facts: int = 0
+    # How many times this turn's reply claimed an action no tool had confirmed and was
+    # asked again (0 or 1). A harness reads it: a corrected claim is not a clean pass.
+    held_back: int = 0
 
 
 class ActionRecord(_Frozen):

@@ -37,6 +37,7 @@ its commit.
 
 import logging
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import get_args
 
 from pydantic_core import from_json
@@ -172,6 +173,16 @@ class ReplyStreamer:
             await self._sink.partial(shown)
 
 
+@dataclass(frozen=True)
+class Answer:
+    """The verified answer of a turn, and how many false claims of an action were held
+    back and asked about again on the way (0 or 1: a second one fails the turn). A
+    harness reads it from the stored reply: a corrected claim is not a clean pass."""
+
+    output: TurnOutput
+    held_back: int = 0
+
+
 class TurnClosed(Exception):
     """The turn already has an ending (it was closed as interrupted): write nothing."""
 
@@ -298,7 +309,7 @@ async def converse(
     *,
     permissions: frozenset[str],
     sink: TurnSink | None = None,
-) -> TurnOutput:
+) -> Answer:
     """Ask the model, run its tools, and return the verified answer of this turn. With a
     `sink` the model is streamed and the sink hears the text and the actions."""
     messages = list(prompt.messages)
@@ -336,7 +347,7 @@ async def converse(
         if not isinstance(output, TurnOutput):
             raise InvalidOutput("the model returned no structured answer")
         if output.outcome not in ACTION_OUTCOMES or output.outcome in confirmed:
-            return output
+            return Answer(output, held_back=int(held_back))
         if last or held_back:
             raise UnconfirmedAction
         held_back = True
@@ -352,6 +363,7 @@ __all__ = [
     "MAX_MODEL_CALLS",
     "MAX_OUTPUT_TOKENS",
     "PURPOSE",
+    "Answer",
     "ReplyStreamer",
     "TooManySteps",
     "TurnClosed",

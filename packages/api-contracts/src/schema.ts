@@ -1175,6 +1175,11 @@ export interface components {
             /** Facts */
             facts: components["schemas"]["FactRef"][];
             /**
+             * Held Back
+             * @default 0
+             */
+            held_back: number;
+            /**
              * Outcome
              * @enum {string}
              */
