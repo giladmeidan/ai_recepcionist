@@ -164,13 +164,51 @@ Verdict: ready, no blocker or major.
 
 Verdict: ready, no blocker or major. No hole between businesses, no data loss, no access without signing in.
 
-### Code — `reviewer`
+### Code, whole diff at `eb257ec` — `reviewer` (written down by the task's orchestrator from the report)
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+| R1 | **major** | `day-fields.tsx`, `details-fields.tsx` (price) | The hours or amount fields follow React state, not the select. After Back, or a choice made before the JavaScript loads, the select says "פתוח" and the hours stay hidden; saving is refused with nothing visible | `/details/hours`: set Sunday open, leave, press Back | open |
+| R2 | minor | `details-form.tsx`, `publish-form.tsx` | With the phone offline, Save replaces the page with the error page and loses what was typed | Fill in Sunday, go offline, save | open |
+| R3 | minor | `details-forms.ts`, `DetailsForm.problems` | Amount, minutes and date messages speak only of the format, also for a value out of range | Amount 150000 | open |
+| R4 | minor | this file, Outcome | No `BEFORE_PILOT` line for the body cap; no list of the draft Hebrew | Search the Outcome | open |
+| R5 | minor | `app-sidebar.test.tsx` | A comment names the wrong e2e file | Read it | open |
+| R6 | minor | `sections.ts` `filledIn` | Preferences with every field empty count as "מולא" | Save an empty preferences form | open |
 
-Verdict:
+Verdict: changes needed (R1). No invariant broken; criteria 1 to 9 covered.
+
+### Security, web at `eb257ec` — `security-reviewer` (written down by the task's orchestrator from the report)
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| W1 | note | `next.config.ts` | `next dev` logs server action arguments; one key fewer in the form state and Brain text would be printed | Save a refused form twice under `next dev` | open |
+| W2 | note | contact, `website` | `javascript:` is stored. Nothing renders it as a link today; whoever does first allows only `http` and `https` | PUT it | before pilot |
+
+Verdict: ready. Attacked with real forms and forged fields, ids, locales, origins and roles: nothing read or written across businesses.
+
+### QA, web at `eb257ec` — `qa-reviewer` (written down by the task's orchestrator from the report)
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| Q6 | minor | `details/page.test.tsx` | The test of "in the business's time zone" cannot fail: business and provider use the same zone | Delete `timeZone:` in `details-overview.tsx`: all green | open |
+| Q7 | minor | `details-forms.ts` `storedValues` | "A new date starts as closed" has no test | Change the state: all green | open |
+| Q8 | minor | `tests/e2e` | The week's error mapping and dated days are not exercised against the real API | — | open |
+| Q9 | minor | `messages.test.ts` | The three new `Sidebar` labels have no pin | Rename one in both catalogues | dropped: the Hebrew is a draft until the owner reads it |
+
+Verdict: ready. 29 mutations tried.
+
+### UX, all new screens at `eb257ec` — `ux-reviewer` (written down by the task's orchestrator from the report)
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| U1 | **major** | Section and entry pages at 375 px | The link back to the parent is 17 px tall; it is the main way out of a form | Measure the link above the title | open |
+| U2 | minor | Contact | Email and website accept anything, and have no email or URL keyboard | Save "not-an-email" | open (keyboard); format check: before pilot |
+| U3 | minor | Lists | 25 services are 25 round trips: no "save and add another" | Add four services | before pilot |
+| U4 | minor | Draft banner | Right after a publish it still reads as if there were unpublished changes | Publish, open a section | open |
+| U5 | minor | Section pages at 375 px | The banner takes 2 to 3 lines above every form | `/services/new` | dropped: the design has it on every configuration screen |
+| U6 | minor | Forms at 1280 px | Fields stretch to about 940 px | `/details/contact` | open |
+
+Verdict: changes needed (U1).
 
 ---
 
