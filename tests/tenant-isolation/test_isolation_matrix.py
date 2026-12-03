@@ -788,9 +788,11 @@ async def test_without_a_context_every_operation_is_refused(
     assert snapshot(target, entry, [business_a, business_b]) == before
 
 
-# Cases that are not per table: the route walk's case and the closed id oracle.
+# Cases that are not per table: the route walk's cases and the closed id oracle.
 NOT_PER_TABLE = {
     "test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one",
+    "test_b_gets_the_same_404_on_the_chat_routes_as_for_a_missing_one",
+    "test_b_sending_a_s_message_key_in_b_s_own_chat_is_answered_as_a_random_key",
     "test_b_cannot_name_a_business_id_so_a_s_id_and_a_fresh_one_both_get_42501",
     # The live pointer has no `id`: one case, for the one table that has a foreign key
     # to another table's `id`.
