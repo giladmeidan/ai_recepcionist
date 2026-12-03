@@ -183,9 +183,10 @@ test("playground: start, ask, see the text grow, the facts and the action line, 
   await expect(page.getByText(t("chatOnLive", { version: "2" }))).toBeVisible();
   await expect(page).not.toHaveURL(new RegExp(`${second}$`));
   await say(page, "מה המחיר?");
+  // After a send the cursor is back in the composer (a click on the facts then takes it away).
+  await expect(composer).toBeFocused();
   await transcript.getByText(t("facts.summary", { count: "1" })).click();
   await expect(transcript.locator("dl")).toContainText(/140/);
-  await expect(composer).toBeFocused();
 });
 
 test("playground: a failure says why and keeps the text on its button, try again sends it anew, a broken stream shows the stored reply, a foreign origin is refused", async ({
