@@ -6,6 +6,7 @@ import { canEdit, canPublish } from "../business/labels";
 import { detailsPath, filledIn, SECTIONS, type Section } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import { DraftBanner } from "./draft-banner";
+import { LinkRow } from "./link-row";
 import { PublishForm } from "./publish-form";
 
 // The landing page of a business's details: what is live, the publish button, and one row per section.
@@ -99,37 +100,20 @@ export function DetailsOverview({
         <h2 className="px-5 pt-4.5 pb-3 text-small text-muted-foreground">{t("sectionsTitle")}</h2>
         <ul>
           {SECTIONS.map((section) => (
-            <li key={section} className="group border-t">
-              {/* A plain anchor, like the sidebar's items: the layout runs again. */}
-              <a
-                href={getPathname({ href: detailsPath(business.id, section), locale })}
-                className="flex items-center gap-4 px-5 py-3.5 transition-[background-color] group-last:rounded-b-xl hover:bg-secondary"
-              >
-                <span className="flex min-w-0 flex-1 flex-col gap-x-6 gap-y-1.5 sm:flex-row sm:items-center sm:justify-between">
-                  <span className="min-w-0">
-                    <span className="block text-base">{t(`sections.${section}.title`)}</span>
-                    <span className="block text-small text-muted-foreground">
-                      {t(`sections.${section}.description`)}
-                    </span>
-                  </span>
-                  <span className="text-small sm:shrink-0">
-                    <Summary section={section} brain={brain} />
-                  </span>
+            <LinkRow
+              key={section}
+              href={getPathname({ href: detailsPath(business.id, section), locale })}
+            >
+              <span className="min-w-0">
+                <span className="block text-base">{t(`sections.${section}.title`)}</span>
+                <span className="block text-small text-muted-foreground">
+                  {t(`sections.${section}.description`)}
                 </span>
-                <svg
-                  aria-hidden="true"
-                  width="16"
-                  height="16"
-                  viewBox="0 0 16 16"
-                  strokeWidth="1.5"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  className="shrink-0 fill-none stroke-muted-foreground rtl:-scale-x-100"
-                >
-                  <path d="M6 3l5 5-5 5" />
-                </svg>
-              </a>
-            </li>
+              </span>
+              <span className="text-small sm:shrink-0">
+                <Summary section={section} brain={brain} />
+              </span>
+            </LinkRow>
           ))}
         </ul>
       </Card>

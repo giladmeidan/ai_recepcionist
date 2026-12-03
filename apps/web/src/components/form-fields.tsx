@@ -1,0 +1,162 @@
+"use client";
+
+import { createContext, useContext } from "react";
+import { useTranslations } from "next-intl";
+import { cn, Input, Label, Select, Textarea } from "@aibos/ui";
+import { known, type FieldProblem, type FormValues } from "../business/details-forms";
+
+// The fields of the details forms. A field knows only its name: its value, its error and whether the form is
+// for reading come from the form around it (`DetailsForm`).
+export const FormContext = createContext<{
+  // Makes the ids of one form's fields unique in the page.
+  id: string;
+  values: FormValues;
+  problems: Record<string, FieldProblem>;
+  // A role that may not edit sees the same fields as text.
+  readOnly: boolean;
+}>({ id: "", values: {}, problems: {}, readOnly: false });
+
+export const PROBLEM = "text-small font-medium text-destructive not-empty:mt-1.5";
+
+// What an input needs from the form, and its state.
+export function useField(name: string) {
+  const { id, values, problems, readOnly } = useContext(FormContext);
+  const value = values[name] ?? "";
+  const problem = problems[name];
+  const fieldId = `${id}-${name}`;
+  return {
+    value,
+    problem,
+    readOnly,
+    errorId: `${fieldId}-error`,
+    input: {
+      id: fieldId,
+      name,
+      defaultValue: value,
+      "aria-invalid": problem ? true : undefined,
+      "aria-describedby": problem ? `${fieldId}-error` : undefined,
+    },
+  };
+}
+
+// The message of a field in error. It is always in the page, empty until there is one: a live region that
+// already exists is announced reliably.
+export function FieldProblemText({ id, problem }: { id: string; problem?: FieldProblem }) {
+  const t = useTranslations("DetailsForm.problems");
+  return (
+    <p id={id} role="alert" className={PROBLEM}>
+      {problem && t(problem)}
+    </p>
+  );
+}
+
+// One fact for reading: its name and its value, or that it is not filled in.
+export function Fact({ label, children }: { label: string; children?: React.ReactNode }) {
+  const t = useTranslations("Details");
+  return (
+    <div className="grid gap-1 sm:grid-cols-[11rem_1fr] sm:gap-x-8">
+      <dt className="text-small text-muted-foreground">{label}</dt>
+      <dd className="text-sm wrap-anywhere whitespace-pre-line">
+        {children || <span className="text-muted-foreground">{t("notFilled")}</span>}
+      </dd>
+    </div>
+  );
+}
+
+// A line or (`block`) a paragraph of text. One that may stay empty says "not filled in" while it is: empty is
+// "not known", and never 0 or "none". No `maxLength`: the browser would cut a pasted text without a word.
+// Numbers are text too, because an `<input type="number">` sends nothing at all for what is not a number.
+export function TextField({
+  name,
+  label,
+  hint,
+  required,
+  block,
+  ltr,
+  inputMode,
+  className,
+}: {
+  name: string;
+  label: string;
+  hint?: string;
+  required?: boolean;
+  block?: boolean;
+  // A phone number, an address on the web, a number: left to right, at the start of the page's line.
+  ltr?: boolean;
+  inputMode?: "tel" | "email" | "url" | "decimal" | "numeric";
+  className?: string;
+}) {
+  const t = useTranslations("Details");
+  const { input, value, problem, errorId, readOnly } = useField(name);
+  if (readOnly) {
+    return (
+      <Fact label={label}>{known(value) && <bdi dir={ltr ? "ltr" : undefined}>{value}</bdi>}</Fact>
+    );
+  }
+  const hintId = `${input.id}-hint`;
+  const props = {
+    ...input,
+    required,
+    placeholder: required ? undefined : t("notFilled"),
+    autoComplete: "off",
+    "aria-describedby": [problem && errorId, hint && hintId].filter(Boolean).join(" ") || undefined,
+  };
+  return (
+    <div className={className}>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={input.id}>{label}</Label>
+        {block ? (
+          <Textarea {...props} />
+        ) : (
+          <Input
+            {...props}
+            inputMode={inputMode}
+            dir={ltr ? "ltr" : undefined}
+            className={cn(ltr && "rtl:text-end")}
+          />
+        )}
+        {hint && (
+          <p id={hintId} className="text-small text-muted-foreground">
+            {hint}
+          </p>
+        )}
+      </div>
+      <FieldProblemText id={errorId} problem={problem} />
+    </div>
+  );
+}
+
+// A choice from a short list. `options` are value and label; a choice that may stay open has an empty value.
+export function SelectField({
+  name,
+  label,
+  options,
+  onChoose,
+}: {
+  name: string;
+  label: string;
+  options: [value: string, label: string][];
+  onChoose?: (value: string) => void;
+}) {
+  const { input, value, problem, errorId, readOnly } = useField(name);
+  if (readOnly) {
+    return (
+      <Fact label={label}>{value !== "" && options.find(([option]) => option === value)?.[1]}</Fact>
+    );
+  }
+  return (
+    <div>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={input.id}>{label}</Label>
+        <Select {...input} onChange={(event) => onChoose?.(event.target.value)}>
+          {options.map(([option, text]) => (
+            <option key={option} value={option}>
+              {text}
+            </option>
+          ))}
+        </Select>
+      </div>
+      <FieldProblemText id={errorId} problem={problem} />
+    </div>
+  );
+}
