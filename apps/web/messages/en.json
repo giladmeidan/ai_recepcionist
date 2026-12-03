@@ -137,6 +137,76 @@
     "groupSetup": "Setup and settings",
     "details": "Business details"
   },
+  "Details": {
+    "pageTitle": "Business details – AI Business OS",
+    "title": "Business details",
+    "intro": "This is what the receptionist knows about the business. What isn't filled in, she doesn't know.",
+    "readOnly": "You can view the details. Only owners and administrators can edit them.",
+    "draftLive": "Changes here are a draft. The receptionist answers from version {version} until you publish again.",
+    "draftNever": "The business isn't published yet. The receptionist can answer customers only after the first publish.",
+    "sectionsTitle": "What the receptionist knows",
+    "notFilled": "Not filled in",
+    "filled": "Filled in",
+    "counts": {
+      "weekdays": "{count} of 7 days",
+      "dates": "{count, plural, one {# special date} other {# special dates}}",
+      "services": "{count, plural, one {# service} other {# services}}",
+      "staff": "{count, plural, one {# staff member} other {# staff members}}",
+      "policies": "{count, plural, one {# topic} other {# topics}}",
+      "faqs": "{count, plural, one {# question} other {# questions}}"
+    },
+    "sections": {
+      "contact": {
+        "title": "Address and contact",
+        "description": "Where the business is and how to reach it"
+      },
+      "hours": {
+        "title": "Opening hours",
+        "description": "Every day of the week, holidays and special dates"
+      },
+      "services": {
+        "title": "Services and prices",
+        "description": "What you offer, what it costs and how long it takes"
+      },
+      "staff": {
+        "title": "Staff",
+        "description": "Who works here and what each person specialises in"
+      },
+      "policies": {
+        "title": "Policies",
+        "description": "Cancellations, late arrivals, deposits and payment"
+      },
+      "faqs": {
+        "title": "Common questions",
+        "description": "Your answers to the questions that keep coming up"
+      },
+      "preferences": {
+        "title": "Receptionist style",
+        "description": "How she speaks, in which languages, and when she hands over to a person"
+      }
+    }
+  },
+  "Publish": {
+    "title": "Publish",
+    "liveVersion": "Version {version}",
+    "live": "Live",
+    "publishedAt": "Published on {date}",
+    "never": "No version has been published yet",
+    "explain": "Publishing turns all the details into a new version, and from then on the receptionist answers from it.",
+    "submit": "Publish",
+    "pending": "Publishing…",
+    "done": "Version {version} is published. The receptionist answers from it now.",
+    "unchanged": "There is nothing new to publish. Version {version} is up to date.",
+    "refused": "This can't be published yet:",
+    "reasons": {
+      "no_services": "Add at least one service. <link>Go to services</link>",
+      "no_weekly_hours": "Fill in the opening hours of at least one day. <link>Go to opening hours</link>",
+      "document_too_large": "There is too much text for one version. Shorten service descriptions, answers to common questions or policies."
+    },
+    "ownerOnly": "Only the owner of the business can publish.",
+    "errorUnavailable": "The service is unavailable right now, and the publish may not have finished. Try again in a moment.",
+    "errorGeneric": "We couldn't publish. Try again."
+  },
   "NotFound": {
     "pageTitle": "Page not found – AI Business OS",
     "title": "Page not found",

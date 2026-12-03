@@ -1,0 +1,56 @@
+// The sections of a business's details, in the order of the landing page. The names are the addresses
+// (`/businesses/<id>/details/<section>`) and the keys of `Details.sections`.
+import type { Brain } from "../api/brain";
+
+export const SECTIONS = [
+  "contact",
+  "hours",
+  "services",
+  "staff",
+  "policies",
+  "faqs",
+  "preferences",
+] as const;
+
+export type Section = (typeof SECTIONS)[number];
+
+// The details page of a business, or one section of it, with no locale. `businessId` is a checked id.
+export function detailsPath(businessId: string, section?: Section): string {
+  const path = `/businesses/${businessId}/details`;
+  return section ? `${path}/${section}` : path;
+}
+
+// What a section's row says is in it: counts, each with its key of `Details.counts`; `"filled"` for a
+// section that is one row of the Brain and not a list. No counts is "not filled in".
+type Count = {
+  of: "weekdays" | "dates" | "services" | "staff" | "policies" | "faqs";
+  count: number;
+};
+
+const counted = (of: Count["of"], list: unknown[]): Count[] =>
+  list.length > 0 ? [{ of, count: list.length }] : [];
+
+export function filledIn(section: Section, brain: Brain): Count[] | "filled" {
+  switch (section) {
+    case "contact":
+      return brain.location ? "filled" : [];
+    case "hours": {
+      const dates = brain.hours.filter((day) => day.on_date != null);
+      const weekdays = brain.hours.length - dates.length;
+      // With dated days only, "0 of 7 days" is said too: the week is what publishing needs.
+      return brain.hours.length === 0
+        ? []
+        : [{ of: "weekdays", count: weekdays }, ...counted("dates", dates)];
+    }
+    case "services":
+      return counted("services", brain.services);
+    case "staff":
+      return counted("staff", brain.employees);
+    case "policies":
+      return counted("policies", brain.policies);
+    case "faqs":
+      return counted("faqs", brain.faqs);
+    case "preferences":
+      return brain.preferences ? "filled" : [];
+  }
+}

@@ -1,10 +1,13 @@
 import "server-only";
 import { cache } from "react";
 import { notFound } from "next/navigation";
+import { hasLocale } from "next-intl";
 import { readBrain, readLiveVersion } from "../api/brain";
 import { getBusiness } from "../api/businesses";
 import { AuthUnavailableError, redirectToSignIn, requireUser } from "../auth/session";
 import type { AppLocale } from "../i18n/locale";
+import { routing } from "../i18n/routing";
+import { parseBusinessId } from "./id";
 
 type ReadResult =
   { status: "ok" } | { status: "unauthenticated" } | { status: "not_found" } | { status: "error" };
@@ -46,3 +49,30 @@ export const loadBrain = cache((locale: AppLocale, id: string) => load(locale, i
 export const loadLiveVersion = cache((locale: AppLocale, id: string) =>
   load(locale, id, readLiveVersion),
 );
+
+// The locale and the checked, lower-case id of a page under `/businesses/<id>`, or its 404.
+export async function businessParams(
+  params: Promise<{ locale: string; id: string }>,
+): Promise<{ locale: AppLocale; id: string }> {
+  const { locale, id: rawId } = await params;
+  if (!hasLocale(routing.locales, locale)) notFound();
+  const id = parseBusinessId(rawId);
+  if (id === null) notFound();
+  return { locale, id };
+}
+
+// What every details page shows: the business, its Brain, and the version customers are answered from.
+// One of them missing is the page's error state.
+export async function loadDetails(locale: AppLocale, id: string) {
+  const business = await loadBusiness(locale, id);
+  if (business.status === "error") return business;
+  const [brain, live] = await Promise.all([loadBrain(locale, id), loadLiveVersion(locale, id)]);
+  if (brain.status === "error") return brain;
+  if (live.status === "error") return live;
+  return {
+    status: "ok" as const,
+    business: business.business,
+    brain: brain.brain,
+    live: live.live,
+  };
+}
