@@ -127,6 +127,13 @@ Needed: yes (`security`): who may edit and publish is ADR-022's, already approve
 **Results** (2026-12-03): lint and typecheck pass; web 2103 and ui 112 unit tests pass; `make e2e` (builds the web app) 31 passed. `make verify` was not run (step 4).
 **Not done:** steps 3 and 4; section links are a 404 until step 3. No e2e of the API-down pages (unit, and looked at once).
 
+### Step 3: sections, with step 4's e2e
+**Built.** The seven sections on one table of forms; the owner journey and the week through the real forms; the refusals, repeats, deletes and 404s of the brief.
+**Decisions.** No `maxLength` and no number inputs (the browser cuts or drops text unseen); languages are a choice of two, so a stored third language is lost on save. A stale `PUT` (404) keeps the text and says it was deleted. "New" for a read-only role is the read-only line and no form.
+**Deviations.** Sign-in after an ended session returns to the section, not to the entry.
+**Results** (2026-12-03): lint and typecheck pass; web 2222 and ui 112 unit tests pass; build done; `make e2e` 32 passed.
+**Not done:** `make verify`; screenshots as evidence; no e2e of a role change (unit, and the viewer looked at once).
+
 ---
 
 ## Review — one round

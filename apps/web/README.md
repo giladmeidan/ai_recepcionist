@@ -443,6 +443,16 @@ No design draws these entries; they are built from the tokens.
   `name`, `days.2.opens_at`, and `""` for a rule between fields), `duplicate` (`field`), `limit`,
   `forbidden`, `not_found`, `unauthenticated`, `unavailable`, `error`, and for a publish `refused` with its
   reasons. The API's own text is never read. After a save that worked, call `refresh()`.
+- **Sections** (`/details/[section]`, `/new` and `/[entry]` under those with a list): one table of forms,
+  `src/business/details-forms.ts`, says for each form its fields, the body it sends and the field an API path
+  belongs to; `details-actions.ts` is the one save and the one delete. Every value is text and the web checks
+  none: empty is `null`, "not known", and the API refuses the rest. The page is drawn by
+  `details-section.tsx` (frame, list, rows), the form by `details-form.tsx` (what was typed, errors at their
+  field, focus, pending) around the fields of `details-fields.tsx` and `day-fields.tsx`. A new field is one
+  name in the table, one in its body and one `TextField`; a test fails when a form does not draw a field it
+  sends. The same fields are text for a role that may not edit.
+- **Hidden, not removed:** the hours of a closed day and the amount of a price that has none stay in the form,
+  so changing the choice back finds them; they are not sent.
 - **Roles:** `canEdit` and `canPublish` (`src/business/labels.ts`) choose what is drawn. The API decides, and
   a role that changed behind the page's back is its 403.
 - **Publishing** is the owner's button. A second click cannot send it (the button is disabled), and a second

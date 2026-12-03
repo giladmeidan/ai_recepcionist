@@ -312,9 +312,9 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   build; picks four free loopback ports; runs `playwright test -c tests/e2e/playwright.config.ts`.
   `make e2e E2E_ARGS='-g journey'` runs one test.
 - **What it starts** (Playwright's `webServer` array, all on `127.0.0.1`, never reusing a running
-  server): the API (`uvicorn`), the web app as a production build (`next start`), a ~20-line stub that
-  answers every `/v1` call with 503, and a second `next start` of the same build whose `API_BASE_URL`
-  is the stub. The stub exists because the create call is a server action: it runs on the Next server,
+  server): the API (`uvicorn`), the web app as a production build (`next start`), a small stub that
+  answers every `/v1` write with 503 and passes reads to the API (so a details page opens and its save fails: T102), and a second `next start` of the same build whose `API_BASE_URL`
+  is the stub. The stub exists because a save is a server action: it runs on the Next server,
   so `page.route()` never sees it, and only a server pointed at a failing API returns a real 503. The
   web servers get `API_BASE_URL` explicitly, so the root `.env` can never send a test to another
   worktree's `make start`.
@@ -336,7 +336,7 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   then asserts none are left and prints
   `e2e cleanup: run <tag>: removed <n> users and <n> businesses and <n> mail messages, 0 left`. The two cleanups are
   independent: one that throws does not stop the other, and a leak in either fails the run. A run makes
-  three sign-ups, two sign-ins, one `/recover` and two `/verify`; local Auth allows about 30 of each
+  seven sign-ups, two sign-ins, one `/recover` and two `/verify`; local Auth allows about 30 of each
   kind per 5 minutes per IP (sign-ups and sign-ins together), shared with the integration tests and every
   other session.
 - **Mail (Mailpit, T092).** The recovery journey reads the emailed link from Mailpit, the local mail
@@ -361,7 +361,10 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   keeping its three values across the language switch, both ways, and the account page from the sidebar
   and sign-out from the shell: T075), the create error round trip (API 503 keeps the name, time zone and category), the focus ring of the
   language switch and the Tab order of the Hebrew 404, the T024 URL spellings (`/en//sign-in`,
-  `%20`, `%E2%80%A8`, `//evil.example`), that the home page is still prerendered (T075), and the password recovery journey (T092): sign up, sign out,
+  `%20`, `%E2%80%A8`, `//evil.example`), that the home page is still prerendered (T075), the real 404s and 307s of pages that check the session
+  (T093, `statuses.spec.ts`), the details of a business (T102: `details.spec.ts` fills them in on the real
+  forms, the week on a phone, and publishes twice; `details-refusals.spec.ts` has the refused, repeated and
+  foreign saves and the delete by keyboard), and the password recovery journey (T092): sign up, sign out,
   "Forgot your password?", ask for the link, open the emailed link from Mailpit in the same browser, choose
   a new password, "Continue", sign out, the old password is refused and the new one works, and the used
   link leads back to the request page with its notice. Facts and sources: [`docs/references/playwright.md`](../references/playwright.md).
