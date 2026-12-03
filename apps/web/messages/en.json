@@ -132,7 +132,10 @@
     "navLabel": "Main navigation",
     "groupDaily": "Daily operations",
     "overview": "Overview",
-    "allBusinesses": "All businesses"
+    "allBusinesses": "All businesses",
+    "menu": "Menu",
+    "groupSetup": "Setup and settings",
+    "details": "Business details"
   },
   "NotFound": {
     "pageTitle": "Page not found – AI Business OS",

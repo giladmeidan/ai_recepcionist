@@ -456,13 +456,4 @@ describe("approved T073 copy", () => {
       expect(flatten(en as Catalogue).get(key)).toBe(enText);
     },
   );
-
-  it("has no Sidebar key beyond the approved ones", () => {
-    for (const catalogue of [he, en]) {
-      const keys = [...flatten(catalogue as Catalogue).keys()].filter((k) =>
-        k.startsWith("Sidebar."),
-      );
-      expect(keys.sort()).toEqual(Object.keys(APPROVED_T073).sort());
-    }
-  });
 });

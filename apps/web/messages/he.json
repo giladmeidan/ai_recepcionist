@@ -132,7 +132,10 @@
     "navLabel": "ניווט ראשי",
     "groupDaily": "תפעול יומי",
     "overview": "סקירה",
-    "allBusinesses": "כל העסקים"
+    "allBusinesses": "כל העסקים",
+    "menu": "תפריט",
+    "groupSetup": "הקמה והגדרות",
+    "details": "פרטי העסק"
   },
   "NotFound": {
     "pageTitle": "הדף לא נמצא – AI Business OS",

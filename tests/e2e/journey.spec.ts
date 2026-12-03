@@ -100,19 +100,32 @@ test("journey: sign up, create a business, see the dashboard in Hebrew RTL", asy
   await expect(page.getByRole("heading", { level: 1 })).toHaveText(he("Dashboard.title", { name }));
   await expect(sidebar).toBeVisible();
 
-  // On a phone the sidebar is above the page, with nothing to open, and the title still shows.
+  // On a phone the sidebar is above the page and closed (T102 decision 6): the mark, the business and the
+  // menu button. What is behind the button opens by keyboard and is reached by Tab.
   const back = sidebar.getByRole("link", { name: he("Sidebar.allBusinesses") });
+  const menu = sidebar.getByRole("button", { name: he("Sidebar.menu") });
+  await expect(menu).toBeHidden();
   const desktop = page.viewportSize()!;
-  await page.setViewportSize({ width: 390, height: 844 });
-  await expect(back).toBeInViewport();
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(back).toBeHidden();
+  await expect(sidebar).toContainText(name);
   await expect(page.getByRole("heading", { level: 1 })).toBeInViewport({ ratio: 1 });
   const phone = await page.evaluate(() => ({
-    sidebarEnd: document.querySelector("nav")!.getBoundingClientRect().bottom,
-    title: document.querySelector("h1")!.getBoundingClientRect().top,
+    sidebar: document.querySelector("nav")!.getBoundingClientRect().height,
     overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
   }));
-  expect(phone.title, "the title is below the sidebar").toBeGreaterThanOrEqual(phone.sidebarEnd);
+  expect(phone.sidebar, "the closed sidebar's height").toBeLessThanOrEqual(150);
   expect(phone.overflow, "the page does not scroll sideways").toBe(0);
+  await menu.focus();
+  await page.keyboard.press("Enter");
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await page.keyboard.press("Tab");
+  await expect(sidebar.getByRole("link", { name: he("Sidebar.overview") })).toBeFocused();
+  await expect(back).toBeVisible();
+  await expect(sidebar.getByRole("link", { name: he("Account.title") })).toBeVisible();
+  await expect(sidebar.getByRole("button", { name: he("Account.signOut") })).toBeVisible();
+  await expect(sidebar.getByRole("link", { name: he("LocaleSwitch.names.en") })).toBeVisible();
   await page.setViewportSize(desktop);
 
   // The way back, from the dashboard: the sidebar's link, to a list that now has the business.
