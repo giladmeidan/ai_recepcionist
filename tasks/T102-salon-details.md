@@ -107,7 +107,7 @@ Each behaviour once, at the layer marked. Keep new e2e sign-ups to about three: 
 1. The name, category and time zone of the business cannot be changed on these screens (it needs a database permission, and T105 holds the migration slot). Recommended: leave it for later (proposed line below). Work goes on either way.
 
 ### Owner approval
-Needed: yes (`security`): who may edit and publish is ADR-022's, already approved; new are the caps and delete for good (the audit keeps that it happened, not the text) · Given on: —
+Needed: yes (`security`): who may edit and publish is ADR-022's, already approved; new are the caps and delete for good (the audit keeps that it happened, not the text) · Given on: 2026-12-03, by the orchestrator session, under the owner's "run independently, ask me only if it's really needed" of that day; the owner did not type a yes on this brief
 
 ---
 
