@@ -840,6 +840,52 @@ async def test_shutdown_waits_then_cancels_and_the_turn_ends_interrupted(
     ) == ["cancelled"]
 
 
+async def test_the_apps_own_shutdown_ends_a_running_turn_and_keeps_its_cost_row(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Q1, through the real lifespan: leaving it cancels the turn that is running (after
+    the grace), writes `interrupted` and the `cancelled` cost row, while the engine is
+    still there. A no-op shutdown call leaves the chat busy and the cost row lost."""
+    monkeypatch.setattr(
+        "aibos_api.modules.receptionist.runner.SHUTDOWN_GRACE_SECONDS", 0.1
+    )
+    async with rig.app.router.lifespan_context(rig.app):
+        conversation = await rig.start()
+        rig.model.hold = True
+        request = drive(rig, conversation)
+        await asyncio.wait_for(rig.model.entered.wait(), 10)
+        assert rig.app.state.turn_runner.running == 1
+    assert rig.app.state.turn_runner.running == 0
+    assert rig.events(conversation) == [
+        "1:customer_message:",
+        "1:turn_failed:interrupted",
+    ]
+    assert rig.sql(
+        f"select outcome from public.llm_calls where conversation_id = '{conversation}'"
+    ) == ["cancelled"]
+    await asyncio.wait_for(request.finished.wait(), 10)
+    assert parse(request.body)[0][0][1]["turn"]["failure_code"] == "interrupted"
+
+
+async def test_the_apps_own_shutdown_waits_for_a_turn_that_finishes_in_time(
+    rig: Rig,
+) -> None:
+    """The other half of Q1: a turn that ends inside the grace period is answered, not
+    cut. A shutdown that cancels at once turns this into `interrupted`."""
+    async with rig.app.router.lifespan_context(rig.app):
+        conversation = await rig.start()
+        rig.model.pause_seconds = 0.4
+        request = drive(rig, conversation)
+        await asyncio.wait_for(rig.model.entered.wait(), 10)
+        assert rig.app.state.turn_runner.running == 1
+    assert rig.events(conversation) == ["1:customer_message:", "1:reply:"]
+    assert rig.sql(
+        f"select outcome from public.llm_calls where conversation_id = '{conversation}'"
+    ) == ["ok"]
+    await asyncio.wait_for(request.finished.wait(), 10)
+    assert names(parse(request.body)[0])[-1] == "done"
+
+
 # --- the scope of a request
 # ---------------------------------------------------------------
 
