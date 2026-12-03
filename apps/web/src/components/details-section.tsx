@@ -103,25 +103,29 @@ function EntryList({ form, details }: { form: ListForm; details: Details }) {
   const locale = useLocale();
   const { business, brain } = details;
   const entries = entriesOf(form, brain);
+  const edits = canEdit(business.role);
   const path = detailsPath(business.id, FORMS[form].section);
   return (
     <Card className="p-0">
-      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-        <div className="min-w-0 flex-1">
-          {form === "dates" && <h2 className="text-base font-medium">{t("dates.title")}</h2>}
-          {entries.length === 0 && (
-            <p className="text-sm text-muted-foreground">{t(`${form}.empty`)}</p>
+      {/* Nothing to say above a list that cannot be added to. */}
+      {(edits || form === "dates" || entries.length === 0) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
+          <div className="min-w-0 flex-1">
+            {form === "dates" && <h2 className="text-base font-medium">{t("dates.title")}</h2>}
+            {entries.length === 0 && (
+              <p className="text-sm text-muted-foreground">{t(`${form}.empty`)}</p>
+            )}
+          </div>
+          {edits && (
+            <a
+              href={getPathname({ href: `${path}/new`, locale })}
+              className={buttonVariants({ variant: form === "dates" ? "secondary" : "default" })}
+            >
+              {t(`${form}.add`)}
+            </a>
           )}
         </div>
-        {canEdit(business.role) && (
-          <a
-            href={getPathname({ href: `${path}/new`, locale })}
-            className={buttonVariants({ variant: form === "dates" ? "secondary" : "default" })}
-          >
-            {t(`${form}.add`)}
-          </a>
-        )}
-      </div>
+      )}
       <ul>
         {entries.map(({ id }) => {
           const values = storedValues(form, brain, id)!;
