@@ -10,19 +10,29 @@ import { Button, cn } from "@aibos/ui";
 export function SubmitButton({
   label,
   pendingLabel,
+  accessibleName,
   variant,
   className,
   ref,
 }: {
   label: string;
   pendingLabel: string;
+  // Its name when the label alone does not tell it from the others on the page. It starts with the label.
+  accessibleName?: string;
   variant?: React.ComponentProps<typeof Button>["variant"];
   className?: string;
   ref?: React.Ref<HTMLButtonElement>;
 }) {
   const { pending } = useFormStatus();
   return (
-    <Button ref={ref} type="submit" variant={variant} className={className} disabled={pending}>
+    <Button
+      ref={ref}
+      type="submit"
+      variant={variant}
+      className={className}
+      disabled={pending}
+      aria-label={accessibleName}
+    >
       <span className="inline-grid">
         <span
           className={cn("col-start-1 row-start-1", pending && "invisible")}

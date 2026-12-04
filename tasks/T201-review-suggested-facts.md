@@ -125,6 +125,11 @@ Results: `make test` 1611 + 2496 web passed; `make integration` 1473 passed, 26 
 **Step 4 (`make demo-proposals`).** A fourth command of `scripts/demo_salon.py`, data in `demo-suggestions.he.json` (12: nine fit for bulk, a replaced price, two that differ); `suggest` as the demo user, never `make demo-salon`'s account. The address printed is `/businesses/<id>/details` (Hebrew has no prefix, `localePrefix: as-needed`). Decided: the dated day is the fixed erev Yom Kippur 2027-10-10 (a computed date would add a new suggestion on each day it runs); "read" sources carry the day it ran.
 Results: unit `test_demo_suggestions.py` (cases computed with `rules`; five planted faults each turned it red), integration `test_demo_salon.py` 26 passed on a throwaway database; `make demo*` and `make e2e` need the window.
 
+**Step 5 (screen, facts).** "מוח עסקי": the facts (`brain-facts.tsx`), sources and quotes, the last changes, the badge, undo on the page a save ends on. A save's change is found by reading the changes before and after it: the one that is new, by this person and of what was saved; none or two, no offer. Over the redirect it goes in a one-page cookie that the page deletes.
+Decided: the count waits 2 s at most; `/proposals` down shows the facts with a note; a viewer sees the changes without buttons; undo messages take the focus and are no live region; a form shows what is stored after its undo. Outside the list: none.
+Results: `make lint`, `typecheck`, `build` pass; `make test` 1625 + 2608 web passed. `details.spec.ts` and `details-refusals.spec.ts` passed in Chromium against a throwaway fake of Auth and the API (not the real ones; CI does that), and the screens were looked at on it at 375 and 1280 px, `he` and `en`.
+Not here: opening a quote in e2e needs an approved suggestion (step 6's helper).
+
 ---
 
 ## Review — one round

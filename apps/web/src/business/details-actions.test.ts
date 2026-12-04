@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { redirectTarget } from "../auth/test-support";
 import { ENTRY } from "../test-support/brain";
+import { change, CHANGE, ME } from "../test-support/proposals";
 import { ID } from "../test-support/businesses";
 
 const session = vi.hoisted(() => ({ requireUser: vi.fn() }));
@@ -10,8 +11,12 @@ vi.mock("../auth/session", async (original) => ({
 }));
 const api = vi.hoisted(() => ({ saveBrain: vi.fn() }));
 vi.mock("../api/brain", () => api);
+const proposals = vi.hoisted(() => ({ readProposals: vi.fn() }));
+vi.mock("../api/proposals", () => proposals);
 const next = vi.hoisted(() => ({ refresh: vi.fn() }));
 vi.mock("next/cache", () => next);
+const jar = vi.hoisted(() => ({ set: vi.fn() }));
+vi.mock("next/headers", () => ({ cookies: async () => jar }));
 
 import { AuthUnavailableError } from "../auth/session";
 import { deleteEntryAction, saveDetailsAction } from "./details-actions";
@@ -32,9 +37,18 @@ const section = (name: string) => `/en/businesses/${ID}/details/${name}`;
 
 beforeEach(() => {
   vi.resetAllMocks();
-  session.requireUser.mockResolvedValue({ claims: {}, accessToken: "tok" });
+  session.requireUser.mockResolvedValue({ claims: { sub: ME }, accessToken: "tok" });
   api.saveBrain.mockResolvedValue({ status: "ok" });
+  proposals.readProposals.mockResolvedValue({ status: "error" });
 });
+
+// The last changes before and after the save.
+const changes = (...lists: object[][]) => {
+  for (const list of lists) {
+    const answer = { status: "ok", proposals: { changes: list } };
+    proposals.readProposals.mockResolvedValueOnce(answer);
+  }
+};
 
 describe("saveDetailsAction", () => {
   it.each(["contact", "week", "policies", "preferences"])(
@@ -61,6 +75,36 @@ describe("saveDetailsAction", () => {
     );
     expect(api.saveBrain.mock.calls[1]![2].entryId).toBe(ENTRY.staff);
     expect(next.refresh).toHaveBeenCalledTimes(2);
+  });
+
+  // T201 criterion 15. `saved-change.test.ts` has who else could have made the change.
+  it("a form that stays names the change it made, to undo", async () => {
+    changes([], [change({ kind: "location" })]);
+    expect(await save("contact")).toEqual({ status: "saved", change: CHANGE });
+    expect(jar.set).not.toHaveBeenCalled();
+  });
+
+  it("an entry's change goes with the redirect, to the page it ends on only", async () => {
+    const edited = [{ entry_id: ENTRY.services, what: "changed" }];
+    changes([], [change({ entries: edited })]);
+    await redirectTarget(() => save("services", { entry: ENTRY.services }));
+    expect(jar.set.mock.calls).toEqual([
+      ["saved-change", `saved.${CHANGE}`, expect.objectContaining({ path: section("services") })],
+    ]);
+  });
+
+  it.each([
+    ["the changes cannot be read before the save", []],
+    ["nothing changed", [[], []]],
+  ])("%s: it is saved, with nothing to undo", async (_name, lists) => {
+    changes(...lists);
+    expect(await save("contact")).toEqual({ status: "saved" });
+    expect(api.saveBrain).toHaveBeenCalledTimes(1);
+  });
+
+  it("the changes cannot be read after the save: it is saved all the same", async () => {
+    changes([]);
+    expect(await save("contact")).toEqual({ status: "saved" });
   });
 
   it("reads only the form's own fields", async () => {
@@ -184,6 +228,13 @@ describe("deleteEntryAction", () => {
       entryId: ENTRY.dates,
     });
     expect(next.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("a delete can be undone on the list", async () => {
+    const deleted = { entry_id: ENTRY.staff, what: "deleted" };
+    changes([], [change({ kind: "employee", entries: [deleted] })]);
+    await redirectTarget(() => remove("staff", ENTRY.staff));
+    expect(jar.set.mock.calls[0]!.slice(0, 2)).toEqual(["saved-change", `deleted.${CHANGE}`]);
   });
 
   it.each([

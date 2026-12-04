@@ -96,7 +96,7 @@ Status pills are always text colour on its own soft fill (for example warning te
 Built so far: two frames.
 
 - **Sidebar** (T073), on every page of a business: the product, the business with its city (its category
-  until there is one), the group "תפעול יומי" with "סקירה", the group "הקמה והגדרות" with "פרטי העסק" (T102), "שיחת ניסיון" (T105),
+  until there is one), the group "תפעול יומי" with "סקירה", the group "הקמה והגדרות" with "מוח עסקי" (T102, T201; with the badge of what waits, for who can decide), "שיחת ניסיון" (T105),
   "כל העסקים" after the groups (the way back to the businesses list, not in the design), then, above the
   language switch, "החשבון שלי" (an item like "כל העסקים") and a quiet "התנתקות" button (T075; the design has
   neither). The language switch is where the design has the receptionist status. 232 px from 768 px up. On a
@@ -133,7 +133,7 @@ Built so far: two frames.
 | 0 | Flow map: setup state machine to screens | [Main](screens/Main.dc.html) | onboarding states | reference only |
 | 1 | Create business | [Onboarding](screens/Onboarding.dc.html) | WS-2, create business | T046 |
 | 2 | Setup workspace: agent chat + live Brain readiness + proposals | [Setup](screens/Setup.dc.html) | onboarding agent, sources | Phase 2 |
-| 3 | Business Brain and knowledge review: facts table, sources, conflict resolution | [Knowledge](screens/Knowledge.dc.html) | brain, proposals | T102 (plain forms first) |
+| 3 | Business Brain and knowledge review: facts table, sources, conflict resolution | [Knowledge](screens/Knowledge.dc.html) | brain, proposals | T102 (plain forms), T201 (at `/businesses/<id>/details`: the live version and the publish button on top until T307, every fact by section with its source, quote and status as rows that stack on a phone, the last five changes with an undo; no search, filters, source list or counters) |
 | 4 | Receptionist settings: tone, permissions, skills, languages, handoff rules | [Config](screens/Config.dc.html) | brain preferences, policy | Phase 2 |
 | 5 | Integrations: calendar, phone line, health checks | [Integrations](screens/Integrations.dc.html) | integrations | Phase 3 |
 | 6 | Simulation: scenarios, transcript with tool calls, checks, fix proposal | [Simulation](screens/Simulation.dc.html) | simulation | T105 builds the playground at `/businesses/<id>/playground` (the transcript, its action lines and folded technical details, with chat bubbles from the Setup screen, the receptionist's name above her bubbles and a status pill on an action line; the chat's version always shown, and whether it is the live one; no scenarios, checks or scores), Phase 2 the rest |

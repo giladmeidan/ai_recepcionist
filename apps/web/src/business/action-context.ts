@@ -10,7 +10,14 @@ import { parseBusinessId } from "./id";
 // to `pathOf(id)`, the page the form is on; the same path is for `redirectToSignIn` when the API then
 // refuses the token.
 export type ActionContext =
-  | { status: "ok"; locale: AppLocale; businessId: string; path: string; accessToken: string }
+  | {
+      status: "ok";
+      locale: AppLocale;
+      businessId: string;
+      path: string;
+      accessToken: string;
+      userId: string;
+    }
   // Auth is down: say so and keep what was typed. A redirect would look like a sign-out.
   | { status: "unavailable" }
   | { status: "error" };
@@ -24,8 +31,8 @@ export async function openAction(
   if (businessId === null) return { status: "error" };
   const path = pathOf(businessId);
   try {
-    const { accessToken } = await requireUser(locale, path);
-    return { status: "ok", locale, businessId, path, accessToken };
+    const { accessToken, claims } = await requireUser(locale, path);
+    return { status: "ok", locale, businessId, path, accessToken, userId: claims.sub };
   } catch (error) {
     if (error instanceof AuthUnavailableError) return { status: "unavailable" };
     throw error;

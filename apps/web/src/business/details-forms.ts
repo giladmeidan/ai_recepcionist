@@ -229,7 +229,7 @@ export function entriesOf(form: ListForm, brain: Brain): { id: string }[] {
   return form === "staff" ? brain.employees : brain[form];
 }
 
-const dayValues = (day: Schemas["HoursEntry"] | undefined, prefix = ""): FormValues =>
+export const dayValues = (day: Schemas["HoursData"] | undefined, prefix = ""): FormValues =>
   Object.fromEntries(
     DAY_FIELDS.map((name) => [
       prefix + name,

@@ -27,10 +27,13 @@ const INACTIVE = "text-muted-foreground hover:text-foreground";
 export function AppSidebar({
   business,
   city,
+  waiting = 0,
 }: {
   business: Pick<BusinessView, "id" | "name" | "category">;
   // Null when the business has no address yet, or it could not be read.
   city: string | null;
+  // How many suggestions wait for a decision. 0 is also "not known" and "not for this person": no badge.
+  waiting?: number;
 }) {
   const locale = useLocale();
   const t = useTranslations("Sidebar");
@@ -103,6 +106,14 @@ export function AppSidebar({
                   {item.icon}
                 </svg>
                 <span>{t(item.label)}</span>
+                {item.path === "/details" && waiting > 0 && (
+                  <span className="ms-auto inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-warning-soft px-1.5 font-mono text-xs font-normal text-warning">
+                    <span aria-hidden="true" dir="ltr">
+                      {waiting > 99 ? "99+" : waiting}
+                    </span>
+                    <span className="sr-only">{t("waiting", { count: waiting })}</span>
+                  </span>
+                )}
               </a>
             ))}
           </div>

@@ -135,19 +135,25 @@
     "allBusinesses": "All businesses",
     "menu": "Menu",
     "groupSetup": "Setup and settings",
-    "details": "Business details",
-    "playground": "Try the receptionist"
+    "details": "Business Brain",
+    "playground": "Try the receptionist",
+    "waiting": "{count, plural, one {# suggestion waiting for approval} other {# suggestions waiting for approval}}"
   },
   "Details": {
-    "pageTitle": "Business details – AI Business OS",
-    "title": "Business details",
-    "intro": "This is what the receptionist knows about the business. What isn't filled in, she doesn't know.",
+    "pageTitle": "Business Brain – AI Business OS",
+    "title": "Business Brain",
+    "intro": "Everything the receptionist knows about the business, and where each detail came from. What isn't filled in, she doesn't know.",
     "readOnly": "You can view the details. Only owners and administrators can edit them.",
     "draftLive": "The receptionist answers from version {version}. What you change here reaches her only after a publish.",
     "draftNever": "The business isn't published yet. The receptionist can answer customers only after the first publish.",
     "sectionsTitle": "What the receptionist knows",
     "notFilled": "Not filled in",
-    "filled": "Filled in",
+    "approved": "Approved",
+    "edit": "Edit",
+    "fill": "Fill in",
+    "view": "View",
+    "sectionLink": "{action}: {section}",
+    "reviewError": "We couldn't load the suggestions, the quotes and the recent changes, so there may be suggestions waiting for approval. The details themselves are shown here as usual.",
     "counts": {
       "weekdays": "{count} of 7 days",
       "dates": "{count, plural, one {# special date} other {# special dates}}",
@@ -187,6 +193,48 @@
       }
     },
     "sectionPageTitle": "{section} – AI Business OS"
+  },
+  "Sources": {
+    "you": "You",
+    "website": "The website",
+    "file": "A file",
+    "interview": "The setup chat",
+    "edited": {
+      "website": "Edited by you, originally from the website",
+      "file": "Edited by you, originally from a file",
+      "interview": "Edited by you, originally from the setup chat"
+    },
+    "quote": "Quote from the source<of>: {name}</of>",
+    "read": "Read on {date}",
+    "document": "Document date: {date}"
+  },
+  "Changes": {
+    "title": "Recent changes",
+    "hint": "You can undo a change as long as the detail was not changed again after it.",
+    "added": "Added",
+    "changed": "Edited",
+    "deleted": "Deleted",
+    "you": "You",
+    "other": "Someone else on the team",
+    "changedAgain": "Changed again since, so it can't be undone"
+  },
+  "Undo": {
+    "deleted": "Deleted.",
+    "submit": "Undo the change",
+    "submitOf": "Undo the change: {name}",
+    "pending": "Undoing…",
+    "done": "The change was undone.",
+    "donePublished": "The change was undone. It was already published, so customers get the undo only with the next publish.",
+    "problems": {
+      "already_undone": "This change was already undone.",
+      "changed_again": "This detail was changed again since, so this change can't be undone. You can edit the detail itself.",
+      "key_taken": "This can't be undone: another detail has the earlier name or date now. Change or delete that one and try again.",
+      "list_full": "This can't be undone: the list is full, so what was deleted has no place in it. Delete something you no longer need and try again.",
+      "forbidden": "You don't have permission to undo changes. Only owners and administrators can.",
+      "gone": "This change was not found, so it can't be undone.",
+      "unavailable": "The service is unavailable right now, and the undo may not have finished. Try again in a moment.",
+      "generic": "We couldn't undo the change. Try again."
+    }
   },
   "Publish": {
     "title": "Publish",
@@ -314,7 +362,7 @@
     },
     "delete": {
       "open": "Delete",
-      "question": "Delete this? It can't be restored.",
+      "question": "Delete this? If you change your mind, you can undo it right after, or from the recent changes on the Business Brain page.",
       "confirm": "Yes, delete",
       "pending": "Deleting…"
     },
@@ -366,7 +414,7 @@
     "receptionist": "Receptionist",
     "empty": "You haven't started a chat yet. Pick a version and start a new chat.",
     "neverPublished": "No version has been published yet, so the receptionist has no details to answer from.",
-    "neverPublishedLink": "To publish, on the business details page",
+    "neverPublishedLink": "To publish, on the Business Brain page",
     "composerLabel": "Your message, as a customer",
     "composerHint": "Enter sends, Shift+Enter starts a new line.",
     "send": "Send",

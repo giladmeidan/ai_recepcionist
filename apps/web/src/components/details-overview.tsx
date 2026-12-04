@@ -1,17 +1,20 @@
 import { useFormatter, useLocale, useTranslations } from "next-intl";
-import { Card } from "@aibos/ui";
+import { buttonVariants, Card } from "@aibos/ui";
 import type { Brain, LiveVersion } from "../api/brain";
 import type { BusinessView } from "../api/businesses";
 import { canEdit, canPublish } from "../business/labels";
-import { detailsPath, filledIn, SECTIONS, type Section } from "../business/sections";
+import type { Review } from "../business/load";
+import { detailsPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
+import { BrainFacts } from "./brain-facts";
+import { ChangesCard } from "./changes-card";
 import { DraftBanner } from "./draft-banner";
-import { LinkRow } from "./link-row";
 import { PublishForm } from "./publish-form";
+import { StatusPill } from "./status-pill";
 
-// The landing page of a business's details: what is live, the publish button, and one row per section.
-// From the design's `Publish` and `Knowledge` (cards, rows, header) and `Config` (the banner), cut down to
-// what exists: no gates, no diff, no history.
+// The first page of the Business Brain: what is live and the publish button, every fact with its source, and the
+// last changes. From the design's `Knowledge` (rows), `Publish` and `Config` (the banner), cut down to what
+// exists: no gates, no diff, no search, no list of sources.
 
 // The live version, with the owner's publish button or who may press it.
 function PublishPanel({ business, live }: { business: BusinessView; live: LiveVersion | null }) {
@@ -25,9 +28,7 @@ function PublishPanel({ business, live }: { business: BusinessView; live: LiveVe
         ) : (
           <>
             {t("liveVersion", { version: live.version })}
-            <span className="inline-flex h-5.5 items-center rounded-sm bg-accent px-2 text-xs font-normal text-accent-foreground">
-              {t("live")}
-            </span>
+            <StatusPill tone="approved">{t("live")}</StatusPill>
           </>
         )}
       </p>
@@ -59,18 +60,21 @@ function PublishPanel({ business, live }: { business: BusinessView; live: LiveVe
   );
 }
 
-// How much is in a section, or that nothing is.
-function Summary({ section, brain }: { section: Section; brain: Brain }) {
+// What the suggestions, the quotes and the last changes are when they could not be read: not "there are none".
+function ReviewError({ businessId }: { businessId: string }) {
   const t = useTranslations("Details");
-  const filled = filledIn(section, brain);
-  if (filled === "filled") return t("filled");
-  if (filled.length > 0) {
-    return filled.map(({ of, count }) => t(`counts.${of}`, { count })).join(" · ");
-  }
+  const businesses = useTranslations("Businesses");
+  const locale = useLocale();
   return (
-    <span className="inline-flex h-5.5 items-center rounded-sm bg-muted px-2 text-xs text-muted-foreground">
-      {t("notFilled")}
-    </span>
+    <Card className="flex flex-col items-start gap-3">
+      <p className="text-sm">{t("reviewError")}</p>
+      <a
+        href={getPathname({ href: detailsPath(businessId), locale })}
+        className={buttonVariants({ variant: "secondary" })}
+      >
+        {businesses("retry")}
+      </a>
+    </Card>
   );
 }
 
@@ -78,45 +82,34 @@ export function DetailsOverview({
   business,
   brain,
   live,
+  review,
 }: {
   business: BusinessView;
   brain: Brain;
   live: LiveVersion | null;
+  // Null when it could not be read: the facts are shown all the same.
+  review: Review | null;
 }) {
   const t = useTranslations("Details");
-  const locale = useLocale();
+  const edits = canEdit(business.role);
 
   return (
     <main className="flex flex-col gap-5">
       <header>
         <h1 className="text-2xl font-medium">{t("title")}</h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {canEdit(business.role) ? t("intro") : t("readOnly")}
-        </p>
+        <p className="mt-1 text-sm text-muted-foreground">{edits ? t("intro") : t("readOnly")}</p>
       </header>
       <DraftBanner live={live} />
       <PublishPanel business={business} live={live} />
-      <Card className="p-0">
-        <h2 className="px-5 pt-4.5 pb-3 text-small text-muted-foreground">{t("sectionsTitle")}</h2>
-        <ul>
-          {SECTIONS.map((section) => (
-            <LinkRow
-              key={section}
-              href={getPathname({ href: detailsPath(business.id, section), locale })}
-            >
-              <span className="min-w-0">
-                <span className="block text-base">{t(`sections.${section}.title`)}</span>
-                <span className="block text-small text-muted-foreground">
-                  {t(`sections.${section}.description`)}
-                </span>
-              </span>
-              <span className="text-small sm:shrink-0">
-                <Summary section={section} brain={brain} />
-              </span>
-            </LinkRow>
-          ))}
-        </ul>
-      </Card>
+      {/* The suggestions that wait go here: `review.proposals.waiting` and `.more`. */}
+      {review === null && <ReviewError businessId={business.id} />}
+      <BrainFacts
+        businessId={business.id}
+        brain={brain}
+        origins={review?.proposals.origins ?? []}
+        edits={edits}
+      />
+      {review !== null && <ChangesCard business={business} live={live} review={review} />}
     </main>
   );
 }

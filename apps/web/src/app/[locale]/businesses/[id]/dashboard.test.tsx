@@ -48,6 +48,8 @@ const api = vi.hoisted(() => ({ getBusiness: vi.fn() }));
 vi.mock("../../../../api/businesses", () => api);
 const brainApi = vi.hoisted(() => ({ readBrain: vi.fn(), readLiveVersion: vi.fn() }));
 vi.mock("../../../../api/brain", () => brainApi);
+const proposalsApi = vi.hoisted(() => ({ countWaiting: vi.fn(), readProposals: vi.fn() }));
+vi.mock("../../../../api/proposals", () => proposalsApi);
 vi.mock("next-intl/server", () => ({ getTranslations: vi.fn() }));
 
 import { AuthUnavailableError, redirectToSignIn } from "../../../../auth/session";
@@ -65,6 +67,8 @@ beforeEach(() => {
   at.path = "/";
   brainApi.readBrain.mockReset();
   brainApi.readBrain.mockResolvedValue({ status: "ok", brain: { location: null } });
+  proposalsApi.countWaiting.mockReset();
+  proposalsApi.countWaiting.mockResolvedValue({ status: "ok", waiting: 0 });
   session.requireUser.mockReset();
   api.getBusiness.mockReset();
   session.requireUser.mockResolvedValue({ claims: {}, accessToken: "tok" });
@@ -197,6 +201,28 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
     expect(brainApi.readBrain).toHaveBeenCalledWith("tok", ID);
     expect(nav.includes(m.Categories.hair_salon)).toBe(city === "");
     expect(nav).toContain(city === "" ? m.Categories.hair_salon : `<bdi>${city}</bdi>`);
+  });
+
+  // T201 criterion 16: the badge is for who can decide, and no answer of the count breaks the page.
+  it.each([
+    ["owner", { status: "ok", waiting: 7 }, true],
+    ["administrator", { status: "ok", waiting: 7 }, true],
+    ["owner", { status: "ok", waiting: 0 }, false],
+    ["owner", { status: "error" }, false],
+    ["owner", { status: "not_found" }, false],
+    ["owner", { status: "unauthenticated" }, false],
+    ["operator", { status: "ok", waiting: 7 }, false],
+    ["viewer", { status: "ok", waiting: 7 }, false],
+  ])("layout: %s, count %j: badge %s", async (role, count, badge) => {
+    api.getBusiness.mockResolvedValue({ status: "ok", business: view({ role }) });
+    proposalsApi.countWaiting.mockResolvedValue(count);
+    const out = html(locale, await layout(locale, ID));
+    expect(out.includes("bg-warning-soft")).toBe(badge);
+    expect(out).toContain("<main>page body</main>");
+    const asks = role === "owner" || role === "administrator";
+    expect(proposalsApi.countWaiting.mock.calls).toEqual(
+      asks ? [["tok", ID, { timeoutMs: 2000 }]] : [],
+    );
   });
 
   it("layout and page together: once each, and the page body holds neither", async () => {

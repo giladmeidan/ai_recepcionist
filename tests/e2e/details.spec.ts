@@ -25,6 +25,7 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   const main = page.locator("main");
   const alert = main.getByRole("alert");
   const status = main.getByRole("status");
+  const undo = main.getByRole("button", { name: he("Undo.submit") });
   const publish = main.getByRole("button", { name: he("Publish.submit") });
   const section = (name: string) =>
     main.getByRole("link", { name: he(`Details.sections.${name}.title`) });
@@ -123,6 +124,17 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   await page.goto(details);
   await expect(main.getByText(he("Details.notFilled"), { exact: true })).toHaveCount(3);
   await expect(main).toContainText(he("Details.counts.weekdays", { count: "6" }));
+
+  // Every fact is on the first page with its value and its source (T201): a service, six days, the address and
+  // two policies, all typed here. Each save is in the last changes; only the newest of a thing can be undone.
+  const facts = main.getByRole("listitem").filter({ hasText: he("Details.approved") });
+  await expect(facts).toHaveCount(10);
+  for (const text of [/תספורת.*120.*₪.*45/s, /יום שלישי.*09:00–18:00.*13:00–14:00/s, /גבעתיים/]) {
+    await expect(facts.filter({ hasText: text })).toContainText(he("Sources.you"));
+  }
+  await expect(facts.getByRole("link", { name: "תספורת" })).toBeVisible();
+  await expect(main.getByRole("heading", { name: he("Changes.title") })).toBeVisible();
+  await expect(undo).toHaveCount(4);
   let posts = 0;
   page.on("request", (r) => (posts += r.url() === details && r.method() === "POST" ? 1 : 0));
   await publish.dblclick();
@@ -133,18 +145,52 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   await publish.click();
   await expect(status).toHaveText(he("Publish.unchanged", { version: "1" }));
 
-  // A higher price makes the next version, and a reload shows the same.
+  // A higher price. The list it comes back to offers to undo exactly that save, by keyboard: the notice has the
+  // focus, then its button, then what came of it. A page that is left does not offer it again.
   await section("services").click();
+  await service.click();
+  await expect(field(page, "services.priceAmount")).toHaveValue("120");
+  await field(page, "services.priceAmount").fill("135");
+  await saveButton(page).click();
+  await expect(page).toHaveURL(`${details}/services`);
+  await expect(service).toContainText("135");
+  await expect(undo).toHaveCount(1);
+  await expect(page.locator(":focus")).toContainText(form("saved"));
+  await page.keyboard.press("Tab");
+  await expect(undo).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator(":focus")).toHaveText(he("Undo.done"));
+  await expect(service).toContainText("120");
+  await expect(undo).toHaveCount(0);
+
+  // The price is raised again; it makes the next version, and a reload shows the same.
   await service.click();
   await expect(field(page, "services.priceAmount")).toHaveValue("120");
   await field(page, "services.priceAmount").fill("140");
   await saveButton(page).click();
   await expect(page).toHaveURL(`${details}/services`);
   await expect(service).toContainText("140");
+  await expect(undo).toHaveCount(1);
+  await page.reload();
+  await expect(service).toContainText("140");
+  await expect(undo).toHaveCount(0);
   await main.getByRole("link", { name: he("Details.title") }).click();
   await publish.click();
   await expect(status).toHaveText(he("Publish.done", { version: "2" }));
   await page.reload();
   await expect(main).toContainText(he("Publish.liveVersion", { version: "2" }));
   await expect(main).toContainText(he("Details.draftLive", { version: "2" }));
+
+  // Undoing a change that is published says when customers get it, and the live version stays.
+  await undo.first().click();
+  await expect(page.locator(":focus")).toHaveText(he("Undo.donePublished"));
+  await expect(facts.filter({ hasText: "תספורת" })).toContainText("120");
+  await expect(main).toContainText(he("Publish.liveVersion", { version: "2" }));
+  for (const width of [375, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    const overflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    );
+    expect(overflow, `sideways scroll of the facts at ${width}`).toBe(0);
+  }
 });

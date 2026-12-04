@@ -14,7 +14,6 @@ const business = view({ name: "Dana & <b>Sons</b>", category: "barbershop" });
 const OUT_OF_SCOPE = [
   "שיחות",
   "סוכן הקמה",
-  "מוח עסקי",
   "הגדרות מזכירה",
   "חיבורים",
   "סימולציה",
@@ -22,7 +21,6 @@ const OUT_OF_SCOPE = [
   "המזכירה פעילה",
   "Calls",
   "Setup agent",
-  "Business Brain",
   "Receptionist settings",
   "Integrations",
   "Simulation",
@@ -185,6 +183,24 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     expect(out.slice(rest)).toMatch(/^<div [^>]*\bmax-md:hidden\b/);
     expect(out.indexOf("<bdi>Dana")).toBeLessThan(rest);
     expect(out.indexOf(m.Sidebar.groupDaily)).toBeGreaterThan(rest);
+  });
+
+  // T201 criterion 16. In the link of the Brain's page, so it is read with it.
+  it.each([
+    [0, null],
+    [1, "1"],
+    [12, "12"],
+    [100, "99+"],
+  ])("%i waiting: the badge is %j, and its words are in the link's name", (waiting, badge) => {
+    const item = /<a [^>]*href="[^"]*\/details"[^>]*>(.*?)<\/a>/.exec(
+      html(locale, <AppSidebar business={business} city={null} waiting={waiting} />),
+    )![1]!;
+    const shown =
+      /<span aria-hidden="true" dir="ltr">([^<]*)<\/span><span class="sr-only">([^<]+)</.exec(item);
+    expect(shown?.[1] ?? null).toBe(badge);
+    if (locale === "en" && waiting === 1) {
+      expect(shown![2]).toBe("1 suggestion waiting for approval");
+    }
   });
 
   it("has none of the design's other items", () => {

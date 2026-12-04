@@ -2,12 +2,17 @@ import "server-only";
 import { getApiBaseUrl } from "../config/server-env";
 import { describeEnvelope } from "./envelope";
 
-// One call to our API, shared by `businesses.ts` and `brain.ts`. Nothing here knows a route: the
+// One call to our API, shared by `businesses.ts`, `brain.ts` and `proposals.ts`. Nothing here knows a route: the
 // clients build the path, read the status and check the body.
 
 const TIMEOUT_MS = 8000;
 
-export type Options = { fetch?: typeof fetch; env?: Record<string, string | undefined> };
+export type Options = {
+  fetch?: typeof fetch;
+  env?: Record<string, string | undefined>;
+  // For what a page can do without: less than the usual wait.
+  timeoutMs?: number;
+};
 
 export type Method = "GET" | "POST" | "PUT" | "DELETE";
 
@@ -43,7 +48,7 @@ export async function apiRequest(
       // The API never redirects. A 3xx (something in the way) is not an answer: it is the error state,
       // and the user's token is not sent on to wherever it points.
       redirect: "manual",
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(options.timeoutMs ?? TIMEOUT_MS),
     });
     if (response.status >= 300 && response.status < 400) {
       console.error(

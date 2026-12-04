@@ -1,7 +1,7 @@
 "use client";
 
 import { useContext } from "react";
-import { useFormatter, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { Input, Label } from "@aibos/ui";
 import {
   dayPrefix,
@@ -11,6 +11,7 @@ import {
   type FormName,
 } from "../business/details-forms";
 import { DayFields, DayText } from "./day-fields";
+import { useDayName } from "./day-name";
 import {
   Fact,
   FieldProblemText,
@@ -93,15 +94,11 @@ function Faqs() {
 }
 
 function Week() {
-  const format = useFormatter();
+  const dayName = useDayName();
   const { values, readOnly } = useContext(FormContext);
   const days = WEEKDAYS.map((weekday) => {
     const prefix = dayPrefix(weekday);
-    // 1 January 2023 was a Sunday.
-    const name = format.dateTime(new Date(Date.UTC(2023, 0, 1 + weekday)), {
-      weekday: "long",
-      timeZone: "UTC",
-    });
+    const name = dayName({ weekday });
     return readOnly ? (
       <Fact key={weekday} label={name}>
         {values[`${prefix}state`] && <DayText values={values} prefix={prefix} />}

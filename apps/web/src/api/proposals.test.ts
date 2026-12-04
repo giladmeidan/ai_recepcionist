@@ -1,0 +1,101 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { countWaiting, readProposals, undoChange } from "./proposals";
+
+const ID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+const CHANGE = "11111111-1111-4111-8111-111111111111";
+const BASE = `http://127.0.0.1:8046/v1/businesses/${ID}`;
+
+const answering = (status: number, body?: unknown) =>
+  vi.fn<(url: string, init: RequestInit) => Promise<Response>>(
+    async () => new Response(body === undefined ? null : JSON.stringify(body), { status }),
+  );
+const options = (fetcher: unknown) => ({
+  fetch: fetcher as typeof fetch,
+  env: { API_BASE_URL: "http://127.0.0.1:8046" },
+});
+const error = (code: string, type?: string) => ({
+  error: { code, message: "x", request_id: "r", details: type && [{ loc: [], msg: "x", type }] },
+});
+const view = { waiting: [], more: false, origins: [], changes: [] };
+
+beforeEach(() => void vi.spyOn(console, "error").mockImplementation(() => {}));
+afterEach(() => vi.restoreAllMocks());
+
+describe("readProposals", () => {
+  it("gives what the API answers", async () => {
+    const fetcher = answering(200, view);
+    expect(await readProposals("tok", ID, options(fetcher))).toEqual({
+      status: "ok",
+      proposals: view,
+    });
+    expect(fetcher.mock.calls[0]![0]).toBe(`${BASE}/proposals`);
+  });
+
+  // None of these may read as "nothing is waiting".
+  it.each([
+    [200, { ...view, waiting: undefined }],
+    [200, { ...view, changes: {} }],
+    [200, { waiting: [], origins: [], changes: [] }],
+    [503, error("database_unavailable")],
+  ])("a %i %j is an error", async (status, body) => {
+    const result = await readProposals("tok", ID, options(answering(status, body)));
+    expect(result).toEqual({ status: "error" });
+  });
+});
+
+describe("countWaiting", () => {
+  it.each([
+    [200, { waiting: 3 }, { status: "ok", waiting: 3 }],
+    [200, { waiting: "3" }, { status: "error" }],
+    [404, error("not_found"), { status: "not_found" }],
+  ])("a %i %j is %j", async (status, body, expected) => {
+    const fetcher = answering(status, body);
+    expect(await countWaiting("tok", ID, options(fetcher))).toEqual(expected);
+    expect(fetcher.mock.calls[0]![0]).toBe(`${BASE}/proposals/count`);
+  });
+
+  it("does not wait longer than it is told", async () => {
+    const never = vi.fn(
+      (_url: string, init: RequestInit) =>
+        new Promise<Response>((_resolve, reject) => {
+          init.signal!.addEventListener("abort", () => reject(init.signal!.reason as Error));
+        }),
+    );
+    const result = await countWaiting("tok", ID, { ...options(never), timeoutMs: 5 });
+    expect(result).toEqual({ status: "error" });
+  });
+});
+
+describe("undoChange", () => {
+  it("posts once, with no body, to the change", async () => {
+    const fetcher = answering(204);
+    expect(await undoChange("tok", ID, CHANGE, options(fetcher))).toEqual({ status: "ok" });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const [url, init] = fetcher.mock.calls[0]!;
+    expect([url, init.method, init.body]).toEqual([
+      `${BASE}/brain/changes/${CHANGE}/undo`,
+      "POST",
+      undefined,
+    ]);
+  });
+
+  it.each([
+    [409, error("undo_refused", "already_undone"), { status: "refused", reason: "already_undone" }],
+    [409, error("undo_refused", "changed_again"), { status: "refused", reason: "changed_again" }],
+    [409, error("undo_refused", "key_taken"), { status: "refused", reason: "key_taken" }],
+    [409, error("undo_refused", "list_full"), { status: "refused", reason: "list_full" }],
+    // A reason nobody can explain is the general error.
+    [409, error("undo_refused", "constructor"), { status: "error" }],
+    [403, error("forbidden"), { status: "forbidden" }],
+    [404, error("not_found"), { status: "not_found" }],
+    [503, error("database_unavailable"), { status: "unavailable" }],
+  ])("a %i %j is %j", async (status, body, expected) => {
+    expect(await undoChange("tok", ID, CHANGE, options(answering(status, body)))).toEqual(expected);
+  });
+
+  it("an id that is not a UUID is not found, without calling out", async () => {
+    const fetcher = answering(204);
+    expect(await undoChange("tok", ID, "../x", options(fetcher))).toEqual({ status: "not_found" });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});

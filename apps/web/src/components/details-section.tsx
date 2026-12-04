@@ -1,11 +1,10 @@
-import { useFormatter, useLocale, useTranslations } from "next-intl";
+import { useLocale, useTranslations } from "next-intl";
 import { buttonVariants, Card } from "@aibos/ui";
 import type { Brain, LiveVersion } from "../api/brain";
 import type { BusinessView } from "../api/businesses";
 import {
   entriesOf,
   FORMS,
-  hasAmount,
   LIST_OF,
   storedValues,
   type FormName,
@@ -13,13 +12,17 @@ import {
   type ListForm,
 } from "../business/details-forms";
 import { canEdit } from "../business/labels";
+import type { SavedNote } from "../business/saved-change";
 import { detailsPath, type Section } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import { BACK_LINE, BACK_LINK } from "./back-link";
 import { DayText } from "./day-fields";
+import { useDayName } from "./day-name";
 import { DeleteEntry, DetailsForm } from "./details-form";
 import { DraftBanner } from "./draft-banner";
+import { ServiceLine } from "./entry-value";
 import { LinkRow } from "./link-row";
+import { SavedNotice } from "./undo";
 
 type Details = { business: BusinessView; brain: Brain; live: LiveVersion | null };
 
@@ -62,41 +65,24 @@ function Frame({
   );
 }
 
-// What a list says about an entry: its name, and the line beside it. "Not filled in" is said, so an empty
-// price never reads as free.
+// What a list says about an entry: its name, and the line beside it.
 function EntryName({ form, values }: { form: ListForm; values: FormValues }) {
-  const format = useFormatter();
-  if (form === "dates") {
-    return format.dateTime(new Date(`${values.on_date}T00:00:00Z`), {
-      dateStyle: "full",
-      timeZone: "UTC",
-    });
-  }
+  const dayName = useDayName();
+  if (form === "dates") return dayName({ on_date: values.on_date });
   return <bdi>{form === "faqs" ? values.question : values.name}</bdi>;
 }
 
 function EntryLine({ form, values }: { form: ListForm; values: FormValues }) {
-  const t = useTranslations("DetailsForm.services");
-  const format = useFormatter();
   if (form === "dates") return <DayText values={values} />;
   if (form === "faqs") return <bdi className="line-clamp-2">{values.answer}</bdi>;
   if (form === "staff") return <bdi>{values.role}</bdi>;
-  const kind = values.price_kind ?? "";
-  const price = format.number(Number(values.price_amount), {
-    style: "currency",
-    currency: "ILS",
-    trailingZeroDisplay: "stripIfInteger",
-  });
-  return [
-    !kind
-      ? t("noPrice")
-      : !hasAmount(kind)
-        ? t("kinds.on_consultation")
-        : kind === "from"
-          ? t("fromPrice", { price })
-          : price,
-    ...(values.duration_minutes ? [t("minutes", { count: Number(values.duration_minutes) })] : []),
-  ].join(" · ");
+  return (
+    <ServiceLine
+      kind={values.price_kind ?? null}
+      amount={values.price_amount ?? null}
+      minutes={Number(values.duration_minutes) || null}
+    />
+  );
 }
 
 function EntryList({ form, details }: { form: ListForm; details: Details }) {
@@ -146,8 +132,17 @@ function EntryList({ form, details }: { form: ListForm; details: Details }) {
   );
 }
 
-// One section: its list, or its one form. The hours have both, the week and then the dated days.
-export function SectionView({ section, details }: { section: Section; details: Details }) {
+// One section: its list, or its one form. The hours have both, the week and then the dated days. `note` is the
+// save or the delete of an entry that came back here.
+export function SectionView({
+  section,
+  details,
+  note,
+}: {
+  section: Section;
+  details: Details;
+  note: SavedNote | null;
+}) {
   const t = useTranslations("Details");
   const week = useTranslations("DetailsForm.week");
   const { business, brain } = details;
@@ -164,6 +159,9 @@ export function SectionView({ section, details }: { section: Section; details: D
       text={t(`sections.${section}.description`)}
       details={details}
     >
+      {list && canEdit(business.role) && (
+        <SavedNotice businessId={business.id} section={section} note={note} />
+      )}
       {form === "week" && (
         <div>
           <h2 className="text-base font-medium">{week("title")}</h2>

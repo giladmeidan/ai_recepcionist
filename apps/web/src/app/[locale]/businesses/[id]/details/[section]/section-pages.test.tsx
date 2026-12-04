@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FORMS, type FormName } from "../../../../../../business/details-forms";
 import { SECTIONS } from "../../../../../../business/sections";
 import { BRAIN, EMPTY_BRAIN, ENTRY } from "../../../../../../test-support/brain";
+import { CHANGE } from "../../../../../../test-support/proposals";
 import {
   catalogues,
   esc,
@@ -32,6 +33,12 @@ vi.mock("react", async (original) => ({
 vi.mock("../../../../../../business/details-actions", () => ({
   saveDetailsAction: vi.fn(),
   deleteEntryAction: vi.fn(),
+}));
+vi.mock("../../../../../../business/undo-action", () => ({ undoAction: vi.fn() }));
+vi.mock("../../../../../../api/proposals", () => ({}));
+const jar = vi.hoisted(() => ({ value: undefined as string | undefined }));
+vi.mock("next/headers", () => ({
+  cookies: async () => ({ get: () => (jar.value ? { value: jar.value } : undefined) }),
 }));
 vi.mock("next-intl/server", () => ({
   getTranslations: async ({ locale }: { locale: "he" | "en" }) =>
@@ -65,6 +72,7 @@ const path = `/businesses/${ID}/details`;
 
 beforeEach(() => {
   vi.clearAllMocks();
+  jar.value = undefined;
   form.state = { status: "idle" };
   session.requireUser.mockResolvedValue({ claims: {}, accessToken: "tok" });
   shows("owner");
@@ -274,6 +282,41 @@ describe("after a refused save", () => {
     const at = out.indexOf(problems.unavailable);
     expect(at).toBeGreaterThan(out.indexOf('name="arrival_notes"'));
     expect(at).toBeLessThan(out.indexOf("<button"));
+  });
+});
+
+// T201 criterion 15. The offer over the redirect, its end and the focus are in tests/e2e.
+describe("the undo of the save that was just made", () => {
+  const offer = `<input type="hidden" name="change" value="${CHANGE}"/>`;
+
+  it.each([
+    ["saved", he.DetailsForm.saved],
+    ["deleted", he.Undo.deleted],
+  ])("an entry that was %s comes back to its list with it", async (what, text) => {
+    jar.value = `${what}.${CHANGE}`;
+    const out = await draw(SectionPage, "services");
+    expect(out).toContain(`>${text}</p>`);
+    expect(out).toContain(offer);
+    expect(out).toContain('<input type="hidden" name="section" value="services"/>');
+    shows("viewer");
+    expect(await draw(SectionPage, "services")).not.toContain(offer);
+  });
+
+  it.each([
+    [{ status: "saved", change: CHANGE }, true],
+    [{ status: "saved" }, false],
+  ])("a form that stays, after %j: %s", async (state, offered) => {
+    form.state = state;
+    const out = await draw(SectionPage, "contact");
+    expect(out.includes(offer)).toBe(offered);
+    // A form of its own, so a refused undo does not empty what was typed since.
+    if (offered) expect(out.indexOf(offer)).toBeGreaterThan(out.indexOf("</form>"));
+  });
+
+  it("deleting no longer says that it is final", async () => {
+    const out = await draw(EntryPage, "services", ENTRY.services);
+    expect(out).toContain(he.DetailsForm.delete.question);
+    expect(he.DetailsForm.delete.question).not.toContain("אי אפשר");
   });
 });
 
