@@ -1,21 +1,24 @@
 # Phase 2 plan — draft
 
-**Status: draft, not approved, not on the board.** Branch `docs/phase-2-plan`, on `main` at `0007116`. Written
-2026-12-04. Since then T108 merged (pull request 91) and the owner closed Phase 1 the same day; the close is
-recorded in pull request 92 (T097), still open when this was written.
+**Status: draft, not approved, not on the board.** Branch `docs/phase-2-plan`. Written 2026-12-04. The same
+day T108 merged (pull request 91), the owner closed Phase 1 (pull request 92, merged), and the owner decided
+the schema retro.
 
 Nothing here changes `tasks/BOARD.md`, `HANDOFF.md`, the product plan or the Phase 1 part of the dev plan. After
 the owner's yes, `plan-phase` writes the rows to the board and the dev plan's Phase 2 section is replaced by
 section 2.
 
-**Provisional**, marked **[retro]**, is anything that depends on the owner's decisions on the Phase 1 schema
-retro, `docs/architecture/schema-retro-phase-1.md` (eight proposals, P1 to P8). It is on `main` now, with the
-same text this draft was checked against. The owner has decided none of it: **P4, P7 and P8 are needed before
-T201, P1 before T203.** These parts stay provisional until the decisions are written in the retro's table. The
-retro uses the dev plan's old task numbers; here T202 is T201, T204 is T203 and T208 is T206.
+**Nothing here is provisional any more.** The draft waited for two things:
 
-The second thing this draft waited for, the owner's Phase 1 demo, is over: Phase 1 is closed and the owner gave
-no demo notes, so nothing here changed because of it.
+- **The schema retro**, `docs/architecture/schema-retro-phase-1.md`. The owner approved all eight proposals as
+  recommended on 2026-12-04. The decisions are in the retro's Decision column on branch
+  `task/T098-policy-topics` (pull request 93, open when this was written), and on `main` once it merges. They
+  are cited below as "retro P1" to "retro P8". The retro uses the dev plan's old task numbers; here T202 is
+  T201, T204 is T203 and T208 is T206.
+- **The owner's Phase 1 demo.** Phase 1 is closed and the owner gave no demo notes, so nothing here changed
+  because of it.
+
+What still has to happen first: T098 (the four added policy topics) merges before T201 starts.
 
 Read for this draft: product plan v1.2, dev plan v1.2 (Phase 2), workflow "Sizing and slicing", the `plan-phase`
 skill, ADR-004, ADR-010, ADR-022, the Setup, Knowledge, Config and flow-map screens, `tasks/BEFORE_PILOT.md`,
@@ -32,7 +35,7 @@ the Brain migration, and the parked note `docs/product/knowledge_acquisition_not
 | D5 | Preferences | **The Config screen ("הגדרות מזכירה") is built in Phase 2**, limited as in 1.5 |
 | D6 | Readiness | **Shown in Phase 2, with a warning at publish. It blocks publishing later** (T307) |
 | D7 | Source limits | **Plain HTTP fetch for now; improved later if needed.** Read as covering files too: see 1.7 |
-| D8 | `knowledge_facts` (BB-3) | **Left out of Phase 2** (owner, after the check in 1.8). BB-3 moves to Later **[retro]** |
+| D8 | `knowledge_facts` (BB-3) | **Left out of Phase 2** (owner, after the check in 1.8). BB-3 moves to Later |
 | D9 | Extraction evals | **As the plan has it.** What that means here: 1.9 |
 
 ### 1.1 D1 — the requirement catalog, narrow form
@@ -48,17 +51,12 @@ expression language) · the Brain facts that satisfy it · the text key for why 
   the top two or three and words it.
 - **No pointless questions.** "How much is the deposit" is asked only after "do you take a deposit" is yes.
 - **Confirm and ask are two question kinds.** A fact a source suggested is confirmed; a fact nobody has is asked.
-- **"The owner said there is none"** is recorded and counts as answered. **[retro]** Where it lives, and whether
-  the receptionist can say it, the owner decides with retro proposal P1, **before T203**. The retro's two
-  live choices:
-  - **Option C (the retro recommends it):** a separate record owned by the `brain` module, outside the snapshot
-    (`onboarding`, `proposals` and `snapshots` may all import `brain`). A new tenant table, with its migration
-    inside T203. The receptionist keeps saying "not known".
-  - **Option D (the note's way):** a Brain fact the receptionist can say ("no, we have no website"). It needs a
-    "none" on the Brain tables and a new snapshot field, so `schema_version` 2 and the side-by-side reading of
-    v1 and v2, which is not built. D can be built on C later for named fields, so C is not wasted.
-  Policies already work the note's way ("we take no deposit" is a `deposit` policy). The catalog fits either.
-  With C, T203 is as sized here; with D, T203 grows by the snapshot version work, or that becomes its own row.
+- **"The owner said there is none"** is recorded and counts as answered. Decided with retro P1, option C: a
+  separate record owned by the `brain` module, outside the snapshot (`onboarding`, `proposals` and `snapshots`
+  may all import `brain`). It is a new tenant table, with its migration inside T203, before the interview is
+  built on it. The receptionist keeps saying she does not know; saying "there is none" to customers can come
+  later, for named fields, built on the same table. This differs from the note, which made "does not apply" a
+  fact the receptionist can say. Policies still work the note's way ("we take no deposit" is a `deposit` policy).
 
 Left out of Phase 2 on purpose: the `consumer` field (one consumer today); a separate acquisition table ("skip
 for now" lives on the onboarding session); scenario-based discovery and the "additional information" section
@@ -85,7 +83,7 @@ suggestion the owner accepts or edits; what the owner types is saved at once.
 
 Not on it until Phase 3 (T301, PP-3, BB-6) or later: what the receptionist may do, enabled workflows, outside
 hours behaviour, voice, Arabic. Left out, not drawn disabled (`docs/design/README.md`). "When to hand off"
-stays one text field in Phase 2 **[retro]** (P5: typed handoff rules come with T301).
+stays one text field in Phase 2 (retro P5: typed handoff rules come with T301).
 
 ### 1.7 D7 — source limits
 
@@ -97,7 +95,7 @@ stays one text field in Phase 2 **[retro]** (P5: typed handoff rules come with T
 ### 1.8 D8 — `knowledge_facts`: what the check found
 
 - The table does not exist. T101 decided "FAQs carry the long tail until then"; snapshot v1 has no section for it.
-- The retro draft found no need for it: a policy with no known topic becomes a FAQ, and the receptionist reads
+- The retro found no need for it: a policy with no known topic becomes a FAQ, and the receptionist reads
   FAQs and policies alike (P4).
 - Building it means a new table, a new snapshot section, and a rule for what is "long-tail" (ADR-004 already
   warns it becomes a dumping ground).
@@ -123,7 +121,7 @@ a crawl.
 
 | ID | What the owner can do when it is done | Was | Track | Tags | Depends on | Touches |
 |---|---|---|---|---|---|---|
-| T201 | **Review suggested facts.** "מוח עסקי" lists every fact with its source and status. Approve, edit then approve, reject, approve many at once. A change typed in a form is saved at once and can be undone. `make demo-proposals` puts sample suggestions in the demo salon | T201, T202 | full | `schema` `security` `ui` | The approved Phase 1 retro fixes, if any, merged (no ID yet; new IDs continue from T098) **[retro]** | `supabase/migrations`, `apps/api` (proposals, brain, snapshots), `apps/web`, `packages/api-contracts`, `packages/domain-schemas`, `tests`, `scripts`, `Makefile` |
+| T201 | **Review suggested facts.** "מוח עסקי" lists every fact with its source and status. Approve, edit then approve, reject, approve many at once. A change typed in a form is saved at once and can be undone. `make demo-proposals` puts sample suggestions in the demo salon | T201, T202 | full | `schema` `security` `ui` | T098 (the retro's one fix: twelve policy topics) merged. New IDs continue from T099 | `supabase/migrations`, `apps/api` (proposals, brain, snapshots), `apps/web`, `packages/api-contracts`, `packages/domain-schemas`, `tests`, `scripts`, `Makefile` |
 | T203 | **Be interviewed.** Start setup, answer in Hebrew, watch the Brain fill beside the chat with a readiness number and what is still missing. Each answer is recorded and shown back with an undo. Close the browser and carry on later. Publishing warns about missing critical facts | T203, T204, T205, D1 | full | `schema` `security` `ai` `ui` | T201 | `supabase/migrations`, `apps/api` (onboarding, brain), `apps/web`, `packages/domain-schemas` (salon template), `packages/api-contracts`, `packages/eval-datasets`, `tests` |
 | T206 | **Upload a price list.** From "מוח עסקי" or the setup chat. Suggestions appear with the file, the page and the quoted words; text hidden in the file cannot give orders | T206, T208, half of T210 | full | `schema` `security` `ai` `ui` | T201, T203 | `supabase` (migration, storage), `apps/api` (sources, proposals), `apps/workers`, `apps/web`, `packages/eval-datasets`, `pyproject.toml`, `tests` |
 | T207 | **Have the website read.** Give the address; the agent reads the owner's domain only, says in the chat what it found, and the suggestions show the page and the quote | T207, half of T210 | full | `security` `ai` | T206 | `apps/api` (sources), `apps/workers`, `apps/web`, `packages/eval-datasets`, `scripts`, `Makefile` |
@@ -151,7 +149,7 @@ a crawl.
 ### Order and parallel work
 
 Migrations, one at a time: T201, then T203, then T206. T207, T209 and T211 are expected to need none
-**[retro]** (P5 for T211; T209 only if T201's table already carries what a conflict needs).
+(T211 because of retro P5; T209 only if T201's table already carries what a conflict needs).
 
 T201 → T203 → T206 → T207 → T209 → T212, with T211 beside T206 or T207 if the briefs show disjoint files (the
 Setup screen is the likely overlap). T209 may run beside T211.
@@ -159,30 +157,32 @@ Setup screen is the likely overlap). T209 may run beside T211.
 ### Notes the briefs must take in
 
 - **T201.** ADR-022: `source` widens beyond `owner`; that also widens the snapshot's `Source` enum (a superset,
-  still v1; older code cannot read a new value). Three retro proposals must be decided before this task
-  **[retro]**. P4: the list of policy topics, because a suggestion carries the topic (the list grows in Python,
-  no migration). P7: keep the id of the row a suggestion was applied to, and decide what `source` becomes when
-  the owner edits an extracted row. P8: a suggestion keeps the date of its source, the document's date or the
-  day it was read (T209 needs it). ADR-010: a suggestion that conflicts cannot be approved in
+  still v1; older code cannot read a new value). Retro P4: a suggestion carries the policy topic, one of
+  the twelve after T098. Retro P7: widen `source` in the Brain and the snapshot, keep the id of the row a
+  suggestion was applied to, and keep the link to the exact page or file on the suggestion, not in the
+  snapshot; the brief decides what `source` becomes when the owner edits an extracted row. Retro P8: a
+  suggestion keeps the date of its source, the document's date or the day it was read (T209 needs it). ADR-010: a suggestion that conflicts cannot be approved in
   bulk; no code path lets an extracted fact take the owner's path. The sidebar badge counts what is waiting.
-- **T203.** D1, D2, D3, D6. States as product plan 8.1; code validates every move. **[retro]** P1 is decided before
-  this task (1.1). P4: the catalog walks the policy topics, so it uses the list fixed before T201. P2: the
+- **T203.** D1, D2, D3, D6. States as product plan 8.1; code validates every move. Retro P1: this task
+  builds the "owner said none" table in `brain` (1.1), with RLS and a tenant-isolation test, before the
+  interview uses it. Retro P4: the catalog walks the twelve policy topics. Retro P2: the
   interview asks for add-ons and extras with their price (the receptionist answered "a haircut with a blow-dry"
   wrongly in 2 of 3 eval runs, partly because the data gives the add-on no amount). Hebrew to be read by the owner: the setup agent's voice and name, and every "why we ask" text. The
   receptionist's own name is decided (T097): "המזכירה" on the owner's screens, "המזכירה הדיגיטלית" to customers.
 - **T206.** `BEFORE_PILOT`: T091 (a queue timeout answers 503), T081 (the job principal may write its
   `llm_calls` row), T027 (import contracts once `sources` has real files), and T043's residual, decided again
   at the first write grant to `aibos_job`. New parser libraries for PDF and DOCX are new dependencies. Retro P2
-  **[retro]**: the price condition goes in the description; an add-on or variant with its own price is its own
+  (no new column): the price condition goes in the description; an add-on or variant with its own price is its own
   service, or its amount is written in the text.
 - **T207.** `BEFORE_PILOT`: T066 (stalled-job recovery before the first crawl job), and "`website` as a link" if
   the sources list shows the address as a link. The SSRF guard blocks
   localhost, so a local fake salon site for the demo and the evals needs a narrow, local-only allowance; the
   security reviewer decides its shape.
-- **T209.** Which of two prices is newer **[retro]**: the Brain has no effective dates (BB-4) today, and
-  retro P8 leaves a nullable `valid_from` for later. T209 compares the dates the
-  suggestions and their sources carry. A missing date means the owner decides, never "newer wins". Retro P2: warn when an amount in a description differs from the price.
-- **T211.** D5 and 1.5. Retro P5 **[retro]**.
+- **T209.** Which of two prices is newer (retro P8): the Brain has no effective dates (BB-4) today, and a
+  nullable `valid_from` is left for later. T209 shows the conflict with the date each source carries, and the
+  owner decides; the newer never wins by itself. Retro P2: warn when an amount in a description differs from the price.
+- **T211.** D5 and 1.5. Retro P5: `handoff_rules` and `topics_to_avoid` stay text; the screen says what each
+  field means.
 - **T212.** D9. D8: the eval report counts the extracted facts that fit no typed table and shows
   where each landed (a FAQ, or dropped), so the `knowledge_facts` question is answered with numbers. The demo follows the dev plan's seven steps and product plan 3.2 step 5.
 
@@ -210,8 +210,7 @@ discovery.
 
 | When | What | Cost |
 |---|---|---|
-| Before T201 | After the Phase 1 demo, decide retro P4 (which 2 to 4 policy topics to add), P7 and P8 | — |
-| Before T203 | Decide retro P1: option C or option D (1.1) | — |
+| Before T201 | Nothing more to decide: the retro is decided. T098 merges first (the orchestrator's step) | — |
 | With T203 | Approve the product plan edit (catalog; BB-3 to Later) and the catalog ADR | — |
 | Each row | Approve the brief: every row is tagged `schema`, `security` or `ai` | — |
 | T206 | Yes or no to write grants for the job role (ADR-020: its `llm_calls` row, the suggestions and extracted text it stores) | — |
