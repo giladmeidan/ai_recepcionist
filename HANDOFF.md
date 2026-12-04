@@ -46,7 +46,7 @@ The owner found development too slow, we measured it, and the rules changed. If 
 
 ## Next
 
-1. The security review of the whole phase and the review of all its screens; fix blockers and majors.
+1. Done on 2026-12-04: the security review of the whole phase (no blocker or major) and of its screens (the name is left).
 2. The owner's demo: `make demo`, `docs/runbooks/demo-phase-1.md`. The notes go into the schema retro.
 3. The owner decides the retro (`docs/architecture/schema-retro-phase-1.md`). Approved fixes are merged before Phase 2 uses them.
 4. `plan-phase` for Phase 2.

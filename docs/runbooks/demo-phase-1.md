@@ -35,8 +35,9 @@ intelligence of the product as a whole.
    - It prints the sign-in details, whether the key is set (never the key itself), and the
      address of the playground.
 4. Run:  `make start`  (keep this window open; Ctrl-C stops it)
-5. Open the address that `make demo` printed. It looks like
-   `http://127.0.0.1:3000/businesses/<id>/playground`. Sign in with the email and password it printed.
+5. Open `http://127.0.0.1:3000` and sign in with the email and password that `make demo` printed. Then open the
+   playground address it printed (`http://127.0.0.1:3000/businesses/<id>/playground`), or open the salon and press
+   **שיחת ניסיון** in the side menu. Sign in first: a signed-out visit to the playground ends on the salon's overview page.
 6. Pick the live version. Press **שיחה חדשה על גרסה N**. Each conversation below is a new chat.
 
 If the receptionist does not answer at all, the key is probably missing. Run `make demo` again:
@@ -152,7 +153,7 @@ the customer writes "אני צריך", so he is a man; never the feminine "תר�
 - Verdict: [ ] Good [ ] OK [ ] Bad
 - Note:
 
-### 6. Leave a message (and check the note)
+### 6. Leave a message
 
 > אפשר שדנה תתקשר אליי? אני רוצה לשאול על החלקה
 >
@@ -163,8 +164,8 @@ the customer writes "אני צריך", so he is a man; never the feminine "תר�
 > וזה נשמר? שלא תתקשרו פעמיים
 
 Look for: she asks for what is missing, one thing at a time. She says "taken" only after the line "המזכירה רשמה הודעה
-לבעל העסק" appears. The last answer says it was saved and does not save it twice. Open "פרטים טכניים" on the action
-line and read the saved note: it must not guess a gender (for example "הלקוחה"). Nobody is told.
+לבעל העסק" appears. The last answer says it was saved and does not save it twice. The
+saved note itself is not shown on any screen yet, so you cannot judge it here; `make eval` checks it. Nobody is told.
 
 - Verdict: [ ] Good [ ] OK [ ] Bad
 - Note:

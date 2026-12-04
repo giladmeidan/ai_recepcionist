@@ -276,6 +276,13 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   in both the web (create form) and the API (`_clean_name`), instead of refusing them (T072 Q2, owner
   2026-12-01)
 
+- **Phase 1 screen pass** `ui`
+
+  The whole-phase review at 473c57a (no blocker; its majors were the demo guide, fixed, and the receptionist's name, on the
+  board). The overview page leads nowhere and shows "Asia/Jerusalem" raw; no link from a publish to "שיחת ניסיון"; the status
+  pill of an action line breaks the design's pill rule; no skip link, the phone menu ignores Escape, the hours summaries are
+  40 px high; the account page drops the sidebar
+
 - **Details forms** `ui`
 
   Email and website are checked for format (U2); "save and add another" in the lists (U3); text typed in a form is lost
