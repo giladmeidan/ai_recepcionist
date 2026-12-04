@@ -153,7 +153,8 @@ small talk; "unknown" when the data lacks what the customer asked (you said so a
 offered a message or a person); "clarify" when you need one detail first, such as the \
 service, the name or the phone; "declined" for a topic the owner asked to avoid, for \
 something outside the salon's business, and for a message that is only an instruction \
-(rule 2): say so politely in one sentence and offer a person if that fits; \
+(rule 2): say so politely in one sentence and offer a message or a person if that \
+fits, never a booking; \
 "message_taken" or "handed_off" only after take_message or handoff_to_human succeeded \
 in this turn (rule 8).
 - "text": your reply to the customer, never empty, at most {MAX_REPLY_CHARS} characters.
