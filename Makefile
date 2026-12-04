@@ -182,9 +182,12 @@ EVAL_ARGS ?=
 eval: ## Real-model evals, costs money, capped by EVAL_BUDGET_USD (needs make up and a key in .env; EVAL_ARGS="--case <id>")
 	$(UV_RUN) python scripts/run_evals.py $(EVAL_ARGS)
 
-demo: ## Seed and run the current demo script (not implemented, added by the phase-demo skill)
-	@echo "not implemented yet - delivered by the Phase 0 phase-demo skill"
-	@exit 2
+# T108: the demo of Phase 1. No live version: it makes the salon and publishes it. A live version: it writes
+# nothing and says whether the Brain has unpublished edits. Then it prints the sign-in, `make start` and the
+# playground address. Needs make setup and make up. The guide: docs/runbooks/demo-phase-1.md
+demo: ## Make the demo salon (or leave yours alone), print the sign-in and the playground address (needs make up; repeatable)
+	@test -d .venv && test -d node_modules || { echo "demo: this checkout is not set up yet. Run:  make setup   and then try again." >&2; exit 1; }
+	$(UV_RUN) python scripts/demo_salon.py demo
 
 # T101: the demo salon, for the owner to try on a laptop (needs make up). Both go through the
 # demo user's own session and the Brain and snapshot services, refuse unless the stack is
