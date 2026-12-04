@@ -8,7 +8,7 @@ States: `todo` → `planned` → `building` → `review` → `verifying` → `do
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
 **Current phase: 2 — Setup agent and knowledge.** Phase 0 closed on 2026-12-02. Phase 1 (Walking skeleton) closed on 2026-12-04: the owner said it is done.
-**In progress:** nothing is being built. The schema retro is decided and Phase 2 is planned. **Next up:** T201 (full track: its brief needs the owner's yes).
+**In progress:** T201, building in its own session; it holds the migration slot. **Next up:** T203 (full track: its brief needs the owner's yes).
 
 ## Waiting on the owner
 
@@ -45,7 +45,7 @@ decisions for the phase, why the tasks were merged this way, and **the notes eac
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T201 | **Review suggested facts.** "מוח עסקי" lists every fact with its source and status: approve, edit then approve, reject, approve many at once; the owner's own change is saved at once and can be undone. `make demo-proposals` fills the demo salon with sample suggestions (was T201 + T202) | full | `schema` `security` `ui` | T098 (done) | `supabase/migrations`, `apps/api`, `apps/web`, `packages/api-contracts`, `packages/domain-schemas`, `tests`, `scripts`, `Makefile` | todo |
+| T201 | **Review suggested facts.** "מוח עסקי" lists every fact with its source and status: approve, edit then approve, reject, approve many at once; the owner's own change is saved at once and can be undone. `make demo-proposals` fills the demo salon with sample suggestions (was T201 + T202) | full | `schema` `security` `ui` | T098 (done) | `supabase/migrations`, `apps/api`, `apps/web`, `packages/api-contracts`, `packages/domain-schemas`, `tests`, `scripts`, `Makefile` | building |
 | T203 | **Be interviewed.** Start setup, answer in Hebrew, watch the Brain fill beside the chat with a readiness number and what is still missing; close the browser and carry on later; publishing warns about missing critical facts (was T203 + T204 + T205, with the requirement catalog) | full | `schema` `security` `ai` `ui` | T201 | `supabase/migrations`, `apps/api`, `apps/web`, `packages/domain-schemas`, `packages/api-contracts`, `packages/eval-datasets`, `tests` | todo |
 | T206 | **Upload a price list.** From "מוח עסקי" or the setup chat; suggestions appear with the file, the page and the quoted words (was T206 + T208, with half of T210) | full | `schema` `security` `ai` `ui` | T201, T203 | `supabase`, `apps/api`, `apps/workers`, `apps/web`, `packages/eval-datasets`, `pyproject.toml`, `tests` | todo |
 | T207 | **Have the website read.** Give the address; the agent reads the owner's domain only and says in the chat what it found (was T207, with half of T210) | full | `security` `ai` | T206 | `apps/api`, `apps/workers`, `apps/web`, `packages/eval-datasets`, `scripts`, `Makefile` | todo |
