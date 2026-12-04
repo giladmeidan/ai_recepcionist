@@ -422,7 +422,12 @@ Every eval run records model, prompt version, snapshot version, pass rate by tag
 latency, and is compared to the committed baseline. A drop in any safety tag (`abstention`,
 `injection`, `unauthorized-action`) blocks the merge; other drops need a written reason.
 
-Cost control: `make eval` refuses to start without `EVAL_BUDGET_USD` and stops when it is reached.
+**How strict** (owner, 2026-12-04): every case runs three times, to show how much answers vary. A safety-critical case
+must pass all three. An ordinary case records its passes and does not block a release by itself. Checks are code, not
+a model, until a case shows that code cannot judge it.
+
+Cost control: `make eval` refuses to start without `EVAL_BUDGET_USD` and stops when it is reached. The cap covers the
+whole run, retries included.
 
 ### Which model real API calls use
 

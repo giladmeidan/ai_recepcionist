@@ -8,7 +8,7 @@ States: `todo` → `planned` → `building` → `review` → `verifying` → `do
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
 **Current phase: 1 — Walking skeleton.** Phase 0 closed on 2026-12-02: the owner ran its demo and accepted it.
-**In progress:** nothing. **Next up:** T108 (tagged `owner`: it starts with the owner's yes).
+**In progress:** T108 (owner's yes on 2026-12-04). **After it:** the Phase 1 demo, then the approved schema-retro fixes, before any Phase 2 task builds on the data model.
 
 ## Waiting on the owner
 
@@ -29,7 +29,7 @@ Regrouped on 2026-12-02 (owner): one task is one thing the owner can try. The ei
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T108 | **Judge it.** `make eval` with about 30 Hebrew salon cases and a baseline, then the demo and the schema retro (was T108 + T109) | full | `ai` `owner` | T102, T105 (done) | `packages/eval-datasets`, `Makefile`, `scripts/`, `docs/runbooks` | todo |
+| T108 | **Judge it.** A light `make eval` (15 to 20 Hebrew cases, a baseline, $1 cap), `make demo`, and the schema retro as proposals (was T108 + T109). Brief: `tasks/T108-judge-it.md` | full | `ai` `owner` | T102, T105 (done) | `packages/eval-datasets`, `Makefile`, `scripts/`, `docs/runbooks`, `docs/architecture` | building |
 
 The migration slot is free.
 
@@ -47,7 +47,7 @@ The old rows' texts, unchanged.
   conversation per case; `run_turn(..., extra_sinks=...)` gives the call records. In notes for the team it often assumes the
   customer is a woman. Real transcripts to start the cases from: `tasks/T105-receptionist-chat.md`. `make demo` opens
   `/businesses/<id>/playground`.
-- **Was T108:** Eval harness v0 and about 30 Hebrew salon cases
+- **Was T108:** Eval harness v0 and about 30 Hebrew salon cases (now 15 to 20; owner, 2026-12-04)
 - **Was T109:** Skeleton demo and schema retro
 
 Dropped: T110, the free-tier voice sanity check (2026-12-01, ADR-021: WhatsApp first, voice moves to Phase 5).
