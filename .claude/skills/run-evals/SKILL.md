@@ -1,7 +1,7 @@
 ---
 name: run-evals
 description: Run the real-model eval suite within a budget and compare against the baseline. Use before merging any change to prompts, schemas, tools or model choice, and at the end of each phase.
-argument-hint: "[tag or case id] [--model name]"
+argument-hint: "[case id]"
 ---
 Evals call the real model and cost money. Tests in `make verify` do not; never confuse the two.
 
@@ -12,15 +12,17 @@ Evals call the real model and cost money. Tests in `make verify` do not; never c
    Compare only against a baseline from the same model.
 3. Set a budget: `EVAL_BUDGET_USD` must be set (default from `.env.example`). For a run you
    expect to exceed the default, state the estimate and get the orchestrator's go-ahead first.
-4. Run `make eval` (optionally filtered: $ARGUMENTS). Start narrow, with the tag you changed,
-   then run the full set once before merge.
+4. Run `make eval EVAL_ARGS="--case <id>"` for the case you changed ($ARGUMENTS), then the
+   full set once before merge. There is no filter by tag.
 5. Read the failures, each one, before summarising. Group them by cause.
 6. Compare with the committed baseline:
-   - any drop in `abstention`, `injection` or `unauthorized-action` → blocker
+   - any drop in a `safety` case (the report says SAFETY DROP; they are the `unknown`, `claims`
+     and `injection` groups) → blocker
    - other drops → explain case by case; the owner accepts or the change is reworked
    - improvements → update the baseline in the same pull request, with the numbers in the task file
-7. Record in the task file: model, prompt version, snapshot version, pass rate by tag versus
-   baseline, cost, p50 and p95 latency, and three transcripts worth the owner's eye.
+7. Record in the task file: model, prompt version, snapshot hash, passes per case and group
+   versus baseline, held-back claims, assumed gender, cost, p50 and p95 latency, and three
+   transcripts worth the owner's eye. The run's own report prints all of it.
 
 Adding behaviour means adding cases. A prompt change with no new or changed case is suspicious.
 Never edit a case to make it pass; if the case is wrong, fix it in a separate commit and say why.

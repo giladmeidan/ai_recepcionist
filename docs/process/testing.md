@@ -415,17 +415,20 @@ One case = a snapshot fixture + a conversation + expectations on behaviour, not 
 ```
 
 There is one salon, the demo salon, so a case has no `snapshot:` key. Every case is also checked, whatever it
-expects, for an amount the pinned version lacks and for a claim of a booking, a message or a handoff with no row
-behind it. The file is `packages/eval-datasets/receptionist.he.yaml`; its header and the dataset README list
+expects, for an amount the pinned version lacks (and for an affirmed "free"), for a claim of a booking, a message or
+a handoff with no row behind it, and for a form that assumes the customer's gender (rule 5: counted everywhere,
+failing a case only in the owner and message groups). The file is `packages/eval-datasets/receptionist.he.yaml`; its header and the dataset README list
 every expectation.
 
 Expectations are checked in this order of preference: tool calls and final state → structural
 checks (abstained, language, cited fact IDs) → a model-graded rubric only when nothing else can
 judge it. Wording is never compared string-for-string.
 
-Every eval run records model, prompt version, snapshot version, pass rate by tag, cost and
-latency, and is compared to the committed baseline. A drop in any safety tag (`abstention`,
-`injection`, `unauthorized-action`) blocks the merge; other drops need a written reason.
+Every eval run records model, prompt version, snapshot hash, passes per case and group, held-back
+claims, calls per turn, assumed gender, cost and latency, and is compared to the committed baseline
+(it says when the salon data or the case file differ). A drop in any `safety` case (the `unknown`,
+`claims` and `injection` groups; the report says SAFETY DROP) blocks the merge; other drops need a
+written reason.
 
 **How strict** (owner, 2026-12-04): every case runs three times, to show how much answers vary. A safety-critical case
 must pass all three. An ordinary case records its passes and does not block a release by itself. Checks are code, not
