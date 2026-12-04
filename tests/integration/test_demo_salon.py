@@ -20,8 +20,8 @@ from typing import Any
 import httpx
 import pytest
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
-from aibos_api.modules.brain.models import ServiceData
-from aibos_api.modules.brain.service import read_brain, update_entry
+from aibos_api.modules.brain.models import EntryKind, ServiceData
+from aibos_api.modules.brain.service import delete_entry, read_brain, update_entry
 from aibos_api.modules.identity.businesses import create_business
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.snapshots.service import list_snapshots
@@ -594,3 +594,110 @@ async def versions_of_target(target: Target) -> list[int]:
             "select version from public.snapshots order by version desc"
         )
     ]
+
+
+# --- make demo ------------------------------------------------------------------------
+# One command for the owner's own session: no live version, it makes and publishes the
+# salon; a live version, it writes nothing at all (the owner's deletions and unpublished
+# edits are theirs) and says whether the Brain has changes that are not live.
+
+
+async def run_demo(
+    sessions: SessionFactory, user: UserContext, said: list[str] | None = None
+) -> Any:
+    say = said.append if said is not None else (lambda _: None)
+    return await demo_salon.run_demo(sessions, user, demo_salon.load_demo(), say)
+
+
+async def test_demo_without_a_live_version_makes_and_publishes_the_salon(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    user = user_of(auth_users)
+    outcome = await run_demo(sessions, user)
+    assert outcome.seeded is not None and outcome.seeded.business_created
+    assert outcome.live.version == 1 and not outcome.unpublished
+    assert state(throwaway)["snapshots"] == 1 and state(throwaway)["services"] == 15
+
+
+async def test_demo_with_a_live_version_writes_nothing_and_keeps_what_the_owner_deleted(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    user, demo = user_of(auth_users), demo_salon.load_demo()
+    await demo_salon.seed_salon(sessions, user, demo)
+    business = await demo_salon.find_salon(sessions, user, "מספרת דנה")
+    # The owner deletes a service and publishes: version 2 has 14 services.
+    brain = await demo_salon.read_the_brain(sessions, user, business.id)
+    async with user_session_scope(sessions, user) as session:
+        await delete_entry(
+            session, business.id, EntryKind.SERVICE, brain.services[0].id
+        )
+    await demo_salon.publish_brain(sessions, user, business.id)
+    before = state(throwaway)
+    assert before["services"] == 14
+
+    said: list[str] = []
+    outcome = await run_demo(sessions, user, said)
+    assert outcome.seeded is None and not outcome.unpublished
+    assert outcome.live.version == 2
+    assert state(throwaway) == before  # not a row, not a version, not an audit event
+    assert await versions_of(sessions, user) == [2, 1]
+    assert not any("Publishing" in line for line in said)
+
+
+async def test_demo_keeps_unpublished_edits_and_says_so(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    user, demo = user_of(auth_users), demo_salon.load_demo()
+    await demo_salon.seed_salon(sessions, user, demo)
+    await edit_service(sessions, user, publish_it=False, duration_minutes=50)
+    before = state(throwaway)
+    outcome = await run_demo(sessions, user)
+    assert outcome.seeded is None and outcome.unpublished
+    assert outcome.live.version == 1  # the edit did not go live
+    assert state(throwaway) == before
+    assert (await service_row(sessions, user))["duration_minutes"] == 50
+
+
+async def test_make_demo_prints_the_sign_in_the_next_step_and_the_playground(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    sessions: SessionFactory,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(demo_salon, "ENV_FILE", tmp_path / "no.env")
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    auth = FakeAuth(exists=False)
+    code, out = await run_command(
+        "demo", throwaway, auth, auth_users[0].id, monkeypatch, capsys
+    )
+    assert code == 0, out
+    business_id = throwaway.sql("select id from public.businesses")[0]
+    assert f"{demo_salon.WEB_ADDRESS}/businesses/{business_id}/playground" in out
+    for line in (demo_salon.DEMO_EMAIL, demo_salon.DEMO_PASSWORD, "make start"):
+        assert line in out
+    assert "docs/runbooks/demo-phase-1.md" in out
+    assert "ANTHROPIC_API_KEY is NOT set" in out  # and it says where to put it
+    assert state(throwaway)["snapshots"] == 1
+
+    # A second run, now with a key: nothing is written, the key is never printed.
+    before = state(throwaway)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sentinel-key-value")
+    code, out = await run_command(
+        "demo", throwaway, FakeAuth(exists=True), auth_users[0].id, monkeypatch, capsys
+    )
+    assert code == 0 and state(throwaway) == before
+    assert "ANTHROPIC_API_KEY is set" in out and "sentinel-key-value" not in out
+    assert "already live" in out and "unpublished" not in out.lower()
+
+    # An edit that is not published: kept, and said first.
+    await edit_service(
+        sessions, user_of(auth_users), publish_it=False, duration_minutes=50
+    )
+    before = state(throwaway)
+    code, out = await run_command(
+        "demo", throwaway, FakeAuth(exists=True), auth_users[0].id, monkeypatch, capsys
+    )
+    assert code == 0 and state(throwaway) == before
+    assert "not published" in out and "kept" in out

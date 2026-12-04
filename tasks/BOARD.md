@@ -8,7 +8,7 @@ States: `todo` → `planned` → `building` → `review` → `verifying` → `do
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
 **Current phase: 1 — Walking skeleton.** Phase 0 closed on 2026-12-02: the owner ran its demo and accepted it.
-**In progress:** nothing. **Next up:** T108 (tagged `owner`: it starts with the owner's yes).
+**In progress:** closing Phase 1 (`phase-demo`): the phase-wide security and screen reviews, then the owner's demo. **After it:** the owner decides the schema retro, and approved fixes are merged before any Phase 2 task builds on the data model.
 
 ## Waiting on the owner
 
@@ -19,36 +19,22 @@ Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `a
 | A Meta developer app with a WhatsApp test number, for the M2 demo (free; T314 confirms) | T314, T318, T313 (Phase 3) | not needed yet |
 | GitGuardian: mark incidents 42404184, 42549701 to 42549704 and 41732732 as false positives (test values and names, no real secret) | Quiet pull requests; the check is not required | open |
 | Look at the screens that have no canvas design: T063 (`tasks/evidence/T063/`), T092 (`tasks/evidence/T092/verifier/shots/`), T075 (`tasks/evidence/T075/`) | Their look; best done in the Phase 0 demo | open |
-| Read the draft Hebrew of the salon's details screens: five questions at the end of `tasks/T102-salon-details.md`, first of all one name for the receptionist ("המזכירה" there, "פקידת הקבלה הדיגיטלית" on the home page) | Wording only; nothing waits for it | open |
+| Read the draft Hebrew of the salon's details screens: five questions at the end of `tasks/T102-salon-details.md`, first of all one name for the receptionist (the Phase 1 screen review found more places: the default greeting in `receptionist/texts.py` says "העוזרת הדיגיטלית", the demo salon says "המזכירה הדיגיטלית") ("המזכירה" there, "פקידת הקבלה הדיגיטלית" on the home page) | Wording only; nothing waits for it | open |
 | Read the receptionist's Hebrew: the page "שיחת ניסיון" and its replies ("Hebrew that sounds odd" in `tasks/T105-receptionist-chat.md`), best while trying it | Wording only; nothing waits for it | open |
 | May every team member, a viewer included, try the receptionist and read the others' test chats? Built: yes; one line to change | Before anyone can be invited (WS-6) | open |
+| Run the Phase 1 demo and judge the 11 chats: `make demo`, `docs/runbooks/demo-phase-1.md` | Closing Phase 1 | open |
+| Decide the schema retro, `docs/architecture/schema-retro-phase-1.md`: P4, P7 and P8 before T201, P1 before T203 | Phase 2 | open, best after the demo |
 
 ## Phase 1 — Walking skeleton
+
+Every task is done. What is left is the phase's close, above.
 
 Regrouped on 2026-12-02 (owner): one task is one thing the owner can try. The eight core tasks that were left are four.
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T108 | **Judge it.** `make eval` with about 30 Hebrew salon cases and a baseline, then the demo and the schema retro (was T108 + T109) | full | `ai` `owner` | T102, T105 (done) | `packages/eval-datasets`, `Makefile`, `scripts/`, `docs/runbooks` | todo |
 
 The migration slot is free.
-
-### Notes the briefs must take in
-
-The old rows' texts, unchanged.
-
-**T108**
-
-- **From T101:** a schema change after the retro that a stored v1 snapshot does not fit needs `schema_version` 2 with its
-  own types, not a regenerated v1 (`snapshot-v1.frozen.json` fails otherwise). The demo salon leaves the refund policy and
-  the price of hair extensions unknown on purpose.
-- **From T105:** Haiku's first answer to "a person, please" is usually an empty `handed_off` with no tool call; the one
-  correction rescued it every time, so measure `held_back`, calls per turn and false claims under `answered`. One
-  conversation per case; `run_turn(..., extra_sinks=...)` gives the call records. In notes for the team it often assumes the
-  customer is a woman. Real transcripts to start the cases from: `tasks/T105-receptionist-chat.md`. `make demo` opens
-  `/businesses/<id>/playground`.
-- **Was T108:** Eval harness v0 and about 30 Hebrew salon cases
-- **Was T109:** Skeleton demo and schema retro
 
 Dropped: T110, the free-tier voice sanity check (2026-12-01, ADR-021: WhatsApp first, voice moves to Phase 5).
 
@@ -117,3 +103,4 @@ How each task went is in its task file and pull request.
 | T101 | The Brain exists: typed Brain tables, immutable snapshots, publish and roll back, the Hebrew demo salon | 2026-12-03, pull request #88 |
 | T102 | Fill in the salon's details and publish them: the Brain API, the Hebrew edit screens, the publish button with the live version | 2026-12-03, pull request #89 |
 | T105 | Chat with the receptionist in a Hebrew playground: answers from the pinned version, takes a message, hands off, shows its facts and actions | 2026-12-03, pull request #90 |
+| T108 | Judge it: light evals with a baseline, `make demo`, the schema retro | 2026-12-04, pull request #91 |

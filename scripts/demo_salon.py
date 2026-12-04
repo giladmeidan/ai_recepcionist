@@ -1,8 +1,15 @@
-"""The demo salon for the owner to try on a laptop: `make demo-salon` and
+"""The demo salon for the owner to try on a laptop: `make demo`, `make demo-salon` and
 `make demo-versions`.
 
+    uv run --locked --all-packages python scripts/demo_salon.py demo
     uv run --locked --all-packages python scripts/demo_salon.py salon
     uv run --locked --all-packages python scripts/demo_salon.py versions
+
+`demo` (T108) is the one for the owner's conversations with the receptionist: with no
+live version it is `salon`; with a live version it writes NOTHING (the owner's own
+deletions and unpublished edits stay as they are) and says whether the Brain has changes
+that are not live. Either way it prints the sign-in, the next command and the address of
+the playground, and says whether `ANTHROPIC_API_KEY` is set (never its value).
 
 `salon` signs in (or signs up) the demo account, makes the Hebrew salon "מספרת דנה"
 from `packages/domain-schemas/demo-salon.he.json`, publishes it and prints it.
@@ -313,6 +320,15 @@ def publishable_key() -> str:
     if not key:
         raise DemoError(STACK_DOWN)
     return key
+
+
+def anthropic_key_is_set() -> bool:
+    """Whether the receptionist's key is there (the environment first, then the root
+    `.env`, as the API reads it). Says yes or no; the value is never kept or shown."""
+    value = os.environ.get("ANTHROPIC_API_KEY") or dotenv_values(ENV_FILE).get(
+        "ANTHROPIC_API_KEY"
+    )
+    return bool(value and value.strip())
 
 
 STACK_DOWN = "The local stack is not running. Run:  make up   and then try again."
@@ -653,6 +669,38 @@ UNPUBLISHED = (
 )
 
 
+@dataclass
+class DemoOutcome:
+    business: BusinessView
+    live: Snapshot
+    seeded: (
+        SalonOutcome | None
+    )  # None: a live version was there and nothing was written
+    unpublished: bool  # the Brain differs from the live version
+
+
+async def run_demo(
+    factory: SessionFactory,
+    user: UserContext,
+    demo: Demo,
+    say: Callable[[str], None],
+) -> DemoOutcome:
+    """No live version: `seed_salon` (make, fill, publish). A live version: read only.
+    `seed_salon` is not called then, because it would publish the owner's edits and put
+    back entries the owner deleted."""
+    business = await find_salon(factory, user, demo.business.name)
+    if business is not None:
+        async with user_session_scope(factory, user) as session:
+            live = await get_live_snapshot(session, business.id)
+        if live is not None:
+            brain = await read_the_brain(factory, user, business.id)
+            return DemoOutcome(
+                business, live, None, brain_hash(business, brain) != live.content_hash
+            )
+    seeded = await seed_salon(factory, user, demo, say)
+    return DemoOutcome(seeded.business, seeded.live, seeded, False)
+
+
 async def run_versions(
     factory: SessionFactory,
     user: UserContext,
@@ -952,7 +1000,63 @@ async def command_versions(
     )
 
 
-COMMANDS = {"salon": command_salon, "versions": command_versions}
+PLAYGROUND_GUIDE = "docs/runbooks/demo-phase-1.md"
+
+
+async def command_demo(
+    settings: Settings, transport: httpx.AsyncBaseTransport | None, term: Terminal
+) -> None:
+    demo = load_demo()
+    engine = create_engine(settings)
+    try:
+        factory = create_session_factory(engine)
+        term.say("Checking the local database ...")
+        await check_database(factory)
+        term.say("Signing in as the demo account ...")
+        user = await demo_user(settings, transport, may_sign_up=True)
+        outcome = await run_demo(factory, user, demo, term.say)
+    finally:
+        await engine.dispose()
+    term.say()
+    version = outcome.live.version
+    if outcome.seeded is not None:
+        term.say(f"Done. The salon is live as version {version}.")
+    else:
+        term.say(
+            f"The salon is already live (version {version}). Nothing was changed: "
+            "your edits and deletions are as you left them."
+        )
+    if outcome.unpublished:
+        term.say(
+            "Your salon has changes that are not published yet. They were kept. The "
+            f"receptionist answers from version {version}, without them. Publish "
+            "them in the app if you want them in the conversations."
+        )
+    term.say()
+    show_signin(term)
+    term.say()
+    term.say("THE RECEPTIONIST'S KEY")
+    term.say("-" * 56)
+    if anthropic_key_is_set():
+        term.say("  ANTHROPIC_API_KEY is set. Every message you send costs a little.")
+    else:
+        term.say("  ANTHROPIC_API_KEY is NOT set, so the receptionist cannot answer.")
+        term.say("  Add the line  ANTHROPIC_API_KEY=...  to the .env file in this")
+        term.say("  folder, then start the app (it reads .env when it starts).")
+    term.say()
+    term.say("TRY IT")
+    term.say("-" * 56)
+    term.say("  1. Start the app:   make start      (Ctrl-C stops it)")
+    term.say("  2. Sign in at the address above, then open the playground:")
+    term.say(f"     {WEB_ADDRESS}/businesses/{outcome.business.id}/playground")
+    term.say(f"  3. Follow the guide: {PLAYGROUND_GUIDE}")
+
+
+COMMANDS = {
+    "demo": command_demo,
+    "salon": command_salon,
+    "versions": command_versions,
+}
 
 
 def main(

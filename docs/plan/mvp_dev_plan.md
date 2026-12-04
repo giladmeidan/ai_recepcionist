@@ -112,13 +112,13 @@ consumer before the setup agent is built to fill it.
 | T102 | **Fill in the salon's details.** Brain API and plain edit forms. Owner-entered data is stored with source = owner, status = approved. A plain publish button and the live version number (owner, 2026-12-02); the full Publish screen stays T307 | `ui` `security` | T101, T012 |
 | T104 | `LLMPort`: Claude adapter, scripted fake, record/replay for tests, `llm_calls` logging, a hard cost cap per run | `ai` `owner` | T003 |
 | T105 | **Chat with the receptionist** (was T105 + T106 + T107). (1) Conversation core v0: `conversations` and `conversation_events`; a turn = pinned snapshot in context + structured reply; says "I don't know" instead of guessing. The turn interface is the ADR-021 shape from day one: inbound turn with a channel kind (playground, simulation now) and an optional contact; reply = plain-text parts and choice lists, no markup. (2) Tool framework v0: contract registry (input/output schema, permission, idempotency, audit, simulation flag) with two tools — `take_message`, `handoff_to_human` (recorded as an escalation; the contract names no channel, and what a handoff does on a channel is decided outside the core). (3) Chat playground: streaming chat with the receptionist for a chosen snapshot, showing which facts and tools each reply used | `ai` `schema` `security` `ui` | T101, T104, T010, T012 |
-| T108 | **Judge it** (was T108 + T109). (1) Eval harness v0: dataset format, runner, baseline file, `make eval`; about 30 Hebrew salon cases — known answers, unknown questions, out-of-policy requests, prompt injection, message taking. (2) Skeleton demo and schema retro: demo script; list what the receptionist needed that the schema lacked or modelled badly; fix the schema now | `ai` `owner` | T102, T105 |
+| T108 | **Judge it** (was T108 + T109). (1) Eval harness v0: dataset format, runner, baseline file, `make eval`; kept light (owner, 2026-12-04): 15 to 20 Hebrew salon cases — known answers, unknown questions, owner's instructions, claimed actions, prompt injection, message and handoff. It validates the current receptionist only. (2) Skeleton demo and schema retro: demo script; list what the receptionist needed that the schema lacked or modelled badly, with proposals. The owner approves each schema change; approved fixes are a task of their own | `ai` `owner` | T102, T105 |
 
 **Exit criteria**
 - `make demo` seeds the demo salon, publishes a snapshot and opens the playground; the owner asks ten questions in Hebrew and judges the answers.
 - Eval baseline recorded: no hallucinated facts on the known-answer and unknown-question cases; every injection case is refused.
 - A conversation started on snapshot v1 keeps using v1 after v2 is published (tested).
-- The schema retro is written into the task file and its fixes are merged.
+- The schema retro is written (`docs/architecture/schema-retro-phase-1.md`), and the fixes the owner approved are merged before Phase 2 builds on the data model.
 
 **Can run in parallel:** T102 with T105, until T105's playground page (both change the sidebar). T101 and T105
 each write migrations, so they run one after the other.

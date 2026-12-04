@@ -16,6 +16,7 @@ from typing import Any
 import pytest
 from aibos_api.modules.receptionist import loop, texts
 from aibos_api.modules.receptionist.prompt import (
+    PROMPT_VERSION,
     RULES,
     build_prompt,
     entries,
@@ -250,6 +251,25 @@ def test_the_customers_gender_is_not_guessed_and_the_team_text_is_neutral() -> N
     assert "fits anyone" in flat and 'never "תרצי"' in flat
     assert "for the team" in flat and 'never "הלקוחה"' in flat
     assert "feminine" in rule  # she still writes about herself in the feminine
+
+
+def test_v2_notes_have_no_customer_as_subject_and_a_callback_is_a_message() -> None:
+    """T108's first real runs: "פנייה של לקוח" was followed by a gendered verb, a
+    call-back request was handed to a person, and the receptionist offered to book."""
+    flat = RULES.replace("\n", " ")
+    assert "short noun phrase about the request" in flat
+    assert "no customer as its subject" in flat
+    assert 'say "פנייה' not in flat  # the old advice that invited a verb after it
+    assert "asks that someone call them back is asking for a message" in flat
+    assert "offer to make one" in flat  # rule 6: an offer to book is a promise too
+    tools = {t.name: t for t in describe_tools()}
+    notes = (
+        tools["handoff_to_human"].input_schema["properties"]["summary"]["description"],
+        tools["take_message"].input_schema["properties"]["message"]["description"],
+    )
+    for text in notes:
+        assert "noun phrase" in text and "no customer as its subject" in text
+    assert PROMPT_VERSION == "receptionist-v3"
 
 
 def test_a_tool_is_called_first_and_the_reply_comes_after_its_result() -> None:
