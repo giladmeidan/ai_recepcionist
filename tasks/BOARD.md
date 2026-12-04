@@ -19,7 +19,7 @@ Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `a
 | A Meta developer app with a WhatsApp test number, for the M2 demo (free; T314 confirms) | T314, T318, T313 (Phase 3) | not needed yet |
 | GitGuardian: mark incidents 42404184, 42549701 to 42549704 and 41732732 as false positives (test values and names, no real secret) | Quiet pull requests; the check is not required | open |
 | Look at the screens that have no canvas design: T063 (`tasks/evidence/T063/`), T092 (`tasks/evidence/T092/verifier/shots/`), T075 (`tasks/evidence/T075/`) | Their look; best done in the Phase 0 demo | open |
-| Read the draft Hebrew of the salon's details screens: five questions at the end of `tasks/T102-salon-details.md`, first of all one name for the receptionist (the Phase 1 screen review found more places: the default greeting in `receptionist/texts.py` says "העוזרת הדיגיטלית", the demo salon says "המזכירה הדיגיטלית") ("המזכירה" there, "פקידת הקבלה הדיגיטלית" on the home page) | Wording only; nothing waits for it | open |
+| Read the draft Hebrew of the salon's details screens: the questions at the end of `tasks/T102-salon-details.md` (the receptionist's name is decided, T097) | Wording only; nothing waits for it | open |
 | Read the receptionist's Hebrew: the page "שיחת ניסיון" and its replies ("Hebrew that sounds odd" in `tasks/T105-receptionist-chat.md`), best while trying it | Wording only; nothing waits for it | open |
 | May every team member, a viewer included, try the receptionist and read the others' test chats? Built: yes; one line to change | Before anyone can be invited (WS-6) | open |
 | Run the Phase 1 demo and judge the 11 chats: `make demo`, `docs/runbooks/demo-phase-1.md` | Closing Phase 1 | open |
@@ -41,7 +41,7 @@ Dropped: T110, the free-tier voice sanity check (2026-12-01, ADR-021: WhatsApp f
 ## Later phases
 
 Phases 2 to 5 are sketched in the dev plan and get their rows here when each phase starts (`plan-phase` skill), merged to the
-same size as Phase 1's. New IDs outside a phase's own numbers continue from T097.
+same size as Phase 1's. New IDs outside a phase's own numbers continue from T098.
 
 ## Done
 
@@ -104,3 +104,4 @@ How each task went is in its task file and pull request.
 | T102 | Fill in the salon's details and publish them: the Brain API, the Hebrew edit screens, the publish button with the live version | 2026-12-03, pull request #89 |
 | T105 | Chat with the receptionist in a Hebrew playground: answers from the pinned version, takes a message, hands off, shows its facts and actions | 2026-12-03, pull request #90 |
 | T108 | Judge it: light evals with a baseline, `make demo`, the schema retro | 2026-12-04, pull request #91 |
+| T097 | One name for the receptionist: "המזכירה", and "המזכירה הדיגיטלית" to customers | 2026-12-04, pull request #PRNUM |
