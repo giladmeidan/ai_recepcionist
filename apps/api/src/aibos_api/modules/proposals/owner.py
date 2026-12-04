@@ -75,6 +75,7 @@ from aibos_api.modules.proposals.entries import (
     entry_json,
     json_text,
     match_key,
+    same_entry,
 )
 
 
@@ -306,14 +307,6 @@ async def newest_change_of(
     )
 
 
-def _as_left(now: Entry | None, left: Entry | None) -> bool:
-    """The row is what the change left: its fields, its id and its source."""
-    if now is None or left is None:
-        return now is left
-    hidden = {"updated_at"}
-    return now.model_dump(exclude=hidden) == left.model_dump(exclude=hidden)
-
-
 async def undo_change(
     session: AsyncSession, business_id: uuid.UUID, change_id: uuid.UUID
 ) -> None:
@@ -344,7 +337,7 @@ async def undo_change(
             kind, entry_from(kind, row["before"]), entry_from(kind, row["after"])
         )
         now = await find_entry(session, business_id, kind, row["entry_id"])
-        if not _as_left(now, change.after):
+        if not same_entry(now, change.after):
             raise UndoRefused(UndoReason.CHANGED_AGAIN)
         changes.append(change)
     try:

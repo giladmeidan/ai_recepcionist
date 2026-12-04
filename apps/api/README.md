@@ -228,8 +228,8 @@ Every error response has one shape:
 - `code` is stable. The web app translates by `code` (Hebrew first); it never shows `message`,
   which is English text for developers and logs.
 - `request_id` equals the `X-Request-ID` response header.
-- `details` is a list of `{loc, msg, type}`. `validation_error`, `duplicate_entry`, `undo_refused`
-  and `publish_refused` have it. The request input is never echoed back.
+- `details` is a list of `{loc, msg, type}`. `validation_error`, `duplicate_entry`, `undo_refused`,
+  `proposal_decided` and `publish_refused` have it. The request input is never echoed back.
 - Unexpected exceptions give `internal_error` (500) with no exception text; the traceback is
   logged with the request ID.
 
@@ -247,6 +247,9 @@ Every error response has one shape:
 | `duplicate_entry` | 409 | The Brain already has this name, date or weekday; the detail's `loc` is `["body", <field>]` |
 | `entry_limit_reached` | 409 | The list is full (services 200, employees 50, FAQs 100, hours 100: `limit` in `brain/service.py`) |
 | `undo_refused` | 409 | An owner's change cannot be undone, and nothing was written; the detail's `type` is `already_undone`, `changed_again`, `key_taken` or `list_full` |
+| `proposal_decided` | 409 | The suggestion was already decided; the detail's `type` is `approved`, `rejected` or `superseded` |
+| `proposal_changed` | 409 | The entry is not the one `seen_updated_at` names any more; nothing was written |
+| `proposal_incomplete` | 409 | The suggestion is not a whole entry as it is: it can only be approved edited |
 | `publish_refused` | 409 | The Brain cannot be published; one detail per reason, its `type` is `no_services`, `no_weekly_hours` or `document_too_large` |
 
 Module code raises `AppError(code, status_code, message, details=...)` (in `aibos_api.core.errors`) for
@@ -337,6 +340,18 @@ The routes that change the Brain are in the `proposals` module, the only one tha
 leaves one `proposals` row per entry it changed (before, after, who) in the same transaction as its audit event;
 a save that changes nothing leaves none.
 
+**What was suggested (T201)**, under `/v1/businesses/{business_id}/proposals`. Any member reads, the owner and an
+administrator decide. No route makes a suggestion: `proposals.suggest.suggest` does, called by our own code.
+
+| Route | Does |
+|---|---|
+| `GET /proposals` | `waiting` (at most 200, `more` says there are others): each with the entry as it is (`before`), as it would be (`after`), what keeps it out of bulk (`blocks`) and where it was found; `origins`: the approved suggestion behind each entry of the Brain; `changes`: the last five saves that were not undone |
+| `GET /proposals/count` | `{"waiting": n}` |
+| `POST /proposals/{id}/approve?seen_updated_at=` | `204`: applies it as it is. `seen_updated_at` is `before.updated_at` exactly as it was given, or `none` when `before` was null; it is always sent |
+| `POST /proposals/{id}/approve/<kind>?seen_updated_at=` | `204`: applies the whole entry in the body instead (the same body as the form's). `404` for another kind |
+| `POST /proposals/{id}/reject` | `204` |
+| `POST /proposals/bulk-approve` `{proposal_ids}` | One to a hundred. `{approved, not_approved: [{id, reason}]}`: what has to be decided alone stays as it is. An id that is not this business's suggestion: `404`, nothing written |
+
 In a `422` the `loc` ends in the field (`["body", "name"]`, `["body", "days", 2, "opens_at"]`). The rules between
 fields have no field name: `["body"]` for a service's price pair, a day's times or the languages,
 `["body", "days", 2]` for one day of the week.
@@ -375,7 +390,8 @@ needed):
 - `aibos_api` never imports `aibos_workers` (`api-not-workers`, ADR-001), directly or through a
   chain;
 - only `proposals` imports `brain/writes.py`, the file that changes the Brain (`brain-writes`), and
-  `sources` and the worker cannot reach it or `proposals/owner.py` through anything (`owner-path`, ADR-024).
+  `sources`, the worker and `proposals/suggest.py` cannot reach it, `proposals/owner.py` or `proposals/review.py`
+  through anything (`owner-path`, ADR-024).
 
 Imports under `TYPE_CHECKING`, relative imports and imports inside functions all count.
 `apps/api/tests/test_import_boundaries.py` also keeps the layout closed: the top of `aibos_api`

@@ -133,9 +133,14 @@ def expected_contracts(table: dict[str, set[str]]) -> dict[str, dict[str, Any]]:
         },
         "owner-path": {
             "type": "forbidden",
-            "source_modules": [f"{MODULES}.sources", "aibos_workers"],
+            "source_modules": [
+                f"{MODULES}.sources",
+                "aibos_workers",
+                f"{MODULES}.proposals.suggest",
+            ],
             "forbidden_modules": [
                 f"{MODULES}.proposals.owner",
+                f"{MODULES}.proposals.review",
                 f"{MODULES}.brain.writes",
             ],
         },
@@ -715,11 +720,12 @@ def test_worker_importing_a_private_module_breaks_only_private_modules(
 
 
 OWNER = "import aibos_api.modules.proposals.owner\n"
+REVIEW = "import aibos_api.modules.proposals.review\n"
 WRITES = "import aibos_api.modules.brain.writes\n"
 SUGGEST = "import aibos_api.modules.proposals.suggest\n"
 # T201 criterion 8. case: (what is planted, by package and file; the contracts it
-# breaks). `suggest.py` (step 3) is the file `sources` and the worker may use: it is
-# planted when it does not exist yet, and an import is added to it when it does.
+# breaks). `suggest.py` is the one file of `proposals` that `sources` and the worker may
+# use, so it may not import the others either.
 PLANTED_WRITES: dict[str, tuple[list[tuple[str, str, str]], tuple[str, ...]]] = {
     "sources imports owner": (
         [("aibos_api", "modules/sources/probe.py", OWNER)],
@@ -727,6 +733,18 @@ PLANTED_WRITES: dict[str, tuple[list[tuple[str, str, str]], tuple[str, ...]]] = 
     ),
     "the worker imports owner": (
         [("aibos_workers", "probe.py", OWNER)],
+        ("owner-path",),
+    ),
+    "sources imports review": (
+        [("aibos_api", "modules/sources/probe.py", REVIEW)],
+        ("owner-path",),
+    ),
+    "the worker imports review": (
+        [("aibos_workers", "probe.py", REVIEW)],
+        ("owner-path",),
+    ),
+    "suggest imports review": (
+        [("aibos_api", "modules/proposals/suggest.py", REVIEW)],
         ("owner-path",),
     ),
     "sources imports writes": (
@@ -758,7 +776,7 @@ PLANTED_WRITES: dict[str, tuple[list[tuple[str, str, str]], tuple[str, ...]]] = 
     # The way round that would give it to every reader of the Brain.
     "brain.service imports writes": (
         [("aibos_api", "modules/brain/service.py", WRITES)],
-        ("brain-writes",),
+        ("brain-writes", "owner-path"),
     ),
 }
 

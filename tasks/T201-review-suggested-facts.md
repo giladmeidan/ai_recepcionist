@@ -117,6 +117,11 @@ Decided: `before`/`after` hold `updated_at` too (not compared); the undo's event
 Outside the list: `apps/web/src/chat/failure.ts` (its table names every error code). One anchor of `test_import_boundaries.py` was stale since step 1's overview edit.
 Results: `make integration` is RED on this laptop: 1448 passed, 2 skipped, 26 failed, all in `test_evals.py`, which makes the demo salon on the shared stack (no `proposals` there until the window; CI has not run it yet); tenant isolation 768 passed, 32 skipped (all `proposals` on `real`, as declared; 17 are Brain write routes); `make test` 1557 + 2496 web passed; lint, typecheck, imports, contract-check, llm-replay pass. All twelve longest policies: save 0.09 s, undo 0.04 s. `make e2e` and the demo commands need the window.
 
+**Step 3 (suggestions, API).** `proposals/{suggest,review,rules,schemas}.py`, the new routes in `router.py`, `owner-path` now also guards `review` and holds for `suggest`. `rules.foresee` is the one function the read, the approval and bulk ask.
+Decided: the target is `entry_id`, else the same `match_key` (words, not letters); several with one name: none is taken, it is a new entry decided alone (block `several_entries`); a dated day moved to another date is not the day of the fact. `seen_updated_at` is a required query parameter, `none` for "there was no entry". An edit equal to the suggestion as applied keeps its source. Two values of one page in one call both wait; superseding needs exactly the same fields. Undone changes leave the last-five list.
+For T206: `suggest` asks for no user outside the role `authenticated`; its docstring lists the grants. Not bounded until T206's cap: bulk and `suggest` read all the open ones of the kinds they touch (the list reads 200).
+Results: `make test` 1611 + 2496 web passed; `make integration` 1473 passed, 26 failed, all `test_evals.py` (no `proposals` on this laptop's stack); tenant isolation: 769 passed, every throwaway case among them, and 55 `real` cases fail for the same reason; lint, typecheck, imports (19 kept), contract-check pass. 100 in one bulk call with 195 waiting: 0.28 s. Sixteen faults planted in `review` and `suggest` each turned a test red. Not run (need the window): `make e2e`, `make demo*`.
+
 ---
 
 ## Review — one round

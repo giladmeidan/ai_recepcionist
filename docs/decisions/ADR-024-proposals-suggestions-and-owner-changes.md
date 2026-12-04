@@ -46,7 +46,13 @@ can say who stands behind a fact and a change can be undone. A model's output mu
    and rejections have no undo.
 9. **The code has the same wall, checked by import contracts.** The functions that change a Brain table are
    `brain/writes.py`, which only `proposals` imports, and each takes `source` as a required argument. `sources` and the
-   worker cannot reach that file or the owner's path (`proposals/owner.py`), even through another file.
+   worker cannot reach that file, the owner's path (`proposals/owner.py`) or an approval (`proposals/review.py`),
+   even through another file, and neither can `proposals/suggest.py`, the one file they use.
+10. **The entry a suggestion is about is found by `entry_id`, then by `match_key`** (the same words, not the same
+    letters, so "gel" is about "Gel"), each time it is read or approved, by one function (`proposals/rules.py`). With
+    several entries of that key the one of the same letters is taken, else none: the suggestion is then a new entry,
+    decided alone, and never overwrites one of them. A day or a topic must still be that day or topic. An approval sends
+    the `updated_at` it was shown.
 
 ## Consequences
 

@@ -1,7 +1,7 @@
 """How a Brain entry is written into a `proposals` row: its JSON form and its match key.
 
-Shared by the three files of this module that write the table (`owner`; `suggest` and
-`review` from T201 step 3), so it imports none of them and not `brain.writes`.
+Shared by the files of this module that write the table (`owner`, `suggest`, `review`),
+so it imports none of them and not `brain.writes`.
 """
 
 import json
@@ -52,6 +52,15 @@ def entry_json(entry: Entry) -> dict[str, Any]:
 def entry_from(kind: EntryKind, stored: Any) -> Entry | None:
     """`before` or `after` read back, as a Brain row is read: with no text rules."""
     return None if stored is None else entry_of(TABLES[kind], stored)
+
+
+def same_entry(now: Entry | None, left: Entry | None) -> bool:
+    """The row is what a change left: its fields, its id and its source, whenever that
+    was."""
+    if now is None or left is None:
+        return now is left
+    hidden = {"updated_at"}
+    return now.model_dump(exclude=hidden) == left.model_dump(exclude=hidden)
 
 
 def json_text(value: Mapping[str, Any] | None) -> str | None:

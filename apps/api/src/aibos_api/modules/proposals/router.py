@@ -1,16 +1,20 @@
-"""proposals' HTTP edge. Only `app.py` imports this.
+"""proposals' HTTP edge. Only `app.py` imports this. Thin: every rule, refusal and audit
+event is in `owner` and `review`.
 
-The routes that change the Brain (T102) live here because only this module may write it;
-their addresses, bodies and answers are the Brain's, under `/brain` and its tag. Thin:
-every rule, refusal and audit event is in `owner`. The four lists have the same three
-routes, made from `_LISTS`; a body is the kind's plain `*Data` model, so an error's
-`loc` is `["body", "name"]`."""
+`brain_router`: the routes that change the Brain (T102) live here because only this
+module may write it; their addresses, bodies and answers are the Brain's, under `/brain`
+and its tag. The four lists have the same three routes, made from `_LISTS`.
+
+`router`: what was suggested, read and decided (T201). No route makes a suggestion. To
+approve an edited one there is a route for each kind, so that its body is the kind's
+plain `*Data` model, as in the forms, and an error's `loc` is `["body", "name"]`."""
 
 from dataclasses import dataclass
-from typing import Any
+from datetime import datetime
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Query
 
 from aibos_api.core.errors import ErrorEnvelope
 from aibos_api.core.openapi import BUSINESS_RESPONSES, ROLE_RESPONSES
@@ -27,9 +31,15 @@ from aibos_api.modules.brain.models import (
 )
 from aibos_api.modules.brain.service import TABLES
 from aibos_api.modules.identity.service import UserSessionDep
-from aibos_api.modules.proposals import owner
+from aibos_api.modules.proposals import owner, review
+from aibos_api.modules.proposals.schemas import (
+    BulkAnswer,
+    BulkApproval,
+    ProposalsView,
+    WaitingCount,
+)
 
-router = APIRouter(prefix="/v1/businesses/{business_id}/brain", tags=["brain"])
+brain_router = APIRouter(prefix="/v1/businesses/{business_id}/brain", tags=["brain"])
 
 _WRITE: dict[int | str, dict[str, Any]] = {**BUSINESS_RESPONSES, **ROLE_RESPONSES}
 _CONFLICT: dict[int | str, dict[str, Any]] = {
@@ -43,7 +53,7 @@ _CONFLICT: dict[int | str, dict[str, Any]] = {
 }
 
 
-@router.put("/location", responses=_WRITE)
+@brain_router.put("/location", responses=_WRITE)
 async def save_location(
     business_id: UUID, data: LocationData, session: UserSessionDep
 ) -> LocationEntry:
@@ -51,7 +61,7 @@ async def save_location(
     return await owner.save_location(session, business_id, data)
 
 
-@router.put("/preferences", responses=_WRITE)
+@brain_router.put("/preferences", responses=_WRITE)
 async def save_preferences(
     business_id: UUID, data: PreferencesData, session: UserSessionDep
 ) -> PreferencesEntry:
@@ -59,7 +69,7 @@ async def save_preferences(
     return await owner.save_preferences(session, business_id, data)
 
 
-@router.put("/weekly-hours", responses={**_WRITE, **_CONFLICT})
+@brain_router.put("/weekly-hours", responses={**_WRITE, **_CONFLICT})
 async def save_weekly_hours(
     business_id: UUID, data: WeeklyHoursData, session: UserSessionDep
 ) -> WeeklyHours:
@@ -67,7 +77,7 @@ async def save_weekly_hours(
     return await owner.save_week(session, business_id, data)
 
 
-@router.put("/policies", responses=_WRITE)
+@brain_router.put("/policies", responses=_WRITE)
 async def save_policies(
     business_id: UUID, data: PoliciesData, session: UserSessionDep
 ) -> Policies:
@@ -115,7 +125,7 @@ def _add_list(made: _List) -> None:
     ) -> None:
         await owner.delete_entry(session, business_id, made.kind, entry_id)
 
-    router.add_api_route(
+    brain_router.add_api_route(
         made.path,
         create,
         methods=["POST"],
@@ -127,7 +137,7 @@ def _add_list(made: _List) -> None:
         responses={**_WRITE, **_CONFLICT},
     )
     one = made.path + "/{entry_id}"
-    router.add_api_route(
+    brain_router.add_api_route(
         one,
         replace,
         methods=["PUT"],
@@ -137,7 +147,7 @@ def _add_list(made: _List) -> None:
         description="Replace every field: one that is left out becomes null.",
         responses={**_WRITE, **_CONFLICT},
     )
-    router.add_api_route(
+    brain_router.add_api_route(
         one,
         delete,
         methods=["DELETE"],
@@ -153,7 +163,7 @@ for _made in _LISTS:
     _add_list(_made)
 
 
-@router.post(
+@brain_router.post(
     "/changes/{change_id}/undo",
     status_code=204,
     responses={
@@ -173,3 +183,116 @@ async def undo_brain_change(
     """Take back one owner's or administrator's save: every entry it changed, or
     none."""
     await owner.undo_change(session, business_id, change_id)
+
+
+# --- what was suggested ---------------------------------------------------------------
+
+router = APIRouter(prefix="/v1/businesses/{business_id}/proposals", tags=["proposals"])
+
+Seen = Annotated[
+    datetime | Literal["none"],
+    Query(
+        description=(
+            "What the caller was shown: the `updated_at` of `before`, exactly as it "
+            "was given, or `none` when `before` was null. Always sent: an approval "
+            "that does not say what it saw could replace what nobody looked at."
+        )
+    ),
+]
+
+
+def _seen(value: datetime | Literal["none"]) -> datetime | None:
+    return value if isinstance(value, datetime) else None
+
+
+def _refusals(description: str) -> dict[int | str, dict[str, Any]]:
+    return {**_WRITE, 409: {"model": ErrorEnvelope, "description": description}}
+
+
+_DECIDED = (
+    "proposal_decided: it was already decided; the detail's type is its status "
+    "(approved, rejected or superseded)"
+)
+_CHANGED = "proposal_changed: the entry is not what `seen_updated_at` says any more"
+_BRAIN = "entry_limit_reached: the list is full, or duplicate_entry: the name is taken"
+
+
+@router.get("", responses=BUSINESS_RESPONSES)
+async def list_proposals(business_id: UUID, session: UserSessionDep) -> ProposalsView:
+    """What waits for a decision, where the Brain's entries came from, and the last
+    changes a person made."""
+    return await review.read_proposals(session, business_id)
+
+
+@router.get("/count", responses=BUSINESS_RESPONSES)
+async def count_proposals(business_id: UUID, session: UserSessionDep) -> WaitingCount:
+    """How many suggestions wait for a decision."""
+    return WaitingCount(waiting=await review.count_waiting(session, business_id))
+
+
+@router.post("/bulk-approve", responses=_WRITE)
+async def bulk_approve_proposals(
+    business_id: UUID, data: BulkApproval, session: UserSessionDep
+) -> BulkAnswer:
+    """Approve many as they are. One that has to be decided alone stays as it is and
+    says why; the others are approved."""
+    return await review.approve_many(session, business_id, data.proposal_ids)
+
+
+@router.post(
+    "/{proposal_id}/approve",
+    status_code=204,
+    responses=_refusals(
+        f"Nothing was written. {_DECIDED}. {_CHANGED}. proposal_incomplete: it can "
+        f"only be approved edited. {_BRAIN}."
+    ),
+)
+async def approve_proposal(
+    business_id: UUID, proposal_id: UUID, seen_updated_at: Seen, session: UserSessionDep
+) -> None:
+    """Put one suggestion in the Brain as it is."""
+    await review.approve(session, business_id, proposal_id, _seen(seen_updated_at))
+
+
+@router.post(
+    "/{proposal_id}/reject",
+    status_code=204,
+    responses=_refusals(f"Nothing was written. {_DECIDED}."),
+)
+async def reject_proposal(
+    business_id: UUID, proposal_id: UUID, session: UserSessionDep
+) -> None:
+    """Close one suggestion. The Brain is not touched."""
+    await review.reject(session, business_id, proposal_id)
+
+
+def _add_edited(kind: EntryKind) -> None:
+    spec = TABLES[kind]
+
+    async def approve_edited(
+        business_id: UUID,
+        proposal_id: UUID,
+        seen_updated_at: Seen,
+        data: spec.data,  # type: ignore[name-defined]
+        session: UserSessionDep,
+    ) -> None:
+        seen = _seen(seen_updated_at)
+        await review.approve(session, business_id, proposal_id, seen, data)
+
+    router.add_api_route(
+        f"/{{proposal_id}}/approve/{kind.value}",
+        approve_edited,
+        methods=["POST"],
+        status_code=204,
+        operation_id=f"approve_edited_{kind.value}",
+        name=f"approve_edited_{kind.value}",
+        description=(
+            "Put the whole entry that is sent in the Brain instead of the suggestion. "
+            "404 when the suggestion is of another kind."
+        ),
+        responses=_refusals(f"Nothing was written. {_DECIDED}. {_CHANGED}. {_BRAIN}."),
+    )
+
+
+for _kind in EntryKind:
+    _add_edited(_kind)

@@ -7,7 +7,7 @@ which only the `proposals` module may import (T201, ADR-024; the contracts
 Brain leaves a `proposals` row. Never import `writes` here: every reader would then
 reach it.
 
-Every function takes the user's session (`UserSessionDep`) and never opens or commits
+Every function takes the caller's session (`UserSessionDep`) and never opens or commits
 one, so Row-Level Security applies and the caller's transaction is the unit of work
 (ADR-017, ADR-019). Owner and administrator write (`WRITERS`); any member reads. A
 caller who is not a member, or names a business that does not exist, gets `not_found`; a
@@ -240,21 +240,29 @@ def data_of(spec: Table, entry: Entry) -> EntryData:
     return cast(EntryData, spec.data.model_validate(fields, context=STORED))
 
 
+async def read_entries(
+    session: AsyncSession, business_id: uuid.UUID, kind: EntryKind
+) -> list[Entry]:
+    """The rows of one kind, in the order of `Brain`. IT CHECKS NO ROLE: only Row-Level
+    Security limits it, so the caller has checked the membership (or is a job, which has
+    no user and reads what its own policy lets it)."""
+    spec = TABLES[kind]
+    result = await session.execute(
+        text(
+            f"select {spec.returning} from public.{spec.table} "
+            f"where business_id = :business_id order by {spec.order}"
+        ),
+        {"business_id": business_id},
+    )
+    return [entry_of(spec, row) for row in result.mappings().all()]
+
+
 async def read_brain(session: AsyncSession, business_id: uuid.UUID) -> Brain:
     """The whole Brain of a business the caller belongs to, in a stable order (see
     `Brain`). Each table is read by its own statement, so a write that commits between
     two of them can show in one table and not another."""
     await require_role(session, business_id, READERS)
-    rows: dict[EntryKind, list[Entry]] = {}
-    for kind, spec in TABLES.items():
-        result = await session.execute(
-            text(
-                f"select {spec.returning} from public.{spec.table} "
-                f"where business_id = :business_id order by {spec.order}"
-            ),
-            {"business_id": business_id},
-        )
-        rows[kind] = [entry_of(spec, row) for row in result.mappings().all()]
+    rows = {kind: await read_entries(session, business_id, kind) for kind in TABLES}
     singles = {kind: found[0] if found else None for kind, found in rows.items()}
     return Brain.model_validate(
         {

@@ -72,8 +72,9 @@ Rule: a module's tables are private. Other modules use its service interface (pu
 Pydantic schemas) only. Imports are checked by `make imports` (import-linter contracts in the root
 `pyproject.toml`, a stage of `make verify`, so CI runs it too; its tests keep this table and the
 contracts equal and the table acyclic); "brain (read)" is checked (the contract `brain-writes`), the
-other "(read)" and "(status)" qualifiers are reviewed by hand. The contract `owner-path` keeps `sources`
-and the worker from reaching `proposals/owner.py` or `brain/writes.py`, even through another file.
+other "(read)" and "(status)" qualifiers are reviewed by hand. The contract `owner-path` keeps `sources`,
+the worker and `proposals/suggest.py` (the one file they use) from reaching `proposals/owner.py`, `proposals/review.py`
+or `brain/writes.py`, even through another file.
 `make imports` also analyses the worker (`apps/workers`): `aibos_api` never imports `aibos_workers`, and the worker cannot import a module's private `_` files (ADR-001). The dependency graph is acyclic: a module may import
 only the modules in its right-hand column. Modules live in `aibos_api.modules`; `aibos_api.core` is shared platform code that imports no module. Table names follow the product plan (section 9.1) as a baseline; merged migrations are authoritative.
 
@@ -83,7 +84,7 @@ only the modules in its right-hand column. Modules live in `aibos_api.modules`; 
 | audit | Append-only record of security and change events | `audit_events` | (none) |
 | llm | Runs `LLMPort` calls; logs every call; prompt versions | `llm_calls` | (none) |
 | brain | Typed canonical business data: `service.py` reads, `writes.py` changes and only `proposals` may import it (ADR-024). A row is approved by definition: no `status` column (ADR-022); `proposals` (T201) carries `proposed` and `rejected` | `business_locations`, `business_hours`, `services`, `employees`, `policies`, `faqs`, `preferences` (T101); `knowledge_facts` is Later (D8), not Phase 2 | identity, audit |
-| proposals | The only writer of the brain: the owner's saves and their undo (`owner.py`, with the routes that change the brain), the proposal lifecycle and approval rules | `proposals` (T201, ADR-024) | identity, audit, brain |
+| proposals | The only writer of the brain: the owner's saves and their undo (`owner.py`), what was suggested (`suggest.py`, no route) and a person's decision on it (`review.py`); `rules.py` says what a suggestion would change | `proposals` (T201, ADR-024) | identity, audit, brain |
 | sources | Source registration, safe crawl, file intake, text extraction, extraction proposals | `knowledge_sources`, `documents` | identity, audit, llm, brain (read), proposals |
 | onboarding | Setup interview, onboarding state, next-question choice | `onboarding_sessions`, `onboarding_messages` | identity, audit, llm, brain (read), proposals, sources (status) |
 | snapshots | Compile, validate, publish, roll back; active pointer. Its document types live here, so `receptionist` reads a snapshot without importing `brain` | `snapshots`, `active_snapshots` (T101) | identity, audit, brain (read) |
@@ -134,7 +135,7 @@ never import `channels`, so the core stays channel-agnostic by contract, not by 
 3. The worker saves extracted text with its source, then calls `llm` per page with the content
    delimited as untrusted data.
 4. Output is validated into `proposals` with status proposed, source reference and confidence.
-5. Conflicts with existing values or other proposals are flagged.
+5. Conflicts with existing values or other proposals are computed at every read and again at the approval, never stored.
 6. The owner reviews in the UI; approving applies each change and writes an audit event atomically.
 
 **(c) Publish a snapshot**

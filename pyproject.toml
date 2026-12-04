@@ -339,15 +339,19 @@ protected_modules = ["aibos_api.modules.brain.writes"]
 allowed_importers = ["aibos_api.modules.proposals"]
 
 # The same decision: what reads pages and files, and the worker that runs it, cannot reach the
-# owner's path at all. Indirect imports stay forbidden (the default), so neither `suggest` nor a
-# router can relay one. T201 step 3 adds `proposals.review` to the list, and `proposals.suggest`
-# to the sources, when those files exist (a contract cannot name a missing module).
+# owner's path or an approval at all, and neither can `suggest`, the one file they use. Indirect
+# imports stay forbidden (the default), so no file or router can relay one.
 [[tool.importlinter.contracts]]
 id = "owner-path"
-name = "sources and the worker cannot reach the owner's path (ADR-024)"
+name = "sources, the worker and suggest cannot reach the owner's path or an approval (ADR-024)"
 type = "forbidden"
-source_modules = ["aibos_api.modules.sources", "aibos_workers"]
+source_modules = [
+  "aibos_api.modules.sources",
+  "aibos_workers",
+  "aibos_api.modules.proposals.suggest",
+]
 forbidden_modules = [
   "aibos_api.modules.proposals.owner",
+  "aibos_api.modules.proposals.review",
   "aibos_api.modules.brain.writes",
 ]

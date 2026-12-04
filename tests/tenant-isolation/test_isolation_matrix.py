@@ -58,8 +58,10 @@ from aibos_api.core.db import (
     session_scope,
 )
 from aibos_api.core.settings import Settings
+from aibos_api.modules.brain.models import EntryKind
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.llm import ScriptedLLM, scripted_reply
+from aibos_api.modules.proposals.entries import match_key
 from fastapi import Cookie, Depends, FastAPI, Header, WebSocket
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, iter_route_contexts
@@ -826,12 +828,14 @@ def test_every_matrix_case_is_parametrized_from_the_registry() -> None:
 class RouteCase(NamedTuple):
     """How to call a route that names a business: a body that is valid (so the answer is
     about the business, never a 422), the table and the column whose value the path's
-    second id names, and the status the owner gets. `first` is a save A makes before the
-    attack, so that there is such a value. `writes` marks a route that writes the Brain,
-    so it needs the `proposals` table (T201). `chat` marks the receptionist's routes
-    (T105): they need a published salon and a real chat of A's, a scripted model, and
-    tables the shared database does not have yet, so they run in their own test below
-    the walk."""
+    second id names (or the body's, `HELD_ID`), and the status the owner gets. `first`
+    is a save A makes before the attack, so that there is such a value. `suggests` is a
+    fact that waits in A's salon then: its kind and fields (no route makes one, so it is
+    put there). `decides` marks an approval, which says what A was shown. `writes` marks
+    a route that writes the Brain or reads what was suggested, so it needs the
+    `proposals` table (T201). `chat` marks the receptionist's routes (T105): they need a
+    published salon and a real chat of A's, a scripted model, and tables the shared
+    database does not have yet, so they run in their own test below the walk."""
 
     ok: int = 200
     body: Any = None
@@ -840,10 +844,13 @@ class RouteCase(NamedTuple):
     writes: bool = False
     column: str = "id"
     first: tuple[str, str, Any] | None = None
+    suggests: tuple[str, dict[str, Any]] | None = None
+    decides: bool = False
 
 
 BUSINESS = "/v1/businesses/{business_id}"
 SEND_KEY = "the key of the message a case sends"  # replaced by a real uuid when called
+HELD_ID = "the id the path or the body names"  # and this one by the case's own id
 
 
 def list_cases(path: str, table: str, body: dict[str, Any]) -> dict[str, RouteCase]:
@@ -854,6 +861,26 @@ def list_cases(path: str, table: str, body: dict[str, Any]) -> dict[str, RouteCa
         f"PUT {one}": RouteCase(200, body, table, writes=True),
         f"DELETE {one}": RouteCase(204, None, table, writes=True),
     }
+
+
+# A whole entry of each kind, sent as the edited approval of a suggestion that says it.
+WHOLE: dict[str, dict[str, Any]] = {
+    "location": {"city": "x"},
+    "hours": {"on_date": "2031-01-01", "is_closed": True},
+    "service": {"name": "x"},
+    "employee": {"name": "x"},
+    "policy": {"topic": "pets", "statement": "x"},
+    "faq": {"question": "x", "answer": "x"},
+    "preferences": {"tone": "x"},
+}
+PROPOSALS = f"{BUSINESS}/proposals"
+SERVICE = ("service", {"name": "private too"})
+
+
+def proposal_case(ok: int, body: Any = None, **more: Any) -> RouteCase:
+    """A route that names a suggestion, in the path or in the body."""
+    fields = {"suggests": SERVICE, **more}
+    return RouteCase(ok, body, "public.proposals", writes=True, **fields)
 
 
 # Every route whose path has a parameter. A new one fails the walk until it is listed
@@ -879,6 +906,17 @@ ROUTE_CASES: dict[str, RouteCase] = {
         column="change_id",
         first=("PUT", "/brain/location", {"city": "private too"}),
     ),
+    f"GET {PROPOSALS}": RouteCase(writes=True, suggests=SERVICE),
+    f"GET {PROPOSALS}/count": RouteCase(writes=True, suggests=SERVICE),
+    f"POST {PROPOSALS}/bulk-approve": proposal_case(200, {"proposal_ids": [HELD_ID]}),
+    f"POST {PROPOSALS}/{{proposal_id}}/reject": proposal_case(204),
+    f"POST {PROPOSALS}/{{proposal_id}}/approve": proposal_case(204, decides=True),
+    **{
+        f"POST {PROPOSALS}/{{proposal_id}}/approve/{kind}": proposal_case(
+            204, whole, suggests=(kind, whole), decides=True
+        )
+        for kind, whole in WHOLE.items()
+    },
     f"GET {BUSINESS}/snapshots": RouteCase(),
     f"GET {BUSINESS}/snapshots/live": RouteCase(),
     f"POST {BUSINESS}/snapshots": RouteCase(),
@@ -904,6 +942,10 @@ OTHER_CASES: dict[str, str] = {
     f"POST {BUSINESS}/conversations/{{conversation_id}}/messages "
     "body:body.message_key": (
         "test_b_sending_a_s_message_key_in_b_s_own_chat_is_answered_as_a_random_key"
+    ),
+    # Its case in `ROUTE_CASES` names the id in the body.
+    f"POST {PROPOSALS}/bulk-approve body:data.proposal_ids": (
+        "test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one"
     ),
 }
 
@@ -1244,6 +1286,20 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
         url = f"/v1/businesses/{business_a}{where}"
         made = await http.request(verb, url, json=body, headers=bearer(user_a))
         assert made.status_code == 200, made.text
+    seen = {}
+    if case.suggests is not None:
+        kind, fields = case.suggests
+        key = match_key(EntryKind(kind), fields)
+        target.sql(
+            "insert into public.proposals (business_id, kind, source, suggested, "
+            f"match_key, quote) values ('{business_a}', '{kind}', 'website', "
+            f"'{json.dumps(fields)}', '{key}', 'private')"
+        )
+    if case.decides:
+        url = f"/v1/businesses/{business_a}/proposals"
+        shown = (await http.get(url, headers=bearer(user_a))).json()
+        before = shown["waiting"][0]["before"]
+        seen = {"seen_updated_at": before["updated_at"] if before else "none"}
     entry_a = uuid.uuid4()
     if case.table is not None:
         (held,) = target.sql(
@@ -1257,8 +1313,15 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
     async def call(
         who: AuthUser, business: uuid.UUID, entry: uuid.UUID
     ) -> httpx.Response:
-        url = path.format(business_id=business, entry_id=entry, change_id=entry)
-        return await http.request(method, url, json=case.body, headers=bearer(who))
+        url = path.format(
+            business_id=business, entry_id=entry, change_id=entry, proposal_id=entry
+        )
+        body = case.body
+        if body == {"proposal_ids": [HELD_ID]}:
+            body = {"proposal_ids": [str(entry)]}
+        return await http.request(
+            method, url, params=seen, json=body, headers=bearer(who)
+        )
 
     answer = the_not_found_answer
 
