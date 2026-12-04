@@ -397,7 +397,7 @@ def test_bad_data_is_refused_by_the_database_and_nothing_is_written(
             change(business, "preferences", "languages = array['he', null]"),
             CHECK,
         ),
-        # --- the source: only the owner, today, on every table
+        # --- the source: only the four of T201, on every table
         "source_locations": (
             change(business, "business_locations", "source = 'extracted'"),
             CHECK,
@@ -411,7 +411,7 @@ def test_bad_data_is_refused_by_the_database_and_nothing_is_written(
             CHECK,
         ),
         "source_policies": (
-            change(business, "policies", "source = 'website'"),
+            change(business, "policies", "source = 'crawler'"),
             CHECK,
         ),
         "source_preferences": (
