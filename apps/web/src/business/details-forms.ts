@@ -193,8 +193,8 @@ export const FORMS = {
         greeting: known(v.greeting),
         tone: known(v.tone),
         reply_length: known(v.reply_length) as Schemas["ReplyLength"] | null,
-        // Hebrew always, English when chosen (T102 decision 8).
-        languages: v.languages === "he_en" ? ["he", "en"] : ["he"],
+        // Hebrew always, English when chosen (T102 decision 8). Others only when they are there already.
+        languages: (known(v.languages) ?? "he").split("_"),
         topics_to_avoid: known(v.topics_to_avoid),
         handoff_rules: known(v.handoff_rules),
       },
@@ -267,7 +267,7 @@ export function entryValues(name: EntryForm, row: object | null | undefined): Fo
   let stored = (row ?? {}) as Record<string, unknown>;
   if (name === "preferences") {
     const { languages } = stored as Partial<Schemas["PreferencesData"]>;
-    stored = { ...stored, languages: languages?.includes("en") ? "he_en" : "he" };
+    stored = { ...stored, languages: (languages ?? ["he"]).join("_") };
   }
   return Object.fromEntries(
     FORMS[name].fields.map((field) => [

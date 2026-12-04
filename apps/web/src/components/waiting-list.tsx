@@ -7,6 +7,7 @@ import { orUnavailable } from "../business/or-unavailable";
 import { APPROVED_COOKIE } from "../business/saved-cookie";
 import { decideAction, type DecisionState } from "../business/suggestion-actions";
 import { BULK_MAX, type Group } from "../business/suggestions";
+import { LINK } from "./overview-parts";
 import { BOX } from "./status-cue";
 import { StatusPill } from "./status-pill";
 import { SubmitButton } from "./submit-button";
@@ -39,6 +40,10 @@ export type GroupRows = {
   critical: boolean;
   sets: Set_[];
 };
+
+// What opens for the keyboard beside the box that was ticked last: from there the bar can be a whole list away.
+const TO_CHOSEN =
+  "sr-only focus-visible:not-sr-only focus-visible:absolute focus-visible:start-5 focus-visible:top-full focus-visible:z-20 focus-visible:h-11 focus-visible:bg-background focus-visible:px-4.5";
 
 const START: DecisionState = { status: "idle" };
 const decide = orUnavailable<DecisionState>(decideAction, (formData) =>
@@ -115,15 +120,21 @@ export function WaitingList({
   businessId,
   edits,
   approved,
+  count,
   intro,
   more,
+  further,
   groups,
 }: {
   businessId: string;
   edits: boolean;
   approved: boolean;
+  // How many wait, in words; null for none.
+  count: string | null;
   intro: string;
   more: string | null;
+  // What is under this list, by the id on its heading.
+  further: { id: string; title: string }[];
   groups: GroupRows[];
 }) {
   const t = useTranslations("Suggestions");
@@ -145,12 +156,27 @@ export function WaitingList({
   const open = groups.flatMap(rowsOf).filter((row) => row.bulk);
   const chosen = open.map((row) => row.id).filter((id) => picked.has(id));
   const full = chosen.length >= BULK_MAX;
-  // All of `ids` that still fit, or none of them when nothing can be added.
-  const toggle = (ids: string[]) => {
+  const [last, setLast] = useState("");
+  const bar = useRef<HTMLButtonElement>(null);
+  // All of `ids` that still fit, or none of them when nothing can be added. `box` is the one that was clicked.
+  const toggle = (box: string, ids: string[]) => {
+    setLast(box);
     const add = ids.filter((id) => !picked.has(id)).slice(0, BULK_MAX - chosen.length);
     const keep = add.length > 0 ? chosen : chosen.filter((id) => !ids.includes(id));
     setPicked(new Set([...keep, ...add]));
   };
+
+  const toChosen = (box: string) =>
+    chosen.length > 0 &&
+    last === box && (
+      <button
+        type="button"
+        onClick={() => bar.current?.focus()}
+        className={cn(buttonVariants({ variant: "secondary" }), TO_CHOSEN)}
+      >
+        {t("toChosen")}
+      </button>
+    );
 
   // Where the message is: in its suggestion while that is still listed, else after the one that was before it, and
   // above the list when the whole group went or it is about many.
@@ -168,16 +194,17 @@ export function WaitingList({
     const previous = rows[rows.indexOf(one) - 1]?.id ?? "";
     return (
       <div className="flex min-w-0 flex-1 flex-col gap-3">
-        <div className="flex items-start gap-x-3">
+        <div className="relative flex items-start gap-x-3">
           {edits && one.bulk && (
             <Checkbox
               aria-label={t("select", { name: one.title })}
               checked={picked.has(one.id)}
               disabled={full && !picked.has(one.id)}
-              onChange={() => toggle([one.id])}
+              onChange={() => toggle(one.id, [one.id])}
               className="-my-2.5 -ms-3.5 -me-2.5"
             />
           )}
+          {toChosen(one.id)}
           <p className="min-w-0 flex-1 text-sm font-medium wrap-anywhere">
             <bdi>{one.title}</bdi>
           </p>
@@ -240,11 +267,52 @@ export function WaitingList({
       <div>
         <h2 id={heading} className="text-lg font-medium">
           {t("title")}
+          {count && (
+            <span className="text-small font-normal whitespace-nowrap text-muted-foreground">
+              {" · "}
+              {count}
+            </span>
+          )}
         </h2>
         <p className="text-small text-muted-foreground">{intro}</p>
         {more && <p className="text-small text-muted-foreground">{more}</p>}
+        {further.length > 0 && (
+          <p className="flex flex-wrap items-center gap-x-4 text-small text-muted-foreground">
+            {t("further")}
+            {further.map(({ id, title }) => (
+              <a key={id} href={`#${id}`} className={cn("inline-flex h-11 items-center", LINK)}>
+                {title}
+              </a>
+            ))}
+          </p>
+        )}
       </div>
       {!inRow && !group && message}
+      {/* Before the groups, so the keyboard meets it on the way in, and drawn after them: nothing moves when it
+          comes. */}
+      {chosen.length > 0 && (
+        <form
+          action={action}
+          className="sticky bottom-3 z-10 order-last flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-accent-border bg-accent-faint px-5 py-3"
+        >
+          <Target businessId={businessId} />
+          {chosen.map((id) => (
+            <input key={id} type="hidden" name="proposal" value={id} />
+          ))}
+          <div className="text-sm">
+            <p>{t("chosen", { count: chosen.length })}</p>
+            {full && <p className="text-small">{t("max", { max: BULK_MAX })}</p>}
+          </div>
+          <SubmitButton
+            ref={bar}
+            name="decision"
+            value="many"
+            disabled={pending}
+            label={t("approveChosen")}
+            pendingLabel={t("approving")}
+          />
+        </form>
+      )}
       {groups.map((one) => {
         const ids = rowsOf(one)
           .filter((r) => r.bulk)
@@ -253,7 +321,7 @@ export function WaitingList({
         const all = ids.every((id) => picked.has(id));
         return (
           <Card key={one.group} className="p-0">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-2.5">
+            <div className="relative flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-2.5">
               <h3 className="text-base font-medium">{one.title}</h3>
               {one.critical && <StatusPill tone="warning">{t("critical")}</StatusPill>}
               <span className="text-small text-muted-foreground">{one.count}</span>
@@ -262,7 +330,7 @@ export function WaitingList({
                   checked={all}
                   indeterminate={some && !all}
                   disabled={full && !some}
-                  onChange={() => toggle(ids)}
+                  onChange={() => toggle(one.group, ids)}
                   className="text-small text-muted-foreground sm:ms-auto"
                 >
                   <span>
@@ -274,6 +342,7 @@ export function WaitingList({
                   </span>
                 </Checkbox>
               )}
+              {toChosen(one.group)}
             </div>
             <ul>
               {group === one && afterSet < 0 && <li className="border-t px-5 py-4">{message}</li>}
@@ -299,28 +368,6 @@ export function WaitingList({
           </Card>
         );
       })}
-      {chosen.length > 0 && (
-        <form
-          action={action}
-          className="sticky bottom-3 z-10 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-accent-border bg-accent-faint px-5 py-3"
-        >
-          <Target businessId={businessId} />
-          {chosen.map((id) => (
-            <input key={id} type="hidden" name="proposal" value={id} />
-          ))}
-          <div className="text-sm">
-            <p>{t("chosen", { count: chosen.length })}</p>
-            {full && <p className="text-small">{t("max", { max: BULK_MAX })}</p>}
-          </div>
-          <SubmitButton
-            name="decision"
-            value="many"
-            disabled={pending}
-            label={t("approveChosen")}
-            pendingLabel={t("approving")}
-          />
-        </form>
-      )}
     </section>
   );
 }

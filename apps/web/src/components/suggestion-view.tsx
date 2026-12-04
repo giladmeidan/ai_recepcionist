@@ -8,9 +8,17 @@ import { Frame, type Details } from "./details-section";
 import { SuggestionContent, SuggestionPill, useSuggestionName } from "./suggestion-content";
 import { NotWaiting, SuggestionForm } from "./suggestion-form";
 
-// One suggestion on a page of its own, beside its form. `one` is null when it does not wait any more. A role that
-// may not edit sees the suggestion only.
-export function SuggestionView({ details, one }: { details: Details; one: Waiting | null }) {
+// One suggestion on a page of its own, beside its form. `one` is null when it is not among those that wait: it does
+// not wait any more, or there are `more` than were read. A role that may not edit sees the suggestion only.
+export function SuggestionView({
+  details,
+  one,
+  more = false,
+}: {
+  details: Details;
+  one: Waiting | null;
+  more?: boolean;
+}) {
   const t = useTranslations("Suggestions");
   const nameOf = useSuggestionName();
   const { business } = details;
@@ -18,7 +26,7 @@ export function SuggestionView({ details, one }: { details: Details; one: Waitin
   if (one === null) {
     return (
       <Frame title={t("pageName")} details={details}>
-        <NotWaiting businessId={business.id} />
+        <NotWaiting businessId={business.id} more={more} />
       </Frame>
     );
   }
@@ -31,7 +39,7 @@ export function SuggestionView({ details, one }: { details: Details; one: Waitin
             <h2 className="text-base font-medium">{t("found")}</h2>
             <SuggestionPill one={one} />
           </div>
-          <SuggestionContent one={one} name={name} edits={false} stacked />
+          <SuggestionContent one={one} name={name} edits={edits} onPage />
         </Card>
         {edits && (
           <SuggestionForm

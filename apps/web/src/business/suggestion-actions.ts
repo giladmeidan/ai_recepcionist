@@ -16,7 +16,7 @@ import { fieldProblems, typedValues, type FieldProblem, type FormValues } from "
 import { parseBusinessId as parseId } from "./id";
 import { rememberApproval } from "./saved-change";
 import { detailsPath, suggestionPath } from "./sections";
-import { isSuggestionForm, SUGGESTION_FORMS } from "./suggestion-forms";
+import { changedValues, isSuggestionForm, SUGGESTION_FORMS } from "./suggestion-forms";
 
 // The decisions on what was suggested: on the first page (`decideAction`) and on a suggestion's own page
 // (`approveEditedAction`). Everything is checked again by the API, under its lock.
@@ -121,33 +121,35 @@ async function decideMany(context: ActionContext, formData: FormData): Promise<D
   return { status: "manyKept", problem };
 }
 
-// What came of the form on a suggestion's own page. `values` is everything that was typed, as in `SaveState`.
+// What came of the form on a suggestion's own page. `changed` is what the person changed in it (`changedValues`).
 export type EditedState =
   | { status: "idle" }
   | { status: "decided" }
   | {
       status: "refused";
-      values: FormValues;
+      changed: FormValues;
       fields: Record<string, FieldProblem>;
       problem: SuggestionProblem | null;
     };
 
 // Approves one suggestion with what is in its form, and ends on the first page. Already decided: the page itself
-// then says so. After `changed` the page is drawn again, with the entry as it is now beside what was typed.
+// then says so. After the problem `changed` the page is drawn again: what the person changed stays, and everything else
+// in the form, and beside it, is the entry as it is now.
 export async function approveEditedAction(
   _previous: EditedState,
   formData: FormData,
 ): Promise<EditedState> {
   const name = formData.get("form");
   if (!isSuggestionForm(name)) {
-    return { status: "refused", values: {}, fields: {}, problem: "generic" };
+    return { status: "refused", changed: {}, fields: {}, problem: "generic" };
   }
   const form = SUGGESTION_FORMS[name];
   const values = typedValues(form, formData);
+  const changed = changedValues(form, formData);
   const refused = (
     problem: SuggestionProblem | null,
     fields: Record<string, FieldProblem> = {},
-  ): EditedState => ({ status: "refused", values, fields, problem });
+  ): EditedState => ({ status: "refused", changed, fields, problem });
 
   const proposalId = parseId(formData.get("proposal"));
   if (proposalId === null) return refused("generic");

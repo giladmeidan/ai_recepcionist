@@ -6,13 +6,12 @@ import { factsOf, originOf, type BrainFact } from "../business/entries";
 import { detailsPath, filledIn, SECTIONS, type Section } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import { EntryValue, useEntryName } from "./entry-value";
+import { FACTS_ID, LINK } from "./overview-parts";
 import { FactSource } from "./source-line";
 import { StatusPill } from "./status-pill";
 
 // Every fact of the Brain by section: the design's table (Knowledge.dc.html: fact, value, source, status), as
 // rows that stack on a phone. What is in the Brain is approved, so that is every row's status.
-
-const LINK = "font-medium text-primary underline underline-offset-4 hover:text-primary-hover";
 
 // How much is in a section, or that nothing is. The contact and the preferences are one entry, which is there to
 // read.
@@ -49,7 +48,7 @@ function Fact({
           {href ? (
             <a
               href={href}
-              className="-my-2 inline-block py-2 underline decoration-muted-foreground underline-offset-4 hover:text-primary-hover"
+              className="-my-3 inline-block min-w-11 py-3 underline decoration-muted-foreground underline-offset-4 hover:text-primary-hover"
             >
               <bdi>{name}</bdi>
             </a>
@@ -85,7 +84,9 @@ export function BrainFacts({
   const locale = useLocale();
   return (
     <section className="flex flex-col gap-4">
-      <h2 className="text-lg font-medium">{t("sectionsTitle")}</h2>
+      <h2 id={FACTS_ID} tabIndex={-1} className="scroll-mt-4 text-lg font-medium">
+        {t("sectionsTitle")}
+      </h2>
       {SECTIONS.map((section) => {
         const path = detailsPath(businessId, section);
         const title = t(`sections.${section}.title`);
@@ -100,7 +101,7 @@ export function BrainFacts({
               <a
                 href={getPathname({ href: path, locale })}
                 aria-label={t("sectionLink", { action, section: title })}
-                className={`ms-auto inline-flex h-11 items-center px-1 text-small ${LINK}`}
+                className={`ms-auto inline-flex h-11 min-w-11 items-center justify-end px-1 text-small ${LINK}`}
               >
                 {action}
               </a>

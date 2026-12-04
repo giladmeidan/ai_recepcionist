@@ -5,15 +5,17 @@ import type { AppLocale } from "../i18n/locale";
 
 // A details page whose data could not be read, inside the business's own frame (the business itself was
 // read, so there is a sidebar). `title` is the page's own, and the link is to the page itself: a plain
-// anchor, so every check runs again.
+// anchor, so every check runs again. `text` is what could not be read, when it is not the business's details.
 export function DetailsLoadError({
   locale,
   title,
   path,
+  text,
 }: {
   locale: AppLocale;
   title: string;
   path: string;
+  text?: string;
 }) {
   const t = useTranslations("Dashboard");
   const businesses = useTranslations("Businesses");
@@ -21,7 +23,7 @@ export function DetailsLoadError({
     <main>
       <h1 className="text-2xl font-medium">{title}</h1>
       <p role="alert" className="mt-2 text-muted-foreground">
-        {t("loadError")}
+        {text ?? t("loadError")}
       </p>
       <div className="mt-6">
         <a

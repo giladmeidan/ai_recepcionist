@@ -8,6 +8,7 @@ import {
   entryValues,
   formOf,
   timesField,
+  typedValues,
   type EntryForm,
   type FormValues,
 } from "./details-forms";
@@ -60,6 +61,39 @@ export const SUGGESTION_FORMS: Record<SuggestionFormName, SuggestionForm> = {
 
 export const isSuggestionForm = (value: unknown): value is SuggestionFormName =>
   typeof value === "string" && Object.hasOwn(SUGGESTION_FORMS, value);
+
+// Fields that say one thing together, as in what is suggested: a price, and when a day is open.
+const TOGETHER: readonly (readonly string[])[] = [
+  ["price_kind", "price_amount"],
+  DAY_FIELDS.filter((field) => field !== "note"),
+];
+// The form sends what it started with in this field, as JSON.
+export const STARTED = "started";
+
+// What the person changed in a form that was sent: the fields that are not as the form started. The rest is not
+// theirs: after a refusal it comes from the entry as it is then, so an old value never goes back in a field that
+// nobody touched. A browser sends every line break as CRLF.
+export function changedValues(
+  form: Pick<SuggestionForm, "fields">,
+  formData: FormData,
+): FormValues {
+  const typed = typedValues(form, formData);
+  const started = startedValues(formData.get(STARTED));
+  const lines = (value: unknown) => String(value ?? "").replace(/\r\n?/g, "\n");
+  const changed = new Set(form.fields.filter((f) => lines(typed[f]) !== lines(started[f])));
+  for (const fields of TOGETHER) {
+    if (fields.some((field) => changed.has(field))) fields.forEach((field) => changed.add(field));
+  }
+  return Object.fromEntries(Object.entries(typed).filter(([field]) => changed.has(field)));
+}
+
+function startedValues(sent: FormDataEntryValue | null): Record<string, unknown> {
+  try {
+    return (JSON.parse(String(sent)) ?? {}) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
 
 const FORM_OF: Record<Exclude<EntryKind, "hours">, SuggestionFormName> = {
   location: "contact",

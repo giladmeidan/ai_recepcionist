@@ -5,6 +5,7 @@ import { canEdit } from "../business/labels";
 import { suggestionPath } from "../business/sections";
 import { groupsOf, isCritical, mayGoInBulk, seenOf } from "../business/suggestions";
 import { getPathname } from "../i18n/navigation";
+import { CHANGES_ID, FACTS_ID } from "./overview-parts";
 import { SuggestionContent, SuggestionPill, useSuggestionName } from "./suggestion-content";
 import { WaitingList } from "./waiting-list";
 
@@ -36,13 +37,14 @@ export function WaitingSuggestions({
   approved,
 }: {
   business: BusinessView;
-  proposals: Pick<Proposals, "waiting" | "more">;
+  proposals: Pick<Proposals, "waiting" | "more" | "changes">;
   // One was just approved on its own page.
   approved: boolean;
 }) {
   const t = useTranslations("Suggestions");
+  const page = useTranslations();
   const locale = useLocale();
-  const { waiting, more } = proposals;
+  const { waiting, more, changes } = proposals;
   const edits = canEdit(business.role);
   const titles = useTitles(waiting);
   const total = waiting.length;
@@ -51,8 +53,17 @@ export function WaitingSuggestions({
       businessId={business.id}
       edits={edits}
       approved={approved && edits}
+      count={total === 0 ? null : t(more ? "countMore" : "count", { count: total })}
       intro={total === 0 ? t("empty") : t(edits ? "hint" : "hintReadOnly")}
       more={more ? t("more", { count: total }) : null}
+      further={
+        total === 0
+          ? []
+          : [
+              { id: FACTS_ID, title: page("Details.sectionsTitle") },
+              ...(changes.length > 0 ? [{ id: CHANGES_ID, title: page("Changes.title") }] : []),
+            ]
+      }
       groups={groupsOf(waiting).map(({ group, sets }) => ({
         group,
         title: t(`groups.${group}`),

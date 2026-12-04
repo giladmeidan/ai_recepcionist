@@ -20,7 +20,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 // One suggestion, to correct and approve. It is looked up among what waits in this business. The API gives only
 // those, so an id that was decided, one of another business and one nobody has look the same here: not waiting any
-// more, with a way back. An address that is no id is a 404.
+// more, with a way back. When there are `more` than the API gives, it may still wait, and the page says that instead.
+// An address that is no id is a 404.
 export default async function SuggestionPage({ params }: Props) {
   const { locale, id } = await businessParams(params);
   const proposalId = parseId((await params).proposal);
@@ -29,8 +30,10 @@ export default async function SuggestionPage({ params }: Props) {
   if (details.status === "error" || review === null) {
     const t = await getTranslations({ locale, namespace: "Suggestions" });
     const path = suggestionPath(id, proposalId);
-    return <DetailsLoadError locale={locale} title={t("pageName")} path={path} />;
+    const text = details.status === "error" ? undefined : t("loadError");
+    return <DetailsLoadError locale={locale} title={t("pageName")} path={path} text={text} />;
   }
-  const one = review.proposals.waiting.find((waiting) => waiting.id === proposalId) ?? null;
-  return <SuggestionView details={details} one={one} />;
+  const { waiting, more } = review.proposals;
+  const one = waiting.find(({ id: found }) => found === proposalId) ?? null;
+  return <SuggestionView details={details} one={one} more={more} />;
 }

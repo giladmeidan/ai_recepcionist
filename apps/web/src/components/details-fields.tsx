@@ -13,6 +13,7 @@ import {
 import type { SuggestionFormName } from "../business/suggestion-forms";
 import { DayFields, DayText } from "./day-fields";
 import { useDayName } from "./day-name";
+import { useLanguageNames } from "./language-names";
 import {
   Fact,
   FieldProblemText,
@@ -174,6 +175,8 @@ function Policies() {
 function Preferences() {
   const t = useTranslations("DetailsForm.preferences");
   const details = useTranslations("Details");
+  const languageNames = useLanguageNames();
+  const languages = useContext(FormContext).values.languages || "he";
   return (
     <>
       <TextField name="greeting" label={t("greeting")} />
@@ -194,6 +197,10 @@ function Preferences() {
         options={[
           ["he", t("he")],
           ["he_en", t("he_en")],
+          // Others that were suggested and not chosen here: a save keeps them.
+          ...(["he", "he_en"].includes(languages)
+            ? []
+            : [[languages, languageNames(languages.split("_"))] as [string, string]]),
         ]}
       />
       <TextField name="topics_to_avoid" label={t("topicsToAvoid")} block />

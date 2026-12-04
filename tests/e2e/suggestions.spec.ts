@@ -140,9 +140,15 @@ test("suggestions: the owner approves, edits, rejects and approves a group, publ
   await expect(policies).toBeChecked();
   await page.goto(details);
   await policies.focus();
+  const place = await policies.boundingBox();
   await page.keyboard.press("Space");
   await expect(policies).toBeChecked();
-  await chosen.focus();
+  await expect(chosen).toBeInViewport();
+  expect(await policies.boundingBox(), "the box after the bar came").toEqual(place);
+  await page.keyboard.press("Tab");
+  await expect(said).toHaveText(t("toChosen"));
+  await page.keyboard.press("Enter");
+  await expect(chosen).toBeFocused();
   await page.keyboard.press("Enter");
   const two = /two \{(.*?)\}/.exec(t("approvedMany"))![1]!;
   await expect(said).toHaveText(two);
@@ -168,7 +174,7 @@ test("suggestions: the owner approves, edits, rejects and approves a group, publ
   await expect(waiting.getByRole("link", { name: "click" })).toHaveCount(0);
   const parking = waiting.getByRole("link", { name: t("editOf", { name: "איפה חונים?" }) });
   const address = new URL((await parking.getAttribute("href"))!, webUrl).href;
-  for (const url of [details, address]) {
+  for (const url of [details, address, `${webUrl}/en/businesses/${id}/details`]) {
     await page.goto(url);
     await expect(main.getByRole("blockquote").filter({ hasText: LONG })).toBeVisible();
     for (const width of [375, 1280]) {
@@ -180,7 +186,22 @@ test("suggestions: the owner approves, edits, rejects and approves a group, publ
     }
   }
 
-  // Somebody else decides it while its page is open: that is said, and not as an error.
+  // On a phone every link, button and quote is big enough for a thumb, and the facts are one tap away.
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto(details);
+  const small = await main.locator("a, button, summary, label").evaluateAll((all) =>
+    all
+      .map((one) => ({ text: one.textContent, box: one.getBoundingClientRect() }))
+      .filter(({ box }) => box.width > 0 && (box.height < 43.5 || box.width < 43.5))
+      .map(({ text, box }) => `${text}: ${box.width} x ${box.height}`),
+  );
+  expect(small, "smaller than 44 px").toEqual([]);
+  await waiting.getByRole("link", { name: he("Details.sectionsTitle") }).click();
+  await expect(said).toHaveText(he("Details.sectionsTitle"));
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  // Somebody else decides a suggestion while its page is open: that is said, and not as an error.
+  await page.goto(address);
   await callApi(page, "POST", `${api}/proposals/${address.split("/").pop()}/reject`);
   await save.click();
   await expect(said).toContainText(t("handled"));
@@ -193,4 +214,26 @@ test("suggestions: the owner approves, edits, rejects and approves a group, publ
   expect((await page.goto(`${details}/suggestions/x`))?.status()).toBe(404);
   await page.goto(`${details}/suggestions/${randomUUID()}`);
   await expect(main).toContainText(t("handled"));
+
+  // The contact is saved elsewhere while a suggestion about it is being edited. Nothing is approved; what was typed
+  // stays, and a field nobody touched is what is written now, on the page and in what the second click saves.
+  const location = { city: "חולון", phone: "03-1111111" };
+  await callApi(page, "PUT", `${api}/brain/location`, location);
+  const notes = { arrival_notes: "קומה שנייה\nדלת ירוקה" };
+  await suggestFacts(page, id, [{ ...SITE, kind: "location", fields: notes }]);
+  await page.goto(details);
+  const contact = he("Details.sections.contact.title");
+  await waiting.getByRole("link", { name: t("editOf", { name: contact }) }).click();
+  await field(page, "contact.street").fill("הרצל 1");
+  const now = { ...location, phone: "03-2222222", email: "dana@salon.example" };
+  await callApi(page, "PUT", `${api}/brain/location`, now);
+  await save.click();
+  await expect(main.getByRole("alert").filter({ hasText: t("changedEdited") })).toBeVisible();
+  await expect(field(page, "contact.phone")).toHaveValue(now.phone);
+  await expect(field(page, "contact.street")).toHaveValue("הרצל 1");
+  await expect(main.getByRole("definition").filter({ hasText: now.phone }).first()).toBeVisible();
+  await save.click();
+  await expect(page).toHaveURL(details);
+  const brain = await callApi<{ location: object }>(page, "GET", `${api}/brain`);
+  expect(brain.location).toMatchObject({ ...now, ...notes, street: "הרצל 1" });
 });

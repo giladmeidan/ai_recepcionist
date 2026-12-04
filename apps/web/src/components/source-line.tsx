@@ -2,6 +2,7 @@ import { useFormatter, useTranslations } from "next-intl";
 import { cn } from "@aibos/ui";
 import type { Origin } from "../api/proposals";
 import type { Source } from "../business/entries";
+import { QUOTE_SUMMARY } from "./overview-parts";
 
 // Where a fact came from. The name, the place and the quote are from a web page or a file: plain text, each in
 // a direction of its own, so a mark or a Latin address in it cannot reorder the line around it. An address is
@@ -91,7 +92,7 @@ export function FactSource({
       </p>
       {origin.quote ? (
         <details>
-          <summary className="w-fit cursor-pointer rounded-sm py-2 text-muted-foreground hover:text-foreground">
+          <summary className={QUOTE_SUMMARY}>
             {t.rich("quote", { name, of: (text) => <span className="sr-only">{text}</span> })}
           </summary>
           <SourceDetails found={origin} className="pb-1" />

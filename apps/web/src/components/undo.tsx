@@ -8,6 +8,7 @@ import type { SavedNote } from "../business/saved-change";
 import { SAVED_COOKIE } from "../business/saved-cookie";
 import type { Section } from "../business/sections";
 import { undoAction, type UndoState } from "../business/undo-action";
+import { CHANGES_ID } from "./overview-parts";
 import { BOX } from "./status-cue";
 import { SubmitButton } from "./submit-button";
 
@@ -170,7 +171,9 @@ export function LastChanges({ businessId, changes }: { businessId: string; chang
   return (
     <Card className="p-0">
       <div className="px-5 pt-4.5 pb-3">
-        <h2 className="text-lg font-medium">{t("title")}</h2>
+        <h2 id={CHANGES_ID} tabIndex={-1} className="scroll-mt-4 text-lg font-medium">
+          {t("title")}
+        </h2>
         {changes.some((change) => change.undo !== "none") && (
           <p className="text-small text-muted-foreground">{t("hint")}</p>
         )}

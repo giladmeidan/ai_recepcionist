@@ -146,12 +146,12 @@ describe("approveEditedAction", () => {
     [{ status: "invalid", fields: ["weekday"] }, "generic", 0],
   ])("%j is %s, with everything that was typed", async (result, problem, refreshes) => {
     api.approveProposal.mockResolvedValue(result);
-    expect(await save()).toEqual({ status: "refused", values: typed, fields: {}, problem });
+    expect(await save()).toEqual({ status: "refused", changed: typed, fields: {}, problem });
     expect(next.refresh).toHaveBeenCalledTimes(refreshes);
   });
 
   it.each([
-    ["services", { name: "" }, { status: "invalid", fields: ["name"] }, { name: "required" }],
+    ["services", { name: " " }, { status: "invalid", fields: ["name"] }, { name: "required" }],
     ["services", {}, { status: "duplicate", field: "name" }, { name: "nameTaken" }],
     [
       "policy",
@@ -168,7 +168,11 @@ describe("approveEditedAction", () => {
     ],
   ])("%s %j, %j: said at the field", async (form, values, result, fields) => {
     api.approveProposal.mockResolvedValue(result);
-    expect(await save({ form, ...values })).toMatchObject({ problem: null, values, fields });
+    expect(await save({ form, ...values })).toMatchObject({
+      problem: null,
+      changed: values,
+      fields,
+    });
   });
 
   it("one that was decided meanwhile: the page is drawn again and says so", async () => {
@@ -179,7 +183,7 @@ describe("approveEditedAction", () => {
 
   it("a forged form or id sends nothing, and a session that ended comes back to the page", async () => {
     expect(await save({ form: "week" })).toMatchObject({ problem: "generic" });
-    expect(await save({ proposal: "../x" })).toMatchObject({ problem: "generic", values: typed });
+    expect(await save({ proposal: "../x" })).toMatchObject({ problem: "generic", changed: typed });
     expect(api.approveProposal).not.toHaveBeenCalled();
     api.approveProposal.mockResolvedValue({ status: "unauthenticated" });
     expect(await redirectTarget(() => save())).toBe(

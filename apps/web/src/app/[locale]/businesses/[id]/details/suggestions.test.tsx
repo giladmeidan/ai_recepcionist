@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BRAIN } from "../../../../../test-support/brain";
 import { catalogues, esc, html, ID, OTHER_ID, view } from "../../../../../test-support/businesses";
 import {
+  change,
   ME,
   proposalId,
   proposals,
@@ -77,6 +78,7 @@ const text = (out: string) => out.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
 // The suggestions' part of the first page.
 const draw = async (locale: "he" | "en" = "he") => {
   const out = html(locale, await DetailsPage({ params: Promise.resolve({ locale, id: ID }) }));
+  expect(out).toContain('<h2 id="facts" tabindex="-1"');
   return /<section aria-labelledby=.*?<\/section>/s.exec(out)?.[0] ?? "";
 };
 const list = async (ones: object[], role?: string) => {
@@ -171,11 +173,32 @@ describe("the suggestions that wait", () => {
     expect(out).not.toContain("סוקולוב");
   });
 
-  it("what the Brain already says is said so, and not shown as a change", async () => {
-    const { before } = replaced();
-    const out = text(await list([replaced({ after: before, blocks: [] })]));
-    expect(out).toContain(he.same);
+  it("what the Brain already says is said so, and not shown as a change; who cannot approve reads only that", async () => {
+    const known = replaced({ after: replaced().before, blocks: [] });
+    const out = text(await list([known]));
+    expect(out).toContain(`|${he.same}|`);
     expect(out).not.toContain(he.after);
+    expect(text(await list([known], "viewer"))).toContain(`|${he.sameReadOnly}|`);
+  });
+
+  it("the style: every language by its name, also one that the form does not have", async () => {
+    const before = { ...BRAIN.preferences, languages: ["he"], updated_at: SEEN };
+    const suggested = { languages: ["he", "ru"] };
+    const after = { ...before, ...suggested };
+    const one = waiting({ kind: "preferences", before, after, suggested });
+    expect(text(await list([one]))).toMatch(/\|שפות\|עברית\|.*\|שפות\|עברית ורוסית\|/);
+    shows({ waiting: [one] });
+    expect(text(await draw("en"))).toContain("|Hebrew and Russian|");
+  });
+
+  it("how many wait is in the heading, with the way down to the facts and the last changes", async () => {
+    shows({ waiting: [waiting(), replaced()], changes: [change()] });
+    const out = await draw();
+    expect(text(out)).toContain(`|${he.title}| · שתי הצעות|`);
+    expect([...out.matchAll(/<a href="(#[^"]*)"[^>]*>([^<]*)/g)].map((a) => a.slice(1))).toEqual([
+      ["#facts", catalogues.he.Details.sectionsTitle],
+      ["#changes", catalogues.he.Changes.title],
+    ]);
   });
 
   it.each(["entry_deleted", "several_entries"] as const)("%s is said in words", async (block) => {
@@ -222,6 +245,7 @@ describe("the suggestions that wait", () => {
     expect(out).toContain('<bdi dir="ltr">https://salon.example/prices</bdi>');
     expect(out).not.toMatch(/<(img|i|script)\b/);
     expect([...out.matchAll(/<a href="([^"]*)"/g)].map((link) => link[1])).toEqual([
+      "#facts",
       `${path}/suggestions/${ONE}`,
     ]);
   });
@@ -229,14 +253,16 @@ describe("the suggestions that wait", () => {
   it("none: a calm line. More than are listed: it says so. They could not be read: neither", async () => {
     expect(text(await list([]))).toBe(`|${he.title}|${he.empty}|`);
     shows({ waiting: [waiting()], more: true });
-    expect(await draw()).toContain("אלה 1 ההצעות הראשונות");
+    const out = await draw();
+    expect(text(out)).toContain(`|${he.title}| · יותר מ־1 הצעות|`);
+    expect(out).toContain("אלה 1 ההצעות הראשונות");
     shows(null);
     expect(await draw()).toBe("");
   });
 
   it.each(["operator", "viewer"])("%s: sees them all, with no control", async (role) => {
     const out = await list([waiting({ id: proposalId(4) }), replaced(), ...differing], role);
-    expect(out).not.toMatch(/<(form|button|input|a)\b/);
+    expect(out.replace(/<a href="#facts".*?<\/a>/, "")).not.toMatch(/<(form|button|input|a)\b/);
     for (const part of [he.hintReadOnly, he.differHintReadOnly, he.before]) {
       expect(out).toContain(part);
     }
@@ -298,7 +324,7 @@ describe("what came of a decision", () => {
     ];
     const out = await say({ status: "many", approved: 2, notApproved }, [replaced()]);
     expect(out).toContain(
-      `|אושרו שתי הצעות.|${he.stayed}|תספורת|: ${he.reasons.replaces_value}|הצעה אחת כבר טופלה בינתיים.|`,
+      `|אושרו שתי הצעות. הן יגיעו ללקוחות בפרסום הבא.|${he.stayed}|תספורת|: ${he.reasons.replaces_value}|הצעה אחת כבר טופלה בינתיים.|`,
     );
   });
 
@@ -353,25 +379,8 @@ describe("the page of one suggestion", () => {
     expect(pets).toMatch(/<textarea[^>]*name="statement"[^>]*>אפשר</);
   });
 
-  // The entry beside the form is the new one, and so is what the next approval says it was shown.
-  it("changed meanwhile: what it says now, with what was typed", async () => {
-    form.state = {
-      status: "refused",
-      problem: "changed",
-      fields: {},
-      values: { name: "תספורת", price_amount: "205" },
-    };
-    const before = { ...replaced().before, price_amount: "190.00", updated_at: "later" };
-    const out = await one({ before });
-    expect(text(out)).toMatch(/\|כתוב עכשיו\|[^|]*190/);
-    expect(value(out, "price_amount")).toBe("205");
-    expect(value(out, "seen")).toBe("later");
-    expect(out).toContain(`role="alert"`);
-    expect(out).toContain(he.changedEdited);
-  });
-
   it("an error of a field is at the field", async () => {
-    form.state = { status: "refused", problem: null, fields: { name: "nameTaken" }, values: {} };
+    form.state = { status: "refused", problem: null, fields: { name: "nameTaken" }, changed: {} };
     const out = await one();
     expect(/<input [^>]*name="name"[^>]*>/.exec(out)![0]).toContain('aria-invalid="true"');
     expect(out).toContain(catalogues.he.DetailsForm.problems.nameTaken);
@@ -384,6 +393,13 @@ describe("the page of one suggestion", () => {
     expect(out).not.toContain("<form");
   });
 
+  it("there are more than were read, and it is not among them: that, and not that it was handled", async () => {
+    shows({ waiting: [waiting({ id: OTHER_ID })], more: true });
+    const out = text(await page());
+    expect(out).toContain(`|${he.notShown}|${he.notShownText}|${he.back}|`);
+    expect(out).not.toContain(he.handled);
+  });
+
   it("an address that is no id is not found", async () => {
     shows({ waiting: [] });
     await expect(page("x")).rejects.toEqual(
@@ -394,8 +410,11 @@ describe("the page of one suggestion", () => {
   it("it cannot be read: that, and not that it was handled, with a retry of the page", async () => {
     shows(null);
     const out = await page(ONE.toUpperCase());
+    expect(text(out)).toContain(`|${he.loadError}|`);
     expect(out).toContain(`href="${path}/suggestions/${ONE}"`);
     expect(out).not.toContain(he.handled);
+    api.readBrain.mockResolvedValue({ status: "error" });
+    expect(text(await page())).toContain(`|${catalogues.he.Dashboard.loadError}|`);
   });
 
   it.each(["operator", "viewer"])("%s: the suggestion, and no form", async (role) => {

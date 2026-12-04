@@ -3,11 +3,16 @@
 import { useActionState, useEffect, useId, useRef } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { buttonVariants, Card, cn } from "@aibos/ui";
-import { typedValues, type FormValues } from "../business/details-forms";
+import type { FormValues } from "../business/details-forms";
 import { orUnavailable } from "../business/or-unavailable";
 import { detailsPath } from "../business/sections";
 import { approveEditedAction, type EditedState } from "../business/suggestion-actions";
-import { SUGGESTION_FORMS, type SuggestionFormName } from "../business/suggestion-forms";
+import {
+  changedValues,
+  STARTED,
+  SUGGESTION_FORMS,
+  type SuggestionFormName,
+} from "../business/suggestion-forms";
 import { getPathname } from "../i18n/navigation";
 import { FIELDS } from "./details-fields";
 import { FormContext, PROBLEM } from "./form-fields";
@@ -17,13 +22,13 @@ import { useAnswerFocus } from "./use-answer-focus";
 const START: EditedState = { status: "idle" };
 const approve = orUnavailable<EditedState>(approveEditedAction, (formData) => ({
   status: "refused",
-  values: typedValues(SUGGESTION_FORMS[formData.get("form") as SuggestionFormName], formData),
+  changed: changedValues(SUGGESTION_FORMS[formData.get("form") as SuggestionFormName], formData),
   fields: {},
   problem: "unavailable",
 }));
 
-// The form of one suggestion, like `DetailsForm`: it starts with what approving would make, and after a refusal with
-// what was typed. `seen` is the entry beside it, as it is drawn now.
+// The form of one suggestion, like `DetailsForm`: it starts with what approving would make now (`values`), and after a
+// refusal with what the person changed over that. `seen` is the entry beside it, as it is drawn now.
 export function SuggestionForm({
   businessId,
   proposalId,
@@ -53,13 +58,14 @@ export function SuggestionForm({
       <input type="hidden" name="proposal" value={proposalId} />
       <input type="hidden" name="form" value={form} />
       <input type="hidden" name="seen" value={seen} />
+      <input type="hidden" name={STARTED} value={JSON.stringify(values)} />
       <Card className="p-4 sm:p-5">
         <h2 className="mb-4 text-base font-medium">{t("form")}</h2>
         <fieldset disabled={pending} className="flex min-w-0 flex-col gap-4.5">
           <FormContext
             value={{
               id,
-              values: refused?.values ?? values,
+              values: { ...values, ...refused?.changed },
               problems: refused?.fields ?? {},
               readOnly: false,
             }}
@@ -84,7 +90,7 @@ export function SuggestionForm({
 
 // The page of a suggestion that does not wait any more: also what a save finds when somebody else was first. So it
 // takes the focus that the form had.
-export function NotWaiting({ businessId }: { businessId: string }) {
+export function NotWaiting({ businessId, more }: { businessId: string; more: boolean }) {
   const t = useTranslations("Suggestions");
   const locale = useLocale();
   const box = useRef<HTMLDivElement>(null);
@@ -92,8 +98,10 @@ export function NotWaiting({ businessId }: { businessId: string }) {
   return (
     <Card className="max-w-2xl">
       <div ref={box} tabIndex={-1}>
-        <p className="text-base font-medium">{t("handled")}</p>
-        <p className="mt-1 text-sm text-muted-foreground">{t("handledText")}</p>
+        <p className="text-base font-medium">{t(more ? "notShown" : "handled")}</p>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {t(more ? "notShownText" : "handledText")}
+        </p>
       </div>
       <a
         href={getPathname({ href: detailsPath(businessId), locale })}

@@ -4,6 +4,7 @@ import { SECTION_OF } from "../business/entries";
 import { dayValues, hasAmount, POLICY_TOPICS } from "../business/details-forms";
 import { useDayName } from "./day-name";
 import { DayText } from "./day-fields";
+import { useLanguageNames } from "./language-names";
 
 // An entry of the Brain, or what a suggestion would make of one, in words: its name and its value. Every text
 // in it may have come from a web page or a file, so it is text (never markup or a link) in a direction of its
@@ -92,6 +93,7 @@ export const PlainText = ({ children }: { children: string }) => (
 
 export function EntryValue({ kind, entry }: AnyEntry) {
   const t = useTranslations("DetailsForm");
+  const languageNames = useLanguageNames();
   switch (kind) {
     case "location":
       return (
@@ -149,10 +151,7 @@ export function EntryValue({ kind, entry }: AnyEntry) {
               t("preferences.replyLength"),
               entry.reply_length && t(`preferences.lengths.${entry.reply_length}`),
             ],
-            [
-              t("preferences.languages"),
-              t(entry.languages?.includes("en") ? "preferences.he_en" : "preferences.he"),
-            ],
+            [t("preferences.languages"), languageNames(entry.languages ?? ["he"])],
             [t("preferences.topicsToAvoid"), entry.topics_to_avoid],
             [t("preferences.handoffRules"), entry.handoff_rules],
           ]}

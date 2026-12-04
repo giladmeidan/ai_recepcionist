@@ -458,7 +458,10 @@ No design draws these entries; they are built from the tokens.
 - **A suggestion's own form** (`suggestion-form.tsx`): `src/business/suggestion-forms.ts` reuses the forms below, and has
   one of a single day and of a single policy. An approval there ends on the first page, with the one-page cookie
   `approved-suggestion` for its message. The API has no read of one suggestion, only of what waits, so any id that is
-  not in that list is "not waiting any more", a 200; only an address that is no id is a 404.
+  not in that list is "not waiting any more", a 200 (or "not among the ones shown", when there are more than the API
+  gives); only an address that is no id is a 404. The form holds the whole entry, so it also sends what it started with
+  (`started`): after any refusal only what the person changed is kept (`changedValues`; a price, and the hours of a day,
+  change as one), and the rest is the entry as it is then. The card beside it has every field as it is now.
 - **Writing:** a server action starts with `openAction(formData, pathOf)` (`src/business/action-context.ts`:
   the hidden `locale` and `business` fields and the session) and sends one `saveBrain` or `publishBrain`
   (`src/api/brain.ts`; the undo and the decisions are in `src/api/proposals.ts`, what they share in `src/api/call.ts`). Every

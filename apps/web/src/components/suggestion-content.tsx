@@ -5,6 +5,7 @@ import type { AnyEntry, EntryKey } from "../business/entries";
 import { suggestedEntry } from "../business/suggestion-forms";
 import { saysTheSame, statusOf } from "../business/suggestions";
 import { EntryValue, PlainText, useEntryName } from "./entry-value";
+import { QUOTE_SUMMARY } from "./overview-parts";
 import { SourceDetails, SourceName } from "./source-line";
 import { StatusPill } from "./status-pill";
 
@@ -59,8 +60,9 @@ const LISTED: Partial<Record<Waiting["kind"], readonly string[]>> = {
   service: ["description"],
 };
 
-// Before and after, when there is an entry; a new one is only what it would be.
-function Value({ one }: { one: Waiting }) {
+// Before and after, when there is an entry; a new one is only what it would be. `onPage`: the form beside it has the
+// whole entry, so all of it is here as it is now, also what the approval does not change.
+function Value({ one, edits, onPage }: { one: Waiting; edits: boolean; onPage: boolean }) {
   const t = useTranslations();
   const { kind } = one;
   const now = one.before as Record<string, unknown> | null;
@@ -77,7 +79,9 @@ function Value({ one }: { one: Waiting }) {
       <div className="min-w-0 text-sm">
         <EntryValue {...({ kind, entry: then } as AnyEntry)} />
         {now !== null && (
-          <p className="mt-1 text-small text-muted-foreground">{t("Suggestions.same")}</p>
+          <p className="mt-1 text-small text-muted-foreground">
+            {t(edits ? "Suggestions.same" : "Suggestions.sameReadOnly")}
+          </p>
         )}
       </div>
     );
@@ -85,11 +89,13 @@ function Value({ one }: { one: Waiting }) {
   const same = (LISTED[kind] ?? []).filter(
     (field) => (now[field] ?? null) === (then[field] ?? null),
   );
-  const without = (entry: object) =>
+  const without = (entry: object, fields: readonly string[] = same) =>
     ({
       kind,
-      entry: { ...entry, ...Object.fromEntries(same.map((field) => [field, null])) },
+      entry: { ...entry, ...Object.fromEntries(fields.map((field) => [field, null])) },
     }) as AnyEntry;
+  const changes = (LISTED[kind] ?? []).filter((field) => !same.includes(field));
+  const rest = onPage && same.some((field) => now[field] != null);
   const empty =
     kind !== "service" &&
     LISTED[kind]?.every((field) => same.includes(field) || now[field] == null);
@@ -107,6 +113,15 @@ function Value({ one }: { one: Waiting }) {
       <Labelled label={t(one.after ? "Suggestions.after" : "Suggestions.suggested")}>
         <EntryValue {...without(then)} />
       </Labelled>
+      {rest && (
+        <Labelled label={t("Suggestions.rest")}>
+          {kind === "service" ? (
+            <PlainText>{String(now.description)}</PlainText>
+          ) : (
+            <EntryValue {...without(now, changes)} />
+          )}
+        </Labelled>
+      )}
     </dl>
   );
 }
@@ -136,7 +151,7 @@ function Found({ one, name }: { one: Waiting; name: string }) {
       )}
       {folded && (
         <details>
-          <summary className="w-fit cursor-pointer rounded-sm py-2 text-muted-foreground hover:text-foreground">
+          <summary className={QUOTE_SUMMARY}>
             {t.rich("Sources.quote", {
               name,
               of: (text) => <span className="sr-only">{text}</span>,
@@ -155,28 +170,29 @@ export function SuggestionContent({
   name,
   edits,
   differShown = false,
-  stacked = differShown,
+  onPage = false,
 }: {
   one: Waiting;
   // As its buttons call it.
   name: string;
+  // For who can decide.
   edits: boolean;
   // The suggestions it differs from are beside it, with words of their own.
   differShown?: boolean;
-  // In half a page: the source is under the value.
-  stacked?: boolean;
+  // On its own page, beside its form.
+  onPage?: boolean;
 }) {
   const t = useTranslations("Suggestions");
   const reasons = one.blocks.filter((block) => !(differShown && block === "suggestions_differ"));
   return (
     <div className="flex flex-col gap-3">
-      <div className={cn("grid gap-x-6 gap-y-3", !stacked && "lg:grid-cols-2")}>
-        <Value one={one} />
+      <div className={cn("grid gap-x-6 gap-y-3", !differShown && !onPage && "lg:grid-cols-2")}>
+        <Value one={one} edits={edits} onPage={onPage} />
         <Found one={one} name={name} />
       </div>
       {reasons.length > 0 && (
         <p className="text-small text-warning">
-          {edits && !differShown && `${t("alone")} `}
+          {edits && !differShown && !onPage && `${t("alone")} `}
           {reasons.map((block) => t(`blocks.${block}`)).join(" ")}
         </p>
       )}
