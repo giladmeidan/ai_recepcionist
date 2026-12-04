@@ -68,7 +68,9 @@ class TakeMessageInput(_Strict):
             max_length=MAX_MESSAGE_CHARS,
             description=(
                 "The message to leave, in a few clear words in Hebrew, for the "
-                "salon's team. Do not assume the customer's gender."
+                "salon's team: a short noun phrase about the request, with no "
+                "customer as its subject and no verb or pronoun about them. Do not "
+                "assume the customer's gender."
             ),
         ),
     ]
@@ -89,9 +91,10 @@ class HandoffInput(_Strict):
             min_length=1,
             max_length=MAX_SUMMARY_CHARS,
             description=(
-                "One or two sentences in Hebrew for the person who will read it. Do "
-                'not assume the customer\'s gender: write "פנייה של לקוח" or use a '
-                'plural verb, not "הלקוחה", "הלקוח" or "הלקוח/ה".'
+                "A short noun phrase in Hebrew for the person who will read it, "
+                "about the request, with no customer as its subject and no verb or "
+                "pronoun about them: do not assume the customer's gender, never "
+                '"הלקוחה", "הלקוח" or "הלקוח/ה".'
             ),
         ),
     ]
