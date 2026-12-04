@@ -1,6 +1,6 @@
 {
   "Metadata": {
-    "title": "AI Business OS – פקידת קבלה דיגיטלית"
+    "title": "AI Business OS – מזכירה דיגיטלית"
   },
   "Header": {
     "productName": "AI Business OS"
@@ -13,7 +13,7 @@
   },
   "Home": {
     "title": "ברוכים הבאים",
-    "description": "המערכת בבנייה. בקרוב תוכלו להגדיר כאן את פקידת הקבלה הדיגיטלית של העסק.",
+    "description": "המערכת בבנייה. בקרוב תוכלו להגדיר כאן את המזכירה של העסק.",
     "signIn": "התחברות",
     "signUp": "הרשמה"
   },
