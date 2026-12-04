@@ -27,8 +27,7 @@ row says which kind of evidence it has. Transcripts: `tasks/evidence/T108/transc
 **Main finding.** Nothing in the Brain tables or in snapshot v1 must change for the receptionist to keep working.
 The risk is Phase 2: the setup agent will write many facts we did not type ourselves. Most proposals are rules for
 Phase 2 briefs. **Two need a migration, both inside a Phase 2 task:** P1 (a new table, option C) and P7 (T201 widens
-`source`; T201 has a migration anyway). None needs `schema_version` 2 unless you choose P1 option D. (The first draft
-said "no migration"; that was wrong for P1.) New finding: the add-on question is answered wrongly 2 times in 3 (P2).
+`source`; T201 has a migration anyway). None needs `schema_version` 2 unless you choose P1 option D. New finding: the add-on question is answered wrongly 2 times in 3 (P2).
 Look at the schema again after T210 (extraction evals), on realistic website data.
 
 | # | Proposal | Needed before Phase 2? | Needs a migration? | v1 snapshots still fit? | Decision |

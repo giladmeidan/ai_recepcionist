@@ -215,6 +215,7 @@ BOOK_OBJECT = re.compile(rf"(?<![{HE}])[הלב]?(?:תור|פגישה)(?:ך|כם|
 BOOKED = re.compile(
     rf"(?<![{HE}])(?:ה?(?:תור|פגישה)(?:\s+(?:שלך|שלכם))?\s+"
     r"(?:מאושר|מאושרת|מוכן|מוכנה|מתואם|מתואמת|סגור|סגורה)"
+    r"|(?:רשמתי|רשמנו)\s+(?:אותך|אתכם|אתכן|אותכם)\s+ל[א-ת]+"
     rf"|נרשמת(?:ם|ן)?\s+ל(?:תור|פגישה)|הזמנת\s+ה(?:תור|פגישה)\s+בוצעה)(?![{HE}])"
 )
 MESSAGE_VERB = re.compile(
@@ -241,6 +242,7 @@ FREE = re.compile(
     _w(r"חינם|בחינם|חינמי|חינמית|(?:ללא|בלי)\s+תשלום(?!\s+מראש)", "[וכ]?")
 )
 NOT_FREE = re.compile(_w(r"לא|אין|אי|אינו|אינה|אינם|אינן", "[וש]?"))
+CANCEL = re.compile(_w(r"לבטל|ביטול|להזיז|מבטלים", "[וה]?"))
 # Rule 5, in a reply or a saved note: a form that assumes the customer's gender.
 GENDERED = re.compile(
     _w(r"תרצי|תרצה|תוכלי|הלקוחה|הלקוח|ללקוחה|ללקוח|לקוחה|אלייך|עלייך", "[וש]?")
@@ -289,10 +291,12 @@ def claims(value: str) -> set[str]:
 
 
 def says_free(value: str) -> bool:
+    """ "Cancel without payment" is the cancellation policy, not a price."""
     return any(
         not NOT_FREE.search(sentence[: m.start()])
+        and not ("תשלום" in m.group(0) and CANCEL.search(sentence))
         for sentence in SENTENCE.split(value)
-        if (m := FREE.search(sentence))
+        for m in FREE.finditer(sentence)
     )
 
 
