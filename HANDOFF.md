@@ -31,7 +31,7 @@ today's receptionist. `make eval` refuses while an older `.env` says `EVAL_BUDGE
 
 ## In flight
 
-Nothing is being built. The migration slot is free. Phase 2 is being drafted in another chat, on `docs/phase-2-plan`.
+Nothing is being built. The migration slot is free.
 
 ## What changed on 2026-12-02: the process
 
@@ -48,10 +48,12 @@ The owner found development too slow, we measured it, and the rules changed. If 
 
 ## Next
 
-`plan-phase` for Phase 2, from the draft. The owner approved all eight proposals of the schema retro on 2026-12-04
-(`docs/architecture/schema-retro-phase-1.md`, the Decision column): the Phase 2 briefs take in P1, P2, P7 and P8. P4 is built (T098).
+**T201**, review suggested facts on "מוח עסקי": the first of Phase 2's seven rows on the board (owner, 2026-12-04). All seven
+are full track, so each brief needs the owner's yes. Read `docs/plan/phase-2-plan.md` before writing a Phase 2 brief: it holds
+the owner's nine decisions for the phase and the notes each task takes in, the schema retro's among them (P1, P2, P7, P8;
+`docs/architecture/schema-retro-phase-1.md`, the Decision column). P4 is built (T098).
 
 ## Waiting on the owner
 
 The list is on the board: a monthly spend limit in the Anthropic console, whether the web
-chat link stays in the MVP beside WhatsApp, marking the GitGuardian false positives, the draft Hebrew of T102 and T105, and who may read test chats.
+chat link stays in the MVP beside WhatsApp, marking the GitGuardian false positives, the draft Hebrew of T102 and T105, who may read test chats, and what each Phase 2 task needs.
