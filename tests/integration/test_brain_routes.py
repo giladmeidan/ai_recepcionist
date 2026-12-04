@@ -17,7 +17,7 @@ from aibos_api.app import create_app
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
 from aibos_api.modules.audit.service import record
 from aibos_api.modules.brain import service as brain_service
-from aibos_api.modules.brain.models import WeeklyHoursData
+from aibos_api.modules.brain.models import PolicyTopic, WeeklyHoursData
 from aibos_api.modules.identity import _auth_context
 
 from tests.integration.test_brain import counts, events, scope, sessions
@@ -361,7 +361,7 @@ async def test_a_bad_set_names_the_place_and_changes_nothing(
                 [second[0], policy("deposit", "  ")],
                 [([*where, 1, "statement"], "value_error")],
             ),
-            ([policy("deposit", "x")] * 9, [(where, "too_long")]),
+            ([policy("deposit", "x")] * (len(PolicyTopic) + 1), [(where, "too_long")]),
         ]
     for items, details in bad:
         answer = await salon.call("PUT", f"/brain/{path}", {body: items})
