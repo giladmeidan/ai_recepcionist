@@ -25,5 +25,8 @@ Evals call the real model and cost money. Tests in `make verify` do not; never c
 Adding behaviour means adding cases. A prompt change with no new or changed case is suspicious.
 Never edit a case to make it pass; if the case is wrong, fix it in a separate commit and say why.
 
-The format of cases is in `docs/process/testing.md`. The harness is built in task T108; before
-that, say that evals do not exist yet instead of reporting a result.
+The format of cases is in `docs/process/testing.md` and `packages/eval-datasets/README.md`. `make eval`
+(`scripts/run_evals.py`, T108) refuses without `EVAL_BUDGET_USD` (at most 1.00) and a key in `.env`; one case:
+`make eval EVAL_ARGS="--case <id>"`; the baseline is `packages/eval-datasets/receptionist.baseline.json`, written
+only by a complete clean run with `EVAL_ARGS="--write-baseline"`. Results and transcripts are in `eval-results/`.
+It proves only that the current receptionist does its current job, nothing about the future setup agent.

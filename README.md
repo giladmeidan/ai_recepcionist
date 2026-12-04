@@ -63,7 +63,8 @@ checks them.
 | `make build` | Works. The production build of the web app (`next build`); the last stage of `make verify`. CI runs the same stages as five parallel legs on every pull request to `main`; the required `verify` check passes when all five did (`.github/workflows/ci.yml`). |
 | `make format` | Works. Applies ruff and prettier fixes; not part of `make verify`. |
 | `make e2e` | Works. Builds the web app, then runs the Playwright suite in a real Chromium against its own API and web servers on free ports and the local stack. Needs `make up` and `make setup`. Creates and deletes its own `e2e-` users. `make e2e E2E_ARGS='-g journey'` runs one test. CI runs it in the `isolation-e2e` leg. |
-| `make eval` · `make demo` | Not implemented. They print which task delivers them and exit 2. |
+| `make eval` | Works (T108). The receptionist's Hebrew cases on the real model (Haiku only), three runs each, judged by code, on a throwaway copy of the demo salon. **Costs money**: it refuses without `EVAL_BUDGET_USD` (at most 1.00) and needs `ANTHROPIC_API_KEY` in `.env` and `make up`. `make eval EVAL_ARGS="--case known-fixed-price"` runs one case. Results go to `eval-results/`. |
+| `make demo` | Not implemented. It prints which task delivers it and exits 2. |
 
 Local stack URLs once `make up` has run: API gateway `http://127.0.0.1:54321`, Postgres
 `127.0.0.1:54322`, mail catcher `http://127.0.0.1:54324`. Studio and the Data API are off (how to turn Studio on:

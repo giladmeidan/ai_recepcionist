@@ -98,7 +98,8 @@ refuses any other, and `make doctor` names the fix. Do not `brew upgrade uv`; a 
 publishes version 1, prints the sign-in details and the salon; needs `make up`; repeatable; refuses unless the stack is local).
 `make demo-versions` then raises a price, publishes, rolls back and restores it, step by step.
 `make e2e` (Playwright in a real Chromium; builds the web app and starts its own servers; needs `make up` and `make setup`; CI runs it in the `isolation-e2e` leg).
-Not built yet — they say which task delivers them, exit 2, never report a pass: `make eval` (real model, costs money, needs `EVAL_BUDGET_USD`; T108) · `make demo` (phase-demo).
+`make eval` (T108) runs the receptionist's Hebrew cases on the real model (Haiku, costs money, refuses without `EVAL_BUDGET_USD` of at most 1.00, needs a key in `.env`; one case: `make eval EVAL_ARGS="--case <id>"`).
+Not built yet — it says which task delivers it, exits 2, never reports a pass: `make demo` (phase-demo).
 `make verify` prints `SKIP` for a stage not built yet; a `SKIP` is not a pass for that stage.
 Stage 9, `make llm-replay`, replays recorded model responses through the real adapter with no
 key and no network. `make verify` needs the local stack: run `make up` first.

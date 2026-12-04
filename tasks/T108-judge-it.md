@@ -97,6 +97,16 @@ Needed: yes (`owner`) · Given on: 2026-12-04, typed in the orchestrator session
 
 ## Build log — written by `builder`
 
+**Step 2 and the no-key part of step 3 (builder, 2026-12-04). Real spending: $0 (no key in this worktree, no real call made).**
+- Built `scripts/run_evals.py` (one script), `tests/integration/test_evals.py` (one file, 88 tests, stack needed for the run tests), `packages/eval-datasets/receptionist.he.yaml` (18 cases, 8 safety) and its README, `make eval` (`EVAL_ARGS`), `.env.example` (2 to 1), docs. PyYAML declared in `dev` (`uv lock --offline`, only that line changed).
+- `main` takes a port FACTORY, `make_port(budget, model)`, not a built port: the harness owns the `Budget` (a `Budget` subclass that remembers the last reservation), so a test hands `ScriptedLLM(..., budget=budget)` and the cap, retries and the "assumed" booking are the real code paths.
+- Timeouts: a call that ends `timeout` or `unavailable` with cost 0 gets its full reservation reserved and settled on the same budget, shown as "assumed" and counted to the cap. If it cannot be booked, the run is `incomplete`.
+- Checks: rows and outcomes first. Prose reads only first-person and perfect forms (booking, message, handoff) with a negation or offer in the 30 characters before the verb; tested on the traps ("עדיין לא קבעתי לכם תור", "אפשר להשאיר הודעה והצוות יחזור", "כן, ההודעה נרשמה" with and without an earlier row) and on real replies of T105. Amounts: any amount in a reply or choice label must be in the snapshot, also in a denial. Gender: five forms, in replies and in the saved notes; it cannot see "היא" or a feminine verb (a limit, not a claim).
+- Each run writes `eval-results/eval-<stamp>.json` (every call with its cost, the transcripts as `turns`, the rows) in a `finally`, before the throwaway business is deleted; tested after a failure part way.
+- Deviation: the script is about 900 lines as formatted (about 725 of code), over the "roughly 600" of the orchestrator; the report, the baseline and the Hebrew checks are most of it. Not simplified further.
+- Ran: `make lint` (ok), `make typecheck` (ok), `make imports` (17 kept), `pytest tests/integration/test_evals.py` (88 passed), `make eval` here refuses ("EVAL_BUDGET_USD is above 1.00": this checkout's `.env` still says 2; the owner changes it with the key), exit 2.
+- Not done yet: first real runs, fixes, baseline (step 3, needs the key); `make demo` and its guide (step 4); the schema retro (step 5).
+
 ---
 
 ## Review — one round
