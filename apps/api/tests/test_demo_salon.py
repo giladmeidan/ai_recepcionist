@@ -257,7 +257,7 @@ def test_a_local_stack_is_accepted(case: Settings) -> None:
     assert demo_salon.refusal(case, {}) is None
 
 
-@pytest.mark.parametrize("command", ["salon", "versions", "demo"])
+@pytest.mark.parametrize("command", ["salon", "versions", "demo", "proposals"])
 def test_a_refused_run_sends_nothing_reads_no_key_and_opens_no_connection(
     command: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -282,7 +282,7 @@ def test_a_refused_run_sends_nothing_reads_no_key_and_opens_no_connection(
     assert demo_salon.DEMO_PASSWORD not in out
 
 
-@pytest.mark.parametrize("command", ["salon", "versions", "demo"])
+@pytest.mark.parametrize("command", ["salon", "versions", "demo", "proposals"])
 @pytest.mark.parametrize(
     ("database", "variable"),
     [
@@ -346,7 +346,7 @@ def run_with(
     return int(demo_salon.main([command], settings=settings(), transport=transport))
 
 
-@pytest.mark.parametrize("command", ["salon", "versions", "demo"])
+@pytest.mark.parametrize("command", ["salon", "versions", "demo", "proposals"])
 def test_missing_tables_stop_the_run_before_anything_is_sent(
     command: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -366,7 +366,7 @@ def test_missing_tables_stop_the_run_before_anything_is_sent(
     assert "Nothing was created" in out
 
 
-@pytest.mark.parametrize("command", ["salon", "versions", "demo"])
+@pytest.mark.parametrize("command", ["salon", "versions", "demo", "proposals"])
 def test_a_database_that_is_down_says_run_make_up(
     command: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

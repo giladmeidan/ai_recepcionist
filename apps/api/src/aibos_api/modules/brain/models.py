@@ -62,9 +62,14 @@ class EntryKind(StrEnum):
 
 
 class Source(StrEnum):
-    """The same strings as the tables' `source` check. Only the owner, today."""
+    """Who stands behind a row's present values: the same strings as the tables'
+    `source` check. `interview` is what the setup agent infers; what the owner said is
+    `owner`."""
 
     OWNER = "owner"
+    WEBSITE = "website"
+    FILE = "file"
+    INTERVIEW = "interview"
 
 
 class PriceKind(StrEnum):

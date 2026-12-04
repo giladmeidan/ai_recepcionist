@@ -85,6 +85,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/brain/changes/{change_id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Brain Change
+         * @description Take back one owner's or administrator's save: every entry it changed, or
+         *     none.
+         */
+        post: operations["undo_brain_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/businesses/{business_id}/brain/employees": {
         parameters: {
             query?: never;
@@ -121,7 +142,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Employee
-         * @description Delete one entry for good.
+         * @description Delete one entry. The change can be undone.
          */
         delete: operations["delete_employee"];
         options?: never;
@@ -165,7 +186,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Faq
-         * @description Delete one entry for good.
+         * @description Delete one entry. The change can be undone.
          */
         delete: operations["delete_faq"];
         options?: never;
@@ -209,7 +230,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Hours
-         * @description Delete one entry for good.
+         * @description Delete one entry. The change can be undone.
          */
         delete: operations["delete_hours"];
         options?: never;
@@ -313,7 +334,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Service
-         * @description Delete one entry for good.
+         * @description Delete one entry. The change can be undone.
          */
         delete: operations["delete_service"];
         options?: never;
@@ -396,6 +417,248 @@ export interface paths {
          * @description One customer message, answered as an event stream (see `events.py`).
          */
         post: operations["send_chat_message"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/proposals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Proposals
+         * @description What waits for a decision, where the Brain's entries came from, and the last
+         *     changes a person made.
+         */
+        get: operations["list_proposals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/proposals/bulk-approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Bulk Approve Proposals
+         * @description Approve many as they are. One that has to be decided alone stays as it is and
+         *     says why; the others are approved.
+         */
+        post: operations["bulk_approve_proposals"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/proposals/count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Count Proposals
+         * @description How many suggestions wait for a decision.
+         */
+        get: operations["count_proposals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/proposals/{proposal_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Proposal
+         * @description Put one suggestion in the Brain as it is.
+         */
+        post: operations["approve_proposal"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/proposals/{proposal_id}/approve/employee": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Edited Employee
+         * @description Put the whole entry that is sent in the Brain instead of the suggestion. 404 when the suggestion is of another kind.
+         */
+        post: operations["approve_edited_employee"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/proposals/{proposal_id}/approve/faq": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Edited Faq
+         * @description Put the whole entry that is sent in the Brain instead of the suggestion. 404 when the suggestion is of another kind.
+         */
+        post: operations["approve_edited_faq"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/proposals/{proposal_id}/approve/hours": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Edited Hours
+         * @description Put the whole entry that is sent in the Brain instead of the suggestion. 404 when the suggestion is of another kind.
+         */
+        post: operations["approve_edited_hours"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/proposals/{proposal_id}/approve/location": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Edited Location
+         * @description Put the whole entry that is sent in the Brain instead of the suggestion. 404 when the suggestion is of another kind.
+         */
+        post: operations["approve_edited_location"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/proposals/{proposal_id}/approve/policy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Edited Policy
+         * @description Put the whole entry that is sent in the Brain instead of the suggestion. 404 when the suggestion is of another kind.
+         */
+        post: operations["approve_edited_policy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/proposals/{proposal_id}/approve/preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Edited Preferences
+         * @description Put the whole entry that is sent in the Brain instead of the suggestion. 404 when the suggestion is of another kind.
+         */
+        post: operations["approve_edited_preferences"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/proposals/{proposal_id}/approve/service": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Edited Service
+         * @description Put the whole entry that is sent in the Brain instead of the suggestion. 404 when the suggestion is of another kind.
+         */
+        post: operations["approve_edited_service"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/proposals/{proposal_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject Proposal
+         * @description Close one suggestion. The Brain is not touched.
+         */
+        post: operations["reject_proposal"];
         delete?: never;
         options?: never;
         head?: never;
@@ -534,6 +797,30 @@ export interface components {
             services?: components["schemas"]["ServiceEntry"][];
         };
         /**
+         * BulkAnswer
+         * @description Every id that was sent, once: approved, or left as it was, with
+         *     the reason.
+         */
+        BulkAnswer: {
+            /** Approved */
+            approved: string[];
+            /** Not Approved */
+            not_approved: components["schemas"]["NotApproved"][];
+        };
+        /** BulkApproval */
+        BulkApproval: {
+            /** Proposal Ids */
+            proposal_ids: string[];
+        };
+        /**
+         * BulkBlock
+         * @description Why a suggestion cannot be approved with many others: a person decides it alone,
+         *     with before and after in front of them. Computed, never stored. In the order in
+         *     which one of them is given as THE reason.
+         * @enum {string}
+         */
+        BulkBlock: "incomplete" | "entry_deleted" | "several_entries" | "suggestions_differ" | "replaces_value";
+        /**
          * BusinessList
          * @description The body of `GET /v1/businesses`: the caller's businesses, oldest first.
          */
@@ -570,6 +857,26 @@ export interface components {
          */
         Category: "hair_salon" | "barbershop" | "nail_studio" | "beauty_salon" | "other";
         /**
+         * ChangedEntry
+         * @description One entry a save changed, and what names it: the field its kind is named by, and
+         *     none for the contact and the preferences.
+         */
+        ChangedEntry: {
+            /** Entry Id */
+            entry_id: string | null;
+            /** Name */
+            name?: string | null;
+            /** On Date */
+            on_date?: string | null;
+            /** Question */
+            question?: string | null;
+            /** Topic */
+            topic?: string | null;
+            /** Weekday */
+            weekday?: number | null;
+            what: components["schemas"]["EntryChange"];
+        };
+        /**
          * ChatEvent
          * @description The schema of every event of the stream (what the OpenAPI document declares as
          *     the body of `text/event-stream`).
@@ -592,6 +899,12 @@ export interface components {
              */
             type: "choices";
         };
+        /**
+         * Confidence
+         * @description A hint that is shown. No rule reads it.
+         * @enum {string}
+         */
+        Confidence: "high" | "check";
         /** ConversationStart */
         ConversationStart: {
             /**
@@ -647,6 +960,12 @@ export interface components {
             /** Time Zone */
             time_zone: string;
         };
+        /**
+         * DateKind
+         * @description What `source_date` is: the document's own date, or the day it was read.
+         * @enum {string}
+         */
+        DateKind: "document" | "read";
         /** DoneEvent */
         DoneEvent: {
             turn: components["schemas"]["TurnView"];
@@ -655,6 +974,17 @@ export interface components {
              * @enum {string}
              */
             type: "done";
+        };
+        /** EmployeeAfter */
+        EmployeeAfter: {
+            /** Name */
+            name: string;
+            /** Notes */
+            notes?: string | null;
+            /** Role */
+            role?: string | null;
+            /** Specialties */
+            specialties?: string | null;
         };
         /**
          * EmployeeData
@@ -692,6 +1022,17 @@ export interface components {
              */
             updated_at: string;
         };
+        /**
+         * EntryChange
+         * @enum {string}
+         */
+        EntryChange: "added" | "changed" | "deleted";
+        /**
+         * EntryKind
+         * @description One value per Brain table.
+         * @enum {string}
+         */
+        EntryKind: "location" | "hours" | "service" | "employee" | "policy" | "faq" | "preferences";
         /** ErrorBody */
         ErrorBody: {
             code: components["schemas"]["ErrorCode"];
@@ -706,7 +1047,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy";
+        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy";
         /** ErrorDetail */
         ErrorDetail: {
             /** Loc */
@@ -761,6 +1102,13 @@ export interface components {
              */
             type: "failed";
         };
+        /** FaqAfter */
+        FaqAfter: {
+            /** Answer */
+            answer: string;
+            /** Question */
+            question: string;
+        };
         /** FaqData */
         FaqData: {
             /** Answer */
@@ -798,6 +1146,28 @@ export interface components {
              * @constant
              */
             status: "ok";
+        };
+        /** HoursAfter */
+        HoursAfter: {
+            /** Break Ends At */
+            break_ends_at?: string | null;
+            /** Break Starts At */
+            break_starts_at?: string | null;
+            /** Closes At */
+            closes_at?: string | null;
+            /**
+             * Is Closed
+             * @default false
+             */
+            is_closed: boolean;
+            /** Note */
+            note?: string | null;
+            /** On Date */
+            on_date?: string | null;
+            /** Opens At */
+            opens_at?: string | null;
+            /** Weekday */
+            weekday?: number | null;
         };
         /**
          * HoursData
@@ -867,6 +1237,21 @@ export interface components {
         LiveSnapshot: {
             live: components["schemas"]["SnapshotSummary"] | null;
         };
+        /** LocationAfter */
+        LocationAfter: {
+            /** Arrival Notes */
+            arrival_notes?: string | null;
+            /** City */
+            city: string;
+            /** Email */
+            email?: string | null;
+            /** Phone */
+            phone?: string | null;
+            /** Street */
+            street?: string | null;
+            /** Website */
+            website?: string | null;
+        };
         /**
          * LocationData
          * @description Where the business is. Name, category and time zone stay on `businesses`.
@@ -919,6 +1304,89 @@ export interface components {
              */
             id: string;
         };
+        /** NotApproved */
+        NotApproved: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            reason: components["schemas"]["NotApprovedReason"];
+        };
+        /**
+         * NotApprovedReason
+         * @description Why a suggestion was not approved with the others: it is already decided, one of
+         *     its `BulkBlock`s, or the Brain's own refusal.
+         * @enum {string}
+         */
+        NotApprovedReason: "decided" | "incomplete" | "entry_deleted" | "several_entries" | "suggestions_differ" | "replaces_value" | "duplicate_entry" | "entry_limit_reached";
+        /**
+         * Origin
+         * @description The approved suggestion behind an entry that is in the Brain now: the last one
+         *     that changed it. `edited`: a person changed the entry while approving it or since,
+         *     so its present values are theirs.
+         */
+        Origin: {
+            /**
+             * Approved At
+             * Format: date-time
+             */
+            approved_at: string;
+            confidence: components["schemas"]["Confidence"] | null;
+            /** Edited */
+            edited: boolean;
+            /** Entry Id */
+            entry_id: string | null;
+            kind: components["schemas"]["EntryKind"];
+            /**
+             * Proposal Id
+             * Format: uuid
+             */
+            proposal_id: string;
+            /** Quote */
+            quote: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "website" | "file" | "interview";
+            /** Source Date */
+            source_date: string | null;
+            source_date_kind: components["schemas"]["DateKind"] | null;
+            /** Source Name */
+            source_name: string | null;
+            /** Source Place */
+            source_place: string | null;
+            /** Suggested */
+            suggested: {
+                [key: string]: unknown;
+            };
+        };
+        /**
+         * OwnerChangeView
+         * @description One save by the owner or an administrator that was not undone. `undoable`: every
+         *     entry still is what it left. (The undo can still be refused, when the old name or
+         *     the place in the list was taken.)
+         */
+        OwnerChangeView: {
+            /**
+             * Change Id
+             * Format: uuid
+             */
+            change_id: string;
+            /**
+             * Changed At
+             * Format: date-time
+             */
+            changed_at: string;
+            /** Changed By */
+            changed_by: string | null;
+            /** Entries */
+            entries: components["schemas"]["ChangedEntry"][];
+            kind: components["schemas"]["EntryKind"];
+            /** Undoable */
+            undoable: boolean;
+        };
         /** PartialEvent */
         PartialEvent: {
             /** Text */
@@ -944,6 +1412,12 @@ export interface components {
         PoliciesData: {
             /** Policies */
             policies: components["schemas"]["PolicyData"][];
+        };
+        /** PolicyAfter */
+        PolicyAfter: {
+            /** Statement */
+            statement: string;
+            topic: components["schemas"]["PolicyTopic"];
         };
         /**
          * PolicyData
@@ -977,6 +1451,20 @@ export interface components {
          * @enum {string}
          */
         PolicyTopic: "cancellation" | "late_arrival" | "no_show" | "deposit" | "payment_methods" | "children" | "walk_ins" | "refunds" | "sensitivity_test" | "gift_vouchers" | "product_returns" | "pets";
+        /** PreferencesAfter */
+        PreferencesAfter: {
+            /** Greeting */
+            greeting?: string | null;
+            /** Handoff Rules */
+            handoff_rules?: string | null;
+            /** Languages */
+            languages?: string[];
+            reply_length?: components["schemas"]["ReplyLength"] | null;
+            /** Tone */
+            tone?: string | null;
+            /** Topics To Avoid */
+            topics_to_avoid?: string | null;
+        };
         /**
          * PreferencesData
          * @description How the receptionist speaks and when it hands over. Nothing about a channel.
@@ -1020,6 +1508,20 @@ export interface components {
          */
         PriceKind: "fixed" | "from" | "on_consultation";
         /**
+         * ProposalsView
+         * @description `more`: there are more waiting than are listed.
+         */
+        ProposalsView: {
+            /** Changes */
+            changes: components["schemas"]["OwnerChangeView"][];
+            /** More */
+            more: boolean;
+            /** Origins */
+            origins: components["schemas"]["Origin"][];
+            /** Waiting */
+            waiting: (components["schemas"]["WaitingLocation"] | components["schemas"]["WaitingHours"] | components["schemas"]["WaitingService"] | components["schemas"]["WaitingEmployee"] | components["schemas"]["WaitingPolicy"] | components["schemas"]["WaitingFaq"] | components["schemas"]["WaitingPreferences"])[];
+        };
+        /**
          * PublishResult
          * @description `created` is False when nothing changed: `snapshot` is then the live version.
          */
@@ -1053,6 +1555,18 @@ export interface components {
             message_key: string;
             /** Text */
             text: string;
+        };
+        /** ServiceAfter */
+        ServiceAfter: {
+            /** Description */
+            description?: string | null;
+            /** Duration Minutes */
+            duration_minutes?: number | null;
+            /** Name */
+            name: string;
+            /** Price Amount */
+            price_amount?: string | null;
+            price_kind?: components["schemas"]["PriceKind"] | null;
         };
         /**
          * ServiceData
@@ -1153,10 +1667,12 @@ export interface components {
         };
         /**
          * Source
-         * @description The same strings as the tables' `source` check. Only the owner, today.
+         * @description Who stands behind a row's present values: the same strings as the tables'
+         *     `source` check. `interview` is what the setup agent infers; what the owner said is
+         *     `owner`.
          * @enum {string}
          */
-        Source: "owner";
+        Source: "owner" | "website" | "file" | "interview";
         /**
          * StartConversationRequest
          * @description `version` None means the live one.
@@ -1221,6 +1737,326 @@ export interface components {
             state: "running" | "replied" | "failed";
             /** Turn */
             turn: number;
+        };
+        /** WaitingCount */
+        WaitingCount: {
+            /** Waiting */
+            waiting: number;
+        };
+        /** WaitingEmployee */
+        WaitingEmployee: {
+            after: components["schemas"]["EmployeeAfter"] | null;
+            before: components["schemas"]["EmployeeEntry"] | null;
+            /** Blocks */
+            blocks: components["schemas"]["BulkBlock"][];
+            confidence: components["schemas"]["Confidence"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Disagrees With */
+            disagrees_with: string[];
+            /** Entry Id */
+            entry_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "employee";
+            /** Quote */
+            quote: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "website" | "file" | "interview";
+            /** Source Date */
+            source_date: string | null;
+            source_date_kind: components["schemas"]["DateKind"] | null;
+            /** Source Name */
+            source_name: string | null;
+            /** Source Place */
+            source_place: string | null;
+            /** Suggested */
+            suggested: {
+                [key: string]: unknown;
+            };
+        };
+        /** WaitingFaq */
+        WaitingFaq: {
+            after: components["schemas"]["FaqAfter"] | null;
+            before: components["schemas"]["FaqEntry"] | null;
+            /** Blocks */
+            blocks: components["schemas"]["BulkBlock"][];
+            confidence: components["schemas"]["Confidence"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Disagrees With */
+            disagrees_with: string[];
+            /** Entry Id */
+            entry_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "faq";
+            /** Quote */
+            quote: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "website" | "file" | "interview";
+            /** Source Date */
+            source_date: string | null;
+            source_date_kind: components["schemas"]["DateKind"] | null;
+            /** Source Name */
+            source_name: string | null;
+            /** Source Place */
+            source_place: string | null;
+            /** Suggested */
+            suggested: {
+                [key: string]: unknown;
+            };
+        };
+        /** WaitingHours */
+        WaitingHours: {
+            after: components["schemas"]["HoursAfter"] | null;
+            before: components["schemas"]["HoursEntry"] | null;
+            /** Blocks */
+            blocks: components["schemas"]["BulkBlock"][];
+            confidence: components["schemas"]["Confidence"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Disagrees With */
+            disagrees_with: string[];
+            /** Entry Id */
+            entry_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "hours";
+            /** Quote */
+            quote: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "website" | "file" | "interview";
+            /** Source Date */
+            source_date: string | null;
+            source_date_kind: components["schemas"]["DateKind"] | null;
+            /** Source Name */
+            source_name: string | null;
+            /** Source Place */
+            source_place: string | null;
+            /** Suggested */
+            suggested: {
+                [key: string]: unknown;
+            };
+        };
+        /** WaitingLocation */
+        WaitingLocation: {
+            after: components["schemas"]["LocationAfter"] | null;
+            before: components["schemas"]["LocationEntry"] | null;
+            /** Blocks */
+            blocks: components["schemas"]["BulkBlock"][];
+            confidence: components["schemas"]["Confidence"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Disagrees With */
+            disagrees_with: string[];
+            /** Entry Id */
+            entry_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "location";
+            /** Quote */
+            quote: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "website" | "file" | "interview";
+            /** Source Date */
+            source_date: string | null;
+            source_date_kind: components["schemas"]["DateKind"] | null;
+            /** Source Name */
+            source_name: string | null;
+            /** Source Place */
+            source_place: string | null;
+            /** Suggested */
+            suggested: {
+                [key: string]: unknown;
+            };
+        };
+        /** WaitingPolicy */
+        WaitingPolicy: {
+            after: components["schemas"]["PolicyAfter"] | null;
+            before: components["schemas"]["PolicyEntry"] | null;
+            /** Blocks */
+            blocks: components["schemas"]["BulkBlock"][];
+            confidence: components["schemas"]["Confidence"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Disagrees With */
+            disagrees_with: string[];
+            /** Entry Id */
+            entry_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "policy";
+            /** Quote */
+            quote: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "website" | "file" | "interview";
+            /** Source Date */
+            source_date: string | null;
+            source_date_kind: components["schemas"]["DateKind"] | null;
+            /** Source Name */
+            source_name: string | null;
+            /** Source Place */
+            source_place: string | null;
+            /** Suggested */
+            suggested: {
+                [key: string]: unknown;
+            };
+        };
+        /** WaitingPreferences */
+        WaitingPreferences: {
+            after: components["schemas"]["PreferencesAfter"] | null;
+            before: components["schemas"]["PreferencesEntry"] | null;
+            /** Blocks */
+            blocks: components["schemas"]["BulkBlock"][];
+            confidence: components["schemas"]["Confidence"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Disagrees With */
+            disagrees_with: string[];
+            /** Entry Id */
+            entry_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "preferences";
+            /** Quote */
+            quote: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "website" | "file" | "interview";
+            /** Source Date */
+            source_date: string | null;
+            source_date_kind: components["schemas"]["DateKind"] | null;
+            /** Source Name */
+            source_name: string | null;
+            /** Source Place */
+            source_place: string | null;
+            /** Suggested */
+            suggested: {
+                [key: string]: unknown;
+            };
+        };
+        /** WaitingService */
+        WaitingService: {
+            after: components["schemas"]["ServiceAfter"] | null;
+            before: components["schemas"]["ServiceEntry"] | null;
+            /** Blocks */
+            blocks: components["schemas"]["BulkBlock"][];
+            confidence: components["schemas"]["Confidence"] | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Disagrees With */
+            disagrees_with: string[];
+            /** Entry Id */
+            entry_id: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            kind: "service";
+            /** Quote */
+            quote: string | null;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "website" | "file" | "interview";
+            /** Source Date */
+            source_date: string | null;
+            source_date_kind: components["schemas"]["DateKind"] | null;
+            /** Source Name */
+            source_name: string | null;
+            /** Source Place */
+            source_place: string | null;
+            /** Suggested */
+            suggested: {
+                [key: string]: unknown;
+            };
         };
         /**
          * WeeklyHours
@@ -1490,6 +2326,90 @@ export interface operations {
             };
             /** @description Not there, or not the caller's (the same answer). */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    undo_brain_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                change_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description undo_refused, and nothing was written; the detail's type says why: already_undone, changed_again, key_taken or list_full. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3090,6 +4010,1028 @@ export interface operations {
                 };
             };
             /** @description error.code is model_unavailable (no model is wired into this process), auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_proposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProposalsView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    bulk_approve_proposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BulkApproval"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkAnswer"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    count_proposals: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WaitingCount"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    approve_proposal: {
+        parameters: {
+            query: {
+                /** @description What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at. */
+                seen_updated_at: string | "none";
+            };
+            header?: never;
+            path: {
+                business_id: string;
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. proposal_incomplete: it can only be approved edited. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    approve_edited_employee: {
+        parameters: {
+            query: {
+                /** @description What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at. */
+                seen_updated_at: string | "none";
+            };
+            header?: never;
+            path: {
+                business_id: string;
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmployeeData"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    approve_edited_faq: {
+        parameters: {
+            query: {
+                /** @description What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at. */
+                seen_updated_at: string | "none";
+            };
+            header?: never;
+            path: {
+                business_id: string;
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FaqData"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    approve_edited_hours: {
+        parameters: {
+            query: {
+                /** @description What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at. */
+                seen_updated_at: string | "none";
+            };
+            header?: never;
+            path: {
+                business_id: string;
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HoursData"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    approve_edited_location: {
+        parameters: {
+            query: {
+                /** @description What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at. */
+                seen_updated_at: string | "none";
+            };
+            header?: never;
+            path: {
+                business_id: string;
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LocationData"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    approve_edited_policy: {
+        parameters: {
+            query: {
+                /** @description What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at. */
+                seen_updated_at: string | "none";
+            };
+            header?: never;
+            path: {
+                business_id: string;
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PolicyData"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    approve_edited_preferences: {
+        parameters: {
+            query: {
+                /** @description What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at. */
+                seen_updated_at: string | "none";
+            };
+            header?: never;
+            path: {
+                business_id: string;
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PreferencesData"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    approve_edited_service: {
+        parameters: {
+            query: {
+                /** @description What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at. */
+                seen_updated_at: string | "none";
+            };
+            header?: never;
+            path: {
+                business_id: string;
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ServiceData"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    reject_proposal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                proposal_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;

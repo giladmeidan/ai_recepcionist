@@ -3,8 +3,9 @@ import { hasLocale } from "next-intl";
 import { AppSidebar } from "../../../../components/app-sidebar";
 import { BusinessLoadError } from "../../../../components/business-load-error";
 import { HeaderFrame } from "../../../../components/header-frame";
-import { loadBrain, loadBusiness } from "../../../../business/load";
+import { loadBrain, loadBusiness, loadWaitingCount } from "../../../../business/load";
 import { parseBusinessId } from "../../../../business/id";
+import { canEdit } from "../../../../business/labels";
 import { routing } from "../../../../i18n/routing";
 
 // The decision that gives a real 404 (or a real 307 to sign-in) for a business, made in a layout
@@ -43,12 +44,16 @@ export default async function BusinessLayout({
       </HeaderFrame>
     );
   }
-  // Only for the city under the name, so a Brain that cannot be read costs the city and not the page.
-  const read = await loadBrain(locale, id);
+  // Only for the city under the name and the badge of what waits, so a Brain or a count that cannot be read
+  // costs those and not the page. The badge is for who can decide.
+  const [read, waiting] = await Promise.all([
+    loadBrain(locale, id),
+    canEdit(result.business.role) ? loadWaitingCount(locale, id) : null,
+  ]);
   const city = read.status === "ok" ? (read.brain.location?.city ?? null) : null;
   return (
     <div className="flex flex-1 flex-col md:flex-row">
-      <AppSidebar business={result.business} city={city} />
+      <AppSidebar business={result.business} city={city} waiting={waiting ?? 0} />
       <div className="min-w-0 flex-1 px-4 py-10 sm:px-6 md:px-8 md:pt-7">{children}</div>
     </div>
   );

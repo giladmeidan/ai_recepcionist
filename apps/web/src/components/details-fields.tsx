@@ -1,7 +1,7 @@
 "use client";
 
 import { useContext } from "react";
-import { useFormatter, useTranslations } from "next-intl";
+import { useTranslations } from "next-intl";
 import { Input, Label } from "@aibos/ui";
 import {
   dayPrefix,
@@ -10,7 +10,10 @@ import {
   WEEKDAYS,
   type FormName,
 } from "../business/details-forms";
+import type { SuggestionFormName } from "../business/suggestion-forms";
 import { DayFields, DayText } from "./day-fields";
+import { useDayName } from "./day-name";
+import { useLanguageNames } from "./language-names";
 import {
   Fact,
   FieldProblemText,
@@ -93,15 +96,11 @@ function Faqs() {
 }
 
 function Week() {
-  const format = useFormatter();
+  const dayName = useDayName();
   const { values, readOnly } = useContext(FormContext);
   const days = WEEKDAYS.map((weekday) => {
     const prefix = dayPrefix(weekday);
-    // 1 January 2023 was a Sunday.
-    const name = format.dateTime(new Date(Date.UTC(2023, 0, 1 + weekday)), {
-      weekday: "long",
-      timeZone: "UTC",
-    });
+    const name = dayName({ weekday });
     return readOnly ? (
       <Fact key={weekday} label={name}>
         {values[`${prefix}state`] && <DayText values={values} prefix={prefix} />}
@@ -140,6 +139,32 @@ function Dates() {
   );
 }
 
+// One day of the week and one policy, for a suggestion about it. Which one it is, is the page's title, and not for
+// editing.
+function Fixed({ name }: { name: string }) {
+  const { values } = useContext(FormContext);
+  return <input type="hidden" name={name} value={values[name] ?? ""} />;
+}
+
+function Day() {
+  return (
+    <>
+      <Fixed name="weekday" />
+      <DayFields />
+    </>
+  );
+}
+
+function Policy() {
+  const t = useTranslations("Suggestions");
+  return (
+    <>
+      <Fixed name="topic" />
+      <TextField name="statement" label={t("statement")} required block />
+    </>
+  );
+}
+
 function Policies() {
   const t = useTranslations("DetailsForm.policies");
   return POLICY_TOPICS.map((topic) => (
@@ -150,6 +175,8 @@ function Policies() {
 function Preferences() {
   const t = useTranslations("DetailsForm.preferences");
   const details = useTranslations("Details");
+  const languageNames = useLanguageNames();
+  const languages = useContext(FormContext).values.languages || "he";
   return (
     <>
       <TextField name="greeting" label={t("greeting")} />
@@ -170,6 +197,10 @@ function Preferences() {
         options={[
           ["he", t("he")],
           ["he_en", t("he_en")],
+          // Others that were suggested and not chosen here: a save keeps them.
+          ...(["he", "he_en"].includes(languages)
+            ? []
+            : [[languages, languageNames(languages.split("_"))] as [string, string]]),
         ]}
       />
       <TextField name="topics_to_avoid" label={t("topicsToAvoid")} block />
@@ -183,7 +214,7 @@ function Preferences() {
   );
 }
 
-export const FIELDS: Record<FormName, React.ComponentType> = {
+export const FIELDS: Record<FormName | SuggestionFormName, React.ComponentType> = {
   contact: Contact,
   services: Services,
   staff: Staff,
@@ -192,4 +223,6 @@ export const FIELDS: Record<FormName, React.ComponentType> = {
   dates: Dates,
   policies: Policies,
   preferences: Preferences,
+  day: Day,
+  policy: Policy,
 };

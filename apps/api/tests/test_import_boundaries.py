@@ -124,6 +124,26 @@ def expected_contracts(table: dict[str, set[str]]) -> dict[str, dict[str, Any]]:
             "source_modules": ["aibos_api"],
             "forbidden_modules": ["aibos_workers"],
         },
+        # T201 decision 7, ADR-024: two files, not modules. `owner-path` also leaves
+        # allow_indirect_imports false, so nothing relays the owner's path.
+        "brain-writes": {
+            "type": "protected",
+            "protected_modules": [f"{MODULES}.brain.writes"],
+            "allowed_importers": [f"{MODULES}.proposals"],
+        },
+        "owner-path": {
+            "type": "forbidden",
+            "source_modules": [
+                f"{MODULES}.sources",
+                "aibos_workers",
+                f"{MODULES}.proposals.suggest",
+            ],
+            "forbidden_modules": [
+                f"{MODULES}.proposals.owner",
+                f"{MODULES}.proposals.review",
+                f"{MODULES}.brain.writes",
+            ],
+        },
     }
     for module, allowed in table.items():
         expected[f"module-{module}"] = {
@@ -234,7 +254,7 @@ def test_config_matches_the_overview_table() -> None:
     table = parse_may_import_table(OVERVIEW.read_text())
     assert len(table) == 12, sorted(table)
     assert parity_problems(OVERVIEW.read_text(), PYPROJECT.read_text(), PACKAGE) == []
-    assert len(load_importlinter(PYPROJECT.read_text())["contracts"]) == 17
+    assert len(load_importlinter(PYPROJECT.read_text())["contracts"]) == 19
 
 
 # case: (what to change, an anchor found once, its replacement, the problem named).
@@ -326,8 +346,8 @@ DRIFT: dict[str, tuple[str, str, str, str]] = {
     ),
     "cycle in the table": (
         "overview",
-        "`knowledge_facts` (Phase 2) | identity, audit |",
-        "`knowledge_facts` (Phase 2) | identity, audit, proposals |",
+        "`knowledge_facts` is Later (D8), not Phase 2 | identity, audit |",
+        "`knowledge_facts` is Later (D8), not Phase 2 | identity, audit, proposals |",
         "the may-import table has a cycle: brain -> proposals -> brain",
     ),
 }
@@ -538,11 +558,12 @@ TABLE = parse_may_import_table(OVERVIEW.read_text())
 ALL_IDS = [c["id"] for c in load_importlinter(PYPROJECT.read_text())["contracts"]]
 
 
-def assert_only_broken(result: LintResult, broken: str) -> None:
+def assert_only_broken(result: LintResult, *broken: str) -> None:
     assert result.returncode != 0, result.output
-    assert (result.kept, result.broken) == (len(ALL_IDS) - 1, 1), result.output
+    counts = (len(ALL_IDS) - len(broken), len(broken))
+    assert (result.kept, result.broken) == counts, result.output
     assert result.status == {
-        cid: ("BROKEN" if cid == broken else "KEPT") for cid in ALL_IDS
+        cid: ("BROKEN" if cid in broken else "KEPT") for cid in ALL_IDS
     }, result.output
 
 
@@ -559,7 +580,7 @@ def test_real_tree_keeps_every_contract() -> None:
     """AC 2: the repo itself, as `make imports` sees it, the worker included (T023)."""
     result = run_lint_imports(REPO_ROOT, PYPROJECT, None)
     assert result.returncode == 0, result.output
-    assert (result.kept, result.broken) == (17, 0), result.output
+    assert (result.kept, result.broken) == (19, 0), result.output
     assert result.status == dict.fromkeys(ALL_IDS, "KEPT"), result.output
     assert result.files == real_python_files(), result.output
 
@@ -698,6 +719,80 @@ def test_worker_importing_a_private_module_breaks_only_private_modules(
     assert "aibos_workers.probe -> aibos_api.modules.brain._private" in result.output
 
 
+OWNER = "import aibos_api.modules.proposals.owner\n"
+REVIEW = "import aibos_api.modules.proposals.review\n"
+WRITES = "import aibos_api.modules.brain.writes\n"
+SUGGEST = "import aibos_api.modules.proposals.suggest\n"
+# T201 criterion 8. case: (what is planted, by package and file; the contracts it
+# breaks). `suggest.py` is the one file of `proposals` that `sources` and the worker may
+# use, so it may not import the others either.
+PLANTED_WRITES: dict[str, tuple[list[tuple[str, str, str]], tuple[str, ...]]] = {
+    "sources imports owner": (
+        [("aibos_api", "modules/sources/probe.py", OWNER)],
+        ("owner-path",),
+    ),
+    "the worker imports owner": (
+        [("aibos_workers", "probe.py", OWNER)],
+        ("owner-path",),
+    ),
+    "sources imports review": (
+        [("aibos_api", "modules/sources/probe.py", REVIEW)],
+        ("owner-path",),
+    ),
+    "the worker imports review": (
+        [("aibos_workers", "probe.py", REVIEW)],
+        ("owner-path",),
+    ),
+    "suggest imports review": (
+        [("aibos_api", "modules/proposals/suggest.py", REVIEW)],
+        ("owner-path",),
+    ),
+    "sources imports writes": (
+        [("aibos_api", "modules/sources/probe.py", WRITES)],
+        ("brain-writes", "owner-path"),
+    ),
+    "the worker imports writes": (
+        [("aibos_workers", "probe.py", WRITES)],
+        ("brain-writes", "owner-path"),
+    ),
+    "sources reaches owner through suggest": (
+        [
+            ("aibos_api", "modules/proposals/suggest.py", OWNER),
+            ("aibos_api", "modules/sources/probe.py", SUGGEST),
+        ],
+        ("owner-path",),
+    ),
+    "the worker reaches writes through suggest": (
+        [
+            ("aibos_api", "modules/proposals/suggest.py", WRITES),
+            ("aibos_workers", "probe.py", SUGGEST),
+        ],
+        ("owner-path",),
+    ),
+    "snapshots imports writes": (
+        [("aibos_api", "modules/snapshots/probe.py", WRITES)],
+        ("brain-writes",),
+    ),
+    # The way round that would give it to every reader of the Brain.
+    "brain.service imports writes": (
+        [("aibos_api", "modules/brain/service.py", WRITES)],
+        ("brain-writes", "owner-path"),
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(PLANTED_WRITES))
+def test_the_owners_path_and_the_brains_write_file_are_out_of_reach(
+    tree: Tree, case: str
+) -> None:
+    files, broken = PLANTED_WRITES[case]
+    for package, relative, line in files:
+        tree.ensure(relative, package)
+        path = tree.root / "src" / package / relative
+        path.write_text(path.read_text() + line)
+    assert_only_broken(tree.run(), *broken)
+
+
 def test_worker_importing_a_module_service_keeps_every_contract(
     tree: Tree, baseline: LintResult
 ) -> None:
@@ -706,7 +801,7 @@ def test_worker_importing_a_module_service_keeps_every_contract(
     tree.write("probe.py", "import aibos_api.modules.brain.service\n", "aibos_workers")
     result = tree.run()
     assert result.returncode == 0, result.output
-    assert (result.kept, result.broken) == (17, 0), result.output
+    assert (result.kept, result.broken) == (19, 0), result.output
     assert result.status == dict.fromkeys(ALL_IDS, "KEPT"), result.output
     assert result.files == tree.python_files(), result.output
     assert baseline.dependencies is not None
@@ -768,7 +863,7 @@ def test_legal_imports_keep_every_contract(
         tree.write(relative, text)
     result = tree.run()
     assert result.returncode == 0, result.output
-    assert (result.kept, result.broken) == (17, 0), result.output
+    assert (result.kept, result.broken) == (19, 0), result.output
     assert result.status == dict.fromkeys(ALL_IDS, "KEPT"), result.output
     assert result.files == tree.python_files(), result.output
     assert baseline.dependencies is not None

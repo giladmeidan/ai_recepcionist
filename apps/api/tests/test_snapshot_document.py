@@ -325,6 +325,18 @@ def test_a_stored_version_one_document_still_reads() -> None:
     assert any(s.price is None for s in parsed.services)
 
 
+@pytest.mark.parametrize("source", ["website", "file", "interview"])
+def test_a_version_one_document_may_name_the_sources_of_t201(source: str) -> None:
+    """Each fact keeps the source it was approved with, through a store and a read."""
+    stored = json.loads(FROZEN.read_text(encoding="utf-8"))["document"]
+    stored["location"]["source"] = stored["services"][0]["source"] = source
+    parsed = doc.SnapshotDocument.model_validate(stored)
+    assert parsed.model_dump(mode="json") == stored
+    with pytest.raises(ValueError):
+        stored["location"]["source"] = "model"
+        doc.SnapshotDocument.model_validate(stored)
+
+
 def test_the_committed_json_schema_is_the_models() -> None:
     committed = SCHEMA_PATH.read_text(encoding="utf-8") if SCHEMA_PATH.exists() else ""
     assert committed == render(), (

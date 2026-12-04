@@ -51,6 +51,23 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   tamper-and-restore residual of the job end check; re-decide that residual here, or before the first write
   grant to `aibos_job`, whichever comes first.
 
+- **Suggestions from files** `security` `ai` · *T206's brief, before anything but a person calls `suggest`*
+
+  (1) The job's grant and policy on `proposals` follow the docstring of `suggest` and ADR-024 (3). (2) Cap the open suggestions
+  inside `suggest`, in all and per key: comparing them is quadratic and runs in the event loop (2,000 of one key: 7.8 s). (3) The
+  words of a website or file must not reach the prompt's "owner's wishes": do not extract `preferences`, or let `Suggestion` take
+  them from `interview` only. (4) Over 200 open the list is cut, and no route reads one suggestion. (5) Decide whether a
+  suggestion the owner rejected may come back when its source is read again (T201)
+
+- **A corrected page** · *T207's brief*
+
+  A page that goes back to what the Brain says leaves its own older suggestion open, with a quote that is no longer there (T201)
+
+- **Said or inferred** `security` `ai` · *T203's and T211's briefs*
+
+  The code that infers facts is a file of its own, listed in the import contract `owner-path`; only what the owner said calls
+  `proposals.owner` (T201)
+
 - **T061** · *before the first scheduling code (T302)*
 
   tzdata-backed `ZoneInfo` loader for scheduling code (T050 Q1): `ZoneInfo()` still loads rules from the
@@ -118,8 +135,9 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 - **Deleted details in old versions** `security` `owner` · *before real customers or staff details, with retention of chats*
 
-  An entry the owner deleted stays readable in older versions, and any member can start a chat on one, while the dialog says the
-  deletion is final. Decide retention for snapshots, and whether a viewer may chat on an old version
+  An entry the owner deleted stays readable in older versions, and any member can start a chat on one. `proposals` also keeps the
+  text of deleted and replaced facts and of rejected suggestions, with their quotes; the owner accepted that until this is decided
+  (T201, 2026-12-04). Decide retention for both, and whether a viewer may chat on an old version
 
 ## Before the pilot
 

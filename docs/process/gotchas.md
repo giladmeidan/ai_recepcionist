@@ -43,8 +43,6 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
 - Migrations go one at a time, and no unmerged migration stays on the shared database.
 - A new tenant table is registered in `REGISTRY` (`tests/tenant-isolation/conftest.py`). `absent_on` there means
   "must be absent", not "may be": remove it in the change the merge window applies.
-- T105's migration (`20261203100000_conversations`) is applied to the shared database only in the orchestrator's window; its
-  five tables are `absent_on={"real"}` in the registry until then. Test it on a throwaway database.
 - A migration that creates or alters a role pins its file in `CLUSTER_WIDE_PINS` (`tests/support/throwaway_db.py`).
 - Never call `auth.uid()` inside a `SECURITY DEFINER` function: a planted `pg_temp` type ran as `postgres` (ADR-019).
 - A statement in a user transaction has 3 s, the whole transaction about 4.5 s. A deadline during COMMIT leaves the

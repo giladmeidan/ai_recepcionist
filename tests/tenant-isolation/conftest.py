@@ -516,6 +516,20 @@ def conversation_child(row_sql: str) -> SeedRow:
     )
 
 
+# T201: `proposals`. A row an owner's save made is the simplest valid one: owner,
+# approved, decided by the caller, with a change id, its row and its `after`.
+# `auth.uid()` is the caller's own id, so the policy alone refuses the forged insert.
+PROPOSAL_COLUMNS = (
+    "business_id, kind, entry_id, status, source, change_id, decided_by, decided_at, "
+    "after"
+)
+PROPOSAL_INSERT = (
+    f"insert into public.proposals ({PROPOSAL_COLUMNS}) values (:business, 'service', "
+    "gen_random_uuid(), 'approved', 'owner', gen_random_uuid(), auth.uid(), now(), "
+    'cast(\'{"name": "x"}\' as jsonb))'
+)
+
+
 REGISTRY: tuple[IsolationEntry, ...] = (
     IsolationEntry("public.businesses", "id", forge_business, own_business),
     IsolationEntry("public.business_members", "business_id", forge_member, own_member),
@@ -723,6 +737,25 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "insert into public.handoffs (business_id, id, conversation_id, reason, "
             "summary) values (:business, :id, :business, 'r{n}', 'x')"
         ),
+    ),
+    # T201: the suggestions and the owner's changes. UPDATE but never DELETE.
+    IsolationEntry(
+        "public.proposals",
+        "business_id",
+        forging(PROPOSAL_INSERT),
+        owning(PROPOSAL_INSERT),
+        seed_row=seeded(
+            f"insert into public.proposals ({PROPOSAL_COLUMNS}) "
+            "values ('{business}', 'service', gen_random_uuid(), 'approved', 'owner', "
+            "gen_random_uuid(), '{owner}', now(), cast('{\"name\": \"x\"}' as jsonb))"
+        ),
+        id_insert=with_id(
+            "insert into public.proposals (id, business_id, kind, entry_id, status, "
+            "source, change_id, decided_by, decided_at, after) values (:id, :business, "
+            "'service', gen_random_uuid(), 'approved', 'owner', gen_random_uuid(), "
+            'auth.uid(), now(), cast(\'{"name": "x"}\' as jsonb))'
+        ),
+        grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
     ),
 )
 

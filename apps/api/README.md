@@ -228,8 +228,8 @@ Every error response has one shape:
 - `code` is stable. The web app translates by `code` (Hebrew first); it never shows `message`,
   which is English text for developers and logs.
 - `request_id` equals the `X-Request-ID` response header.
-- `details` is a list of `{loc, msg, type}`. `validation_error`, `duplicate_entry` and
-  `publish_refused` have it. The request input is never echoed back.
+- `details` is a list of `{loc, msg, type}`. `validation_error`, `duplicate_entry`, `undo_refused`,
+  `proposal_decided` and `publish_refused` have it. The request input is never echoed back.
 - Unexpected exceptions give `internal_error` (500) with no exception text; the traceback is
   logged with the request ID.
 
@@ -246,6 +246,10 @@ Every error response has one shape:
 | `forbidden` | 403 | A member of the business whose role may not do this |
 | `duplicate_entry` | 409 | The Brain already has this name, date or weekday; the detail's `loc` is `["body", <field>]` |
 | `entry_limit_reached` | 409 | The list is full (services 200, employees 50, FAQs 100, hours 100: `limit` in `brain/service.py`) |
+| `undo_refused` | 409 | An owner's change cannot be undone, and nothing was written; the detail's `type` is `already_undone`, `changed_again`, `key_taken` or `list_full` |
+| `proposal_decided` | 409 | The suggestion was already decided; the detail's `type` is `approved`, `rejected` or `superseded` |
+| `proposal_changed` | 409 | The entry is not the one `seen_updated_at` names any more; nothing was written |
+| `proposal_incomplete` | 409 | The suggestion is not a whole entry as it is: it can only be approved edited |
 | `publish_refused` | 409 | The Brain cannot be published; one detail per reason, its `type` is `no_services`, `no_weekly_hours` or `document_too_large` |
 
 Module code raises `AppError(code, status_code, message, details=...)` (in `aibos_api.core.errors`) for
@@ -326,10 +330,27 @@ and an administrator edit, only the owner publishes (`403` `forbidden`).
 | Route | Does |
 |---|---|
 | `GET /brain` | The whole Brain; a null is "not known" |
-| `POST /brain/<list>`, `PUT` and `DELETE /brain/<list>/{entry_id}` | `services`, `employees`, `faqs`, `hours`. `PUT` replaces every field; a delete is for good |
+| `POST /brain/<list>`, `PUT` and `DELETE /brain/<list>/{entry_id}` | `services`, `employees`, `faqs`, `hours`. `PUT` replaces every field |
 | `PUT /brain/location`, `PUT /brain/preferences` | Create or replace the one row |
 | `PUT /brain/weekly-hours` `{days}`, `PUT /brain/policies` `{policies}` | The whole set in one transaction: a weekday or topic that is not sent loses its row. Dated days are not touched |
+| `POST /brain/changes/{change_id}/undo` | `204`: takes back one save of the owner or an administrator (a whole week or all the policies is one save), with the old ids and sources. `409` `undo_refused` when an entry was changed since; the newest change goes first. A published version is not changed |
 | `GET /snapshots/live`, `POST /snapshots` | The live version without its document, or null; publish (`created` is false when nothing changed) |
+
+The routes that change the Brain are in the `proposals` module, the only one that may write it (ADR-024). A save
+leaves one `proposals` row per entry it changed (before, after, who) in the same transaction as its audit event;
+a save that changes nothing leaves none.
+
+**What was suggested (T201)**, under `/v1/businesses/{business_id}/proposals`. Any member reads, the owner and an
+administrator decide. No route makes a suggestion: `proposals.suggest.suggest` does, called by our own code.
+
+| Route | Does |
+|---|---|
+| `GET /proposals` | `waiting` (at most 200, `more` says there are others): each with the entry as it is (`before`), as it would be (`after`), what keeps it out of bulk (`blocks`) and where it was found; `origins`: the approved suggestion behind each entry of the Brain; `changes`: the last five saves that were not undone |
+| `GET /proposals/count` | `{"waiting": n}` |
+| `POST /proposals/{id}/approve?seen_updated_at=` | `204`: applies it as it is. `seen_updated_at` is `before.updated_at` exactly as it was given, or `none` when `before` was null; it is always sent |
+| `POST /proposals/{id}/approve/<kind>?seen_updated_at=` | `204`: applies the whole entry in the body instead (the same body as the form's). `404` for another kind |
+| `POST /proposals/{id}/reject` | `204` |
+| `POST /proposals/bulk-approve` `{proposal_ids}` | One to a hundred. `{approved, not_approved: [{id, reason}]}`: what has to be decided alone stays as it is. An id that is not this business's suggestion: `404`, nothing written |
 
 In a `422` the `loc` ends in the field (`["body", "name"]`, `["body", "days", 2, "opens_at"]`). The rules between
 fields have no field name: `["body"]` for a service's price pair, a day's times or the languages,
@@ -354,7 +375,7 @@ added as a module needs them, by this convention:
 - A port adapter lives in the module that owns the integration (ADR-008).
 - `aibos_api.core` is shared platform code. It imports no module and not `aibos_api.app`.
 
-`make imports` enforces the boundaries with import-linter (17 contracts under
+`make imports` enforces the boundaries with import-linter (19 contracts under
 `[tool.importlinter]` in the root `pyproject.toml`; a stage of `make verify`, no stack or `.env`
 needed):
 
@@ -367,7 +388,10 @@ needed):
   (`aibos_workers`) is analysed too, so this holds for it: it calls a module's service, never
   its `_` files;
 - `aibos_api` never imports `aibos_workers` (`api-not-workers`, ADR-001), directly or through a
-  chain.
+  chain;
+- only `proposals` imports `brain/writes.py`, the file that changes the Brain (`brain-writes`), and
+  `sources`, the worker and `proposals/suggest.py` cannot reach it, `proposals/owner.py` or `proposals/review.py`
+  through anything (`owner-path`, ADR-024).
 
 Imports under `TYPE_CHECKING`, relative imports and imports inside functions all count.
 `apps/api/tests/test_import_boundaries.py` also keeps the layout closed: the top of `aibos_api`
@@ -375,7 +399,7 @@ holds only `__init__.py`, `app.py`, `core/` and `modules/`, and `modules/` holds
 packages, so no code sits outside every contract. It also requires the table to stay acyclic.
 Run one contract by id with
 `uv run --locked --all-packages lint-imports pyproject.toml --no-cache --no-logo --contract module-identity`.
-It does not check the "(read)" and "(status)" qualifiers, that only `app.py` imports
+It does not check the "(status)" qualifier or "(read)" of any module but `brain`, that only `app.py` imports
 `router.py`, dynamic imports (`importlib.import_module`), or the tests (they are not analysed).
 Adding a module or changing the table means changing the contracts in the same pull request;
 the test fails until they match.

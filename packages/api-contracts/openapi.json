@@ -127,6 +127,65 @@
         "title": "Brain",
         "type": "object"
       },
+      "BulkAnswer": {
+        "additionalProperties": false,
+        "description": "Every id that was sent, once: approved, or left as it was, with\nthe reason.",
+        "properties": {
+          "approved": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Approved",
+            "type": "array"
+          },
+          "not_approved": {
+            "items": {
+              "$ref": "#/components/schemas/NotApproved"
+            },
+            "title": "Not Approved",
+            "type": "array"
+          }
+        },
+        "required": [
+          "approved",
+          "not_approved"
+        ],
+        "title": "BulkAnswer",
+        "type": "object"
+      },
+      "BulkApproval": {
+        "additionalProperties": false,
+        "properties": {
+          "proposal_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "maxItems": 100,
+            "minItems": 1,
+            "title": "Proposal Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "proposal_ids"
+        ],
+        "title": "BulkApproval",
+        "type": "object"
+      },
+      "BulkBlock": {
+        "description": "Why a suggestion cannot be approved with many others: a person decides it alone,\nwith before and after in front of them. Computed, never stored. In the order in\nwhich one of them is given as THE reason.",
+        "enum": [
+          "incomplete",
+          "entry_deleted",
+          "several_entries",
+          "suggestions_differ",
+          "replaces_value"
+        ],
+        "title": "BulkBlock",
+        "type": "string"
+      },
       "BusinessList": {
         "description": "The body of `GET /v1/businesses`: the caller's businesses, oldest first.",
         "properties": {
@@ -194,6 +253,89 @@
         ],
         "title": "Category",
         "type": "string"
+      },
+      "ChangedEntry": {
+        "additionalProperties": false,
+        "description": "One entry a save changed, and what names it: the field its kind is named by, and\nnone for the contact and the preferences.",
+        "properties": {
+          "entry_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Id"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "on_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Date"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          },
+          "topic": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topic"
+          },
+          "weekday": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekday"
+          },
+          "what": {
+            "$ref": "#/components/schemas/EntryChange"
+          }
+        },
+        "required": [
+          "entry_id",
+          "what"
+        ],
+        "title": "ChangedEntry",
+        "type": "object"
       },
       "ChatEvent": {
         "description": "The schema of every event of the stream (what the OpenAPI document declares as\nthe body of `text/event-stream`).",
@@ -263,6 +405,15 @@
         ],
         "title": "ChoicesPart",
         "type": "object"
+      },
+      "Confidence": {
+        "description": "A hint that is shown. No rule reads it.",
+        "enum": [
+          "high",
+          "check"
+        ],
+        "title": "Confidence",
+        "type": "string"
       },
       "ConversationStart": {
         "additionalProperties": false,
@@ -375,6 +526,15 @@
         "title": "CreateBusinessRequest",
         "type": "object"
       },
+      "DateKind": {
+        "description": "What `source_date` is: the document's own date, or the day it was read.",
+        "enum": [
+          "document",
+          "read"
+        ],
+        "title": "DateKind",
+        "type": "string"
+      },
       "DoneEvent": {
         "additionalProperties": false,
         "properties": {
@@ -392,6 +552,53 @@
           "turn"
         ],
         "title": "DoneEvent",
+        "type": "object"
+      },
+      "EmployeeAfter": {
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Notes"
+          },
+          "role": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Role"
+          },
+          "specialties": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Specialties"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "EmployeeAfter",
         "type": "object"
       },
       "EmployeeData": {
@@ -505,6 +712,29 @@
         "title": "EmployeeEntry",
         "type": "object"
       },
+      "EntryChange": {
+        "enum": [
+          "added",
+          "changed",
+          "deleted"
+        ],
+        "title": "EntryChange",
+        "type": "string"
+      },
+      "EntryKind": {
+        "description": "One value per Brain table.",
+        "enum": [
+          "location",
+          "hours",
+          "service",
+          "employee",
+          "policy",
+          "faq",
+          "preferences"
+        ],
+        "title": "EntryKind",
+        "type": "string"
+      },
       "ErrorBody": {
         "properties": {
           "code": {
@@ -554,6 +784,10 @@
           "forbidden",
           "duplicate_entry",
           "entry_limit_reached",
+          "undo_refused",
+          "proposal_decided",
+          "proposal_changed",
+          "proposal_incomplete",
           "publish_refused",
           "not_published",
           "turn_in_progress",
@@ -722,6 +956,25 @@
         "title": "FailedEvent",
         "type": "object"
       },
+      "FaqAfter": {
+        "additionalProperties": false,
+        "properties": {
+          "answer": {
+            "title": "Answer",
+            "type": "string"
+          },
+          "question": {
+            "title": "Question",
+            "type": "string"
+          }
+        },
+        "required": [
+          "question",
+          "answer"
+        ],
+        "title": "FaqAfter",
+        "type": "object"
+      },
       "FaqData": {
         "additionalProperties": false,
         "properties": {
@@ -794,6 +1047,98 @@
           "database"
         ],
         "title": "HealthResponse",
+        "type": "object"
+      },
+      "HoursAfter": {
+        "additionalProperties": false,
+        "properties": {
+          "break_ends_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Break Ends At"
+          },
+          "break_starts_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Break Starts At"
+          },
+          "closes_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closes At"
+          },
+          "is_closed": {
+            "default": false,
+            "title": "Is Closed",
+            "type": "boolean"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "on_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "On Date"
+          },
+          "opens_at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Opens At"
+          },
+          "weekday": {
+            "anyOf": [
+              {
+                "maximum": 6.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekday"
+          }
+        },
+        "title": "HoursAfter",
         "type": "object"
       },
       "HoursData": {
@@ -1020,6 +1365,75 @@
         "title": "LiveSnapshot",
         "type": "object"
       },
+      "LocationAfter": {
+        "additionalProperties": false,
+        "properties": {
+          "arrival_notes": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Arrival Notes"
+          },
+          "city": {
+            "title": "City",
+            "type": "string"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "phone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Phone"
+          },
+          "street": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Street"
+          },
+          "website": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Website"
+          }
+        },
+        "required": [
+          "city"
+        ],
+        "title": "LocationAfter",
+        "type": "object"
+      },
       "LocationData": {
         "additionalProperties": false,
         "description": "Where the business is. Name, category and time zone stay on `businesses`.",
@@ -1196,6 +1610,223 @@
         "title": "MeResponse",
         "type": "object"
       },
+      "NotApproved": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/NotApprovedReason"
+          }
+        },
+        "required": [
+          "id",
+          "reason"
+        ],
+        "title": "NotApproved",
+        "type": "object"
+      },
+      "NotApprovedReason": {
+        "description": "Why a suggestion was not approved with the others: it is already decided, one of\nits `BulkBlock`s, or the Brain's own refusal.",
+        "enum": [
+          "decided",
+          "incomplete",
+          "entry_deleted",
+          "several_entries",
+          "suggestions_differ",
+          "replaces_value",
+          "duplicate_entry",
+          "entry_limit_reached"
+        ],
+        "title": "NotApprovedReason",
+        "type": "string"
+      },
+      "Origin": {
+        "additionalProperties": false,
+        "description": "The approved suggestion behind an entry that is in the Brain now: the last one\nthat changed it. `edited`: a person changed the entry while approving it or since,\nso its present values are theirs.",
+        "properties": {
+          "approved_at": {
+            "format": "date-time",
+            "title": "Approved At",
+            "type": "string"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Confidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "edited": {
+            "title": "Edited",
+            "type": "boolean"
+          },
+          "entry_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EntryKind"
+          },
+          "proposal_id": {
+            "format": "uuid",
+            "title": "Proposal Id",
+            "type": "string"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "source": {
+            "enum": [
+              "website",
+              "file",
+              "interview"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "source_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Date"
+          },
+          "source_date_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DateKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Name"
+          },
+          "source_place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Place"
+          },
+          "suggested": {
+            "additionalProperties": true,
+            "title": "Suggested",
+            "type": "object"
+          }
+        },
+        "required": [
+          "source",
+          "source_name",
+          "source_place",
+          "quote",
+          "source_date",
+          "source_date_kind",
+          "confidence",
+          "suggested",
+          "kind",
+          "entry_id",
+          "proposal_id",
+          "edited",
+          "approved_at"
+        ],
+        "title": "Origin",
+        "type": "object"
+      },
+      "OwnerChangeView": {
+        "additionalProperties": false,
+        "description": "One save by the owner or an administrator that was not undone. `undoable`: every\nentry still is what it left. (The undo can still be refused, when the old name or\nthe place in the list was taken.)",
+        "properties": {
+          "change_id": {
+            "format": "uuid",
+            "title": "Change Id",
+            "type": "string"
+          },
+          "changed_at": {
+            "format": "date-time",
+            "title": "Changed At",
+            "type": "string"
+          },
+          "changed_by": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Changed By"
+          },
+          "entries": {
+            "items": {
+              "$ref": "#/components/schemas/ChangedEntry"
+            },
+            "title": "Entries",
+            "type": "array"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EntryKind"
+          },
+          "undoable": {
+            "title": "Undoable",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "change_id",
+          "kind",
+          "entries",
+          "changed_by",
+          "changed_at",
+          "undoable"
+        ],
+        "title": "OwnerChangeView",
+        "type": "object"
+      },
       "PartialEvent": {
         "additionalProperties": false,
         "properties": {
@@ -1251,6 +1882,24 @@
           "policies"
         ],
         "title": "PoliciesData",
+        "type": "object"
+      },
+      "PolicyAfter": {
+        "additionalProperties": false,
+        "properties": {
+          "statement": {
+            "title": "Statement",
+            "type": "string"
+          },
+          "topic": {
+            "$ref": "#/components/schemas/PolicyTopic"
+          }
+        },
+        "required": [
+          "topic",
+          "statement"
+        ],
+        "title": "PolicyAfter",
         "type": "object"
       },
       "PolicyData": {
@@ -1324,6 +1973,77 @@
         ],
         "title": "PolicyTopic",
         "type": "string"
+      },
+      "PreferencesAfter": {
+        "additionalProperties": false,
+        "properties": {
+          "greeting": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Greeting"
+          },
+          "handoff_rules": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Handoff Rules"
+          },
+          "languages": {
+            "items": {
+              "pattern": "^[a-z]{2}$",
+              "type": "string"
+            },
+            "maxItems": 8,
+            "minItems": 1,
+            "title": "Languages",
+            "type": "array"
+          },
+          "reply_length": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReplyLength"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tone"
+          },
+          "topics_to_avoid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Topics To Avoid"
+          }
+        },
+        "title": "PreferencesAfter",
+        "type": "object"
       },
       "PreferencesData": {
         "additionalProperties": false,
@@ -1489,6 +2209,79 @@
         "title": "PriceKind",
         "type": "string"
       },
+      "ProposalsView": {
+        "additionalProperties": false,
+        "description": "`more`: there are more waiting than are listed.",
+        "properties": {
+          "changes": {
+            "items": {
+              "$ref": "#/components/schemas/OwnerChangeView"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "more": {
+            "title": "More",
+            "type": "boolean"
+          },
+          "origins": {
+            "items": {
+              "$ref": "#/components/schemas/Origin"
+            },
+            "title": "Origins",
+            "type": "array"
+          },
+          "waiting": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "employee": "#/components/schemas/WaitingEmployee",
+                  "faq": "#/components/schemas/WaitingFaq",
+                  "hours": "#/components/schemas/WaitingHours",
+                  "location": "#/components/schemas/WaitingLocation",
+                  "policy": "#/components/schemas/WaitingPolicy",
+                  "preferences": "#/components/schemas/WaitingPreferences",
+                  "service": "#/components/schemas/WaitingService"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/WaitingLocation"
+                },
+                {
+                  "$ref": "#/components/schemas/WaitingHours"
+                },
+                {
+                  "$ref": "#/components/schemas/WaitingService"
+                },
+                {
+                  "$ref": "#/components/schemas/WaitingEmployee"
+                },
+                {
+                  "$ref": "#/components/schemas/WaitingPolicy"
+                },
+                {
+                  "$ref": "#/components/schemas/WaitingFaq"
+                },
+                {
+                  "$ref": "#/components/schemas/WaitingPreferences"
+                }
+              ]
+            },
+            "title": "Waiting",
+            "type": "array"
+          }
+        },
+        "required": [
+          "waiting",
+          "more",
+          "origins",
+          "changes"
+        ],
+        "title": "ProposalsView",
+        "type": "object"
+      },
       "PublishResult": {
         "additionalProperties": false,
         "description": "`created` is False when nothing changed: `snapshot` is then the live version.",
@@ -1547,6 +2340,65 @@
           "text"
         ],
         "title": "SendMessageRequest",
+        "type": "object"
+      },
+      "ServiceAfter": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "duration_minutes": {
+            "anyOf": [
+              {
+                "maximum": 1440.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Minutes"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "price_amount": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Amount"
+          },
+          "price_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PriceKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "ServiceAfter",
         "type": "object"
       },
       "ServiceData": {
@@ -1792,9 +2644,12 @@
         "type": "object"
       },
       "Source": {
-        "description": "The same strings as the tables' `source` check. Only the owner, today.",
+        "description": "Who stands behind a row's present values: the same strings as the tables'\n`source` check. `interview` is what the setup agent infers; what the owner said is\n`owner`.",
         "enum": [
-          "owner"
+          "owner",
+          "website",
+          "file",
+          "interview"
         ],
         "title": "Source",
         "type": "string"
@@ -1981,6 +2836,1182 @@
           "state"
         ],
         "title": "TurnView",
+        "type": "object"
+      },
+      "WaitingCount": {
+        "additionalProperties": false,
+        "properties": {
+          "waiting": {
+            "title": "Waiting",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "waiting"
+        ],
+        "title": "WaitingCount",
+        "type": "object"
+      },
+      "WaitingEmployee": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmployeeAfter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmployeeEntry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/BulkBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Confidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "disagrees_with": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Disagrees With",
+            "type": "array"
+          },
+          "entry_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "employee",
+            "title": "Kind",
+            "type": "string"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "source": {
+            "enum": [
+              "website",
+              "file",
+              "interview"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "source_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Date"
+          },
+          "source_date_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DateKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Name"
+          },
+          "source_place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Place"
+          },
+          "suggested": {
+            "additionalProperties": true,
+            "title": "Suggested",
+            "type": "object"
+          }
+        },
+        "required": [
+          "source",
+          "source_name",
+          "source_place",
+          "quote",
+          "source_date",
+          "source_date_kind",
+          "confidence",
+          "suggested",
+          "id",
+          "entry_id",
+          "blocks",
+          "disagrees_with",
+          "created_at",
+          "kind",
+          "before",
+          "after"
+        ],
+        "title": "WaitingEmployee",
+        "type": "object"
+      },
+      "WaitingFaq": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FaqAfter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FaqEntry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/BulkBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Confidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "disagrees_with": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Disagrees With",
+            "type": "array"
+          },
+          "entry_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "faq",
+            "title": "Kind",
+            "type": "string"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "source": {
+            "enum": [
+              "website",
+              "file",
+              "interview"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "source_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Date"
+          },
+          "source_date_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DateKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Name"
+          },
+          "source_place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Place"
+          },
+          "suggested": {
+            "additionalProperties": true,
+            "title": "Suggested",
+            "type": "object"
+          }
+        },
+        "required": [
+          "source",
+          "source_name",
+          "source_place",
+          "quote",
+          "source_date",
+          "source_date_kind",
+          "confidence",
+          "suggested",
+          "id",
+          "entry_id",
+          "blocks",
+          "disagrees_with",
+          "created_at",
+          "kind",
+          "before",
+          "after"
+        ],
+        "title": "WaitingFaq",
+        "type": "object"
+      },
+      "WaitingHours": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HoursAfter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/HoursEntry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/BulkBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Confidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "disagrees_with": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Disagrees With",
+            "type": "array"
+          },
+          "entry_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "hours",
+            "title": "Kind",
+            "type": "string"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "source": {
+            "enum": [
+              "website",
+              "file",
+              "interview"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "source_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Date"
+          },
+          "source_date_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DateKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Name"
+          },
+          "source_place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Place"
+          },
+          "suggested": {
+            "additionalProperties": true,
+            "title": "Suggested",
+            "type": "object"
+          }
+        },
+        "required": [
+          "source",
+          "source_name",
+          "source_place",
+          "quote",
+          "source_date",
+          "source_date_kind",
+          "confidence",
+          "suggested",
+          "id",
+          "entry_id",
+          "blocks",
+          "disagrees_with",
+          "created_at",
+          "kind",
+          "before",
+          "after"
+        ],
+        "title": "WaitingHours",
+        "type": "object"
+      },
+      "WaitingLocation": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocationAfter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LocationEntry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/BulkBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Confidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "disagrees_with": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Disagrees With",
+            "type": "array"
+          },
+          "entry_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "location",
+            "title": "Kind",
+            "type": "string"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "source": {
+            "enum": [
+              "website",
+              "file",
+              "interview"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "source_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Date"
+          },
+          "source_date_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DateKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Name"
+          },
+          "source_place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Place"
+          },
+          "suggested": {
+            "additionalProperties": true,
+            "title": "Suggested",
+            "type": "object"
+          }
+        },
+        "required": [
+          "source",
+          "source_name",
+          "source_place",
+          "quote",
+          "source_date",
+          "source_date_kind",
+          "confidence",
+          "suggested",
+          "id",
+          "entry_id",
+          "blocks",
+          "disagrees_with",
+          "created_at",
+          "kind",
+          "before",
+          "after"
+        ],
+        "title": "WaitingLocation",
+        "type": "object"
+      },
+      "WaitingPolicy": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyAfter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PolicyEntry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/BulkBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Confidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "disagrees_with": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Disagrees With",
+            "type": "array"
+          },
+          "entry_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "policy",
+            "title": "Kind",
+            "type": "string"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "source": {
+            "enum": [
+              "website",
+              "file",
+              "interview"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "source_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Date"
+          },
+          "source_date_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DateKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Name"
+          },
+          "source_place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Place"
+          },
+          "suggested": {
+            "additionalProperties": true,
+            "title": "Suggested",
+            "type": "object"
+          }
+        },
+        "required": [
+          "source",
+          "source_name",
+          "source_place",
+          "quote",
+          "source_date",
+          "source_date_kind",
+          "confidence",
+          "suggested",
+          "id",
+          "entry_id",
+          "blocks",
+          "disagrees_with",
+          "created_at",
+          "kind",
+          "before",
+          "after"
+        ],
+        "title": "WaitingPolicy",
+        "type": "object"
+      },
+      "WaitingPreferences": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreferencesAfter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PreferencesEntry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/BulkBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Confidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "disagrees_with": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Disagrees With",
+            "type": "array"
+          },
+          "entry_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "preferences",
+            "title": "Kind",
+            "type": "string"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "source": {
+            "enum": [
+              "website",
+              "file",
+              "interview"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "source_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Date"
+          },
+          "source_date_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DateKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Name"
+          },
+          "source_place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Place"
+          },
+          "suggested": {
+            "additionalProperties": true,
+            "title": "Suggested",
+            "type": "object"
+          }
+        },
+        "required": [
+          "source",
+          "source_name",
+          "source_place",
+          "quote",
+          "source_date",
+          "source_date_kind",
+          "confidence",
+          "suggested",
+          "id",
+          "entry_id",
+          "blocks",
+          "disagrees_with",
+          "created_at",
+          "kind",
+          "before",
+          "after"
+        ],
+        "title": "WaitingPreferences",
+        "type": "object"
+      },
+      "WaitingService": {
+        "additionalProperties": false,
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServiceAfter"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "before": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ServiceEntry"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/BulkBlock"
+            },
+            "title": "Blocks",
+            "type": "array"
+          },
+          "confidence": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/Confidence"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "disagrees_with": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Disagrees With",
+            "type": "array"
+          },
+          "entry_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Id"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "service",
+            "title": "Kind",
+            "type": "string"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "source": {
+            "enum": [
+              "website",
+              "file",
+              "interview"
+            ],
+            "title": "Source",
+            "type": "string"
+          },
+          "source_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Date"
+          },
+          "source_date_kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DateKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Name"
+          },
+          "source_place": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Place"
+          },
+          "suggested": {
+            "additionalProperties": true,
+            "title": "Suggested",
+            "type": "object"
+          }
+        },
+        "required": [
+          "source",
+          "source_name",
+          "source_place",
+          "quote",
+          "source_date",
+          "source_date_kind",
+          "confidence",
+          "suggested",
+          "id",
+          "entry_id",
+          "blocks",
+          "disagrees_with",
+          "created_at",
+          "kind",
+          "before",
+          "after"
+        ],
+        "title": "WaitingService",
         "type": "object"
       },
       "WeeklyHours": {
@@ -2383,6 +4414,118 @@
         ]
       }
     },
+    "/v1/businesses/{business_id}/brain/changes/{change_id}/undo": {
+      "post": {
+        "description": "Take back one owner's or administrator's save: every entry it changed, or\nnone.",
+        "operationId": "undo_brain_change",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "change_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Change Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "undo_refused, and nothing was written; the detail's type says why: already_undone, changed_again, key_taken or list_full."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Undo Brain Change",
+        "tags": [
+          "brain"
+        ]
+      }
+    },
     "/v1/businesses/{business_id}/brain/employees": {
       "post": {
         "description": "Add one entry.",
@@ -2504,7 +4647,7 @@
     },
     "/v1/businesses/{business_id}/brain/employees/{entry_id}": {
       "delete": {
-        "description": "Delete one entry for good.",
+        "description": "Delete one entry. The change can be undone.",
         "operationId": "delete_employee",
         "parameters": [
           {
@@ -2852,7 +4995,7 @@
     },
     "/v1/businesses/{business_id}/brain/faqs/{entry_id}": {
       "delete": {
-        "description": "Delete one entry for good.",
+        "description": "Delete one entry. The change can be undone.",
         "operationId": "delete_faq",
         "parameters": [
           {
@@ -3200,7 +5343,7 @@
     },
     "/v1/businesses/{business_id}/brain/hours/{entry_id}": {
       "delete": {
-        "description": "Delete one entry for good.",
+        "description": "Delete one entry. The change can be undone.",
         "operationId": "delete_hours",
         "parameters": [
           {
@@ -3875,7 +6018,7 @@
     },
     "/v1/businesses/{business_id}/brain/services/{entry_id}": {
       "delete": {
-        "description": "Delete one entry for good.",
+        "description": "Delete one entry. The change can be undone.",
         "operationId": "delete_service",
         "parameters": [
           {
@@ -4562,6 +6705,1531 @@
         "summary": "Send Chat Message",
         "tags": [
           "receptionist"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/proposals": {
+      "get": {
+        "description": "What waits for a decision, where the Brain's entries came from, and the last\nchanges a person made.",
+        "operationId": "list_proposals",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProposalsView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Proposals",
+        "tags": [
+          "proposals"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/proposals/bulk-approve": {
+      "post": {
+        "description": "Approve many as they are. One that has to be decided alone stays as it is and\nsays why; the others are approved.",
+        "operationId": "bulk_approve_proposals",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BulkApproval"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BulkAnswer"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Bulk Approve Proposals",
+        "tags": [
+          "proposals"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/proposals/count": {
+      "get": {
+        "description": "How many suggestions wait for a decision.",
+        "operationId": "count_proposals",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WaitingCount"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Count Proposals",
+        "tags": [
+          "proposals"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/proposals/{proposal_id}/approve": {
+      "post": {
+        "description": "Put one suggestion in the Brain as it is.",
+        "operationId": "approve_proposal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at.",
+            "in": "query",
+            "name": "seen_updated_at",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "const": "none",
+                  "type": "string"
+                }
+              ],
+              "description": "What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at.",
+              "title": "Seen Updated At"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. proposal_incomplete: it can only be approved edited. entry_limit_reached: the list is full, or duplicate_entry: the name is taken."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Approve Proposal",
+        "tags": [
+          "proposals"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/proposals/{proposal_id}/approve/employee": {
+      "post": {
+        "description": "Put the whole entry that is sent in the Brain instead of the suggestion. 404 when the suggestion is of another kind.",
+        "operationId": "approve_edited_employee",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at.",
+            "in": "query",
+            "name": "seen_updated_at",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "const": "none",
+                  "type": "string"
+                }
+              ],
+              "description": "What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at.",
+              "title": "Seen Updated At"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmployeeData"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Approve Edited Employee",
+        "tags": [
+          "proposals"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/proposals/{proposal_id}/approve/faq": {
+      "post": {
+        "description": "Put the whole entry that is sent in the Brain instead of the suggestion. 404 when the suggestion is of another kind.",
+        "operationId": "approve_edited_faq",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at.",
+            "in": "query",
+            "name": "seen_updated_at",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "const": "none",
+                  "type": "string"
+                }
+              ],
+              "description": "What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at.",
+              "title": "Seen Updated At"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FaqData"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Approve Edited Faq",
+        "tags": [
+          "proposals"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/proposals/{proposal_id}/approve/hours": {
+      "post": {
+        "description": "Put the whole entry that is sent in the Brain instead of the suggestion. 404 when the suggestion is of another kind.",
+        "operationId": "approve_edited_hours",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at.",
+            "in": "query",
+            "name": "seen_updated_at",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "const": "none",
+                  "type": "string"
+                }
+              ],
+              "description": "What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at.",
+              "title": "Seen Updated At"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HoursData"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Approve Edited Hours",
+        "tags": [
+          "proposals"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/proposals/{proposal_id}/approve/location": {
+      "post": {
+        "description": "Put the whole entry that is sent in the Brain instead of the suggestion. 404 when the suggestion is of another kind.",
+        "operationId": "approve_edited_location",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at.",
+            "in": "query",
+            "name": "seen_updated_at",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "const": "none",
+                  "type": "string"
+                }
+              ],
+              "description": "What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at.",
+              "title": "Seen Updated At"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LocationData"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Approve Edited Location",
+        "tags": [
+          "proposals"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/proposals/{proposal_id}/approve/policy": {
+      "post": {
+        "description": "Put the whole entry that is sent in the Brain instead of the suggestion. 404 when the suggestion is of another kind.",
+        "operationId": "approve_edited_policy",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at.",
+            "in": "query",
+            "name": "seen_updated_at",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "const": "none",
+                  "type": "string"
+                }
+              ],
+              "description": "What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at.",
+              "title": "Seen Updated At"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PolicyData"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Approve Edited Policy",
+        "tags": [
+          "proposals"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/proposals/{proposal_id}/approve/preferences": {
+      "post": {
+        "description": "Put the whole entry that is sent in the Brain instead of the suggestion. 404 when the suggestion is of another kind.",
+        "operationId": "approve_edited_preferences",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at.",
+            "in": "query",
+            "name": "seen_updated_at",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "const": "none",
+                  "type": "string"
+                }
+              ],
+              "description": "What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at.",
+              "title": "Seen Updated At"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PreferencesData"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Approve Edited Preferences",
+        "tags": [
+          "proposals"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/proposals/{proposal_id}/approve/service": {
+      "post": {
+        "description": "Put the whole entry that is sent in the Brain instead of the suggestion. 404 when the suggestion is of another kind.",
+        "operationId": "approve_edited_service",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          },
+          {
+            "description": "What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at.",
+            "in": "query",
+            "name": "seen_updated_at",
+            "required": true,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "const": "none",
+                  "type": "string"
+                }
+              ],
+              "description": "What the caller was shown: the `updated_at` of `before`, exactly as it was given, or `none` when `before` was null. Always sent: an approval that does not say what it saw could replace what nobody looked at.",
+              "title": "Seen Updated At"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ServiceData"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded). proposal_changed: the entry is not what `seen_updated_at` says any more. entry_limit_reached: the list is full, or duplicate_entry: the name is taken."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Approve Edited Service",
+        "tags": [
+          "proposals"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/proposals/{proposal_id}/reject": {
+      "post": {
+        "description": "Close one suggestion. The Brain is not touched.",
+        "operationId": "reject_proposal",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "proposal_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Proposal Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Nothing was written. proposal_decided: it was already decided; the detail's type is its status (approved, rejected or superseded)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Reject Proposal",
+        "tags": [
+          "proposals"
         ]
       }
     },

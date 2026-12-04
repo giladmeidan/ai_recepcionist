@@ -4,7 +4,8 @@ import { notFound } from "next/navigation";
 import { hasLocale } from "next-intl";
 import { readBrain, readLiveVersion } from "../api/brain";
 import { getBusiness } from "../api/businesses";
-import { AuthUnavailableError, redirectToSignIn, requireUser } from "../auth/session";
+import { countWaiting, readProposals, type Proposals } from "../api/proposals";
+import { AuthUnavailableError, redirectToSignIn, requireUser, type Session } from "../auth/session";
 import type { AppLocale } from "../i18n/locale";
 import { routing } from "../i18n/routing";
 import { parseBusinessId } from "./id";
@@ -48,6 +49,42 @@ export const loadBusiness = cache((locale: AppLocale, id: string) => load(locale
 export const loadBrain = cache((locale: AppLocale, id: string) => load(locale, id, readBrain));
 export const loadLiveVersion = cache((locale: AppLocale, id: string) =>
   load(locale, id, readLiveVersion),
+);
+
+// The reads a page can be drawn without. Whatever goes wrong is null, and never a redirect or a 404 of its
+// own: the reads above have already decided those for the page.
+async function optional<T>(
+  locale: AppLocale,
+  id: string,
+  read: (session: Session) => Promise<T | null>,
+): Promise<T | null> {
+  try {
+    return await read(await requireUser(locale, `/businesses/${id}`));
+  } catch (error) {
+    if (error instanceof AuthUnavailableError) return null;
+    throw error;
+  }
+}
+
+// Every page of a business waits for this number, so it does not wait for long.
+const COUNT_TIMEOUT_MS = 2000;
+
+// How many suggestions wait for a decision, for the sidebar.
+export const loadWaitingCount = cache((locale: AppLocale, id: string) =>
+  optional(locale, id, async ({ accessToken }) => {
+    const result = await countWaiting(accessToken, id, { timeoutMs: COUNT_TIMEOUT_MS });
+    return result.status === "ok" ? result.waiting : null;
+  }),
+);
+
+// What waits, where the entries came from and the last changes, with whose eyes: `userId` tells a person's own
+// changes from the others'. Null is "could not be read", which is not "there is nothing".
+export type Review = { proposals: Proposals; userId: string };
+export const loadReview = cache((locale: AppLocale, id: string) =>
+  optional<Review>(locale, id, async ({ accessToken, claims }) => {
+    const result = await readProposals(accessToken, id);
+    return result.status === "ok" ? { proposals: result.proposals, userId: claims.sub } : null;
+  }),
 );
 
 // The locale and the checked, lower-case id of a page under `/businesses/<id>`, or its 404.

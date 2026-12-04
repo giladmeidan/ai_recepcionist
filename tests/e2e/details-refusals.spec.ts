@@ -135,6 +135,24 @@ test("details: refused saves keep what was typed, a repeated one counts once, an
   await expect(main.getByRole("status")).toHaveText(form("saved"));
   expect((await brain()).location).toMatchObject({ city: "חולון" });
 
+  // Undoing that save (T201). Somebody else changed it meanwhile: refused, said, and what was typed since stays.
+  const undo = main.getByRole("button", { name: he("Undo.submit") });
+  const said = page.locator(":focus");
+  await callApi(page, "PUT", `${api}/location`, { city: "בת ים" });
+  await field(page, "contact.street").fill("סוקולוב 10");
+  await undo.click();
+  await expect(said).toHaveText(he("Undo.problems.changed_again"));
+  await expect(undo).toHaveCount(0);
+  await expect(field(page, "contact.street")).toHaveValue("סוקולוב 10");
+  // A save of its own can be undone here, and the form then has what is stored.
+  await saveButton(page).click();
+  await expect(main.getByRole("status")).toHaveText(form("saved"));
+  await undo.click();
+  await expect(said).toHaveText(he("Undo.done"));
+  await expect(field(page, "contact.city")).toHaveValue("בת ים");
+  await expect(field(page, "contact.street")).toHaveValue("");
+  expect((await brain()).location).toMatchObject({ city: "בת ים", street: null });
+
   // Delete, by keyboard only: the first Enter asks, the second deletes. One that somebody else has deleted
   // ends at the list too.
   const ids: string[] = [];
@@ -158,6 +176,15 @@ test("details: refused saves keep what was typed, a repeated one counts once, an
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(`${details}/faqs`);
     await expect(row).toHaveCount(2 - index);
+    if (goneAlready) continue;
+    // What this delete took can come back, the same entry; then it is deleted again.
+    await expect(said).toContainText(he("Undo.deleted"));
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Enter");
+    await expect(said).toHaveText(he("Undo.done"));
+    await expect(row).toHaveCount(3);
+    expect((await brain()).faqs.map((faq) => faq.id)).toContain(ids[index]);
+    await callApi(page, "DELETE", `${api}/faqs/${ids[index]}`);
   }
   expect((await brain()).faqs.map((faq) => faq.id)).toEqual([ids[2]]);
 

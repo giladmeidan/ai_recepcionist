@@ -6,6 +6,8 @@ Accepted, 27 November 2026
 
 T101, 2 December 2026 (ADR-022): until `proposals` exists (T201) an owner-stated fact is a row in a Brain table, approved by definition: "source = owner, status = approved" means `source = 'owner'` and being in the table. The proposal row and the undo it allows arrive with T201.
 
+T201, 4 December 2026 (ADR-024): the proposal row and the undo exist. "The application, not the model, sets source and status" is now also kept by the database: a row whose source is not `owner` always has `suggested` and is never `undone`, `owner` is only `approved` or `undone`, and `approved` names `decided_by`. The check takes any uuid there, so a job is kept out only with its grant: T206's policy and column grant must require status `proposed`, no `owner` source and no `decided_by`. The checks are in ADR-024.
+
 ## Context
 
 v1.0 required owner approval of every fact. For facts the owner has just said or typed, that is

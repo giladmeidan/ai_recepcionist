@@ -97,6 +97,7 @@ refuses any other, and `make doctor` names the fix. Do not `brew upgrade uv`; a 
 `make demo-salon` makes the Hebrew demo salon "מספרת דנה" (T101: signs in the demo account, fills the Brain through the services,
 publishes version 1, prints the sign-in details and the salon; needs `make up`; repeatable; refuses unless the stack is local).
 `make demo-versions` then raises a price, publishes, rolls back and restores it, step by step.
+`make demo-proposals` (T201) adds about 12 sample suggested facts to the demo salon, to review in the app; writes no Brain row, no version; repeatable. Guide: `docs/runbooks/review-suggestions.md`.
 `make e2e` (Playwright in a real Chromium; builds the web app and starts its own servers; needs `make up` and `make setup`; CI runs it in the `isolation-e2e` leg).
 `make eval` (T108) runs the receptionist's Hebrew cases on the real model (Haiku, costs money, refuses without `EVAL_BUDGET_USD` of at most 1.00, needs a key in `.env`; one case: `make eval EVAL_ARGS="--case <id>"`).
 `make demo` (T108) is the owner's demo of Phase 1: no live version, it makes and publishes the salon; a live version, it writes nothing and says if there are unpublished edits; then it prints the sign-in, `make start` and the playground address. Guide: `docs/runbooks/demo-phase-1.md`.

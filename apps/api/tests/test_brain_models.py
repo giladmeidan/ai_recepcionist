@@ -14,7 +14,7 @@ from typing import Any
 
 import pytest
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, _compact
-from aibos_api.modules.brain import models, service
+from aibos_api.modules.brain import models, service, writes
 from aibos_api.modules.brain.models import (
     Brain,
     EmployeeData,
@@ -503,8 +503,8 @@ def test_an_empty_brain_has_no_location_and_no_preferences_not_empty_ones() -> N
 def test_the_audit_payload_of_every_kind_fits_the_audit_format(kind: EntryKind) -> None:
     spec = service.TABLES[kind]
     everything = list(spec.data.model_fields)
-    created = service.created_payload(spec)
-    updated = service.updated_payload(spec, everything)
+    created = writes.created_payload(spec)
+    updated = writes.updated_payload(spec, everything)
     assert _compact(created) and _compact(updated)  # `record`'s own check
     assert created == {"kind": kind.value}
     assert updated["changed"] == len(everything)
@@ -519,7 +519,7 @@ def test_the_audit_payload_of_every_kind_fits_the_audit_format(kind: EntryKind) 
 
 def test_a_long_list_of_changed_fields_is_cut_at_a_whole_name() -> None:
     spec = service.TABLES[EntryKind.HOURS]
-    payload = service.updated_payload(spec, list(spec.data.model_fields))
+    payload = writes.updated_payload(spec, list(spec.data.model_fields))
     fields = payload["fields"]
     assert isinstance(fields, str) and len(fields) <= 64
     assert fields.endswith("+more")

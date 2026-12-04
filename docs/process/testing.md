@@ -321,6 +321,9 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   so `page.route()` never sees it, and only a server pointed at a failing API returns a real 503. The
   web servers get `API_BASE_URL` explicitly, so the root `.env` can never send a test to another
   worktree's `make start`.
+- **Suggested facts (T201).** No route makes one, so `suggestFacts` (`tests/e2e/support/suggestions.ts`) runs
+  `suggest_facts.py` with uv: it calls `suggest` as the person signed in in the browser, with their own token (read
+  from standard input), on the local stack only.
 - **One run per worktree.** Run one `make e2e` at a time in a worktree, and not at the same time as
   `make build` or `make verify` in it: they share `apps/web/.next` (a second build rewrites it under
   a running `next start`, which then fails with "Could not find a production build") and
@@ -339,7 +342,7 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   then asserts none are left and prints
   `e2e cleanup: run <tag>: removed <n> users and <n> businesses and <n> mail messages, 0 left`. The two cleanups are
   independent: one that throws does not stop the other, and a leak in either fails the run. A run makes
-  seven sign-ups, two sign-ins, one `/recover` and two `/verify`; local Auth allows about 30 of each
+  thirteen sign-ups, two sign-ins, one `/recover` and two `/verify`; local Auth allows about 30 of each
   kind per 5 minutes per IP (sign-ups and sign-ins together), shared with the integration tests and every
   other session.
 - **Mail (Mailpit, T092).** The recovery journey reads the emailed link from Mailpit, the local mail

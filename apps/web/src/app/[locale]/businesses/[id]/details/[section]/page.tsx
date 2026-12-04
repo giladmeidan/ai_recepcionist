@@ -1,4 +1,5 @@
 import { loadDetails } from "../../../../../../business/load";
+import { rememberedChange } from "../../../../../../business/saved-change";
 import {
   sectionMetadata,
   sectionParams,
@@ -19,5 +20,5 @@ export default async function SectionPage({ params }: { params: SectionParams })
     const title = await sectionTitle(locale, section);
     return <DetailsLoadError locale={locale} title={title} path={detailsPath(id, section)} />;
   }
-  return <SectionView section={section} details={details} />;
+  return <SectionView section={section} details={details} note={await rememberedChange()} />;
 }

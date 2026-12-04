@@ -12,6 +12,8 @@ Shared frontend components: shadcn/ui on Tailwind 4, imported by `apps/web` as `
   `<label>` (13 px, secondary text; no Radix dependency; tie it to its field with `htmlFor`).
 - `src/components/select.tsx`, `textarea.tsx`: the same box on a native `<select>` (it follows a new `defaultValue`,
   which React does not do) and a text area that grows with its text.
+- `src/components/checkbox.tsx`: the platform's own checkbox in the accent colour, inside a label of 44 px that
+  names it (or give it an `aria-label`); `indeterminate` for "some of them".
 - `src/components/card.tsx`: the design's card, a `div` with `data-slot="card"` (12 px radius, 1 px border, `card` fill, 20 px padding). No subcomponents; pass `className` to change the padding (`cn` merges, so `p-8` replaces `p-5`).
 - `src/lib/utils.ts`: `cn`, which merges Tailwind classes (`px-2 px-4` gives `px-4`) and knows the
   design's own steps (`text-small`, `rounded-tile`).

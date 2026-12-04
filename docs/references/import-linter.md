@@ -37,6 +37,10 @@ reading a `make imports` failure.
 - With no config argument, it reads `setup.cfg`, `.importlinter` or `pyproject.toml` from the
   working directory; `make imports` names `pyproject.toml` so a stray file cannot replace it.
 
+- `protected` (T201, read in the installed 2.17 `contracts/protected.py`): only `allowed_importers` may
+  **directly** import `protected_modules`; every other module of every root package is refused, siblings in
+  the same package included. Both sides count as packages unless `as_packages = false`. It can name one file.
+
 ## Two root packages (T023)
 Read in the installed 2.17 source (`site-packages/importlinter`):
 - `application/use_cases.py:436-441`: `root_package` is turned into `root_packages =
@@ -66,8 +70,9 @@ Read in the installed 2.17 source (`site-packages/importlinter`):
   git-ignored); `make imports` always passes `--no-cache`.
 
 ## Known limitations
-- Package-level contracts cannot tell a module's read interface from its apply-change one, so
-  the "(read)" and "(status)" qualifiers of overview §3 are reviewed by hand.
+- Package-level contracts cannot tell a module's read interface from its apply-change one. For `brain`
+  the write functions are a file of their own that `brain-writes` protects (T201); the other "(read)" and
+  "(status)" qualifiers of overview §3 are reviewed by hand.
 - "Only `app.py` imports `router.py`" is a convention (a `protected` contract could check it).
 - The tests are not analysed: only the two root packages, `aibos_api` and `aibos_workers`, are.
   (`include_external_packages` only adds third-party packages to the graph.)

@@ -56,9 +56,14 @@ CURRENCY = "ILS"
 
 
 class Source(StrEnum):
-    """Where a fact came from. Only the owner, today (the same as the Brain's)."""
+    """Who stands behind a fact (the same as the Brain's). Every version published
+    before T201 says `owner`; widening this list is not a new schema version, because
+    each of them still reads the same."""
 
     OWNER = "owner"
+    WEBSITE = "website"
+    FILE = "file"
+    INTERVIEW = "interview"
 
 
 class PriceKind(StrEnum):

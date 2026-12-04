@@ -428,19 +428,45 @@ No design draws these entries; they are built from the tokens.
 - **Logs:** the API client logs `POST /v1/businesses`, a status or error class, and the error code and
   request id (`describeEnvelope`); never the token, the name, the zone or the API's `details`.
 
-## Business details and publishing (T102)
+## The Business Brain and publishing (T102, T201)
 
-- **Routes:** `/businesses/<id>/details` is the landing page: the draft banner, the publish panel and one row
-  per section with what is in it. The sections (`src/business/sections.ts`) are at `/details/<section>`.
+- **Routes:** `/businesses/<id>/details` is the first page, "המוח העסקי" (`details-overview.tsx`): the draft
+  banner, the publish panel, what waits for a decision (`waiting-suggestions.tsx`), every fact by section
+  (`brain-facts.tsx`) and the last changes (`changes-card.tsx`). One suggestion with its form is at
+  `/details/suggestions/<id>`. The sections (`src/business/sections.ts`) are at `/details/<section>`.
+- **An entry in words:** by kind, as the API names it (`src/business/entries.ts`): `EntryValue` and
+  `useEntryName` (`entry-value.tsx`), `SourceName`, `SourceDetails` and `FactSource` (`source-line.tsx`),
+  `StatusPill`. What came from a page or a file is text in its own direction, and an address is never a link.
 - **Reading:** a page calls `businessParams(params)` (locale and checked id, or 404), then
   `loadDetails(locale, id)` (`src/business/load.ts`): the business, its Brain and the live version, each one
   API call per request, shared with the layout. An `error` is `DetailsLoadError` with the page's own title and
   a retry of that page. When the business itself cannot be read, the layout shows `BusinessLoadError`, which
-  takes both from the path.
+  takes both from the path. Two reads are of what a page can do without, so a failure is null and not the error
+  state: `loadWaitingCount`, the sidebar's badge (2 seconds at most, owner and administrator only), and
+  `loadReview`, the suggestions, origins and last changes. Null is "could not be read", and the page says so.
+- **Undo:** the answer of a save does not name its change. `withChange` (`src/business/saved-change.ts`) reads the
+  last changes before and after the save and takes the one that is new, this person's and of what was saved; when
+  that is none or more than one, nothing is offered. A form that stays gets it in its state. A list's entry ends on
+  a redirect, so its change goes in the cookie `saved-change`, of that one address, which `SavedNotice` deletes when
+  it is shown. `undoAction` is the one undo, and what came of it is a message that takes the focus (`undo.tsx`).
+- **Suggestions:** `src/business/suggestions.ts` groups them (those that differ are one set) and says their status;
+  what may be approved with others is the API's `blocks`, never decided here. The words of one are
+  `suggestion-content.tsx`, made on the server; choosing and deciding is `waiting-list.tsx`. One decision runs at a
+  time, and its message takes the focus where the suggestion is or was. An approval sends back `updated_at` of the
+  entry it was shown as text: a `Date` loses its microseconds, and the API would say that the entry changed. After a
+  decision, and after a refusal that has something new to show, the action calls `refresh()`.
+- **A suggestion's own form** (`suggestion-form.tsx`): `src/business/suggestion-forms.ts` reuses the forms below, and has
+  one of a single day and of a single policy. An approval there ends on the first page, with the one-page cookie
+  `approved-suggestion` for its message. The API has no read of one suggestion, only of what waits, so any id that is
+  not in that list is "not waiting any more", a 200 (or "not among the ones shown", when there are more than the API
+  gives); only an address that is no id is a 404. The form holds the whole entry, so it also sends what it started with
+  (`started`): after any refusal only what the person changed is kept (`changedValues`; a price, and the hours of a day,
+  change as one), and the rest is the entry as it is then. The card beside it has every field as it is now.
 - **Writing:** a server action starts with `openAction(formData, pathOf)` (`src/business/action-context.ts`:
   the hidden `locale` and `business` fields and the session) and sends one `saveBrain` or `publishBrain`
-  (`src/api/brain.ts`). Every answer of the API is one status: `ok`, `invalid` (`fields` are paths such as
-  `name`, `days.2.opens_at`, and `""` for a rule between fields), `duplicate` (`field`), `limit`,
+  (`src/api/brain.ts`; the undo and the decisions are in `src/api/proposals.ts`, what they share in `src/api/call.ts`). Every
+  answer of the API is one status: `ok`, `invalid` (`fields` are paths such as `name`, `days.2.opens_at`, and
+  `""` for a rule between fields), `duplicate` (`field`), `limit`,
   `forbidden`, `not_found`, `unauthenticated`, `unavailable`, `error`, and for a publish `refused` with its
   reasons. The API's own text is never read. After a save that worked, call `refresh()`.
 - **Sections** (`/details/[section]`, `/new` and `/[entry]` under those with a list): one table of forms,
