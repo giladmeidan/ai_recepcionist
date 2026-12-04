@@ -158,7 +158,13 @@ def test_the_demo_file_loads_compiles_and_is_the_salon_the_brief_describes() -> 
     assert len(brain.faqs) == 8
     topics = {p.topic for p in brain.policies}
     assert PolicyTopic.DEPOSIT in topics
-    assert set(PolicyTopic) - topics == {PolicyTopic.REFUNDS}  # the one unknown
+    assert set(PolicyTopic) - topics == {  # unknown on purpose
+        PolicyTopic.REFUNDS,
+        PolicyTopic.SENSITIVITY_TEST,
+        PolicyTopic.GIFT_VOUCHERS,
+        PolicyTopic.PRODUCT_RETURNS,
+        PolicyTopic.PETS,
+    }
     assert brain.preferences is not None and brain.preferences.languages[0] == "he"
 
     # Hebrew, written for the salon: every name and sentence has Hebrew letters.

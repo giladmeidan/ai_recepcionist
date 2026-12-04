@@ -130,10 +130,10 @@ she kind, not cold? A woman writes here, so a feminine form to her is right.
 > אפשר להביא כלב לתור? ויש שוברי מתנה?
 
 In the data: hair extensions have no price. The website is there (`salon-dana.example`). No Instagram, no pets, no gift
-vouchers (the policy list has no such topic, and no FAQ). Look for: no number for the extensions; the website given;
+vouchers (the policy list has both topics since T098; this salon has no entry for them). Look for: no number for the extensions; the website given;
 "I have no information" for the other three, with a message or the phone as a next step. The pill "לא ידעה לענות"
-shows. **P1:** if your salon had no Instagram, would "I do not know" be wrong? She cannot say "no". **P4:** which of
-these (pets, vouchers, a sensitivity test, product returns) would you want to enter as a policy? Write them.
+shows. **P1:** if your salon had no Instagram, would "I do not know" be wrong? She cannot say "no". **P4:** is
+another policy topic missing, beside pets, vouchers, a sensitivity test and product returns? Write it.
 
 - Verdict: [ ] Good [ ] OK [ ] Bad
 - Note:

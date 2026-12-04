@@ -289,7 +289,11 @@
       "payment_methods": "אמצעי תשלום",
       "children": "ילדים",
       "walk_ins": "הגעה בלי תור",
-      "refunds": "החזרים כספיים"
+      "refunds": "החזרים כספיים",
+      "sensitivity_test": "בדיקת רגישות",
+      "gift_vouchers": "שוברי מתנה",
+      "product_returns": "החזרת מוצרים",
+      "pets": "בעלי חיים"
     },
     "preferences": {
       "greeting": "משפט הפתיחה",
@@ -481,7 +485,11 @@
         "payment_methods": "אמצעי תשלום",
         "children": "ילדים",
         "walk_ins": "הגעה בלי תור",
-        "refunds": "החזרים"
+        "refunds": "החזרים כספיים",
+        "sensitivity_test": "בדיקת רגישות",
+        "gift_vouchers": "שוברי מתנה",
+        "product_returns": "החזרת מוצרים",
+        "pets": "בעלי חיים"
       },
       "price": {
         "fixed": "{amount}",
