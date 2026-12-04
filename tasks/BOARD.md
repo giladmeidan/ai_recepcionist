@@ -7,8 +7,8 @@ Work we chose to leave for later: [BEFORE_PILOT](BEFORE_PILOT.md)
 States: `todo` → `planned` → `building` → `review` → `verifying` → `done` · `blocked` (say why) · `dropped` (say why)
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
-**Current phase: 1 — Walking skeleton.** Phase 0 closed on 2026-12-02: the owner ran its demo and accepted it.
-**In progress:** closing Phase 1 (`phase-demo`): the phase-wide security and screen reviews, then the owner's demo. **After it:** the owner decides the schema retro, and approved fixes are merged before any Phase 2 task builds on the data model.
+**Current phase: between 1 and 2.** Phase 0 closed on 2026-12-02. Phase 1 (Walking skeleton) closed on 2026-12-04: the owner said it is done.
+**In progress:** nothing is being built. **Next:** the owner decides the schema retro, then `plan-phase` puts Phase 2's rows here (a draft is being written on `docs/phase-2-plan`).
 
 ## Waiting on the owner
 
@@ -22,12 +22,11 @@ Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `a
 | Read the draft Hebrew of the salon's details screens: the questions at the end of `tasks/T102-salon-details.md` (the receptionist's name is decided, T097) | Wording only; nothing waits for it | open |
 | Read the receptionist's Hebrew: the page "שיחת ניסיון" and its replies ("Hebrew that sounds odd" in `tasks/T105-receptionist-chat.md`), best while trying it | Wording only; nothing waits for it | open |
 | May every team member, a viewer included, try the receptionist and read the others' test chats? Built: yes; one line to change | Before anyone can be invited (WS-6) | open |
-| Run the Phase 1 demo and judge the 11 chats: `make demo`, `docs/runbooks/demo-phase-1.md` | Closing Phase 1 | open |
-| Decide the schema retro, `docs/architecture/schema-retro-phase-1.md`: P4, P7 and P8 before T201, P1 before T203 | Phase 2 | open, best after the demo |
+| Decide the schema retro, `docs/architecture/schema-retro-phase-1.md`: P4, P7 and P8 before T201, P1 before T203 | Phase 2 | open, the next decision |
 
 ## Phase 1 — Walking skeleton
 
-Every task is done. What is left is the phase's close, above.
+Closed on 2026-12-04. Every task is done.
 
 Regrouped on 2026-12-02 (owner): one task is one thing the owner can try. The eight core tasks that were left are four.
 

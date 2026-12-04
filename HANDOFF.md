@@ -10,7 +10,9 @@ What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/
 recover a password, create a business and see its dashboard in Hebrew, and `make start` runs all of it locally.
 The job queue, the audit log, tenant isolation and `LLMPort` are in place.
 
-**Phase 1 has started, and the Brain exists (T101).** A salon's details live in typed tables, are published as immutable
+**Phase 1 (Walking skeleton) is closed:** the owner accepted it on 2026-12-04.
+
+**The Brain exists (T101).** A salon's details live in typed tables, are published as immutable
 versions and can be rolled back. `make demo-salon` fills in and publishes a Hebrew demo salon; `make demo-versions` shows
 a price change, a publish and a rollback.
 
@@ -29,7 +31,7 @@ today's receptionist. `make eval` refuses while an older `.env` says `EVAL_BUDGE
 
 ## In flight
 
-Closing Phase 1 (`phase-demo` skill). The migration slot is free. Phase 2 is being drafted in another chat, on `docs/phase-2-plan`.
+Nothing is being built. The migration slot is free. Phase 2 is being drafted in another chat, on `docs/phase-2-plan`.
 
 ## What changed on 2026-12-02: the process
 
@@ -46,12 +48,11 @@ The owner found development too slow, we measured it, and the rules changed. If 
 
 ## Next
 
-1. Done on 2026-12-04: the security review of the whole phase (no blocker or major) and of its screens (majors fixed).
-2. The owner's demo: `make demo`, `docs/runbooks/demo-phase-1.md`. The notes go into the schema retro.
-3. The owner decides the retro (`docs/architecture/schema-retro-phase-1.md`). Approved fixes are merged before Phase 2 uses them.
-4. `plan-phase` for Phase 2.
+1. The owner decides the schema retro (`docs/architecture/schema-retro-phase-1.md`): P4, P7 and P8 before T201, P1 before
+   T203. Approved fixes are merged before Phase 2 uses them.
+2. `plan-phase` for Phase 2, from the draft.
 
 ## Waiting on the owner
 
-The list is on the board: the demo, the retro decisions, a monthly spend limit in the Anthropic console, whether the web
+The list is on the board: the retro decisions, a monthly spend limit in the Anthropic console, whether the web
 chat link stays in the MVP beside WhatsApp, marking the GitGuardian false positives, the draft Hebrew of T102 and T105, and who may read test chats.
