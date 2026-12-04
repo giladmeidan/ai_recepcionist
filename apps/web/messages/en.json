@@ -289,7 +289,11 @@
       "payment_methods": "Payment methods",
       "children": "Children",
       "walk_ins": "Walk-ins",
-      "refunds": "Refunds"
+      "refunds": "Refunds",
+      "sensitivity_test": "Sensitivity test",
+      "gift_vouchers": "Gift vouchers",
+      "product_returns": "Product returns",
+      "pets": "Pets"
     },
     "preferences": {
       "greeting": "Opening line",
@@ -481,7 +485,11 @@
         "payment_methods": "Payment methods",
         "children": "Children",
         "walk_ins": "Walk-ins",
-        "refunds": "Refunds"
+        "refunds": "Refunds",
+        "sensitivity_test": "Sensitivity test",
+        "gift_vouchers": "Gift vouchers",
+        "product_returns": "Product returns",
+        "pets": "Pets"
       },
       "price": {
         "fixed": "{amount}",

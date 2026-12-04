@@ -8,7 +8,7 @@ States: `todo` → `planned` → `building` → `review` → `verifying` → `do
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
 **Current phase: between 1 and 2.** Phase 0 closed on 2026-12-02. Phase 1 (Walking skeleton) closed on 2026-12-04: the owner said it is done.
-**In progress:** nothing is being built. **Next:** the owner decides the schema retro, then `plan-phase` puts Phase 2's rows here (a draft is being written on `docs/phase-2-plan`).
+**In progress:** nothing is being built. The schema retro is decided. **Next:** `plan-phase` puts Phase 2's rows here (a draft is being written on `docs/phase-2-plan`).
 
 ## Waiting on the owner
 
@@ -19,10 +19,9 @@ Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `a
 | A Meta developer app with a WhatsApp test number, for the M2 demo (free; T314 confirms) | T314, T318, T313 (Phase 3) | not needed yet |
 | GitGuardian: mark incidents 42404184, 42549701 to 42549704 and 41732732 as false positives (test values and names, no real secret) | Quiet pull requests; the check is not required | open |
 | Look at the screens that have no canvas design: T063 (`tasks/evidence/T063/`), T092 (`tasks/evidence/T092/verifier/shots/`), T075 (`tasks/evidence/T075/`) | Their look; best done in the Phase 0 demo | open |
-| Read the draft Hebrew of the salon's details screens: the questions at the end of `tasks/T102-salon-details.md` (the receptionist's name is decided, T097) | Wording only; nothing waits for it | open |
+| Read the draft Hebrew of the salon's details screens: the questions at the end of `tasks/T102-salon-details.md` (the receptionist's name is decided, T097), and the four new policy labels of T098 (בדיקת רגישות, שוברי מתנה, החזרת מוצרים, בעלי חיים) | Wording only; nothing waits for it | open |
 | Read the receptionist's Hebrew: the page "שיחת ניסיון" and its replies ("Hebrew that sounds odd" in `tasks/T105-receptionist-chat.md`), best while trying it | Wording only; nothing waits for it | open |
 | May every team member, a viewer included, try the receptionist and read the others' test chats? Built: yes; one line to change | Before anyone can be invited (WS-6) | open |
-| Decide the schema retro, `docs/architecture/schema-retro-phase-1.md`: P4, P7 and P8 before T201, P1 before T203 | Phase 2 | open, the next decision |
 
 ## Phase 1 — Walking skeleton
 
@@ -40,7 +39,7 @@ Dropped: T110, the free-tier voice sanity check (2026-12-01, ADR-021: WhatsApp f
 ## Later phases
 
 Phases 2 to 5 are sketched in the dev plan and get their rows here when each phase starts (`plan-phase` skill), merged to the
-same size as Phase 1's. New IDs outside a phase's own numbers continue from T098.
+same size as Phase 1's. New IDs outside a phase's own numbers continue from T099.
 
 ## Done
 
@@ -104,3 +103,4 @@ How each task went is in its task file and pull request.
 | T105 | Chat with the receptionist in a Hebrew playground: answers from the pinned version, takes a message, hands off, shows its facts and actions | 2026-12-03, pull request #90 |
 | T108 | Judge it: light evals with a baseline, `make demo`, the schema retro | 2026-12-04, pull request #91 |
 | T097 | One name for the receptionist: "המזכירה", and "המזכירה הדיגיטלית" to customers | 2026-12-04, pull request #92 |
+| T098 | Four more policy topics, and the owner's schema-retro decisions | 2026-12-04, pull request #93 |

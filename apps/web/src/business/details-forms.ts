@@ -11,7 +11,7 @@ import type { Section } from "./sections";
 type Schemas = components["schemas"];
 export type FormValues = Record<string, string>;
 
-// The eight topics of the contract, in the order of the form. `tsc` fails here when the contract gains one,
+// The topics of the contract, in the order of the form. `tsc` fails here when the contract gains one,
 // and in the form when one has no label.
 const TOPICS = {
   cancellation: true,
@@ -22,6 +22,10 @@ const TOPICS = {
   children: true,
   walk_ins: true,
   refunds: true,
+  sensitivity_test: true,
+  gift_vouchers: true,
+  product_returns: true,
+  pets: true,
 } satisfies Record<Schemas["PolicyTopic"], true>;
 export const POLICY_TOPICS = Object.keys(TOPICS) as Schemas["PolicyTopic"][];
 

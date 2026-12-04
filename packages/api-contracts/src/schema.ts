@@ -976,7 +976,7 @@ export interface components {
          * @description The known policy topics. A new one is a line here, not a migration.
          * @enum {string}
          */
-        PolicyTopic: "cancellation" | "late_arrival" | "no_show" | "deposit" | "payment_methods" | "children" | "walk_ins" | "refunds";
+        PolicyTopic: "cancellation" | "late_arrival" | "no_show" | "deposit" | "payment_methods" | "children" | "walk_ins" | "refunds" | "sensitivity_test" | "gift_vouchers" | "product_returns" | "pets";
         /**
          * PreferencesData
          * @description How the receptionist speaks and when it hands over. Nothing about a channel.

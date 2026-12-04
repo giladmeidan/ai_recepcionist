@@ -48,11 +48,10 @@ The owner found development too slow, we measured it, and the rules changed. If 
 
 ## Next
 
-1. The owner decides the schema retro (`docs/architecture/schema-retro-phase-1.md`): P4, P7 and P8 before T201, P1 before
-   T203. Approved fixes are merged before Phase 2 uses them.
-2. `plan-phase` for Phase 2, from the draft.
+`plan-phase` for Phase 2, from the draft. The owner approved all eight proposals of the schema retro on 2026-12-04
+(`docs/architecture/schema-retro-phase-1.md`, the Decision column): the Phase 2 briefs take in P1, P2, P7 and P8. P4 is built (T098).
 
 ## Waiting on the owner
 
-The list is on the board: the retro decisions, a monthly spend limit in the Anthropic console, whether the web
+The list is on the board: a monthly spend limit in the Anthropic console, whether the web
 chat link stays in the MVP beside WhatsApp, marking the GitGuardian false positives, the draft Hebrew of T102 and T105, and who may read test chats.

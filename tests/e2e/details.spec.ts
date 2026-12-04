@@ -64,12 +64,15 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   await expect(sidebar).toContainText("גבעתיים");
   await expect(sidebar).not.toContainText(he("Categories.hair_salon"));
 
-  // A policy.
+  // Two policies, one under a topic of T098, still there after a reload.
   await main.getByRole("link", { name: he("Details.title") }).click();
   await section("policies").click();
   await field(page, "policies.cancellation").fill("עד 24 שעות לפני התור.");
+  await field(page, "policies.pets").fill("אפשר להגיע עם כלב קטן.");
   await saveButton(page).click();
   await expect(status).toHaveText(form("saved"));
+  await page.reload();
+  await expect(field(page, "policies.pets")).toHaveValue("אפשר להגיע עם כלב קטן.");
 
   // The week, on a phone, with one button: open, closed and not known.
   await page.setViewportSize({ width: 375, height: 812 });

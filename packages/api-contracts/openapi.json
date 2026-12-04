@@ -1242,7 +1242,7 @@
             "items": {
               "$ref": "#/components/schemas/PolicyData"
             },
-            "maxItems": 8,
+            "maxItems": 12,
             "title": "Policies",
             "type": "array"
           }
@@ -1316,7 +1316,11 @@
           "payment_methods",
           "children",
           "walk_ins",
-          "refunds"
+          "refunds",
+          "sensitivity_test",
+          "gift_vouchers",
+          "product_returns",
+          "pets"
         ],
         "title": "PolicyTopic",
         "type": "string"

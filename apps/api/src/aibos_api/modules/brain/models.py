@@ -84,6 +84,10 @@ class PolicyTopic(StrEnum):
     CHILDREN = "children"
     WALK_INS = "walk_ins"
     REFUNDS = "refunds"
+    SENSITIVITY_TEST = "sensitivity_test"
+    GIFT_VOUCHERS = "gift_vouchers"
+    PRODUCT_RETURNS = "product_returns"
+    PETS = "pets"
 
 
 class ReplyLength(StrEnum):

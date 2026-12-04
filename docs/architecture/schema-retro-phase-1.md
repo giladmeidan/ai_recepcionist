@@ -1,8 +1,8 @@
 # Schema retro, Phase 1
 
-Proposals only. Written for T108 (step 5), 2026-12-04. No migration, no schema change, no code change in
-this task. You decide each proposal in the table below: approve, change or reject. Approved ones become
-one `schema` task, merged before the Phase 2 task that needs them.
+**Decided.** The owner approved all eight proposals as recommended on 2026-12-04 (the Decision column). Written for T108 as
+proposals; the text below is the reasoning at that time. P4 is built in T098. P1, P2, P7 and P8 are lines the Phase 2 briefs
+must take in; P3, P5 and P6 change nothing now.
 
 **Which decisions you must make, and when.**
 - **Before Phase 2 starts (before T201):** P4 (the list of policy topics: T201's proposal carries the topic)
@@ -32,14 +32,14 @@ Look at the schema again after T210 (extraction evals), on realistic website dat
 
 | # | Proposal | Needed before Phase 2? | Needs a migration? | v1 snapshots still fit? | Decision |
 |---|---|---|---|---|---|
-| P1 | Keep `null` = not known. Record "asked, owner said none" in a new table owned by `brain`, outside the snapshot (option C) | **Decide before T203.** Not before T201 | Yes: one new table, in T203 or a small task before T204 | Yes (the snapshot does not change). Option D: no, needs v2 | |
-| P2 | No new column. Rule: an add-on has its amount in its text or its own entry. Warn on mismatch | A line in the T204 and T208 briefs | No | Yes | |
-| P3 | Which employee does which service: do nothing now | No | No | Yes | |
-| P4 | Add 2 to 4 policy topics you choose; the rest go to FAQs | **Yes: decide before T201 and T204** | No (a line in two Python files and a regenerated schema) | Yes (older code cannot read a new topic) | |
-| P5 | Keep `handoff_rules` and `topics_to_avoid` as text; define them; typed handoff comes with T301 | No | No | Yes | |
-| P6 | What she can do (booking): leave to T301, one line in its brief | No | No (T301's own) | n/a, T301 decides | |
-| P7 | `source`: T201 widens it (Brain check and snapshot `Source`) and keeps the row id | A line in the T201 brief | Yes, inside T201 | Yes (old code cannot read a new `source`) | |
-| P8 | Effective dates: T201 keeps the source's date on the proposal; `valid_from` later | A line in the T201 brief | No now; later nullable columns | Yes, while it stays out of the snapshot | |
+| P1 | Keep `null` = not known. Record "asked, owner said none" in a new table owned by `brain`, outside the snapshot (option C) | **Decide before T203.** Not before T201 | Yes: one new table, in T203 or a small task before T204 | Yes (the snapshot does not change). Option D: no, needs v2 | Approved: option C. She keeps saying she does not know; "there is none" to customers can come later |
+| P2 | No new column. Rule: an add-on has its amount in its text or its own entry. Warn on mismatch | A line in the T204 and T208 briefs | No | Yes | Approved |
+| P3 | Which employee does which service: do nothing now | No | No | Yes | Approved: nothing now |
+| P4 | Add 2 to 4 policy topics you choose; the rest go to FAQs | **Yes: decide before T201 and T204** | No (a line in two Python files and a regenerated schema) | Yes (older code cannot read a new topic) | Approved: sensitivity test, gift vouchers, product returns, pets (T098) |
+| P5 | Keep `handoff_rules` and `topics_to_avoid` as text; define them; typed handoff comes with T301 | No | No | Yes | Approved: keep as text |
+| P6 | What she can do (booking): leave to T301, one line in its brief | No | No (T301's own) | n/a, T301 decides | Approved: T301 |
+| P7 | `source`: T201 widens it (Brain check and snapshot `Source`) and keeps the row id | A line in the T201 brief | Yes, inside T201 | Yes (old code cannot read a new `source`) | Approved: widen `source`. The link to the exact page or file stays on the proposal, not in the snapshot |
+| P8 | Effective dates: T201 keeps the source's date on the proposal; `valid_from` later | A line in the T201 brief | No now; later nullable columns | Yes, while it stays out of the snapshot | Approved: keep each source's date, show the conflict, the owner decides; the newer never wins by itself |
 
 Detail follows, one section each.
 
