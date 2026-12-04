@@ -112,6 +112,12 @@ Needed: yes (`owner`) · Given on: 2026-12-04, typed in the orchestrator session
 - Tests: 3 new in `tests/integration/test_demo_salon.py` plus the `main` run (rows, versions and audit events unchanged on a live version), and `demo` joined the four refusal and stack-down cases of `apps/api/tests/test_demo_salon.py`. `make demo` was run for real on the shared stack, which already had a live version (14 versions): it wrote nothing.
 - Guide: `docs/runbooks/demo-phase-1.md`, ten conversations (several turns each). The cost line cites T105 ($0.0002 to $0.0016 per test chat); the ten-chat total is marked as an estimate.
 
+**Step 3, first real runs and prompt round 1 (builder, 2026-12-04). Real spending: $0.0502 of $1 (from `real_usd` of the files).**
+- Runs: `eval-20261204-121948` $0.0027, `-122219` $0.0160 (v1, full), `-123410` $0.0079 (v2 round 1, 5 cases), `-123552` $0.0058 (v2 corrected, 5 cases), `-123824` $0.0158 (v2, full, baseline), cassettes $0.0019.
+- Gender check: a short list of singular verbs and pronouns is also read in the saved notes (a slash form or a plural passes). Re-judged with it, v1 passes 0 of 9 in the three cases that save a note; v2 passes 9 of 9. Not added to `message-without-phone` (the name יוסי shows a gender).
+- `receptionist-v2`: notes are a noun phrase about the request (rule 5 and both tool texts), a call-back request is a message, and a refusal never offers a booking. Round 1 put the booking clause in rule 6 only: the hair-loss refusal then offered "אפשר לקבוע תור" 3 of 3 (v1: once); moving it to the "declined" outcome gave 0 of 3. The v2 name covers both texts.
+- Baseline: first full run on the final prompt, 54 of 54 passed, no invented price or false action. Cassettes re-recorded (5 calls). Known limits of the checks: `ללקוח`, `תרצי` in cases without `no_assumed_gender`, an offer to book in a choice label.
+
 ---
 
 ## Review — one round
