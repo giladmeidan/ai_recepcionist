@@ -1,9 +1,10 @@
-"""The demo salon for the owner to try on a laptop: `make demo`, `make demo-salon` and
-`make demo-versions`.
+"""The demo salon for the owner to try on a laptop: `make demo`, `make demo-salon`,
+`make demo-versions` and `make demo-proposals`.
 
     uv run --locked --all-packages python scripts/demo_salon.py demo
     uv run --locked --all-packages python scripts/demo_salon.py salon
     uv run --locked --all-packages python scripts/demo_salon.py versions
+    uv run --locked --all-packages python scripts/demo_salon.py proposals
 
 `demo` (T108) is the one for the owner's conversations with the receptionist: with no
 live version it is `salon`; with a live version it writes NOTHING (the owner's own
@@ -17,7 +18,14 @@ from `packages/domain-schemas/demo-salon.he.json`, publishes it and prints it.
 live again and undoes the raise, so the Brain is what it was: the same values and the
 same source (a price approved from the website is still the website's, T201).
 
-THE SAME WAY IN AS THE APP. Both commands act as the demo user, through the user's own
+`proposals` (T201) adds about a dozen suggested facts, as if read from a sample website
+and a price list (`packages/domain-schemas/demo-suggestions.he.json`), for the owner to
+review on "המוח העסקי". It goes in through `suggest`, as the setup agent will, and
+changes nothing else: not the Brain, not a version. Run again, what waits is not
+doubled, what the Brain already says is skipped, and what was rejected comes back. It
+needs the salon (`salon` first) and never makes the account.
+
+THE SAME WAY IN AS THE APP. The commands act as the demo user, through the user's own
 session (`user_session_scope`) and the services behind the app's own routes (`identity`,
 `brain`, `proposals` and `snapshots`): no service-role key, no SQL of their own. The one
 exception is a read-only look at the catalog (`to_regclass`) that says whether the
@@ -58,6 +66,7 @@ owner puts the price right in the app.
 import argparse
 import asyncio
 import contextlib
+import datetime
 import ipaddress
 import json
 import os
@@ -112,6 +121,7 @@ from aibos_api.modules.proposals.owner import (
     undo_change,
     update_entry,
 )
+from aibos_api.modules.proposals.suggest import Suggestion, SuggestResult, suggest
 from aibos_api.modules.snapshots.compiler import compile_document
 from aibos_api.modules.snapshots.document import BusinessFacts, PolicyTopic
 from aibos_api.modules.snapshots.service import (
@@ -129,6 +139,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DATA_FILE = REPO_ROOT / "packages/domain-schemas/demo-salon.he.json"
+SUGGESTIONS_FILE = REPO_ROOT / "packages/domain-schemas/demo-suggestions.he.json"
 
 # The demo account. A TEST VALUE for the local stack only: it is the one place the
 # password is written, the commands refuse to run anywhere but a local stack, and the
@@ -211,6 +222,24 @@ def load_demo(path: Path = DATA_FILE) -> Demo:
     ):
         raise ValueError("demo_price_change must name a fixed-price service")
     return demo
+
+
+def load_suggestions(
+    today: datetime.date, path: Path = SUGGESTIONS_FILE
+) -> list[Suggestion]:
+    """The sample suggestions as `suggest` takes them. Each names its source (`from`,
+    the file's `sources`), which gives the name and date; the date `today` is "the day
+    it was read" (a fixed one is a document's own date). `case` is a label for the test
+    that keeps the file honest. A bad file raises the model's own `ValidationError`."""
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    made: list[Suggestion] = []
+    for item in raw["suggestions"]:
+        given = {k: v for k, v in item.items() if k not in ("case", "from")}
+        merged = {**raw["sources"][item["from"]], **given}
+        if merged.get("source_date") == "today":
+            merged["source_date"] = today
+        made.append(Suggestion.model_validate(merged))
+    return made
 
 
 def key_of(entry: EntryData) -> tuple[Any, ...]:
@@ -1034,6 +1063,48 @@ async def command_versions(
     )
 
 
+async def command_proposals(
+    settings: Settings, transport: httpx.AsyncBaseTransport | None, term: Terminal
+) -> None:
+    suggestions = load_suggestions(datetime.date.today())
+    engine = create_engine(settings)
+    try:
+        factory = create_session_factory(engine)
+        term.say("Checking the local database ...")
+        await check_database(factory)
+        term.say("Signing in as the demo account ...")
+        user = await demo_user(settings, transport, may_sign_up=False)
+        business = await find_salon(factory, user, load_demo().business.name)
+        if business is None:
+            raise DemoError(NO_SALON)
+        term.say("Suggesting facts from the sample website and price list ...")
+        async with user_session_scope(factory, user) as session:
+            result = await suggest(session, business.id, suggestions)
+    finally:
+        await engine.dispose()
+    show_suggested(term, result, f"{WEB_ADDRESS}/businesses/{business.id}/details")
+
+
+def show_suggested(term: Terminal, result: SuggestResult, address: str) -> None:
+    term.say()
+    term.say(f"Done. Added {len(result.added)} suggestions.")
+    term.say(f"  Already waiting, left as they are: {len(result.waiting)}")
+    term.say(f"  Already in the Brain, skipped: {result.known}")
+    if result.superseded:
+        term.say(
+            f"  Older ones closed, because the page changed: {len(result.superseded)}"
+        )
+    term.say("Nothing in the Brain was changed and nothing was published.")
+    term.say()
+    term.say("REVIEW THEM")
+    term.say("-" * 56)
+    term.say(f"  Open:  {address}")
+    term.say("  (sign in first; start the app with  make start)")
+    term.say("  One you reject comes back when you run this command again.")
+    term.say()
+    show_signin(term)
+
+
 PLAYGROUND_GUIDE = "docs/runbooks/demo-phase-1.md"
 
 
@@ -1090,6 +1161,7 @@ COMMANDS = {
     "demo": command_demo,
     "salon": command_salon,
     "versions": command_versions,
+    "proposals": command_proposals,
 }
 
 

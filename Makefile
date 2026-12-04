@@ -9,7 +9,7 @@ UV_RUN := uv run --locked --all-packages
 PNPM := pnpm --config.verify-deps-before-run=error
 PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests scripts
 
-.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions
+.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals
 
 help: ## Show this list
 	@echo "Targets:"
@@ -197,3 +197,9 @@ demo-salon: ## Make the Hebrew demo salon, publish it as the live version and pr
 
 demo-versions: ## Raise a price, publish, roll back and restore, step by step (after make demo-salon; repeatable)
 	$(UV_RUN) python scripts/demo_salon.py versions
+
+# T201: about a dozen suggested facts for the demo salon, as if read from a sample website and a price list
+# (packages/domain-schemas/demo-suggestions.he.json), for the owner to review on "המוח העסקי". It goes in through
+# `suggest` as the demo user, edits nothing in the Brain and publishes nothing. Needs make demo-salon first.
+demo-proposals: ## Add sample suggested facts to the demo salon, to review in the app (after make demo-salon; repeatable)
+	$(UV_RUN) python scripts/demo_salon.py proposals

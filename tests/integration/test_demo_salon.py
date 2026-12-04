@@ -11,6 +11,7 @@ import asyncio
 import importlib.util
 import re
 import sys
+import uuid
 from collections.abc import AsyncIterator, Iterator
 from decimal import Decimal
 from pathlib import Path
@@ -24,6 +25,7 @@ from aibos_api.modules.brain.models import EntryKind, ServiceData
 from aibos_api.modules.brain.service import read_brain
 from aibos_api.modules.identity.businesses import create_business
 from aibos_api.modules.identity.service import UserContext, user_session_scope
+from aibos_api.modules.proposals import review
 from aibos_api.modules.proposals.owner import delete_entry, update_entry
 from aibos_api.modules.snapshots.service import list_snapshots
 
@@ -748,3 +750,145 @@ async def test_make_demo_prints_the_sign_in_the_next_step_and_the_playground(
     )
     assert code == 0 and state(throwaway) == before
     assert "not published" in out and "kept" in out
+
+
+# --- make demo-proposals --------------------------------------------------------------
+# T201: the sample suggestions go in as the demo user, through `suggest`. Which case is
+# what it claims is `apps/api/tests/test_demo_suggestions.py`; here, what the command
+# writes, and what it leaves alone.
+
+
+def brain_bytes(target: Target) -> list[str]:
+    """Every row of the Brain and of the versions, whole (an edit would show)."""
+    return [
+        target.sql(
+            f"select coalesce(md5(string_agg(x::text, '|' order by x::text)), '') "
+            f"from public.{table} x"
+        )[0]
+        for table in (*BRAIN_TABLES, "snapshots", "active_snapshots")
+    ]
+
+
+def proposal_id(target: Target, name: str) -> uuid.UUID:
+    return uuid.UUID(
+        target.sql(
+            "select id from public.proposals where status = 'proposed' "
+            f"and suggested->>'name' = '{name}'"
+        )[0]
+    )
+
+
+async def test_make_demo_proposals_without_a_salon_says_to_run_demo_salon(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    nobody = FakeAuth(exists=False)
+    code, out = await run_command(
+        "proposals", throwaway, nobody, auth_users[0].id, monkeypatch, capsys
+    )
+    assert code == 1 and "make demo-salon" in out
+    assert nobody.paths == ["/auth/v1/token"] and not nobody.exists  # never /signup
+    # An account but no salon: the same words, and nothing written.
+    account = FakeAuth(exists=True)
+    code, out = await run_command(
+        "proposals", throwaway, account, auth_users[0].id, monkeypatch, capsys
+    )
+    assert code == 1 and "make demo-salon" in out
+    assert state(throwaway) == dict.fromkeys(state(throwaway), 0)
+
+
+async def test_make_demo_proposals_adds_suggestions_and_changes_nothing_else(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    sessions: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    user, demo = user_of(auth_users), demo_salon.load_demo()
+    auth = FakeAuth(exists=True)
+    await run_command("salon", throwaway, auth, user.user_id, monkeypatch, capsys)
+    business = await demo_salon.find_salon(sessions, user, "מספרת דנה")
+    before, brain = state(throwaway), brain_bytes(throwaway)
+
+    code, out = await run_command(
+        "proposals", throwaway, auth, user.user_id, monkeypatch, capsys
+    )
+    assert code == 0, out
+    assert "Added 12 suggestions." in out
+    assert "Already waiting, left as they are: 0" in out
+    assert "Already in the Brain, skipped: 0" in out
+    assert "Nothing in the Brain was changed and nothing was published." in out
+    assert f"{demo_salon.WEB_ADDRESS}/businesses/{business.id}/details" in out
+    assert demo_salon.DEMO_EMAIL in out
+    after = state(throwaway)
+    assert after == {
+        **before,
+        "proposals": before["proposals"] + 12,  # the salon's own saves are rows too
+        "audit_events": before["audit_events"] + 12,
+    }
+    assert brain_bytes(throwaway) == brain  # not a row edited, not a version made
+
+    # What the owner will see: three to decide alone, the rest may go together.
+    async with user_session_scope(sessions, user) as session:
+        view = await review.read_proposals(session, business.id)
+    alone = [w for w in view.waiting if w.blocks or w.disagrees_with]
+    assert len(view.waiting) == 12 and len(alone) == 3
+
+    # Again: nothing is doubled, nothing is written.
+    code, out = await run_command(
+        "proposals", throwaway, auth, user.user_id, monkeypatch, capsys
+    )
+    assert code == 0 and "Added 0 suggestions." in out
+    assert "Already waiting, left as they are: 12" in out
+    assert state(throwaway) == after
+
+    # Criterion 12, with the real twelve open: both commands write nothing, twice, and
+    # a versions run ends with the Brain equal to the live version.
+    for _ in range(2):
+        assert not (await run_demo(sessions, user)).unpublished
+        again = await demo_salon.seed_salon(sessions, user, demo)
+        assert not again.repaired and not again.published
+    assert state(throwaway) == after and brain_bytes(throwaway) == brain
+    await demo_salon.run_versions(sessions, user, demo, lambda _: None)
+    live = await demo_salon.live_snapshot(sessions, user, business.id)
+    now = await demo_salon.read_the_brain(sessions, user, business.id)
+    assert demo_salon.brain_hash(business, now) == live.content_hash
+    assert throwaway.sql(
+        "select count(*) from public.proposals where status = 'proposed'"
+    ) == ["12"]
+
+
+async def test_make_demo_proposals_skips_what_the_brain_has_and_brings_back_rejected(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    sessions: SessionFactory,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    user = user_of(auth_users)
+    auth = FakeAuth(exists=True)
+    await run_command("salon", throwaway, auth, user.user_id, monkeypatch, capsys)
+    business = await demo_salon.find_salon(sessions, user, "מספרת דנה")
+    await run_command("proposals", throwaway, auth, user.user_id, monkeypatch, capsys)
+
+    rejected = proposal_id(throwaway, "חפיפה וסירוק")
+    approved = proposal_id(throwaway, "קיצוץ קצוות")
+    async with user_session_scope(sessions, user) as session:
+        await review.reject(session, business.id, rejected)
+    async with user_session_scope(sessions, user) as session:
+        await review.approve(session, business.id, approved, None)
+
+    code, out = await run_command(
+        "proposals", throwaway, auth, user.user_id, monkeypatch, capsys
+    )
+    assert code == 0, out
+    assert "Added 1 suggestions." in out  # the rejected one is back
+    assert "Already waiting, left as they are: 10" in out
+    assert "Already in the Brain, skipped: 1" in out  # the approved one
+    statuses = throwaway.sql(
+        "select status || ' ' || count(*) from public.proposals "
+        "where source = 'website' or source = 'file' group by status order by status"
+    )
+    assert statuses == ["approved 1", "proposed 11", "rejected 1"]

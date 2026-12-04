@@ -1,0 +1,176 @@
+{
+  "sources": {
+    "site": {
+      "source": "website",
+      "source_name": "salon-dana.example",
+      "source_date": "today",
+      "source_date_kind": "read"
+    },
+    "price_list": {
+      "source": "file",
+      "source_name": "מחירון דנה.pdf",
+      "source_date": "2026-11-15",
+      "source_date_kind": "document"
+    }
+  },
+  "suggestions": [
+    {
+      "case": "new_service",
+      "from": "site",
+      "kind": "service",
+      "source_place": "https://salon-dana.example/prices",
+      "quote": "קיצוץ קצוות – 70 ₪",
+      "confidence": "high",
+      "fields": {
+        "name": "קיצוץ קצוות",
+        "description": "קיצוץ קצוות בלי שינוי באורך, כולל חפיפה וסירוק.",
+        "price_kind": "fixed",
+        "price_amount": "70.00",
+        "duration_minutes": 20
+      }
+    },
+    {
+      "case": "new_service",
+      "from": "price_list",
+      "kind": "service",
+      "source_place": "עמוד 2",
+      "quote": "חפיפה וסירוק ........ 60 ₪",
+      "confidence": "check",
+      "fields": {
+        "name": "חפיפה וסירוק",
+        "price_kind": "fixed",
+        "price_amount": "60.00"
+      }
+    },
+    {
+      "case": "new_service",
+      "from": "site",
+      "kind": "service",
+      "source_date": null,
+      "source_date_kind": null,
+      "fields": {
+        "name": "תספורת פעוטות",
+        "description": "עד גיל 3, בנוכחות ההורה.",
+        "price_kind": "fixed",
+        "price_amount": "50.00",
+        "duration_minutes": 20
+      }
+    },
+    {
+      "case": "filled_field",
+      "from": "site",
+      "kind": "service",
+      "source_place": "https://salon-dana.example/services",
+      "quote": "עיצוב גבות בפינצטה או בחוט, כולל מריחת קרם מרגיע בסיום.",
+      "confidence": "high",
+      "fields": {
+        "name": "עיצוב גבות",
+        "description": "עיצוב בפינצטה או בחוט, כולל קרם מרגיע בסיום."
+      }
+    },
+    {
+      "case": "replaced_price",
+      "from": "price_list",
+      "kind": "service",
+      "source_place": "עמוד 1",
+      "quote": "טיפול הזנה לשיער ........ 170 ₪",
+      "confidence": "high",
+      "fields": {
+        "name": "טיפול הזנה לשיער",
+        "price_kind": "fixed",
+        "price_amount": "170.00"
+      }
+    },
+    {
+      "case": "sources_differ",
+      "from": "site",
+      "kind": "service",
+      "source_place": "https://salon-dana.example/services",
+      "quote": "טיפול קראטין – 550 ₪ בלבד, כשעתיים.",
+      "confidence": "check",
+      "fields": {
+        "name": "טיפול קראטין",
+        "price_kind": "fixed",
+        "price_amount": "550.00",
+        "duration_minutes": 120
+      }
+    },
+    {
+      "case": "sources_differ",
+      "from": "price_list",
+      "kind": "service",
+      "source_place": "עמוד 3",
+      "quote": "טיפול קראטין – החל מ-600 ₪ (תלוי באורך השיער)",
+      "confidence": "check",
+      "fields": {
+        "name": "טיפול קראטין",
+        "price_kind": "from",
+        "price_amount": "600.00"
+      }
+    },
+    {
+      "case": "new_policy",
+      "from": "site",
+      "kind": "policy",
+      "source_place": "https://salon-dana.example/policies",
+      "quote": "בדיקת רגישות: מומלץ לעשות בדיקה קצרה כמה ימים לפני צביעה. מבקשים אותה בעת קביעת התור.",
+      "confidence": "high",
+      "fields": {
+        "topic": "sensitivity_test",
+        "statement": "לפני צביעה ללקוחה חדשה, או כשעוברים לצבע אחר, אפשר לעשות בדיקת רגישות קצרה כמה ימים לפני התור. כדאי לבקש אותה בעת קביעת התור."
+      }
+    },
+    {
+      "case": "new_policy",
+      "from": "price_list",
+      "kind": "policy",
+      "source_place": "עמוד 4",
+      "quote": "מוצרי טיפוח: החלפה תוך 14 יום, עם קבלה ובאריזה סגורה.",
+      "fields": {
+        "topic": "product_returns",
+        "statement": "מוצרי טיפוח שנקנו במספרה אפשר להחליף תוך 14 יום, עם קבלה ובאריזה סגורה."
+      }
+    },
+    {
+      "case": "new_staff",
+      "from": "site",
+      "kind": "employee",
+      "source_place": "https://salon-dana.example/team",
+      "quote": "תמר, מעצבת גבות. עובדת בימים שלישי וחמישי.",
+      "confidence": "high",
+      "fields": {
+        "name": "תמר",
+        "role": "מעצבת גבות",
+        "specialties": "עיצוב גבות",
+        "notes": "עובדת בימים ג׳ ו-ה׳"
+      }
+    },
+    {
+      "case": "new_faq",
+      "from": "site",
+      "kind": "faq",
+      "source_place": "https://salon-dana.example/faq",
+      "quote": "איפה אפשר לחנות? יש חניון ציבורי ברחוב הסמוך, ובערב גם ברחוב עצמו.",
+      "confidence": "high",
+      "fields": {
+        "question": "איפה אפשר לחנות ליד המספרה?",
+        "answer": "יש חניון ציבורי ברחוב הסמוך, ובערב אפשר לחנות גם ברחוב עצמו."
+      }
+    },
+    {
+      "case": "dated_day",
+      "from": "site",
+      "kind": "hours",
+      "source_place": "https://salon-dana.example/holidays",
+      "quote": "ערב יום כיפור: פתוחים עד 14:00.",
+      "confidence": "check",
+      "fields": {
+        "on_date": "2027-10-10",
+        "is_closed": false,
+        "opens_at": "09:00",
+        "closes_at": "14:00",
+        "note": "ערב יום כיפור, עובדים עד אחר הצהריים"
+      }
+    }
+  ]
+}

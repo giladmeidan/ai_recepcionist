@@ -122,6 +122,9 @@ Decided: the target is `entry_id`, else the same `match_key` (words, not letters
 For T206: `suggest` asks for no user outside the role `authenticated`; its docstring lists the grants. Not bounded until T206's cap: bulk and `suggest` read all the open ones of the kinds they touch (the list reads 200).
 Results: `make test` 1611 + 2496 web passed; `make integration` 1473 passed, 26 failed, all `test_evals.py` (no `proposals` on this laptop's stack); tenant isolation: 769 passed, every throwaway case among them, and 55 `real` cases fail for the same reason; lint, typecheck, imports (19 kept), contract-check pass. 100 in one bulk call with 195 waiting: 0.28 s. Sixteen faults planted in `review` and `suggest` each turned a test red. Not run (need the window): `make e2e`, `make demo*`.
 
+**Step 4 (`make demo-proposals`).** A fourth command of `scripts/demo_salon.py`, data in `demo-suggestions.he.json` (12: nine fit for bulk, a replaced price, two that differ); `suggest` as the demo user, never `make demo-salon`'s account. The address printed is `/businesses/<id>/details` (Hebrew has no prefix, `localePrefix: as-needed`). Decided: the dated day is the fixed erev Yom Kippur 2027-10-10 (a computed date would add a new suggestion on each day it runs); "read" sources carry the day it ran.
+Results: unit `test_demo_suggestions.py` (cases computed with `rules`; five planted faults each turned it red), integration `test_demo_salon.py` 26 passed on a throwaway database; `make demo*` and `make e2e` need the window.
+
 ---
 
 ## Review — one round
