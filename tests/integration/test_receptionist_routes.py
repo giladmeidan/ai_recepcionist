@@ -224,9 +224,8 @@ async def test_a_chat_is_started_asked_and_read_again_with_the_facts_it_used(
     assert started.status_code == 201
     body = started.json()
     assert (body["version"], body["channel"]) == (1, "playground")
-    assert body["greeting"].startswith(
-        "שלום"
-    )  # a made salon has no greeting of its own
+    # A made salon has no greeting of its own.
+    assert body["greeting"].startswith("שלום, אני המזכירה הדיגיטלית של ")
     conversation = uuid.UUID(body["conversation_id"])
 
     answered = await rig.send(conversation)
