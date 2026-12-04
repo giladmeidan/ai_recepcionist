@@ -144,6 +144,7 @@ CASTS = {
     "created_by": "uuid",
     "decided_by": "uuid",
     "decided_at": "timestamptz",
+    "created_at": "timestamptz",
     "source_date": "date",
 }
 
@@ -180,8 +181,9 @@ def update(
     return sql, params
 
 
+ENTRY_ID = uuid.UUID("00000000-0000-4000-8000-000000000001")
 ENTRY = {
-    "id": "00000000-0000-4000-8000-000000000001",
+    "id": str(ENTRY_ID),
     "name": "Cut",
     "price_kind": "fixed",
     "price_amount": "120.00",
@@ -191,7 +193,8 @@ ENTRY = {
 
 
 def bases(me: uuid.UUID, business: uuid.UUID) -> dict[str, dict[str, Any]]:
-    """Three valid rows: the owner's save, an open suggestion and an approved one."""
+    """Three valid rows: the owner's save, an open suggestion and an approved one. An
+    applied row has the id of its row (a `service` here)."""
     suggestion = {
         "business_id": business,
         "kind": "service",
@@ -203,6 +206,7 @@ def bases(me: uuid.UUID, business: uuid.UUID) -> dict[str, dict[str, Any]]:
         "owner": {
             "business_id": business,
             "kind": "service",
+            "entry_id": ENTRY_ID,
             "status": "approved",
             "source": "owner",
             "change_id": NEWID,
@@ -213,6 +217,7 @@ def bases(me: uuid.UUID, business: uuid.UUID) -> dict[str, dict[str, Any]]:
         "suggestion": suggestion,
         "approved": {
             **suggestion,
+            "entry_id": ENTRY_ID,
             "status": "approved",
             "decided_by": me,
             "decided_at": NOW,
@@ -237,12 +242,19 @@ class Refused:
 
 
 TOO_BIG = {"x": "y" * (JSON_BOUND - 9 + 1)}  # one byte over the bound
+# The bound is in BYTES: these are under it in characters and over it in bytes (Hebrew
+# is two bytes a letter, an emoji four), so a check counting characters lets them in.
+TOO_BIG_HEBREW = {"x": "שלום" * 4100}  # 16,400 characters, about 32,800 bytes
+TOO_BIG_EMOJI = {"x": "😀" * 8200}  # 8,200 characters, 32,800 bytes
 JSON_VALUES: dict[str, Any] = {
     "an_array": [],
+    "an_empty_object": {},
     "a_string": "x",
     "a_number": 5,
     "json_null": JSON_NULL,
     "too_big": TOO_BIG,
+    "too_big_in_hebrew": TOO_BIG_HEBREW,
+    "too_big_in_emoji": TOO_BIG_EMOJI,
 }
 
 
@@ -312,7 +324,13 @@ def refusals(me: uuid.UUID) -> dict[str, Refused]:
     add(
         "a_suggestion_cannot_be_undone",
         "suggestion",
-        {"status": "undone", "decided_by": me, "decided_at": NOW},
+        {
+            "status": "undone",
+            "decided_by": me,
+            "decided_at": NOW,
+            "after": ENTRY,
+            "entry_id": ENTRY_ID,
+        },
         "proposals_undone_owner_check",
     )
     # Any other source always has `suggested`; an owner's change never has one.
@@ -405,12 +423,84 @@ def refusals(me: uuid.UUID) -> dict[str, Refused]:
         {"status": "rejected", "decided_by": me, "decided_at": NOW, "before": ENTRY},
         "proposals_applied_check",
     )
+    # Every status that applies nothing, with each of the two columns.
+    for status in ("rejected", "superseded"):
+        decided = {"status": status, "decided_by": me, "decided_at": NOW}
+        for column in ("before", "after"):
+            add(
+                f"{status}_with_{column}",
+                "suggestion",
+                {**decided, column: ENTRY},
+                "proposals_applied_check",
+            )
+    # What an applied row holds: an owner's row has `before` or `after`, an approved
+    # suggestion has `after` (approving never deletes a row).
     add(
-        "superseded_with_after",
-        "suggestion",
-        {"status": "superseded", "decided_at": NOW, **entry},
-        "proposals_applied_check",
+        "owner_approved_with_neither",
+        "owner",
+        {"before": None, "after": None},
+        "proposals_applied_shape_check",
     )
+    add(
+        "owner_undone_with_neither",
+        "owner",
+        {"status": "undone", "after": None},
+        "proposals_applied_shape_check",
+    )
+    add(
+        "approved_suggestion_without_after",
+        "approved",
+        {"after": None},
+        "proposals_applied_shape_check",
+    )
+    add(
+        "approved_suggestion_with_before_only",
+        "approved",
+        {"before": ENTRY, "after": None},
+        "proposals_applied_shape_check",
+    )
+    # The row it was applied to: a kind with ids has one, the one-row kinds none.
+    for base in ("owner", "approved"):
+        add(
+            f"{base}_without_entry_id",
+            base,
+            {"entry_id": None},
+            "proposals_entry_check",
+        )
+        add(
+            f"{base}_one_row_kind_with_entry_id",
+            base,
+            {"kind": "preferences"},
+            "proposals_entry_check",
+        )
+    add(
+        "owner_undone_without_entry_id",
+        "owner",
+        {"status": "undone", "entry_id": None},
+        "proposals_entry_check",
+    )
+    add(
+        "owner_undone_location_with_entry_id",
+        "owner",
+        {"status": "undone", "kind": "location"},
+        "proposals_entry_check",
+    )
+
+    # Times are real: `infinity` cannot be read back.
+    for value in ("infinity", "-infinity"):
+        stamp = Sql(f"'{value}'::timestamptz")
+        add(
+            f"created_at_{value}",
+            "suggestion",
+            {"created_at": stamp},
+            "proposals_created_at_check",
+        )
+        add(
+            f"decided_at_{value}",
+            "approved",
+            {"decided_at": stamp},
+            "proposals_decided_at_check",
+        )
 
     # A date and its kind.
     add(
@@ -458,17 +548,24 @@ def refusals(me: uuid.UUID) -> dict[str, Refused]:
 
     # Text: trimmed, not blank, one line where it is a line, and bounded.
     for column, limit, multiline in (
-        ("match_key", 300, False),
+        ("match_key", 600, False),
         ("source_name", 300, False),
         ("source_place", 2000, False),
         ("quote", 2000, True),
     ):
         name = f"proposals_{column}_check"
+        # Any whitespace at an end, not only a space: a tab, a trailing line break, and
+        # (in a UTF-8 database, as here and in CI) a no-break space.
         bad = {
             "empty": "",
             "blank": "   ",
             "leading": " x",
             "trailing": "x ",
+            "leading_tab": "\tx",
+            "trailing_tab": "x\t",
+            "trailing_line_break": "x\n",
+            "leading_no_break_space": "\u00a0x",
+            "trailing_no_break_space": "x\u00a0",
             "over": "x" * (limit + 1),
         }
         if not multiline:
@@ -529,9 +626,36 @@ def accepted(world: World) -> dict[str, dict[str, Any]]:
             "source_name": "interview",
         },
         "owner_one_row_kind": {**owner, "kind": "preferences", "entry_id": None},
+        "owner_undone_one_row_kind": {
+            **owner,
+            "kind": "location",
+            "entry_id": None,
+            "status": "undone",
+        },
+        # `created_by` and `decided_by` are the caller's word, like `updated_by`: the
+        # database does not tie them to the signed-in user (`audit_events` has it).
+        "owner_for_another_user": {
+            **owner,
+            "created_by": uuid.uuid4(),
+            "decided_by": uuid.uuid4(),
+        },
         "approved_new_row": {**base["approved"], "before": None, "after": ENTRY},
-        "approved_deleted_row": {**base["approved"], "before": ENTRY, "after": None},
-        "approved_nothing_written": {**base["approved"], "before": None, "after": None},
+        "approved_over_a_row": {
+            **base["approved"],
+            "before": ENTRY,
+            "after": {**ENTRY, "name": "Cut 2"},
+        },
+        # Approving what the Brain already says: before and after are both the entry.
+        "approved_what_the_brain_says": {
+            **base["approved"],
+            "before": ENTRY,
+            "after": ENTRY,
+        },
+        "approved_one_row_kind": {
+            **base["approved"],
+            "kind": "preferences",
+            "entry_id": None,
+        },
         "rejected": {
             **suggestion,
             "status": "rejected",
@@ -565,7 +689,7 @@ def accepted(world: World) -> dict[str, dict[str, Any]]:
         },
         "texts_at_their_limits": {
             **suggestion,
-            "match_key": "k" * 300,
+            "match_key": "k" * 600,
             "source_name": "n" * 300,
             "source_place": "p" * 2000,
             "quote": "q" * 2000,
@@ -573,7 +697,14 @@ def accepted(world: World) -> dict[str, dict[str, Any]]:
         },
         "multiline_quote": {**suggestion, "quote": "שורה אחת\nשורה שנייה"},
         "json_at_the_bound": {**suggestion, "suggested": {"x": "y" * (JSON_BOUND - 9)}},
-        "an_empty_suggestion_object": {**suggestion, "suggested": {}},
+        # The shortest legal text of every kind: one character.
+        "one_character_texts": {
+            **suggestion,
+            "match_key": "k",
+            "source_name": "n",
+            "source_place": "p",
+            "quote": "q",
+        },
     }
     for kind in KINDS:
         for source in SOURCES[1:]:
@@ -591,7 +722,9 @@ async def test_every_legal_row_is_taken_with_the_server_defaults(
             found[name] = await attempt(db, sql, params)
         assert found == dict.fromkeys(found)
         # The id, the time and the creator are the server's, and `entry_id` is free.
-        sql, params = insert(bases(world.owner, world.business)["suggestion"])
+        # No status is written: it is `proposed`, so a job's grant can leave it out.
+        suggestion = bases(world.owner, world.business)["suggestion"]
+        sql, params = insert({k: v for k, v in suggestion.items() if k != "status"})
         await db.execute(text(sql), params)
         defaults = (
             await db.execute(
@@ -605,6 +738,29 @@ async def test_every_legal_row_is_taken_with_the_server_defaults(
             )
         ).one()
         assert tuple(defaults) == (True,) * 6
+
+
+async def test_the_time_of_a_row_is_when_it_was_written_not_when_the_transaction_began(
+    world: World, sessions: SessionFactory
+) -> None:
+    """Two saves in one transaction (or one that waited for the Brain's write lock) must
+    be ordered: `created_at` is the clock, not the start of the transaction."""
+    owner = bases(world.owner, world.business)["owner"]
+    async with signed_in(sessions, world.owner) as db:
+        for _ in range(2):
+            sql, params = insert({**owner, "id": uuid.uuid4()})
+            await db.execute(text(sql), params)
+        stamps = (
+            await db.execute(
+                text(
+                    "select count(distinct created_at), "
+                    "min(created_at) > transaction_timestamp() "
+                    "from public.proposals where business_id = :b"
+                ),
+                {"b": world.business},
+            )
+        ).one()
+        assert tuple(stamps) == (2, True)
 
 
 async def test_the_later_tasks_can_move_a_row_on(
@@ -693,9 +849,11 @@ async def test_the_largest_legal_entry_of_every_kind_fits_as_suggested_before_an
             if kind is EntryKind.PREFERENCES:
                 entry["languages"] = ["he", "en", "fr", "ar", "ru", "es", "de", "it"]
             base = bases(world.owner, world.business)
+            one_row = kind in (EntryKind.LOCATION, EntryKind.PREFERENCES)
             owner = {
                 **base["owner"],
                 "kind": kind.value,
+                "entry_id": None if one_row else ENTRY_ID,
                 "before": entry,
                 "after": entry,
             }
@@ -793,10 +951,11 @@ def test_rows_that_exist_before_the_migration_are_the_same_after_it(
 ) -> None:
     """Built from every migration but this one, with a row in each Brain table; then
     this migration is applied. The rows are the same, and `proposals` is new."""
+    # Only the files before this one: a later migration may refer to `proposals`.
     earlier = tmp_path / "earlier"
     earlier.mkdir()
     for path in MIGRATIONS.glob("*.sql"):
-        if path != MIGRATION:
+        if path.name < MIGRATION.name:
             shutil.copy(path, earlier / path.name)
     ids = [user.id for user in auth_users]
     with throwaway_database("t201u_", earlier, ids) as name:
@@ -814,8 +973,68 @@ def test_rows_that_exist_before_the_migration_are_the_same_after_it(
             f"where business_id = '{business}'"
         )
         before = {t: target.sql(fingerprint.format(t)) for t in BRAIN_TABLES}
+        shape_before = {t: table_shape(target, t) for t in BRAIN_TABLES}
         assert target.sql("select to_regclass('public.proposals') is null") == ["t"]
         apply_migration(name, MIGRATION.read_text(encoding="utf-8"))
         after = {t: target.sql(fingerprint.format(t)) for t in BRAIN_TABLES}
         assert after == before
         assert target.sql("select to_regclass('public.proposals') is not null") == ["t"]
+        # The tables themselves: columns, constraints, indexes, policies, grants. Only
+        # the `source` check differs, and it now lists the four sources.
+        for table in BRAIN_TABLES:
+            was, now = shape_before[table], table_shape(target, table)
+            four = "'owner'::text, 'website'::text, 'file'::text, 'interview'::text"
+            assert [line for line in now if line not in was] == [
+                f"check {table}_source_check: CHECK ((source = ANY (ARRAY[{four}])))"
+            ], table
+            assert [line for line in was if line not in now] == [
+                f"check {table}_source_check: CHECK ((source = 'owner'::text))"
+            ], table
+
+
+def table_shape(target: Target, table: str) -> list[str]:
+    """One line for each column, constraint, index, policy and grant of a table."""
+    ident = f"'public.{table}'::regclass"
+    return target.sql(
+        f"""
+        select 'column ' || a.attname || ' ' || format_type(a.atttypid, a.atttypmod)
+          || ' ' || a.attnotnull || ' ' || coalesce(pg_get_expr(d.adbin, d.adrelid), '')
+          from pg_attribute a left join pg_attrdef d
+            on d.adrelid = a.attrelid and d.adnum = a.attnum
+          where a.attrelid = {ident} and a.attnum > 0 and not a.attisdropped
+        union all
+        select 'check ' || conname || ': ' || pg_get_constraintdef(oid)
+          from pg_constraint where conrelid = {ident}
+        union all
+        select 'index ' || indexdef from pg_indexes
+          where schemaname = 'public' and tablename = '{table}'
+        union all
+        select 'policy ' || policyname || ' ' || cmd || ' ' || roles::text || ' '
+          || coalesce(qual, '') || ' ' || coalesce(with_check, '')
+          from pg_policies where schemaname = 'public' and tablename = '{table}'
+        union all
+        select 'acl ' || coalesce(relacl::text, '') || relrowsecurity
+          || relforcerowsecurity from pg_class where oid = {ident}
+        order by 1
+        """
+    )
+
+
+def test_deleting_a_business_removes_its_proposals(
+    world: World, auth_users: AuthUsers
+) -> None:
+    """The one legal way a proposal goes (`on delete cascade`). Another business holds
+    one too, and keeps it."""
+    mine, kept = seed(world.target, Seed(auth_users[0].id), Seed(auth_users[0].id))
+    for business in (mine, kept):
+        world.target.sql(
+            "insert into public.proposals (business_id, kind, entry_id, status, "
+            "source, change_id, decided_by, decided_at, after) values "
+            f"('{business}', 'service', gen_random_uuid(), 'approved', 'owner', "
+            f"gen_random_uuid(), '{world.owner}', now(), '{{\"name\": \"x\"}}')"
+        )
+    count = "select count(*) from public.proposals where business_id = '{}'"
+    assert world.target.sql(count.format(mine)) == ["1"]
+    world.target.sql(f"delete from public.businesses where id = '{mine}'")
+    assert world.target.sql(count.format(mine)) == ["0"]
+    assert world.target.sql(count.format(kept)) == ["1"]

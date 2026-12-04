@@ -517,14 +517,16 @@ def conversation_child(row_sql: str) -> SeedRow:
 
 
 # T201: `proposals`. A row an owner's save made is the simplest valid one: owner,
-# approved, decided by the caller, with a change id. `auth.uid()` is the caller's own
-# id, so the forged insert is refused by the policy alone.
+# approved, decided by the caller, with a change id, its row and its `after`.
+# `auth.uid()` is the caller's own id, so the policy alone refuses the forged insert.
 PROPOSAL_COLUMNS = (
-    "business_id, kind, status, source, change_id, decided_by, decided_at, after"
+    "business_id, kind, entry_id, status, source, change_id, decided_by, decided_at, "
+    "after"
 )
 PROPOSAL_INSERT = (
     f"insert into public.proposals ({PROPOSAL_COLUMNS}) values (:business, 'service', "
-    "'approved', 'owner', gen_random_uuid(), auth.uid(), now(), cast('{}' as jsonb))"
+    "gen_random_uuid(), 'approved', 'owner', gen_random_uuid(), auth.uid(), now(), "
+    'cast(\'{"name": "x"}\' as jsonb))'
 )
 
 
@@ -745,14 +747,14 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         owning(PROPOSAL_INSERT),
         seed_row=seeded(
             f"insert into public.proposals ({PROPOSAL_COLUMNS}) "
-            "values ('{business}', 'service', 'approved', 'owner', gen_random_uuid(), "
-            "'{owner}', now(), cast('{}' as jsonb))"
+            "values ('{business}', 'service', gen_random_uuid(), 'approved', 'owner', "
+            "gen_random_uuid(), '{owner}', now(), cast('{\"name\": \"x\"}' as jsonb))"
         ),
         id_insert=with_id(
-            "insert into public.proposals (id, business_id, kind, status, source, "
-            "change_id, decided_by, decided_at, after) values (:id, :business, "
-            "'service', 'approved', 'owner', gen_random_uuid(), auth.uid(), now(), "
-            "cast('{}' as jsonb))"
+            "insert into public.proposals (id, business_id, kind, entry_id, status, "
+            "source, change_id, decided_by, decided_at, after) values (:id, :business, "
+            "'service', gen_random_uuid(), 'approved', 'owner', gen_random_uuid(), "
+            'auth.uid(), now(), cast(\'{"name": "x"}\' as jsonb))'
         ),
         grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
         absent_on=frozenset({"real"}),

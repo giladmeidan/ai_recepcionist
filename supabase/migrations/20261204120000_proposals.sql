@@ -14,16 +14,26 @@
 --    a proposal is the history of a fact and is never removed (only the cascade from
 --    `businesses` removes it). Nothing for `anon`, `aibos_job` or the service role: a job
 --    that writes suggestions gets its grant and policy in its own task's migration (T206,
---    ADR-020). UPDATE is table-wide, like the Brain tables'; the checks below hold on
---    every write, and the service is the only caller that moves a row on.
+--    ADR-020). UPDATE is table-wide, like the Brain tables'. LIMIT, said plainly: a CHECK
+--    sees only the new row, never the old one, so a member's own SQL through the API's role
+--    could rewrite `source`, `suggested` or `quote` of a row and stay inside every check.
+--    Only our API runs SQL as the member, and the service never sets those columns on an
+--    existing row; the audit events are the record.
 --
 -- 3. AN EXTRACTED FACT CANNOT TAKE THE OWNER'S PATH (brief decision 7c), by checks that
 --    hold for every role and for UPDATE as well as INSERT:
 --    - `owner` is only `approved` or `undone`; any other source is never `undone`
 --    - any other source always has `suggested`; an owner's change never has one
---    - `approved` always names `decided_by`: a job has no user, so it cannot write one
+--    - `approved` always names `decided_by`. The check accepts ANY uuid there (no foreign
+--      key, nothing ties it to the caller), so it stops a job that has no user only
+--      together with the grant. T206's `aibos_job` policy and column grant must themselves
+--      require status `proposed`, a source that is not `owner`, and no `decided_by`,
+--      `change_id`, `before` or `after` (and the `superseded` case, if a job needs it).
+--      `status` defaults to `proposed` so that such a grant can leave it out.
 --    - `change_id` is on an owner's row and only there, and always there.
 --    `superseded` is the one decision a job may make (no user): its `decided_by` is free.
+--    `created_by` and `decided_by` are written by the caller, like `updated_by` on the
+--    Brain tables; `audit_events` is the record of who did what.
 --
 -- 4. NULL IS NEVER A WAY AROUND A CHECK. Every check below is written over columns that
 --    are NOT NULL or over `is null` tests, so it is true or false, never unknown (a CHECK
@@ -32,7 +42,7 @@
 --
 -- 5. EVERY CALLER-WRITTEN TEXT AND JSON IS BOUNDED ON THE STORED DATA ITSELF. The texts by
 --    length and shape (trimmed, no blank), `suggested`, `before` and `after` as JSON
---    objects of at most 32,768 bytes of text. The largest legal entry is preferences (2,600
+--    objects, not empty, of at most 32,768 bytes of text. The largest legal entry is preferences (2,600
 --    characters in four texts), then a FAQ (2,300): with every character one that JSON
 --    writes as six bytes (`\u001b`, which the Brain's checks allow) they are about 15,900
 --    and 13,900 bytes with their keys, an `id` and a date, half of the bound. A test
@@ -42,7 +52,12 @@
 -- 6. `before` AND `after` ARE THE WHOLE ENTRY WITH ITS `source`, before and after the
 --    change. NULL `before` means the change made a new row, NULL `after` that it deleted
 --    one. Both are NULL until something was applied: `proposed`, `rejected` and
---    `superseded` never apply anything, so they hold neither.
+--    `superseded` never apply anything, so they hold neither. An approved or undone
+--    owner's row has at least one of them (a save that changes nothing leaves no row,
+--    and approving what the Brain already says records the entry as both). An approved
+--    suggestion always has `after`: approving only sets fields, it never deletes a row.
+--    An approved or undone row of a kind with ids has `entry_id`; the two one-row kinds
+--    (`location`, `preferences`) never do.
 --
 -- 7. WHAT THE LATER TASKS DO IS ALLOWED: T203 may keep the words said (`quote`) on an
 --    owner's row; T206 inserts as the job with no user; T209 moves `entry_id` and
@@ -67,7 +82,7 @@ create table public.proposals (
       kind in ('location', 'hours', 'service', 'employee', 'policy', 'faq',
                'preferences')),
   entry_id uuid,
-  status text not null
+  status text not null default 'proposed'
     constraint proposals_status_check check (
       status in ('proposed', 'approved', 'rejected', 'superseded', 'undone')),
   source text not null
@@ -76,20 +91,26 @@ create table public.proposals (
   -- Only the fields suggested, never edited later; null on an owner's change.
   suggested jsonb
     constraint proposals_suggested_json_check check (
-      jsonb_typeof(suggested) = 'object' and octet_length(suggested::text) <= 32768),
+      jsonb_typeof(suggested) = 'object' and suggested <> '{}'::jsonb
+      and octet_length(suggested::text) <= 32768),
   -- The whole entry with its `source` before and after the change (decision 6).
   before jsonb
     constraint proposals_before_json_check check (
-      jsonb_typeof(before) = 'object' and octet_length(before::text) <= 32768),
+      jsonb_typeof(before) = 'object' and before <> '{}'::jsonb
+      and octet_length(before::text) <= 32768),
   after jsonb
     constraint proposals_after_json_check check (
-      jsonb_typeof(after) = 'object' and octet_length(after::text) <= 32768),
+      jsonb_typeof(after) = 'object' and after <> '{}'::jsonb
+      and octet_length(after::text) <= 32768),
   -- Groups the rows of one owner save (a week, all policies); undo takes the group.
   change_id uuid,
-  -- What a person and T209 compare: the entry's key, normalised by the service.
+  -- What a person and T209 compare: the entry's key, normalised by the service. The
+  -- longest key is 300 characters, and normalising can lengthen text (NFC splits the
+  -- pointed Hebrew presentation forms, lower-casing doubles some letters), so the bound
+  -- is twice that; T209 has no migration to widen it.
   match_key text
     constraint proposals_match_key_check check (
-      match_key ~ '^\S([^\r\n]*\S)?$' and char_length(match_key) <= 300),
+      match_key ~ '^\S([^\r\n]*\S)?$' and char_length(match_key) <= 600),
   source_name text
     constraint proposals_source_name_check check (
       source_name ~ '^\S([^\r\n]*\S)?$' and char_length(source_name) <= 300),
@@ -111,9 +132,16 @@ create table public.proposals (
   confidence text
     constraint proposals_confidence_check check (confidence in ('high', 'check')),
   created_by uuid default auth.uid(),
-  created_at timestamptz not null default now(),
+  -- `clock_timestamp()`, not `now()`: `now()` is the start of the transaction, before the
+  -- Brain's write lock is taken, so two saves at once could be ordered the wrong way
+  -- round and several changes of one transaction would tie. "The newest change" and
+  -- "the last five" read this column. `infinity` is refused: the driver cannot read it.
+  created_at timestamptz not null default clock_timestamp()
+    constraint proposals_created_at_check check (isfinite(created_at)),
   decided_by uuid,
-  decided_at timestamptz,
+  -- NULL passes `isfinite`, on purpose; `proposals_decided_check` ties it to the status.
+  decided_at timestamptz
+    constraint proposals_decided_at_check check (isfinite(decided_at)),
   primary key (business_id, id),
 
   -- 7c: an extracted fact cannot take the owner's path.
@@ -141,6 +169,16 @@ create table public.proposals (
   -- Nothing is applied until it is approved (or undone, which keeps what it applied).
   constraint proposals_applied_check check (
     status in ('approved', 'undone') or (before is null and after is null)),
+  -- What an applied row holds (decision 6): an owner's row has `before` or `after`; an
+  -- approved suggestion has `after`.
+  constraint proposals_applied_shape_check check (
+    status not in ('approved', 'undone')
+    or (source = 'owner' and (before is not null or after is not null))
+    or (source <> 'owner' and after is not null)),
+  -- The row it was applied to: every kind with ids has one, the one-row kinds none.
+  constraint proposals_entry_check check (
+    status not in ('approved', 'undone')
+    or ((kind in ('location', 'preferences')) = (entry_id is null))),
 
   -- A date and its kind go together.
   constraint proposals_source_date_pair_check check (
