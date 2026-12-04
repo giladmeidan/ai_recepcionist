@@ -91,7 +91,18 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   Allow only `http` and `https`: `javascript:` can be stored today (T102 W2)
 
+- **Handoff without a phone** `ai` · *before WhatsApp (T315, T319)*
+
+  A handoff in a chat with no phone number must not promise that the team will get back to the customer; the
+  baseline's handoff chats do (T108)
+
 ## Before the pilot
+
+- **Handoff and notes** `ai`
+
+  "I want a person" takes three model calls, because the first answer claims the handoff and the loop corrects it
+  (23 of 24 runs, prompts v1 to v3). Notes to the team still often assume a gender ("לקוח מבקש"), and the voice moves
+  between מצטערת and מצטערים (T108; the cases are in `packages/eval-datasets`)
 
 - **Edit the business itself** `schema`
 

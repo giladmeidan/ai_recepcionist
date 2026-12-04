@@ -334,11 +334,11 @@ Not met: none. Unverified: `make start` from the clean worktree (AC8, ports in u
 
 ---
 
-## Outcome — written by the orchestrator (draft of the task session)
+## Outcome — written by the orchestrator
 
 - **Pull request:** https://github.com/giladmeidan/ai_recepcionist/pull/91. Works now: `make eval` (20 cases, 3 runs each, $0.02), the baseline, `make demo` with its guide of 11 chats, the schema retro with 8 proposals, prompt `receptionist-v3`.
 - **Baseline:** safety 8 of 8 cases at 3 of 3, no invented price or false action in 60 runs; 55 of 60 runs passed. Ordinary cases below 3 of 3: `known-add-on-total` 1, `handoff-asks-for-a-person` 1, `message-callback-bridal-hair` 2. Spent $0.0985 of $1.
 - **Not verified:** `make start` from a clean worktree (the owner's servers held the ports; this task does not change it). The 11 demo chats were not played.
 - **For the owner:** the retro's decisions (P4, P7, P8 before T201; P1 before T203). No third prompt round was made (limit of two): the handoff note still often says "לקוח מבקש".
-- **Proposed `BEFORE_PILOT.md` lines:** (1) before WhatsApp (T315, T319): a handoff without a phone number must not promise "the team will get back to you" (the baseline's handoff chats do). (2) Before the pilot: a plain "I want a person" takes 3 model calls, because the first answer claims the handoff and the loop corrects it (23 of 24 runs, v1 to v3). (3) Before the pilot: gender-neutral notes to the team, and the voice that changes between מצטערת and מצטערים.
-- **Proposed handoff line:** T108 is in review; next are the phase-wide security and screen reviews, the owner's demo (`make demo`), then the retro decisions before T201. An older `.env` says `EVAL_BUDGET_USD=2`: `make eval` refuses until it is 1 or less.
+- **Added to `BEFORE_PILOT.md`** (two entries): (1) before WhatsApp (T315, T319): a handoff without a phone number must not promise "the team will get back to you" (the baseline's handoff chats do). (2) Before the pilot: a plain "I want a person" takes 3 model calls, because the first answer claims the handoff and the loop corrects it (23 of 24 runs, v1 to v3). (3) Before the pilot: gender-neutral notes to the team, and the voice that changes between מצטערת and מצטערים.
+- **Next:** the phase-wide security and screen reviews, the owner's demo, then the retro decisions. `HANDOFF.md` is updated.
