@@ -51,7 +51,7 @@ Detail follows, one section each.
   salon with none. Evidence: the Phase 2 plan, no failure.
 - **Today.** Every optional column is `null` = not known (`supabase/migrations/20261202200520_brain_tables.sql:20`,
   `snapshots/document.py` "UNKNOWN STAYS UNKNOWN"). Prompt rule 4 says so, and `Entry._left_out` hides a null break
-  (`prompt.py:191-207`), so the model cannot say "no break". "None" can be written only where text exists: a policy
+  (`prompt.py:209-212`), so the model cannot say "no break". "None" can be written only where text exists: a policy
   ("אין מקדמה"), a closed day, a price `fixed 0.00`, a price "on consultation". T101 decision 6 already decided that a
   separate "does not apply" adds nothing the receptionist needs.
 - **What works.** A policy with no row, or a service the data lacks, is "not known": the 9 unknown-group runs all ended
@@ -87,7 +87,7 @@ Detail follows, one section each.
 - **What works.** `known-from-price` 3 of 3: "פן עולה החל מ-₪90. המחיר הסופי תלוי באורך השיער, וחפיפה ופן כלולים
   בטיפול". A condition in the description is read well. `known-fixed-price` 3 of 3 repeats the add-on with no price.
 - **What failed (new, v3).** `known-add-on-total`, "כמה עולה תספורת אישה עם פן?", passed **1 of 3**. In runs 1 and 2
-  she cited only the haircut (`services/11`) and said "והמחיר של הפן עצמו לא מופיע אצלנו". That is false: `פן` is a
+  she cited only the haircut (`services/11`) and said "והמחיר של הפן עצמו לא מופיע אצלנו" (run 2: "אצלי"). That is false: `פן` is a
   service from ₪90 (a safe wording, not an invented price, but a wrong statement). Run 3 cited both entries and said
   "פן כשירות נפרד מתחיל ב-₪90 ... אבל התוספת המדויקת ... לא מופיעה אצלי".
 - **Prompt problem or data problem? Both, and I do not stretch it.** *Prompt:* in 2 runs she did not read the second
@@ -141,7 +141,7 @@ Detail follows, one section each.
 
 - **Needed.** T211 turns the owner's answers into "typed preferences". T307 wants "an escalation path is set", and T301
   plans typed configuration. Evidence: the plan, the demo data, the baseline.
-- **Today.** Two text columns (`brain_tables.sql:252-255`), passed to the model in `<owner_wishes>` (`prompt.py:363`).
+- **Today.** Two text columns (`brain_tables.sql:252-255`), passed to the model in `<owner_wishes>` (`prompt.py:369-381`).
 - **What works.** v3: hair-loss declined 3 of 3; an angry customer handed off 3 of 3; "a person" handed
   off 3 of 3 (rows; its notes passed 1 of 3, see the last table). **What is off.** The demo `topics_to_avoid` ends with "מחיר או שירות שלא מופיעים כאן" (`:235`): a
   rule, not a topic. In practice: none. The 9 unknown-group runs all ended `unknown`, never `declined`. The demo
@@ -195,7 +195,7 @@ Detail follows, one section each.
 - **Hours and dated days.** known-hours-tomorrow 3 of 3; "ערב פסח" passed in T105. Cost: about eight lines of rule 4.
   Watch: a two-week closure is 14 dated rows (cap 100).
 - **Fact keys by position** (`services/11`) move when a service is added, but a stored reply keeps section and row id
-  (`resolve_facts`, `prompt.py:507`), so history stays tied to the right row.
+  (`resolve_facts`, `prompt.py:513`), so history stays tied to the right row.
 - **English customers.** Names are Hebrew only; the model translated them (T105). No English-name field until needed.
 
 ## Not schema: where each problem belongs

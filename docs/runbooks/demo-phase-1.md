@@ -24,7 +24,7 @@ intelligence of the product as a whole.
 
 ## Before you start
 
-1. Make sure Docker is running, then:  `make up`  (the first time, also `make setup`)
+1. Make sure Docker is running. The first time only:  `make setup`  Then:  `make up`
 2. Put your key in the `.env` file of this folder, as one line:  `ANTHROPIC_API_KEY=...`
    Write it yourself in the file. Do not paste it in a chat or a commit.
 3. Run:  `make demo`

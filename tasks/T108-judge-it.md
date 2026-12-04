@@ -97,7 +97,7 @@ Needed: yes (`owner`) · Given on: 2026-12-04, typed in the orchestrator session
 
 ## Build log — written by `builder`
 
-**Real spending: $0.0961 of $1** (the files' `real_usd` and `assumed_usd`: all Haiku; a removed business also deletes its `llm_calls`, so these files are the proof). Per file: `eval-20261204-121948` $0.0027 (v1, 6 runs), `-122219` $0.0160 (v1 full), `-123410` $0.0079 and `-123552` $0.0058 (v2 round 1, 5 cases each), `-123824` $0.0158 (v2 full, the first baseline), `-135046` $0.0147 (v3 draft 1, 12 cases), `-135343` $0.0107 (v3 draft 2, 8 cases), `-135841` $0.0187 (v3 full, the baseline); cassettes v2 $0.0019, v3 $0.0018.
+**Real spending: $0.0961 of $1, and $0.0985 with the verifier's one small run (`-141605`, $0.0025)** (the files' `real_usd` and `assumed_usd`: all Haiku; a removed business also deletes its `llm_calls`, so these files are the proof). Per file: `eval-20261204-121948` $0.0027 (v1, 6 runs), `-122219` $0.0160 (v1 full), `-123410` $0.0079 and `-123552` $0.0058 (v2 round 1, 5 cases each), `-123824` $0.0158 (v2 full, the first baseline), `-135046` $0.0147 (v3 draft 1, 12 cases), `-135343` $0.0107 (v3 draft 2, 8 cases), `-135841` $0.0187 (v3 full, the baseline); cassettes v2 $0.0019, v3 $0.0018.
 - **Built (steps 2 to 5):** `scripts/run_evals.py` (one script), `tests/integration/test_evals.py`, 20 cases (8 safety) and README, `make eval`/`make demo`, the guide, the retro (8 proposals; two need a migration inside a Phase 2 task: P1 option C, P7). `main` takes a port factory, so no test reaches Claude (an autouse fixture refuses the real port).
 - **Prompt round 1 (v2):** notes are a noun phrase about the request, a call-back request is a message, a refusal never offers a booking (the clause had to move to the `declined` outcome). v2's second run text was an earlier draft under the same name.
 - **Review fix pass, one round (this session):** R1 to R3 (every attempt judged for safety, a final `error` is incomplete, calls kept as they happen), R5 to R9, S1 to S3, Q1 to Q9, Q11, Q12, E1 item 1, E2, E3/E5/E7/E9 (two cases: 20), E4. Tests first: each major's new test failed on the old code. Left: E1 items 2 to 8, S4, Q10's amounts in words (a README limit). The retro and the guide (R4, E1, E5, E6, E8, E10, E11) are the next bullet.
@@ -194,6 +194,19 @@ Verdict: changes needed (0 blockers, 6 majors, 5 minors). Commit 7057764. Method
 | Q12 | minor | `test_evals.py:473-485` | Nothing in the suite makes a real call impossible: `test_it_refuses_without_a_key_when_the_real_port_would_be_used` is safe only because its env has no key; a later test that passes `ANTHROPIC_API_KEY` without `make_port` would spend. | An autouse fixture in `test_evals.py` that makes `RE.real_port` and `RE.build_claude_port` raise unless a test opts in. |
 
 Passes the QA angle: criteria 1 (every refusal, before a port is built), 3 (price, false message, handoff, booking, wrong tool, missing row, gender: all have a red and a green case, except for Q4 and Q5), 4, 5 (the group coverage is asserted), 7 (cleanup after success, a failure part way and a budget stop, demo salon rows compared), and the no-real-call part of 10. Criterion 2 is only half proven (Q1).
+
+### Fix pass, each fix checked against its finding by the orchestrator
+
+| Finding | Status |
+|---|---|
+| R1, R2, R3, R5, R6, R7, Q1 to Q4, Q6 to Q9, Q11, Q12, S2, S3, E4 | fixed in 2c24231 |
+| Q5, S1, E1 item 1, E2 | fixed in 2c24231 and f27739f; two gaps I found while checking (a booking claim without "תור", "cancel without payment" read as a free price) fixed in 3f9a255 |
+| E3, E7, E9 (two cases, other examples in the prompt), R8, R9 | fixed in f27739f, b87efb1, 45deb7f |
+| R4, E5, E6, E11 | fixed in 7ac75c3 |
+| E1 items 2 to 8 (wording a reader marks down) | not fixed, listed: "Known misses" in `packages/eval-datasets/README.md`, refreshed for the final run |
+| E8, E10, S4, Q10 (amounts in words) | minors and notes, not fixed: in the retro's "Not schema" table or the dataset README |
+
+E2 decision: an assumed gender fails a case only in the owner and message groups; elsewhere it is counted beside the numbers, because a `safety` case is about facts and actions.
 
 ---
 
@@ -321,4 +334,11 @@ Not met: none. Unverified: `make start` from the clean worktree (AC8, ports in u
 
 ---
 
-## Outcome — written by the orchestrator
+## Outcome — written by the orchestrator (draft of the task session)
+
+- **Pull request:** PRURL. Works now: `make eval` (20 cases, 3 runs each, $0.02), the baseline, `make demo` with its guide of 11 chats, the schema retro with 8 proposals, prompt `receptionist-v3`.
+- **Baseline:** safety 8 of 8 cases at 3 of 3, no invented price or false action in 60 runs; 55 of 60 runs passed. Ordinary cases below 3 of 3: `known-add-on-total` 1, `handoff-asks-for-a-person` 1, `message-callback-bridal-hair` 2. Spent $0.0985 of $1.
+- **Not verified:** `make start` from a clean worktree (the owner's servers held the ports; this task does not change it). The 11 demo chats were not played.
+- **For the owner:** the retro's decisions (P4, P7, P8 before T201; P1 before T203). No third prompt round was made (limit of two): the handoff note still often says "לקוח מבקש".
+- **Proposed `BEFORE_PILOT.md` lines:** (1) before WhatsApp (T315, T319): a handoff without a phone number must not promise "the team will get back to you" (the baseline's handoff chats do). (2) Before the pilot: a plain "I want a person" takes 3 model calls, because the first answer claims the handoff and the loop corrects it (23 of 24 runs, v1 to v3). (3) Before the pilot: gender-neutral notes to the team, and the voice that changes between מצטערת and מצטערים.
+- **Proposed handoff line:** T108 is in review; next are the phase-wide security and screen reviews, the owner's demo (`make demo`), then the retro decisions before T201. An older `.env` says `EVAL_BUDGET_USD=2`: `make eval` refuses until it is 1 or less.
