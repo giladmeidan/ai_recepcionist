@@ -251,7 +251,7 @@ def test_a_local_stack_is_accepted(case: Settings) -> None:
     assert demo_salon.refusal(case, {}) is None
 
 
-@pytest.mark.parametrize("command", ["salon", "versions"])
+@pytest.mark.parametrize("command", ["salon", "versions", "demo"])
 def test_a_refused_run_sends_nothing_reads_no_key_and_opens_no_connection(
     command: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -276,7 +276,7 @@ def test_a_refused_run_sends_nothing_reads_no_key_and_opens_no_connection(
     assert demo_salon.DEMO_PASSWORD not in out
 
 
-@pytest.mark.parametrize("command", ["salon", "versions"])
+@pytest.mark.parametrize("command", ["salon", "versions", "demo"])
 @pytest.mark.parametrize(
     ("database", "variable"),
     [
@@ -340,7 +340,7 @@ def run_with(
     return int(demo_salon.main([command], settings=settings(), transport=transport))
 
 
-@pytest.mark.parametrize("command", ["salon", "versions"])
+@pytest.mark.parametrize("command", ["salon", "versions", "demo"])
 def test_missing_tables_stop_the_run_before_anything_is_sent(
     command: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -360,7 +360,7 @@ def test_missing_tables_stop_the_run_before_anything_is_sent(
     assert "Nothing was created" in out
 
 
-@pytest.mark.parametrize("command", ["salon", "versions"])
+@pytest.mark.parametrize("command", ["salon", "versions", "demo"])
 def test_a_database_that_is_down_says_run_make_up(
     command: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -496,3 +496,21 @@ def test_an_account_with_another_password_is_explained_not_overwritten(
     problem, _ = token_for(monkeypatch, [wrong, taken], True)
     assert isinstance(problem, Exception) and "not with this password" in str(problem)
     assert demo_salon.DEMO_PASSWORD not in str(problem)
+
+
+def test_the_key_check_says_whether_it_is_set_and_nothing_more(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    env_file = tmp_path / ".env"
+    monkeypatch.setattr(demo_salon, "ENV_FILE", env_file)
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    assert demo_salon.anthropic_key_is_set() is False  # no file, no variable
+    env_file.write_text("ANTHROPIC_API_KEY=\n")
+    assert demo_salon.anthropic_key_is_set() is False  # an empty line is not a key
+    env_file.write_text("ANTHROPIC_API_KEY=value-in-the-file\n")
+    assert demo_salon.anthropic_key_is_set() is True
+    env_file.unlink()
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "   ")
+    assert demo_salon.anthropic_key_is_set() is False  # blanks are not a key
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "value-in-the-environment")
+    assert demo_salon.anthropic_key_is_set() is True

@@ -91,7 +91,38 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   Allow only `http` and `https`: `javascript:` can be stored today (T102 W2)
 
+- **Handoff without a phone** `ai` · *before WhatsApp (T315, T319)*
+
+  A handoff in a chat with no phone number must not promise that the team will get back to the customer; the
+  baseline's handoff chats do (T108)
+
+- **Phase 1 security pass, chat** `security` · *before any customer can chat (T316, or T308 if it stays)*
+
+  The whole-phase review at 473c57a (no blocker, no major). (1) `phone_in_texts` (`tools/validation.py`) builds candidates from
+  every digit group of the chat on the event loop: 40 messages of "0 0 0 …" take 0.7 s a call and freeze every tenant; compare
+  the few spellings of the wanted number, or cap the groups. (2) The turn slots and T080's limits are per business, so one
+  account with several businesses takes them all: limit per account too, or do T051 first. (3) One rule for invisible characters:
+  customer text keeps direction overrides and the Unicode tag letters, tool text keeps tag letters and zero-width ones, Brain
+  text strips all. (4) A retry after a saved action can write a second row: the booking brief must not take its idempotency key
+  from model text
+
+- **Publishing what the owner saw** `security` · *before a second person can edit a business (WS-6)*
+
+  `publish` takes no version of the Brain, so an administrator's edit made after the owner opened the page goes live unseen.
+  Send the hash the owner saw and answer 409 when it differs (with "Stale saves of the Brain")
+
+- **Deleted details in old versions** `security` `owner` · *before real customers or staff details, with retention of chats*
+
+  An entry the owner deleted stays readable in older versions, and any member can start a chat on one, while the dialog says the
+  deletion is final. Decide retention for snapshots, and whether a viewer may chat on an old version
+
 ## Before the pilot
+
+- **Handoff and notes** `ai`
+
+  "I want a person" takes three model calls, because the first answer claims the handoff and the loop corrects it
+  (23 of 24 runs, prompts v1 to v3). Notes to the team still often assume a gender ("לקוח מבקש"), and the voice moves
+  between מצטערת and מצטערים (T108; the cases are in `packages/eval-datasets`)
 
 - **Edit the business itself** `schema`
 
@@ -244,6 +275,13 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   Names pasted with invisible format marks just work: strip RLM/LRM, ZWJ and similar format characters quietly
   in both the web (create form) and the API (`_clean_name`), instead of refusing them (T072 Q2, owner
   2026-12-01)
+
+- **Phase 1 screen pass** `ui`
+
+  The whole-phase review at 473c57a (no blocker; its majors were the demo guide, fixed, and the receptionist's name, on the
+  board). The overview page leads nowhere and shows "Asia/Jerusalem" raw; no link from a publish to "שיחת ניסיון"; the status
+  pill of an action line breaks the design's pill rule; no skip link, the phone menu ignores Escape, the hours summaries are
+  40 px high; the account page drops the sidebar
 
 - **Details forms** `ui`
 
