@@ -31,3 +31,17 @@ Code from before this change cannot read a snapshot that uses a new topic. It ma
 
 ### Owner approval
 Given on 2026-12-04, typed in the orchestrator session ("Yes, approve all"). The Hebrew labels are drafts.
+
+---
+
+## Build log — written by the orchestrator (a closed list and its labels, no builder)
+
+Four codes in both lists, the contract and the snapshot schema regenerated, labels in both languages. Run: API tests 1,344 passed and 1 skipped; recordings, Brain, demo salon and eval tests 247 passed and 1 skipped; web tests 2,496 passed; e2e 37 passed, with a "pets" policy saved and reloaded; lint, types and contract check clean. The policies form was opened in Hebrew at 1280 and 375: twelve fields, no sideways scroll, the save works.
+
+---
+
+## Review — one round
+
+### Code — `reviewer`
+
+0 blockers, 0 majors, 5 minors, all fixed in the second commit: the facts panel's list is tied to the contract like the form's; the e2e step for a new topic is committed; "החזרים כספיים" in both places; the P7 decision says the link stays on the proposal; two docs that still spoke of undecided topics. Verdict: ready.

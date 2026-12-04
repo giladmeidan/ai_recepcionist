@@ -61,20 +61,22 @@ export const WEEKDAYS = [
   "friday",
   "saturday",
 ] as const;
-export const POLICY_TOPICS = [
-  "cancellation",
-  "late_arrival",
-  "no_show",
-  "deposit",
-  "payment_methods",
-  "children",
-  "walk_ins",
-  "refunds",
-  "sensitivity_test",
-  "gift_vouchers",
-  "product_returns",
-  "pets",
-] as const;
+// `tsc` fails here when the contract gains a topic.
+const TOPICS = {
+  cancellation: true,
+  late_arrival: true,
+  no_show: true,
+  deposit: true,
+  payment_methods: true,
+  children: true,
+  walk_ins: true,
+  refunds: true,
+  sensitivity_test: true,
+  gift_vouchers: true,
+  product_returns: true,
+  pets: true,
+} satisfies Record<components["schemas"]["PolicyTopic"], true>;
+export const POLICY_TOPICS = Object.keys(TOPICS) as components["schemas"]["PolicyTopic"][];
 export const CATEGORIES = [
   "hair_salon",
   "barbershop",

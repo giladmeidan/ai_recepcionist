@@ -38,7 +38,7 @@ Look at the schema again after T210 (extraction evals), on realistic website dat
 | P4 | Add 2 to 4 policy topics you choose; the rest go to FAQs | **Yes: decide before T201 and T204** | No (a line in two Python files and a regenerated schema) | Yes (older code cannot read a new topic) | Approved: sensitivity test, gift vouchers, product returns, pets (T098) |
 | P5 | Keep `handoff_rules` and `topics_to_avoid` as text; define them; typed handoff comes with T301 | No | No | Yes | Approved: keep as text |
 | P6 | What she can do (booking): leave to T301, one line in its brief | No | No (T301's own) | n/a, T301 decides | Approved: T301 |
-| P7 | `source`: T201 widens it (Brain check and snapshot `Source`) and keeps the row id | A line in the T201 brief | Yes, inside T201 | Yes (old code cannot read a new `source`) | Approved: widen `source`, with a link to the exact source |
+| P7 | `source`: T201 widens it (Brain check and snapshot `Source`) and keeps the row id | A line in the T201 brief | Yes, inside T201 | Yes (old code cannot read a new `source`) | Approved: widen `source`. The link to the exact page or file stays on the proposal, not in the snapshot |
 | P8 | Effective dates: T201 keeps the source's date on the proposal; `valid_from` later | A line in the T201 brief | No now; later nullable columns | Yes, while it stays out of the snapshot | Approved: keep each source's date, show the conflict, the owner decides; the newer never wins by itself |
 
 Detail follows, one section each.
