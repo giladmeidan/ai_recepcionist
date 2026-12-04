@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-04.
+`docs/process/gotchas.md`. Last updated: 2026-12-05.
 
 ## Where we are
 
@@ -16,9 +16,11 @@ The job queue, the audit log, tenant isolation and `LLMPort` are in place.
 versions and can be rolled back. `make demo-salon` fills in and publishes a Hebrew demo salon; `make demo-versions` shows
 a price change, a publish and a rollback.
 
-**The owner can fill in the salon (T102).** Under "פרטי העסק" (`/businesses/<id>/details`) the owner or an administrator
-edits contact, hours, services, staff, policies, FAQs and style; the owner publishes with one button and sees the live
-version.
+**The owner keeps the Brain and reviews suggestions (T102, T201).** "מוח עסקי" (`/businesses/<id>/details`, the old "פרטי
+העסק") shows the live version, the waiting suggestions and every fact with its source. The owner or an administrator
+approves, edits, rejects or approves many at once, edits by form, and can undo their own saves; only the owner publishes.
+Nothing makes suggestions yet but `make demo-proposals` (guide: `docs/runbooks/review-suggestions.md`).
+Every Brain write goes through the `proposals` module (ADR-024).
 
 **The owner can chat with the receptionist (T105).** On "שיחת ניסיון" (`/businesses/<id>/playground`) it answers in Hebrew
 from the version the chat is pinned to, says when it does not know, takes a message or hands off, and shows the facts and
@@ -35,8 +37,7 @@ Nothing is being built. The migration slot is free.
 
 ## What changed on 2026-12-02: the process
 
-The owner found development too slow, we measured it, and the rules changed. If you worked here before, read
-`docs/process/workflow.md` again, "Two tracks" and "Sizing and slicing". In short:
+Read `docs/process/workflow.md`, "Two tracks" and "Sizing and slicing", if you worked here before. In short:
 
 - One task is one thing the owner can try. The 400-line limit is gone.
 - Two tracks. Fast: one-page brief, builder, one reviewer, CI. Full, for database permissions, sign-in, customer data
@@ -48,12 +49,12 @@ The owner found development too slow, we measured it, and the rules changed. If 
 
 ## Next
 
-**T201**, review suggested facts on "מוח עסקי": the first of Phase 2's seven rows on the board (owner, 2026-12-04). All seven
-are full track, so each brief needs the owner's yes. Read `docs/plan/phase-2-plan.md` before writing a Phase 2 brief: it holds
-the owner's nine decisions for the phase and the notes each task takes in, the schema retro's among them (P1, P2, P7, P8;
-`docs/architecture/schema-retro-phase-1.md`, the Decision column). P4 is built (T098).
+**T203**, be interviewed: full track, the biggest row, and it takes the migration slot. The planner writes its brief and the
+owner must say yes to it. Read `docs/plan/phase-2-plan.md` first (the owner's nine decisions and each task's notes), and
+"Said or inferred" in `tasks/BEFORE_PILOT.md`. Two product plan edits from T201 go with T203's: the `undone` status and the
+proposals endpoints.
 
 ## Waiting on the owner
 
 The list is on the board: a monthly spend limit in the Anthropic console, whether the web
-chat link stays in the MVP beside WhatsApp, marking the GitGuardian false positives, the draft Hebrew of T102 and T105, who may read test chats, and what each Phase 2 task needs.
+chat link stays in the MVP beside WhatsApp, marking the GitGuardian false positives, the draft Hebrew of T102, T105 and T201, who may read test chats, and what each Phase 2 task needs.
