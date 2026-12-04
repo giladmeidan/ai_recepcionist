@@ -932,7 +932,8 @@ def two_turns(tmp_path: Path) -> dict[str, Any]:
 def saved(tmp_path: Path) -> dict[str, Any]:
     """The newest results file of a test."""
     (*_, file) = sorted((tmp_path / "out").glob("*.json"))
-    return json.loads(file.read_text(encoding="utf-8"))
+    stored: dict[str, Any] = json.loads(file.read_text(encoding="utf-8"))
+    return stored
 
 
 def test_a_run_writes_its_results_and_leaves_nothing_behind(
@@ -1106,7 +1107,7 @@ def test_ctrl_c_in_the_second_turn_keeps_both_calls_in_the_results(
                 raise asyncio.CancelledError
             return await send(*args)
 
-        port._script.send = cut  # type: ignore[method-assign]
+        port._script.send = cut  # type: ignore[method-assign, assignment]
         ported.append(port)
         return port
 
