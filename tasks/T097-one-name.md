@@ -45,3 +45,10 @@ Given on 2026-12-04, typed in the orchestrator session ("Yes, use it").
 ### Code — `reviewer`
 
 0 blockers, 0 majors, 1 minor (the board still asked the question): fixed with the board change in this pull request. Verdict: ready.
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request: #92.
+- Added to `BEFORE_PILOT.md`: her name in the prompt, with the next prompt change.
