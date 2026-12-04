@@ -119,11 +119,54 @@ Silent in the brief, decided: no check inside `suggested` (the service validates
 One heading per reviewer. The orchestrator fills Status after the fix pass (`fixed in <commit>`, `not
 fixed`, `before pilot` or `dropped`).
 
-### Code — `reviewer`
+Step 1 (the migration, `94058e0..fa099d8`) was reviewed when it was ready; the end review covers the rest.
+
+### Step 1 · Code — `reviewer`
 
 | # | Severity | Where | What is wrong | How to see it fail | Status |
 |---|---|---|---|---|---|
-| | | | | | |
+
+Verdict:
+
+### Step 1 · Security — `security-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+
+Verdict:
+
+### Step 1 · QA — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+
+Verdict:
+
+### End · Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+
+Verdict:
+
+### End · Security — `security-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+
+Verdict:
+
+### End · QA — `qa-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+
+Verdict:
+
+### End · UI/UX — `ux-reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
 
 Verdict:
 
