@@ -36,6 +36,8 @@ class ErrorCode(StrEnum):
     DUPLICATE_ENTRY = "duplicate_entry"
     # The list is full (`brain.service`, the cap of its kind).
     ENTRY_LIMIT_REACHED = "entry_limit_reached"
+    # An owner's change cannot be undone any more; the detail's `type` says why.
+    UNDO_REFUSED = "undo_refused"
     # The Brain cannot be published; one detail per reason, `type` is the reason's code.
     PUBLISH_REFUSED = "publish_refused"
     # T105: the receptionist's chat.

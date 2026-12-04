@@ -112,6 +112,11 @@ done and open questions.
 Silent in the brief, decided: no check inside `suggested` (the service validates it); an approved owner row has `before` or `after`, an approved suggestion has `after` (approving what the Brain says records the entry as both); an applied row has `entry_id` except for the two one-row kinds; `decided_by` is free only for `superseded`; UPDATE is table-wide (a CHECK cannot see the old row; ADR-024). Review fix pass: see the Step 1 tables.
 `test_brain.py` changed in one case: `'website'` is a legal source now, so the refused value is `'crawler'`.
 
+**Step 2 (owner path, undo).** `brain/writes.py` (every write, `source` required), `proposals/{owner,entries,router}.py`, contracts `brain-writes` and `owner-path` (19 in all; `review` and `suggest` join in step 3, a contract cannot name a missing file), `POST /brain/changes/{change_id}/undo` (204), `demo_salon.py` puts back by undo, after a killed run too. T102's tests: import and patch paths only.
+Decided: `before`/`after` hold `updated_at` too (not compared); the undo's event is `brain_change.undone`; the two one-row kinds have their kind as `match_key`; a key is cut at 600; a deleted row that comes back has a new `created_at`.
+Outside the list: `apps/web/src/chat/failure.ts` (its table names every error code). One anchor of `test_import_boundaries.py` was stale since step 1's overview edit.
+Results: `make integration` is RED on this laptop: 1448 passed, 2 skipped, 26 failed, all in `test_evals.py`, which makes the demo salon on the shared stack (no `proposals` there until the window; CI has not run it yet); tenant isolation 768 passed, 32 skipped (all `proposals` on `real`, as declared; 17 are Brain write routes); `make test` 1557 + 2496 web passed; lint, typecheck, imports, contract-check, llm-replay pass. All twelve longest policies: save 0.09 s, undo 0.04 s. `make e2e` and the demo commands need the window.
+
 ---
 
 ## Review — one round

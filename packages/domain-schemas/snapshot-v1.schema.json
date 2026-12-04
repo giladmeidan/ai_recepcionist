@@ -561,9 +561,12 @@
       "type": "object"
     },
     "Source": {
-      "description": "Where a fact came from. Only the owner, today (the same as the Brain's).",
+      "description": "Who stands behind a fact (the same as the Brain's). Every version published\nbefore T201 says `owner`; widening this list is not a new schema version, because\neach of them still reads the same.",
       "enum": [
-        "owner"
+        "owner",
+        "website",
+        "file",
+        "interview"
       ],
       "title": "Source",
       "type": "string"

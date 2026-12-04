@@ -68,6 +68,7 @@ export const REFUSAL_OF: Record<ApiErrorCode | RelayErrorCode, RefusalKind> = {
   auth_unavailable: "unavailable",
   duplicate_entry: "unavailable",
   entry_limit_reached: "unavailable",
+  undo_refused: "unavailable",
   publish_refused: "unavailable",
   forbidden_origin: "unavailable",
   unsupported_media_type: "unavailable",

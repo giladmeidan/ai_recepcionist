@@ -17,8 +17,10 @@ from aibos_api.app import create_app
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
 from aibos_api.modules.audit.service import record
 from aibos_api.modules.brain import service as brain_service
+from aibos_api.modules.brain import writes as brain_writes
 from aibos_api.modules.brain.models import PolicyTopic, WeeklyHoursData
 from aibos_api.modules.identity import _auth_context
+from aibos_api.modules.proposals import owner
 
 from tests.integration.test_brain import counts, events, scope, sessions
 from tests.integration.test_businesses import (
@@ -389,11 +391,11 @@ async def test_an_audit_write_that_fails_keeps_nothing_of_the_set(
             raise RuntimeError("the audit write failed")
         await record(*args, **kwargs)
 
-    monkeypatch.setattr(brain_service, "record", fails_on_the_last)
+    monkeypatch.setattr(brain_writes, "record", fails_on_the_last)
     week = WeeklyHoursData.model_validate({body: second})
     async with scope(sessions, salon.user.id) as session:
         with pytest.raises(RuntimeError, match="audit"):
-            await brain_service.save_week(session, salon.id, week)
+            await owner.save_week(session, salon.id, week)
     assert calls == 3  # two rows were written before it
     assert (salon.rows(table), salon.events()) == before
 
@@ -418,7 +420,7 @@ async def race(
             entered.set()
             await release.wait()
 
-    monkeypatch.setattr(brain_service, "record", gated)
+    monkeypatch.setattr(brain_writes, "record", gated)
     one = asyncio.create_task(salon.call(*first))
     await asyncio.wait_for(entered.wait(), 5)
     two = asyncio.create_task(salon.call(*second))

@@ -24,6 +24,7 @@ import pytest
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
 from aibos_api.core.errors import AppError
 from aibos_api.modules.brain import service as brain_service
+from aibos_api.modules.brain import writes as brain_writes
 from aibos_api.modules.brain.models import (
     Brain,
     EmployeeData,
@@ -40,13 +41,9 @@ from aibos_api.modules.brain.models import (
     ServiceData,
     Text,
 )
-from aibos_api.modules.brain.service import (
-    DuplicateEntry,
-    create_entry,
-    read_brain,
-    update_entry,
-)
+from aibos_api.modules.brain.service import DuplicateEntry, read_brain
 from aibos_api.modules.identity.service import UserContext, user_session_scope
+from aibos_api.modules.proposals.owner import create_entry, update_entry
 from pydantic import BaseModel, ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -1179,7 +1176,7 @@ async def test_a_failing_audit_write_keeps_nothing_even_if_the_caller_carries_on
     async def failing(*_: Any, **__: Any) -> None:
         raise RuntimeError("the audit write failed")
 
-    monkeypatch.setattr(brain_service, "record", failing)
+    monkeypatch.setattr(brain_writes, "record", failing)
     async with scope(sessions, owner) as session:
         with pytest.raises(RuntimeError, match="audit"):
             await create_entry(session, business, make(ServiceData, name="New"))

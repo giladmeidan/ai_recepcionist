@@ -44,6 +44,9 @@ can say who stands behind a fact and a change can be undone. A model's output mu
    same fields, not "any" (ADR-004): the rule would hide the disagreement ADR-010 wants shown. This is the service's rule.
 8. **Undo** takes an owner's change by `change_id` (a week or all policies are one change) and marks it `undone`. Approvals
    and rejections have no undo.
+9. **The code has the same wall, checked by import contracts.** The functions that change a Brain table are
+   `brain/writes.py`, which only `proposals` imports, and each takes `source` as a required argument. `sources` and the
+   worker cannot reach that file or the owner's path (`proposals/owner.py`), even through another file.
 
 ## Consequences
 

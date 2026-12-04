@@ -21,9 +21,10 @@ import httpx
 import pytest
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
 from aibos_api.modules.brain.models import EntryKind, ServiceData
-from aibos_api.modules.brain.service import delete_entry, read_brain, update_entry
+from aibos_api.modules.brain.service import read_brain
 from aibos_api.modules.identity.businesses import create_business
 from aibos_api.modules.identity.service import UserContext, user_session_scope
+from aibos_api.modules.proposals.owner import delete_entry, update_entry
 from aibos_api.modules.snapshots.service import list_snapshots
 
 from tests.integration.test_businesses import AuthUsers, Target, throwaway
@@ -83,7 +84,7 @@ def user_of(auth_users: AuthUsers, index: int = 0) -> UserContext:
 def state(target: Target) -> dict[str, int]:
     """Row counts of everything the commands write, for the whole database (the
     fixture empties it after each test)."""
-    tables = (*BRAIN_TABLES, "businesses", "snapshots", "audit_events")
+    tables = (*BRAIN_TABLES, "businesses", "snapshots", "audit_events", "proposals")
     return {t: int(target.sql(f"select count(*) from public.{t}")[0]) for t in tables}
 
 
@@ -318,6 +319,31 @@ async def test_versions_starts_from_the_owners_own_value_and_puts_that_value_bac
     assert await service_row(sessions, user) == mine
     assert await live_price(sessions, user) == "₪135"
     assert await versions_of(sessions, user) == [3, 2, 1]
+
+
+@pytest.mark.parametrize("stopped", [None, "raised", "published"])
+async def test_versions_leaves_a_service_from_a_suggestion_equal_to_the_live_version(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    sessions: SessionFactory,
+    stopped: str | None,
+) -> None:
+    """T201 criterion 12: approved from the website, the service has that source in the
+    Brain and in the live version. Putting the price back as an owner's save would leave
+    them different, so it is undone; after a run that was killed part way too."""
+    user, demo = user_of(auth_users), demo_salon.load_demo()
+    await demo_salon.seed_salon(sessions, user, demo)
+    throwaway.sql("update public.services set source = 'website'")
+    business = await demo_salon.find_salon(sessions, user, "מספרת דנה")
+    await demo_salon.publish_brain(sessions, user, business.id)  # version 2
+    if stopped is not None:
+        await raise_price(sessions, user, demo, publish_it=stopped == "published")
+    done = await demo_salon.run_versions(sessions, user, demo, lambda _: None)
+    assert done.repaired == (stopped is not None) and done.price_start == "₪120"
+    live = await demo_salon.live_snapshot(sessions, user, business.id)
+    brain = await demo_salon.read_the_brain(sessions, user, business.id)
+    assert demo_salon.brain_hash(business, brain) == live.content_hash
+    assert {s.source.value for s in live.document.services} == {"website"}
 
 
 async def test_versions_keeps_a_kind_that_has_no_amount_and_a_from_price(
@@ -642,6 +668,27 @@ async def test_demo_with_a_live_version_writes_nothing_and_keeps_what_the_owner_
     assert state(throwaway) == before  # not a row, not a version, not an audit event
     assert await versions_of(sessions, user) == [2, 1]
     assert not any("Publishing" in line for line in said)
+
+
+async def test_demo_and_salon_write_nothing_with_suggestions_open(
+    throwaway: Target, auth_users: AuthUsers, sessions: SessionFactory
+) -> None:
+    """T201 criterion 12. Open: one for the demo's own service, one for a new one."""
+    user, demo = user_of(auth_users), demo_salon.load_demo()
+    await demo_salon.seed_salon(sessions, user, demo)
+    for name in (SERVICE, "חדש"):
+        throwaway.sql(
+            "insert into public.proposals (business_id, kind, source, suggested) "
+            "select id, 'service', 'website', jsonb_build_object('name', "
+            f"'{name}', 'duration_minutes', 5) from public.businesses"
+        )
+    rows = "select md5(p::text) from public.proposals p order by 1"
+    before = (state(throwaway), throwaway.sql(rows))
+    for _ in range(2):
+        assert not (await run_demo(sessions, user)).unpublished
+        again = await demo_salon.seed_salon(sessions, user, demo)
+        assert not again.repaired and not again.published
+    assert (state(throwaway), throwaway.sql(rows)) == before
 
 
 async def test_demo_keeps_unpublished_edits_and_says_so(

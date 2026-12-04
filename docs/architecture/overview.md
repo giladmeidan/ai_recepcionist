@@ -71,9 +71,10 @@ Details marked "to be confirmed in Phase 0" are decided by spikes at the start o
 Rule: a module's tables are private. Other modules use its service interface (public functions and
 Pydantic schemas) only. Imports are checked by `make imports` (import-linter contracts in the root
 `pyproject.toml`, a stage of `make verify`, so CI runs it too; its tests keep this table and the
-contracts equal and the table acyclic); the "(read)" and "(status)" qualifiers are reviewed by
-hand, not checked. `make imports` also analyses the worker (`apps/workers`): `aibos_api` never
-imports `aibos_workers`, and the worker cannot import a module's private `_` files (ADR-001). The dependency graph is acyclic: a module may import
+contracts equal and the table acyclic); "brain (read)" is checked (the contract `brain-writes`), the
+other "(read)" and "(status)" qualifiers are reviewed by hand. The contract `owner-path` keeps `sources`
+and the worker from reaching `proposals/owner.py` or `brain/writes.py`, even through another file.
+`make imports` also analyses the worker (`apps/workers`): `aibos_api` never imports `aibos_workers`, and the worker cannot import a module's private `_` files (ADR-001). The dependency graph is acyclic: a module may import
 only the modules in its right-hand column. Modules live in `aibos_api.modules`; `aibos_api.core` is shared platform code that imports no module. Table names follow the product plan (section 9.1) as a baseline; merged migrations are authoritative.
 
 | Module | Responsibility | Key tables it owns | May import |
@@ -81,8 +82,8 @@ only the modules in its right-hand column. Modules live in `aibos_api.modules`; 
 | identity | JWT verification, auth context, businesses (including profile), membership, roles | `businesses`, `business_members` | audit |
 | audit | Append-only record of security and change events | `audit_events` | (none) |
 | llm | Runs `LLMPort` calls; logs every call; prompt versions | `llm_calls` | (none) |
-| brain | Typed canonical business data; read and apply-change interfaces. A row is approved by definition: no `status` column (ADR-022); `proposals` (T201) carries `proposed` and `rejected` | `business_locations`, `business_hours`, `services`, `employees`, `policies`, `faqs`, `preferences` (T101); `knowledge_facts` is Later (D8), not Phase 2 | identity, audit |
-| proposals | Proposal lifecycle, approval rules, applies changes to brain | `proposals` (T201, ADR-024) | identity, audit, brain |
+| brain | Typed canonical business data: `service.py` reads, `writes.py` changes and only `proposals` may import it (ADR-024). A row is approved by definition: no `status` column (ADR-022); `proposals` (T201) carries `proposed` and `rejected` | `business_locations`, `business_hours`, `services`, `employees`, `policies`, `faqs`, `preferences` (T101); `knowledge_facts` is Later (D8), not Phase 2 | identity, audit |
+| proposals | The only writer of the brain: the owner's saves and their undo (`owner.py`, with the routes that change the brain), the proposal lifecycle and approval rules | `proposals` (T201, ADR-024) | identity, audit, brain |
 | sources | Source registration, safe crawl, file intake, text extraction, extraction proposals | `knowledge_sources`, `documents` | identity, audit, llm, brain (read), proposals |
 | onboarding | Setup interview, onboarding state, next-question choice | `onboarding_sessions`, `onboarding_messages` | identity, audit, llm, brain (read), proposals, sources (status) |
 | snapshots | Compile, validate, publish, roll back; active pointer. Its document types live here, so `receptionist` reads a snapshot without importing `brain` | `snapshots`, `active_snapshots` (T101) | identity, audit, brain (read) |
@@ -92,7 +93,7 @@ only the modules in its right-hand column. Modules live in `aibos_api.modules`; 
 | simulation | Scenario generation, runs, assertions, reports | `scenarios`, `simulation_runs`, `simulation_results` | identity, audit, brain (read), snapshots, receptionist |
 
 `scripts/demo_salon.py` (T101, `make demo-salon` and `make demo-versions`) is not a module and is not in
-this table or analysed by `make imports`: it calls the `identity`, `brain` and `snapshots` services as the
+this table or analysed by `make imports`: it calls the `identity`, `brain`, `proposals` and `snapshots` services as the
 demo user, through `user_session_scope`, like a route would, and only on a local stack. Its data is
 `packages/domain-schemas/demo-salon.he.json`.
 
@@ -210,7 +211,8 @@ Each is testable, and a violating change must fail CI or a named test.
 4. The model never writes to the database; model output reaches data only through validated
    proposals or tool calls executed by application code.
 5. Facts from websites and files enter as `proposed` and change nothing until approved; model
-   confidence never alters status.
+   confidence never alters status. Every change of the Brain goes through `proposals` and leaves a row there
+   in the same transaction; `sources` and the worker cannot import the owner's path (ADR-024).
 6. A snapshot is never mutated; the application role cannot update or delete snapshot rows.
 7. A conversation's `snapshot_id` is set at creation and never changes.
 8. A customer is told an action succeeded only after the external system confirmed it.

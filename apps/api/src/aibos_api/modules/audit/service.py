@@ -51,6 +51,7 @@ class AuditAction(StrEnum):
     BRAIN_ENTRY_CREATED = "brain_entry.created"
     BRAIN_ENTRY_UPDATED = "brain_entry.updated"
     BRAIN_ENTRY_DELETED = "brain_entry.deleted"
+    BRAIN_CHANGE_UNDONE = "brain_change.undone"
     SNAPSHOT_PUBLISHED = "snapshot.published"
     SNAPSHOT_ROLLED_BACK = "snapshot.rolled_back"
     MESSAGE_TAKEN = "message.taken"
@@ -64,6 +65,7 @@ class AuditTarget(StrEnum):
     BUSINESS = "business"
     USER = "user"
     BRAIN_ENTRY = "brain_entry"
+    BRAIN_CHANGE = "brain_change"  # the `change_id` of one owner's save
     SNAPSHOT = "snapshot"
     MESSAGE_TAKEN = "message_taken"
     HANDOFF = "handoff"

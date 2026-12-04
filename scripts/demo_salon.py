@@ -14,14 +14,15 @@ the playground, and says whether `ANTHROPIC_API_KEY` is set (never its value).
 `salon` signs in (or signs up) the demo account, makes the Hebrew salon "מספרת דנה"
 from `packages/domain-schemas/demo-salon.he.json`, publishes it and prints it.
 `versions` raises one price, publishes, shows what is live, rolls back, shows what is
-live again and puts the Brain back.
+live again and undoes the raise, so the Brain is what it was: the same values and the
+same source (a price approved from the website is still the website's, T201).
 
 THE SAME WAY IN AS THE APP. Both commands act as the demo user, through the user's own
-session (`user_session_scope`) and the services of `identity`, `brain` and `snapshots`:
-no service-role key, no SQL of their own. The one exception is a read-only look at the
-catalog (`to_regclass`) that says whether the tables exist, so that a stack without them
-stops before an account is made. No route exists yet (T102), so there is no HTTP to the
-API.
+session (`user_session_scope`) and the services behind the app's own routes (`identity`,
+`brain`, `proposals` and `snapshots`): no service-role key, no SQL of their own. The one
+exception is a read-only look at the catalog (`to_regclass`) that says whether the
+tables exist, so that a stack without them stops before an account is made. They call
+the services and not the API over HTTP, so they work with the API stopped.
 
 LOCAL ONLY. The account's password below is a test value for the local stack. The
 commands refuse to start unless `APP_ENV` is `local` and both the Auth address and the
@@ -46,14 +47,12 @@ If the Brain differs from the live version in anything else (unpublished edits),
 for a moment; the message says to publish them first.
 
 WHAT A STOP LEAVES. Ctrl-C or an error part way puts the live version and the price
-back in a `finally`. A kill (power, `kill -9`) cannot, and nothing is stored between
-runs to say what the service was before the raise, so that repair is only as good as
-the rule above. If the service was the file's but for a price the owner had set (say
-₪135, published), the next run cannot tell it from the demo's own raise and puts back
-the file's ₪120 (₪135 stays in the history of versions). If the owner had changed
-another field too, the raised service is no longer exactly the demo's, so it counts as
-the owner's: the demo says the price is already ₪140, writes nothing, and the owner
-puts the price right in the app. A full repair there would need the old value stored.
+back in a `finally`. A kill (power, `kill -9`) cannot; the next run then undoes the
+raise if the service is in the exact state above, so whatever price it had before comes
+back. (With no such change on record, the file's value is put back.) If the owner had
+changed another field too, the raised service is no longer exactly the demo's, so it
+counts as the owner's: the demo says the price is already ₪140, writes nothing, and the
+owner puts the price right in the app.
 """
 
 import argparse
@@ -63,6 +62,7 @@ import ipaddress
 import json
 import os
 import sys
+import uuid
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
@@ -84,6 +84,7 @@ from aibos_api.modules.brain.models import (
     Brain,
     EmployeeData,
     EntryData,
+    EntryKind,
     FaqData,
     HoursData,
     LocationData,
@@ -92,7 +93,7 @@ from aibos_api.modules.brain.models import (
     PriceKind,
     ServiceData,
 )
-from aibos_api.modules.brain.service import create_entry, read_brain, update_entry
+from aibos_api.modules.brain.service import read_brain
 from aibos_api.modules.identity.businesses import (
     BusinessView,
     CreateBusinessRequest,
@@ -104,6 +105,12 @@ from aibos_api.modules.identity.service import (
     UserContext,
     create_token_verifier,
     user_session_scope,
+)
+from aibos_api.modules.proposals.owner import (
+    create_entry,
+    newest_change_of,
+    undo_change,
+    update_entry,
 )
 from aibos_api.modules.snapshots.compiler import compile_document
 from aibos_api.modules.snapshots.document import BusinessFacts, PolicyTopic
@@ -130,7 +137,7 @@ DEMO_EMAIL = "demo-salon@example.com"
 DEMO_PASSWORD = "demo-salon-local-only"
 WEB_ADDRESS = "http://127.0.0.1:3000"
 
-# The tables these commands need (`brain` and `snapshots` migrations).
+# The tables these commands need (`brain`, `snapshots` and `proposals` migrations).
 NEEDED_TABLES = (
     "business_locations",
     "business_hours",
@@ -141,6 +148,7 @@ NEEDED_TABLES = (
     "preferences",
     "snapshots",
     "active_snapshots",
+    "proposals",
 )
 
 REQUEST_SECONDS = 10
@@ -562,13 +570,23 @@ async def put_back_demo_raise(
     business_id: Any,
     demo: Demo,
 ) -> Brain | None:
-    """If the Brain's demo service is exactly the demo's raised state, put the file's
-    value back, and return the Brain as it was before (raised). Otherwise leave
-    everything as it is and return None."""
+    """If the Brain's demo service is exactly the demo's raised state, undo the raise,
+    and return the Brain as it was before (raised). Otherwise leave everything as it is
+    and return None. When the newest change of the service was not a raise of its price
+    alone, there is nothing to undo, and the file's value is put back."""
     brain = await read_the_brain(factory, user, business_id)
     current = service_of(brain, demo.price_change.service)
     if current is None or not is_demos_raise(current, demo):
         return None
+    async with user_session_scope(factory, user) as session:
+        last = await newest_change_of(
+            session, business_id, EntryKind.SERVICE, current.id
+        )
+        if last is not None and last.before is not None:
+            raised = raised_of(as_data(last.before), demo.price_change)
+            if same_values(current, raised):
+                await undo_change(session, business_id, last.change_id)
+                return brain
     base = demo.service(demo.price_change.service)
     assert base is not None
     await set_service(factory, user, business_id, base)
@@ -640,17 +658,33 @@ async def set_service(
     user: UserContext,
     business_id: Any,
     data: ServiceData,
-) -> bool:
-    """Make the Brain's service of this name equal `data`. True when it changed."""
+) -> uuid.UUID | None:
+    """Make the Brain's service of this name equal `data`. The change, to undo it; None
+    when nothing changed."""
     brain = await read_the_brain(factory, user, business_id)
     current = service_of(brain, data.name)
     if current is None:
         raise DemoError(NO_SALON)
     if same_values(current, data):
-        return False
+        return None
     async with user_session_scope(factory, user) as session:
         await update_entry(session, business_id, data, current.id)
-    return True
+        # In the save's own transaction, so it is this save and nobody else's.
+        change = await newest_change_of(
+            session, business_id, EntryKind.SERVICE, current.id
+        )
+    return None if change is None else change.change_id
+
+
+async def undo(
+    factory: SessionFactory,
+    user: UserContext,
+    business_id: Any,
+    change_id: uuid.UUID | None,
+) -> None:
+    if change_id is not None:
+        async with user_session_scope(factory, user) as session:
+            await undo_change(session, business_id, change_id)
 
 
 def brain_hash(business: BusinessView, brain: Brain) -> str:
@@ -712,10 +746,10 @@ async def run_versions(
 
     It works on the salon as it is, not as the file says. The service starts at whatever
     the Brain holds (the owner's own edit of it included): that value is raised, and the
-    very same value (every field) is put back. Two cases are decided up front:
+    raise is undone (every field and the source). Two cases are decided up front:
 
     - The service is exactly what an interrupted run of this demo leaves (the file's
-      value with only the price raised): it is put back first, and published if the live
+      value with only the price raised): that is undone first, and published if the live
       version still says the raised price.
     - The Brain differs from the live version in anything else (the owner's unpublished
       edits): the demo STOPS and writes nothing, because its publish would put those
@@ -749,8 +783,7 @@ async def run_versions(
             raise DemoError(UNPUBLISHED)
         await publish_brain(factory, user, business.id)
 
-    original = as_data(current)
-    raised = raised_of(original, demo.price_change)
+    raised = raised_of(as_data(current), demo.price_change)
     if same_values(current, raised):
         raise DemoError(
             f"The price of {name} is already ₪{demo.price_change.new_price:.0f}, so "
@@ -771,8 +804,9 @@ async def run_versions(
 
     raise_is_live = False  # the raised version is live and not yet rolled back
     restored = False
+    change: uuid.UUID | None = None  # the raise
     try:
-        await set_service(factory, user, business.id, raised)
+        change = await set_service(factory, user, business.id, raised)
         say(
             f"2. Raised the price in the Brain to ₪{demo.price_change.new_price:.0f}. "
             "Customers still hear the live version, so nothing changed for them."
@@ -795,7 +829,7 @@ async def run_versions(
             f"{after_rollback}."
         )
 
-        await set_service(factory, user, business.id, original)
+        await undo(factory, user, business.id, change)
         restored = True
         say(f"5. Put the price in the Brain back to {price_start}.")
     finally:
@@ -807,7 +841,7 @@ async def run_versions(
                 if raise_is_live:
                     async with user_session_scope(factory, user) as session:
                         await rollback(session, business.id, start.version)
-                await set_service(factory, user, business.id, original)
+                await undo(factory, user, business.id, change)
     return VersionsOutcome(
         repaired=repaired,
         own_value=own_value,

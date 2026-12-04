@@ -85,6 +85,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/brain/changes/{change_id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Brain Change
+         * @description Take back one owner's or administrator's save: every entry it changed, or
+         *     none.
+         */
+        post: operations["undo_brain_change"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/businesses/{business_id}/brain/employees": {
         parameters: {
             query?: never;
@@ -121,7 +142,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Employee
-         * @description Delete one entry for good.
+         * @description Delete one entry. The change can be undone.
          */
         delete: operations["delete_employee"];
         options?: never;
@@ -165,7 +186,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Faq
-         * @description Delete one entry for good.
+         * @description Delete one entry. The change can be undone.
          */
         delete: operations["delete_faq"];
         options?: never;
@@ -209,7 +230,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Hours
-         * @description Delete one entry for good.
+         * @description Delete one entry. The change can be undone.
          */
         delete: operations["delete_hours"];
         options?: never;
@@ -313,7 +334,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Service
-         * @description Delete one entry for good.
+         * @description Delete one entry. The change can be undone.
          */
         delete: operations["delete_service"];
         options?: never;
@@ -706,7 +727,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy";
+        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy";
         /** ErrorDetail */
         ErrorDetail: {
             /** Loc */
@@ -1153,10 +1174,12 @@ export interface components {
         };
         /**
          * Source
-         * @description The same strings as the tables' `source` check. Only the owner, today.
+         * @description Who stands behind a row's present values: the same strings as the tables'
+         *     `source` check. `interview` is what the setup agent infers; what the owner said is
+         *     `owner`.
          * @enum {string}
          */
-        Source: "owner";
+        Source: "owner" | "website" | "file" | "interview";
         /**
          * StartConversationRequest
          * @description `version` None means the live one.
@@ -1490,6 +1513,90 @@ export interface operations {
             };
             /** @description Not there, or not the caller's (the same answer). */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    undo_brain_change: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                change_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description undo_refused, and nothing was written; the detail's type says why: already_undone, changed_again, key_taken or list_full. */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
