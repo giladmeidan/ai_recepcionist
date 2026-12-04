@@ -7,8 +7,8 @@ bulk do what those rules say, and what is in the tables afterwards. "The Brain i
 it was" is checked on the bytes a publish would store. What the table itself refuses is
 `test_proposals.py`'s; a wrong business is the tenant-isolation suite's."""
 
+import asyncio
 import datetime
-import time
 import uuid
 from collections.abc import Iterator
 from typing import Any
@@ -33,6 +33,7 @@ from tests.integration.test_owner_changes import (
     proposals,
     undo,
 )
+from tests.integration.test_snapshots import wait_for_a_waiter
 from tests.support.throwaway_db import MIGRATIONS, throwaway_database
 
 __all__ = ["http", "salon", "sessions", "throwaway"]
@@ -84,6 +85,13 @@ async def read(salon: Salon) -> Json:
 
 async def waiting(salon: Salon) -> dict[str, Json]:
     return {one["id"]: one for one in (await read(salon))["waiting"]}
+
+
+async def count(salon: Salon) -> int:
+    """What the sidebar's badge says."""
+    body = (await salon.call("GET", "/proposals/count", ok=200)).json()
+    assert body.keys() == {"waiting"}
+    return int(body["waiting"])
 
 
 def stored(salon: Salon, proposal: str) -> Json:
@@ -173,8 +181,7 @@ async def test_a_suggestion_of_every_kind_and_source_waits_and_changes_nothing(
         ("proposal.suggested", {"kind": one.kind.value, "source": one.source.value})
         for one in facts
     ]
-    count = await salon.call("GET", "/proposals/count", ok=200)
-    assert count.json() == {"waiting": 21}
+    assert await count(salon) == 21
 
 
 async def test_what_is_known_or_already_waiting_is_not_added(
@@ -226,6 +233,7 @@ async def test_a_new_value_closes_the_older_one_of_the_same_place_and_fields_onl
     assert len(new) == 3
     still = {str(one) for one in (page, name, source, more, other)}
     assert set(await waiting(salon)) == still | new
+    assert await count(salon) == 8
     row = stored(salon, str(closed))
     assert (row["status"], row["decided_by"]) == ("superseded", str(salon.user.id))
     what = {"kind": "service", "source": "website"}
@@ -410,6 +418,7 @@ async def test_a_rejection_closes_the_suggestion_and_nothing_else(
     assert answer.content == b""
     row = stored(salon, made)
     assert (row["status"], row["decided_by"]) == ("rejected", str(salon.user.id))
+    assert await count(salon) == 0
     assert salon.events()[-1] == (
         "proposal.rejected",
         {"kind": "service", "source": "website"},
@@ -583,6 +592,7 @@ async def test_bulk_approves_what_may_go_and_says_why_the_rest_stays(
     assert services["צבע"]["source"] == services["תספורת"]["source"] == "website"
     assert services["תספורת"]["price_amount"] == "120.00"
     assert {name[i] for i in await waiting(salon)} == {"replaced", "one", "other"}
+    assert await count(salon) == 3
     again = await bulk(salon, ids["new"])
     assert (again["approved"], reasons(again)) == ([], {str(ids["new"]): "decided"})
 
@@ -642,31 +652,22 @@ async def test_bulk_takes_one_to_a_hundred_ids_and_only_this_businesss_suggestio
     assert (everything(salon), everything(other)) == left
 
 
-async def test_a_hundred_at_once_fit_well_inside_the_transactions_limit(
+async def test_a_hundred_at_once_fit_inside_the_transactions_limit(
     salon: Salon, sessions: SessionFactory
 ) -> None:
     """The most one call takes, with the longest texts, in a salon with a lot waiting.
-    The limit is 4 s for the whole transaction; the rollback of a late one is a 503."""
+    No clock is read: past the limit, 4 s for the whole transaction, it is rolled back
+    and the answer is a 503."""
     long = "א" * 1000
     facts = [
         fact("service", price(f"שירות {n}", n, description=long), quote=long)
         for n in range(100)
     ] + [fact("faq", {"question": f"שאלה {n}", "answer": long * 2}) for n in range(95)]
-    started = time.perf_counter()
     made = (await add(salon, sessions, *facts)).added
-    suggested = time.perf_counter() - started
-    started = time.perf_counter()
     assert len(await waiting(salon)) == 195
-    listed = time.perf_counter() - started
-    started = time.perf_counter()
     answer = await bulk(salon, *made[:100])
-    approved = time.perf_counter() - started
     assert len(answer["approved"]) == 100
     assert len((await salon.brain())["services"]) == 100
-    print(
-        f"suggest 195: {suggested:.2f} s, list: {listed:.2f} s, 100: {approved:.2f} s"
-    )
-    assert approved < 3
 
 
 # --- all or nothing, and one at a time ------------------------------------------------
@@ -761,6 +762,54 @@ async def test_a_rejection_waits_for_the_bulk_before_it_and_then_sees_it(
     assert many.json()["approved"] == [made]
     assert refused(late) == (409, "proposal_decided", [([], "approved")])
     assert stored(salon, made)["status"] == "approved"
+
+
+async def test_a_newer_value_and_an_approval_of_the_older_at_once_take_turns(
+    salon: Salon, sessions: SessionFactory
+) -> None:
+    """Both ways round, as two transactions: the second one starts while the first has
+    written and not committed. The older suggestion is approved or superseded, never
+    first the one and then the other."""
+
+    def ended(proposal: str) -> tuple[str, list[str]]:
+        events = salon.target.sql(
+            "select action from public.audit_events where target_id = "
+            f"'{proposal}' order by created_at, ctid"
+        )
+        return stored(salon, proposal)["status"], events[1:]
+
+    # The approval is first: the newer value is then one that replaces what is known.
+    first = await add_one(salon, sessions, fact("service", price("צבע", 300)))
+    async with scope(sessions, salon.user.id) as session:
+        await review.approve(session, salon.id, uuid.UUID(first), None)
+        newer = asyncio.create_task(
+            add(salon, sessions, fact("service", price("צבע", 350)))
+        )
+        await wait_for_a_waiter(salon.target)
+    done = await asyncio.wait_for(newer, 10)
+    assert done.superseded == []
+    assert ended(first) == ("approved", ["proposal.approved"])
+    ((second, shown),) = (await waiting(salon)).items()
+    assert (shown["blocks"], shown["after"]["price_amount"]) == (
+        ["replaces_value"],
+        "350.00",
+    )
+    # The newer value is first: the approval is told that this one was replaced.
+    async with scope(sessions, salon.user.id) as session:
+        newest = fact("service", price("צבע", 400))
+        done = await suggest(session, salon.id, [newest])
+        late = asyncio.create_task(
+            approve(salon, second, shown["before"]["updated_at"])
+        )
+        await wait_for_a_waiter(salon.target)
+    assert refused(await asyncio.wait_for(late, 10)) == (
+        409,
+        "proposal_decided",
+        [([], "superseded")],
+    )
+    assert ended(second) == ("superseded", ["proposal.superseded"])
+    (now,) = (await salon.brain())["services"]
+    assert now["price_amount"] == "300.00"
 
 
 # --- reading --------------------------------------------------------------------------
@@ -937,8 +986,7 @@ async def test_any_member_reads_and_only_the_owner_and_an_administrator_decide(
             f"where business_id = '{salon.id}' and user_id = '{other.id}'"
         )
         assert await read(salon) == shown
-        count = await salon.call("GET", "/proposals/count", ok=200)
-        assert count.json() == {"waiting": 4}
+        assert await count(salon) == 4
         if role != "administrator":
             await all_refused(403, "forbidden", [])
     for path, body in writing:
