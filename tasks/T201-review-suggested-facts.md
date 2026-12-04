@@ -108,6 +108,10 @@ Needed: yes (`schema`, `security`; decisions 1 to 10) · Given on: 2026-12-04, q
 What was built · decisions and deviations from the brief · commands run and their result lines · not
 done and open questions.
 
+**Step 1 (migration).** `20261204120000_proposals.sql`, ADR-024, registry entry (`absent_on={"real"}`) and `tests/integration/test_proposals.py`: each check by name, INSERT and UPDATE, as the signed-in owner; the worst entry fits; the seven `source` checks; old rows survive.
+Silent in the brief, decided: no check inside `suggested` (the service validates it); `approved` needs no before or after (approving what the Brain says writes nothing); `decided_by` is free only for `superseded`; UPDATE is table-wide.
+`test_brain.py` changed in one case: `'website'` is a legal source now, so the refused value is `'crawler'`.
+
 ---
 
 ## Review — one round

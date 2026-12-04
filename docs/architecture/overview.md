@@ -81,8 +81,8 @@ only the modules in its right-hand column. Modules live in `aibos_api.modules`; 
 | identity | JWT verification, auth context, businesses (including profile), membership, roles | `businesses`, `business_members` | audit |
 | audit | Append-only record of security and change events | `audit_events` | (none) |
 | llm | Runs `LLMPort` calls; logs every call; prompt versions | `llm_calls` | (none) |
-| brain | Typed canonical business data; read and apply-change interfaces. A row is approved by definition: no `status` column (ADR-022); `proposals` (T201) carries `proposed` and `rejected` | `business_locations`, `business_hours`, `services`, `employees`, `policies`, `faqs`, `preferences` (T101); `knowledge_facts` (Phase 2) | identity, audit |
-| proposals | Proposal lifecycle, approval rules, applies changes to brain | `proposals` | identity, audit, brain |
+| brain | Typed canonical business data; read and apply-change interfaces. A row is approved by definition: no `status` column (ADR-022); `proposals` (T201) carries `proposed` and `rejected` | `business_locations`, `business_hours`, `services`, `employees`, `policies`, `faqs`, `preferences` (T101); `knowledge_facts` is Later (D8), not Phase 2 | identity, audit |
+| proposals | Proposal lifecycle, approval rules, applies changes to brain | `proposals` (T201, ADR-024) | identity, audit, brain |
 | sources | Source registration, safe crawl, file intake, text extraction, extraction proposals | `knowledge_sources`, `documents` | identity, audit, llm, brain (read), proposals |
 | onboarding | Setup interview, onboarding state, next-question choice | `onboarding_sessions`, `onboarding_messages` | identity, audit, llm, brain (read), proposals, sources (status) |
 | snapshots | Compile, validate, publish, roll back; active pointer. Its document types live here, so `receptionist` reads a snapshot without importing `brain` | `snapshots`, `active_snapshots` (T101) | identity, audit, brain (read) |
