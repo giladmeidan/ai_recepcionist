@@ -9,8 +9,10 @@ never reach a customer. The language of a reply is not here: code decides it fro
 customer's letters (`language.py`).
 """
 
-# The greeting of a chat whose salon has set none. `{name}` is the salon's name.
-DEFAULT_GREETING_HE = "שלום, אני העוזרת הדיגיטלית של {name}. איך אפשר לעזור?"
+# The greeting of a chat whose salon has set none. `{name}` is the salon's name. She has
+# one name (owner, 2026-12-04): "המזכירה" on the owner's screens, "המזכירה הדיגיטלית"
+# when she introduces herself to a customer.
+DEFAULT_GREETING_HE = "שלום, אני המזכירה הדיגיטלית של {name}. איך אפשר לעזור?"
 
 # What each `reply_length` code stands for, as an instruction to the model.
 REPLY_LENGTH_HE = {

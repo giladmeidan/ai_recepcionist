@@ -91,6 +91,11 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   Allow only `http` and `https`: `javascript:` can be stored today (T102 W2)
 
+- **Her name in the prompt** `ai` · *the next prompt change*
+
+  Asked whether she is a person, the prompt has her say "the salon's digital assistant"; the name is "המזכירה הדיגיטלית" (T097).
+  It needs a new prompt version, recordings and an eval run, so it goes with the next change
+
 - **Handoff without a phone** `ai` · *before WhatsApp (T315, T319)*
 
   A handoff in a chat with no phone number must not promise that the team will get back to the customer; the
@@ -278,8 +283,8 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 - **Phase 1 screen pass** `ui`
 
-  The whole-phase review at 473c57a (no blocker; its majors were the demo guide, fixed, and the receptionist's name, on the
-  board). The overview page leads nowhere and shows "Asia/Jerusalem" raw; no link from a publish to "שיחת ניסיון"; the status
+  The whole-phase review at 473c57a (no blocker; its majors were the demo guide, fixed, and the receptionist's name,
+  T097). The overview page leads nowhere and shows "Asia/Jerusalem" raw; no link from a publish to "שיחת ניסיון"; the status
   pill of an action line breaks the design's pill rule; no skip link, the phone menu ignores Escape, the hours summaries are
   40 px high; the account page drops the sidebar
 

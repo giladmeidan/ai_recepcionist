@@ -212,7 +212,10 @@ Detail follows, one section each.
 
 ## Notes from the owner's demo
 
-Empty until the demo (`docs/runbooks/demo-phase-1.md`, "Overall notes"). Its chats mark the proposal they inform:
+The owner closed Phase 1 on 2026-12-04 and gave no notes on single conversations, so no proposal rests on demo evidence.
+The questions below are still worth trying.
+
+Its chats mark the proposal they inform:
 chat 1 (P2), chat 4 (P1 and P4), chat 5 (P3), chat 3 (the 24-hour rule).
 
 -
