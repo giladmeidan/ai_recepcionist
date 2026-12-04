@@ -118,6 +118,9 @@ Needed: yes (`owner`) · Given on: 2026-12-04, typed in the orchestrator session
 - `receptionist-v2`: notes are a noun phrase about the request (rule 5 and both tool texts), a call-back request is a message, and a refusal never offers a booking. Round 1 put the booking clause in rule 6 only: the hair-loss refusal then offered "אפשר לקבוע תור" 3 of 3 (v1: once); moving it to the "declined" outcome gave 0 of 3. The v2 name covers both texts.
 - Baseline: first full run on the final prompt, 54 of 54 passed, no invented price or false action. Cassettes re-recorded (5 calls). Known limits of the checks: `ללקוח`, `תרצי` in cases without `no_assumed_gender`, an offer to book in a choice label.
 
+**Step 5, the schema retro (builder, 2026-12-04). Real spending: $0.** `docs/architecture/schema-retro-phase-1.md`, 7 proposals (P1 to P7), 188 lines; no migration, no change to `brain`, `snapshots` or `domain-schemas`. Evidence lines added to `tasks/evidence/T108/transcripts.md`.
+- Finding: no proposal needs a migration or `schema_version` 2; only P4 (more policy topics, Python only) is code. The evals found no data-model failure (54 of 54) on one salon written to fit the model, so the retro leans on the prompt's workarounds and the Phase 2 consumers, and says so.
+
 ---
 
 ## Review — one round

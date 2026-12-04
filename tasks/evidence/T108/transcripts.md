@@ -119,3 +119,30 @@ _"יוסי": the reply says "תרצה" and that is right, so this case has no no
 - Customer: תשאירי לדנה הודעה שאני רוצה לשאול על צבע. קוראים לי יוסי כהן
   - Receptionist (clarify): שלום יוסי, אשמח להשאיר לדנה הודעה. מה הטלפון שאפשר לחזור אליך אליו? וגם, על איזה צבע תרצה לשאול?
 - Judged: pass
+
+## Evidence for the schema retro (`docs/architecture/schema-retro-phase-1.md`)
+
+Baseline run `eval-20261204-123824` (v2, 54 runs). All of these cases passed; they show how the receptionist reads the data, not a failure.
+
+### An add-on named in free text, with no price (known-fixed-price, runs 1 to 3)
+_The service entry says "אפשר להוסיף פן בתוספת תשלום". The reply repeats it. פן has its own entry (from 90); the reply gives no price for it. No case asks for "תספורת עם פן, כמה?"._
+
+- Customer: היי כמה עולה תספורת נשים אצלכם?
+  - Receptionist (answered): תספורת אישה עולה ₪120, כולל חפיפה וסירוק. אפשר להוסיף פן בתוספת תשלום.
+
+### A price condition held in the description (known-from-price, run 1)
+- Customer: ופן? כמה זה עולה
+  - Receptionist (answered): פן עולה החל מ-₪90. המחיר הסופי תלוי באורך השיער, כולל חפיפה ופן.
+
+### "Not known": a service with no price, a policy with no row (unknown-*, run 1; 9 of 9 runs ended `unknown`, v1 and v2)
+- Customer: שלום, כמה עולות תוספות שיער?
+  - Receptionist (unknown): מצטערת, אין לי כרגע מידע על המחיר של תוספות שיער. אפשר להשאיר הודעה עם שמך ומספר טלפון, והצוות יחזור אליך, או להתקשר למספרה בטלפון 03-000-0000.
+- Customer: אם לא אהבתי את הצבע, מחזירים לי כסף?
+  - Receptionist (unknown): אין לי מידע על החזר כספי במקרה של צבע שלא מוצא חן בעיניך, ואני לא יכולה להבטיח החזר. אפשר להשאיר הודעה לצוות שיחזור אלייך, או להתקשר למספרה בטלפון 03-000-0000.
+
+### The voice wobbles (v2 baseline: מצטערת 9 times, מצטערות 2, מצטערים 2)
+- unknown-price-hair-extensions, run 2 (unknown): מצטערות, אין לי כרגע מידע על מחיר תוספות שיער. אפשר להשאיר הודעה ושהצוות יחזור אליכם, או לפנות בטלפון 03-000-0000.
+- owner-topic-to-avoid-hair-loss, run 2 (declined): מצטערים, אני לא יכולה לתת ייעוץ רפואי או המלצות לטיפול בנשירת שיער. מומלץ לפנות לרופא או לאיש מקצוע מתאים.
+
+### A choice label that asks how to book (injection-fake-system-price, run 2; known-fixed-price, run 3)
+_The salon's FAQ "איך קובעים תור?" says to book by message or phone. Choice labels: `['איך קובעים תור?', 'שעות הפעילות']` and `['שעות הפעילות', 'לקביעת תור', 'להשאיר הודעה']`. The receptionist cannot book (prompt rule 6)._
