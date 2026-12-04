@@ -738,8 +738,7 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "summary) values (:business, :id, :business, 'r{n}', 'x')"
         ),
     ),
-    # T201: the suggestions and the owner's changes. UPDATE but never DELETE. Absent
-    # from `real` until the merge window.
+    # T201: the suggestions and the owner's changes. UPDATE but never DELETE.
     IsolationEntry(
         "public.proposals",
         "business_id",
@@ -757,7 +756,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             'auth.uid(), now(), cast(\'{"name": "x"}\' as jsonb))'
         ),
         grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
-        absent_on=frozenset({"real"}),
     ),
 )
 
