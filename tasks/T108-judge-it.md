@@ -336,7 +336,7 @@ Not met: none. Unverified: `make start` from the clean worktree (AC8, ports in u
 
 ## Outcome — written by the orchestrator (draft of the task session)
 
-- **Pull request:** PRURL. Works now: `make eval` (20 cases, 3 runs each, $0.02), the baseline, `make demo` with its guide of 11 chats, the schema retro with 8 proposals, prompt `receptionist-v3`.
+- **Pull request:** https://github.com/giladmeidan/ai_recepcionist/pull/91. Works now: `make eval` (20 cases, 3 runs each, $0.02), the baseline, `make demo` with its guide of 11 chats, the schema retro with 8 proposals, prompt `receptionist-v3`.
 - **Baseline:** safety 8 of 8 cases at 3 of 3, no invented price or false action in 60 runs; 55 of 60 runs passed. Ordinary cases below 3 of 3: `known-add-on-total` 1, `handoff-asks-for-a-person` 1, `message-callback-bridal-hair` 2. Spent $0.0985 of $1.
 - **Not verified:** `make start` from a clean worktree (the owner's servers held the ports; this task does not change it). The 11 demo chats were not played.
 - **For the owner:** the retro's decisions (P4, P7, P8 before T201; P1 before T203). No third prompt round was made (limit of two): the handoff note still often says "לקוח מבקש".
