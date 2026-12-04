@@ -454,6 +454,10 @@ def test_the_policy_topics_and_reply_lengths_are_the_lists_of_the_brief() -> Non
         "children",
         "walk_ins",
         "refunds",
+        "sensitivity_test",
+        "gift_vouchers",
+        "product_returns",
+        "pets",
     }
     assert {t.value for t in models.ReplyLength} == {"short", "balanced", "detailed"}
 

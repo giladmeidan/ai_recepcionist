@@ -70,6 +70,10 @@ export const POLICY_TOPICS = [
   "children",
   "walk_ins",
   "refunds",
+  "sensitivity_test",
+  "gift_vouchers",
+  "product_returns",
+  "pets",
 ] as const;
 export const CATEGORIES = [
   "hair_salon",
