@@ -31,7 +31,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   or let the classifier see through it; or make it a line in the brief of the first task that enqueues from a
   user route
 
-- **T081** `schema` `security` · *before the first job that calls a model (T208)*
+- **T081** `schema` `security` · *before the first job that calls a model (T206; was T208)*
 
   Job principal on `llm_calls`: a grant and policy for `aibos_job` so a job that calls a model can persist its
   cost row (writes need the owner's yes first, ADR-020); register it in the job matrix

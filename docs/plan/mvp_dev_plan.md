@@ -1,6 +1,11 @@
 # MVP development plan
 
-**Version:** 1.2 · **Date:** 2 December 2026 · **Source of scope:** [product plan v1.2](../product/product_plan.md)
+**Version:** 1.3 · **Date:** 4 December 2026 · **Source of scope:** [product plan v1.2](../product/product_plan.md)
+
+v1.3: Phase 2's twelve sketched tasks are seven (owner decision, 2026-12-04; [Phase 2 plan](phase-2-plan.md),
+which also holds the owner's nine product decisions for the phase). The exit criteria are unchanged. Two
+decisions change scope and are written into the product plan in T203's pull request: a requirement catalog in
+the salon template, and no `knowledge_facts` table in Phase 2.
 
 v1.2: one task is one thing the owner can try, so Phase 1's eight remaining core tasks are four (owner
 decision, 2026-12-02; [workflow](../process/workflow.md), "Sizing and slicing"). Scope and exit criteria are
@@ -29,7 +34,7 @@ Rules for the whole route:
 1. **Nothing paid before Phase 4** except LLM API usage. A task tagged `paid` never starts without the owner's explicit yes.
 2. **Each phase ends with a demo the owner runs**, not a report. The phase is not done until the owner says so.
 3. **Thin first, then deep.** Phase 1 touches every layer with the least possible depth. Later phases deepen one layer at a time.
-4. **A later phase's tasks are only sketched here.** They are broken down into task briefs when the phase starts, using what the previous phase taught us. The sketches of Phases 2 and 3 are finer than a task should be; `plan-phase` merges them.
+4. **A later phase's tasks are only sketched here.** They are broken down into task briefs when the phase starts, using what the previous phase taught us. The sketch of Phase 3 is finer than a task should be; `plan-phase` merges it, as it did for Phase 2.
 
 ## What needs the owner
 
@@ -130,20 +135,21 @@ each write migrations, so they run one after the other.
 **Goal:** the owner no longer types into forms. The setup agent interviews them, reads their
 website and files, and proposes facts they review. Ends with the Brain demo.
 
-| ID | Task | Tags |
-|---|---|---|
-| T201 | Proposals: `proposals` table and lifecycle; approving applies the change to the typed table and writes an audit event in one transaction; owner-sourced facts skip review | `schema` `security` |
-| T202 | Review UI: proposal queue, bulk approve, edit-then-approve, reject, source view, critical categories and conflicts highlighted | `ui` |
-| T203 | Onboarding session and state machine (created → discovery → sources → review → preferences → ready), validated in code, resumable after refresh or restart | `schema` |
-| T204 | Interview agent: schema-constrained extraction from owner messages; next question chosen from a missing-information checklist defined in the salon template (data, not code); never re-asks a confirmed fact | `ai` |
-| T205 | Setup workspace UI: chat, live Brain panel, progress and missing items | `ui` |
-| T206 | Sources and uploads: PDF, DOCX, TXT, CSV; type and size limits; originals stored apart from extracted text | `security` |
-| T207 | Website ingestion as a job: fetcher restricted to the owner's domain, SSRF guard (private ranges, localhost, metadata endpoints, redirects), page, size and time limits | `security` |
-| T208 | Extraction: document text → proposals with source references; document content is treated as data, never instructions | `ai` `security` |
-| T209 | Conflict and duplicate detection between proposals and the approved Brain | `ai` |
-| T210 | Extraction evals: synthetic salon websites and price lists with gold answers; precision and recall for services, prices and hours | `ai` |
-| T211 | Preference discovery: tone, greeting, languages, topics to avoid, handoff conditions → typed preferences | `ai` `ui` |
-| T212 | M1 demo and owner acceptance | `owner` |
+Regrouped on 2026-12-04 (owner): the twelve sketched tasks are seven, each one thing the owner can try. The
+decisions behind them, why they were merged this way and the notes for each brief: [Phase 2 plan](phase-2-plan.md).
+
+| ID | Task | Tags | Depends on |
+|---|---|---|---|
+| T201 | **Review suggested facts** (was T201 + T202). `proposals` table and lifecycle: approving applies the change to the typed table and writes an audit event in one transaction; an owner's own change is approved on entry and can be undone. The "מוח עסקי" screen replaces "פרטי העסק": every fact with its source and status; approve, edit then approve, reject, bulk approve; critical categories highlighted. `make demo-proposals` fills the demo salon with sample suggestions | `schema` `security` `ui` | T098 |
+| T203 | **Be interviewed** (was T203 + T204 + T205, with the requirement catalog). Onboarding session and state machine (created → discovery → sources → review → preferences → ready), validated in code, resumable. The salon template with its requirement catalog; coverage computed from the Brain; the "owner said there is none" record. Interview agent: schema-constrained extraction from owner messages, next question from the catalog, never re-asks a confirmed fact, says why it asks. Setup workspace: chat, live Brain panel, readiness and missing items; a warning at publish | `schema` `security` `ai` `ui` | T201 |
+| T206 | **Upload a price list** (was T206 + T208, with the file half of T210). PDF, DOCX, TXT, CSV with a text layer; type and size limits; originals stored apart from extracted text. Extraction as a job: document text → suggestions with the file, page and quote; document content is data, never instructions. Eval cases: price lists with gold answers, injection | `schema` `security` `ai` `ui` | T201, T203 |
+| T207 | **Have the website read** (was T207, with the website half of T210). Crawl as a job: plain fetch restricted to the owner's domain, SSRF guard (private ranges, localhost, metadata endpoints, redirects), page, size and time limits; the same extraction; the agent says in the chat what it found. Eval cases: synthetic salon websites | `security` `ai` | T206 |
+| T209 | **Settle a disagreement** (was T209, with the conflict part of T202). Conflict and duplicate detection between suggestions and the approved Brain and between two sources; both values shown with their quotes and dates; the owner picks | `ai` `ui` | T206 (T207 for the demo's case) |
+| T211 | **Set how the receptionist speaks** (was T211). The "הגדרות מזכירה" screen for tone, reply length, greeting, languages, topics to avoid and when to hand off, with the agent's suggestions from the interview | `ai` `ui` | T203 |
+| T212 | **Judge it and run the Brain demo** (was T210's thresholds + T212). `make eval` on the whole extraction and interview set against the thresholds; the review of all the phase's screens; the M1 demo, timed, and owner acceptance | `ai` `owner` | all |
+
+Order: T201 → T203 → T206 → T207 → T209 → T212. T211 may run beside T206 or T207, and T209 beside T211, when
+their briefs list disjoint files. T201, T203 and T206 each write a migration, one at a time.
 
 **Exit criteria (the Brain demo)**
 1. Owner creates a business and is interviewed in Hebrew.
@@ -152,7 +158,7 @@ website and files, and proposes facts they review. Ends with the Brain demo.
 4. Owner bulk-approves the rest; every approved fact shows where it came from.
 5. A snapshot is published and the playground receptionist answers from it.
 6. Setup of the demo salon takes under 30 minutes of owner time.
-7. Extraction evals meet the thresholds set in T210; injection cases pass.
+7. Extraction evals meet the thresholds set in T206's brief (was T210); injection cases pass.
 
 ---
 

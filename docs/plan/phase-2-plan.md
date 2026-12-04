@@ -1,28 +1,26 @@
-# Phase 2 plan — draft
+# Phase 2 plan
 
-**Status: draft, not approved, not on the board.** Branch `docs/phase-2-plan`. Written 2026-12-04. The same
-day T108 merged (pull request 91), the owner closed Phase 1 (pull request 92, merged), and the owner decided
-the schema retro.
+**Status: approved by the owner on 2026-12-04.** The seven rows of section 2 are on
+[the board](../../tasks/BOARD.md) and in the [dev plan](mvp_dev_plan.md)'s Phase 2 section (v1.3). This file
+keeps what stands behind them: the owner's product decisions, why the twelve sketched tasks became seven, and
+the notes each brief must take in. Whoever writes a Phase 2 brief reads its task's entry in section 2.
 
-Nothing here changes `tasks/BOARD.md`, `HANDOFF.md`, the product plan or the Phase 1 part of the dev plan. After
-the owner's yes, `plan-phase` writes the rows to the board and the dev plan's Phase 2 section is replaced by
-section 2.
+It changes no code and no product plan text. The product plan edits that the decisions imply (SA-2, SA-5,
+12.4 and BB-3) are made in T203's pull request, with the catalog ADR.
 
-**Nothing here is provisional any more.** The draft waited for two things:
+Two things this plan waited for are settled:
 
-- **The schema retro**, `docs/architecture/schema-retro-phase-1.md`. The owner approved all eight proposals as
-  recommended on 2026-12-04. The decisions are in the retro's Decision column on branch
-  `task/T098-policy-topics` (pull request 93, open when this was written), and on `main` once it merges. They
-  are cited below as "retro P1" to "retro P8". The retro uses the dev plan's old task numbers; here T202 is
-  T201, T204 is T203 and T208 is T206.
+- **The schema retro**, [`schema-retro-phase-1.md`](../architecture/schema-retro-phase-1.md). The owner approved
+  all eight proposals as recommended on 2026-12-04 (its Decision column; T098). They are cited below as
+  "retro P1" to "retro P8". The retro uses the dev plan's old task numbers; here T202 is T201, T204 is T203,
+  T208 is T206 and T210 is spread over T206, T207, T209 and T212.
 - **The owner's Phase 1 demo.** Phase 1 is closed and the owner gave no demo notes, so nothing here changed
   because of it.
 
-What still has to happen first: T098 (the four added policy topics) merges before T201 starts.
-
-Read for this draft: product plan v1.2, dev plan v1.2 (Phase 2), workflow "Sizing and slicing", the `plan-phase`
+Read for this plan: product plan v1.2, dev plan v1.2 (Phase 2), workflow "Sizing and slicing", the `plan-phase`
 skill, ADR-004, ADR-010, ADR-022, the Setup, Knowledge, Config and flow-map screens, `tasks/BEFORE_PILOT.md`,
-the Brain migration, and the parked note `docs/product/knowledge_acquisition_notes.md` (not committed).
+the Brain migration, and the owner's parked note on knowledge acquisition (not in the repository; what was
+adopted from it is in 1.1).
 
 ## 1. Product decisions (owner, 2026-12-04)
 
@@ -114,7 +112,7 @@ Haiku only (hard rule 7); every real run under `EVAL_BUDGET_USD`, as T108 built 
 model. Thresholds for precision and recall on services, prices and hours are proposed in T206's brief from its
 first baseline, approved by the owner there, and checked on the whole set in T212.
 
-## 2. Tasks: twelve sketched, seven proposed
+## 2. Tasks: twelve sketched, seven rows
 
 One row is one thing the owner can try. All seven are full track: each has a migration, a prompt, an upload or
 a crawl.
