@@ -26,7 +26,7 @@ CI runner); CI runs them side by side, and a whole run takes about 3.5 minutes, 
 It prints a header per stage and ends with `RESULT: pass`, or `RESULT: fail at <stage>`.
 
 Other targets: `make e2e` (Playwright, [End-to-end (T013)](#end-to-end-t013)), `make eval` (real model, costs money, capped),
-`make demo` (seed + run the current demo script), `make up` / `make down` / `make status`
+`make demo` (the demo salon and the playground address; guide in `docs/runbooks`), `make up` / `make down` / `make status`
 (local stack).
 
 CI (`.github/workflows/ci.yml`, task T005, split in legs by T096) runs the stages of `make verify` and, since T013,
@@ -58,9 +58,7 @@ the tests in `tests/integration` against the local Postgres. Stage 7 (tenant iso
 `mypy tests/tenant-isolation` and then pytest on that directory, which fails and never skips when Postgres is unreachable. Stage 9 (LLM replay, task T104) runs `make llm-replay`:
 the cassettes in `apps/api/tests/llm/cassettes` are replayed through the real Claude adapter with `ANTHROPIC_API_KEY`, `ANTHROPIC_BASE_URL` and `LLM_RECORD` removed from
 the environment and outside connections blocked; it needs no key and makes no call, and fails if a cassette is missing or holds a key. Re-recording is opt-in, one session, Haiku only,
-under `LLM_RUN_BUDGET_USD`: `LLM_RECORD=1 uv run pytest apps/api/tests/llm/test_llm_replay.py -k test_record_cassettes -s`, then review the diff and commit it on its own. Since T105 the port also has `stream()`: its failures (error events under status 200, a lost connection, an error in the callback, a cancel) are tested with hand-built event streams (`apps/api/tests/llm/test_llm_stream.py`) and the recorded stream is replayed through it. The receptionist's own two conversations (a price and a cache read; a message with a tool loop) are replayed in `make integration` (`tests/integration/test_receptionist_cassettes.py`) because the tool loop needs the stack; they are recorded by `make record-receptionist`. `make e2e` is built since T013 (below). `make demo`
-(added by the `phase-demo` skill) print that they are not implemented and exit 2, so they can never
-read as a pass.
+under `LLM_RUN_BUDGET_USD`: `LLM_RECORD=1 uv run pytest apps/api/tests/llm/test_llm_replay.py -k test_record_cassettes -s`, then review the diff and commit it on its own. Since T105 the port also has `stream()`: its failures (error events under status 200, a lost connection, an error in the callback, a cancel) are tested with hand-built event streams (`apps/api/tests/llm/test_llm_stream.py`) and the recorded stream is replayed through it. The receptionist's own two conversations (a price and a cache read; a message with a tool loop) are replayed in `make integration` (`tests/integration/test_receptionist_cassettes.py`) because the tool loop needs the stack; they are recorded by `make record-receptionist`. `make e2e` is built since T013 (below). `make eval` (T108) and `make demo` (T108) are built too.
 
 The local stack (task T002): `make up` starts Supabase local in Docker (idempotent), fills the four
 Supabase lines of `.env`, and prints one `ok` / `FAIL` line per service ending in `STACK: up`;

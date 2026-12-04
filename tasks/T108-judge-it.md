@@ -105,7 +105,12 @@ Needed: yes (`owner`) · Given on: 2026-12-04, typed in the orchestrator session
 - Each run writes `eval-results/eval-<stamp>.json` (every call with its cost, the transcripts as `turns`, the rows) in a `finally`, before the throwaway business is deleted; tested after a failure part way.
 - Deviation: the script is about 900 lines as formatted (about 725 of code), over the "roughly 600" of the orchestrator; the report, the baseline and the Hebrew checks are most of it. Not simplified further.
 - Ran: `make lint` (ok), `make typecheck` (ok), `make imports` (17 kept), `pytest tests/integration/test_evals.py` (88 passed), `make eval` here refuses ("EVAL_BUDGET_USD is above 1.00": this checkout's `.env` still says 2; the owner changes it with the key), exit 2.
-- Not done yet: first real runs, fixes, baseline (step 3, needs the key); `make demo` and its guide (step 4); the schema retro (step 5).
+- Not done yet: first real runs, fixes, baseline (step 3, needs the key); the schema retro (step 5).
+
+**Step 4, `make demo` and its guide (builder, 2026-12-04). Real spending: $0.**
+- `demo` is a third command of `scripts/demo_salon.py` (`run_demo`): no live version runs `seed_salon`; a live version writes nothing and compares `brain_hash` with `live.content_hash`, so owner deletions and unpublished edits are kept and announced. `anthropic_key_is_set()` answers yes or no only; `make demo` checks `.venv` and `node_modules` first and says to run `make setup`.
+- Tests: 3 new in `tests/integration/test_demo_salon.py` plus the `main` run (rows, versions and audit events unchanged on a live version), and `demo` joined the four refusal and stack-down cases of `apps/api/tests/test_demo_salon.py`. `make demo` was run for real on the shared stack, which already had a live version (14 versions): it wrote nothing.
+- Guide: `docs/runbooks/demo-phase-1.md`, ten conversations (several turns each). The cost line cites T105 ($0.0002 to $0.0016 per test chat); the ten-chat total is marked as an estimate.
 
 ---
 

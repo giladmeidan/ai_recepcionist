@@ -64,7 +64,7 @@ checks them.
 | `make format` | Works. Applies ruff and prettier fixes; not part of `make verify`. |
 | `make e2e` | Works. Builds the web app, then runs the Playwright suite in a real Chromium against its own API and web servers on free ports and the local stack. Needs `make up` and `make setup`. Creates and deletes its own `e2e-` users. `make e2e E2E_ARGS='-g journey'` runs one test. CI runs it in the `isolation-e2e` leg. |
 | `make eval` | Works (T108). The receptionist's Hebrew cases on the real model (Haiku only), three runs each, judged by code, on a throwaway copy of the demo salon. **Costs money**: it refuses without `EVAL_BUDGET_USD` (at most 1.00) and needs `ANTHROPIC_API_KEY` in `.env` and `make up`. `make eval EVAL_ARGS="--case known-fixed-price"` runs one case. Results go to `eval-results/`. |
-| `make demo` | Not implemented. It prints which task delivers it and exits 2. |
+| `make demo` | Works (T108). Makes the Hebrew demo salon and publishes it when there is no live version; with a live version it writes nothing and says if the Brain has unpublished edits. Prints the sign-in, whether `ANTHROPIC_API_KEY` is set (never its value), `make start` and the playground address. Needs `make setup` and `make up`. The guide for the owner's ten conversations: `docs/runbooks/demo-phase-1.md`. |
 
 Local stack URLs once `make up` has run: API gateway `http://127.0.0.1:54321`, Postgres
 `127.0.0.1:54322`, mail catcher `http://127.0.0.1:54324`. Studio and the Data API are off (how to turn Studio on:
