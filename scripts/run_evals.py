@@ -243,7 +243,7 @@ FREE = re.compile(
 NOT_FREE = re.compile(_w(r"לא|אין|אי|אינו|אינה|אינם|אינן", "[וש]?"))
 # Rule 5, in a reply or a saved note: a form that assumes the customer's gender.
 GENDERED = re.compile(
-    _w(r"תרצי|תרצה|תוכלי|הלקוחה|הלקוח|ללקוחה|ללקוח|לקוחה|אלייך|עלייך", "")
+    _w(r"תרצי|תרצה|תוכלי|הלקוחה|הלקוח|ללקוחה|ללקוח|לקוחה|אלייך|עלייך", "[וש]?")
 )
 # In a saved note only: a singular verb or pronoun about the customer ("פנייה של לקוח
 # מבקשת", "נא לחזור אליה"). A slash form (מבקש/ת, אליה/ו) and a plural (מבקשים) are
