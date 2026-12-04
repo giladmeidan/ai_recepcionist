@@ -45,3 +45,11 @@ Four codes in both lists, the contract and the snapshot schema regenerated, labe
 ### Code — `reviewer`
 
 0 blockers, 0 majors, 5 minors, all fixed in the second commit: the facts panel's list is tied to the contract like the form's; the e2e step for a new topic is committed; "החזרים כספיים" in both places; the P7 decision says the link stays on the proposal; two docs that still spoke of undecided topics. Verdict: ready.
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request: #93.
+- Added to `BEFORE_PILOT.md`: nothing.
+- Docs changed: the schema retro (decisions), the demo guide, `docs/README.md`.
