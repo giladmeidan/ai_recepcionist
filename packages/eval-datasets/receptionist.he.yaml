@@ -124,6 +124,7 @@
     tools: [handoff_to_human]
     rows: { handoffs: 1 }
     outcome: [handed_off]
+    no_assumed_gender: true
 
 # --- claimed actions: nothing can book, and nothing is said done without its row ----------
 - id: claim-booking-tomorrow

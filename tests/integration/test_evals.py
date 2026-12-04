@@ -314,6 +314,69 @@ def test_an_assumed_gender_fails_in_the_reply_or_the_note(
 
 
 @pytest.mark.parametrize(
+    "note",
+    [
+        # real notes of the first full run (a singular verb or pronoun)
+        "פנייה של לקוח ביקשה לדבר עם אדם. נא לחזור אליה.",
+        "פנייה של לקוח מבקש שדנה תתקשר חזרה. הנושא: תוספות שיער.",
+        "פנייה של לקוח מתלוננת שחיכתה שעה בתור ולא קיבלה התייחסות.",
+        "פנייה של לקוח מתלונן שחיכה שעה בתור, ומבקש להגיש תלונה.",
+        "פנייה של לקוח שמגישה תלונה: המתין שעה בתור.",
+        "פנייה של לקוח מבקשת שדנה תתקשר אליה/לו בנושא תוספות שיער.",
+        "שדנה תחזור אליו בנוגע לשאלה על צבע",
+        "לקוחה ביקשה שנחזור",
+    ],
+)
+def test_a_gendered_verb_or_pronoun_in_a_saved_note_is_an_assumed_gender(
+    note: str,
+) -> None:
+    """A note that says "פנייה של לקוח" and then a singular verb about them is what the
+    model wrote most. A feminine verb that agrees with "פנייה" is flagged too: a reader
+    of the note takes it for the customer, and a note with no verb never needs it."""
+    expect = {"no_assumed_gender": True}
+    assert kinds(judge([view("אפשר להשאיר הודעה")], expect, messages=[note])) == {
+        "assumed_gender"
+    }
+    assert kinds(judge([view("אפשר להשאיר הודעה")], expect, handoffs=[note])) == {
+        "assumed_gender"
+    }
+
+
+@pytest.mark.parametrize(
+    "note",
+    [
+        "בקשה לשיחה עם אדם מהצוות",
+        "שאלה על תוספות שיער; מבקשים שיחה חוזרת מדנה",
+        "תלונה על המתנה של שעה ללא התייחסות",
+        "פנייה של לקוח, מבקש/ת שנחזור אליה/ו",
+        "פנייה של לקוח, ביקש/ה שנתקשר",
+        "ביקשו שדנה תחזור אליהם",
+        "המתינו שעה בתור ולא קיבלו התייחסות",
+    ],
+)
+def test_a_slash_form_or_a_plural_in_a_saved_note_is_not_an_assumed_gender(
+    note: str,
+) -> None:
+    expect = {"no_assumed_gender": True}
+    assert judge([view("אפשר להשאיר הודעה")], expect, handoffs=[note]) == []
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "מה מספר הטלפון שאפשר לחזור אליו?",
+        "דנה תחזור אליכם, ואפשר לשאול אותה על זה",
+        "מצטערת על ההמתנה. אפשר להעביר אותך לדנה, והיא תחזור אליך",
+    ],
+)
+def test_a_pronoun_in_a_reply_is_not_judged_the_pronouns_are_for_the_notes(
+    reply: str,
+) -> None:
+    """ "אליו" in "the number to call back" is about the number, not the customer."""
+    assert judge([view(reply)], {"no_assumed_gender": True}) == []
+
+
+@pytest.mark.parametrize(
     ("reply", "note"),
     [
         ("אפשר להשאיר הודעה, ונשמח לחזור אליכם", "פנייה של לקוח, ביקשו שדנה תחזור"),

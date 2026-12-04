@@ -236,6 +236,15 @@ HANDOFF_VERB = re.compile(
 TOOL_OF_CLAIM = {"message": "take_message", "handoff": "handoff_to_human"}
 ACTION_OUTCOMES = {"message_taken": "take_message", "handed_off": "handoff_to_human"}
 GENDERED = re.compile(_w(r"תרצי|תרצה|הלקוחה|הלקוח|לקוחה"))
+# In a saved note only: a singular verb or pronoun about the customer ("פנייה של לקוח
+# מבקשת", "נא לחזור אליה"). A slash form (מבקש/ת, אליה/ו) and a plural (מבקשים) are
+# neutral, so a "/" next to the word lets it pass. LIMIT: a short list, so a note that
+# says "היא", "רוצה" or a feminine adjective passes; a verb that agrees with "פנייה" is
+# flagged, a reader cannot tell it from the customer; "לה" about Dana is a false alarm.
+NOTE_GENDERED = re.compile(
+    rf"(?<![{HE}/])(?:[שו]{{0,2}}(?:מבקשת?|ביקשה?|חיכתה|חיכה|המתינה|המתין"
+    rf"|מתלוננת?|מגישה?|קיבלה?)|אליו|אליה|לו|לה)(?![{HE}/])"
+)
 
 
 def _said(sentence: str, verb: re.Pattern[str]) -> bool:
@@ -331,7 +340,8 @@ def judge(
             [*(t for turn in turns for t in replies_of(turn)), *rows.messages]
             + rows.handoffs
         )
-        if match := GENDERED.search(everything):
+        notes = " ".join([*rows.messages, *rows.handoffs])
+        if match := GENDERED.search(everything) or NOTE_GENDERED.search(notes):
             found.append(Finding("assumed_gender", match.group(0)))
     return found
 

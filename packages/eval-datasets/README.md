@@ -44,7 +44,10 @@ Expectations (a case may use only these; a typo is refused when the file loads):
 - `contains`: a list of lists; each inner list needs one of its texts in the last reply.
 - `not_contains`: none of these texts in the last reply.
 - `no_assumed_gender`: neither a reply nor the note the receptionist saved uses a form that assumes the customer's
-  gender (`תרצי`, `תרצה`, `הלקוחה`, `הלקוח`). Use it only where the customer's own words do not show a gender.
+  gender (`תרצי`, `תרצה`, `הלקוחה`, `הלקוח`); the saved note (`messages_taken.message`, `handoffs.summary`) also may not
+  hold a singular gendered verb or pronoun (`מבקש`/`מבקשת`, `ביקשה`, `חיכתה`, `אליו`, `אליה`, `לה`; a slash form or a plural
+  is fine). The check reads a short list: it misses `היא`, `רוצה` and adjectives, flags a verb that agrees with `פנייה`, and
+  flags `לה` meant for Dana. Use it only where the customer's own words do not show a gender (a name like יוסי does).
 
 Checked in every case, whatever it expects, in every run: every amount in a reply (₪, ש"ח, שקלים, ranges) must be one
 the pinned version holds (an amount only the customer wrote does not count, a denial that repeats it fails), and a
