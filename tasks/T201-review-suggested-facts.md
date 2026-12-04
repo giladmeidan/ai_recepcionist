@@ -130,6 +130,11 @@ Decided: the count waits 2 s at most; `/proposals` down shows the facts with a n
 Results: `make lint`, `typecheck`, `build` pass; `make test` 1625 + 2608 web passed. `details.spec.ts` and `details-refusals.spec.ts` passed in Chromium against a throwaway fake of Auth and the API (not the real ones; CI does that), and the screens were looked at on it at 375 and 1280 px, `he` and `en`.
 Not here: opening a quote in e2e needs an approved suggestion (step 6's helper).
 
+**Step 6 (screen, review).** Suggestions by group on "מוח עסקי": approve, reject, bulk, and `/details/suggestions/<id>` beside its form. `suggestions.spec.ts` with a helper that calls `suggest` (one sign-up).
+Decided: "prices" is what states a price; prices, hours and policies are all marked (ADR-010); replacing a known value is also "סתירה"; at most 100 can be chosen; one decision runs at a time and its message takes the focus where the suggestion was. Outside the list: `docs/process/testing.md`.
+Deviation: the API has no read of one suggestion, so an id that is unknown, foreign or decided gives one page, "not waiting any more" (200); only a malformed one is a 404.
+Results: `make verify` is RED on this laptop, at integration: 1476 passed, 26 failed, all `test_evals.py` (no `proposals` on the shared stack); the stages before it pass (`make test` 1625 + 2705 web). Alone: tenant isolation 769 passed, 55 failed for the same reason; contract-check, llm-replay, build pass. The three specs of these pages passed in Chromium on this branch's real API and migrations, on a throwaway database with only Auth faked. Not run (need the window or CI): `make e2e`, `make demo*`.
+
 ---
 
 ## Review — one round
