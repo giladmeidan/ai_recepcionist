@@ -119,7 +119,7 @@ a crawl.
 
 | ID | What the owner can do when it is done | Was | Track | Tags | Depends on | Touches |
 |---|---|---|---|---|---|---|
-| T201 | **Review suggested facts.** "מוח עסקי" lists every fact with its source and status. Approve, edit then approve, reject, approve many at once. A change typed in a form is saved at once and can be undone. `make demo-proposals` puts sample suggestions in the demo salon | T201, T202 | full | `schema` `security` `ui` | T098 (the retro's one fix: twelve policy topics) merged. New IDs continue from T099 | `supabase/migrations`, `apps/api` (proposals, brain, snapshots), `apps/web`, `packages/api-contracts`, `packages/domain-schemas`, `tests`, `scripts`, `Makefile` |
+| T201 | **Review suggested facts.** "מוח עסקי" lists every fact with its source and status. Approve, edit then approve, reject, approve many at once. A change typed in a form is saved at once and can be undone. `make demo-proposals` puts sample suggestions in the demo salon | T201, T202 | full | `schema` `security` `ui` | T098 (done) | `supabase/migrations`, `apps/api` (proposals, brain, snapshots), `apps/web`, `packages/api-contracts`, `packages/domain-schemas`, `tests`, `scripts`, `Makefile` |
 | T203 | **Be interviewed.** Start setup, answer in Hebrew, watch the Brain fill beside the chat with a readiness number and what is still missing. Each answer is recorded and shown back with an undo. Close the browser and carry on later. Publishing warns about missing critical facts | T203, T204, T205, D1 | full | `schema` `security` `ai` `ui` | T201 | `supabase/migrations`, `apps/api` (onboarding, brain), `apps/web`, `packages/domain-schemas` (salon template), `packages/api-contracts`, `packages/eval-datasets`, `tests` |
 | T206 | **Upload a price list.** From "מוח עסקי" or the setup chat. Suggestions appear with the file, the page and the quoted words; text hidden in the file cannot give orders | T206, T208, half of T210 | full | `schema` `security` `ai` `ui` | T201, T203 | `supabase` (migration, storage), `apps/api` (sources, proposals), `apps/workers`, `apps/web`, `packages/eval-datasets`, `pyproject.toml`, `tests` |
 | T207 | **Have the website read.** Give the address; the agent reads the owner's domain only, says in the chat what it found, and the suggestions show the page and the quote | T207, half of T210 | full | `security` `ai` | T206 | `apps/api` (sources), `apps/workers`, `apps/web`, `packages/eval-datasets`, `scripts`, `Makefile` |
@@ -208,7 +208,7 @@ discovery.
 
 | When | What | Cost |
 |---|---|---|
-| Before T201 | Nothing more to decide: the retro is decided. T098 merges first (the orchestrator's step) | — |
+| Before T201 | Nothing: the retro is decided and T098 is merged | — |
 | With T203 | Approve the product plan edit (catalog; BB-3 to Later) and the catalog ADR | — |
 | Each row | Approve the brief: every row is tagged `schema`, `security` or `ai` | — |
 | T206 | Yes or no to write grants for the job role (ADR-020: its `llm_calls` row, the suggestions and extracted text it stores) | — |

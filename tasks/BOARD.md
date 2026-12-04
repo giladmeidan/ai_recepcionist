@@ -7,8 +7,8 @@ Work we chose to leave for later: [BEFORE_PILOT](BEFORE_PILOT.md)
 States: `todo` → `planned` → `building` → `review` → `verifying` → `done` · `blocked` (say why) · `dropped` (say why)
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
-**Current phase: between 1 and 2.** Phase 0 closed on 2026-12-02. Phase 1 (Walking skeleton) closed on 2026-12-04: the owner said it is done.
-**In progress:** nothing is being built. The schema retro is decided. **Next:** `plan-phase` puts Phase 2's rows here (a draft is being written on `docs/phase-2-plan`).
+**Current phase: 2 — Setup agent and knowledge.** Phase 0 closed on 2026-12-02. Phase 1 (Walking skeleton) closed on 2026-12-04: the owner said it is done.
+**In progress:** nothing is being built. The schema retro is decided and Phase 2 is planned. **Next up:** T201 (full track: its brief needs the owner's yes).
 
 ## Waiting on the owner
 
@@ -22,6 +22,7 @@ Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `a
 | Read the draft Hebrew of the salon's details screens: the questions at the end of `tasks/T102-salon-details.md` (the receptionist's name is decided, T097), and the four new policy labels of T098 (בדיקת רגישות, שוברי מתנה, החזרת מוצרים, בעלי חיים) | Wording only; nothing waits for it | open |
 | Read the receptionist's Hebrew: the page "שיחת ניסיון" and its replies ("Hebrew that sounds odd" in `tasks/T105-receptionist-chat.md`), best while trying it | Wording only; nothing waits for it | open |
 | May every team member, a viewer included, try the receptionist and read the others' test chats? Built: yes; one line to change | Before anyone can be invited (WS-6) | open |
+| Phase 2: approve each task's brief; yes or no to write grants for the job role (T206); a price list and a website to try with; read the setup agent's Hebrew. The list: `docs/plan/phase-2-plan.md`, section 4 | T201 to T212 | each when its task starts |
 
 ## Phase 1 — Walking skeleton
 
@@ -36,9 +37,28 @@ The migration slot is free.
 
 Dropped: T110, the free-tier voice sanity check (2026-12-01, ADR-021: WhatsApp first, voice moves to Phase 5).
 
+## Phase 2 — Setup agent and knowledge
+
+Planned on 2026-12-04 (owner): the dev plan's twelve sketched tasks are seven, each one thing the owner can try. The owner's
+decisions for the phase, why the tasks were merged this way, and **the notes each brief must take in**:
+[Phase 2 plan](../docs/plan/phase-2-plan.md), section 2.
+
+| ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
+|---|---|---|---|---|---|---|
+| T201 | **Review suggested facts.** "מוח עסקי" lists every fact with its source and status: approve, edit then approve, reject, approve many at once; the owner's own change is saved at once and can be undone. `make demo-proposals` fills the demo salon with sample suggestions (was T201 + T202) | full | `schema` `security` `ui` | T098 (done) | `supabase/migrations`, `apps/api`, `apps/web`, `packages/api-contracts`, `packages/domain-schemas`, `tests`, `scripts`, `Makefile` | todo |
+| T203 | **Be interviewed.** Start setup, answer in Hebrew, watch the Brain fill beside the chat with a readiness number and what is still missing; close the browser and carry on later; publishing warns about missing critical facts (was T203 + T204 + T205, with the requirement catalog) | full | `schema` `security` `ai` `ui` | T201 | `supabase/migrations`, `apps/api`, `apps/web`, `packages/domain-schemas`, `packages/api-contracts`, `packages/eval-datasets`, `tests` | todo |
+| T206 | **Upload a price list.** From "מוח עסקי" or the setup chat; suggestions appear with the file, the page and the quoted words (was T206 + T208, with half of T210) | full | `schema` `security` `ai` `ui` | T201, T203 | `supabase`, `apps/api`, `apps/workers`, `apps/web`, `packages/eval-datasets`, `pyproject.toml`, `tests` | todo |
+| T207 | **Have the website read.** Give the address; the agent reads the owner's domain only and says in the chat what it found (was T207, with half of T210) | full | `security` `ai` | T206 | `apps/api`, `apps/workers`, `apps/web`, `packages/eval-datasets`, `scripts`, `Makefile` | todo |
+| T209 | **Settle a disagreement.** When two sources, or a source and an approved fact, differ, see both values with their quotes and dates and pick one (was T209, with part of T202) | full | `ai` `ui` | T206 (T207 for the demo's case) | `apps/api`, `apps/web`, `packages/eval-datasets` | todo |
+| T211 | **Set how the receptionist speaks.** "הגדרות מזכירה" with the agent's suggestions for tone, greeting, languages, topics to avoid and when to hand off (was T211) | full | `ai` `ui` | T203 | `apps/api`, `apps/web`, `packages/eval-datasets` | todo |
+| T212 | **Judge it and run the Brain demo.** `make eval` on the whole extraction and interview set against the thresholds, the review of all the phase's screens, and the demo, timed against 30 minutes (was T210's thresholds + T212) | full | `ai` `owner` | all | `packages/eval-datasets`, `scripts`, `Makefile`, `docs/runbooks` | todo |
+
+Order: T201 → T203 → T206 → T207 → T209 → T212. T211 may run beside T206 or T207, and T209 beside T211, when their briefs
+list disjoint files. T201, T203 and T206 each write a migration, one at a time.
+
 ## Later phases
 
-Phases 2 to 5 are sketched in the dev plan and get their rows here when each phase starts (`plan-phase` skill), merged to the
+Phases 3 to 5 are sketched in the dev plan and get their rows here when each phase starts (`plan-phase` skill), merged to the
 same size as Phase 1's. New IDs outside a phase's own numbers continue from T099.
 
 ## Done
