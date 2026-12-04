@@ -431,8 +431,9 @@ No design draws these entries; they are built from the tokens.
 ## The Business Brain and publishing (T102, T201)
 
 - **Routes:** `/businesses/<id>/details` is the first page, "המוח העסקי" (`details-overview.tsx`): the draft
-  banner, the publish panel, every fact by section (`brain-facts.tsx`) and the last changes
-  (`changes-card.tsx`). The sections (`src/business/sections.ts`) are at `/details/<section>`.
+  banner, the publish panel, what waits for a decision (`waiting-suggestions.tsx`), every fact by section
+  (`brain-facts.tsx`) and the last changes (`changes-card.tsx`). One suggestion with its form is at
+  `/details/suggestions/<id>`. The sections (`src/business/sections.ts`) are at `/details/<section>`.
 - **An entry in words:** by kind, as the API names it (`src/business/entries.ts`): `EntryValue` and
   `useEntryName` (`entry-value.tsx`), `SourceName`, `SourceDetails` and `FactSource` (`source-line.tsx`),
   `StatusPill`. What came from a page or a file is text in its own direction, and an address is never a link.
@@ -448,9 +449,19 @@ No design draws these entries; they are built from the tokens.
   that is none or more than one, nothing is offered. A form that stays gets it in its state. A list's entry ends on
   a redirect, so its change goes in the cookie `saved-change`, of that one address, which `SavedNotice` deletes when
   it is shown. `undoAction` is the one undo, and what came of it is a message that takes the focus (`undo.tsx`).
+- **Suggestions:** `src/business/suggestions.ts` groups them (those that differ are one set) and says their status;
+  what may be approved with others is the API's `blocks`, never decided here. The words of one are
+  `suggestion-content.tsx`, made on the server; choosing and deciding is `waiting-list.tsx`. One decision runs at a
+  time, and its message takes the focus where the suggestion is or was. An approval sends back `updated_at` of the
+  entry it was shown as text: a `Date` loses its microseconds, and the API would say that the entry changed. After a
+  decision, and after a refusal that has something new to show, the action calls `refresh()`.
+- **A suggestion's own form** (`suggestion-form.tsx`): `src/business/suggestion-forms.ts` reuses the forms below, and has
+  one of a single day and of a single policy. An approval there ends on the first page, with the one-page cookie
+  `approved-suggestion` for its message. The API has no read of one suggestion, only of what waits, so any id that is
+  not in that list is "not waiting any more", a 200; only an address that is no id is a 404.
 - **Writing:** a server action starts with `openAction(formData, pathOf)` (`src/business/action-context.ts`:
   the hidden `locale` and `business` fields and the session) and sends one `saveBrain` or `publishBrain`
-  (`src/api/brain.ts`; the undo is in `src/api/proposals.ts`, what they share in `src/api/call.ts`). Every
+  (`src/api/brain.ts`; the undo and the decisions are in `src/api/proposals.ts`, what they share in `src/api/call.ts`). Every
   answer of the API is one status: `ok`, `invalid` (`fields` are paths such as `name`, `days.2.opens_at`, and
   `""` for a rule between fields), `duplicate` (`field`), `limit`,
   `forbidden`, `not_found`, `unauthenticated`, `unavailable`, `error`, and for a publish `refused` with its

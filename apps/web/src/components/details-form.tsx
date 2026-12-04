@@ -22,9 +22,10 @@ import { FormContext, PROBLEM } from "./form-fields";
 import { STATUS_CUE } from "./status-cue";
 import { SubmitButton } from "./submit-button";
 import { UndoOffer } from "./undo";
+import { useAnswerFocus } from "./use-answer-focus";
 
 // No line of a form is wider than is easy to fill in and to read (672 px), however wide the page.
-const WIDTH = "max-w-2xl";
+export const WIDTH = "max-w-2xl";
 const START: SaveState = { status: "idle" };
 const KEEP: DeleteState = { status: "idle" };
 const save = orUnavailable<SaveState>(saveDetailsAction, (formData) => ({
@@ -80,25 +81,11 @@ export function DetailsForm({
   const t = useTranslations("DetailsForm");
   const id = useId();
   const [state, formAction, pending] = useActionState(save, START);
-  const element = useRef<HTMLFormElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
+  const { element, button } = useAnswerFocus(state);
   const refused = state.status === "refused" ? state : null;
   const saved = state.status === "saved" ? state : null;
   const [undone, setUndone] = useState<string>();
   const wasUndone = undone !== undefined && undone === saved?.change;
-
-  useEffect(() => {
-    if (state.status === "idle") return;
-    const field = element.current?.querySelector<HTMLElement>('[aria-invalid="true"]');
-    if (field) {
-      const closed = field.closest("details");
-      if (closed) closed.open = true;
-      field.focus();
-    } else {
-      // The message is just above the button.
-      button.current?.focus();
-    }
-  }, [state]);
 
   const Fields = FIELDS[form];
   const fields = (

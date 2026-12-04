@@ -1,5 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { countWaiting, readProposals, undoChange } from "./proposals";
+import {
+  approveMany,
+  approveProposal,
+  countWaiting,
+  readProposals,
+  rejectProposal,
+  undoChange,
+} from "./proposals";
 
 const ID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const CHANGE = "11111111-1111-4111-8111-111111111111";
@@ -97,5 +104,78 @@ describe("undoChange", () => {
     const fetcher = answering(204);
     expect(await undoChange("tok", ID, "../x", options(fetcher))).toEqual({ status: "not_found" });
     expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
+// Criterion 13 and 16.
+describe("deciding", () => {
+  const SEEN = "2026-12-04T08:00:00.123456+00:00";
+  const body = { question: "חניה?", answer: "כן" };
+  const sent = (fetcher: ReturnType<typeof answering>) => {
+    const [url, init] = fetcher.mock.calls[0]!;
+    return [init.method, url.replace(`${BASE}/proposals`, ""), init.body];
+  };
+
+  // The API compares the instant to the microsecond, so what was seen goes back letter for letter.
+  it("approves once, as it is, with what was seen", async () => {
+    const fetcher = answering(204);
+    expect(await approveProposal("tok", ID, CHANGE, SEEN, null, options(fetcher))).toEqual({
+      status: "ok",
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const [method, url, posted] = sent(fetcher);
+    expect([method, posted]).toEqual(["POST", undefined]);
+    expect(url).toBe(`/${CHANGE}/approve?seen_updated_at=2026-12-04T08%3A00%3A00.123456%2B00%3A00`);
+  });
+
+  it("approves what was typed, at its kind's own route", async () => {
+    const fetcher = answering(204);
+    const edited = { kind: "faq", body } as const;
+    await approveProposal("tok", ID, CHANGE, "none", edited, options(fetcher));
+    expect(sent(fetcher)).toEqual([
+      "POST",
+      `/${CHANGE}/approve/faq?seen_updated_at=none`,
+      JSON.stringify(body),
+    ]);
+  });
+
+  it("rejects", async () => {
+    const fetcher = answering(204);
+    expect(await rejectProposal("tok", ID, CHANGE, options(fetcher))).toEqual({ status: "ok" });
+    expect(sent(fetcher)).toEqual(["POST", `/${CHANGE}/reject`, undefined]);
+  });
+
+  it.each([
+    [409, error("proposal_decided", "rejected"), { status: "refused", reason: "decided" }],
+    [409, error("proposal_changed"), { status: "refused", reason: "changed" }],
+    [409, error("proposal_incomplete"), { status: "refused", reason: "incomplete" }],
+    [409, error("entry_limit_reached"), { status: "limit" }],
+    [409, error("undo_refused", "list_full"), { status: "error" }],
+    [403, error("forbidden"), { status: "forbidden" }],
+    [404, error("not_found"), { status: "not_found" }],
+    [503, error("database_unavailable"), { status: "unavailable" }],
+  ])("a %i %j is %j", async (status, answer, expected) => {
+    const fetcher = options(answering(status, answer));
+    expect(await approveProposal("tok", ID, CHANGE, "none", null, fetcher)).toEqual(expected);
+  });
+
+  it("many: what was approved, and what was not with its reason", async () => {
+    const other = { id: ID, reason: "replaces_value" };
+    const fetcher = answering(200, { approved: [CHANGE], not_approved: [other] });
+    expect(await approveMany("tok", ID, [CHANGE, ID], options(fetcher))).toEqual({
+      status: "ok",
+      approved: [CHANGE],
+      notApproved: [other],
+    });
+    expect(sent(fetcher)).toEqual([
+      "POST",
+      "/bulk-approve",
+      JSON.stringify({ proposal_ids: [CHANGE, ID] }),
+    ]);
+  });
+
+  it("many: an answer with no lists is an error, not nothing approved", async () => {
+    const result = await approveMany("tok", ID, [CHANGE], options(answering(200, {})));
+    expect(result).toEqual({ status: "error" });
   });
 });

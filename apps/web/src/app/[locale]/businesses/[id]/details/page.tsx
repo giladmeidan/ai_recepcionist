@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { hasLocale } from "next-intl";
 import { getTranslations } from "next-intl/server";
 import { businessParams, loadDetails, loadReview } from "../../../../../business/load";
+import { rememberedApproval } from "../../../../../business/saved-change";
 import { detailsPath } from "../../../../../business/sections";
 import { DetailsLoadError } from "../../../../../components/details-load-error";
 import { DetailsOverview } from "../../../../../components/details-overview";
@@ -28,5 +29,14 @@ export default async function DetailsPage({ params }: Props) {
     return <DetailsLoadError locale={locale} title={t("title")} path={detailsPath(id)} />;
   }
   const { business, brain, live } = details;
-  return <DetailsOverview business={business} brain={brain} live={live} review={review} />;
+  const approved = await rememberedApproval();
+  return (
+    <DetailsOverview
+      business={business}
+      brain={brain}
+      live={live}
+      review={review}
+      approved={approved}
+    />
+  );
 }

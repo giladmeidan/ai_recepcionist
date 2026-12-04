@@ -24,10 +24,10 @@ import { ServiceLine } from "./entry-value";
 import { LinkRow } from "./link-row";
 import { SavedNotice } from "./undo";
 
-type Details = { business: BusinessView; brain: Brain; live: LiveVersion | null };
+export type Details = { business: BusinessView; brain: Brain; live: LiveVersion | null };
 
-// The frame of every page under a section: the way back, the title, the draft banner.
-function Frame({
+// The frame of every page under the first one: the way back, the title, the draft banner.
+export function Frame({
   back,
   title,
   text,

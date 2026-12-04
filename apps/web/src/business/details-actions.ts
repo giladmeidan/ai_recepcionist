@@ -7,9 +7,9 @@ import { redirectToSignIn } from "../auth/session";
 import { getPathname, redirect } from "../i18n/navigation";
 import { openAction, type ActionContext } from "./action-context";
 import {
+  fieldProblems,
   formOf,
   isFormName,
-  problemOf,
   typedValues,
   type FieldProblem,
   type FormValues,
@@ -104,17 +104,7 @@ export async function saveDetailsAction(
       return refused(entryId === null ? "generic" : "gone");
     case "invalid":
     case "duplicate": {
-      const taken = result.status === "duplicate";
-      const fields: Record<string, FieldProblem> = {};
-      for (const path of taken ? [result.field] : result.fields) {
-        const field = form.fieldOf ? form.fieldOf(path, values) : path;
-        if (!form.fields.includes(field)) continue;
-        fields[field] = !taken
-          ? problemOf(field, values[field])
-          : field === "on_date"
-            ? "dateTaken"
-            : "nameTaken";
-      }
+      const fields = fieldProblems(form, values, result);
       // A place the form does not have is an error about no field.
       return refused(Object.keys(fields).length > 0 ? null : "generic", fields);
     }

@@ -12,3 +12,6 @@
 // message), on `accent` 4.61:1; `foreground` is well above. Both pass 4.5:1.
 export const STATUS_CUE =
   "not-empty:mt-6 not-empty:rounded-lg not-empty:border not-empty:border-accent-border not-empty:bg-accent-faint not-empty:p-4 not-empty:text-sm";
+
+// The same box around a message that gets the focus instead, and is not there until there is one.
+export const BOX = "rounded-lg border border-accent-border bg-accent-faint p-4 text-sm";

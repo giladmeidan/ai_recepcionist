@@ -11,9 +11,10 @@ import { ChangesCard } from "./changes-card";
 import { DraftBanner } from "./draft-banner";
 import { PublishForm } from "./publish-form";
 import { StatusPill } from "./status-pill";
+import { WaitingSuggestions } from "./waiting-suggestions";
 
-// The first page of the Business Brain: what is live and the publish button, every fact with its source, and the
-// last changes. From the design's `Knowledge` (rows), `Publish` and `Config` (the banner), cut down to what
+// The first page of the Business Brain: what is live and the publish button, what waits for a decision, every
+// fact with its source, and the last changes. From the design's `Knowledge` (rows), `Publish` and `Config` (the banner), cut down to what
 // exists: no gates, no diff, no search, no list of sources.
 
 // The live version, with the owner's publish button or who may press it.
@@ -83,12 +84,15 @@ export function DetailsOverview({
   brain,
   live,
   review,
+  approved,
 }: {
   business: BusinessView;
   brain: Brain;
   live: LiveVersion | null;
   // Null when it could not be read: the facts are shown all the same.
   review: Review | null;
+  // A suggestion was just approved on its own page.
+  approved: boolean;
 }) {
   const t = useTranslations("Details");
   const edits = canEdit(business.role);
@@ -101,8 +105,11 @@ export function DetailsOverview({
       </header>
       <DraftBanner live={live} />
       <PublishPanel business={business} live={live} />
-      {/* The suggestions that wait go here: `review.proposals.waiting` and `.more`. */}
-      {review === null && <ReviewError businessId={business.id} />}
+      {review === null ? (
+        <ReviewError businessId={business.id} />
+      ) : (
+        <WaitingSuggestions business={business} proposals={review.proposals} approved={approved} />
+      )}
       <BrainFacts
         businessId={business.id}
         brain={brain}

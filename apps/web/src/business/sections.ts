@@ -24,6 +24,10 @@ export function detailsPath(businessId: string, section?: Section): string {
   return section ? `${path}/${section}` : path;
 }
 
+// The page of one suggestion, with no locale.
+export const suggestionPath = (businessId: string, proposalId: string) =>
+  `${detailsPath(businessId)}/suggestions/${proposalId}`;
+
 // What a section's row says is in it: counts, each with its key of `Details.counts`; `"filled"` for a
 // section that is one row of the Brain and not a list. No counts is "not filled in".
 type Count = {

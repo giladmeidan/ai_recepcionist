@@ -32,7 +32,14 @@ export const POLICY_TOPICS = Object.keys(TOPICS) as Schemas["PolicyTopic"][];
 // 0 is Sunday, as in the API.
 export const WEEKDAYS = [0, 1, 2, 3, 4, 5, 6];
 // One day's fields. In the week each has the weekday before it: `3.opens_at`.
-const DAY_FIELDS = ["state", "opens_at", "closes_at", "break_starts_at", "break_ends_at", "note"];
+export const DAY_FIELDS = [
+  "state",
+  "opens_at",
+  "closes_at",
+  "break_starts_at",
+  "break_ends_at",
+  "note",
+];
 export const dayPrefix = (weekday: number) => `${weekday}.`;
 
 // The text, or null when nothing is left of it but spaces and the invisible marks that come with pasted
@@ -77,7 +84,7 @@ function dayBody(values: FormValues, prefix = ""): Schemas["HoursData"] {
 
 // The rule between a day's times has no field of its own: it is shown at the hour that is missing, or at
 // the first one.
-const timesField = (values: FormValues, prefix = "") =>
+export const timesField = (values: FormValues, prefix = "") =>
   known(values[`${prefix}opens_at`]) !== null && known(values[`${prefix}closes_at`]) === null
     ? `${prefix}closes_at`
     : `${prefix}opens_at`;
@@ -213,7 +220,7 @@ export const LIST_OF: Partial<Record<Section, ListForm>> = {
 export const hasAmount = (kind: string | null) => kind === "fixed" || kind === "from";
 
 // What was typed in a form: its own fields only, each as text.
-export const typedValues = (form: Form, formData: FormData): FormValues =>
+export const typedValues = (form: Pick<Form, "fields">, formData: FormData): FormValues =>
   Object.fromEntries(
     form.fields.map((field) => {
       const value = formData.get(field);
@@ -243,25 +250,49 @@ export const dayValues = (day: Schemas["HoursData"] | undefined, prefix = ""): F
     ]),
   );
 
+// The forms of one entry: all but the two that hold a set.
+export type EntryForm = Exclude<FormName, "week" | "policies">;
+
+// One entry, as its form starts with it. `row` is undefined for a new one.
+export function entryValues(name: EntryForm, row: object | null | undefined): FormValues {
+  if (name === "dates") {
+    const day = row as Schemas["HoursData"] | undefined;
+    // A new date is closed until it is said to be open: most of them are holidays.
+    return {
+      ...dayValues(day),
+      on_date: day?.on_date ?? "",
+      ...(day ? {} : { state: "closed" }),
+    };
+  }
+  let stored = (row ?? {}) as Record<string, unknown>;
+  if (name === "preferences") {
+    const { languages } = stored as Partial<Schemas["PreferencesData"]>;
+    stored = { ...stored, languages: languages?.includes("en") ? "he_en" : "he" };
+  }
+  return Object.fromEntries(
+    FORMS[name].fields.map((field) => [
+      field,
+      // "180.00" is how the API says 180.
+      String(stored[field] ?? "").replace(field === "price_amount" ? /\.00$/ : "", ""),
+    ]),
+  );
+}
+
 // `entryId` is null for a new entry and for a form that is not of a list. Null when there is no such entry.
 export function storedValues(
   name: FormName,
   brain: Brain,
   entryId: string | null = null,
 ): FormValues | null {
-  let row: object | null | undefined;
   switch (name) {
     case "contact":
-      row = brain.location;
-      break;
-    case "preferences": {
-      row = { ...brain.preferences, languages: "he" };
-      if (brain.preferences?.languages?.includes("en")) row = { ...row, languages: "he_en" };
-      break;
+      return entryValues(name, brain.location);
+    case "preferences":
+      return entryValues(name, brain.preferences);
+    case "policies": {
+      const stored = new Map(brain.policies.map(({ topic, statement }) => [topic, statement]));
+      return Object.fromEntries(POLICY_TOPICS.map((topic) => [topic, stored.get(topic) ?? ""]));
     }
-    case "policies":
-      row = Object.fromEntries(brain.policies.map(({ topic, statement }) => [topic, statement]));
-      break;
     case "week":
       return Object.assign(
         {},
@@ -273,27 +304,10 @@ export function storedValues(
         ),
       );
     default: {
-      row = entriesOf(name, brain).find(({ id }) => id === entryId);
-      if (row === undefined && entryId !== null) return null;
-      if (name === "dates") {
-        const day = row as Schemas["HoursEntry"] | undefined;
-        // A new date is closed until it is said to be open: most of them are holidays.
-        return {
-          ...dayValues(day),
-          on_date: day?.on_date ?? "",
-          ...(day ? {} : { state: "closed" }),
-        };
-      }
+      const row = entriesOf(name, brain).find(({ id }) => id === entryId);
+      return row === undefined && entryId !== null ? null : entryValues(name, row);
     }
   }
-  const stored = (row ?? {}) as Record<string, unknown>;
-  return Object.fromEntries(
-    FORMS[name].fields.map((field) => [
-      field,
-      // "180.00" is how the API says 180.
-      String(stored[field] ?? "").replace(field === "price_amount" ? /\.00$/ : "", ""),
-    ]),
-  );
 }
 
 // What a refused save says --------------------------------------------------------------------------
@@ -318,4 +332,25 @@ export function problemOf(field: string, value: string | undefined): FieldProble
   if (field === "on_date") return "date";
   if (field.endsWith("_at")) return empty ? "timesMissing" : "times";
   return empty ? "required" : "text";
+}
+
+// Where a refusal of the API is shown: each place it named, at the form's own field. A place the form does not
+// have gives nothing, and the error is then about no field.
+export function fieldProblems(
+  form: Pick<Form, "fields" | "fieldOf">,
+  values: FormValues,
+  refusal: { status: "invalid"; fields: string[] } | { status: "duplicate"; field: string },
+): Record<string, FieldProblem> {
+  const taken = refusal.status === "duplicate";
+  const problems: Record<string, FieldProblem> = {};
+  for (const path of taken ? [refusal.field] : refusal.fields) {
+    const field = form.fieldOf ? form.fieldOf(path, values) : path;
+    if (!form.fields.includes(field)) continue;
+    problems[field] = !taken
+      ? problemOf(field, values[field])
+      : field === "on_date"
+        ? "dateTaken"
+        : "nameTaken";
+  }
+  return problems;
 }

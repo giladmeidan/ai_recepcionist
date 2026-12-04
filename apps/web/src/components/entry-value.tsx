@@ -84,7 +84,7 @@ function Fields({ fields }: { fields: [label: string, value?: string | null, ltr
   );
 }
 
-const Text = ({ children }: { children: string }) => (
+export const PlainText = ({ children }: { children: string }) => (
   <p className={LINES}>
     <bdi>{children}</bdi>
   </p>
@@ -122,7 +122,7 @@ export function EntryValue({ kind, entry }: AnyEntry) {
               minutes={entry.duration_minutes ?? null}
             />
           </p>
-          {entry.description && <Text>{entry.description}</Text>}
+          {entry.description && <PlainText>{entry.description}</PlainText>}
         </>
       );
     case "employee":
@@ -136,9 +136,9 @@ export function EntryValue({ kind, entry }: AnyEntry) {
         />
       );
     case "policy":
-      return <Text>{entry.statement}</Text>;
+      return <PlainText>{entry.statement}</PlainText>;
     case "faq":
-      return <Text>{entry.answer}</Text>;
+      return <PlainText>{entry.answer}</PlainText>;
     case "preferences":
       return (
         <Fields

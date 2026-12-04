@@ -6,7 +6,7 @@ import { ports } from "./ports";
 // the same routes, the same token and the same checks as the web app's own calls, only without the
 // screens. The token is in the session cookie (one, or chunks `.0`, `.1`), which page scripts cannot read.
 // It is never printed.
-async function accessToken(page: Page): Promise<string> {
+export async function accessToken(page: Page): Promise<string> {
   const chunks = (await page.context().cookies())
     .filter((cookie) => /^sb-.+-auth-token(\.\d+)?$/.test(cookie.name))
     .sort((a, b) => a.name.localeCompare(b.name, "en", { numeric: true }));

@@ -26,6 +26,8 @@ vi.mock("react", async (original) => ({
 }));
 vi.mock("../../../../../business/publish-action", () => ({ publishAction: vi.fn() }));
 vi.mock("../../../../../business/undo-action", () => ({ undoAction: vi.fn() }));
+vi.mock("../../../../../business/suggestion-actions", () => ({ decideAction: vi.fn() }));
+vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
 vi.mock("next-intl/server", () => ({
   getTranslations: async ({ locale, namespace }: { locale: "he" | "en"; namespace: "Details" }) => {
     const group = catalogues[locale][namespace] as unknown as Record<string, string>;

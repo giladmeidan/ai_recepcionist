@@ -8,6 +8,7 @@ import type { SavedNote } from "../business/saved-change";
 import { SAVED_COOKIE } from "../business/saved-cookie";
 import type { Section } from "../business/sections";
 import { undoAction, type UndoState } from "../business/undo-action";
+import { BOX } from "./status-cue";
 import { SubmitButton } from "./submit-button";
 
 // Undoing one save: on the page a save ends on (`UndoOffer`, `SavedNotice`) and in the list of the last changes
@@ -26,8 +27,6 @@ const over = (state: UndoState, change: string) =>
   state.status !== "idle" &&
   state.change === change &&
   (state.status === "undone" || FINAL.includes(state.problem));
-
-const BOX = "rounded-lg border border-accent-border bg-accent-faint p-4 text-sm";
 
 function UndoMessage({ state, className }: { state: UndoState; className?: string }) {
   const t = useTranslations("Undo");

@@ -10,6 +10,7 @@ import {
   WEEKDAYS,
   type FormName,
 } from "../business/details-forms";
+import type { SuggestionFormName } from "../business/suggestion-forms";
 import { DayFields, DayText } from "./day-fields";
 import { useDayName } from "./day-name";
 import {
@@ -137,6 +138,32 @@ function Dates() {
   );
 }
 
+// One day of the week and one policy, for a suggestion about it. Which one it is, is the page's title, and not for
+// editing.
+function Fixed({ name }: { name: string }) {
+  const { values } = useContext(FormContext);
+  return <input type="hidden" name={name} value={values[name] ?? ""} />;
+}
+
+function Day() {
+  return (
+    <>
+      <Fixed name="weekday" />
+      <DayFields />
+    </>
+  );
+}
+
+function Policy() {
+  const t = useTranslations("Suggestions");
+  return (
+    <>
+      <Fixed name="topic" />
+      <TextField name="statement" label={t("statement")} required block />
+    </>
+  );
+}
+
 function Policies() {
   const t = useTranslations("DetailsForm.policies");
   return POLICY_TOPICS.map((topic) => (
@@ -180,7 +207,7 @@ function Preferences() {
   );
 }
 
-export const FIELDS: Record<FormName, React.ComponentType> = {
+export const FIELDS: Record<FormName | SuggestionFormName, React.ComponentType> = {
   contact: Contact,
   services: Services,
   staff: Staff,
@@ -189,4 +216,6 @@ export const FIELDS: Record<FormName, React.ComponentType> = {
   dates: Dates,
   policies: Policies,
   preferences: Preferences,
+  day: Day,
+  policy: Policy,
 };

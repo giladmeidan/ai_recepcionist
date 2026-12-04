@@ -3,7 +3,7 @@ import { cookies } from "next/headers";
 import { readProposals, type BrainChange } from "../api/proposals";
 import type { EntryKind } from "./entries";
 import { UUID_PATTERN } from "./id";
-import { SAVED_COOKIE } from "./saved-cookie";
+import { APPROVED_COOKIE, SAVED_COOKIE } from "./saved-cookie";
 
 // Which change a save made, so that the page it ends on can offer to undo exactly that one. The answer of a save
 // does not name it, so the last changes are read before and after.
@@ -71,13 +71,11 @@ export async function withChange<R extends { status: string }>(
 // (`SavedNotice`). It holds an id and no text, and gives nobody a right: the API checks every undo.
 export type SavedNote = { what: "saved" | "deleted"; change: string };
 
+const ONE_PAGE = { maxAge: 60, sameSite: "strict" } as const;
+
 export async function rememberChange(path: string, note: SavedNote): Promise<void> {
   const store = await cookies();
-  store.set(SAVED_COOKIE, `${note.what}.${note.change}`, {
-    path,
-    maxAge: 60,
-    sameSite: "strict",
-  });
+  store.set(SAVED_COOKIE, `${note.what}.${note.change}`, { path, ...ONE_PAGE });
 }
 
 export async function rememberedChange(): Promise<SavedNote | null> {
@@ -85,3 +83,11 @@ export async function rememberedChange(): Promise<SavedNote | null> {
   if ((what !== "saved" && what !== "deleted") || !UUID_PATTERN.test(change)) return null;
   return { what, change };
 }
+
+// A suggestion that was approved on its own page ends on the first one, which says so. Nothing can be undone there.
+export async function rememberApproval(path: string): Promise<void> {
+  (await cookies()).set(APPROVED_COOKIE, "1", { path, ...ONE_PAGE });
+}
+
+export const rememberedApproval = async (): Promise<boolean> =>
+  (await cookies()).get(APPROVED_COOKIE) !== undefined;

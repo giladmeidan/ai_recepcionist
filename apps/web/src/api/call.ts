@@ -113,6 +113,11 @@ export async function send(
         case "publish_refused":
         case "undo_refused":
           return { status: "refused", types: errorDetails(answer.body).map(({ type }) => type) };
+        // The code itself is the reason.
+        case "proposal_decided":
+        case "proposal_changed":
+        case "proposal_incomplete":
+          return { status: "refused", types: [codeOf(answer.body)] };
       }
   }
   return { status: "error" };
