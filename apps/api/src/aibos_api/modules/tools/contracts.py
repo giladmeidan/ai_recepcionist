@@ -69,8 +69,9 @@ class TakeMessageInput(_Strict):
             description=(
                 "The message to leave, in a few clear words in Hebrew, for the "
                 "salon's team: a short noun phrase about the request, with no "
-                "customer as its subject and no verb or pronoun about them. Do not "
-                "assume the customer's gender."
+                "customer as its subject and no verb or pronoun about them, such as "
+                '"בקשה לחזרה טלפונית בנושא הקדמת תור". Do not assume the '
+                "customer's gender."
             ),
         ),
     ]
@@ -93,7 +94,8 @@ class HandoffInput(_Strict):
             description=(
                 "A short noun phrase in Hebrew for the person who will read it, "
                 "about the request, with no customer as its subject and no verb or "
-                "pronoun about them: do not assume the customer's gender, never "
+                'pronoun about them, such as "תלונה על תוצאת החלקה": do not assume '
+                "the customer's gender, never "
                 '"הלקוחה", "הלקוח" or "הלקוח/ה".'
             ),
         ),
