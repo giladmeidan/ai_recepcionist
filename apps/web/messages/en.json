@@ -130,7 +130,10 @@
     "setupTitle": "The setup isn't finished yet",
     "setupText": "The setup agent carries on from where you stopped.",
     "setupLink": "Continue with the setup agent",
-    "setupStart": "Start with the setup agent"
+    "setupStart": "Start with the setup agent",
+    "publishTitle": "The Business Brain is ready to publish",
+    "publishText": "Once you publish, the receptionist answers customers from the Business Brain.",
+    "publishLink": "Go to publish"
   },
   "Sidebar": {
     "navLabel": "Main navigation",
@@ -750,7 +753,9 @@
       "refused": "{count, plural, one {One detail wasn't} other {# details weren't}} recorded. You can write it again, or fill it in the Business Brain."
     },
     "announce": {
-      "recorded": "{count, plural, one {One detail recorded} other {# details recorded}}."
+      "recorded": "{count, plural, one {One detail recorded} other {# details recorded}}.",
+      "step": "Step {step} of {total}: {name}",
+      "undone": "{name}: undone."
     },
     "panel": {
       "title": "Business Brain",
@@ -762,7 +767,10 @@
       "waiting": "Waiting for approval in the Business Brain",
       "later": "You skipped it; asked at the end",
       "whyLabel": "Why we ask",
-      "more": "{count, plural, one {and one more} other {and # more}}"
+      "more": "{count, plural, one {and one more} other {and # more}}",
+      "critical": "Important",
+      "less": "Show fewer",
+      "whyAbout": "Why we ask about {label}"
     },
     "failure": {
       "busy": "The setup agent is busy right now, so no answer came. Your message was kept; try again in a moment.",
@@ -804,7 +812,8 @@
       "not_found": "This business wasn't found. Reload the page.",
       "unavailable": "The service isn't available right now. Try again in a moment.",
       "error": "Something went wrong. Try again."
-    }
+    },
+    "noQuestions": "I have no more questions in this step."
   },
   "Catalog": {
     "groups": {

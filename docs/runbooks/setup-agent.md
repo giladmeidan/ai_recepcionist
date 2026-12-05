@@ -12,7 +12,8 @@ well under a cent per answer (two calls; the recording of T203 cost $0.0015 for 
 1. `make up`, then `make start`.
 2. Open `http://127.0.0.1:3000/businesses/new`, sign in, and make a new business. It lands on "סוכן הקמה"
    (`http://127.0.0.1:3000/businesses/<id>/setup`). An existing business has "סוכן הקמה" in the sidebar, and its
-   overview links there until the setup is ready.
+   overview links there until the setup is ready, then to its publish until a first version is published (only for
+   the owner and administrators: an operator or a viewer cannot answer).
 3. Press "מתחילים".
 
 ## What you see
@@ -28,20 +29,22 @@ well under a cent per answer (two calls; the recording of T203 cost $0.0015 for 
 - **Under each question**, "למה אני שואל" and "לא עכשיו". "לא עכשיו" puts the question off: it stays missing and is
   asked at the end.
 - **Beside the chat** (below it on a phone): how ready the Brain is to publish, per topic, and "עדיין חסר", each with
-  why it is asked.
+  why it is asked: the critical ones first, tagged "חשוב", then the rest; "ועוד N פרטים" opens the whole list.
 - **Leaving is the pause.** Close the tab, come back later or from another browser: the chat and the next question
   are where you left them.
 - **In סקירה** a count of the suggestions that wait in "מוח עסקי", with a link. **In מקורות** one line: reading a
-  website or a price list comes with T206. **In מוכן לפרסום** the publish button.
+  website or a price list comes with T206. **In מוכן לפרסום** the publish button. These three steps ask nothing:
+  the agent says "אין לי עוד שאלות בשלב הזה" and there is no message box.
 - **Publishing with critical details missing** (city and phone, each weekday open or closed, services with prices,
   the five main policies, when to hand over to a person): the button first lists what is missing, and apart what you
-  said there is none of; then "לפרסם בכל זאת" or "להשלמה עם סוכן ההקמה". Nothing missing: it publishes at once.
+  said there is none of; then "לפרסם בכל זאת" or "להשלמה עם סוכן ההקמה", which goes back to the step that asks the
+  first missing one, with its question open. Nothing missing: it publishes at once.
 
 ## What to judge
 
 Every Hebrew text of this screen is a draft for you: the agent's voice (first person, masculine, you in the plural),
 each requirement's name, question and "why we ask" (`Catalog.*` in `apps/web/messages/he.json`), and the screen's own
-words (`Setup.*`, `Publish.warning.*`, `Dashboard.setup*`, `Sidebar.setup`). The task file lists the keys.
+words (`Setup.*`, `Publish.warning.*`, `Dashboard.setup*`, `Dashboard.publish*`, `Sidebar.setup`). The task file lists the keys.
 
 ## Without a key
 

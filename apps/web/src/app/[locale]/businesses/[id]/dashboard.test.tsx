@@ -77,6 +77,8 @@ beforeEach(() => {
   api.getBusiness.mockResolvedValue({ status: "ok", business: view() });
   onboardingApi.readSession.mockReset();
   onboardingApi.readSession.mockResolvedValue({ status: "error" });
+  brainApi.readLiveVersion.mockReset();
+  brainApi.readLiveVersion.mockResolvedValue({ status: "ok", live: null });
 });
 
 // The malformed ids of A9 (c) and A10: the check runs first, so nothing else is called.
@@ -229,14 +231,22 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
     );
   });
 
-  // T203 owner decision 5: until the setup is READY the dashboard links to the setup agent.
+  // T203 owner decision 5: until the setup is READY the dashboard links to the setup agent, and at READY to its
+  // publish while nothing was ever published; a reader (who cannot start or answer) gets no card.
+  const LIVE = { status: "ok", live: { version: 1, created_at: "2026-12-06T10:00:00Z" } };
   it.each([
-    ["created", "setupStart"],
-    ["discovery", "setupLink"],
-    ["preferences", "setupLink"],
-    ["ready", null],
-    [null, null],
-  ] as const)("page: setup %s: the link says %s", async (state, words) => {
+    ["created", "owner", { status: "ok", live: null }, "setupStart"],
+    ["discovery", "owner", LIVE, "setupLink"],
+    ["preferences", "administrator", LIVE, "setupLink"],
+    ["ready", "owner", { status: "ok", live: null }, "publishLink"],
+    ["ready", "owner", LIVE, null],
+    ["ready", "owner", { status: "error" }, null],
+    ["created", "viewer", { status: "ok", live: null }, null],
+    ["discovery", "operator", { status: "ok", live: null }, null],
+    [null, "owner", { status: "ok", live: null }, null],
+  ] as const)("page: setup %s, %s, live %j: the link says %s", async (state, role, live, words) => {
+    api.getBusiness.mockResolvedValue({ status: "ok", business: view({ role }) });
+    brainApi.readLiveVersion.mockResolvedValue(live);
     onboardingApi.readSession.mockResolvedValue(
       state === null
         ? { status: "error" }

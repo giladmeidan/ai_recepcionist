@@ -20,6 +20,7 @@ import { parseBusinessId } from "../business/id";
 import type { UndoProblem } from "../business/undo-action";
 import { setupPath } from "./paths";
 import type { InterviewTurn } from "./state";
+import { stepToComplete, toComplete } from "./view";
 
 // The setup screen's calls from the browser besides the send (which streams, `chat/relay.ts`): reading it all again,
 // starting, the moves between steps, "לא עכשיו" and the two undos. Server actions in the style of the playground's:
@@ -153,4 +154,27 @@ export async function undoRecordedAction(formData: FormData): Promise<UndoResult
     default:
       return { status: "kept", problem: "generic" };
   }
+}
+
+// "להשלמה עם סוכן ההקמה" (the publish warning, M3): moves the session back to the step that asks the first critical
+// requirement still missing, so the setup screen opens on that question. Nothing to move (it is asked here, or later,
+// or the session cannot be read): nothing written, and the browser goes to the setup screen all the same. The API
+// allows any step back and decides who may move.
+export async function completeSetupAction(formData: FormData): Promise<{ status: "ok" | Problem }> {
+  const context = await openAction(formData, setupPath);
+  if (context.status !== "ok") return context;
+  const { accessToken, businessId } = context;
+  const [session, readiness] = await Promise.all([
+    readSession(accessToken, businessId),
+    readStatus(accessToken, businessId),
+  ]);
+  if (session.status !== "ok" || readiness.status !== "ok") return { status: "error" };
+  const target = stepToComplete(
+    session.session.state,
+    toComplete(readiness.readiness, session.session),
+  );
+  if (target === null) return { status: "ok" };
+  const result = await moveState(accessToken, businessId, session.session.state, target);
+  if (result.status === "unauthenticated") return redirectToSignIn(context.locale, context.path);
+  return result.status === "ok" ? result : { status: problemOf(result.status) };
 }

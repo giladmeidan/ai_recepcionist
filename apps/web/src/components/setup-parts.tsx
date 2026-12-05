@@ -1,13 +1,15 @@
 "use client";
 
+import { useId, useState } from "react";
 import { useTranslations } from "next-intl";
-import { buttonVariants, Card, cn } from "@aibos/ui";
+import { Button, buttonVariants, Card, cn } from "@aibos/ui";
 import type { AnyEntry } from "../business/entries";
 import { SECTION_OF } from "../business/entries";
 import {
   changesOf,
   groupTone,
   isStep,
+  missingInOrder,
   STEPS,
   type ChangeEcho,
   type OnboardingSession,
@@ -49,53 +51,61 @@ const CHECK = (
   </svg>
 );
 
-// The plan's five states (D4: not the design's nine), the current one marked. Done ones carry a check.
+// The plan's five states (D4: not the design's nine), the current one marked. Done ones carry a check. The line
+// between two steps is drawn only where the five fit in one row (the list's own width, a container query): a narrow
+// window wraps the steps with no line left hanging at the end of a row.
 export function Stepper({ state }: { state: OnboardingState }) {
   const t = useTranslations("Setup");
   const at = isStep(state) ? STEPS.indexOf(state) : -1;
   return (
-    <ol
-      aria-label={t("stepsLabel")}
-      className="flex list-none flex-wrap items-center gap-x-2 gap-y-2.5 rounded-xl border bg-card px-4.5 py-3.5"
-    >
-      {STEPS.map((step, index) => {
-        const done = index < at;
-        const current = index === at;
-        return (
-          <li
-            key={step}
-            aria-current={current ? "step" : undefined}
-            className="flex min-w-0 flex-1 basis-auto items-center gap-2"
-          >
-            <span
-              className={cn(
-                "flex items-center gap-2 text-small whitespace-nowrap",
-                current ? "text-foreground" : "text-muted-foreground",
-              )}
+    <div className="@container rounded-xl border bg-card px-4.5 py-3.5">
+      <ol
+        aria-label={t("stepsLabel")}
+        className="flex list-none flex-wrap items-center gap-x-4 gap-y-2.5 @2xl:flex-nowrap @2xl:gap-x-2"
+      >
+        {STEPS.map((step, index) => {
+          const done = index < at;
+          const current = index === at;
+          return (
+            <li
+              key={step}
+              aria-current={current ? "step" : undefined}
+              className="flex min-w-0 items-center gap-2 @2xl:flex-1 @2xl:basis-auto"
             >
               <span
-                aria-hidden="true"
                 className={cn(
-                  "flex size-5.5 shrink-0 items-center justify-center rounded-full text-xs",
-                  done && "bg-primary",
-                  current && "border-2 border-primary",
-                  !done && !current && "border",
+                  "flex items-center gap-2 text-small whitespace-nowrap",
+                  current ? "text-foreground" : "text-muted-foreground",
                 )}
               >
-                {done ? CHECK : index + 1}
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "flex size-5.5 shrink-0 items-center justify-center rounded-full text-xs",
+                    done && "bg-primary",
+                    current && "border-2 border-primary",
+                    !done && !current && "border",
+                  )}
+                >
+                  {done ? CHECK : index + 1}
+                </span>
+                {t(`steps.${step}`)}
               </span>
-              {t(`steps.${step}`)}
-            </span>
-            {index < STEPS.length - 1 && (
-              <span
-                aria-hidden="true"
-                className={cn("h-px min-w-3 flex-1", done ? "bg-primary" : "bg-border")}
-              />
-            )}
-          </li>
-        );
-      })}
-    </ol>
+              {index < STEPS.length - 1 && (
+                <span
+                  aria-hidden="true"
+                  data-connector=""
+                  className={cn(
+                    "hidden h-px min-w-3 flex-1 @2xl:block",
+                    done ? "bg-primary" : "bg-border",
+                  )}
+                />
+              )}
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }
 
@@ -186,10 +196,63 @@ export type UndoSlot = (target: {
   name: string;
 }) => React.ReactNode;
 
-function ChangeItem({ change, undo }: { change: ChangeEcho; undo: UndoSlot }) {
+// What one change is about, for its undo's name (the fact, not only the section): a one-row section by the fields it
+// holds ("עיר חולון"; the preferences by their names only, their texts are long), any other entry by its name.
+const LOCATION_FIELDS = ["city", "street", "phone", "email", "website", "arrival_notes"] as const;
+const LOCATION_LABEL = {
+  city: "contact.city",
+  street: "contact.street",
+  phone: "contact.phone",
+  email: "contact.email",
+  website: "contact.website",
+  arrival_notes: "contact.arrivalNotes",
+} as const;
+const PREFERENCE_LABEL = {
+  greeting: "preferences.greeting",
+  tone: "preferences.tone",
+  reply_length: "preferences.replyLength",
+  topics_to_avoid: "preferences.topicsToAvoid",
+  handoff_rules: "preferences.handoffRules",
+} as const;
+
+function useFactName() {
+  const form = useTranslations("DetailsForm");
+  const details = useTranslations("Details");
+  const entryName = useEntryName();
+  return (change: ChangeEcho): string => {
+    const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
+    const parts = change.entries.flatMap((entry): string[] => {
+      switch (change.kind) {
+        case "location":
+          return LOCATION_FIELDS.flatMap((field) =>
+            text(entry[field]) ? [`${form(LOCATION_LABEL[field])} ${text(entry[field])}`] : [],
+          );
+        case "preferences":
+          return Object.entries(PREFERENCE_LABEL).flatMap(([field, key]) =>
+            text(entry[field]) ? [form(key)] : [],
+          );
+        default:
+          return [entryName(change.kind, entry as never)].filter(Boolean);
+      }
+    });
+    return parts.join(", ") || details(`sections.${SECTION_OF[change.kind]}.title`);
+  };
+}
+
+// "בוטל" takes the focus after an undo (the button it replaces is gone): `data-undone` finds it.
+function Undone({ id }: { id: string }) {
   const t = useTranslations("Setup.echo");
+  return (
+    <span data-undone={id} tabIndex={-1} className="text-small text-muted-foreground">
+      {t("undone")}
+    </span>
+  );
+}
+
+function ChangeItem({ change, undo }: { change: ChangeEcho; undo: UndoSlot }) {
   const entryName = useEntryName();
   const details = useTranslations("Details");
+  const factName = useFactName();
   const names = change.entries.map((entry) => entryName(change.kind, entry as never));
   const name =
     names.filter(Boolean).join(", ") || details(`sections.${SECTION_OF[change.kind]}.title`);
@@ -200,9 +263,9 @@ function ChangeItem({ change, undo }: { change: ChangeEcho; undo: UndoSlot }) {
           <bdi>{name}</bdi>
         </p>
         {change.undone ? (
-          <span className="text-small text-muted-foreground">{t("undone")}</span>
+          <Undone id={change.changeId} />
         ) : (
-          undo({ kind: "change", id: change.changeId, name })
+          undo({ kind: "change", id: change.changeId, name: factName(change) })
         )}
       </div>
       {!change.undone && (
@@ -226,11 +289,7 @@ function NoneItem({ none, undo }: { none: RecordedNone; undo: UndoSlot }) {
     <li className="flex flex-col gap-1.5 rounded-lg bg-background px-3 py-2.5 text-sm">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <p>{t("none", { what: name })}</p>
-        {none.undone ? (
-          <span className="text-small text-muted-foreground">{t("undone")}</span>
-        ) : (
-          undo({ kind: "none", id: none.id, name })
-        )}
+        {none.undone ? <Undone id={none.id} /> : undo({ kind: "none", id: none.id, name })}
       </div>
       {none.quote && <Quote text={none.quote} />}
     </li>
@@ -295,11 +354,12 @@ export function Echo({
 }
 
 const TONE = { done: "bg-primary", partial: "bg-warning", empty: "bg-warning" } as const;
-// How many missing items the panel lists before "and N more".
+// How many missing items the panel lists before "and N more", which opens the whole list.
 const MISSING_SHOWN = 8;
 
 // The Brain beside the chat: the readiness percent (no threshold, owner decision 4), per group, and "עדיין חסר" with
-// "why we ask". A waiting one links to "מוח עסקי" (decision 6); a skipped one says it comes last.
+// "why we ask": the critical ones first, each marked in the danger colour and in words, then the useful ones. A
+// waiting one links to "מוח עסקי" (decision 6); a skipped one says it comes last.
 export function ReadinessPanel({
   readiness,
   session,
@@ -312,8 +372,12 @@ export function ReadinessPanel({
   const t = useTranslations("Setup.panel");
   const groups = useTranslations("Catalog.groups");
   const catalog = useCatalog();
-  const missing = readiness.missing.filter((item) => catalog(item.id, "label") !== null);
-  const shown = missing.slice(0, MISSING_SHOWN);
+  const [all, setAll] = useState(false);
+  const listId = useId();
+  const missing = missingInOrder(
+    readiness.missing.filter((item) => catalog(item.id, "label") !== null),
+  );
+  const shown = all ? missing : missing.slice(0, MISSING_SHOWN);
   return (
     <div className="flex flex-col gap-4">
       <Card className="flex flex-col gap-1">
@@ -357,20 +421,26 @@ export function ReadinessPanel({
         {missing.length === 0 ? (
           <p className="text-sm text-muted-foreground">{t("nothingMissing")}</p>
         ) : (
-          <ul className="flex list-none flex-col gap-2 p-0">
+          <ul id={listId} className="flex list-none flex-col gap-2 p-0">
             {shown.map((item) => {
+              const label = catalog(item.id, "label")!;
               const why = catalog(item.id, "why");
               return (
                 <li
                   key={item.id}
                   className="flex flex-col gap-1 border-t pt-2 first:border-t-0 first:pt-0"
                 >
-                  <span className="flex flex-wrap items-center gap-2 text-sm">
-                    {catalog(item.id, "label")}
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+                    {label}
+                    {item.tier === "critical" && (
+                      <span className="inline-flex h-5.5 items-center rounded-sm bg-destructive-soft px-2 text-xs whitespace-nowrap text-destructive">
+                        {t("critical")}
+                      </span>
+                    )}
                     {item.status === "waiting" && (
                       <a
                         href={suggestionsHref}
-                        className="text-xs text-warning underline underline-offset-4"
+                        className="inline-flex min-h-11 items-center text-xs text-warning underline underline-offset-4 sm:min-h-0"
                       >
                         {t("waiting")}
                       </a>
@@ -381,7 +451,10 @@ export function ReadinessPanel({
                   </span>
                   {why !== null && (
                     <details className="text-small text-muted-foreground">
-                      <summary className="cursor-pointer py-1">{t("whyLabel")}</summary>
+                      <summary className="cursor-pointer py-3 sm:py-1">
+                        <span aria-hidden="true">{t("whyLabel")}</span>
+                        <span className="sr-only">{t("whyAbout", { label })}</span>
+                      </summary>
                       <p className="pt-1">{why}</p>
                     </details>
                   )}
@@ -390,10 +463,18 @@ export function ReadinessPanel({
             })}
           </ul>
         )}
-        {missing.length > shown.length && (
-          <p className="text-small text-muted-foreground">
-            {t("more", { count: missing.length - shown.length })}
-          </p>
+        {missing.length > MISSING_SHOWN && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            aria-expanded={all}
+            aria-controls={listId}
+            className="min-h-11 self-start sm:min-h-8"
+            onClick={() => setAll(!all)}
+          >
+            {all ? t("less") : t("more", { count: missing.length - MISSING_SHOWN })}
+          </Button>
         )}
       </Card>
     </div>

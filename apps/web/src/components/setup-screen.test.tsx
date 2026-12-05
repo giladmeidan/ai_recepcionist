@@ -218,4 +218,108 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(out).toContain(esc(s.stepText.sources));
     expect(buttons(out)).toContain(s.next);
   });
+
+  // M2: a step that asks nothing has no open question, no "not now" and no composer; the agent says so.
+  it.each([
+    ["sources", ["location.phone"], "nothingLeft"],
+    ["review", ["location.phone"], "nothingLeft"],
+    ["ready", ["location.phone"], "noQuestions"],
+    ["discovery", [], "nothingLeft"],
+  ] as const)(
+    "%s with candidates %j asks nothing: the agent says %s",
+    (state, candidates, line) => {
+      const out = draw(locale, {
+        session: session({ state }),
+        readiness: readiness({ candidates: [...candidates] }),
+        turns: [turn({ reply: "ומה הכתובת?", asked: "location.street" })],
+      });
+      // The chat ends with the agent's line: no question of the catalog after the stored one.
+      expect(out).toContain(`<p>${esc(s[line])}</p></div></div></li></ol>`);
+      expect(out).not.toContain(esc(m.Catalog.location.phone.hint));
+      expect(buttons(out)).not.toContain(s.skip);
+      expect(out).not.toContain("<textarea");
+    },
+  );
+
+  it("a step that asks has the composer, and a step heading for the screen reader with its name", () => {
+    const out = draw(locale, { session: session({ state: "preferences" }) });
+    expect(out).toContain("<textarea");
+    const named = s.announce.step
+      .replace("{step}", "4")
+      .replace("{total}", "5")
+      .replace("{name}", s.steps.preferences);
+    expect(out).toContain(`<span class="sr-only">${esc(named)}</span>`);
+    expect(out).toMatch(/<p tabindex="-1"[^>]*><span aria-hidden="true">/);
+  });
+
+  it("headings go h1, h2, then the echo's h3; the chat is named by its own h2", () => {
+    const out = draw(locale, { turns: [turn()] });
+    const levels = [...out.matchAll(/<h([1-6])\b/g)].map((h) => Number(h[1]));
+    expect(levels[0]).toBe(1);
+    for (let i = 1; i < levels.length; i++)
+      expect(levels[i]! - levels[i - 1]!).toBeLessThanOrEqual(1);
+    const chat = /<section aria-labelledby="([^"]+)"/.exec(out)!;
+    expect(out).toContain(`<h2 id="${chat[1]}" class="sr-only">${esc(s.chatLabel)}</h2>`);
+  });
+
+  it("the undo of a one-row section names the fact, not the section", () => {
+    const city = turn({
+      nones: [],
+      changes: [
+        {
+          change_id: CHANGE,
+          kind: "location",
+          entry_id: null,
+          after: { city: "חולון", street: null },
+          quote: "חולון",
+          undone: false,
+        },
+      ],
+    });
+    const out = draw(locale, { turns: [city] });
+    expect(out).toContain(
+      `aria-label="${esc(s.echo.undoOf.replace("{name}", `${m.DetailsForm.contact.city} חולון`))}"`,
+    );
+  });
+
+  // M4: the critical ones first, marked in words and in the danger colour; the rest behind a control.
+  it("still missing: critical first and marked, why named per item, and the whole list behind a button", () => {
+    const useful = (id: string) => ({
+      id,
+      tier: "useful" as const,
+      group: "policies",
+      status: "missing" as const,
+      blocked_by: [],
+    });
+    const many = [
+      "policies.children",
+      "policies.walk_ins",
+      "policies.refunds",
+      "policies.pets",
+      "policies.gift_vouchers",
+      "policies.product_returns",
+      "policies.sensitivity_test",
+      "location.street",
+    ];
+    const out = draw(locale, {
+      readiness: readiness({ missing: [...many.map(useful), ...readiness().missing] }),
+    });
+    const card = out.slice(out.indexOf(esc(s.panel.missing)));
+    const labels = [...card.matchAll(/<li[^>]*><span[^>]*>([^<]*)/g)].map((li) => li[1]);
+    expect(labels.slice(0, 2)).toEqual([
+      esc(m.Catalog.location.phone.label),
+      esc(m.Catalog.location.city.label),
+    ]);
+    expect(labels).toHaveLength(8);
+    expect(card).toContain(`text-destructive">${esc(s.panel.critical)}</span>`);
+    expect(card.split(esc(s.panel.critical)).length - 1).toBe(2);
+    expect(card).toContain(
+      `<span class="sr-only">${esc(s.panel.whyAbout.replace("{label}", m.Catalog.location.phone.label))}</span>`,
+    );
+    const more =
+      /<button[^>]*aria-expanded="false"[^>]*aria-controls="[^"]+"[^>]*>([^<]*)<\/button>/.exec(
+        card,
+      )!;
+    expect(more[1]).toContain("2");
+  });
 });

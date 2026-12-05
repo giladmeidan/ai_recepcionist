@@ -1,7 +1,14 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { InterviewTurn } from "./state";
 import {
   askedNow,
+  asks,
+  askingStep,
+  missingInOrder,
+  setupCard,
+  stepToComplete,
+  toComplete,
   changesOf,
   nextStep,
   openQuestion,
@@ -131,5 +138,90 @@ describe("the publish warning", () => {
       null,
     );
     expect(publishWarning(null)).toBe(null);
+  });
+});
+
+describe("the steps that ask", () => {
+  it("are DISCOVERY and PREFERENCES while something is left; SOURCES, REVIEW and READY ask nothing", () => {
+    expect(asks("discovery", ["location.city"])).toBe(true);
+    expect(asks("preferences", ["preferences.greeting"])).toBe(true);
+    expect(asks("discovery", [])).toBe(false);
+    for (const state of ["sources", "review", "ready", "created"] as const) {
+      expect(asks(state, ["location.city"])).toBe(false);
+    }
+  });
+
+  it("each requirement is asked in the step the catalog says", () => {
+    const catalog = JSON.parse(
+      readFileSync(
+        new URL("../../../../packages/domain-schemas/salon-template.json", import.meta.url),
+        "utf8",
+      ),
+    ) as { requirements: { id: string; state: string }[] };
+    expect(catalog.requirements.length).toBeGreaterThan(30);
+    for (const requirement of catalog.requirements) {
+      expect([requirement.id, askingStep(requirement.id)]).toEqual([
+        requirement.id,
+        requirement.state,
+      ]);
+    }
+  });
+});
+
+describe("complete with the setup agent", () => {
+  const item = (id: string, status: "missing" | "waiting" = "missing") => ({
+    id,
+    tier: "critical" as const,
+    group: "business",
+    status,
+    blocked_by: [],
+  });
+  const status = {
+    missing: [item("location.city", "waiting"), item("location.phone"), item("hours.sunday")],
+    missing_critical: ["location.city", "location.phone", "hours.sunday"],
+  };
+
+  it("goes for the first critical one the agent can ask: not a waiting one, a put-off one last", () => {
+    expect(toComplete(status, { skipped: [] })).toBe("location.phone");
+    expect(toComplete(status, { skipped: ["location.phone"] })).toBe("hours.sunday");
+    expect(toComplete(status, { skipped: ["location.phone", "hours.sunday"] })).toBe(
+      "location.phone",
+    );
+    expect(
+      toComplete({ missing: [item("a.b", "waiting")], missing_critical: ["a.b"] }, session()),
+    ).toBe(null);
+  });
+
+  it("moves back to the step that asks it, never forward", () => {
+    expect(stepToComplete("ready", "location.phone")).toBe("discovery");
+    expect(stepToComplete("ready", "preferences.handoff_rules")).toBe("preferences");
+    expect(stepToComplete("review", "preferences.handoff_rules")).toBeNull();
+    expect(stepToComplete("discovery", "location.phone")).toBeNull();
+    expect(stepToComplete("created", "location.phone")).toBeNull();
+    expect(stepToComplete("ready", null)).toBeNull();
+  });
+});
+
+describe("still missing", () => {
+  it("lists the critical ones first, then the useful ones, each in the API's order", () => {
+    const ids = missingInOrder([
+      { id: "u1", tier: "useful" },
+      { id: "c1", tier: "critical" },
+      { id: "u2", tier: "useful" },
+      { id: "c2", tier: "critical" },
+    ]).map((item) => item.id);
+    expect(ids).toEqual(["c1", "c2", "u1", "u2"]);
+  });
+});
+
+describe("the dashboard's card", () => {
+  it("start, continue until READY; at READY publish while nothing was ever published; a reader none", () => {
+    expect(setupCard("created", null, true)).toBe("start");
+    expect(setupCard("review", true, true)).toBe("continue");
+    expect(setupCard("ready", false, true)).toBe("publish");
+    expect(setupCard("ready", true, true)).toBeNull();
+    expect(setupCard("ready", null, true)).toBeNull();
+    expect(setupCard("created", false, false)).toBeNull();
+    expect(setupCard("discovery", false, false)).toBeNull();
   });
 });

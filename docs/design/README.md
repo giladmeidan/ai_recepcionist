@@ -154,18 +154,26 @@ decided by the brief:
 
 - **D4, the stepper:** the plan's five states (היכרות, מקורות, סקירה, העדפות, מוכן לפרסום), not the design's nine.
   "לשלב הבא" and "לשלב הקודם" move it; there is no pause button ("leaving is the pause") and no "saved N seconds ago".
+  The line between two steps is drawn only where the five fit in one row; a narrow window wraps the steps without it.
+  After a move the focus goes to "שלב N מתוך 5" under the title, which a screen reader reads with the step's name.
 - **D3, what an answer recorded:** under the owner's bubble, "נרשם במוח העסקי", each change and each "there is none"
   with the owner's words and its own "ביטול". The design's "הצעות חדשות לאישור" cards are not built: what the owner
   said is recorded, and what the agent only inferred is a count with a link to "מוח עסקי".
-- **The question:** "למה אני שואל" under each question, from the catalog, and "לא עכשיו" under the last one.
+- **The question:** "למה אני שואל" under each question, from the catalog, and "לא עכשיו" under the last one. A step
+  that asks nothing (מקורות, סקירה, מוכן לפרסום, or one with nothing left) has no open question, no "לא עכשיו" and
+  no message box: the agent says "אין לי עוד שאלות בשלב הזה", and the step's own action is above the chat.
 - **The panel:** the percent without the design's "נדרש 95%" (owner decision 4: the publish warning is about critical
   facts, not a percent), each group's count with its bar (emerald when complete, amber otherwise), and "עדיין חסר" as
-  a list (not the design's chips), each item with a folded "למה שואלים"; a waiting item links to "מוח עסקי".
+  a list (not the design's chips), each item with a folded "למה שואלים"; a waiting item links to "מוח עסקי". The
+  critical items come first, each with a "חשוב" tag in the design's danger colours (the chip of its "עדיין חסר"),
+  then the useful ones; the first eight show, and "ועוד N פרטים" opens the whole list ("להציג פחות" closes it).
 - **Not built:** the attachment and voice buttons, the file chip, the conflict question with choice buttons (T206,
   T207), the sidebar's version status.
 - **The publish warning** (here and on "מוח עסקי"): the publish button first opens a box in the warning colours that
   lists the critical requirements still missing, and apart what the owner said there is none of, with "לפרסם בכל זאת",
-  "להשלמה עם סוכן ההקמה" and "לא עכשיו". No design draws it; the owner reviews the look.
+  "להשלמה עם סוכן ההקמה" and "לא עכשיו". No design draws it; the owner reviews the look. "להשלמה עם סוכן ההקמה"
+  moves the setup back to the step that asks the first critical item still missing (from מוכן לפרסום), and opens
+  the setup screen there.
 
 ## Recurring patterns
 

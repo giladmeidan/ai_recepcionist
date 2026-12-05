@@ -31,6 +31,55 @@ export function previousStep(state: OnboardingState): Step | null {
   return STEPS[STEPS.indexOf(state) - 1] ?? null;
 }
 
+// The steps in which the setup agent asks (decision 7): the catalog's requirements are asked in DISCOVERY, and the
+// handoff rules and the greeting in PREFERENCES. SOURCES (before T206), REVIEW and READY ask nothing.
+const ASKING: readonly OnboardingState[] = ["discovery", "preferences"];
+
+// Does the agent ask anything here? Not in a step that asks nothing, nor when nothing is left to ask in this one.
+export function asks(state: OnboardingState, candidates: readonly string[]): boolean {
+  return ASKING.includes(state) && candidates.length > 0;
+}
+
+// The step that asks a requirement. The catalog (`packages/domain-schemas/salon-template.json`, `state`) asks the
+// preferences in PREFERENCES and everything else in DISCOVERY; `view.test.ts` reads the catalog and fails when the two
+// disagree.
+export function askingStep(requirement: string): Step {
+  return requirement.startsWith("preferences.") ? "preferences" : "discovery";
+}
+
+// What "complete with the setup agent" goes back for (the publish warning, M3): the first critical requirement still
+// missing that the agent can ask (one waiting in "מוח עסקי" is not asked), one put off with "לא עכשיו" last. Null:
+// nothing the agent can ask.
+export function toComplete(
+  status: Pick<OnboardingStatus, "missing" | "missing_critical">,
+  session: Pick<OnboardingSession, "skipped">,
+): string | null {
+  const askable = status.missing_critical.filter((id) =>
+    status.missing.some((item) => item.id === id && item.status === "missing"),
+  );
+  return (
+    askable.find((id) => !session.skipped.includes(id)) ??
+    askable.find((id) => session.skipped.includes(id)) ??
+    null
+  );
+}
+
+// Where the session moves for it: back to the step that asks it. Null: stay (it is asked here, or later; the API
+// allows one step forward only, and the owner moves forward themselves).
+export function stepToComplete(state: OnboardingState, requirement: string | null): Step | null {
+  if (requirement === null || !isStep(state)) return null;
+  const target = askingStep(requirement);
+  return STEPS.indexOf(target) < STEPS.indexOf(state) ? target : null;
+}
+
+// "עדיין חסר" in the panel's order: the critical ones first, then the useful ones, each in the API's order.
+export function missingInOrder<T extends { tier: string }>(missing: readonly T[]): T[] {
+  return [
+    ...missing.filter((item) => item.tier === "critical"),
+    ...missing.filter((item) => item.tier !== "critical"),
+  ];
+}
+
 // The pseudo requirement of decision 5 (the first question): it has words in the catalog like any other.
 export const SOURCES_QUESTION = "setup.sources";
 
@@ -129,8 +178,19 @@ export function groupTone(done: number, total: number): "done" | "partial" | "em
   return done > 0 ? "partial" : "empty";
 }
 
-// Is the setup over, for the dashboard's link (owner decision 5)?
-export const setupOver = (state: OnboardingState): boolean => state === "ready";
+// The dashboard's card (owner decision 5), for the session's state, whether a version was ever published (null: not
+// known) and whether this person may answer: start or continue the setup until READY; at READY, while nothing was
+// ever published, publish. A reader (operator, viewer) cannot start or answer: no card.
+export function setupCard(
+  state: OnboardingState,
+  published: boolean | null,
+  writes: boolean,
+): "start" | "continue" | "publish" | null {
+  if (!writes) return null;
+  if (state === "created") return "start";
+  if (state !== "ready") return "continue";
+  return published === false ? "publish" : null;
+}
 
 // What the publish warning lists (decision 10, D6): the critical requirements still missing, and apart, the critical
 // ones done only because the owner said there is none. No warning when nothing critical is missing.

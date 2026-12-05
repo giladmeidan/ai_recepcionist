@@ -7,6 +7,7 @@ import { orUnavailable } from "../business/or-unavailable";
 import { publishAction, type PublishState } from "../business/publish-action";
 import { detailsPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
+import { completeSetupAction } from "../setup/actions";
 import { setupPath } from "../setup/paths";
 import { useCatalog } from "./setup-parts";
 import { STATUS_CUE } from "./status-cue";
@@ -77,8 +78,25 @@ function Warning({
   const locale = useLocale();
   const catalog = useCatalog();
   const heading = useRef<HTMLHeadingElement>(null);
+  const [going, setGoing] = useState(false);
   useEffect(() => heading.current?.focus(), []);
   const names = (ids: string[]) => ids.flatMap((id) => catalog(id, "label") ?? []);
+  const setup = getPathname({ href: setupPath(businessId), locale });
+  // The link works on its own; with the script it first moves the session back to the step that asks the first
+  // missing critical item (from READY), so the setup screen opens on that question.
+  async function complete(event: React.MouseEvent<HTMLAnchorElement>) {
+    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+      return;
+    }
+    event.preventDefault();
+    if (going) return;
+    setGoing(true);
+    const data = new FormData();
+    data.set("locale", locale);
+    data.set("business", businessId);
+    await completeSetupAction(data).catch(() => null);
+    window.location.assign(setup);
+  }
   return (
     <div className="mt-4 flex flex-col gap-3 rounded-lg border border-warning bg-warning-soft p-4 text-sm">
       <h2 ref={heading} tabIndex={-1} className="font-medium text-warning">
@@ -105,7 +123,9 @@ function Warning({
       <div className="flex flex-wrap gap-2">
         <SubmitButton label={t("warning.anyway")} pendingLabel={t("pending")} />
         <a
-          href={getPathname({ href: setupPath(businessId), locale })}
+          href={setup}
+          aria-disabled={going || undefined}
+          onClick={complete}
           className={buttonVariants({ variant: "secondary" })}
         >
           {t("warning.toSetup")}

@@ -41,6 +41,10 @@ function screen(page: Page, locale: Locale = "he") {
     missing: (id: string) => missingCard.locator("li", { hasText: label(id, locale) }),
     echoes: page.getByRole("region", { name: s("echo.title", undefined, locale) }),
     stepper: page.getByRole("list", { name: s("stepsLabel", undefined, locale) }),
+    // The line under the title, "step N of 5: <name>" for a screen reader; it takes the focus after a move.
+    stepLine: page.locator("header p[tabindex='-1']"),
+    // The two regions a screen reader is told things in, once each.
+    said: page.locator('[role="status"].sr-only'),
   };
 }
 
@@ -106,10 +110,16 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
     page.locator('[role="status"].sr-only').filter({ hasText: "מה מספר הטלפון" }),
   ).toHaveCount(1);
 
-  // Undo the city: it says so, the city is missing again and the readiness falls.
-  const undoCity = echo.getByRole("button", { name: new RegExp(`^${s("echo.undo")}`) }).first();
+  // Undo the city: its name is the fact; it says so, "בוטל" takes the focus and is announced, the city is missing
+  // again and the readiness falls.
+  const cityFact = `${he("DetailsForm.contact.city")} חולון`;
+  const undoCity = echo.getByRole("button", { name: s("echo.undoOf", { name: cityFact }) });
   await undoCity.click();
   await expect(echo).toContainText(s("echo.undone"));
+  await expect(echo.locator("[data-undone]")).toBeFocused();
+  await expect(view.said.filter({ hasText: s("announce.undone", { name: cityFact }) })).toHaveCount(
+    1,
+  );
   await expect(view.missing("location.city")).toHaveCount(1);
   expect(await percentOf(page)).toBeLessThan(risen);
 
@@ -158,13 +168,24 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   await expect(down.composer).toHaveValue("תספורת נשים 150");
   await expect(down.composer).toBeFocused();
 
-  // The steps: next and back; a step moved in another tab is a 409 that says so and shows where it is.
+  // The steps: next and back; a step moved in another tab is a 409 that says so and shows where it is. After a move
+  // the step's line has the focus, and what the agent says there is announced. SOURCES asks nothing: no question,
+  // no "not now", no composer; the agent says so.
   await page.goto(`/businesses/${id}/setup`);
   await page.getByRole("button", { name: s("next") }).click();
   await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.sources"));
+  await expect(view.stepLine).toBeFocused();
+  await expect(view.stepLine).toHaveText(
+    new RegExp(s("announce.step", { step: "2", total: "5", name: s("steps.sources") })),
+  );
   await expect(page.getByText(s("stepText.sources"))).toBeVisible();
+  await expect(view.chat.locator("li").last()).toHaveText(`${s("agent")}${s("nothingLeft")}`);
+  await expect(view.said.filter({ hasText: s("nothingLeft") })).toHaveCount(1);
+  await expect(view.composer).toHaveCount(0);
+  await expect(page.getByRole("button", { name: s("skip") })).toHaveCount(0);
   await page.getByRole("button", { name: s("back") }).click();
   await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.discovery"));
+  await expect(view.stepLine).toBeFocused();
   await callApi(page, "POST", `/v1/businesses/${id}/onboarding/session/state`, {
     from_state: "discovery",
     to_state: "sources",
@@ -172,6 +193,19 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   await page.getByRole("button", { name: s("next") }).click();
   await expect(page.getByRole("alert").filter({ hasText: s("problems.stale") })).toBeVisible();
   await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.sources"));
+
+  // On to READY, whose publish warns: "complete with the setup agent" goes back to the step that asks the first
+  // missing critical item (the city, undone above), and that question is open there.
+  for (const step of ["review", "preferences", "ready"]) {
+    await page.getByRole("button", { name: s("next") }).click();
+    await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s(`steps.${step}`));
+  }
+  await expect(view.chat.locator("li").last()).toHaveText(`${s("agent")}${s("noQuestions")}`);
+  await page.getByRole("button", { name: he("Publish.submit"), exact: true }).click();
+  await page.getByRole("link", { name: he("Publish.warning.toSetup") }).click();
+  await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.discovery"));
+  await expect(view.chat.locator("li").last()).toContainText(he("Catalog.location.city.hint"));
+  await expect(view.composer).toBeVisible();
 });
 
 // Fills every critical requirement through the API (decision 2's list): the publish warning then has nothing to say.
@@ -210,6 +244,11 @@ test("setup in English at 375 and 1280 px by keyboard, and the publish warning",
     await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
     await noSidewaysScroll(page);
   }
+  // The line between two steps only where the five fit in one row: none left hanging at the end of a row at 375.
+  const connectors = page.locator("[data-connector]");
+  await expect(connectors.first()).toBeVisible();
+  await page.setViewportSize({ width: 375, height: 800 });
+  await expect(connectors.first()).toBeHidden();
 
   // Keyboard only: start, answer, undo.
   await page.setViewportSize({ width: 375, height: 800 });
@@ -218,6 +257,20 @@ test("setup in English at 375 and 1280 px by keyboard, and the publish warning",
   await page.keyboard.press("Enter");
   const view = screen(page, "en");
   await expect(view.composer).toBeFocused();
+  // On a phone: no "Enter sends" hint; "why we ask" and "and N more" are 44 px to tap; the whole list opens.
+  await expect(page.getByText(s("composerHint", undefined, "en"))).toBeHidden();
+  const why = view.panel.locator("summary").first();
+  expect((await why.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  const items = view.panel.locator("details");
+  const before = await items.count();
+  const more = view.panel.getByRole("button", { expanded: false });
+  expect((await more.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+  await more.click();
+  await expect(view.panel.getByRole("button", { expanded: true })).toHaveText(
+    s("panel.less", undefined, "en"),
+  );
+  expect(await items.count()).toBeGreaterThan(before);
+  await view.composer.focus();
   await page.keyboard.type("תספורת נשים 120 ש״ח");
   await page.keyboard.press("Enter");
   const echo = view.echoes.first();

@@ -16,6 +16,7 @@ import {
   startSetupAction,
   undoRecordedAction,
   type Problem,
+  type SetupRead,
 } from "../setup/actions";
 import { setupPath, setupSendPath } from "../setup/paths";
 import {
@@ -30,6 +31,7 @@ import {
 } from "../setup/state";
 import {
   askedNow,
+  asks,
   changesOf,
   nextStep,
   openQuestion,
@@ -51,6 +53,7 @@ import {
   OwnerBubble,
   ReadinessPanel,
   Stepper,
+  useCatalog,
   Why,
   type UndoSlot,
 } from "./setup-parts";
@@ -62,6 +65,7 @@ import type { UndoProblem } from "../business/undo-action";
 // move the screen reads the session, the readiness and the interview again, so the panel is what the API says.
 // Leaving is the pause (SA-3): a reload or another browser shows the same interview and the next question.
 const MAX_CHARS = 2000;
+type Fresh = Extract<SetupRead, { status: "ok" }>;
 const RETRYABLE: readonly RefusalKind[] = [
   "busy",
   "modelUnavailable",
@@ -96,7 +100,11 @@ function UndoButton({
   run,
 }: {
   target: { kind: "change" | "none"; id: string; name: string };
-  run: (kind: "change" | "none", id: string) => Promise<UndoProblem | null>;
+  run: (target: {
+    kind: "change" | "none";
+    id: string;
+    name: string;
+  }) => Promise<UndoProblem | null>;
 }) {
   const t = useTranslations("Setup.echo");
   const undo = useTranslations("Undo");
@@ -118,7 +126,7 @@ function UndoButton({
         onClick={async () => {
           setBusy(true);
           setProblem(null);
-          const found = await run(target.kind, target.id).catch((): UndoProblem => "unavailable");
+          const found = await run(target).catch((): UndoProblem => "unavailable");
           setBusy(false);
           setProblem(found);
         }}
@@ -148,6 +156,17 @@ export function SetupScreen(props: SetupScreenProps) {
   const [moving, setMoving] = useState(false);
   const [skipping, setSkipping] = useState(false);
   const [skipped, setSkipped] = useState(false);
+  // What a screen reader is told once, besides the stream: a finished turn, an undo, the question after a start, a skip
+  // or a move. Two regions take turns (`n`), so the same words twice are read twice.
+  const [said, setSaid] = useState<{ n: number; text: string } | null>(null);
+  const say = (text: string) => {
+    if (text !== "") setSaid((before) => ({ n: (before?.n ?? 0) + 1, text }));
+  };
+  // After an undo, the "בוטל" that replaced its button takes the focus.
+  const [undoneFocus, setUndoneFocus] = useState<string | null>(null);
+  const stepLine = useRef<HTMLParagraphElement>(null);
+  const [stepFocus, setStepFocus] = useState(0);
+  const catalog = useCatalog();
   const composer = useRef<HTMLTextAreaElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const controller = useRef<AbortController>(new AbortController());
@@ -162,13 +181,39 @@ export function SetupScreen(props: SetupScreenProps) {
   });
 
   // Reads the session, the readiness and the interview again; the turns go to the reducer, which keeps a send that
-  // is on its way.
-  async function refresh(): Promise<void> {
+  // is on its way (it decides on its current state, never on this render's). Null: not read.
+  async function refresh(): Promise<Fresh | null> {
     const result = await readSetupAction(form(locale, businessId)).catch(() => null);
-    if (result?.status !== "ok") return;
+    if (result?.status !== "ok") return null;
     setSession(result.session);
     setReadiness(result.readiness);
-    if (!running) dispatch({ type: "read", chat: businessId, key: null, turns: result.turns });
+    dispatch({ type: "refreshed", turns: result.turns });
+    return result;
+  }
+
+  function turnText(turn: InterviewTurn): string {
+    if (turn.state === "failed") {
+      return t(`failure.${failureWords(turn.failure_code as FailureCode)}`);
+    }
+    const recorded = changesOf(turn).length + turn.nones.length;
+    const question = questionOf(turn);
+    return [
+      recorded > 0 ? t("announce.recorded", { count: recorded }) : "",
+      question?.kind === "text" ? question.text : "",
+    ]
+      .filter(Boolean)
+      .join(" ");
+  }
+
+  // The agent's line at the bottom of the chat after a start, a skip or a move, for the screen reader: the open
+  // question, or that this step asks nothing. Empty: the stored question stands, it was read with its turn.
+  function bottomLine(fresh: Fresh): string {
+    const { state: step } = fresh.session;
+    if (!asks(step, fresh.readiness.candidates)) {
+      return t(nextStep(step) === null ? "noQuestions" : "nothingLeft");
+    }
+    const open = openQuestion(fresh.turns, fresh.session, fresh.readiness.candidates);
+    return open === null ? "" : (catalog(open, "hint") ?? "");
   }
 
   const deps: FlowDeps<InterviewTurn, InterviewEvent> = {
@@ -217,6 +262,24 @@ export function SetupScreen(props: SetupScreenProps) {
     }
   }, [state.turns.length, state.pending?.partial]);
 
+  // The finished turn is read out once: its question (or failure), and how much it recorded. Taken in the render
+  // that sees the reducer's new announcement (state from props of the reducer, not an effect).
+  const [heard, setHeard] = useState(state.announcement);
+  if (heard !== state.announcement) {
+    setHeard(state.announcement);
+    if (state.announcement !== null) say(turnText(state.announcement.turn));
+  }
+
+  useEffect(() => {
+    if (undoneFocus === null) return;
+    document.querySelector<HTMLElement>(`[data-undone="${undoneFocus}"]`)?.focus();
+  }, [undoneFocus]);
+
+  // After a move the focus goes to the step's line, which reads "שלב N מתוך 5: <name>" (the move buttons change or go).
+  useEffect(() => {
+    if (stepFocus > 0) stepLine.current?.focus();
+  }, [stepFocus]);
+
   // A refused message is back in the composer: the cursor goes there, so it can be sent again.
   useEffect(() => {
     if (state.notice?.kind === "refusal") composer.current?.focus();
@@ -254,7 +317,8 @@ export function SetupScreen(props: SetupScreenProps) {
     setMoving(false);
     if (result.status === "ok") {
       setSession(result.session);
-      await refresh();
+      const fresh = await refresh();
+      if (fresh !== null) say(bottomLine(fresh));
       setTimeout(() => composer.current?.focus(), 0);
     } else setProblem(result.status);
   }
@@ -269,7 +333,9 @@ export function SetupScreen(props: SetupScreenProps) {
     setSkipped(false);
     if (result.status === "ok") {
       setSession(result.session);
-      await refresh();
+      setStepFocus((n) => n + 1);
+      const fresh = await refresh();
+      if (fresh !== null) say(bottomLine(fresh));
       return;
     }
     setProblem(result.status === "refused" ? result.reason : result.status);
@@ -287,15 +353,25 @@ export function SetupScreen(props: SetupScreenProps) {
     if (result.status === "ok") {
       setSession(result.session);
       setSkipped(true);
-      await refresh();
+      const fresh = await refresh();
+      if (fresh !== null) say([t("skipped"), bottomLine(fresh)].filter(Boolean).join(" "));
       composer.current?.focus();
     } else setProblem(result.status);
   }
 
-  async function runUndo(kind: "change" | "none", id: string): Promise<UndoProblem | null> {
-    const result = await undoRecordedAction(form(locale, businessId, { kind, id }));
-    await refresh();
-    return result.status === "undone" ? null : result.problem;
+  async function runUndo(target: {
+    kind: "change" | "none";
+    id: string;
+    name: string;
+  }): Promise<UndoProblem | null> {
+    const result = await undoRecordedAction(
+      form(locale, businessId, { kind: target.kind, id: target.id }),
+    );
+    const fresh = await refresh();
+    if (result.status !== "undone") return result.problem;
+    say(t("announce.undone", { name: target.name }));
+    if (fresh !== null) setUndoneFocus(target.id);
+    return null;
   }
 
   const undoSlot: UndoSlot = (target) =>
@@ -311,8 +387,17 @@ export function SetupScreen(props: SetupScreenProps) {
       <div className="min-w-0">
         <h1 className="text-2xl font-medium">{t("title")}</h1>
         {isStep(session.state) && (
-          <p className="mt-1 text-sm text-muted-foreground">
-            {t("stepOf", { step: STEPS.indexOf(session.state) + 1, total: STEPS.length })}
+          <p ref={stepLine} tabIndex={-1} className="mt-1 rounded-sm text-sm text-muted-foreground">
+            <span aria-hidden="true">
+              {t("stepOf", { step: STEPS.indexOf(session.state) + 1, total: STEPS.length })}
+            </span>
+            <span className="sr-only">
+              {t("announce.step", {
+                step: STEPS.indexOf(session.state) + 1,
+                total: STEPS.length,
+                name: t(`steps.${session.state}`),
+              })}
+            </span>
           </p>
         )}
       </div>
@@ -374,30 +459,21 @@ export function SetupScreen(props: SetupScreenProps) {
   const shown =
     state.pending === null ? state.turns : state.turns.filter((turn) => turn.state !== "running");
   const idle = !running;
+  // SOURCES, REVIEW and READY ask nothing, nor a step with nothing left (decision 7): no open question, no "לא
+  // עכשיו", no composer; the agent says so, and the step's own action is above the chat.
+  const asking = asks(session.state, readiness.candidates);
   const open =
-    state.pending === null ? openQuestion(state.turns, session, readiness.candidates) : null;
-  const asked = askedNow(state.turns, session, readiness.candidates);
+    asking && state.pending === null
+      ? openQuestion(state.turns, session, readiness.candidates)
+      : null;
+  const asked = asking ? askedNow(state.turns, session, readiness.candidates) : null;
   const canSkip =
     writes && idle && skippable(asked, session) && state.turns.length + (open ? 1 : 0) > 0;
   const lastTurn = shown.at(-1);
+  const lastSaysNothingLeft =
+    lastTurn !== undefined && questionOf(lastTurn)?.kind === "nothingLeft";
   const refusal = state.notice?.kind === "refusal" ? state.notice : null;
-
-  // The finished turn is read out once: its question (or failure), and how much it recorded.
-  const said = state.announcement;
-  const announce = (slot: 0 | 1) => {
-    if (said === null || said.n % 2 !== slot) return "";
-    const turn = said.turn;
-    if (turn.state === "failed")
-      return t(`failure.${failureWords(turn.failure_code as FailureCode)}`);
-    const recorded = changesOf(turn).length + turn.nones.length;
-    const question = questionOf(turn);
-    return [
-      recorded > 0 ? t("announce.recorded", { count: recorded }) : "",
-      question?.kind === "text" ? question.text : "",
-    ]
-      .filter(Boolean)
-      .join(" ");
-  };
+  const announce = (slot: 0 | 1) => (said !== null && said.n % 2 === slot ? said.text : "");
 
   return (
     <main className="flex flex-col gap-5">
@@ -415,9 +491,12 @@ export function SetupScreen(props: SetupScreenProps) {
       />
       <div className="flex flex-wrap items-start gap-4">
         <section
-          aria-label={t("chatLabel")}
+          aria-labelledby={`${ids}-chat`}
           className="flex min-w-0 flex-[3_1_520px] flex-col rounded-xl border bg-card"
         >
+          <h2 id={`${ids}-chat`} className="sr-only">
+            {t("chatLabel")}
+          </h2>
           <div className="flex items-center gap-2.5 border-b px-4.5 py-3.5">
             <span aria-hidden="true" className="size-2 rounded-full bg-primary" />
             <span className="text-[15px] font-medium">{t("agent")}</span>
@@ -459,6 +538,7 @@ export function SetupScreen(props: SetupScreenProps) {
                           type="button"
                           variant="outline"
                           size="sm"
+                          className="min-h-11 sm:min-h-8"
                           onClick={() => send(turn.owner_text)}
                         >
                           {t("tryAgain")}
@@ -498,6 +578,13 @@ export function SetupScreen(props: SetupScreenProps) {
                 </AgentBubble>
               </li>
             )}
+            {!asking && idle && !lastSaysNothingLeft && (
+              <li className="flex flex-col gap-2">
+                <AgentBubble>
+                  <p>{t(nextStep(session.state) === null ? "noQuestions" : "nothingLeft")}</p>
+                </AgentBubble>
+              </li>
+            )}
             {canSkip && lastTurn?.state !== "failed" && (
               <li className="flex">
                 <Button
@@ -514,7 +601,7 @@ export function SetupScreen(props: SetupScreenProps) {
             )}
           </ol>
           <div ref={end} className="scroll-mb-40" />
-          {writes && (
+          {writes && (asking || running || state.notice !== null) && (
             <div className="sticky bottom-0 rounded-b-xl border-t bg-card p-3">
               <div
                 role="status"
@@ -540,6 +627,7 @@ export function SetupScreen(props: SetupScreenProps) {
                       type="button"
                       variant="outline"
                       size="sm"
+                      className="min-h-11 sm:min-h-8"
                       onClick={() => {
                         dispatch({ type: "checking" });
                         void followChat(deps, {
@@ -592,7 +680,11 @@ export function SetupScreen(props: SetupScreenProps) {
                     {running ? t("sending") : t("send")}
                   </Button>
                 </div>
-                <p id={`${ids}-hint`} className="text-small text-muted-foreground">
+                {/* Enter and Shift+Enter: said where there is a keyboard, not on a phone or a touch screen. */}
+                <p
+                  id={`${ids}-hint`}
+                  className="hidden text-small text-muted-foreground sm:pointer-fine:block"
+                >
                   {t("composerHint")}
                 </p>
               </form>
@@ -607,7 +699,7 @@ export function SetupScreen(props: SetupScreenProps) {
           />
         </aside>
       </div>
-      {/* The finished turn is read out once, in the one of two regions whose turn it is; the growing text never. */}
+      {/* Each announcement is read out once, in the one of two regions whose turn it is; the growing text never. */}
       <div role="status" className="sr-only">
         {announce(0)}
       </div>
@@ -650,7 +742,13 @@ function RefusalText({
         {retryable && <> {t(refusal.restored ? "refusal.inField" : "refusal.inButton")}</>}
       </p>
       {retryable && !refusal.restored && (
-        <Button type="button" variant="outline" size="sm" onClick={() => onRetry(refusal.text)}>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          className="min-h-11 sm:min-h-8"
+          onClick={() => onRetry(refusal.text)}
+        >
           {t("tryAgain")}
         </Button>
       )}
