@@ -151,13 +151,21 @@ Needed: yes (`schema`, `security`, `ai`; decisions 1 to 10; ADR-025 and product 
 One heading per reviewer. The orchestrator fills Status after the fix pass (`fixed in <commit>`, `not
 fixed`, `before pilot` or `dropped`).
 
-### Code — `reviewer`
+Step 2 panel (diff `64477f3..e19b935`): `reviewer`, `security-reviewer`, `qa-reviewer`, all Opus. 0 blockers.
+Findings in the agents' replies; one fix pass, checked by the orchestrator against each finding.
 
-| # | Severity | Where | What is wrong | How to see it fail | Status |
-|---|---|---|---|---|---|
-| | | | | | |
+| # | Who | Sev. | What | Status |
+|---|---|---|---|---|
+| 1 | reviewer M1, security m3 | major | A none on `price_kind` met the critical `services.prices`; the warning went quiet | fixed in 7ee6bb4 (no none on a price; `critical_by_none` listed apart) |
+| 2 | qa M1 | major | No test mixes entries under "every entry has X"; two mutations survived | fixed in 7ee6bb4 (both mutations now fail) |
+| 3 | security m1 | minor | A repeated none returned the old row as if new | fixed in 7ee6bb4 (`created` flag) |
+| 4 | security m2, reviewer m2 | minor | Unchecked quote on the owner path gave a 500 | fixed in 7ee6bb4 (422 `invalid_quote`) |
+| 5 | reviewer m3 | minor | A none recorded where the Brain has the value | fixed in 7ee6bb4 (409 `none_refused`) |
+| 6 | reviewer m4 | minor | `skipped` accepted `{""}` and `a.` | fixed in 7ee6bb4 |
+| 7–10 | reviewer m5, qa m1–m4 | minor | Untested: dependency not applicable, suggestion's entry, section value over none, turn backstops | fixed in 7ee6bb4 (tests) |
+| 11–12 | reviewer m1, security note | minor | Overview invariant 5; "owner only" quote comment | fixed in 7ee6bb4 (docs) |
 
-Verdict:
+End review (steps 3 and 4):
 
 ---
 
