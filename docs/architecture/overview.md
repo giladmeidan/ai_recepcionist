@@ -214,7 +214,9 @@ Each is testable, and a violating change must fail CI or a named test.
    proposals or tool calls executed by application code.
 5. Facts from websites and files enter as `proposed` and change nothing until approved; model
    confidence never alters status. Every change of the Brain goes through `proposals` and leaves a row there
-   in the same transaction; `sources` and the worker cannot import the owner's path (ADR-024).
+   in the same transaction; `sources` and the worker cannot import the owner's path (ADR-024). One exception:
+   what the owner said there is none of (`brain_nones`, T203) is written and undone through `proposals/owner.py`,
+   with an audit event each way, but leaves no `proposals` row (it is not an entry; ADR-025 will record it).
 6. A snapshot is never mutated; the application role cannot update or delete snapshot rows.
 7. A conversation's `snapshot_id` is set at creation and never changes.
 8. A customer is told an action succeeded only after the external system confirmed it.

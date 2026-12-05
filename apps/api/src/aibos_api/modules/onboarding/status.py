@@ -5,7 +5,9 @@ suggestions and the session, by `brain.coverage`; nothing is stored.
 `missing` lists the requirements that apply and are neither answered nor none, in
 catalog order: `missing` ones (asked by the interview; `blocked_by` names what must be
 known first) and `waiting` ones (a suggestion would answer it; the screen links them to
-"מוח עסקי", decision 6). `missing_critical` is what the publish warning lists.
+"מוח עסקי", decision 6). `missing_critical` is what the publish warning lists, and
+`critical_by_none` the critical ones done only because the owner said there is none
+("you said there is none"; they count toward readiness, decision 10).
 """
 
 import uuid
@@ -45,6 +47,7 @@ class OnboardingStatus(BaseModel):
     groups: list[GroupReadiness]
     missing: list[MissingRequirement]
     missing_critical: list[str]
+    critical_by_none: list[str]
 
 
 def status_of(found: Coverage) -> OnboardingStatus:
@@ -68,6 +71,7 @@ def status_of(found: Coverage) -> OnboardingStatus:
             if r.status in (Status.MISSING, Status.WAITING)
         ],
         missing_critical=list(found.missing_critical),
+        critical_by_none=list(found.critical_by_none),
     )
 
 

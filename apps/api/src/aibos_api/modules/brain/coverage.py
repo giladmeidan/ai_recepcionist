@@ -26,8 +26,9 @@ no entry at all it is `missing`, never true of nothing.
 
 WHICH NONE COVERS WHAT: a field of a one-row entry, `(kind, field, null)`; "has a
 service / employee / FAQ", `(kind, null, null)` (the whole section); "every entry has
-X", `(kind, X, entry id)` or `(kind, X, null)`. A weekday is open or closed and a policy
-is a statement ("אין מקדמה"), so nothing is a none for those.
+X", `(kind, X, entry id)` or `(kind, X, null)`. A weekday is open or closed, a policy
+is a statement ("אין מקדמה") and a price is an amount or "on consultation", so nothing
+is a none for those (a price none given here is ignored).
 
 READINESS is answered or none over every requirement that applies, also per group
 (decision 10). CANDIDATES are the `missing` ones that are not hidden, ranked: critical
@@ -125,6 +126,17 @@ class Coverage:
         return 100 if self.total == 0 else self.done * 100 // self.total
 
     @property
+    def critical_by_none(self) -> tuple[str, ...]:
+        """Critical requirements that are done because the owner said there is none,
+        not by a value (wholly, or for some entries): the publish warning lists them
+        as "you said there is none" (T203 fix pass; decision 10 still counts them)."""
+        return tuple(
+            r.id
+            for r in self.requirements
+            if r.tier == Tier.CRITICAL and r.status == Status.NONE
+        )
+
+    @property
     def missing_critical(self) -> tuple[str, ...]:
         """What the publish warning lists: critical, applies, not answered or none."""
         return tuple(
@@ -184,7 +196,9 @@ def _section_status(facts: _Facts, kind: EntryKind) -> Status:
     return Status.MISSING
 
 
-def _every_status(facts: _Facts, kind: EntryKind, name: str) -> Status:
+def _every_status(
+    facts: _Facts, kind: EntryKind, name: str, *, none_counts: bool = True
+) -> Status:
     entries = _entries(facts.brain, kind)
     if not entries:
         return Status.MISSING
@@ -193,7 +207,9 @@ def _every_status(facts: _Facts, kind: EntryKind, name: str) -> Status:
         entry_id = getattr(entry, "id", None)  # every list kind has one
         if getattr(entry, name) is not None:
             each.append(Status.ANSWERED)
-        elif facts.none(kind, name, entry_id) or facts.none(kind, name, None):
+        elif none_counts and (
+            facts.none(kind, name, entry_id) or facts.none(kind, name, None)
+        ):
             each.append(Status.NONE)
         elif any(
             s.kind == kind and s.entry_id == entry_id and s.fields.get(name) is not None
@@ -229,7 +245,10 @@ def _check_status(facts: _Facts, check: CheckIs) -> Status:
         case Check.HAS_FAQ:
             return _section_status(facts, EntryKind.FAQ)
         case Check.EVERY_SERVICE_PRICED:
-            return _every_status(facts, EntryKind.SERVICE, "price_kind")
+            # A price is an amount or "on consultation", never "none".
+            return _every_status(
+                facts, EntryKind.SERVICE, "price_kind", none_counts=False
+            )
         case Check.EVERY_SERVICE_HAS_DURATION:
             return _every_status(facts, EntryKind.SERVICE, "duration_minutes")
         case Check.EVERY_EMPLOYEE_HAS_SPECIALTIES:

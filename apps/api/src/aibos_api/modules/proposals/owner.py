@@ -36,6 +36,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any, cast
 
+from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -57,13 +58,14 @@ from aibos_api.modules.brain.models import (
     WeeklyHours,
     WeeklyHoursData,
 )
-from aibos_api.modules.brain.nones import NoneTarget, SaidNone
+from aibos_api.modules.brain.nones import ONE_ROW, NoneQuote, NoneTarget, SaidNone
 from aibos_api.modules.brain.service import (
     READERS,
     TABLES,
     DuplicateEntry,
     EntryLimitReached,
     data_of,
+    read_entries,
 )
 from aibos_api.modules.brain.writes import (
     Change,
@@ -403,23 +405,84 @@ async def _put_back(
 # --- the owner said none (T203) -------------------------------------------------------
 
 
+class NoneRefused(AppError):
+    """409: the Brain already has a value where the owner said there is none (a value
+    always wins, so the none would say nothing). Nothing was written."""
+
+    def __init__(self) -> None:
+        message = "The Brain already has a value for this."
+        super().__init__(
+            ErrorCode.NONE_REFUSED,
+            409,
+            message,
+            details=[ErrorDetail(loc=[], msg=message, type="has_value")],
+        )
+
+
+@dataclass(frozen=True)
+class NoneSaid:
+    """The record, and whether this call made it (False: it was already there)."""
+
+    none: SaidNone
+    created: bool
+
+
+_QUOTE: TypeAdapter[str] = TypeAdapter(NoneQuote)
+
+
+def _quote(quote: str) -> str:
+    """The owner's words, cleaned; a 422 that names `quote` and never holds it."""
+    try:
+        return _QUOTE.validate_python(quote)
+    except ValidationError:
+        message = "The quote must be the owner's words, 1 to 2,000 characters."
+        raise AppError(
+            ErrorCode.VALIDATION_ERROR,
+            422,
+            message,
+            details=[ErrorDetail(loc=["quote"], msg=message, type="invalid_quote")],
+        ) from None
+
+
+async def _has_value(
+    session: AsyncSession, business_id: uuid.UUID, target: NoneTarget
+) -> bool:
+    """Whether the Brain already answers what the none is about: the field of the
+    one-row entry or of the named entry, any entry of a section, or the field of every
+    entry (a none about all of them still covers those that lack it)."""
+    if target.kind in ONE_ROW or target.entry_id is not None:
+        entry = await find_entry(session, business_id, target.kind, target.entry_id)
+        if entry is None:
+            if target.entry_id is not None:
+                raise _not_found()
+            return False
+        return getattr(entry, cast(str, target.field)) is not None
+    entries = await read_entries(session, business_id, target.kind)
+    if target.field is None:
+        return bool(entries)
+    return bool(entries) and all(
+        getattr(entry, target.field) is not None for entry in entries
+    )
+
+
 async def say_none(
     session: AsyncSession,
     business_id: uuid.UUID,
     target: NoneTarget,
-    quote: str | None = None,
-) -> SaidNone:
-    """Record that the owner said there is none of `target` (with their words, when
-    there are any). Owner and administrator; a stranger gets `not_found`, another role
-    `forbidden`. `not_found` too when `target` names an entry the business does not
-    have. Saying it again returns the first record and writes nothing. A value in the
-    Brain still wins over it (`coverage`)."""
+    quote: str,
+) -> NoneSaid:
+    """Record that the owner said there is none of `target`, with their words. Owner
+    and administrator; a stranger gets `not_found`, another role `forbidden`.
+    `not_found` too when `target` names an entry the business does not have; a quote
+    that is blank or too long is a 422; `NoneRefused` when the Brain already has the
+    value. Saying it again returns the first record, `created` False, and writes
+    nothing."""
     await begin_write(session, business_id)
-    if target.entry_id is not None:
-        entry = await find_entry(session, business_id, target.kind, target.entry_id)
-        if entry is None:
-            raise _not_found()
-    return await insert_none(session, business_id, target, quote)
+    words = _quote(quote)
+    if await _has_value(session, business_id, target):
+        raise NoneRefused()
+    said, created = await insert_none(session, business_id, target, words)
+    return NoneSaid(said, created)
 
 
 async def undo_none(

@@ -794,7 +794,8 @@
           "conversation_full",
           "model_unavailable",
           "receptionist_busy",
-          "state_move_refused"
+          "state_move_refused",
+          "none_refused"
         ],
         "title": "ErrorCode",
         "type": "string"
@@ -1768,6 +1769,13 @@
       "OnboardingStatus": {
         "description": "`percent` is rounded down: 100 means every requirement that applies is done.",
         "properties": {
+          "critical_by_none": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Critical By None",
+            "type": "array"
+          },
           "done": {
             "title": "Done",
             "type": "integer"
@@ -1808,7 +1816,8 @@
           "total",
           "groups",
           "missing",
-          "missing_critical"
+          "missing_critical",
+          "critical_by_none"
         ],
         "title": "OnboardingStatus",
         "type": "object"

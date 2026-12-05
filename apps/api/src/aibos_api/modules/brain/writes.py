@@ -371,12 +371,12 @@ async def insert_none(
     session: AsyncSession,
     business_id: uuid.UUID,
     target: NoneTarget,
-    quote: str | None,
-) -> SaidNone:
+    quote: str,
+) -> tuple[SaidNone, bool]:
     """Record that the owner said there is none of `target`, and write
-    `brain_none.recorded`. Saying it again keeps the first row (its quote, who and
-    when) and writes nothing. The payload is the kind and whether it is about a field,
-    an entry or a section: never the quote."""
+    `brain_none.recorded`; True when the row is new. Saying it again keeps the first
+    row (its quote, who and when), writes nothing and gives False. The payload is the
+    kind and whether it is about a field, an entry or a section: never the quote."""
     params = {
         "business_id": business_id,
         "kind": target.kind.value,
@@ -404,7 +404,7 @@ async def insert_none(
                 ),
                 params,
             )
-            return none_of(found.mappings().one())
+            return none_of(found.mappings().one()), False
         said = none_of(row)
         await record(
             session,
@@ -414,7 +414,7 @@ async def insert_none(
             target_id=said.id,
             payload=_none_payload(said),
         )
-    return said
+    return said, True
 
 
 async def delete_none(

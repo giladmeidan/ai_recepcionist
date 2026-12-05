@@ -312,3 +312,106 @@ def test_candidates_are_critical_first_then_held_back_then_skipped() -> None:
         "preferences.handoff_rules",  # skipped: critical first
         "location.email",
     )
+
+
+# --- the step 2 panel's cases (fix pass) ----------------------------------------------
+
+
+def test_a_price_never_rests_on_a_none() -> None:
+    """A price is an amount or "on consultation": a none about it covers nothing, for
+    one entry or for all of them, so the requirement stays missing and critical."""
+    unpriced = service("פן")
+    nones = (
+        OwnerSaidNone(kind=EntryKind.SERVICE, field="price_kind", entry_id=unpriced.id),
+        OwnerSaidNone(kind=EntryKind.SERVICE, field="price_kind", entry_id=None),
+    )
+    result = coverage(brain(services=[unpriced]), nones, (), CATALOG)
+    assert status_of(result, "services.prices") == Status.MISSING
+    assert "services.prices" in result.missing_critical
+
+
+def test_a_critical_requirement_done_by_a_none_is_listed_apart() -> None:
+    phone = OwnerSaidNone(kind=EntryKind.LOCATION, field="phone", entry_id=None)
+    website = OwnerSaidNone(kind=EntryKind.LOCATION, field="website", entry_id=None)
+    rules = PreferencesEntry.model_validate(single(handoff_rules="כל שאלה רפואית"))
+    result = coverage(brain(preferences=rules), (phone, website), (), CATALOG)
+    assert status_of(result, "location.phone") == Status.NONE
+    assert result.critical_by_none == ("location.phone",)  # not website: useful
+    assert "location.phone" not in result.missing_critical
+    assert "preferences.handoff_rules" not in result.critical_by_none  # a value
+
+
+def test_every_entry_is_missing_while_one_entry_is_and_another_has_a_none() -> None:
+    """Mixed entries: the worst status wins, missing before waiting before none."""
+    said, unsaid = service("פן"), service("תספורת")
+    timed = service("צבע", duration_minutes=60, price_kind="fixed", price_amount="200")
+    none = OwnerSaidNone(
+        kind=EntryKind.SERVICE, field="duration_minutes", entry_id=said.id
+    )
+    result = coverage(brain(services=[said, unsaid, timed]), (none,), (), CATALOG)
+    assert status_of(result, "services.durations") == Status.MISSING
+    priced = coverage(brain(services=[timed, unsaid]), (), (), CATALOG)
+    assert status_of(priced, "services.prices") == Status.MISSING
+    assert "services.prices" in priced.missing_critical
+    only_said = coverage(brain(services=[said, timed]), (none,), (), CATALOG)
+    assert status_of(only_said, "services.durations") == Status.NONE
+
+
+def test_a_suggestion_about_one_entry_does_not_make_another_wait() -> None:
+    suggested, other = service("החלקה"), service("פן")
+    price = OpenSuggestion(
+        kind=EntryKind.SERVICE,
+        entry_id=suggested.id,
+        fields={"name": "החלקה", "price_kind": "fixed", "price_amount": "650.00"},
+    )
+    both = coverage(brain(services=[suggested, other]), (), (price,), CATALOG)
+    assert status_of(both, "services.prices") == Status.MISSING
+    alone = coverage(brain(services=[suggested]), (), (price,), CATALOG)
+    assert status_of(alone, "services.prices") == Status.WAITING
+
+
+def test_a_dependency_that_does_not_apply_makes_its_dependent_not_apply() -> None:
+    def requirement(rid: str, **more: Any) -> Json:
+        return {
+            "id": rid,
+            "tier": "useful",
+            "group": "g",
+            "state": "discovery",
+            "depends_on": [],
+            "applies_if": None,
+            "source_usually_answers": False,
+            "hint": f"Catalog.{rid}.hint",
+            "why": f"Catalog.{rid}.why",
+            **more,
+        }
+
+    catalog = Catalog.model_validate(
+        {
+            "vertical": "test",
+            "version": 1,
+            "groups": [{"id": "g", "label": "Catalog.groups.g"}],
+            "requirements": [
+                requirement(
+                    "staff.any",
+                    applies_if={"predicate": "has_service"},
+                    satisfied_by={"check": "has_employee"},
+                ),
+                requirement(
+                    "staff.specialties",
+                    depends_on=["staff.any"],
+                    satisfied_by={"check": "every_employee_has_specialties"},
+                ),
+            ],
+        }
+    )
+    result = coverage(brain(), (), (), catalog)
+    assert status_of(result, "staff.any") == Status.NOT_APPLICABLE
+    assert status_of(result, "staff.specialties") == Status.NOT_APPLICABLE
+    assert (result.done, result.total, result.candidates) == (0, 0, ())
+
+
+def test_an_entry_beats_a_none_about_the_whole_section() -> None:
+    nobody = OwnerSaidNone(kind=EntryKind.EMPLOYEE, field=None, entry_id=None)
+    dana = EmployeeEntry.model_validate(keyed(name="דנה"))
+    result = coverage(brain(employees=[dana]), (nobody,), (), CATALOG)
+    assert status_of(result, "staff.any") == Status.ANSWERED

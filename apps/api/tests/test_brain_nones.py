@@ -1,11 +1,12 @@
 """T203 criterion 5: what a none may name is exactly what coverage reads (retro P1)."""
 
+import unicodedata
 import uuid
 
 import pytest
 from aibos_api.modules.brain.models import EntryKind
-from aibos_api.modules.brain.nones import NONE_FIELDS, NoneTarget
-from pydantic import ValidationError
+from aibos_api.modules.brain.nones import NONE_FIELDS, NoneQuote, NoneTarget
+from pydantic import TypeAdapter, ValidationError
 
 ENTRY = uuid.uuid4()
 
@@ -18,7 +19,7 @@ ENTRY = uuid.uuid4()
         (EntryKind.EMPLOYEE, None, None),
         (EntryKind.FAQ, None, None),
         (EntryKind.SERVICE, "duration_minutes", None),
-        (EntryKind.SERVICE, "price_kind", ENTRY),
+        (EntryKind.SERVICE, "description", ENTRY),
     ],
 )
 def test_a_field_a_section_or_a_field_of_entries_is_a_none(
@@ -39,6 +40,8 @@ def test_a_field_a_section_or_a_field_of_entries_is_a_none(
         (EntryKind.SERVICE, "name", None),
         (EntryKind.SERVICE, "colour", None),
         (EntryKind.SERVICE, None, ENTRY),  # a whole section names no entry
+        (EntryKind.SERVICE, "price_kind", None),  # a price is an amount or
+        (EntryKind.SERVICE, "price_amount", ENTRY),  # "on consultation"
     ],
 )
 def test_anything_coverage_cannot_read_is_refused(
@@ -46,6 +49,16 @@ def test_anything_coverage_cannot_read_is_refused(
 ) -> None:
     with pytest.raises(ValidationError):
         NoneTarget(kind=kind, field=field, entry_id=entry)
+
+
+def test_a_quote_is_nfc_cleaned_and_bounded() -> None:
+    quote = TypeAdapter(NoneQuote)
+    decomposed = "  אין לנו אתר, cafe\u0301  "
+    assert quote.validate_python(decomposed) == "אין לנו אתר, caf\u00e9"
+    assert unicodedata.is_normalized("NFC", quote.validate_python(decomposed))
+    for bad in ("", "   ", "א" * 2001, "a\x00b"):
+        with pytest.raises(ValidationError):
+            quote.validate_python(bad)
 
 
 def test_the_fields_fit_the_table_s_column_check() -> None:

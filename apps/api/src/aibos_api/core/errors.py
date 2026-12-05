@@ -55,6 +55,9 @@ class ErrorCode(StrEnum):
     # T203: the setup agent's state cannot move there from where it is (the detail's
     # `type` says why). Nothing was written.
     STATE_MOVE_REFUSED = "state_move_refused"
+    # T203: the owner said there is none of something the Brain already has a value
+    # for (the detail's `type` is `has_value`). Nothing was written.
+    NONE_REFUSED = "none_refused"
 
 
 class ErrorDetail(BaseModel):

@@ -94,6 +94,7 @@ describe("what each code means to the owner", () => {
       proposal_incomplete: "unavailable",
       publish_refused: "unavailable",
       state_move_refused: "unavailable",
+      none_refused: "unavailable",
       forbidden_origin: "unavailable",
       unsupported_media_type: "unavailable",
       api_unreachable: "unavailable",

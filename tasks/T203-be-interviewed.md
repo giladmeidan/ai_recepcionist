@@ -139,6 +139,10 @@ Needed: yes (`schema`, `security`, `ai`; decisions 1 to 10; ADR-025 and product 
   web 2744 passed; integration 1549 passed, 2 skipped; tenant-isolation 873 passed, 49 skipped (all
   declared-absent on `real`); contract-check in sync. New: 46 integration, 16 + 2 unit, 4 planted imports.
   Migration applied only to throwaway databases, never the shared stack.
+- Fix pass (step 2 panel): a price has no none (code, table check, coverage ignores one); `critical_by_none` in
+  coverage and the status; `say_none` needs a cleaned NFC quote (422), refuses a value the Brain has (409
+  `none_refused`), returns `created`; `skipped` holds only catalog ids; tests for mixed entries (both QA mutations
+  now fail), a dependency that does not apply, section value over none, the price suggestion's entry, the backstops.
 
 ---
 

@@ -15,17 +15,31 @@ WHAT A NONE CAN NAME (`NoneTarget`), the same shapes coverage reads:
 
 The field must be an optional field of the kind (one that can be "not known"). A weekday
 is open or closed and a policy is a statement ("אין מקדמה"), so `hours` and `policy`
-have no none.
+have no none; a price is an amount or "on consultation", so a service's price has none
+either (`NO_NONE`, also refused by the table).
+
+THE QUOTE is the owner's words, required on the owner's path (`NoneQuote`: NFC, cleaned
+and at most 2,000 characters, as a suggestion's quote). Every member of the business can
+read it (no route returns it yet); it never reaches a snapshot, a log or an audit
+payload.
 
 THIS FILE ONLY READS. Writing and undoing are in `brain.writes`, reached only through
 `proposals.owner` (the contracts `brain-writes` and `owner-path`).
 """
 
 import datetime
+import unicodedata
 import uuid
 from typing import Annotated, Any, Self
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    StrictStr,
+    model_validator,
+)
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,6 +51,7 @@ from aibos_api.modules.brain.models import (
     LocationData,
     PreferencesData,
     ServiceData,
+    block,
 )
 from aibos_api.modules.brain.service import READERS
 from aibos_api.modules.identity.businesses import require_role
@@ -49,6 +64,10 @@ _MODELS: dict[EntryKind, type[BaseModel]] = {
     EntryKind.FAQ: FaqData,
     EntryKind.PREFERENCES: PreferencesData,
 }
+# Optional fields that are never "none": a price is an amount or "on consultation".
+NO_NONE: dict[EntryKind, frozenset[str]] = {
+    EntryKind.SERVICE: frozenset({"price_kind", "price_amount"})
+}
 # The fields that can be "not known" (optional, None by default), per kind.
 NONE_FIELDS: dict[EntryKind, frozenset[str]] = {
     kind: frozenset(
@@ -56,9 +75,19 @@ NONE_FIELDS: dict[EntryKind, frozenset[str]] = {
         for name, info in model.model_fields.items()
         if not info.is_required() and info.default is None
     )
+    - NO_NONE.get(kind, frozenset())
     for kind, model in _MODELS.items()
 }
 QUOTE_MAX = 2000
+
+
+def _nfc(value: Any) -> Any:
+    return unicodedata.normalize("NFC", value) if isinstance(value, str) else value
+
+
+# The owner's words: NFC, then the Brain's text cleaning (trimmed, not blank, no control
+# characters, at most 2,000 characters), as `proposals.suggest`'s quote.
+NoneQuote = Annotated[StrictStr, BeforeValidator(_nfc), block(QUOTE_MAX)]
 
 
 class NoneTarget(BaseModel):
@@ -85,8 +114,8 @@ class NoneTarget(BaseModel):
 
 
 class SaidNone(NoneTarget):
-    """One row of `brain_nones`. The quote is the owner's words: shown to the owner,
-    never logged, never in an audit payload."""
+    """One row of `brain_nones`. The quote is the owner's words: readable by every
+    member of the business, never logged, never in an audit payload."""
 
     id: uuid.UUID
     quote: Annotated[str, Field(max_length=QUOTE_MAX)] | None = None

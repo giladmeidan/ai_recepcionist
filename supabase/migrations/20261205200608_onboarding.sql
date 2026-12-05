@@ -27,23 +27,27 @@
 --
 -- 3. A NONE IS NEVER BRAIN TEXT IN DISGUISE. `kind` is one of the five kinds a none can
 --    be about: a weekday is open or closed and a policy is a statement ("אין מקדמה"), so
---    `hours` and `policy` have no none (step 1's coverage). `field` is a column name
---    (the service checks it is a real, optional field of the kind); `entry_id` names one
+--    `hours` and `policy` have no none (step 1's coverage); a price is an amount or "on
+--    consultation", so a service's `price_kind` and `price_amount` have none either.
+--    `field` is a column name (the service checks it is a real, optional field of the
+--    kind); `entry_id` names one
 --    entry of a list and has NO foreign key, like `proposals.entry_id`: the entry may be
 --    deleted and the none is then about nothing, which coverage ignores. A one-row kind
 --    (`location`, `preferences`) always names a field and never an entry; a whole section
 --    (`field` null) names no entry. One none per thing: the unique index treats nulls as
---    equal. `quote` is the owner's words, bounded like `proposals.quote`; it is shown to
---    the owner only and never reaches a snapshot or a log.
+--    equal. `quote` is the owner's words, bounded like `proposals.quote` (the owner's path
+--    requires it); every member of the business can read it (no route returns it yet),
+--    and it never reaches a snapshot, a log or an audit payload.
 --
 -- 4. THE STATE IS PRODUCT PLAN 8.1, lower case, as the catalog's `AskedIn` names it.
 --    `created` is not stored: it is the state of a business with no session row, and
 --    starting the setup is the move `created -> discovery`, so the column holds the other
 --    five. The service allows one step forward or any step back (decision 7); a move is a
 --    conditional UPDATE on the state it was made from, so of two moves at once one
---    applies. `skipped` holds requirement ids (the catalog's id shape), at most 100, each
---    once is the service's; the check makes sure no element is null, blank or carries a
---    comma, so the joined form is exact.
+--    applies. `skipped` holds requirement ids, at most 100; each once is the service's.
+--    The check makes every element a well-formed catalog id (`group.name`, lower case,
+--    at most 100 characters): none is null or empty, and none carries a comma, so the
+--    joined form is exact.
 --
 -- 5. A TURN'S ROWS (`onboarding_messages`), by `kind`:
 --    - `owner_message`: the owner's text (1 to 2,000 characters, decision 8) and the
@@ -88,7 +92,11 @@ create table public.brain_nones (
     kind not in ('location', 'preferences')
     or (field is not null and entry_id is null)),
   -- A whole section names no entry.
-  constraint brain_nones_section_check check (field is not null or entry_id is null)
+  constraint brain_nones_section_check check (field is not null or entry_id is null),
+  -- A price is an amount or "on consultation", never "none".
+  constraint brain_nones_price_check check (
+    kind <> 'service' or field is null
+    or field not in ('price_kind', 'price_amount'))
 );
 
 -- One none per thing; a null field or entry is equal to another null.
@@ -109,8 +117,10 @@ create table public.onboarding_sessions (
       coalesce(array_ndims(skipped), 1) = 1
       and cardinality(skipped) <= 100
       and array_position(skipped, null) is null
+      and array_position(skipped, '') is null
       and array_to_string(skipped, ',')
-        ~ '^([a-z][a-z0-9_.]{0,99}(,[a-z][a-z0-9_.]{0,99})*)?$'
+        ~ '^([a-z][a-z0-9_]*(\.[a-z0-9_]+)+(,[a-z][a-z0-9_]*(\.[a-z0-9_]+)+)*)?$'
+      and array_to_string(skipped, ',') !~ '[^,]{101}'
       and char_length(array_to_string(skipped, ','))
         - char_length(replace(array_to_string(skipped, ','), ',', ''))
         = greatest(cardinality(skipped) - 1, 0)),
