@@ -97,7 +97,7 @@ function SectionMenu({
                 href={viewHref(page, "facts", section)}
                 aria-current={here ? "page" : undefined}
                 className={cn(
-                  "flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm whitespace-nowrap max-md:border",
+                  "relative flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm whitespace-nowrap max-md:border",
                   here
                     ? "bg-accent text-accent-foreground max-md:border-accent-border"
                     : "text-muted-foreground hover:bg-card hover:text-foreground",
@@ -183,7 +183,7 @@ export function BrainFacts({
       <h2 id={FACTS_ID} tabIndex={-1} className="sr-only">
         {t("sectionsTitle")}
       </h2>
-      <div className="grid gap-4 md:grid-cols-[12rem_minmax(0,1fr)] md:items-start">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-[12rem_minmax(0,1fr)] md:items-start">
         <SectionMenu page={page} brain={brain} current={current} waiting={waiting} />
         <FactSearch sections={all}>
           <Card className="p-0">

@@ -347,18 +347,12 @@ export function WaitingList({
         {more && <p className="text-small text-muted-foreground">{more}</p>}
       </div>
       {!inRow && !group && message}
-      {/* Before the groups, so the keyboard meets it on the way in, and drawn after them. */}
+      {/* Before the groups, so the keyboard meets it on the way in, and drawn after them. The box is not in the form:
+          React resets a form after its action, and the box would be drawn empty while it is still chosen. */}
       {edits && open.length > 0 && (
-        <form
-          action={action}
-          className="sticky bottom-3 z-10 order-last flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-accent-border bg-secondary py-1.5 ps-2 pe-3 shadow-lg"
-        >
-          <Target businessId={businessId} />
-          {chosen.map((id) => (
-            <input key={id} type="hidden" name="proposal" value={id} />
-          ))}
+        <div className="sticky bottom-3 z-10 order-last flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-accent-border bg-secondary py-1.5 ps-2 pe-3 shadow-lg">
           <Checkbox
-            checked={open.length > 0 && chosen.length === open.length}
+            checked={chosen.length === open.length}
             indeterminate={chosen.length > 0 && chosen.length < open.length}
             disabled={full && chosen.length === 0}
             onChange={() => toggle("", open)}
@@ -367,18 +361,27 @@ export function WaitingList({
             <span>{t("selectEvery", { count: open.length })}</span>
           </Checkbox>
           <div className="min-w-0 flex-1 basis-48 text-small text-muted-foreground">
-            <p>{chosen.length > 0 ? t("chosen", { count: chosen.length }) : t("chooseHint")}</p>
+            {/* On a phone the bar stays short until something is chosen. */}
+            <p className={cn(chosen.length === 0 && "max-sm:sr-only")}>
+              {chosen.length > 0 ? t("chosen", { count: chosen.length }) : t("chooseHint")}
+            </p>
             {full && <p>{t("max", { max: BULK_MAX })}</p>}
           </div>
-          <SubmitButton
-            ref={bar}
-            name="decision"
-            value="many"
-            disabled={pending || chosen.length === 0}
-            label={t("approveChosen")}
-            pendingLabel={t("approving")}
-          />
-        </form>
+          <form action={action}>
+            <Target businessId={businessId} />
+            {chosen.map((id) => (
+              <input key={id} type="hidden" name="proposal" value={id} />
+            ))}
+            <SubmitButton
+              ref={bar}
+              name="decision"
+              value="many"
+              disabled={pending || chosen.length === 0}
+              label={t("approveChosen")}
+              pendingLabel={t("approving")}
+            />
+          </form>
+        </div>
       )}
       {groups.map((one) => {
         if (one.group === CONFLICTS) {
@@ -418,7 +421,9 @@ export function WaitingList({
             <summary className={cn(SUMMARY, "gap-x-3 gap-y-1 px-5 py-1.5")}>
               <h3 className="text-base font-medium">{one.title}</h3>
               {one.critical && <StatusPill tone="warning">{t("critical")}</StatusPill>}
-              <span className="text-small text-muted-foreground">{one.count}</span>
+              <span className="text-small whitespace-nowrap text-muted-foreground">
+                {one.count}
+              </span>
               <Chevron className="ms-auto group-open/group:rotate-180" />
             </summary>
             <ul>

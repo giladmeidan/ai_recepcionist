@@ -124,7 +124,7 @@ describe("the suggestions that wait", () => {
     expect(out.map(isOpen)).toEqual([true, false, false]);
     // Only what may go in bulk can be chosen, one by one or all at once in the bar.
     expect(names(out[0]!, "input")).toEqual(["בחירה: קיצוץ קצוות"]);
-    expect(text(/<form[^>]*sticky.*?<\/form>/s.exec(await draw())![0])).toContain(
+    expect(text(/<div class="sticky.*?<\/form>/s.exec(await draw())![0])).toContain(
       "בחירת כל מה שאפשר לאשר יחד (3)",
     );
   });

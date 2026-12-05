@@ -89,12 +89,12 @@ function Stats({ page, stats }: { page: string; stats: Stat[] }) {
   const t = useTranslations("Details");
   const tone = { facts: "", waiting: "text-warning", conflicts: "text-destructive" } as const;
   return (
-    <ul aria-label={t("statsLabel")} className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+    <ul aria-label={t("statsLabel")} className="grid grid-cols-3 gap-2 sm:gap-2.5">
       {stats.map(({ key, view, value, more }) => (
         <li key={key}>
           <a
             href={viewHref(page, view)}
-            className="block h-full rounded-xl border bg-card px-4 py-3 hover:border-accent-border"
+            className="block h-full rounded-xl border bg-card px-3 py-2.5 hover:border-accent-border sm:px-4 sm:py-3"
           >
             <bdi
               dir="ltr"

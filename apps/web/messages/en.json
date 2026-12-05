@@ -148,7 +148,6 @@
     "draftNever": "The business isn't published yet. The receptionist can answer customers only after the first publish.",
     "sectionsTitle": "What the receptionist knows",
     "notFilled": "Not filled in",
-    "approved": "Approved",
     "edit": "Edit",
     "fill": "Fill in",
     "view": "View",
@@ -225,7 +224,6 @@
     "empty": "No suggestions are waiting for approval right now.",
     "more": "These are the first {count} suggestions. There are more, and they will show once you have handled some of these.",
     "countMore": "More than {count} suggestions",
-    "further": "Further down this page:",
     "count": "{count, plural, one {# suggestion} other {# suggestions}}",
     "groups": {
       "prices": "Prices",
@@ -234,7 +232,6 @@
       "rest": "Everything else"
     },
     "critical": "Especially important",
-    "selectAll": "Select everything that can be approved together ({count})<of>: {group}</of>",
     "select": "Select: {name}",
     "one": "{name}, suggestion {index} of {count}",
     "differ": "{count, plural, other {# different suggestions for the same detail}}",
@@ -319,7 +316,7 @@
     "loadError": "We couldn't load the suggestions.",
     "back": "Back to the Business Brain",
     "selectEvery": "Select everything that can be approved together ({count})",
-    "chooseHint": "Tick suggestions to approve several at once. One that is missing a detail or replaces a value is approved on its own."
+    "chooseHint": "Tick suggestions to approve them together."
   },
   "Sources": {
     "you": "You",
@@ -370,7 +367,6 @@
     "live": "Live",
     "publishedAt": "Published on {date}",
     "never": "No version has been published yet",
-    "explain": "Publishing turns all the details into a new version, and from then on the receptionist answers from it.",
     "submit": "Publish",
     "pending": "Publishing…",
     "done": "Version {version} is published. The receptionist answers from it now.",
