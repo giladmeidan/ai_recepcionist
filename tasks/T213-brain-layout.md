@@ -101,9 +101,11 @@ overflow). `suggestion-form.test.tsx`, `pending-and-wiring.test.tsx` unchanged. 
 **Commands.** `make lint` exit 0 · `make typecheck` exit 0 · `make imports` 19 kept, 0 broken · `make test` 1625 passed,
 1 skipped; web 2744 passed · `make e2e` (runs `make build`) 38 passed. `make verify` not run (fast track).
 **Hebrew for the owner (drafts):** new `Details.tabsLabel`, `tabs.*`, `statsLabel`, `stats.*`, `sectionsLabel`,
-`waitingHere`, `columns.*`, `search.*`, `Suggestions.selectEvery`, `chooseHint`, `Changes.empty`; changed
+`waitingHere`, `columns.*`, `search.*` (with `found`), `Suggestions.selectEvery`, `Changes.empty`; changed
 `Suggestions.rejected` ("בלשונית"); removed unused `Details.approved`, `Suggestions.selectAll`, `further`, `Publish.explain`.
-**Open.** Not measured on `make demo-proposals` data: it would add suggestions to the owner's demo salon.
+**Fix pass:** R1–R5 fixed in 8087e14 (keyed lines; select-all above the list, bar only once chosen, `scroll-mb-32`;
+`ScrollRow`; back/retry keep `view`/`section`; search reads shown words, says the count). Tests: unit + e2e for each;
+`make lint`/`typecheck` exit 0, web 2744 passed, `make e2e` 38 passed. Open: not measured on `make demo-proposals` data.
 
 ---
 
