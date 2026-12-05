@@ -189,6 +189,41 @@ Needed: yes (`schema`, `security`, `ai`; decisions 1 to 10; ADR-025 and product 
 
 - Orchestrator, real Haiku (2026-12-06): recordings 4 runs, $0.0058 in all (two found the claim and stream bugs); evals: run 1 (ask v3) 29/36, safety 4 of 5 at 3/3; run 2 (ask v4) 36/36, no fallback, $0.0125; baseline run 36/36, safety 5 of 5 at 3/3, one `claims_a_record` fallback, $0.0131. Total about $0.04.
 
+**Step 4 — setup screen and publish warning** (criteria 12 to 15; no model call, no migration).
+- API: `POST /onboarding/session/skip` (`{requirement}`: a catalog id, 422 otherwise; owner/admin; starts the session;
+  idempotent; audit `onboarding.skipped`); `GET /onboarding-status` gains `candidates`: all the step's askable ids,
+  ranked, without the turn's follow-up (`candidates_of` moved to `status.py`, `limit=None`). Tests: roles, stranger 404,
+  401, 422s, idempotence, candidates; route walk entry.
+- Web: `/businesses/<id>/setup` (`setup-screen.tsx`, `setup-parts.tsx`, `setup/{state,view,actions,load,paths}.ts`,
+  `api/onboarding.ts`, relay route `setup/messages`). The playground's relay, flows and stream are now generic
+  (`relayInterview`, `FlowAction<T,E>`, `streamEvents`); no behaviour change there. Echo from the turn's rows, an undo
+  per change id (a week is one) and per none; a `fallback` reply shows `Catalog.<asked>.hint`; failure and refusal words
+  under `Setup.*`; announcements in two `sr-only` regions, once per turn. Sidebar "סוכן הקמה" first in its group; a new
+  business lands on `/setup`; the dashboard links there until READY. `PublishForm` takes a warning (details page and
+  READY): shown only when `missing_critical` is not empty, `critical_by_none` listed apart; readiness unreadable: no
+  warning (publishes as before).
+- Decisions: the open question (before the first answer, after a skip, after a move) is the catalog hint of the first
+  candidate; a stored question stands while its id is in `candidates` and not skipped. The skip button is under the
+  last question only, never for `setup.sources`. "עדיין חסר" is a list with folded "why", not chips (D3/D4 in the
+  design README). Viewer/operator: everything visible, no control.
+- Outside the files list: `chat/{relay,flow,client}.ts` (+tests), `components/{publish-form,details-overview,
+  business-dashboard,sidebar-items}.tsx`, `business/actions.ts`, `tests/e2e/{journey,statuses}.spec.ts` (the new landing),
+  `tests/e2e/support/chat_api.py` (interview scripted by `purpose`), `apps/api/tests/test_interview_said.py` (import).
+- New Hebrew keys (draft, for the owner): `Sidebar.setup`; `Setup.*` (title, steps, start, stepText, opening, why,
+  skip, echo, panel, failure, refusal, notice, problems, composer); `Catalog.<34 ids>.label` and
+  `Catalog.setup.sources.{label,hint,why}`; `Publish.warning.*`; `Dashboard.setup{Title,Text,Link,Start}`.
+- Screenshots: `tasks/evidence/T203/` (he 1280 and 375 answered, undo and skip, 503, stale move; en 375 undone, READY,
+  the publish warning).
+- `details.spec.ts` and `suggestions.spec.ts` publish a salon that misses critical facts: they now press "לפרסם בכל
+  זאת" after the button (the warning is the new behaviour, not a weakened check).
+- Commands (once, at the end): `make lint` exit 0; `make typecheck` exit 0; `make imports` 19 kept, 0 broken;
+  `make contract-check` in sync; `make test` 1792 passed, 1 skipped (pytest), web 2804 passed (then +12 page tests);
+  `make integration` 1607 passed, 3 skipped; `make tenant-isolation` 932 passed; `make e2e` 40 passed (after the two
+  specs above were updated; the first full run had them failing on the warning).
+- Open: (1) the dashboard's "start with the setup agent" shows to a viewer too (who cannot start; the screen says so).
+  (2) A full-page screenshot draws the sticky composer over the chat at 375 px; in a real window it sticks to the
+  bottom as the playground's. (3) The skipped-note ("דילגנו") is not kept across a reload; the question is.
+
 ---
 
 ## Review — one round

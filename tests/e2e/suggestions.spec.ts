@@ -196,6 +196,8 @@ test("suggestions: the owner approves, edits, rejects and approves a group, publ
   // Published; what waits still waits, also after a reload.
   await page.goto(details);
   await main.getByRole("button", { name: he("Publish.submit") }).click();
+  // Critical facts are missing: the warning first (T203).
+  await main.getByRole("button", { name: he("Publish.warning.anyway") }).click();
   await expect(main.getByRole("status")).toHaveText(he("Publish.done", { version: "1" }));
   await page.reload();
   await expect(badge).toContainText("3");

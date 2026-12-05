@@ -28,6 +28,8 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   const status = main.getByRole("status").filter({ hasText: /./ });
   const undo = main.getByRole("button", { name: he("Undo.submit") });
   const publish = main.getByRole("button", { name: he("Publish.submit") });
+  // Critical facts stay missing here (no phone, no policies), so the button warns first and this publishes (T203).
+  const anyway = main.getByRole("button", { name: he("Publish.warning.anyway") });
   const tabs = main.getByRole("navigation", { name: he("Details.tabsLabel") });
   const menu = main.getByRole("navigation", { name: he("Details.sectionsLabel") });
   // A section's own page, the way a person gets there from the first page: the facts tab, the section in its
@@ -44,6 +46,7 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
 
   // Nothing to publish: both reasons, each with a link to its section. The button has the focus again.
   await publish.click();
+  await anyway.click();
   await expect(alert).toContainText(he("Publish.refused"));
   const fixes = alert.getByRole("link");
   await expect(fixes).toHaveCount(2);
@@ -174,12 +177,14 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   await page.goto(details);
   let posts = 0;
   page.on("request", (r) => (posts += r.url() === details && r.method() === "POST" ? 1 : 0));
-  await publish.dblclick();
+  await publish.click();
+  await anyway.dblclick();
   await expect(status).toHaveText(he("Publish.done", { version: "1" }));
   expect(posts, "posts of the publish form").toBe(1);
   // The page around the form is the new one, without a reload.
   await expect(main).toContainText(he("Details.draftLive", { version: "1" }));
   await publish.click();
+  await anyway.click();
   await expect(status).toHaveText(he("Publish.unchanged", { version: "1" }));
 
   // A higher price. The list it comes back to offers to undo exactly that save, by keyboard: the notice has the
@@ -213,6 +218,7 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   await expect(undo).toHaveCount(0);
   await main.getByRole("link", { name: he("Details.title") }).click();
   await publish.click();
+  await anyway.click();
   await expect(status).toHaveText(he("Publish.done", { version: "2" }));
   await page.reload();
   await expect(main).toContainText(he("Publish.liveVersion", { version: "2" }));
