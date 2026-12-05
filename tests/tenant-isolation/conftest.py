@@ -546,7 +546,6 @@ ONBOARDING_MESSAGE_INSERT = (
     "message_key, body) values (:business, 1, 1, 'owner_message', "
     "gen_random_uuid(), 'x')"
 )
-T203_ABSENT = frozenset({"real"})
 
 
 def own_onboarding_message(user: uuid.UUID) -> list[SqlAndParams]:
@@ -794,7 +793,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "insert into public.brain_nones (business_id, id, kind) "
             "values (:business, :id, case {n} when 0 then 'faq' else 'employee' end)"
         ),
-        absent_on=T203_ABSENT,
         grants=frozenset({"SELECT", "INSERT", "DELETE"}),
     ),
     IsolationEntry(
@@ -807,7 +805,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "values ('{business}', '{owner}')"
         ),
         touch="updated_at",
-        absent_on=T203_ABSENT,
         grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
     ),
     IsolationEntry(
@@ -822,7 +819,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "message_key, body, created_by) values ('{business}', 1, 1, "
             "'owner_message', gen_random_uuid(), 'seed', '{owner}')"
         ),
-        absent_on=T203_ABSENT,
     ),
 )
 
