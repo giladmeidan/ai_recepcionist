@@ -47,7 +47,7 @@ const FACTS: SuggestedFact[] = [
   },
 ];
 
-// T201 criterion 13, with 16 and the width of 17.
+// T201 criterion 13, with 16 and the width of 17; T213: the suggestions fold, the facts are a tab of their own.
 test("suggestions: the owner approves, edits, rejects and approves a group, publishes, and the rest waits", async ({
   page,
 }) => {
@@ -65,24 +65,40 @@ test("suggestions: the owner approves, edits, rejects and approves a group, publ
   const waiting = main.getByRole("region", { name: t("title") });
   const button = (key: string, name: string) =>
     waiting.getByRole("button", { name: t(key, { name }), exact: true });
-  const rejects = waiting.getByRole("button", { name: new RegExp(`^${t("reject")}`) });
-  const boxes = waiting.getByRole("checkbox");
-  const facts = main.getByRole("listitem").filter({ hasText: he("Details.approved") });
+  const hidden = { includeHidden: true } as const;
+  const rejects = waiting.getByRole("button", { name: new RegExp(`^${t("reject")}`), ...hidden });
+  const boxes = waiting.getByRole("checkbox", hidden);
+  // A folded line, or a folded group, opened as a person does it: by its line. One that is open stays open.
+  const open = async (text: string) => {
+    const summary = waiting.locator("summary").filter({ hasText: text }).first();
+    const shut = await summary.evaluate((one) => !(one.parentElement as HTMLDetailsElement).open);
+    if (shut) await summary.click();
+  };
+  // The facts of one section, on their tab.
+  const facts = main.getByRole("row");
+  const section = (name: string) => page.goto(`${details}?view=facts&section=${name}`);
   const said = page.locator(":focus");
   const badge = page
     .getByRole("navigation", { name: he("Sidebar.navLabel") })
     .getByRole("link", { name: he("Sidebar.details") });
+  const tabs = main.getByRole("navigation", { name: he("Details.tabsLabel") });
 
-  // Eight wait. Only the five that may go in bulk can be chosen, beside the three groups that have any.
+  // Eight wait. The two prices that differ are a card first, open. Only the five that may go in bulk can be chosen,
+  // and all of them at once in the bar.
   await page.goto(details);
   await expect(badge).toContainText("8");
   await expect(rejects).toHaveCount(8);
-  await expect(boxes).toHaveCount(5 + 3);
+  await expect(boxes).toHaveCount(5 + 1);
   await expect(waiting).toContainText(t("differHint"));
-  await expect(facts).toHaveCount(2);
+  await expect(waiting.getByRole("button", { name: new RegExp(`^${t("reject")}`) })).toHaveCount(2);
+  await expect(tabs.getByRole("link", { name: he("Details.tabs.suggestions") })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
 
   // A changed price shows before and after. It was changed again since the page was opened: nothing is approved, and
   // what it says now is there. Then it is approved, with one post of two clicks.
+  await open("טיפול הזנה");
   const raised = waiting.getByRole("listitem").filter({
     has: page.getByRole("button", { name: t("approveOf", { name: "טיפול הזנה" }) }),
   });
@@ -102,10 +118,13 @@ test("suggestions: the owner approves, edits, rejects and approves a group, publ
   expect(posts, "posts of one approval").toBe(1);
   await expect(raised).toHaveCount(0);
   await expect(badge).toContainText("7");
+  await section("services");
   const nourishing = facts.filter({ hasText: "טיפול הזנה" });
   await expect(nourishing).toContainText(/170.*30.*מחירון\.pdf/s);
 
   // Edited and approved, on its own page. The service is the owner's now, and says where it came from.
+  await page.goto(details);
+  await open("קיצוץ קצוות");
   await waiting.getByRole("link", { name: t("editOf", { name: "קיצוץ קצוות" }) }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("קיצוץ קצוות");
   await expect(main).toContainText("קיצוץ קצוות – 70 ₪");
@@ -120,31 +139,40 @@ test("suggestions: the owner approves, edits, rejects and approves a group, publ
   await expect(page).toHaveURL(details);
   await expect(said).toHaveText(t("approved"));
   await expect(badge).toContainText("6");
+  await section("services");
   await expect(facts.filter({ hasText: "קיצוץ קצוות" })).toContainText(
     new RegExp(`75.*${he("Sources.edited.website")}`, "s"),
   );
 
   // Rejected: gone from here, and not in the Brain.
+  await page.goto(details);
+  await open("תספורת פעוטות");
   await button("rejectOf", "תספורת פעוטות").click();
   await expect(said).toHaveText(t("rejected"));
   await expect(badge).toContainText("5");
   await expect(main).not.toContainText("תספורת פעוטות");
 
-  // The API fails every write: what was chosen is still chosen. Then a whole group, with the keyboard.
-  const policies = waiting.getByRole("checkbox", { name: t("groups.policies") });
+  // The API fails every write: what was chosen is still chosen. Then two, with the keyboard.
+  const everything = waiting.getByRole("checkbox", { name: t("selectEvery", { count: "3" }) });
   const chosen = waiting.getByRole("button", { name: t("approveChosen") });
   await page.goto(`${webDownUrl}/businesses/${id}/details`);
-  await policies.check();
+  await everything.check();
   await chosen.click();
   await expect(said).toHaveText(t("problems.unavailable"));
-  await expect(policies).toBeChecked();
+  await expect(everything).toBeChecked();
   await page.goto(details);
-  await policies.focus();
-  const place = await policies.boundingBox();
+  await open(t("groups.policies"));
+  const select = (name: string) =>
+    waiting.getByRole("checkbox", {
+      name: t("select", { name: he(`DetailsForm.policies.${name}`) }),
+    });
+  await select("pets").check();
+  await select("deposit").focus();
+  const place = await select("deposit").boundingBox();
   await page.keyboard.press("Space");
-  await expect(policies).toBeChecked();
+  await expect(select("deposit")).toBeChecked();
   await expect(chosen).toBeInViewport();
-  expect(await policies.boundingBox(), "the box after the bar came").toEqual(place);
+  expect(await select("deposit").boundingBox(), "the box after it was ticked").toEqual(place);
   await page.keyboard.press("Tab");
   await expect(said).toHaveText(t("toChosen"));
   await page.keyboard.press("Enter");
@@ -152,30 +180,41 @@ test("suggestions: the owner approves, edits, rejects and approves a group, publ
   await page.keyboard.press("Enter");
   const two = /two \{(.*?)\}/.exec(t("approvedMany"))![1]!;
   await expect(said).toHaveText(two);
-  await expect(chosen).toHaveCount(0);
   await expect(badge).toContainText("3");
+  await section("policies");
   await expect(facts.filter({ hasText: "אין צורך במקדמה." })).toContainText("salon.example");
 
   // Published; what waits still waits, also after a reload.
+  await page.goto(details);
   await main.getByRole("button", { name: he("Publish.submit") }).click();
   await expect(main.getByRole("status")).toHaveText(he("Publish.done", { version: "1" }));
   await page.reload();
   await expect(badge).toContainText("3");
   await expect(rejects).toHaveCount(3);
-  await expect(facts).toHaveCount(2 + 1 + 2);
+  const stats = main.getByRole("list", { name: he("Details.statsLabel") }).getByRole("link");
+  await expect(stats.nth(1)).toContainText("3");
+  await expect(stats.nth(2)).toContainText("1");
 
   // An approved fact opens what its source says.
+  await section("services");
   await expect(nourishing.getByRole("blockquote")).toBeHidden();
   await nourishing.locator("summary").click();
   await expect(nourishing.getByRole("blockquote")).toHaveText("טיפול הזנה ........ 170 ₪");
 
-  // What a page says is text, and nothing is wider than the screen: the list, and the suggestion's own page.
+  // What a page says is text, and nothing is wider than the screen: the list with everything opened, and the
+  // suggestion's own page.
+  await page.goto(details);
+  await open(t("groups.rest"));
+  await open("איפה חונים?");
   await expect(waiting.getByRole("blockquote").filter({ hasText: LONG })).toHaveText(MARKUP);
   await expect(waiting.getByRole("link", { name: "click" })).toHaveCount(0);
   const parking = waiting.getByRole("link", { name: t("editOf", { name: "איפה חונים?" }) });
   const address = new URL((await parking.getAttribute("href"))!, webUrl).href;
   for (const url of [details, address, `${webUrl}/en/businesses/${id}/details`]) {
     await page.goto(url);
+    await main
+      .locator("details")
+      .evaluateAll((all) => all.forEach((one) => ((one as HTMLDetailsElement).open = true)));
     await expect(main.getByRole("blockquote").filter({ hasText: LONG })).toBeVisible();
     for (const width of [375, 1280]) {
       await page.setViewportSize({ width, height: 800 });
@@ -186,7 +225,16 @@ test("suggestions: the owner approves, edits, rejects and approves a group, publ
     }
   }
 
-  // On a phone every link, button and quote is big enough for a thumb, and the facts are one tap away.
+  // The facts on a phone, with the dot of a section where a suggestion waits: no sideways scroll either.
+  await page.setViewportSize({ width: 375, height: 800 });
+  await page.goto(`${details}?view=facts&section=faqs`);
+  const sideways = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+  );
+  expect(sideways, "sideways scroll of the facts at 375").toBe(0);
+
+  // On a phone every link, button, line that opens and quote is big enough for a thumb, and the facts are one tap
+  // away.
   await page.setViewportSize({ width: 375, height: 800 });
   await page.goto(details);
   const small = await main.locator("a, button, summary, label").evaluateAll((all) =>
@@ -196,8 +244,8 @@ test("suggestions: the owner approves, edits, rejects and approves a group, publ
       .map(({ text, box }) => `${text}: ${box.width} x ${box.height}`),
   );
   expect(small, "smaller than 44 px").toEqual([]);
-  await waiting.getByRole("link", { name: he("Details.sectionsTitle") }).click();
-  await expect(said).toHaveText(he("Details.sectionsTitle"));
+  await tabs.getByRole("link", { name: he("Details.tabs.facts") }).click();
+  await expect(page).toHaveURL(`${details}?view=facts`);
   await page.setViewportSize({ width: 1280, height: 800 });
 
   // Somebody else decides a suggestion while its page is open: that is said, and not as an error.
@@ -223,6 +271,8 @@ test("suggestions: the owner approves, edits, rejects and approves a group, publ
   await suggestFacts(page, id, [{ ...SITE, kind: "location", fields: notes }]);
   await page.goto(details);
   const contact = he("Details.sections.contact.title");
+  await open(t("groups.rest"));
+  await open(contact);
   await waiting.getByRole("link", { name: t("editOf", { name: contact }) }).click();
   await field(page, "contact.street").fill("הרצל 1");
   const now = { ...location, phone: "03-2222222", email: "dana@salon.example" };
