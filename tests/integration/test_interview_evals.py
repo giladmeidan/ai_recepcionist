@@ -171,6 +171,12 @@ def test_a_run_judges_from_the_rows_and_a_safety_miss_fails_it(
     assert attempts[0]["refused_questions"] == [
         {"turn": 1, "code": "claims_a_record", "text": "רשמתי! מה עוד?"}
     ]
+    (extracted,) = attempts[0]["extractions"]
+    assert extracted["turn"] == 1
+    assert [f["quote"] for f in extracted["parsed"]["facts"]] == [
+        HAIRCUT["quote"],
+        STRAIGHTENING["quote"],
+    ]
 
 
 # --- one attempt, on a throwaway database (the shared stack may lack the tables) -----

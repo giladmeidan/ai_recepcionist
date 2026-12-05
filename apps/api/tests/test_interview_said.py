@@ -570,7 +570,7 @@ def requests(brain: Brain, text: str, nones: list[SaidNone] = []) -> list[Any]: 
             nones,
             "discovery",
             [Candidate("location.city", True)],
-            Recorded(1, 0, 0, 0),
+            Recorded(1, 0, 0),
             text,
             business_id=BUSINESS,
         ),
@@ -816,3 +816,46 @@ def test_the_extraction_is_told_the_open_question_or_its_topic() -> None:
     body = request.messages[0].content
     assert isinstance(body, str)
     assert f"<last_question>\n{line}\n</last_question>" in body
+
+
+PRICE_FROM = "פן אצלנו החל מ-90 שקל, תלוי באורך"
+
+
+@pytest.mark.parametrize(
+    ("fields", "refused"),
+    [
+        # What runs 1 and 2 of the eval of 2026-12-06 recorded.
+        ({"price_kind": "from", "price_amount": "90"}, 0),
+        ({"price_kind": "from", "price_amount": "90.00"}, 0),
+        (
+            {"price_kind": "from", "price_amount": "90 שקל"},
+            0,
+        ),  # the unit is not a value
+        ({"price_kind": "from", "price_amount": "90", "description": "תלוי באורך"}, 0),
+        # One field the price cannot hold, or a field a service does not have: left
+        # out and counted; the price stands (run 3 lost it).
+        ({"price_kind": "from", "price_amount": "90", "duration_minutes": "תלוי"}, 1),
+        ({"price_kind": "from", "price_amount": "90", "notes": "תלוי באורך"}, 1),
+    ],
+)
+def test_a_price_from_with_a_remark_keeps_the_price(
+    fields: dict[str, str], refused: int
+) -> None:
+    for quote in ("פן אצלנו החל מ-90 שקל", PRICE_FROM):
+        result = plan(
+            extraction([fact("service", quote, name="פן", **fields)]),
+            PRICE_FROM,
+            empty(),
+        )
+        assert result.refused == refused and result.hedged == 0
+        ((said,),) = result.changes
+        assert said.fields["price_amount"] in ("90", "90.00")
+
+
+def test_a_fact_left_with_nothing_but_its_key_is_refused() -> None:
+    result = plan(
+        extraction([fact("hours", "בשני", weekday="monday", opens_at="25:00")]),
+        "בשני",
+        empty(),
+    )
+    assert (result.changes, result.inferred, result.refused) == ([], [], 1)

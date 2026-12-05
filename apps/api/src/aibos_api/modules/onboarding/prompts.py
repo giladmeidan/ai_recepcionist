@@ -43,7 +43,7 @@ from aibos_api.modules.brain.nones import SaidNone
 from aibos_api.modules.llm import LLMRequest, Message, SystemBlock
 
 EXTRACT_VERSION = "interview-extract-v2"
-ASK_VERSION = "interview-ask-v4"
+ASK_VERSION = "interview-ask-v5"
 EXTRACT_PURPOSE = "interview_extract"
 ASK_PURPOSE = "interview_ask"
 # Thinking counts against `max_tokens` on Haiku 5.5 (docs/references/claude-api.md).
@@ -263,8 +263,8 @@ that lack one.
 4. When <candidates> is empty, "asks" is "none", and your one sentence says, with no \
 question, that this step has nothing more to ask and that they can go on with \
 "לשלב הבא".
-5. If <recorded> says some answers were not recorded, your question asks the owner to \
-say them again more plainly.
+5. Never ask the owner to repeat, confirm or rephrase an answer, and never speak of \
+what was or was not recorded: the screen shows it.
 6. Hebrew, short and plain: no Markdown, no lists, no brackets. You speak of yourself \
 in the masculine singular ("אני שואל"); you address the owner in the plural ("יש \
 לכם", "תוכלו"), never "את" or "אתה".
@@ -487,18 +487,18 @@ def extract_request(
 
 @dataclass(frozen=True)
 class Recorded:
-    """What this turn recorded, as counts: code writes it, never the owner's words."""
+    """What this turn recorded, as counts: code writes it, never the owner's words.
+    What was NOT recorded is not told: the screen says it, and the eval of 2026-12-06
+    showed the model then asking the owner to "say it again more plainly"."""
 
     facts: int
     nones: int
     waiting: int
-    refused: int
 
     def line(self) -> str:
         return (
             f"recorded as the owner said: {self.facts}; recorded as none: "
-            f"{self.nones}; waiting for the owner's review: {self.waiting}; not "
-            f"recorded: {self.refused}"
+            f"{self.nones}; waiting for the owner's review: {self.waiting}"
         )
 
 

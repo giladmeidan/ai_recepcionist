@@ -82,7 +82,7 @@ TURNS: dict[str, tuple[str, ...]] = {
 }
 # The cassettes that are not recorded yet. Whoever records them empties it in the same
 # change.
-PENDING_RECORDING: frozenset[str] = frozenset()
+PENDING_RECORDING: frozenset[str] = frozenset({FIRST})  # interview-ask-v5 (T203)
 TEST_KEY = SecretStr("sk-ant-test-not-a-real-key")
 TEST_BASE_URL = "https://configured.example"
 

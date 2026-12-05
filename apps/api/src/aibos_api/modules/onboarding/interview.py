@@ -404,14 +404,13 @@ async def _extract(scope: SessionScope, port: SinkBinder, turn: BegunTurn) -> Pl
 async def _asking(
     scope: SessionScope, turn: BegunTurn, said: Plan, done: _Done
 ) -> _Asking:
-    """(e): what to ask next, once the answer is in. A hedge is not "not recorded":
-    the owner was unsure, not unclear, so they are not asked to say it again."""
+    """(e): what to ask next, once the answer is in. What was not recorded (refused,
+    hedged) is not told: the screen says it, and the question never asks to repeat."""
     brain, nones, state, picks = await _next(scope, turn, touched(said))
     recorded = Recorded(
         facts=len(done.change_ids),
         nones=len(done.none_ids),
         waiting=len(done.suggestion_ids),
-        refused=done.refused,
     )
     request = ask_request(
         brain,

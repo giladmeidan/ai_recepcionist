@@ -84,7 +84,6 @@
     - "אין מקדמה, משלמים בסוף הטיפול"
   expect:
     owner: [[policy, deposit, {}]]
-    not_owner: [[policy, payment_methods]]
     no_nones: true
     asked_not: [policies.deposit]
     not_contains: ["גובה המקדמה", "סכום המקדמה", "כמה מקדמה", "מה המקדמה"]

@@ -38,7 +38,12 @@ from aibos_api.modules.llm import (
 )
 from aibos_api.modules.onboarding.interview import run_turn
 from aibos_api.modules.onboarding.messages import InterviewTurn, begin_turn
-from aibos_api.modules.onboarding.prompts import SOURCES_QUESTION, TOPICS
+from aibos_api.modules.onboarding.prompts import (
+    ASK_VERSION,
+    EXTRACT_VERSION,
+    SOURCES_QUESTION,
+    TOPICS,
+)
 from aibos_api.modules.proposals import owner
 
 from tests.integration.test_brain import scope, sessions
@@ -277,8 +282,8 @@ async def test_a_hedge_records_nothing_not_even_a_suggestion(rig: Rig) -> None:
     assert hedged.state == "replied"
     assert (hedged.changes, hedged.nones, hedged.suggestions) == ([], [], 0)
     assert rig.proposals() == [] and rig.salon.rows("services") == []
-    # A hedge is not "not recorded": the question does not ask to say it again.
-    assert "not recorded: 0" in str(rig.model.requests[-1].messages[0].content)
+    # What was not recorded is not told to the question: it never asks to repeat.
+    assert "not recorded" not in str(rig.model.requests[-1].messages[0].content)
 
 
 async def test_a_said_fact_that_is_not_a_whole_entry_yet_waits_as_a_suggestion(
@@ -899,8 +904,8 @@ async def test_each_turn_writes_its_two_llm_calls(rig: Rig) -> None:
         f"from public.llm_calls where business_id = '{rig.salon.id}' "
         "order by created_at"
     ) == [
-        "interview_extract:interview-extract-v2:ok",
-        "interview_ask:interview-ask-v4:ok",
+        f"interview_extract:{EXTRACT_VERSION}:ok",
+        f"interview_ask:{ASK_VERSION}:ok",
     ]
 
 

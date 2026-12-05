@@ -33,8 +33,13 @@ earlier ones. Every weekday said in a turn is ONE change (the week is undone tog
 every other entry is a change of its own.
 
 A VALUE THE MODEL WROTE IN ITS OWN FORMAT is turned into the Brain's here (a weekday's
-name into its number, "9" into "09:00", "true" into a boolean, "₪120" into "120"); one
-that cannot be is refused and counted, never guessed.
+name into its number, "9" into "09:00", "true" into a boolean, "₪120" or "120 שקל"
+into "120"); one that cannot be is refused and counted, never guessed. ONE BAD FIELD
+DOES NOT SINK THE FACT (the eval of 2026-12-06: "פן החל מ-90, תלוי באורך" lost its
+price): a field the kind does not have, or a value that cannot be read, is left out and
+the fact counted once as refused; the rest stands on its own words. A fact whose key
+cannot be read, or that has nothing left but its key once a field is left out, is
+refused whole.
 """
 
 import re
@@ -46,6 +51,7 @@ from typing import Any
 
 from aibos_api.modules.brain.models import Brain, EntryKind
 from aibos_api.modules.brain.nones import NONE_FIELDS, NoneTarget
+from aibos_api.modules.brain.service import TABLES
 from aibos_api.modules.onboarding.prompts import (
     WEEKDAYS,
     Asked,
@@ -154,6 +160,8 @@ _KIND = {kind.value: kind for kind in EntryKind}
 _TIMES = ("opens_at", "closes_at", "break_starts_at", "break_ends_at")
 _CLOCK = re.compile(r"^([01]?[0-9]|2[0-3])(?::([0-5][0-9]))?$")
 _AMOUNT = re.compile(r"^[0-9]+(?:\.[0-9]{1,2})?$")
+_CURRENCY = re.compile(r'₪|ש["״]ח|שקלים|שקל|ILS|NIS', re.IGNORECASE)
+_PRICE_KINDS = ("fixed", "from", "on_consultation")
 _DIGITS = re.compile(r"[0-9]+")
 _PHONE_SEPARATORS = re.compile(r"[\s\-–./()]")
 _KEYS: dict[EntryKind, tuple[str, ...]] = {
@@ -258,19 +266,34 @@ def _value(name: str, raw: str) -> Any:
             raise Unreadable(name)
         return int(value)
     if name == "price_amount":
-        amount = value.replace("₪", "").replace(",", "").replace(" ", "")
+        amount = _CURRENCY.sub("", value).replace(",", "").replace(" ", "")
         if not _AMOUNT.match(amount):
             raise Unreadable(name)
         return amount
+    if name == "price_kind" and value not in _PRICE_KINDS:
+        raise Unreadable(name)
     return value
 
 
-def fields_of(fact: FactOut) -> dict[str, Any]:
-    """The fact's fields in the Brain's JSON form; `Unreadable` names the field."""
+def fields_of(fact: FactOut) -> tuple[dict[str, Any], int]:
+    """The fact's fields in the Brain's JSON form, and how many were left out (a field
+    its kind does not have, a value that cannot be read). `Unreadable` when the field
+    that names the entry cannot be read."""
+    kind = _KIND[fact.kind]
+    known = TABLES[kind].data.model_fields
     found: dict[str, Any] = {}
+    dropped = 0
     for one in fact.fields:
-        found[one.name] = _value(one.name, one.value)
-    return found
+        if one.name not in known:
+            dropped += 1
+            continue
+        try:
+            found[one.name] = _value(one.name, one.value)
+        except Unreadable:
+            if one.name in _KEYS[kind]:
+                raise
+            dropped += 1
+    return found, dropped
 
 
 def _numbers(quote: str) -> set[int]:
@@ -363,13 +386,17 @@ def plan(extraction: Extraction, owner_text: str, brain: Brain) -> Plan:
     for fact in extraction.facts[:MAX_FACTS]:
         kind = _KIND[fact.kind]
         try:
-            fields = fields_of(fact)
+            fields, dropped = fields_of(fact)
         except Unreadable:
             out.refused += 1
             continue
         if any(fields.get(name) is None for name in _KEYS[kind]):
             out.refused += 1  # a fact must name its entry
             continue
+        if dropped:
+            out.refused += 1
+            if not set(fields) - set(_KEYS[kind]):
+                continue  # what it said was left out: only its key is left
         if fact.hedged or is_hedged(fact.quote, owner_text):
             out.hedged += 1
             continue

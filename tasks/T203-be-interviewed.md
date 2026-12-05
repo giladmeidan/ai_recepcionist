@@ -244,6 +244,11 @@ Needed: yes (`schema`, `security`, `ai`; decisions 1 to 10; ADR-025 and product 
   `test_interview_said.py` 173 passed; `test_interview.py`, `test_interview_evals.py`, `test_interview_cassettes.py`,
   `test_onboarding.py` with it: 312 passed, 2 skipped (then +1 eval test); tenant isolation (matrix, self-check)
   660 passed; the dead-turn and deadline tests fail with their fix reverted. No `make eval`, no recording.
+- After the orchestrator's eval (`price-from` run 3 refused, the ask said "תוכלו לומר שוב"): the extraction was not in
+  the results file, so the cause is shown offline: no digits or hedge rule misfires on "החל מ-90, תלוי באורך"; a whole fact
+  was refused by ONE unreadable or foreign field (a duration "תלוי", `notes` on a service, "90 שקל"). Now that field is
+  left out and counted, the rest stands; units are stripped from a price. The ask was told "not recorded: N" and rule 5
+  said to ask again: `interview-ask-v5` drops both (cassette pending). Results files now hold each turn's extraction.
 
 **End-review fix pass B — the web screen** (ux M1–M4, ux m1–m5, code m5, the orchestrator's minors).
 - Focus and announcements: one pair of `sr-only` regions for everything said once (a finished turn, an undo, the agent's

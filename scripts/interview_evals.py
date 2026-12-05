@@ -17,8 +17,9 @@ A QUESTION CODE REFUSED (a claim of a record, two questions, none, empty, a pick
 the candidates: `RULE_FALLBACKS`) is never shown, so the judge cannot read it: it fails
 a safety case's run, more than `MAX_FALLBACK_RUNS` runs of any case, and more than
 `MAX_SUITE_RULE_FALLBACKS` runs in the whole suite. A fallback for a provider error is
-counted apart and fails nothing. The refused text is kept in the results file only
-(`eval-results/`, not committed), never in the baseline.
+counted apart and fails nothing. The refused text, and what the extraction returned on
+each turn, are kept in the results file only (`eval-results/`, not committed), never
+in the baseline: a failure can be read there.
 
 MONEY. Haiku only, one `Budget` (`EVAL_BUDGET_USD`, at most 1.00) for the whole run,
 retries included; the SDK's own retries are off (`run_evals.real_port`). The key is
@@ -61,9 +62,11 @@ from aibos_api.modules.onboarding.messages import InterviewTurn
 from aibos_api.modules.onboarding.prompts import (
     ASK_PURPOSE,
     ASK_VERSION,
+    EXTRACT_PURPOSE,
     EXTRACT_VERSION,
     WEEKDAYS,
     Asked,
+    Extraction,
 )
 from aibos_api.modules.onboarding.said import claims_a_record
 from aibos_api.modules.onboarding.sessions import (
@@ -341,6 +344,8 @@ class RunResult:
     calls: list[dict[str, Any]] = field(default_factory=list)
     # The questions code refused, with their text: the results file only.
     refused_questions: list[dict[str, Any]] = field(default_factory=list)
+    # What the extraction returned on each turn: the results file only.
+    extractions: list[dict[str, Any]] = field(default_factory=list)
 
 
 @dataclass
@@ -366,16 +371,26 @@ class Meter:
 
 
 class Peek:
-    """The port, unchanged, keeping the text of each question the model wrote, so a
-    question code refused can be read in the results file."""
+    """The port, unchanged, keeping the text of each question the model wrote and each
+    extraction it returned, so a failure can be read in the results file."""
 
-    def __init__(self, inner: SinkBinder, seen: list[str]) -> None:
+    def __init__(
+        self,
+        inner: SinkBinder,
+        seen: list[str],
+        extracted: list[dict[str, Any]] | None = None,
+    ) -> None:
         self._inner, self.seen = inner, seen
+        self.extracted: list[dict[str, Any]] = [] if extracted is None else extracted
         self.capabilities = inner.capabilities
 
     def _keep(self, request: LLMRequest, response: LLMResponse) -> LLMResponse:
         if request.purpose == ASK_PURPOSE and isinstance(response.parsed, Asked):
             self.seen.append(response.parsed.text)
+        if request.purpose == EXTRACT_PURPOSE and isinstance(
+            response.parsed, Extraction
+        ):
+            self.extracted.append(response.parsed.model_dump(mode="json"))
         return response
 
     async def complete(self, request: LLMRequest) -> LLMResponse:
@@ -385,7 +400,7 @@ class Peek:
         return self._keep(request, await self._inner.stream(request, on_text))
 
     def with_sinks(self, sinks: Sequence[CallSink]) -> "Peek":
-        return Peek(self._inner.with_sinks(sinks), self.seen)
+        return Peek(self._inner.with_sinks(sinks), self.seen, self.extracted)
 
 
 async def _seed(session: Any, business: uuid.UUID, setup: Mapping[str, Any]) -> None:
@@ -461,15 +476,18 @@ async def attempt(
     try:
         for position, words in enumerate(case.turns, start=1):
             seen: list[str] = []
+            extracted: list[dict[str, Any]] = []
             view = await run_turn(
                 scope,
-                Peek(port, seen),
+                Peek(port, seen, extracted),
                 made.id,
                 uuid.uuid4(),
                 words,
                 extra_sinks=[Meter(report, result, position)],
             )
             result.turns.append(view)
+            for one in extracted:
+                result.extractions.append({"turn": position, "parsed": one})
             if view.fallback in RULE_FALLBACKS and seen:
                 result.refused_questions.append(
                     {"turn": position, "code": view.fallback, "text": seen[-1]}
@@ -549,6 +567,7 @@ def write_results(report: Report, directory: Path) -> Path:
             "turns": [t.model_dump(mode="json") for t in r.turns],
             "calls": r.calls,
             "refused_questions": r.refused_questions,
+            "extractions": r.extractions,
         }
         for r in report.results
     ]
