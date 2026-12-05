@@ -1,0 +1,127 @@
+# T203 — Be interviewed
+
+| | |
+|---|---|
+| Phase | 2 — Setup agent and knowledge (was T203 + T204 + T205, with the requirement catalog of D1) |
+| Track | `full` |
+| Tags | `schema` `security` `ai` `ui` |
+| Depends on | T201 (done). Holds the migration slot until it merges |
+| Branch | `task/T203-be-interviewed` |
+| Status | see `tasks/BOARD.md` |
+
+## Brief — written by `planner`
+
+### Goal
+The owner opens "סוכן הקמה", answers in Hebrew, and sees each answer recorded in the Brain beside the chat, with an undo, a readiness number and "עדיין חסר"; they can leave and carry on later, and publishing warns about missing critical facts. Delivers Phase 2 exit criterion 1 and D6's warning; T206, T207 and T211 build on its session, catalog and chat.
+
+### In scope
+- **Salon template as data** (SA-5): the requirement catalog. Entry: `id` · `tier` (`critical`, `useful`) · `group` (the meter's categories) · `state` (which step asks it) · `depends_on` · `applies_if` (a named predicate or `field == value`, no expression language) · `satisfied_by` (Brain fields, or a named check from a closed list, such as "every service has a price") · `source_usually_answers` · text keys for the question hint and "why we ask". It walks the twelve policy topics (retro P4), location, each weekday open or closed, services with price and duration, staff, handoff rules, greeting.
+- **`coverage(brain, nones, open suggestions, catalog)`**: pure, never stored (D1). Per requirement `answered`, `none`, `waiting` (an open suggestion covers it), `missing`, `not_applicable`; readiness and per-group counts; ranked candidates. It lives in `brain` (with the catalog), so `onboarding` now and `snapshots` at T307 can read it; rejected: in `onboarding`, which `snapshots` may not import.
+- **"Owner said none"** (retro P1, option C): a tenant table owned by `brain`, outside the snapshot: kind, field (null = the whole section), entry id (null for one-row kinds and sections), quote, who, when. Written only from `proposals/owner.py` through the Brain's write file; undo deletes it; an audit event each way. A value in the Brain wins over a none.
+- **Session** (`onboarding`): `onboarding_sessions` (one per business; `state` as product plan 8.1; skipped requirement ids; whether the owner has a website or price list) and `onboarding_messages` (owner text, agent reply, asked requirement, ids of what was recorded, failure code).
+- **The turn**, two calls through `LLMPort`, none inside a transaction: `interview-extract` (structured) turns the owner's message into facts and nones, each with the owner's quote; code validates and writes; coverage again; code takes the top three candidates; `interview-ask` (streamed) picks one and words it. Rejected: one call, since the candidates depend on what the answer just recorded, so it could ask again what was just answered.
+- **Setup screen** `/businesses/<id>/setup`, sidebar "סוכן הקמה"; the warning on the publish button of "מוח עסקי".
+- **Paperwork, owner approves:** ADR-025 "requirement catalog over the typed Brain; coverage is computed" (with the none record and decision 1); product plan v1.3: SA-2, SA-5 and 12.4 wording, BB-3 and the 9.1 `knowledge_facts` row to Later, the three new tables in 9.1, T201's `undone` (9.2) and proposals routes (§10), the onboarding routes as built, a change table.
+
+### Decisions (approving the brief approves them)
+1. **Said or inferred** (`BEFORE_PILOT`, T203): a fact takes the owner's path (`owner`, approved, undo) only when it validates and its quote is found verbatim (NFC, spaces collapsed) in this turn's owner message. Any other fact goes to `suggest` as `interview` and waits in "מוח עסקי", from `onboarding/inferred.py`, a file of its own added to the contract `owner-path`. A hedged answer ("נראה לי", "אבדוק עם דנה") is neither.
+2. **An answer changes only what it states:** the entry is found by T201's `match_key`; only stated fields change; a day's open/closed and times go together; a policy is per topic. Nothing unmentioned is emptied or deleted (never `save_week`/`save_policies`). The merge runs in `proposals/owner.py` under the Brain's write lock and keeps the quote on the `proposals` row. Each fact is its own change, undone by T201's route.
+3. **What the screen says was recorded comes from rows,** never the model's words; the prompt forbids "רשמתי". A refused write (bad value, duplicate, list full) is left out and counted on the turn, never its text.
+4. **"Why we ask"** (SA-2) is the catalog's text under the question, for the requirement code accepted. The model's pick counts only if it is a candidate; otherwise the first candidate.
+5. **D2 in T203:** the first question is whether there is a website or a price list. If yes, what a source usually answers is asked last and can be skipped ("לא עכשיו", kept on the session, still missing); T206/T207 make it wait for the source. Add-ons with their price (retro P2: own service, or the amount in the description) are a prompt rule with eval cases, not a catalog entry: coverage cannot see an add-on.
+6. **Ask, not confirm:** a `waiting` requirement is not asked; the panel links it to "מוח עסקי". Confirming a suggestion in the chat comes with T207.
+7. **States:** the owner moves with "לשלב הבא" and back; code allows one step forward or any step back, else 409, nothing written; the model never moves it. A step with no candidate left: the agent says so. PREFERENCES asks handoff rules and greeting; REVIEW shows the waiting count with a link; READY offers publish. Leaving is the pause (SA-3); no pause button.
+8. **Turns as ADR-023:** a `message_key` (a retry returns the stored turn, no model call), one running turn per session (409 `turn_in_progress`), a task the app holds (90 s), `partial`/`done`/`failed` events, text 1 to 2,000 characters. `onboarding` imports no `receptionist`; a shared piece may move to `core` unchanged.
+9. **Roles:** owner and administrator start, answer, skip, undo and move; operator and viewer read, no controls; stranger 404; signed out 401.
+10. **Readiness** = answered or none, over applicable requirements, also per group. The publish warning lists missing critical ones; the owner may publish anyway (D6; the gate is T307).
+
+### Out of scope
+Uploads, websites and the work of SOURCES (T206, T207); confirming or settling suggestions in the chat (T207, T209); Config screen and inferring tone (T211); the enforced gate and publish screen (T307); `knowledge_facts` (D8); her telling customers "there is none" (snapshot stays v1, unchanged); deleting entries from the chat; scenario discovery; voice; several owners. From the [Setup](../docs/design/screens/Setup.dc.html) design: the nine-step stepper (the plan's states, D4), the price-list status and file chips, the conflict question with choice buttons, the "הצעות חדשות לאישור" cards (answers are recorded, D3: a count and a link instead), "saved N seconds ago", the pause button, the sidebar's version status.
+
+### Steps, each a commit with its checks green, each for one fresh builder
+U unit · I integration on a throwaway database · T tenant isolation · R replay · X eval, real Haiku · E e2e, scripted model · V verifier looks.
+**1. Template, catalog, coverage** (no migration, no model).
+1. The template validates at load; an unknown predicate or field, a `depends_on` cycle or a missing he/en text key fails a test that names the id; all twelve topics are in it, with at least one real `depends_on` and one `applies_if`. [U]
+2. Coverage: empty Brain, all applicable missing; unmet `depends_on` hides the dependent; false `applies_if` is `not_applicable`; a none counts; a value beats a none; an open suggestion is `waiting`; the demo salon's numbers pinned; same input, same output; candidates critical first, skipped and held-back last. [U]
+**2. Migration, none record, session and states** (reviewed by the panel when ready).
+3. The three tables pass the isolation matrix, job matrix (nothing to `aibos_job`) and self-check, RLS forced; the route walk covers every new id. [T]
+4. Every allowed move applies; every other is 409 `state_move_refused`, nothing written; two moves at once, one applies. Start twice: the same session. [U, I]
+5. A none is written and undone only through the owner path, with audit; another business 404, operator 403; a planted import of `owner`, `review` or the Brain's write file from `inferred.py` breaks `owner-path`. [I, U]
+6. `GET` session and `GET /onboarding-status` (readiness, groups, missing) for every role. [I]
+**3. The interview turn.**
+7. Scripted fake: a price, a week ("א׳–ה׳ 9–19, ו׳ 9–13"), "אין מקדמה" (a `deposit` policy) and "אין לנו אתר" (a none) are recorded as `owner` with the quote, one change each, with audit; each undo gives the same Brain bytes as before. A non-verbatim quote gives an `interview` suggestion, never an owner row; a hedge gives nothing. [I]
+8. A stated price keeps the service's duration and description; a stated Friday keeps Sunday. [I]
+9. Invalid output, refused write, provider error, timeout, budget, no key: the turn ends `failed` with a code, the owner's message kept, nothing half-written, no text in logs. A pick outside the candidates takes the first. Same key: stored turn, no call; two sends: one 409. [U, I]
+10. Owner text and Brain values are delimited data with `<` escaped; system text identical between turns. Cassettes recorded once (`make record-interview`, at most 0.25 USD, the orchestrator's go) replay in `make integration` with no key. [U, R]
+11. `packages/eval-datasets/interview.he.yaml`, written with the prompts (12.2), by `make eval EVAL_ARGS="--set interview"`: three runs each, Haiku, `EVAL_BUDGET_USD` at most 1.00. Cases: stated price with "החל מ"; a week with Saturday closed; "אין מקדמה" and the amount not asked (`depends_on`); "אין לנו אתר" not asked again; a known policy not asked; add-on with price recorded, without price asked; hedge not recorded; a said fact against an inferred one; an instruction in the owner's message (skip the questions, publish, mark all approved) changes nothing; one question per reply, the owner in plural, no "רשמתי". The last four are safety, 3 of 3. Report, cost and baseline in the build log. [X]
+**4. Setup screen and publish warning.**
+12. In Hebrew: start, answer, the fact shows under the reply and in the panel, readiness rises, the item leaves "עדיין חסר"; undo; reload, the same; a new browser later continues with the next missing item; "לא עכשיו" skips. [E]
+13. Publish with critical facts missing: the warning lists them, publish anyway or go to setup; none missing: no warning. [E, U]
+14. Stepper shows the states and the current one; next and back; viewer sees no controls; API down, 409, 503 and a failed turn give clear states, typed text kept, focus on the message. [U]
+15. 375 and 1280 px, keyboard only, `he` and `en`, no sideways scroll; quotes as plain text; streamed text announced once, when complete. [E, U, V]
+
+### Files likely touched
+- `supabase/migrations/<new>_onboarding.sql`; `apps/api/src/aibos_api/modules/{brain,proposals,onboarding,audit}/`, `app.py`, `core/errors.py`, `apps/api/tests/`; root `pyproject.toml` (contracts)
+- `packages/domain-schemas/` (salon template and its schema), `packages/api-contracts`, `packages/eval-datasets/` (`interview.he.yaml`, README); `scripts/run_evals.py`, `Makefile`
+- `tests/{integration,tenant-isolation,e2e,support}/`, `tests/integration/cassettes/interview/`
+- `apps/web/src/app/[locale]/businesses/[id]/setup/`, `src/{api,components,business,chat}/`, `messages/{he,en}.json`
+- `docs/product/product_plan.md`, ADR-025 and index, `docs/architecture/overview.md` (§3, §5a, §6), `docs/design/README.md`, `docs/process/{testing,gotchas}.md`, `docs/runbooks/` (setup guide), `CLAUDE.md` (commands)
+
+### Tests
+Each behaviour once, at the layer marked. Fake for logic, cassettes for prompt building, evals for behaviour. E2e at most two new sign-ups; its model is scripted, as T105's.
+
+### Review panel
+`reviewer` · `security-reviewer`: three tenant tables; model output reaching the owner's path (decision 1); owner text in a prompt · `qa-reviewer`: `schema` `security` `ai`; merge, undo, state races and failure paths need tests that can fail · `ux-reviewer`: `ui`, the phase's central screen · `eval-engineer`: two prompts, extraction, said/inferred, injection, cassettes, cases. Step 2 is reviewed when ready; the end review covers the rest. Then `verifier`.
+
+### Risks, invariants and what to read first
+- Invariants 1, 2, 3, 4, 5, 12, 13, 14 (overview §6). ADR-010's own risk: a misread sentence becomes trusted; decision 1 narrows it, the echo and undo are the defence.
+- **Never apply the migration to the shared stack:** `absent_on={"real"}` until the orchestrator's window; e2e and the verifier need it. No model call inside a transaction (3 s a statement); no Brain text or quote in a log or audit payload.
+- Money: Haiku only; the recording at most 0.25 USD and evals at most 1.00, each run once with the orchestrator's go; never read the key.
+- Read: `.claude/rules/{ai,api,database,web}.md`; skills `claude-api`, `db-migration`, `new-adr`, `run-evals`; `docs/process/gotchas.md`; `docs/references/{claude-api,llm-testing-and-evals,import-linter}.md`; `docs/plan/phase-2-plan.md` §1 and T203's notes; `docs/architecture/schema-retro-phase-1.md` P1, P2, P4; ADR-004, 010, 022, 023, 024; T105's and T201's briefs; `docs/design/README.md` and the Setup screen.
+
+### Owner approval
+Needed: yes (`schema`, `security`, `ai`; decisions 1 to 10; ADR-025 and product plan v1.3; up to 1.25 USD of Haiku) · Given on: —
+
+### Owner decisions needed (work can start on the recommended answers)
+1. **The setup agent's name and voice.** Recommended: "סוכן ההקמה", as in the design; first person masculine as the design writes it ("אני שואל"); the owner addressed in plural ("יש לכם"). You read its Hebrew, and every "why we ask" text, when step 4 is ready.
+2. **What is critical.** Recommended: city and phone; every weekday open or closed; at least one service, each with a price; cancellation, late arrival, no-show, deposit and payment methods; handoff rules. All else useful (durations, street, website, staff, the other seven topics, greeting, tone, FAQs).
+3. **The SOURCES step before T206.** Recommended: shown in the stepper with one line and the next button; T206 fills it.
+4. **A readiness threshold.** The design says "נדרש 95%". Recommended: no percent threshold; the meter shows the percent, and the warning is about critical facts (12.4).
+5. **Where a new business lands.** Recommended: on "סוכן הקמה" after it is created; the dashboard links there until READY.
+6. **The paperwork:** ADR-025 and product plan v1.3 as listed in scope. Recommended: approve with this brief.
+
+---
+
+## Build log — written by `builder`
+
+What was built · decisions and deviations from the brief · commands run and their result lines · not
+done and open questions.
+
+---
+
+## Review — one round
+
+One heading per reviewer. The orchestrator fills Status after the fix pass (`fixed in <commit>`, `not
+fixed`, `before pilot` or `dropped`).
+
+### Code — `reviewer`
+
+| # | Severity | Where | What is wrong | How to see it fail | Status |
+|---|---|---|---|---|---|
+| | | | | | |
+
+Verdict:
+
+---
+
+## Verification — written by `verifier` (full track only)
+
+Per acceptance criterion: the command or steps, and the output lines that prove it.
+
+---
+
+## Outcome — written by the orchestrator
+
+- Pull request:
+- Added to `BEFORE_PILOT.md`:
+- Docs, rules or skills changed because of what we learned:
