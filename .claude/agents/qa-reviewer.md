@@ -35,7 +35,10 @@ evidence format) and the Brief's test plan first. Read the build log last.
 7. **The gate.** New test files are actually collected by `make verify`; a stage that prints
    `SKIP` is not counted as a pass.
 
-Run the suites yourself (`make verify`, or the narrower command) where a claim looks doubtful.
+Run a test yourself where a claim looks doubtful, or to see one go red on a scratch copy: that
+test file or that test only (`uv run pytest <path>::<name>`), never a whole stage or `make verify`.
+CI runs every stage on the pull request while you review; for point 7, read its log for the new
+files instead of running the stage.
 
 ## Findings
 In the Review section of the task file under a "QA" heading: severity (`blocker`, `major`,

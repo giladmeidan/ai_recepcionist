@@ -19,8 +19,9 @@ Create the branch `task/T###-slug` in its own git worktree from the latest `orig
 1. **Brief.** Write it yourself from `tasks/TEMPLATE.md`, 60 lines at most: goal, in and out of scope,
    acceptance criteria, files, tests. Look at the code first. Take in the entries of
    `tasks/BEFORE_PILOT.md` whose trigger is this task. A question only the owner can answer is asked now.
-2. **Build.** Start `builder` with the task file path.
-3. **Review.** Start `reviewer`, once. Send every blocker and major back to the same builder in one fix
+2. **Build.** Start `builder` with the task file path. When it reports, push the branch and open the
+   pull request as a draft (`gh pr create --draft`), so CI runs the whole gate while the review runs.
+3. **Review.** Start `reviewer`, once, without waiting for CI. Send every blocker and major back to the same builder in one fix
    pass, with the tiny minors, and check each fix against its finding yourself.
 4. **Look.** If a screen changed, open it yourself: Hebrew, phone and desktop.
 5. **Ship** (below). There is no planner, no panel and no verifier.
@@ -33,8 +34,10 @@ track: add the missing reviewers, and the verifier.
    `paid` or `owner`, or it changes scope → show the owner the goal, scope and acceptance criteria, and
    wait for a yes. Otherwise continue. Set the row to `planned`.
 2. **Build.** Start `builder` with the task file path and set the row to `building`. Give a brief with
-   steps one step at a time; use a fresh builder when the context is full. One `make verify` passes before review.
-3. **Review.** Confirm the panel against workflow.md "The review panel": add an agent if the diff touches
+   steps one step at a time; use a fresh builder when the context is full. Nobody runs `make verify` locally: when the last
+   step reports, push the branch and open the pull request as a draft (`gh pr create --draft`), so CI runs
+   the whole gate while the panel reviews. A red stage goes back to the builder with the review findings.
+3. **Review.** Start the panel without waiting for CI. Confirm the panel against workflow.md "The review panel": add an agent if the diff touches
    more than the brief said, never drop a required one. Start them all in parallel on the same commit, and
    set the row to `review`. One round; nobody runs again. Blockers and majors from everyone go to the
    same builder in one fix pass; read the fix diff against each finding and record `fixed in <commit>` or
@@ -53,8 +56,8 @@ track: add the missing reviewers, and the verifier.
 2. On the branch, in one last commit: write the Outcome section (10 lines at most), move the row to the
    board's Done table, add the `tasks/BEFORE_PILOT.md` entries, and rewrite the lines of `HANDOFF.md`
    that changed (one page, 60 lines at most).
-3. Open the pull request from `task/T###-slug`. Its body links the task file and says in a few lines
-   what now works. Put its number in the Done table and the Outcome, and push.
+3. Finish the draft pull request from `task/T###-slug` and mark it ready (`gh pr ready <N>`). Its body
+   links the task file and says in a few lines what now works. Put its number in the Done table and the Outcome, and push.
 4. If `main` moved: `git fetch && git merge origin/main` (never rebase or force-push a pushed branch), keep
    both sides in `tasks/BOARD.md`, and push. CI tests the merged commit.
 5. Merge (squash) when the `verify` job is green on the latest push (`gh pr checks <N>`); do not ask the
