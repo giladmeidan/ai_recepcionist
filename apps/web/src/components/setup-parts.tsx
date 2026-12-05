@@ -451,7 +451,7 @@ export function ReadinessPanel({
                   </span>
                   {why !== null && (
                     <details className="text-small text-muted-foreground">
-                      <summary className="cursor-pointer py-3 sm:py-1">
+                      <summary className="min-h-11 cursor-pointer py-3 sm:min-h-0 sm:py-1">
                         <span aria-hidden="true">{t("whyLabel")}</span>
                         <span className="sr-only">{t("whyAbout", { label })}</span>
                       </summary>

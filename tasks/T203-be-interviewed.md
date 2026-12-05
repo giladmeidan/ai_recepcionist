@@ -224,6 +224,27 @@ Needed: yes (`schema`, `security`, `ai`; decisions 1 to 10; ADR-025 and product 
   (2) A full-page screenshot draws the sticky composer over the chat at 375 px; in a real window it sticks to the
   bottom as the playground's. (3) The skipped-note ("דילגנו") is not kept across a reload; the question is.
 
+**End-review fix pass B — the web screen** (ux M1–M4, ux m1–m5, code m5, the orchestrator's minors).
+- Focus and announcements: one pair of `sr-only` regions for everything said once (a finished turn, an undo, the agent's
+  line after a start, a skip or a move). Undo: focus on its "בוטל", "<fact>: בוטל." said. Move: focus on the line under the
+  title, read as "שלב N מתוך 5: <name>". SOURCES, REVIEW, READY and a step with no candidate: no open question, no skip, no
+  composer, the agent's line. "להשלמה עם סוכן ההקמה" runs `completeSetupAction` (back to the step of the first missing
+  critical item the agent can ask, `toComplete`/`askingStep`, a test ties `askingStep` to the catalog), then opens setup.
+  "עדיין חסר": critical first with a "חשוב" chip, "ועוד N פרטים" opens the list. Undo named by its fact ("עיר חולון").
+  Chat h2 (`sr-only`), "למה שואלים על <label>"; 44 px at 375 (try again, check again, waiting link, summary, more).
+  Stepper lines only in a container of 42rem or more. Enter hint only `sm` with a fine pointer. Refresh dispatches
+  `refreshed`, which the reducer ignores while a send runs (code m5). Dashboard card: owner/admin only; at READY
+  "publish" while no version was ever published.
+- New keys (draft, he/en): `Setup.noQuestions`, `Setup.announce.step`, `Setup.announce.undone`, `Setup.panel.critical`,
+  `Setup.panel.less`, `Setup.panel.whyAbout`, `Dashboard.publishTitle`, `Dashboard.publishText`,
+  `Dashboard.publishLink`. `Setup.panel.more` is now the expand button's label (unchanged words).
+- Waits for part A's `open_question`: `openQuestion` still derives the question; the failed-turn question (ux m1) and
+  the M3 landing assertion of `setup.spec.ts` (a stored follow-up question stands after the move back) need it.
+- Commands: web `eslint`, `prettier`, `tsc` (web and e2e) pass; `vitest` 95 files, 2847 passed. `make lint`/`make
+  typecheck` fail only in part A's unfinished Python files. `make e2e` 38 passed, 2 failed (setup specs); fixed the
+  connector check and the summary's 43.5 px; rerun of `setup.spec.ts`: English passes, Hebrew fails only at the M3
+  landing above. Screenshots refreshed in `tasks/evidence/T203/` (+ sources he 1280/375, missing-all, back-to-complete).
+
 ---
 
 ## Review — one round

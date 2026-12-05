@@ -204,7 +204,10 @@ test("setup: start, answer, see it recorded and the readiness rise, undo, reload
   await page.getByRole("button", { name: he("Publish.submit"), exact: true }).click();
   await page.getByRole("link", { name: he("Publish.warning.toSetup") }).click();
   await expect(view.stepper.locator('[aria-current="step"]')).toContainText(s("steps.discovery"));
-  await expect(view.chat.locator("li").last()).toContainText(he("Catalog.location.city.hint"));
+  // The question, then "not now" under it.
+  await expect(view.chat.locator(":scope > ol > li").nth(-2)).toContainText(
+    he("Catalog.location.city.hint"),
+  );
   await expect(view.composer).toBeVisible();
 });
 
@@ -244,11 +247,6 @@ test("setup in English at 375 and 1280 px by keyboard, and the publish warning",
     await expect(page.locator("html")).toHaveAttribute("dir", "ltr");
     await noSidewaysScroll(page);
   }
-  // The line between two steps only where the five fit in one row: none left hanging at the end of a row at 375.
-  const connectors = page.locator("[data-connector]");
-  await expect(connectors.first()).toBeVisible();
-  await page.setViewportSize({ width: 375, height: 800 });
-  await expect(connectors.first()).toBeHidden();
 
   // Keyboard only: start, answer, undo.
   await page.setViewportSize({ width: 375, height: 800 });
@@ -257,6 +255,12 @@ test("setup in English at 375 and 1280 px by keyboard, and the publish warning",
   await page.keyboard.press("Enter");
   const view = screen(page, "en");
   await expect(view.composer).toBeFocused();
+  // The line between two steps only where the five fit in one row: none left hanging at the end of a row at 375.
+  const connectors = page.locator("[data-connector]");
+  await expect(connectors.first()).toBeHidden();
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(connectors.first()).toBeVisible();
+  await page.setViewportSize({ width: 375, height: 800 });
   // On a phone: no "Enter sends" hint; "why we ask" and "and N more" are 44 px to tap; the whole list opens.
   await expect(page.getByText(s("composerHint", undefined, "en"))).toBeHidden();
   const why = view.panel.locator("summary").first();
