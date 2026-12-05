@@ -3,10 +3,14 @@ import type { BusinessView } from "../api/businesses";
 import type { Proposals, Waiting } from "../api/proposals";
 import { canEdit } from "../business/labels";
 import { suggestionPath } from "../business/sections";
-import { groupsOf, isCritical, mayGoInBulk, seenOf } from "../business/suggestions";
+import { CONFLICTS, groupsOf, isCritical, mayGoInBulk, seenOf } from "../business/suggestions";
 import { getPathname } from "../i18n/navigation";
-import { CHANGES_ID, FACTS_ID } from "./overview-parts";
-import { SuggestionContent, SuggestionPill, useSuggestionName } from "./suggestion-content";
+import {
+  SuggestionContent,
+  SuggestionLine,
+  SuggestionPill,
+  useSuggestionName,
+} from "./suggestion-content";
 import { WaitingList } from "./waiting-list";
 
 // What each suggestion is called here. Those of one name (from a page and from a file, say) are told apart by number,
@@ -29,25 +33,42 @@ function useTitles(waiting: readonly Waiting[]): Map<string, string> {
   );
 }
 
-// The suggestions that wait, in the groups of ADR-010. Each says everything a decision needs. The words are made
-// here and the choosing and deciding are `waiting-list.tsx`. A role that may not edit sees the same, with no control.
+// The suggestions that wait: first the sets of those that differ, each a card of its own, then the groups of ADR-010,
+// each suggestion a line that opens (T213). Each says everything a decision needs. The words are made here and the
+// choosing and deciding are `waiting-list.tsx`. A role that may not edit sees the same, with no control.
 export function WaitingSuggestions({
   business,
   proposals,
   approved,
 }: {
   business: BusinessView;
-  proposals: Pick<Proposals, "waiting" | "more" | "changes">;
+  proposals: Pick<Proposals, "waiting" | "more">;
   // One was just approved on its own page.
   approved: boolean;
 }) {
   const t = useTranslations("Suggestions");
-  const page = useTranslations();
   const locale = useLocale();
-  const { waiting, more, changes } = proposals;
+  const nameOf = useSuggestionName();
+  const { waiting, more } = proposals;
   const edits = canEdit(business.role);
   const titles = useTitles(waiting);
   const total = waiting.length;
+  const rowOf = (one: Waiting, differShown: boolean) => {
+    const title = titles.get(one.id)!;
+    return {
+      id: one.id,
+      title,
+      seen: seenOf(one),
+      whole: one.after !== null,
+      bulk: mayGoInBulk(one),
+      href: getPathname({ href: suggestionPath(business.id, one.id), locale }),
+      pill: <SuggestionPill one={one} />,
+      line: <SuggestionLine one={one} />,
+      content: <SuggestionContent one={one} name={title} edits={edits} differShown={differShown} />,
+    };
+  };
+  const grouped = groupsOf(waiting);
+  const differing = grouped.flatMap(({ sets }) => sets.filter((set) => set.length > 1));
   return (
     <WaitingList
       businessId={business.id}
@@ -56,43 +77,33 @@ export function WaitingSuggestions({
       count={total === 0 ? null : t(more ? "countMore" : "count", { count: total })}
       intro={total === 0 ? t("empty") : t(edits ? "hint" : "hintReadOnly")}
       more={more ? t("more", { count: total }) : null}
-      further={
-        total === 0
+      groups={[
+        ...(differing.length === 0
           ? []
           : [
-              { id: FACTS_ID, title: page("Details.sectionsTitle") },
-              ...(changes.length > 0 ? [{ id: CHANGES_ID, title: page("Changes.title") }] : []),
-            ]
-      }
-      groups={groupsOf(waiting).map(({ group, sets }) => ({
-        group,
-        title: t(`groups.${group}`),
-        count: t("count", { count: sets.flat().length }),
-        critical: isCritical(group),
-        sets: sets.map((set) => ({
-          differ: set.length > 1 ? t("differ", { count: set.length }) : null,
-          rows: set.map((one) => {
-            const title = titles.get(one.id)!;
-            return {
-              id: one.id,
-              title,
-              seen: seenOf(one),
-              whole: one.after !== null,
-              bulk: mayGoInBulk(one),
-              href: getPathname({ href: suggestionPath(business.id, one.id), locale }),
-              pill: <SuggestionPill one={one} />,
-              content: (
-                <SuggestionContent
-                  one={one}
-                  name={title}
-                  edits={edits}
-                  differShown={set.length > 1}
-                />
-              ),
-            };
-          }),
-        })),
-      }))}
+              {
+                group: CONFLICTS,
+                title: "",
+                count: "",
+                critical: true,
+                sets: differing.map((set) => ({
+                  name: nameOf(set[0]!),
+                  differ: t("differ", { count: set.length }),
+                  rows: set.map((one) => rowOf(one, true)),
+                })),
+              },
+            ]),
+        ...grouped
+          .map(({ group, sets }) => ({ group, sets: sets.filter((set) => set.length === 1) }))
+          .filter(({ sets }) => sets.length > 0)
+          .map(({ group, sets }) => ({
+            group,
+            title: t(`groups.${group}`),
+            count: t("count", { count: sets.length }),
+            critical: isCritical(group),
+            sets: sets.map((set) => ({ name: "", differ: null, rows: [rowOf(set[0]!, false)] })),
+          })),
+      ]}
     />
   );
 }

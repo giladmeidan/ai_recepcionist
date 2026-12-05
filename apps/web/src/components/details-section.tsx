@@ -13,6 +13,7 @@ import {
 } from "../business/details-forms";
 import { canEdit } from "../business/labels";
 import type { SavedNote } from "../business/saved-change";
+import { viewHref } from "../business/details-view";
 import { detailsPath, type Section } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import { BACK_LINE, BACK_LINK } from "./back-link";
@@ -29,6 +30,7 @@ export type Details = { business: BusinessView; brain: Brain; live: LiveVersion 
 // The frame of every page under the first one: the way back, the title, the draft banner.
 export function Frame({
   back,
+  from,
   title,
   text,
   details,
@@ -36,6 +38,8 @@ export function Frame({
 }: {
   // The section to go back to from an entry; none is the landing page.
   back?: Section;
+  // A section's own page goes back to that section on the landing page's facts tab (T213).
+  from?: Section;
   title: React.ReactNode;
   text?: string;
   details: Details;
@@ -48,7 +52,15 @@ export function Frame({
       <header>
         <p className={BACK_LINE}>
           <a
-            href={getPathname({ href: detailsPath(details.business.id, back), locale })}
+            href={
+              from && !back
+                ? viewHref(
+                    getPathname({ href: detailsPath(details.business.id), locale }),
+                    "facts",
+                    from,
+                  )
+                : getPathname({ href: detailsPath(details.business.id, back), locale })
+            }
             className={BACK_LINK}
           >
             {back ? t(`sections.${back}.title`) : t("title")}
@@ -155,6 +167,7 @@ export function SectionView({
         : null;
   return (
     <Frame
+      from={section}
       title={t(`sections.${section}.title`)}
       text={t(`sections.${section}.description`)}
       details={details}

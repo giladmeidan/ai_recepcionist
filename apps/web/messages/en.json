@@ -148,7 +148,6 @@
     "draftNever": "The business isn't published yet. The receptionist can answer customers only after the first publish.",
     "sectionsTitle": "What the receptionist knows",
     "notFilled": "Not filled in",
-    "approved": "Approved",
     "edit": "Edit",
     "fill": "Fill in",
     "view": "View",
@@ -192,7 +191,32 @@
         "description": "How she speaks, in which languages, and when she hands over to a person"
       }
     },
-    "sectionPageTitle": "{section} – AI Business OS"
+    "sectionPageTitle": "{section} – AI Business OS",
+    "tabsLabel": "Parts of the Business Brain",
+    "tabs": {
+      "suggestions": "Waiting for approval",
+      "facts": "What the receptionist knows",
+      "changes": "Recent changes"
+    },
+    "statsLabel": "The Business Brain in numbers",
+    "stats": {
+      "facts": "{count, plural, one {approved fact} other {approved facts}}",
+      "waiting": "{count, plural, one {suggestion waiting} other {suggestions waiting}}",
+      "conflicts": "{count, plural, one {open conflict} other {open conflicts}}"
+    },
+    "sectionsLabel": "The parts of what the receptionist knows",
+    "waitingHere": "A suggestion here is waiting for approval",
+    "columns": {
+      "name": "Fact",
+      "value": "What it says",
+      "source": "Source"
+    },
+    "search": {
+      "label": "Search everything the receptionist knows",
+      "placeholder": "For example “keratin” or “Friday”",
+      "none": "No fact has “{query}” in it.",
+      "found": "{count, plural, one {One fact found} other {# facts found}}"
+    }
   },
   "Suggestions": {
     "title": "Suggestions waiting for approval",
@@ -201,7 +225,6 @@
     "empty": "No suggestions are waiting for approval right now.",
     "more": "These are the first {count} suggestions. There are more, and they will show once you have handled some of these.",
     "countMore": "More than {count} suggestions",
-    "further": "Further down this page:",
     "count": "{count, plural, one {# suggestion} other {# suggestions}}",
     "groups": {
       "prices": "Prices",
@@ -210,7 +233,6 @@
       "rest": "Everything else"
     },
     "critical": "Especially important",
-    "selectAll": "Select everything that can be approved together ({count})<of>: {group}</of>",
     "select": "Select: {name}",
     "one": "{name}, suggestion {index} of {count}",
     "differ": "{count, plural, other {# different suggestions for the same detail}}",
@@ -254,7 +276,7 @@
     "approveChosen": "Approve the selected",
     "max": "Up to {max} suggestions can be approved together. After that you can select more.",
     "approved": "Approved. The detail is in the Business Brain now, and reaches customers with the next publish.",
-    "rejected": "The suggestion was rejected. Nothing changed in the Business Brain. If you want the detail after all, you can add it yourself further down this page, under “What the receptionist knows”.",
+    "rejected": "The suggestion was rejected. Nothing changed in the Business Brain. If you want the detail after all, you can add it yourself in the “What the receptionist knows” tab.",
     "decided": "This suggestion was already handled in the meantime, so there is nothing to do with it.",
     "approvedMany": "{count, plural, =0 {No suggestion was approved.} one {# suggestion was approved. It reaches customers with the next publish.} other {# suggestions were approved. They reach customers with the next publish.}}",
     "stayed": "These were not approved:",
@@ -293,7 +315,8 @@
     "notShown": "This suggestion is not among the ones shown right now",
     "notShownText": "There are more suggestions than can be shown at once, and this one may still be waiting. It will show in the list once you have handled some of the others.",
     "loadError": "We couldn't load the suggestions.",
-    "back": "Back to the Business Brain"
+    "back": "Back to the Business Brain",
+    "selectEvery": "Select everything that can be approved together ({count})"
   },
   "Sources": {
     "you": "You",
@@ -317,7 +340,8 @@
     "deleted": "Deleted",
     "you": "You",
     "other": "Someone else on the team",
-    "changedAgain": "Changed again since, so it can't be undone"
+    "changedAgain": "Changed again since, so it can't be undone",
+    "empty": "There are no changes to the Business Brain yet."
   },
   "Undo": {
     "deleted": "Deleted.",
@@ -343,7 +367,6 @@
     "live": "Live",
     "publishedAt": "Published on {date}",
     "never": "No version has been published yet",
-    "explain": "Publishing turns all the details into a new version, and from then on the receptionist answers from it.",
     "submit": "Publish",
     "pending": "Publishing…",
     "done": "Version {version} is published. The receptionist answers from it now.",

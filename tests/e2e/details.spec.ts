@@ -24,13 +24,23 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
 
   const main = page.locator("main");
   const alert = main.getByRole("alert");
-  const status = main.getByRole("status");
+  // The one status that says something: the facts tab has the search's own, empty until a search (T213).
+  const status = main.getByRole("status").filter({ hasText: /./ });
   const undo = main.getByRole("button", { name: he("Undo.submit") });
   const publish = main.getByRole("button", { name: he("Publish.submit") });
-  const section = (name: string) =>
-    main.getByRole("link", { name: he(`Details.sections.${name}.title`) });
-  await expect(main.getByText(he("Details.notFilled"), { exact: true })).toHaveCount(7);
+  const tabs = main.getByRole("navigation", { name: he("Details.tabsLabel") });
+  const menu = main.getByRole("navigation", { name: he("Details.sectionsLabel") });
+  // A section's own page, the way a person gets there from the first page: the facts tab, the section in its
+  // menu, then its link (T213).
+  const section = async (name: string) => {
+    const title = he(`Details.sections.${name}.title`);
+    await tabs.getByRole("link", { name: he("Details.tabs.facts") }).click();
+    await menu.getByRole("link", { name: title }).click();
+    await main.getByRole("link", { name: new RegExp(`: ${title}$`) }).click();
+  };
   await expect(main).toContainText(he("Details.draftNever"));
+  const stats = main.getByRole("list", { name: he("Details.statsLabel") }).getByRole("link");
+  await expect(stats).toHaveText([/^0/, /^0/, /^0/]);
 
   // Nothing to publish: both reasons, each with a link to its section. The button has the focus again.
   await publish.click();
@@ -56,7 +66,9 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
 
   // The address. The city is in the sidebar without a reload, and what was typed is now what is stored.
   await main.getByRole("link", { name: he("Details.title") }).click();
-  await section("contact").click();
+  // Back from a section lands on that section of the facts tab (T213 R4).
+  await expect(page).toHaveURL(`${details}?view=facts&section=services`);
+  await section("contact");
   await field(page, "contact.city").fill("  גבעתיים ");
   await saveButton(page).click();
   await expect(status).toHaveText(form("saved"));
@@ -67,7 +79,7 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
 
   // Two policies, one under a topic of T098, still there after a reload.
   await main.getByRole("link", { name: he("Details.title") }).click();
-  await section("policies").click();
+  await section("policies");
   await field(page, "policies.cancellation").fill("עד 24 שעות לפני התור.");
   await field(page, "policies.pets").fill("אפשר להגיע עם כלב קטן.");
   await saveButton(page).click();
@@ -78,7 +90,7 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   // The week, on a phone, with one button: open, closed and not known.
   await page.setViewportSize({ width: 375, height: 812 });
   await main.getByRole("link", { name: he("Details.title") }).click();
-  await section("hours").click();
+  await section("hours");
   const day = (name: string) => main.getByRole("group", { name });
   const state = (name: string) => day(name).getByRole("combobox");
   const at = (name: string, key: string) => day(name).getByLabel(form(`day.${key}`));
@@ -110,7 +122,12 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   // No page is wider than the phone.
   const pages = ["contact", "hours", "services", "staff", "policies", "faqs", "preferences"];
   const added = ["hours/new", "services/new", "staff/new", "faqs/new"];
-  for (const path of ["", ...[...pages, ...added].map((name) => `/${name}`)]) {
+  for (const path of [
+    "",
+    "?view=facts",
+    "?view=changes",
+    ...[...pages, ...added].map((name) => `/${name}`),
+  ]) {
     await page.goto(details + path);
     await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
     const overflow = await page.evaluate(
@@ -120,21 +137,41 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   }
   await page.setViewportSize({ width: 1280, height: 720 });
 
-  // A double click posts once, so the answer is "published" and not the second one's "nothing changed".
-  await page.goto(details);
-  await expect(main.getByText(he("Details.notFilled"), { exact: true })).toHaveCount(3);
+  // Every fact is on the first page's facts tab, a section at a time, with its value (T201, T213): a service, six
+  // days, the address and two policies, all typed here, so none says a source. The search finds one in any section.
+  await page.goto(`${details}?view=facts&section=hours`);
   await expect(main).toContainText(he("Details.counts.weekdays", { count: "6" }));
-
-  // Every fact is on the first page with its value and its source (T201): a service, six days, the address and
-  // two policies, all typed here. Each save is in the last changes; only the newest of a thing can be undone.
-  const facts = main.getByRole("listitem").filter({ hasText: he("Details.approved") });
-  await expect(facts).toHaveCount(10);
-  for (const text of [/תספורת.*120.*₪.*45/s, /יום שלישי.*09:00–18:00.*13:00–14:00/s, /גבעתיים/]) {
-    await expect(facts.filter({ hasText: text })).toContainText(he("Sources.you"));
+  const facts = main.getByRole("row");
+  for (const [name, text] of [
+    ["services", /תספורת.*120.*₪.*45/s],
+    ["hours", /יום שלישי.*09:00–18:00.*13:00–14:00/s],
+    ["contact", /גבעתיים/],
+  ] as const) {
+    await menu.getByRole("link", { name: he(`Details.sections.${name}.title`) }).click();
+    await expect(facts.filter({ hasText: text })).not.toContainText(he("Sources.you"));
   }
+  await expect(main.getByText(he("Details.notFilled"), { exact: true })).toHaveCount(0);
+  await expect(stats.first()).toHaveText(/^10/);
+  const search = main.getByRole("searchbox", { name: he("Details.search.label") });
+  await search.fill("סוקולוב");
+  await expect(main.getByText(he("Details.search.none", { query: "סוקולוב" }))).toBeVisible();
+  // The words on the screen are found, not only what is stored: a closed day says "סגור" (R5), and how many were
+  // found is said.
+  await search.fill(he("DetailsForm.day.closed"));
+  await expect(facts.filter({ hasText: "יום שבת" })).toBeVisible();
+  await expect(main.getByRole("status").filter({ hasText: "נמצא פרט אחד" })).toBeVisible();
+  await search.fill("תספורת");
   await expect(facts.getByRole("link", { name: "תספורת" })).toBeVisible();
+  await search.fill("");
+  await expect(facts.filter({ hasText: /גבעתיים/ })).toBeVisible();
+
+  // Each save is in the last changes, a tab of their own; only the newest of a thing can be undone.
+  await tabs.getByRole("link", { name: he("Details.tabs.changes") }).click();
   await expect(main.getByRole("heading", { name: he("Changes.title") })).toBeVisible();
   await expect(undo).toHaveCount(4);
+
+  // A double click posts once, so the answer is "published" and not the second one's "nothing changed".
+  await page.goto(details);
   let posts = 0;
   page.on("request", (r) => (posts += r.url() === details && r.method() === "POST" ? 1 : 0));
   await publish.dblclick();
@@ -147,7 +184,7 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
 
   // A higher price. The list it comes back to offers to undo exactly that save, by keyboard: the notice has the
   // focus, then its button, then what came of it. A page that is left does not offer it again.
-  await section("services").click();
+  await section("services");
   await service.click();
   await expect(field(page, "services.priceAmount")).toHaveValue("120");
   await field(page, "services.priceAmount").fill("135");
@@ -181,11 +218,15 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   await expect(main).toContainText(he("Publish.liveVersion", { version: "2" }));
   await expect(main).toContainText(he("Details.draftLive", { version: "2" }));
 
-  // Undoing a change that is published says when customers get it, and the live version stays.
+  // Undoing a change that is published says when customers get it, on the tab it was made on, and the live
+  // version stays.
+  await page.goto(`${details}?view=changes`);
   await undo.first().click();
   await expect(page.locator(":focus")).toHaveText(he("Undo.donePublished"));
-  await expect(facts.filter({ hasText: "תספורת" })).toContainText("120");
+  await expect(page).toHaveURL(`${details}?view=changes`);
   await expect(main).toContainText(he("Publish.liveVersion", { version: "2" }));
+  await page.goto(`${details}?view=facts&section=services`);
+  await expect(facts.filter({ hasText: "תספורת" })).toContainText("120");
   for (const width of [375, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     const overflow = await page.evaluate(
@@ -193,4 +234,25 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
     );
     expect(overflow, `sideways scroll of the facts at ${width}`).toBe(0);
   }
+
+  // With no script the tabs and the sections are links that work, and there is no search to type into.
+  const noScript = await page
+    .context()
+    .browser()!
+    .newContext({ storageState: await page.context().storageState(), javaScriptEnabled: false });
+  const plain = await noScript.newPage();
+  await plain.goto(details);
+  const plainMain = plain.locator("main");
+  await plainMain
+    .getByRole("navigation", { name: he("Details.tabsLabel") })
+    .getByRole("link", { name: he("Details.tabs.facts") })
+    .click();
+  await plainMain
+    .getByRole("navigation", { name: he("Details.sectionsLabel") })
+    .getByRole("link", { name: he("Details.sections.services.title") })
+    .click();
+  await expect(plain).toHaveURL(`${details}?view=facts&section=services`);
+  await expect(plainMain.getByRole("row").filter({ hasText: "תספורת" })).toContainText("120");
+  await expect(plainMain.getByRole("searchbox")).toHaveCount(0);
+  await noScript.close();
 });

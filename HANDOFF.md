@@ -19,7 +19,7 @@ a price change, a publish and a rollback.
 **The owner keeps the Brain and reviews suggestions (T102, T201).** "מוח עסקי" (`/businesses/<id>/details`, the old "פרטי
 העסק") shows the live version, the waiting suggestions and every fact with its source. The owner or an administrator
 approves, edits, rejects or approves many at once, edits by form, and can undo their own saves; only the owner publishes.
-Nothing makes suggestions yet but `make demo-proposals` (guide: `docs/runbooks/review-suggestions.md`).
+Since T213 the page is three tabs (suggestions, facts, changes), with suggestions folded by category and one facts section at a time with search. Nothing makes suggestions yet but `make demo-proposals` (guide: `docs/runbooks/review-suggestions.md`).
 Every Brain write goes through the `proposals` module (ADR-024).
 
 **The owner can chat with the receptionist (T105).** On "שיחת ניסיון" (`/businesses/<id>/playground`) it answers in Hebrew

@@ -87,7 +87,7 @@ test("details: refused saves keep what was typed, a repeated one counts once, an
   await sunday.getByRole("combobox").selectOption("closed");
   await tuesday.getByRole("combobox").selectOption("open");
   await main.getByRole("link", { name: he("Details.title") }).click();
-  await expect(page).toHaveURL(details);
+  await expect(page).toHaveURL(`${details}?view=facts&section=hours`);
   await page.goBack();
   await expect(tuesday.getByRole("combobox")).toHaveValue("open");
   await expect(opens).toBeVisible();

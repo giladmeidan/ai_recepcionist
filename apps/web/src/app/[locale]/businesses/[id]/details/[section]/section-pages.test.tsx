@@ -83,7 +83,8 @@ describe("a section", () => {
     const out = await draw(SectionPage, section);
     expect(/<h1[^>]*>(.*?)<\/h1>/.exec(out)![1]).toBe(he.Details.sections[section].title);
     expect(out).toContain(esc(he.Details.draftNever));
-    expect(out).toContain(`<a href="${path}"`);
+    // Back to this section on the facts tab of the first page (T213).
+    expect(out).toContain(`<a href="${path}?view=facts&amp;section=${section}"`);
     const title = `${he.Details.sections[section].title} – AI Business OS`;
     expect(await generateMetadata(params(section))).toEqual({ title });
   });

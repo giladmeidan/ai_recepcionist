@@ -1,20 +1,20 @@
 "use client";
 
-import { useActionState, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useActionState, useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { buttonVariants, Card, Checkbox, cn } from "@aibos/ui";
 import { orUnavailable } from "../business/or-unavailable";
 import { APPROVED_COOKIE } from "../business/saved-cookie";
 import { decideAction, type DecisionState } from "../business/suggestion-actions";
-import { BULK_MAX, type Group } from "../business/suggestions";
-import { LINK } from "./overview-parts";
+import { BULK_MAX, CONFLICTS, type Group } from "../business/suggestions";
 import { BOX } from "./status-cue";
 import { StatusPill } from "./status-pill";
 import { SubmitButton } from "./submit-button";
 
 // Choosing and deciding what was suggested. One decision runs at a time, so two clicks are one action: every button
 // waits for the answer, which comes with the page drawn again. What came of it is a message that gets the focus (no
-// live region, as in `undo.tsx`), at the suggestion it was about, or where that was.
+// live region, as in `undo.tsx`), at the suggestion it was about, or where that was. Whatever holds the message is
+// drawn open, so the focus can reach it (T213: the groups and the suggestions in them fold).
 
 // One suggestion. `pill` and `content` are made on the server (`waiting-suggestions.tsx`).
 type Row = {
@@ -29,12 +29,15 @@ type Row = {
   bulk: boolean;
   href: string;
   pill: React.ReactNode;
+  // What it would make and where it was found, on the line that opens it.
+  line: React.ReactNode;
   content: React.ReactNode;
 };
-// `differ`: the words above suggestions that say different things; null for one on its own.
-type Set_ = { differ: string | null; rows: Row[] };
+// `differ`: the words above suggestions that say different things, and `name` what they are about; null and "" for
+// one on its own.
+type Set_ = { name: string; differ: string | null; rows: Row[] };
 export type GroupRows = {
-  group: Group;
+  group: Group | typeof CONFLICTS;
   title: string;
   count: string;
   critical: boolean;
@@ -73,7 +76,7 @@ function Message({ state, titles }: { state: DecisionState; titles: Map<string, 
     <div
       ref={message}
       tabIndex={-1}
-      className={cn("scroll-my-24", refused ? "text-sm font-medium text-destructive" : BOX)}
+      className={cn("scroll-mt-24", refused ? "text-sm font-medium text-destructive" : BOX)}
     >
       {refused ? (
         t(`problems.${state.problem}`)
@@ -116,6 +119,28 @@ function Target({ businessId }: { businessId: string }) {
   );
 }
 
+// The open and closed mark of what folds. It turns with the `<details>` it is in.
+function Chevron({ className }: { className: string }) {
+  return (
+    <svg
+      aria-hidden="true"
+      width="16"
+      height="16"
+      viewBox="0 0 16 16"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={cn("shrink-0 fill-none stroke-current text-muted-foreground", className)}
+    >
+      <path d="M4 6l4 4 4-4" />
+    </svg>
+  );
+}
+
+// What opens a `<details>` here: a row of 44 px at least, with no marker of the platform's own.
+const SUMMARY =
+  "flex min-h-11 cursor-pointer list-none items-center [&::-webkit-details-marker]:hidden";
+
 export function WaitingList({
   businessId,
   edits,
@@ -123,7 +148,6 @@ export function WaitingList({
   count,
   intro,
   more,
-  further,
   groups,
 }: {
   businessId: string;
@@ -133,8 +157,6 @@ export function WaitingList({
   count: string | null;
   intro: string;
   more: string | null;
-  // What is under this list, by the id on its heading.
-  further: { id: string; title: string }[];
   groups: GroupRows[];
 }) {
   const t = useTranslations("Suggestions");
@@ -153,8 +175,11 @@ export function WaitingList({
 
   // Only what may go in bulk can be chosen, and what is gone or may not go any more is not chosen either.
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
-  const open = groups.flatMap(rowsOf).filter((row) => row.bulk);
-  const chosen = open.map((row) => row.id).filter((id) => picked.has(id));
+  const open = groups
+    .flatMap(rowsOf)
+    .filter((row) => row.bulk)
+    .map((row) => row.id);
+  const chosen = open.filter((id) => picked.has(id));
   const full = chosen.length >= BULK_MAX;
   const [last, setLast] = useState("");
   const bar = useRef<HTMLButtonElement>(null);
@@ -188,29 +213,15 @@ export function WaitingList({
   const group = about && !inRow ? groups.find((one) => one.group === about.group) : undefined;
   const afterSet =
     group?.sets.findIndex((set) => set.rows.some((row) => row.id === about?.previous)) ?? -1;
+  const holds = (one: GroupRows) =>
+    group === one || (inRow && rowsOf(one).some((row) => row.id === about?.id));
 
-  const row = (one: Row, inGroup: GroupRows, boxed: boolean) => {
+  // The buttons of one suggestion, and what came of deciding it.
+  const decision = (one: Row, inGroup: GroupRows, boxed: boolean) => {
     const rows = rowsOf(inGroup);
     const previous = rows[rows.indexOf(one) - 1]?.id ?? "";
     return (
-      <div className="flex min-w-0 flex-1 flex-col gap-3">
-        <div className="relative flex items-start gap-x-3">
-          {edits && one.bulk && (
-            <Checkbox
-              aria-label={t("select", { name: one.title })}
-              checked={picked.has(one.id)}
-              disabled={full && !picked.has(one.id)}
-              onChange={() => toggle(one.id, [one.id])}
-              className="-my-2.5 -ms-3.5 -me-2.5"
-            />
-          )}
-          {toChosen(one.id)}
-          <p className="min-w-0 flex-1 text-sm font-medium wrap-anywhere">
-            <bdi>{one.title}</bdi>
-          </p>
-          {one.pill}
-        </div>
-        {one.content}
+      <>
         {inRow && about?.id === one.id && message}
         {edits && (
           <form
@@ -254,54 +265,113 @@ export function WaitingList({
             />
           </form>
         )}
-      </div>
+      </>
     );
   };
 
-  return (
-    // What gets the focus is not left behind the bar of what was chosen.
-    <section
-      aria-labelledby={heading}
-      className="flex flex-col gap-4 [&_a]:scroll-mb-24 [&_button]:scroll-mb-24 [&_input]:scroll-mb-24 [&_summary]:scroll-mb-24"
-    >
-      <div>
-        <h2 id={heading} className="text-lg font-medium">
-          {t("title")}
-          {count && (
-            <span className="text-small font-normal whitespace-nowrap text-muted-foreground">
-              {" · "}
-              {count}
-            </span>
-          )}
-        </h2>
-        <p className="text-small text-muted-foreground">{intro}</p>
-        {more && <p className="text-small text-muted-foreground">{more}</p>}
-        {further.length > 0 && (
-          <p className="flex flex-wrap items-center gap-x-4 text-small text-muted-foreground">
-            {t("further")}
-            {further.map(({ id, title }) => (
-              <a key={id} href={`#${id}`} className={cn("inline-flex h-11 items-center", LINK)}>
-                {title}
-              </a>
-            ))}
-          </p>
+  const box = (one: Row) =>
+    edits && (
+      <>
+        {one.bulk ? (
+          <Checkbox
+            aria-label={t("select", { name: one.title })}
+            checked={picked.has(one.id)}
+            disabled={full && !picked.has(one.id)}
+            onChange={() => toggle(one.id, [one.id])}
+            className="shrink-0"
+          />
+        ) : (
+          <span aria-hidden="true" className="size-11 shrink-0" />
         )}
+        {toChosen(one.id)}
+      </>
+    );
+
+  // A suggestion that differs from others: all of it, side by side with them, as in the design's conflict card.
+  const option = (one: Row, inGroup: GroupRows) => (
+    <li key={one.id} className="flex min-w-0 flex-col gap-3 rounded-tile border bg-background p-4">
+      <div className="flex items-start gap-x-3">
+        <p className="min-w-0 flex-1 text-sm font-medium wrap-anywhere">
+          <bdi>{one.title}</bdi>
+        </p>
+        {one.pill}
+      </div>
+      {one.content}
+      {decision(one, inGroup, true)}
+    </li>
+  );
+
+  // One suggestion on its own: a line that opens to all of it.
+  const line = (one: Row, inGroup: GroupRows) => (
+    <li key={one.id} className="relative flex items-start gap-x-1 border-t ps-1.5 pe-5">
+      {box(one)}
+      <details
+        open={inRow && about?.id === one.id ? true : undefined}
+        className="group/row min-w-0 flex-1"
+      >
+        <summary className={cn(SUMMARY, "gap-3 py-1.5", !edits && "ps-3.5")}>
+          <span className="min-w-0 flex-1 text-sm font-medium wrap-anywhere sm:flex-none sm:basis-1/4">
+            <bdi>{one.title}</bdi>
+          </span>
+          <span className="min-w-0 flex-1 truncate text-sm max-sm:hidden">{one.line}</span>
+          {one.pill}
+          <Chevron className="group-open/row:rotate-180" />
+        </summary>
+        <div className={cn("flex flex-col gap-3 pb-4", !edits && "ps-3.5")}>
+          {one.content}
+          {decision(one, inGroup, false)}
+        </div>
+      </details>
+    </li>
+  );
+
+  const after = (
+    one: GroupRows,
+    index: number,
+    item: (node: React.ReactNode) => React.ReactNode,
+  ) => (group === one && index === afterSet && message ? item(message) : null);
+
+  let folded = 0;
+  return (
+    // What gets the focus, a control or a message, is not left behind the bar of what was chosen: the bar is a row of
+    // 56 px at most 12 px from the bottom, or two rows when it says the most that can be chosen; 128 px covers both.
+    <section aria-labelledby={heading} className="flex flex-col gap-3 [&_*]:scroll-mb-32">
+      <div>
+        <h2 id={heading} className="sr-only">
+          {t("title")}
+          {count && ` · ${count}`}
+        </h2>
+        <p className="text-sm text-muted-foreground">{intro}</p>
+        {more && <p className="text-small text-muted-foreground">{more}</p>}
       </div>
       {!inRow && !group && message}
-      {/* Before the groups, so the keyboard meets it on the way in, and drawn after them: nothing moves when it
-          comes. */}
+      {/* Choosing all is above the list, and in no form: React resets a form after its action, and the box would be
+          drawn empty while it is still chosen. */}
+      {edits && open.length > 0 && (
+        <Checkbox
+          checked={chosen.length === open.length}
+          indeterminate={chosen.length > 0 && chosen.length < open.length}
+          disabled={full && chosen.length === 0}
+          onChange={() => toggle("", open)}
+          className="self-start pe-2 text-muted-foreground"
+        >
+          <span>{t("selectEvery", { count: open.length })}</span>
+        </Checkbox>
+      )}
+      {/* Only once something is chosen, one row at the bottom of the screen. Before the groups, so the keyboard meets
+          it on the way in, and drawn after them: nothing moves when it comes. */}
       {chosen.length > 0 && (
         <form
           action={action}
-          className="sticky bottom-3 z-10 order-last flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-xl border border-accent-border bg-accent-faint px-5 py-3"
+          className="sticky bottom-3 z-10 order-last flex items-center gap-x-3 rounded-xl border border-accent-border bg-secondary py-1.5 ps-4 pe-1.5 shadow-lg"
         >
           <Target businessId={businessId} />
           {chosen.map((id) => (
             <input key={id} type="hidden" name="proposal" value={id} />
           ))}
-          <div className="text-sm">
+          <div className="min-w-0 flex-1 text-small">
             <p>{t("chosen", { count: chosen.length })}</p>
-            {full && <p className="text-small">{t("max", { max: BULK_MAX })}</p>}
+            {full && <p className="text-muted-foreground">{t("max", { max: BULK_MAX })}</p>}
           </div>
           <SubmitButton
             ref={bar}
@@ -314,90 +384,63 @@ export function WaitingList({
         </form>
       )}
       {groups.map((one) => {
-        const ids = rowsOf(one)
-          .filter((r) => r.bulk)
-          .map((r) => r.id);
-        const some = ids.some((id) => picked.has(id));
-        const all = ids.every((id) => picked.has(id));
+        if (one.group === CONFLICTS) {
+          return (
+            <div key={one.group} className="flex flex-col gap-3">
+              {group === one && afterSet < 0 && message}
+              {one.sets.map((set, index) => (
+                <div key={set.rows[0]!.id} className="flex flex-col gap-3">
+                  <Card className="flex flex-col gap-3 border-destructive-soft p-4">
+                    <div>
+                      <h3 className="flex flex-wrap items-center gap-2 text-base font-medium">
+                        <StatusPill tone="danger">{t("status.conflict")}</StatusPill>
+                        <bdi className="wrap-anywhere">{set.name}</bdi>
+                      </h3>
+                      <p className="mt-1 text-sm text-destructive">{set.differ}</p>
+                      <p className="text-small text-muted-foreground">
+                        {t(edits ? "differHint" : "differHintReadOnly")}
+                      </p>
+                    </div>
+                    <ul className="grid gap-3 lg:grid-cols-2">
+                      {set.rows.map((r) => option(r, one))}
+                    </ul>
+                  </Card>
+                  {after(one, index, (node) => node)}
+                </div>
+              ))}
+            </div>
+          );
+        }
+        const first = folded++ === 0;
         return (
-          <Card key={one.group} className="p-0">
-            <div className="relative flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-2.5">
+          <details
+            key={one.group}
+            open={first || holds(one) ? true : undefined}
+            className="group/group rounded-xl border bg-card"
+          >
+            <summary className={cn(SUMMARY, "gap-x-3 gap-y-1 px-5 py-1.5")}>
               <h3 className="text-base font-medium">{one.title}</h3>
               {one.critical && <StatusPill tone="warning">{t("critical")}</StatusPill>}
-              <span className="text-small text-muted-foreground">{one.count}</span>
-              {edits && ids.length > 0 && (
-                <Checkbox
-                  checked={all}
-                  indeterminate={some && !all}
-                  disabled={full && !some}
-                  onChange={() => toggle(one.group, ids)}
-                  className="text-small text-muted-foreground sm:ms-auto"
-                >
-                  <span>
-                    {t.rich("selectAll", {
-                      count: ids.length,
-                      group: one.title,
-                      of: (text) => <span className="sr-only">{text}</span>,
-                    })}
-                  </span>
-                </Checkbox>
-              )}
-              {toChosen(one.group)}
-            </div>
+              <span className="text-small whitespace-nowrap text-muted-foreground">
+                {one.count}
+              </span>
+              <Chevron className="ms-auto group-open/group:rotate-180" />
+            </summary>
             <ul>
               {group === one && afterSet < 0 && <li className="border-t px-5 py-4">{message}</li>}
+              {/* Keyed by the suggestion: when one above goes, the lines below keep their state (open stays open). */}
               {one.sets.map((set, index) => (
-                <SetItem
-                  key={set.rows[0]!.id}
-                  differ={set.differ}
-                  hint={t(edits ? "differHint" : "differHintReadOnly")}
-                  after={group === one && index === afterSet && message}
-                >
-                  {set.rows.map((r) =>
-                    set.differ === null ? (
-                      <div key={r.id}>{row(r, one, false)}</div>
-                    ) : (
-                      <li key={r.id} className="flex min-w-0 rounded-tile border bg-background p-4">
-                        {row(r, one, true)}
-                      </li>
-                    ),
-                  )}
-                </SetItem>
+                <Fragment key={set.rows[0]!.id}>
+                  {line(set.rows[0]!, one)}
+                  {after(one, index, (node) => (
+                    <li className="border-t px-5 py-4">{node}</li>
+                  ))}
+                </Fragment>
               ))}
             </ul>
-          </Card>
+          </details>
         );
       })}
     </section>
-  );
-}
-
-// One suggestion, or those that differ, side by side as in the design's conflict card. `after` is a message.
-function SetItem({
-  differ,
-  hint,
-  after,
-  children,
-}: {
-  differ: string | null;
-  hint: string;
-  after: React.ReactNode;
-  children: React.ReactNode;
-}) {
-  return (
-    <>
-      <li className="border-t px-5 py-4">
-        {differ === null ? (
-          children
-        ) : (
-          <>
-            <p className="text-sm font-medium text-destructive">{differ}</p>
-            <p className="text-small text-muted-foreground">{hint}</p>
-            <ul className="mt-3 grid gap-3 lg:grid-cols-2">{children}</ul>
-          </>
-        )}
-      </li>
-      {after && <li className="border-t px-5 py-4">{after}</li>}
-    </>
   );
 }
