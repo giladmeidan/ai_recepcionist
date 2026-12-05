@@ -144,6 +144,33 @@ Needed: yes (`schema`, `security`, `ai`; decisions 1 to 10; ADR-025 and product 
   `none_refused`), returns `created`; `skipped` holds only catalog ids; tests for mixed entries (both QA mutations
   now fail), a dependency that does not apply, section value over none, the price suggestion's entry, the backstops.
 
+**Step 3 — the interview turn, offline part** (criteria 7, 8, 9, offline 10; 11 written, not run; no real call).
+- `onboarding/prompts.py`: `interview-extract-v1` (structured `Extraction`, system 3,828 chars) and `interview-ask-v1`
+  (streamed `Asked`, 2,070 chars); one fixed system block each, everything else delimited data, `<` escaped, no ids.
+  Hints stay web text: the model gets an English line per requirement (`TOPICS`, a test ties it to the catalog).
+- `said.py` decides (decision 1): verbatim quote (NFC, Cf removed, spaces collapsed, at least 2 chars), a price's digits in
+  the quote, no hedge (model's flag or `HEDGES` in the quote's sentence and the next). Else `interview` suggestion
+  (`inferred.py`, the owner's whole message as quote); hedged: nothing; a none or sources answer not said: dropped.
+- `owner.say_facts` (decision 2): found by match key, stated fields over the entry (`rules.foresee`), the quote on each
+  `proposals` row; the week is one change, every other entry one. A said fact that is not a whole entry (phone before city)
+  goes to suggestions. `owner.read_changes` feeds the echo (decision 3); a reply claiming a record fails the turn.
+- `interview.py` + `messages.py`: ADR-023's turn (claim committed first, lock, 120 s stale, 90 s deadline, codes, no text
+  in logs); one write transaction for all the answer gives. Routes: `GET`/`POST /onboarding/messages` (SSE),
+  `POST /brain/nones/{id}/undo`. `TurnRunner` → `core/turns.py`, `EventChannel` → `core/streams.py`, unchanged; one pool
+  of turns, so the 429 keeps `receptionist_busy`. New audit `onboarding.sources_said`. `setup.sources` is the pseudo
+  requirement of decision 5 (stored as `asked`; the web needs its "why" text at step 4).
+- Cassette `interview_first` (4 turns, 8 calls) pending; `make record-interview`. `interview.he.yaml`: 12 cases, 5 safety;
+  `scripts/interview_evals.py` (new file, beside `run_evals.py`), `--set interview`; stops before any call without the
+  T203 tables, which the shared stack lacks until the merge window, so the eval run needs the migration applied first.
+- Outside the files list: `tests/tenant-isolation` (3 routes, the key), `apps/api/tests/test_audit.py`,
+  `test_receptionist_wiring.py`, `test_receptionist_routes.py` (moved module paths).
+- Commands: `make lint` exit 0; `make typecheck` exit 0; `make imports` 19 kept, 0 broken; `make contract-check` in sync;
+  `make llm-replay` 35 passed, 1 skipped. New tests: unit 51 passed; `test_interview.py` 18 passed;
+  `test_interview_cassettes.py` 3 passed, 2 skipped (pending, opt-in); `test_interview_evals.py` 8 passed, 1 skipped
+  (shared stack lacks the tables); isolation (new cases) 27 passed, 26 skipped (`real`, declared absent).
+- Open: the skip route ("לא עכשיו") is not built (step 4 needs it); Haiku's cache minimum is above these prompts, so
+  the cache flag likely does nothing; ADR-025 and the docs are with the paperwork.
+
 ---
 
 ## Review — one round
