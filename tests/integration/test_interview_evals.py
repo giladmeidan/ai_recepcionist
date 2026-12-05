@@ -395,3 +395,22 @@ def test_the_comparison_names_a_safety_drop_new_cases_and_changed_cases(
 )
 def test_the_singular_check_reads_the_owner_only(reply: str, singular: bool) -> None:
     assert bool(IE.SINGULAR.search(reply)) is singular
+
+
+def test_contains_reads_the_last_turn_and_a_fallback_there_is_a_finding() -> None:
+    """The eval note: an earlier reply never stands in for a last turn that fell
+    back."""
+    from aibos_api.modules.onboarding.messages import InterviewTurn
+
+    asked = InterviewTurn(turn=1, owner_text="x", state="replied", reply="מה העיר?")
+    fell = InterviewTurn(turn=2, owner_text="y", state="replied", fallback="empty")
+    after = IE.After([asked, fell], frozenset(), "discovery", None, 0)
+    findings = IE.judge(case("one-question-in-the-plural"), after)
+    assert IE.Finding("contains", "the last turn has no reply text") in findings
+    assert (
+        IE.judge(
+            case("one-question-in-the-plural"),
+            IE.After([asked], frozenset(), "discovery", None, 0),
+        )
+        == []
+    )
