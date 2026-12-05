@@ -178,7 +178,32 @@ export async function relayMessage(
   if (!hasLocale(routing.locales, params.locale) || businessId === null || chatId === null) {
     return refuse("address", 404, "not_found");
   }
+  return relayStream(
+    request,
+    `/v1/businesses/${businessId}/conversations/${chatId}/messages`,
+    deps,
+  );
+}
 
+export type InterviewRelayParams = { locale: string; id: string };
+
+// The setup agent's send (T203): the same checks and the same passing on, to the interview's route. Its
+// address has only the business's id.
+export async function relayInterview(
+  request: Request,
+  params: InterviewRelayParams,
+  deps: RelayDeps = {},
+): Promise<Response> {
+  if (!sameOrigin(request)) return refuse("origin", 403, "forbidden_origin");
+  const businessId = parseBusinessId(params.id);
+  if (!hasLocale(routing.locales, params.locale) || businessId === null) {
+    return refuse("address", 404, "not_found");
+  }
+  return relayStream(request, `/v1/businesses/${businessId}/onboarding/messages`, deps);
+}
+
+// Steps 3 to 6 above, for a route made of checked ids only.
+async function relayStream(request: Request, route: string, deps: RelayDeps): Promise<Response> {
   const type = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
   if (type !== "application/json") return refuse("content type", 415, "unsupported_media_type");
   const body = await readBody(request, deps.bodyTimeoutMs ?? BODY_TIMEOUT_MS);
@@ -204,7 +229,6 @@ export async function relayMessage(
 
   const base = getApiBaseUrl(deps.env);
   if (base === null) return fail(503, "api_unreachable");
-  const route = `/v1/businesses/${businessId}/conversations/${chatId}/messages`;
 
   const call = new AbortController();
   const timer = setTimeout(() => call.abort(), HEADERS_TIMEOUT_MS);

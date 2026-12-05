@@ -17,7 +17,7 @@ import { getPathname } from "../i18n/navigation";
 import { BrainFacts } from "./brain-facts";
 import { ChangesCard } from "./changes-card";
 import { DraftBanner } from "./draft-banner";
-import { PublishForm } from "./publish-form";
+import { PublishForm, type PublishWarning } from "./publish-form";
 import { ScrollRow } from "./scroll-row";
 import { StatusPill } from "./status-pill";
 import { WaitingSuggestions } from "./waiting-suggestions";
@@ -27,7 +27,15 @@ import { WaitingSuggestions } from "./waiting-suggestions";
 // knows, the last changes. One tab is drawn at a time; each is an address of its own (`business/details-view.ts`).
 
 // The live version, with the owner's publish button or who may press it.
-function VersionBar({ business, live }: { business: BusinessView; live: LiveVersion | null }) {
+function VersionBar({
+  business,
+  live,
+  warning,
+}: {
+  business: BusinessView;
+  live: LiveVersion | null;
+  warning: PublishWarning;
+}) {
   const t = useTranslations("Publish");
   const format = useFormatter();
   const owner = canPublish(business.role);
@@ -59,7 +67,13 @@ function VersionBar({ business, live }: { business: BusinessView; live: LiveVers
   );
   return (
     <Card role="group" aria-label={t("title")} className="w-full px-4 py-2.5 sm:w-auto sm:max-w-md">
-      {owner ? <PublishForm businessId={business.id}>{status}</PublishForm> : status}
+      {owner ? (
+        <PublishForm businessId={business.id} warning={warning}>
+          {status}
+        </PublishForm>
+      ) : (
+        status
+      )}
     </Card>
   );
 }
@@ -170,6 +184,7 @@ export function DetailsOverview({
   approved,
   view,
   section,
+  warning = null,
 }: {
   business: BusinessView;
   brain: Brain;
@@ -181,6 +196,8 @@ export function DetailsOverview({
   view: View;
   // Of the facts, when they are the tab.
   section: Section;
+  // What the publish button warns about first (T203); null: it publishes at once.
+  warning?: PublishWarning;
 }) {
   const t = useTranslations("Details");
   const locale = useLocale();
@@ -206,7 +223,7 @@ export function DetailsOverview({
           <h1 className="text-2xl font-medium">{t("title")}</h1>
           <p className="mt-1 text-sm text-muted-foreground">{edits ? t("intro") : t("readOnly")}</p>
         </div>
-        <VersionBar business={business} live={live} />
+        <VersionBar business={business} live={live} warning={warning} />
       </header>
       <DraftBanner live={live} />
       <Stats page={page} stats={stats} />

@@ -7,6 +7,7 @@ import { BusinessLoadError } from "../../../../components/business-load-error";
 import { loadBusiness } from "../../../../business/load";
 import { parseBusinessId } from "../../../../business/id";
 import { routing } from "../../../../i18n/routing";
+import { loadSession } from "../../../../setup/load";
 
 type Props = { params: Promise<{ locale: string; id: string }> };
 
@@ -27,7 +28,7 @@ export default async function BusinessPage({ params }: Props) {
   const id = parseBusinessId(rawId);
   if (id === null) notFound();
 
-  const result = await loadBusiness(locale, id);
+  const [result, session] = await Promise.all([loadBusiness(locale, id), loadSession(locale, id)]);
   if (result.status === "error") return <BusinessLoadError id={id} />;
-  return <BusinessDashboard business={result.business} />;
+  return <BusinessDashboard business={result.business} setup={session?.state ?? null} />;
 }

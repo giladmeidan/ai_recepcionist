@@ -28,6 +28,8 @@ vi.mock("../../../../../api/businesses", () => ({ getBusiness: api.getBusiness }
 vi.mock("../../../../../api/brain", () => api);
 const reviewApi = vi.hoisted(() => ({ readProposals: vi.fn(), countWaiting: vi.fn() }));
 vi.mock("../../../../../api/proposals", () => reviewApi);
+const onboardingApi = vi.hoisted(() => ({ readStatus: vi.fn(), readSession: vi.fn() }));
+vi.mock("../../../../../api/onboarding", () => onboardingApi);
 const form = vi.hoisted(() => ({ state: { status: "idle" } as unknown }));
 vi.mock("react", async (original) => ({
   ...(await original<typeof import("react")>()),
@@ -99,7 +101,24 @@ beforeEach(() => {
   form.state = { status: "idle" };
   session.requireUser.mockResolvedValue({ claims: { sub: ME }, accessToken: "tok" });
   reviews({});
+  readiness([], []);
 });
+
+// How ready the Brain is (T203): what critical requirements are missing, and which were said to be none.
+const readiness = (missing: string[], saidNone: string[]) =>
+  onboardingApi.readStatus.mockResolvedValue({
+    status: "ok",
+    readiness: {
+      percent: 50,
+      done: 17,
+      total: 34,
+      groups: [],
+      missing: [],
+      missing_critical: missing,
+      critical_by_none: saidNone,
+      candidates: [],
+    },
+  });
 
 describe.each(["he", "en"] as const)("the details landing page in %s", (locale) => {
   const m = catalogues[locale];
@@ -191,6 +210,24 @@ describe.each(["he", "en"] as const)("the details landing page in %s", (locale) 
 
   it("has its own page title", async () => {
     expect(await generateMetadata(params(locale))).toEqual({ title: m.Details.pageTitle });
+  });
+
+  // T203 criterion 13: with critical facts missing the button opens the warning first; with none (or when how ready
+  // the Brain is could not be read) it publishes at once.
+  it.each([
+    ["critical facts missing", () => readiness(["location.phone"], []), false],
+    ["none missing", () => readiness([], ["location.phone"]), true],
+    [
+      "readiness unreadable",
+      () => onboardingApi.readStatus.mockResolvedValue({ status: "error" }),
+      true,
+    ],
+  ] as const)("%s: the publish button submits at once: %s", async (_name, arrange, submits) => {
+    shows("owner");
+    arrange();
+    const button = /<button[^>]*>/.exec(await draw(locale))![0];
+    expect(button.includes('type="submit"')).toBe(submits);
+    expect(button.includes('aria-expanded="false"')).toBe(!submits);
   });
 });
 

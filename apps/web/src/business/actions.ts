@@ -124,9 +124,9 @@ export async function createBusinessAction(
     category,
   });
 
-  // Outside any `try`: `redirect` works by throwing.
+  // Outside any `try`: `redirect` works by throwing. A new business lands on the setup agent (T203, owner decision 5).
   if (result.status === "ok")
-    return redirect({ href: `/businesses/${result.business.id}`, locale });
+    return redirect({ href: `/businesses/${result.business.id}/setup`, locale });
   if (result.status === "unauthenticated") return redirectToSignIn(locale, PATH);
   if (result.status === "unavailable") {
     return { ...values, errors: { ...NO_ERRORS, form: "errorUnavailable" } };

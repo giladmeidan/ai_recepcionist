@@ -13,14 +13,25 @@ export type SendOutcome =
   // The call or the stream broke before its end: the turn may well be stored, so the page reads the chat.
   | { kind: "broken" };
 
-export async function streamMessage(options: {
+export type StreamOptions<E> = {
   url: string;
   key: string;
   text: string;
-  onEvent: (event: ChatEvent) => void;
+  onEvent: (event: E) => void;
   signal?: AbortSignal;
   fetcher?: typeof fetch;
-}): Promise<SendOutcome> {
+};
+
+export function streamMessage(options: StreamOptions<ChatEvent>): Promise<SendOutcome> {
+  return streamEvents(options, parseChatEvent);
+}
+
+// The same for any stream whose last event is `done` or `failed` (the setup agent's, T203): `parse` checks one event
+// against its contract.
+export async function streamEvents<E extends { type: string }>(
+  options: StreamOptions<E>,
+  parse: (event: string, data: string) => E | null,
+): Promise<SendOutcome> {
   const { url, key, text, onEvent, signal } = options;
   let response: Response;
   try {
@@ -48,7 +59,7 @@ export async function streamMessage(options: {
       const { done, value } = await reader.read();
       if (done) return { kind: "broken" };
       for (const raw of parser.push(value)) {
-        const event = parseChatEvent(raw.event, raw.data);
+        const event = parse(raw.event, raw.data);
         if (event === null) continue;
         onEvent(event);
         if (event.type === "done" || event.type === "failed") {

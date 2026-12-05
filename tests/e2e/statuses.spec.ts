@@ -82,11 +82,12 @@ test("statuses: create refuses a foreign Origin, a double click makes one busine
   let posts = 0;
   page.on("request", (r) => (posts += r.url() === target && r.method() === "POST" ? 1 : 0));
   await submit.dblclick();
-  await expect(page).toHaveURL(/\/businesses\/[0-9a-f-]{36}$/);
+  // A new business lands on its setup agent (T203).
+  await expect(page).toHaveURL(/\/businesses\/[0-9a-f-]{36}\/setup$/);
   await page.waitForLoadState("networkidle");
   expect(posts, "posts of the create form").toBe(1);
   expect(businessCountOf(email), "one business and its one membership").toBe(2);
-  const own = new URL(page.url()).pathname;
+  const own = new URL(page.url()).pathname.replace(/\/setup$/, "");
   expect((await page.reload())?.status()).toBe(200);
 
   // A second user, in a browser of their own. Another user's business, an id that does not exist and
@@ -99,6 +100,7 @@ test("statuses: create refuses a foreign Origin, a double click makes one busine
   for (const path of [own, `/businesses/${randomUUID()}`, "/businesses/not-a-uuid"]) {
     await expectNotFound(other, path);
     await expectNotFound(other, `${path}/details`);
+    await expectNotFound(other, `${path}/setup`);
     await expectNotFound(other, `${path}/details/contact`);
     await expectNotFound(other, `${path}/details/services/new`);
   }

@@ -1,0 +1,117 @@
+import { describe, expect, it } from "vitest";
+import {
+  initial,
+  isRunning,
+  keyFor,
+  parseInterviewEvent,
+  reduce,
+  type InterviewTurn,
+} from "./state";
+
+const BIZ = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
+const replied = (turn: number): InterviewTurn => ({
+  turn,
+  owner_text: `a${turn}`,
+  state: "replied",
+  reply: "q",
+  asked: "location.city",
+  changes: [],
+  nones: [],
+  suggestions: 0,
+  refused: 0,
+});
+
+describe("the setup chat's reducer", () => {
+  it("a send shows the text, grows the question, and ends once with the stored turn", () => {
+    let state = reduce(initial(BIZ, []), { type: "type", text: "a1" });
+    state = reduce(state, { type: "send", chat: BIZ, key: "k1", text: "a1" });
+    expect(state.draft).toBe("");
+    expect(isRunning(state)).toBe(true);
+    state = reduce(state, {
+      type: "event",
+      chat: BIZ,
+      key: "k1",
+      event: { type: "partial", text: "באיזו" },
+    });
+    expect(state.pending?.partial).toBe("באיזו");
+    expect(state.announcement).toBeNull();
+    state = reduce(state, {
+      type: "event",
+      chat: BIZ,
+      key: "k1",
+      event: { type: "done", turn: replied(1) },
+    });
+    expect(state.pending).toBeNull();
+    expect(state.turns).toEqual([replied(1)]);
+    expect(state.announcement?.n).toBe(1);
+  });
+
+  it("drops what belongs to another send", () => {
+    const sent = reduce(initial(BIZ, []), { type: "send", chat: BIZ, key: "k1", text: "a1" });
+    const other = reduce(sent, {
+      type: "event",
+      chat: BIZ,
+      key: "k0",
+      event: { type: "partial", text: "x" },
+    });
+    expect(other).toBe(sent);
+  });
+
+  it("a refusal keeps the text: back in an empty composer, with its key when the API may have it", () => {
+    let state = reduce(initial(BIZ, []), { type: "type", text: "a1" });
+    state = reduce(state, { type: "send", chat: BIZ, key: "k1", text: "a1" });
+    state = reduce(state, {
+      type: "refused",
+      chat: BIZ,
+      key: "k1",
+      refusal: "unavailable",
+      reuse: true,
+    });
+    expect(state.draft).toBe("a1");
+    expect(state.notice).toMatchObject({ kind: "refusal", restored: true, key: "k1" });
+    expect(keyFor(state, "a1", () => "fresh")).toBe("k1");
+    expect(keyFor(state, "other", () => "fresh")).toBe("fresh");
+  });
+
+  it("a broken stream whose read finds no new turn is a refusal that keeps the text and the key", () => {
+    let state = reduce(initial(BIZ, [replied(1)]), {
+      type: "send",
+      chat: BIZ,
+      key: "k2",
+      text: "a2",
+    });
+    state = reduce(state, { type: "broken", chat: BIZ, key: "k2" });
+    expect(state.notice).toEqual({ kind: "lost" });
+    state = reduce(state, { type: "read", chat: BIZ, key: "k2", turns: [replied(1)] });
+    expect(state.notice).toMatchObject({ kind: "refusal", refusal: "unavailable", reuse: true });
+    expect(state.draft).toBe("a2");
+  });
+
+  it("a read of a turn that was running ends it, and is announced", () => {
+    const running = { ...replied(1), state: "running" as const, reply: null };
+    const state = reduce(initial(BIZ, [running]), {
+      type: "read",
+      chat: BIZ,
+      key: null,
+      turns: [replied(1)],
+    });
+    expect(isRunning(state)).toBe(false);
+    expect(state.announcement?.turn).toEqual(replied(1));
+  });
+});
+
+describe("the interview's events", () => {
+  it("are the contract's, else nothing", () => {
+    expect(parseInterviewEvent("partial", '{"type":"partial","text":"x"}')).toEqual({
+      type: "partial",
+      text: "x",
+    });
+    expect(
+      parseInterviewEvent("done", JSON.stringify({ type: "done", turn: replied(2) })),
+    ).toMatchObject({ type: "done" });
+    expect(parseInterviewEvent("done", '{"type":"done","turn":{"turn":1}}')).toBeNull();
+    expect(parseInterviewEvent("action", '{"type":"action"}')).toBeNull();
+    expect(parseInterviewEvent("partial", "not json")).toBeNull();
+    expect(parseInterviewEvent("partial", '{"type":"done","text":"x"}')).toBeNull();
+  });
+});

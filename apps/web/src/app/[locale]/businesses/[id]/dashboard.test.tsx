@@ -50,6 +50,8 @@ const brainApi = vi.hoisted(() => ({ readBrain: vi.fn(), readLiveVersion: vi.fn(
 vi.mock("../../../../api/brain", () => brainApi);
 const proposalsApi = vi.hoisted(() => ({ countWaiting: vi.fn(), readProposals: vi.fn() }));
 vi.mock("../../../../api/proposals", () => proposalsApi);
+const onboardingApi = vi.hoisted(() => ({ readSession: vi.fn(), readStatus: vi.fn() }));
+vi.mock("../../../../api/onboarding", () => onboardingApi);
 vi.mock("next-intl/server", () => ({ getTranslations: vi.fn() }));
 
 import { AuthUnavailableError, redirectToSignIn } from "../../../../auth/session";
@@ -73,6 +75,8 @@ beforeEach(() => {
   api.getBusiness.mockReset();
   session.requireUser.mockResolvedValue({ claims: {}, accessToken: "tok" });
   api.getBusiness.mockResolvedValue({ status: "ok", business: view() });
+  onboardingApi.readSession.mockReset();
+  onboardingApi.readSession.mockResolvedValue({ status: "error" });
 });
 
 // The malformed ids of A9 (c) and A10: the check runs first, so nothing else is called.
@@ -223,6 +227,25 @@ describe.each(["he", "en"] as const)("dashboard in %s", (locale) => {
     expect(proposalsApi.countWaiting.mock.calls).toEqual(
       asks ? [["tok", ID, { timeoutMs: 2000 }]] : [],
     );
+  });
+
+  // T203 owner decision 5: until the setup is READY the dashboard links to the setup agent.
+  it.each([
+    ["created", "setupStart"],
+    ["discovery", "setupLink"],
+    ["preferences", "setupLink"],
+    ["ready", null],
+    [null, null],
+  ] as const)("page: setup %s: the link says %s", async (state, words) => {
+    onboardingApi.readSession.mockResolvedValue(
+      state === null
+        ? { status: "error" }
+        : { status: "ok", session: { state, started_at: null, has_sources: null, skipped: [] } },
+    );
+    const out = html(locale, await page(locale, ID));
+    const link = `href="${prefix}/businesses/${ID}/setup"`;
+    expect(out.includes(link)).toBe(words !== null);
+    if (words !== null) expect(out).toContain(esc(m.Dashboard[words]));
   });
 
   it("layout and page together: once each, and the page body holds neither", async () => {

@@ -15,6 +15,13 @@ export const SIDEBAR_ITEMS = [
     ),
   },
   {
+    // The setup agent (T203), first of its group as in the design: a chat bubble.
+    path: "/setup",
+    group: "groupSetup",
+    label: "setup",
+    icon: <path d="M3 3h10v7H7l-3 3v-3H3z" />,
+  },
+  {
     path: "/details",
     group: "groupSetup",
     label: "details",

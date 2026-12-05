@@ -10,17 +10,16 @@ vi.mock("next/navigation", async (original) =>
 
 const business = view({ name: "Dana & <b>Sons</b>", category: "barbershop" });
 
-// The design's labels that have no screen yet (Overview.dc.html): none may appear, not even disabled.
+// The design's labels that have no screen yet (Overview.dc.html): none may appear, not even disabled. ("סוכן הקמה" has
+// one since T203.)
 const OUT_OF_SCOPE = [
   "שיחות",
-  "סוכן הקמה",
   "הגדרות מזכירה",
   "חיבורים",
   "סימולציה",
   "פרסום",
   "המזכירה פעילה",
   "Calls",
-  "Setup agent",
   "Receptionist settings",
   "Integrations",
   "Simulation",
@@ -53,6 +52,8 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
       `href="${prefix}/businesses/${ID}"`,
       m.Sidebar.overview,
       m.Sidebar.groupSetup,
+      `href="${prefix}/businesses/${ID}/setup"`,
+      m.Sidebar.setup,
       `href="${prefix}/businesses/${ID}/details"`,
       m.Sidebar.details,
       `href="${prefix}/businesses/${ID}/playground"`,
@@ -98,6 +99,8 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
     [`/playground/conversations/${ID}/messages`, "/playground"],
     ["/detailsx", ""],
     ["/playgroundx", ""],
+    ["/setup", "/setup"],
+    [`/setup/messages`, "/setup"],
     ["/something-else", ""],
   ])("on /businesses/<id>%s the one current item is <id>%s", (subpath, item) => {
     const current = [...draw(subpath).matchAll(/<a\b[^>]*aria-current[^>]*>/g)].map(([tag]) => tag);
@@ -142,8 +145,8 @@ describe.each(["he", "en"] as const)("AppSidebar in %s", (locale) => {
       ...out.matchAll(/<div class="[^"]*"><span[^>]*>([^<]*)<\/span>(<a .*?)<\/div>/g),
     ];
     expect(groups.map((group) => group[1])).toEqual([m.Sidebar.groupDaily, m.Sidebar.groupSetup]);
-    // The daily group has the overview; the setup group has the details and the playground.
-    expect(groups.map((group) => group[2]!.match(/<a /g)!.length)).toEqual([1, 2]);
+    // The daily group has the overview; the setup group has the setup agent, the details and the playground.
+    expect(groups.map((group) => group[2]!.match(/<a /g)!.length)).toEqual([1, 3]);
     const last = groups.at(-1)!;
     expect(out.slice(last.index + last[0].length)).toMatch(
       new RegExp(`^<a [^>]*href="${prefix}/businesses"><span>${m.Sidebar.allBusinesses}`),

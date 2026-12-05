@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AuthUnavailableError } from "../auth/session";
-import { relayMessage } from "./relay";
+import { relayInterview, relayMessage } from "./relay";
 
 const ID = "0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d";
 const CHAT = "33333333-3333-4333-8333-333333333333";
@@ -410,5 +410,41 @@ describe("what it logs", () => {
     expect(all).not.toContain(KEY);
     expect(all).not.toContain("מחיר");
     expect(log).toHaveBeenCalled();
+  });
+});
+
+describe("the setup agent's send (T203)", () => {
+  it("goes to the interview's route of the checked business, with the same checks", async () => {
+    const fetcher = upstream();
+    const ok = await relayInterview(
+      post(),
+      { locale: "he", id: ID },
+      {
+        fetch: fetcher as typeof fetch,
+        env: ENV,
+        session,
+      },
+    );
+    expect(ok.status).toBe(200);
+    expect(fetcher.mock.calls[0]![0]).toBe(
+      `${ENV.API_BASE_URL}/v1/businesses/${ID}/onboarding/messages`,
+    );
+    const foreign = await relayInterview(
+      post({ headers: { origin: "http://evil.example" } }),
+      { locale: "he", id: ID },
+      { fetch: fetcher as typeof fetch, env: ENV, session },
+    );
+    expect(foreign.status).toBe(403);
+    const address = await relayInterview(
+      post(),
+      { locale: "he", id: "../x" },
+      {
+        fetch: fetcher as typeof fetch,
+        env: ENV,
+        session,
+      },
+    );
+    expect(address.status).toBe(404);
+    expect(fetcher).toHaveBeenCalledTimes(1);
   });
 });

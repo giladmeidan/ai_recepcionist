@@ -126,7 +126,11 @@
     "category": "Business type",
     "role": "Your role",
     "loadError": "We couldn't load this business.",
-    "errorTitle": "Overview"
+    "errorTitle": "Overview",
+    "setupTitle": "The setup isn't finished yet",
+    "setupText": "The setup agent carries on from where you stopped.",
+    "setupLink": "Continue with the setup agent",
+    "setupStart": "Start with the setup agent"
   },
   "Sidebar": {
     "navLabel": "Main navigation",
@@ -135,6 +139,7 @@
     "allBusinesses": "All businesses",
     "menu": "Menu",
     "groupSetup": "Setup and settings",
+    "setup": "Setup agent",
     "details": "Business Brain",
     "playground": "Try the receptionist",
     "waiting": "{count, plural, one {# suggestion waiting for approval} other {# suggestions waiting for approval}}"
@@ -379,7 +384,15 @@
     },
     "ownerOnly": "Only the owner of the business can publish.",
     "errorUnavailable": "The service is unavailable right now, and the publish may not have finished. Try again in a moment.",
-    "errorGeneric": "We couldn't publish. Try again."
+    "errorGeneric": "We couldn't publish. Try again.",
+    "warning": {
+      "title": "Important details are missing",
+      "missing": "The receptionist won't be able to answer about these:",
+      "saidNone": "You said there is none:",
+      "anyway": "Publish anyway",
+      "toSetup": "Complete them with the setup agent",
+      "cancel": "Not now"
+    }
   },
   "DetailsForm": {
     "save": "Save",
@@ -676,6 +689,124 @@
     "chatOnLive": "Chat on version {version} (live)",
     "chatOnOld": "Chat on version {version} (not the live one)"
   },
+  "Setup": {
+    "pageTitle": "Setup agent – AI Business OS",
+    "title": "Setting up the business",
+    "loadError": "We couldn't load the setup.",
+    "stepOf": "Step {step} of {total}",
+    "stepsLabel": "Setup steps",
+    "steps": {
+      "discovery": "Getting to know you",
+      "sources": "Sources",
+      "review": "Review",
+      "preferences": "Preferences",
+      "ready": "Ready to publish"
+    },
+    "next": "Next step",
+    "back": "Previous step",
+    "moving": "Moving…",
+    "readOnly": "You can see the setup, but only owners and administrators can answer and move between steps.",
+    "start": {
+      "title": "Let's build the Business Brain together",
+      "text": "The setup agent asks a few questions about the business: hours, services and prices, policies. What you answer is recorded in the Business Brain, and you can undo any detail. You can stop and carry on whenever you like.",
+      "button": "Start",
+      "starting": "Starting…",
+      "notStarted": "The setup hasn't started yet. Only the owner or an administrator can start it."
+    },
+    "stepText": {
+      "sources": "Soon you'll be able to give a website address or upload a price list, and the setup agent will read the details from them. For now, go on to the next step.",
+      "review": "{count, plural, =0 {No suggestions are waiting for approval.} one {One suggestion is waiting for your approval in the Business Brain.} other {# suggestions are waiting for your approval in the Business Brain.}}",
+      "reviewLink": "Review the suggestions",
+      "preferences": "Now a few questions about how the receptionist speaks, and when she hands a conversation to a person.",
+      "ready": "You can publish: from then on the receptionist answers customers from the Business Brain."
+    },
+    "chatLabel": "Conversation with the setup agent",
+    "agent": "Setup agent",
+    "you": "You",
+    "opening": "Hello, I'm the setup agent. I ask a few questions about the business, and what you answer is recorded in the Business Brain. You can stop and come back whenever you like.",
+    "nothingLeft": "I have no more questions in this step. You can go on to the next one.",
+    "why": "Why I ask: {why}",
+    "skip": "Not now",
+    "skipping": "Skipping…",
+    "skipped": "Skipped. We'll come back to it at the end.",
+    "skipError": "We couldn't skip the question. Try again.",
+    "composerLabel": "Your answer",
+    "composerPlaceholder": "Write freely, for example: on Fridays we close at 13:00",
+    "composerHint": "Enter sends, Shift+Enter starts a new line.",
+    "send": "Send",
+    "sending": "Sending…",
+    "writing": "The setup agent is writing…",
+    "waiting": "Waiting for the answer…",
+    "tryAgain": "Try again",
+    "echo": {
+      "title": "Recorded in the Business Brain",
+      "quote": "In your words",
+      "none": "You said there is none: {what}",
+      "undone": "Undone",
+      "undo": "Undo",
+      "undoOf": "Undo: {name}",
+      "undoing": "Undoing…",
+      "suggestions": "{count, plural, one {One detail is} other {# details are}} waiting for your approval in the Business Brain.",
+      "suggestionsLink": "Review",
+      "refused": "{count, plural, one {One detail wasn't} other {# details weren't}} recorded. You can write it again, or fill it in the Business Brain."
+    },
+    "announce": {
+      "recorded": "{count, plural, one {One detail recorded} other {# details recorded}}."
+    },
+    "panel": {
+      "title": "Business Brain",
+      "live": "Updates with every answer",
+      "readiness": "ready to publish",
+      "groupsLabel": "Readiness by topic",
+      "missing": "Still missing",
+      "nothingMissing": "Nothing is missing.",
+      "waiting": "Waiting for approval in the Business Brain",
+      "later": "You skipped it; asked at the end",
+      "whyLabel": "Why we ask",
+      "more": "{count, plural, one {and one more} other {and # more}}"
+    },
+    "failure": {
+      "busy": "The setup agent is busy right now, so no answer came. Your message was kept; try again in a moment.",
+      "slow": "The answer took too long. You can try again.",
+      "refused": "The setup agent couldn't process this message. Try wording it differently.",
+      "tooLong": "The answer came out too long and was cut off. Try again, or write less in one message.",
+      "invalidOutput": "The answer didn't come through properly. You can try again.",
+      "unavailable": "The setup agent isn't available right now. Try again in a moment.",
+      "budget": "The usage limit for this period has been reached, so there is no answer.",
+      "error": "Something went wrong and no answer came. You can try again.",
+      "tooManySteps": "The setup agent didn't finish. You can try again.",
+      "unconfirmedAction": "The answer wasn't shown. You can try again.",
+      "interrupted": "The answer was cut off before it finished. You can try again."
+    },
+    "refusal": {
+      "gone": "This business wasn't found. Reload the page.",
+      "full": "The conversation with the setup agent has reached its maximum length. You can complete the details in the Business Brain.",
+      "busy": "The setup agent is still answering your last message. Wait a moment and try again.",
+      "modelUnavailable": "The setup agent isn't available in this environment right now, so answers can't be sent to it.",
+      "notPublished": "The message wasn't sent. Try again in a moment.",
+      "signedOut": "You were signed out. <link>Sign in again in a new tab</link> and come back here: what you wrote stays on this page.",
+      "invalidText": "This message can't be sent. It can have up to 2,000 characters.",
+      "unavailable": "The message wasn't sent. Try again in a moment.",
+      "overloaded": "There is a lot going on right now, so the message wasn't sent. Try again in a moment.",
+      "inField": "What you wrote is still in the message box.",
+      "inButton": "What you wrote wasn't lost: the “Try again” button sends it."
+    },
+    "notice": {
+      "lost": "The connection dropped for a moment. Checking whether the answer was saved…",
+      "readFailed": "We couldn't read the conversation. You can check again.",
+      "stillRunning": "The answer hasn't come yet. You can check again in a moment.",
+      "checkAgain": "Check again"
+    },
+    "problems": {
+      "stale": "The setup moved to another step meanwhile, maybe in another tab. The current step is shown now.",
+      "not_allowed": "You can't move to that step from here.",
+      "not_started": "The setup hasn't started yet.",
+      "forbidden": "Only owners and administrators can do this.",
+      "not_found": "This business wasn't found. Reload the page.",
+      "unavailable": "The service isn't available right now. Try again in a moment.",
+      "error": "Something went wrong. Try again."
+    }
+  },
   "Catalog": {
     "groups": {
       "business": "Business details",
@@ -688,151 +819,192 @@
     "location": {
       "city": {
         "hint": "Which city is the business in?",
-        "why": "Customers ask where you are before they book."
+        "why": "Customers ask where you are before they book.",
+        "label": "City"
       },
       "phone": {
         "hint": "What is the business's phone number?",
-        "why": "When the receptionist cannot help, she gives the customer this number."
+        "why": "When the receptionist cannot help, she gives the customer this number.",
+        "label": "Phone"
       },
       "street": {
         "hint": "What is the exact address, street and number?",
-        "why": "So a new customer knows where to come."
+        "why": "So a new customer knows where to come.",
+        "label": "Street address"
       },
       "website": {
         "hint": "Do you have a website? What is its address?",
-        "why": "The receptionist can send it to customers who want to see more."
+        "why": "The receptionist can send it to customers who want to see more.",
+        "label": "Website"
       },
       "email": {
         "hint": "Is there an email address customers can write to?",
-        "why": "Some customers prefer to write by email."
+        "why": "Some customers prefer to write by email.",
+        "label": "Email"
       },
       "arrival_notes": {
         "hint": "Is there anything to know about getting there, such as parking or the entrance?",
-        "why": "Almost every new customer asks about parking and how to get there."
+        "why": "Almost every new customer asks about parking and how to get there.",
+        "label": "Getting there and parking"
       }
     },
     "hours": {
       "sunday": {
         "hint": "What are your hours on Sunday, or are you closed?",
-        "why": "The receptionist answers about opening hours and books nothing when you are closed."
+        "why": "The receptionist answers about opening hours and books nothing when you are closed.",
+        "label": "Sunday hours"
       },
       "monday": {
         "hint": "What are your hours on Monday, or are you closed?",
-        "why": "The receptionist answers about opening hours and books nothing when you are closed."
+        "why": "The receptionist answers about opening hours and books nothing when you are closed.",
+        "label": "Monday hours"
       },
       "tuesday": {
         "hint": "What are your hours on Tuesday, or are you closed?",
-        "why": "The receptionist answers about opening hours and books nothing when you are closed."
+        "why": "The receptionist answers about opening hours and books nothing when you are closed.",
+        "label": "Tuesday hours"
       },
       "wednesday": {
         "hint": "What are your hours on Wednesday, or are you closed?",
-        "why": "The receptionist answers about opening hours and books nothing when you are closed."
+        "why": "The receptionist answers about opening hours and books nothing when you are closed.",
+        "label": "Wednesday hours"
       },
       "thursday": {
         "hint": "What are your hours on Thursday, or are you closed?",
-        "why": "The receptionist answers about opening hours and books nothing when you are closed."
+        "why": "The receptionist answers about opening hours and books nothing when you are closed.",
+        "label": "Thursday hours"
       },
       "friday": {
         "hint": "What are your hours on Friday, or are you closed?",
-        "why": "The receptionist answers about opening hours and books nothing when you are closed."
+        "why": "The receptionist answers about opening hours and books nothing when you are closed.",
+        "label": "Friday hours"
       },
       "saturday": {
         "hint": "Are you open on Saturday? If so, at what hours?",
-        "why": "The receptionist answers about opening hours and books nothing when you are closed."
+        "why": "The receptionist answers about opening hours and books nothing when you are closed.",
+        "label": "Saturday hours"
       }
     },
     "services": {
       "any": {
         "hint": "Which treatments do you offer?",
-        "why": "The receptionist offers customers only the treatments on the list."
+        "why": "The receptionist offers customers only the treatments on the list.",
+        "label": "Services"
       },
       "prices": {
         "hint": "How much is each treatment? \"From ...\" or \"on consultation\" is fine too.",
-        "why": "Price is the most common question, and the receptionist never makes one up."
+        "why": "Price is the most common question, and the receptionist never makes one up.",
+        "label": "Service prices"
       },
       "durations": {
         "hint": "Roughly how long does each treatment take?",
-        "why": "So the receptionist knows how much time to keep in the calendar."
+        "why": "So the receptionist knows how much time to keep in the calendar.",
+        "label": "Service durations"
       }
     },
     "policies": {
       "cancellation": {
         "hint": "Until when can a customer cancel or move an appointment?",
-        "why": "Customers ask before they cancel, and the receptionist must answer exactly."
+        "why": "Customers ask before they cancel, and the receptionist must answer exactly.",
+        "label": "Cancellations"
       },
       "late_arrival": {
         "hint": "What happens when a customer is late?",
-        "why": "A late customer writes to ask whether they can still come."
+        "why": "A late customer writes to ask whether they can still come.",
+        "label": "Late arrivals"
       },
       "no_show": {
         "hint": "What happens when a customer misses an appointment without cancelling?",
-        "why": "So the receptionist knows what to tell a customer who did not come."
+        "why": "So the receptionist knows what to tell a customer who did not come.",
+        "label": "No-shows"
       },
       "deposit": {
         "hint": "Do you take a deposit to hold an appointment? If so, how much?",
-        "why": "The receptionist needs to know whether to ask for payment in advance."
+        "why": "The receptionist needs to know whether to ask for payment in advance.",
+        "label": "Deposit"
       },
       "payment_methods": {
         "hint": "How can customers pay?",
-        "why": "Customers ask whether they can pay by card, by app or in cash."
+        "why": "Customers ask whether they can pay by card, by app or in cash.",
+        "label": "Payment methods"
       },
       "children": {
         "hint": "Do you take children? Is there a minimum age or anything to know?",
-        "why": "Parents ask before they book for a child."
+        "why": "Parents ask before they book for a child.",
+        "label": "Children"
       },
       "walk_ins": {
         "hint": "Can customers come without an appointment?",
-        "why": "Some customers want to drop in without booking."
+        "why": "Some customers want to drop in without booking.",
+        "label": "Walk-ins"
       },
       "refunds": {
         "hint": "What is the policy when a customer is unhappy with a treatment?",
-        "why": "So the receptionist never promises a refund you do not give, nor refuses one you do."
+        "why": "So the receptionist never promises a refund you do not give, nor refuses one you do.",
+        "label": "Refunds"
       },
       "sensitivity_test": {
         "hint": "Is a sensitivity test needed before colour or other treatments?",
-        "why": "Colour customers ask about it, and the answer matters."
+        "why": "Colour customers ask about it, and the answer matters.",
+        "label": "Sensitivity tests"
       },
       "gift_vouchers": {
         "hint": "Do you sell gift vouchers?",
-        "why": "Customers ask about gifts for holidays and birthdays."
+        "why": "Customers ask about gifts for holidays and birthdays.",
+        "label": "Gift vouchers"
       },
       "product_returns": {
         "hint": "Can a product bought from you be returned?",
-        "why": "Someone who bought a product that did not suit them asks about returning it."
+        "why": "Someone who bought a product that did not suit them asks about returning it.",
+        "label": "Product returns"
       },
       "pets": {
         "hint": "Can customers bring a dog or another pet?",
-        "why": "Some customers come with their dog and ask first."
+        "why": "Some customers come with their dog and ask first.",
+        "label": "Pets"
       }
     },
     "faqs": {
       "any": {
         "hint": "Which questions do customers often ask you?",
-        "why": "A ready answer to a common question saves you messages."
+        "why": "A ready answer to a common question saves you messages.",
+        "label": "Frequent questions"
       }
     },
     "staff": {
       "any": {
         "hint": "Who works with you? Names and roles.",
-        "why": "Customers ask to book with a particular person."
+        "why": "Customers ask to book with a particular person.",
+        "label": "Staff"
       },
       "specialties": {
         "hint": "What does each member of the team specialise in?",
-        "why": "So the receptionist can suggest whom to book with."
+        "why": "So the receptionist can suggest whom to book with.",
+        "label": "Staff specialties"
       }
     },
     "preferences": {
       "handoff_rules": {
         "hint": "When should the receptionist pass the conversation to you?",
-        "why": "Some cases are better answered by a person, such as a complaint or a special request."
+        "why": "Some cases are better answered by a person, such as a complaint or a special request.",
+        "label": "When to hand over to a person"
       },
       "greeting": {
         "hint": "How should the receptionist open a conversation with a customer?",
-        "why": "The first sentence is what the customer sees first."
+        "why": "The first sentence is what the customer sees first.",
+        "label": "Opening greeting"
       },
       "tone": {
         "hint": "How would you like the receptionist to sound? For example formal, warm or light.",
-        "why": "So she sounds like your business."
+        "why": "So she sounds like your business.",
+        "label": "Tone of voice"
+      }
+    },
+    "setup": {
+      "sources": {
+        "label": "Website or price list",
+        "hint": "Do you have a website or a price list we can read the details from?",
+        "why": "If you do, we read most details from it and only ask you what is missing."
       }
     }
   }
