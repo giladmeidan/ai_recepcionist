@@ -293,6 +293,17 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
 ## Polish and tooling, when someone is in the area anyway
 
+- **Faster test runs** `tooling` (owner 2026-12-05: kept for later, maybe)
+
+  Measured 2026-12-05 (T201, T203): every pytest stage runs one test at a time on an 8-core laptop, and `pytest-xdist`
+  is not installed. Unit tests about 1,600 in about 110 s, none over 1 s; `make integration` 5 to 7 min;
+  `make tenant-isolation` about 3 min; local `make verify` about 18 min with its stages in a row, CI about 10 side by side.
+  (E) `pytest -n auto` for the unit tests (about 110 s to about 25 s); for integration and tenant-isolation, first make
+  each worker's data its own (most tests already tag their rows per run and sweep them in `tests/integration/conftest.py`;
+  rate limits on sign-ups and the fixed role or schema tests need a look), and prove no cross-worker interference
+  before turning it on. (F) Then run the independent stages of `scripts/verify.sh` side by side, as CI's legs do
+  (`make build` and `make e2e` share `apps/web/.next`). Both also speed up CI. A dependency, so it needs the owner's yes
+
 - **T077** `security`
 
   Names pasted with invisible format marks just work: strip RLM/LRM, ZWJ and similar format characters quietly
