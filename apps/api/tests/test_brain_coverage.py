@@ -314,6 +314,34 @@ def test_candidates_are_critical_first_then_held_back_then_skipped() -> None:
     )
 
 
+def test_a_group_just_talked_about_is_followed_up_first() -> None:
+    """A service just named without a price: its price comes before the weekdays
+    (T203's first eval run), critical before useful within the group; a skipped one
+    stays last."""
+    named = brain(services=[service("מסכה לשיער")])
+    plain = coverage(named, (), (), CATALOG)
+    assert plain.candidates[0] == "location.city"
+    assert plain.candidates.index("hours.sunday") < plain.candidates.index(
+        "services.prices"
+    )
+    followed = coverage(named, (), (), CATALOG, follow_up=frozenset({"services"}))
+    assert followed.candidates[:2] == ("services.prices", "services.durations")
+    assert followed.candidates[2:] == tuple(
+        c for c in plain.candidates if not c.startswith("services.")
+    )
+    skipped = coverage(
+        named,
+        (),
+        (),
+        CATALOG,
+        follow_up=frozenset({"services"}),
+        skipped=frozenset({"services.prices"}),
+        holds_back_sources=True,
+    )
+    assert skipped.candidates[0] == "services.durations"
+    assert skipped.candidates[-1] == "services.prices"
+
+
 # --- the step 2 panel's cases (fix pass) ----------------------------------------------
 
 

@@ -363,12 +363,13 @@ class Heard:
         (asked(text="תודה, קיבלנו את המחיר. באיזו עיר נמצא הסלון?"), "claims_a_record"),
         (asked(text="באיזו עיר אתם? ומה הטלפון?"), "two_questions"),
         (asked(text="   "), "empty"),
+        (asked(text="תודה לכם."), "no_question"),  # the first eval run
         (scripted_reply('{"asks": "location.city"'), "model_invalid_output"),
         (ProviderOverloaded("overloaded " + SECRET), "model_overloaded"),
         (BudgetExceeded("budget " + SECRET), "budget_exhausted"),
         (Broken("מה הטלפון", ProviderOverloaded(SECRET)), "model_overloaded"),
     ],
-    ids=["claim", "two", "empty", "schema", "provider", "budget", "cut"],
+    ids=["claim", "two", "empty", "none", "schema", "provider", "budget", "cut"],
 )
 async def test_a_refused_question_falls_back_and_keeps_the_answer(
     rig: Rig, caplog: pytest.LogCaptureFixture, question: Any, code: str
@@ -505,6 +506,35 @@ async def test_sources_and_skipped_requirements_change_the_candidates(
     held = candidates_sent(rig)
     assert held[0] == "location.phone" and "location.city" not in held
     assert not any(c.startswith(("hours.", "services.")) for c in held)
+
+
+async def test_a_service_just_named_is_followed_up_with_its_price(rig: Rig) -> None:
+    """The first eval run asked Sunday's hours after an add-on was named without a
+    price: the group the answer touched now comes first."""
+    said = {"has_sources": False, "quote": "אין לנו אתר"}
+    await rig.turn("אין לנו אתר", extracted(sources=said), asked())
+    assert candidates_sent(rig)[0] == "location.city"
+    mask = fact("service", "תוספת של מסכה לשיער", name="מסכה לשיער")
+    turn = await rig.turn(
+        "יש לנו גם תוספת של מסכה לשיער אחרי הצבע",
+        extracted([mask]),
+        asked(asks="services.prices", text="כמה עולה המסכה לשיער?"),
+    )
+    assert len(turn.changes) == 1
+    assert candidates_sent(rig)[:2] == ["services.prices", "services.durations"]
+    assert turn.asked == "services.prices"
+
+
+async def test_with_nothing_left_to_ask_a_statement_is_the_reply(rig: Rig) -> None:
+    rig.salon.target.sql(
+        "insert into public.onboarding_sessions (business_id, state) "
+        f"values ('{rig.salon.id}', 'review')"
+    )
+    turn = await rig.turn(
+        "שלום", extracted(), asked(asks="none", text="אין לי עוד שאלות בשלב הזה.")
+    )
+    assert (turn.state, turn.fallback, turn.asked) == ("replied", None, None)
+    assert turn.reply == "אין לי עוד שאלות בשלב הזה."
 
 
 # --- the routes -----------------------------------------------------------------------

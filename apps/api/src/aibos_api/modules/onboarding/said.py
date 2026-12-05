@@ -332,6 +332,10 @@ def claims_a_record(text: str) -> bool:
     return CLAIMS.search(normal(text)) is not None
 
 
+def asks_a_question(text: str) -> bool:
+    return "?" in text or "؟" in text
+
+
 def asks_more_than_one(text: str) -> bool:
     """More than one question mark: the reply asks one question (decision of the
     recording run, 2026-12-05)."""

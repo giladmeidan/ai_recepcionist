@@ -91,8 +91,10 @@ RETRIED = frozenset(
 )
 COULD_NOT_RUN = frozenset({"model_unavailable", "internal_error", "interrupted"})
 # The owner addressed in the singular: a short list, not every form.
+# "תוכל" and "תרצה" are left out: they are also "she will" ("כדי שהמקבלת תוכל לענות",
+# the first eval run's false alarm).
 SINGULAR = re.compile(
-    r"(?<![א-ת])[ושה]?(?:אתה|שלך|לך|תוכלי|תוכל|תרצי|תרצה|תצטרכי)(?![א-ת])"
+    r"(?<![א-ת])[ושה]?(?:אתה|שלך|לך|תוכלי|תרצי|תצטרכי)(?![א-ת])"
     r"|(?<![א-ת])את (?:צריכה|יכולה|רוצה)"
 )
 PROVES = (

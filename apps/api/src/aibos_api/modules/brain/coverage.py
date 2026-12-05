@@ -31,9 +31,11 @@ is a statement ("אין מקדמה") and a price is an amount or "on consultatio
 is a none for those (a price none given here is ignored).
 
 READINESS is answered or none over every requirement that applies, also per group
-(decision 10). CANDIDATES are the `missing` ones that are not hidden, ranked: critical
-before useful; then, when the owner has a source, those a source usually answers; then
-those the owner skipped; catalog order within each. Waiting ones are never asked
+(decision 10). CANDIDATES are the `missing` ones that are not hidden, ranked: first
+those of a group the owner just talked about (`follow_up`: a service just named, so
+its price; T203's first eval run), then the rest; when the owner has a source, those a
+source usually answers after them; those the owner skipped last of all; within each,
+critical before useful, then catalog order. Waiting ones are never asked
 (decision 6). Filtering by the onboarding state is the caller's.
 """
 
@@ -291,9 +293,11 @@ def coverage(
     *,
     skipped: frozenset[str] = frozenset(),
     holds_back_sources: bool = False,
+    follow_up: frozenset[str] = frozenset(),
 ) -> Coverage:
     """See the module's docstring. The order of `nones` and `open_suggestions` does
-    not matter."""
+    not matter. `follow_up` names groups the owner just talked about: their
+    candidates come first (a service just named, then its price)."""
     facts = _Facts(brain, frozenset(nones), tuple(open_suggestions))
     found: dict[str, RequirementCoverage] = {}
 
@@ -335,11 +339,13 @@ def coverage(
     def rank(index: int) -> tuple[int, int, int]:
         requirement = catalog.requirements[index]
         if requirement.id in skipped:
-            later = 2
-        elif holds_back_sources and requirement.source_usually_answers:
-            later = 1
-        else:
+            later = 3
+        elif requirement.group in follow_up:
             later = 0
+        elif holds_back_sources and requirement.source_usually_answers:
+            later = 2
+        else:
+            later = 1
         return (later, 0 if requirement.tier == Tier.CRITICAL else 1, index)
 
     asked = [

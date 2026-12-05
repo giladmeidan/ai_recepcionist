@@ -75,9 +75,13 @@ def status_of(found: Coverage) -> OnboardingStatus:
     )
 
 
-async def read_coverage(session: AsyncSession, business_id: uuid.UUID) -> Coverage:
+async def read_coverage(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    follow_up: frozenset[str] = frozenset(),
+) -> Coverage:
     """Coverage of the business's Brain now. Any member; a stranger gets `not_found`
-    from the first read."""
+    from the first read. `follow_up`: the groups the interview's turn just touched."""
     brain = await read_brain(session, business_id)
     nones = await read_nones(session, business_id)
     waiting = await open_suggestions(session, business_id)
@@ -89,6 +93,7 @@ async def read_coverage(session: AsyncSession, business_id: uuid.UUID) -> Covera
         salon_catalog(),
         skipped=frozenset(setup.skipped),
         holds_back_sources=bool(setup.has_sources),
+        follow_up=follow_up,
     )
 
 

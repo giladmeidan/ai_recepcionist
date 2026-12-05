@@ -254,3 +254,24 @@ def test_a_case_whose_question_fell_back_in_two_of_three_runs_fails(
         "price-from: the question fell back in 2 of 3 runs"
     ]
     assert "fell back 2" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("reply", "singular"),
+    [
+        # The first eval run's false alarm: "תוכל" here is the receptionist, "she".
+        (
+            (
+                "באיזו עיר נמצא הספרה שלכם? נשמח לדעת את שם העיר כדי שהמקבלת "
+                "תוכל לענות ללקוחות נכון."
+            ),
+            False,
+        ),
+        ("ואתה, מה עוד יש לכם?", True),
+        ("מה יש לך עוד?", True),
+        ("תוכלי לשלוח את המחירון?", True),
+        ("מה שעות הפתיחה שלכם?", False),
+    ],
+)
+def test_the_singular_check_reads_the_owner_only(reply: str, singular: bool) -> None:
+    assert bool(IE.SINGULAR.search(reply)) is singular

@@ -179,6 +179,13 @@ Needed: yes (`schema`, `security`, `ai`; decisions 1 to 10; ADR-025 and product 
   and the accepted question is sent as the last partial (`AskStreamer.finish`); tested on the recorded deltas and on
   every split of quotes, backslashes, `\uXXXX` escapes and the closing `"}`. `interview-ask-v3`: starts with the
   question, never "תודה" (2,575 chars). Unit 105 passed.
+- Recording (orchestrator): 8 calls, $0.0015. First eval (`--set interview`, $0.014, `interview-20261205-221352.json`):
+  29/36; safety `one-question-in-the-plural` 2/3 (run 3 asked nothing: "תודה לכם"); `add-on-without-price-asked`
+  0/3 (asked `hours.sunday`); `no-website-not-asked-again` 2/3 (the singular check misread "שהמקבלת תוכל", she);
+  4 `two_questions` fallbacks. Fixes: `interview-ask-v4` (2,682 chars), one sentence ending in its one "?", no
+  explanation (the screen shows why); a reply with no question while there are candidates falls back (`no_question`);
+  `coverage(follow_up=...)` ranks the groups the answer touched first (a named service, then its price); the singular
+  check drops "תוכל"/"תרצה" (also "she"). The cassette no longer matches v4: deleted, pending again.
 
 ---
 

@@ -462,6 +462,24 @@ def test_the_shown_text_is_plain_and_bounded() -> None:
     assert len(shown_text("א" * 5000)) == 1000
 
 
+def test_the_groups_an_answer_touched_are_followed_up() -> None:
+    from aibos_api.modules.onboarding.interview import touched
+
+    result = plan(
+        extraction(
+            [
+                fact("service", "מסכה לשיער", name="מסכה לשיער"),
+                fact("policy", "", topic="deposit", statement="אין"),  # inferred
+            ],
+            [none("location", "website", "אין לנו אתר")],
+        ),
+        "מסכה לשיער. אין לנו אתר",
+        empty(),
+    )
+    assert touched(result) == {"services", "policies", "business"}
+    assert touched(plan(extraction(), "שלום", empty())) == frozenset()
+
+
 # --- decisions 5 and 7: what may be asked ---------------------------------------------
 
 

@@ -25,10 +25,11 @@ never stored, streamed or logged: only its class name.
 
 THE QUESTION NEVER FAILS A TURN WHOSE ANSWER IS IN (the recording run of 2026-12-05).
 The question is the question only. One that says it recorded something ("רשמתי",
-"קיבלנו": the rows say what was recorded, decision 3), asks more than one thing, is
-empty or invalid, or does not come (a provider error, the budget, the deadline) is
-not stored and not streamed: the turn ends `replied` with a `fallback` code, no text,
-and the first candidate as `asked`; the screen shows the catalog's own hint for it.
+"קיבלנו": the rows say what was recorded, decision 3), asks more than one thing, asks
+nothing while there is something to ask, is empty or invalid, or does not come (a
+provider error, the budget, the deadline) is not stored and not streamed: the turn
+ends `replied` with a `fallback` code, no text, and the first candidate as `asked`;
+the screen shows the catalog's own hint for it.
 A stream stops before it shows a claim or a second question; text a provider error
 cut short was valid up to there, and the closing event replaces it.
 
@@ -51,7 +52,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError
 from aibos_api.modules.brain.catalog import Tier, salon_catalog
-from aibos_api.modules.brain.models import Brain
+from aibos_api.modules.brain.models import Brain, EntryKind
 from aibos_api.modules.brain.nones import SaidNone, read_nones
 from aibos_api.modules.brain.service import read_brain
 from aibos_api.modules.llm import (
@@ -91,6 +92,7 @@ from aibos_api.modules.onboarding.prompts import (
 from aibos_api.modules.onboarding.said import (
     InferredFact,
     Plan,
+    asks_a_question,
     asks_more_than_one,
     chosen,
     claims_a_record,
@@ -333,12 +335,34 @@ async def _write(scope: SessionScope, turn: BegunTurn, said: Plan, done: _Done) 
     done.suggestion_ids, done.refused = found.suggestion_ids, found.refused
 
 
+# The catalog's group of each kind of entry: what a turn that touched the kind follows
+# up first.
+GROUP_OF: dict[EntryKind, str] = {
+    EntryKind.LOCATION: "business",
+    EntryKind.HOURS: "hours",
+    EntryKind.SERVICE: "services",
+    EntryKind.EMPLOYEE: "staff",
+    EntryKind.POLICY: "policies",
+    EntryKind.FAQ: "policies",
+    EntryKind.PREFERENCES: "preferences",
+}
+
+
+def touched(said: Plan) -> frozenset[str]:
+    """The groups this answer was about: what it stated, said there is none of, or
+    gave as a fact to suggest, whatever became of it."""
+    kinds = {f.kind for change in said.changes for f in change}
+    kinds |= {n.target.kind for n in said.nones} | {f.kind for f in said.inferred}
+    return frozenset(GROUP_OF[k] for k in kinds)
+
+
 async def _next(
-    scope: SessionScope, turn: BegunTurn
+    scope: SessionScope, turn: BegunTurn, follow_up: frozenset[str]
 ) -> tuple[Brain, list[SaidNone], OnboardingState, list[Candidate]]:
-    """(e): the Brain as it is now and what to ask next."""
+    """(e): the Brain as it is now and what to ask next: first what follows up what
+    the owner just talked about (a service just named, then its price)."""
     async with scope() as session:
-        found = await read_coverage(session, turn.business_id)
+        found = await read_coverage(session, turn.business_id, follow_up)
         setup = await get_session(session, turn.business_id)
         brain = await read_brain(session, turn.business_id)
         nones = await read_nones(session, turn.business_id)
@@ -366,7 +390,7 @@ async def _record(
     )
     said = plan(cast(Extraction, extracted.parsed), turn.text, brain)
     await _write(scope, turn, said, done)
-    brain, nones, state, picks = await _next(scope, turn)
+    brain, nones, state, picks = await _next(scope, turn, touched(said))
     recorded = Recorded(
         facts=len(done.change_ids),
         nones=len(done.none_ids),
@@ -402,6 +426,8 @@ async def _question(
         raise RefusedQuestion("claims_a_record")
     if asks_more_than_one(text):
         raise RefusedQuestion("two_questions")
+    if asking.candidates and not asks_a_question(text):
+        raise RefusedQuestion("no_question")
     if streamer is not None:
         await streamer.finish(text)
     return done.ending(body=text, asked=chosen(asked, list(asking.candidates)))
