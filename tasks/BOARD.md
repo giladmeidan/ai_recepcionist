@@ -21,7 +21,7 @@ Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `a
 | Look at the screens that have no canvas design: T063 (`tasks/evidence/T063/`), T092 (`tasks/evidence/T092/verifier/shots/`), T075 (`tasks/evidence/T075/`) | Their look; best done in the Phase 0 demo | open |
 | Read the draft Hebrew of the salon's details screens: the questions at the end of `tasks/T102-salon-details.md` (the receptionist's name is decided, T097), and the four new policy labels of T098 (בדיקת רגישות, שוברי מתנה, החזרת מוצרים, בעלי חיים) | Wording only; nothing waits for it | open |
 | Read the receptionist's Hebrew: the page "שיחת ניסיון" and its replies ("Hebrew that sounds odd" in `tasks/T105-receptionist-chat.md`), best while trying it | Wording only; nothing waits for it | open |
-| Read the Hebrew of "המוח העסקי" and of the sample suggestions (T201): is "חשוב במיוחד" on three of the four groups too much; "מה הוצע" or "מה שהוצע"; what the page says about where suggestions come from when there are none | Wording only; nothing waits for it | open |
+| Read the Hebrew of "המוח העסקי" and of the sample suggestions (T201): is "חשוב במיוחד" on three of the four groups too much; "מה הוצע" or "מה שהוצע"; what the page says about where suggestions come from when there are none; the new tab, number and search words of T213 (`Details.tabs`, `stats`, `search`) | Wording only; nothing waits for it | open |
 | May every team member, a viewer included, try the receptionist and read the others' test chats? Built: yes; one line to change | Before anyone can be invited (WS-6) | open |
 | Phase 2: approve each task's brief; yes or no to write grants for the job role (T206); a price list and a website to try with; read the setup agent's Hebrew. The list: `docs/plan/phase-2-plan.md`, section 4 | T201 to T212 | each when its task starts |
 
@@ -125,3 +125,4 @@ How each task went is in its task file and pull request.
 | T097 | One name for the receptionist: "המזכירה", and "המזכירה הדיגיטלית" to customers | 2026-12-04, pull request #92 |
 | T098 | Four more policy topics, and the owner's schema-retro decisions | 2026-12-04, pull request #93 |
 | T201 | Review suggested facts on "מוח עסקי": every fact with its source, approve, edit, reject or approve many at once, undo of the owner's own changes | 2026-12-05, pull request #95 |
+| T213 | A calmer "מוח עסקי": tabs, folded suggestions, one facts section at a time, search | 2026-12-05, pull request PRNUM |
