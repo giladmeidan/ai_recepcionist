@@ -17,14 +17,15 @@ moves write nothing. A move writes `onboarding.state_moved` with the two state c
 import datetime
 import uuid
 from enum import StrEnum
-from typing import Any
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import AfterValidator, BaseModel, ConfigDict
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
+from aibos_api.modules.brain.catalog import salon_catalog
 from aibos_api.modules.brain.service import READERS, WRITERS
 from aibos_api.modules.identity.businesses import require_role
 from aibos_api.modules.onboarding.states import FIRST, OnboardingState, may_move
@@ -49,6 +50,21 @@ class StateMove(BaseModel):
 
     from_state: OnboardingState
     to_state: OnboardingState
+
+
+def _catalog_id(value: str) -> str:
+    """Only a requirement of the catalog can be put off (`setup.sources` is not one)."""
+    if value not in {r.id for r in salon_catalog().requirements}:
+        raise ValueError("not a requirement of the catalog")
+    return value
+
+
+class Skip(BaseModel):
+    """The requirement the owner puts off ("לא עכשיו")."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    requirement: Annotated[str, AfterValidator(_catalog_id)]
 
 
 class MoveRefusal(StrEnum):
@@ -208,3 +224,36 @@ async def say_sources(
         payload={"has_sources": has_sources},
     )
     return True
+
+
+async def skip(
+    session: AsyncSession, business_id: uuid.UUID, data: Skip
+) -> OnboardingSession:
+    """Put a requirement off ("לא עכשיו", decision 5): it is kept on the session, stays
+    missing, and is asked last. Starts the setup if it had not started. Safe to repeat:
+    a requirement already put off writes nothing. Writes `onboarding.skipped` with the
+    requirement's id. Owner and administrator."""
+    await start_session(session, business_id)
+    added = await session.execute(
+        text(
+            "update public.onboarding_sessions "
+            "set skipped = array_append(skipped, :requirement), "
+            "updated_by = (select auth.uid()), updated_at = clock_timestamp() "
+            "where business_id = :business_id "
+            "and not (:requirement = any(skipped)) "
+            f"returning {_COLUMNS}"
+        ),
+        {"business_id": business_id, "requirement": data.requirement},
+    )
+    row = added.mappings().one_or_none()
+    if row is None:
+        return await _read(session, business_id) or NOT_STARTED
+    await record(
+        session,
+        business_id=business_id,
+        action=AuditAction.ONBOARDING_SKIPPED,
+        target_type=AuditTarget.ONBOARDING_SESSION,
+        target_id=business_id,
+        payload={"requirement": data.requirement},
+    )
+    return _session_of(row)

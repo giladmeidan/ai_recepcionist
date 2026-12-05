@@ -37,6 +37,7 @@ pytestmark = pytest.mark.anyio
 DB_PREFIX = "t203s_"
 SESSION = "/onboarding/session"
 MOVE = "/onboarding/session/state"
+SKIP = "/onboarding/session/skip"
 STATUS = "/onboarding-status"
 STORED = [s for s in OnboardingState if s != OnboardingState.CREATED]
 
@@ -196,6 +197,70 @@ async def test_two_moves_at_once_from_one_state_one_applies(
     assert salon.events() == [
         ("onboarding.state_moved", {"from": "review", "to": "preferences"})
     ]
+
+
+# --- step 4: "לא עכשיו" ------------------------------------------------------------
+
+
+async def test_a_skip_is_kept_once_with_one_event_and_starts_the_setup(
+    salon: Salon,
+) -> None:
+    street = {"requirement": "location.street"}
+    first = (await salon.call("POST", SKIP, street, ok=200)).json()
+    assert first["state"] == "discovery" and first["skipped"] == ["location.street"]
+    again = (await salon.call("POST", SKIP, street, ok=200)).json()
+    assert again == first
+    city = (
+        await salon.call("POST", SKIP, {"requirement": "location.city"}, ok=200)
+    ).json()
+    assert city["skipped"] == ["location.street", "location.city"]
+    assert salon.events() == [
+        ("onboarding.started", {"state": "discovery"}),
+        ("onboarding.skipped", {"requirement": "location.street"}),
+        ("onboarding.skipped", {"requirement": "location.city"}),
+    ]
+    # Still missing: put off is not done.
+    status = (await salon.call("GET", STATUS, ok=200)).json()
+    assert {"location.street", "location.city"} <= {m["id"] for m in status["missing"]}
+
+
+async def test_a_skip_of_what_is_not_a_requirement_is_a_422_and_writes_nothing(
+    salon: Salon,
+) -> None:
+    for body in (
+        {"requirement": "setup.sources"},
+        {"requirement": "location.nowhere"},
+        {"requirement": ""},
+        {"requirement": "location.city", "by": "model"},
+        {},
+    ):
+        answer = await salon.call("POST", SKIP, body)
+        assert answer.status_code == 422, body
+    assert written(salon) == ([], [])
+
+
+async def test_the_status_names_the_next_question_of_the_step(salon: Salon) -> None:
+    """Nothing before the start; the website question first in discovery; then the
+    first candidate, a skipped one last; nothing in review, which asks nothing."""
+    assert (await salon.call("GET", STATUS, ok=200)).json()["next"] is None
+    at(salon, OnboardingState.DISCOVERY)
+    assert (await salon.call("GET", STATUS, ok=200)).json()["next"] == "setup.sources"
+    salon.target.sql(
+        "update public.onboarding_sessions set has_sources = false "
+        f"where business_id = '{salon.id}'"
+    )
+    first = (await salon.call("GET", STATUS, ok=200)).json()["next"]
+    assert first == "location.city"
+    await salon.call("POST", SKIP, {"requirement": first}, ok=200)
+    assert (await salon.call("GET", STATUS, ok=200)).json()["next"] not in (
+        None,
+        first,
+    )
+    review = move(OnboardingState.DISCOVERY, OnboardingState.SOURCES)
+    await salon.call("POST", MOVE, review, ok=200)
+    sources = move(OnboardingState.SOURCES, OnboardingState.REVIEW)
+    await salon.call("POST", MOVE, sources, ok=200)
+    assert (await salon.call("GET", STATUS, ok=200)).json()["next"] is None
 
 
 # --- criterion 5: the owner said none -------------------------------------------------
@@ -458,10 +523,11 @@ async def test_every_member_reads_and_only_owner_and_administrator_start_or_move
     step = await member.call(
         "POST", MOVE, move(OnboardingState.DISCOVERY, OnboardingState.SOURCES)
     )
+    put_off = await member.call("POST", SKIP, {"requirement": "location.street"})
     if writes:
-        assert (start.status_code, step.status_code) == (200, 200)
+        assert (start.status_code, step.status_code, put_off.status_code) == (200,) * 3
         return
-    for answer in (start, step):
+    for answer in (start, step, put_off):
         assert refused(answer) == (403, "forbidden", [])
     assert written(member) == ([], [])
 
@@ -475,6 +541,7 @@ async def test_a_stranger_gets_404_and_a_caller_signed_out_401(
         ("GET", SESSION, None),
         ("POST", SESSION, None),
         ("POST", MOVE, move(OnboardingState.DISCOVERY, OnboardingState.SOURCES)),
+        ("POST", SKIP, {"requirement": "location.street"}),
         ("GET", STATUS, None),
     ]
     for method, path, body in calls:

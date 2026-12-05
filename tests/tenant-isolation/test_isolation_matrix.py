@@ -948,6 +948,10 @@ ROUTE_CASES: dict[str, RouteCase] = {
         tables=ONBOARDING,
         first=START_ONBOARDING,
     ),
+    # T203 step 4: "לא עכשיו". It starts the session itself.
+    f"POST {BUSINESS}/onboarding/session/skip": RouteCase(
+        200, {"requirement": "location.street"}, tables=ONBOARDING
+    ),
     f"GET {BUSINESS}/onboarding-status": RouteCase(
         tables=ONBOARDING, first=START_ONBOARDING, suggests=SERVICE
     ),

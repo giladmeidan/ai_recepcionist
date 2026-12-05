@@ -31,7 +31,6 @@ from aibos_api.modules.llm._claude import build_params
 from aibos_api.modules.onboarding.interview import (
     AskStreamer,
     TurnClosed,
-    candidates_of,
     failure_code,
 )
 from aibos_api.modules.onboarding.prompts import (
@@ -56,6 +55,7 @@ from aibos_api.modules.onboarding.said import (
     shown_text,
 )
 from aibos_api.modules.onboarding.states import OnboardingState
+from aibos_api.modules.onboarding.status import candidates_of
 
 BUSINESS = uuid.UUID(int=1)
 STAMP = datetime(2026, 12, 5, 9, 0, tzinfo=UTC)

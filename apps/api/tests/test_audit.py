@@ -312,6 +312,7 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "onboarding.started",
         "onboarding.state_moved",
         "onboarding.sources_said",
+        "onboarding.skipped",
     }
     assert {t.value for t in AuditTarget} == {
         "business",

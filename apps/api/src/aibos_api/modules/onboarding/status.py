@@ -7,10 +7,14 @@ catalog order: `missing` ones (asked by the interview; `blocked_by` names what m
 known first) and `waiting` ones (a suggestion would answer it; the screen links them to
 "מוח עסקי", decision 6). `missing_critical` is what the publish warning lists, and
 `critical_by_none` the critical ones done only because the owner said there is none
-("you said there is none"; they count toward readiness, decision 10).
+("you said there is none"; they count toward readiness, decision 10). `next` is what
+the setup agent would ask now in the session's step (the first of `candidates_of`):
+the screen shows its catalog hint where no stored question stands (before the first
+answer, after "לא עכשיו").
 """
 
 import uuid
+from collections.abc import Sequence
 from typing import Literal
 
 from pydantic import BaseModel
@@ -20,7 +24,9 @@ from aibos_api.modules.brain.catalog import Tier, salon_catalog
 from aibos_api.modules.brain.coverage import Coverage, Status, coverage
 from aibos_api.modules.brain.nones import read_nones
 from aibos_api.modules.brain.service import read_brain
-from aibos_api.modules.onboarding.sessions import get_session
+from aibos_api.modules.onboarding.prompts import SOURCES_QUESTION, Candidate
+from aibos_api.modules.onboarding.sessions import OnboardingSession, get_session
+from aibos_api.modules.onboarding.states import OnboardingState
 from aibos_api.modules.proposals.review import open_suggestions
 
 
@@ -48,9 +54,31 @@ class OnboardingStatus(BaseModel):
     missing: list[MissingRequirement]
     missing_critical: list[str]
     critical_by_none: list[str]
+    next: str | None
 
 
-def status_of(found: Coverage) -> OnboardingStatus:
+MAX_CANDIDATES = 3
+
+
+def candidates_of(
+    ranked: Sequence[str], state: OnboardingState, has_sources: bool | None
+) -> list[Candidate]:
+    """What the question may be about: the coverage's candidates that the session's
+    state asks (decision 7), at most three. In discovery, until the owner says whether
+    they have a website or a price list, that question comes first (decision 5)."""
+    catalog = salon_catalog()
+    found = [
+        Candidate(rid, catalog.requirement(rid).tier == Tier.CRITICAL)
+        for rid in ranked
+        if catalog.requirement(rid).state.value == state.value
+    ]
+    if state == OnboardingState.DISCOVERY and has_sources is None:
+        found.insert(0, Candidate(SOURCES_QUESTION, False))
+    return found[:MAX_CANDIDATES]
+
+
+def status_of(found: Coverage, setup: OnboardingSession) -> OnboardingStatus:
+    picks = candidates_of(found.candidates, setup.state, setup.has_sources)
     return OnboardingStatus(
         percent=found.percent,
         done=found.done,
@@ -72,6 +100,7 @@ def status_of(found: Coverage) -> OnboardingStatus:
         ],
         missing_critical=list(found.missing_critical),
         critical_by_none=list(found.critical_by_none),
+        next=picks[0].id if picks else None,
     )
 
 
@@ -100,4 +129,5 @@ async def read_coverage(
 async def read_status(
     session: AsyncSession, business_id: uuid.UUID
 ) -> OnboardingStatus:
-    return status_of(await read_coverage(session, business_id))
+    found = await read_coverage(session, business_id)
+    return status_of(found, await get_session(session, business_id))

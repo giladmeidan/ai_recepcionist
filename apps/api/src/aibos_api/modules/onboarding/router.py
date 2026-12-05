@@ -47,7 +47,7 @@ from aibos_api.modules.onboarding.events import (
     failed,
 )
 from aibos_api.modules.onboarding.messages import BegunTurn, InterviewView, OwnerText
-from aibos_api.modules.onboarding.sessions import OnboardingSession, StateMove
+from aibos_api.modules.onboarding.sessions import OnboardingSession, Skip, StateMove
 from aibos_api.modules.onboarding.status import OnboardingStatus
 
 _log = logging.getLogger("aibos_api.modules.onboarding")
@@ -95,6 +95,15 @@ async def move_onboarding_state(
     """Move the setup one step forward or any step back, from the state the caller
     saw."""
     return await sessions.move_state(session, business_id, data)
+
+
+@router.post("/onboarding/session/skip", responses=_WRITE)
+async def skip_requirement(
+    business_id: UUID, data: Skip, session: UserSessionDep
+) -> OnboardingSession:
+    """Put one requirement off ("לא עכשיו"): it stays missing and is asked last. Starts
+    the setup if it had not started. Safe to repeat."""
+    return await sessions.skip(session, business_id, data)
 
 
 @router.get("/onboarding-status", responses=BUSINESS_RESPONSES)

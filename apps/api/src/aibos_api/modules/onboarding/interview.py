@@ -51,7 +51,6 @@ from pydantic_core import from_json
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aibos_api.core.errors import AppError
-from aibos_api.modules.brain.catalog import Tier, salon_catalog
 from aibos_api.modules.brain.models import Brain, EntryKind
 from aibos_api.modules.brain.nones import SaidNone, read_nones
 from aibos_api.modules.brain.service import read_brain
@@ -81,7 +80,6 @@ from aibos_api.modules.onboarding.messages import (
     begin_turn,
 )
 from aibos_api.modules.onboarding.prompts import (
-    SOURCES_QUESTION,
     Asked,
     Candidate,
     Extraction,
@@ -101,14 +99,13 @@ from aibos_api.modules.onboarding.said import (
 )
 from aibos_api.modules.onboarding.sessions import get_session, say_sources
 from aibos_api.modules.onboarding.states import OnboardingState
-from aibos_api.modules.onboarding.status import read_coverage
+from aibos_api.modules.onboarding.status import candidates_of, read_coverage
 from aibos_api.modules.proposals import owner
 from aibos_api.modules.proposals.owner import SaidFact
 
 _log = logging.getLogger("aibos_api.modules.onboarding")
 
 TURN_DEADLINE_SECONDS = 90.0
-MAX_CANDIDATES = 3
 # The reply streamer reads no more than this of the JSON.
 MAX_RAW_CHARS = 8000
 type SessionScope = Callable[[], AbstractAsyncContextManager[AsyncSession]]
@@ -158,26 +155,6 @@ def failure_code(error: BaseException) -> str:
     if isinstance(error, TurnClosed):
         return "interrupted"
     return "internal_error"
-
-
-# --- the candidates -------------------------------------------------------------------
-
-
-def candidates_of(
-    ranked: Sequence[str], state: OnboardingState, has_sources: bool | None
-) -> list[Candidate]:
-    """What the question may be about: the coverage's candidates that the session's
-    state asks (decision 7), at most three. In discovery, until the owner says whether
-    they have a website or a price list, that question comes first (decision 5)."""
-    catalog = salon_catalog()
-    found = [
-        Candidate(rid, catalog.requirement(rid).tier == Tier.CRITICAL)
-        for rid in ranked
-        if catalog.requirement(rid).state.value == state.value
-    ]
-    if state == OnboardingState.DISCOVERY and has_sources is None:
-        found.insert(0, Candidate(SOURCES_QUESTION, False))
-    return found[:MAX_CANDIDATES]
 
 
 # --- the stream of the question -------------------------------------------------------
