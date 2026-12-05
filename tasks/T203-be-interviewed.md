@@ -224,6 +224,27 @@ Needed: yes (`schema`, `security`, `ai`; decisions 1 to 10; ADR-025 and product 
   (2) A full-page screenshot draws the sticky composer over the chat at 375 px; in a real window it sticks to the
   bottom as the playground's. (3) The skipped-note ("דילגנו") is not kept across a reload; the question is.
 
+**End review fix, part A** (API, said/inferred, turn, evals; no real call).
+- `onboarding/question.py`: one open question from the server, `GET /onboarding/messages` → `open_question`
+  `{requirement, text|null}` (null: nothing to ask in the step); the extraction's `<last_question>` is its text or its
+  `TOPICS` line. A skip, move or sources answer after the last reply (session `updated_at`) resets it to the first candidate.
+- `said.py`: every digit-bearing value in the quote (price, hours of times and breaks, duration in digits or words, phone
+  run), a closed day needs a closing word; doubt read in the quote's sentence plus a short (≤4 words) neighbour, in the
+  whole message when the quote is not there; more Hebrew and English hedges; "בערך"/"כ-" next to a duration is no doubt.
+  Claims cover publish/approve/mark/skip/done; a passive counts only at a clause start or outside a question.
+- Turn: off-list pick → `fallback: off_list`; the write runs outside the deadline (checked before) and a cancel waits for
+  its commit; the stream holds text until its "?"; a hedge is not "not recorded" in `<recorded>`.
+- Prompts: `interview-extract-v2` (open question wording, reuse the Brain's service name, rough durations are no doubt);
+  `interview-ask-v4` unchanged. Cassette `interview_first` pending (its deletion landed in af2c502 by part B's commit,
+  sharing the index; `PENDING_RECORDING` in 0e90c56).
+- Evals: rule fallbacks fail safety runs, >1 run of a case, >2 of the suite; provider fallbacks apart; `compare` checks
+  the hash, fallbacks, "SAFETY DROP"; refused text in `eval-results/` only; 20 cases (9 safety), `state`/`hebrew` checks.
+- Correction of step 3's open note: prompt caching works (the cassette held cached reads).
+- Commands: `make lint`, `make typecheck` exit 0; `make imports` 19 kept, 0 broken; `make contract-check` in sync; unit
+  `test_interview_said.py` 173 passed; `test_interview.py`, `test_interview_evals.py`, `test_interview_cassettes.py`,
+  `test_onboarding.py` with it: 312 passed, 2 skipped (then +1 eval test); tenant isolation (matrix, self-check)
+  660 passed; the dead-turn and deadline tests fail with their fix reverted. No `make eval`, no recording.
+
 **End-review fix pass B — the web screen** (ux M1–M4, ux m1–m5, code m5, the orchestrator's minors).
 - Focus and announcements: one pair of `sr-only` regions for everything said once (a finished turn, an undo, the agent's
   line after a start, a skip or a move). Undo: focus on its "בוטל", "<fact>: בוטל." said. Move: focus on the line under the
