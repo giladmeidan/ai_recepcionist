@@ -530,6 +530,29 @@ PROPOSAL_INSERT = (
 )
 
 
+# T203: the owner's nones (SELECT, INSERT, DELETE: said or taken back, never edited),
+# the setup session (one per business, UPDATE but never DELETE) and its messages
+# (append-only). A message hangs off its business's session, so the user makes both.
+# Absent from `real` until the merge window.
+NONE_INSERT = (
+    "insert into public.brain_nones (business_id, kind, field) "
+    "values (:business, 'location', 'website')"
+)
+SESSION_INSERT = (
+    "insert into public.onboarding_sessions (business_id) values (:business)"
+)
+ONBOARDING_MESSAGE_INSERT = (
+    "insert into public.onboarding_messages (business_id, seq, turn, kind, "
+    "message_key, body) values (:business, 1, 1, 'owner_message', "
+    "gen_random_uuid(), 'x')"
+)
+T203_ABSENT = frozenset({"real"})
+
+
+def own_onboarding_message(user: uuid.UUID) -> list[SqlAndParams]:
+    return [*own_member(user), (SESSION_INSERT, {}), (ONBOARDING_MESSAGE_INSERT, {})]
+
+
 REGISTRY: tuple[IsolationEntry, ...] = (
     IsolationEntry("public.businesses", "id", forge_business, own_business),
     IsolationEntry("public.business_members", "business_id", forge_member, own_member),
@@ -756,6 +779,50 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             'auth.uid(), now(), cast(\'{"name": "x"}\' as jsonb))'
         ),
         grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
+    ),
+    # T203: the owner's nones, the setup session and its messages.
+    IsolationEntry(
+        "public.brain_nones",
+        "business_id",
+        forging(NONE_INSERT),
+        owning(NONE_INSERT),
+        seed_row=seeded(
+            "insert into public.brain_nones (business_id, kind, field, created_by) "
+            "values ('{business}', 'preferences', 'greeting', '{owner}')"
+        ),
+        id_insert=with_id(
+            "insert into public.brain_nones (business_id, id, kind) "
+            "values (:business, :id, case {n} when 0 then 'faq' else 'employee' end)"
+        ),
+        absent_on=T203_ABSENT,
+        grants=frozenset({"SELECT", "INSERT", "DELETE"}),
+    ),
+    IsolationEntry(
+        "public.onboarding_sessions",
+        "business_id",
+        forging(SESSION_INSERT),
+        owning(SESSION_INSERT),
+        seed_row=seeded(
+            "insert into public.onboarding_sessions (business_id, started_by) "
+            "values ('{business}', '{owner}')"
+        ),
+        touch="updated_at",
+        absent_on=T203_ABSENT,
+        grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
+    ),
+    IsolationEntry(
+        "public.onboarding_messages",
+        "business_id",
+        forging(ONBOARDING_MESSAGE_INSERT),
+        own_onboarding_message,
+        seed_row=seeded(
+            "insert into public.onboarding_sessions (business_id) "
+            "values ('{business}'); "
+            "insert into public.onboarding_messages (business_id, seq, turn, kind, "
+            "message_key, body, created_by) values ('{business}', 1, 1, "
+            "'owner_message', gen_random_uuid(), 'seed', '{owner}')"
+        ),
+        absent_on=T203_ABSENT,
     ),
 )
 

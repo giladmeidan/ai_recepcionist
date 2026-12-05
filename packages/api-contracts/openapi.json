@@ -793,7 +793,8 @@
           "turn_in_progress",
           "conversation_full",
           "model_unavailable",
-          "receptionist_busy"
+          "receptionist_busy",
+          "state_move_refused"
         ],
         "title": "ErrorCode",
         "type": "string"
@@ -1027,6 +1028,29 @@
           "answer"
         ],
         "title": "FaqEntry",
+        "type": "object"
+      },
+      "GroupReadiness": {
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "group",
+          "done",
+          "total"
+        ],
+        "title": "GroupReadiness",
         "type": "object"
       },
       "HealthResponse": {
@@ -1610,6 +1634,45 @@
         "title": "MeResponse",
         "type": "object"
       },
+      "MissingRequirement": {
+        "properties": {
+          "blocked_by": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Blocked By",
+            "type": "array"
+          },
+          "group": {
+            "title": "Group",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "missing",
+              "waiting"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "tier": {
+            "$ref": "#/components/schemas/Tier"
+          }
+        },
+        "required": [
+          "id",
+          "tier",
+          "group",
+          "status",
+          "blocked_by"
+        ],
+        "title": "MissingRequirement",
+        "type": "object"
+      },
       "NotApproved": {
         "additionalProperties": false,
         "properties": {
@@ -1643,6 +1706,112 @@
         ],
         "title": "NotApprovedReason",
         "type": "string"
+      },
+      "OnboardingSession": {
+        "description": "The session as the screen reads it. A business with no session is `created`,\nwith no start time.",
+        "properties": {
+          "has_sources": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Has Sources"
+          },
+          "skipped": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Skipped",
+            "type": "array"
+          },
+          "started_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Started At"
+          },
+          "state": {
+            "$ref": "#/components/schemas/OnboardingState"
+          }
+        },
+        "required": [
+          "state",
+          "started_at",
+          "has_sources",
+          "skipped"
+        ],
+        "title": "OnboardingSession",
+        "type": "object"
+      },
+      "OnboardingState": {
+        "enum": [
+          "created",
+          "discovery",
+          "sources",
+          "review",
+          "preferences",
+          "ready"
+        ],
+        "title": "OnboardingState",
+        "type": "string"
+      },
+      "OnboardingStatus": {
+        "description": "`percent` is rounded down: 100 means every requirement that applies is done.",
+        "properties": {
+          "done": {
+            "title": "Done",
+            "type": "integer"
+          },
+          "groups": {
+            "items": {
+              "$ref": "#/components/schemas/GroupReadiness"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "missing": {
+            "items": {
+              "$ref": "#/components/schemas/MissingRequirement"
+            },
+            "title": "Missing",
+            "type": "array"
+          },
+          "missing_critical": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Missing Critical",
+            "type": "array"
+          },
+          "percent": {
+            "title": "Percent",
+            "type": "integer"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "percent",
+          "done",
+          "total",
+          "groups",
+          "missing",
+          "missing_critical"
+        ],
+        "title": "OnboardingStatus",
+        "type": "object"
       },
       "Origin": {
         "additionalProperties": false,
@@ -2675,6 +2844,24 @@
         "title": "StartConversationRequest",
         "type": "object"
       },
+      "StateMove": {
+        "additionalProperties": false,
+        "description": "`from_state` is the state the caller saw; the move applies only from there.",
+        "properties": {
+          "from_state": {
+            "$ref": "#/components/schemas/OnboardingState"
+          },
+          "to_state": {
+            "$ref": "#/components/schemas/OnboardingState"
+          }
+        },
+        "required": [
+          "from_state",
+          "to_state"
+        ],
+        "title": "StateMove",
+        "type": "object"
+      },
       "StoredReply": {
         "additionalProperties": false,
         "properties": {
@@ -2756,6 +2943,14 @@
         ],
         "title": "TextPart",
         "type": "object"
+      },
+      "Tier": {
+        "enum": [
+          "critical",
+          "useful"
+        ],
+        "title": "Tier",
+        "type": "string"
       },
       "TurnView": {
         "additionalProperties": false,
@@ -6705,6 +6900,400 @@
         "summary": "Send Chat Message",
         "tags": [
           "receptionist"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/onboarding-status": {
+      "get": {
+        "description": "How ready the Brain is: the percent, per group, and what is still missing (the\ncritical ones apart, for the publish warning).",
+        "operationId": "get_onboarding_status",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Onboarding Status",
+        "tags": [
+          "onboarding"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/onboarding/session": {
+      "get": {
+        "description": "The setup's session: its state (`created` before it starts), whether the owner\nhas a website or a price list, and what they put off.",
+        "operationId": "get_onboarding_session",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingSession"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Onboarding Session",
+        "tags": [
+          "onboarding"
+        ]
+      },
+      "post": {
+        "description": "Start the setup in `discovery`, or return the session that is already there.\nSafe to repeat.",
+        "operationId": "start_onboarding",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingSession"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Start Onboarding",
+        "tags": [
+          "onboarding"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/onboarding/session/state": {
+      "post": {
+        "description": "Move the setup one step forward or any step back, from the state the caller\nsaw.",
+        "operationId": "move_onboarding_state",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StateMove"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OnboardingSession"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "state_move_refused, and nothing was written; the detail's type says why: not_started, stale (the state is not from_state any more) or not_allowed (only one step forward or a step back)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Move Onboarding State",
+        "tags": [
+          "onboarding"
         ]
       }
     },

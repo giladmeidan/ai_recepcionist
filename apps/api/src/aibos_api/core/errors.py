@@ -52,6 +52,9 @@ class ErrorCode(StrEnum):
     MODEL_UNAVAILABLE = "model_unavailable"  # no model is wired into this process
     # Too many turns are running (per business, or in this process): try again shortly.
     RECEPTIONIST_BUSY = "receptionist_busy"
+    # T203: the setup agent's state cannot move there from where it is (the detail's
+    # `type` says why). Nothing was written.
+    STATE_MOVE_REFUSED = "state_move_refused"
 
 
 class ErrorDetail(BaseModel):

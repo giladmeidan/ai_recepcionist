@@ -835,7 +835,9 @@ class RouteCase(NamedTuple):
     a route that writes the Brain or reads what was suggested, so it needs the
     `proposals` table (T201). `chat` marks the receptionist's routes (T105): they need a
     published salon and a real chat of A's, a scripted model, and tables the shared
-    database does not have yet, so they run in their own test below the walk."""
+    database does not have yet, so they run in their own test below the walk. `tables`
+    are other tables the route needs, skipped with the registry's declared-absent marker
+    where the registry says they are absent (T203's, before the merge window)."""
 
     ok: int = 200
     body: Any = None
@@ -846,6 +848,7 @@ class RouteCase(NamedTuple):
     first: tuple[str, str, Any] | None = None
     suggests: tuple[str, dict[str, Any]] | None = None
     decides: bool = False
+    tables: tuple[str, ...] = ()
 
 
 BUSINESS = "/v1/businesses/{business_id}"
@@ -883,6 +886,15 @@ def proposal_case(ok: int, body: Any = None, **more: Any) -> RouteCase:
     return RouteCase(ok, body, "public.proposals", writes=True, **fields)
 
 
+ONBOARDING = (
+    "public.proposals",
+    "public.brain_nones",
+    "public.onboarding_sessions",
+    "public.onboarding_messages",
+)
+START_ONBOARDING = ("POST", "/onboarding/session", None)
+
+
 # Every route whose path has a parameter. A new one fails the walk until it is listed
 # here, and then its wrong-business case runs below.
 ROUTE_CASES: dict[str, RouteCase] = {
@@ -917,6 +929,21 @@ ROUTE_CASES: dict[str, RouteCase] = {
         )
         for kind, whole in WHOLE.items()
     },
+    # T203: the setup agent. A's session is started first, so there is one to read
+    # and to move.
+    f"GET {BUSINESS}/onboarding/session": RouteCase(
+        tables=ONBOARDING, first=START_ONBOARDING
+    ),
+    f"POST {BUSINESS}/onboarding/session": RouteCase(tables=ONBOARDING),
+    f"POST {BUSINESS}/onboarding/session/state": RouteCase(
+        200,
+        {"from_state": "discovery", "to_state": "sources"},
+        tables=ONBOARDING,
+        first=START_ONBOARDING,
+    ),
+    f"GET {BUSINESS}/onboarding-status": RouteCase(
+        tables=ONBOARDING, first=START_ONBOARDING, suggests=SERVICE
+    ),
     f"GET {BUSINESS}/snapshots": RouteCase(),
     f"GET {BUSINESS}/snapshots/live": RouteCase(),
     f"POST {BUSINESS}/snapshots": RouteCase(),
@@ -1278,6 +1305,8 @@ async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
     case = ROUTE_CASES[route]
     if case.writes:
         tables_or_skip(target, registry_names, ("public.proposals",))
+    if case.tables:
+        tables_or_skip(target, registry_names, case.tables)
     user_a, user_b = auth_users
     business_a = seed_salon(target, user_a.id, "private")
     business_b = seed_salon(target, user_b.id, "mine")

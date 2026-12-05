@@ -119,6 +119,27 @@ Needed: yes (`schema`, `security`, `ai`; decisions 1 to 10; ADR-025 and product 
   reads the template from the repository path; a deploy (Phase 4) must ship it. (4) `hint` is web text;
   step 3 decides whether the ask prompt needs it server-side.
 
+**Step 2 — migration, none record, session and states** (criteria 3 to 6; no model call, no screen).
+- `20261205200608_onboarding.sql`: `brain_nones` (SELECT, INSERT, DELETE), `onboarding_sessions` (one per business,
+  SELECT, INSERT, UPDATE), `onboarding_messages` (append-only as ADR-023: owner message, then one `reply` or
+  `turn_failed` per turn, with change, none and suggestion ids and a refused count). RLS forced, nothing to
+  `aibos_job`; registry entries `absent_on={"real"}`; `onboarding_messages` in `APPEND_ONLY`.
+- Nones: `brain/nones.py` (the shapes coverage reads; `hours`/`policy` refused), written in `brain/writes.py`, reached
+  only by `proposals/owner.say_none`/`undo_none` (role, write lock, `brain_none.recorded`/`.undone`, payload kind and
+  field/entry/section only). Saying one again keeps the first. No `proposals` row. `onboarding/inferred.py` is a stub
+  in `owner-path`, with four planted-import cases.
+- Routes: `GET`/`POST /onboarding/session` (start idempotent), `POST /onboarding/session/state` (body `from_state`,
+  `to_state`: a compare-and-set; 409 `state_move_refused`, type `not_allowed`, `stale` or `not_started`),
+  `GET /onboarding-status`. `proposals/review.open_suggestions` maps waiting rows for coverage.
+- Decisions: `created` is never stored (no row = `created`; start is the move to `discovery`), so no move goes back
+  to it. Start and moves write `onboarding.started`/`onboarding.state_moved`. No route writes or undoes a none yet
+  (step 3's turn and screen need one). Outside the files list: `apps/web/src/chat/failure.ts` (+test), whose map of
+  every error code must name `state_move_refused`.
+- Commands (`make verify`, `CI` unset): `RESULT: pass`. Imports 19 kept, 0 broken; test 1676 passed, 1 skipped,
+  web 2744 passed; integration 1549 passed, 2 skipped; tenant-isolation 873 passed, 49 skipped (all
+  declared-absent on `real`); contract-check in sync. New: 46 integration, 16 + 2 unit, 4 planted imports.
+  Migration applied only to throwaway databases, never the shared stack.
+
 ---
 
 ## Review — one round

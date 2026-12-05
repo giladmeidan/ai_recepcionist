@@ -339,16 +339,18 @@ protected_modules = ["aibos_api.modules.brain.writes"]
 allowed_importers = ["aibos_api.modules.proposals"]
 
 # The same decision: what reads pages and files, and the worker that runs it, cannot reach the
-# owner's path or an approval at all, and neither can `suggest`, the one file they use. Indirect
+# owner's path or an approval at all, and neither can `suggest`, the one file they use, nor
+# `onboarding.inferred`, where an interview fact that was not heard verbatim goes (T203 decision 1). Indirect
 # imports stay forbidden (the default), so no file or router can relay one.
 [[tool.importlinter.contracts]]
 id = "owner-path"
-name = "sources, the worker and suggest cannot reach the owner's path or an approval (ADR-024)"
+name = "sources, the worker, suggest and onboarding.inferred cannot reach the owner's path or an approval (ADR-024)"
 type = "forbidden"
 source_modules = [
   "aibos_api.modules.sources",
   "aibos_workers",
   "aibos_api.modules.proposals.suggest",
+  "aibos_api.modules.onboarding.inferred",
 ]
 forbidden_modules = [
   "aibos_api.modules.proposals.owner",

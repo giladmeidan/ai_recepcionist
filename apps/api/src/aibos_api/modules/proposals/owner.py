@@ -23,6 +23,10 @@ its own: it marks the change's rows `undone`, with who and when, and is not itse
 undone. It touches the Brain only: a published version is not changed. Two things of a
 deleted row that the Brain does not show are new when it comes back: `created_at` and
 who wrote it.
+
+WHAT THE OWNER SAID THERE IS NONE OF (`say_none`, `undo_none`; T203) takes this path
+too: the same roles and the same write lock, an audit event each way. It leaves no
+`proposals` row (a none is not an entry); undoing it deletes it.
 """
 
 import uuid
@@ -53,6 +57,7 @@ from aibos_api.modules.brain.models import (
     WeeklyHours,
     WeeklyHoursData,
 )
+from aibos_api.modules.brain.nones import NoneTarget, SaidNone
 from aibos_api.modules.brain.service import (
     READERS,
     TABLES,
@@ -63,8 +68,10 @@ from aibos_api.modules.brain.service import (
 from aibos_api.modules.brain.writes import (
     Change,
     begin_write,
+    delete_none,
     find_entry,
     insert_entry,
+    insert_none,
     remove_entry,
     replace_entry,
     replace_set,
@@ -391,3 +398,36 @@ async def _put_back(
                 source=change.before.source,
                 entry_id=change.entry_id,
             )
+
+
+# --- the owner said none (T203) -------------------------------------------------------
+
+
+async def say_none(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    target: NoneTarget,
+    quote: str | None = None,
+) -> SaidNone:
+    """Record that the owner said there is none of `target` (with their words, when
+    there are any). Owner and administrator; a stranger gets `not_found`, another role
+    `forbidden`. `not_found` too when `target` names an entry the business does not
+    have. Saying it again returns the first record and writes nothing. A value in the
+    Brain still wins over it (`coverage`)."""
+    await begin_write(session, business_id)
+    if target.entry_id is not None:
+        entry = await find_entry(session, business_id, target.kind, target.entry_id)
+        if entry is None:
+            raise _not_found()
+    return await insert_none(session, business_id, target, quote)
+
+
+async def undo_none(
+    session: AsyncSession, business_id: uuid.UUID, none_id: uuid.UUID
+) -> None:
+    """Take back what the owner said there is none of: the record is deleted, with an
+    audit event. `not_found` for one that is nowhere, already undone, or another
+    business's; `forbidden` for a role that may not write."""
+    await begin_write(session, business_id)
+    if await delete_none(session, business_id, none_id) is None:
+        raise _not_found()

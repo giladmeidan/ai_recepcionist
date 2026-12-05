@@ -1,0 +1,180 @@
+"""The setup agent's session: one per business (T203, product plan 8.1).
+
+Every function takes the user's session (`UserSessionDep`) and never opens or commits
+one, so Row-Level Security applies. Owner and administrator start and move it; any
+member reads it; a stranger gets `not_found` (decision 9).
+
+STARTING IS IDEMPOTENT. The first start makes the row in `discovery` and writes
+`onboarding.started`; any later start, and two at once, return that same row and write
+nothing.
+
+A MOVE NAMES WHERE IT IS MADE FROM (`StateMove.from_state`), so it is a compare-and-set:
+the UPDATE applies only while the state is still that one. Of two moves at once the
+second waits for the first's row lock, then finds another state and is refused. Refused
+moves write nothing. A move writes `onboarding.state_moved` with the two state codes.
+"""
+
+import datetime
+import uuid
+from enum import StrEnum
+from typing import Any
+
+from pydantic import BaseModel, ConfigDict
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from aibos_api.core.errors import AppError, ErrorCode, ErrorDetail
+from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
+from aibos_api.modules.brain.service import READERS, WRITERS
+from aibos_api.modules.identity.businesses import require_role
+from aibos_api.modules.onboarding.states import FIRST, OnboardingState, may_move
+
+
+class OnboardingSession(BaseModel):
+    """The session as the screen reads it. A business with no session is `created`,
+    with no start time."""
+
+    state: OnboardingState
+    started_at: datetime.datetime | None
+    # Whether the owner has a website or a price list; None until asked.
+    has_sources: bool | None
+    # The requirement ids the owner put off ("לא עכשיו"), in the order put off.
+    skipped: list[str]
+
+
+class StateMove(BaseModel):
+    """`from_state` is the state the caller saw; the move applies only from there."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    from_state: OnboardingState
+    to_state: OnboardingState
+
+
+class MoveRefusal(StrEnum):
+    """Why a move was refused (the `type` of the refusal's one detail)."""
+
+    NOT_STARTED = "not_started"  # there is no session to move
+    STALE = "stale"  # the state is not `from_state` any more
+    NOT_ALLOWED = "not_allowed"  # not one step forward or a step back
+
+
+_MESSAGES = {
+    MoveRefusal.NOT_STARTED: "The setup has not started.",
+    MoveRefusal.STALE: "The setup is in another step now.",
+    MoveRefusal.NOT_ALLOWED: "Only one step forward or a step back is allowed.",
+}
+
+
+class StateMoveRefused(AppError):
+    """409; nothing was written."""
+
+    def __init__(self, reason: MoveRefusal) -> None:
+        message = _MESSAGES[reason]
+        super().__init__(
+            ErrorCode.STATE_MOVE_REFUSED,
+            409,
+            message,
+            details=[ErrorDetail(loc=[], msg=message, type=reason.value)],
+        )
+        self.reason = reason
+
+
+_COLUMNS = "state, created_at as started_at, has_sources, skipped"
+NOT_STARTED = OnboardingSession(
+    state=OnboardingState.CREATED, started_at=None, has_sources=None, skipped=[]
+)
+
+
+def _session_of(row: Any) -> OnboardingSession:
+    return OnboardingSession.model_validate(dict(row))
+
+
+async def _read(
+    session: AsyncSession, business_id: uuid.UUID
+) -> OnboardingSession | None:
+    found = await session.execute(
+        text(
+            f"select {_COLUMNS} from public.onboarding_sessions "
+            "where business_id = :business_id"
+        ),
+        {"business_id": business_id},
+    )
+    row = found.mappings().one_or_none()
+    return None if row is None else _session_of(row)
+
+
+async def get_session(
+    session: AsyncSession, business_id: uuid.UUID
+) -> OnboardingSession:
+    """The business's session, or `created` when the setup has not started."""
+    await require_role(session, business_id, READERS)
+    return await _read(session, business_id) or NOT_STARTED
+
+
+async def start_session(
+    session: AsyncSession, business_id: uuid.UUID
+) -> OnboardingSession:
+    """Start the setup, or return the session that is already there."""
+    await require_role(session, business_id, WRITERS)
+    made = await session.execute(
+        text(
+            "insert into public.onboarding_sessions (business_id, state) "
+            "values (:business_id, :state) on conflict (business_id) do nothing "
+            f"returning {_COLUMNS}"
+        ),
+        {"business_id": business_id, "state": FIRST.value},
+    )
+    row = made.mappings().one_or_none()
+    if row is None:
+        existing = await _read(session, business_id)
+        if existing is None:  # the row a concurrent start made is always there
+            raise RuntimeError("the session was neither made nor found")
+        return existing
+    await record(
+        session,
+        business_id=business_id,
+        action=AuditAction.ONBOARDING_STARTED,
+        target_type=AuditTarget.ONBOARDING_SESSION,
+        target_id=business_id,
+        payload={"state": FIRST.value},
+    )
+    return _session_of(row)
+
+
+async def move_state(
+    session: AsyncSession, business_id: uuid.UUID, move: StateMove
+) -> OnboardingSession:
+    """Move the session from `move.from_state` to `move.to_state`, or refuse
+    (`StateMoveRefused`, nothing written)."""
+    await require_role(session, business_id, WRITERS)
+    if not may_move(move.from_state, move.to_state):
+        raise StateMoveRefused(MoveRefusal.NOT_ALLOWED)
+    moved = await session.execute(
+        text(
+            "update public.onboarding_sessions set state = :to_state, "
+            "updated_by = (select auth.uid()), updated_at = clock_timestamp() "
+            "where business_id = :business_id and state = :from_state "
+            f"returning {_COLUMNS}"
+        ),
+        {
+            "business_id": business_id,
+            "from_state": move.from_state.value,
+            "to_state": move.to_state.value,
+        },
+    )
+    row = moved.mappings().one_or_none()
+    if row is None:
+        started = await _read(session, business_id) is not None
+        raise StateMoveRefused(
+            MoveRefusal.STALE if started else MoveRefusal.NOT_STARTED
+        )
+    await record(
+        session,
+        business_id=business_id,
+        action=AuditAction.ONBOARDING_STATE_MOVED,
+        target_type=AuditTarget.ONBOARDING_SESSION,
+        target_id=business_id,
+        payload={"from": move.from_state.value, "to": move.to_state.value},
+    )
+    return _session_of(row)
