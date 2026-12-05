@@ -64,7 +64,14 @@ beforeEach(() => {
       candidates: ["setup.sources"],
     },
   });
-  api.readInterview.mockResolvedValue({ status: "ok", interview: { turns: [], running: false } });
+  api.readInterview.mockResolvedValue({
+    status: "ok",
+    interview: {
+      turns: [],
+      running: false,
+      open_question: { requirement: "setup.sources", text: null },
+    },
+  });
 });
 
 describe.each(["he", "en"] as const)("the setup page in %s", (locale) => {
@@ -74,6 +81,8 @@ describe.each(["he", "en"] as const)("the setup page in %s", (locale) => {
   it("draws the screen from the three reads, with the user's token", async () => {
     const out = await draw(locale);
     expect(out).toContain(`<h1 class="text-2xl font-medium">${m.title}</h1>`);
+    // The server's open question is the one drawn.
+    expect(out).toContain(esc(catalogues[locale].Catalog.setup.sources.hint));
     expect(out).toContain("<textarea");
     for (const read of [api.readSession, api.readStatus, api.readInterview]) {
       expect(read).toHaveBeenCalledWith("tok", ID);

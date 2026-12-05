@@ -46,7 +46,13 @@ function toInterview(value: unknown): InterviewView | null {
   const turns = value.turns.every(
     (turn) => isRecord(turn) && Number.isInteger(turn.turn) && typeof turn.owner_text === "string",
   );
-  return turns ? (value as InterviewView) : null;
+  const question = value.open_question;
+  const asks =
+    question === null ||
+    (isRecord(question) &&
+      typeof question.requirement === "string" &&
+      (question.text === null || typeof question.text === "string"));
+  return turns && asks ? (value as InterviewView) : null;
 }
 
 export async function readSession(

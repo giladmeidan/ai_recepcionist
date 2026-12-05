@@ -2,8 +2,6 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { InterviewTurn } from "./state";
 import {
-  askedNow,
-  asks,
   askingStep,
   missingInOrder,
   setupCard,
@@ -11,7 +9,8 @@ import {
   toComplete,
   changesOf,
   nextStep,
-  openQuestion,
+  openBubble,
+  questionAfter,
   previousStep,
   publishWarning,
   questionOf,
@@ -68,41 +67,44 @@ describe("the question under a turn", () => {
 });
 
 describe("the open question", () => {
-  const candidates = ["location.phone", "location.street", "hours.sunday"];
+  const phone = { requirement: "location.phone", text: "מה מספר הטלפון?" };
 
-  it("before the first answer is the first candidate: the agent asks first", () => {
-    expect(openQuestion([], session({ has_sources: null }), ["setup.sources"])).toBe(
-      "setup.sources",
-    );
-  });
-
-  it("is none while the stored question is still one of the candidates", () => {
-    expect(openQuestion([turn()], session(), candidates)).toBeNull();
-    // The model may pick the second of three: it still stands.
-    expect(openQuestion([turn({ asked: "location.street" })], session(), candidates)).toBeNull();
-  });
-
-  it("after 'not now' is the next candidate, and the skipped one is put off", () => {
-    const skipped = session({ skipped: ["location.phone"] });
-    expect(openQuestion([turn()], skipped, candidates)).toBe("location.street");
-    expect(askedNow([turn()], skipped, candidates)).toBe("location.street");
-    expect(skippable("location.phone", skipped)).toBe(false);
-    expect(skippable("location.street", skipped)).toBe(true);
-  });
-
-  it("after a move to a step whose candidates are others is that step's first", () => {
+  it("is drawn at the bottom unless it is the last turn's own question", () => {
+    expect(openBubble([], { requirement: "setup.sources", text: null })).toEqual({
+      requirement: "setup.sources",
+      text: null,
+    });
+    expect(openBubble([turn()], phone)).toBeNull();
+    // After "not now" or a move the server asks another thing in the catalog's words: drawn.
+    expect(openBubble([turn()], { requirement: "location.street", text: null })).not.toBeNull();
+    // The same thing after a move away and back: the stored words stand, never asked twice in a row.
+    expect(openBubble([turn()], { requirement: "location.phone", text: null })).toBeNull();
+    // A reply that fell back shows the hint itself.
     expect(
-      openQuestion([turn()], session({ state: "preferences" }), ["preferences.handoff_rules"]),
-    ).toBe("preferences.handoff_rules");
+      openBubble([turn({ reply: null, fallback: "two_questions" })], {
+        requirement: "location.phone",
+        text: null,
+      }),
+    ).toBeNull();
   });
 
-  it("is none after a failed or running turn, and when nothing is left", () => {
-    expect(openQuestion([turn({ state: "failed" })], session(), candidates)).toBeNull();
-    expect(openQuestion([turn({ state: "running" })], session(), candidates)).toBeNull();
-    expect(openQuestion([turn({ asked: null, reply: null })], session(), [])).toBeNull();
+  it("after a failed turn is the question it was answering, drawn again under it; none while a turn runs", () => {
+    expect(openBubble([turn(), turn({ turn: 2, state: "failed", reply: null })], phone)).toEqual(
+      phone,
+    );
+    expect(openBubble([turn({ state: "running", reply: null })], phone)).toBeNull();
+    expect(openBubble([turn()], null)).toBeNull();
   });
 
-  it("the website question cannot be put off", () => {
+  it("when a turn has just ended is the turn's own until the server's is read", () => {
+    expect(questionAfter(turn(), null)).toEqual(phone);
+    expect(questionAfter(turn({ reply: null, asked: null }), phone)).toBeNull();
+    expect(questionAfter(turn({ state: "failed", reply: null }), phone)).toBe(phone);
+  });
+
+  it("may be put off once, never the website question", () => {
+    expect(skippable("location.phone", session({ skipped: ["location.phone"] }))).toBe(false);
+    expect(skippable("location.street", session())).toBe(true);
     expect(skippable("setup.sources", session())).toBe(false);
     expect(skippable(null, session())).toBe(false);
   });
@@ -141,16 +143,7 @@ describe("the publish warning", () => {
   });
 });
 
-describe("the steps that ask", () => {
-  it("are DISCOVERY and PREFERENCES while something is left; SOURCES, REVIEW and READY ask nothing", () => {
-    expect(asks("discovery", ["location.city"])).toBe(true);
-    expect(asks("preferences", ["preferences.greeting"])).toBe(true);
-    expect(asks("discovery", [])).toBe(false);
-    for (const state of ["sources", "review", "ready", "created"] as const) {
-      expect(asks(state, ["location.city"])).toBe(false);
-    }
-  });
-
+describe("the step that asks a requirement", () => {
   it("each requirement is asked in the step the catalog says", () => {
     const catalog = JSON.parse(
       readFileSync(

@@ -238,12 +238,15 @@ Needed: yes (`schema`, `security`, `ai`; decisions 1 to 10; ADR-025 and product 
 - New keys (draft, he/en): `Setup.noQuestions`, `Setup.announce.step`, `Setup.announce.undone`, `Setup.panel.critical`,
   `Setup.panel.less`, `Setup.panel.whyAbout`, `Dashboard.publishTitle`, `Dashboard.publishText`,
   `Dashboard.publishLink`. `Setup.panel.more` is now the expand button's label (unchanged words).
-- Waits for part A's `open_question`: `openQuestion` still derives the question; the failed-turn question (ux m1) and
-  the M3 landing assertion of `setup.spec.ts` (a stored follow-up question stands after the move back) need it.
-- Commands: web `eslint`, `prettier`, `tsc` (web and e2e) pass; `vitest` 95 files, 2847 passed. `make lint`/`make
-  typecheck` fail only in part A's unfinished Python files. `make e2e` 38 passed, 2 failed (setup specs); fixed the
-  connector check and the summary's 43.5 px; rerun of `setup.spec.ts`: English passes, Hebrew fails only at the M3
-  landing above. Screenshots refreshed in `tasks/evidence/T203/` (+ sources he 1280/375, missing-all, back-to-complete).
+- The open question is now the server's (`InterviewView.open_question`, part A): `openBubble` draws it at the bottom
+  unless the last replied turn asked the same requirement (never the same thing twice in a row); after a failed turn
+  it is drawn again under it (ux m1); none: the step asks nothing. `questionAfter` holds the ended turn's own until
+  the server's is read. Decision: the guard of `api/onboarding.ts` refuses a malformed `open_question` (no unit test).
+- Commands: web `eslint`, `prettier`, `tsc` (web and e2e) pass; `vitest` 95 files, 2846 passed. `make lint`/`make
+  typecheck` failed only in part A's then-unfinished Python files. `make e2e` (before `open_question`) 38 passed,
+  2 failed (setup specs: a connector check before the start, a 43.5 px summary; both fixed); then `make e2e
+  E2E_ARGS='setup.spec.ts'` after `open_question`: 2 passed, M3 landing included. Screenshots refreshed in
+  `tasks/evidence/T203/` (+ sources he 1280/375, missing-all, back-to-complete) by a throwaway spec, not committed.
 
 ---
 

@@ -45,6 +45,7 @@ export default async function SetupPage({ params }: Props) {
       session={data.session}
       readiness={data.readiness}
       turns={data.interview.turns}
+      question={data.interview.open_question}
       waiting={waiting}
     />
   );

@@ -11,6 +11,7 @@ export type OnboardingStatus = Schemas["OnboardingStatus"];
 export type RecordedChange = Schemas["RecordedChange"];
 export type RecordedNone = Schemas["RecordedNone"];
 export type EntryKind = Schemas["EntryKind"];
+export type OpenQuestion = Schemas["OpenQuestion"];
 
 // The plan's states, in order (product plan 8.1; the design's nine steps are not built, D4). `created` is before
 // the start and is not a step of the stepper.
@@ -29,15 +30,6 @@ export function nextStep(state: OnboardingState): Step | null {
 export function previousStep(state: OnboardingState): Step | null {
   if (!isStep(state)) return null;
   return STEPS[STEPS.indexOf(state) - 1] ?? null;
-}
-
-// The steps in which the setup agent asks (decision 7): the catalog's requirements are asked in DISCOVERY, and the
-// handoff rules and the greeting in PREFERENCES. SOURCES (before T206), REVIEW and READY ask nothing.
-const ASKING: readonly OnboardingState[] = ["discovery", "preferences"];
-
-// Does the agent ask anything here? Not in a step that asks nothing, nor when nothing is left to ask in this one.
-export function asks(state: OnboardingState, candidates: readonly string[]): boolean {
-  return ASKING.includes(state) && candidates.length > 0;
 }
 
 // The step that asks a requirement. The catalog (`packages/domain-schemas/salon-template.json`, `state`) asks the
@@ -98,22 +90,29 @@ export function questionOf(turn: InterviewTurn): Question {
   return { kind: "nothingLeft" };
 }
 
-// The question that is open below the last turn, when the stored one does not stand. `candidates` is everything the
-// agent may ask in this step, ranked (the status's). A stored question stands while what it asked is still one of
-// them and was not put off (the model may have picked any of its three, or a follow-up); else (before the first
-// answer: the agent asks first; after "לא עכשיו"; after a move to another step; after it was answered elsewhere)
-// the catalog's hint of the first candidate is the question. Null: the stored one stands, or nothing is left.
-export function openQuestion(
+// The open question is the server's (`InterviewView.open_question`, the same one the next answer is read against):
+// null when the step asks nothing (SOURCES, REVIEW, READY) or has nothing left. It is drawn at the bottom of the chat
+// unless it is already there as the last turn's own question; after a failed turn, a "לא עכשיו" or a move it is
+// drawn; when it is the same requirement as the last turn's (a move away and back), the stored words stand,
+// so the same thing is never asked twice in a row. Null while a turn runs: its own question comes with it.
+export function openBubble(
   turns: readonly InterviewTurn[],
-  session: OnboardingSession,
-  candidates: readonly string[],
-): string | null {
+  question: OpenQuestion | null,
+): OpenQuestion | null {
+  if (question === null) return null;
   const last = turns.at(-1);
-  if (last !== undefined && last.state !== "replied") return null;
-  const asked = last?.asked ?? null;
-  const stands = asked !== null && candidates.includes(asked) && !session.skipped.includes(asked);
-  if (stands) return null;
-  return candidates.find((id) => id !== asked) ?? null;
+  if (last?.state === "running") return null;
+  const shownAbove = last?.state === "replied" && last.asked === question.requirement;
+  return shownAbove ? null : question;
+}
+
+// What the open question is when a turn has just ended, until the server's is read again: the turn's own.
+export function questionAfter(
+  turn: InterviewTurn,
+  before: OpenQuestion | null,
+): OpenQuestion | null {
+  if (turn.state !== "replied") return before;
+  return turn.asked ? { requirement: turn.asked, text: turn.reply ?? null } : null;
 }
 
 // May the open question be put off? Only a requirement of the catalog, and only once.
@@ -123,18 +122,6 @@ export function skippable(requirement: string | null, session: OnboardingSession
     requirement !== SOURCES_QUESTION &&
     !session.skipped.includes(requirement)
   );
-}
-
-// The requirement the question at the bottom of the chat is about: the open one, else the last turn's.
-export function askedNow(
-  turns: readonly InterviewTurn[],
-  session: OnboardingSession,
-  candidates: readonly string[],
-): string | null {
-  const open = openQuestion(turns, session, candidates);
-  if (open !== null) return open;
-  const last = turns.at(-1);
-  return last?.state === "replied" ? (last.asked ?? null) : null;
 }
 
 // One owner's change, as the echo shows it: the rows a change wrote (a week is one change of several days), its

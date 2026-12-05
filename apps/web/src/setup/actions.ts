@@ -20,7 +20,7 @@ import { parseBusinessId } from "../business/id";
 import type { UndoProblem } from "../business/undo-action";
 import { setupPath } from "./paths";
 import type { InterviewTurn } from "./state";
-import { stepToComplete, toComplete } from "./view";
+import { stepToComplete, toComplete, type OpenQuestion } from "./view";
 
 // The setup screen's calls from the browser besides the send (which streams, `chat/relay.ts`): reading it all again,
 // starting, the moves between steps, "לא עכשיו" and the two undos. Server actions in the style of the playground's:
@@ -35,6 +35,8 @@ export type SetupRead =
       readiness: OnboardingStatus;
       turns: InterviewTurn[];
       running: boolean;
+      // What the owner is asked now, the server's (`InterviewView.open_question`).
+      question: OpenQuestion | null;
     }
   | { status: "not_found" | "unavailable" | "error" };
 
@@ -71,6 +73,7 @@ export async function readSetupAction(formData: FormData): Promise<SetupRead> {
     readiness: readiness.readiness,
     turns: interview.interview.turns,
     running: interview.interview.running,
+    question: interview.interview.open_question,
   };
 }
 

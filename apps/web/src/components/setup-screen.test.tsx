@@ -76,6 +76,8 @@ const turn = (over: Partial<InterviewTurn> = {}): InterviewTurn => ({
   refused: 1,
   ...over,
 });
+// The server's open question when the last turn's question stands.
+const PHONE = { requirement: "location.phone", text: "מה מספר הטלפון של העסק?" };
 const draw = (locale: "he" | "en", over: Partial<SetupScreenProps> = {}) =>
   html(
     locale,
@@ -86,6 +88,7 @@ const draw = (locale: "he" | "en", over: Partial<SetupScreenProps> = {}) =>
       session={session()}
       readiness={readiness()}
       turns={[]}
+      question={null}
       waiting={3}
       {...over}
     />,
@@ -137,6 +140,7 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     const out = draw(locale, {
       session: session({ has_sources: null }),
       readiness: readiness({ candidates: ["setup.sources"] }),
+      question: { requirement: "setup.sources", text: null },
     });
     expect(out).toContain(esc(s.opening));
     expect(out).toContain(esc(m.Catalog.setup.sources.hint));
@@ -145,7 +149,7 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
   });
 
   it("under an answer: what the rows say was recorded, each with its undo; the quote is text; the counts", () => {
-    const out = draw(locale, { turns: [turn()] });
+    const out = draw(locale, { turns: [turn()], question: PHONE });
     const echo = /<section aria-label="[^"]*"[^>]*class="[^"]*self-end.*?<\/section>/s.exec(
       out,
     )![0];
@@ -180,12 +184,26 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(out).not.toContain('bg-destructive-soft px-3 py-2.5 text-small text-destructive"><p>');
   });
 
-  it("a failed turn says what to do, keeps the owner's words, and offers to try again", () => {
-    const failed = turn({ state: "failed", reply: null, failure_code: "model_timeout" });
-    const out = draw(locale, { turns: [failed] });
+  it("a failed turn says what to do, keeps the owner's words, offers to try again, and the question stays", () => {
+    const failed = turn({
+      turn: 2,
+      owner_text: "תקלה",
+      state: "failed",
+      reply: null,
+      failure_code: "model_timeout",
+      changes: [],
+      nones: [],
+      suggestions: 0,
+      refused: 0,
+    });
+    const out = draw(locale, { turns: [turn(), failed], question: PHONE });
     expect(out).toContain(esc(s.failure.slow));
     expect(out).toContain(esc(failed.owner_text));
     expect(buttons(out)).toContain(s.tryAgain);
+    // ux m1: the question being answered is drawn again under the failure, the last thing in the chat.
+    const after = out.slice(out.indexOf(esc(s.failure.slow)));
+    expect(after).toContain(esc(PHONE.text));
+    expect(after).toContain(esc(s.why.replace("{why}", m.Catalog.location.phone.why)));
   });
 
   it("a reader sees it all and has no control: no step moves, composer, undo or skip", () => {
@@ -219,30 +237,41 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(buttons(out)).toContain(s.next);
   });
 
-  // M2: a step that asks nothing has no open question, no "not now" and no composer; the agent says so.
+  // M2: a step that asks nothing (the server has no open question) has no "not now" and no composer; the agent says
+  // so, with the step's own words.
   it.each([
-    ["sources", ["location.phone"], "nothingLeft"],
-    ["review", ["location.phone"], "nothingLeft"],
-    ["ready", ["location.phone"], "noQuestions"],
-    ["discovery", [], "nothingLeft"],
-  ] as const)(
-    "%s with candidates %j asks nothing: the agent says %s",
-    (state, candidates, line) => {
-      const out = draw(locale, {
-        session: session({ state }),
-        readiness: readiness({ candidates: [...candidates] }),
-        turns: [turn({ reply: "ומה הכתובת?", asked: "location.street" })],
-      });
-      // The chat ends with the agent's line: no question of the catalog after the stored one.
-      expect(out).toContain(`<p>${esc(s[line])}</p></div></div></li></ol>`);
-      expect(out).not.toContain(esc(m.Catalog.location.phone.hint));
-      expect(buttons(out)).not.toContain(s.skip);
-      expect(out).not.toContain("<textarea");
-    },
-  );
+    ["sources", "nothingLeft"],
+    ["review", "nothingLeft"],
+    ["ready", "noQuestions"],
+    ["discovery", "nothingLeft"],
+  ] as const)("%s with no open question: the agent says %s", (state, line) => {
+    const out = draw(locale, {
+      session: session({ state }),
+      turns: [turn({ reply: "ומה הכתובת?", asked: "location.street" })],
+      question: null,
+    });
+    // The chat ends with the agent's line: no question of the catalog after the stored one.
+    expect(out).toContain(`<p>${esc(s[line])}</p></div></div></li></ol>`);
+    expect(out).not.toContain(esc(m.Catalog.location.phone.hint));
+    expect(buttons(out)).not.toContain(s.skip);
+    expect(out).not.toContain("<textarea");
+  });
+
+  it("after 'not now' or a move the server's question is asked in the catalog's words, under the stored one", () => {
+    const out = draw(locale, {
+      turns: [turn({ reply: "ומה הכתובת?", asked: "location.street" })],
+      question: { requirement: "location.phone", text: null },
+    });
+    expect(out).toContain(esc(m.Catalog.location.phone.hint));
+    expect(buttons(out)).toContain(s.skip);
+    expect(out).toContain("<textarea");
+  });
 
   it("a step that asks has the composer, and a step heading for the screen reader with its name", () => {
-    const out = draw(locale, { session: session({ state: "preferences" }) });
+    const out = draw(locale, {
+      session: session({ state: "preferences" }),
+      question: { requirement: "preferences.handoff_rules", text: null },
+    });
     expect(out).toContain("<textarea");
     const named = s.announce.step
       .replace("{step}", "4")

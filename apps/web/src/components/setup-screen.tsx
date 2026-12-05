@@ -30,13 +30,12 @@ import {
   type Refused,
 } from "../setup/state";
 import {
-  askedNow,
-  asks,
   changesOf,
   nextStep,
-  openQuestion,
+  openBubble,
   previousStep,
   publishWarning,
+  questionAfter,
   questionOf,
   skippable,
   STEPS,
@@ -44,6 +43,7 @@ import {
   type OnboardingSession,
   type OnboardingState,
   type OnboardingStatus,
+  type OpenQuestion,
 } from "../setup/view";
 import { PublishForm } from "./publish-form";
 import {
@@ -82,6 +82,9 @@ export type SetupScreenProps = {
   session: OnboardingSession;
   readiness: OnboardingStatus;
   turns: InterviewTurn[];
+  // What the owner is asked now: the server's (`InterviewView.open_question`), the one the next answer is read
+  // against. Null: this step asks nothing, or nothing is left.
+  question: OpenQuestion | null;
   // How many suggestions wait in "מוח עסקי", for the REVIEW step. Null: not known.
   waiting: number | null;
 };
@@ -149,6 +152,7 @@ export function SetupScreen(props: SetupScreenProps) {
   const [state, dispatch] = useReducer(reduce, undefined, () => initial(businessId, props.turns));
   const [session, setSession] = useState(props.session);
   const [readiness, setReadiness] = useState(props.readiness);
+  const [question, setQuestion] = useState(props.question);
   // What a move, a start or a skip came to, when it was not done: said in the alert region.
   const [problem, setProblem] = useState<Problem | "stale" | "not_allowed" | "not_started" | null>(
     null,
@@ -187,6 +191,7 @@ export function SetupScreen(props: SetupScreenProps) {
     if (result?.status !== "ok") return null;
     setSession(result.session);
     setReadiness(result.readiness);
+    setQuestion(result.question);
     dispatch({ type: "refreshed", turns: result.turns });
     return result;
   }
@@ -208,24 +213,28 @@ export function SetupScreen(props: SetupScreenProps) {
   // The agent's line at the bottom of the chat after a start, a skip or a move, for the screen reader: the open
   // question, or that this step asks nothing. Empty: the stored question stands, it was read with its turn.
   function bottomLine(fresh: Fresh): string {
-    const { state: step } = fresh.session;
-    if (!asks(step, fresh.readiness.candidates)) {
-      return t(nextStep(step) === null ? "noQuestions" : "nothingLeft");
+    if (fresh.question === null) {
+      return t(nextStep(fresh.session.state) === null ? "noQuestions" : "nothingLeft");
     }
-    const open = openQuestion(fresh.turns, fresh.session, fresh.readiness.candidates);
-    return open === null ? "" : (catalog(open, "hint") ?? "");
+    const open = openBubble(fresh.turns, fresh.question);
+    if (open === null) return "";
+    return open.text ?? catalog(open.requirement, "hint") ?? "";
   }
 
   const deps: FlowDeps<InterviewTurn, InterviewEvent> = {
     dispatch: (action) => {
       dispatch(action);
-      // A turn that ended changed the Brain: the panel follows.
+      // A turn that ended changed the Brain: the panel follows, and the open question is its own until the
+      // server's is read.
       if (action.type === "event" && action.event.type !== "partial") {
+        const ended = action.event.turn;
+        setQuestion((before) => questionAfter(ended, before));
         void readSetupAction(form(locale, businessId))
           .then((result) => {
             if (result.status !== "ok") return;
             setSession(result.session);
             setReadiness(result.readiness);
+            setQuestion(result.question);
           })
           .catch(() => undefined);
       }
@@ -235,6 +244,7 @@ export function SetupScreen(props: SetupScreenProps) {
       if (result.status !== "ok") return result;
       setSession(result.session);
       setReadiness(result.readiness);
+      setQuestion(result.question);
       return { status: "ok", turns: result.turns, running: result.running };
     },
     stream: (options) => streamEvents(options, parseInterviewEvent),
@@ -459,14 +469,12 @@ export function SetupScreen(props: SetupScreenProps) {
   const shown =
     state.pending === null ? state.turns : state.turns.filter((turn) => turn.state !== "running");
   const idle = !running;
-  // SOURCES, REVIEW and READY ask nothing, nor a step with nothing left (decision 7): no open question, no "לא
-  // עכשיו", no composer; the agent says so, and the step's own action is above the chat.
-  const asking = asks(session.state, readiness.candidates);
-  const open =
-    asking && state.pending === null
-      ? openQuestion(state.turns, session, readiness.candidates)
-      : null;
-  const asked = asking ? askedNow(state.turns, session, readiness.candidates) : null;
+  // The open question is the server's. None (SOURCES, REVIEW and READY, or a step with nothing left, decision 7): no
+  // "לא עכשיו", no composer; the agent says so, and the step's own action is above the chat. After a failed turn it
+  // is drawn again under it, so what is being answered stays in view.
+  const asking = question !== null;
+  const open = state.pending === null ? openBubble(state.turns, question) : null;
+  const asked = question?.requirement ?? null;
   const canSkip =
     writes && idle && skippable(asked, session) && state.turns.length + (open ? 1 : 0) > 0;
   const lastTurn = shown.at(-1);
@@ -574,7 +582,16 @@ export function SetupScreen(props: SetupScreenProps) {
                   <p className="self-center text-small text-muted-foreground">{t("skipped")}</p>
                 )}
                 <AgentBubble>
-                  <CatalogQuestion requirement={open} />
+                  {open.text === null ? (
+                    <CatalogQuestion requirement={open.requirement} />
+                  ) : (
+                    <>
+                      <p dir="auto" className="whitespace-pre-line wrap-anywhere">
+                        {open.text}
+                      </p>
+                      <Why requirement={open.requirement} />
+                    </>
+                  )}
                 </AgentBubble>
               </li>
             )}
