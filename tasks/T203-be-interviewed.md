@@ -170,6 +170,11 @@ Needed: yes (`schema`, `security`, `ai`; decisions 1 to 10; ADR-025 and product 
   (shared stack lacks the tables); isolation (new cases) 27 passed, 26 skipped (`real`, declared absent).
 - Open: the skip route ("לא עכשיו") is not built (step 4 needs it); Haiku's cache minimum is above these prompts, so
   the cache flag likely does nothing; ADR-025 and the docs are with the paperwork.
+- Fix after the first recording (2 of 4 asks claimed a record, a third said "קיבלנו"): `interview-ask-v2` asks the
+  question only (2,503 chars), with the forbidden words; the claim check covers record, save, receive, update, add verbs.
+  A refused or failed question no longer fails a turn whose answer is in: `replied`, no text, `fallback` code, `asked`
+  the first candidate (new `onboarding_messages.fallback`, in the unmerged step 2 migration). Evals count fallbacks; a
+  case that fell back in more than 1 of 3 runs fails. Test `test_interview.py` 26 passed, unit 64 passed.
 
 ---
 

@@ -158,6 +158,7 @@ def check_first(salon: Salon, turns: list[InterviewTurn]) -> None:
     said is in the rows, as the owner's, with the owner's words."""
     assert [t.state for t in turns] == ["replied"] * 4, [t.failure_code for t in turns]
     for turn, heard in zip(turns, salon.heard[-4:], strict=True):
+        assert turn.fallback is None, turn.fallback  # the question was shown
         assert turn.reply is not None and not claims_a_record(turn.reply), turn.reply
         assert heard.texts and heard.texts[-1] == turn.reply
     nothing, place, prices, deposit = turns

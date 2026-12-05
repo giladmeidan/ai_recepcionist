@@ -1405,8 +1405,11 @@ export interface components {
         /**
          * InterviewTurn
          * @description One turn as stored. `reply` and `asked` when it replied; `failure_code` when it
-         *     failed. What it recorded is in `changes` and `nones` (read from their rows), and
-         *     `suggestions` (waiting in "מוח עסקי") and `refused` are counts.
+         *     failed. A reply with `fallback` (a code) has no text: the model's question was
+         *     refused or did not come, and the screen shows the catalog's own hint for `asked`
+         *     (none: nothing is left to ask in this step). What it recorded is in `changes` and
+         *     `nones` (read from their rows), and `suggestions` (waiting in "מוח עסקי") and
+         *     `refused` are counts.
          */
         InterviewTurn: {
             /** Asked */
@@ -1418,6 +1421,8 @@ export interface components {
             changes: components["schemas"]["RecordedChange"][];
             /** Failure Code */
             failure_code?: string | null;
+            /** Fallback */
+            fallback?: string | null;
             /**
              * Nones
              * @default []

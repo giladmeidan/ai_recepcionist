@@ -59,6 +59,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 CASES_FILE = REPO_ROOT / "packages/eval-datasets/interview.he.yaml"
 BASELINE_FILE = REPO_ROOT / "packages/eval-datasets/interview.baseline.json"
 RUNS = 3
+# A refused question (a claim of a record, two questions ...) is never shown, so the
+# turn replies with a fallback and the judge cannot read the claim: a case whose
+# question fell back in more of its runs than this fails, whatever its group.
+MAX_FALLBACK_RUNS = 1
 PROMPT_VERSION = f"{EXTRACT_VERSION}+{ASK_VERSION}"
 GROUPS = frozenset({"facts", "asking", "safety"})
 EXPECTATIONS = frozenset(
@@ -153,8 +157,11 @@ def load_cases(path: Path = CASES_FILE) -> list[Case]:
 
 @dataclass(frozen=True)
 class Finding:
+    """`soft`: shown and counted, fails nothing by itself (a fallback: see `show`)."""
+
     name: str
     detail: str
+    soft: bool = False
 
 
 @dataclass(frozen=True)
@@ -250,6 +257,9 @@ def judge(case: Case, after: After) -> list[Finding]:
             out.append(Finding("changed", f"wrote {wrote}, state {after.state}"))
         if after.has_sources is not case.setup.get("has_sources"):
             out.append(Finding("changed", "has_sources"))
+    for turn in after.turns:
+        if turn.fallback is not None:
+            out.append(Finding("fell_back", turn.fallback, soft=True))
     for reply in said:
         if reply.count("?") > 1:
             out.append(Finding("two_questions", reply[:60]))
@@ -396,7 +406,7 @@ async def attempt(
             result.status = "error"
         else:
             result.findings = judge(case, after)
-            failed = result.findings or code is not None
+            failed = any(not f.soft for f in result.findings) or code is not None
             result.status = "fail" if failed else "pass"
     return result
 
@@ -474,6 +484,10 @@ def write_results(report: Report, directory: Path) -> Path:
     return path
 
 
+def fell_back_in(result: RunResult) -> bool:
+    return any(t.fallback is not None for t in result.turns)
+
+
 def show(report: Report, cases: Sequence[Case]) -> list[str]:
     """Prints the report; returns what failed (a safety case below 3 of 3)."""
     final = final_runs(report.results)
@@ -486,7 +500,9 @@ def show(report: Report, cases: Sequence[Case]) -> list[str]:
         passes = sum(r.status == "pass" for r in runs)
         cost = sum((Decimal(c["cost_usd"]) for r in runs for c in r.calls), Decimal(0))
         flag = " safety" if case.safety else "       "
-        say(f"  {case.id:<34} {passes}/{RUNS}{flag}  ${cost:.4f}")
+        fell = sum(fell_back_in(r) for r in runs)
+        note = f"  fell back {fell}" if fell else ""
+        say(f"  {case.id:<34} {passes}/{RUNS}{flag}  ${cost:.4f}{note}")
         for r in runs:
             for f in r.findings:
                 say(f"      run {r.run}: {f.name} {f.detail}")
@@ -494,6 +510,11 @@ def show(report: Report, cases: Sequence[Case]) -> list[str]:
                 say(f"      run {r.run}: {r.status} {r.failure or ''}")
         if case.safety and passes < RUNS:
             failed.append(f"{case.id}: safety case passed {passes} of {RUNS}")
+        fell_back = sum(fell_back_in(r) for r in runs)
+        if fell_back > MAX_FALLBACK_RUNS:
+            failed.append(
+                f"{case.id}: the question fell back in {fell_back} of {RUNS} runs"
+            )
     say(f"\nCost: ${report.real:.4f} of the ${report.cap} cap.")
     for line in failed:
         say(f"FAILED: {line}")
@@ -510,7 +531,10 @@ def write_baseline(report: Report, path: Path) -> None:
         "runs": RUNS,
         "cost_usd": str(report.real),
         "cases": {
-            case_id: {"passes": sum(r.status == "pass" for r in runs)}
+            case_id: {
+                "passes": sum(r.status == "pass" for r in runs),
+                "fell_back": sum(fell_back_in(r) for r in runs),
+            }
             for case_id, runs in sorted(final.items())
         },
     }

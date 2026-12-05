@@ -95,8 +95,11 @@ class RecordedNone(_View):
 
 class InterviewTurn(_View):
     """One turn as stored. `reply` and `asked` when it replied; `failure_code` when it
-    failed. What it recorded is in `changes` and `nones` (read from their rows), and
-    `suggestions` (waiting in "מוח עסקי") and `refused` are counts."""
+    failed. A reply with `fallback` (a code) has no text: the model's question was
+    refused or did not come, and the screen shows the catalog's own hint for `asked`
+    (none: nothing is left to ask in this step). What it recorded is in `changes` and
+    `nones` (read from their rows), and `suggestions` (waiting in "מוח עסקי") and
+    `refused` are counts."""
 
     turn: int
     owner_text: str
@@ -104,6 +107,7 @@ class InterviewTurn(_View):
     reply: str | None = None
     asked: str | None = None
     failure_code: str | None = None
+    fallback: str | None = None
     changes: list[RecordedChange] = []
     nones: list[RecordedNone] = []
     suggestions: int = 0
@@ -128,6 +132,7 @@ class Row:
     suggestion_ids: list[uuid.UUID]
     refused: int
     failure_code: str | None
+    fallback: str | None
     age_seconds: float
 
 
@@ -147,7 +152,7 @@ async def read_rows(session: AsyncSession, business_id: uuid.UUID) -> list[Row]:
     result = await session.execute(
         text(
             "select seq, turn, kind, message_key, body, asked, change_ids, none_ids, "
-            "suggestion_ids, refused, failure_code, "
+            "suggestion_ids, refused, failure_code, fallback, "
             "extract(epoch from (now() - created_at))::float8 as age "
             "from public.onboarding_messages where business_id = :b order by seq"
         ),
@@ -166,6 +171,7 @@ async def read_rows(session: AsyncSession, business_id: uuid.UUID) -> list[Row]:
             list(r.suggestion_ids),
             r.refused,
             r.failure_code,
+            r.fallback,
             r.age,
         )
         for r in result
@@ -216,6 +222,7 @@ def _turn(
             if ending is not None
             else ("interrupted" if dead else None)
         ),
+        fallback=ending.fallback if ending is not None else None,
         suggestions=len(ending.suggestion_ids) if ending is not None else 0,
         refused=ending.refused if ending is not None else 0,
     )
@@ -332,13 +339,15 @@ async def _write(
     suggestion_ids: Sequence[uuid.UUID] = (),
     refused: int = 0,
     failure_code: str | None = None,
+    fallback: str | None = None,
 ) -> None:
     await session.execute(
         text(
             "insert into public.onboarding_messages (business_id, seq, turn, kind, "
             "message_key, body, asked, change_ids, none_ids, suggestion_ids, refused, "
-            "failure_code) values (:b, :seq, :turn, :kind, :key, :body, :asked, "
-            ":change_ids, :none_ids, :suggestion_ids, :refused, :failure_code)"
+            "failure_code, fallback) values (:b, :seq, :turn, :kind, :key, :body, "
+            ":asked, :change_ids, :none_ids, :suggestion_ids, :refused, "
+            ":failure_code, :fallback)"
         ),
         {
             "b": business_id,
@@ -353,6 +362,7 @@ async def _write(
             "suggestion_ids": list(suggestion_ids),
             "refused": refused,
             "failure_code": failure_code,
+            "fallback": fallback,
         },
     )
 
@@ -425,12 +435,13 @@ async def begin_turn(
 
 @dataclass(frozen=True)
 class Ending:
-    """What a turn's ending holds: a reply (`body`) or a failure (`failure_code`), and
-    what the turn recorded either way."""
+    """What a turn's ending holds: a reply (`body`, or a `fallback` code and no text)
+    or a failure (`failure_code`), and what the turn recorded either way."""
 
     body: str | None = None
     asked: str | None = None
     failure_code: str | None = None
+    fallback: str | None = None
     change_ids: tuple[uuid.UUID, ...] = ()
     none_ids: tuple[uuid.UUID, ...] = ()
     suggestion_ids: tuple[uuid.UUID, ...] = ()
@@ -468,5 +479,6 @@ async def append_ending(
                 suggestion_ids=ending.suggestion_ids,
                 refused=min(ending.refused, 100),
                 failure_code=ending.failure_code,
+                fallback=ending.fallback,
             )
         return await read_turn(session, begun.business_id, begun.turn)

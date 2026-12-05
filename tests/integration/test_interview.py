@@ -10,6 +10,7 @@ changes only what it states; every failure ends the turn with a code, keeps the
 owner's message, writes nothing half way and logs no text; a repeated key asks no
 model; one turn at a time; the coverage of the session steers the candidates."""
 
+import asyncio
 import json
 import logging
 import uuid
@@ -24,7 +25,9 @@ from aibos_api.core.db import SessionFactory, create_engine, create_session_fact
 from aibos_api.core.errors import AppError
 from aibos_api.modules.llm import (
     AuthenticationFailed,
+    Broken,
     Budget,
+    BudgetExceeded,
     LLMError,
     ProviderOverloaded,
     ScriptedLLM,
@@ -328,15 +331,10 @@ async def test_a_stated_price_keeps_the_rest_and_a_stated_friday_keeps_sunday(
         ([ProviderOverloaded("overloaded " + SECRET)], "model_overloaded"),
         ([AuthenticationFailed("no key " + SECRET)], "model_unavailable"),
         ([LLMError(SECRET)], "model_error"),
-        # The answer is recorded; the question then claims to have recorded it.
-        (
-            [extracted([PRICE_FACT]), asked(text="רשמתי! באיזו עיר?")],
-            "model_invalid_output",
-        ),
     ],
-    ids=["invalid", "provider", "no_key", "error", "claims"],
+    ids=["invalid", "provider", "no_key", "error"],
 )
-async def test_every_failure_ends_with_a_code_and_keeps_the_message_and_no_text(
+async def test_a_failed_extraction_ends_with_a_code_and_keeps_the_message_no_text(
     rig: Rig, caplog: pytest.LogCaptureFixture, script: list[Any], code: str
 ) -> None:
     caplog.set_level(logging.DEBUG)
@@ -344,12 +342,69 @@ async def test_every_failure_ends_with_a_code_and_keeps_the_message_and_no_text(
     assert (turn.state, turn.failure_code, turn.reply) == ("failed", code, None)
     assert rig.messages() == [f"owner_message|{PRICE}|", f"turn_failed||{code}"]
     logged = "\n".join(r.getMessage() + str(r.__dict__) for r in caplog.records)
-    assert SECRET not in logged and PRICE not in logged and "רשמתי" not in logged
-    if len(script) == 2:  # what was written before the failure is listed on it
-        assert len(turn.changes) == 1 and rig.salon.rows("services") != []
+    assert SECRET not in logged and PRICE not in logged
+    assert rig.brain_rows() == [[] for _ in BRAIN_TABLES]
     # The interview is free again.
     after = await rig.turn("שלום", extracted(), asked())
     assert after.state == "replied"
+
+
+class Heard:
+    def __init__(self) -> None:
+        self.texts: list[str] = []
+
+    async def partial(self, text: str) -> None:
+        self.texts.append(text)
+
+
+@pytest.mark.parametrize(
+    ("question", "code"),
+    [
+        (asked(text="תודה, קיבלנו את המחיר. באיזו עיר נמצא הסלון?"), "claims_a_record"),
+        (asked(text="באיזו עיר אתם? ומה הטלפון?"), "two_questions"),
+        (asked(text="   "), "empty"),
+        (scripted_reply('{"asks": "location.city"'), "model_invalid_output"),
+        (ProviderOverloaded("overloaded " + SECRET), "model_overloaded"),
+        (BudgetExceeded("budget " + SECRET), "budget_exhausted"),
+        (Broken("מה הטלפון", ProviderOverloaded(SECRET)), "model_overloaded"),
+    ],
+    ids=["claim", "two", "empty", "schema", "provider", "budget", "cut"],
+)
+async def test_a_refused_question_falls_back_and_keeps_the_answer(
+    rig: Rig, caplog: pytest.LogCaptureFixture, question: Any, code: str
+) -> None:
+    """The answer is in, so the turn replies: no model text stored, none of a refused
+    one streamed, `asked` the first candidate, and the fallback's code."""
+    caplog.set_level(logging.DEBUG)
+    heard = Heard()
+    turn = await rig.turn(PRICE, extracted([PRICE_FACT]), question, sink=heard)
+    assert (turn.state, turn.reply, turn.fallback) == ("replied", None, code)
+    assert turn.asked == SOURCES_QUESTION  # the first candidate
+    assert turn.failure_code is None and len(turn.changes) == 1
+    assert rig.salon.rows("services") != []
+    assert rig.messages() == [f"owner_message|{PRICE}|", "reply||"]
+    assert not any("קיבלנו" in t or t.count("?") > 1 for t in heard.texts)
+    logged = "\n".join(r.getMessage() + str(r.__dict__) for r in caplog.records)
+    assert SECRET not in logged and PRICE not in logged and "קיבלנו" not in logged
+    view = (await rig.salon.call("GET", MESSAGES, ok=200)).json()
+    assert view["turns"][0]["fallback"] == code and view["turns"][0]["reply"] is None
+
+
+async def test_a_question_past_the_deadline_falls_back_and_keeps_the_answer(
+    rig: Rig,
+) -> None:
+    script = rig.model._script
+    send = script.send
+
+    async def slow(request: Any, model: str) -> Any:
+        if request.purpose == "interview_ask":
+            await asyncio.sleep(5)
+        return await send(request, model)
+
+    script.send = slow  # type: ignore[method-assign]
+    turn = await rig.turn(PRICE, extracted([PRICE_FACT]), asked(), deadline_seconds=0.5)
+    assert (turn.state, turn.fallback, turn.reply) == ("replied", "turn_timeout", None)
+    assert len(turn.changes) == 1
 
 
 async def test_the_deadline_and_the_budget_end_the_turn_with_their_codes(
@@ -521,3 +576,33 @@ async def test_with_no_model_the_send_is_503_and_nothing_is_stored(
     answer = await salon.call("POST", MESSAGES, body)
     assert refused(answer) == (503, "model_unavailable", [])
     assert salon.rows("onboarding_messages") == []
+
+
+async def test_a_reply_has_its_text_or_a_fallback_and_only_a_reply_has_one(
+    rig: Rig,
+) -> None:
+    salon = rig.salon
+    salon.target.sql(
+        "insert into public.onboarding_sessions (business_id) "
+        f"values ('{salon.id}'); insert into public.onboarding_messages "
+        "(business_id, seq, turn, kind, message_key, body) values "
+        f"('{salon.id}', 1, 1, 'owner_message', gen_random_uuid(), 'x')"
+    )
+
+    def row(kind: str, columns: str, values: str) -> str:
+        return (
+            "insert into public.onboarding_messages (business_id, seq, turn, kind, "
+            f"{columns}) values ('{salon.id}', 2, 1, '{kind}', {values})"
+        )
+
+    refused = {
+        "neither": row("reply", "asked", "'location.city'"),
+        "both": row("reply", "body, fallback", "'y', 'empty'"),
+        "on_a_failure": row(
+            "turn_failed", "failure_code, fallback", "'model_error', 'empty'"
+        ),
+        "bad_code": row("reply", "fallback", "'Not A Code'"),
+    }
+    assert salon.target.sqlstates(refused) == dict.fromkeys(refused, "23514")
+    allowed = {"fallback": row("reply", "fallback", "'claims_a_record'")}
+    assert salon.target.sqlstates(allowed) == dict.fromkeys(allowed)

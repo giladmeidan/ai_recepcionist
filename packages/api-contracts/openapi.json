@@ -1472,7 +1472,7 @@
         "type": "object"
       },
       "InterviewTurn": {
-        "description": "One turn as stored. `reply` and `asked` when it replied; `failure_code` when it\nfailed. What it recorded is in `changes` and `nones` (read from their rows), and\n`suggestions` (waiting in \"מוח עסקי\") and `refused` are counts.",
+        "description": "One turn as stored. `reply` and `asked` when it replied; `failure_code` when it\nfailed. A reply with `fallback` (a code) has no text: the model's question was\nrefused or did not come, and the screen shows the catalog's own hint for `asked`\n(none: nothing is left to ask in this step). What it recorded is in `changes` and\n`nones` (read from their rows), and `suggestions` (waiting in \"מוח עסקי\") and\n`refused` are counts.",
         "properties": {
           "asked": {
             "anyOf": [
@@ -1503,6 +1503,17 @@
               }
             ],
             "title": "Failure Code"
+          },
+          "fallback": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fallback"
           },
           "nones": {
             "default": [],

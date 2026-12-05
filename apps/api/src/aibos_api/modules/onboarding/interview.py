@@ -17,12 +17,20 @@ A turn is short transactions with NO model call inside one (decision 8):
 (g) the ending (`messages.append_ending`): the reply, or a failure code, with what (d)
     recorded either way.
 
-WHAT IS STORED IS WHAT IS TRUE. Whatever happens (a provider error, invalid output, a
-refusal, the budget, the 90 s deadline, a bug), the turn ends `turn_failed` with a
-stable code, the owner's message stays, what (d) committed is listed on it, and the
-interview is free again. An exception's text is never stored, streamed or logged: only
-its class name. A reply that says it recorded something ("רשמתי") is invalid output:
-the rows say what was recorded (decision 3).
+WHAT IS STORED IS WHAT IS TRUE. Whatever happens before the answer is recorded (a
+provider error, invalid output, a refusal, the budget, the 90 s deadline, a bug), the
+turn ends `turn_failed` with a stable code, the owner's message stays, what (d)
+committed is listed on it, and the interview is free again. An exception's text is
+never stored, streamed or logged: only its class name.
+
+THE QUESTION NEVER FAILS A TURN WHOSE ANSWER IS IN (the recording run of 2026-12-05).
+The question is the question only. One that says it recorded something ("רשמתי",
+"קיבלנו": the rows say what was recorded, decision 3), asks more than one thing, is
+empty or invalid, or does not come (a provider error, the budget, the deadline) is
+not stored and not streamed: the turn ends `replied` with a `fallback` code, no text,
+and the first candidate as `asked`; the screen shows the catalog's own hint for it.
+A stream stops before it shows a claim or a second question; text a provider error
+cut short was valid up to there, and the closing event replaces it.
 
 A pick outside the candidates counts as the first candidate (decision 4).
 
@@ -52,6 +60,7 @@ from aibos_api.modules.llm import (
     CallSink,
     InvalidOutput,
     LLMError,
+    LLMRequest,
     ModelRefused,
     OutputTruncated,
     ProviderOverloaded,
@@ -82,6 +91,7 @@ from aibos_api.modules.onboarding.prompts import (
 from aibos_api.modules.onboarding.said import (
     InferredFact,
     Plan,
+    asks_more_than_one,
     chosen,
     claims_a_record,
     plan,
@@ -112,8 +122,13 @@ class TurnClosed(Exception):
     """The turn has an ending already (closed as interrupted): write nothing."""
 
 
-class ClaimsARecord(Exception):
-    """The reply said it recorded something: only rows may say that."""
+class RefusedQuestion(Exception):
+    """The question may not be shown (`code`): it claims a record (only rows may say
+    that), asks more than one thing, or is empty."""
+
+    def __init__(self, code: str) -> None:
+        super().__init__(code)
+        self.code = code
 
 
 def failure_code(error: BaseException) -> str:
@@ -128,7 +143,7 @@ def failure_code(error: BaseException) -> str:
         return "model_refused"
     if isinstance(error, OutputTruncated):
         return "model_truncated"
-    if isinstance(error, InvalidOutput | ClaimsARecord):
+    if isinstance(error, InvalidOutput):
         return "model_invalid_output"
     if isinstance(error, BudgetExceeded | SpendLimitReached):
         return "budget_exhausted"
@@ -170,7 +185,8 @@ class AskStreamer:
     """Turns the growing JSON of the question into `partial` events: nothing until
     `asks` is complete (the next field began), then the text as it would be stored
     (`shown_text`), only when it grew by a twentieth or was finished. A text that says
-    it recorded something stops for good: it is never sent, not even in part."""
+    it recorded something, or asks a second question, stops for good: it is never
+    sent, not even in part."""
 
     def __init__(self, sink: TurnSink) -> None:
         self._sink = sink
@@ -197,7 +213,7 @@ class AskStreamer:
             return
         self._seen = len(text)
         shown = shown_text(text)
-        if claims_a_record(shown):
+        if claims_a_record(shown) or asks_more_than_one(shown):
             self._stopped = True
             return
         if shown and shown != self._sent:
@@ -223,12 +239,14 @@ class _Done:
         body: str | None = None,
         asked: str | None = None,
         failure_code: str | None = None,
+        fallback: str | None = None,
     ) -> Ending:
         """At most 50 ids of each (the table's bound): a message rarely says more."""
         return Ending(
             body=body,
             asked=asked,
             failure_code=failure_code,
+            fallback=fallback,
             change_ids=tuple(self.change_ids[:50]),
             none_ids=tuple(self.none_ids[:50]),
             suggestion_ids=tuple(self.suggestion_ids[:50]),
@@ -308,13 +326,18 @@ async def _next(
     return brain, nones, setup.state, picks
 
 
-async def _ask(
-    scope: SessionScope,
-    port: SinkBinder,
-    turn: BegunTurn,
-    sink: TurnSink | None,
-    done: _Done,
-) -> Ending:
+@dataclass(frozen=True)
+class _Asking:
+    """What the question is asked from, once the answer is recorded."""
+
+    request: LLMRequest
+    candidates: tuple[str, ...]
+
+
+async def _record(
+    scope: SessionScope, port: SinkBinder, turn: BegunTurn, done: _Done
+) -> _Asking:
+    """(b) to (e): read, extract, write, and what to ask next."""
     brain, nones, last_question = await _context(scope, turn)
     extracted = await port.complete(
         extract_request(
@@ -339,17 +362,32 @@ async def _ask(
         turn.text,
         business_id=turn.business_id,
     )
+    return _Asking(request, tuple(c.id for c in picks))
+
+
+async def _question(
+    port: SinkBinder, asking: _Asking, sink: TurnSink | None, done: _Done
+) -> Ending:
+    """(f): the question, or `RefusedQuestion` when its text may not be shown."""
     if sink is None:
-        response = await port.complete(request)
+        response = await port.complete(asking.request)
     else:
-        response = await port.stream(request, AskStreamer(sink).on_text)
+        response = await port.stream(asking.request, AskStreamer(sink).on_text)
     asked = cast(Asked, response.parsed)
     text = shown_text(asked.text)
     if not text:
-        raise InvalidOutput("the question is empty")
+        raise RefusedQuestion("empty")
     if claims_a_record(text):
-        raise ClaimsARecord
-    return done.ending(body=text, asked=chosen(asked, [c.id for c in picks]))
+        raise RefusedQuestion("claims_a_record")
+    if asks_more_than_one(text):
+        raise RefusedQuestion("two_questions")
+    return done.ending(body=text, asked=chosen(asked, list(asking.candidates)))
+
+
+def _fallback_code(error: BaseException) -> str:
+    if isinstance(error, RefusedQuestion):
+        return error.code
+    return failure_code(error)
 
 
 async def finish_turn(
@@ -362,14 +400,19 @@ async def finish_turn(
     extra_sinks: Sequence[CallSink] = (),
 ) -> InterviewTurn:
     """Answer a claimed turn and store its ending; returns the turn as stored. Never
-    raises for a failure of the model or of our own code: the turn ends `turn_failed`
-    with a code. A cancellation (shutdown) closes it as `interrupted` and is
-    re-raised."""
+    raises for a failure of the model or of our own code. Before the answer is
+    recorded, a failure ends the turn `turn_failed` with a code. After it, the question
+    cannot fail the turn: a question that is refused or does not come (a claim of a
+    record, two questions, invalid output, a provider error, the deadline) ends it
+    `replied` with a `fallback` code, no text and the first candidate as `asked`.
+    A cancellation (shutdown) closes it as `interrupted` and is re-raised."""
     done = _Done()
     port = llm.with_sinks([*persisting_sinks(scope), *extra_sinks])
+    loop = asyncio.get_running_loop()
+    ends_at = loop.time() + deadline_seconds
     try:
-        async with asyncio.timeout(deadline_seconds):
-            ending = await _ask(scope, port, turn, sink, done)
+        async with asyncio.timeout_at(ends_at):
+            asking = await _record(scope, port, turn, done)
     except asyncio.CancelledError:
         await asyncio.shield(
             append_ending(scope, turn, done.ending(failure_code="interrupted"))
@@ -377,18 +420,21 @@ async def finish_turn(
         raise
     except Exception as error:  # noqa: BLE001 - every failure becomes a code
         code = failure_code(error)
-        _log.warning(
-            "interview turn failed",
-            extra={
-                "fields": {
-                    "code": code,
-                    "error": type(error).__name__,
-                    "business_id": str(turn.business_id),
-                    "turn": turn.turn,
-                }
-            },
-        )
+        _warn("interview turn failed", turn, error, code)
         return await append_ending(scope, turn, done.ending(failure_code=code))
+    try:
+        async with asyncio.timeout_at(ends_at):
+            ending = await _question(port, asking, sink, done)
+    except asyncio.CancelledError:
+        await asyncio.shield(
+            append_ending(scope, turn, done.ending(failure_code="interrupted"))
+        )
+        raise
+    except Exception as error:  # noqa: BLE001 - the answer is in: fall back
+        code = _fallback_code(error)
+        _warn("interview question refused", turn, error, code)
+        first = asking.candidates[0] if asking.candidates else None
+        ending = done.ending(asked=first, fallback=code)
     try:
         return await append_ending(scope, turn, ending)
     except asyncio.CancelledError:
@@ -397,19 +443,25 @@ async def finish_turn(
         )
         raise
     except Exception as error:  # noqa: BLE001 - the reply could not be stored
-        _log.warning(
-            "interview reply could not be stored",
-            extra={
-                "fields": {
-                    "error": type(error).__name__,
-                    "business_id": str(turn.business_id),
-                    "turn": turn.turn,
-                }
-            },
-        )
+        _warn("interview reply could not be stored", turn, error, "internal_error")
         return await append_ending(
             scope, turn, done.ending(failure_code="internal_error")
         )
+
+
+def _warn(what: str, turn: BegunTurn, error: BaseException, code: str) -> None:
+    """The class name and the code only: an error's text can hold the owner's words."""
+    _log.warning(
+        what,
+        extra={
+            "fields": {
+                "code": code,
+                "error": type(error).__name__,
+                "business_id": str(turn.business_id),
+                "turn": turn.turn,
+            }
+        },
+    )
 
 
 async def run_turn(

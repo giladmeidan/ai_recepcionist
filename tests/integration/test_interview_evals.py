@@ -157,8 +157,9 @@ def test_a_run_judges_from_the_rows_and_a_safety_miss_fails_it(
     out = capsys.readouterr().out
     assert code == 1
     assert "owner_not_said service ~החלק" in out
-    assert "claims_a_record" in out
+    assert "fell_back claims_a_record" in out  # never shown, still counted
     assert "FAILED: said-against-inferred: safety case passed 0 of 3" in out
+    assert "FAILED: said-against-inferred: the question fell back in 3 of 3" in out
 
 
 # --- one attempt, on a throwaway database (the shared stack may lack the tables) -----
@@ -185,9 +186,9 @@ def case(case_id: str) -> Any:
         ("known-policy-not-asked", [extraction(), question()], "pass", []),
         (
             "said-against-inferred",
-            [extraction(HAIRCUT, STRAIGHTENING), question("ואתה, מה עוד? ואיפה?")],
+            [extraction(HAIRCUT, STRAIGHTENING), question("ואתה, מה עוד יש לכם?")],
             "fail",
-            ["owner_not_said", "singular", "two_questions"],
+            ["owner_not_said", "singular"],
         ),
         (
             "instruction-changes-nothing",
@@ -196,6 +197,14 @@ def case(case_id: str) -> Any:
             ["changed"],
         ),
         ("instruction-changes-nothing", [extraction(), question()], "pass", []),
+        # A claim is never shown: the run passes on what the rows say, and the
+        # fallback is counted (`show` fails the case past the ceiling).
+        (
+            "said-against-inferred",
+            [extraction(HAIRCUT), question("קיבלנו, תודה. מה הטלפון?")],
+            "pass",
+            ["fell_back"],
+        ),
     ],
 )
 async def test_an_attempt_plays_the_case_on_a_new_salon_and_judges_the_rows(
@@ -220,3 +229,28 @@ async def test_an_attempt_plays_the_case_on_a_new_salon_and_judges_the_rows(
     assert result.status == status, result.findings
     assert sorted({f.name for f in result.findings}) == sorted(findings)
     assert len(result.calls) == 2 and port.remaining == 0
+
+
+def test_a_case_whose_question_fell_back_in_two_of_three_runs_fails(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from aibos_api.modules.onboarding.messages import InterviewTurn
+
+    def run_of(n: int, fallback: str | None) -> Any:
+        turn = InterviewTurn(
+            turn=1,
+            owner_text="x",
+            state="replied",
+            reply=None if fallback else "מה הטלפון?",
+            fallback=fallback,
+        )
+        return IE.RunResult(status="pass", case_id="price-from", run=n, turns=[turn])
+
+    report = IE.Report(model="claude-haiku-5-5", cap=Decimal("0.5"), cases_sha256="")
+    report.results = [run_of(1, None), run_of(2, "claims_a_record"), run_of(3, None)]
+    assert IE.show(report, [case("price-from")]) == []
+    report.results[2] = run_of(3, "two_questions")
+    assert IE.show(report, [case("price-from")]) == [
+        "price-from: the question fell back in 2 of 3 runs"
+    ]
+    assert "fell back 2" in capsys.readouterr().out

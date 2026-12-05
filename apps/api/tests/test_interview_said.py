@@ -29,7 +29,6 @@ from aibos_api.modules.llm import (
 from aibos_api.modules.llm._claude import build_params
 from aibos_api.modules.onboarding.interview import (
     AskStreamer,
-    ClaimsARecord,
     TurnClosed,
     candidates_of,
     failure_code,
@@ -47,6 +46,7 @@ from aibos_api.modules.onboarding.prompts import (
     extract_request,
 )
 from aibos_api.modules.onboarding.said import (
+    asks_more_than_one,
     chosen,
     claims_a_record,
     is_hedged,
@@ -320,8 +320,21 @@ def test_a_pick_outside_the_candidates_is_the_first_and_none_is_none() -> None:
         ("ורשמנו גם את השעות", True),
         ("המחיר נשמר. מה הטלפון?", True),
         ("עדכנתי, תודה!", True),
+        # The recording run of 2026-12-05, turns 2, 3 and 4.
+        ("תודה, רשמתי את המיקום והטלפון כמו שמסרתם. האם הסלון פתוח ביום ראשון?", True),
+        ("תודה, קיבלנו את השעות והמחירים. לפני שנסיים, מה מדיניות הביטול?", True),
+        ("תודה, רשמנו שאין מקדמה. מה מדיניות הביטול שלכם?", True),
+        ("קיבלתי. מה הטלפון?", True),
+        ("שמרנו הכל", True),
+        ("עדכנו את המחיר", True),
+        ("הוספתי את הפן", True),
+        ("הוספנו את השירות", True),
+        ("השעות עודכנו", True),
+        ("כשקיבלנו את התשובה", True),
         ("תודה! מה מספר הטלפון שלכם?", False),
         ("איך נרשמים לתור אצלכם?", False),  # a different word
+        ("אילו אמצעי תשלום אתם מקבלים?", False),
+        ("רשימת המחירים שלכם מעודכנת באתר?", False),  # describes, claims nothing
     ],
 )
 def test_a_reply_that_claims_a_record_is_caught(text: str, claims: bool) -> None:
@@ -351,6 +364,22 @@ async def test_the_stream_waits_for_the_pick_and_never_shows_a_claim() -> None:
     for i in range(0, len(raw), 3):
         await streamer.on_text(raw[i : i + 3])
     assert not any("רשמתי" in t for t in claimed.texts)
+
+
+def test_more_than_one_question_mark_is_two_questions() -> None:
+    assert not asks_more_than_one("מה הטלפון של הסלון?")
+    assert asks_more_than_one("מה הטלפון? ומה הכתובת?")
+    assert not asks_more_than_one("הצעד הזה הושלם, אפשר להמשיך עם לשלב הבא.")
+
+
+@pytest.mark.anyio
+async def test_the_stream_stops_before_a_second_question() -> None:
+    heard = Heard()
+    streamer = AskStreamer(heard)
+    raw = '{"asks": "location.phone", "text": "מה הטלפון? ובאיזו עיר אתם נמצאים?"}'
+    for i in range(0, len(raw), 4):
+        await streamer.on_text(raw[i : i + 4])
+    assert heard.texts and not any(t.count("?") > 1 for t in heard.texts)
 
 
 def test_the_shown_text_is_plain_and_bounded() -> None:
@@ -460,7 +489,6 @@ def test_the_requests_go_out_as_the_provider_takes_them() -> None:
         (ModelRefused("x"), "model_refused"),
         (OutputTruncated("x"), "model_truncated"),
         (InvalidOutput("x"), "model_invalid_output"),
-        (ClaimsARecord(), "model_invalid_output"),
         (BudgetExceeded("x"), "budget_exhausted"),
         (SpendLimitReached("x"), "budget_exhausted"),
         (AuthenticationFailed("x"), "model_unavailable"),

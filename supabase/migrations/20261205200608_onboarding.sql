@@ -55,7 +55,10 @@
 --    - `reply`: the agent's text, the requirement it asked (`asked`, a catalog id) and what
 --      the turn recorded: the `proposals.change_id` of each owner's change, the ids of the
 --      nones written, the ids of the `interview` suggestions, and how many writes were
---      refused (decision 3: a count, never the refused text).
+--      refused (decision 3: a count, never the refused text). A reply whose question the
+--      model could not give (a claim of a record, two questions, an error) has no text and
+--      a `fallback` code instead: the screen shows the catalog's own hint for `asked`, and
+--      what the answer recorded stays (step 3's recording).
 --    - `turn_failed`: a stable `failure_code`, and what was recorded before the failure.
 --    The keys are the lock's backstop (ADR-023 decision 4): one `message_key` per
 --    session, one owner's message and one ending per turn.
@@ -170,6 +173,10 @@ create table public.onboarding_messages (
   failure_code text
     constraint onboarding_messages_failure_code_check check (
       failure_code ~ '^[a-z][a-z0-9_]{0,63}$'),
+  -- Why a reply has no text (the model's question was refused); null on every other row.
+  fallback text
+    constraint onboarding_messages_fallback_check check (
+      fallback ~ '^[a-z][a-z0-9_]{0,63}$'),
   created_by uuid default auth.uid(),
   created_at timestamptz not null default clock_timestamp()
     constraint onboarding_messages_created_at_check check (isfinite(created_at)),
@@ -189,8 +196,10 @@ create table public.onboarding_messages (
   -- A reply has its text; a failed turn has a code and no text or question.
   constraint onboarding_messages_failure_check check (
     (kind = 'turn_failed') = (failure_code is not null)),
+  -- A reply has its text, or a fallback code and no text; no other row has a fallback.
   constraint onboarding_messages_reply_check check (
-    kind <> 'reply' or body is not null),
+    case when kind = 'reply' then (body is null) = (fallback is not null)
+         else fallback is null end),
   constraint onboarding_messages_failed_check check (
     kind <> 'turn_failed' or (body is null and asked is null))
 );

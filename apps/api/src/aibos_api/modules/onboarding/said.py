@@ -74,11 +74,19 @@ HEDGES = (
     "אשאל",
     "נשאל",
 )
-# The reply may not say that it recorded anything (decision 3): the rows say it.
-CLAIMS = re.compile(
-    r"(?<![א-ת])(?:ו?(?:רשמתי|רשמנו|שמרתי|שמרנו|עדכנתי|הוספתי|הכנסתי|"
-    r"נרשם|נרשמה|נרשמו|נשמר|נשמרה|נשמרו|עודכן|עודכנה|עודכנו))(?![א-ת])"
+# The reply may not say that it recorded anything (decision 3): the rows say it. The
+# verbs of recording, saving, receiving, updating, adding and putting in, in the first
+# person (past, singular and plural) and the passive, with a leading ו, ש or כש.
+_RECORD_VERBS = (
+    "רשמתי|רשמנו|נרשם|נרשמה|נרשמו|רשום|רשומה|רשומים|"
+    "שמרתי|שמרנו|נשמר|נשמרה|נשמרו|שמור|שמורה|"
+    "קיבלתי|קיבלנו|קבלתי|קבלנו|התקבל|התקבלה|התקבלו|"
+    "עדכנתי|עדכנו|עודכן|עודכנה|עודכנו|"
+    "הוספתי|הוספנו|נוסף|נוספה|נוספו|"
+    "הכנסתי|הכנסנו|הוכנס|הוכנסה|הוכנסו|"
+    "תיעדתי|תיעדנו|קלטתי|קלטנו"
 )
+CLAIMS = re.compile(rf"(?<![א-ת])(?:ו|ש|וש|כש)?(?:{_RECORD_VERBS})(?![א-ת])")
 _SENTENCE_END = re.compile(r"[.!?\n]")
 _KIND = {kind.value: kind for kind in EntryKind}
 _TIMES = ("opens_at", "closes_at", "break_starts_at", "break_ends_at")
@@ -322,3 +330,9 @@ def shown_text(text: str) -> str:
 
 def claims_a_record(text: str) -> bool:
     return CLAIMS.search(normal(text)) is not None
+
+
+def asks_more_than_one(text: str) -> bool:
+    """More than one question mark: the reply asks one question (decision of the
+    recording run, 2026-12-05)."""
+    return text.count("?") + text.count("؟") > 1
