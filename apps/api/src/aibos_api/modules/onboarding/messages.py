@@ -18,6 +18,7 @@ WHAT WAS RECORDED is read from rows (decision 3): each `change_id` from `proposa
 from `brain_nones` (gone: undone). The model's words never say it.
 """
 
+import datetime
 import unicodedata
 import uuid
 from collections.abc import Callable, Sequence
@@ -35,6 +36,11 @@ from aibos_api.modules.brain.models import EntryKind
 from aibos_api.modules.brain.nones import read_nones
 from aibos_api.modules.brain.service import READERS, WRITERS
 from aibos_api.modules.identity.businesses import require_role
+from aibos_api.modules.onboarding.question import (
+    LastReply,
+    OpenQuestion,
+    read_open_question,
+)
 from aibos_api.modules.onboarding.sessions import start_session
 from aibos_api.modules.proposals.owner import read_changes
 
@@ -115,8 +121,12 @@ class InterviewTurn(_View):
 
 
 class InterviewView(_View):
+    """`open_question`: what the owner is asked now, the one the next answer is read
+    against (`question.py`); null when the step has nothing left to ask."""
+
     turns: list[InterviewTurn]
     running: bool
+    open_question: OpenQuestion | None
 
 
 @dataclass(frozen=True)
@@ -134,6 +144,7 @@ class Row:
     failure_code: str | None
     fallback: str | None
     age_seconds: float
+    created_at: datetime.datetime
 
 
 async def lock(session: AsyncSession, business_id: uuid.UUID) -> None:
@@ -153,7 +164,7 @@ async def read_rows(session: AsyncSession, business_id: uuid.UUID) -> list[Row]:
         text(
             "select seq, turn, kind, message_key, body, asked, change_ids, none_ids, "
             "suggestion_ids, refused, failure_code, fallback, "
-            "extract(epoch from (now() - created_at))::float8 as age "
+            "extract(epoch from (now() - created_at))::float8 as age, created_at "
             "from public.onboarding_messages where business_id = :b order by seq"
         ),
         {"b": business_id},
@@ -173,6 +184,7 @@ async def read_rows(session: AsyncSession, business_id: uuid.UUID) -> list[Row]:
             r.failure_code,
             r.fallback,
             r.age,
+            r.created_at,
         )
         for r in result
     ]
@@ -192,10 +204,12 @@ def is_open(rows: Sequence[Row], turn: int) -> bool:
     return message_of(rows, turn) is not None and ending_of(rows, turn) is None
 
 
-def last_reply(rows: Sequence[Row]) -> str | None:
-    """The text of the newest reply: the question the owner answers now."""
+def last_reply(rows: Sequence[Row]) -> LastReply | None:
+    """The newest reply: what it asked, its text and when."""
     replies = [r for r in rows if r.kind == "reply"]
-    return replies[-1].body if replies else None
+    if not replies:
+        return None
+    return LastReply(replies[-1].asked, replies[-1].body, replies[-1].created_at)
 
 
 def _turn(
@@ -294,7 +308,11 @@ async def read_interview(
     rows = await read_rows(session, business_id)
     numbers = sorted({r.turn for r in rows})
     turns = await _with_records(session, business_id, [_turn(rows, n) for n in numbers])
-    return InterviewView(turns=turns, running=_is_running(rows))
+    return InterviewView(
+        turns=turns,
+        running=_is_running(rows),
+        open_question=await read_open_question(session, business_id, last_reply(rows)),
+    )
 
 
 async def read_turn(

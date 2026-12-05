@@ -128,6 +128,21 @@ async def get_session(
     return await _read(session, business_id) or NOT_STARTED
 
 
+async def changed_at(
+    session: AsyncSession, business_id: uuid.UUID
+) -> datetime.datetime | None:
+    """When the session last changed (a move, a skip, the answer about sources); None
+    before it starts. The open question of the interview reads it."""
+    found: datetime.datetime | None = await session.scalar(
+        text(
+            "select updated_at from public.onboarding_sessions "
+            "where business_id = :business_id"
+        ),
+        {"business_id": business_id},
+    )
+    return found
+
+
 async def start_session(
     session: AsyncSession, business_id: uuid.UUID
 ) -> OnboardingSession:

@@ -1571,7 +1571,18 @@
         "type": "object"
       },
       "InterviewView": {
+        "description": "`open_question`: what the owner is asked now, the one the next answer is read\nagainst (`question.py`); null when the step has nothing left to ask.",
         "properties": {
+          "open_question": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OpenQuestion"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "running": {
             "title": "Running",
             "type": "boolean"
@@ -1586,7 +1597,8 @@
         },
         "required": [
           "turns",
-          "running"
+          "running",
+          "open_question"
         ],
         "title": "InterviewView",
         "type": "object"
@@ -2050,6 +2062,32 @@
           "candidates"
         ],
         "title": "OnboardingStatus",
+        "type": "object"
+      },
+      "OpenQuestion": {
+        "description": "`requirement`: a catalog id, or `setup.sources`. `text`: the reply's words when\nthe question is the model's; null when the screen shows the catalog's hint.",
+        "properties": {
+          "requirement": {
+            "title": "Requirement",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "requirement",
+          "text"
+        ],
+        "title": "OpenQuestion",
         "type": "object"
       },
       "Origin": {

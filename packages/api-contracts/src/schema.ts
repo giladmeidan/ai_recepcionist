@@ -1471,8 +1471,13 @@ export interface components {
             /** Turn */
             turn: number;
         };
-        /** InterviewView */
+        /**
+         * InterviewView
+         * @description `open_question`: what the owner is asked now, the one the next answer is read
+         *     against (`question.py`); null when the step has nothing left to ask.
+         */
         InterviewView: {
+            open_question: components["schemas"]["OpenQuestion"] | null;
             /** Running */
             running: boolean;
             /** Turns */
@@ -1623,6 +1628,17 @@ export interface components {
             percent: number;
             /** Total */
             total: number;
+        };
+        /**
+         * OpenQuestion
+         * @description `requirement`: a catalog id, or `setup.sources`. `text`: the reply's words when
+         *     the question is the model's; null when the screen shows the catalog's hint.
+         */
+        OpenQuestion: {
+            /** Requirement */
+            requirement: string;
+            /** Text */
+            text: string | null;
         };
         /**
          * Origin

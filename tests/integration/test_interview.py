@@ -14,7 +14,8 @@ import asyncio
 import json
 import logging
 import uuid
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
+from contextlib import asynccontextmanager
 from decimal import Decimal
 from typing import Any
 
@@ -23,6 +24,8 @@ import pytest
 from aibos_api.app import create_app
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
 from aibos_api.core.errors import AppError
+from aibos_api.modules.brain.models import EntryKind
+from aibos_api.modules.brain.service import DuplicateEntry
 from aibos_api.modules.llm import (
     AuthenticationFailed,
     Broken,
@@ -35,7 +38,7 @@ from aibos_api.modules.llm import (
 )
 from aibos_api.modules.onboarding.interview import run_turn
 from aibos_api.modules.onboarding.messages import InterviewTurn, begin_turn
-from aibos_api.modules.onboarding.prompts import SOURCES_QUESTION
+from aibos_api.modules.onboarding.prompts import SOURCES_QUESTION, TOPICS
 from aibos_api.modules.proposals import owner
 
 from tests.integration.test_brain import scope, sessions
@@ -265,10 +268,17 @@ async def test_a_fact_not_said_verbatim_waits_and_a_hedge_records_nothing(
         PRICE,  # the owner's whole message, never the model's words
     )
     assert rig.salon.rows("services") == []
+
+
+async def test_a_hedge_records_nothing_not_even_a_suggestion(rig: Rig) -> None:
+    """On a salon of its own (QA M1): the quote the model rewrote is not in the
+    message, so the whole message is read, and its doubt drops the fact."""
     hedged = await rig.turn("נראה לי שתספורת 120", extracted([PRICE_FACT]), asked())
     assert hedged.state == "replied"
     assert (hedged.changes, hedged.nones, hedged.suggestions) == ([], [], 0)
-    assert len(rig.proposals()) == 1 and rig.salon.rows("services") == []
+    assert rig.proposals() == [] and rig.salon.rows("services") == []
+    # A hedge is not "not recorded": the question does not ask to say it again.
+    assert "not recorded: 0" in str(rig.model.requests[-1].messages[0].content)
 
 
 async def test_a_said_fact_that_is_not_a_whole_entry_yet_waits_as_a_suggestion(
@@ -449,9 +459,15 @@ async def test_a_refused_fact_is_counted_and_the_turn_still_replies(rig: Rig) ->
     assert turn.changes == [] and rig.salon.rows("policies") == []
 
 
-async def test_a_pick_outside_the_candidates_is_stored_as_the_first(rig: Rig) -> None:
-    turn = await rig.turn("היי", extracted(), asked(asks="policies.pets"))
+async def test_a_pick_outside_the_candidates_falls_back_to_the_first(rig: Rig) -> None:
+    """Code m1: the model's words are never shown under another requirement's id."""
+    heard = Heard()
+    turn = await rig.turn(
+        "היי", extracted(), asked(asks="policies.pets", text="יש חיות?"), sink=heard
+    )
+    assert (turn.reply, turn.fallback) == (None, "off_list")
     assert turn.asked == SOURCES_QUESTION  # has_sources is not known yet
+    assert heard.texts == []
     asked_request = rig.model.requests[-1]
     body = asked_request.messages[0].content
     assert isinstance(body, str) and f"- {SOURCES_QUESTION}:" in body
@@ -584,6 +600,7 @@ async def test_a_turn_over_http_streams_and_every_role_gets_its_answer(
                 assert (await reader.call("GET", MESSAGES, ok=200)).json() == {
                     "turns": [],
                     "running": False,
+                    "open_question": {"requirement": SOURCES_QUESTION, "text": None},
                 }
             url = f"/v1/businesses/{mine.id}{MESSAGES}"
             stranger = await http.post(url, json=body, headers=bearer(auth_users[1]))
@@ -636,3 +653,330 @@ async def test_a_reply_has_its_text_or_a_fallback_and_only_a_reply_has_one(
     assert salon.target.sqlstates(refused) == dict.fromkeys(refused, "23514")
     allowed = {"fallback": row("reply", "fallback", "'claims_a_record'")}
     assert salon.target.sqlstates(allowed) == dict.fromkeys(allowed)
+
+
+# --- the end review: the open question (code M1) ------------------------------------
+
+
+def last_question_sent(rig: Rig) -> str:
+    """The `<last_question>` of the newest extraction the model was sent."""
+    extract = [r for r in rig.model.requests if r.purpose == "interview_extract"][-1]
+    body = extract.messages[0].content
+    assert isinstance(body, str)
+    return body.split("<last_question>\n")[1].split("\n</last_question>")[0]
+
+
+async def open_question(rig: Rig) -> Any:
+    return (await rig.salon.call("GET", MESSAGES, ok=200)).json()["open_question"]
+
+
+NO_SOURCES = {"has_sources": False, "quote": "אין לנו אתר"}
+
+
+async def test_a_bare_answer_is_read_against_the_sources_question(rig: Rig) -> None:
+    assert await open_question(rig) == {"requirement": SOURCES_QUESTION, "text": None}
+    said = {"has_sources": True, "quote": "כן"}
+    turn = await rig.turn("כן", extracted(sources=said), asked())
+    assert turn.state == "replied"
+    assert TOPICS[SOURCES_QUESTION] in last_question_sent(rig)
+    assert rig.salon.target.sql(
+        "select has_sources from public.onboarding_sessions "
+        f"where business_id = '{rig.salon.id}'"
+    ) == ["t"]
+
+
+async def test_after_a_fallback_the_answer_is_read_against_its_requirement(
+    rig: Rig,
+) -> None:
+    two = asked(text="באיזו עיר? ומה הטלפון?")
+    first = await rig.turn("אין לנו אתר", extracted(sources=NO_SOURCES), two)
+    assert (first.fallback, first.asked) == ("two_questions", "location.city")
+    assert await open_question(rig) == {"requirement": "location.city", "text": None}
+    await rig.turn("חיפה", extracted(), asked())
+    assert last_question_sent(rig) == f"(a question about {TOPICS['location.city']})"
+
+
+async def test_after_not_now_the_next_answer_is_read_against_the_first_candidate(
+    rig: Rig,
+) -> None:
+    await rig.turn("אין לנו אתר", extracted(sources=NO_SOURCES), asked())
+    city = {"requirement": "location.city", "text": "באיזו עיר נמצא הסלון?"}
+    assert await open_question(rig) == city
+    await rig.turn("רגע", extracted(), asked())
+    assert last_question_sent(rig) == "באיזו עיר נמצא הסלון?"
+    skip = {"requirement": "location.city"}
+    await rig.salon.call("POST", "/onboarding/session/skip", skip, ok=200)
+    assert await open_question(rig) == {"requirement": "location.phone", "text": None}
+    await rig.turn("03-0000000", extracted(), asked())
+    assert last_question_sent(rig) == f"(a question about {TOPICS['location.phone']})"
+
+
+async def test_after_a_step_move_the_question_is_the_step_s_first(rig: Rig) -> None:
+    await rig.turn("אין לנו אתר", extracted(sources=NO_SOURCES), asked())
+    state = "/onboarding/session/state"
+    forward = {"from_state": "discovery", "to_state": "sources"}
+    await rig.salon.call("POST", state, forward, ok=200)
+    assert await open_question(rig) is None  # nothing is asked in this step yet
+    back = {"from_state": "sources", "to_state": "discovery"}
+    await rig.salon.call("POST", state, back, ok=200)
+    assert await open_question(rig) == {"requirement": "location.city", "text": None}
+    await rig.turn("חיפה", extracted(), asked())
+    assert last_question_sent(rig) == f"(a question about {TOPICS['location.city']})"
+
+
+# --- the end review: a dead turn (QA M2), the write and the deadline (code m2) -------
+
+
+async def test_a_stale_open_turn_is_closed_interrupted_and_the_next_send_proceeds(
+    rig: Rig,
+) -> None:
+    async with rig.scope()() as session:
+        await begin_turn(session, rig.salon.id, uuid.uuid4(), "ראשון")
+    rig.salon.target.sql(
+        "update public.onboarding_messages set created_at = now() - interval "
+        f"'121 seconds' where business_id = '{rig.salon.id}'"
+    )
+    view = (await rig.salon.call("GET", MESSAGES, ok=200)).json()
+    assert (view["running"], view["turns"][0]["failure_code"]) == (
+        False,
+        "interrupted",
+    )
+    turn = await rig.turn(PRICE, extracted([PRICE_FACT]), asked())
+    assert (turn.turn, turn.state, len(turn.changes)) == (2, "replied", 1)
+    assert rig.messages() == [
+        "owner_message|ראשון|",
+        "turn_failed||interrupted",
+        f"owner_message|{PRICE}|",
+        "reply|באיזו עיר נמצא הסלון?|",
+    ]
+
+
+async def test_a_turn_closed_between_its_claim_and_its_write_writes_nothing(
+    rig: Rig,
+) -> None:
+    """The model answers after the turn was closed (it outlived the 120 s, and the next
+    send closed it): the write finds the ending under the lock and writes nothing."""
+    script = rig.model._script
+    send = script.send
+
+    async def late(request: Any, model: str) -> Any:
+        reply = await send(request, model)
+        if request.purpose == "interview_extract":
+            async with rig.scope()() as session:
+                await begin_turn(
+                    session, rig.salon.id, uuid.uuid4(), "עוד", stale_seconds=0
+                )
+        return reply
+
+    script.send = late  # type: ignore[method-assign]
+    turn = await rig.turn(PRICE, extracted([PRICE_FACT]), asked())
+    assert (turn.state, turn.failure_code, turn.changes) == (
+        "failed",
+        "interrupted",
+        [],
+    )
+    assert rig.salon.rows("services") == [] and rig.proposals() == []
+    assert rig.messages() == [
+        f"owner_message|{PRICE}|",
+        "turn_failed||interrupted",
+        "owner_message|עוד|",
+    ]
+
+
+async def test_the_deadline_never_cuts_the_write_so_the_turn_lists_what_it_wrote(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Code m2: the deadline passes while the write commits (here: just after). The
+    ending lists what the database holds."""
+    slow = False
+
+    @asynccontextmanager
+    async def scope_() -> AsyncIterator[Any]:
+        async with rig.scope()() as session:
+            yield session
+        if slow:
+            await asyncio.sleep(1)
+
+    real = owner.say_facts
+
+    async def say_facts(*args: Any, **kwargs: Any) -> Any:
+        nonlocal slow
+        slow = True
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(owner, "say_facts", say_facts)
+    rig.model.add(extracted([PRICE_FACT]))
+    rig.model.add(asked())
+    turn = await run_turn(
+        scope_, rig.model, rig.salon.id, uuid.uuid4(), PRICE, deadline_seconds=0.5
+    )
+    assert (turn.state, turn.failure_code) == ("failed", "turn_timeout")
+    assert len(turn.changes) == 1 and len(rig.salon.rows("services")) == 1
+
+
+# --- the end review: refused writes, merges and undo (QA minors 1, 2) ---------------
+
+
+async def test_a_full_list_and_an_ambiguous_name_are_refused_and_counted(
+    rig: Rig,
+) -> None:
+    salon = rig.salon
+    salon.add_rows("services", "name", "'שירות ' || g", 198)
+    salon.target.sql(
+        "insert into public.services (business_id, name) values "
+        f"('{salon.id}', 'Color'), ('{salon.id}', 'color')"
+    )
+    new = fact("service", "פן 90", name="פן", price_kind="fixed", price_amount="90")
+    same = fact(
+        "service", "COLOR 90", name="COLOR", price_kind="fixed", price_amount="90"
+    )
+    before = salon.rows("services")
+    turn = await rig.turn("פן 90, COLOR 90", extracted([new, same]), asked())
+    assert (turn.state, turn.refused, turn.changes, turn.suggestions) == (
+        "replied",
+        2,
+        [],
+        0,
+    )
+    assert salon.rows("services") == before and rig.proposals() == []
+
+
+async def test_a_change_refused_half_way_writes_none_of_its_facts(
+    rig: Rig, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The fourth day of the week takes a key another writer took: the week is one
+    savepoint, so no day of it is kept, and all six are counted."""
+    real = owner.insert_entry
+    calls = 0
+
+    async def insert_entry(*args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        if calls == 4:
+            raise DuplicateEntry(EntryKind.HOURS, "weekday")
+        return await real(*args, **kwargs)
+
+    monkeypatch.setattr(owner, "insert_entry", insert_entry)
+    turn = await rig.turn(WEEK, extracted(WEEK_FACTS), asked())
+    assert (turn.state, turn.refused, turn.changes) == ("replied", 6, [])
+    assert rig.salon.rows("business_hours") == [] and rig.proposals() == []
+    assert "brain_entry.created" not in [e[0] for e in rig.salon.events()]
+
+
+async def test_undoing_a_merged_price_gives_back_the_old_one_and_another_policy_stays(
+    rig: Rig,
+) -> None:
+    salon = rig.salon
+    salon.target.sql(
+        "insert into public.services (business_id, name, description, price_kind, "
+        f"price_amount) values ('{salon.id}', 'פן', 'כולל חפיפה', 'fixed', 80); "
+        "insert into public.policies (business_id, topic, statement) values "
+        f"('{salon.id}', 'cancellation', 'ביטול עד יום לפני')"
+    )
+    before = await compiled(salon, rig.sessions)
+    price = fact("service", "פן מ-90", name="פן", price_kind="from", price_amount="90")
+    turn = await rig.turn(
+        "פן מ-90. אין מקדמה", extracted([price, DEPOSIT_FACT]), asked()
+    )
+    brain = await salon.brain()
+    (blow_dry,) = brain["services"]
+    assert (blow_dry["price_kind"], blow_dry["price_amount"]) == ("from", "90.00")
+    assert {p["topic"] for p in brain["policies"]} == {"cancellation", "deposit"}
+    for change in {c.change_id for c in turn.changes}:
+        await salon.call("POST", f"/brain/changes/{change}/undo", ok=204)
+    assert await compiled(salon, rig.sessions) == before
+    brain = await salon.brain()
+    (blow_dry,) = brain["services"]
+    assert (blow_dry["price_kind"], blow_dry["price_amount"]) == ("fixed", "80.00")
+    assert blow_dry["description"] == "כולל חפיפה"
+    assert [p["topic"] for p in brain["policies"]] == ["cancellation"]
+
+
+async def test_each_turn_writes_its_two_llm_calls(rig: Rig) -> None:
+    await rig.turn(PRICE, extracted([PRICE_FACT]), asked())
+    assert rig.salon.target.sql(
+        "select purpose || ':' || prompt_version || ':' || outcome "
+        f"from public.llm_calls where business_id = '{rig.salon.id}' "
+        "order by created_at"
+    ) == [
+        "interview_extract:interview-extract-v2:ok",
+        "interview_ask:interview-ask-v4:ok",
+    ]
+
+
+# --- the end review: the send route over HTTP (QA minors 3, 5) -----------------------
+
+
+class Served:
+    """The app with a scripted model held at the extraction until released."""
+
+    def __init__(self, app: Any, http: httpx.AsyncClient, model: ScriptedLLM) -> None:
+        self.app, self.http, self.model = app, http, model
+        self.entered, self.release = asyncio.Event(), asyncio.Event()
+        script = model._script
+        send = script.send
+
+        async def held(request: Any, name: str) -> Any:
+            if request.purpose == "interview_extract":
+                self.entered.set()
+                await self.release.wait()
+            return await send(request, name)
+
+        script.send = held  # type: ignore[method-assign]
+
+
+@asynccontextmanager
+async def served(target: Target, model: ScriptedLLM) -> AsyncIterator[Served]:
+    app = create_app(target.settings, llm=model)
+    engine = create_engine(target.settings)
+    app.state.session_factory = create_session_factory(engine)
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    try:
+        async with httpx.AsyncClient(transport=transport, base_url="http://t") as http:
+            yield Served(app, http, model)
+    finally:
+        await app.state.turn_runner.shutdown(0.1)
+        await engine.dispose()
+
+
+async def test_two_sends_at_once_one_409_and_every_refusal_gives_its_slot_back(
+    throwaway: Target, auth_users: AuthUsers
+) -> None:
+    model = ScriptedLLM([extracted([PRICE_FACT]), asked()])
+    async with served(throwaway, model) as app:
+        mine = Salon(app.http, throwaway, auth_users[0], "owner")
+        runner = app.app.state.turn_runner
+        key = str(uuid.uuid4())
+        first = asyncio.create_task(
+            mine.call("POST", MESSAGES, {"message_key": key, "text": PRICE})
+        )
+        await asyncio.wait_for(app.entered.wait(), 10)
+        assert runner._held == {mine.id: 1}
+        other = {"message_key": str(uuid.uuid4()), "text": "עוד"}
+        busy = await mine.call("POST", MESSAGES, other)
+        assert refused(busy) == (409, "turn_in_progress", [])
+        retried = await mine.call("POST", MESSAGES, {"message_key": key, "text": PRICE})
+        assert refused(retried) == (409, "turn_in_progress", [])
+        # The limits are read before the claim: 422, not the 409 of the running turn.
+        for text in ("x" * 2001, "a\x07b"):
+            bad = {"message_key": str(uuid.uuid4()), "text": text}
+            assert (await mine.call("POST", MESSAGES, bad)).status_code == 422
+        surrogate = await app.http.post(
+            f"/v1/businesses/{mine.id}{MESSAGES}",
+            content=f'{{"message_key": "{uuid.uuid4()}", "text": "a\\ud800b"}}',
+            headers={**bearer(auth_users[0]), "content-type": "application/json"},
+        )
+        assert surrogate.status_code == 422, surrogate.text
+        reader = Salon(app.http, throwaway, auth_users[1], "viewer")
+        forbidden = await reader.call("POST", MESSAGES, other)
+        assert refused(forbidden) == (403, "forbidden", [])
+        assert runner._held == {mine.id: 1}  # only the running turn holds one
+        app.release.set()
+        answered = await asyncio.wait_for(first, 10)
+        assert parse(answered.text)[-1][0] == "done"
+        for _ in range(100):
+            if runner.running == 0:
+                break
+            await asyncio.sleep(0.02)
+        assert runner._held == {} and runner.running == 0
+        assert len(model.requests) == 2  # the refused sends asked no model

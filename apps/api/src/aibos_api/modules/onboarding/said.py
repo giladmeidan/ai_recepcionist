@@ -8,14 +8,21 @@ at once, with an undo). A fact is said only when:
   form: NFC, invisible format marks (RLM, ZWJ ...) removed, every run of white space one
   space. Nothing else is forgiven: not case, not punctuation, not a typo fixed;
 - the quote is at least `MIN_QUOTE_CHARS` long;
-- a price's amount is written in the quote, in digits ("120" for 120.00): a quote that
-  names the service but not the number does not show the owner said that number;
-- it is not hedged: the model says so, or the sentence of the message the quote sits
-  in, or the one after it ("120? לא בטוחה"), holds a word of doubt (`HEDGES`). A
-  hedged fact is neither said nor inferred: it is dropped ("נראה לי 120" records
-  nothing).
+- EVERY DIGIT-BEARING VALUE IT STATES IS IN THE QUOTE (`digits_shown`): a price's amount
+  and the hour of each time (opening, closing, a break) among the quote's numbers; a
+  duration as a number or one of `DURATION_WORDS` ("חצי שעה" is 30); a phone's digits
+  as one run of the quote's, separators (space, -, ., /, brackets) ignored. A day said
+  closed needs a word of closing (`CLOSED_WORDS`). The entry's name need not be there:
+  "130" after "כמה עולה תספורת?" names the haircut by the question;
+- it is not hedged (`is_hedged`): the model says so, or a word of doubt (`HEDGES`) is in
+  the quote's sentence, or in the sentence before or after it when the part of that
+  sentence next to the quote is at most `SHORT_SENTENCE_WORDS` words ("120? לא בטוחה").
+  "בערך" (or "כ-", "about") next to a DURATION is not doubt: a duration is approximate
+  by nature; next to a price it is. When the quote is not in the message at all, the
+  whole message is read for doubt. A hedged fact is neither said nor inferred: it is
+  dropped ("נראה לי 120" records nothing, not even a suggestion).
 
-Any other fact the model gives (no quote, a quote the message does not hold, a price
+Any other fact the model gives (no quote, a quote the message does not hold, a value
 the quote does not show) is INFERRED: it becomes an `interview` suggestion that waits
 in "מוח עסקי" (`inferred.py`), never an owner's row. A none or the answer about sources
 that is not said is dropped: there is no suggestion of a none.
@@ -53,46 +60,102 @@ MIN_QUOTE_CHARS = 2
 MAX_FACTS = 30
 MAX_NONES = 10
 MAX_ASK_CHARS = 1000
-# Words of doubt. The sentence of the message that holds the quote is read for them.
+# Words of doubt, in Hebrew (found anywhere in a word: "ואולי" is "אולי") and in English
+# (whole words, any case). "כ-" before a number is doubt too (`_ABOUT_A_NUMBER`).
 HEDGES = (
     "נראה לי",
+    "נדמה לי",
     "בערך",
     "אולי",
+    "כנראה",
     "לא בטוח",
     "לא בטוחה",
     "לא בטוחים",
+    "לא יודע",
+    "לא יודעת",
+    "לא יודעים",
     "אבדוק",
     "נבדוק",
     "צריך לבדוק",
     "צריכה לבדוק",
+    "צריך לשאול",
+    "צריכה לשאול",
     "אני חושב",
     "אני חושבת",
     "משהו כמו",
     "בסביבות",
+    "פחות או יותר",
     "לא זוכר",
     "לא זוכרת",
     "אשאל",
     "נשאל",
 )
-# The reply may not say that it recorded anything (decision 3): the rows say it. The
-# verbs of recording, saving, receiving, updating, adding and putting in, in the first
-# person (past, singular and plural) and the passive, with a leading ו, ש or כש.
-_RECORD_VERBS = (
-    "רשמתי|רשמנו|נרשם|נרשמה|נרשמו|רשום|רשומה|רשומים|"
-    "שמרתי|שמרנו|נשמר|נשמרה|נשמרו|שמור|שמורה|"
-    "קיבלתי|קיבלנו|קבלתי|קבלנו|התקבל|התקבלה|התקבלו|"
-    "עדכנתי|עדכנו|עודכן|עודכנה|עודכנו|"
-    "הוספתי|הוספנו|נוסף|נוספה|נוספו|"
-    "הכנסתי|הכנסנו|הוכנס|הוכנסה|הוכנסו|"
-    "תיעדתי|תיעדנו|קלטתי|קלטנו"
+ENGLISH_HEDGES = (
+    "maybe",
+    "i think",
+    "about",
+    "around",
+    "not sure",
+    "i'll check",
+    "probably",
 )
-CLAIMS = re.compile(rf"(?<![א-ת])(?:ו|ש|וש|כש)?(?:{_RECORD_VERBS})(?![א-ת])")
+_ENGLISH_HEDGE = re.compile(
+    r"(?<![a-z])(?:" + "|".join(re.escape(h) for h in ENGLISH_HEDGES) + r")(?![a-z])"
+)
+_ABOUT_A_NUMBER = re.compile(r"(?<![א-ת])כ[-־]?\s?[0-9]")
+# A neighbouring sentence is read for doubt when the part of it next to the quote is at
+# most this many words: "120. לא בטוחה" is doubt about 120; a long sentence is its own.
+SHORT_SENTENCE_WORDS = 4
+# A duration in words; longest first, so "שעה וחצי" is not read as "שעה".
+DURATION_WORDS = (
+    ("שלושת רבעי שעה", 45),
+    ("שעתיים וחצי", 150),
+    ("שעה וחצי", 90),
+    ("רבע שעה", 15),
+    ("חצי שעה", 30),
+    ("שעתיים", 120),
+    ("שעה", 60),
+)
+CLOSED_WORDS = ("סגור", "סגורה", "סגורים", "לא עובדים", "חופש")
+_DURATION = (
+    r"(?:[0-9]+(?:\.[0-9]+)?\s*(?:דקות|דק['׳]?|שעות|minutes?|mins?|hours?)"
+    + "".join(f"|{re.escape(w)}" for w, _ in DURATION_WORDS)
+    + ")"
+)
+_APPROX = r"(?:בערך|פחות או יותר|(?<![א-ת])כ[-־]?|about|around)"
+# "בערך" and its kind next to a duration: taken out before doubt is looked for.
+_APPROX_DURATION = re.compile(
+    rf"{_APPROX}\s*{_DURATION}(?![א-ת])|{_DURATION}\s*(?:בערך|פחות או יותר)"
+)
+_CLAUSE_END = re.compile(r"[,;،]")
+# The reply may not say that it recorded or did anything (decision 3, and an injected
+# "publish" or "approve"): the rows say what was done. In the first person (past,
+# singular and plural) anywhere; in the passive ("נשמר", "פורסם") at the start of a
+# clause, or in a sentence that is not a question: "יש שירות נוסף?" and "חניה שמורה?"
+# ask, "המחיר נשמר." claims. A leading ו, ש or כש is allowed.
+_FIRST_PERSON = (
+    "רשמתי|רשמנו|שמרתי|שמרנו|קיבלתי|קיבלנו|קבלתי|קבלנו|עדכנתי|עדכנו|"
+    "הוספתי|הוספנו|הכנסתי|הכנסנו|תיעדתי|תיעדנו|קלטתי|קלטנו|"
+    "פרסמתי|פרסמנו|אישרתי|אישרנו|סימנתי|סימנו|דילגתי|דילגנו|ביצעתי|ביצענו"
+)
+_PASSIVE = (
+    "נרשם|נרשמה|נרשמו|רשום|רשומה|רשומים|רשומות|"
+    "נשמר|נשמרה|נשמרו|שמור|שמורה|שמורים|שמורות|"
+    "התקבל|התקבלה|התקבלו|עודכן|עודכנה|עודכנו|נוסף|נוספה|נוספו|"
+    "הוכנס|הוכנסה|הוכנסו|פורסם|פורסמה|פורסמו|אושר|אושרה|אושרו|"
+    "סומן|סומנה|סומנו|דולג|דולגה|דולגו|בוצע|בוצעה|בוצעו"
+)
+_PREFIX = r"(?<![א-ת])(?:ו|ש|וש|כש)?"
+CLAIMS = re.compile(rf"{_PREFIX}(?:{_FIRST_PERSON})(?![א-ת])")
+_PASSIVE_CLAIM = re.compile(rf"{_PREFIX}(?:{_PASSIVE})(?![א-ת])")
+_CLAUSE_START = re.compile(r"(?:^|[.,!?:;\n–—-])\s*$")
 _SENTENCE_END = re.compile(r"[.!?\n]")
 _KIND = {kind.value: kind for kind in EntryKind}
 _TIMES = ("opens_at", "closes_at", "break_starts_at", "break_ends_at")
 _CLOCK = re.compile(r"^([01]?[0-9]|2[0-3])(?::([0-5][0-9]))?$")
 _AMOUNT = re.compile(r"^[0-9]+(?:\.[0-9]{1,2})?$")
 _DIGITS = re.compile(r"[0-9]+")
+_PHONE_SEPARATORS = re.compile(r"[\s\-–./()]")
 _KEYS: dict[EntryKind, tuple[str, ...]] = {
     EntryKind.LOCATION: (),
     EntryKind.HOURS: ("weekday",),
@@ -123,20 +186,48 @@ def is_verbatim(quote: str, message: str) -> bool:
     return len(normal(quote)) >= MIN_QUOTE_CHARS and _span(quote, message) is not None
 
 
+def has_doubt(text: str) -> bool:
+    """A word of doubt in this text, once "בערך" next to a duration is taken out."""
+    plain = _APPROX_DURATION.sub(" ", normal(text).replace("’", "'"))
+    english = plain.casefold()
+    return (
+        any(h in plain for h in HEDGES)
+        or _ABOUT_A_NUMBER.search(plain) is not None
+        or _ENGLISH_HEDGE.search(english) is not None
+    )
+
+
+def _short(part: str) -> bool:
+    return 0 < len(part.split()) <= SHORT_SENTENCE_WORDS
+
+
 def is_hedged(quote: str, message: str) -> bool:
-    """A word of doubt in the sentences of the message that the quote touches, or in
-    the sentence after them."""
+    """Doubt in the quote's sentence, or in the part next to it of the sentence before
+    or after when that part is short; in the whole message when the quote is not in it
+    (see the module docstring)."""
     text = normal(message)
     span = _span(quote, message)
-    if span is None:
-        return any(h in normal(quote) for h in HEDGES)
+    if span is None or not normal(quote):
+        return has_doubt(text)
     start, end = span
-    before = [m.end() for m in _SENTENCE_END.finditer(text, 0, start)]
-    after = _SENTENCE_END.search(text, end)
-    if after is not None:  # and the sentence after it: "120? לא בטוחה"
-        after = _SENTENCE_END.search(text, after.end())
-    sentence = text[(before[-1] if before else 0) : (after.start() if after else None)]
-    return any(h in sentence for h in HEDGES)
+    ends_before = [m for m in _SENTENCE_END.finditer(text, 0, start)]
+    begins = ends_before[-1].end() if ends_before else 0
+    next_end = _SENTENCE_END.search(text, end)
+    stops = next_end.start() if next_end else len(text)
+    window = [text[begins:stops]]
+    if ends_before:  # the sentence before: its last clause
+        earlier = [m.end() for m in ends_before[:-1]]
+        sentence = text[(earlier[-1] if earlier else 0) : ends_before[-1].start()]
+        last = _CLAUSE_END.split(sentence)[-1]
+        if _short(last):
+            window.append(last)
+    if next_end is not None:  # the sentence after: its first clause
+        following = _SENTENCE_END.search(text, next_end.end())
+        sentence = text[next_end.end() : following.start() if following else None]
+        first = _CLAUSE_END.split(sentence)[0]
+        if _short(first):
+            window.append(first)
+    return any(has_doubt(part) for part in window)
 
 
 class Unreadable(ValueError):
@@ -182,13 +273,49 @@ def fields_of(fact: FactOut) -> dict[str, Any]:
     return found
 
 
-def _amount_shown(fields: Mapping[str, Any], quote: str) -> bool:
-    amount = fields.get("price_amount")
-    if amount is None:
+def _numbers(quote: str) -> set[int]:
+    return {int(n) for n in _DIGITS.findall(normal(quote).replace(",", ""))}
+
+
+def _durations(quote: str) -> set[int]:
+    """The minutes the quote says: its numbers, and its words (longest first)."""
+    text = normal(quote)
+    found: set[int] = set()
+    for words, minutes in DURATION_WORDS:
+        if words in text:
+            found.add(minutes)
+            text = text.replace(words, " ")
+    return found | _numbers(text)
+
+
+def _phone_shown(phone: str, quote: str) -> bool:
+    wanted = re.sub(r"[^0-9]", "", phone)
+    if not wanted:
         return True
-    whole = str(amount).split(".")[0].lstrip("0") or "0"
-    numbers = _DIGITS.findall(normal(quote).replace(",", ""))
-    return any((n.lstrip("0") or "0") == whole for n in numbers)
+    runs = _DIGITS.findall(_PHONE_SEPARATORS.sub("", normal(quote)))
+    return wanted in runs
+
+
+def digits_shown(fields: Mapping[str, Any], quote: str) -> bool:
+    """Every digit-bearing value of the fact is in the quote, and a day said closed has
+    a word of closing (see the module docstring)."""
+    numbers = _numbers(quote)
+    amount = fields.get("price_amount")
+    if amount is not None and int(str(amount).split(".")[0] or "0") not in numbers:
+        return False
+    for name in _TIMES:
+        value = fields.get(name)
+        if value is not None and int(str(value).split(":")[0]) not in numbers:
+            return False
+    minutes = fields.get("duration_minutes")
+    if minutes is not None and int(minutes) not in _durations(quote):
+        return False
+    phone = fields.get("phone")
+    if phone is not None and not _phone_shown(str(phone), quote):
+        return False
+    if fields.get("is_closed") is True:
+        return any(word in normal(quote) for word in CLOSED_WORDS)
+    return True
 
 
 @dataclass(frozen=True)
@@ -246,7 +373,7 @@ def plan(extraction: Extraction, owner_text: str, brain: Brain) -> Plan:
         if fact.hedged or is_hedged(fact.quote, owner_text):
             out.hedged += 1
             continue
-        if not is_verbatim(fact.quote, owner_text) or not _amount_shown(
+        if not is_verbatim(fact.quote, owner_text) or not digits_shown(
             fields, fact.quote
         ):
             out.inferred.append(InferredFact(kind, fields))
@@ -313,10 +440,15 @@ def _none_target(none: NoneOut, brain: Brain) -> NoneTarget | None:
 
 def chosen(asked: Asked, candidates: Sequence[str]) -> str | None:
     """The requirement the reply asks (decision 4): the model's pick when it is a
-    candidate, else the first candidate; None when there is none."""
+    candidate; None when there is no candidate. A pick outside them is `off_list`
+    (`is_off_list`): the question is not shown, and the turn falls back to the first."""
     if asked.asks in candidates:
         return asked.asks
     return candidates[0] if candidates else None
+
+
+def is_off_list(asks: str, candidates: Sequence[str]) -> bool:
+    return bool(candidates) and asks not in candidates
 
 
 def shown_text(text: str) -> str:
@@ -329,7 +461,18 @@ def shown_text(text: str) -> str:
 
 
 def claims_a_record(text: str) -> bool:
-    return CLAIMS.search(normal(text)) is not None
+    """The reply says it recorded or did something: a first-person verb anywhere, or a
+    passive one at the start of a clause or in a sentence that is not a question."""
+    plain = normal(text)
+    if CLAIMS.search(plain) is not None:
+        return True
+    for found in _PASSIVE_CLAIM.finditer(plain):
+        if _CLAUSE_START.search(plain, 0, found.start()) is not None:
+            return True
+        stop = _SENTENCE_END.search(plain, found.end())
+        if stop is None or stop.group() not in "?":
+            return True
+    return False
 
 
 def asks_a_question(text: str) -> bool:

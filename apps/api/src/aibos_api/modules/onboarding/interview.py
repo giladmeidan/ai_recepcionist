@@ -4,14 +4,16 @@ criteria 7 to 10).
 A turn is short transactions with NO model call inside one (decision 8):
 
 (a) the claim (`messages.begin_turn`), committed before anything else;
-(b) a read: the Brain, the nones, the last question;
+(b) a read: the Brain, the nones, the question the owner has in front of them
+    (`question.py`: the same one the screen shows);
 (c) `interview-extract`, through `LLMPort`;
-(d) ONE write transaction: what the owner said through the owner's path
-    (`proposals.owner.say_facts`, `say_none`), what was inferred as `interview`
-    suggestions (`inferred.py`), whether they have a website or a price list. Under the
-    interview lock and only while the turn is still open. All of it or nothing: a
-    refused fact is counted and left out (decision 3); a failure of the transaction
-    itself writes nothing;
+(d) ONE write transaction, never cut by the deadline (it is checked before the write
+    starts, and a cancel waits for the commit): what the owner said through the
+    owner's path (`proposals.owner.say_facts`, `say_none`), what was inferred as
+    `interview` suggestions (`inferred.py`), whether they have a website or a price
+    list. Under the interview lock and only while the turn is still open. All of it
+    or nothing: a refused fact is counted and left out (decision 3); a failure of the
+    transaction itself writes nothing;
 (e) coverage again, and the top three candidates of the session's state;
 (f) `interview-ask`, streamed: one question about one of them;
 (g) the ending (`messages.append_ending`): the reply, or a failure code, with what (d)
@@ -30,10 +32,12 @@ nothing while there is something to ask, is empty or invalid, or does not come (
 provider error, the budget, the deadline) is not stored and not streamed: the turn
 ends `replied` with a `fallback` code, no text, and the first candidate as `asked`;
 the screen shows the catalog's own hint for it.
-A stream stops before it shows a claim or a second question; text a provider error
-cut short was valid up to there, and the closing event replaces it.
+A stream stops before it shows a claim, a second question or a pick outside the
+candidates, and shows nothing until the text holds its question mark; text a provider
+error cut short was valid up to there, and the closing event replaces it.
 
-A pick outside the candidates counts as the first candidate (decision 4).
+A pick outside the candidates is refused too (`off_list`): the turn falls back to the
+first candidate (decision 4), never shows the model's words under another id.
 
 The core takes a SCOPE, not a user (a fresh session in its own transaction): a route
 builds it from the caller's verified user, a test from a test user.
@@ -87,6 +91,7 @@ from aibos_api.modules.onboarding.prompts import (
     ask_request,
     extract_request,
 )
+from aibos_api.modules.onboarding.question import prompt_line, read_open_question
 from aibos_api.modules.onboarding.said import (
     InferredFact,
     Plan,
@@ -94,6 +99,7 @@ from aibos_api.modules.onboarding.said import (
     asks_more_than_one,
     chosen,
     claims_a_record,
+    is_off_list,
     plan,
     shown_text,
 )
@@ -123,7 +129,8 @@ class TurnClosed(Exception):
 
 class RefusedQuestion(Exception):
     """The question may not be shown (`code`): it claims a record (only rows may say
-    that), asks more than one thing, or is empty."""
+    that), asks more than one thing or nothing, is empty, or is about a requirement
+    that is not a candidate (`off_list`)."""
 
     def __init__(self, code: str) -> None:
         super().__init__(code)
@@ -163,17 +170,20 @@ def failure_code(error: BaseException) -> str:
 class AskStreamer:
     """Turns the growing JSON of the question into `partial` events: nothing until
     `asks` is complete (the next field began), then the text as it would be stored
-    (`shown_text`), only when it grew by a twentieth or the JSON is whole. A text that
-    says it recorded something, or asks a second question, stops for good: it is never
-    sent, not even in part.
+    (`shown_text`), only when it grew by a twentieth or the JSON is whole. While there
+    are candidates, nothing is sent until the text holds its question mark, so a reply
+    with no question (refused `no_question`) never flashes on the screen. A pick outside
+    the candidates, a text that says it recorded something, or one that asks a second
+    question stops for good: it is never sent, not even in part.
 
     THE LAST PARTIAL IS THE STORED TEXT. The throttle can hold back the end of the
     text (the recording of 2026-12-05: "...שלא תחוי" was the last thing heard, the
     final delta "ב?\"}" grew it by two characters), so once the question was accepted,
     `finish` sends the stored text if the stream has not sent exactly that."""
 
-    def __init__(self, sink: TurnSink) -> None:
+    def __init__(self, sink: TurnSink, candidates: Sequence[str] = ()) -> None:
         self._sink = sink
+        self._candidates = tuple(candidates)
         self._raw = ""
         self._sent = ""
         self._seen = 0
@@ -192,6 +202,9 @@ class AskStreamer:
             return
         if not isinstance(found, dict) or not isinstance(found.get("text"), str):
             return
+        if is_off_list(str(found.get("asks")), self._candidates):
+            self._stopped = True
+            return
         text = cast(str, found["text"])
         if len(text) < self._seen + max(1, self._seen // 20) and not _whole(self._raw):
             return
@@ -200,6 +213,8 @@ class AskStreamer:
         if claims_a_record(shown) or asks_more_than_one(shown):
             self._stopped = True
             return
+        if self._candidates and not asks_a_question(shown):
+            return  # held: a reply with no question is refused, never shown
         if shown and shown != self._sent:
             self._sent = shown
             await self._sink.partial(shown)
@@ -256,15 +271,19 @@ class _Done:
 async def _context(
     scope: SessionScope, turn: BegunTurn
 ) -> tuple[Brain, list[SaidNone], str | None]:
-    """The Brain, the nones and the last question, in one short transaction. Raises
-    `TurnClosed` when the turn is not open: then no model is asked."""
+    """The Brain, the nones and the question the owner answers (as `prompt_line`
+    words it), in one short transaction. Raises `TurnClosed` when the turn is not
+    open: then no model is asked."""
     async with scope() as session:
         rows = await messages.read_rows(session, turn.business_id)
         if not messages.is_open(rows, turn.turn):
             raise TurnClosed
         brain = await read_brain(session, turn.business_id)
         nones = await read_nones(session, turn.business_id)
-    return brain, nones, messages.last_reply(rows)
+        question = await read_open_question(
+            session, turn.business_id, messages.last_reply(rows)
+        )
+    return brain, nones, prompt_line(question)
 
 
 async def _write(scope: SessionScope, turn: BegunTurn, said: Plan, done: _Done) -> None:
@@ -312,6 +331,22 @@ async def _write(scope: SessionScope, turn: BegunTurn, said: Plan, done: _Done) 
     done.suggestion_ids, done.refused = found.suggestion_ids, found.refused
 
 
+async def _write_whole(
+    scope: SessionScope, turn: BegunTurn, said: Plan, done: _Done
+) -> None:
+    """`_write`, never cut half way: a cancel (the app shutting down) waits for the
+    transaction to commit or roll back, so `done` says what the database holds, and
+    then goes on. The deadline is checked before, never during (code m2)."""
+    task = asyncio.ensure_future(_write(scope, turn, said, done))
+    try:
+        await asyncio.shield(task)
+    except asyncio.CancelledError:
+        await asyncio.wait({task})
+        if not task.cancelled():
+            task.exception()  # retrieved: the cancel is what ends the turn
+        raise
+
+
 # The catalog's group of each kind of entry: what a turn that touched the kind follows
 # up first.
 GROUP_OF: dict[EntryKind, str] = {
@@ -355,24 +390,28 @@ class _Asking:
     candidates: tuple[str, ...]
 
 
-async def _record(
-    scope: SessionScope, port: SinkBinder, turn: BegunTurn, done: _Done
-) -> _Asking:
-    """(b) to (e): read, extract, write, and what to ask next."""
+async def _extract(scope: SessionScope, port: SinkBinder, turn: BegunTurn) -> Plan:
+    """(b) and (c): read and extract; what code makes of it."""
     brain, nones, last_question = await _context(scope, turn)
     extracted = await port.complete(
         extract_request(
             brain, nones, last_question, turn.text, business_id=turn.business_id
         )
     )
-    said = plan(cast(Extraction, extracted.parsed), turn.text, brain)
-    await _write(scope, turn, said, done)
+    return plan(cast(Extraction, extracted.parsed), turn.text, brain)
+
+
+async def _asking(
+    scope: SessionScope, turn: BegunTurn, said: Plan, done: _Done
+) -> _Asking:
+    """(e): what to ask next, once the answer is in. A hedge is not "not recorded":
+    the owner was unsure, not unclear, so they are not asked to say it again."""
     brain, nones, state, picks = await _next(scope, turn, touched(said))
     recorded = Recorded(
         facts=len(done.change_ids),
         nones=len(done.none_ids),
         waiting=len(done.suggestion_ids),
-        refused=done.refused + said.hedged,
+        refused=done.refused,
     )
     request = ask_request(
         brain,
@@ -390,7 +429,7 @@ async def _question(
     port: SinkBinder, asking: _Asking, sink: TurnSink | None, done: _Done
 ) -> Ending:
     """(f): the question, or `RefusedQuestion` when its text may not be shown."""
-    streamer = None if sink is None else AskStreamer(sink)
+    streamer = None if sink is None else AskStreamer(sink, asking.candidates)
     if streamer is None:
         response = await port.complete(asking.request)
     else:
@@ -405,6 +444,8 @@ async def _question(
         raise RefusedQuestion("two_questions")
     if asking.candidates and not asks_a_question(text):
         raise RefusedQuestion("no_question")
+    if is_off_list(asked.asks, asking.candidates):
+        raise RefusedQuestion("off_list")
     if streamer is not None:
         await streamer.finish(text)
     return done.ending(body=text, asked=chosen(asked, list(asking.candidates)))
@@ -438,7 +479,12 @@ async def finish_turn(
     ends_at = loop.time() + deadline_seconds
     try:
         async with asyncio.timeout_at(ends_at):
-            asking = await _record(scope, port, turn, done)
+            said = await _extract(scope, port, turn)
+        if loop.time() >= ends_at:
+            raise TimeoutError
+        await _write_whole(scope, turn, said, done)
+        async with asyncio.timeout_at(ends_at):
+            asking = await _asking(scope, turn, said, done)
     except asyncio.CancelledError:
         await asyncio.shield(
             append_ending(scope, turn, done.ending(failure_code="interrupted"))

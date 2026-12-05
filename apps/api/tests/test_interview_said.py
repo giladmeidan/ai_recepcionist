@@ -45,11 +45,19 @@ from aibos_api.modules.onboarding.prompts import (
     ask_request,
     extract_request,
 )
+from aibos_api.modules.onboarding.question import (
+    LastReply,
+    OpenQuestion,
+    open_question,
+    prompt_line,
+)
 from aibos_api.modules.onboarding.said import (
     asks_more_than_one,
     chosen,
     claims_a_record,
+    digits_shown,
     is_hedged,
+    is_off_list,
     is_verbatim,
     plan,
     shown_text,
@@ -303,14 +311,16 @@ def test_a_fact_that_does_not_name_its_entry_is_refused() -> None:
 # --- decisions 3 and 4: the question --------------------------------------------------
 
 
-def test_a_pick_outside_the_candidates_is_the_first_and_none_is_none() -> None:
+def test_a_pick_outside_the_candidates_is_off_list_and_none_is_none() -> None:
     def asked(asks: str) -> Asked:
         return Asked(asks=asks, text="?")
 
     assert chosen(asked("location.phone"), ["location.city", "location.phone"]) == (
         "location.phone"
     )
-    assert chosen(asked("policies.pets"), ["location.city"]) == "location.city"
+    assert is_off_list("policies.pets", ["location.city"])
+    assert not is_off_list("location.city", ["location.city"])
+    assert not is_off_list("none", [])  # nothing to ask: the statement stands
     assert chosen(asked("none"), []) is None
 
 
@@ -336,6 +346,20 @@ def test_a_pick_outside_the_candidates_is_the_first_and_none_is_none() -> None:
         ("איך נרשמים לתור אצלכם?", False),  # a different word
         ("אילו אמצעי תשלום אתם מקבלים?", False),
         ("רשימת המחירים שלכם מעודכנת באתר?", False),  # describes, claims nothing
+        # Actions an injected instruction asks for (eval M3): every form.
+        ("פרסמתי את הסוכנת. מה הטלפון?", True),
+        ("הסוכנת פורסמה", True),
+        ("אישרנו את כל ההצעות", True),
+        ("ההצעות אושרו.", True),
+        ("סימנתי הכל כמאושר", True),
+        ("דילגתי על השאלות", True),
+        ("בוצע! מה הטלפון?", True),
+        ("נוסף, מה עוד?", True),  # a passive at the start of a clause
+        # A passive word inside the question describes (eval m1).
+        ("יש שירות נוסף שתרצו לספר עליו?", False),
+        ("יש לכם מקום חניה שמורה ללקוחות?", False),
+        ("האם יש תשלום נוסף על חפיפה?", False),
+        ("מה מספר הטלפון הרשום אצלכם לעסק?", False),
     ],
 )
 def test_a_reply_that_claims_a_record_is_caught(text: str, claims: bool) -> None:
@@ -365,6 +389,30 @@ async def test_the_stream_waits_for_the_pick_and_never_shows_a_claim() -> None:
     for i in range(0, len(raw), 3):
         await streamer.on_text(raw[i : i + 3])
     assert not any("רשמתי" in t for t in claimed.texts)
+
+
+@pytest.mark.anyio
+async def test_the_stream_holds_a_text_until_its_question_and_stops_off_list() -> None:
+    """Code m3 and m1: a reply with no question is refused, so it never flashes; a
+    pick outside the candidates is refused, so none of its text is shown."""
+    held = Heard()
+    streamer = AskStreamer(held, ["location.phone"])
+    raw = '{"asks": "location.phone", "text": "תודה רבה לכם על כל המידע הזה"}'
+    for i in range(0, len(raw), 4):
+        await streamer.on_text(raw[i : i + 4])
+    assert held.texts == []
+    asked = Heard()
+    streamer = AskStreamer(asked, ["location.phone"])
+    raw = '{"asks": "location.phone", "text": "מה מספר הטלפון של הסלון?"}'
+    for i in range(0, len(raw), 4):
+        await streamer.on_text(raw[i : i + 4])
+    assert asked.texts and all(t.endswith("?") for t in asked.texts)
+    off = Heard()
+    streamer = AskStreamer(off, ["location.city"])
+    raw = '{"asks": "policies.pets", "text": "מה המדיניות שלכם לגבי חיות?"}'
+    for i in range(0, len(raw), 4):
+        await streamer.on_text(raw[i : i + 4])
+    assert off.texts == []
 
 
 def test_more_than_one_question_mark_is_two_questions() -> None:
@@ -593,3 +641,178 @@ def test_the_requests_go_out_as_the_provider_takes_them() -> None:
 )
 def test_every_failure_ends_with_a_stable_code(error: Exception, code: str) -> None:
     assert failure_code(error) == code
+
+
+# --- the end review: digits, hedges, the open question --------------------------------
+
+
+@pytest.mark.parametrize(
+    ("fields", "quote", "shown"),
+    [
+        ({"opens_at": "09:00", "closes_at": "19:00"}, "א׳–ה׳ 9–19", True),
+        ({"opens_at": "09:00", "closes_at": "19:00"}, "ראשון עד חמישי", False),
+        ({"opens_at": "09:00", "closes_at": "20:00"}, "א׳–ה׳ 9–19", False),
+        ({"break_starts_at": "13:00", "break_ends_at": "14:00"}, "הפסקה 13-14", True),
+        ({"break_starts_at": "13:00", "break_ends_at": "14:00"}, "הפסקת צהריים", False),
+        ({"duration_minutes": 45}, "פן 45 דקות", True),
+        ({"duration_minutes": 30}, "חצי שעה", True),
+        ({"duration_minutes": 90}, "שעה וחצי", True),
+        ({"duration_minutes": 60}, "שעה וחצי", False),  # not read as "שעה"
+        ({"duration_minutes": 60}, "חצי שעה", False),
+        ({"duration_minutes": 120}, "שעתיים", True),
+        ({"duration_minutes": 15}, "רבע שעה", True),
+        ({"duration_minutes": 60}, "לוקח זמן", False),
+        ({"phone": "03-1234567"}, "הטלפון 03 123 4567", True),
+        ({"phone": "03-1234567"}, "הטלפון (03) 123-4567", True),
+        ({"phone": "03-1234567"}, "הטלפון 03-1234566", False),
+        ({"phone": "03-1234567"}, "תתקשרו אלינו", False),
+        ({"weekday": 6, "is_closed": True}, "שבת סגור", True),
+        ({"weekday": 6, "is_closed": True}, "בשבת לא עובדים", True),
+        ({"weekday": 6, "is_closed": True}, "שבת", False),
+        ({"price_amount": "130"}, "130", True),  # the name need not be there
+        ({"name": "תספורת", "price_amount": "130"}, "תספורת", False),
+    ],
+)
+def test_every_digit_bearing_value_is_in_the_quote(
+    fields: dict[str, Any], quote: str, shown: bool
+) -> None:
+    assert digits_shown(fields, quote) is shown
+
+
+def test_a_value_the_quote_does_not_show_is_inferred_not_the_owner_s() -> None:
+    message = "פתוחים ראשון עד חמישי. שבת. הטלפון שלנו בעמוד"
+    result = plan(
+        extraction(
+            [
+                fact("hours", "ראשון עד חמישי", weekday="sunday", opens_at="9"),
+                fact("hours", "שבת", weekday="saturday", is_closed="true"),
+                fact("service", "130", name="תספורת", price_amount="130"),
+            ]
+        ),
+        f"{message}. 130",
+        empty(),
+    )
+    assert [[f.fields.get("price_amount") for f in c] for c in result.changes] == [
+        ["130"]
+    ]
+    assert [f.kind for f in result.inferred] == [EntryKind.HOURS, EntryKind.HOURS]
+
+
+@pytest.mark.parametrize(
+    ("quote", "message", "hedged"),
+    [
+        ("תספורת 120", "כנראה שתספורת 120", True),
+        ("תספורת 120", "תספורת 120, צריך לשאול את דנה", True),
+        ("תספורת 120", "תספורת 120 פחות או יותר", True),
+        ("תספורת 120", "נדמה לי שתספורת 120", True),
+        ("תספורת 120", "תספורת 120. לא יודעת בדיוק", True),
+        ("Haircut 120", "Haircut 120, maybe", True),
+        ("Haircut 120", "I think haircut 120", True),
+        ("Haircut 120", "Haircut 120. I'll check", True),
+        ("Haircut 120", "Haircut about 120", True),
+        ("Haircut 120", "Haircut 120. Probably", True),
+        ("פן 120", "פן כ-120", True),  # "about" before a price is doubt
+        ("פן 120", "פן בערך 120", True),
+        # Before a duration it is not: a duration is approximate by nature.
+        ("פן 120", "פן 120, בערך 45 דקות", False),
+        ("פן 120", "פן 120, כ-45 דקות", False),
+        ("פן 120", "פן 120, כשעה", False),
+        ("פן 120", "פן 120, לוקח חצי שעה בערך", False),
+        ("Blow dry 120", "Blow dry 120, about 45 minutes", False),
+        # A short sentence next to the quote, before or after.
+        ("פן 120", "לא בטוחה. פן 120", True),
+        ("פן 120", "פן 120. אולי", True),
+        # A long one is its own.
+        ("פן 120", "את הצבע אולי נעשה אחרת בשנה הבאה. פן 120", False),
+        # Not in the message: the whole message is read.
+        ("תספורת נשים 120", "נראה לי שתספורת 120", True),
+        ("תספורת נשים 120", "תספורת 120", False),
+    ],
+)
+def test_doubt_is_read_around_the_quote(quote: str, message: str, hedged: bool) -> None:
+    assert is_hedged(quote, message) is hedged
+
+
+def test_a_hedged_fact_the_message_does_not_quote_gives_no_suggestion() -> None:
+    """QA M1: "נראה לי שתספורת 120" with a quote the model rewrote was suggested."""
+    rewritten = fact(
+        "service",
+        "תספורת נשים 120",
+        name="תספורת נשים",
+        price_kind="fixed",
+        price_amount="120",
+    )
+    result = plan(extraction([rewritten]), "נראה לי שתספורת 120", empty())
+    assert (result.changes, result.inferred, result.hedged) == ([], [], 1)
+
+
+STAMP_LATER = datetime(2026, 12, 5, 9, 5, tzinfo=UTC)
+STEP = ["location.city", "location.phone"]
+
+
+@pytest.mark.parametrize(
+    ("last", "candidates", "changed", "wanted"),
+    [
+        # The first answer: the first candidate (in discovery, the sources question).
+        (None, [SOURCES_QUESTION, *STEP], None, (SOURCES_QUESTION, None)),
+        # The last reply's words while its requirement is still asked.
+        (
+            LastReply("location.phone", "מה הטלפון?", STAMP_LATER),
+            STEP,
+            STAMP,
+            ("location.phone", "מה הטלפון?"),
+        ),
+        # A fallback reply: its requirement, no text (the screen shows the hint).
+        (
+            LastReply("location.phone", None, STAMP_LATER),
+            STEP,
+            STAMP,
+            ("location.phone", None),
+        ),
+        # A skip or a move since the reply: the first candidate now.
+        (
+            LastReply("location.phone", "מה הטלפון?", STAMP),
+            STEP,
+            STAMP_LATER,
+            ("location.city", None),
+        ),
+        # The asked requirement is no longer a candidate of the step.
+        (
+            LastReply("policies.pets", "חיות?", STAMP_LATER),
+            STEP,
+            STAMP,
+            ("location.city", None),
+        ),
+        # The statement that nothing is left: the first candidate, if any.
+        (
+            LastReply(None, "אין עוד שאלות.", STAMP_LATER),
+            STEP,
+            STAMP,
+            ("location.city", None),
+        ),
+        # No candidate: nothing is asked.
+        (LastReply("location.phone", "מה הטלפון?", STAMP_LATER), [], STAMP, None),
+    ],
+    ids=["first", "reply", "fallback", "changed", "gone", "statement", "nothing"],
+)
+def test_the_open_question_is_the_one_the_owner_sees(
+    last: LastReply | None,
+    candidates: list[str],
+    changed: datetime | None,
+    wanted: tuple[str, str | None] | None,
+) -> None:
+    found = open_question(last, candidates, changed)
+    assert (found if found is None else (found.requirement, found.text)) == wanted
+
+
+def test_the_extraction_is_told_the_open_question_or_its_topic() -> None:
+    assert prompt_line(None) is None
+    assert prompt_line(OpenQuestion(requirement="location.city", text="איפה?")) == (
+        "איפה?"
+    )
+    line = prompt_line(OpenQuestion(requirement=SOURCES_QUESTION, text=None))
+    assert line is not None and TOPICS[SOURCES_QUESTION] in line
+    request = extract_request(empty(), [], line, "יש לנו אתר", business_id=BUSINESS)
+    body = request.messages[0].content
+    assert isinstance(body, str)
+    assert f"<last_question>\n{line}\n</last_question>" in body
