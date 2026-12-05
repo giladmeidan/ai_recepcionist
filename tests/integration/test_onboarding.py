@@ -247,7 +247,10 @@ async def test_the_status_names_what_the_agent_may_ask_in_the_step(
     nothing."""
 
     async def candidates() -> list[str]:
-        return (await salon.call("GET", STATUS, ok=200)).json()["candidates"]
+        found: list[str] = (await salon.call("GET", STATUS, ok=200)).json()[
+            "candidates"
+        ]
+        return found
 
     assert await candidates() == []
     at(salon, OnboardingState.DISCOVERY)

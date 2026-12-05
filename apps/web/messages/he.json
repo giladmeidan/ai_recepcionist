@@ -729,7 +729,6 @@
     "skip": "לא עכשיו",
     "skipping": "מדלגים…",
     "skipped": "דילגנו. נחזור לזה בסוף.",
-    "skipError": "לא הצלחנו לדלג על השאלה. נסו שוב.",
     "composerLabel": "התשובה שלכם",
     "composerPlaceholder": "אפשר לכתוב חופשי, למשל: בשישי אנחנו סוגרים ב-13:00",
     "composerHint": "Enter שולח, Shift+Enter יורד שורה.",

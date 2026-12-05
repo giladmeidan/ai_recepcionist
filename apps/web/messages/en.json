@@ -729,7 +729,6 @@
     "skip": "Not now",
     "skipping": "Skipping…",
     "skipped": "Skipped. We'll come back to it at the end.",
-    "skipError": "We couldn't skip the question. Try again.",
     "composerLabel": "Your answer",
     "composerPlaceholder": "Write freely, for example: on Fridays we close at 13:00",
     "composerHint": "Enter sends, Shift+Enter starts a new line.",
