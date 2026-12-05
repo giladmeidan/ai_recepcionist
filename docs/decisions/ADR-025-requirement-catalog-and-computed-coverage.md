@@ -1,0 +1,92 @@
+# ADR-025: Requirement catalog over the typed Brain; coverage is computed
+
+## Status
+
+Accepted, 5 December 2026 (approved with the T203 brief, decisions 1 to 10; Phase 2 plan D1, D6; schema retro P1
+option C). Builds on ADR-004 and ADR-010 (what the owner says is trusted on entry), ADR-022 (the Brain tables, keys that
+start with `business_id`) and ADR-024 (the owner's path, `interview` suggestions, the `owner-path` contract). Makes the
+one exception to overview invariant 5 (decision 4). Dated notes in ADR-010 and ADR-024 point here.
+
+## Context
+
+The setup agent must know what it still has to ask, say why, never ask again what is known or what the owner said
+there is none of, and tell the owner how ready the Brain is (SA-2, SA-5, 12.4). The Brain is typed tables where `null`
+means "not known" (ADR-022), so "asked, the owner said there is none" has no place in it, and snapshot v1 must not
+change (retro P1). The interview also turns the owner's Hebrew into facts: a misread sentence that takes the owner's
+path becomes trusted (ADR-010's own risk).
+
+## Decision
+
+1. **The catalog is data.** `packages/domain-schemas/salon-template.json` (`vertical`, `version`, `groups`,
+   `requirements`), checked when it loads by the models in `brain/catalog.py` (its JSON Schema is generated from them).
+   One requirement: `id` · `tier` (`critical`, `useful`) · `group` (a category of the readiness meter) · `state` (the
+   onboarding step that asks it) · `depends_on` · `applies_if` (a named predicate from a closed list, or
+   `field == value` on a one-row entry; no expression language) · `satisfied_by` (one field of a one-row entry, or a
+   check from the closed list `Check`, some with an argument: a weekday, a policy topic) · `source_usually_answers` ·
+   `hint` and `why` (text keys in the web app's messages). A refused template names the requirement: unknown field,
+   check or predicate, unknown group or dependency, a `depends_on` cycle, a text key missing in a locale. A new kind of
+   condition or check is a line of code, never a vertical branch. The catalog is read only and never reaches a snapshot.
+2. **`coverage()` is pure and never stored** (`brain/coverage.py`; no SQL, no clock). Inputs: the Brain, the nones,
+   the open suggestions (mapped by the caller: `brain` may not import `proposals`), the catalog, and from a session the
+   skipped ids, whether the owner has a source, and the groups the last answer touched. Per requirement, the first
+   that holds: `not_applicable` (a dependency does not apply, or `applies_if` is false), then `answered`, `none`,
+   `waiting` (an open suggestion would answer it) or `missing`. A value always beats a none. "Every entry has X" is
+   about each entry, and with no entry it is `missing`, never true of nothing. A `missing` one whose dependency is not
+   done is hidden: counted, `blocked_by` set, never a candidate. Candidates: `missing` and not hidden, ranked by the
+   group just talked about, then the rest, then what a source usually answers (when the owner has one), then the
+   skipped; within each, critical first, then catalog order. It lives in `brain`, so `onboarding` now and `snapshots`
+   (the T307 gate) can both read it.
+3. **Readiness** is answered or none over the requirements that apply, also per group; the percent is rounded down and
+   has no threshold. The publish warning lists `missing_critical` (missing or waiting) and, apart, `critical_by_none`
+   ("you said there is none"); the owner may publish anyway. The gate that blocks is T307's.
+4. **"The owner said none" is `brain_nones`**, a tenant table owned by `brain`, outside the snapshot (the receptionist
+   still says she does not know). A row names a field of a one-row entry, a whole section of a list, or a field of
+   every entry or of one entry (`entry_id`, no foreign key), with the owner's quote, who and when; one per target.
+   A weekday (open or closed), a policy (a statement, "אין מקדמה") and a price (an amount or "on consultation") are
+   values, so they never have a none; the table's checks refuse the price. It is written and taken back only through
+   `proposals/owner.py` (`say_none`, `undo_none`) into `brain/writes.py`: owner or administrator, the Brain's write
+   lock, a cleaned quote, refused when the Brain already has the value, `brain_none.recorded` and `.undone` audit
+   events with codes and ids only. Undo deletes the row (SELECT, INSERT, DELETE; no UPDATE). **It leaves no
+   `proposals` row**: a none is not an entry, and `proposals` checks name the Brain's kinds and their before and after.
+   This is the one exception to invariant 5.
+5. **Said or inferred.** An interview fact takes the owner's path (`owner`, approved, an undo) only when it validates
+   and its quote is found verbatim in this turn's owner message: NFC, invisible marks removed, white space collapsed,
+   at least 2 characters, a price's digits inside the quote, and no word of doubt in its sentence or the next.
+   `proposals.owner.say_facts` finds the entry by match key, writes only the stated fields, keeps the quote on the
+   `proposals` row, and makes each entry one change (the weekdays of one turn are one). Any other fact becomes an
+   `interview` suggestion from `onboarding/inferred.py`, with the owner's whole message as its quote; that file is in
+   the `owner-path` contract. A hedged fact is dropped; a none that is not said is dropped (there is no suggested none).
+6. **A turn makes two model calls, none inside a transaction:** `interview-extract` (structured), code validates and
+   writes in one transaction, coverage again, code takes the top three candidates of the session's state, then
+   `interview-ask` (streamed) picks one and words it. A pick outside the candidates counts as the first. What the
+   screen says was recorded comes from the rows; the "why" is the catalog's text. A question that claims a record,
+   asks two things or nothing is replaced by the catalog's hint (`fallback`) and never fails a turn whose answer is in.
+
+## Consequences
+
+Good: one function answers "what is missing" for the meter, the next question and the publish warning, so they cannot
+disagree; nothing stored goes stale when a fact is edited or undone; a catalog change needs no data migration; the
+snapshot and the receptionist are untouched; an inferred fact cannot become trusted by import contract and by check.
+
+Bad: a none's history is its audit events only, with no before and after; a catalog change silently moves every
+business's readiness (its version is not recorded with anything); the API reads the template from the repository, so
+a deploy (Phase 4) must ship it; the closed lists mean a second vertical may need code lines; a verbatim quote proves
+the words were said, not that the model read them right ("כן" is verbatim): the echo and the undo are the defence;
+a paraphrase the owner meant waits in "מוח עסקי" as a suggestion; coverage runs on every read (cheap at salon size).
+
+## Alternatives considered
+
+- **Store readiness or coverage on the session.** A second truth that every Brain save and undo must update.
+- **Coverage in `onboarding`.** `snapshots` may not import it, and T307's gate needs it.
+- **An expression language for conditions.** A parser and a second place for logic; two predicates serve the salon.
+- **Retro P1 option A (ask again), B (a none marker on every column and in the snapshot) or D (a none the
+  receptionist says).** A annoys the owner; B and D need snapshot v2. D can be built on this table later.
+- **A none as a `proposals` row.** Its checks and before/after describe Brain entries; a none would fake one.
+- **Every interview fact on the owner's path (ADR-010 as first read).** Turns a misreading into a trusted fact.
+- **One model call per turn.** The candidates depend on what the answer just recorded, so it could ask it again.
+
+## Revisit when
+
+A second vertical template is written; T307 decides what a critical none means for the gate; customers are hurt by
+"I don't know" where the answer is "no" (option D, for named fields); T212's eval report shows said facts sent to
+suggestions or misread facts recorded at a rate the owner does not accept.
