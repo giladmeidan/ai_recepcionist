@@ -1,0 +1,49 @@
+# Try the setup agent
+
+For the owner. T203 adds "סוכן הקמה": a chat in which the setup agent asks about the salon, and each answer is
+recorded in the Business Brain beside the chat, with an undo. Publishing then warns about critical details that are
+still missing.
+
+The agent's questions and the reading of your answers come from the real model (Haiku), so this costs a little:
+well under a cent per answer (two calls; the recording of T203 cost $0.0015 for four answers). It needs the model key in the root `.env` (yours; agents never read it).
+
+## Run it
+
+1. `make up`, then `make start`.
+2. Open `http://127.0.0.1:3000/businesses/new`, sign in, and make a new business. It lands on "סוכן הקמה"
+   (`http://127.0.0.1:3000/businesses/<id>/setup`). An existing business has "סוכן הקמה" in the sidebar, and its
+   overview links there until the setup is ready.
+3. Press "מתחילים".
+
+## What you see
+
+- **The steps** at the top: היכרות, מקורות, סקירה, העדפות, מוכן לפרסום (the plan's five, not the design's nine).
+  "לשלב הבא" and "לשלב הקודם" move one step; nothing moves on its own.
+- **The chat.** The agent asks first: whether you have a website or a price list. Answer freely, in Hebrew, a few
+  details at a time ("א׳–ה׳ 9–19, ו׳ 9–13", "תספורת נשים 120 ש״ח", "אין מקדמה", "אין לנו אתר").
+- **Under each answer**, "נרשם במוח העסקי": what the answer recorded, each with your own words and a "ביטול". This
+  list comes from what was written to the Brain, never from the model's words. A detail the agent understood but you
+  did not say in so many words waits for you in "מוח עסקי" (a count and a link); a detail that could not be recorded
+  is counted, and you can write it again.
+- **Under each question**, "למה אני שואל" and "לא עכשיו". "לא עכשיו" puts the question off: it stays missing and is
+  asked at the end.
+- **Beside the chat** (below it on a phone): how ready the Brain is to publish, per topic, and "עדיין חסר", each with
+  why it is asked.
+- **Leaving is the pause.** Close the tab, come back later or from another browser: the chat and the next question
+  are where you left them.
+- **In סקירה** a count of the suggestions that wait in "מוח עסקי", with a link. **In מקורות** one line: reading a
+  website or a price list comes with T206. **In מוכן לפרסום** the publish button.
+- **Publishing with critical details missing** (city and phone, each weekday open or closed, services with prices,
+  the five main policies, when to hand over to a person): the button first lists what is missing, and apart what you
+  said there is none of; then "לפרסם בכל זאת" or "להשלמה עם סוכן ההקמה". Nothing missing: it publishes at once.
+
+## What to judge
+
+Every Hebrew text of this screen is a draft for you: the agent's voice (first person, masculine, you in the plural),
+each requirement's name, question and "why we ask" (`Catalog.*` in `apps/web/messages/he.json`), and the screen's own
+words (`Setup.*`, `Publish.warning.*`, `Dashboard.setup*`, `Sidebar.setup`). The task file lists the keys.
+
+## Without a key
+
+With no key (or an app started by the tests), sending an answer says the setup agent is not available in this
+environment, and keeps what you wrote. `make e2e` runs the same screen with a scripted model.
