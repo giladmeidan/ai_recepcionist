@@ -49,8 +49,9 @@ export function questionOf(turn: InterviewTurn): Question {
   return { kind: "nothingLeft" };
 }
 
-// The question that is open below the last turn, when the stored one does not stand. A stored question stands while
-// what it asked is still one of the agent's candidates of this step and was not put off; else (before the first
+// The question that is open below the last turn, when the stored one does not stand. `candidates` is everything the
+// agent may ask in this step, ranked (the status's). A stored question stands while what it asked is still one of
+// them and was not put off (the model may have picked any of its three, or a follow-up); else (before the first
 // answer: the agent asks first; after "לא עכשיו"; after a move to another step; after it was answered elsewhere)
 // the catalog's hint of the first candidate is the question. Null: the stored one stands, or nothing is left.
 export function openQuestion(

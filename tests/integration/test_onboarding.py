@@ -242,8 +242,8 @@ async def test_a_skip_of_what_is_not_a_requirement_is_a_422_and_writes_nothing(
 async def test_the_status_names_what_the_agent_may_ask_in_the_step(
     salon: Salon,
 ) -> None:
-    """Nothing before the start; the website question first in discovery; then the
-    catalog's candidates, a skipped one not first; nothing in review, which asks
+    """Nothing before the start; the website question first in discovery; then all
+    the step's candidates, ranked, a skipped one last; nothing in review, which asks
     nothing."""
 
     async def candidates() -> list[str]:
@@ -257,9 +257,11 @@ async def test_the_status_names_what_the_agent_may_ask_in_the_step(
         f"where business_id = '{salon.id}'"
     )
     first = await candidates()
-    assert first[0] == "location.city" and len(first) == 3
+    assert first[0] == "location.city" and len(first) > 3
+    assert "preferences.greeting" not in first  # another step's
     await salon.call("POST", SKIP, {"requirement": "location.city"}, ok=200)
-    assert "location.city" not in await candidates()
+    later = await candidates()
+    assert later[0] != "location.city" and later[-1] == "location.city"
     for one, two in (("discovery", "sources"), ("sources", "review")):
         step = move(OnboardingState(one), OnboardingState(two))
         await salon.call("POST", MOVE, step, ok=200)

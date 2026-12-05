@@ -8,10 +8,11 @@ known first) and `waiting` ones (a suggestion would answer it; the screen links 
 "מוח עסקי", decision 6). `missing_critical` is what the publish warning lists, and
 `critical_by_none` the critical ones done only because the owner said there is none
 ("you said there is none"; they count toward readiness, decision 10). `candidates` is
-what the setup agent may ask now in the session's step (`candidates_of`, the first
-first): a stored question stands while it is one of them and not put off; elsewhere
-(before the first answer, after "לא עכשיו", after a move) the screen shows the first
-one's catalog hint.
+everything the setup agent may ask in the session's step, ranked (`candidates_of`
+without its cut to three, and without the turn's follow-up): a stored question stands
+while what it asked is still one of them and was not put off; elsewhere (before the
+first answer, after "לא עכשיו", after a move) the screen shows the first one's
+catalog hint.
 """
 
 import uuid
@@ -62,11 +63,15 @@ MAX_CANDIDATES = 3
 
 
 def candidates_of(
-    ranked: Sequence[str], state: OnboardingState, has_sources: bool | None
+    ranked: Sequence[str],
+    state: OnboardingState,
+    has_sources: bool | None,
+    limit: int | None = MAX_CANDIDATES,
 ) -> list[Candidate]:
     """What the question may be about: the coverage's candidates that the session's
-    state asks (decision 7), at most three. In discovery, until the owner says whether
-    they have a website or a price list, that question comes first (decision 5)."""
+    state asks (decision 7), at most `limit`. In discovery, until the owner says
+    whether they have a website or a price list, that question comes first (decision
+    5)."""
     catalog = salon_catalog()
     found = [
         Candidate(rid, catalog.requirement(rid).tier == Tier.CRITICAL)
@@ -75,11 +80,11 @@ def candidates_of(
     ]
     if state == OnboardingState.DISCOVERY and has_sources is None:
         found.insert(0, Candidate(SOURCES_QUESTION, False))
-    return found[:MAX_CANDIDATES]
+    return found[:limit]
 
 
 def status_of(found: Coverage, setup: OnboardingSession) -> OnboardingStatus:
-    picks = candidates_of(found.candidates, setup.state, setup.has_sources)
+    picks = candidates_of(found.candidates, setup.state, setup.has_sources, None)
     return OnboardingStatus(
         percent=found.percent,
         done=found.done,

@@ -24,6 +24,19 @@ the spec can press "try again":
 
 No text offers to book: the real receptionist has no booking tool yet (T105 brief), so
 a script that said "shall I book?" would show the owner what the product cannot do.
+
+The setup agent's two calls (T203 step 4) are scripted too, by their `purpose`. The
+extraction listens for what the setup spec says, each with the owner's words as its
+quote, so the owner's path records them:
+
+    אין לנו אתר          a none of the website, and "no website or price list"
+    בחולון               the city
+    תספורת נשים <price>  a service with its price
+    תקלה                 overloaded the first time the same text is sent
+    anything else        nothing
+
+The question is about the first candidate, in a few words, one question, the owner in
+the plural.
 """
 
 import asyncio
@@ -52,6 +65,15 @@ SLOW_PIECE_SECONDS = 0.25
 PHONE = re.compile(r"0\d{1,2}[- ]?\d{3}[- ]?\d{4}")
 SLOW_TEXT = "תודה על הסבלנות. התשובה הזאת מגיעה לאט, כדי שאפשר יהיה לרענן את הדף באמצע."
 CUSTOMER = re.compile(r"<customer_message>\n(.*?)\n</customer_message>", re.DOTALL)
+OWNER = re.compile(r"<owner_message>\n(.*?)\n</owner_message>", re.DOTALL)
+CANDIDATE = re.compile(r"^- ([a-z_]+\.[a-z_]+): ", re.MULTILINE)
+SERVICE_PRICE = re.compile(r"תספורת נשים (\d+)")
+QUESTIONS = {
+    "setup.sources": "יש לכם אתר או מחירון?",
+    "location.city": "באיזו עיר נמצא העסק?",
+    "location.phone": "מה מספר הטלפון של העסק?",
+    "location.street": "מה הכתובת של העסק?",
+}
 
 
 def _answer(
@@ -93,6 +115,70 @@ def _last_tool(messages: tuple[Message, ...]) -> str | None:
     return None
 
 
+def _owner_text(request: LLMRequest) -> str:
+    for message in request.messages:
+        if isinstance(message.content, str):
+            found = OWNER.search(message.content)
+            if found:
+                return found.group(1).replace("&lt;", "<")
+    return ""
+
+
+def _fact(kind: str, quote: str, **fields: str) -> dict[str, object]:
+    return {
+        "kind": kind,
+        "fields": [{"name": k, "value": v} for k, v in fields.items()],
+        "quote": quote,
+        "hedged": False,
+    }
+
+
+def _extraction(text: str) -> Reply:
+    facts: list[dict[str, object]] = []
+    nones: list[dict[str, object]] = []
+    sources = None
+    if "אין לנו אתר" in text:
+        nones.append(
+            {
+                "kind": "location",
+                "field": "website",
+                "entry_name": None,
+                "quote": "אין לנו אתר",
+                "hedged": False,
+            }
+        )
+        sources = {"has_sources": False, "quote": "אין לנו אתר"}
+    if "בחולון" in text:
+        facts.append(_fact("location", "חולון", city="חולון"))
+    price = SERVICE_PRICE.search(text)
+    if price:
+        facts.append(
+            _fact(
+                "service",
+                price.group(0),
+                name="תספורת נשים",
+                price_kind="fixed",
+                price_amount=price.group(1),
+            )
+        )
+    body = {"facts": facts, "nones": nones, "sources": sources}
+    return scripted_reply(text=json.dumps(body, ensure_ascii=False))
+
+
+def _question(request: LLMRequest) -> Reply:
+    content = next(
+        (m.content for m in request.messages if isinstance(m.content, str)), ""
+    )
+    block = content.split("<candidates>", 1)[-1].split("</candidates>", 1)[0]
+    found = CANDIDATE.search(block)
+    asks = found.group(1) if found else "none"
+    text = QUESTIONS.get(asks, "מה עוד כדאי לדעת על העסק?")
+    if asks == "none":
+        text = "אין לי עוד שאלות בשלב הזה."
+    body = {"asks": asks, "text": text}
+    return scripted_reply(text=json.dumps(body, ensure_ascii=False))
+
+
 class _Script:
     provider = "scripted"
     capabilities = Capabilities(
@@ -103,6 +189,14 @@ class _Script:
         self._failed: set[str] = set()
 
     def _reply(self, request: LLMRequest) -> Reply:
+        if request.purpose == "interview_extract":
+            owner = _owner_text(request)
+            if "תקלה" in owner and owner not in self._failed:
+                self._failed.add(owner)
+                raise ProviderOverloaded("scripted: overloaded the first time")
+            return _extraction(owner)
+        if request.purpose == "interview_ask":
+            return _question(request)
         tool = _last_tool(request.messages)
         if tool == "take_message":
             return _answer("רשמתי את ההודעה, והצוות יחזור אליכם.", "message_taken")

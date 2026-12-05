@@ -599,7 +599,7 @@ export function SetupScreen(props: SetupScreenProps) {
             </div>
           )}
         </section>
-        <aside className="min-w-0 flex-[2_1_340px]">
+        <aside aria-label={t("panel.title")} className="min-w-0 flex-[2_1_340px]">
           <ReadinessPanel
             readiness={readiness}
             session={session}
