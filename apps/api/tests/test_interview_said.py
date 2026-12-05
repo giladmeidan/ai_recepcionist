@@ -6,6 +6,7 @@ pick outside the candidates is the first (decision 4); a reply that claims a rec
 caught, and its stream never shows it (decision 3); the candidates of the state
 (decisions 5, 7); prompt hygiene (criterion 10); failure codes (criterion 9)."""
 
+import json
 import uuid
 from datetime import UTC, datetime
 from typing import Any
@@ -380,6 +381,80 @@ async def test_the_stream_stops_before_a_second_question() -> None:
     for i in range(0, len(raw), 4):
         await streamer.on_text(raw[i : i + 4])
     assert heard.texts and not any(t.count("?") > 1 for t in heard.texts)
+
+
+# The deltas of the question of turn 4 of the recording of 2026-12-05, exactly as the
+# provider sent them: the last one grew the text by two characters and the throttle
+# held it, so the owner heard "...שלא תחוי".
+RECORDED_DELTAS = [
+    '{"asks":"policies',
+    '.cancellation","text":',
+    '"ת',
+    "וד",
+    "ה על",
+    " המ",
+    "ידע.",
+    " מ",
+    "ה מדיני",
+    "ות ה",
+    "ביטול ש",
+    "לכם ל",
+    "תור",
+    "ים, ומת",
+    "י ל",
+    "קוח",
+    "ה",
+    " צריכה לב",
+    "ט",
+    "ל כ",
+    "די ש",
+    "לא ת",
+    "חוי",
+    'ב?"}',
+]
+
+
+async def streamed_through(deltas: list[str]) -> tuple[list[str], str]:
+    """What the owner hears, and the stored text, for a stream of these deltas."""
+    heard = Heard()
+    streamer = AskStreamer(heard)
+    for piece in deltas:
+        await streamer.on_text(piece)
+    stored = shown_text(Asked.model_validate_json("".join(deltas)).text)
+    before_finish = list(heard.texts)
+    await streamer.finish(stored)
+    assert all(stored.startswith(t) for t in heard.texts), heard.texts
+    return before_finish, stored
+
+
+@pytest.mark.anyio
+async def test_the_last_thing_heard_is_the_stored_question_as_recorded() -> None:
+    heard, stored = await streamed_through(RECORDED_DELTAS)
+    assert stored.endswith("כדי שלא תחויב?")
+    assert heard[-1] == stored  # the whole JSON is sent at once, finish or not
+
+
+QUESTIONS = [
+    {"asks": "location.city", "text": "באיזו עיר נמצא הסלון?"},
+    {"asks": "services.prices", "text": 'כמה עולה "פן" אצלכם?'},  # escaped quotes
+    {"asks": "faqs.any", "text": "מה שואלים אתכם הכי הרבה\\על החניה?"},
+    {"asks": "location.city", "text": "באיזו עיר?" + RLM},  # a mark at the end
+]
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("escaped", [False, True], ids=["raw", "u_escapes"])
+@pytest.mark.parametrize("size", [1, 2, 3, 5, 7])
+@pytest.mark.parametrize("question", QUESTIONS, ids=["plain", "quote", "slash", "rlm"])
+async def test_every_split_of_the_json_ends_with_the_stored_question(
+    question: dict[str, str], size: int, escaped: bool
+) -> None:
+    """A "?", an escaped quote or backslash, a `\\uXXXX` escape (every Hebrew letter,
+    when the provider escapes them) and the closing `"}` split anywhere."""
+    raw = json.dumps(question, ensure_ascii=escaped)
+    deltas = [raw[i : i + size] for i in range(0, len(raw), size)]
+    heard, stored = await streamed_through(deltas)
+    assert heard and heard[-1] == stored
 
 
 def test_the_shown_text_is_plain_and_bounded() -> None:

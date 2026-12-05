@@ -184,9 +184,14 @@ def candidates_of(
 class AskStreamer:
     """Turns the growing JSON of the question into `partial` events: nothing until
     `asks` is complete (the next field began), then the text as it would be stored
-    (`shown_text`), only when it grew by a twentieth or was finished. A text that says
-    it recorded something, or asks a second question, stops for good: it is never
-    sent, not even in part."""
+    (`shown_text`), only when it grew by a twentieth or the JSON is whole. A text that
+    says it recorded something, or asks a second question, stops for good: it is never
+    sent, not even in part.
+
+    THE LAST PARTIAL IS THE STORED TEXT. The throttle can hold back the end of the
+    text (the recording of 2026-12-05: "...שלא תחוי" was the last thing heard, the
+    final delta "ב?\"}" grew it by two characters), so once the question was accepted,
+    `finish` sends the stored text if the stream has not sent exactly that."""
 
     def __init__(self, sink: TurnSink) -> None:
         self._sink = sink
@@ -209,7 +214,7 @@ class AskStreamer:
         if not isinstance(found, dict) or not isinstance(found.get("text"), str):
             return
         text = cast(str, found["text"])
-        if len(text) < self._seen + max(1, self._seen // 20):
+        if len(text) < self._seen + max(1, self._seen // 20) and not _whole(self._raw):
             return
         self._seen = len(text)
         shown = shown_text(text)
@@ -219,6 +224,21 @@ class AskStreamer:
         if shown and shown != self._sent:
             self._sent = shown
             await self._sink.partial(shown)
+
+    async def finish(self, stored: str) -> None:
+        """The accepted question, as stored: sent unless it was the last partial."""
+        if stored != self._sent:
+            self._sent = stored
+            await self._sink.partial(stored)
+
+
+def _whole(raw: str) -> bool:
+    """The JSON is complete: no more text can come."""
+    try:
+        from_json(raw.encode())
+    except ValueError:
+        return False
+    return True
 
 
 # --- the turn -------------------------------------------------------------------------
@@ -369,10 +389,11 @@ async def _question(
     port: SinkBinder, asking: _Asking, sink: TurnSink | None, done: _Done
 ) -> Ending:
     """(f): the question, or `RefusedQuestion` when its text may not be shown."""
-    if sink is None:
+    streamer = None if sink is None else AskStreamer(sink)
+    if streamer is None:
         response = await port.complete(asking.request)
     else:
-        response = await port.stream(asking.request, AskStreamer(sink).on_text)
+        response = await port.stream(asking.request, streamer.on_text)
     asked = cast(Asked, response.parsed)
     text = shown_text(asked.text)
     if not text:
@@ -381,6 +402,8 @@ async def _question(
         raise RefusedQuestion("claims_a_record")
     if asks_more_than_one(text):
         raise RefusedQuestion("two_questions")
+    if streamer is not None:
+        await streamer.finish(text)
     return done.ending(body=text, asked=chosen(asked, list(asking.candidates)))
 
 

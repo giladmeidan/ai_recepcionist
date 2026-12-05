@@ -175,6 +175,10 @@ Needed: yes (`schema`, `security`, `ai`; decisions 1 to 10; ADR-025 and product 
   A refused or failed question no longer fails a turn whose answer is in: `replied`, no text, `fallback` code, `asked`
   the first candidate (new `onboarding_messages.fallback`, in the unmerged step 2 migration). Evals count fallbacks; a
   case that fell back in more than 1 of 3 runs fails. Test `test_interview.py` 26 passed, unit 64 passed.
+- Second recording: the stream's throttle held the last two characters ("...שלא תחוי"). A whole JSON is now always sent,
+  and the accepted question is sent as the last partial (`AskStreamer.finish`); tested on the recorded deltas and on
+  every split of quotes, backslashes, `\uXXXX` escapes and the closing `"}`. `interview-ask-v3`: starts with the
+  question, never "תודה" (2,575 chars). Unit 105 passed.
 
 ---
 
