@@ -4,7 +4,9 @@ import type { Waiting } from "../api/proposals";
 import type { AnyEntry, EntryKey } from "../business/entries";
 import { suggestedEntry } from "../business/suggestion-forms";
 import { saysTheSame, statusOf } from "../business/suggestions";
-import { EntryValue, PlainText, useEntryName } from "./entry-value";
+import { dayValues } from "../business/details-forms";
+import { DayText } from "./day-fields";
+import { EntryValue, PlainText, ServiceLine, useEntryName } from "./entry-value";
 import { QUOTE_SUMMARY } from "./overview-parts";
 import { SourceDetails, SourceName } from "./source-line";
 import { StatusPill } from "./status-pill";
@@ -197,5 +199,91 @@ export function SuggestionContent({
         </p>
       )}
     </div>
+  );
+}
+
+// What a value is, in a few words on one line: for the folded line of a suggestion (T213). Text only, so it fits in a
+// `<summary>`. The style of the receptionist has no short form.
+function Short({
+  kind,
+  entry,
+  fields = [],
+}: {
+  kind: Waiting["kind"];
+  entry: Record<string, unknown>;
+  // Of the contact, the fields that were suggested.
+  fields?: readonly string[];
+}) {
+  const text = (...fields: string[]) =>
+    fields
+      .map((field) => entry[field])
+      .filter((value): value is string => typeof value === "string" && value !== "")
+      .join(" · ");
+  switch (kind) {
+    case "service":
+      return (
+        <ServiceLine
+          kind={(entry.price_kind as string | null) ?? null}
+          amount={(entry.price_amount as string | null) ?? null}
+          minutes={(entry.duration_minutes as number | null) ?? null}
+        />
+      );
+    case "hours":
+      return entry.is_closed == null ? (
+        <bdi>{text("note")}</bdi>
+      ) : (
+        <DayText values={dayValues(entry as Parameters<typeof dayValues>[0])} />
+      );
+    case "policy":
+      return <bdi>{text("statement")}</bdi>;
+    case "faq":
+      return <bdi>{text("answer")}</bdi>;
+    case "employee":
+      return <bdi>{text("role", "specialties")}</bdi>;
+    case "location":
+      return <bdi>{text(...fields)}</bdi>;
+    default:
+      return null;
+  }
+}
+
+// The kinds whose value fits on a line, so before and after can stand side by side.
+const BESIDE: readonly Waiting["kind"][] = ["service", "hours", "policy", "faq"];
+
+// The folded line of a suggestion: what it would make, after what it says now when it changes a value, and where it
+// was found. The arrow points the way the line is read.
+export function SuggestionLine({ one }: { one: Waiting }) {
+  const t = useTranslations("Suggestions");
+  const now = one.before as Record<string, unknown> | null;
+  const changes =
+    now !== null && one.after !== null && !saysTheSame(one) && BESIDE.includes(one.kind);
+  return (
+    <>
+      {changes && (
+        <>
+          <span className="text-muted-foreground line-through">
+            <Short kind={one.kind} entry={now} />
+          </span>
+          <span
+            aria-hidden="true"
+            className="mx-1.5 inline-block text-subtle-foreground rtl:-scale-x-100"
+          >
+            →
+          </span>
+          <span className="sr-only">{t("after")}: </span>
+        </>
+      )}
+      <span className="text-primary">
+        <Short
+          kind={one.kind}
+          entry={suggestedEntry(one)}
+          fields={(LISTED.location ?? []).filter((field) => field in one.suggested)}
+        />
+      </span>
+      <span className="text-small text-muted-foreground">
+        {" · "}
+        <SourceName source={one.source} source_name={one.source_name} />
+      </span>
+    </>
   );
 }

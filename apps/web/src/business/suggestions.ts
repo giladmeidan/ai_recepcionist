@@ -6,6 +6,8 @@ import type { Waiting } from "../api/proposals";
 export const GROUPS = ["prices", "hours", "policies", "rest"] as const;
 export type Group = (typeof GROUPS)[number];
 export const isCritical = (group: Group) => group !== "rest";
+// On the screen the sets of suggestions that differ come first, as a group of their own that does not fold (T213).
+export const CONFLICTS = "conflicts" as const;
 
 // "Prices" are the suggestions that state a price. A service's new description is not one.
 function groupOf({ kind, suggested }: Waiting): Group {

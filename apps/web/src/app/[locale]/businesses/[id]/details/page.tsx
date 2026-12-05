@@ -3,12 +3,15 @@ import { hasLocale } from "next-intl";
 import { getTranslations } from "next-intl/server";
 import { businessParams, loadDetails, loadReview } from "../../../../../business/load";
 import { rememberedApproval } from "../../../../../business/saved-change";
+import { viewOf, type SearchParams } from "../../../../../business/details-view";
 import { detailsPath } from "../../../../../business/sections";
 import { DetailsLoadError } from "../../../../../components/details-load-error";
 import { DetailsOverview } from "../../../../../components/details-overview";
 import { routing } from "../../../../../i18n/routing";
 
 type Props = { params: Promise<{ locale: string; id: string }> };
+// The tab and the section of the facts (`business/details-view.ts`).
+type PageProps = Props & { searchParams: Promise<SearchParams> };
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale } = await params;
@@ -21,8 +24,9 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 // business itself cannot be read; here the Brain or the live version can still be missing. What was suggested
 // and changed can be missing too, and the page is drawn without it. There is no `loading.tsx` here or above
 // (`route-boundaries.test.ts`).
-export default async function DetailsPage({ params }: Props) {
+export default async function DetailsPage({ params, searchParams }: PageProps) {
   const { locale, id } = await businessParams(params);
+  const { view, section } = viewOf(await searchParams);
   const [details, review] = await Promise.all([loadDetails(locale, id), loadReview(locale, id)]);
   if (details.status === "error") {
     const t = await getTranslations({ locale, namespace: "Details" });
@@ -37,6 +41,8 @@ export default async function DetailsPage({ params }: Props) {
       live={live}
       review={review}
       approved={approved}
+      view={view}
+      section={section}
     />
   );
 }

@@ -192,7 +192,31 @@
         "description": "How she speaks, in which languages, and when she hands over to a person"
       }
     },
-    "sectionPageTitle": "{section} – AI Business OS"
+    "sectionPageTitle": "{section} – AI Business OS",
+    "tabsLabel": "Parts of the Business Brain",
+    "tabs": {
+      "suggestions": "Waiting for approval",
+      "facts": "What the receptionist knows",
+      "changes": "Recent changes"
+    },
+    "statsLabel": "The Business Brain in numbers",
+    "stats": {
+      "facts": "{count, plural, one {approved fact} other {approved facts}}",
+      "waiting": "{count, plural, one {suggestion waiting} other {suggestions waiting}}",
+      "conflicts": "{count, plural, one {open conflict} other {open conflicts}}"
+    },
+    "sectionsLabel": "The parts of what the receptionist knows",
+    "waitingHere": "A suggestion here is waiting for approval",
+    "columns": {
+      "name": "Fact",
+      "value": "What it says",
+      "source": "Source"
+    },
+    "search": {
+      "label": "Search everything the receptionist knows",
+      "placeholder": "For example “keratin” or “Friday”",
+      "none": "No fact has “{query}” in it."
+    }
   },
   "Suggestions": {
     "title": "Suggestions waiting for approval",
@@ -293,7 +317,9 @@
     "notShown": "This suggestion is not among the ones shown right now",
     "notShownText": "There are more suggestions than can be shown at once, and this one may still be waiting. It will show in the list once you have handled some of the others.",
     "loadError": "We couldn't load the suggestions.",
-    "back": "Back to the Business Brain"
+    "back": "Back to the Business Brain",
+    "selectEvery": "Select everything that can be approved together ({count})",
+    "chooseHint": "Tick suggestions to approve several at once. One that is missing a detail or replaces a value is approved on its own."
   },
   "Sources": {
     "you": "You",
@@ -317,7 +343,8 @@
     "deleted": "Deleted",
     "you": "You",
     "other": "Someone else on the team",
-    "changedAgain": "Changed again since, so it can't be undone"
+    "changedAgain": "Changed again since, so it can't be undone",
+    "empty": "There are no changes to the Business Brain yet."
   },
   "Undo": {
     "deleted": "Deleted.",

@@ -75,18 +75,21 @@ const shows = (over: object | null, role = "owner") => {
   );
 };
 const text = (out: string) => out.replace(/<[^>]*>/g, "|").replace(/\|+/g, "|");
-// The suggestions' part of the first page.
+// The suggestions' part of the first page, its default tab.
 const draw = async (locale: "he" | "en" = "he") => {
-  const out = html(locale, await DetailsPage({ params: Promise.resolve({ locale, id: ID }) }));
-  expect(out).toContain('<h2 id="facts" tabindex="-1"');
+  const page = { params: Promise.resolve({ locale, id: ID }), searchParams: Promise.resolve({}) };
+  const out = html(locale, await DetailsPage(page));
+  expect(out).toMatch(/<a href="[^"]*\/details" aria-current="page"/);
   return /<section aria-labelledby=.*?<\/section>/s.exec(out)?.[0] ?? "";
 };
 const list = async (ones: object[], role?: string) => {
   shows({ waiting: ones }, role);
   return draw();
 };
-// The cards of the groups, and what is in one before its list.
-const cards = (out: string) => out.split('<div data-slot="card"').slice(1);
+// The groups that fold, and the cards of those that differ.
+const cards = (out: string) => out.split(/(?=<details(?: open="")? class="group\/group)/).slice(1);
+const isOpen = (card: string) => card.startsWith('<details open=""');
+const conflicts = (out: string) => out.split('<div data-slot="card"').slice(1);
 const names = (out: string, tag: string) =>
   [...out.matchAll(new RegExp(`<${tag} [^>]*aria-label="([^"]*)"`, "g"))].map((found) => found[1]);
 const differing = [
@@ -102,7 +105,7 @@ beforeEach(() => {
 });
 
 describe("the suggestions that wait", () => {
-  it("are grouped, the critical ones first and marked, each with its count and what may go together", async () => {
+  it("are grouped, the critical ones first and marked, each with its count; only the first is open", async () => {
     const faq = { question: "חניה?", answer: "כן" };
     const policy = { topic: "pets", statement: "אפשר" };
     const out = cards(
@@ -114,12 +117,16 @@ describe("the suggestions that wait", () => {
       ]),
     );
     expect(out.map((card) => text(card.slice(card.indexOf("<h3"), card.indexOf("<ul"))))).toEqual([
-      "|מחירים|חשוב במיוחד|שתי הצעות|בחירת כל מה שאפשר לאשר יחד (1)|: מחירים|",
-      "|מדיניות|חשוב במיוחד|הצעה אחת|בחירת כל מה שאפשר לאשר יחד (1)|: מדיניות|",
-      "|כל השאר|הצעה אחת|בחירת כל מה שאפשר לאשר יחד (1)|: כל השאר|",
+      "|מחירים|חשוב במיוחד|שתי הצעות|",
+      "|מדיניות|חשוב במיוחד|הצעה אחת|",
+      "|כל השאר|הצעה אחת|",
     ]);
-    // Only what may go in bulk can be chosen.
+    expect(out.map(isOpen)).toEqual([true, false, false]);
+    // Only what may go in bulk can be chosen, one by one or all at once in the bar.
     expect(names(out[0]!, "input")).toEqual(["בחירה: קיצוץ קצוות"]);
+    expect(text(/<form[^>]*sticky.*?<\/form>/s.exec(await draw())![0])).toContain(
+      "בחירת כל מה שאפשר לאשר יחד (3)",
+    );
   });
 
   it("a group in which nothing may go together has nothing to choose", async () => {
@@ -191,14 +198,24 @@ describe("the suggestions that wait", () => {
     expect(text(await draw("en"))).toContain("|Hebrew and Russian|");
   });
 
-  it("how many wait is in the heading, with the way down to the facts and the last changes", async () => {
+  it("how many wait is in the heading, for who does not see the tab", async () => {
     shows({ waiting: [waiting(), replaced()], changes: [change()] });
     const out = await draw();
-    expect(text(out)).toContain(`|${he.title}| · שתי הצעות|`);
-    expect([...out.matchAll(/<a href="(#[^"]*)"[^>]*>([^<]*)/g)].map((a) => a.slice(1))).toEqual([
-      ["#facts", catalogues.he.Details.sectionsTitle],
-      ["#changes", catalogues.he.Changes.title],
-    ]);
+    expect(out).toMatch(/<h2 id="[^"]*" class="sr-only">/);
+    expect(text(out)).toContain(`|${he.title} · שתי הצעות|`);
+  });
+
+  it("each folds to a line: its name, what it would make after what it says now, its source and status", async () => {
+    const line = /<summary.*?<\/summary>/s.exec(
+      cards(await list([replaced()]))[0]!.split("<ul>")[1]!,
+    )![0];
+    expect(text(line)).toMatch(
+      /\|תספורת\|.*180\.50.*\|אחרי האישור: \|.*200.*האתר.*salon\.example.*\|סתירה\|/,
+    );
+    const another = /<summary.*?<\/summary>/s.exec(
+      cards(await list([waiting()]))[0]!.split("<ul>")[1]!,
+    )![0];
+    expect(text(another)).not.toContain(he.after);
   });
 
   it.each(["entry_deleted", "several_entries"] as const)("%s is said in words", async (block) => {
@@ -220,7 +237,13 @@ describe("the suggestions that wait", () => {
     const out = await list([...differing, waiting({ id: proposalId(4) })]);
     expect(text(out)).toContain(`|שתי הצעות שונות לאותו פרט|${he.differHint}|`);
     expect(out).not.toContain(he.blocks.suggestions_differ);
-    expect(out.match(/<li class="flex min-w-0 rounded-tile/g)).toHaveLength(2);
+    // First, a card of their own, before the groups that fold; the one that differs from none is in its group.
+    expect(conflicts(out)).toHaveLength(1);
+    const card = conflicts(out)[0]!;
+    expect(text(card.slice(card.indexOf("<h3")))).toMatch(/^\|סתירה\|קיצוץ קצוות\|/);
+    expect(out.indexOf('data-slot="card"')).toBeLessThan(out.indexOf('class="group/group'));
+    expect(out.match(/<li class="flex min-w-0 flex-col gap-3 rounded-tile/g)).toHaveLength(2);
+    expect(text(cards(out)[0]!)).toContain("|מחירים|חשוב במיוחד|הצעה אחת|");
     const all = ["a", "button", "input"].flatMap((tag) => names(out, tag));
     expect(all).toContain("אישור: קיצוץ קצוות, הצעה 1 מתוך 3");
     expect(all).toHaveLength(3 * 3 + 1);
@@ -245,7 +268,6 @@ describe("the suggestions that wait", () => {
     expect(out).toContain('<bdi dir="ltr">https://salon.example/prices</bdi>');
     expect(out).not.toMatch(/<(img|i|script)\b/);
     expect([...out.matchAll(/<a href="([^"]*)"/g)].map((link) => link[1])).toEqual([
-      "#facts",
       `${path}/suggestions/${ONE}`,
     ]);
   });
@@ -254,7 +276,7 @@ describe("the suggestions that wait", () => {
     expect(text(await list([]))).toBe(`|${he.title}|${he.empty}|`);
     shows({ waiting: [waiting()], more: true });
     const out = await draw();
-    expect(text(out)).toContain(`|${he.title}| · יותר מ־1 הצעות|`);
+    expect(text(out)).toContain(`|${he.title} · יותר מ־1 הצעות|`);
     expect(out).toContain("אלה 1 ההצעות הראשונות");
     shows(null);
     expect(await draw()).toBe("");
@@ -262,7 +284,7 @@ describe("the suggestions that wait", () => {
 
   it.each(["operator", "viewer"])("%s: sees them all, with no control", async (role) => {
     const out = await list([waiting({ id: proposalId(4) }), replaced(), ...differing], role);
-    expect(out.replace(/<a href="#facts".*?<\/a>/, "")).not.toMatch(/<(form|button|input|a)\b/);
+    expect(out).not.toMatch(/<(form|button|input|a)\b/);
     for (const part of [he.hintReadOnly, he.differHintReadOnly, he.before]) {
       expect(out).toContain(part);
     }
@@ -273,7 +295,7 @@ describe("the suggestions that wait", () => {
     shows({ waiting: [waiting(), replaced(), ...differing], more: true });
     const out = await draw("en");
     expect(out).toContain(catalogues.en.Suggestions.blocks.replaces_value);
-    expect(text(out)).toContain("Select everything that can be approved together (1)|: Prices|");
+    expect(text(out)).toContain("|Select everything that can be approved together (1)|");
     expect(out).not.toContain("Suggestions.");
   });
 });
@@ -316,6 +338,28 @@ describe("what came of a decision", () => {
       expect(out.indexOf(words)).toBeGreaterThan(out.indexOf("|קיצוץ קצוות|"));
     },
   );
+
+  it("what holds the message is open: the group after the first, the line of the suggestion", async () => {
+    const policy = { topic: "pets", statement: "אפשר" };
+    const pets = waiting({ id: OTHER_ID, kind: "policy", after: policy, suggested: policy });
+    const after = await say(
+      { status: "approved", id: ONE, group: "policies", previous: OTHER_ID },
+      [replaced(), pets],
+    );
+    expect(after).toContain(he.approved);
+    form.state = {
+      status: "kept",
+      problem: "changed",
+      id: OTHER_ID,
+      group: "policies",
+      previous: "",
+    };
+    shows({ waiting: [replaced(), pets] });
+    const groups = cards(await draw());
+    expect(groups.map(isOpen)).toEqual([true, true]);
+    expect(groups[1]).toMatch(/<details open="" class="group\/row/);
+    expect(groups[0]).not.toMatch(/<details open="" class="group\/row/);
+  });
 
   it("many: how many, and each that stayed by name with its reason", async () => {
     const notApproved = [

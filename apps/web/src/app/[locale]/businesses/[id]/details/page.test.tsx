@@ -1,9 +1,18 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Brain } from "../../../../../api/brain";
-import { SECTIONS } from "../../../../../business/sections";
+import { SECTIONS, type Section } from "../../../../../business/sections";
 import { BRAIN, ENTRY } from "../../../../../test-support/brain";
 import { catalogues, esc, html, ID, view } from "../../../../../test-support/businesses";
-import { change, CHANGE, ME, origin, proposals } from "../../../../../test-support/proposals";
+import {
+  change,
+  CHANGE,
+  ME,
+  origin,
+  proposalId,
+  proposals,
+  replaced,
+  waiting,
+} from "../../../../../test-support/proposals";
 
 const session = vi.hoisted(() => ({ requireUser: vi.fn() }));
 vi.mock("../../../../../auth/session", async (original) => ({
@@ -49,7 +58,12 @@ const brain = (over: Partial<Record<keyof Brain, unknown>> = {}) => ({
   ...over,
 });
 const params = (locale: string) => ({ params: Promise.resolve({ locale, id: ID }) });
-const draw = async (locale: "he" | "en") => html(locale, await DetailsPage(params(locale)));
+// The page at an address: `query` is its search params (`?view=facts&section=hours`).
+const draw = async (locale: "he" | "en", query: Record<string, string | string[]> = {}) =>
+  html(locale, await DetailsPage({ ...params(locale), searchParams: Promise.resolve(query) }));
+// The facts tab, showing one section.
+const facts = (section: Section, locale: "he" | "en" = "he") =>
+  draw(locale, { view: "facts", section });
 const shows = (
   role: string,
   read: object = brain(),
@@ -66,7 +80,7 @@ const reviews = (over: object | null) =>
     over === null ? { status: "error" } : { status: "ok", proposals: proposals(over) },
   );
 const plain = (out: string) => out.replace(/<[^>]*>/g, "|");
-// The card of each section: its link, its facts and its text.
+// The card of the section that is shown: its link, its facts and its text.
 const rows = (out: string) =>
   out
     .split('<div data-slot="card"')
@@ -74,9 +88,11 @@ const rows = (out: string) =>
     .map((card) => ({
       href: /<a href="([^"]*)" aria-label=/.exec(card)![1]!,
       name: /aria-label="([^"]*)"/.exec(card)![1]!,
-      facts: [...card.matchAll(/<li .*?<\/li>/gs)].map((fact) => fact[0]),
+      facts: [...card.matchAll(/<tr class="border-t.*?<\/tr>/gs)].map((fact) => fact[0]),
       text: plain(card.slice(card.indexOf("<h3"))),
     }));
+const cardOf = async (section: Section, locale: "he" | "en" = "he") =>
+  rows(await facts(section, locale))[0]!;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -91,14 +107,15 @@ describe.each(["he", "en"] as const)("the details landing page in %s", (locale) 
 
   it("nothing filled in, never published: every section says so, and so does the banner", async () => {
     shows("owner");
-    const out = await draw(locale);
-    expect(rows(out).map((row) => row.href)).toEqual(SECTIONS.map((name) => `${details}/${name}`));
-    for (const [index, row] of rows(out).entries()) {
-      expect(row.text).toContain(m.Details.sections[SECTIONS[index]!].title);
+    for (const section of SECTIONS) {
+      const row = await cardOf(section, locale);
+      expect(row.href).toBe(`${details}/${section}`);
+      expect(row.text).toContain(m.Details.sections[section].title);
       expect(row.text).toContain(`|${m.Details.notFilled}|`);
       expect(row.name).toContain(m.Details.fill);
       expect(row.facts).toEqual([]);
     }
+    const out = await draw(locale);
     expect(out).toContain(esc(m.Details.draftNever));
     expect(out).toContain(m.Publish.never);
     expect(out).not.toContain(`>${m.Publish.live}<`);
@@ -136,7 +153,7 @@ describe.each(["he", "en"] as const)("the details landing page in %s", (locale) 
       expect(out).toContain(`<h1 class="text-2xl font-medium">${m.Details.title}</h1>`);
       expect(out).toMatch(/<p role="alert"[^>]*>[^<]+<\/p>/);
       expect(out).toContain(`<a href="${details}"`);
-      expect(rows(out)).toEqual([]);
+      expect(out).not.toContain("<nav");
     },
   );
 
@@ -179,14 +196,16 @@ describe.each(["he", "en"] as const)("the details landing page in %s", (locale) 
 
 describe("what a section counts", () => {
   const { hours } = BRAIN;
+  const summary = (row: { text: string }) => row.text.split("|").filter(Boolean)[1];
 
   it("counts lists", async () => {
     shows(
       "owner",
       brain({ ...BRAIN, employees: [BRAIN.employees[0], { ...BRAIN.employees[0], id: "x" }] }),
     );
-    const out = rows(await draw("he")).map((row) => row.text.split("|").filter(Boolean)[1]);
-    expect(out.slice(1, 6)).toEqual([
+    const out = [];
+    for (const section of SECTIONS.slice(1, 6)) out.push(summary(await cardOf(section)));
+    expect(out).toEqual([
       "2 מתוך 7 ימים · תאריך מיוחד אחד",
       "שירות אחד",
       "שני אנשי צוות",
@@ -200,27 +219,31 @@ describe("what a section counts", () => {
     [{ languages: ["he"], tone: null, reply_length: null }, 0],
     [{ languages: ["he", "en"], tone: null, reply_length: null }, 1],
     [{ languages: ["he"], handoff_rules: "תלונה" }, 1],
-  ])("preferences %j: %i facts", async (preferences, facts) => {
+  ])("preferences %j: %i facts", async (preferences, count) => {
     shows("owner", brain({ preferences: { ...BRAIN.preferences, ...preferences } }));
-    const row = rows(await draw("he")).at(-1)!;
-    expect(row.facts).toHaveLength(facts);
-    expect(row.text.includes("לא מולא")).toBe(facts === 0);
+    const row = await cardOf("preferences");
+    expect(row.facts).toHaveLength(count);
+    expect(row.text.includes("לא מולא")).toBe(count === 0);
   });
 
   it("dated days alone are not a week", async () => {
     shows("owner", brain({ hours: hours.filter((day) => day.on_date !== null) }));
-    expect(rows(await draw("en"))[1]!.text).toContain("0 of 7 days · 1 special date");
+    expect((await cardOf("hours", "en")).text).toContain("0 of 7 days · 1 special date");
   });
 });
 
-// T201 criterion 15.
+// T201 criterion 15, and T213: one section at a time, no "approved" on every row, the owner's own word unsaid.
 describe("the facts", () => {
-  const cards = async () => rows(await draw("he"));
+  const all = async () => {
+    const cards = [];
+    for (const section of SECTIONS) cards.push(await cardOf(section));
+    return cards;
+  };
 
   it("every row of the Brain is there, with its name, its value and its own form's link", async () => {
     shows("owner", BRAIN);
-    const all = await cards();
-    const texts = all.map((card) => card.facts.map((fact) => plain(fact).replace(/\|+/g, "|")));
+    const cards = await all();
+    const texts = cards.map((card) => card.facts.map((fact) => plain(fact).replace(/\|+/g, "|")));
     expect(texts.map((facts) => facts.length)).toEqual([1, 3, 1, 1, 2, 1, 1]);
     for (const [section, fact, parts] of [
       [0, 0, ["חולון", "סוקולוב 10", "03-5550000", "קומה ב"]],
@@ -234,9 +257,10 @@ describe("the facts", () => {
       [5, 0, ["יש חניה?", "כן, ברחוב."]],
       [6, 0, ["חם", "קצר", "עברית ואנגלית"]],
     ] as [number, number, string[]][]) {
-      for (const part of [...parts, "אתם", "מאושר"]) expect(texts[section]![fact]).toContain(part);
+      for (const part of parts) expect(texts[section]![fact]).toContain(part);
+      for (const not of ["|אתם|", "מאושר"]) expect(texts[section]![fact]).not.toContain(not);
     }
-    const links = all.flatMap((card) =>
+    const links = cards.flatMap((card) =>
       card.facts.flatMap((fact) => [...fact.matchAll(/<a href="([^"]*)"/g)].map((link) => link[1])),
     );
     const details = `/businesses/${ID}/details`;
@@ -251,7 +275,7 @@ describe("the facts", () => {
   const source = async (over: object | null, entry: object = {}) => {
     shows("owner", brain({ services: [{ ...BRAIN.services[0], ...entry }] }));
     reviews(over);
-    return (await cards())[2]!.facts[0]!;
+    return (await cardOf("services")).facts[0]!;
   };
 
   it("an approved one says its source and opens its quote, by a control with the fact's name", async () => {
@@ -277,9 +301,10 @@ describe("the facts", () => {
     expect(fact).toContain("תאריך המסמך: 4 בדצמבר 2026");
   });
 
-  it("an origin of another entry is not this one's", async () => {
+  it("an origin of another entry is not this one's: the owner's own word says no source", async () => {
     const fact = await source({ origins: [origin({ entry_id: ENTRY.staff })] });
-    expect(plain(fact)).toContain("|אתם|");
+    expect(plain(fact)).not.toContain("|אתם|");
+    expect(fact).not.toContain("<details");
   });
 
   // Criterion 17.
@@ -297,22 +322,47 @@ describe("the facts", () => {
   it("without the suggestions the facts are there, with who stands behind them, and a note", async () => {
     const fact = await source(null, { source: "website" });
     expect(plain(fact)).toContain("|האתר|");
-    const out = await draw("he");
-    expect(out).toContain(catalogues.he.Details.reviewError);
-    expect(out).toContain(`<a href="/businesses/${ID}/details"`);
-    expect(out).not.toContain(catalogues.he.Changes.title);
+    for (const view of ["suggestions", "changes"]) {
+      const out = await draw("he", { view });
+      expect(out).toContain(catalogues.he.Details.reviewError);
+      expect(out).toContain(`<a href="/businesses/${ID}/details"`);
+      expect(out).not.toContain('id="changes"');
+    }
     reviews({});
     expect(await draw("he")).not.toContain(catalogues.he.Details.reviewError);
   });
 
-  it.each(["operator", "viewer"])("%s: the facts and sources, and no control", async (role) => {
-    shows(role, BRAIN);
-    reviews({ origins: [origin()], changes: [change()] });
-    const out = await draw("he");
-    expect(out).not.toMatch(/<(form|button|input)\b/);
-    expect(out).toContain("<blockquote");
-    expect(out).toContain(catalogues.he.Changes.title);
-    for (const row of rows(out)) expect(row.name).toContain(catalogues.he.Details.view);
+  it.each(["operator", "viewer"])(
+    "%s: every tab, the facts and sources, and no control",
+    async (role) => {
+      shows(role, BRAIN);
+      reviews({ origins: [origin()], waiting: [waiting(), replaced()], changes: [change()] });
+      for (const view of ["suggestions", "facts", "changes"]) {
+        const out = await draw("he", { view });
+        expect(out).not.toMatch(/<(form|button|input)\b/);
+        expect([...out.matchAll(/aria-current="page"/g)]).toHaveLength(view === "facts" ? 2 : 1);
+      }
+      expect(await draw("he", { view: "changes" })).toContain('id="changes"');
+      for (const section of SECTIONS)
+        expect((await cardOf(section)).name).toContain(catalogues.he.Details.view);
+      expect((await facts("services")).match(/<blockquote/g)).toHaveLength(1);
+    },
+  );
+
+  it("the menu has every section, a dot where a suggestion waits, and how many facts", async () => {
+    shows("owner", BRAIN);
+    reviews({ waiting: [waiting()] });
+    const nav = /<nav aria-label="הקטגוריות[^"]*".*?<\/nav>/s.exec(await facts("hours"))![0];
+    const links = [...nav.matchAll(/<a href="([^"]*)"[^>]*>(.*?)<\/a>/g)];
+    expect(links.map((link) => link[1])).toEqual(
+      SECTIONS.map((section) => `/businesses/${ID}/details?view=facts&amp;section=${section}`),
+    );
+    expect(
+      links.filter((link) => link[0].includes('aria-current="page"')).map((l) => l[1]),
+    ).toEqual([`/businesses/${ID}/details?view=facts&amp;section=hours`]);
+    const texts = links.map((link) => plain(link[2]!).replace(/\|+/g, "|"));
+    expect(texts[1]).toBe("שעות פעילות|3|");
+    expect(texts[2]).toBe(`שירותים ומחירים|${catalogues.he.Details.waitingHere}|1|`);
   });
 });
 
@@ -320,15 +370,15 @@ describe("the last changes", () => {
   const list = async (changes: object[], live: object | null = null) => {
     shows("owner", BRAIN, live, "Asia/Tokyo");
     reviews({ changes });
-    const out = await draw("he");
-    return [...out.slice(out.indexOf("שינויים אחרונים")).matchAll(/<li .*?<\/li>/gs)].map(
+    const out = await draw("he", { view: "changes" });
+    return [...out.slice(out.indexOf('id="changes"')).matchAll(/<li .*?<\/li>/gs)].map(
       (item) => item[0],
     );
   };
 
-  it("none: there is no card", async () => {
+  it("none: the tab says so", async () => {
     shows("owner", BRAIN);
-    expect(await draw("he")).not.toContain("שינויים אחרונים");
+    expect(await draw("he", { view: "changes" })).toContain(catalogues.he.Changes.empty);
   });
 
   it("each says what, when in the business's time zone and who, with an undo of its own name", async () => {
@@ -373,7 +423,7 @@ describe("the last changes", () => {
   ] as const)("%j is said above the list, also when the list is empty now", async (state, key) => {
     shows("owner", BRAIN);
     form.state = { ...state, change: CHANGE };
-    expect(await draw("he")).toMatch(
+    expect(await draw("he", { view: "changes" })).toMatch(
       new RegExp(`<p tabindex="-1"[^>]*>${catalogues.he.Undo[key]}</p>`, "i"),
     );
   });
@@ -383,9 +433,91 @@ describe("the last changes", () => {
     async (problem, text) => {
       form.state = { status: "kept", change: CHANGE, problem };
       const [item] = await list([change()]);
-      expect(await draw("he")).toContain(text);
+      expect(await draw("he", { view: "changes" })).toContain(text);
       const again = ["key_taken", "list_full", "unavailable", "generic"].includes(problem);
       expect(item!.includes("<button")).toBe(again);
     },
   );
+});
+
+// T213: the header, the numbers and the tabs.
+describe("the tabs", () => {
+  const he = catalogues.he.Details;
+  const page = `/businesses/${ID}/details`;
+  const differ = [
+    waiting({ id: proposalId(3), disagrees_with: [proposalId(4)] }),
+    waiting({ id: proposalId(4), disagrees_with: [proposalId(3)] }),
+  ];
+  const tabs = (out: string) => {
+    const nav = /<nav aria-label="חלקי המוח העסקי".*?<\/nav>/s.exec(out)![0];
+    return [...nav.matchAll(/<a href="([^"]*)"([^>]*)>(.*?)<\/a>/g)].map((link) => ({
+      href: link[1],
+      current: link[2]!.includes('aria-current="page"'),
+      text: plain(link[3]!).replace(/\|+/g, "|"),
+    }));
+  };
+  const stats = (out: string) =>
+    [
+      .../<ul aria-label="המוח העסקי במספרים".*?<\/ul>/s
+        .exec(out)![0]
+        .matchAll(/<a href="([^"]*)"[^>]*>(.*?)<\/a>/g),
+    ].map((link) => [link[1], plain(link[2]!).replace(/\|+/g, "|")]);
+
+  it.each([
+    [{}, 0],
+    [{ view: "facts" }, 1],
+    [{ view: "changes" }, 2],
+    [{ view: "nope" }, 0],
+    [{ view: ["facts", "changes"] }, 0],
+  ])("%j: the tab shown is the current one, each a link of its own", async (query, current) => {
+    shows("owner", BRAIN);
+    reviews({ waiting: [waiting(), ...differ], changes: [change()] });
+    const out = tabs(await draw("he", query));
+    expect(out).toEqual([
+      { href: page, current: current === 0, text: `${he.tabs.suggestions}|3|` },
+      { href: `${page}?view=facts`, current: current === 1, text: `${he.tabs.facts}|10|` },
+      { href: `${page}?view=changes`, current: current === 2, text: `${he.tabs.changes}|1|` },
+    ]);
+  });
+
+  it("the numbers: facts, waiting, and sets that differ, each a way to its tab", async () => {
+    shows("owner", BRAIN);
+    reviews({ waiting: [waiting({ id: proposalId(5) }), ...differ], more: true });
+    expect(stats(await draw("he"))).toEqual([
+      [`${page}?view=facts`, "|10|עובדות מאושרות|"],
+      [page, "|3+|הצעות ממתינות|"],
+      [page, "|1|סתירה פתוחה|"],
+    ]);
+  });
+
+  it("nothing suggested: zeros, and the tab says so", async () => {
+    shows("owner");
+    const out = await draw("he");
+    expect(stats(out)).toEqual([
+      [`${page}?view=facts`, "|0|עובדות מאושרות|"],
+      [page, "|0|הצעות ממתינות|"],
+      [page, "|0|סתירות פתוחות|"],
+    ]);
+    expect(out).toContain(catalogues.he.Suggestions.empty);
+  });
+
+  it("the suggestions could not be read: only the facts are counted, the tabs have no number to guess", async () => {
+    shows("owner", BRAIN);
+    reviews(null);
+    const out = await draw("he");
+    expect(stats(out)).toEqual([[`${page}?view=facts`, "|10|עובדות מאושרות|"]]);
+    expect(tabs(out).map((tab) => tab.text)).toEqual([
+      he.tabs.suggestions,
+      `${he.tabs.facts}|10|`,
+      he.tabs.changes,
+    ]);
+  });
+
+  it("the version bar: the live version, and the publish button beside it", async () => {
+    shows("owner", BRAIN, { version: 3, created_at: "2026-12-03T10:00:00Z" });
+    const bar = /<div data-slot="card"[^>]*role="group".*?<\/form>/s.exec(await draw("en"))![0];
+    expect(bar).toContain('aria-label="Publish"');
+    expect(bar).toContain(catalogues.en.Publish.liveVersion.replace("{version}", "3"));
+    expect(bar).toContain(`>${catalogues.en.Publish.submit}<`);
+  });
 });

@@ -166,8 +166,7 @@ export type ChangeRow = {
 export function LastChanges({ businessId, changes }: { businessId: string; changes: ChangeRow[] }) {
   const t = useTranslations("Changes");
   const [state, action] = useActionState(undo, START);
-  // The card goes with the last change, but not before the message of its undo was read.
-  if (changes.length === 0 && state.status !== "undone" && state.status !== "kept") return null;
+  // The card is its tab's whole content (T213): with no change it says so, under what came of the last undo.
   return (
     <Card className="p-0">
       <div className="px-5 pt-4.5 pb-3">
@@ -179,6 +178,9 @@ export function LastChanges({ businessId, changes }: { businessId: string; chang
         )}
         <UndoMessage state={state} className={cn("mt-3", state.status === "undone" && BOX)} />
       </div>
+      {changes.length === 0 && (
+        <p className="border-t px-5 py-3.5 text-sm text-muted-foreground">{t("empty")}</p>
+      )}
       <ul>
         {changes.map((change) => (
           <li

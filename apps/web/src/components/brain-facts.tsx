@@ -1,17 +1,21 @@
 import { useLocale, useTranslations } from "next-intl";
-import { Card } from "@aibos/ui";
+import { Card, cn } from "@aibos/ui";
 import type { Brain } from "../api/brain";
 import type { Origin } from "../api/proposals";
-import { factsOf, originOf, type BrainFact } from "../business/entries";
+import { searchText, shownFacts, viewHref } from "../business/details-view";
+import { originOf, type BrainFact } from "../business/entries";
 import { detailsPath, filledIn, SECTIONS, type Section } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import { EntryValue, useEntryName } from "./entry-value";
+import { FactSearch, type SearchSection } from "./fact-search";
+import { CELL, FactsTable } from "./facts-table";
 import { FACTS_ID, LINK } from "./overview-parts";
 import { FactSource } from "./source-line";
 import { StatusPill } from "./status-pill";
 
-// Every fact of the Brain by section: the design's table (Knowledge.dc.html: fact, value, source, status), as
-// rows that stack on a phone. What is in the Brain is approved, so that is every row's status.
+// What the receptionist knows: a menu of the sections and one section at a time, as the design's table (Knowledge:
+// fact, value, source), and a search across all of them (T213). Everything here is approved, so no row says so; the
+// source is said only when it is not the owner's own word.
 
 // How much is in a section, or that nothing is. The contact and the preferences are one entry, which is there to
 // read.
@@ -29,22 +33,23 @@ function Summary({ section, brain }: { section: Section; brain: Brain }) {
 
 function Fact({
   fact,
+  name,
   origin,
   href,
 }: {
   fact: BrainFact;
+  name: string;
   origin: Origin | null;
   // The fact's own form, when it has one that is not the section's.
   href: string | null;
 }) {
-  const t = useTranslations("Details");
-  const name = useEntryName()(fact.kind, fact.entry as object);
   // The one entry of its section is called what the section is, just above it.
   const named = fact.id !== null;
+  const ownWord = origin === null && fact.source === "owner";
   return (
-    <li className="grid gap-x-6 gap-y-2 border-t px-5 py-3.5 sm:grid-cols-[minmax(0,10rem)_minmax(0,1fr)_minmax(0,15rem)]">
+    <tr className="border-t max-sm:block max-sm:py-2">
       {named && (
-        <p className="text-sm font-medium wrap-anywhere">
+        <th scope="row" className={cn(CELL, "font-medium wrap-anywhere sm:w-[28%]")}>
           {href ? (
             <a
               href={href}
@@ -55,80 +60,148 @@ function Fact({
           ) : (
             <bdi>{name}</bdi>
           )}
-        </p>
+        </th>
       )}
-      <div className={named ? "min-w-0 text-sm" : "min-w-0 text-sm sm:col-span-2"}>
+      <td colSpan={named ? 1 : 2} className={cn(CELL, "min-w-0 wrap-anywhere")}>
         <EntryValue {...fact} />
-      </div>
-      <div className="flex min-w-0 items-start justify-between gap-3">
-        <FactSource source={fact.source} origin={origin} name={name} />
-        <StatusPill tone="approved">{t("approved")}</StatusPill>
-      </div>
-    </li>
+      </td>
+      <td className={cn(CELL, "sm:w-[24%]", ownWord && "max-sm:hidden")}>
+        {!ownWord && <FactSource source={fact.source} origin={origin} name={name} />}
+      </td>
+    </tr>
   );
 }
 
-// `origins` is empty when they could not be read: each fact then says only who stands behind it.
+// The sections, as links. On a phone a row that scrolls sideways; a dot where a suggestion waits.
+function SectionMenu({
+  page,
+  brain,
+  current,
+  waiting,
+}: {
+  page: string;
+  brain: Brain;
+  current: Section;
+  waiting: ReadonlySet<Section>;
+}) {
+  const t = useTranslations("Details");
+  return (
+    <nav aria-label={t("sectionsLabel")} className="min-w-0 md:sticky md:top-4">
+      <ul className="flex gap-1.5 overflow-x-auto md:flex-col md:gap-0.5 md:overflow-visible">
+        {SECTIONS.map((section) => {
+          const count = shownFacts(section, brain).length;
+          const here = section === current;
+          return (
+            <li key={section} className="shrink-0">
+              <a
+                href={viewHref(page, "facts", section)}
+                aria-current={here ? "page" : undefined}
+                className={cn(
+                  "flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm whitespace-nowrap max-md:border",
+                  here
+                    ? "bg-accent text-accent-foreground max-md:border-accent-border"
+                    : "text-muted-foreground hover:bg-card hover:text-foreground",
+                )}
+              >
+                {t(`sections.${section}.title`)}
+                {waiting.has(section) && (
+                  <span className="size-1.5 shrink-0 rounded-full bg-warning">
+                    <span className="sr-only">{t("waitingHere")}</span>
+                  </span>
+                )}
+                {count > 0 && <span className="ms-auto text-xs">{count}</span>}
+              </a>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
+
+// `origins` is empty when they could not be read: each fact then says only who stands behind it. `waiting`: the
+// sections that have a suggestion waiting.
 export function BrainFacts({
   businessId,
   brain,
   origins,
+  waiting,
   edits,
+  section: current,
+  page,
 }: {
   businessId: string;
   brain: Brain;
   origins: readonly Origin[];
+  waiting: ReadonlySet<Section>;
   edits: boolean;
+  section: Section;
+  // The first page's address.
+  page: string;
 }) {
   const t = useTranslations("Details");
   const locale = useLocale();
+  const entryName = useEntryName();
+
+  const rowsOf = (section: Section) => {
+    const path = detailsPath(businessId, section);
+    return shownFacts(section, brain).map((fact) => {
+      const name = entryName(fact.kind, fact.entry as object);
+      // Days of the week and policies are edited together, in the section's one form.
+      const own =
+        fact.kind === "service" ||
+        fact.kind === "employee" ||
+        fact.kind === "faq" ||
+        (fact.kind === "hours" && fact.entry.on_date != null);
+      const key = fact.id ?? fact.kind;
+      return {
+        key,
+        text: searchText(name, t(`sections.${section}.title`), fact.entry),
+        row: (
+          <Fact
+            key={key}
+            fact={fact}
+            name={name}
+            origin={originOf(origins, fact.kind, fact.id)}
+            href={own ? getPathname({ href: `${path}/${fact.id}`, locale }) : null}
+          />
+        ),
+      };
+    });
+  };
+  const all: SearchSection[] = SECTIONS.map((section) => ({
+    section,
+    title: t(`sections.${section}.title`),
+    rows: rowsOf(section),
+  }));
+
+  const title = t(`sections.${current}.title`);
+  const rows = all.find((one) => one.section === current)!.rows;
+  const action = t(!edits ? "view" : rows.length > 0 ? "edit" : "fill");
   return (
-    <section className="flex flex-col gap-4">
-      <h2 id={FACTS_ID} tabIndex={-1} className="scroll-mt-4 text-lg font-medium">
+    <section aria-labelledby={FACTS_ID} className="flex flex-col gap-3">
+      <h2 id={FACTS_ID} tabIndex={-1} className="sr-only">
         {t("sectionsTitle")}
       </h2>
-      {SECTIONS.map((section) => {
-        const path = detailsPath(businessId, section);
-        const title = t(`sections.${section}.title`);
-        // A row that was saved empty says nothing, so the section is as good as empty.
-        const facts = filledIn(section, brain).length > 0 ? factsOf(section, brain) : [];
-        const action = t(!edits ? "view" : facts.length > 0 ? "edit" : "fill");
-        return (
-          <Card key={section} className="p-0">
+      <div className="grid gap-4 md:grid-cols-[12rem_minmax(0,1fr)] md:items-start">
+        <SectionMenu page={page} brain={brain} current={current} waiting={waiting} />
+        <FactSearch sections={all}>
+          <Card className="p-0">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-5 py-1.5">
               <h3 className="text-base font-medium">{title}</h3>
-              <Summary section={section} brain={brain} />
+              <Summary section={current} brain={brain} />
               <a
-                href={getPathname({ href: path, locale })}
+                href={getPathname({ href: detailsPath(businessId, current), locale })}
                 aria-label={t("sectionLink", { action, section: title })}
                 className={`ms-auto inline-flex h-11 min-w-11 items-center justify-end px-1 text-small ${LINK}`}
               >
                 {action}
               </a>
             </div>
-            {facts.length > 0 && (
-              <ul>
-                {facts.map((fact) => {
-                  // Days of the week and policies are edited together, in the section's one form.
-                  const own =
-                    fact.kind === "service" ||
-                    fact.kind === "employee" ||
-                    fact.kind === "faq" ||
-                    (fact.kind === "hours" && fact.entry.on_date != null);
-                  return (
-                    <Fact
-                      key={fact.id ?? fact.kind}
-                      fact={fact}
-                      origin={originOf(origins, fact.kind, fact.id)}
-                      href={own ? getPathname({ href: `${path}/${fact.id}`, locale }) : null}
-                    />
-                  );
-                })}
-              </ul>
-            )}
+            {rows.length > 0 && <FactsTable>{rows.map((row) => row.row)}</FactsTable>}
           </Card>
-        );
-      })}
+        </FactSearch>
+      </div>
     </section>
   );
 }
