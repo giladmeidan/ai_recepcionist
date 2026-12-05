@@ -312,7 +312,9 @@ def hand_built_answers() -> list[httpx2.Response]:
                 ],
             }
         ),
-        question("services.any", "אילו טיפולים אתם מציעים, ובכמה?"),
+        # A candidate after a location answer (its group first): a pick outside the
+        # candidates falls back (`off_list`), and the check wants every question shown.
+        question("location.street", "באיזה רחוב נמצא הסלון?"),
         whole(
             {
                 **nothing,
