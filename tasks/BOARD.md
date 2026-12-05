@@ -125,4 +125,4 @@ How each task went is in its task file and pull request.
 | T097 | One name for the receptionist: "המזכירה", and "המזכירה הדיגיטלית" to customers | 2026-12-04, pull request #92 |
 | T098 | Four more policy topics, and the owner's schema-retro decisions | 2026-12-04, pull request #93 |
 | T201 | Review suggested facts on "מוח עסקי": every fact with its source, approve, edit, reject or approve many at once, undo of the owner's own changes | 2026-12-05, pull request #95 |
-| T213 | A calmer "מוח עסקי": tabs, folded suggestions, one facts section at a time, search | 2026-12-05, pull request PRNUM |
+| T213 | A calmer "מוח עסקי": tabs, folded suggestions, one facts section at a time, search | 2026-12-05, pull request #96 |

@@ -129,7 +129,7 @@ Verdict: ready. No blockers or majors; 5 minors. Note for the orchestrator: crit
 
 ## Outcome — written by the orchestrator
 
-- Pull request: PRNUM
+- Pull request: #96
 - What works: "מוח עסקי" is three tabs (`?view=`), conflicts first, suggestions folded by category, one facts
   section at a time (`&section=`) with a search across all of them, changes and undo on their own tab. The demo
   salon's page went from 6,306 px to 750 px (orchestrator, browser, 2026-12-05); phone and desktop looked at.
