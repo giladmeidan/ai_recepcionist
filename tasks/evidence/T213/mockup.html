@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>מוח עסקי – הדגמה</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Hebrew:wght@400;500&family=IBM+Plex+Sans:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#17191A;--card:#1F2223;--sec:#262A2B;--muted:#2A2E2D;--border:#2C302F;
+  --fg:#E9EEEB;--mfg:#8E9692;--sub:#5B6460;
+  --primary:#3FB984;--phover:#5FD3A0;--pfg:#0D1F17;--accent:#1C3027;--aborder:#2E7D5B;--afaint:#23302A;
+  --warn:#D9A54A;--warnsoft:#33291A;--danger:#E07A7A;--dangersoft:#352020;--info:#79A9E0;--infosoft:#1D2838;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.6 "IBM Plex Sans Hebrew","IBM Plex Sans",sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}
+a{color:var(--primary);text-underline-offset:3px}
+:focus-visible{outline:2px solid var(--primary);outline-offset:2px}
+.layout{display:flex;min-height:100vh}
+.side{width:220px;flex:none;border-inline-start:0;border-inline-end:1px solid var(--border);padding:20px 14px;display:flex;flex-direction:column;gap:4px}
+.side .brand{font-weight:500;margin-bottom:14px}
+.side .biz{background:var(--card);border-radius:8px;padding:8px 10px;margin-bottom:12px;font-size:13px}
+.side a{display:block;padding:7px 10px;border-radius:8px;color:var(--fg);text-decoration:none;font-size:13px}
+.side a.on{background:var(--accent);color:var(--primary)}
+.side .badge{float:left;background:var(--warnsoft);color:var(--warn);border-radius:99px;padding:0 7px;font-size:11px}
+main{flex:1;min-width:0;padding:24px 28px 60px;max-width:1080px}
+h1{font-size:24px;font-weight:500;margin:0}
+.lead{color:var(--mfg);margin:4px 0 0;font-size:13px}
+.top{display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px;justify-content:space-between}
+.verbar{display:flex;align-items:center;gap:12px;background:var(--card);border:1px solid var(--border);border-radius:12px;padding:8px 8px 8px 14px;padding-inline-start:14px;padding-inline-end:8px}
+.verbar .meta{font-size:12px;color:var(--mfg)}
+.pill{display:inline-flex;align-items:center;border-radius:99px;padding:1px 9px;font-size:12px;white-space:nowrap}
+.p-ok{background:var(--accent);color:var(--primary)}
+.p-warn{background:var(--warnsoft);color:var(--warn)}
+.p-bad{background:var(--dangersoft);color:var(--danger)}
+.p-info{background:var(--infosoft);color:var(--info)}
+.p-n{background:var(--muted);color:var(--mfg)}
+.btn{border:1px solid var(--border);background:var(--card);border-radius:8px;padding:6px 14px;font-size:13px}
+.btn:hover{border-color:var(--aborder)}
+.btn-p{background:var(--primary);color:var(--pfg);border-color:var(--primary);font-weight:500}
+.btn-p:hover{background:var(--phover)}
+.btn-g{background:transparent;border-color:transparent;color:var(--mfg)}
+.btn-g:hover{color:var(--fg)}
+.draft{margin-top:14px;display:flex;align-items:center;gap:10px;background:var(--warnsoft);color:var(--warn);border-radius:10px;padding:8px 14px;font-size:13px}
+.draft b{font-weight:500}
+.draft .btn{margin-inline-start:auto}
+
+/* stats */
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:18px 0 6px}
+.stat{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:12px 14px;text-align:start}
+.stat:hover{border-color:var(--aborder)}
+.stat .n{font-size:26px;font-weight:500;line-height:1.2}
+.stat .l{font-size:12px;color:var(--mfg)}
+.stat.warn .n{color:var(--warn)} .stat.bad .n{color:var(--danger)}
+
+/* tabs */
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin:18px 0 18px}
+.tab{background:none;border:0;border-bottom:2px solid transparent;padding:10px 14px;color:var(--mfg);display:flex;align-items:center;gap:8px;margin-bottom:-1px}
+.tab.on{color:var(--fg);border-color:var(--primary)}
+.tab .c{background:var(--muted);color:var(--mfg);border-radius:99px;padding:0 7px;font-size:11px}
+.tab.on .c.w{background:var(--warnsoft);color:var(--warn)}
+.panel{display:none}.panel.on{display:block}
+
+/* suggestions */
+.toolbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.toolbar .hint{color:var(--mfg);font-size:13px;flex:1;min-width:220px}
+.conflict{border:1px solid #5a3030;background:linear-gradient(0deg,var(--card),var(--card));border-radius:14px;padding:16px;margin-bottom:16px}
+.conflict h3{margin:0 0 2px;font-size:15px;font-weight:500;display:flex;align-items:center;gap:8px}
+.conflict .why{color:var(--mfg);font-size:13px;margin:0 0 12px}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.choice{border:1px solid var(--border);border-radius:10px;padding:12px;background:var(--bg);display:flex;flex-direction:column;gap:6px;text-align:start}
+.choice:hover,.choice.sel{border-color:var(--aborder);background:var(--afaint)}
+.choice .v{font-size:18px;font-weight:500}
+.choice .src{font-size:12px;color:var(--mfg)}
+.choice q{font-size:12px;color:var(--mfg)}
+.conflict .foot{display:flex;gap:8px;margin-top:12px;align-items:center}
+.conflict .foot .meta{font-size:12px;color:var(--mfg);margin-inline-end:auto}
+
+.group{background:var(--card);border:1px solid var(--border);border-radius:14px;margin-bottom:10px;overflow:hidden}
+.ghead{display:flex;align-items:center;gap:10px;padding:12px 16px;width:100%;background:none;border:0;text-align:start}
+.ghead .t{font-size:15px;font-weight:500}
+.ghead .chev{margin-inline-start:auto;color:var(--mfg);transition:transform .15s}
+.group.open .chev{transform:rotate(180deg)}
+.ghead .act{margin-inline-start:auto}
+.gbody{display:none;border-top:1px solid var(--border)}
+.group.open .gbody{display:block}
+.row{display:grid;grid-template-columns:24px minmax(0,1.3fr) minmax(0,1.6fr) minmax(0,1fr) auto 20px;align-items:center;gap:12px;padding:10px 16px;border-top:1px solid var(--border);cursor:pointer}
+.row:first-child{border-top:0}
+.row:hover{background:#222627}
+.row .name{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .chg{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .chg .old{color:var(--danger);text-decoration:line-through;text-decoration-color:#E07A7A88}
+.row .chg .arr{color:var(--sub);margin:0 6px}
+.row .chg .new{color:var(--primary)}
+.row .src{font-size:12px;color:var(--mfg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row .rc{color:var(--sub);transition:transform .15s}
+.row.open .rc{transform:rotate(180deg)}
+.cb{width:16px;height:16px;accent-color:var(--primary)}
+.detail{display:none;padding:4px 16px 16px 16px;padding-inline-start:52px;background:#1c1f20}
+.row.open+.detail{display:block}
+.ba{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:8px 0}
+.ba div{background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px 10px}
+.ba small{display:block;color:var(--mfg);font-size:11px}
+.quote{font-size:12px;color:var(--mfg);border-inline-start:2px solid var(--border);padding-inline-start:10px;margin:8px 0}
+.detail .acts{display:flex;gap:8px}
+.more{padding:10px 16px;border-top:1px solid var(--border);color:var(--mfg);font-size:13px;background:none;border-left:0;border-right:0;border-bottom:0;width:100%;text-align:start}
+.more:hover{color:var(--fg)}
+.bulkbar{position:sticky;bottom:16px;margin-top:16px;display:flex;align-items:center;gap:12px;background:var(--sec);border:1px solid var(--aborder);border-radius:12px;padding:10px 14px;box-shadow:0 8px 24px #0008}
+.bulkbar .meta{flex:1;font-size:13px}
+
+/* knowledge */
+.kgrid{display:grid;grid-template-columns:200px minmax(0,1fr);gap:20px;align-items:start}
+.snav{display:flex;flex-direction:column;gap:2px;position:sticky;top:16px}
+.snav button{display:flex;align-items:center;gap:8px;background:none;border:0;border-radius:8px;padding:8px 10px;text-align:start;color:var(--mfg)}
+.snav button:hover{color:var(--fg);background:var(--card)}
+.snav button.on{background:var(--accent);color:var(--primary)}
+.snav .n{margin-inline-start:auto;font-size:12px}
+.snav .dot{width:6px;height:6px;border-radius:50%;background:var(--warn)}
+.search{display:flex;gap:10px;margin-bottom:12px}
+.search input{flex:1;background:var(--bg);border:1px solid var(--border);border-radius:8px;padding:8px 12px;color:var(--fg);font:inherit}
+.search input::placeholder{color:var(--mfg)}
+.scard{background:var(--card);border:1px solid var(--border);border-radius:14px;overflow:hidden}
+.shead{display:flex;align-items:center;gap:10px;padding:12px 16px;border-bottom:1px solid var(--border)}
+.shead h3{margin:0;font-size:16px;font-weight:500}
+.shead .meta{font-size:12px;color:var(--mfg)}
+.shead .btn{margin-inline-start:auto}
+.facts{width:100%;border-collapse:collapse}
+.facts th{font-size:11px;font-weight:500;color:var(--mfg);text-align:start;padding:8px 16px;border-bottom:1px solid var(--border)}
+.facts td{padding:9px 16px;border-bottom:1px solid var(--border);vertical-align:top}
+.facts tr:last-child td{border-bottom:0}
+.facts tr:hover td{background:#222627}
+.facts td.n{font-weight:500;width:28%}
+.facts td.v .d{display:block;color:var(--mfg);font-size:12px}
+.facts td.s{font-size:12px;color:var(--mfg);width:22%;white-space:nowrap}
+.num{unicode-bidi:isolate}
+.legend{font-size:12px;color:var(--mfg);margin-top:10px}
+
+/* changes */
+.clist{background:var(--card);border:1px solid var(--border);border-radius:14px}
+.citem{display:flex;gap:12px;align-items:center;padding:11px 16px;border-top:1px solid var(--border)}
+.citem:first-child{border-top:0}
+.citem .w{flex:1}
+.citem .t{font-size:12px;color:var(--mfg);white-space:nowrap}
+
+/* annotations */
+.note{border:1px dashed #79A9E066;background:#1D283855;color:var(--info);border-radius:10px;padding:8px 12px;font-size:12px;margin:8px 0 14px}
+.note b{font-weight:500}
+.hidenotes .note{display:none}
+.toggle-notes{position:fixed;bottom:14px;left:14px;z-index:9;background:var(--infosoft);color:var(--info);border:1px solid #79A9E055;border-radius:99px;padding:6px 14px;font-size:12px}
+
+@media (max-width:820px){
+  .side{display:none}
+  main{padding:16px 16px 80px}
+  .stats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .choices{grid-template-columns:1fr}
+  .row{grid-template-columns:24px minmax(0,1fr) auto 20px}
+  .row .chg,.row .src{display:none}
+  .row .name{white-space:normal}
+  .detail{padding-inline-start:16px}
+  .ba{grid-template-columns:1fr}
+  .kgrid{grid-template-columns:1fr}
+  .snav{flex-direction:row;overflow-x:auto;position:static;gap:6px}
+  .snav button{white-space:nowrap;border:1px solid var(--border)}
+  .snav .n{margin:0}
+  .facts thead{display:none}
+  .facts td{display:block;border:0;padding:2px 16px;width:auto!important}
+  .facts tr{display:block;border-bottom:1px solid var(--border);padding:8px 0}
+  .tabs{overflow-x:auto}
+  .tab{white-space:nowrap}
+}
+</style>
+</head>
+<body>
+<div class="layout">
+<nav class="side">
+  <div class="brand">AI Business OS</div>
+  <div class="biz">מספרת דנה<br><span style="color:var(--mfg)">תל אביב</span></div>
+  <a href="#">סקירה</a>
+  <a href="#" class="on">מוח עסקי <span class="badge">12</span></a>
+  <a href="#">שיחת ניסיון</a>
+  <a href="#">כל העסקים</a>
+</nav>
+
+<main>
+  <div class="top">
+    <div>
+      <h1>המוח העסקי</h1>
+      <p class="lead">כל מה שהמזכירה יודעת על העסק, ומאיפה כל פרט הגיע.</p>
+    </div>
+    <div class="verbar">
+      <div>
+        <div style="display:flex;gap:8px;align-items:center;font-weight:500">גרסה 16 <span class="pill p-ok">חיה</span></div>
+        <div class="meta">פורסמה 5 בדצמבר, 11:17</div>
+      </div>
+      <button class="btn btn-p">פרסום</button>
+    </div>
+  </div>
+  <div class="note"><b>1.</b> כרטיס הפרסום הגדול והבאנר הצהוב הפכו לפס קטן אחד בראש הדף. מצב הגרסה תמיד גלוי, בלי לתפוס חצי מסך.</div>
+
+  <div class="draft"><b>3 שינויים שעוד לא פורסמו.</b> המזכירה עדיין עונה לפי גרסה 16. <button class="btn" onclick="showTab('changes')">מה השתנה</button></div>
+
+  <div class="stats">
+    <button class="stat" onclick="showTab('facts')"><div class="n">58</div><div class="l">עובדות מאושרות</div></button>
+    <button class="stat warn" onclick="showTab('sugg')"><div class="n">12</div><div class="l">הצעות ממתינות</div></button>
+    <button class="stat bad" onclick="showTab('sugg')"><div class="n">1</div><div class="l">סתירה פתוחה</div></button>
+    <button class="stat" onclick="showTab('facts');pick('services')"><div class="n">1</div><div class="l">פרט חסר (מחיר תוספות)</div></button>
+  </div>
+  <div class="note"><b>2.</b> שורת מספרים מהעיצוב המקורי שלך (Knowledge). רואים במבט אחד מה מצב המוח, וכל מספר הוא קיצור דרך.</div>
+
+  <div class="tabs" role="tablist">
+    <button class="tab on" data-tab="sugg" onclick="showTab('sugg')">ממתין לאישור <span class="c w">12</span></button>
+    <button class="tab" data-tab="facts" onclick="showTab('facts')">מה המזכירה יודעת <span class="c">58</span></button>
+    <button class="tab" data-tab="changes" onclick="showTab('changes')">שינויים אחרונים <span class="c">3</span></button>
+  </div>
+  <div class="note"><b>3.</b> שלוש לשוניות במקום דף אחד ארוך (היום ~6,300 פיקסלים). כל לשונית היא כתובת משלה, כך שקישור מ"סקירה" יכול לפתוח ישר את ההצעות.</div>
+
+  <!-- ============ SUGGESTIONS ============ -->
+  <section class="panel on" id="p-sugg">
+    <div class="toolbar">
+      <p class="hint" style="margin:0">פרטים שנמצאו באתר ובקבצים שלכם. מה שתאשרו ייכנס למוח, ויגיע ללקוחות בפרסום הבא.</p>
+      <button class="btn btn-g" onclick="allGroups(true)">פתיחת הכל</button>
+      <button class="btn btn-g" onclick="allGroups(false)">סגירת הכל</button>
+    </div>
+
+    <div class="conflict">
+      <h3><span class="pill p-bad">סתירה</span> שעות יום שישי</h3>
+      <p class="why">שני מקורות אומרים דברים שונים. עד שתבחרו, המזכירה תענה לפי מה שכתוב היום (09:00–13:00).</p>
+      <div class="choices">
+        <button class="choice sel" onclick="sel(this)">
+          <span class="src">כתוב היום · המחירון, עמ׳ 2</span>
+          <span class="v num">09:00–13:00</span>
+          <q>ימי שישי 09:00–13:00</q>
+        </button>
+        <button class="choice" onclick="sel(this)">
+          <span class="src">חדש · האתר, צור קשר</span>
+          <span class="v num">09:00–14:00</span>
+          <q>שישי: 9:00 עד 14:00</q>
+        </button>
+      </div>
+      <div class="foot"><span class="meta">הבחירה תדחה את האפשרות השנייה.</span><button class="btn btn-g">ערך אחר…</button><button class="btn btn-p">אישור הבחירה</button></div>
+    </div>
+    <div class="note"><b>4.</b> סתירות יוצאות מהרשימה לכרטיס החלטה בראש: שתי האפשרויות זו לצד זו, בוחרים בלחיצה. זה הדבר היחיד שבאמת דורש מחשבה.</div>
+
+    <div class="group open" data-g>
+      <button class="ghead" onclick="tg(this)">
+        <span class="t">מחירים</span><span class="pill p-warn">חשוב במיוחד</span><span class="pill p-n">4</span>
+        <span class="chev">⌄</span>
+      </button>
+      <div class="gbody">
+        <div class="row" onclick="tr(event,this)"><input type="checkbox" class="cb" checked><span class="name">טיפול קראטין</span><span class="chg"><span class="old num">החל מ־600 ₪</span><span class="arr">←</span><span class="new num">550 ₪</span></span><span class="src">האתר · כדאי לבדוק</span><span class="pill p-warn">מחליף ערך</span><span class="rc">⌄</span></div>
+        <div class="detail">
+          <div class="ba"><div><small>כתוב עכשיו</small>החל מ־600 ₪ · 120 דקות</div><div><small>אחרי האישור</small>550 ₪ · 120 דקות</div></div>
+          <div class="quote">״טיפול קראטין – 550 ₪ בלבד, כשעתיים.״ · salon-dana.example/services · נקרא 5 בדצמבר</div>
+          <div class="acts"><button class="btn btn-p">אישור</button><button class="btn">עריכה ואישור</button><button class="btn btn-g">דחייה</button></div>
+        </div>
+        <div class="row" onclick="tr(event,this)"><input type="checkbox" class="cb" checked><span class="name">תספורת גבר</span><span class="chg"><span class="old num">90 ₪</span><span class="arr">←</span><span class="new num">95 ₪</span></span><span class="src">מחירון דנה.pdf</span><span class="pill p-warn">מחליף ערך</span><span class="rc">⌄</span></div>
+        <div class="detail"><div class="ba"><div><small>כתוב עכשיו</small>90 ₪ · 30 דקות</div><div><small>אחרי האישור</small>95 ₪ · 30 דקות</div></div><div class="acts"><button class="btn btn-p">אישור</button><button class="btn">עריכה ואישור</button><button class="btn btn-g">דחייה</button></div></div>
+        <div class="row" onclick="tr(event,this)"><input type="checkbox" class="cb" checked><span class="name">תוספות שיער</span><span class="chg"><span class="new num">החל מ־1,200 ₪</span></span><span class="src">מחירון דנה.pdf · ודאות גבוהה</span><span class="pill p-info">חדש</span><span class="rc">⌄</span></div>
+        <div class="detail"><div class="quote">״תוספות שיער טבעי – מ־1,200 ₪״ · מחירון דנה.pdf, עמ׳ 1</div><div class="acts"><button class="btn btn-p">אישור</button><button class="btn">עריכה ואישור</button><button class="btn btn-g">דחייה</button></div></div>
+        <div class="row" onclick="tr(event,this)"><input type="checkbox" class="cb" disabled><span class="name">פילינג לקרקפת</span><span class="chg"><span class="new num">180 ₪</span> · <span style="color:var(--warn)">חסר משך</span></span><span class="src">האתר</span><span class="pill p-warn">חסר פרט</span><span class="rc">⌄</span></div>
+        <div class="detail"><div class="quote">״פילינג לקרקפת 180 ₪״ · salon-dana.example/services</div><div class="acts"><button class="btn btn-p">השלמה ואישור</button><button class="btn btn-g">דחייה</button></div></div>
+      </div>
+    </div>
+
+    <div class="group" data-g>
+      <button class="ghead" onclick="tg(this)">
+        <span class="t">שעות</span><span class="pill p-warn">חשוב במיוחד</span><span class="pill p-n">2</span>
+        <span class="chev">⌄</span>
+      </button>
+      <div class="gbody">
+        <div class="row" onclick="tr(event,this)"><input type="checkbox" class="cb" checked><span class="name">ערב ראש השנה, 2027</span><span class="chg"><span class="new num">09:00–13:00</span></span><span class="src">האתר</span><span class="pill p-info">חדש</span><span class="rc">⌄</span></div>
+        <div class="detail"><div class="acts"><button class="btn btn-p">אישור</button><button class="btn btn-g">דחייה</button></div></div>
+        <div class="row" onclick="tr(event,this)"><input type="checkbox" class="cb" checked><span class="name">ראש השנה, 2027</span><span class="chg"><span class="new">סגור</span></span><span class="src">האתר</span><span class="pill p-info">חדש</span><span class="rc">⌄</span></div>
+        <div class="detail"><div class="acts"><button class="btn btn-p">אישור</button><button class="btn btn-g">דחייה</button></div></div>
+      </div>
+    </div>
+
+    <div class="group" data-g>
+      <button class="ghead" onclick="tg(this)">
+        <span class="t">מדיניות</span><span class="pill p-warn">חשוב במיוחד</span><span class="pill p-n">2</span>
+        <span class="chev">⌄</span>
+      </button>
+      <div class="gbody">
+        <div class="row" onclick="tr(event,this)"><input type="checkbox" class="cb" checked><span class="name">ביטולים</span><span class="chg"><span class="old">24 שעות</span><span class="arr">←</span><span class="new">48 שעות לפני התור</span></span><span class="src">מחירון דנה.pdf</span><span class="pill p-warn">מחליף ערך</span><span class="rc">⌄</span></div>
+        <div class="detail"><div class="acts"><button class="btn btn-p">אישור</button><button class="btn">עריכה ואישור</button><button class="btn btn-g">דחייה</button></div></div>
+        <div class="row" onclick="tr(event,this)"><input type="checkbox" class="cb" checked><span class="name">חניה</span><span class="chg"><span class="new">חניון ציבורי ברחוב הסמוך</span></span><span class="src">האתר</span><span class="pill p-info">חדש</span><span class="rc">⌄</span></div>
+        <div class="detail"><div class="acts"><button class="btn btn-p">אישור</button><button class="btn btn-g">דחייה</button></div></div>
+      </div>
+    </div>
+
+    <div class="group" data-g>
+      <button class="ghead" onclick="tg(this)">
+        <span class="t">שירותים, צוות ושאלות</span><span class="pill p-n">3</span>
+        <span class="chev">⌄</span>
+      </button>
+      <div class="gbody">
+        <div class="row" onclick="tr(event,this)"><input type="checkbox" class="cb" checked><span class="name">עיצוב גבות</span><span class="chg">תיאור חדש: ״כולל צביעה בחינה״</span><span class="src">האתר</span><span class="pill p-info">חדש</span><span class="rc">⌄</span></div>
+        <div class="detail"><div class="acts"><button class="btn btn-p">אישור</button><button class="btn btn-g">דחייה</button></div></div>
+        <div class="row" onclick="tr(event,this)"><input type="checkbox" class="cb" checked><span class="name">שירן (צוות)</span><span class="chg">ספרית · תספורות גברים</span><span class="src">האתר</span><span class="pill p-info">חדש</span><span class="rc">⌄</span></div>
+        <div class="detail"><div class="acts"><button class="btn btn-p">אישור</button><button class="btn btn-g">דחייה</button></div></div>
+        <div class="row" onclick="tr(event,this)"><input type="checkbox" class="cb" checked><span class="name">יש ויי־פיי ללקוחות?</span><span class="chg">״כן, הסיסמה על הדלפק״</span><span class="src">האתר</span><span class="pill p-info">חדש</span><span class="rc">⌄</span></div>
+        <div class="detail"><div class="acts"><button class="btn btn-p">אישור</button><button class="btn btn-g">דחייה</button></div></div>
+      </div>
+    </div>
+    <div class="note"><b>5.</b> ההצעות מקובצות לקטגוריות שנפתחות ונסגרות. כל הצעה היא שורה אחת: שם, ״לפני ← אחרי״, מקור, מצב. לחיצה על שורה פותחת את הציטוט והכפתורים. רק הקבוצה הראשונה פתוחה. כך גם 100 הצעות הן 4 שורות כותרת.</div>
+
+    <div class="bulkbar">
+      <span class="meta"><b style="font-weight:500">10 נבחרו</b> · ההצעות שאפשר לאשר יחד מסומנות מראש. מה שחסר בו פרט נשאר לאישור בנפרד.</span>
+      <button class="btn btn-g">ניקוי</button>
+      <button class="btn btn-p">אישור 10 ההצעות</button>
+    </div>
+    <div class="note"><b>6.</b> פס צף אחד לאישור מרוכז במקום תיבת "בחירת הכל" בכל קבוצה. הוא נשאר בתחתית המסך גם כשגוללים.</div>
+  </section>
+
+  <!-- ============ FACTS ============ -->
+  <section class="panel" id="p-facts">
+    <div class="kgrid">
+      <nav class="snav" id="snav">
+        <button data-s="contact" onclick="pick('contact')">כתובת וקשר</button>
+        <button data-s="hours" onclick="pick('hours')">שעות <span class="n">7+4</span></button>
+        <button data-s="services" class="on" onclick="pick('services')">שירותים <span class="dot"></span><span class="n">19</span></button>
+        <button data-s="staff" onclick="pick('staff')">צוות <span class="n">6</span></button>
+        <button data-s="policies" onclick="pick('policies')">מדיניות <span class="n">9</span></button>
+        <button data-s="faqs" onclick="pick('faqs')">שאלות נפוצות <span class="n">9</span></button>
+        <button data-s="prefs" onclick="pick('prefs')">סגנון המזכירה</button>
+      </nav>
+      <div>
+        <div class="search"><input placeholder="חיפוש עובדה, למשל ״קראטין״ או ״שישי״"></div>
+        <div class="scard" id="scard">
+          <div class="shead"><h3>שירותים ומחירים</h3><span class="meta">19 שירותים · 1 בלי מחיר</span><button class="btn">+ שירות</button></div>
+          <table class="facts">
+            <thead><tr><th>שירות</th><th>מחיר ומשך</th><th>מקור</th></tr></thead>
+            <tbody>
+              <tr><td class="n">בלייאז׳</td><td class="v"><span class="num">החל מ־700 ₪ · 180 דק׳</span><span class="d">הבהרה הדרגתית בציור יד.</span></td><td class="s">אתם</td></tr>
+              <tr><td class="n">גוונים</td><td class="v"><span class="num">החל מ־450 ₪ · 150 דק׳</span></td><td class="s">אתם</td></tr>
+              <tr><td class="n">החלקה אורגנית</td><td class="v"><span class="num">650 ₪ · 150 דק׳</span></td><td class="s">אתם</td></tr>
+              <tr><td class="n">חפיפה וסירוק</td><td class="v"><span class="num">60 ₪</span></td><td class="s">מחירון דנה.pdf ↗</td></tr>
+              <tr><td class="n">טיפול קראטין <span class="pill p-warn" style="font-size:11px">הצעה ממתינה</span></td><td class="v"><span class="num">החל מ־600 ₪ · 120 דק׳</span></td><td class="s">מחירון דנה.pdf ↗</td></tr>
+              <tr><td class="n">עיצוב גבות</td><td class="v"><span class="num">50 ₪ · 15 דק׳</span></td><td class="s">האתר ↗</td></tr>
+              <tr><td class="n">תוספות שיער</td><td class="v"><span style="color:var(--warn)">המחיר לא מולא</span> · 120 דק׳</td><td class="s">אתם</td></tr>
+              <tr><td class="n">תספורת אישה</td><td class="v"><span class="num">120 ₪ · 60 דק׳</span></td><td class="s">אתם</td></tr>
+              <tr><td class="n">תספורת גבר</td><td class="v"><span class="num">90 ₪ · 30 דק׳</span></td><td class="s">אתם</td></tr>
+              <tr><td colspan="3" style="color:var(--mfg);font-size:13px">… ועוד 10 שירותים</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="legend">כל מה שכאן מאושר, אז אין תווית ״מאושר״ על כל שורה. ↗ פותח את הציטוט מהמקור.</p>
+      </div>
+    </div>
+    <div class="note"><b>7.</b> במקום 7 כרטיסים ארוכים אחד מתחת לשני: תפריט צד של הקטגוריות (פס גלילה בטלפון), וקטגוריה אחת מוצגת בכל פעם כטבלה צפופה עם חיפוש. ירדו התגית ״מאושר״ ו״אתם״ שחזרו בכל שורה. נקודה כתומה מסמנת קטגוריה שיש בה משהו לטפל.</div>
+  </section>
+
+  <!-- ============ CHANGES ============ -->
+  <section class="panel" id="p-changes">
+    <div class="clist">
+      <div class="citem"><span class="pill p-ok">אושר</span><span class="w">עיצוב זקן · <span class="num">35 ₪ ← 40 ₪</span></span><span class="t">היום, 11:40 · דנה</span><button class="btn btn-g">ביטול</button></div>
+      <div class="citem"><span class="pill p-info">נוסף</span><span class="w">יום כיפור 2027 · סגור</span><span class="t">היום, 11:32 · דנה</span><button class="btn btn-g">ביטול</button></div>
+      <div class="citem"><span class="pill p-n">נדחה</span><span class="w">החלקה אורגנית · <span class="num">700 ₪</span> (האתר)</span><span class="t">היום, 11:30 · דנה</span></div>
+    </div>
+    <div class="note"><b>8.</b> השינויים האחרונים וה״ביטול״ עוברים ללשונית משלהם, לא בסוף הדף.</div>
+  </section>
+</main>
+</div>
+<button class="toggle-notes" onclick="document.body.classList.toggle('hidenotes')">הסתרת/הצגת ההסברים</button>
+
+<script>
+function showTab(id){
+  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('on',t.dataset.tab===id));
+  document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('on',p.id==='p-'+id));
+}
+function tg(b){b.parentElement.classList.toggle('open')}
+function allGroups(o){document.querySelectorAll('[data-g]').forEach(g=>g.classList.toggle('open',o))}
+function tr(e,row){if(e.target.tagName==='INPUT')return;row.classList.toggle('open')}
+function sel(c){c.parentElement.querySelectorAll('.choice').forEach(x=>x.classList.toggle('sel',x===c))}
+function pick(s){
+  document.querySelectorAll('#snav button').forEach(b=>b.classList.toggle('on',b.dataset.s===s));
+}
+</script>
+</body>
+</html>
