@@ -1607,6 +1607,8 @@ export interface components {
          * @description `percent` is rounded down: 100 means every requirement that applies is done.
          */
         OnboardingStatus: {
+            /** Candidates */
+            candidates: string[];
             /** Critical By None */
             critical_by_none: string[];
             /** Done */
@@ -1617,8 +1619,6 @@ export interface components {
             missing: components["schemas"]["MissingRequirement"][];
             /** Missing Critical */
             missing_critical: string[];
-            /** Next */
-            next: string | null;
             /** Percent */
             percent: number;
             /** Total */

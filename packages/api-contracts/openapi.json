@@ -1991,6 +1991,13 @@
       "OnboardingStatus": {
         "description": "`percent` is rounded down: 100 means every requirement that applies is done.",
         "properties": {
+          "candidates": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
           "critical_by_none": {
             "items": {
               "type": "string"
@@ -2023,17 +2030,6 @@
             "title": "Missing Critical",
             "type": "array"
           },
-          "next": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Next"
-          },
           "percent": {
             "title": "Percent",
             "type": "integer"
@@ -2051,7 +2047,7 @@
           "missing",
           "missing_critical",
           "critical_by_none",
-          "next"
+          "candidates"
         ],
         "title": "OnboardingStatus",
         "type": "object"

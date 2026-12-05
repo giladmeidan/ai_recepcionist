@@ -7,10 +7,11 @@ catalog order: `missing` ones (asked by the interview; `blocked_by` names what m
 known first) and `waiting` ones (a suggestion would answer it; the screen links them to
 "מוח עסקי", decision 6). `missing_critical` is what the publish warning lists, and
 `critical_by_none` the critical ones done only because the owner said there is none
-("you said there is none"; they count toward readiness, decision 10). `next` is what
-the setup agent would ask now in the session's step (the first of `candidates_of`):
-the screen shows its catalog hint where no stored question stands (before the first
-answer, after "לא עכשיו").
+("you said there is none"; they count toward readiness, decision 10). `candidates` is
+what the setup agent may ask now in the session's step (`candidates_of`, the first
+first): a stored question stands while it is one of them and not put off; elsewhere
+(before the first answer, after "לא עכשיו", after a move) the screen shows the first
+one's catalog hint.
 """
 
 import uuid
@@ -54,7 +55,7 @@ class OnboardingStatus(BaseModel):
     missing: list[MissingRequirement]
     missing_critical: list[str]
     critical_by_none: list[str]
-    next: str | None
+    candidates: list[str]
 
 
 MAX_CANDIDATES = 3
@@ -100,7 +101,7 @@ def status_of(found: Coverage, setup: OnboardingSession) -> OnboardingStatus:
         ],
         missing_critical=list(found.missing_critical),
         critical_by_none=list(found.critical_by_none),
-        next=picks[0].id if picks else None,
+        candidates=[pick.id for pick in picks],
     )
 
 

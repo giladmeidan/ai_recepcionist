@@ -239,28 +239,31 @@ async def test_a_skip_of_what_is_not_a_requirement_is_a_422_and_writes_nothing(
     assert written(salon) == ([], [])
 
 
-async def test_the_status_names_the_next_question_of_the_step(salon: Salon) -> None:
+async def test_the_status_names_what_the_agent_may_ask_in_the_step(
+    salon: Salon,
+) -> None:
     """Nothing before the start; the website question first in discovery; then the
-    first candidate, a skipped one last; nothing in review, which asks nothing."""
-    assert (await salon.call("GET", STATUS, ok=200)).json()["next"] is None
+    catalog's candidates, a skipped one not first; nothing in review, which asks
+    nothing."""
+
+    async def candidates() -> list[str]:
+        return (await salon.call("GET", STATUS, ok=200)).json()["candidates"]
+
+    assert await candidates() == []
     at(salon, OnboardingState.DISCOVERY)
-    assert (await salon.call("GET", STATUS, ok=200)).json()["next"] == "setup.sources"
+    assert (await candidates())[0] == "setup.sources"
     salon.target.sql(
         "update public.onboarding_sessions set has_sources = false "
         f"where business_id = '{salon.id}'"
     )
-    first = (await salon.call("GET", STATUS, ok=200)).json()["next"]
-    assert first == "location.city"
-    await salon.call("POST", SKIP, {"requirement": first}, ok=200)
-    assert (await salon.call("GET", STATUS, ok=200)).json()["next"] not in (
-        None,
-        first,
-    )
-    review = move(OnboardingState.DISCOVERY, OnboardingState.SOURCES)
-    await salon.call("POST", MOVE, review, ok=200)
-    sources = move(OnboardingState.SOURCES, OnboardingState.REVIEW)
-    await salon.call("POST", MOVE, sources, ok=200)
-    assert (await salon.call("GET", STATUS, ok=200)).json()["next"] is None
+    first = await candidates()
+    assert first[0] == "location.city" and len(first) == 3
+    await salon.call("POST", SKIP, {"requirement": "location.city"}, ok=200)
+    assert "location.city" not in await candidates()
+    for one, two in (("discovery", "sources"), ("sources", "review")):
+        step = move(OnboardingState(one), OnboardingState(two))
+        await salon.call("POST", MOVE, step, ok=200)
+    assert await candidates() == []
 
 
 # --- criterion 5: the owner said none -------------------------------------------------
