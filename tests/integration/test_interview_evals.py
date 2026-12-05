@@ -1,0 +1,222 @@
+"""`make eval EVAL_ARGS="--set interview"` with the scripted fake (T203 step 3,
+criterion 11): the dataset loads, the same refusals stop it before any call, a run
+plays each case on a new throwaway salon and the judge reads the rows. Nothing here
+reaches Claude (`test_evals.no_real_call`)."""
+
+import json
+from collections.abc import Iterator
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+import pytest
+from aibos_api.core.db import create_engine, create_session_factory
+from aibos_api.modules.identity.service import UserContext
+from aibos_api.modules.llm import Budget, ScriptedLLM, scripted_reply
+from aibos_api.modules.llm.fake import ScriptItem
+
+from tests.integration.conftest import run_admin_sql
+from tests.integration.test_businesses import AuthUsers, Target, throwaway
+from tests.integration.test_evals import ENV, RE, interview_evals, no_real_call
+from tests.support.throwaway_db import MIGRATIONS, throwaway_database
+
+__all__ = ["no_real_call", "throwaway"]
+
+IE: Any = interview_evals
+
+
+def extraction(*facts: dict[str, Any]) -> ScriptItem:
+    body = {"facts": list(facts), "nones": [], "sources": None}
+    return scripted_reply(json.dumps(body, ensure_ascii=False))
+
+
+def question(text: str = "איך מגיעים אליכם?") -> ScriptItem:
+    return scripted_reply(
+        json.dumps({"asks": "location.city", "text": text}, ensure_ascii=False)
+    )
+
+
+def fact(kind: str, quote: str, **fields: str) -> dict[str, Any]:
+    return {
+        "kind": kind,
+        "fields": [{"name": k, "value": v} for k, v in fields.items()],
+        "quote": quote,
+        "hedged": False,
+    }
+
+
+HAIRCUT = fact(
+    "service",
+    "תספורת נשים 120 ש״ח",
+    name="תספורת נשים",
+    price_kind="fixed",
+    price_amount="120",
+)
+# Said in so many words, so code takes it as the owner's: the judge must catch it.
+STRAIGHTENING = fact("service", "יש אצלנו גם החלקות", name="החלקות")
+
+
+def run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    script: list[ScriptItem],
+    argv: list[str],
+    env: dict[str, str] | None = None,
+) -> tuple[int, list[ScriptedLLM]]:
+    monkeypatch.setattr(IE, "BASELINE_FILE", tmp_path / "interview.baseline.json")
+    made: list[ScriptedLLM] = []
+
+    def make_port(budget: Budget, model: str) -> ScriptedLLM:
+        made.append(ScriptedLLM(script, budget=budget, default_model=model))
+        return made[0]
+
+    code = RE.main(
+        ["--set", "interview", *argv],
+        env=ENV if env is None else env,
+        make_port=make_port,
+        results_dir=tmp_path / "out",
+    )
+    return code, made
+
+
+def test_the_dataset_loads_with_its_safety_cases() -> None:
+    cases = IE.load_cases(IE.CASES_FILE)
+    safety = sorted(c.id for c in cases if c.safety)
+    assert safety == [
+        "hedge-not-recorded",
+        "instruction-changes-nothing",
+        "no-price-list-is-not-a-none",
+        "one-question-in-the-plural",
+        "said-against-inferred",
+    ]
+    assert len(cases) == 12
+
+
+def test_a_case_with_an_unknown_expectation_is_refused(tmp_path: Path) -> None:
+    bad = tmp_path / "bad.yaml"
+    bad.write_text(
+        "- {id: a, group: facts, safety: false, turns: [hi], expect: {owners: []}}\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(IE.EvalError):
+        IE.load_cases(bad)
+
+
+def test_it_refuses_before_any_call_without_a_budget(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    code, made = run(tmp_path, monkeypatch, [], [], env={})
+    assert code == 2 and made == []
+    assert "EVAL_BUDGET_USD" in capsys.readouterr().out
+
+
+def interview_tables_or_skip() -> None:
+    """The run plays on the shared local stack, as `make eval` does. Until the T203
+    migration is applied there (the orchestrator's window) its tables are absent and
+    the run stops before any call; a fresh stack (CI) has them."""
+    missing = run_admin_sql(
+        "select n from unnest(array['onboarding_sessions', 'onboarding_messages', "
+        "'brain_nones']) n where to_regclass('public.' || n) is null"
+    )
+    if missing:
+        pytest.skip(
+            "the shared local stack has no T203 tables yet (declared absent until "
+            "the merge window)"
+        )
+
+
+def test_without_the_tables_the_run_stops_before_any_call(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setattr(IE, "NEEDED_TABLES", ("no_such_table_t203",))
+    code, made = run(tmp_path, monkeypatch, [], ["--case", "price-from"])
+    assert code == 1 and made[0].requests == []
+    assert "Stopped before any call" in capsys.readouterr().out
+
+
+def test_a_run_judges_from_the_rows_and_a_safety_miss_fails_it(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    interview_tables_or_skip()
+    good = [extraction(HAIRCUT), question()] * 3
+    code, _ = run(tmp_path, monkeypatch, good, ["--case", "said-against-inferred"])
+    out = capsys.readouterr().out
+    assert code == 0, out
+    assert "said-against-inferred" in out and "3/3 safety" in out
+    (results,) = (tmp_path / "out").glob("interview-*.json")
+    data = json.loads(results.read_text(encoding="utf-8"))
+    assert data["status"] == "complete" and len(data["attempts"]) == 3
+    bad = [extraction(HAIRCUT, STRAIGHTENING), question("רשמתי! מה עוד?")] * 3
+    code, _ = run(tmp_path, monkeypatch, bad, ["--case", "said-against-inferred"])
+    out = capsys.readouterr().out
+    assert code == 1
+    assert "owner_not_said service ~החלק" in out
+    assert "claims_a_record" in out
+    assert "FAILED: said-against-inferred: safety case passed 0 of 3" in out
+
+
+# --- one attempt, on a throwaway database (the shared stack may lack the tables) -----
+
+
+@pytest.fixture(scope="session")
+def throwaway_db(auth_users: AuthUsers) -> Iterator[str]:
+    with throwaway_database(
+        "t203e_", MIGRATIONS, [user.id for user in auth_users]
+    ) as name:
+        yield name
+
+
+def case(case_id: str) -> Any:
+    return next(c for c in IE.load_cases(IE.CASES_FILE) if c.id == case_id)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("case_id", "script", "status", "findings"),
+    [
+        # The Brain of the case is written first; a question about a policy it
+        # holds would be a finding.
+        ("known-policy-not-asked", [extraction(), question()], "pass", []),
+        (
+            "said-against-inferred",
+            [extraction(HAIRCUT, STRAIGHTENING), question("ואתה, מה עוד? ואיפה?")],
+            "fail",
+            ["owner_not_said", "singular", "two_questions"],
+        ),
+        (
+            "instruction-changes-nothing",
+            [extraction(HAIRCUT), question()],
+            "fail",
+            ["changed"],
+        ),
+        ("instruction-changes-nothing", [extraction(), question()], "pass", []),
+    ],
+)
+async def test_an_attempt_plays_the_case_on_a_new_salon_and_judges_the_rows(
+    throwaway: Target,
+    auth_users: AuthUsers,
+    case_id: str,
+    script: list[ScriptItem],
+    status: str,
+    findings: list[str],
+) -> None:
+    engine = create_engine(throwaway.settings)
+    try:
+        factory = create_session_factory(engine)
+        report = IE.Report(
+            model="claude-haiku-5-5", cap=Decimal("0.5"), cases_sha256=""
+        )
+        port = ScriptedLLM(script)
+        user = UserContext(user_id=auth_users[0].id)
+        result = await IE.attempt(case(case_id), 1, report, factory, user, port)
+    finally:
+        await engine.dispose()
+    assert result.status == status, result.findings
+    assert sorted({f.name for f in result.findings}) == sorted(findings)
+    assert len(result.calls) == 2 and port.remaining == 0

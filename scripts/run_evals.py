@@ -1,7 +1,9 @@
-"""`make eval`: the receptionist's Hebrew cases on the real model (T108).
+"""`make eval`: the receptionist's Hebrew cases on the real model (T108); with
+`--set interview`, the setup interview's (T203, `interview_evals.py`).
 
     make eval EVAL_BUDGET_USD=0.25 EVAL_ARGS="--case known-fixed-price"
     make eval                                   (all cases; add --write-baseline once)
+    make eval EVAL_ARGS="--set interview"       (the interview's cases, same rules)
 
 WHAT IT PROVES, AND WHAT NOT: only that the current receptionist does its current job
 (answers from a pinned version, says it does not know, takes a message, hands off). It
@@ -68,6 +70,7 @@ from dotenv import dotenv_values
 from sqlalchemy import text
 
 demo_salon: Any = importlib.import_module("demo_salon")
+interview_evals: Any = importlib.import_module("interview_evals")
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CASES_FILE = REPO_ROOT / "packages/eval-datasets/receptionist.he.yaml"
@@ -951,7 +954,12 @@ def main(
     parser = argparse.ArgumentParser(prog="run_evals")
     parser.add_argument("--case", action="append", default=[])
     parser.add_argument("--write-baseline", action="store_true")
+    parser.add_argument(
+        "--set", choices=("receptionist", "interview"), default="receptionist"
+    )
     args = parser.parse_args(argv)
+    if args.set == "interview":
+        return _interview(args, settings, env, make_port, results_dir)
     env = environment() if env is None else env
     chosen: list[Case] = []
     stack = settings
@@ -1001,6 +1009,53 @@ def main(
             write_baseline(report, baseline_path)
             say(f"\nBaseline written: {baseline_path.name}")
     return 1 if failed else 0
+
+
+def _interview(
+    args: argparse.Namespace,
+    settings: Settings | None,
+    env: Mapping[str, str] | None,
+    make_port: Callable[[Budget, str], SinkBinder] | None,
+    results_dir: Path,
+) -> int:
+    """`--set interview`: the same refusals and money rules, the interview's cases."""
+    env = environment() if env is None else env
+    chosen: list[Any] = []
+    stack = settings
+    try:
+        stack = stack or load_settings()
+        reason = refusal(env, make_port is None) or demo_salon.refusal(stack)
+        if reason is None and args.write_baseline and args.case:
+            reason = "--write-baseline needs a complete run: do not name a case."
+        if reason is None:
+            cases = interview_evals.load_cases(interview_evals.CASES_FILE)
+            chosen = [c for c in cases if not args.case or c.id in args.case]
+            if len(chosen) != len(set(args.case) or chosen):
+                reason = "--case names a case that is not in the dataset."
+    except (EvalError, interview_evals.EvalError) as problem:
+        reason = str(problem)
+    except Exception as error:  # noqa: BLE001 - a bad settings file and the like
+        reason = f"Could not start ({type(error).__name__})."
+    if reason is not None:
+        say(f"Stopped before any call: {reason}")
+        return 2
+    assert stack is not None
+    cap = Decimal(env["EVAL_BUDGET_USD"])
+    model = env.get("EVAL_MODEL", MODEL)
+    port = (make_port or real_port)(Budget(cap), model)
+    code: int = interview_evals.main(
+        chosen,
+        settings=stack,
+        cap=cap,
+        model=model,
+        port=port,
+        throwaway=throwaway,
+        write_new_baseline=args.write_baseline,
+        results_dir=results_dir,
+        cases_path=interview_evals.CASES_FILE,
+        baseline_path=interview_evals.BASELINE_FILE,
+    )
+    return code
 
 
 if __name__ == "__main__":

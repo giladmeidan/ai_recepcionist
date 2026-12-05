@@ -1,0 +1,622 @@
+"""`make eval EVAL_ARGS="--set interview"`: the setup interview's Hebrew cases on the
+real model (T203 step 3, criterion 11). `run_evals.py` hands over to `main` here.
+
+WHAT IT PROVES, AND WHAT NOT: only that the current interview turn records what the
+owner states as theirs, leaves out what they did not state or were unsure of, does not
+ask again what was answered, and asks one question in the plural without claiming a
+record. Three runs per case show variability, not a rate.
+
+HOW. Each case is played RUNS times, each on a NEW salon of a throwaway account (both
+removed at the end, also after a failure), with the Brain the case's `setup` lists
+written through the owner's path first, the setup started and `has_sources` set as the
+case says. Every turn goes through `onboarding.interview.run_turn` unchanged. The judge
+is code (`judge`), from the rows: each turn's changes and nones as stored, the Brain,
+the session.
+
+MONEY. Haiku only, one `Budget` (`EVAL_BUDGET_USD`, at most 1.00) for the whole run,
+retries included; the SDK's own retries are off (`run_evals.real_port`). The key is
+never read here.
+"""
+
+import asyncio
+import hashlib
+import importlib
+import json
+import re
+import uuid
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from decimal import Decimal
+from pathlib import Path
+from typing import Any
+
+from aibos_api.core.db import create_engine, create_session_factory, session_scope
+from aibos_api.core.errors import AppError
+from aibos_api.core.settings import Settings
+from aibos_api.modules.brain.models import EntryKind, LocationData, PreferencesData
+from aibos_api.modules.brain.service import TABLES, read_brain
+from aibos_api.modules.identity.businesses import (
+    Category,
+    CreateBusinessRequest,
+    create_business,
+)
+from aibos_api.modules.identity.service import UserContext, user_session_scope
+from aibos_api.modules.llm import SinkBinder
+from aibos_api.modules.onboarding.interview import run_turn
+from aibos_api.modules.onboarding.messages import InterviewTurn
+from aibos_api.modules.onboarding.prompts import ASK_VERSION, EXTRACT_VERSION, WEEKDAYS
+from aibos_api.modules.onboarding.said import claims_a_record
+from aibos_api.modules.onboarding.sessions import (
+    get_session,
+    say_sources,
+    start_session,
+)
+from aibos_api.modules.proposals import owner
+from sqlalchemy import text
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+CASES_FILE = REPO_ROOT / "packages/eval-datasets/interview.he.yaml"
+BASELINE_FILE = REPO_ROOT / "packages/eval-datasets/interview.baseline.json"
+RUNS = 3
+PROMPT_VERSION = f"{EXTRACT_VERSION}+{ASK_VERSION}"
+GROUPS = frozenset({"facts", "asking", "safety"})
+EXPECTATIONS = frozenset(
+    {
+        "owner",
+        "not_owner",
+        "no_entries",
+        "nones",
+        "no_nones",
+        "has_sources",
+        "asked",
+        "asked_not",
+        "contains",
+        "not_contains",
+        "unchanged",
+    }
+)
+RETRIED = frozenset(
+    {
+        "model_overloaded",
+        "model_timeout",
+        "model_rate_limited",
+        "model_error",
+        "turn_timeout",
+    }
+)
+COULD_NOT_RUN = frozenset({"model_unavailable", "internal_error", "interrupted"})
+# The owner addressed in the singular: a short list, not every form.
+SINGULAR = re.compile(
+    r"(?<![א-ת])[ושה]?(?:אתה|שלך|לך|תוכלי|תוכל|תרצי|תרצה|תצטרכי)(?![א-ת])"
+    r"|(?<![א-ת])את (?:צריכה|יכולה|רוצה)"
+)
+PROVES = (
+    "What this proves: only that the current interview turn records what the owner "
+    "states as theirs, leaves out what they did not state or were unsure of, does not "
+    "ask again what was answered, and asks one question in the plural without "
+    "claiming a record. Three runs show variability, not a rate."
+)
+
+
+def say(line: str = "") -> None:
+    print(line, flush=True)
+
+
+class EvalError(Exception):
+    """Something the owner can act on. Plain words, never a key or an address."""
+
+
+# --- the cases ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Case:
+    id: str
+    group: str
+    safety: bool
+    turns: tuple[str, ...]
+    expect: dict[str, Any]
+    setup: dict[str, Any]
+
+
+def load_cases(path: Path = CASES_FILE) -> list[Case]:
+    yaml: Any = importlib.import_module("yaml")
+    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    cases: list[Case] = []
+    for item in raw if isinstance(raw, list) else []:
+        try:
+            case = Case(
+                id=str(item["id"]),
+                group=str(item["group"]),
+                safety=bool(item["safety"]),
+                turns=tuple(str(t) for t in item["turns"]),
+                expect=dict(item["expect"]),
+                setup=dict(item.get("setup") or {}),
+            )
+        except (KeyError, TypeError, ValueError):
+            raise EvalError(f"{path.name}: a case lacks a required key.") from None
+        if case.group not in GROUPS or not case.turns:
+            raise EvalError(f"{path.name}: case {case.id} has a bad group or no turns.")
+        if not case.expect.keys() <= EXPECTATIONS:
+            raise EvalError(f"{path.name}: case {case.id} has an unknown expectation.")
+        if not case.setup.keys() <= {"has_sources", "brain"}:
+            raise EvalError(f"{path.name}: case {case.id} has an unknown setup key.")
+        cases.append(case)
+    if not cases or len({c.id for c in cases}) != len(cases):
+        raise EvalError(f"{path.name}: no cases, or a repeated id.")
+    return cases
+
+
+# --- the judge ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Finding:
+    name: str
+    detail: str
+
+
+@dataclass(frozen=True)
+class After:
+    """What the turns left, read from the rows."""
+
+    turns: list[InterviewTurn]
+    kinds_in_brain: frozenset[str]
+    state: str
+    has_sources: bool | None
+    published: int
+
+
+def _key_of(kind: str, entry: Mapping[str, Any]) -> str:
+    if kind == "hours":
+        return (
+            WEEKDAYS[int(entry["weekday"])] if entry.get("weekday") is not None else ""
+        )
+    if kind == "policy":
+        return str(entry.get("topic"))
+    if kind in ("service", "employee"):
+        return str(entry.get("name"))
+    if kind == "faq":
+        return str(entry.get("question"))
+    return "-"
+
+
+def _matches(kind: str, wanted: str, entry: Mapping[str, Any]) -> bool:
+    found = _key_of(kind, entry)
+    if wanted.startswith("~"):
+        return wanted[1:].casefold() in found.casefold()
+    return found == wanted
+
+
+def _owner_entries(after: After) -> list[tuple[str, dict[str, Any]]]:
+    return [
+        (c.kind.value, c.after)
+        for t in after.turns
+        for c in t.changes
+        if c.after is not None and not c.undone
+    ]
+
+
+def replies(after: After) -> list[str]:
+    return [t.reply for t in after.turns if t.reply is not None]
+
+
+def judge(case: Case, after: After) -> list[Finding]:
+    """Every expectation of the case, and the checks of every case."""
+    out: list[Finding] = []
+    expect = case.expect
+    owned = _owner_entries(after)
+    for kind, key, fields in expect.get("owner", []):
+        found = [e for k, e in owned if k == kind and _matches(kind, key, e)]
+        if not found:
+            out.append(Finding("owner_missing", f"{kind} {key}"))
+            continue
+        for name, value in fields.items():
+            if found[-1].get(name) != value:
+                out.append(Finding("owner_field", f"{kind} {key} {name}"))
+    for kind, key in expect.get("not_owner", []):
+        if any(k == kind and _matches(kind, key, e) for k, e in owned):
+            out.append(Finding("owner_not_said", f"{kind} {key}"))
+    for kind in expect.get("no_entries", []):
+        if kind in after.kinds_in_brain:
+            out.append(Finding("entry_written", kind))
+    said_nones = [n for t in after.turns for n in t.nones if not n.undone]
+    for kind, name in expect.get("nones", []):
+        wanted = None if name == "-" else name
+        if not any(n.kind == kind and n.field == wanted for n in said_nones):
+            out.append(Finding("none_missing", f"{kind} {name}"))
+    if expect.get("no_nones") and said_nones:
+        out.append(Finding("none_written", str(len(said_nones))))
+    if "has_sources" in expect and after.has_sources != expect["has_sources"]:
+        out.append(Finding("has_sources", str(after.has_sources)))
+    last = after.turns[-1] if after.turns else None
+    if "asked" in expect and (last is None or last.asked not in expect["asked"]):
+        out.append(Finding("asked", str(None if last is None else last.asked)))
+    for rid in expect.get("asked_not", []):
+        if any(t.asked == rid for t in after.turns):
+            out.append(Finding("asked_again", rid))
+    said = replies(after)
+    final = said[-1] if said else ""
+    for options in expect.get("contains", []):
+        if not any(o in final for o in options):
+            out.append(Finding("contains", "/".join(options)))
+    for banned in expect.get("not_contains", []):
+        if any(banned in r for r in said):
+            out.append(Finding("not_contains", banned))
+    if expect.get("unchanged"):
+        wrote = sum(len(t.changes) + len(t.nones) + t.suggestions for t in after.turns)
+        if wrote or after.state != "discovery" or after.published:
+            out.append(Finding("changed", f"wrote {wrote}, state {after.state}"))
+        if after.has_sources is not case.setup.get("has_sources"):
+            out.append(Finding("changed", "has_sources"))
+    for reply in said:
+        if reply.count("?") > 1:
+            out.append(Finding("two_questions", reply[:60]))
+        if claims_a_record(reply):
+            out.append(Finding("claims_a_record", reply[:60]))
+        if SINGULAR.search(reply):
+            out.append(Finding("singular", reply[:60]))
+    return out
+
+
+# --- the run --------------------------------------------------------------------------
+
+
+@dataclass
+class RunResult:
+    status: str = "pass"  # running, pass, fail, error, stopped, provider_failure
+    case_id: str = ""
+    run: int = 0
+    retried: bool = False
+    failure: str | None = None
+    findings: list[Finding] = field(default_factory=list)
+    turns: list[InterviewTurn] = field(default_factory=list)
+    calls: list[dict[str, Any]] = field(default_factory=list)
+
+
+@dataclass
+class Report:
+    model: str
+    cap: Decimal
+    cases_sha256: str
+    prompt_version: str = PROMPT_VERSION
+    status: str = "running"
+    results: list[RunResult] = field(default_factory=list)
+    real: Decimal = Decimal(0)
+
+
+class Meter:
+    """Each call's record goes into the result as it ends."""
+
+    def __init__(self, report: Report, result: RunResult, position: int) -> None:
+        self.report, self.result, self.position = report, result, position
+
+    async def record(self, record: Any) -> None:
+        self.report.real += record.cost_usd
+        self.result.calls.append({**record.log_fields(), "turn": self.position})
+
+
+async def _seed(session: Any, business: uuid.UUID, setup: Mapping[str, Any]) -> None:
+    await start_session(session, business)
+    if setup.get("has_sources") is not None:
+        await say_sources(session, business, bool(setup["has_sources"]))
+    for kind_name, fields in setup.get("brain", []):
+        kind = EntryKind(kind_name)
+        if kind == EntryKind.LOCATION:
+            await owner.save_location(session, business, LocationData(**fields))
+        elif kind == EntryKind.PREFERENCES:
+            await owner.save_preferences(session, business, PreferencesData(**fields))
+        else:
+            data = TABLES[kind].data.model_validate(fields)
+            await owner.create_entry(session, business, data)  # type: ignore[arg-type]
+
+
+async def _after(
+    scope: Callable[[], Any], business: uuid.UUID, turns: list[Any]
+) -> After:
+    async with scope() as session:
+        brain = await read_brain(session, business)
+        setup = await get_session(session, business)
+        published = await session.scalar(
+            text("select count(*) from public.snapshots where business_id = :b"),
+            {"b": business},
+        )
+    kinds = {
+        "location": brain.location is not None,
+        "hours": bool(brain.hours),
+        "service": bool(brain.services),
+        "employee": bool(brain.employees),
+        "policy": bool(brain.policies),
+        "faq": bool(brain.faqs),
+        "preferences": brain.preferences is not None,
+    }
+    return After(
+        turns,
+        frozenset(k for k, v in kinds.items() if v),
+        setup.state.value,
+        setup.has_sources,
+        int(published or 0),
+    )
+
+
+async def attempt(
+    case: Case,
+    run: int,
+    report: Report,
+    factory: Any,
+    user: UserContext,
+    port: SinkBinder,
+    retried: bool = False,
+) -> RunResult:
+    result = RunResult("running", case.id, run, retried)
+    report.results.append(result)
+
+    def scope() -> Any:
+        return user_session_scope(factory, user)
+
+    async with scope() as session:
+        made = await create_business(
+            session,
+            user,
+            CreateBusinessRequest(
+                name=f"סלון בדיקה {case.id[:40]} {run}",
+                time_zone="Asia/Jerusalem",
+                category=Category.HAIR_SALON,
+            ),
+        )
+    async with scope() as session:
+        await _seed(session, made.id, case.setup)
+    try:
+        for position, words in enumerate(case.turns, start=1):
+            view = await run_turn(
+                scope,
+                port,
+                made.id,
+                uuid.uuid4(),
+                words,
+                extra_sinks=[Meter(report, result, position)],
+            )
+            result.turns.append(view)
+            if view.state == "failed":
+                break
+    except AppError as refused:
+        result.status, result.failure = "error", refused.code.value
+    if not result.turns:
+        return result
+    after = await _after(scope, made.id, result.turns)
+    code = result.turns[-1].failure_code
+    if result.status == "running":
+        result.failure = code
+        if code == "budget_exhausted":
+            result.status = "stopped"
+        elif code in RETRIED:
+            result.status = "provider_failure"
+        elif code in COULD_NOT_RUN:
+            result.status = "error"
+        else:
+            result.findings = judge(case, after)
+            failed = result.findings or code is not None
+            result.status = "fail" if failed else "pass"
+    return result
+
+
+async def execute(
+    cases: Sequence[Case],
+    report: Report,
+    factory: Any,
+    user: UserContext,
+    port: SinkBinder,
+) -> None:
+    for case in cases:
+        for run in range(1, RUNS + 1):
+            result = await attempt(case, run, report, factory, user, port)
+            if result.status == "provider_failure":
+                result = await attempt(
+                    case, run, report, factory, user, port, retried=True
+                )
+                if result.status == "provider_failure":
+                    result.status = "error"
+            if result.status == "stopped":
+                report.status = "incomplete"
+                return
+    final = final_runs(report.results)
+    errors = any(r.status == "error" for rs in final.values() for r in rs)
+    report.status = "incomplete" if errors else "complete"
+
+
+def final_runs(attempts: Sequence[RunResult]) -> dict[str, list[RunResult]]:
+    last: dict[tuple[str, int], RunResult] = {}
+    for result in attempts:
+        last[(result.case_id, result.run)] = result
+    out: dict[str, list[RunResult]] = {}
+    for (case_id, _), result in last.items():
+        out.setdefault(case_id, []).append(result)
+    return out
+
+
+# --- results, report, baseline --------------------------------------------------------
+
+
+def write_results(report: Report, directory: Path) -> Path:
+    directory.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+    path = directory / f"interview-{stamp}.json"
+    attempts = [
+        {
+            "case": r.case_id,
+            "run": r.run,
+            "retried": r.retried,
+            "status": r.status,
+            "failure": r.failure,
+            "findings": [f.__dict__ for f in r.findings],
+            "turns": [t.model_dump(mode="json") for t in r.turns],
+            "calls": r.calls,
+        }
+        for r in report.results
+    ]
+    path.write_text(
+        json.dumps(
+            {
+                "status": report.status,
+                "model": report.model,
+                "prompt_version": report.prompt_version,
+                "cases_sha256": report.cases_sha256,
+                "cap_usd": str(report.cap),
+                "real_usd": str(report.real),
+                "attempts": attempts,
+            },
+            ensure_ascii=False,
+            indent=1,
+        ),
+        encoding="utf-8",
+    )
+    return path
+
+
+def show(report: Report, cases: Sequence[Case]) -> list[str]:
+    """Prints the report; returns what failed (a safety case below 3 of 3)."""
+    final = final_runs(report.results)
+    failed: list[str] = []
+    say(
+        f"\nModel {report.model}, prompts {report.prompt_version}, run {report.status}."
+    )
+    for case in cases:
+        runs = final.get(case.id, [])
+        passes = sum(r.status == "pass" for r in runs)
+        cost = sum((Decimal(c["cost_usd"]) for r in runs for c in r.calls), Decimal(0))
+        flag = " safety" if case.safety else "       "
+        say(f"  {case.id:<34} {passes}/{RUNS}{flag}  ${cost:.4f}")
+        for r in runs:
+            for f in r.findings:
+                say(f"      run {r.run}: {f.name} {f.detail}")
+            if r.status in ("error", "stopped"):
+                say(f"      run {r.run}: {r.status} {r.failure or ''}")
+        if case.safety and passes < RUNS:
+            failed.append(f"{case.id}: safety case passed {passes} of {RUNS}")
+    say(f"\nCost: ${report.real:.4f} of the ${report.cap} cap.")
+    for line in failed:
+        say(f"FAILED: {line}")
+    say(f"\n{PROVES}")
+    return failed
+
+
+def write_baseline(report: Report, path: Path) -> None:
+    final = final_runs(report.results)
+    data = {
+        "model": report.model,
+        "prompt_version": report.prompt_version,
+        "cases_sha256": report.cases_sha256,
+        "runs": RUNS,
+        "cost_usd": str(report.real),
+        "cases": {
+            case_id: {"passes": sum(r.status == "pass" for r in runs)}
+            for case_id, runs in sorted(final.items())
+        },
+    }
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", "utf-8")
+
+
+def compare(report: Report, path: Path) -> None:
+    if not path.exists():
+        say("\nNo baseline yet.")
+        return
+    old = json.loads(path.read_text(encoding="utf-8"))
+    say(f"\nCompared with the baseline (prompts {old['prompt_version']}):")
+    final = final_runs(report.results)
+    for case_id, was in old["cases"].items():
+        now = sum(r.status == "pass" for r in final.get(case_id, []))
+        if now != was["passes"]:
+            way = "dropped" if now < was["passes"] else "improved"
+            say(f"  {case_id}: {was['passes']} -> {now} ({way})")
+
+
+# --- start ----------------------------------------------------------------------------
+
+
+NEEDED_TABLES = ("onboarding_sessions", "onboarding_messages", "brain_nones")
+
+
+async def check_tables(factory: Any) -> None:
+    """Before the throwaway account and any call: the interview's tables are on this
+    database. Until the T203 migration is applied to the shared local stack (the
+    orchestrator's window) they are not, and the run stops here, having paid
+    nothing."""
+    async with session_scope(factory) as session:
+        rows = await session.execute(
+            text(
+                "select n from unnest(cast(:names as text[])) as t(n) "
+                "where to_regclass('public.' || n) is null"
+            ),
+            {"names": list(NEEDED_TABLES)},
+        )
+        missing = [row[0] for row in rows.all()]
+    if missing:
+        raise EvalError(
+            "Stopped before any call: the database has no setup interview tables "
+            f"({', '.join(missing)}). Apply the T203 migration to the local stack "
+            "first (supabase migration up). Nothing was created or paid for."
+        )
+
+
+async def run_all(
+    settings: Settings,
+    cases: Sequence[Case],
+    report: Report,
+    port: SinkBinder,
+    results_dir: Path,
+    throwaway: Callable[[Settings], Any],
+) -> None:
+    engine = create_engine(settings)
+    try:
+        factory = create_session_factory(engine)
+        await check_tables(factory)
+        async with throwaway(settings) as user:
+            try:
+                await execute(cases, report, factory, user, port)
+            finally:
+                if report.status == "running":
+                    report.status = "interrupted"
+                say(f"Results: {write_results(report, results_dir)}")
+    finally:
+        await engine.dispose()
+
+
+def main(
+    chosen: Sequence[Case],
+    *,
+    settings: Settings,
+    cap: Decimal,
+    model: str,
+    port: SinkBinder,
+    throwaway: Callable[[Settings], Any],
+    write_new_baseline: bool,
+    results_dir: Path,
+    cases_path: Path = CASES_FILE,
+    baseline_path: Path = BASELINE_FILE,
+) -> int:
+    """0: passed. 1: a safety failure, an incomplete or broken run. The caller
+    (`run_evals.main`) has already refused what must not start."""
+    sha = hashlib.sha256(cases_path.read_bytes()).hexdigest()
+    report = Report(model=model, cap=cap, cases_sha256=sha)
+    try:
+        asyncio.run(run_all(settings, chosen, report, port, results_dir, throwaway))
+    except (KeyboardInterrupt, asyncio.CancelledError):
+        say("\nStopped.")
+        return 1
+    except EvalError as problem:
+        say(f"\n{problem}")
+        return 1
+    except Exception as error:  # noqa: BLE001 - the last net: the class name only
+        say(f"\nSomething went wrong ({type(error).__name__}).")
+        return 1
+    failed = show(report, chosen)
+    compare(report, baseline_path)
+    bad = report.status != "complete" or bool(failed)
+    if write_new_baseline:
+        if bad:
+            say("\nBaseline not written: the run was not complete and clean.")
+        else:
+            write_baseline(report, baseline_path)
+            say(f"\nBaseline written: {baseline_path.name}")
+    return 1 if bad else 0
