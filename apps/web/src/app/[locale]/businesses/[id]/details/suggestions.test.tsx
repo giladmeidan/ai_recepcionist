@@ -122,11 +122,15 @@ describe("the suggestions that wait", () => {
       "|כל השאר|הצעה אחת|",
     ]);
     expect(out.map(isOpen)).toEqual([true, false, false]);
-    // Only what may go in bulk can be chosen, one by one or all at once in the bar.
+    // Only what may go in bulk can be chosen, one by one or all at once above the list. The bar at the bottom of the
+    // screen comes only once something is chosen (T213 R2).
     expect(names(out[0]!, "input")).toEqual(["בחירה: קיצוץ קצוות"]);
-    expect(text(/<div class="sticky.*?<\/form>/s.exec(await draw())![0])).toContain(
-      "בחירת כל מה שאפשר לאשר יחד (3)",
+    const all = await draw();
+    expect(text(/<label data-slot="checkbox".*?<\/label>/s.exec(all)![0])).toBe(
+      "|בחירת כל מה שאפשר לאשר יחד (3)|",
     );
+    expect(all.indexOf('data-slot="checkbox"')).toBeLessThan(all.indexOf("<details"));
+    expect(all).not.toContain("sticky");
   });
 
   it("a group in which nothing may go together has nothing to choose", async () => {

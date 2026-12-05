@@ -214,7 +214,8 @@
     "search": {
       "label": "Search everything the receptionist knows",
       "placeholder": "For example “keratin” or “Friday”",
-      "none": "No fact has “{query}” in it."
+      "none": "No fact has “{query}” in it.",
+      "found": "{count, plural, one {One fact found} other {# facts found}}"
     }
   },
   "Suggestions": {
@@ -315,8 +316,7 @@
     "notShownText": "There are more suggestions than can be shown at once, and this one may still be waiting. It will show in the list once you have handled some of the others.",
     "loadError": "We couldn't load the suggestions.",
     "back": "Back to the Business Brain",
-    "selectEvery": "Select everything that can be approved together ({count})",
-    "chooseHint": "Tick suggestions to approve them together."
+    "selectEvery": "Select everything that can be approved together ({count})"
   },
   "Sources": {
     "you": "You",

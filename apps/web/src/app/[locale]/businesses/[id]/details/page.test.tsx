@@ -322,10 +322,14 @@ describe("the facts", () => {
   it("without the suggestions the facts are there, with who stands behind them, and a note", async () => {
     const fact = await source(null, { source: "website" });
     expect(plain(fact)).toContain("|האתר|");
-    for (const view of ["suggestions", "changes"]) {
-      const out = await draw("he", { view });
+    for (const [view, retry] of [
+      ["suggestions", ""],
+      ["changes", "?view=changes"],
+    ]) {
+      const out = await draw("he", { view: view! });
       expect(out).toContain(catalogues.he.Details.reviewError);
-      expect(out).toContain(`<a href="/businesses/${ID}/details"`);
+      // The retry stays on the tab it is on.
+      expect(out).toContain(`<a href="/businesses/${ID}/details${retry}" class=`);
       expect(out).not.toContain('id="changes"');
     }
     reviews({});

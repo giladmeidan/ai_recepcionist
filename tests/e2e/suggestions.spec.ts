@@ -111,12 +111,21 @@ test("suggestions: the owner approves, edits, rejects and approves a group, publ
   await button("approveOf", "טיפול הזנה").click();
   await expect(said).toHaveText(t("problems.changed"));
   await expect(raised).toContainText(new RegExp(`${t("before")}.*155.*${t("after")}.*170`, "s"));
+  // A line opened below it stays open when it goes (R1).
+  await open("קיצוץ קצוות");
+  const trim = waiting.locator('details[class*="group/row"]').filter({
+    has: page.getByRole("button", { name: t("approveOf", { name: "קיצוץ קצוות" }) }),
+  });
+  expect((await trim.boundingBox())!.y, "the line below").toBeGreaterThan(
+    (await raised.boundingBox())!.y,
+  );
   let posts = 0;
   page.on("request", (r) => (posts += r.url() === details && r.method() === "POST" ? 1 : 0));
   await button("approveOf", "טיפול הזנה").dblclick();
   await expect(said).toHaveText(t("approved"));
   expect(posts, "posts of one approval").toBe(1);
   await expect(raised).toHaveCount(0);
+  await expect(trim).toHaveAttribute("open", "");
   await expect(badge).toContainText("7");
   await section("services");
   const nourishing = facts.filter({ hasText: "טיפול הזנה" });
@@ -244,6 +253,27 @@ test("suggestions: the owner approves, edits, rejects and approves a group, publ
       .map(({ text, box }) => `${text}: ${box.width} x ${box.height}`),
   );
   expect(small, "smaller than 44 px").toEqual([]);
+  // The bar of what was chosen comes only once something is, as one row that the scroll margin of 128 px clears (R2).
+  await expect(chosen).toHaveCount(0);
+  await open(t("groups.rest"));
+  await waiting.getByRole("checkbox", { name: t("select", { name: "איפה חונים?" }) }).check();
+  const barBox = (await waiting.locator("form.sticky").boundingBox())!;
+  expect(800 - barBox.y, "the bar's height from the bottom").toBeLessThanOrEqual(128);
+  // The current tab and the current section chip are in view, not cut off at the edge of their row (R3).
+  for (const [query, row, name] of [
+    ["?view=changes", tabs, he("Details.tabs.changes")],
+    [
+      "?view=facts&section=preferences",
+      main.getByRole("navigation", { name: he("Details.sectionsLabel") }),
+      he("Details.sections.preferences.title"),
+    ],
+  ] as const) {
+    await page.goto(details + query);
+    const box = (await row.getByRole("link", { name }).boundingBox())!;
+    expect(box.x, `${name} from the left`).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, `${name} to the right`).toBeLessThanOrEqual(375);
+  }
+  await page.goto(details);
   await tabs.getByRole("link", { name: he("Details.tabs.facts") }).click();
   await expect(page).toHaveURL(`${details}?view=facts`);
   await page.setViewportSize({ width: 1280, height: 800 });

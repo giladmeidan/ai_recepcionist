@@ -24,7 +24,8 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
 
   const main = page.locator("main");
   const alert = main.getByRole("alert");
-  const status = main.getByRole("status");
+  // The one status that says something: the facts tab has the search's own, empty until a search (T213).
+  const status = main.getByRole("status").filter({ hasText: /./ });
   const undo = main.getByRole("button", { name: he("Undo.submit") });
   const publish = main.getByRole("button", { name: he("Publish.submit") });
   const tabs = main.getByRole("navigation", { name: he("Details.tabsLabel") });
@@ -65,6 +66,8 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
 
   // The address. The city is in the sidebar without a reload, and what was typed is now what is stored.
   await main.getByRole("link", { name: he("Details.title") }).click();
+  // Back from a section lands on that section of the facts tab (T213 R4).
+  await expect(page).toHaveURL(`${details}?view=facts&section=services`);
   await section("contact");
   await field(page, "contact.city").fill("  גבעתיים ");
   await saveButton(page).click();
@@ -152,6 +155,11 @@ test("details: the owner fills in the salon, publishes version 1, raises a price
   const search = main.getByRole("searchbox", { name: he("Details.search.label") });
   await search.fill("סוקולוב");
   await expect(main.getByText(he("Details.search.none", { query: "סוקולוב" }))).toBeVisible();
+  // The words on the screen are found, not only what is stored: a closed day says "סגור" (R5), and how many were
+  // found is said.
+  await search.fill(he("DetailsForm.day.closed"));
+  await expect(facts.filter({ hasText: "יום שבת" })).toBeVisible();
+  await expect(main.getByRole("status").filter({ hasText: "נמצא פרט אחד" })).toBeVisible();
   await search.fill("תספורת");
   await expect(facts.getByRole("link", { name: "תספורת" })).toBeVisible();
   await search.fill("");

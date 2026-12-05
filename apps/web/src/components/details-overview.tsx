@@ -18,6 +18,7 @@ import { BrainFacts } from "./brain-facts";
 import { ChangesCard } from "./changes-card";
 import { DraftBanner } from "./draft-banner";
 import { PublishForm } from "./publish-form";
+import { ScrollRow } from "./scroll-row";
 import { StatusPill } from "./status-pill";
 import { WaitingSuggestions } from "./waiting-suggestions";
 
@@ -64,17 +65,14 @@ function VersionBar({ business, live }: { business: BusinessView; live: LiveVers
 }
 
 // What the suggestions, the quotes and the last changes are when they could not be read: not "there are none".
-function ReviewError({ businessId }: { businessId: string }) {
+// `retry` is the tab it is on.
+function ReviewError({ retry }: { retry: string }) {
   const t = useTranslations("Details");
   const businesses = useTranslations("Businesses");
-  const locale = useLocale();
   return (
     <Card className="flex flex-col items-start gap-3">
       <p className="text-sm">{t("reviewError")}</p>
-      <a
-        href={getPathname({ href: detailsPath(businessId), locale })}
-        className={buttonVariants({ variant: "secondary" })}
-      >
+      <a href={retry} className={buttonVariants({ variant: "secondary" })}>
         {businesses("retry")}
       </a>
     </Card>
@@ -125,8 +123,8 @@ function Tabs({
 }) {
   const t = useTranslations("Details");
   return (
-    <nav aria-label={t("tabsLabel")} className="overflow-x-auto border-b">
-      <ul className="flex gap-1">
+    <nav aria-label={t("tabsLabel")} className="border-b">
+      <ScrollRow className="flex gap-1 overflow-x-auto">
         {VIEWS.map((one) => {
           const count = counts[one];
           const current = one === view;
@@ -159,7 +157,7 @@ function Tabs({
             </li>
           );
         })}
-      </ul>
+      </ScrollRow>
     </nav>
   );
 }
@@ -232,7 +230,7 @@ export function DetailsOverview({
           page={page}
         />
       ) : review === null ? (
-        <ReviewError businessId={business.id} />
+        <ReviewError retry={viewHref(page, view)} />
       ) : view === "changes" ? (
         <ChangesCard business={business} live={live} review={review} />
       ) : (

@@ -10,6 +10,7 @@ import { EntryValue, useEntryName } from "./entry-value";
 import { FactSearch, type SearchSection } from "./fact-search";
 import { CELL, FactsTable } from "./facts-table";
 import { FACTS_ID, LINK } from "./overview-parts";
+import { ScrollRow } from "./scroll-row";
 import { FactSource } from "./source-line";
 import { StatusPill } from "./status-pill";
 
@@ -87,7 +88,7 @@ function SectionMenu({
   const t = useTranslations("Details");
   return (
     <nav aria-label={t("sectionsLabel")} className="min-w-0 md:sticky md:top-4">
-      <ul className="flex gap-1.5 overflow-x-auto md:flex-col md:gap-0.5 md:overflow-visible">
+      <ScrollRow className="flex gap-1.5 overflow-x-auto md:flex-col md:gap-0.5 md:overflow-visible">
         {SECTIONS.map((section) => {
           const count = shownFacts(section, brain).length;
           const here = section === current;
@@ -114,7 +115,7 @@ function SectionMenu({
             </li>
           );
         })}
-      </ul>
+      </ScrollRow>
     </nav>
   );
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useId, useRef, useState } from "react";
+import { Fragment, useActionState, useEffect, useId, useRef, useState } from "react";
 import { useLocale, useTranslations } from "next-intl";
 import { buttonVariants, Card, Checkbox, cn } from "@aibos/ui";
 import { orUnavailable } from "../business/or-unavailable";
@@ -76,7 +76,7 @@ function Message({ state, titles }: { state: DecisionState; titles: Map<string, 
     <div
       ref={message}
       tabIndex={-1}
-      className={cn("scroll-my-24", refused ? "text-sm font-medium text-destructive" : BOX)}
+      className={cn("scroll-mt-24", refused ? "text-sm font-medium text-destructive" : BOX)}
     >
       {refused ? (
         t(`problems.${state.problem}`)
@@ -333,11 +333,9 @@ export function WaitingList({
 
   let folded = 0;
   return (
-    // What gets the focus is not left behind the bar of what was chosen.
-    <section
-      aria-labelledby={heading}
-      className="flex flex-col gap-3 [&_a]:scroll-mb-24 [&_button]:scroll-mb-24 [&_input]:scroll-mb-24 [&_summary]:scroll-mb-24"
-    >
+    // What gets the focus, a control or a message, is not left behind the bar of what was chosen: the bar is a row of
+    // 56 px at most 12 px from the bottom, or two rows when it says the most that can be chosen; 128 px covers both.
+    <section aria-labelledby={heading} className="flex flex-col gap-3 [&_*]:scroll-mb-32">
       <div>
         <h2 id={heading} className="sr-only">
           {t("title")}
@@ -347,41 +345,43 @@ export function WaitingList({
         {more && <p className="text-small text-muted-foreground">{more}</p>}
       </div>
       {!inRow && !group && message}
-      {/* Before the groups, so the keyboard meets it on the way in, and drawn after them. The box is not in the form:
-          React resets a form after its action, and the box would be drawn empty while it is still chosen. */}
+      {/* Choosing all is above the list, and in no form: React resets a form after its action, and the box would be
+          drawn empty while it is still chosen. */}
       {edits && open.length > 0 && (
-        <div className="sticky bottom-3 z-10 order-last flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border border-accent-border bg-secondary py-1.5 ps-2 pe-3 shadow-lg">
-          <Checkbox
-            checked={chosen.length === open.length}
-            indeterminate={chosen.length > 0 && chosen.length < open.length}
-            disabled={full && chosen.length === 0}
-            onChange={() => toggle("", open)}
-            className="pe-2"
-          >
-            <span>{t("selectEvery", { count: open.length })}</span>
-          </Checkbox>
-          <div className="min-w-0 flex-1 basis-48 text-small text-muted-foreground">
-            {/* On a phone the bar stays short until something is chosen. */}
-            <p className={cn(chosen.length === 0 && "max-sm:sr-only")}>
-              {chosen.length > 0 ? t("chosen", { count: chosen.length }) : t("chooseHint")}
-            </p>
-            {full && <p>{t("max", { max: BULK_MAX })}</p>}
+        <Checkbox
+          checked={chosen.length === open.length}
+          indeterminate={chosen.length > 0 && chosen.length < open.length}
+          disabled={full && chosen.length === 0}
+          onChange={() => toggle("", open)}
+          className="self-start pe-2 text-muted-foreground"
+        >
+          <span>{t("selectEvery", { count: open.length })}</span>
+        </Checkbox>
+      )}
+      {/* Only once something is chosen, one row at the bottom of the screen. Before the groups, so the keyboard meets
+          it on the way in, and drawn after them: nothing moves when it comes. */}
+      {chosen.length > 0 && (
+        <form
+          action={action}
+          className="sticky bottom-3 z-10 order-last flex items-center gap-x-3 rounded-xl border border-accent-border bg-secondary py-1.5 ps-4 pe-1.5 shadow-lg"
+        >
+          <Target businessId={businessId} />
+          {chosen.map((id) => (
+            <input key={id} type="hidden" name="proposal" value={id} />
+          ))}
+          <div className="min-w-0 flex-1 text-small">
+            <p>{t("chosen", { count: chosen.length })}</p>
+            {full && <p className="text-muted-foreground">{t("max", { max: BULK_MAX })}</p>}
           </div>
-          <form action={action}>
-            <Target businessId={businessId} />
-            {chosen.map((id) => (
-              <input key={id} type="hidden" name="proposal" value={id} />
-            ))}
-            <SubmitButton
-              ref={bar}
-              name="decision"
-              value="many"
-              disabled={pending || chosen.length === 0}
-              label={t("approveChosen")}
-              pendingLabel={t("approving")}
-            />
-          </form>
-        </div>
+          <SubmitButton
+            ref={bar}
+            name="decision"
+            value="many"
+            disabled={pending}
+            label={t("approveChosen")}
+            pendingLabel={t("approving")}
+          />
+        </form>
       )}
       {groups.map((one) => {
         if (one.group === CONFLICTS) {
@@ -428,14 +428,15 @@ export function WaitingList({
             </summary>
             <ul>
               {group === one && afterSet < 0 && <li className="border-t px-5 py-4">{message}</li>}
-              {one.sets.map((set, index) => [
-                line(set.rows[0]!, one),
-                after(one, index, (node) => (
-                  <li key="message" className="border-t px-5 py-4">
-                    {node}
-                  </li>
-                )),
-              ])}
+              {/* Keyed by the suggestion: when one above goes, the lines below keep their state (open stays open). */}
+              {one.sets.map((set, index) => (
+                <Fragment key={set.rows[0]!.id}>
+                  {line(set.rows[0]!, one)}
+                  {after(one, index, (node) => (
+                    <li className="border-t px-5 py-4">{node}</li>
+                  ))}
+                </Fragment>
+              ))}
             </ul>
           </details>
         );
