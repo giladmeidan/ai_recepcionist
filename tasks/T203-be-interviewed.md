@@ -80,7 +80,7 @@ Each behaviour once, at the layer marked. Fake for logic, cassettes for prompt b
 - Read: `.claude/rules/{ai,api,database,web}.md`; skills `claude-api`, `db-migration`, `new-adr`, `run-evals`; `docs/process/gotchas.md`; `docs/references/{claude-api,llm-testing-and-evals,import-linter}.md`; `docs/plan/phase-2-plan.md` §1 and T203's notes; `docs/architecture/schema-retro-phase-1.md` P1, P2, P4; ADR-004, 010, 022, 023, 024; T105's and T201's briefs; `docs/design/README.md` and the Setup screen.
 
 ### Owner approval
-Needed: yes (`schema`, `security`, `ai`; decisions 1 to 10; ADR-025 and product plan v1.3; up to 1.25 USD of Haiku) · Given on: —
+Needed: yes (`schema`, `security`, `ai`; decisions 1 to 10; ADR-025 and product plan v1.3; up to 1.25 USD of Haiku) · Given on: 2026-12-05, as recommended: decisions 1 to 10 and owner decisions 1 to 6 with their recommended answers
 
 ### Owner decisions needed (work can start on the recommended answers)
 1. **The setup agent's name and voice.** Recommended: "סוכן ההקמה", as in the design; first person masculine as the design writes it ("אני שואל"); the owner addressed in plural ("יש לכם"). You read its Hebrew, and every "why we ask" text, when step 4 is ready.
