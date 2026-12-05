@@ -984,7 +984,7 @@ async def test_one_business_may_run_five_turns_and_the_sixth_is_429_with_nothing
 async def test_the_process_runs_at_most_its_limit_of_turns_across_businesses(
     rig: Rig, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr("aibos_api.modules.receptionist.runner.MAX_RUNNING_TURNS", 2)
+    monkeypatch.setattr("aibos_api.core.turns.MAX_RUNNING_TURNS", 2)
     first, second = await rig.start(), await rig.start()
     made = await rig.client.post(
         f"{rig.base(rig.b)}/conversations", json={}, headers=bearer(rig.user_b)
@@ -1038,9 +1038,7 @@ async def test_the_apps_own_shutdown_ends_a_running_turn_and_keeps_its_cost_row(
     """Q1, through the real lifespan: leaving it cancels the turn that is running (after
     the grace), writes `interrupted` and the `cancelled` cost row, while the engine is
     still there. A no-op shutdown call leaves the chat busy and the cost row lost."""
-    monkeypatch.setattr(
-        "aibos_api.modules.receptionist.runner.SHUTDOWN_GRACE_SECONDS", 0.1
-    )
+    monkeypatch.setattr("aibos_api.core.turns.SHUTDOWN_GRACE_SECONDS", 0.1)
     async with rig.app.router.lifespan_context(rig.app):
         conversation = await rig.start()
         rig.model.hold = True

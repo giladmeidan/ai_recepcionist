@@ -20,6 +20,7 @@ from aibos_api.core.openapi import (
     operation_id,
 )
 from aibos_api.core.settings import Settings, load_settings
+from aibos_api.core.turns import TurnRunner
 from aibos_api.modules.brain.router import router as brain_router
 from aibos_api.modules.identity.router import router as identity_router
 from aibos_api.modules.identity.service import create_token_verifier
@@ -29,7 +30,6 @@ from aibos_api.modules.proposals.router import brain_router as brain_writes_rout
 from aibos_api.modules.proposals.router import router as proposals_router
 from aibos_api.modules.receptionist.deps import process_llm
 from aibos_api.modules.receptionist.router import router as receptionist_router
-from aibos_api.modules.receptionist.runner import TurnRunner
 from aibos_api.modules.snapshots.router import router as snapshots_router
 
 

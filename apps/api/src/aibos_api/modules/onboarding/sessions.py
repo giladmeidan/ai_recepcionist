@@ -178,3 +178,33 @@ async def move_state(
         payload={"from": move.from_state.value, "to": move.to_state.value},
     )
     return _session_of(row)
+
+
+async def say_sources(
+    session: AsyncSession, business_id: uuid.UUID, has_sources: bool
+) -> bool:
+    """Keep what the owner said about having a website or a price list (decision 5):
+    then what a source usually answers is asked last. Writes `onboarding.sources_said`
+    when it changes, and returns whether it did. Owner and administrator; the session
+    must have started (the interview's turn starts it)."""
+    await require_role(session, business_id, WRITERS)
+    changed = await session.execute(
+        text(
+            "update public.onboarding_sessions set has_sources = :has_sources, "
+            "updated_by = (select auth.uid()), updated_at = clock_timestamp() "
+            "where business_id = :business_id "
+            "and has_sources is distinct from :has_sources returning business_id"
+        ),
+        {"business_id": business_id, "has_sources": has_sources},
+    )
+    if changed.one_or_none() is None:
+        return False
+    await record(
+        session,
+        business_id=business_id,
+        action=AuditAction.ONBOARDING_SOURCES_SAID,
+        target_type=AuditTarget.ONBOARDING_SESSION,
+        target_id=business_id,
+        payload={"has_sources": has_sources},
+    )
+    return True

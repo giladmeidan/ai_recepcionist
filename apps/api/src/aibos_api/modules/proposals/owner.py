@@ -27,10 +27,17 @@ who wrote it.
 WHAT THE OWNER SAID THERE IS NONE OF (`say_none`, `undo_none`; T203) takes this path
 too: the same roles and the same write lock, an audit event each way. It leaves no
 `proposals` row (a none is not an entry); undoing it deletes it.
+
+WHAT THE OWNER SAID IN THE INTERVIEW (`say_facts`; T203 decisions 1 and 2) is a save
+like any other, with the owner's words kept on each `proposals` row (`quote`). It
+changes only what was stated: the entry is found by its match key (as an approval finds
+it, `rules.KnownEntries`), the stated fields go over it, and nothing unmentioned is
+emptied or deleted. A price's kind and amount go together, and so do a day's open or
+closed and its times (`suggest.stated_fields`). The caller decides what is one change.
 """
 
 import uuid
-from collections.abc import AsyncIterator, Sequence
+from collections.abc import AsyncIterator, Mapping, Sequence
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from enum import StrEnum
@@ -86,6 +93,8 @@ from aibos_api.modules.proposals.entries import (
     match_key,
     same_entry,
 )
+from aibos_api.modules.proposals.rules import KnownEntries, Suggested, foresee, id_of
+from aibos_api.modules.proposals.suggest import stated_fields
 
 
 class UndoReason(StrEnum):
@@ -126,20 +135,27 @@ def _not_found() -> AppError:
 # The server makes `id`, `created_by` (`auth.uid()`) and `created_at`.
 _INSERT = text(
     "insert into public.proposals (business_id, kind, entry_id, status, source, "
-    "before, after, change_id, match_key, decided_by, decided_at) "
+    "before, after, change_id, match_key, quote, decided_by, decided_at) "
     "values (:business_id, :kind, :entry_id, 'approved', 'owner', "
-    "cast(:before as jsonb), cast(:after as jsonb), :change_id, :match_key, "
+    "cast(:before as jsonb), cast(:after as jsonb), :change_id, :match_key, :quote, "
     "(select auth.uid()), clock_timestamp())"
 )
 
 
 async def _record(
-    session: AsyncSession, business_id: uuid.UUID, changes: Sequence[Change]
-) -> None:
-    """One `proposals` row per changed row, all with one new `change_id`."""
-    change_id = uuid.uuid4()
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    changes: Sequence[Change],
+    *,
+    change_id: uuid.UUID | None = None,
+    quotes: Sequence[str | None] = (),
+) -> bool:
+    """One `proposals` row per changed row, all with one `change_id` (a new one unless
+    given). `quotes`, beside `changes`, are the owner's words of each (T203: what the
+    interview heard); a save from a form has none. True when a row was written."""
+    change_id = change_id or uuid.uuid4()
     rows: list[dict[str, Any]] = []
-    for change in changes:
+    for index, change in enumerate(changes):
         if not change.changed:
             continue
         before = None if change.before is None else entry_json(change.before)
@@ -153,10 +169,12 @@ async def _record(
                 "after": json_text(after),
                 "change_id": change_id,
                 "match_key": match_key(change.kind, after or before or {}),
+                "quote": quotes[index] if index < len(quotes) else None,
             }
         )
     if rows:
         await session.execute(_INSERT, rows)
+    return bool(rows)
 
 
 @asynccontextmanager
@@ -494,3 +512,158 @@ async def undo_none(
     await begin_write(session, business_id)
     if await delete_none(session, business_id, none_id) is None:
         raise _not_found()
+
+
+# --- what the owner said in the interview (T203) --------------------------------------
+
+
+@dataclass(frozen=True)
+class SaidFact:
+    """One fact the owner said about one entry: the fields stated, the key included, in
+    the JSON form of the kind's `*Data` model, and the owner's words (verbatim from
+    their message: the caller checked it, decision 1)."""
+
+    kind: EntryKind
+    fields: Mapping[str, Any]
+    quote: str
+
+
+@dataclass(frozen=True)
+class FactsSaid:
+    """What `say_facts` did with each fact, by its position. `change_id` is None when
+    nothing changed. `incomplete` facts are valid field by field but not a whole entry
+    yet (a phone before the city): they are not the owner's path (decision 1), and the
+    caller may suggest them. `refused` ones are invalid, or would take a key or a place
+    that is not there (a name several entries have, a full list)."""
+
+    change_id: uuid.UUID | None
+    written: tuple[int, ...]
+    incomplete: tuple[int, ...]
+    refused: tuple[int, ...]
+
+
+@dataclass(frozen=True)
+class _Planned:
+    index: int
+    entry: Entry | None
+    data: EntryData
+    quote: str
+
+
+async def say_facts(
+    session: AsyncSession, business_id: uuid.UUID, facts: Sequence[SaidFact]
+) -> FactsSaid:
+    """Write what the owner said as ONE change (one `change_id`, undone together by
+    `undo_change`), each Brain row with its quote. Owner and administrator; a stranger
+    gets `not_found`, another role `forbidden`.
+
+    Each fact is merged over the entry it names (see the module docstring). Two facts
+    about one entry: the second is refused (the caller merges them first). The whole
+    change is one savepoint: a duplicate key or a full list refuses every fact of it
+    and writes nothing. Never raises for a fact: it says what became of each."""
+    await begin_write(session, business_id)
+    kinds = sorted({fact.kind for fact in facts})
+    known = KnownEntries(
+        {kind: await read_entries(session, business_id, kind) for kind in kinds}
+    )
+    planned: list[_Planned] = []
+    incomplete: list[int] = []
+    refused: list[int] = []
+    seen: set[tuple[EntryKind, str | None]] = set()
+    for index, fact in enumerate(facts):
+        try:
+            words = _QUOTE.validate_python(fact.quote)
+            fields = stated_fields(fact.kind, fact.fields)
+        except (ValidationError, ValueError):
+            refused.append(index)
+            continue
+        key = match_key(fact.kind, fields)
+        about = Suggested(uuid.uuid4(), fact.kind, None, key, fields)
+        target = known.target(about)
+        if target.candidates or (fact.kind, key) in seen:
+            refused.append(index)
+            continue
+        seen.add((fact.kind, key))
+        foreseen = foresee(known, about)
+        if foreseen.result is None:
+            incomplete.append(index)
+            continue
+        planned.append(_Planned(index, foreseen.entry, foreseen.result, words))
+    if not planned:
+        return FactsSaid(None, (), tuple(incomplete), tuple(refused))
+    change_id = uuid.uuid4()
+    try:
+        async with session.begin_nested():
+            changes = [await _apply_said(session, business_id, one) for one in planned]
+            wrote = await _record(
+                session,
+                business_id,
+                changes,
+                change_id=change_id,
+                quotes=[one.quote for one in planned],
+            )
+    except (DuplicateEntry, EntryLimitReached):
+        refused += [one.index for one in planned]
+        return FactsSaid(None, (), tuple(incomplete), tuple(sorted(refused)))
+    return FactsSaid(
+        change_id if wrote else None,
+        tuple(one.index for one in planned),
+        tuple(incomplete),
+        tuple(refused),
+    )
+
+
+async def _apply_said(
+    session: AsyncSession, business_id: uuid.UUID, one: _Planned
+) -> Change:
+    if one.entry is None:
+        return await insert_entry(session, business_id, one.data, source=Source.OWNER)
+    change = await replace_entry(
+        session, business_id, one.data, source=Source.OWNER, entry_id=id_of(one.entry)
+    )
+    if change is None:  # the write lock is held since the read: it is still there
+        raise RuntimeError("an entry read under the write lock is gone")
+    return change
+
+
+@dataclass(frozen=True)
+class ChangeRow:
+    """One Brain row of an owner's change, as the interview echoes it (decision 3): what
+    the row became (`after`; None when the change deleted it), the owner's words, and
+    whether the change was undone since."""
+
+    change_id: uuid.UUID
+    kind: EntryKind
+    entry_id: uuid.UUID | None
+    after: dict[str, Any] | None
+    quote: str | None
+    undone: bool
+
+
+async def read_changes(
+    session: AsyncSession, business_id: uuid.UUID, change_ids: Sequence[uuid.UUID]
+) -> list[ChangeRow]:
+    """The rows of these owner's changes, in the order written. Any member."""
+    await require_role(session, business_id, READERS)
+    if not change_ids:
+        return []
+    result = await session.execute(
+        text(
+            "select change_id, kind, entry_id, after, quote, status "
+            "from public.proposals where business_id = :business_id "
+            "and source = 'owner' and change_id = any(:ids) "
+            "order by created_at, id"
+        ),
+        {"business_id": business_id, "ids": list(change_ids)},
+    )
+    return [
+        ChangeRow(
+            row["change_id"],
+            EntryKind(row["kind"]),
+            row["entry_id"],
+            row["after"],
+            row["quote"],
+            row["status"] == "undone",
+        )
+        for row in result.mappings().all()
+    ]

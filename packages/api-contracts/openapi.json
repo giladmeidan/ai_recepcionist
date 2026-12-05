@@ -1369,6 +1369,217 @@
         "title": "HoursEntry",
         "type": "object"
       },
+      "InterviewDone": {
+        "additionalProperties": false,
+        "properties": {
+          "turn": {
+            "$ref": "#/components/schemas/InterviewTurn"
+          },
+          "type": {
+            "const": "done",
+            "default": "done",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "turn"
+        ],
+        "title": "InterviewDone",
+        "type": "object"
+      },
+      "InterviewEvent": {
+        "description": "The schema of every event of the stream.",
+        "discriminator": {
+          "mapping": {
+            "done": "#/components/schemas/InterviewDone",
+            "failed": "#/components/schemas/InterviewFailed",
+            "partial": "#/components/schemas/InterviewPartial"
+          },
+          "propertyName": "type"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/InterviewPartial"
+          },
+          {
+            "$ref": "#/components/schemas/InterviewDone"
+          },
+          {
+            "$ref": "#/components/schemas/InterviewFailed"
+          }
+        ],
+        "title": "InterviewEvent"
+      },
+      "InterviewFailed": {
+        "additionalProperties": false,
+        "properties": {
+          "turn": {
+            "$ref": "#/components/schemas/InterviewTurn"
+          },
+          "type": {
+            "const": "failed",
+            "default": "failed",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "turn"
+        ],
+        "title": "InterviewFailed",
+        "type": "object"
+      },
+      "InterviewMessage": {
+        "additionalProperties": false,
+        "description": "`message_key` is the caller's idempotency key: the same key never asks the model\nagain. The text is 1 to 2,000 characters, not blank, with no control character\nother than a line break or a tab.",
+        "properties": {
+          "message_key": {
+            "format": "uuid",
+            "title": "Message Key",
+            "type": "string"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "message_key",
+          "text"
+        ],
+        "title": "InterviewMessage",
+        "type": "object"
+      },
+      "InterviewPartial": {
+        "additionalProperties": false,
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "type": {
+            "const": "partial",
+            "default": "partial",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "InterviewPartial",
+        "type": "object"
+      },
+      "InterviewTurn": {
+        "description": "One turn as stored. `reply` and `asked` when it replied; `failure_code` when it\nfailed. What it recorded is in `changes` and `nones` (read from their rows), and\n`suggestions` (waiting in \"מוח עסקי\") and `refused` are counts.",
+        "properties": {
+          "asked": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Asked"
+          },
+          "changes": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RecordedChange"
+            },
+            "title": "Changes",
+            "type": "array"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "nones": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/RecordedNone"
+            },
+            "title": "Nones",
+            "type": "array"
+          },
+          "owner_text": {
+            "title": "Owner Text",
+            "type": "string"
+          },
+          "refused": {
+            "default": 0,
+            "title": "Refused",
+            "type": "integer"
+          },
+          "reply": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reply"
+          },
+          "state": {
+            "enum": [
+              "running",
+              "replied",
+              "failed"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "suggestions": {
+            "default": 0,
+            "title": "Suggestions",
+            "type": "integer"
+          },
+          "turn": {
+            "title": "Turn",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "turn",
+          "owner_text",
+          "state"
+        ],
+        "title": "InterviewTurn",
+        "type": "object"
+      },
+      "InterviewView": {
+        "properties": {
+          "running": {
+            "title": "Running",
+            "type": "boolean"
+          },
+          "turns": {
+            "items": {
+              "$ref": "#/components/schemas/InterviewTurn"
+            },
+            "title": "Turns",
+            "type": "array"
+          }
+        },
+        "required": [
+          "turns",
+          "running"
+        ],
+        "title": "InterviewView",
+        "type": "object"
+      },
       "LiveSnapshot": {
         "additionalProperties": false,
         "description": "The live version without its document, or `None`: never published.",
@@ -2477,6 +2688,136 @@
           "created"
         ],
         "title": "PublishResult",
+        "type": "object"
+      },
+      "RecordedChange": {
+        "description": "One Brain row an owner's change of this turn wrote: the entry as the change left\nit (`after`), the owner's words, and whether the change was undone since.",
+        "properties": {
+          "after": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "After"
+          },
+          "change_id": {
+            "format": "uuid",
+            "title": "Change Id",
+            "type": "string"
+          },
+          "entry_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Id"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EntryKind"
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "undone": {
+            "title": "Undone",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "change_id",
+          "kind",
+          "entry_id",
+          "after",
+          "quote",
+          "undone"
+        ],
+        "title": "RecordedChange",
+        "type": "object"
+      },
+      "RecordedNone": {
+        "description": "A none this turn wrote. `undone`: it is gone (its kind and field with it).",
+        "properties": {
+          "entry_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Id"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EntryKind"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quote": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quote"
+          },
+          "undone": {
+            "title": "Undone",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "field",
+          "entry_id",
+          "quote",
+          "undone"
+        ],
+        "title": "RecordedNone",
         "type": "object"
       },
       "ReplyLength": {
@@ -5883,6 +6224,108 @@
         ]
       }
     },
+    "/v1/businesses/{business_id}/brain/nones/{none_id}/undo": {
+      "post": {
+        "description": "Take back what the owner said there is none of (T203): the record is deleted,\nand the setup asks it again. 404 for one that is gone or another business's.",
+        "operationId": "undo_brain_none",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "none_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "None Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Undo Brain None",
+        "tags": [
+          "brain"
+        ]
+      }
+    },
     "/v1/businesses/{business_id}/brain/policies": {
       "put": {
         "description": "Replace all the policies: a topic that is not sent is \"not known\".",
@@ -6996,6 +7439,222 @@
           }
         ],
         "summary": "Get Onboarding Status",
+        "tags": [
+          "onboarding"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/onboarding/messages": {
+      "get": {
+        "description": "The interview: each turn's message, the reply and the requirement it asked, or\nthe failure code, and what the turn recorded, read from the records.",
+        "operationId": "get_interview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterviewView"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Get Interview",
+        "tags": [
+          "onboarding"
+        ]
+      },
+      "post": {
+        "description": "One owner's answer, recorded, then the next question as an event stream.\nStarts the setup if it had not started.",
+        "operationId": "send_interview_message",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InterviewMessage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterviewEvent"
+                }
+              }
+            },
+            "description": "A stream of server-sent events: `partial` (the question so far), then one `done` or `failed` with the stored turn."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "turn_in_progress: the setup agent is still answering the last message (or this one), or conversation_full."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "receptionist_busy: too many turns (the receptionist's and the setup agent's) are running for this business or in this process. Nothing was stored; try again shortly (`Retry-After`)."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "model_unavailable (no model is wired into this process), auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Send Interview Message",
         "tags": [
           "onboarding"
         ]

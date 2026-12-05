@@ -1,11 +1,14 @@
-"""Turns that outlive their request (T105 decision 4).
+"""Turns that outlive their request (T105 decision 4). Moved here from `receptionist`
+unchanged by T203 (decision 8): the setup interview's turns run in the same runner, so
+one process holds one pool of turns (the per-business and per-process caps count both,
+and the 429 keeps its code `receptionist_busy`).
 
 A turn runs in a task the app holds, not in the request that started it: a browser that
 leaves, or a proxy that cuts the stream, cancels nothing. The reply and the cost row are
 stored, and the page reads the chat again. The app keeps a strong reference to every
 task (an unreferenced asyncio task can be collected while it runs). At shutdown the
 runner waits a short while for turns that are running, then cancels them; a cancelled
-turn ends `interrupted` (`turn.finish_turn`).
+turn ends `interrupted` (`receptionist.turn.finish_turn`, `onboarding.interview`).
 
 THE WHOLE STOP FITS IN `scripts/start.sh`'s KILL (review C4). uvicorn waits for open
 connections (a browser listening to a stream is one) before it runs the lifespan

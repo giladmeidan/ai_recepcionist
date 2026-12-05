@@ -64,6 +64,7 @@ class AuditAction(StrEnum):
     HANDOFF_REQUESTED = "handoff.requested"
     ONBOARDING_STARTED = "onboarding.started"
     ONBOARDING_STATE_MOVED = "onboarding.state_moved"
+    ONBOARDING_SOURCES_SAID = "onboarding.sources_said"
 
 
 class AuditTarget(StrEnum):

@@ -258,6 +258,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/brain/nones/{none_id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Undo Brain None
+         * @description Take back what the owner said there is none of (T203): the record is deleted,
+         *     and the setup asks it again. 404 for one that is gone or another business's.
+         */
+        post: operations["undo_brain_none"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/businesses/{business_id}/brain/policies": {
         parameters: {
             query?: never;
@@ -438,6 +459,32 @@ export interface paths {
         get: operations["get_onboarding_status"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/onboarding/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Interview
+         * @description The interview: each turn's message, the reply and the requirement it asked, or
+         *     the failure code, and what the turn recorded, read from the records.
+         */
+        get: operations["get_interview"];
+        put?: never;
+        /**
+         * Send Interview Message
+         * @description One owner's answer, recorded, then the next question as an event stream.
+         *     Starts the setup if it had not started.
+         */
+        post: operations["send_interview_message"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1307,6 +1354,104 @@ export interface components {
             /** Weekday */
             weekday?: number | null;
         };
+        /** InterviewDone */
+        InterviewDone: {
+            turn: components["schemas"]["InterviewTurn"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "done";
+        };
+        /**
+         * InterviewEvent
+         * @description The schema of every event of the stream.
+         */
+        InterviewEvent: components["schemas"]["InterviewPartial"] | components["schemas"]["InterviewDone"] | components["schemas"]["InterviewFailed"];
+        /** InterviewFailed */
+        InterviewFailed: {
+            turn: components["schemas"]["InterviewTurn"];
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "failed";
+        };
+        /**
+         * InterviewMessage
+         * @description `message_key` is the caller's idempotency key: the same key never asks the model
+         *     again. The text is 1 to 2,000 characters, not blank, with no control character
+         *     other than a line break or a tab.
+         */
+        InterviewMessage: {
+            /**
+             * Message Key
+             * Format: uuid
+             */
+            message_key: string;
+            /** Text */
+            text: string;
+        };
+        /** InterviewPartial */
+        InterviewPartial: {
+            /** Text */
+            text: string;
+            /**
+             * @description discriminator enum property added by openapi-typescript
+             * @enum {string}
+             */
+            type: "partial";
+        };
+        /**
+         * InterviewTurn
+         * @description One turn as stored. `reply` and `asked` when it replied; `failure_code` when it
+         *     failed. What it recorded is in `changes` and `nones` (read from their rows), and
+         *     `suggestions` (waiting in "מוח עסקי") and `refused` are counts.
+         */
+        InterviewTurn: {
+            /** Asked */
+            asked?: string | null;
+            /**
+             * Changes
+             * @default []
+             */
+            changes: components["schemas"]["RecordedChange"][];
+            /** Failure Code */
+            failure_code?: string | null;
+            /**
+             * Nones
+             * @default []
+             */
+            nones: components["schemas"]["RecordedNone"][];
+            /** Owner Text */
+            owner_text: string;
+            /**
+             * Refused
+             * @default 0
+             */
+            refused: number;
+            /** Reply */
+            reply?: string | null;
+            /**
+             * State
+             * @enum {string}
+             */
+            state: "running" | "replied" | "failed";
+            /**
+             * Suggestions
+             * @default 0
+             */
+            suggestions: number;
+            /** Turn */
+            turn: number;
+        };
+        /** InterviewView */
+        InterviewView: {
+            /** Running */
+            running: boolean;
+            /** Turns */
+            turns: components["schemas"]["InterviewTurn"][];
+        };
         /**
          * LiveSnapshot
          * @description The live version without its document, or `None`: never published.
@@ -1660,6 +1805,49 @@ export interface components {
             /** Created */
             created: boolean;
             snapshot: components["schemas"]["SnapshotSummary"];
+        };
+        /**
+         * RecordedChange
+         * @description One Brain row an owner's change of this turn wrote: the entry as the change left
+         *     it (`after`), the owner's words, and whether the change was undone since.
+         */
+        RecordedChange: {
+            /** After */
+            after: {
+                [key: string]: unknown;
+            } | null;
+            /**
+             * Change Id
+             * Format: uuid
+             */
+            change_id: string;
+            /** Entry Id */
+            entry_id: string | null;
+            kind: components["schemas"]["EntryKind"];
+            /** Quote */
+            quote: string | null;
+            /** Undone */
+            undone: boolean;
+        };
+        /**
+         * RecordedNone
+         * @description A none this turn wrote. `undone`: it is gone (its kind and field with it).
+         */
+        RecordedNone: {
+            /** Entry Id */
+            entry_id: string | null;
+            /** Field */
+            field: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            kind: components["schemas"]["EntryKind"] | null;
+            /** Quote */
+            quote: string | null;
+            /** Undone */
+            undone: boolean;
         };
         /**
          * ReplyLength
@@ -3432,6 +3620,81 @@ export interface operations {
             };
         };
     };
+    undo_brain_none: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+                none_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     save_policies: {
         parameters: {
             query?: never;
@@ -4221,6 +4484,171 @@ export interface operations {
                 };
             };
             /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    get_interview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InterviewView"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    send_interview_message: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InterviewMessage"];
+            };
+        };
+        responses: {
+            /** @description A stream of server-sent events: `partial` (the question so far), then one `done` or `failed` with the stored turn. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/event-stream": components["schemas"]["InterviewEvent"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description turn_in_progress: the setup agent is still answering the last message (or this one), or conversation_full. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description receptionist_busy: too many turns (the receptionist's and the setup agent's) are running for this business or in this process. Nothing was stored; try again shortly (`Retry-After`). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description model_unavailable (no model is wired into this process), auth_unavailable or database_unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;
