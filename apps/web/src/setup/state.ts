@@ -37,8 +37,13 @@ export type State = {
   draft: string;
 };
 
+// `refreshed`: the turns read again after an undo, a skip or a move, outside a send's flow. It never ends or refuses a
+// send: while one runs the reducer keeps its own turns (the flow reads them when the send is over).
 export type Action =
-  FlowAction<InterviewTurn, InterviewEvent> | { type: "type"; text: string } | { type: "checking" };
+  | FlowAction<InterviewTurn, InterviewEvent>
+  | { type: "type"; text: string }
+  | { type: "checking" }
+  | { type: "refreshed"; turns: InterviewTurn[] };
 
 export function initial(chat: string, turns: InterviewTurn[]): State {
   return { chat, turns, pending: null, notice: null, announcement: null, draft: "" };
@@ -138,6 +143,8 @@ export function reduce(state: State, action: Action): State {
     case "giveUp":
       if (!mine(state, action.chat, action.key)) return state;
       return { ...state, notice: { kind: "stillRunning" } };
+    case "refreshed":
+      return isRunning(state) ? state : { ...state, turns: action.turns };
     case "checking":
       return state.notice?.kind === "readFailed" || state.notice?.kind === "stillRunning"
         ? { ...state, notice: null }

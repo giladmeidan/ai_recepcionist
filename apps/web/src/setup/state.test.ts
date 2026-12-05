@@ -46,6 +46,29 @@ describe("the setup chat's reducer", () => {
     expect(state.announcement?.n).toBe(1);
   });
 
+  it("a read after an undo while a send runs leaves the send alone, and the send still ends with its turn", () => {
+    let state = reduce(initial(BIZ, [replied(1)]), {
+      type: "send",
+      chat: BIZ,
+      key: "k2",
+      text: "a2",
+    });
+    // The undo's read comes back before the turn is stored: it holds only the first turn.
+    state = reduce(state, { type: "refreshed", turns: [{ ...replied(1), reply: "undone" }] });
+    expect(state.pending?.key).toBe("k2");
+    expect(state.notice).toBeNull();
+    state = reduce(state, {
+      type: "event",
+      chat: BIZ,
+      key: "k2",
+      event: { type: "done", turn: replied(2) },
+    });
+    expect(state.turns.map((turn) => turn.turn)).toEqual([1, 2]);
+    expect(state.notice).toBeNull();
+    // With nothing running, a read is taken as it is.
+    expect(reduce(state, { type: "refreshed", turns: [replied(1)] }).turns).toEqual([replied(1)]);
+  });
+
   it("drops what belongs to another send", () => {
     const sent = reduce(initial(BIZ, []), { type: "send", chat: BIZ, key: "k1", text: "a1" });
     const other = reduce(sent, {
