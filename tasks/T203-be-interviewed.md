@@ -187,6 +187,8 @@ Needed: yes (`schema`, `security`, `ai`; decisions 1 to 10; ADR-025 and product 
   `coverage(follow_up=...)` ranks the groups the answer touched first (a named service, then its price); the singular
   check drops "תוכל"/"תרצה" (also "she"). The cassette no longer matches v4: deleted, pending again.
 
+- Orchestrator, real Haiku (2026-12-06): recordings 4 runs, $0.0058 in all (two found the claim and stream bugs); evals: run 1 (ask v3) 29/36, safety 4 of 5 at 3/3; run 2 (ask v4) 36/36, no fallback, $0.0125; baseline run 36/36, safety 5 of 5 at 3/3, one `claims_a_record` fallback, $0.0131. Total about $0.04.
+
 ---
 
 ## Review — one round
