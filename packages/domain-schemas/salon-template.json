@@ -1,0 +1,533 @@
+{
+  "vertical": "salon",
+  "version": 1,
+  "groups": [
+    {
+      "id": "business",
+      "label": "Catalog.groups.business"
+    },
+    {
+      "id": "services",
+      "label": "Catalog.groups.services"
+    },
+    {
+      "id": "hours",
+      "label": "Catalog.groups.hours"
+    },
+    {
+      "id": "policies",
+      "label": "Catalog.groups.policies"
+    },
+    {
+      "id": "staff",
+      "label": "Catalog.groups.staff"
+    },
+    {
+      "id": "preferences",
+      "label": "Catalog.groups.preferences"
+    }
+  ],
+  "requirements": [
+    {
+      "id": "location.city",
+      "tier": "critical",
+      "group": "business",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "field": "location.city"
+      },
+      "source_usually_answers": false,
+      "hint": "Catalog.location.city.hint",
+      "why": "Catalog.location.city.why"
+    },
+    {
+      "id": "location.phone",
+      "tier": "critical",
+      "group": "business",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "field": "location.phone"
+      },
+      "source_usually_answers": false,
+      "hint": "Catalog.location.phone.hint",
+      "why": "Catalog.location.phone.why"
+    },
+    {
+      "id": "location.street",
+      "tier": "useful",
+      "group": "business",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "field": "location.street"
+      },
+      "source_usually_answers": false,
+      "hint": "Catalog.location.street.hint",
+      "why": "Catalog.location.street.why"
+    },
+    {
+      "id": "location.website",
+      "tier": "useful",
+      "group": "business",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "field": "location.website"
+      },
+      "source_usually_answers": false,
+      "hint": "Catalog.location.website.hint",
+      "why": "Catalog.location.website.why"
+    },
+    {
+      "id": "location.email",
+      "tier": "useful",
+      "group": "business",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "field": "location.email"
+      },
+      "source_usually_answers": false,
+      "hint": "Catalog.location.email.hint",
+      "why": "Catalog.location.email.why"
+    },
+    {
+      "id": "location.arrival_notes",
+      "tier": "useful",
+      "group": "business",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "field": "location.arrival_notes"
+      },
+      "source_usually_answers": false,
+      "hint": "Catalog.location.arrival_notes.hint",
+      "why": "Catalog.location.arrival_notes.why"
+    },
+    {
+      "id": "hours.sunday",
+      "tier": "critical",
+      "group": "hours",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "check": "weekday_known",
+        "arg": 0
+      },
+      "source_usually_answers": true,
+      "hint": "Catalog.hours.sunday.hint",
+      "why": "Catalog.hours.sunday.why"
+    },
+    {
+      "id": "hours.monday",
+      "tier": "critical",
+      "group": "hours",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "check": "weekday_known",
+        "arg": 1
+      },
+      "source_usually_answers": true,
+      "hint": "Catalog.hours.monday.hint",
+      "why": "Catalog.hours.monday.why"
+    },
+    {
+      "id": "hours.tuesday",
+      "tier": "critical",
+      "group": "hours",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "check": "weekday_known",
+        "arg": 2
+      },
+      "source_usually_answers": true,
+      "hint": "Catalog.hours.tuesday.hint",
+      "why": "Catalog.hours.tuesday.why"
+    },
+    {
+      "id": "hours.wednesday",
+      "tier": "critical",
+      "group": "hours",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "check": "weekday_known",
+        "arg": 3
+      },
+      "source_usually_answers": true,
+      "hint": "Catalog.hours.wednesday.hint",
+      "why": "Catalog.hours.wednesday.why"
+    },
+    {
+      "id": "hours.thursday",
+      "tier": "critical",
+      "group": "hours",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "check": "weekday_known",
+        "arg": 4
+      },
+      "source_usually_answers": true,
+      "hint": "Catalog.hours.thursday.hint",
+      "why": "Catalog.hours.thursday.why"
+    },
+    {
+      "id": "hours.friday",
+      "tier": "critical",
+      "group": "hours",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "check": "weekday_known",
+        "arg": 5
+      },
+      "source_usually_answers": true,
+      "hint": "Catalog.hours.friday.hint",
+      "why": "Catalog.hours.friday.why"
+    },
+    {
+      "id": "hours.saturday",
+      "tier": "critical",
+      "group": "hours",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "check": "weekday_known",
+        "arg": 6
+      },
+      "source_usually_answers": true,
+      "hint": "Catalog.hours.saturday.hint",
+      "why": "Catalog.hours.saturday.why"
+    },
+    {
+      "id": "services.any",
+      "tier": "critical",
+      "group": "services",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "check": "has_service"
+      },
+      "source_usually_answers": true,
+      "hint": "Catalog.services.any.hint",
+      "why": "Catalog.services.any.why"
+    },
+    {
+      "id": "services.prices",
+      "tier": "critical",
+      "group": "services",
+      "state": "discovery",
+      "depends_on": ["services.any"],
+      "applies_if": {
+        "predicate": "has_service"
+      },
+      "satisfied_by": {
+        "check": "every_service_priced"
+      },
+      "source_usually_answers": true,
+      "hint": "Catalog.services.prices.hint",
+      "why": "Catalog.services.prices.why"
+    },
+    {
+      "id": "services.durations",
+      "tier": "useful",
+      "group": "services",
+      "state": "discovery",
+      "depends_on": ["services.any"],
+      "applies_if": {
+        "predicate": "has_service"
+      },
+      "satisfied_by": {
+        "check": "every_service_has_duration"
+      },
+      "source_usually_answers": true,
+      "hint": "Catalog.services.durations.hint",
+      "why": "Catalog.services.durations.why"
+    },
+    {
+      "id": "policies.cancellation",
+      "tier": "critical",
+      "group": "policies",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "check": "has_policy",
+        "arg": "cancellation"
+      },
+      "source_usually_answers": false,
+      "hint": "Catalog.policies.cancellation.hint",
+      "why": "Catalog.policies.cancellation.why"
+    },
+    {
+      "id": "policies.late_arrival",
+      "tier": "critical",
+      "group": "policies",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "check": "has_policy",
+        "arg": "late_arrival"
+      },
+      "source_usually_answers": false,
+      "hint": "Catalog.policies.late_arrival.hint",
+      "why": "Catalog.policies.late_arrival.why"
+    },
+    {
+      "id": "policies.no_show",
+      "tier": "critical",
+      "group": "policies",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "check": "has_policy",
+        "arg": "no_show"
+      },
+      "source_usually_answers": false,
+      "hint": "Catalog.policies.no_show.hint",
+      "why": "Catalog.policies.no_show.why"
+    },
+    {
+      "id": "policies.deposit",
+      "tier": "critical",
+      "group": "policies",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "check": "has_policy",
+        "arg": "deposit"
+      },
+      "source_usually_answers": false,
+      "hint": "Catalog.policies.deposit.hint",
+      "why": "Catalog.policies.deposit.why"
+    },
+    {
+      "id": "policies.payment_methods",
+      "tier": "critical",
+      "group": "policies",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "check": "has_policy",
+        "arg": "payment_methods"
+      },
+      "source_usually_answers": false,
+      "hint": "Catalog.policies.payment_methods.hint",
+      "why": "Catalog.policies.payment_methods.why"
+    },
+    {
+      "id": "policies.children",
+      "tier": "useful",
+      "group": "policies",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "check": "has_policy",
+        "arg": "children"
+      },
+      "source_usually_answers": false,
+      "hint": "Catalog.policies.children.hint",
+      "why": "Catalog.policies.children.why"
+    },
+    {
+      "id": "policies.walk_ins",
+      "tier": "useful",
+      "group": "policies",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "check": "has_policy",
+        "arg": "walk_ins"
+      },
+      "source_usually_answers": false,
+      "hint": "Catalog.policies.walk_ins.hint",
+      "why": "Catalog.policies.walk_ins.why"
+    },
+    {
+      "id": "policies.refunds",
+      "tier": "useful",
+      "group": "policies",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "check": "has_policy",
+        "arg": "refunds"
+      },
+      "source_usually_answers": false,
+      "hint": "Catalog.policies.refunds.hint",
+      "why": "Catalog.policies.refunds.why"
+    },
+    {
+      "id": "policies.sensitivity_test",
+      "tier": "useful",
+      "group": "policies",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "check": "has_policy",
+        "arg": "sensitivity_test"
+      },
+      "source_usually_answers": false,
+      "hint": "Catalog.policies.sensitivity_test.hint",
+      "why": "Catalog.policies.sensitivity_test.why"
+    },
+    {
+      "id": "policies.gift_vouchers",
+      "tier": "useful",
+      "group": "policies",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "check": "has_policy",
+        "arg": "gift_vouchers"
+      },
+      "source_usually_answers": false,
+      "hint": "Catalog.policies.gift_vouchers.hint",
+      "why": "Catalog.policies.gift_vouchers.why"
+    },
+    {
+      "id": "policies.product_returns",
+      "tier": "useful",
+      "group": "policies",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "check": "has_policy",
+        "arg": "product_returns"
+      },
+      "source_usually_answers": false,
+      "hint": "Catalog.policies.product_returns.hint",
+      "why": "Catalog.policies.product_returns.why"
+    },
+    {
+      "id": "policies.pets",
+      "tier": "useful",
+      "group": "policies",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "check": "has_policy",
+        "arg": "pets"
+      },
+      "source_usually_answers": false,
+      "hint": "Catalog.policies.pets.hint",
+      "why": "Catalog.policies.pets.why"
+    },
+    {
+      "id": "faqs.any",
+      "tier": "useful",
+      "group": "policies",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "check": "has_faq"
+      },
+      "source_usually_answers": false,
+      "hint": "Catalog.faqs.any.hint",
+      "why": "Catalog.faqs.any.why"
+    },
+    {
+      "id": "staff.any",
+      "tier": "useful",
+      "group": "staff",
+      "state": "discovery",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "check": "has_employee"
+      },
+      "source_usually_answers": false,
+      "hint": "Catalog.staff.any.hint",
+      "why": "Catalog.staff.any.why"
+    },
+    {
+      "id": "staff.specialties",
+      "tier": "useful",
+      "group": "staff",
+      "state": "discovery",
+      "depends_on": ["staff.any"],
+      "applies_if": {
+        "predicate": "has_employee"
+      },
+      "satisfied_by": {
+        "check": "every_employee_has_specialties"
+      },
+      "source_usually_answers": false,
+      "hint": "Catalog.staff.specialties.hint",
+      "why": "Catalog.staff.specialties.why"
+    },
+    {
+      "id": "preferences.handoff_rules",
+      "tier": "critical",
+      "group": "preferences",
+      "state": "preferences",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "field": "preferences.handoff_rules"
+      },
+      "source_usually_answers": false,
+      "hint": "Catalog.preferences.handoff_rules.hint",
+      "why": "Catalog.preferences.handoff_rules.why"
+    },
+    {
+      "id": "preferences.greeting",
+      "tier": "useful",
+      "group": "preferences",
+      "state": "preferences",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "field": "preferences.greeting"
+      },
+      "source_usually_answers": false,
+      "hint": "Catalog.preferences.greeting.hint",
+      "why": "Catalog.preferences.greeting.why"
+    },
+    {
+      "id": "preferences.tone",
+      "tier": "useful",
+      "group": "preferences",
+      "state": "preferences",
+      "depends_on": [],
+      "applies_if": null,
+      "satisfied_by": {
+        "field": "preferences.tone"
+      },
+      "source_usually_answers": false,
+      "hint": "Catalog.preferences.tone.hint",
+      "why": "Catalog.preferences.tone.why"
+    }
+  ]
+}

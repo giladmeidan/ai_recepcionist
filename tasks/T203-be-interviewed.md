@@ -94,8 +94,30 @@ Needed: yes (`schema`, `security`, `ai`; decisions 1 to 10; ADR-025 and product 
 
 ## Build log — written by `builder`
 
-What was built · decisions and deviations from the brief · commands run and their result lines · not
-done and open questions.
+**Step 1 — template, catalog, coverage** (criteria 1, 2; no migration, no model call).
+- `packages/domain-schemas/salon-template.json` (+ generated `.schema.json`), loaded and checked by
+  `brain/catalog.py`; a refusal names the requirement. 34 requirements in six groups (the design's meter):
+  17 critical (decision 2), 17 useful. `depends_on`: prices, durations on `services.any`; specialties on
+  `staff.any`. `applies_if`: named predicates `has_service`, `has_employee`; `field == value` is supported
+  (one-row fields only) but unused by the salon. Text keys under `Catalog.*` in both message files: draft
+  Hebrew, for the owner at step 4.
+- `brain/coverage.py`: pure `coverage(brain, nones, open_suggestions, catalog, *, skipped, holds_back_sources)`.
+  Input types for step 2/3: `OwnerSaidNone(kind, field, entry_id)` (the table's row without quote/who/when)
+  and `OpenSuggestion(kind, entry_id, fields)` (a waiting `proposals` row; `brain` cannot import `proposals`).
+- Decisions: a hidden (unmet `depends_on`) requirement stays `missing` with `blocked_by`, counted, never a
+  candidate; a dependency that does not apply makes the dependent not apply. "Every service has X" with no
+  service is `missing`, never true of nothing. Nones never cover a weekday or a policy topic (a closed day
+  and a statement are values). `missing_critical` includes `waiting` ones (not in the Brain yet).
+  Filtering candidates by onboarding state is left to the caller (step 3).
+- Demo salon pinned: 28/34 (82%); missing: `services.prices` (critical, תוספות שיער) and five policy topics.
+- Outside "files likely touched": `.prettierignore` (the generated schema, as the snapshot's).
+- Commands: `make lint` passes; `make typecheck` exit 0; `make imports` 19 kept, 0 broken; `make test`
+  1654 passed, 1 skipped (pytest), web 2744 passed; `make contract-check` in sync. New tests: 29 passed.
+- Open: (1) the eval case "'אין מקדמה' and the amount not asked (depends_on)" has no catalog entry to
+  hang on: whether a deposit is taken lives in a free-text statement, so it is a prompt rule. (2) Tone and
+  FAQs are in the catalog as useful (decision 2's list), though the scope list names neither. (3) The API
+  reads the template from the repository path; a deploy (Phase 4) must ship it. (4) `hint` is web text;
+  step 3 decides whether the ask prompt needs it server-side.
 
 ---
 

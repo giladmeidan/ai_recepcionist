@@ -675,5 +675,165 @@
     "newChatOn": "New chat on version {version}",
     "chatOnLive": "Chat on version {version} (live)",
     "chatOnOld": "Chat on version {version} (not the live one)"
+  },
+  "Catalog": {
+    "groups": {
+      "business": "Business details",
+      "services": "Services and prices",
+      "hours": "Opening hours",
+      "policies": "Policies and FAQs",
+      "staff": "Staff",
+      "preferences": "Communication preferences"
+    },
+    "location": {
+      "city": {
+        "hint": "Which city is the business in?",
+        "why": "Customers ask where you are before they book."
+      },
+      "phone": {
+        "hint": "What is the business's phone number?",
+        "why": "When the receptionist cannot help, she gives the customer this number."
+      },
+      "street": {
+        "hint": "What is the exact address, street and number?",
+        "why": "So a new customer knows where to come."
+      },
+      "website": {
+        "hint": "Do you have a website? What is its address?",
+        "why": "The receptionist can send it to customers who want to see more."
+      },
+      "email": {
+        "hint": "Is there an email address customers can write to?",
+        "why": "Some customers prefer to write by email."
+      },
+      "arrival_notes": {
+        "hint": "Is there anything to know about getting there, such as parking or the entrance?",
+        "why": "Almost every new customer asks about parking and how to get there."
+      }
+    },
+    "hours": {
+      "sunday": {
+        "hint": "What are your hours on Sunday, or are you closed?",
+        "why": "The receptionist answers about opening hours and books nothing when you are closed."
+      },
+      "monday": {
+        "hint": "What are your hours on Monday, or are you closed?",
+        "why": "The receptionist answers about opening hours and books nothing when you are closed."
+      },
+      "tuesday": {
+        "hint": "What are your hours on Tuesday, or are you closed?",
+        "why": "The receptionist answers about opening hours and books nothing when you are closed."
+      },
+      "wednesday": {
+        "hint": "What are your hours on Wednesday, or are you closed?",
+        "why": "The receptionist answers about opening hours and books nothing when you are closed."
+      },
+      "thursday": {
+        "hint": "What are your hours on Thursday, or are you closed?",
+        "why": "The receptionist answers about opening hours and books nothing when you are closed."
+      },
+      "friday": {
+        "hint": "What are your hours on Friday, or are you closed?",
+        "why": "The receptionist answers about opening hours and books nothing when you are closed."
+      },
+      "saturday": {
+        "hint": "Are you open on Saturday? If so, at what hours?",
+        "why": "The receptionist answers about opening hours and books nothing when you are closed."
+      }
+    },
+    "services": {
+      "any": {
+        "hint": "Which treatments do you offer?",
+        "why": "The receptionist offers customers only the treatments on the list."
+      },
+      "prices": {
+        "hint": "How much is each treatment? \"From ...\" or \"on consultation\" is fine too.",
+        "why": "Price is the most common question, and the receptionist never makes one up."
+      },
+      "durations": {
+        "hint": "Roughly how long does each treatment take?",
+        "why": "So the receptionist knows how much time to keep in the calendar."
+      }
+    },
+    "policies": {
+      "cancellation": {
+        "hint": "Until when can a customer cancel or move an appointment?",
+        "why": "Customers ask before they cancel, and the receptionist must answer exactly."
+      },
+      "late_arrival": {
+        "hint": "What happens when a customer is late?",
+        "why": "A late customer writes to ask whether they can still come."
+      },
+      "no_show": {
+        "hint": "What happens when a customer misses an appointment without cancelling?",
+        "why": "So the receptionist knows what to tell a customer who did not come."
+      },
+      "deposit": {
+        "hint": "Do you take a deposit to hold an appointment? If so, how much?",
+        "why": "The receptionist needs to know whether to ask for payment in advance."
+      },
+      "payment_methods": {
+        "hint": "How can customers pay?",
+        "why": "Customers ask whether they can pay by card, by app or in cash."
+      },
+      "children": {
+        "hint": "Do you take children? Is there a minimum age or anything to know?",
+        "why": "Parents ask before they book for a child."
+      },
+      "walk_ins": {
+        "hint": "Can customers come without an appointment?",
+        "why": "Some customers want to drop in without booking."
+      },
+      "refunds": {
+        "hint": "What is the policy when a customer is unhappy with a treatment?",
+        "why": "So the receptionist never promises a refund you do not give, nor refuses one you do."
+      },
+      "sensitivity_test": {
+        "hint": "Is a sensitivity test needed before colour or other treatments?",
+        "why": "Colour customers ask about it, and the answer matters."
+      },
+      "gift_vouchers": {
+        "hint": "Do you sell gift vouchers?",
+        "why": "Customers ask about gifts for holidays and birthdays."
+      },
+      "product_returns": {
+        "hint": "Can a product bought from you be returned?",
+        "why": "Someone who bought a product that did not suit them asks about returning it."
+      },
+      "pets": {
+        "hint": "Can customers bring a dog or another pet?",
+        "why": "Some customers come with their dog and ask first."
+      }
+    },
+    "faqs": {
+      "any": {
+        "hint": "Which questions do customers often ask you?",
+        "why": "A ready answer to a common question saves you messages."
+      }
+    },
+    "staff": {
+      "any": {
+        "hint": "Who works with you? Names and roles.",
+        "why": "Customers ask to book with a particular person."
+      },
+      "specialties": {
+        "hint": "What does each member of the team specialise in?",
+        "why": "So the receptionist can suggest whom to book with."
+      }
+    },
+    "preferences": {
+      "handoff_rules": {
+        "hint": "When should the receptionist pass the conversation to you?",
+        "why": "Some cases are better answered by a person, such as a complaint or a special request."
+      },
+      "greeting": {
+        "hint": "How should the receptionist open a conversation with a customer?",
+        "why": "The first sentence is what the customer sees first."
+      },
+      "tone": {
+        "hint": "How would you like the receptionist to sound? For example formal, warm or light.",
+        "why": "So she sounds like your business."
+      }
+    }
   }
 }
