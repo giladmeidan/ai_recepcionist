@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Run the project's single quality gate (make verify) and report the result as evidence. Use once before review on a full-track task, and whenever asked to check that everything passes. CI runs the same gate on every pull request.
+description: Run the project's single quality gate (make verify) and report the result as evidence. Use when the owner asks to check that everything passes locally, or when CI cannot run. Not a step of a task: CI runs the same gate on every pull request, side by side, while the review runs.
 ---
 1. If Docker is running, bring the local stack up: `make up` (idempotent; ends `STACK: up`).
    The gate needs the stack: its integration stage fails (it never skips) when Postgres is

@@ -42,7 +42,7 @@ software instead of reading it.
 |---|---|---|
 | `next-task` | orchestrator | Runs one task through its track, from brief to merge |
 | `plan-phase` | orchestrator + planner | Breaks the next phase into board rows at the start of a phase |
-| `verify` | builder (full track, once before review) | Runs `make verify` and reports the result |
+| `verify` | anyone, when the owner asks or CI cannot run (not a task step: CI runs the gate) | Runs `make verify` and reports the result |
 | `db-migration` | builder | Checklist for a schema change: migration, RLS, isolation test, snapshot schema |
 | `run-evals` | eval-engineer, builder on `ai` tasks | Runs the eval suite within a budget and compares with the baseline |
 | `new-adr` | anyone making a hard-to-reverse decision | Creates the next ADR from the template and indexes it |

@@ -33,7 +33,9 @@ build log last, so the builder's explanation does not anchor you.
 7. **Track.** A fast-track diff that touches the full-track list in `docs/process/workflow.md` ("Two
    tracks") is a blocker: the task must change track.
 
-Run the tests yourself where a claim looks doubtful. Do not trust the build log's output.
+Run a test yourself where a claim looks doubtful: that test file or that test only
+(`uv run pytest <path>::<name>`), never a whole stage or `make verify`. Do not trust the build log's
+output; CI runs every stage on the pull request while you review, and the merge waits for it.
 
 ## Findings
 Write them into the Review section of the task file. Each finding has:

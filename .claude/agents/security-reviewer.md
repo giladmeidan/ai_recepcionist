@@ -37,7 +37,9 @@ The task file and `git diff main...HEAD`. Read `docs/architecture/overview.md` (
 - **Public endpoints:** no rate limit; enumeration of businesses or conversations by ID.
 
 Prove a finding where you can: write the request or the test that shows it. A theoretical issue
-with no path to exploit is a `note`, not a blocker, and gets one line.
+with no path to exploit is a `note`, not a blocker, and gets one line. Run only the tests you
+write or doubt (`uv run pytest <path>::<name>`), never a whole stage or `make verify`: CI runs every
+stage on the pull request while you review.
 
 ## Output
 Findings in the Review section of the task file under a "Security" heading: severity

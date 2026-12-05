@@ -6,9 +6,10 @@ Everything needed to verify a task must run on a laptop with no paid service.
 ## One command
 
 `make verify` is the gate for every task. CI runs all of it on every pull request, and that run is the
-evidence. Locally, a builder runs the targets for what changed; on the full track also one whole
-`make verify` before review. One after the other the stages take about 7 minutes (423 s on a
-CI runner); CI runs them side by side, and a whole run takes about 3.5 minutes, 5.5 on a slow day (T096, below).
+evidence. Locally, a builder runs the targets for what changed and nobody runs the whole of
+`make verify` for a task, on either track: CI runs it on the draft pull request while the review
+runs (owner, 2026-12-05; see "Running tests as an agent"). One after the other the stages take about
+18 minutes on a laptop (T203, 2026-12-05); CI runs them side by side in about 10 (T096, below).
 `make verify` runs, in order, and stops at the first failure:
 
 0. Doctor — uv (exactly the version pinned by `required-version` in the root `pyproject.toml`, the one CI installs), Python 3.12, Node 24, pnpm 12 and gitleaks are installed at the right versions
@@ -507,3 +508,29 @@ third membership only once the role exists, and fail naming T047 where the flag 
 `REQUIRE_BUSINESS_SCHEMA=1 REQUIRE_QUEUE_SCHEMA=1 REQUIRE_RLS_PROBE_DROPPED=1 REQUIRE_JOB_ROLE=1` and must show zero
 skips. T010's window gate for the audit table is gone: `audit_events` has been on the shared database since
 29 November 2026. The integration gate can be deleted once no checkout predates the window.
+
+## Running tests as an agent
+
+Measured on 2026-12-05 over T201 and T203: agents spent 45% and 55% of their time waiting on tests,
+because the same whole stages ran many times per task (T201: `make test` 13 times, `make e2e` 6,
+`make integration`, `make tenant-isolation` and `make verify` 4 each, the reviewers 28 more test runs,
+then CI) and agents polled background runs with sleep loops. The rules below keep every stage on
+every pull request (CI) and drop only the repeats (owner, 2026-12-05).
+
+- **While building:** one test file or one test (`uv run pytest <path>::<name>`, `pnpm vitest run
+  <file>`, `make e2e E2E_ARGS='-g <name>'`), `make lint`, `make typecheck`.
+- **At the end of the task, once each:** the whole stages of the parts that changed (`make test`, and
+  `make integration`, `make tenant-isolation` or `make e2e` where they cover the change). A builder
+  started for one step of several runs them only on the last step.
+- **Never locally for a task:** `make verify`. The orchestrator pushes and opens a draft pull request
+  as soon as the build reports; CI runs the whole gate while the review runs, and the merge waits for
+  it to be green on the latest push. A red stage goes to the builder with the review findings.
+- **Reviewers, QA, security and the verifier:** only the test files or tests they doubt or write.
+  Never a whole stage; CI's run is the evidence that the suites pass.
+- **Waiting:** a command that ends within 10 minutes runs in the foreground with the Bash timeout
+  raised (up to 600000 ms). A longer one runs with `run_in_background` and the agent waits for the
+  completion notice, doing other work meanwhile. No `sleep`, `until` or `for ... sleep` loops that
+  poll a log: each check can waste up to 3 minutes after the run has ended.
+
+Faster runs themselves (parallel pytest, parallel local stages) wait in `tasks/BEFORE_PILOT.md`,
+"Faster test runs".
