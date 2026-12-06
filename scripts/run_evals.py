@@ -1079,7 +1079,12 @@ def _documents(
             reason = "--write-baseline needs a complete run: do not name a case."
         if reason is None:
             cases = document_evals.load_cases(document_evals.CASES_FILE)
-            chosen = [c for c in cases if not args.case or c.id in args.case]
+            # The timing case is dear (dense pages): only by name, never in a full run.
+            chosen = [
+                c
+                for c in cases
+                if (c.id in args.case if args.case else not c.timing_only)
+            ]
             if len(chosen) != len(set(args.case) or chosen):
                 reason = "--case names a case that is not in the dataset."
     except document_evals.EvalError as problem:

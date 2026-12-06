@@ -222,6 +222,17 @@ async def queue_again(
     return await get_source(session, business_id, source_id), row is not None
 
 
+async def business_time_zone(session: AsyncSession, business_id: uuid.UUID) -> str:
+    """The business's IANA time zone."""
+    zone: str = (
+        await session.execute(
+            text("select time_zone from public.businesses where id = :id"),
+            {"id": business_id},
+        )
+    ).scalar_one()
+    return zone
+
+
 async def refuse_over_the_daily_cap(
     session: AsyncSession, business_id: uuid.UUID, now: datetime
 ) -> None:

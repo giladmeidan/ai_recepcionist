@@ -124,7 +124,8 @@ def check_price_list(salon: Salon, source: uuid.UUID) -> None:
         "select kind || '|' || source_place || '|' || quote from public.proposals "
         "where business_id = :b order by created_at, id"
     )
-    assert len(rows) == suggested
+    # the recording session reads both documents in one salon: the second may add more
+    assert len(rows) >= suggested
     kinds = {row.split("|")[0] for row in rows}
     assert {"service", "hours"} <= kinds, kinds
     places: dict[str, set[str]] = {row.split("|")[0]: set() for row in rows}
@@ -157,7 +158,11 @@ def check_price_list(salon: Salon, source: uuid.UUID) -> None:
 
 def check_two_chunks(salon: Salon, source: uuid.UUID) -> None:
     status = salon.source(source).split("|")
-    assert status[0] == "done" and int(status[2]) >= 2, salon.source(source)
+    # Read in the salon that already holds the price list's facts, so the same facts
+    # may be "already known" rather than new: what counts is that they were found.
+    assert status[0] == "done" and int(status[2]) + int(status[3]) >= 2, salon.source(
+        source
+    )
     assert (
         int(
             salon.one(

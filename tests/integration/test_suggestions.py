@@ -957,9 +957,81 @@ async def test_the_list_is_bounded_and_says_when_there_is_more(
 
 
 def test_the_cap_on_open_suggestions_is_the_lists_own() -> None:
-    from aibos_api.modules.proposals.suggest import MAX_OPEN
+    from aibos_api.modules.proposals.suggest import MAX_OPEN, MAX_PER_KEY
 
+    # The brief's numbers, written out: a patched cap proves nothing.
+    assert (MAX_OPEN, MAX_PER_KEY) == (200, 5)
     assert MAX_OPEN == review.WAITING_MAX
+
+
+async def test_the_real_200_cap_holds_and_the_201st_is_over_it(
+    salon: Salon, sessions: SessionFactory
+) -> None:
+    """Review T3: the cap itself, not a patched 12. Two hundred open in two calls (a
+    hundred each), then one more is counted `over_cap`, stored nowhere, and the list
+    still shows all 200 with nothing cut."""
+    for start in (0, 100):
+        done = await add(
+            salon,
+            sessions,
+            *[
+                fact("service", price(f"שירות {n}", 1))
+                for n in range(start, start + 100)
+            ],
+        )
+        assert (len(done.added), done.over_cap) == (100, 0)
+    done = await add(salon, sessions, fact("service", price("השירות האחרון", 1)))
+    assert (len(done.added), done.over_cap) == (0, 1)
+    assert await count(salon) == 200 and len(proposals(salon)) == 200
+    body = await read(salon)
+    assert (len(body["waiting"]), body["more"]) == (200, False)
+
+
+async def test_a_changed_value_of_a_place_makes_room_in_a_full_key_and_a_full_list(
+    salon: Salon, sessions: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review T3, the cap's `- len(older)` terms: a key holds its 5 from five places;
+    a changed value from one of them closes that place's older one, so it is ADDED and
+    not `over_cap`; a sixth place is over. The same holds for the list as a whole."""
+    from aibos_api.modules.proposals import suggest as module
+
+    places = [f"/page{n}" for n in range(5)]
+    held = await add(
+        salon,
+        sessions,
+        *[fact("service", price("צבע", 300), source_place=p) for p in places],
+    )
+    assert (len(held.added), held.over_cap) == (5, 0)
+    changed = await add(
+        salon, sessions, fact("service", price("צבע", 320), source_place="/page2")
+    )
+    assert (len(changed.added), changed.superseded != [], changed.over_cap) == (
+        1,
+        True,
+        0,
+    )
+    sixth = await add(
+        salon, sessions, fact("service", price("צבע", 330), source_place="/page9")
+    )
+    assert (len(sixth.added), sixth.over_cap) == (0, 1)
+    assert await count(salon) == 5
+    # The list as a whole: full at 7 (patched), a changed value still fits.
+    monkeypatch.setattr(module, "MAX_OPEN", 7)
+    fill = await add(
+        salon,
+        sessions,
+        fact("service", price("פן", 90)),
+        fact("service", price("גוונים", 90)),
+        fact("service", price("החלקה", 90)),
+    )
+    assert (len(fill.added), fill.over_cap) == (2, 1)  # 5 + 2 = 7
+    again = await add(
+        salon,
+        sessions,
+        fact("service", price("פן", 95)),
+        fact("service", price("חדש", 1)),
+    )
+    assert (len(again.added), again.over_cap) == (1, 1)  # the changed פן fits; חדש no
 
 
 async def test_the_201st_open_suggestion_and_the_sixth_of_a_key_are_over_the_cap(

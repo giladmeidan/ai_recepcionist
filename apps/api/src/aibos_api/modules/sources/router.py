@@ -337,7 +337,10 @@ async def upload_source_file(
                 session,
                 EXTRACT,
                 business_id=business_id,
-                payload=ExtractPayload(source_id=source.id),
+                payload=ExtractPayload(
+                    source_id=source.id,
+                    time_zone=await service.business_time_zone(session, business_id),
+                ),
             )
         except JobQueueUnavailable:
             raise _unavailable() from None

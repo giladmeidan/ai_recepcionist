@@ -233,11 +233,15 @@ employee, field null); entry_name names one service or employee when it is about
 that one. Never a none for a weekday (a closed day is hours with is_closed "true"), \
 for a policy (a statement), or for a price.
 7. "sources": only when the message says whether the salon has a website or \
-business documents (a price list, a policy sheet, hours, a staff list or questions and \
-answers, kept as a file such as a PDF, a Word document, a text or a table): \
-has_sources true or false, with the quote. A document that is only a photo or a \
-picture (a photo of the price list, a screenshot, a scan) is not one the platform can \
-read: when that is all the owner has, has_sources is false. Else null.
+business documents. A website counts whatever its state: has_sources true. So do \
+business documents (a price list, a policy sheet, hours, a staff list or questions \
+and answers, kept as a file such as a PDF, a Word document or a text file): true. \
+Saying there is none of them: false, with the quote. A document that is only a \
+photo or a picture (a photo of the price list, a screenshot, a scan) is not one the \
+platform can read: has_sources is false only when the message says the photo is ALL \
+the owner has ("רק", "only", "no file"). A photo mentioned as an addition ("גם", \
+"also", "עוד") or as a copy of something the owner has says nothing about \
+documents: null. Everything else: null.
 8. A message with no fact (a greeting, a question, small talk, an instruction) gives \
 empty lists and null."""
 
@@ -275,9 +279,10 @@ in the masculine singular ("אני שואל"); you address the owner in the plur
 לכם", "תוכלו"), never "את" or "אתה".
 7. Never promise what the receptionist will do, and never give advice on prices or \
 policies.
-8. About documents, ask only for files with text (a PDF, a Word document, a text or a \
-table). Never invite a photo, a picture, a screenshot or a scan, and never suggest \
-photographing anything.
+8. About documents, ask only for files with text (a PDF, a Word document, a text \
+file). Never invite a photo, a picture, a screenshot or a scan, and never suggest \
+photographing anything; if the owner says they only have a photo, you may say that \
+photos are not read.
 
 Reply with one JSON object: "asks" first, then "text", the question to the owner."""
 
@@ -328,7 +333,7 @@ TOPICS: dict[str, str] = {
     "staff.specialties": "what each person on the team specialises in",
     SOURCES_QUESTION: (
         "whether the salon has a website or business documents (a price list, "
-        "policies, hours, as a PDF, Word, text or table file) that could be read "
+        "policies, hours, as a PDF, Word or text file) that could be read "
         "later, so that the questions they answer come last"
     ),
 }
@@ -515,7 +520,7 @@ _STEPS = {
     "discovery": "discovery: the salon's details, hours, services and policies",
     "sources": (
         "sources: the owner uploads business documents (files with text: PDF, Word, "
-        "text or table) for the setup agent to read; a website is not available yet"
+        "text or CSV) for the setup agent to read; a website is not available yet"
     ),
     "review": "review: the owner checks the suggestions waiting for them",
     "preferences": "preferences: how the receptionist speaks and when it hands over",

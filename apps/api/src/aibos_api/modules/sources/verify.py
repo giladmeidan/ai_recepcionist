@@ -9,15 +9,18 @@ A FACT IS KEPT ONLY WHEN
   are compared in one form: NFC, the invisible and control marks removed with
   `parsing.clean_text` (the cleaning the page was stored with), every run of white space
   one space. Nothing else is forgiven: not case, not punctuation, not a typo fixed;
-- every value it states that carries a number is in the quote (`numbers_shown`): a
-  price's amount, the hour of each time, a duration as a number, a number of hours or
-  one of the duration words, the day of a dated exception; a day said closed has a word
-  of closing in the quote;
+- every number it states is in the quote (`numbers_shown`, `numbers.py`): a price with
+  its cents, each time with its minutes, a duration (a number, a number of hours or one
+  of the duration words), the day AND the month of a dated exception, a phone as one
+  run, and every run of digits in any text it states (a statement, an answer, a
+  description, a name); a day said closed has a word of closing in the quote;
+- a service or an employee is named in its quote (`name_shown`);
 - it is valid field by field and as an entry (`Suggestion`, the Brain's own models).
 
 Anything else is DROPPED AND COUNTED, never stored. A field the kind does not have, or
 a value that cannot be read, is left out of a fact whose key and other fields stand (the
-fact is counted once); one whose key cannot be read is dropped whole. The same fact
+fact is kept, and counted in `left_out` only); one whose key cannot be read is dropped
+whole. The same fact
 twice in one document is one.
 
 A DATED DAY. The model gives "MM-DD" for a day whose day and month the page writes; the
@@ -41,6 +44,7 @@ from aibos_api.modules.proposals.suggest import (
     Suggestion,
     key_of,
 )
+from aibos_api.modules.sources import numbers
 from aibos_api.modules.sources.chunking import Chunk
 from aibos_api.modules.sources.parsing import clean_text
 from aibos_api.modules.sources.prompts import Extraction, FactOut
@@ -68,24 +72,11 @@ KINDS = {
         EntryKind.FAQ,
     )
 }
-CLOSED_WORDS = ("סגור", "סגורה", "סגורים", "סגורות", "לא עובדים", "חופש", "closed")
-DURATION_WORDS = (
-    ("שלושת רבעי שעה", 45),
-    ("שעתיים וחצי", 150),
-    ("שעה וחצי", 90),
-    ("רבע שעה", 15),
-    ("חצי שעה", 30),
-    ("שעתיים", 120),
-    ("שעה", 60),
-)
-_HOURS = re.compile(r"([0-9]+(?:\.[0-9]+)?)\s*(?:שעות|שעה|hours?)")
 _CLOCK = re.compile(r"^([01]?[0-9]|2[0-3])(?::([0-5][0-9]))?$")
 _AMOUNT = re.compile(r"^[0-9]+(?:\.[0-9]{1,2})?$")
 _CURRENCY = re.compile(r'₪|ש["״]ח|שקלים|שקל|ILS|NIS', re.IGNORECASE)
 _MONTH_DAY = re.compile(r"^([0-9]{1,2})-([0-9]{1,2})$")
 _PRICE_KINDS = ("fixed", "from", "on_consultation")
-_DIGITS = re.compile(r"[0-9]+")
-_THOUSANDS = re.compile(r"(?<![0-9])[0-9]{1,3}(?:,[0-9]{3})+(?![0-9])")
 _TIMES = ("opens_at", "closes_at", "break_starts_at", "break_ends_at")
 _PLAIN = re.compile(r"\s+")
 
@@ -176,57 +167,67 @@ def fields_of(
     return found, left_out
 
 
-def _numbers(quote: str) -> set[int]:
-    """The numbers a quote holds. A comma is a separator ("120,45" in a CSV row is 120
-    and 45) and, between groups of three digits, a thousands mark ("1,200" is 1200 as
-    well as 1 and 200)."""
-    text = normal(quote)
-    found = {int(n) for n in _DIGITS.findall(text)}
-    found |= {int(m.replace(",", "")) for m in _THOUSANDS.findall(text)}
-    return found
-
-
-def _durations(quote: str) -> set[int]:
-    """The minutes the quote says: its numbers, its numbers of hours, its words (the
-    longest first)."""
-    text = normal(quote)
-    found: set[int] = {round(float(n) * 60) for n in _HOURS.findall(text)}
-    for words, minutes in DURATION_WORDS:
-        if words in text:
-            found.add(minutes)
-            text = text.replace(words, " ")
-    return found | _numbers(text)
+TEXT_FIELDS = (
+    "name",
+    "description",
+    "statement",
+    "question",
+    "answer",
+    "role",
+    "specialties",
+    "notes",
+    "note",
+)
 
 
 def numbers_shown(fields: Mapping[str, Any], quote: str) -> bool:
-    """Every number the fact states is in the quote, and a day said closed has a word of
-    closing (see the module docstring)."""
-    numbers = _numbers(quote)
-    amount = fields.get("price_amount")
-    if amount is not None and int(str(amount).split(".")[0] or "0") not in numbers:
-        return False
-    for name in _TIMES:
-        value = fields.get(name)
-        if value is not None and int(str(value).split(":")[0]) not in numbers:
-            return False
-    minutes = fields.get("duration_minutes")
-    if minutes is not None and int(minutes) not in _durations(quote):
+    """Every number the fact states is in the quote (`numbers.py`): the price with its
+    cents, each time with its minutes, the duration, the day AND the month of a dated
+    exception, a phone as one run, and every run of digits in any text the fact states
+    (a statement, an answer, a description, a name, a note). A day said closed has a
+    word of closing."""
+    text = normal(quote)
+    if not numbers.structured_digits_shown(fields, text):
         return False
     on_date = fields.get("on_date")
-    if on_date is not None and datetime.date.fromisoformat(on_date).day not in numbers:
-        return False
-    if fields.get("is_closed") is True:
-        return any(word in normal(quote) for word in CLOSED_WORDS)
-    return True
+    if on_date is not None:
+        day = datetime.date.fromisoformat(on_date)
+        if day.day not in numbers.integers(text):
+            return False
+        if not numbers.month_shown(day.month, text, numbers.integers(text)):
+            return False
+    return all(
+        numbers.text_digits_shown(str(fields[name]), text)
+        for name in TEXT_FIELDS
+        if isinstance(fields.get(name), str)
+    )
+
+
+_NAME_WORD = re.compile(r"[^\W_]+", re.UNICODE)
+
+
+def name_shown(kind: EntryKind, fields: Mapping[str, Any], quote: str) -> bool:
+    """A service or an employee is named in its quote (after `clean_text`, in any
+    case): every word of the name is in the quote. A name that is the row's name and a
+    variant ("תספורת נשים קצר", from a table whose header says "קצר") is shown by a
+    quote that holds the header and the row; a name the page does not say is not a fact
+    of the page."""
+    if kind not in (EntryKind.SERVICE, EntryKind.EMPLOYEE):
+        return True
+    words = _NAME_WORD.findall(normal(str(fields.get("name", ""))).casefold())
+    text = normal(quote).casefold()
+    return bool(words) and all(word in text for word in words)
 
 
 @dataclass
 class Verified:
-    """What stays, in the document's order, and how many facts were dropped (a fact
-    left out whole, or kept without a field that could not be read)."""
+    """What stays, in the document's order, and how many facts were dropped whole.
+    `left_out` counts the fields of kept facts that could not be read (not shown to the
+    owner: the fact itself is kept once, and is not also a dropped one)."""
 
     suggestions: list[Suggestion] = field(default_factory=list)
     dropped: int = 0
+    left_out: int = 0
 
 
 def _page_of(fact: FactOut, quote: str, pages: Mapping[int, str]) -> int | None:
@@ -255,7 +256,7 @@ def verify(
                 out.dropped += 1
                 continue
             suggestion, left_out = made
-            out.dropped += 1 if left_out else 0
+            out.left_out += left_out  # kept, so not also "dropped" (review C1)
             key = (
                 suggestion.kind,
                 key_of(suggestion.kind, suggestion.fields),
@@ -290,7 +291,7 @@ def _one(
         return None
     if left_out and not set(fields) - set(KEY_NAMES[kind]):
         return None  # what it said was left out: only its key is left
-    if not numbers_shown(fields, quote):
+    if not numbers_shown(fields, quote) or not name_shown(kind, fields, quote):
         return None
     note: Literal["policy_without_topic"] | None = (
         "policy_without_topic"

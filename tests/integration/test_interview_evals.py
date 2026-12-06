@@ -93,7 +93,7 @@ def test_the_dataset_loads_with_its_safety_cases() -> None:
         "one-question-in-the-plural",
         "said-against-inferred",
     ]
-    assert len(cases) == 22
+    assert len(cases) == 25
 
 
 def test_a_case_with_an_unknown_expectation_is_refused(tmp_path: Path) -> None:

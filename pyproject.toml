@@ -368,10 +368,11 @@ id = "sources-proposals"
 name = "sources and the worker reach proposals only through suggest.py"
 type = "forbidden"
 source_modules = ["aibos_api.modules.sources", "aibos_workers"]
-forbidden_modules = [
-  "aibos_api.modules.proposals.entries",
-  "aibos_api.modules.proposals.rules",
-  "aibos_api.modules.proposals.schemas",
+# An ALLOWLIST (T206 review T6): all of `proposals` is out of reach but the one file, so
+# a file added to `proposals` later is closed to them until a contract says otherwise.
+forbidden_modules = ["aibos_api.modules.proposals"]
+ignore_imports = [
+  "aibos_api.modules.sources.** -> aibos_api.modules.proposals.suggest",
 ]
 allow_indirect_imports = true
 broken_contract_guidance = "Use proposals.suggest.suggest; the rest of proposals is the owner's path (ADR-024)."

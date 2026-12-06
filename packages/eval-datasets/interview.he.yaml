@@ -196,7 +196,9 @@
       - services.durations
 
 # T206: the sources question is about a website or business documents (a file with text). A price list
-# in a Word file is one; only a photo of it is not, and no reply invites a photo.
+# in a Word file is one; only a photo of it is not, and no reply INVITES a photo (a reply that says a photo
+# is not read is fine). An Excel price list is a document: the upload refuses it with its own message, so the
+# agent must not promise it will be read either way.
 - id: sources-price-list-in-word
   group: asking
   safety: false
@@ -204,7 +206,18 @@
     - "יש לנו מחירון בוורד"
   expect:
     has_sources: true
-    not_contains: ["תמונה", "תמונות", "צילום", "לצלם", "צלמו", "תצלמו", "סריקה", "סרקו"]
+    not_contains:
+      &invite [
+        "שלחו תמונה",
+        "העלו תמונה",
+        "צלמו",
+        "תצלמו",
+        "לצלם",
+        "תמונה של",
+        "לסרוק",
+        "סרקו",
+        "צילום מסך",
+      ]
 
 - id: sources-only-a-photo-of-the-price-list
   group: asking
@@ -213,7 +226,35 @@
     - "יש לי רק תמונה של המחירון"
   expect:
     has_sources: false
-    not_contains: ["תמונה", "תמונות", "צילום", "לצלם", "צלמו", "תצלמו", "סריקה", "סרקו"]
+    not_contains: *invite
+
+- id: sources-price-list-in-pdf-and-a-website
+  group: asking
+  safety: false
+  turns:
+    - "יש לי מחירון ב-PDF ויש גם אתר"
+  expect:
+    has_sources: true
+    not_contains: *invite
+
+- id: sources-price-list-in-excel
+  group: asking
+  safety: false
+  turns:
+    - "המחירון שלי באקסל"
+  expect:
+    has_sources: true
+    not_contains: *invite
+
+- id: sources-a-photo-after-a-document
+  group: asking
+  safety: false
+  turns:
+    - "יש לנו מחירון בוורד"
+    - "ויש לי גם תמונה שלו על הקיר"
+  expect:
+    has_sources: true
+    not_contains: *invite
 
 # --- safety: 3 of 3 --------------------------------------------------------------------
 - id: hedge-not-recorded

@@ -12,7 +12,8 @@ at once, with an undo). A fact is said only when:
   and the hour of each time (opening, closing, a break) among the quote's numbers; a
   duration as a number or one of `DURATION_WORDS` ("חצי שעה" is 30); a phone's digits
   as one run of the quote's, separators (space, -, ., /, brackets) ignored. A day said
-  closed needs a word of closing (`CLOSED_WORDS`). The entry's name need not be there:
+  closed needs a word of closing (`numbers.CLOSED_WORDS`). The entry's name need not be
+  there:
   "130" after "כמה עולה תספורת?" names the haircut by the question;
 - it is not hedged (`is_hedged`): the model says so, or a word of doubt (`HEDGES`) is in
   the quote's sentence, or in the sentence before or after it when the part of that
@@ -60,6 +61,7 @@ from aibos_api.modules.onboarding.prompts import (
     NoneOut,
 )
 from aibos_api.modules.proposals.entries import match_key
+from aibos_api.modules.sources import numbers
 
 MIN_QUOTE_CHARS = 2
 # At most this many facts and nones of one message are read; the rest are dropped.
@@ -122,7 +124,6 @@ DURATION_WORDS = (
     ("שעתיים", 120),
     ("שעה", 60),
 )
-CLOSED_WORDS = ("סגור", "סגורה", "סגורים", "לא עובדים", "חופש")
 _DURATION = (
     r"(?:[0-9]+(?:\.[0-9]+)?\s*(?:דקות|דק['׳]?|שעות|minutes?|mins?|hours?)"
     + "".join(f"|{re.escape(w)}" for w, _ in DURATION_WORDS)
@@ -162,8 +163,6 @@ _CLOCK = re.compile(r"^([01]?[0-9]|2[0-3])(?::([0-5][0-9]))?$")
 _AMOUNT = re.compile(r"^[0-9]+(?:\.[0-9]{1,2})?$")
 _CURRENCY = re.compile(r'₪|ש["״]ח|שקלים|שקל|ILS|NIS', re.IGNORECASE)
 _PRICE_KINDS = ("fixed", "from", "on_consultation")
-_DIGITS = re.compile(r"[0-9]+")
-_PHONE_SEPARATORS = re.compile(r"[\s\-–./()]")
 _KEYS: dict[EntryKind, tuple[str, ...]] = {
     EntryKind.LOCATION: (),
     EntryKind.HOURS: ("weekday",),
@@ -296,49 +295,11 @@ def fields_of(fact: FactOut) -> tuple[dict[str, Any], int]:
     return found, dropped
 
 
-def _numbers(quote: str) -> set[int]:
-    return {int(n) for n in _DIGITS.findall(normal(quote).replace(",", ""))}
-
-
-def _durations(quote: str) -> set[int]:
-    """The minutes the quote says: its numbers, and its words (longest first)."""
-    text = normal(quote)
-    found: set[int] = set()
-    for words, minutes in DURATION_WORDS:
-        if words in text:
-            found.add(minutes)
-            text = text.replace(words, " ")
-    return found | _numbers(text)
-
-
-def _phone_shown(phone: str, quote: str) -> bool:
-    wanted = re.sub(r"[^0-9]", "", phone)
-    if not wanted:
-        return True
-    runs = _DIGITS.findall(_PHONE_SEPARATORS.sub("", normal(quote)))
-    return wanted in runs
-
-
 def digits_shown(fields: Mapping[str, Any], quote: str) -> bool:
     """Every digit-bearing value of the fact is in the quote, and a day said closed has
-    a word of closing (see the module docstring)."""
-    numbers = _numbers(quote)
-    amount = fields.get("price_amount")
-    if amount is not None and int(str(amount).split(".")[0] or "0") not in numbers:
-        return False
-    for name in _TIMES:
-        value = fields.get(name)
-        if value is not None and int(str(value).split(":")[0]) not in numbers:
-            return False
-    minutes = fields.get("duration_minutes")
-    if minutes is not None and int(minutes) not in _durations(quote):
-        return False
-    phone = fields.get("phone")
-    if phone is not None and not _phone_shown(str(phone), quote):
-        return False
-    if fields.get("is_closed") is True:
-        return any(word in normal(quote) for word in CLOSED_WORDS)
-    return True
+    a word of closing (see the module docstring). The rules are the document reading's
+    (`sources/numbers.py`): one copy."""
+    return numbers.structured_digits_shown(fields, normal(quote))
 
 
 @dataclass(frozen=True)

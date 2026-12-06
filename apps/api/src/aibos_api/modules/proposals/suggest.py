@@ -44,6 +44,7 @@ from pydantic import (
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from aibos_api.core.jobs.business import BUSINESS_SETTING, JOB_ROLE
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.brain.models import EntryKind, Source, block, line
 from aibos_api.modules.brain.service import (
@@ -285,7 +286,17 @@ async def suggest(
     over is `over_cap`. A value a person rejected (same kind, key and fields) is not
     suggested again from a file or a website: `rejected_before`."""
     user = None
-    job = await session.scalar(text("select current_user::text")) != "authenticated"
+    role = await session.scalar(text("select current_user::text"))
+    job = role != "authenticated"
+    if job and role != JOB_ROLE:
+        # Only the user's role and the job's may call this (review N1). A job under
+        # another name (a test's throwaway role) carries the marker of its business.
+        marker = await session.scalar(
+            text("select pg_catalog.current_setting(:setting, true)"),
+            {"setting": BUSINESS_SETTING},
+        )
+        if marker != str(business_id):
+            raise PermissionError("suggest was called by a role that is not a job's")
     if not job:
         user = (await require_role(session, business_id, WRITERS)).user_id
     await take_write_lock(session, business_id)

@@ -230,15 +230,17 @@ class Salon:
         pages: Sequence[str] = (PAGE_1, PAGE_2, PAGE_3),
         name: str = FILE_NAME,
         file_type: str = "pdf",
+        created_at: str = "now()",
     ) -> uuid.UUID:
         """A queued source and its pages, as the upload route leaves them."""
         source = uuid.uuid4()
         characters = sum(len(p) for p in pages)
         self.target.sql(
             "insert into public.knowledge_sources (business_id, id, kind, name, "
-            "file_type, size_bytes, sha256, pages, characters) values ("
+            "file_type, size_bytes, sha256, pages, characters, created_at) values ("
             f"'{self.business}', '{source}', 'file', '{name}', '{file_type}', "
-            f"{characters}, '{secrets.token_hex(32)}', {len(pages)}, {characters})"
+            f"{characters}, '{secrets.token_hex(32)}', {len(pages)}, {characters}, "
+            f"{created_at})"
         )
         for position, text in enumerate(pages, start=1):
             self.target.sql(
@@ -248,14 +250,16 @@ class Salon:
             )
         return source
 
-    async def arun(self, source: uuid.UUID, llm: SinkBinder | None) -> Any:
+    async def arun(
+        self, source: uuid.UUID, llm: SinkBinder | None, time_zone: str = "UTC"
+    ) -> Any:
         queue = InMemoryJobQueue([EXTRACT])
         async with AsyncSession() as detached:
             await queue.enqueue(
                 detached,
                 EXTRACT,
                 business_id=self.business,
-                payload=ExtractPayload(source_id=source),
+                payload=ExtractPayload(source_id=source, time_zone=time_zone),
             )
 
         async def handler(context: JobContext, payload: ExtractPayload) -> None:
@@ -359,8 +363,17 @@ async def test_a_document_becomes_suggestions_with_the_file_the_page_and_the_wor
         "(suggested ->> 'is_closed') from public.proposals "
         "where business_id = :b and kind = 'hours' order by 1"
     )
-    today = datetime.date.today()
-    year = today.year if datetime.date(today.year, 12, 25) >= today else today.year + 1
+    uploaded = datetime.datetime.fromisoformat(
+        salon.one(
+            "select created_at at time zone 'UTC' from public.knowledge_sources "
+            "where business_id = :b"
+        )
+    ).date()
+    year = (
+        uploaded.year
+        if datetime.date(uploaded.year, 12, 25) >= uploaded
+        else uploaded.year + 1
+    )
     assert set(days) == {
         "0:false",
         "1:false",
@@ -384,6 +397,35 @@ async def test_a_document_becomes_suggestions_with_the_file_the_page_and_the_wor
             "and status <> 'proposed'"
         )
         == "0"
+    )
+
+
+async def test_the_upload_day_is_the_businesss_day_not_utcs(salon: Salon) -> None:
+    """Review T4: a business in Jerusalem that uploads at 00:30 on 1 January has
+    uploaded on 1 January, though it is still 31 December in UTC; a dated day takes the
+    first such day on or after THAT day, and the suggestion says that day was the read
+    day. The year is the injected day's, never the test machine's."""
+    page = "שעות פעילות\nב-31 בדצמבר הסלון סגור"
+    source = salon.add_source(
+        pages=(page,), created_at="'2026-12-31 22:30:00+00'::timestamptz"
+    )
+    closed = fact(
+        "hours", {"on_date": "12-31", "is_closed": "true"}, "ב-31 בדצמבר הסלון סגור", 1
+    )
+    await salon.arun(source, scripted(reply(closed)), time_zone="Asia/Jerusalem")
+    (row,) = salon.rows(
+        "select (suggested ->> 'on_date') || '|' || source_date from "
+        "public.proposals where business_id = :b"
+    )
+    assert row == "2027-12-31|2027-01-01"
+    # The same source read with no zone is read on its UTC day.
+    other = salon.add_source(
+        pages=(page,), created_at="'2026-12-31 22:30:00+00'::timestamptz"
+    )
+    await salon.arun(other, scripted(reply(closed)))
+    assert "2026-12-31|2026-12-31" in salon.rows(
+        "select (suggested ->> 'on_date') || '|' || source_date from "
+        "public.proposals where business_id = :b"
     )
 
 
@@ -417,7 +459,7 @@ async def test_the_job_leaves_events_without_an_actor_and_one_cost_row_per_call(
         "select purpose || '|' || prompt_version || '|' || outcome || '|' || "
         "requested_model from public.llm_calls where business_id = :b"
     )
-    assert call == "document_extract|document-extract-v1|ok|claude-haiku-5-5"
+    assert call == "document_extract|document-extract-v2|ok|claude-haiku-5-5"
 
 
 async def test_the_model_gets_the_pages_and_nothing_of_the_owner_or_the_file(
@@ -583,7 +625,7 @@ async def test_a_rolled_back_attempt_keeps_the_cost_of_the_calls_it_made(
     assert salon.source(source).startswith("failed|model_failed|")
 
 
-async def test_an_attempt_that_takes_too_long_is_a_timeout_with_its_cost_kept(
+async def test_an_attempt_that_takes_too_long_is_a_timeout_and_nothing_else_is_kept(
     salon: Salon, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(extraction, "ATTEMPT_SECONDS", 0.2)
@@ -608,6 +650,14 @@ async def test_an_attempt_that_takes_too_long_is_a_timeout_with_its_cost_kept(
     job = await salon.arun(source, Slow(scripted()))
     assert (job.status, job.attempts) == (JobStatus.FAILED, 2)
     assert salon.source(source).startswith("failed|timed_out|")
+    # A call that was cut off never answered, so it has no usage to price: no cost row
+    # (the calls that DID answer before a failure keep theirs: the tests above).
+    assert (
+        salon.one("select count(*) from public.llm_calls where business_id = :b") == "0"
+    )
+    assert (
+        salon.one("select count(*) from public.proposals where business_id = :b") == "0"
+    )
 
 
 async def test_a_source_that_is_done_is_not_read_again_and_nothing_is_added_twice(
@@ -629,6 +679,35 @@ async def test_a_source_that_is_done_is_not_read_again_and_nothing_is_added_twic
     assert (
         salon.one("select count(*) from public.proposals where business_id = :b") == "4"
     )
+
+
+async def test_a_failed_source_is_not_read_until_queued_again_and_then_it_is_clean(
+    salon: Salon,
+) -> None:
+    """Review T2: a job delivered for a `failed` source reads nothing and costs nothing;
+    the owner queues it again (the upload route does) and the next reading ends `done`
+    with its failure code cleared."""
+    source = salon.add_source()
+    broken = ScriptedLLM([ProviderUnavailable("down"), ProviderUnavailable("down")])
+    await salon.arun(source, broken)
+    assert salon.source(source).startswith("failed|model_failed|")
+    cost = salon.one("select count(*) from public.llm_calls where business_id = :b")
+    late = scripted(reply(*PRICE_LIST))
+    await salon.arun(source, late)  # a delivery after the end
+    assert late.requests == [] and salon.source(source).startswith(
+        "failed|model_failed|"
+    )
+    assert (
+        salon.one("select count(*) from public.llm_calls where business_id = :b")
+        == cost
+    )
+    # What `service.queue_again` does (the table forbids a queued row with a failure).
+    salon.target.sql(
+        "update public.knowledge_sources set status = 'queued', failure_code = null, "
+        f"started_at = null, finished_at = null where id = '{source}'"
+    )
+    await salon.arun(source, scripted(reply(*PRICE_LIST)))
+    assert salon.source(source) == "done||4|0|0|0|0"  # no failure code left
 
 
 async def test_a_source_that_is_not_there_fails_the_job_without_a_word_to_anyone(

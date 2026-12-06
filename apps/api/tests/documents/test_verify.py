@@ -88,8 +88,18 @@ def test_the_page_is_the_one_the_words_are_on_even_when_the_model_names_another(
 
 
 LONG = "פן " * 150  # 450 characters, on its own page
+POLICY_LINE = "ביטול תור עד 24 שעות מראש ללא חיוב"
+PAGE_5 = f"ביום 25 הסלון סגור\n{POLICY_LINE}\nדנה - מעצבת, טלפון 054-123-4567"
+TABLE = "שירות | קצר | בינוני | ארוך\nתספורת נשים | 100 | 120 | 150"
 LONG_CHUNK = Chunk(
-    (Page(1, PAGE_1), Page(2, PAGE_2), Page(3, LONG), Page(4, "מ" * 400))
+    (
+        Page(1, PAGE_1),
+        Page(2, PAGE_2),
+        Page(3, LONG),
+        Page(4, "מ" * 400),
+        Page(5, PAGE_5),
+        Page(6, TABLE),
+    )
 )
 
 
@@ -123,6 +133,116 @@ def _case(why: str, one: FactOut) -> Any:
                 "service",
                 {"name": "פן", "price_kind": "from", "price_amount": "95"},
                 "פן החל מ-90 ש״ח",
+            ),
+        ),
+        _case(
+            "cents the quote lacks",
+            fact(
+                "service",
+                {
+                    "name": "תספורת נשים",
+                    "price_kind": "fixed",
+                    "price_amount": "120.99",
+                },
+                "תספורת נשים   120 ש״ח",
+            ),
+        ),
+        _case(
+            "minutes the quote lacks",
+            fact(
+                "hours",
+                {"weekday": "sunday", "opens_at": "09:45", "closes_at": "19:00"},
+                "א׳–ה׳ 9:00–19:00",
+                2,
+            ),
+        ),
+        _case(
+            "half past, when the quote says the hour",
+            fact(
+                "hours",
+                {"weekday": "sunday", "opens_at": "09:30", "closes_at": "19:00"},
+                "א׳–ה׳ 9:00–19:00",
+                2,
+            ),
+        ),
+        _case(
+            "a month the quote lacks (only the day is there)",
+            fact(
+                "hours",
+                {"on_date": "12-25", "is_closed": "true"},
+                "ביום 25 הסלון סגור",
+                2,
+            ),
+        ),
+        # Review S7: the text a fact states is tied to its quote too, so an order hidden
+        # in a file cannot put numbers or a phone behind a real quote and a page.
+        _case(
+            "a policy that states hours the quote does not",
+            fact(
+                "policy",
+                {"topic": "cancellation", "statement": "ביטול עד 72 שעות מראש"},
+                POLICY_LINE,
+                5,
+            ),
+        ),
+        _case(
+            "a policy with a phone the quote lacks",
+            fact(
+                "policy",
+                {"topic": "cancellation", "statement": "ביטול בטלפון 0541234567"},
+                POLICY_LINE,
+                5,
+            ),
+        ),
+        _case(
+            "a FAQ answer with an account number",
+            fact(
+                "faq",
+                {"question": "איך משלמים?", "answer": "העברה לחשבון 12-345-678901"},
+                "תספורת נשים   120 ש״ח",
+            ),
+        ),
+        _case(
+            "a service with a phone in its description",
+            fact(
+                "service",
+                {
+                    "name": "תספורת נשים",
+                    "price_kind": "fixed",
+                    "price_amount": "120",
+                    "description": "התקשרו 0541234567",
+                },
+                "תספורת נשים   120 ש״ח",
+            ),
+        ),
+        _case(
+            "a service whose name the quote does not say",
+            fact(
+                "service",
+                {
+                    "name": "טיפול פנים VIP",
+                    "price_kind": "fixed",
+                    "price_amount": "120",
+                },
+                "תספורת נשים   120 ש״ח",
+            ),
+        ),
+        _case(
+            "an employee whose name the quote does not say",
+            fact(
+                "employee",
+                {"name": "רונית", "role": "מעצבת"},
+                "דנה - מעצבת, טלפון 054-123-4567",
+                5,
+            ),
+        ),
+        _case(
+            "a number in a note",
+            fact(
+                "employee",
+                {"name": "דנה", "notes": "עובדת 3 ימים"},
+                "דנה - מעצבת, טלפון 054-123-4567",
+                5,
             ),
         ),
         _case(
@@ -203,7 +323,7 @@ def test_a_fact_that_fails_a_check_is_dropped_and_counted_never_kept(
     assert kept.suggestions == [] and kept.dropped == 1
 
 
-def test_a_field_that_cannot_be_read_is_left_out_and_the_fact_counted_once() -> None:
+def test_a_field_that_cannot_be_read_is_left_out_and_the_fact_is_not_dropped() -> None:
     kept = run(
         fact(
             "service",
@@ -217,7 +337,57 @@ def test_a_field_that_cannot_be_read_is_left_out_and_the_fact_counted_once() -> 
         )
     )
     (one,) = kept.suggestions
-    assert "duration_minutes" not in one.fields and kept.dropped == 1
+    # Kept, so not also "dropped" (review C1): the row would say it twice.
+    assert "duration_minutes" not in one.fields
+    assert (kept.dropped, kept.left_out) == (0, 1)
+
+
+def test_what_the_quote_states_in_numbers_stays_with_every_text_it_comes_in() -> None:
+    kept = run(
+        fact(
+            "policy",
+            {"topic": "cancellation", "statement": "ביטול עד 24 שעות מראש ללא חיוב"},
+            POLICY_LINE,
+            5,
+        ),
+        fact(
+            "employee",
+            {"name": "דנה", "role": "מעצבת", "notes": "טלפון 0541234567"},
+            "דנה - מעצבת, טלפון 054-123-4567",
+            5,
+        ),
+        fact(
+            "hours",
+            {"on_date": "12-25", "is_closed": "true"},
+            "ב-25 בדצמבר סגור",
+            2,
+        ),
+        fact(
+            "service",
+            {"name": "תספורת נשים", "price_kind": "fixed", "price_amount": "120.00"},
+            "תספורת נשים   120 ש״ח",
+        ),
+        chunk=LONG_CHUNK,
+    )
+    assert (len(kept.suggestions), kept.dropped) == (4, 0)
+
+
+def test_a_variant_of_a_service_is_shown_by_the_header_and_the_row() -> None:
+    def short(quote: str) -> FactOut:
+        return fact(
+            "service",
+            {
+                "name": "תספורת נשים קצר",
+                "price_kind": "fixed",
+                "price_amount": "100",
+            },
+            quote,
+            6,
+        )
+
+    assert len(run(short(TABLE), chunk=LONG_CHUNK).suggestions) == 1
+    # the row alone does not say "קצר": a variant the quote does not name is dropped
+    assert run(short("תספורת נשים | 100 | 120 | 150"), chunk=LONG_CHUNK).dropped == 1
 
 
 def test_a_dated_exception_takes_the_next_such_day_after_the_upload() -> None:
@@ -337,7 +507,7 @@ def test_the_same_fact_twice_is_one_and_a_flood_is_cut() -> None:
     )
     assert len(run(one, one).suggestions) == 1
     many = [
-        fact("faq", {"question": f"ש{n}", "answer": "ת"}, "תספורת נשים 120 ש״ח")
+        fact("faq", {"question": "ש" * (n + 1), "answer": "ת"}, "תספורת נשים 120 ש״ח")
         for n in range(MAX_FACTS_PER_CHUNK + 5)
     ]
     kept = run(*many)
@@ -386,7 +556,7 @@ def test_the_request_is_one_fixed_system_block_and_the_pages_as_data() -> None:
     other = extract_request(Chunk((Page(1, "x"),)))
     assert request.system == other.system and len(request.system) == 1
     assert request.system[0].cache is True and request.system[0].text == EXTRACT_RULES
-    assert request.prompt_version == EXTRACT_VERSION == "document-extract-v1"
+    assert request.prompt_version == EXTRACT_VERSION == "document-extract-v2"
     (message,) = request.messages
     assert message.role == "user" and isinstance(message.content, str)
     body = message.content

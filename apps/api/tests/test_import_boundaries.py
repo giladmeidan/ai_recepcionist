@@ -151,10 +151,10 @@ def expected_contracts(table: dict[str, set[str]]) -> dict[str, dict[str, Any]]:
         "sources-proposals": {
             "type": "forbidden",
             "source_modules": [f"{MODULES}.sources", "aibos_workers"],
-            "forbidden_modules": [
-                f"{MODULES}.proposals.entries",
-                f"{MODULES}.proposals.rules",
-                f"{MODULES}.proposals.schemas",
+            # An allowlist (review T6): all of `proposals` but `suggest.py`.
+            "forbidden_modules": [f"{MODULES}.proposals"],
+            "ignore_imports": [
+                f"{MODULES}.sources.** -> {MODULES}.proposals.suggest",
             ],
             "allow_indirect_imports": True,
         },
@@ -495,7 +495,10 @@ def run_lint_imports(cwd: Path, config: Path, pythonpath: Path | None) -> LintRe
     status: dict[str, str] = {}
     for contract in load_importlinter(config.read_text())["contracts"]:
         found = re.findall(
-            rf"^{re.escape(contract['name'])} (KEPT|BROKEN)$", output, re.MULTILINE
+            rf"^{re.escape(contract['name'])} (KEPT|BROKEN)"
+            r"(?: \(\d+ ignored imports?\))?$",
+            output,
+            re.MULTILINE,
         )
         if found:
             status[contract["id"]] = found[0]
@@ -766,19 +769,19 @@ ONBOARDING_PROBE = "import aibos_api.modules.onboarding.probe\n"
 PLANTED_WRITES: dict[str, tuple[list[tuple[str, str, str]], tuple[str, ...]]] = {
     "sources imports owner": (
         [("aibos_api", "modules/sources/probe.py", OWNER)],
-        ("owner-path",),
+        ("owner-path", "sources-proposals"),
     ),
     "the worker imports owner": (
         [("aibos_workers", "probe.py", OWNER)],
-        ("owner-path",),
+        ("owner-path", "sources-proposals"),
     ),
     "sources imports review": (
         [("aibos_api", "modules/sources/probe.py", REVIEW)],
-        ("owner-path",),
+        ("owner-path", "sources-proposals"),
     ),
     "the worker imports review": (
         [("aibos_workers", "probe.py", REVIEW)],
-        ("owner-path",),
+        ("owner-path", "sources-proposals"),
     ),
     "suggest imports review": (
         [("aibos_api", "modules/proposals/suggest.py", REVIEW)],
@@ -804,7 +807,7 @@ PLANTED_WRITES: dict[str, tuple[list[tuple[str, str, str]], tuple[str, ...]]] = 
             ("aibos_api", "modules/proposals/suggest.py", WRITES),
             ("aibos_workers", "probe.py", SUGGEST),
         ],
-        ("owner-path",),
+        ("owner-path", "sources-proposals"),
     ),
     "snapshots imports writes": (
         [("aibos_api", "modules/snapshots/probe.py", WRITES)],
@@ -872,6 +875,27 @@ PLANTED_REACH: dict[str, tuple[list[tuple[str, str, str]], tuple[str, ...]]] = {
     "the worker imports proposals.rules": (
         [("aibos_workers", "probe.py", RULES)],
         ("sources-proposals",),
+    ),
+    # Review T6: a file added to `proposals` later is closed to them without a contract
+    # being edited (the contract is an allowlist, not a list of three files).
+    "sources imports a new file of proposals": (
+        [
+            ("aibos_api", "modules/proposals/extra.py", ""),
+            (
+                "aibos_api",
+                "modules/sources/probe.py",
+                "import aibos_api.modules.proposals.extra\n",
+            ),
+        ],
+        ("sources-proposals",),
+    ),
+    "the worker imports the proposals package": (
+        [("aibos_workers", "probe.py", "import aibos_api.modules.proposals\n")],
+        ("sources-proposals",),
+    ),
+    "sources imports proposals.suggest": (  # the one allowed file
+        [("aibos_api", "modules/sources/probe.py", SUGGEST)],
+        (),
     ),
     "a module imports proposals.rules": (  # others may: only sources and the worker not
         [("aibos_api", "modules/onboarding/probe.py", RULES)],

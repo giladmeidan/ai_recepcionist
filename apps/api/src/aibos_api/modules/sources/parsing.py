@@ -22,8 +22,10 @@ from typing import Any
 import docx
 import pypdf
 from bidi import get_display  # type: ignore[import-untyped]  # no stubs
-from pdfminer.high_level import extract_pages
+from pdfminer.converter import PDFPageAggregator
 from pdfminer.layout import LAParams, LTTextContainer
+from pdfminer.pdfinterp import PDFPageInterpreter, PDFResourceManager
+from pdfminer.pdfpage import PDFPage
 
 from aibos_api.modules.sources.limits import (
     MAX_BYTES,
@@ -297,6 +299,57 @@ def reorder_line(line: str) -> str:
     return ordered
 
 
+# Text a person cannot see cannot be allowed to speak for the page (review N2, like the
+# DOCX's hidden text): render mode 3 (invisible), a white fill, and a size under this
+# many points once the page's own scale is applied are all left out of the page.
+_MIN_VISIBLE_POINTS = 2.0
+_INVISIBLE_RENDER_MODES = (3,)
+
+
+def _is_white(graphicstate: Any) -> bool:
+    colour = getattr(graphicstate, "ncolor", None)
+    if colour is None:
+        return False
+    parts = list(colour) if isinstance(colour, (list, tuple)) else [colour]
+    if not parts or not all(isinstance(part, (int, float)) for part in parts):
+        return False
+    if len(parts) == 4:  # CMYK: no ink at all is white
+        return all(part <= 0.02 for part in parts)
+    return all(part >= 0.98 for part in parts)
+
+
+class _VisibleText(PDFPageAggregator):
+    """pdfminer's page reader without the text a reader cannot see."""
+
+    _invisible = False
+
+    def render_string(
+        self, textstate: Any, seq: Any, ncs: Any, graphicstate: Any
+    ) -> None:
+        self._invisible = textstate.render in _INVISIBLE_RENDER_MODES
+        super().render_string(textstate, seq, ncs, graphicstate)
+
+    def render_char(self, *args: Any, **kwargs: Any) -> float:
+        advance: float = super().render_char(*args, **kwargs)
+        item = self.cur_item._objs[-1] if self.cur_item._objs else None
+        if item is not None and (
+            self._invisible
+            or _is_white(args[-1])
+            or getattr(item, "size", _MIN_VISIBLE_POINTS) < _MIN_VISIBLE_POINTS
+        ):
+            self.cur_item._objs.pop()
+        return advance
+
+
+def _visible_pages(data: bytes, maxpages: int) -> Any:
+    manager = PDFResourceManager()
+    device = _VisibleText(manager, laparams=LAParams())
+    interpreter = PDFPageInterpreter(manager, device)
+    for page in PDFPage.get_pages(io.BytesIO(data), maxpages=maxpages):
+        interpreter.process_page(page)
+        yield device.get_result()
+
+
 def _read_pdf(data: bytes) -> ParsedDocument:
     # pypdf only opens the file: the password and the page count are known before the
     # slower text extraction starts, and it is not fooled by an owner-only restriction.
@@ -310,10 +363,7 @@ def _read_pdf(data: bytes) -> ParsedDocument:
     pages: list[Page] = []
     total = 0
     without_text = 0
-    for number, layout in enumerate(
-        extract_pages(io.BytesIO(data), laparams=LAParams(), maxpages=page_count),
-        start=1,
-    ):
+    for number, layout in enumerate(_visible_pages(data, page_count), start=1):
         raw = "".join(
             element.get_text()
             for element in layout

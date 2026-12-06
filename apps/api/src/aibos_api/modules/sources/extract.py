@@ -7,7 +7,7 @@ ONE ATTEMPT, IN THIS ORDER
 1. Read the source and its pages in the attempt's own transaction (the job role sees
    its business only). A source that is `done` is left alone: delivery is at-least-once.
 2. A SIDE transaction marks it `reading`, so the screen sees progress at once.
-3. One `document-extract-v1` call per chunk, through `LLMPort`, while the attempt's
+3. One `document-extract-v2` call per chunk, through `LLMPort`, while the attempt's
    transaction is idle. Each call's `llm_calls` row is written in a side transaction of
    its own (`JobContext.side_transaction`), so an attempt that is rolled back keeps the
    money it spent (invariant 12). The whole attempt may take `ATTEMPT_SECONDS`.
@@ -33,6 +33,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 from typing import Final
+from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
 from sqlalchemy import text
@@ -54,10 +55,11 @@ from aibos_api.modules.llm import (
     persisting_sinks,
 )
 from aibos_api.modules.proposals.suggest import suggest
-from aibos_api.modules.sources.chunking import chunk_document
+from aibos_api.modules.sources.chunking import Chunk, chunk_document
 from aibos_api.modules.sources.jobs import EXTRACT, ExtractPayload
 from aibos_api.modules.sources.parsing import DocumentKind, Page, ParsedDocument
 from aibos_api.modules.sources.prompts import Extraction, extract_request
+from aibos_api.modules.sources.reading import read_chunks
 from aibos_api.modules.sources.verify import verify
 
 logger = logging.getLogger(__name__)
@@ -154,7 +156,7 @@ async def extract_source(
         name=row["name"],
         status=row["status"],
         file_type=row["file_type"],
-        uploaded_on=row["created_at"].astimezone(datetime.UTC).date(),
+        uploaded_on=row["created_at"].astimezone(ZoneInfo(payload.time_zone)).date(),
     )
     if source.status in ("done", "failed"):
         return  # a delivery after the end, or a source the owner has not queued again
@@ -239,15 +241,19 @@ async def _read(
         pages_without_text=0,
     )
     port = llm.with_sinks(persisting_sinks(context.side_transaction))
-    parts = []
+
+    async def ask(chunk: Chunk) -> Extraction:
+        response = await port.complete(
+            extract_request(chunk, business_id=context.business_id)
+        )
+        if not isinstance(response.parsed, Extraction):
+            raise InvalidOutput("the reply is not an extraction")
+        return response.parsed
+
     async with asyncio.timeout(ATTEMPT_SECONDS):
-        for chunk in chunk_document(document):
-            response = await port.complete(
-                extract_request(chunk, business_id=context.business_id)
-            )
-            if not isinstance(response.parsed, Extraction):
-                raise InvalidOutput("the reply is not an extraction")
-            parts.append((chunk, response.parsed))
+        # A few chunks at a time (review C3): ten dense chunks one by one could pass
+        # the attempt's 300 s.
+        parts = await read_chunks(chunk_document(document), ask)
     verified = verify(parts, file_name=source.name, uploaded_on=source.uploaded_on)
     result = await suggest(context.session, context.business_id, verified.suggestions)
     return _Counts(
