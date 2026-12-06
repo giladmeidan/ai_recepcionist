@@ -11,7 +11,6 @@ recover a password, create a business and see its dashboard in Hebrew, and `make
 The job queue, the audit log, tenant isolation and `LLMPort` are in place.
 
 **Phase 1 (Walking skeleton) is closed:** the owner accepted it on 2026-12-04.
-
 **The Brain exists (T101).** A salon's details live in typed tables, are published as immutable
 versions and can be rolled back. `make demo-salon` fills in and publishes a Hebrew demo salon; `make demo-versions` shows
 a price change, a publish and a rollback.
@@ -38,18 +37,16 @@ actions behind each reply. Nobody is notified of a message or a handoff yet (Pha
 needs `ANTHROPIC_API_KEY` in the root `.env`, or the page says the receptionist is not available.
 
 **The receptionist is measured (T108).** `make eval` plays 20 Hebrew cases three times on Haiku (about $0.02). Baseline: all 8
-safety cases 3 of 3, 55 of 60 runs passed; the known misses are in `packages/eval-datasets/README.md`. It judges only
-today's receptionist. `make eval` refuses while an older `.env` says `EVAL_BUDGET_USD=2`: set 1.
+safety cases 3 of 3, 55 of 60 runs passed; misses: `packages/eval-datasets/README.md`. `EVAL_BUDGET_USD` at most 1.
 
 ## In flight
 
 Nothing is being built. The migration slot is free (T206's migrations are merged and on the shared stack).
 
-## The process (2026-12-02, and PR #97 on 2026-12-05)
+## The process
 
-Read `docs/process/workflow.md` ("Two tracks", "Sizing and slicing") and `docs/process/testing.md` ("Running tests as an
-agent"): one task is one thing the owner can try; no local `make verify`, CI runs the gate on a draft PR while review runs;
-review minors never become board rows; task files and this file have line limits.
+`docs/process/workflow.md` ("Two tracks", "Sizing and slicing"), `docs/process/testing.md` ("Running tests as an agent"):
+one task is one thing the owner can try; CI runs the gate on a draft PR while review runs; minors never become board rows.
 
 ## Next
 
