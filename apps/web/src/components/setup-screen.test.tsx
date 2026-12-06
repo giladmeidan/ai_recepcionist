@@ -255,6 +255,9 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(buttons(viewer)).not.toContain(m.Documents.upload);
     expect(viewer).not.toContain('type="file"');
     expect(viewer).toContain(esc(m.Documents.hintReadOnly));
+    // The step's own line does not offer a viewer what the panel then takes away (review U2).
+    expect(viewer).toContain(esc(s.stepText.sourcesReadOnly));
+    expect(viewer).not.toContain(esc(s.stepText.sources));
   });
 
   // M2: a step that asks nothing (the server has no open question) has no "not now" and no composer; the agent says

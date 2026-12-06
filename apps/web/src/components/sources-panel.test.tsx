@@ -128,7 +128,7 @@ describe.each(["he", "en"] as const)("the uploaded documents in %s", (locale) =>
   it("an owner has the upload and its hint; a viewer has the list and the reason", () => {
     const owner = draw(locale, [one()]);
     expect(owner).toContain(`>${d.upload}<`);
-    expect(owner).toContain(esc(d.hint));
+    expect(owner).toContain(esc(d.hint.replace("{size}", "10").replace("{pages}", "30")));
     expect(owner).toContain('accept=".pdf,.docx,.txt,.csv"');
     const viewer = draw(locale, [one()], false);
     expect(viewer).not.toContain("<input");

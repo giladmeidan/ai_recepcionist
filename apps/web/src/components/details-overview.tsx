@@ -140,7 +140,8 @@ function Tabs({
   const t = useTranslations("Details");
   return (
     <nav aria-label={t("tabsLabel")} className="border-b">
-      <ScrollRow className="flex gap-1 overflow-x-auto">
+      {/* Four tabs do not fit one row at 375 px: two by two on a phone (none is ever cut off or out of view), one scrolling row from 640 px up. */}
+      <ScrollRow className="grid grid-cols-2 gap-x-1 sm:flex sm:overflow-x-auto">
         {VIEWS.map((one) => {
           const count = counts[one];
           const current = one === view;
@@ -150,7 +151,7 @@ function Tabs({
                 href={viewHref(page, one)}
                 aria-current={current ? "page" : undefined}
                 className={cn(
-                  "flex min-h-11 items-center gap-2 border-b-2 px-3.5 text-sm whitespace-nowrap",
+                  "flex min-h-11 items-center gap-2 border-b-2 px-3.5 text-sm sm:whitespace-nowrap",
                   current
                     ? "border-primary text-foreground"
                     : "border-transparent text-muted-foreground hover:text-foreground",

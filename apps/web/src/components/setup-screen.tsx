@@ -806,7 +806,7 @@ function StepNote({
     case "sources":
       return (
         <div className="flex flex-col gap-4">
-          <p className="text-sm">{t("sources")}</p>
+          <p className="text-sm">{t(uploads ? "sources" : "sourcesReadOnly")}</p>
           <SourcesPanel businessId={businessId} initial={sources} uploads={uploads} refresh />
         </div>
       );

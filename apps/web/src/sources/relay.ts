@@ -16,10 +16,11 @@ import { MAX_FILE_BYTES, MAX_NAME_CHARS } from "./limits";
 //  1. THE ORIGIN: present and this host's (`chat/relay.ts`), and `Sec-Fetch-Site` same-origin when sent. A plain 403
 //     before anything else is looked at.
 //  2. THE ADDRESS: the locale and the business id; a `name` of at most 1000 characters (the API cleans it).
-//  3. THE BODY: not a form (the API would read a form as a file), at most 10 MB, counted as it is read and not only
+//  3. THE SESSION, read on the server before a byte of the body is: none is a 401 the page can act on, and a client
+//     with no account cannot make this server hold 10 MB (the API asks the role before it reads, too).
+//  4. THE BODY: not a form (the API would read a form as a file), at most 10 MB, counted as it is read and not only
 //     by its length, and given up on when it stops coming. Nothing of it is logged, and it is never parsed here: the
 //     API reads the type from the bytes.
-//  4. THE SESSION, read on the server: none is a 401 the page can act on.
 //  5. THE CALL: only `authorization`, `accept` and `content-type` go on; never the cookie, the origin or the file's
 //     type as the browser named it. A redirect is refused. The API reads and parses for up to 40 s, so the headers
 //     may take that long.
@@ -93,17 +94,6 @@ export async function relayUpload(
   if (name === null || name === "" || name.length > MAX_NAME_CHARS) {
     return refuse("name", 400, "bad_request");
   }
-  const type = request.headers.get("content-type")?.toLowerCase() ?? "";
-  if (FORMS.some((form) => type.startsWith(form))) {
-    return refuse("content type", 415, "unsupported_media_type");
-  }
-  const body = await readFile(request, deps.bodyTimeoutMs ?? BODY_TIMEOUT_MS);
-  if ("status" in body) {
-    return body.status === 413
-      ? refuse("body too large", 413, "payload_too_large")
-      : refuse("body", 400, "bad_request");
-  }
-
   let session: Session | null;
   try {
     session = await (deps.session ?? currentSession)();
@@ -115,6 +105,17 @@ export async function relayUpload(
     throw error;
   }
   if (session === null) return fail(401, "unauthenticated");
+
+  const type = request.headers.get("content-type")?.toLowerCase() ?? "";
+  if (FORMS.some((form) => type.startsWith(form))) {
+    return refuse("content type", 415, "unsupported_media_type");
+  }
+  const body = await readFile(request, deps.bodyTimeoutMs ?? BODY_TIMEOUT_MS);
+  if ("status" in body) {
+    return body.status === 413
+      ? refuse("body too large", 413, "payload_too_large")
+      : refuse("body", 400, "bad_request");
+  }
 
   const base = getApiBaseUrl(deps.env);
   if (base === null) return fail(503, "api_unreachable");

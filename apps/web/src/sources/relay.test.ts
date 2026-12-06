@@ -113,6 +113,20 @@ describe("what it refuses before the API is asked", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
+  it("reads the session before a byte of the body: an anonymous client cannot make it hold 10 MB", async () => {
+    let pulled = 0;
+    const big = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled += 1;
+        controller.enqueue(new Uint8Array(1024 * 1024));
+      },
+    });
+    const none = vi.fn(async () => null);
+    const response = await relay(post({ body: big }), upstream(), none as never);
+    expect(response.status).toBe(401);
+    expect(pulled).toBeLessThanOrEqual(1); // the stream's own first pull, no reader read it
+  });
+
   it("is a 401 with no session and a 503 when Auth cannot say", async () => {
     const none = vi.fn(async () => null);
     expect((await relay(post(), upstream(), none as never)).status).toBe(401);

@@ -6,7 +6,7 @@ import { Button, buttonVariants, Card, cn } from "@aibos/ui";
 import { detailsPath } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
 import { readSourcesAction } from "../sources/actions";
-import { ACCEPT } from "../sources/limits";
+import { ACCEPT, LIMIT_VALUES } from "../sources/limits";
 import { uploadPath } from "../sources/paths";
 import { uploadFile } from "../sources/upload";
 import {
@@ -111,7 +111,9 @@ export type Message =
 export function UploadSaid({ message }: { message: Message }) {
   const t = useTranslations("Documents");
   if (message.kind === "busy") return t("uploading", { name: message.name });
-  if (message.kind === "refused") return t(`refusal.${refusalOfUpload(message.code)}`);
+  if (message.kind === "refused") {
+    return t(`refusal.${refusalOfUpload(message.code)}`, LIMIT_VALUES);
+  }
   const key = message.duplicate ? (message.again ? "duplicateAgain" : "duplicate") : "uploaded";
   return t.rich(key, { name: message.name, file: nameOf });
 }
@@ -135,6 +137,8 @@ export function SourcesPanel({
   const [sources, setSources] = useState<SourceView[] | null>(initial);
   const [message, setMessage] = useState<Message | null>(null);
   const [announce, setAnnounce] = useState("");
+  // The last poll did not come back: the list may be out of date, and it says so (it asks again by itself).
+  const [pollFailed, setPollFailed] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const alert = useRef<HTMLParagraphElement>(null);
   const busy = message?.kind === "busy";
@@ -156,13 +160,17 @@ export function SourcesPanel({
     if (!polling) return;
     const timer = setInterval(async () => {
       const result = await readSourcesAction(form(locale, businessId)).catch(() => null);
-      if (result === null || result.status !== "ok") return;
+      if (result === null || result.status !== "ok") {
+        setPollFailed(true);
+        return;
+      }
+      setPollFailed(false);
       for (const now of result.sources) {
         const before = known.current?.find(({ id }) => id === now.id);
         if (
           before !== undefined &&
           isActive(before) &&
-          (now.status === "done" || now.status === "failed")
+          (now.status === "done" || now.status === "failed" || now.status === "stalled")
         ) {
           setAnnounce(t(`announce.${now.status}`, { name: now.name }));
         }
@@ -187,6 +195,7 @@ export function SourcesPanel({
 
   async function retry() {
     const result = await readSourcesAction(form(locale, businessId)).catch(() => null);
+    setPollFailed(result === null || result.status !== "ok");
     if (result !== null && result.status === "ok") setSources(result.sources);
   }
 
@@ -216,7 +225,9 @@ export function SourcesPanel({
         <h2 id="documents-title" className="text-base font-medium">
           {t("title")}
         </h2>
-        <p className="text-sm text-muted-foreground">{uploads ? t("hint") : t("hintReadOnly")}</p>
+        <p className="text-sm text-muted-foreground">
+          {uploads ? t("hint", LIMIT_VALUES) : t("hintReadOnly")}
+        </p>
         {uploads && (
           <div className="flex flex-col items-start gap-2">
             <input
@@ -254,10 +265,25 @@ export function SourcesPanel({
             {message !== null && <UploadSaid message={message} />}
           </p>
         )}
+        {message?.kind === "refused" && refusalOfUpload(message.code) === "unsure" && (
+          <Button type="button" variant="secondary" className="self-start" onClick={retry}>
+            {t("refresh")}
+          </Button>
+        )}
       </Card>
       <div role="status" className="sr-only">
         {announce}
       </div>
+      {pollFailed && sources !== null && (
+        <Card className="flex flex-col items-start gap-3">
+          <p role="alert" className="text-sm">
+            {t("pollFailed")}
+          </p>
+          <Button type="button" variant="secondary" onClick={retry}>
+            {t("retry")}
+          </Button>
+        </Card>
+      )}
       {sources === null ? (
         <Card className="flex flex-col items-start gap-3">
           <p className="text-sm">{t("listError")}</p>

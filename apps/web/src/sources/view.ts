@@ -36,11 +36,20 @@ const OTHER: Partial<Record<ApiErrorCode | RelayErrorCode, DocumentRefusal>> = {
   forbidden: "forbidden",
 };
 
-export type DocumentRefusal = (typeof OWN)[UploadCode] | "signedOut" | "forbidden";
+export type DocumentRefusal =
+  | (typeof OWN)[UploadCode]
+  | "signedOut"
+  | "forbidden"
+  // The connection broke, or the answer was not the API's: the file may have been stored (`isUnclear`,
+  // `chat/failure.ts`), so "not saved" would not be true.
+  | "unsure";
+
+const UNSURE = ["api_unreachable", "upstream_error"];
 
 export function refusalOfUpload(code: string | null): DocumentRefusal {
-  if (code !== null && Object.hasOwn(OWN, code)) return OWN[code as UploadCode];
-  if (code !== null && Object.hasOwn(OTHER, code)) return OTHER[code as keyof typeof OTHER]!;
+  if (code === null || UNSURE.includes(code)) return "unsure";
+  if (Object.hasOwn(OWN, code)) return OWN[code as UploadCode];
+  if (Object.hasOwn(OTHER, code)) return OTHER[code as keyof typeof OTHER]!;
   return "unavailable";
 }
 

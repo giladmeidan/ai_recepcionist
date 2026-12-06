@@ -726,7 +726,8 @@
       "review": "{count, plural, =0 {No suggestions are waiting for approval.} one {One suggestion is waiting for your approval in the Business Brain.} other {# suggestions are waiting for your approval in the Business Brain.}}",
       "reviewLink": "Review the suggestions",
       "preferences": "Now a few questions about how the receptionist speaks, and when she hands a conversation to a person.",
-      "ready": "You can publish: from then on the receptionist answers customers from the Business Brain."
+      "ready": "You can publish: from then on the receptionist answers customers from the Business Brain.",
+      "sourcesReadOnly": "The documents uploaded for the business are listed here. Only owners and administrators can upload new ones."
     },
     "chatLabel": "Conversation with the setup agent",
     "agent": "Setup agent",
@@ -1027,7 +1028,7 @@
     "title": "Documents about the business",
     "upload": "Upload a document",
     "uploading": "Uploading {name}…",
-    "hint": "A PDF, Word, TXT or CSV file with text, up to 10MB and 30 pages. The setup agent reads it and suggests details for the Business Brain, and you decide what to approve.",
+    "hint": "A PDF, Word, TXT or CSV file with text, up to {size}MB and {pages} pages. The setup agent reads it and suggests details for the Business Brain, and you decide what to approve.",
     "hintReadOnly": "You can see the uploaded documents. Only owners and administrators can upload documents.",
     "uploaded": "<file>{name}</file> was uploaded, and the setup agent is starting to read it.",
     "duplicate": "<file>{name}</file> was already uploaded, so it was not added again.",
@@ -1066,7 +1067,8 @@
     },
     "announce": {
       "done": "{name} was read.",
-      "failed": "{name} could not be read."
+      "failed": "{name} could not be read.",
+      "stalled": "{name} got stuck. You can upload it again."
     },
     "failure": {
       "modelUnavailable": "Documents can't be read right now, because the reading service is unavailable. Upload the file again later.",
@@ -1079,8 +1081,8 @@
     },
     "refusal": {
       "fileEmpty": "The file is empty. Choose another file.",
-      "fileTooLarge": "The file is too large. You can upload a file of up to 10MB.",
-      "fileTooLong": "The document is too long. We read up to 30 pages or 60,000 characters; you can split it into several files.",
+      "fileTooLarge": "The file is too large. You can upload a file of up to {size}MB.",
+      "fileTooLong": "The document is too long. We read up to {pages} pages or {characters, number} characters; you can split it into several files.",
       "fileIsImage": "This is a picture, and we don't read pictures yet. Upload a document with text: PDF, Word, TXT or CSV.",
       "fileNoText": "We found no text in the document. It is probably scanned as a picture. Upload a version where you can select the text.",
       "fileEncrypted": "The document is protected by a password. Upload a version without one.",
@@ -1088,9 +1090,12 @@
       "fileUnreadable": "We couldn't open the file. Try saving it again and uploading it.",
       "unavailable": "Documents can't be uploaded right now, and the file was not saved. Try again in a moment.",
       "uploadInProgress": "Another document is being uploaded right now. Try again in a few seconds.",
-      "uploadLimit": "You've reached the limit of 50 new documents a day. You can carry on tomorrow.",
+      "uploadLimit": "You've reached the limit of {count} new documents a day. You can carry on tomorrow.",
       "signedOut": "You were signed out, and the file was not saved. Sign in again.",
-      "forbidden": "Only owners and administrators can upload documents."
-    }
+      "forbidden": "Only owners and administrators can upload documents.",
+      "unsure": "The connection dropped, and we're not sure the file was saved. Refresh the list to check."
+    },
+    "pollFailed": "We couldn't refresh the list, so it may be out of date.",
+    "refresh": "Refresh the list"
   }
 }

@@ -102,6 +102,20 @@ export function businessCountOf(email: string): number {
   return Number(rows[0]);
 }
 
+// Makes a source look as if nothing had moved it for 20 minutes: queued, no one reading it (the list says "stalled",
+// which the API computes after 15). Only for a source of a business a test made, on the business database.
+export function stallSource(businessId: string, name: string): void {
+  if (!UUID.test(businessId)) throw new Error("not a business id");
+  if (!/^[A-Za-z0-9._-]{1,100}$/.test(name)) throw new Error("not a plain file name");
+  runAdminSql(
+    `update public.knowledge_sources set status = 'queued', failure_code = null, started_at = null,
+       finished_at = null, suggested_count = 0, known_count = 0, dropped_count = 0, over_cap_count = 0,
+       rejected_before_count = 0, updated_at = now() - interval '20 minutes'
+     where business_id = '${businessId}' and name = '${name}'`,
+    businessDatabase(),
+  );
+}
+
 // A member of a business that a test made, with the role the screen under test needs (there is no route that
 // invites one yet). The user's id is read where Auth keeps users (the stack's own database); the row goes to the
 // database the API uses (`businessDatabase`). Both ids are checked here, because SQL is built from them.

@@ -68,6 +68,10 @@ describe.each([
     expect(refusalOfUpload("payload_too_large")).toBe("fileTooLarge");
     expect(refusalOfUpload("unauthenticated")).toBe("signedOut");
     expect(refusalOfUpload("internal_error")).toBe("unavailable");
+    // A dropped connection may have come after the server stored the file: not "not saved" (review U5).
+    for (const code of [null, "api_unreachable", "upstream_error"]) {
+      expect(refusalOfUpload(code)).toBe("unsure");
+    }
   });
 
   it("each failure the job can leave on a source, and one it cannot, has words", () => {

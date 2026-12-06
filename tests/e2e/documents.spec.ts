@@ -1,6 +1,6 @@
 import path from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { addMember, emailOf, runTag } from "./support/admin-sql";
+import { addMember, emailOf, runTag, stallSource } from "./support/admin-sql";
 import { callApi } from "./support/api";
 import { expectHebrewRtl, randomPassword, signUp } from "./support/auth";
 import { en, he, msg, type Locale } from "./support/messages";
@@ -29,8 +29,10 @@ const PHOTO = Buffer.concat([
 ]);
 const BIG = Buffer.alloc(11 * 1024 * 1024, 97);
 
+// The limits the sentences are made with (`web/src/sources/limits.ts`).
+const LIMITS = { size: "10", pages: "30", characters: "60,000", count: "50" };
 const d = (key: string, values?: Record<string, string>, locale: Locale = "he") =>
-  msg(locale, `Documents.${key}`, values);
+  msg(locale, `Documents.${key}`, { ...LIMITS, ...values });
 
 let businessId = "";
 
@@ -112,6 +114,14 @@ test("documents: the owner uploads a PDF on מוח עסקי, sees it read and fi
   );
   const view = ui(page);
   await expect(view.upload).toBeVisible();
+  // The keyboard for real (review T5): Tab from the tab's link gets to the upload button; the file input is not in the way.
+  await tabs.getByRole("link", { name: he("Details.tabs.sources") }).focus();
+  let reached = false;
+  for (let presses = 0; presses < 12 && !reached; presses += 1) {
+    await page.keyboard.press("Tab");
+    reached = await view.upload.evaluate((element) => element === document.activeElement);
+  }
+  expect(reached, "Tab reaches the upload button").toBe(true);
   await expect(main).toContainText(d("empty"));
   await expect(main).toContainText(d("hint"));
 
@@ -151,6 +161,32 @@ test("documents: the owner uploads a PDF on מוח עסקי, sees it read and fi
   await pick(page, PDF);
   await expect(view.status).toContainText(d("duplicate", { name: "salon_chrome.pdf" }));
   await expect(view.list.locator("> li")).toHaveCount(1);
+
+  // A reading that fails ends "not read", with what to do; one that nothing moves is "stuck" (the API says so after 15
+  // minutes: the row is aged by SQL). Both words are in the browser, and so is a refusal that only the API can make.
+  await pick(page, {
+    name: "refused.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("מחירון\nתקלה-קבועה\nתספורת נשים 120 ש״ח"),
+  });
+  await expect(view.row("refused.txt")).toContainText(d("status.failed"), { timeout: 60_000 });
+  await expect(view.row("refused.txt")).toContainText(d("failure.modelRefused"));
+  await pick(page, {
+    name: "stuck.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("מחירון\nפן 90 ש״ח\nצבע בהתאם לייעוץ"),
+  });
+  await expect(view.row("stuck.txt")).toContainText(d("status.done"), { timeout: 60_000 });
+  stallSource(businessId, "stuck.txt");
+  await page.reload();
+  await expect(view.row("stuck.txt")).toContainText(d("status.stalled"));
+  await expect(view.row("stuck.txt")).toContainText(d("stalled"));
+  // Too long: the API's own refusal, through the relay, with the limits in its words.
+  await refused(
+    page,
+    { name: "long.txt", mimeType: "text/plain", buffer: Buffer.from("מילה ".repeat(12_001)) },
+    "fileTooLong",
+  );
 
   // The link goes to what waits: the file's suggestions, each with its file, its page and the quoted words.
   const review = row.getByRole("link", { name: d("found.review") });
@@ -205,10 +241,19 @@ test("documents: the owner uploads a PDF on מוח עסקי, sees it read and fi
   await noSidewaysScroll(page);
   expect((await view.upload.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   await shot(page, "setup-sources-375");
-  await page.goto(`${details}?view=sources`);
-  await noSidewaysScroll(page);
+  // The four tabs all fit in 375 px, whichever is current (review U1): none is cut off or out of view.
+  for (const where of [details, `${details}?view=sources`]) {
+    await page.goto(where);
+    await noSidewaysScroll(page);
+    for (const tab of ["suggestions", "facts", "changes", "sources"]) {
+      const box = await tabs.getByRole("link", { name: he(`Details.tabs.${tab}`) }).boundingBox();
+      expect(box, tab).not.toBeNull();
+      expect(box!.x, `${tab} starts inside`).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width, `${tab} ends inside`).toBeLessThanOrEqual(375);
+    }
+    await shot(page, where === details ? "tabs-375" : "sources-tab-375");
+  }
   await expect(view.row("salon_chrome.pdf")).toBeVisible();
-  await shot(page, "sources-tab-375");
   await page.setViewportSize({ width: 1280, height: 720 });
 
   // English: the same screen in its words, and a refusal there is in English too, with the focus on it.

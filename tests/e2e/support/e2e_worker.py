@@ -14,6 +14,8 @@ The model reads what the page says, and answers with the owner's words as the qu
     תספורת ילדים (עד גיל 12) 70 ₪        a question and answer that reads like a rule
                                          (no policy topic fits: the note
                                          `policy_without_topic`)
+    תקלה-קבועה                           the model refuses: the source is `failed`
+                                         (`model_refused`) at once
     anything else                        nothing
 
 Never start `make start` (or any other worker with a key) while `make e2e` runs: the
@@ -29,6 +31,7 @@ from typing import Any
 
 from aibos_api.core.jobs.port import Binding, JobContext
 from aibos_api.modules.llm.budget import Budget
+from aibos_api.modules.llm.errors import ModelRefused
 from aibos_api.modules.llm.fake import DEFAULT_TEST_MODEL, scripted_reply
 from aibos_api.modules.llm.port import Capabilities, LLMRequest
 from aibos_api.modules.llm.runner import CallRunner, Reply
@@ -36,6 +39,7 @@ from aibos_api.modules.sources.extract import extract_source
 from aibos_api.modules.sources.jobs import EXTRACT, ExtractPayload
 from aibos_workers.worker import Options, run_process
 
+REFUSED = "תקלה-קבועה"
 PAGE = re.compile(r'<page n="(\d+)">\n(.*?)\n</page>', re.DOTALL)
 POLICY = "ביטול תור עד 24 שעות מראש ללא חיוב"
 SERVICE = "תספורת נשים 120 ₪"
@@ -106,6 +110,8 @@ class _Script:
     async def send(self, request: LLMRequest, model: str) -> Reply:
         # Slowly, so that the screen has time to be seen "reading" (it asks every 2 s).
         await asyncio.sleep(READING_SECONDS)
+        if any(REFUSED in str(m.content) for m in request.messages):
+            raise ModelRefused("scripted: the model refuses this document")
         body = json.dumps({"facts": _facts(request)}, ensure_ascii=False)
         return scripted_reply(text=body)
 
