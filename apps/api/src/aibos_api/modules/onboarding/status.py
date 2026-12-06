@@ -70,8 +70,8 @@ def candidates_of(
 ) -> list[Candidate]:
     """What the question may be about: the coverage's candidates that the session's
     state asks (decision 7), at most `limit`. In discovery, until the owner says
-    whether they have a website or a price list, that question comes first (decision
-    5)."""
+    whether they have a website or business documents, that question comes first
+    (decision 5)."""
     catalog = salon_catalog()
     found = [
         Candidate(rid, catalog.requirement(rid).tier == Tier.CRITICAL)

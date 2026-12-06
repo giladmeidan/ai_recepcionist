@@ -62,7 +62,7 @@ async def get_onboarding_session(
     business_id: UUID, session: UserSessionDep
 ) -> OnboardingSession:
     """The setup's session: its state (`created` before it starts), whether the owner
-    has a website or a price list, and what they put off."""
+    has a website or business documents, and what they put off."""
     return await sessions.get_session(session, business_id)
 
 

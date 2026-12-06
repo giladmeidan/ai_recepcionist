@@ -17,8 +17,8 @@ ONE REQUIREMENT is one thing the receptionist should know:
   There is no expression language on purpose: a new kind of condition is a line of code.
 - `satisfied_by`: one field of a one-row entry (`location.city`), or a named check from
   the closed list `Check`, some with an argument (the weekday, the policy topic).
-- `source_usually_answers`: a website or a price list usually has it, so the interview
-  asks it last when the owner has one (D2).
+- `source_usually_answers`: a website or business documents usually has it, so the
+  interview asks it last when the owner has one (D2).
 - `hint` and `why`: text keys in the web app's messages (`apps/web/messages/*.json`):
   how the question goes, and the "why we ask" shown under it. Both locales must hold
   them (`text_key_problems`, run by a unit test).

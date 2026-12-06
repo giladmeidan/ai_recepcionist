@@ -6,7 +6,7 @@ ITS INPUTS. The Brain as read; what the owner said there is none of (`OwnerSaidN
 the rows of the "owner said none" table); the open suggestions (`OpenSuggestion`, the
 waiting `proposals` rows, which `brain` may not import, so the caller maps them); and
 the catalog. A caller that has an onboarding session adds the requirements the owner
-skipped and whether the owner has a website or a price list.
+skipped and whether the owner has a website or business documents.
 
 ONE REQUIREMENT'S STATUS, the first that holds:
 

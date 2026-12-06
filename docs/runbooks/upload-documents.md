@@ -1,7 +1,7 @@
 # Upload business documents (T206)
 
 What the owner does, what runs, and how to look at it. Written with step 3 (the reading); the screens
-come with step 4.
+are step 4's, below.
 
 ## What happens to a file
 
@@ -41,6 +41,20 @@ The worker has one Claude port and one budget per process (`LLM_RUN_BUDGET_USD`,
 process with no key fails each source with `model_unavailable` and spends nothing. Evals and recordings are Haiku only
 and capped: `make record-documents` (0.25) and `make eval EVAL_ARGS="--set documents"` (`EVAL_BUDGET_USD`, at most 1.00).
 
-## Not built yet (step 4, or later tasks)
+## The screens
 
-The screens; opening or deleting an original (KA-9); photos and scans (KA-10); websites (T207).
+- **"מוח עסקי", the "מקורות" tab** (`/businesses/<id>/details?view=sources`): "העלאת מסמך" (owner and administrator;
+  an operator or a viewer sees the list and no upload), then the list, newest first: the name, the type, the pages, a
+  status (ממתין לקריאה, בקריאה, נקרא, לא נקרא, נתקע) and, for a read one, what it found (new suggestions, already
+  known, not added and why, pages without text) with a link to the waiting suggestions. The list asks again every 2
+  seconds while a document is queued or being read. A refusal has its own message, and the focus goes to it.
+- **The setup's מקורות step** has the same upload and list.
+- **A file's suggestion** in "ממתין לאישור" shows the file's name, "עמ׳ N" and the quoted words; a rule that fits none
+  of the twelve policy topics (suggested as a FAQ) says so.
+- The browser posts the file to `/<locale>/businesses/<id>/sources/files` (a route handler: a server action takes 1
+  MB), which checks the origin, counts at most 10 MB, and gives the API the same bytes with the owner's token.
+  Nothing of the file is logged.
+
+## Not built yet (later tasks)
+
+Opening or deleting an original (KA-9); photos and scans (KA-10); websites (T207).

@@ -132,7 +132,7 @@ Built so far: two frames.
 |---|---|---|---|---|
 | 0 | Flow map: setup state machine to screens | [Main](screens/Main.dc.html) | onboarding states | reference only |
 | 1 | Create business | [Onboarding](screens/Onboarding.dc.html) | WS-2, create business | T046 |
-| 2 | Setup workspace: agent chat + live Brain readiness + proposals | [Setup](screens/Setup.dc.html) | onboarding agent, sources | T203 builds it at `/businesses/<id>/setup` (below, "The Setup screen as built"); T206/T207 the sources and the suggestions in the chat |
+| 2 | Setup workspace: agent chat + live Brain readiness + proposals | [Setup](screens/Setup.dc.html) | onboarding agent, sources | T203 builds it at `/businesses/<id>/setup` (below, "The Setup screen as built"); T206 the upload and list of documents in its מקורות step (no design: the chat's attachment button and file chip are not built); T207 the website |
 | 3 | Business Brain and knowledge review: facts table, sources, conflict resolution | [Knowledge](screens/Knowledge.dc.html) | brain, proposals | T102 (plain forms), T201, T213 (at `/businesses/<id>/details`, after the owner's mockup of 2026-12-05 in `tasks/evidence/T213/`: a small version bar with the publish button, three counters, and three tabs by `?view=`: what waits (conflicts first as cards, then the groups of ADR-010 folded, each suggestion a line that opens, one sticky bulk bar), the facts one section at a time (`&section=`) as a table with its source and quote and a search, the last five changes with an undo; no filters or source list) |
 | 4 | Receptionist settings: tone, permissions, skills, languages, handoff rules | [Config](screens/Config.dc.html) | brain preferences, policy | Phase 2 |
 | 5 | Integrations: calendar, phone line, health checks | [Integrations](screens/Integrations.dc.html) | integrations | Phase 3 |
@@ -167,8 +167,10 @@ decided by the brief:
   a list (not the design's chips), each item with a folded "למה שואלים"; a waiting item links to "מוח עסקי". The
   critical items come first, each with a "חשוב" tag in the design's danger colours (the chip of its "עדיין חסר"),
   then the useful ones; the first eight show, and "ועוד N פרטים" opens the whole list ("להציג פחות" closes it).
-- **Not built:** the attachment and voice buttons, the file chip, the conflict question with choice buttons (T206,
-  T207), the sidebar's version status.
+- **Not built:** the attachment and voice buttons, the file chip, the conflict question with choice buttons (T207,
+  T209), the sidebar's version status. T206 has the upload and the list of documents in the מקורות step (a button
+  "העלאת מסמך" and a card per file with its status pill and what it found; no design draws them, the owner reviews
+  the look); the same on "מוח עסקי" in a fourth tab, "מקורות", after "שינויים אחרונים".
 - **The publish warning** (here and on "מוח עסקי"): the publish button first opens a box in the warning colours that
   lists the critical requirements still missing, and apart what the owner said there is none of, with "לפרסם בכל זאת",
   "להשלמה עם סוכן ההקמה" and "לא עכשיו". No design draws it; the owner reviews the look. "להשלמה עם סוכן ההקמה"
