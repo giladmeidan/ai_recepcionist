@@ -96,6 +96,31 @@ Needed: yes (`schema`, `security`, `ai`; scope widened 2026-12-06; decisions 1 t
 
 ## Build log — written by `builder`
 
+**Step 1, parsers and limits (criteria 1 to 3). STOPPED ON ONE POINT: Hebrew PDF reading order is OPEN (criterion 1).**
+- Built: `modules/sources/{limits,parsing,chunking}.py`; fixtures with their recipes in `apps/api/tests/fixtures/documents/`
+  (`README.md`, `make_fixtures.py`, `expected.json`); tests in `apps/api/tests/documents/` (57 pass, 4 `xfail(strict)`); the
+  comparison and every fact in `docs/references/document-parsing.md`. Deps in `apps/api/pyproject.toml`: pypdf[crypto] 7.2.0,
+  python-docx 1.2.0, lxml 6.2.1 (PyPI re-checked 2026-12-06; no uv bump; `uv.lock` adds only those three).
+- **The finding.** On 3 invented PDFs (Chrome Skia/PDF, macOS Quartz, ReportLab in visual order) neither library gives Hebrew
+  in reading order: pypdf plain gets 5, 1 and 5 of 11 lines (right letters on the right page; a line mixing Hebrew and numbers has
+  its runs reversed, Quartz lines have their words reversed); pdfminer.six gets 0 (visual order, letters backwards). pdfminer.six
+  plus the Unicode bidi reordering (python-bidi, scratch only) gets 11 of 11 on all three, but needs two dependencies the brief
+  does not name (or our own reordering code). Per the brief I stop: `parsing.py` uses pypdf plain and the reading-order test
+  is `xfail(strict)` ("OPEN"), so a fix turns it red until the marker is removed. Word and LibreOffice PDFs untested (not installed).
+- Owner's samples: the folder `.claude/worktrees/T206-owner-samples` was empty; only invented fixtures were used.
+- Decisions: refusal codes `file_empty` (new, for no text at all) and the seven of the brief, in `limits.py` (to `ErrorCode` at
+  step 2); type sniffed from bytes (PDF, zip with `word/document.xml`, OLE, image magic, else text); a Word-encrypted OLE is
+  `file_encrypted`; a CSV is told from prose by its rows; DOCX pages by hard page breaks, hidden (`vanish`) and deleted text left
+  out, headers and footers not read; text cleaned of all C* marks (the matcher of step 3 must apply the same).
+- Deviations: none from the brief besides the open point. `lxml` is pinned but not imported (no stubs; `Any` in two helpers).
+- Ran: `uv run pytest apps/api/tests/documents apps/api/tests/test_import_boundaries.py apps/api/tests/test_package.py` 129 passed,
+  4 xfailed; `ruff check` and `ruff format --check` clean; `mypy` (the `make typecheck` paths) no issues in 170 files;
+  `make imports` 19 kept, 0 broken. `make lint` and `make typecheck` stop at their Node part here (corepack cannot fetch pnpm
+  under Node 20); their Python halves were run directly. Not run: `make test` (last step), integration, `make verify`.
+- Open question for the orchestrator: add pdfminer.six and a bidi reordering (a dependency, or our ~60 lines), or accept
+  pypdf and treat quotes from mixed lines as scrambled; see the reference, "Status, step 1".
+
+
 ---
 
 ## Review — one round
