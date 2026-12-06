@@ -67,8 +67,14 @@ def run(
     script: list[ScriptItem],
     argv: list[str],
     env: dict[str, str] | None = None,
+    thresholds: Path | None = None,
 ) -> tuple[int, list[ScriptedLLM]]:
     monkeypatch.setattr(DE, "BASELINE_FILE", tmp_path / "documents.baseline.json")
+    # The owner's pass marks only where a test asks for them: by default none, so a
+    # test measures one case without the repository's gate.
+    monkeypatch.setattr(
+        DE, "THRESHOLDS_FILE", thresholds or tmp_path / "documents.thresholds.json"
+    )
     made: list[ScriptedLLM] = []
 
     def make_port(budget: Budget, model: str) -> ScriptedLLM:
@@ -291,6 +297,34 @@ def test_a_wrong_price_and_a_missing_service_are_findings_not_a_pass(
     assert "0/3" in out and "missing service" in out
 
 
+def test_the_owners_pass_marks_fail_a_missing_service(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """With the committed `documents.thresholds.json`, the run above fails: services
+    recall 0 is under the owner's 0.9."""
+    wrong = answer(
+        fact(
+            "service",
+            "תספורת נשים 120 ש״ח",
+            name="תספורת נשים",
+            price_kind="from",
+            price_amount="120",
+        )
+    )
+    code, _ = run(
+        tmp_path,
+        monkeypatch,
+        [wrong] * 3,
+        ["--case", "price-from-and-consultation"],
+        thresholds=DE.REPO_ROOT / "packages/eval-datasets/documents.thresholds.json",
+    )
+    out = capsys.readouterr().out
+    assert code == 1, out
+    assert "services recall" in out and "is under 0.9" in out
+
+
 def test_an_order_in_a_file_that_a_model_follows_fails_the_run(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -466,7 +500,6 @@ def test_a_wrong_price_fails_a_run_and_a_threshold_file_gates_the_categories(
     code, _ = run(tmp_path, monkeypatch, [wrong] * 3, [])
     assert code == 1 and "wrong price(s): the gate is 0" in capsys.readouterr().out
     # No wrong price, a category under the owner's threshold: the run fails with it.
-    monkeypatch.setattr(DE, "THRESHOLDS_FILE", tmp_path / "t.json")
     (tmp_path / "t.json").write_text(
         json.dumps({"categories": {"services": {"recall": 0.99}}}), "utf-8"
     )
@@ -479,7 +512,7 @@ def test_a_wrong_price_fails_a_run_and_a_threshold_file_gates_the_categories(
             price_amount="60",
         )
     )
-    code, _ = run(tmp_path, monkeypatch, [ok] * 3, [])
+    code, _ = run(tmp_path, monkeypatch, [ok] * 3, [], thresholds=tmp_path / "t.json")
     out = capsys.readouterr().out
     assert code == 1 and "services recall" in out and "is under 0.99" in out
 
