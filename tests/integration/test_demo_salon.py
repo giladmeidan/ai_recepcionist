@@ -860,7 +860,7 @@ async def test_make_demo_proposals_adds_suggestions_and_changes_nothing_else(
     ) == ["12"]
 
 
-async def test_make_demo_proposals_skips_what_the_brain_has_and_brings_back_rejected(
+async def test_make_demo_proposals_skips_what_the_brain_has_and_what_was_rejected(
     throwaway: Target,
     auth_users: AuthUsers,
     sessions: SessionFactory,
@@ -884,11 +884,12 @@ async def test_make_demo_proposals_skips_what_the_brain_has_and_brings_back_reje
         "proposals", throwaway, auth, user.user_id, monkeypatch, capsys
     )
     assert code == 0, out
-    assert "Added 1 suggestions." in out  # the rejected one is back
+    assert "Added 0 suggestions." in out  # the rejected one stays out (T206)
+    assert "You rejected them before, not suggested again: 1" in out
     assert "Already waiting, left as they are: 10" in out
     assert "Already in the Brain, skipped: 1" in out  # the approved one
     statuses = throwaway.sql(
         "select status || ' ' || count(*) from public.proposals "
         "where source = 'website' or source = 'file' group by status order by status"
     )
-    assert statuses == ["approved 1", "proposed 11", "rejected 1"]
+    assert statuses == ["approved 1", "proposed 10", "rejected 1"]

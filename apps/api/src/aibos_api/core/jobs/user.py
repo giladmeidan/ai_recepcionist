@@ -8,9 +8,8 @@ only. So for the ONE enqueue the transaction-local role goes back to the session
 login, `aibos_api`) and, as soon as the enqueue is done, to `authenticated` again.
 Nothing
 else runs in between: no user statement, no policy-bound read. The role is
-transaction-local
-(`set_config(..., true)`), so the next transaction on a pooled connection starts as the
-login's own default either way.
+transaction-local (never a session-level setting), so the next transaction on a pooled
+connection starts as the login's own default either way.
 
 The caller has checked the role (`require_role`) before it calls this. The job's
 business

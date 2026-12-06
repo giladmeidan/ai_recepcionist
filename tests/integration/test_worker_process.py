@@ -505,7 +505,10 @@ async def test_drain_runs_three_queued_jobs_and_exits_zero(
     # The library logs its own start-up lines first; ours comes with the handlers in.
     (started,) = [line for line in lines if line["message"] == "worker started"]
     assert started["schema"] == str(queue_schema)
-    assert started["jobs"] == ["sample.ping"]
+    assert started["jobs"] == [
+        "sample.ping",
+        "sources.extract",
+    ]  # T206 binds the second
     assert started["concurrency"] == 1
     assert started["shutdown_timeout_seconds"] == SHUTDOWN_SECONDS
     assert "://" not in str(started)

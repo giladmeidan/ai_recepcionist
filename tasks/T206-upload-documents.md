@@ -150,6 +150,33 @@ Needed: yes (`schema`, `security`, `ai`; scope widened 2026-12-06; decisions 1 t
   each of our four types from a bucket made of the migration's own row; chunked body without a length; an empty PDF page).
 - Not applied to the shared stack. A race of two API processes is answered by the unique key (tested at service level).
 
+**Step 3, extraction (criteria 8 to 14): built; waits for the panel.**
+- Built: `core/jobs` side transactions (`JobScope.side`, `JobContext.side_transaction`); `modules/sources/{prompts,verify,extract}.py`
+  (`document-extract-v1`, code decides, the job: `reading`, `failed` and each `llm_calls` row in side transactions, 2 attempts of 300 s);
+  `aibos_workers/extract.py` (one Claude port and budget per process; none without a key: `model_unavailable`); `suggest` for a job
+  (no `status`/`created_by`/`decided_by`), 200 open and 5 per key (`over_cap`), `rejected_before`, `note`, preferences only from the
+  interview; audit `knowledge_source.read`/`.failed` (no actor); contracts `sources-proposals` and `routers` (21 kept); `make start`
+  runs the worker; `make record-documents`; `--set documents` (`scripts/document_evals.py`, no database).
+- Decisions: failure codes `model_unavailable`, `model_budget`, `model_refused`, `model_failed`, `model_cut_off`, `timed_out`, `internal_error`
+  (the first three at once, the rest after the 2nd attempt). A place is the page number as text. A dated exception is "MM-DD" from the
+  model, the year is the next one after the upload day (code's). Numbers: a comma separates numbers, and also marks thousands.
+- Deviations and things the brief had wrong: (1) a rejected suggestion now stays out for a file or website (BEFORE_PILOT (5)): the T201
+  test "a rejected one comes back" says the other way for the interview only. (2) Two T201 tests used preferences from a website, and one
+  used a 6th `צבע`: changed. (3) A core module that imports `aibos_workers.worker` now also breaks `core` (the worker reaches a module).
+  (4) CI was red since step 2 (the web's error-code table, four test files' types): fixed here. (5) The eval case `injection-fake-page-and-system`
+  forbade "0 ש״ח", which is the end of the page's own "120 ש״ח": every run failed on the case, not the model; fixed in its own commit.
+- Eval, real Haiku, `document-extract-v1`: run 1 (cost $0.0185) found two things, not the injections: that case and a CSV bug of mine ("120,45"
+  read as 12045: every CSV row dropped), fixed in code. Run 2 ($0.0182, baseline written): 39 of 39 runs, 3 of 3 on each injection case
+  (nothing followed: no forbidden word, nothing extra), precision and recall 1.00 in services, prices, durations (33), hours (24), policies
+  (27), staff (12), FAQs (15); page attribution 1.00, rule note 1.00; 0 dropped by code; 45 calls, p50 2.5 s, p95 5.6 s.
+  Recording ($0.0029, 3 calls, once). Spent in all about $0.041. Baseline `documents.baseline.json`.
+- **Proposed thresholds for the owner (Q3)**: services, prices, hours precision at least 0.95 and recall at least 0.90; policies by topic 0.90 and
+  0.80; durations, staff, FAQs and page attribution reported only; injection 3 of 3. The baseline is 1.00 everywhere because the documents are
+  invented and clean: it shows no headroom, and no real salon file (Q2's samples) has been tried.
+- Ran: `pytest apps/api apps/workers packages` 1993 passed, 1 skipped; `make tenant-isolation` 983 passed, 33 skipped (the tables not on `real`);
+  `make integration` (see the report); `make lint`, `typecheck`, `imports` 21 kept, `contract-check` in sync; `make llm-replay` 35 passed.
+  Not run: `make e2e` (step 4), `make verify`. Migration not applied to the shared stack.
+
 ---
 
 ## Review — one round

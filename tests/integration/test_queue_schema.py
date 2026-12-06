@@ -1213,7 +1213,10 @@ ADAPTER = "aibos_api.core.jobs.procrastinate_adapter"
 
 def adapter_users(root: Path) -> list[str]:
     """Modules under `root` (a copy of the `aibos_api` tree) outside
-    `aibos_api.core.jobs` that import the adapter or name `job_status`."""
+    `aibos_api.core.jobs` that import the adapter or name `job_status`. Since T206
+    (ADR-026 decision 1) `aibos_api.app` builds the adapter for a user route's enqueue,
+    which uses the caller's session and opens no pool: it may import it, never name
+    `job_status`."""
     found: list[str] = []
     for path in sorted(root.rglob("*.py")):
         module = ".".join(path.relative_to(root.parent).with_suffix("").parts)
@@ -1230,6 +1233,12 @@ def adapter_users(root: Path) -> list[str]:
                 isinstance(node, ast.Name) and node.id == "job_status"
             ):
                 names = [ADAPTER]
+            names_status = isinstance(node, ast.Attribute | ast.Name) and (
+                getattr(node, "attr", None) == "job_status"
+                or getattr(node, "id", None) == "job_status"
+            )
+            if module == "aibos_api.app" and not names_status:
+                continue
             if any(n == ADAPTER or n.startswith(ADAPTER + ".") for n in names):
                 found.append(module)
                 break
