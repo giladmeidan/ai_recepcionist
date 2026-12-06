@@ -14,7 +14,7 @@ Start a session with the `continue-from-handoff` skill; end it with `create-hand
 
 | You need | Read |
 |---|---|
-| What we are building and why | `docs/product/product_plan.md` (v1.1 — the source of scope) |
+| What we are building and why | `docs/product/product_plan.md` (v1.3 — the source of scope) |
 | The order we build it in | `docs/plan/mvp_dev_plan.md` |
 | How screens look (owner's design, tokens, screen map) | `docs/design/README.md` |
 | System shape, module map, invariants, glossary | `docs/architecture/overview.md` |

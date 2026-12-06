@@ -183,6 +183,8 @@ Setup screen is the likely overlap). T209 may run beside T211.
   field means.
 - **T212.** D9. D8: the eval report counts the extracted facts that fit no typed table and shows
   where each landed (a FAQ, or dropped), so the `knowledge_facts` question is answered with numbers. The demo follows the dev plan's seven steps and product plan 3.2 step 5.
+  From T203: an interview case where "אין לנו טלפון קווי, רק וואטסאפ" must not become a none on the phone (the verifier
+  saw Haiku read it so), and the T203 eval review's list of missing interview cases (in T203's Review section).
 
 ## 3. Exit criteria check
 

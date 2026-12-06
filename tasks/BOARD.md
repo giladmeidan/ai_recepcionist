@@ -8,7 +8,7 @@ States: `todo` → `planned` → `building` → `review` → `verifying` → `do
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
 **Current phase: 2 — Setup agent and knowledge.** Phase 0 closed on 2026-12-02. Phase 1 (Walking skeleton) closed on 2026-12-04: the owner said it is done.
-**In progress:** T203 (verifying; holds the migration slot).
+**In progress:** nothing is being built. The migration slot is free. **Next up:** T206 (full track: its brief needs the owner's yes).
 
 ## Waiting on the owner
 
@@ -46,14 +46,13 @@ decisions for the phase, why the tasks were merged this way, and **the notes eac
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T203 | **Be interviewed.** Start setup, answer in Hebrew, watch the Brain fill beside the chat with a readiness number and what is still missing; close the browser and carry on later; publishing warns about missing critical facts (was T203 + T204 + T205, with the requirement catalog) | full | `schema` `security` `ai` `ui` | T201 (done) | `supabase/migrations`, `apps/api`, `apps/web`, `packages/domain-schemas`, `packages/api-contracts`, `packages/eval-datasets`, `tests` | verifying |
 | T206 | **Upload a price list.** From "מוח עסקי" or the setup chat; suggestions appear with the file, the page and the quoted words (was T206 + T208, with half of T210) | full | `schema` `security` `ai` `ui` | T201, T203 | `supabase`, `apps/api`, `apps/workers`, `apps/web`, `packages/eval-datasets`, `pyproject.toml`, `tests` | todo |
 | T207 | **Have the website read.** Give the address; the agent reads the owner's domain only and says in the chat what it found (was T207, with half of T210) | full | `security` `ai` | T206 | `apps/api`, `apps/workers`, `apps/web`, `packages/eval-datasets`, `scripts`, `Makefile` | todo |
 | T209 | **Settle a disagreement.** When two sources, or a source and an approved fact, differ, see both values with their quotes and dates and pick one (was T209, with part of T202) | full | `ai` `ui` | T206 (T207 for the demo's case) | `apps/api`, `apps/web`, `packages/eval-datasets` | todo |
 | T211 | **Set how the receptionist speaks.** "הגדרות מזכירה" with the agent's suggestions for tone, greeting, languages, topics to avoid and when to hand off (was T211) | full | `ai` `ui` | T203 | `apps/api`, `apps/web`, `packages/eval-datasets` | verifying |
 | T212 | **Judge it and run the Brain demo.** `make eval` on the whole extraction and interview set against the thresholds, the review of all the phase's screens, and the demo, timed against 30 minutes (was T210's thresholds + T212) | full | `ai` `owner` | all | `packages/eval-datasets`, `scripts`, `Makefile`, `docs/runbooks` | todo |
 
-Order: T201 (done) → T203 → T206 → T207 → T209 → T212. T211 may run beside T206 or T207, and T209 beside T211, when their briefs
+Order: T201 (done) → T203 (done) → T206 → T207 → T209 → T212. T211 may run beside T206 or T207, and T209 beside T211, when their briefs
 list disjoint files. T201, T203 and T206 each write a migration, one at a time.
 
 ## Later phases
@@ -126,3 +125,4 @@ How each task went is in its task file and pull request.
 | T098 | Four more policy topics, and the owner's schema-retro decisions | 2026-12-04, pull request #93 |
 | T201 | Review suggested facts on "מוח עסקי": every fact with its source, approve, edit, reject or approve many at once, undo of the owner's own changes | 2026-12-05, pull request #95 |
 | T213 | A calmer "מוח עסקי": tabs, folded suggestions, one facts section at a time, search | 2026-12-05, pull request #96 |
+| T203 | Be interviewed: "סוכן הקמה" asks in Hebrew, records each answer with the owner's words and an undo, readiness and "עדיין חסר" beside the chat, resume later, a publish warning for missing critical facts (ADR-025) | 2026-12-06, pull request #98 |

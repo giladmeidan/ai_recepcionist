@@ -63,10 +63,11 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
 
   A page that goes back to what the Brain says leaves its own older suggestion open, with a quote that is no longer there (T201)
 
-- **Said or inferred** `security` `ai` · *T203's and T211's briefs*
+- **Said or inferred** `security` `ai` · *T211's brief*
 
   The code that infers facts is a file of its own, listed in the import contract `owner-path`; only what the owner said calls
-  `proposals.owner` (T201)
+  `proposals.owner` (T201). T203 built it (`onboarding/said.py`, `inferred.py`, ADR-025); T211's inferred preferences keep
+  the same split
 
 - **T061** · *before the first scheduling code (T302)*
 
@@ -81,7 +82,8 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   Per-business model spend policy (T104 Q2): a limit per business and period on top of the per-process
   `LLM_RUN_BUDGET_USD`. **Needed before any public chat (T104 N1):** today one customer of one business can
   exhaust the process's $1 budget and stop every tenant's receptionist until restart. From T105: a member can do the
-  same from the playground, and a chat has no limit on messages taken
+  same from the playground, and a chat has no limit on messages taken. From T203: the setup interview is a third path,
+  two Haiku calls per answer, with no per-business or per-period cap either
 
 - **First customer chat** `security` · *before any customer can chat (T316, or T308 if it stays)*
 

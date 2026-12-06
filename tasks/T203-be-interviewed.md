@@ -466,6 +466,11 @@ locale files; empty, loading, error states; keyboard; `make e2e` setup spec pass
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`:
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #98. The owner opens "סוכן הקמה", answers in Hebrew, sees each answer recorded with an undo, readiness and
+  "עדיין חסר"; resume works; publishing warns about missing critical facts. 15 of 15 criteria seen by the verifier.
+- Real model: evals 20 cases × 3 on Haiku, 60/60, safety 9 of 9 at 3/3; all paid runs about $0.10 of the $1.25 approved.
+- The first real recordings found what the fake could not: a claimed record, a clipped stream end, a wrong next question.
+- Added to `BEFORE_PILOT.md`: the interview joins T080's spend row; "Said or inferred" now triggers on T211 only.
+- Docs changed: ADR-025 (new), notes in ADR-010 and 024, product plan v1.3, overview, design README, runbook
+  `setup-agent.md`, gotchas, testing, CLAUDE.md; T212's notes gain the phone case and the eval review's missing cases.
+- For the owner: read the Hebrew (Setup.*, Catalog.*, Publish.warning.*), and four wording points from the UX review.
