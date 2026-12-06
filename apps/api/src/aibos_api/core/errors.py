@@ -72,6 +72,10 @@ class ErrorCode(StrEnum):
     FILE_ENCRYPTED = "file_encrypted"
     FILE_TYPE_UNSUPPORTED = "file_type_unsupported"
     FILE_UNREADABLE = "file_unreadable"
+    # T206 review S1: one upload at a time per business, and a daily cap (429, nothing
+    # was read or stored).
+    UPLOAD_IN_PROGRESS = "upload_in_progress"
+    UPLOAD_LIMIT = "upload_limit"
 
 
 class ErrorDetail(BaseModel):

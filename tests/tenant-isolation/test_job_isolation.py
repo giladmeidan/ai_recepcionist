@@ -579,7 +579,8 @@ AUDIT_INSERT = (
 
 
 def seed_job_rows(target: Target, business: uuid.UUID, owner: uuid.UUID) -> None:
-    """One source, one open suggestion and one applied owner's row, for the business."""
+    """One source and, in `proposals`: an open suggestion from a file, an open one from
+    the interview, one a person rejected, one a job closed, and an applied owner's."""
     target.sql(
         "insert into public.knowledge_sources (business_id, id, kind, name, file_type, "
         "size_bytes, sha256, pages, characters, pages_without_text) values "
@@ -592,7 +593,20 @@ def seed_job_rows(target: Target, business: uuid.UUID, owner: uuid.UUID) -> None
         "insert into public.proposals (business_id, kind, entry_id, status, source, "
         "change_id, decided_by, decided_at, after) values "
         f"('{business}', 'service', gen_random_uuid(), 'approved', 'owner', "
-        f"gen_random_uuid(), '{owner}', now(), cast('{{\"name\": \"o\"}}' as jsonb))"
+        "gen_random_uuid(), "
+        f"'{owner}', now(), cast('{{\"name\": \"o\"}}' as jsonb)); "
+        "insert into public.proposals (business_id, kind, source, suggested, "
+        "match_key) "
+        f"values ('{business}', 'service', 'interview', "
+        "cast('{\"name\": \"i\"}' as jsonb), 'i'); "
+        "insert into public.proposals (business_id, kind, source, status, suggested, "
+        "match_key, decided_by, decided_at) values "
+        f"('{business}', 'service', 'file', 'rejected', "
+        f"cast('{{\"name\": \"r\"}}' as jsonb), 'r', '{owner}', now()); "
+        "insert into public.proposals (business_id, kind, source, status, suggested, "
+        "match_key, decided_at) values "
+        f"('{business}', 'service', 'website', 'superseded', "
+        "cast('{\"name\": \"s\"}' as jsonb), 's', now())"
     )
 
 
@@ -649,8 +663,10 @@ def test_the_job_roles_writes_stay_inside_its_business_and_its_columns(
         assert job(PROPOSAL_INSERT, business=a, source="website") == ([], None)
         # B's business is refused by `with check`, and so is a hand-over to B.
         assert job(PROPOSAL_INSERT, business=b, source="file") == ([], "42501")
-        # The owner's path is shut by the table's checks, not by the policy.
-        assert job(PROPOSAL_INSERT, business=a, source="owner") == ([], "23514")
+        # The owner's path and the interview's are shut by the policy itself (R2):
+        # a job's suggestion is from a file or a website, nothing else.
+        for source in ("owner", "interview"):
+            assert job(PROPOSAL_INSERT, business=a, source=source) == ([], "42501")
         for column in ("status", "decided_by", "decided_at", "before", "after"):
             sql = (
                 f"insert into public.proposals (business_id, kind, source, suggested, "
@@ -666,13 +682,34 @@ def test_the_job_roles_writes_stay_inside_its_business_and_its_columns(
             [],
             None,
         )
-        # No other decision: they need a person the job cannot name.
-        for status in ("approved", "rejected", "undone"):
+        # No other decision: the `with check` allows `superseded` alone, and the table
+        # would want a person for the rest.
+        for status in ("approved", "rejected", "undone", "proposed"):
             sql = f"update public.proposals set status = '{status}', decided_at = now()"
-            assert job(f"{sql} {open_one}") == ([], "23514"), status
-        # An applied row cannot be closed, and the owner's cannot be anything else.
-        applied = "where status = 'approved' returning business_id"
-        assert job(f"{close} {applied}") == ([], "23514")
+            assert job(f"{sql} {open_one}") == ([], "42501"), status
+        # Only an OPEN suggestion from a file or a website is reachable: an owner's row,
+        # a person's rejection, a closed one and the interview's are not (0 rows, no
+        # error), so nothing a person decided can be rewritten, and a closed one cannot
+        # be reopened or get a new `decided_at`.
+        for where in (
+            "status = 'approved'",
+            "status = 'rejected'",
+            "status = 'superseded'",
+            "source = 'interview'",
+            "source = 'owner'",
+        ):
+            for sql in (
+                f"{close} where {where} returning business_id",
+                (
+                    "update public.proposals set status = 'proposed', "
+                    f"decided_at = null where {where} returning business_id"
+                ),
+                (
+                    "update public.proposals set decided_at = now() "
+                    f"where {where} returning business_id"
+                ),
+            ):
+                assert job(sql) == ([], None), sql
         for sql in (
             "update public.proposals set suggested = suggested",
             "update public.proposals set decided_by = decided_by",

@@ -397,6 +397,33 @@ JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
 JOB_POLICY_EXPRESSION = (
     "({key} = ( SELECT private.job_business_id() AS job_business_id))"
 )
+# T206 (owner, 2026-12-06; review R2, S3; ADR-020 note, ADR-026): the one table whose
+# job policies are NARROWER than the one shape. A job's suggestion is from a file or a
+# website, `proposed`, with no person and no before or after; it may close only such an
+# open one, and only as `superseded` with no person. Pinned literally, as `pg_get_expr`
+# prints them ((table, policy) -> (command, qual, check)); every other job policy keeps
+# the one shape.
+_JOB = "(business_id = ( SELECT private.job_business_id() AS job_business_id))"
+_FROM = "(source = ANY (ARRAY['file'::text, 'website'::text]))"
+JOB_NARROWED: dict[tuple[str, str], tuple[str, str | None, str | None]] = {
+    ("public.proposals", "proposals_insert_job"): (
+        "a",
+        None,
+        (
+            f"({_JOB} AND {_FROM} AND (status = 'proposed'::text) AND "
+            "(created_by IS NULL) AND (decided_by IS NULL) AND (before IS NULL) AND "
+            "(after IS NULL))"
+        ),
+    ),
+    ("public.proposals", "proposals_update_job"): (
+        "w",
+        f"({_JOB} AND (status = 'proposed'::text) AND {_FROM})",
+        (
+            f"({_JOB} AND (status = 'superseded'::text) AND {_FROM} AND "
+            "(decided_by IS NULL))"
+        ),
+    ),
+}
 # This run's throwaway role names carry a token, so a run that overlaps another one
 # (two shells) never sees the other's roles in its leftovers check.
 RUN = secrets.token_hex(4)
@@ -1007,7 +1034,18 @@ def tenant_findings(
             # A job policy has exactly one shape: nothing else is read as a job's
             # business (no auth.uid(), no request.jwt, no raw aibos.job_ setting).
             shape = JOB_POLICY_EXPRESSION.format(key=key)
-            if not clauses or any(clause != shape for clause in clauses):
+            narrowed = JOB_NARROWED.get((name, policy["name"]))
+            if narrowed is not None:
+                if (
+                    policy.get("cmd"),
+                    squeeze(policy["qual"]),
+                    squeeze(policy["check"]),
+                ) != narrowed:
+                    found.append(
+                        f"{label} is not the narrowed job policy pinned in "
+                        "JOB_NARROWED [T5]"
+                    )
+            elif not clauses or any(clause != shape for clause in clauses):
                 found.append(
                     f"{label} is a job policy that is not exactly `{key} = (select "
                     "private.job_business_id())` [T5]"
@@ -2515,6 +2553,76 @@ def test_t4r_reads_the_job_roles_column_grants_against_the_literal() -> None:
         "lacks" in f for f in job_column_findings(relation, job_facts(sources=True))
     )
     assert job_column_findings(relation, job_facts(sources=False)) == []
+
+
+def test_t5_pins_the_narrowed_job_policies_of_proposals_literally() -> None:
+    """T206 (review R2, S3): `proposals`' job INSERT and UPDATE policies are the pinned
+    ones, and the plain one shape is a finding for them."""
+    plain = "(business_id = ( SELECT private.job_business_id() AS job_business_id))"
+    insert_cmd, _, insert_check = JOB_NARROWED[
+        ("public.proposals", "proposals_insert_job")
+    ]
+    update_cmd, update_using, update_check = JOB_NARROWED[
+        ("public.proposals", "proposals_update_job")
+    ]
+
+    def found(*policies: dict[str, Any]) -> list[str]:
+        relation = doctored_relation(
+            name="proposals",
+            business_id={"type": "uuid", "notnull": True},
+            fk_to_businesses=True,
+            index_first=True,
+            policies=list(policies),
+        )
+        return [f for f in tenant_findings(relation, job_facts()) if "[T5]" in f]
+
+    def job_policy(name: str, cmd: str, qual: str | None, check: str | None) -> Any:
+        return {
+            "name": name,
+            "cmd": cmd,
+            "roles": ["aibos_job"],
+            "qual": qual,
+            "check": check,
+        }
+
+    good_insert = job_policy("proposals_insert_job", insert_cmd, None, insert_check)
+    good_update = job_policy(
+        "proposals_update_job", update_cmd, update_using, update_check
+    )
+    assert found(good_insert, good_update) == []
+    # The one shape is not enough for them any more.
+    assert found(job_policy("proposals_insert_job", "a", None, plain))
+    assert found(job_policy("proposals_update_job", "w", plain, plain))
+    # Every dropped or loosened conjunct is a finding.
+    assert found(job_policy("proposals_insert_job", "a", None, plain + " AND true"))
+    assert found(
+        job_policy(
+            "proposals_insert_job",
+            "a",
+            None,
+            insert_check.replace("'website'::text", "'interview'::text"),
+        )
+    )
+    assert found(
+        job_policy("proposals_update_job", "w", plain, update_check)
+    )  # no `status = 'proposed'` in using: a decided row could be reached
+    assert found(
+        job_policy(
+            "proposals_update_job",
+            "w",
+            update_using,
+            update_check.replace("superseded", "proposed"),
+        )
+    )
+    # And another table's job policy is still the one shape.
+    other = doctored_relation(
+        name="faqs",
+        business_id={"type": "uuid", "notnull": True},
+        fk_to_businesses=True,
+        index_first=True,
+        policies=[job_policy("faqs_select_job", "r", plain + " AND true", None)],
+    )
+    assert any("[T5]" in f for f in tenant_findings(other, job_facts()))
 
 
 def policy(

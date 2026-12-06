@@ -9,10 +9,13 @@ and the policies' names replaced. What passes here is what the migration says; C
 stack applies the migration, is the proof of the real names.
 
 The businesses: X is A's. V is B's, and A is only a viewer there. Y is B's, and A is not
-a member. So over HTTP: A's owner writes into X; A's viewer is refused in V and may read
-what B wrote there; B writing into X is a stranger's write. Nobody reads another
-business's object. No update, no delete, no move; a path that is not `<uuid>/<uuid>` is
-refused; `anon` does nothing.
+a member. So over HTTP: A's owner writes into X; A's viewer is refused in V; B writing
+into X is a stranger's write. Nobody reads an object at all and nobody can sign an
+address for one: no SELECT policy (review S2; reading comes with the task that serves
+originals). No update, no delete, no move; a path that is not `<uuid>/<uuid>` is
+refused; `anon` does nothing. The throwaway bucket is made from the migration's own
+bucket row (its type list and size limit), and `SupabaseStorage` sends one file of each
+of our four types to it (review Q3).
 
 Only the cleanup holds a key of the stack (it deletes the objects through the Storage
 API, which a direct delete from SQL forbids); the API itself never does.
@@ -28,15 +31,19 @@ from pathlib import Path
 import httpx
 import pytest
 from aibos_api.core.settings import Settings
+from aibos_api.core.storage import StorageError, SupabaseStorage
+from aibos_api.modules.sources.limits import CONTENT_TYPES
 
 from tests.integration.conftest import AdminSql, AuthUser, stack_value
-from tests.integration.test_businesses import Seed, Target, settings_for
+from tests.integration.test_businesses import Seed, Target, seed, settings_for
+from tests.support.migration_window import flag_is_on
 
 MIGRATION = (
     Path(__file__).resolve().parents[2]
     / "supabase/migrations/20261206100001_documents_storage.sql"
 )
 CONTENT = b"price list"
+TEN_MIB = 10 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -55,7 +62,7 @@ def policies_of(text: str, bucket: str) -> str:
     statements = re.findall(
         r"create policy \w+ on storage\.objects.*?;\n", text, flags=re.DOTALL
     )
-    assert len(statements) == 2, "the migration's policies changed shape"
+    assert len(statements) == 1, "the migration's policies changed shape"
     made = []
     for statement in statements:
         statement = re.sub(
@@ -66,6 +73,18 @@ def policies_of(text: str, bucket: str) -> str:
     return "\n".join(made)
 
 
+def bucket_row_of(text: str, bucket: str) -> str:
+    """The migration's own `insert into storage.buckets`, for a throwaway bucket: its
+    private flag, size limit and type list are the real ones."""
+    found = re.search(
+        r"insert into storage\.buckets.*?on conflict.*?;\n", text, re.DOTALL
+    )
+    assert found is not None, "the migration's bucket row changed shape"
+    row = found.group(0)
+    assert row.count("'documents', 'documents'") == 1
+    return row.replace("'documents', 'documents'", f"'{bucket}', '{bucket}'")
+
+
 @pytest.fixture
 def salons(
     admin_sql: AdminSql, auth_users: tuple[AuthUser, AuthUser], settings: Settings
@@ -73,19 +92,15 @@ def salons(
     a, b = auth_users
     bucket = f"t206pol{secrets.token_hex(4)}"
     target = Target("real", "postgres", settings_for(settings, "postgres"))
-    from tests.integration.test_businesses import seed
-
     mine, viewed = seed(target, Seed(a.id, "X"), Seed(b.id, "V"))
     (theirs,) = seed(target, Seed(b.id, "Y"))
     admin_sql(
         "insert into public.business_members (business_id, user_id, role) values "
         f"('{viewed}', '{a.id}', 'viewer')"
     )
-    admin_sql(
-        f"insert into storage.buckets (id, name, public) values ('{bucket}', "
-        f"'{bucket}', false)"
-    )
-    admin_sql(policies_of(MIGRATION.read_text(encoding="utf-8"), bucket))
+    text = MIGRATION.read_text(encoding="utf-8")
+    admin_sql(bucket_row_of(text, bucket))
+    admin_sql(policies_of(text, bucket))
     try:
         yield Salons(bucket, mine, viewed, theirs, a, b)
     finally:
@@ -116,9 +131,7 @@ def cleanup(admin_sql: AdminSql, bucket: str, users: list[AuthUser]) -> None:
         admin_sql(
             f"drop policy if exists {bucket}_documents_objects_insert "
             "on storage.objects; "
-            f"drop policy if exists {bucket}_documents_objects_select "
-            "on storage.objects; "
-            + "delete from public.businesses where created_by in ("
+            "delete from public.businesses where created_by in ("
             + ", ".join(f"'{u.id}'" for u in users)
             + ")"
         )
@@ -165,6 +178,14 @@ class Storage:
             timeout=20,
         )
 
+    def sign(self, who: AuthUser, path: str) -> httpx.Response:
+        return httpx.post(
+            f"{self.base}/object/sign/{self.bucket}/{path}",
+            headers=self.headers(who),
+            json={"expiresIn": 3600},
+            timeout=20,
+        )
+
     def listing(self, who: AuthUser, prefix: str) -> list[str]:
         response = httpx.post(
             f"{self.base}/object/list/{self.bucket}",
@@ -196,49 +217,55 @@ def refused(response: httpx.Response) -> bool:
     return str(response.json().get("statusCode")) in ("401", "403", "404", "409")
 
 
+def by_policy(response: httpx.Response) -> bool:
+    """Exactly the answer of a policy that said no: a 400 whose body says 403."""
+    return response.status_code == 400 and response.json().get("statusCode") == "403"
+
+
 def new_path(business: uuid.UUID) -> str:
     return f"{business}/{uuid.uuid4()}"
 
 
-def test_the_owner_writes_into_their_folder_and_a_member_reads_it(
+def test_the_owner_writes_into_their_folder_and_nobody_reads_it_back(
     salons: Salons, storage: Storage
 ) -> None:
     path = new_path(salons.mine)
     written = storage.put(salons.a, path)
     assert written.status_code == 200, written.text  # our ES256 token is accepted
     assert storage.exists(path)
-    read = storage.get(salons.a, path)
-    assert read.status_code == 200 and read.content == CONTENT
-    assert storage.listing(salons.a, str(salons.mine)) == [path.split("/")[1]]
+    # No SELECT policy: not the owner, not through a signed address, not by listing.
+    assert refused(storage.get(salons.a, path))
+    assert not storage.sign(salons.a, path).is_success
+    assert storage.listing(salons.a, str(salons.mine)) == []
 
 
 def test_an_administrator_writes_and_a_viewer_does_not(
     salons: Salons, storage: Storage, admin_sql: AdminSql
 ) -> None:
-    # A is a viewer of V: refused. B (V's owner) writes there, and A may read it.
+    # A is a viewer of V: refused. B (V's owner) writes there; A cannot read it.
     refused_path = new_path(salons.viewed)
     viewer = storage.put(salons.a, refused_path)
-    assert refused(viewer), viewer.text
+    assert by_policy(viewer), viewer.text
     assert not storage.exists(refused_path)
     ok_path = new_path(salons.viewed)
     assert storage.put(salons.b, ok_path).status_code == 200
-    seen = storage.get(salons.a, ok_path)
-    assert seen.status_code == 200 and seen.content == CONTENT
+    assert refused(storage.get(salons.a, ok_path))
+    assert not storage.sign(salons.a, ok_path).is_success
     # As an administrator A may write; as an operator, not.
     admin_sql(
-        f"update public.business_members set role = 'administrator' "
+        "update public.business_members set role = 'administrator' "
         f"where business_id = '{salons.viewed}' and user_id = '{salons.a.id}'"
     )
     assert storage.put(salons.a, new_path(salons.viewed)).status_code == 200
     admin_sql(
-        f"update public.business_members set role = 'operator' "
+        "update public.business_members set role = 'operator' "
         f"where business_id = '{salons.viewed}' and user_id = '{salons.a.id}'"
     )
     operator = storage.put(salons.a, new_path(salons.viewed))
-    assert refused(operator), operator.text
+    assert by_policy(operator), operator.text
 
 
-def test_a_stranger_writes_nothing_into_and_reads_nothing_of_another_business(
+def test_a_stranger_writes_nothing_into_another_business(
     salons: Salons, storage: Storage
 ) -> None:
     path = new_path(salons.mine)
@@ -246,10 +273,10 @@ def test_a_stranger_writes_nothing_into_and_reads_nothing_of_another_business(
     # B owns other businesses, none of them X.
     foreign_path = new_path(salons.mine)
     write = storage.put(salons.b, foreign_path)
-    assert refused(write), write.text
+    assert by_policy(write), write.text
     assert not storage.exists(foreign_path)
-    read = storage.get(salons.b, path)
-    assert refused(read), read.text
+    assert refused(storage.get(salons.b, path))
+    assert not storage.sign(salons.b, path).is_success
     assert storage.listing(salons.b, str(salons.mine)) == []
     # The positive control: B writes into B's own business.
     assert storage.put(salons.b, new_path(salons.theirs)).status_code == 200
@@ -286,32 +313,20 @@ def test_nobody_updates_or_deletes_an_object(salons: Salons, storage: Storage) -
     )
     # A bulk delete answers 200 with the objects it removed: none.
     assert bulk.status_code != 200 or bulk.json() == [], bulk.text
-    # A move needs the delete the owner does not have. A copy is only a second insert
-    # of a path the owner may write, and leaves the original as it was.
-    move = httpx.post(
-        f"{storage.base}/object/move",
-        headers=storage.headers(salons.a),
-        json={
-            "bucketId": storage.bucket,
-            "sourceKey": path,
-            "destinationKey": new_path(salons.mine),
-        },
-        timeout=20,
-    )
-    assert refused(move), move.text
-    onto_b = httpx.post(
-        f"{storage.base}/object/copy",
-        headers=storage.headers(salons.a),
-        json={
-            "bucketId": storage.bucket,
-            "sourceKey": path,
-            "destinationKey": new_path(salons.theirs),
-        },
-        timeout=20,
-    )
-    assert refused(onto_b), onto_b.text  # not into another business's folder
-    read = storage.get(salons.a, path)
-    assert read.status_code == 200 and read.content == CONTENT
+    # Neither move nor copy: both need the right to read the source.
+    for verb in ("move", "copy"):
+        done = httpx.post(
+            f"{storage.base}/object/{verb}",
+            headers=storage.headers(salons.a),
+            json={
+                "bucketId": storage.bucket,
+                "sourceKey": path,
+                "destinationKey": new_path(salons.mine),
+            },
+            timeout=20,
+        )
+        assert refused(done), (verb, done.text)
+    assert storage.exists(path)
 
 
 @pytest.mark.parametrize(
@@ -328,7 +343,71 @@ def test_nobody_updates_or_deletes_an_object(salons: Salons, storage: Storage) -
 def test_only_a_business_and_a_source_uuid_make_a_path(
     salons: Salons, storage: Storage, shape: Callable[[uuid.UUID], str]
 ) -> None:
+    """Each is a key Storage itself accepts, so what refuses it is the policy's regex:
+    exactly a 400 whose body says 403 (review Q7)."""
     path = shape(salons.mine)
     response = storage.put(salons.a, path)
-    assert refused(response) or response.status_code >= 400, response.text
+    assert by_policy(response), (response.status_code, response.text)
     assert not storage.exists(path)
+
+
+# --- the bucket's own row: the four types go in, others and a larger file do not -----
+
+
+def put_with_the_adapter(
+    storage: Storage, who: AuthUser, path: str, content_type: str, size: int = 12
+) -> None:
+    import asyncio
+
+    asyncio.run(
+        SupabaseStorage(stack_value("SUPABASE_URL")).put(
+            bucket=storage.bucket,
+            path=path,
+            content=b"x" * size,
+            content_type=content_type,
+            user_token=who.token,
+        )
+    )
+
+
+@pytest.mark.parametrize("kind", sorted(CONTENT_TYPES))
+def test_the_adapter_stores_one_file_of_each_of_our_types(
+    salons: Salons, storage: Storage, kind: str
+) -> None:
+    """Review Q3: `SupabaseStorage` against the real Storage and a bucket made from the
+    migration's own row (its list of types), with a real user token. A mime string the
+    bucket's list does not hold would be a 503 for every upload of that type."""
+    path = new_path(salons.mine)
+    put_with_the_adapter(storage, salons.a, path, CONTENT_TYPES[kind])
+    assert storage.exists(path)
+
+
+def test_a_type_that_is_not_ours_and_a_file_over_10_mib_are_refused_by_the_bucket(
+    salons: Salons, storage: Storage
+) -> None:
+    for content_type, size in (("image/png", 12), ("text/plain", TEN_MIB + 1)):
+        path = new_path(salons.mine)
+        with pytest.raises(StorageError):
+            put_with_the_adapter(storage, salons.a, path, content_type, size)
+        assert not storage.exists(path)
+
+
+def test_the_migrations_bucket_row_is_private_10_mib_and_the_four_types() -> None:
+    text = MIGRATION.read_text(encoding="utf-8")
+    row = bucket_row_of(text, "documents")
+    assert "false, 10485760" in row
+    assert set(re.findall(r"'([a-z]+/[^']+)'", row)) == set(CONTENT_TYPES.values())
+
+
+def test_on_ci_the_real_documents_bucket_is_that_row(admin_sql: AdminSql) -> None:
+    """Where the stack applied the migration (CI, a fresh `supabase start`, and the
+    shared stack after the window) the real bucket is the row the migration says."""
+    rows = admin_sql(
+        "select public::text || '|' || file_size_limit || '|' || "
+        "array_to_string(array(select unnest(allowed_mime_types) order by 1), ',') "
+        "from storage.buckets where id = 'documents'"
+    )
+    if not rows:
+        assert not flag_is_on("CI"), "CI's stack has no `documents` bucket"
+        return
+    assert rows == [f"false|{TEN_MIB}|{','.join(sorted(CONTENT_TYPES.values()))}"]

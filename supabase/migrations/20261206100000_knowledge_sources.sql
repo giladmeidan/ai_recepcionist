@@ -26,24 +26,19 @@
 --    SELECT on `knowledge_sources`, `documents`, the seven Brain tables and `proposals`;
 --    UPDATE of status, failure, counts and times on `knowledge_sources`; INSERT into
 --    `proposals` and UPDATE of `status` and `decided_at` (the `superseded` decision, no
---    person); INSERT into `llm_calls`; INSERT into `audit_events`. Each table's job policy is
---    the one shape of ADR-020 decision 2, `business_id = (select private.job_business_id())`,
---    so what a job may do beyond "its own business" is held by COLUMN grants and by the
---    tables' own checks:
---    - a job INSERT into `proposals` names neither `status` (the default is `proposed`),
---      `change_id`, `before`, `after`, `created_by`, `decided_by` nor `decided_at`. `source`
---      is a column it names, and `proposals_owner_status_check` makes `owner` impossible
---      for a row that is not `approved` or `undone`, so a job can never write the owner's
---      path. It can write `interview` as well as `file` and `website`; the service sends
---      only `file` or `website`, and no check can tell the two apart without making the
---      policy another shape.
---    - a job UPDATE of `proposals` sets `status` and `decided_at` only. Every other status
---      than `superseded` needs `decided_by` (`proposals_decider_check`,
---      `proposals_approved_decider_check`), which the job cannot write, and an applied row
---      cannot be superseded (`proposals_applied_check`: it has `after`), so only an open
---      suggestion can be closed.
---    - a job INSERT into `audit_events` and `llm_calls` names the same columns a user does;
---      `id` and `created_at` are the server's.
+--    person); INSERT into `llm_calls`; INSERT into `audit_events`. Every job policy is the
+--    one shape of ADR-020 decision 2, `business_id = (select private.job_business_id())`,
+--    EXCEPT the two on `proposals`, which add what the owner approved (review fix R2, S3;
+--    ADR-020 note, ADR-026):
+--    - INSERT: source `file` or `website` only, `status` `proposed`, and no person
+--      (`created_by`, `decided_by`) and no `before` or `after`. The column grant leaves
+--      out `status`, `created_by`, `decided_by`, `before`, `after` and `change_id` as well.
+--    - UPDATE: only a row that is `proposed` and from `file` or `website`, and only to
+--      `superseded` with no `decided_by`. So a person's `rejected`, `approved` or `undone`
+--      row can never be touched, a `superseded` row cannot be reopened, and the
+--      `decided_at` of a decided row cannot be rewritten.
+--    - a job INSERT or UPDATE names the same columns a user does for `audit_events` and
+--      `llm_calls`; `id` and `created_at` are the server's.
 --    The residual stays: code on an `aibos_api` connection can `SET ROLE aibos_job`, set a
 --    business and its marker, and do exactly this for any business (ADR-020 decision 6).
 --
@@ -263,13 +258,29 @@ create policy preferences_select_job on public.preferences
 create policy proposals_select_job on public.proposals
   for select to aibos_job
   using (business_id = (select private.job_business_id()));
+-- `proposals` is the one table whose job policies are NARROWER than the one shape
+-- (decision 4): a suggestion from a file or a website, `proposed`, with no person and no
+-- before or after; and an open one of the same two sources closed as `superseded`.
 create policy proposals_insert_job on public.proposals
   for insert to aibos_job
-  with check (business_id = (select private.job_business_id()));
+  with check (
+    business_id = (select private.job_business_id())
+    and source in ('file', 'website')
+    and status = 'proposed'
+    and created_by is null and decided_by is null
+    and before is null and after is null
+  );
 create policy proposals_update_job on public.proposals
   for update to aibos_job
-  using (business_id = (select private.job_business_id()))
-  with check (business_id = (select private.job_business_id()));
+  using (
+    business_id = (select private.job_business_id())
+    and status = 'proposed' and source in ('file', 'website')
+  )
+  with check (
+    business_id = (select private.job_business_id())
+    and status = 'superseded' and source in ('file', 'website')
+    and decided_by is null
+  );
 create policy llm_calls_insert_job on public.llm_calls
   for insert to aibos_job
   with check (business_id = (select private.job_business_id()));

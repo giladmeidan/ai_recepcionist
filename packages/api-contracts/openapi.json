@@ -804,7 +804,9 @@
           "file_no_text",
           "file_encrypted",
           "file_type_unsupported",
-          "file_unreadable"
+          "file_unreadable",
+          "upload_in_progress",
+          "upload_limit"
         ],
         "title": "ErrorCode",
         "type": "string"
@@ -10335,6 +10337,16 @@
               }
             },
             "description": "file_empty, file_too_long, file_no_text, file_encrypted, file_unreadable, or an invalid query. Nothing was stored."
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "upload_in_progress (another upload of this business is being read; `Retry-After`) or upload_limit (50 new documents a day, in the business's time zone)."
           },
           "503": {
             "content": {

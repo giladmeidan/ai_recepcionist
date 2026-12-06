@@ -15,6 +15,7 @@ say "the caller's own token was used" and "Storage was not touched".
 
 import logging
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import Protocol
 from urllib.parse import quote
 
@@ -75,6 +76,17 @@ def _check_token(user_token: str) -> None:
         raise StorageRefused("the token is not a user's access token") from None
     if claims.get("role") != _USER_ROLE:
         raise StorageRefused("the token is not a user's access token")
+
+
+def token_expired(user_token: str, now: datetime) -> bool:
+    """Whether the token's own `exp` is before `now` (the signature is not looked at: it
+    was checked when the request arrived). A refusal from Storage for a token that has
+    run out meanwhile is the caller's to sign in again, not a bug of ours."""
+    try:
+        exp = jwt.decode(user_token, options={"verify_signature": False}).get("exp")
+    except jwt.PyJWTError:
+        return False
+    return isinstance(exp, int | float) and exp <= now.timestamp()
 
 
 class SupabaseStorage:

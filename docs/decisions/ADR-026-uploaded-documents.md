@@ -35,19 +35,33 @@ decision 6: the first write grant gives its residual real reach). Reading Hebrew
 4. **The job's grants are exactly the owner's question 1, nothing more:** SELECT on `knowledge_sources`,
    `documents`, the seven Brain tables and `proposals`; UPDATE of status, failure, counts and times on
    `knowledge_sources`; INSERT into `proposals` (named columns: no `status`, `created_by`, `decided_by`, `before` or
-   `after`, so a row is `proposed` with no person, and `owner` as a source is refused by the table's own checks) and
-   UPDATE of `status` and `decided_at` (only `superseded` passes `proposals_decider_check`); INSERT into `llm_calls`
-   and `audit_events` (the columns a user inserts). Every job policy keeps ADR-020 decision 2's one shape. The
-   residual (ADR-020 decision 6) is now a write: code on an `aibos_api` connection can `SET ROLE aibos_job`, name a
-   business and its marker, and write these rows for it. Owner accepted it until T043 (the worker's own login).
+   `after`) and UPDATE of `status` and `decided_at`; INSERT into `llm_calls` and `audit_events` (the columns a user
+   inserts). Every job policy keeps ADR-020 decision 2's one shape EXCEPT the two on `proposals`, which are narrower
+   (orchestrator's decision after review R2, S3, 2026-12-06; amends ADR-020 decision 2 for this one table, with a
+   dated note there): INSERT only from source `file` or `website`, status `proposed`, no person, no `before`
+   or `after`; UPDATE only of an open (`proposed`) suggestion from `file` or `website`, and only to `superseded` with
+   no `decided_by`. So a person's decision, an owner's row, the interview's suggestions and a closed row are out of
+   its reach, and the owner's path stays shut by the table's own checks as well. The self-check pins both literally
+   (`JOB_NARROWED`) and the job matrix has a case for each refusal. The residual (ADR-020 decision 6) is now a write:
+   code on an `aibos_api` connection can `SET ROLE aibos_job`, name a business and its marker, and write these rows
+   for it. Owner accepted it until T043 (the worker's own login).
 5. **Originals** are in the private bucket `documents`, `<business id>/<source id>`, written through `StoragePort`
    (`core/storage.py`) WITH THE CALLER'S OWN verified token, never a key of the stack (the adapter refuses a token
-   whose role is not `authenticated`). Policies on `storage.objects` (migration `documents_storage`): insert by an
-   owner or administrator of the business named by the first path segment, read by its members, nothing else (no
-   update, no delete, so no overwrite). Storage is reachable through the gateway, so the policy repeats the API's
-   role check. A user can still write any `<uuid>/<uuid>` of their own folder directly: the object is then an orphan
-   nothing reads (KA-9).
-6. **Dependencies (owner, 2026-12-06).** `pypdf[crypto]` 7.2.0 (BSD-3-Clause) opens a PDF (password, page count);
+   whose role is not `authenticated`). One policy on `storage.objects` (migration `documents_storage`): insert by an
+   owner or administrator of the business named by the first path segment, of a path that is exactly two uuids.
+   NO SELECT, UPDATE or DELETE policy: nothing in the product reads an original yet (reading comes with the task
+   that serves them, KA-9; this narrows the brief's "read by its members", orchestrator, after review S2), and a
+   Storage SELECT right lets a user mint signed addresses that outlive their membership. Storage is reachable
+   through the gateway, so the policy repeats the API's role check. A user can still write any `<uuid>/<uuid>` of
+   their own folder directly: the object is then an orphan nothing reads (BEFORE_PILOT: a sweep and a quota; serve
+   originals later as attachments with the detected type).
+6. **The upload is bounded** (orchestrator's decision after review S1, R1). Parsing runs on a pool of its own of 2
+   threads, never the loop's default pool (which every request's token check uses); when it is full the upload
+   answers 503 `unavailable` at once. A slot is given back when its thread ends, so a stuck parse keeps it. One
+   upload in flight per business (429 `upload_in_progress`, in-process) and 50 new sources per business per day in its
+   time zone with an injected clock (429 `upload_limit`; the same bytes again cost nothing). The write transaction
+   asks `require_role` again, first: the early check is as old as the parse and the Storage call.
+7. **Dependencies (owner, 2026-12-06).** `pypdf[crypto]` 7.2.0 (BSD-3-Clause) opens a PDF (password, page count);
    `pdfminer.six` 20260107 (MIT) reads its text; `python-bidi` 0.6.12 (LGPL-3.0-or-later) puts a Hebrew line back in
    reading order, because no producer's PDF read right with either reader alone; `python-docx` 1.2.0 (MIT) with
    `lxml` 6.2.1 (BSD-3-Clause) reads DOCX; `httpx` is declared for the Storage adapter. `python-bidi` is used as an

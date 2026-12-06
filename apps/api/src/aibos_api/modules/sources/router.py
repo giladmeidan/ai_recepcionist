@@ -32,9 +32,10 @@ or the queue being down is 503 `unavailable`, nothing kept in the database.
 import hashlib
 import logging
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Annotated, Any
 from uuid import UUID
 
@@ -50,6 +51,7 @@ from aibos_api.core.storage import (
     StoragePort,
     StorageRefused,
     StorageUnavailable,
+    token_expired,
 )
 from aibos_api.modules.identity.businesses import Role, require_role
 from aibos_api.modules.identity.service import (
@@ -59,14 +61,17 @@ from aibos_api.modules.identity.service import (
     UserTokenDep,
 )
 from aibos_api.modules.sources import service
+from aibos_api.modules.sources.gate import UploadGate
 from aibos_api.modules.sources.jobs import EXTRACT, ExtractPayload
 from aibos_api.modules.sources.limits import (
+    CONTENT_TYPES,
     MAX_BYTES,
     DocumentRefused,
     Refusal,
 )
 from aibos_api.modules.sources.parsing import (
     ParsedDocument,
+    ParserBusy,
     clean_file_name,
     read_document,
 )
@@ -77,13 +82,6 @@ _log = logging.getLogger("aibos_api.modules.sources")
 router = APIRouter(prefix="/v1/businesses/{business_id}", tags=["sources"])
 
 BUCKET = "documents"
-# Storage checks the type of what it is sent against the bucket's list (the migration).
-_CONTENT_TYPES = {
-    "pdf": "application/pdf",
-    "docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
-    "txt": "text/plain",
-    "csv": "text/csv",
-}
 _STATUS = {
     Refusal.FILE_TOO_LARGE: 413,
     Refusal.FILE_IS_IMAGE: 415,
@@ -103,6 +101,14 @@ _UPLOAD: dict[int | str, dict[str, Any]] = {
         ),
     },
     413: {"model": ErrorEnvelope, "description": "file_too_large (over 10 MB)."},
+    429: {
+        "model": ErrorEnvelope,
+        "description": (
+            "upload_in_progress (another upload of this business is being read; "
+            "`Retry-After`) or upload_limit (50 new documents a day, in the "
+            "business's time zone)."
+        ),
+    },
     415: {
         "model": ErrorEnvelope,
         "description": (
@@ -209,14 +215,33 @@ async def read_upload(
     scope: UserScopeDep,
     token: UserTokenDep,
     name: Annotated[str, Query(max_length=1000)] = "",
-) -> ReadUpload:
-    """The upload's long phase (see the module docstring). Raises the refusals."""
+) -> AsyncIterator[ReadUpload]:
+    """The upload's long phase (see the module docstring), held until the route is done
+    (a dependency with `yield`, scope `function`): its business's one slot is given back
+    after the transaction ended. Raises the refusals."""
     async with _short(scope) as claim:
         await require_role(claim, business_id, service.WRITERS)
     storage: StoragePort | None = getattr(request.app.state, "storage", None)
     queue: JobQueuePort | None = getattr(request.app.state, "job_queue", None)
     if storage is None or queue is None:
         raise _unavailable()
+    gate: UploadGate = request.app.state.upload_gate
+    gate.enter(business_id)
+    try:
+        yield await _read(business_id, request, scope, token.value, name, storage)
+    finally:
+        gate.leave(business_id)
+
+
+async def _read(
+    business_id: UUID,
+    request: Request,
+    scope: UserScope,
+    user_token: str,
+    name: str,
+    storage: StoragePort,
+) -> ReadUpload:
+    clock: Callable[[], datetime] = request.app.state.clock
     content_type = request.headers.get("content-type", "").lower()
     if content_type.startswith(_FORMS):
         raise AppError(
@@ -228,6 +253,8 @@ async def read_upload(
     sha256 = hashlib.sha256(data).hexdigest()
     async with _short(scope) as lookup:
         existing = await service.find_by_hash(lookup, business_id, sha256)
+        if existing is None:  # the same bytes again add nothing, so they cost no quota
+            await service.refuse_over_the_daily_cap(lookup, business_id, clock())
     source_id = uuid.uuid4()
     clean = clean_file_name(name)
     if existing is not None:
@@ -236,17 +263,28 @@ async def read_upload(
         document = await read_document(data)
     except DocumentRefused as error:
         raise _refused(error) from None
+    except ParserBusy:
+        raise _unavailable() from None
     try:
         await storage.put(
             bucket=BUCKET,
             path=f"{business_id}/{source_id}",
             content=data,
-            content_type=_CONTENT_TYPES[document.kind.value],
-            user_token=token.value,
+            content_type=CONTENT_TYPES[document.kind.value],
+            user_token=user_token,
         )
     except StorageUnavailable:
         raise _unavailable() from None
     except StorageRefused:
+        if token_expired(user_token, clock()):
+            # The token was good when the request came and ran out during the parse:
+            # sign in again, not a fault.
+            raise AppError(
+                ErrorCode.UNAUTHENTICATED,
+                401,
+                "Authentication is required.",
+                headers={"WWW-Authenticate": "Bearer"},
+            ) from None
         # The role was checked above, so Storage's policy disagreeing is a bug or a
         # race, never a normal answer: it is a 500, and the log says where.
         _log.error("storage refused an upload the role check allowed")
@@ -262,7 +300,7 @@ async def read_upload(
 )
 async def upload_source_file(
     business_id: UUID,
-    upload: Annotated[ReadUpload, Depends(read_upload)],
+    upload: Annotated[ReadUpload, Depends(read_upload, scope="function")],
     session: UserSessionDep,
     request: Request,
     response: Response,
@@ -270,6 +308,9 @@ async def upload_source_file(
     """Upload one business document (PDF, DOCX, TXT or CSV with a text layer) as the
     request body, its name in `name`. 201 with a `queued` source and one job; 200 when
     the same bytes were uploaded before. Owner and administrator only."""
+    # The early check is as old as the parse and the Storage call: ask again, first, in
+    # the transaction that writes (review R1, S4).
+    await require_role(session, business_id, service.WRITERS)
     queue: JobQueuePort = request.app.state.job_queue
     if upload.existing is not None:
         source, queued = await service.queue_again(

@@ -10,14 +10,18 @@ queued or reading for 15 minutes, is queued again by the next upload of the same
 """
 
 import uuid
+from datetime import datetime, time
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from aibos_api.core.errors import AppError, ErrorCode
 from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
 from aibos_api.modules.identity.businesses import Role
+from aibos_api.modules.sources.limits import DAILY_UPLOAD_CAP
 from aibos_api.modules.sources.parsing import ParsedDocument
 from aibos_api.modules.sources.schemas import SourceStatus, SourceView
 
@@ -216,3 +220,35 @@ async def queue_again(
             target_id=source_id,
         )
     return await get_source(session, business_id, source_id), row is not None
+
+
+async def refuse_over_the_daily_cap(
+    session: AsyncSession, business_id: uuid.UUID, now: datetime
+) -> None:
+    """429 `upload_limit` when the business already added `DAILY_UPLOAD_CAP` sources on
+    the current day of its own time zone (`now` is the app's injected clock)."""
+    zone = ZoneInfo(
+        (
+            await session.execute(
+                text("select time_zone from public.businesses where id = :id"),
+                {"id": business_id},
+            )
+        ).scalar_one()
+    )
+    local = now.astimezone(zone)
+    start = datetime.combine(local.date(), time.min, tzinfo=zone)
+    added = (
+        await session.execute(
+            text(
+                "select count(*) from public.knowledge_sources "
+                "where business_id = :business_id and created_at >= :start"
+            ),
+            {"business_id": business_id, "start": start},
+        )
+    ).scalar_one()
+    if added >= DAILY_UPLOAD_CAP:
+        raise AppError(
+            ErrorCode.UPLOAD_LIMIT,
+            429,
+            f"At most {DAILY_UPLOAD_CAP} documents a day can be added.",
+        )

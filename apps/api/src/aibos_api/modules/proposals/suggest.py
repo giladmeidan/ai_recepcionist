@@ -204,13 +204,22 @@ async def suggest(
     WHO MAY. In a user's session (the role `authenticated`) the owner and an
     administrator: a stranger gets `not_found`, another role `forbidden`. Any other
     session is a job's, which has no user: then nothing here asks for one, and only the
-    grants and policies decide. Today it has none. THE JOB'S MIGRATION (T206) brings:
+    grants and policies decide. THE JOB'S MIGRATION (T206, `20261206100000`) brings, for
+    `aibos_job`:
     - SELECT on the seven Brain tables and on `proposals`
-    - INSERT of the columns in `_INSERT`, with a policy that demands the status
-      `proposed`, a source that is not `owner` and no `created_by`
-    - UPDATE of `status`, `decided_by` and `decided_at`, with a policy that demands
-      `superseded` and no `decided_by`
-    - an audit event without a user, and a cap on how many may be open."""
+    - INSERT of the columns `business_id, id, kind, entry_id, source, suggested,
+      match_key, source_name, source_place, quote, source_date, source_date_kind,
+      confidence, note`, with a policy that demands source `file` or `website`, status
+      `proposed` (the default: `status` is not a granted column) and no `created_by`,
+      `decided_by`, `before` or `after`
+    - UPDATE of `status` and `decided_at` only, with a policy that reaches only an open
+      suggestion from `file` or `website` and demands the new status `superseded`
+      with no `decided_by` (not a granted column). A person's decision, an owner's
+      row, the interview's suggestions and a closed one are out of its reach.
+    So a job's call names neither `status` nor `created_by` in its INSERT, and sets no
+    `decided_by` in its supersede UPDATE (step 3 builds that statement for a job). Still
+    to come with the extraction: an audit event without a user, and the cap on how many
+    suggestions may be open."""
     user = None
     if await session.scalar(text("select current_user::text")) == "authenticated":
         user = (await require_role(session, business_id, WRITERS)).user_id

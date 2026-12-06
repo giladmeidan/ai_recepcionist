@@ -151,13 +151,28 @@ def require_t047(database: str, job_role: str = "aibos_job") -> None:
 
 # --- T206: the document tables, the job role's writes, a nullable audit actor -------
 
+T206_ABSENT = (
+    "the T206 migration is not applied to this database (a skip is not a pass)"
+)
+
+
+def t206_required() -> bool:
+    """True where an unapplied T206 migration is a failure, not a pass or a skip: CI,
+    and the merge window (`REQUIRE_T206=1`). Review Q4: without it a stack that lacks
+    the migration would take every older shape, skip every matrix entry of the two
+    tables and still be green."""
+    return flag_is_on("CI") or flag_is_on("REQUIRE_T206")
+
 
 def t206_applied(database: str) -> bool:
     """T206's migration (`knowledge_sources`, `documents`, the job role's first writes,
     the nullable audit actor, `proposals.note`) is on `database`. It applies in one
     transaction, so one table says it. Tests that pin a shape it changed (an audit
     column, a policy list) accept the older one where it is not applied: `real` until
-    the merge window, and never in CI."""
-    return psql(
+    the merge window. Where `t206_required()`, an unapplied database FAILS the test."""
+    applied = psql(
         database, "select to_regclass('public.knowledge_sources') is not null"
     ) == ["t"]
+    if not applied and t206_required():
+        pytest.fail(T206_ABSENT + " (CI or REQUIRE_T206 is set)")
+    return applied

@@ -1,7 +1,8 @@
 """Application factory. Run with `uvicorn --factory aibos_api.app:create_app`."""
 
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
 
 from fastapi import FastAPI
 
@@ -34,6 +35,7 @@ from aibos_api.modules.proposals.router import router as proposals_router
 from aibos_api.modules.receptionist.deps import process_llm
 from aibos_api.modules.receptionist.router import router as receptionist_router
 from aibos_api.modules.snapshots.router import router as snapshots_router
+from aibos_api.modules.sources.gate import UploadGate
 from aibos_api.modules.sources.jobs import EXTRACT
 from aibos_api.modules.sources.router import router as sources_router
 
@@ -63,6 +65,7 @@ def create_app(
     llm: SinkBinder | None = None,
     storage: StoragePort | None = None,
     jobs: JobQueuePort | None = None,
+    clock: Callable[[], datetime] | None = None,
 ) -> FastAPI:
     # Only the real process, `create_app()` with nothing given, builds the Claude port
     # (one client, one budget); an app given settings gets the `llm` it is handed, or
@@ -100,6 +103,11 @@ def create_app(
         if jobs is not None
         else (ProcrastinateJobQueue(settings, [EXTRACT]) if real_process else None)
     )
+    # One upload in flight per business, and the day the daily cap counts (T206 review
+    # S1):
+    # the clock is injected so a test can say what day it is.
+    app.state.upload_gate = UploadGate()
+    app.state.clock = clock or (lambda: datetime.now(UTC))
     # Fetches nothing until the first token, so the app starts while Auth is down.
     app.state.token_verifier = create_token_verifier(settings)
     app.add_middleware(RequestContextMiddleware)

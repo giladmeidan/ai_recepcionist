@@ -49,6 +49,7 @@ from tests.integration.test_job_queue import (
     install_queue_schema,
     login_settings,
 )
+from tests.support import migration_window
 from tests.support import throwaway_db as fixture
 from tests.support.migration_window import (
     T047_ABSENT,
@@ -1158,6 +1159,15 @@ order by 1
 """
 
 
+# A record about one of T206's two tables, by the table the record is ABOUT (a policy
+# `policy <table> <name> ...`, `acl public.<table> ...`, `column <table>.<column> ...`),
+# not by a word anywhere in it (review Q5).
+OWN_TABLE_RECORD = (
+    r"(policy (knowledge_sources|documents) |acl public\.(knowledge_sources|documents) "
+    r"|column (knowledge_sources|documents)\.)"
+)
+
+
 def authenticated_records(database: str) -> list[str]:
     """One string per policy or grant: a policy's text spans lines in `psql` output."""
     records: list[str] = []
@@ -1207,7 +1217,7 @@ def test_authenticated_has_the_same_grants_and_policies_as_before_this_task(
     now = [
         record
         for record in authenticated_records(database)
-        if not re.search(r"\b(knowledge_sources|documents)\b", record)
+        if not re.match(OWN_TABLE_RECORD, record)
     ]
     assert now == before
 
@@ -1627,3 +1637,22 @@ async def test_the_adapter_turns_a_library_task_name_into_job_rejected_and_no_ro
     assert admin_sql(f'select count(*) from "{seam_schema}".procrastinate_jobs') == [
         "0"
     ]
+
+
+def test_the_t206_gate_fails_under_ci_and_the_flag_and_answers_false_otherwise(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review Q4: a database without T206's migration is `False` locally (the older
+    shapes are pinned), and a FAILURE under CI or REQUIRE_T206, as T047's gate is."""
+    monkeypatch.setattr(migration_window, "psql", lambda database, sql: ["f"])
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("REQUIRE_T206", raising=False)
+    assert t206_applied("postgres") is False
+    for name in ("CI", "REQUIRE_T206"):
+        monkeypatch.setenv(name, "1")
+        with pytest.raises(pytest.fail.Exception, match="T206 migration"):
+            t206_applied("postgres")
+        monkeypatch.delenv(name)
+    monkeypatch.setattr(migration_window, "psql", lambda database, sql: ["t"])
+    monkeypatch.setenv("CI", "1")
+    assert t206_applied("postgres") is True  # applied is never a failure

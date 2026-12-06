@@ -53,7 +53,8 @@ The long handoff this came from, with notes on every Phase 0 task, is in git: `g
   own text. Never leave either on the shared stack before the window; clean a bucket through the Storage API, not SQL.
 - A role with no USAGE on schema `auth` cannot run a column default `auth.uid()`; the job role writes through
   defaults spelled with `pg_catalog` names (ADR-026). A test that pins a table's shape accepts the older one where
-  `t206_applied(database)` is false (`real`, until the window).
+  `t206_applied(database)` is false (`real`, until the window); under `CI` or `REQUIRE_T206=1` that is a failure, and
+  so is a declared-absent skip of the two new tables.
 - Merge window for a migration: other sessions hold their stack runs; apply it; run the zero-skip suite with the
   `REQUIRE_*` flags ([testing](testing.md)), with `JWT_SECRET` exported from
   `~/.config/aibos/stack-ai_recepcionist.env` and never printed; merge; tell the sessions to bring `main` in.
