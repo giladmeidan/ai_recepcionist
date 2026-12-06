@@ -319,6 +319,149 @@ written. Recordings for extract-v2 and ask-v5 $0.004. All paid runs of the task 
 
 Per acceptance criterion: the command or steps, and the output lines that prove it.
 
+Verifier (Opus), 2026-12-06, on `0801004`, shared stack with the T203 migration (`select to_regclass(...)` →
+`brain_nones|onboarding_sessions|onboarding_messages`). UI: this worktree's build (`next start`) on 3130 → scripted API
+(`chat_api:build_app`) on 8130; 3131 → `api-503-stub.mjs` 8131; 3132 → no API; 3140 → real API (Haiku) on 8140. The
+owner's `make start` on 3000/8010 was not touched. Walks are Playwright scripts outside the repo, run as a person would
+(sign-up, the new-business form, clicks or keys); their output is quoted. Screenshots: `tasks/evidence/T203/verifier/`.
+
+**Verdict: 15 of 15 criteria pass. Definition of done not met: CI is red on `0801004` (below).**
+
+```
+AC1 pass: template validates, refusals name the id, 12 topics, a real depends_on and applies_if
+$ uv run --locked pytest apps/api/tests/test_brain_catalog.py -v
+...test_it_walks_the_twelve_policy_topics_each_weekday_and_the_brief_s_list PASSED
+...test_it_has_a_real_depends_on_and_a_real_applies_if PASSED
+...test_a_depends_on_cycle_is_refused_naming_the_ids PASSED
+...test_a_text_key_missing_in_one_locale_names_the_id_and_the_locale PASSED
+============================== 19 passed in 0.03s ==============================
+
+AC2 pass: coverage
+$ uv run --locked pytest apps/api/tests/test_brain_coverage.py -v
+...test_an_empty_brain_has_every_requirement_missing PASSED
+...test_an_unmet_depends_on_hides_the_dependent_until_it_is_met PASSED
+...test_a_false_applies_if_is_not_applicable_and_leaves_the_count PASSED
+...test_a_none_counts_as_done_for_a_field_a_section_and_one_entry PASSED
+...test_a_value_beats_a_none PASSED
+...test_an_open_suggestion_is_waiting_and_never_a_candidate PASSED
+...test_the_demo_salon_s_numbers PASSED
+...test_the_same_input_gives_the_same_output_in_any_order PASSED
+...test_candidates_are_critical_first_then_held_back_then_skipped PASSED
+============================== 17 passed in 0.03s ==============================
+
+AC3 pass: isolation matrix, job matrix, self-check, route walk (now on `real` too: no skips)
+$ uv run --locked pytest tests/tenant-isolation -k "brain_nones or onboarding" -q
+102 passed, 830 deselected in 53.52s
+$ uv run --locked pytest tests/tenant-isolation/test_schema_self_check.py -q
+148 passed in 17.93s
+$ uv run --locked pytest ...::test_every_place_an_id_can_come_in_has_a_case ...::test_every_matrix_case_is_parametrized_from_the_registry -q
+2 passed in 0.15s
+$ psql ... "select relname, relrowsecurity, relforcerowsecurity ..."; grants to aibos_job on the three: 0 rows
+brain_nones|t|t
+onboarding_messages|t|t
+onboarding_sessions|t|t
+
+AC4-AC6 pass: moves (30 pairs), 409s, races, start twice, nones through the owner path, roles, status
+$ uv run --locked pytest tests/integration/test_onboarding.py apps/api/tests/test_onboarding_states.py apps/api/tests/test_brain_nones.py -v
+test_two_starts_at_once_make_one_session_and_one_event PASSED
+test_a_move_from_a_state_it_is_not_in_or_before_the_start_is_refused PASSED
+test_two_moves_at_once_from_one_state_one_applies[preferences] PASSED
+test_a_none_is_said_once_and_undone_through_the_owner_s_path_with_audit PASSED
+test_another_business_gets_404_and_a_reading_role_403_for_a_none PASSED
+test_every_member_reads_and_only_owner_and_administrator_start_or_move[viewer] PASSED
+test_a_stranger_gets_404_and_a_caller_signed_out_401 PASSED
+============================= 76 passed in 21.42s ==============================
+$ uv run --locked pytest apps/api/tests/test_import_boundaries.py -v -k "inferred or owner"
+test_the_owners_path_and_the_brains_write_file_are_out_of_reach[inferred imports owner] PASSED
+test_the_owners_path_and_the_brains_write_file_are_out_of_reach[inferred imports writes] PASSED
+====================== 15 passed, 56 deselected in 2.32s =======================
+
+AC7-AC9 pass: the turn (scripted fake), merge, failures, key, 409; AC10 replay with no key
+$ env -u ANTHROPIC_API_KEY uv run --locked pytest tests/integration/test_interview.py tests/integration/test_interview_cassettes.py -v -rs
+test_what_the_owner_said_is_theirs_with_the_quote_and_each_undo_restores PASSED
+test_a_fact_not_said_verbatim_waits_and_a_hedge_records_nothing PASSED
+test_a_stated_price_keeps_the_rest_and_a_stated_friday_keeps_sunday PASSED
+test_a_failed_extraction_ends_with_a_code_and_keeps_the_message_no_text[no_key] PASSED
+test_the_deadline_and_the_budget_end_the_turn_with_their_codes PASSED
+test_a_write_that_fails_half_way_writes_nothing PASSED
+test_a_pick_outside_the_candidates_falls_back_to_the_first PASSED
+test_a_repeated_key_returns_the_stored_turn_and_asks_no_model PASSED
+test_two_sends_at_once_one_409_and_every_refusal_gives_its_slot_back PASSED
+test_replay_the_recorded_interview_through_the_real_adapter[interview_first] PASSED
+SKIPPED [1] tests/integration/test_interview_cassettes.py:398: opt-in: `make record-interview` makes the real calls
+======================== 46 passed, 1 skipped in 26.24s ========================
+$ uv run --locked pytest apps/api/tests/test_interview_said.py::test_the_system_text_is_the_same_bytes_whatever_the_brain_and_the_turn ...::test_owner_text_and_brain_values_are_delimited_data_with_lt_escaped -v
+============================== 2 passed in 0.04s ===============================
+$ grep -o 'interview-[a-z]*-v[0-9]*' tests/integration/cassettes/interview/interview_first.json | sort | uniq -c   (= prompts.py)
+interview-ask-v5
+interview-extract-v2
+$ grep -o '"model": *"[^"]*"' ...interview_first.json | sort | uniq -c
+  12 "model": "claude-haiku-5-5"
+
+AC11 pass: evals (orchestrator's run; I did not re-run `make eval`). Results file matches the committed cases and prompts
+$ shasum -a 256 packages/eval-datasets/interview.he.yaml ; grep -c "safety: true" (same file)
+971553433549405d0e846ce61b0dba17e98df31c8cd3f7a50583bbf9ce546996  packages/eval-datasets/interview.he.yaml
+9
+$ python3 (eval-results/interview-20261206-000306.json: top-level fields; Counter of attempts' status)
+{'status': 'complete', 'model': 'claude-haiku-5-5', 'prompt_version': 'interview-extract-v2+interview-ask-v5', 'cases_sha256': '971553433549405d0e846ce61b0dba17e98df31c8cd3f7a50583bbf9ce546996', 'cap_usd': '1.00', 'real_usd': '0.01886784'}
+Counter({'pass': 60})
+$ uv run --locked pytest tests/integration/test_interview_evals.py -q
+40 passed in 6.89s
+```
+
+AC12 pass (Hebrew, 1280, scripted model): the new business lands on `/businesses/<id>/setup`, `he`/`rtl`, sidebar
+current "סוכן הקמה"; "מתחילים" → focus on the composer, first question "יש לכם אתר או מחירון…" with "למה אני שואל", no
+"לא עכשיו", 0%. Answer "אין לנו אתר, אנחנו בחולון" → echo `עיר חולון במילים שלכם: חולון | אמרתם שאין: אתר במילים שלכם:
+אין לנו אתר`, 5%, city gone from "עדיין חסר", next "מה מספר הטלפון של העסק?" (`he-1280-answered.png`). Undo "ביטול: עיר
+חולון" → focus on "בוטל", announced `עיר חולון: בוטל.`, 2%, city missing again. Reload: same echo, same question.
+"לא עכשיו" → "דילגנו. נחזור לזה בסוף.", next "באיזו עיר נמצא העסק?", phone marked "דילגתם, נשאל בסוף". A new browser
+context: sign-in → `/businesses/<id>`, then setup shows the same echo and "באיזו עיר נמצא העסק?" as the last question.
+Also `make e2e E2E_ARGS='setup.spec.ts'`: `2 passed (13.7s)`.
+
+AC13 pass: at READY "פרסום" → focus on the h2 "חסרים פרטים חשובים", the 15 missing critical items listed, "לפרסם בכל
+זאת" / "להשלמה עם סוכן ההקמה" / "לא עכשיו"; the link went back to step 1 asking "באיזו עיר נמצא העסק?". With the real
+model a phone none ("אין לנו טלפון קווי, רק וואטסאפ") shows apart under "אמרתם שאין: טלפון"
+(`he-1280-publish-warning.png`). No warning when nothing critical is missing: e2e test 2 above (`✓ ... publish warning`);
+web units `setup-screen`, `details/page`, `publish` paths: `Test Files 6 passed (6)`, `Tests 253 passed (253)`.
+
+AC14 pass: stepper `aria-current` moves; "לשלב הבא" to SOURCES → focus on "שלב 2 מתוך 5: מקורות", no composer, no skip,
+"אין לי עוד שאלות בשלב הזה…" announced; back works; REVIEW "No suggestions are waiting for approval." + link; PREFERENCES
+asks handoff; READY has no next, offers publish. Viewer and operator (membership set by SQL on the owner's business):
+controls in main `["button:ועוד 23 פרטים"]` only, composer/next/undo/skip 0, the read-only line shown
+(`he-1280-viewer-read-only.png`). 503 stub: alert "ההודעה לא נשלחה… מה שכתבתם נשאר בשדה ההודעה.", composer value
+`תספורת נשים 150`, focus on it (`he-1280-api-503.png`); a move on 503 "השירות לא זמין כרגע". Failed turn ("תקלה…"): "סוכן
+ההקמה עמוס כרגע… התשובה שלכם נשמרה", "נסו שוב" → recorded, button gone. Stale move (409): e2e above. No API at all: "לא
+הצלחנו לטעון את פרטי העסק. נסו שוב".
+
+AC15 pass: overflow 0 at he 1280, he 375 (`he-375-setup.png`), en 375 and en 1280. English keyboard only: the
+new-business form by keys, Tab ×2 to "Start", Enter → focus on the composer, typed answer + Enter recorded, Shift+Tab ×2
+to "Undo: Website", Enter → focus "Undone", Tab ×1 "Not now", steps by Enter (`en-375-keyboard.png`). At 375 every
+button and "למה שואלים" is 44 px. Owner text `<img src=x onerror=…><b>תספורת נשים 130</b>` shows as text: `img` 0, `b`
+0, handler never ran. Announced once: the two `sr-only` regions went from the old question to `2 פרטים נרשמו. מה מספר
+הטלפון של העסק?`, no state in between. API logs: 0 lines with "חולון"/"סוקולוב"/"וואטסאפ"/"תספורת".
+
+Real model, said: 4 turns through the app on 3140 with the worktree `.env` key (never printed), Haiku, 8 calls:
+`interview_ask claude-haiku-5-5 interview-ask-v5 ok 4 0.00055395`, `interview_extract … interview-extract-v2 ok 4
+0.001362945` (`llm_calls`). The week "א׳ עד ה׳ 9 עד 19, בשישי 9 עד 13, בשבת סגור" was one change (7 days, three quotes),
+11% → 32%. Streaming: "סוכן ההקמה כותב…" for about 4 s, then the whole question at once (held until its "?", as built).
+
+Not in the brief, tried: (1) undo while the API refuses writes: inline "השירות לא זמין כרגע, וייתכן שהביטול לא הושלם.",
+nothing else changed. (2) Undo a none, then reload, he and en: the card keeps "אמרתם שאין:" / "You said there is none:"
+with an empty name and no quote, so the owner cannot tell what was undone (an undone change keeps its quote). Minor; not
+a criterion. Also seen: the real model read "אין לנו טלפון קווי, רק וואטסאפ" as "no phone" (critical, said none).
+
+Definition of done, not met: **CI red on `0801004`** (run 47585721239): the three integration legs fail at `mypy
+tests/integration`, before pytest; reproduced locally:
+```
+$ uv run --locked mypy tests/integration
+tests/integration/test_interview.py:854: error: Module "aibos_api.modules.proposals.owner" does not explicitly export attribute "insert_entry"  [attr-defined]
+tests/integration/test_interview.py:930: error: Incompatible types in assignment (expression has type "def held(request: Any, name: str) -> Coroutine[Any, Any, Any]", variable has type "def send(self, request: LLMRequest, model: str) -> Coroutine[Any, Any, Reply]")  [assignment]
+Found 2 errors in 1 file (checked 38 source files)
+```
+Open for the orchestrator: the Outcome section and the board's Done row. Met as far as I checked: migration on the shared
+stack and isolation tests; ADR-025 present; prompts versioned (`-v2`, `-v5`); every interview call in `llm_calls`; both
+locale files; empty, loading, error states; keyboard; `make e2e` setup spec passes; `HANDOFF.md` 60 lines.
+
 ---
 
 ## Outcome — written by the orchestrator
