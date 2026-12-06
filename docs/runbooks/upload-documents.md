@@ -11,10 +11,14 @@ are step 4's, below.
    of each page, and queues one `sources.extract` job. The same bytes again are the same source.
 2. The worker (`make start` runs it; `make worker` runs it alone with a sample job) takes the job. It marks the
    source `reading` (the list shows it at once), cuts the pages into chunks of up to 6,000 characters, and asks
-   Haiku (`document-extract-v1`) once per chunk. Each call's cost is a row of `llm_calls`, written even when the
+   Haiku (`document-extract-v2`) once per chunk, three chunks at a time (`reading.py`): a dense chunk takes about 30 s,
+   and ten of them one by one would pass the attempt's 300 s. A chunk with about 100 services or more is cut off at
+   16,000 tokens and the document fails `model_cut_off` (the screen says to split it): see the task file. Each call's cost is a row of `llm_calls`, written even when the
    attempt later fails.
-3. Code decides what stays (`modules/sources/verify.py`): a fact is kept only when its quote is on its page and
-   every number it states is in the quote. The rest is dropped and counted. What stays goes to
+3. Code decides what stays (`modules/sources/verify.py`, numbers in `numbers.py`, which the setup interview shares): a
+   fact is kept only when its quote is on its page, every number it states is in the quote (a price with its cents, a
+   time with its minutes, a dated day with its day AND month, a phone as one run, and every run of digits in any text
+   it states), and a service or a person is named in the quote. The rest is dropped and counted. What stays goes to
    `proposals.suggest` as a suggestion from the file (name, page, the quote, the upload day), at most 200 open in all
    and 5 per key; a value an owner rejected before is not suggested again from a file.
 4. The source is `done` with its counts (new, already known, dropped, over the caps, rejected before), and
@@ -24,6 +28,10 @@ A failure: two attempts, 300 s each. After the last (or at once for no key, a re
 `failed` with a code: `model_unavailable`, `model_budget`, `model_refused`, `model_failed`, `model_cut_off`,
 `timed_out` or `internal_error`. The owner can upload the same file again to queue it again; a source queued or
 reading for 15 minutes is listed `stalled` and is queued again the same way.
+
+A PDF's hidden text (invisible render mode, a white fill, under 2 points) is not read, like a DOCX's hidden text.
+The day of the upload, which a dated exception is counted from, is the business's day (its time zone travels in the
+job's payload).
 
 ## Look at it
 

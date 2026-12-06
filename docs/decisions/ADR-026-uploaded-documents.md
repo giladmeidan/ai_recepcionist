@@ -93,3 +93,12 @@ function's text. The first upload route takes the file as the raw request body (
 T043 gives the worker its own login (decision 4's residual closes); a signed address for opening an original is built
 (KA-9); the first multi-megabyte parse is seen to hold a thread too long; or python-bidi is replaced by a library with
 the same result.
+
+## Notes (T206 fix pass, 2026-12-06)
+
+- Verification went from "the numeric fields are in the quote" to "every number in every text a fact states is in the quote,
+  a phone as one run, a service or person is named in the quote" (`sources/numbers.py`, shared with `onboarding/said.py`).
+- A job reads a document's chunks three at a time (`sources/reading.py`); the 300 s attempt of decision 2 stands.
+- `ExtractPayload` carries the business's time zone (the job role reads no `businesses` row), so the upload day is the
+  business's day.
+- `sources-proposals` is an allowlist of `proposals/suggest.py`, not a list of three forbidden files.
