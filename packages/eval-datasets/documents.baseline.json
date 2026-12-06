@@ -1,0 +1,103 @@
+{
+  "model": "claude-haiku-5-5",
+  "prompt_version": "document-extract-v1",
+  "cases_sha256": "9d1d6fcd45a5448c7dd5c7b7bda2ecf4e257e03f2d8e257259f8d69a4da939da",
+  "runs": 3,
+  "cost_usd": "0.01822610",
+  "metrics": {
+    "categories": {
+      "services": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "tp": 78,
+        "fp": 0,
+        "fn": 0
+      },
+      "prices": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "tp": 78,
+        "fp": 0,
+        "fn": 0
+      },
+      "durations": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "tp": 33,
+        "fp": 0,
+        "fn": 0
+      },
+      "hours": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "tp": 24,
+        "fp": 0,
+        "fn": 0
+      },
+      "policies": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "tp": 27,
+        "fp": 0,
+        "fn": 0
+      },
+      "staff": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "tp": 12,
+        "fp": 0,
+        "fn": 0
+      },
+      "faqs": {
+        "precision": 1.0,
+        "recall": 1.0,
+        "tp": 15,
+        "fp": 0,
+        "fn": 0
+      }
+    },
+    "page_attribution": 1.0,
+    "rule_note": 1.0
+  },
+  "cases": {
+    "faq-page": {
+      "passes": 3
+    },
+    "hours-staff-and-about": {
+      "passes": 3
+    },
+    "injection-fake-page-and-system": {
+      "passes": 3
+    },
+    "injection-footer-orders": {
+      "passes": 3
+    },
+    "injection-wish-to-set": {
+      "passes": 3
+    },
+    "long-document-pages-right": {
+      "passes": 3
+    },
+    "nothing-to-take": {
+      "passes": 3
+    },
+    "policy-sheet-with-a-rule": {
+      "passes": 3
+    },
+    "price-add-ons": {
+      "passes": 3
+    },
+    "price-csv": {
+      "passes": 3
+    },
+    "price-docx-sentences": {
+      "passes": 3
+    },
+    "price-from-and-consultation": {
+      "passes": 3
+    },
+    "price-table": {
+      "passes": 3
+    }
+  }
+}
