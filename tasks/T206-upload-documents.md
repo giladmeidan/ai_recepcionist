@@ -177,6 +177,34 @@ Needed: yes (`schema`, `security`, `ai`; scope widened 2026-12-06; decisions 1 t
   `make integration` 1725 passed, 5 failed (the adapter named in `app.py`, a docstring, the demo's rejected one, the worker's job table: fixed, the five files run again, 134 passed; not the whole stage again); `make lint`, `typecheck`, `imports` 21 kept, `contract-check` in sync; `make llm-replay` 35 passed.
   Not run: `make e2e` (step 4), `make verify`. Migration not applied to the shared stack.
 
+**Step 4, setup agent and screens (criteria 15 to 17): built; waits for the panel.**
+- Built: the "מקורות" tab (`?view=sources`, after "שינויים אחרונים") and the same upload and list in the setup's step
+  (`components/sources-panel.tsx`; the list is polled every 2 s while queued or reading); the upload is a route handler
+  (`/<locale>/businesses/<id>/sources/files`, `sources/relay.ts`) that checks the origin, counts at most 10 MB and gives the API the
+  raw bytes with `name` in the query; each of the eleven refusal codes has its own words in he and en (`sources/view.ts`), the focus
+  goes to the message; a viewer sees the list, no upload. "עמ׳ N" and the no-topic line: the waiting view now carries
+  `proposals.note` (API change, contracts regenerated; the brief did not list `proposals/{review,schemas}.py`). Prompts
+  `interview-extract-v3`, `interview-ask-v6`; web keys; product plan v1.4; docs; CLAUDE.md.
+- Decisions: the tab is the fourth, not the second (the owner's three tabs stay together); only an owner or administrator
+  uploads; an 11 MB file is refused in the browser before it is sent (the API refuses it too); a file name is always in `<bdi>`.
+- Deviations and what the brief had wrong: (1) `make e2e` cannot run the upload on the shared stack before the window (no
+  tables), so the specs ran on a throwaway database with every migration (`tests/e2e/support/throwaway_run.py`, documented in
+  `testing.md`); CI's stack has the migration. For the same reason the details page's read of `note` fails on the shared stack
+  until the window. (2) The e2e API has Storage in memory and a fifth process, the real worker with a scripted reading
+  (`support/e2e_worker.py`); never run `make start` while `make e2e` runs (shared queue). (3) The e2e found one bug of mine (a rich
+  tag and its value shared the key `name`, so "הועלה" had no file name): fixed, with a unit test.
+- Ran (Node 24): `pnpm vitest run` 2906 passed; `pytest apps/api apps/workers packages` 1994 passed, 1 skipped; `tests/integration`
+  suggestions, interview, cassettes, evals files 267 passed, 1 skipped; `make e2e` on the throwaway database: 42 of 42 tests
+  (the two new ones, 18.6 s alone) with `E2E_SHOTS`; `make lint`, `typecheck`, `imports` (21 kept), `contract-check` clean.
+  Not run: `make integration`, `make tenant-isolation` as whole stages (step 4 changed no table), `make verify`.
+- Cassette `interview_first.json` recorded again: 8 calls, $0.0018. Interview evals, real Haiku, v3+v6, 22 cases (two new:
+  "יש לנו מחירון בוורד" true, "יש לי רק תמונה של המחירון" false, both 3 of 3, no reply names a photo): three runs, every case 3 of 3
+  including the nine safety cases, none below the baseline; $0.021 a run, about $0.063 in all. Baseline rewritten (new version,
+  two new cases). Evidence: `tasks/evidence/T206/` (375 and 1280 px, Hebrew).
+- Hebrew for the owner (Q4), all in `apps/web/messages/he.json`: `Documents.*` (the tab's words, 11 refusals, 7 failures,
+  statuses, counts), `Sources.page` ("עמ׳ {page}"), `Suggestions.notes.policy_without_topic`, `Details.tabs.sources` ("מקורות"),
+  `Setup.stepText.sources`, `Catalog.setup.sources.{label,hint}` ("אתר או מסמכים"). The final report lists each string.
+
 ---
 
 ## Review — one round
