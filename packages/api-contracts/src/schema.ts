@@ -501,7 +501,7 @@ export interface paths {
         /**
          * Get Onboarding Session
          * @description The setup's session: its state (`created` before it starts), whether the owner
-         *     has a website or a price list, and what they put off.
+         *     has a website or business documents, and what they put off.
          */
         get: operations["get_onboarding_session"];
         put?: never;

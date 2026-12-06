@@ -7998,7 +7998,7 @@
     },
     "/v1/businesses/{business_id}/onboarding/session": {
       "get": {
-        "description": "The setup's session: its state (`created` before it starts), whether the owner\nhas a website or a price list, and what they put off.",
+        "description": "The setup's session: its state (`created` before it starts), whether the owner\nhas a website or business documents, and what they put off.",
         "operationId": "get_onboarding_session",
         "parameters": [
           {

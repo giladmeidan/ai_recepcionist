@@ -1425,8 +1425,16 @@ def test_the_schema_self_check_finds_nothing(
     # The tenant tables are whatever the registry says (a new tenant table needs only
     # its registry entry). The queue set is a literal: a new queue table is a change to
     # rule Q.
+    # A table the registry declares absent from this target is left out only while it
+    # really is not there (`real` before a merge window); once it is there, as on CI's
+    # fresh stack, it must be classified like any other (the same rule as
+    # `everything_of`). A declared-absent table that is missing fails under CI, in the
+    # session's own check (`DECLARED_ABSENT`).
     registered = {
-        t for t, absent in registry_names.items() if target.name not in absent
+        t
+        for t, absent in registry_names.items()
+        if target.name not in absent
+        or target.sql(f"select to_regclass('{t}') is not null") == ["t"]
     }
     assert {qualified(r) for r in inventory.classified.tenant} == registered
     assert {qualified(r) for r in inventory.classified.queue} == QUEUE_TABLES
