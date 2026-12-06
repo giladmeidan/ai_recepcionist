@@ -324,6 +324,19 @@ blocks the merge just the same. A task that touches `apps/web` or an API route t
   so `page.route()` never sees it, and only a server pointed at a failing API returns a real 503. The
   web servers get `API_BASE_URL` explicitly, so the root `.env` can never send a test to another
   worktree's `make start`.
+- **Uploaded documents (T206).** The API there has Storage in memory (`FakeStorage`) and the real job queue; a
+  fifth process, `tests/e2e/support/e2e_worker.py`, is the real worker with a scripted reading (it finds a service,
+  a cancellation policy and a rule that fits no policy topic by their words, waits 3 s so the screen can be seen
+  "reading", and has no key). **Never start `make start`, or any other worker with a key, while `make e2e` runs**:
+  the queue is shared, and that worker could take its jobs. A viewer is added to a business with SQL
+  (`addMember`, `support/admin-sql.ts`; no route invites one yet). `tests/e2e/support/files/scan.pdf` is a one-page
+  PDF with no text layer (made by `scanned_pdf` of `apps/api/tests/documents/support.py`). `E2E_SHOTS=<folder>`
+  makes the spec save its screenshots there (`support/shots.ts`).
+- **Before a migration is on the shared stack.** A spec that needs it (T206's tables) cannot run on the shared
+  database. `uv run python tests/e2e/support/throwaway_run.py "-g documents"` runs `make e2e` with the API and the
+  worker on a throwaway database that has every migration (the integration tests' fixture, with a trigger that adds
+  a stand-in `auth.users` row for a member); Auth stays the stack's. CI needs none of this: its stack has every
+  migration, so it runs `make e2e` as it is.
 - **Suggested facts (T201).** No route makes one, so `suggestFacts` (`tests/e2e/support/suggestions.ts`) runs
   `suggest_facts.py` with uv: it calls `suggest` as the person signed in in the browser, with their own token (read
   from standard input), on the local stack only.

@@ -4,7 +4,7 @@ import type { SourceView } from "../sources/view";
 
 vi.mock("../sources/actions", () => ({ readSourcesAction: vi.fn() }));
 
-import { SourcesPanel } from "./sources-panel";
+import { SourcesPanel, UploadSaid, type Message } from "./sources-panel";
 
 const one = (over: Partial<SourceView> = {}): SourceView => ({
   id: "55555555-5555-4555-8555-555555555555",
@@ -104,6 +104,25 @@ describe.each(["he", "en"] as const)("the uploaded documents in %s", (locale) =>
     expect(out).toContain("<bdi");
     expect(out).toContain("&lt;b&gt;x&lt;/b&gt;");
     expect(out).not.toContain("<b>x");
+  });
+
+  it("what an upload came to is said with the file's name in a direction of its own", () => {
+    const said = (message: Message) => text(html(locale, <UploadSaid message={message} />));
+    const named = (out: string) => out.includes("salon.pdf");
+    expect(said({ kind: "busy", name: "salon.pdf" })).toContain("salon.pdf");
+    for (const [duplicate, again] of [
+      [false, false],
+      [true, false],
+      [true, true],
+    ] as const) {
+      const out = html(
+        locale,
+        <UploadSaid message={{ kind: "uploaded", name: "salon.pdf", duplicate, again }} />,
+      );
+      expect(named(out), `${duplicate} ${again}`).toBe(true);
+      expect(out).toContain('<bdi class="font-medium wrap-anywhere">salon.pdf</bdi>');
+    }
+    expect(said({ kind: "refused", code: "file_no_text" })).toBe(d.refusal.fileNoText);
   });
 
   it("an owner has the upload and its hint; a viewer has the list and the reason", () => {

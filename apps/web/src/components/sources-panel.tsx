@@ -101,10 +101,20 @@ export function SourceRow({ source, reviewHref }: { source: SourceView; reviewHr
   );
 }
 
-type Message =
+export type Message =
   | { kind: "busy"; name: string }
   | { kind: "uploaded"; name: string; duplicate: boolean; again: boolean }
   | { kind: "refused"; code: string | null };
+
+// What an upload came to, in words. The file's name is in a direction of its own (a rich tag `file`, and the value
+// `name` it holds: they must not share a key).
+export function UploadSaid({ message }: { message: Message }) {
+  const t = useTranslations("Documents");
+  if (message.kind === "busy") return t("uploading", { name: message.name });
+  if (message.kind === "refused") return t(`refusal.${refusalOfUpload(message.code)}`);
+  const key = message.duplicate ? (message.again ? "duplicateAgain" : "duplicate") : "uploaded";
+  return t.rich(key, { name: message.name, file: nameOf });
+}
 
 export function SourcesPanel({
   businessId,
@@ -200,15 +210,6 @@ export function SourcesPanel({
     });
   }
 
-  const words = (clause: Message | null) => {
-    if (clause === null) return null;
-    const name = clause.kind === "refused" ? "" : clause.name;
-    if (clause.kind === "busy") return t("uploading", { name });
-    if (clause.kind === "refused") return t(`refusal.${refusalOfUpload(clause.code)}`);
-    const key = clause.duplicate ? (clause.again ? "duplicateAgain" : "duplicate") : "uploaded";
-    return t.rich(key, { name: nameOf });
-  };
-
   return (
     <section aria-labelledby="documents-title" className="flex flex-col gap-4">
       <Card className="flex flex-col gap-3">
@@ -246,11 +247,11 @@ export function SourcesPanel({
             tabIndex={-1}
             className="text-small text-destructive wrap-anywhere"
           >
-            {words(message)}
+            {message !== null && <UploadSaid message={message} />}
           </p>
         ) : (
           <p role="status" className="text-small text-muted-foreground wrap-anywhere">
-            {words(message)}
+            {message !== null && <UploadSaid message={message} />}
           </p>
         )}
       </Card>

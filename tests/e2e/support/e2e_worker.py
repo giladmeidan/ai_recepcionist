@@ -1,0 +1,125 @@
+"""The job worker of `make e2e`, with a scripted reading of documents (T206). Test-only.
+
+`playwright.config.ts` starts it beside the API. The real worker (`python -m
+aibos_workers`) builds the Claude port from the root `.env`; this one binds the same
+job, `sources.extract`, to the same code with a model made here, so a run of `make e2e`
+can never read the key or spend, and the key is also taken out of this process's
+environment. It is the real queue, the real job role and the real transaction rules:
+only the model is scripted.
+
+The model reads what the page says, and answers with the owner's words as the quote:
+
+    ביטול תור עד 24 שעות מראש ללא חיוב   a cancellation policy, on its page
+    תספורת נשים 120 ₪                    a service with its price, on its page
+    תספורת ילדים (עד גיל 12) 70 ₪        a question and answer that reads like a rule
+                                         (no policy topic fits: the note
+                                         `policy_without_topic`)
+    anything else                        nothing
+
+Never start `make start` (or any other worker with a key) while `make e2e` runs: the
+queue is shared, and that worker could take these jobs.
+"""
+
+import asyncio
+import json
+import re
+import sys
+from decimal import Decimal
+from typing import Any
+
+from aibos_api.core.jobs.port import Binding, JobContext
+from aibos_api.modules.llm.budget import Budget
+from aibos_api.modules.llm.fake import DEFAULT_TEST_MODEL, scripted_reply
+from aibos_api.modules.llm.port import Capabilities, LLMRequest
+from aibos_api.modules.llm.runner import CallRunner, Reply
+from aibos_api.modules.sources.extract import extract_source
+from aibos_api.modules.sources.jobs import EXTRACT, ExtractPayload
+from aibos_workers.worker import Options, run_process
+
+PAGE = re.compile(r'<page n="(\d+)">\n(.*?)\n</page>', re.DOTALL)
+POLICY = "ביטול תור עד 24 שעות מראש ללא חיוב"
+SERVICE = "תספורת נשים 120 ₪"
+RULE = "תספורת ילדים (עד גיל 12) 70 ₪"
+READING_SECONDS = 3.0
+
+
+def _fact(kind: str, fields: dict[str, str], quote: str, page: int, rule: bool) -> Any:
+    return {
+        "kind": kind,
+        "fields": [{"name": k, "value": v} for k, v in fields.items()],
+        "page": page,
+        "quote": quote,
+        "confidence": "high",
+        "reads_like_a_rule": rule,
+    }
+
+
+def _facts(request: LLMRequest) -> list[Any]:
+    text = " ".join(m.content for m in request.messages if isinstance(m.content, str))
+    found: list[Any] = []
+    for number, page in PAGE.findall(text):
+        flat = " ".join(page.split())
+        n = int(number)
+        if POLICY in flat:
+            found.append(
+                _fact(
+                    "policy",
+                    {"topic": "cancellation", "statement": POLICY},
+                    POLICY,
+                    n,
+                    False,
+                )
+            )
+        if SERVICE in flat:
+            found.append(
+                _fact(
+                    "service",
+                    {
+                        "name": "תספורת נשים",
+                        "price_kind": "fixed",
+                        "price_amount": "120",
+                    },
+                    SERVICE,
+                    n,
+                    False,
+                )
+            )
+        if RULE in flat:
+            found.append(
+                _fact(
+                    "faq",
+                    {"question": "כמה עולה תספורת ילדים?", "answer": "70 ₪"},
+                    RULE,
+                    n,
+                    True,
+                )
+            )
+    return found
+
+
+class _Script:
+    provider = "scripted"
+    capabilities = Capabilities(
+        structured_output=True, tools=False, cache_hints=True, streaming=False
+    )
+
+    async def send(self, request: LLMRequest, model: str) -> Reply:
+        # Slowly, so that the screen has time to be seen "reading" (it asks every 2 s).
+        await asyncio.sleep(READING_SECONDS)
+        body = json.dumps({"facts": _facts(request)}, ensure_ascii=False)
+        return scripted_reply(text=body)
+
+
+_model = CallRunner(
+    _Script(),
+    default_model=DEFAULT_TEST_MODEL,
+    budget=Budget(Decimal("1.00")),
+)
+
+
+async def _handle(context: JobContext, payload: ExtractPayload) -> None:
+    await extract_source(context, payload, llm=_model)
+
+
+if __name__ == "__main__":
+    sys.exit(run_process(Options(), handlers=(Binding(EXTRACT, _handle),)))
