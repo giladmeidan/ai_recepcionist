@@ -28,6 +28,9 @@ vi.mock("../../../../../api/businesses", () => ({ getBusiness: api.getBusiness }
 vi.mock("../../../../../api/brain", () => api);
 const reviewApi = vi.hoisted(() => ({ readProposals: vi.fn(), countWaiting: vi.fn() }));
 vi.mock("../../../../../api/proposals", () => reviewApi);
+const sourcesApi = vi.hoisted(() => ({ readSources: vi.fn() }));
+vi.mock("../../../../../api/sources", () => sourcesApi);
+vi.mock("../../../../../sources/actions", () => ({ readSourcesAction: vi.fn() }));
 const onboardingApi = vi.hoisted(() => ({ readStatus: vi.fn(), readSession: vi.fn() }));
 vi.mock("../../../../../api/onboarding", () => onboardingApi);
 const form = vi.hoisted(() => ({ state: { status: "idle" } as unknown }));
@@ -81,6 +84,26 @@ const reviews = (over: object | null) =>
   reviewApi.readProposals.mockResolvedValue(
     over === null ? { status: "error" } : { status: "ok", proposals: proposals(over) },
   );
+const uploaded = (over: object = {}) => ({
+  id: "55555555-5555-4555-8555-555555555555",
+  kind: "file",
+  name: "מחירון.pdf",
+  file_type: "pdf",
+  size_bytes: 1000,
+  status: "done",
+  failure_code: null,
+  pages: 2,
+  characters: 800,
+  pages_without_text: 0,
+  suggested_count: 3,
+  known_count: 0,
+  dropped_count: 0,
+  over_cap_count: 0,
+  rejected_before_count: 0,
+  created_at: "2026-12-06T10:00:00Z",
+  updated_at: "2026-12-06T10:01:00Z",
+  ...over,
+});
 const plain = (out: string) => out.replace(/<[^>]*>/g, "|");
 // The card of the section that is shown: its link, its facts and its text.
 const rows = (out: string) =>
@@ -102,6 +125,7 @@ beforeEach(() => {
   session.requireUser.mockResolvedValue({ claims: { sub: ME }, accessToken: "tok" });
   reviews({});
   readiness([], []);
+  sourcesApi.readSources.mockResolvedValue({ status: "ok", sources: [] });
 });
 
 // How ready the Brain is (T203): what critical requirements are missing, and which were said to be none.
@@ -508,6 +532,7 @@ describe("the tabs", () => {
     [{}, 0],
     [{ view: "facts" }, 1],
     [{ view: "changes" }, 2],
+    [{ view: "sources" }, 3],
     [{ view: "nope" }, 0],
     [{ view: ["facts", "changes"] }, 0],
   ])("%j: the tab shown is the current one, each a link of its own", async (query, current) => {
@@ -518,6 +543,7 @@ describe("the tabs", () => {
       { href: page, current: current === 0, text: `${he.tabs.suggestions}|3|` },
       { href: `${page}?view=facts`, current: current === 1, text: `${he.tabs.facts}|10|` },
       { href: `${page}?view=changes`, current: current === 2, text: `${he.tabs.changes}|1|` },
+      { href: `${page}?view=sources`, current: current === 3, text: he.tabs.sources },
     ]);
   });
 
@@ -551,7 +577,48 @@ describe("the tabs", () => {
       he.tabs.suggestions,
       `${he.tabs.facts}|10|`,
       he.tabs.changes,
+      he.tabs.sources,
     ]);
+  });
+
+  it("the sources tab is read only when it is shown (T206)", async () => {
+    shows("owner", BRAIN);
+    sourcesApi.readSources.mockResolvedValue({ status: "ok", sources: [] });
+    await draw("he");
+    await draw("he", { view: "facts" });
+    expect(sourcesApi.readSources).not.toHaveBeenCalled();
+    await draw("he", { view: "sources" });
+    expect(sourcesApi.readSources).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["he", "en"] as const)(
+    "the sources tab in %s: an owner uploads and sees the list; the facts and the suggestions are not drawn",
+    async (locale) => {
+      const d = catalogues[locale].Documents;
+      shows("owner", BRAIN);
+      sourcesApi.readSources.mockResolvedValue({ status: "ok", sources: [uploaded()] });
+      const out = await draw(locale, { view: "sources" });
+      expect(out).toContain(`>${d.upload}<`);
+      expect(out).toContain('type="file"');
+      expect(out).toContain("מחירון.pdf");
+      expect(out).toContain(esc(d.status.done));
+      expect(out).not.toContain(esc(catalogues[locale].Suggestions.empty));
+    },
+  );
+
+  it("a viewer sees the list and no upload; documents that cannot be read say so, with a retry", async () => {
+    shows("viewer", BRAIN);
+    sourcesApi.readSources.mockResolvedValue({ status: "ok", sources: [uploaded()] });
+    const seen = await draw("he", { view: "sources" });
+    const d = catalogues.he.Documents;
+    expect(seen).toContain("מחירון.pdf");
+    expect(seen).not.toContain('type="file"');
+    expect(seen).not.toContain(`>${d.upload}<`);
+    expect(seen).toContain(esc(d.hintReadOnly));
+    sourcesApi.readSources.mockResolvedValue({ status: "error" });
+    const broken = await draw("he", { view: "sources" });
+    expect(broken).toContain(esc(d.listError));
+    expect(broken).toContain(`>${d.retry}<`);
   });
 
   it("the version bar: the live version, and the publish button beside it", async () => {

@@ -45,7 +45,9 @@ import {
   type OnboardingStatus,
   type OpenQuestion,
 } from "../setup/view";
+import type { SourceView } from "../sources/view";
 import { PublishForm } from "./publish-form";
+import { SourcesPanel } from "./sources-panel";
 import {
   AgentBubble,
   CatalogQuestion,
@@ -87,6 +89,8 @@ export type SetupScreenProps = {
   question: OpenQuestion | null;
   // How many suggestions wait in "מוח עסקי", for the REVIEW step. Null: not known.
   waiting: number | null;
+  // The uploaded documents, for the sources step (T206). Null: they could not be read.
+  sources: SourceView[] | null;
 };
 
 function form(locale: string, businessId: string, fields: Record<string, string> = {}): FormData {
@@ -492,6 +496,8 @@ export function SetupScreen(props: SetupScreenProps) {
       <StepNote
         state={session.state}
         waiting={props.waiting}
+        sources={props.sources}
+        uploads={writes}
         suggestionsHref={suggestionsHref}
         businessId={businessId}
         publishes={publishes}
@@ -773,10 +779,13 @@ function RefusalText({
   );
 }
 
-// The line of a step that asks nothing (SOURCES before T206, REVIEW, READY), with what it offers.
+// The line of a step that asks nothing (SOURCES, REVIEW, READY), with what it offers. The sources step has the
+// upload and the list of documents (T206).
 function StepNote({
   state,
   waiting,
+  sources,
+  uploads,
   suggestionsHref,
   businessId,
   publishes,
@@ -784,6 +793,8 @@ function StepNote({
 }: {
   state: OnboardingState;
   waiting: number | null;
+  sources: SourceView[] | null;
+  uploads: boolean;
   suggestionsHref: string;
   businessId: string;
   publishes: boolean;
@@ -793,7 +804,12 @@ function StepNote({
   const publish = useTranslations("Publish");
   switch (state) {
     case "sources":
-      return <Card className="text-sm">{t("sources")}</Card>;
+      return (
+        <div className="flex flex-col gap-4">
+          <p className="text-sm">{t("sources")}</p>
+          <SourcesPanel businessId={businessId} initial={sources} uploads={uploads} refresh />
+        </div>
+      );
     case "review":
       return (
         <Card className="flex flex-wrap items-center justify-between gap-3 text-sm">

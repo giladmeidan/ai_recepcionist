@@ -59,6 +59,9 @@ class _Waiting(_Found):
 
     id: uuid.UUID
     entry_id: uuid.UUID | None
+    # A file's rule that fits none of the twelve policy topics is kept as a question
+    # (T206, D8); this says so, so the screen can tell the owner.
+    note: Literal["policy_without_topic"] | None
     blocks: list[BulkBlock]
     disagrees_with: list[uuid.UUID]
     created_at: datetime.datetime

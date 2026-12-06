@@ -1043,6 +1043,10 @@ async def test_a_note_is_kept_with_the_suggestion(
         "None",
         "policy_without_topic",
     ]
+    # The screen says so (criterion 15's "policy without a topic" line): the read view
+    # carries the note, and only on the suggestion that has one.
+    shown = {one["kind"]: one["note"] for one in (await read(salon))["waiting"]}
+    assert shown == {"faq": "policy_without_topic", "service": None}
 
 
 # --- who may --------------------------------------------------------------------------

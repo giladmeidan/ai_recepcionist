@@ -14,11 +14,13 @@ import { canEdit, canPublish } from "../business/labels";
 import type { Review } from "../business/load";
 import { detailsPath, type Section } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
+import type { SourceView } from "../sources/view";
 import { BrainFacts } from "./brain-facts";
 import { ChangesCard } from "./changes-card";
 import { DraftBanner } from "./draft-banner";
 import { PublishForm, type PublishWarning } from "./publish-form";
 import { ScrollRow } from "./scroll-row";
+import { SourcesPanel } from "./sources-panel";
 import { StatusPill } from "./status-pill";
 import { WaitingSuggestions } from "./waiting-suggestions";
 
@@ -184,6 +186,7 @@ export function DetailsOverview({
   approved,
   view,
   section,
+  sources = null,
   warning = null,
 }: {
   business: BusinessView;
@@ -196,6 +199,8 @@ export function DetailsOverview({
   view: View;
   // Of the facts, when they are the tab.
   section: Section;
+  // The uploaded documents, read only for their tab (T206); null: not read, or could not be.
+  sources?: SourceView[] | null;
   // What the publish button warns about first (T203); null: it publishes at once.
   warning?: PublishWarning;
 }) {
@@ -234,9 +239,12 @@ export function DetailsOverview({
           suggestions: waiting?.length ?? null,
           facts,
           changes: proposals?.changes.length ?? null,
+          sources: null,
         }}
       />
-      {view === "facts" ? (
+      {view === "sources" ? (
+        <SourcesPanel businessId={business.id} initial={sources} uploads={edits} />
+      ) : view === "facts" ? (
         <BrainFacts
           businessId={business.id}
           brain={brain}

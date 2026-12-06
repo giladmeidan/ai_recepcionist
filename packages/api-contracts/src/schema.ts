@@ -2267,6 +2267,8 @@ export interface components {
              * @enum {string}
              */
             kind: "employee";
+            /** Note */
+            note: "policy_without_topic" | null;
             /** Quote */
             quote: string | null;
             /**
@@ -2312,6 +2314,8 @@ export interface components {
              * @enum {string}
              */
             kind: "faq";
+            /** Note */
+            note: "policy_without_topic" | null;
             /** Quote */
             quote: string | null;
             /**
@@ -2357,6 +2361,8 @@ export interface components {
              * @enum {string}
              */
             kind: "hours";
+            /** Note */
+            note: "policy_without_topic" | null;
             /** Quote */
             quote: string | null;
             /**
@@ -2402,6 +2408,8 @@ export interface components {
              * @enum {string}
              */
             kind: "location";
+            /** Note */
+            note: "policy_without_topic" | null;
             /** Quote */
             quote: string | null;
             /**
@@ -2447,6 +2455,8 @@ export interface components {
              * @enum {string}
              */
             kind: "policy";
+            /** Note */
+            note: "policy_without_topic" | null;
             /** Quote */
             quote: string | null;
             /**
@@ -2492,6 +2502,8 @@ export interface components {
              * @enum {string}
              */
             kind: "preferences";
+            /** Note */
+            note: "policy_without_topic" | null;
             /** Quote */
             quote: string | null;
             /**
@@ -2537,6 +2549,8 @@ export interface components {
              * @enum {string}
              */
             kind: "service";
+            /** Note */
+            note: "policy_without_topic" | null;
             /** Quote */
             quote: string | null;
             /**

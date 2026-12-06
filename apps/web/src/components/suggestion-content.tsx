@@ -192,6 +192,9 @@ export function SuggestionContent({
         <Value one={one} edits={edits} onPage={onPage} />
         <Found one={one} name={name} />
       </div>
+      {one.note !== null && (
+        <p className="text-small text-muted-foreground">{t(`notes.${one.note}`)}</p>
+      )}
       {reasons.length > 0 && (
         <p className="text-small text-warning">
           {edits && !differShown && !onPage && `${t("alone")} `}

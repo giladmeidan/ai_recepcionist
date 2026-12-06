@@ -36,7 +36,9 @@ export function SourceName({ source, source_name }: Pick<Found, "source" | "sour
 export function SourceDetails({ found, className }: { found: Found; className?: string }) {
   const t = useTranslations("Sources");
   const format = useFormatter();
-  const { source_place: place, source_date: day, source_date_kind: kind, quote } = found;
+  const { source, source_place: place, source_date: day, source_date_kind: kind, quote } = found;
+  // A file's place is the number of its page (T206); a website's is a path or an address.
+  const onPage = source === "file" && place !== null && /^[0-9]{1,4}$/.test(place);
   if (!place && !day && !quote) return null;
   return (
     <div className={cn("flex flex-col gap-1 text-small text-muted-foreground", className)}>
@@ -50,7 +52,11 @@ export function SourceDetails({ found, className }: { found: Found; className?: 
       )}
       {place && (
         <p className="wrap-anywhere">
-          <bdi dir={ADDRESS.test(place) ? "ltr" : undefined}>{place}</bdi>
+          {onPage ? (
+            <bdi>{t("page", { page: place })}</bdi>
+          ) : (
+            <bdi dir={ADDRESS.test(place) ? "ltr" : undefined}>{place}</bdi>
+          )}
         </p>
       )}
       {day && (

@@ -10,6 +10,7 @@ vi.mock("../setup/actions", () => ({
   skipAction: vi.fn(),
   undoRecordedAction: vi.fn(),
 }));
+vi.mock("../sources/actions", () => ({ readSourcesAction: vi.fn() }));
 vi.mock("../business/publish-action", () => ({ publishAction: vi.fn() }));
 
 import { SetupScreen, type SetupScreenProps } from "./setup-screen";
@@ -90,6 +91,7 @@ const draw = (locale: "he" | "en", over: Partial<SetupScreenProps> = {}) =>
       turns={[]}
       question={null}
       waiting={3}
+      sources={[]}
       {...over}
     />,
   );
@@ -239,10 +241,20 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(buttons(out)).not.toContain(s.next);
   });
 
-  it("SOURCES says one line and offers the next step", () => {
+  it("SOURCES says what to upload, offers the upload to who can and the next step to all (T206)", () => {
     const out = draw(locale, { session: session({ state: "sources" }) });
     expect(out).toContain(esc(s.stepText.sources));
-    expect(buttons(out)).toContain(s.next);
+    expect(out).toContain(esc(m.Documents.empty));
+    expect(buttons(out)).toEqual(expect.arrayContaining([m.Documents.upload, s.next]));
+    expect(out).toContain('type="file"');
+    const viewer = draw(locale, {
+      writes: false,
+      publishes: false,
+      session: session({ state: "sources" }),
+    });
+    expect(buttons(viewer)).not.toContain(m.Documents.upload);
+    expect(viewer).not.toContain('type="file"');
+    expect(viewer).toContain(esc(m.Documents.hintReadOnly));
   });
 
   // M2: a step that asks nothing (the server has no open question) has no "not now" and no composer; the agent says

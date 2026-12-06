@@ -51,7 +51,7 @@ const SAFE_TOKEN = /^[A-Za-z0-9._-]{1,64}$/;
 const plain = (value: unknown): string | undefined =>
   typeof value === "string" && SAFE_TOKEN.test(value) ? value : undefined;
 
-function fail(status: number, code: string, requestId?: string): Response {
+export function fail(status: number, code: string, requestId?: string): Response {
   return Response.json(
     { error: requestId === undefined ? { code } : { code, request_id: requestId } },
     { status, headers: { "cache-control": "no-store" } },
@@ -68,7 +68,7 @@ function firstOf(value: string | null): string | null {
   return first ? first : null;
 }
 
-function sameOrigin(request: Request): boolean {
+export function sameOrigin(request: Request): boolean {
   const site = request.headers.get("sec-fetch-site");
   if (site !== null && site !== "same-origin") return false;
   const origin = request.headers.get("origin");
@@ -147,7 +147,7 @@ function parseMessage(text: string): { message_key: string; text: string } | nul
 }
 
 // What the API answered when it did not start a stream, as the code and request id and nothing else.
-async function refusal(upstream: Response, route: string): Promise<Response> {
+export async function refusal(upstream: Response, route: string): Promise<Response> {
   let envelope: unknown;
   try {
     const text = await upstream.text();

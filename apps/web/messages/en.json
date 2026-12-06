@@ -204,7 +204,8 @@
     "tabs": {
       "suggestions": "Waiting for approval",
       "facts": "What the receptionist knows",
-      "changes": "Recent changes"
+      "changes": "Recent changes",
+      "sources": "Sources"
     },
     "statsLabel": "The Business Brain in numbers",
     "stats": {
@@ -324,7 +325,10 @@
     "notShownText": "There are more suggestions than can be shown at once, and this one may still be waiting. It will show in the list once you have handled some of the others.",
     "loadError": "We couldn't load the suggestions.",
     "back": "Back to the Business Brain",
-    "selectEvery": "Select everything that can be approved together ({count})"
+    "selectEvery": "Select everything that can be approved together ({count})",
+    "notes": {
+      "policy_without_topic": "This looks like a rule of the business, but it doesn't fit any of the policy topics, so it is suggested as a frequently asked question. You can approve it that way or reject it."
+    }
   },
   "Sources": {
     "you": "You",
@@ -338,7 +342,8 @@
     },
     "quote": "Quote from the source<of>: {name}</of>",
     "read": "Read on {date}",
-    "document": "Document date: {date}"
+    "document": "Document date: {date}",
+    "page": "p. {page}"
   },
   "Changes": {
     "title": "Recent changes",
@@ -717,7 +722,7 @@
       "notStarted": "The setup hasn't started yet. Only the owner or an administrator can start it."
     },
     "stepText": {
-      "sources": "Soon you'll be able to give a website address or upload a price list, and the setup agent will read the details from them. For now, go on to the next step.",
+      "sources": "You can upload a price list, a policy sheet or any other document about the business. The setup agent reads the details from it and suggests them for review. You can also skip this and go on to the next step.",
       "review": "{count, plural, =0 {No suggestions are waiting for approval.} one {One suggestion is waiting for your approval in the Business Brain.} other {# suggestions are waiting for your approval in the Business Brain.}}",
       "reviewLink": "Review the suggestions",
       "preferences": "Now a few questions about how the receptionist speaks, and when she hands a conversation to a person.",
@@ -1011,10 +1016,81 @@
     },
     "setup": {
       "sources": {
-        "label": "Website or price list",
-        "hint": "Do you have a website or a price list we can read the details from?",
+        "label": "Website or documents",
+        "hint": "Do you have a website or documents about the business, such as a price list or a cancellation policy, that we can read the details from?",
         "why": "If you do, we read most details from it and only ask you what is missing."
       }
+    }
+  },
+  "Documents": {
+    "tab": "Sources",
+    "title": "Documents about the business",
+    "upload": "Upload a document",
+    "uploading": "Uploading {name}…",
+    "hint": "A PDF, Word, TXT or CSV file with text, up to 10MB and 30 pages. The setup agent reads it and suggests details for the Business Brain, and you decide what to approve.",
+    "hintReadOnly": "You can see the uploaded documents. Only owners and administrators can upload documents.",
+    "uploaded": "<name>{name}</name> was uploaded, and the setup agent is starting to read it.",
+    "duplicate": "<name>{name}</name> was already uploaded, so it was not added again.",
+    "duplicateAgain": "<name>{name}</name> was already uploaded, so reading it started again.",
+    "listLabel": "Uploaded documents",
+    "listTitle": "Uploaded documents",
+    "empty": "No documents have been uploaded yet.",
+    "listError": "We couldn't load the list of documents.",
+    "retry": "Try again",
+    "types": {
+      "pdf": "PDF",
+      "docx": "Word",
+      "txt": "TXT",
+      "csv": "CSV"
+    },
+    "pages": "{count, plural, one {1 page} other {# pages}}",
+    "status": {
+      "queued": "Waiting to be read",
+      "reading": "Being read",
+      "done": "Read",
+      "failed": "Not read",
+      "stalled": "Stuck"
+    },
+    "stalled": "Reading got stuck. Upload the file again to start it over.",
+    "reading": "The setup agent is reading the document. You can carry on, and the list updates by itself.",
+    "queued": "The document is waiting for its turn.",
+    "found": {
+      "new": "{count, plural, one {1 new suggestion} other {# new suggestions}}",
+      "nothing": "We found no details to add in the document.",
+      "known": "{count, plural, one {1 detail is already known} other {# details are already known}}",
+      "dropped": "{count, plural, one {1 detail was not added, because we couldn't find it in the document as written} other {# details were not added, because we couldn't find them in the document as written}}",
+      "overCap": "{count, plural, one {1 detail was not added, because many suggestions are already waiting} other {# details were not added, because many suggestions are already waiting}}",
+      "rejectedBefore": "{count, plural, one {1 detail was not added, because you already rejected it before} other {# details were not added, because you already rejected them before}}",
+      "withoutText": "{count, plural, one {1 page has no text and was not read} other {# pages have no text and were not read}}",
+      "review": "Review the suggestions"
+    },
+    "announce": {
+      "done": "{name} was read.",
+      "failed": "{name} could not be read."
+    },
+    "failure": {
+      "modelUnavailable": "Documents can't be read right now, because the reading service is unavailable. Upload the file again later.",
+      "modelBudget": "Reading stopped because the usage limit was reached. Upload the file again later.",
+      "modelRefused": "We couldn't read this document. Try another one.",
+      "modelFailed": "Reading failed. Upload the file again.",
+      "modelCutOff": "The document is too long to read in one go. Split it into several files.",
+      "timedOut": "Reading took too long. Upload the file again.",
+      "internalError": "Something went wrong while reading. Upload the file again."
+    },
+    "refusal": {
+      "fileEmpty": "The file is empty. Choose another file.",
+      "fileTooLarge": "The file is too large. You can upload a file of up to 10MB.",
+      "fileTooLong": "The document is too long. We read up to 30 pages or 60,000 characters; you can split it into several files.",
+      "fileIsImage": "This is a picture, and we don't read pictures yet. Upload a document with text: PDF, Word, TXT or CSV.",
+      "fileNoText": "We found no text in the document. It is probably scanned as a picture. Upload a version where you can select the text.",
+      "fileEncrypted": "The document is protected by a password. Upload a version without one.",
+      "fileTypeUnsupported": "This type of file isn't supported. Upload a PDF, Word, TXT or CSV file.",
+      "fileUnreadable": "We couldn't open the file. Try saving it again and uploading it.",
+      "unavailable": "Documents can't be uploaded right now, and the file was not saved. Try again in a moment.",
+      "uploadInProgress": "Another document is being uploaded right now. Try again in a few seconds.",
+      "uploadLimit": "You've reached the limit of 50 new documents a day. You can carry on tomorrow.",
+      "signedOut": "You were signed out, and the file was not saved. Sign in again.",
+      "forbidden": "Only owners and administrators can upload documents."
     }
   }
 }
