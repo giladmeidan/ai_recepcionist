@@ -543,9 +543,10 @@ versions bumped; evals above (safety 5/5, the interview's new cases 3/3); calls 
 
 ## Outcome — written by the orchestrator
 
-- Pull request:
-- Added to `BEFORE_PILOT.md`: proposed by the builder (review S6): *Uploaded originals: a sweep of Storage objects that no `knowledge_sources` row names, and a per-business quota on them; when originals are served (KA-9), serve them from the server as attachments with the detected type, never the client's claim.*
-- Proposed for `BEFORE_PILOT.md` by the builder (review S9): *The worker's one process budget is shared by every tenant: a crafted document can use it up and fail everyone's reading with `model_budget`; name the worker as a fourth path in T080's line, and consider a per-business daily cap on extraction calls.*
-- Proposed for `BEFORE_PILOT.md` by the builder (C3 finding): *A chunk of about 80 services or more is cut off at 16,000 output tokens and the whole document fails `model_cut_off`: ask again in halves on `OutputTruncated`, or cut chunks by how many rows they hold, not only by characters.*
-- Range prices ("120-150 ₪" is "from 120" with the upper in the description): the owner confirmed this rule on 2026-12-06.
-- Docs, rules or skills changed because of what we learned:
+- Pull request: #99, squash-merged on 2026-12-06. Verifier: 17 of 17 criteria; CI green after one fix (the owner's pass marks made two eval-script tests gate; c1d1780).
+- Works now: an owner or administrator uploads a PDF, DOCX, TXT or CSV from "מוח עסקי" → "מקורות" or the setup chat; the worker reads it with Haiku and suggestions wait with the file, page and quoted words. Code keeps a fact only when its quote is on the page and its numbers and names are in the quote. Scans, photos, encrypted and empty files are refused in Hebrew.
+- Evals: documents 36 cases, precision 1.00 everywhere, services and prices recall 0.965, 0 wrong prices, 11 injection and the privacy cases 5 of 5; interview 25 cases 3 of 3. The owner's pass marks are in `documents.thresholds.json`. Spend for the task about 1.1 USD of the 2.50 approved.
+- Owner decisions: the job role's first writes (residual accepted until T043); pdfminer.six and python-bidi; the price range rule ("120-150 ₪" is from 120, "עד 150 ₪" in the description); the pass marks.
+- BEFORE_PILOT: taken out T091, T081, T027 and "Suggestions from files"; added "Uploaded documents" (separate-process parsing, S6 Storage sweep and quota, deleting documents, the 80-service cut-off); T080 names the worker as a fourth path (S9); T066 names `sources.extract`.
+- Seen by the verifier, not fixed: the same price list uploaded as PDF and CSV gives each service twice (cross-source duplicates are T209); on the "מקורות" tab the waiting count refreshes only when the page is reopened.
+- Docs changed: product plan v1.4, ADR-026, runbook `upload-documents.md`, `document-parsing.md`, CLAUDE.md commands.

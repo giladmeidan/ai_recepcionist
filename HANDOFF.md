@@ -2,7 +2,7 @@
 
 One page, 60 lines at most, rewritten at the end of each session (`docs/process/workflow.md`, "Session handoff").
 What the project is and how to run it: `CLAUDE.md`. Open and done tasks: `tasks/BOARD.md`. Traps:
-`docs/process/gotchas.md`. Last updated: 2026-12-06.
+`docs/process/gotchas.md`. Last updated: 2026-12-06 (T206 merged).
 
 ## Where we are
 
@@ -19,13 +19,18 @@ a price change, a publish and a rollback.
 **The owner keeps the Brain and reviews suggestions (T102, T201).** "מוח עסקי" (`/businesses/<id>/details`, the old "פרטי
 העסק") shows the live version, the waiting suggestions and every fact with its source. The owner or an administrator
 approves, edits, rejects or approves many at once, edits by form, and can undo their own saves; only the owner publishes.
-Since T213 the page is three tabs (suggestions, facts, changes), with suggestions folded by category and one facts section at a time with search. Nothing makes suggestions yet but `make demo-proposals` (guide: `docs/runbooks/review-suggestions.md`).
+Since T213 the page is three tabs (suggestions, facts, changes), with suggestions folded by category and one facts section at a time with search. Uploaded documents (T206) and `make demo-proposals` make them (guide: `docs/runbooks/review-suggestions.md`).
 Every Brain write goes through the `proposals` module (ADR-024).
 
 **The owner is interviewed (T203).** A new business lands on "סוכן הקמה" (`/businesses/<id>/setup`): the agent asks in
 Hebrew, each answer is recorded at once with the owner's words and an undo, the Brain panel shows readiness and "עדיין
 חסר", and a reload carries on. Publishing with critical facts missing warns first. Each answer is two Haiku calls. Rules:
-ADR-025 (catalog, computed coverage, said or inferred). `make eval EVAL_ARGS="--set interview"`: 20 cases, 60/60.
+ADR-025 (catalog, computed coverage, said or inferred). `make eval EVAL_ARGS="--set interview"`: 25 cases, 3 of 3 each.
+
+**The owner uploads business documents (T206).** "מוח עסקי" → "מקורות" (`?view=sources`) or the setup chat's מקורות step takes a
+PDF, DOCX, TXT or CSV; the worker (`make start` runs it) reads it with Haiku and suggestions wait with file, page and quote.
+Code drops a fact whose quote or numbers are not on the page. Scans and photos are refused (OCR later). Rules: ADR-026.
+`make eval EVAL_ARGS="--set documents"`: 36 cases, gated by the owner's `documents.thresholds.json`. Guide: `docs/runbooks/upload-documents.md`.
 
 **The owner can chat with the receptionist (T105).** On "שיחת ניסיון" (`/businesses/<id>/playground`) it answers in Hebrew
 from the version the chat is pinned to, says when it does not know, takes a message or hands off, and shows the facts and
@@ -38,7 +43,7 @@ today's receptionist. `make eval` refuses while an older `.env` says `EVAL_BUDGE
 
 ## In flight
 
-Nothing is being built. The migration slot is free (T203's migration is merged).
+Nothing is being built. The migration slot is free (T206's migrations are merged and on the shared stack).
 
 ## The process (2026-12-02, and PR #97 on 2026-12-05)
 
@@ -48,10 +53,9 @@ review minors never become board rows; task files and this file have line limits
 
 ## Next
 
-**T206**, upload a price list: full track, takes the migration slot. The owner approves its brief, says yes or no to write
-grants for the job role, and gives a price list or agrees to an invented one. Read `docs/plan/phase-2-plan.md` (T206's
-notes). T211 (Config screen) may run beside it if the briefs show disjoint files. Agents: one turn of the setup chat
-costs money; use the e2e scripted model, and the paid runs are the orchestrator's.
+**T207**, have the website read: full track, `security` `ai`; it may take the migration slot. Read `docs/plan/phase-2-plan.md`
+and the "Uploaded documents" and T066 entries of `tasks/BEFORE_PILOT.md`. T211 (receptionist settings) may run beside it if
+the briefs list disjoint files. Paid runs (evals, recordings) are the orchestrator's, Haiku only.
 
 ## Waiting on the owner
 
