@@ -34,8 +34,13 @@ from pydantic import ValidationError
 
 from aibos_api.modules.brain.models import EntryKind, PolicyTopic, Source
 from aibos_api.modules.brain.service import TABLES
-from aibos_api.modules.proposals.entries import KEY_FIELDS, match_key
-from aibos_api.modules.proposals.suggest import Confidence, DateKind, Suggestion
+from aibos_api.modules.proposals.suggest import (
+    KEY_NAMES,
+    Confidence,
+    DateKind,
+    Suggestion,
+    key_of,
+)
 from aibos_api.modules.sources.chunking import Chunk
 from aibos_api.modules.sources.parsing import clean_text
 from aibos_api.modules.sources.prompts import Extraction, FactOut
@@ -152,7 +157,7 @@ def fields_of(
     its kind does not have, a value that cannot be read). `Unreadable` when the field
     that names the entry cannot be read, or is missing."""
     known = TABLES[kind].data.model_fields
-    keys = KEY_FIELDS[kind]
+    keys = KEY_NAMES[kind]
     found: dict[str, Any] = {}
     left_out = 0
     for one in fact.fields:
@@ -246,7 +251,7 @@ def verify(
             out.dropped += 1 if left_out else 0
             key = (
                 suggestion.kind,
-                match_key(suggestion.kind, suggestion.fields),
+                key_of(suggestion.kind, suggestion.fields),
                 repr(sorted(suggestion.fields.items())),
             )
             if key in seen:
@@ -276,7 +281,7 @@ def _one(
         fields, left_out = fields_of(fact, kind, uploaded_on)
     except Unreadable:
         return None
-    if left_out and not set(fields) - set(KEY_FIELDS[kind]):
+    if left_out and not set(fields) - set(KEY_NAMES[kind]):
         return None  # what it said was left out: only its key is left
     if not numbers_shown(fields, quote):
         return None

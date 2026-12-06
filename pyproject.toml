@@ -357,3 +357,38 @@ forbidden_modules = [
   "aibos_api.modules.proposals.review",
   "aibos_api.modules.brain.writes",
 ]
+
+# T206 (criterion 13): of `proposals`, `sources` and the worker use `suggest.py` and nothing
+# else. `owner`, `review` and the Brain's write file are out of reach by `owner-path` and
+# `brain-writes` above (the Brain is only read: `brain.models`, `brain.service` and
+# `brain.coverage` hold no write); this names the other files of `proposals`. Indirect imports
+# stay allowed: `suggest` itself uses `entries` and `rules`.
+[[tool.importlinter.contracts]]
+id = "sources-proposals"
+name = "sources and the worker reach proposals only through suggest.py"
+type = "forbidden"
+source_modules = ["aibos_api.modules.sources", "aibos_workers"]
+forbidden_modules = [
+  "aibos_api.modules.proposals.entries",
+  "aibos_api.modules.proposals.rules",
+  "aibos_api.modules.proposals.schemas",
+]
+allow_indirect_imports = true
+broken_contract_guidance = "Use proposals.suggest.suggest; the rest of proposals is the owner's path (ADR-024)."
+
+# A module's `router.py` is wired in one place: `aibos_api.app`. No module or job imports
+# another's routes, so a route cannot be reached as a function from code that is not a request.
+[[tool.importlinter.contracts]]
+id = "routers"
+name = "router.py files are imported only by aibos_api.app"
+type = "protected"
+protected_modules = [
+  "aibos_api.modules.brain.router",
+  "aibos_api.modules.identity.router",
+  "aibos_api.modules.onboarding.router",
+  "aibos_api.modules.proposals.router",
+  "aibos_api.modules.receptionist.router",
+  "aibos_api.modules.snapshots.router",
+  "aibos_api.modules.sources.router",
+]
+allowed_importers = ["aibos_api.app"]

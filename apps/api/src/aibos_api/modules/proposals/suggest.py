@@ -66,6 +66,15 @@ FROM_DOCUMENTS = (Source.FILE, Source.WEBSITE)
 _REJECTED_READ = 1000
 
 
+# What names an entry of each kind, and the key two suggestions are compared by: the
+# one way a caller of `suggest` (a job) asks, so it needs nothing else of `entries`.
+KEY_NAMES = KEY_FIELDS
+
+
+def key_of(kind: EntryKind, fields: Mapping[str, Any]) -> str | None:
+    return match_key(kind, fields)
+
+
 class DateKind(StrEnum):
     """What `source_date` is: the document's own date, or the day it was read."""
 
