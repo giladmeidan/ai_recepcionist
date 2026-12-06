@@ -881,8 +881,8 @@ def job_column_findings(rel: Mapping[str, Any], job: Mapping[str, Any]) -> list[
                 f"{', '.join(extra)}, which JOB_COLUMN_GRANTS does not list [T4r]"
             )
     if job["applied"] and job.get("sources"):
-        for privilege, columns in sorted(allowed.items()):
-            missing = sorted(set(columns) - held.get(privilege, set()))
+        for privilege, wanted in sorted(allowed.items()):
+            missing = sorted(set(wanted) - held.get(privilege, set()))
             if missing:
                 found.append(
                     f"{name}: the job role {role} lacks {privilege} on column(s) "
@@ -2565,6 +2565,8 @@ def test_t5_pins_the_narrowed_job_policies_of_proposals_literally() -> None:
     update_cmd, update_using, update_check = JOB_NARROWED[
         ("public.proposals", "proposals_update_job")
     ]
+    assert insert_check is not None and update_check is not None
+    assert update_using is not None
 
     def found(*policies: dict[str, Any]) -> list[str]:
         relation = doctored_relation(

@@ -32,11 +32,14 @@ from aibos_api.core.db import (
 )
 from aibos_api.core.jobs import procrastinate_adapter
 from aibos_api.core.jobs.business import apply_job_business
-from aibos_api.core.jobs.port import Binding, JobContext, JobId, JobStatus
-from aibos_api.core.jobs.procrastinate_adapter import (
+from aibos_api.core.jobs.port import (
+    Binding,
+    JobContext,
+    JobId,
     JobQueueUnavailable,
-    ProcrastinateJobQueue,
+    JobStatus,
 )
+from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 from aibos_api.core.settings import Settings, load_settings
 from pydantic import SecretStr
 from sqlalchemy import text

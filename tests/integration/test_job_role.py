@@ -996,7 +996,7 @@ T206_SELECT = (
     "proposals",
     "services",
 )
-T206_COLUMNS: dict[tuple[str, str], tuple[str, ...]] = {
+T206_COLUMNS: dict[tuple[str, str], list[str]] = {
     ("knowledge_sources", "UPDATE"): [
         "dropped_count",
         "failure_code",
