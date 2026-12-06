@@ -9,7 +9,7 @@ UV_RUN := uv run --locked --all-packages
 PNPM := pnpm --config.verify-deps-before-run=error
 PY_PATHS := apps/api/src apps/workers/src apps/api/tests apps/workers/tests packages/api-contracts/scripts packages/api-contracts/tests scripts
 
-.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals record-interview
+.PHONY: help setup doctor lint format typecheck imports test secrets secrets-guard contracts contract-check verify up down status start worker e2e eval demo demo-salon demo-versions demo-proposals record-interview record-documents
 
 help: ## Show this list
 	@echo "Targets:"
@@ -159,6 +159,15 @@ record-receptionist: ## Record the receptionist's cassettes: 5 real Haiku calls,
 .PHONY: record-interview
 record-interview: ## Record the setup interview's cassette: 8 real Haiku calls, cap 0.25 USD, one attempt (owner or orchestrator only)
 	LLM_RECORD=1 LLM_RUN_BUDGET_USD=0.25 $(UV_RUN) pytest tests/integration/test_interview_cassettes.py -k test_record_interview_cassettes -rs -s
+
+# T206: the one recording session of the document reading's cassettes. NOT a stage of
+# `make verify`: three real Haiku calls (two uploaded documents; well under a cent, the budget the
+# run enforces on itself is 0.25), needs ANTHROPIC_API_KEY in the root .env and the stack (`make up`;
+# the job writes to a throwaway database). It refuses when a cassette exists, and the test refuses
+# any budget above 0.25.
+.PHONY: record-documents
+record-documents: ## Record the document reading's cassettes: 3 real Haiku calls, cap 0.25 USD, one attempt (owner or orchestrator only)
+	LLM_RECORD=1 LLM_RUN_BUDGET_USD=0.25 $(UV_RUN) pytest tests/integration/test_document_cassettes.py -k test_record_document_cassettes -rs -s
 
 # T104: stage 9 of `make verify`. Replays the recorded cassettes through the real Claude
 # adapter, plus the static checks on the cassettes and the SDK import boundary. No key, no

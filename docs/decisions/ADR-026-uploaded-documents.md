@@ -26,7 +26,11 @@ decision 6: the first write grant gives its residual real reach). Reading Hebrew
    end check, for `reading`, `failed` and each `llm_calls` row, so a rolled-back attempt keeps its cost row and the
    screen sees progress. Model calls run while the handler's own transaction is idle; `suggest`, `done` and the counts
    come last. Two attempts, 300 s each. Rejected: the cost row in the handler's transaction (lost on rollback).
-   (Built with the extraction, step 3.)
+   Built in step 3: `JobScope` (the scope `business_scope` returns) opens the same transaction again under
+   `side`, `JobContext.side_transaction()` hands it to a handler, and `aibos_api.modules.sources.extract`
+   uses it for `reading`, `failed` and `DatabaseCallSink` (one `llm_calls` row per call). A handler never
+   touches, inside a side transaction, a row its own transaction changed (it would wait for it): the source
+   row is written by the attempt only at its end.
 3. **A job's audit actor is NULL**, allowed only because the job's insert policy does not ask for one: a user's
    insert policy still demands `actor_user_id = auth.uid()`. The two defaults that name `auth.uid()` on
    `audit_events.actor_user_id` and `proposals.created_by` are the function's body written with `pg_catalog` names,

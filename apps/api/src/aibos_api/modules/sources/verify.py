@@ -85,6 +85,7 @@ _CURRENCY = re.compile(r'₪|ש["״]ח|שקלים|שקל|ILS|NIS', re.IGNORECASE
 _MONTH_DAY = re.compile(r"^([0-9]{1,2})-([0-9]{1,2})$")
 _PRICE_KINDS = ("fixed", "from", "on_consultation")
 _DIGITS = re.compile(r"[0-9]+")
+_THOUSANDS = re.compile(r"(?<![0-9])[0-9]{1,3}(?:,[0-9]{3})+(?![0-9])")
 _TIMES = ("opens_at", "closes_at", "break_starts_at", "break_ends_at")
 _PLAIN = re.compile(r"\s+")
 
@@ -176,7 +177,13 @@ def fields_of(
 
 
 def _numbers(quote: str) -> set[int]:
-    return {int(n) for n in _DIGITS.findall(normal(quote).replace(",", ""))}
+    """The numbers a quote holds. A comma is a separator ("120,45" in a CSV row is 120
+    and 45) and, between groups of three digits, a thousands mark ("1,200" is 1200 as
+    well as 1 and 200)."""
+    text = normal(quote)
+    found = {int(n) for n in _DIGITS.findall(text)}
+    found |= {int(m.replace(",", "")) for m in _THOUSANDS.findall(text)}
+    return found
 
 
 def _durations(quote: str) -> set[int]:

@@ -1,0 +1,46 @@
+# Upload business documents (T206)
+
+What the owner does, what runs, and how to look at it. Written with step 3 (the reading); the screens
+come with step 4.
+
+## What happens to a file
+
+1. `POST /v1/businesses/{id}/sources/files?name=...` takes the file's bytes (PDF, DOCX, TXT or CSV with a text
+   layer; at most 10 MB, 30 PDF pages, 60,000 characters). It reads the type from the bytes, refuses what it cannot
+   read with a code and keeps nothing, stores the original in Storage with the caller's own token, stores the text
+   of each page, and queues one `sources.extract` job. The same bytes again are the same source.
+2. The worker (`make start` runs it; `make worker` runs it alone with a sample job) takes the job. It marks the
+   source `reading` (the list shows it at once), cuts the pages into chunks of up to 6,000 characters, and asks
+   Haiku (`document-extract-v1`) once per chunk. Each call's cost is a row of `llm_calls`, written even when the
+   attempt later fails.
+3. Code decides what stays (`modules/sources/verify.py`): a fact is kept only when its quote is on its page and
+   every number it states is in the quote. The rest is dropped and counted. What stays goes to
+   `proposals.suggest` as a suggestion from the file (name, page, the quote, the upload day), at most 200 open in all
+   and 5 per key; a value an owner rejected before is not suggested again from a file.
+4. The source is `done` with its counts (new, already known, dropped, over the caps, rejected before), and
+   `knowledge_source.read` is written with no actor. Nothing reaches the Brain until a person approves.
+
+A failure: two attempts, 300 s each. After the last (or at once for no key, a refusal or a budget) the source is
+`failed` with a code: `model_unavailable`, `model_budget`, `model_refused`, `model_failed`, `model_cut_off`,
+`timed_out` or `internal_error`. The owner can upload the same file again to queue it again; a source queued or
+reading for 15 minutes is listed `stalled` and is queued again the same way.
+
+## Look at it
+
+- The list: `GET /v1/businesses/{id}/sources`.
+- A source and its counts, as the owner's role cannot reach them: `select status, failure_code, suggested_count,
+  known_count, dropped_count, over_cap_count, rejected_before_count from public.knowledge_sources`.
+- What a reading cost: `select prompt_version, outcome, cost_usd from public.llm_calls where purpose =
+  'document_extract'`.
+- What it did: `select action, payload from public.audit_events where action like 'knowledge_source.%'`. A payload
+  holds codes and counts, never a name or a word of the file.
+
+## Money
+
+The worker has one Claude port and one budget per process (`LLM_RUN_BUDGET_USD`, default 1.00), like the API. A
+process with no key fails each source with `model_unavailable` and spends nothing. Evals and recordings are Haiku only
+and capped: `make record-documents` (0.25) and `make eval EVAL_ARGS="--set documents"` (`EVAL_BUDGET_USD`, at most 1.00).
+
+## Not built yet (step 4, or later tasks)
+
+The screens; opening or deleting an original (KA-9); photos and scans (KA-10); websites (T207).

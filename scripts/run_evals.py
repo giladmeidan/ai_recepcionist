@@ -71,6 +71,7 @@ from sqlalchemy import text
 
 demo_salon: Any = importlib.import_module("demo_salon")
 interview_evals: Any = importlib.import_module("interview_evals")
+document_evals: Any = importlib.import_module("document_evals")
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CASES_FILE = REPO_ROOT / "packages/eval-datasets/receptionist.he.yaml"
@@ -955,11 +956,15 @@ def main(
     parser.add_argument("--case", action="append", default=[])
     parser.add_argument("--write-baseline", action="store_true")
     parser.add_argument(
-        "--set", choices=("receptionist", "interview"), default="receptionist"
+        "--set",
+        choices=("receptionist", "interview", "documents"),
+        default="receptionist",
     )
     args = parser.parse_args(argv)
     if args.set == "interview":
         return _interview(args, settings, env, make_port, results_dir)
+    if args.set == "documents":
+        return _documents(args, env, make_port, results_dir)
     env = environment() if env is None else env
     chosen: list[Case] = []
     stack = settings
@@ -1054,6 +1059,48 @@ def _interview(
         results_dir=results_dir,
         cases_path=interview_evals.CASES_FILE,
         baseline_path=interview_evals.BASELINE_FILE,
+    )
+    return code
+
+
+def _documents(
+    args: argparse.Namespace,
+    env: Mapping[str, str] | None,
+    make_port: Callable[[Budget, str], SinkBinder] | None,
+    results_dir: Path,
+) -> int:
+    """`--set documents` (T206): the same refusals and money rules; no database and no
+    account, only the model call."""
+    env = environment() if env is None else env
+    chosen: list[Any] = []
+    try:
+        reason = refusal(env, make_port is None)
+        if reason is None and args.write_baseline and args.case:
+            reason = "--write-baseline needs a complete run: do not name a case."
+        if reason is None:
+            cases = document_evals.load_cases(document_evals.CASES_FILE)
+            chosen = [c for c in cases if not args.case or c.id in args.case]
+            if len(chosen) != len(set(args.case) or chosen):
+                reason = "--case names a case that is not in the dataset."
+    except document_evals.EvalError as problem:
+        reason = str(problem)
+    except Exception as error:  # noqa: BLE001 - a bad dataset and the like
+        reason = f"Could not start ({type(error).__name__})."
+    if reason is not None:
+        say(f"Stopped before any call: {reason}")
+        return 2
+    cap = Decimal(env["EVAL_BUDGET_USD"])
+    model = env.get("EVAL_MODEL", MODEL)
+    port = (make_port or real_port)(Budget(cap), model)
+    code: int = document_evals.main(
+        chosen,
+        cap=cap,
+        model=model,
+        port=port,
+        write_new_baseline=args.write_baseline,
+        results_dir=results_dir,
+        cases_path=document_evals.CASES_FILE,
+        baseline_path=document_evals.BASELINE_FILE,
     )
     return code
 

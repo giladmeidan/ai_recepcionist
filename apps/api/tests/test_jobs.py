@@ -38,6 +38,7 @@ from aibos_api.core.jobs.port import (
     BusinessScope,
     JobContext,
     JobDefinition,
+    JobError,
     JobId,
     JobQueuePort,
     JobQueueUnavailable,
@@ -47,6 +48,7 @@ from aibos_api.core.jobs.port import (
     UnknownJob,
     execute_job,
     should_retry,
+    side_scope_of,
 )
 from aibos_api.core.jobs.procrastinate_adapter import (
     SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS,
@@ -1270,3 +1272,45 @@ def test_the_clock_is_keyword_only_and_defaults_to_the_real_utc_time(
     now = utc_now()
     assert now.tzinfo is UTC
     assert before <= now <= datetime.now(UTC)
+
+
+# --- side transactions (T206, ADR-026 decision 2) -------------------------------------
+
+
+def test_a_scope_with_a_side_hands_the_handler_a_transaction_for_its_business() -> None:
+    business = uuid.uuid4()
+    opened: list[uuid.UUID] = []
+
+    @asynccontextmanager
+    async def opening(business_id: uuid.UUID) -> AsyncIterator[Any]:
+        opened.append(business_id)
+        yield "a session"
+
+    class WithSide:
+        def __call__(self, business_id: uuid.UUID) -> Any:
+            return opening(business_id)
+
+        side = staticmethod(opening)
+
+    side = side_scope_of(WithSide(), business)
+    assert side is not None
+
+    async def use() -> None:
+        async with side() as session:
+            assert cast(Any, session) == "a session"
+
+    asyncio.run(use())
+    assert opened == [business]
+
+
+def test_a_scope_without_a_side_gives_none_and_the_context_refuses_to_use_one() -> None:
+    assert side_scope_of(unscoped, uuid.uuid4()) is None
+    context = JobContext(
+        business_id=uuid.uuid4(),
+        job_id=JobId(1),
+        attempt=1,
+        job_name="x",
+        session=cast(Any, None),
+    )
+    with pytest.raises(JobError, match="no side transactions"):
+        context.side_transaction()

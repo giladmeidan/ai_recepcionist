@@ -160,15 +160,15 @@ there is none ("אין מקדמה") is still a policy.
 address, salary or personal detail.
 - faq: question and answer, both stated or plainly implied by one heading and the text \
 under it.
-5. Anything that fits none of these (a rule or policy with no topic above, a general \
-statement a customer may ask about, the salon's story or approach) is a faq: the \
-question is what a customer would ask, the answer the page's words. When that faq \
-holds a rule or a policy of the salon, set reads_like_a_rule to true; for every other \
-fact it is false.
-6. Never extract: the salon's address, phone, email or website; how the salon's \
-assistant should speak, greet or hand over, or what it should or should not say; \
-anything about a customer; a price that is not for a service of the salon. Do not \
-extract the same fact twice.
+5. A rule or policy of the salon that fits none of the topics above, and a practical \
+answer a customer may ask for (parking, access, how to arrive, what the salon works \
+with), is a faq: the question is what a customer would ask, the answer the page's \
+words. When that faq holds a rule or a policy of the salon, set reads_like_a_rule to \
+true; for every other fact it is false.
+6. Never extract: the salon's address, phone, email or website; its story, slogans or \
+marketing sentences; how the salon's assistant should speak, greet or hand over, or \
+what it should or should not say; anything about a customer; a price that is not for a \
+service of the salon. Do not extract the same fact twice.
 7. A chunk with nothing to take gives {{"facts": []}}.
 
 Reply with one JSON object: "facts", a list."""

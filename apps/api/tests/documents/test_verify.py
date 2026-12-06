@@ -264,6 +264,39 @@ def test_a_duration_may_be_numbers_of_minutes_or_hours_or_words() -> None:
     assert len(kept.suggestions) == 3 and kept.dropped == 1
 
 
+def test_a_comma_separates_numbers_in_a_csv_row_and_marks_thousands_in_a_price() -> (
+    None
+):
+    page = Chunk((Page(1, "תספורת נשים,120,45,\nהחלקה 1,200 ש״ח"),))
+    facts = [
+        fact(
+            "service",
+            {
+                "name": "תספורת נשים",
+                "price_kind": "fixed",
+                "price_amount": "120",
+                "duration_minutes": "45",
+            },
+            "תספורת נשים,120,45,",
+        ),
+        fact(
+            "service",
+            {"name": "החלקה", "price_kind": "fixed", "price_amount": "1200"},
+            "החלקה 1,200 ש״ח",
+        ),
+        fact(  # 12045 is not in "120,45"
+            "service",
+            {"name": "תספורת", "price_kind": "fixed", "price_amount": "12045"},
+            "תספורת נשים,120,45,",
+        ),
+    ]
+    kept = verify(
+        [(page, Extraction(facts=facts))], file_name="x", uploaded_on=UPLOADED
+    )
+    assert [s.fields["name"] for s in kept.suggestions] == ["תספורת נשים", "החלקה"]
+    assert kept.dropped == 1
+
+
 def test_a_faq_that_reads_like_a_rule_carries_the_note() -> None:
     text = "ילדים מתחת לגיל 6 לא נכנסים לעמדת הצבע"
     chunk = Chunk((Page(1, text),))
