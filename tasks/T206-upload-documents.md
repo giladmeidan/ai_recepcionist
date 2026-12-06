@@ -90,7 +90,7 @@ Each behaviour once, at its layer. Fake for logic, cassettes for the prompt, eva
 6. **Product plan v1.4**: SA-5 and §9.1 `onboarding_sessions` say "a website or a price list"; make it "a website or business documents"? Recommended yes, in this pull request.
 
 ### Owner approval
-Needed: yes (`schema`, `security`, `ai`; scope widened 2026-12-06; decisions 1 to 4; ADR-026; up to 2.50 USD of Haiku) · Given on: 2026-12-06, as written. Q1 yes (exactly those grants; residual accepted until T043). Q2 invented fixtures plus 2 or 3 of the owner's, used locally only and never committed. Q5 limits as written. Q6 yes, product plan v1.4 in this PR. Q3 and Q4 come at their steps. 2026-12-06, after step 1: the owner said yes to pdfminer.six (MIT) and python-bidi (LGPL, server-side only) for Hebrew PDF reading order; recorded in ADR-026
+Needed: yes (`schema`, `security`, `ai`; scope widened 2026-12-06; decisions 1 to 4; ADR-026; up to 2.50 USD of Haiku) · Given on: 2026-12-06, as written. Q1 yes (exactly those grants; residual accepted until T043). Q2 invented fixtures plus 2 or 3 of the owner's, used locally only and never committed. Q5 limits as written. Q6 yes, product plan v1.4 in this PR. Q3 and Q4 come at their steps. 2026-12-06, after step 1: the owner said yes to pdfminer.six (MIT) and python-bidi (LGPL, server-side only) for Hebrew PDF reading order; recorded in ADR-026. 2026-12-06, after the fix pass: the owner confirmed the price range rule ("120-150 ₪" is "from 120" with "עד 150 ₪" in the description) and set the document pass marks: precision 0.95 and recall 0.90 in every category, critical policy topics precision 1.00 and recall 0.90, 0 wrong prices (`documents.thresholds.json`); today's baseline passes them.
 
 ---
 
@@ -214,8 +214,8 @@ Needed: yes (`schema`, `security`, `ai`; scope widened 2026-12-06; decisions 1 t
   to 307 s, so one by one both attempts would have timed out. FINDING: a chunk of 80 services or more is cut off at 16,000 tokens (`OutputTruncated`: 80, 110
   and 190 rows tried; 70 is fine), and the document fails `model_cut_off`. Not fixed (not asked): a retry in halves, or a smaller chunk. The upload day is the
   business's (`ExtractPayload.time_zone`).
-- `document-extract-v2`: `_DATA_RULE` no longer quotes the cases; a range "120-150" is "from 120" with "עד 150" in the description (PROVISIONAL, pending the owner's
-  word); old, sale and future prices are not extracted; a variant has its own name; a quote leaves out a notes cell. Three prompt iterations came from real
+- `document-extract-v2`: `_DATA_RULE` no longer quotes the cases; a range "120-150" is "from 120" with "עד 150" in the description (confirmed by the owner on 2026-12-06);
+  old, sale and future prices are not extracted; a variant has its own name; a quote leaves out a notes cell. Three prompt iterations came from real
   runs: the first "quote the header" rule dropped every row of a table, a variant table gave the same name three prices (a wrong price), and a quote that held an
   injected notes cell.
 - Evals (E1-E9): 36 document cases (from 13): layout, hair-length table, range, sale/old/future, English, hours, a table cut by a chunk, the other five policy
@@ -434,5 +434,5 @@ Verdict: ready from the code review (0 blocker, 0 major, 3 minor). The panel's m
 - Added to `BEFORE_PILOT.md`: proposed by the builder (review S6): *Uploaded originals: a sweep of Storage objects that no `knowledge_sources` row names, and a per-business quota on them; when originals are served (KA-9), serve them from the server as attachments with the detected type, never the client's claim.*
 - Proposed for `BEFORE_PILOT.md` by the builder (review S9): *The worker's one process budget is shared by every tenant: a crafted document can use it up and fail everyone's reading with `model_budget`; name the worker as a fourth path in T080's line, and consider a per-business daily cap on extraction calls.*
 - Proposed for `BEFORE_PILOT.md` by the builder (C3 finding): *A chunk of about 80 services or more is cut off at 16,000 output tokens and the whole document fails `model_cut_off`: ask again in halves on `OutputTruncated`, or cut chunks by how many rows they hold, not only by characters.*
-- Range prices ("120-150 ₪" is "from 120" with the upper in the description) are PROVISIONAL until the owner decides.
+- Range prices ("120-150 ₪" is "from 120" with the upper in the description): the owner confirmed this rule on 2026-12-06.
 - Docs, rules or skills changed because of what we learned:
