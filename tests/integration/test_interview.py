@@ -24,6 +24,7 @@ import pytest
 from aibos_api.app import create_app
 from aibos_api.core.db import SessionFactory, create_engine, create_session_factory
 from aibos_api.core.errors import AppError
+from aibos_api.modules.brain import writes
 from aibos_api.modules.brain.models import EntryKind
 from aibos_api.modules.brain.service import DuplicateEntry
 from aibos_api.modules.llm import (
@@ -32,7 +33,9 @@ from aibos_api.modules.llm import (
     Budget,
     BudgetExceeded,
     LLMError,
+    LLMRequest,
     ProviderOverloaded,
+    Reply,
     ScriptedLLM,
     scripted_reply,
 )
@@ -851,7 +854,7 @@ async def test_a_change_refused_half_way_writes_none_of_its_facts(
 ) -> None:
     """The fourth day of the week takes a key another writer took: the week is one
     savepoint, so no day of it is kept, and all six are counted."""
-    real = owner.insert_entry
+    real = writes.insert_entry
     calls = 0
 
     async def insert_entry(*args: Any, **kwargs: Any) -> Any:
@@ -921,11 +924,11 @@ class Served:
         script = model._script
         send = script.send
 
-        async def held(request: Any, name: str) -> Any:
+        async def held(request: LLMRequest, model: str) -> Reply:
             if request.purpose == "interview_extract":
                 self.entered.set()
                 await self.release.wait()
-            return await send(request, name)
+            return await send(request, model)
 
         script.send = held  # type: ignore[method-assign]
 

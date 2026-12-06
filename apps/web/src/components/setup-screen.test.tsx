@@ -178,6 +178,14 @@ describe.each(["he", "en"] as const)("the setup screen in %s", (locale) => {
     expect(buttons(out).filter((b) => b === s.echo.undo)).toEqual([]);
   });
 
+  it("an undone none read again names nothing, and says only that there was one", () => {
+    const gone = { id: NONE, kind: null, field: null, entry_id: null, quote: null, undone: true };
+    const out = draw(locale, { turns: [turn({ changes: [], nones: [gone] })] });
+    expect(out).toContain(`>${esc(s.echo.noneGone)}<`);
+    expect(out).not.toContain(`>${esc(s.echo.none.replace("{what}", ""))}<`);
+    expect(out).toContain(`>${esc(s.echo.undone)}<`);
+  });
+
   it("a reply whose words were not kept shows the catalog's hint, and nothing that says error", () => {
     const out = draw(locale, { turns: [turn({ reply: null, fallback: "claims_a_record" })] });
     expect(out).toContain(esc(m.Catalog.location.phone.hint));

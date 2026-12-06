@@ -744,6 +744,7 @@
       "title": "Recorded in the Business Brain",
       "quote": "In your words",
       "none": "You said there is none: {what}",
+      "noneGone": "You said there is none",
       "undone": "Undone",
       "undo": "Undo",
       "undoOf": "Undo: {name}",

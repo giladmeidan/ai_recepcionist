@@ -282,13 +282,15 @@ function ChangeItem({ change, undo }: { change: ChangeEcho; undo: UndoSlot }) {
   );
 }
 
+// An undone none is deleted, so after a reload its row names nothing (no kind, field or quote): the line then says only
+// that there was a "none", never an empty label.
 function NoneItem({ none, undo }: { none: RecordedNone; undo: UndoSlot }) {
   const t = useTranslations("Setup.echo");
   const name = useNoneName()(none);
   return (
     <li className="flex flex-col gap-1.5 rounded-lg bg-background px-3 py-2.5 text-sm">
       <div className="flex flex-wrap items-start justify-between gap-2">
-        <p>{t("none", { what: name })}</p>
+        <p>{name ? t("none", { what: name }) : t("noneGone")}</p>
         {none.undone ? <Undone id={none.id} /> : undo({ kind: "none", id: none.id, name })}
       </div>
       {none.quote && <Quote text={none.quote} />}
