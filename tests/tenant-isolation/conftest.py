@@ -824,7 +824,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         ),
         touch="updated_at",
         grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
-        absent_on=frozenset({"real"}),
     ),
     IsolationEntry(
         "public.documents",
@@ -840,7 +839,6 @@ REGISTRY: tuple[IsolationEntry, ...] = (
             "insert into public.documents (business_id, id, source_id, position, "
             "page_number, text) values (:business, :id, :business, 2 + {n}, 2, 'x')"
         ),
-        absent_on=frozenset({"real"}),
     ),
     # T203: the owner's nones, the setup session and its messages.
     IsolationEntry(
