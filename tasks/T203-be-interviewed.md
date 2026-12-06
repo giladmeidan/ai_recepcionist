@@ -295,7 +295,23 @@ Findings in the agents' replies; one fix pass, checked by the orchestrator again
 | 7–10 | reviewer m5, qa m1–m4 | minor | Untested: dependency not applicable, suggestion's entry, section value over none, turn backstops | fixed in 7ee6bb4 (tests) |
 | 11–12 | reviewer m1, security note | minor | Overview invariant 5; "owner only" quote comment | fixed in 7ee6bb4 (docs) |
 
-End review (steps 3 and 4):
+End review (diff `3627c81..0985512`): `reviewer`, `security-reviewer`, `qa-reviewer`, `ux-reviewer`, `eval-engineer`, all Opus.
+0 blockers. One fix pass in two parts (A: API and evals; B: web), checked by the orchestrator against each finding.
+
+| # | Who | Sev. | What | Status |
+|---|---|---|---|---|
+| 1 | reviewer M1 | major | Extraction told a different question than the screen shows | fixed in 0e90c56, 1a7ae99 (server `open_question`, used by both) |
+| 2 | security m1, eval M5 | major | Only a price's digits were checked against the quote | fixed in 0e90c56 (hours, durations, phone, closed day) |
+| 3 | qa M1, eval M4, security m2 | major | A hedge became a suggestion; Hebrew-only, narrow hedge list | fixed in 0e90c56 |
+| 4 | qa M2 | major | No test of a dead turn (stale claim, late writer) | fixed in 0e90c56 (tests) |
+| 5 | eval M1–M3, M6 | major | Fallbacks hid rule breaks; singular and injection checks too narrow; D5 unchecked | fixed in a5936d0 (20 cases, 9 safety) |
+| 6 | ux M1–M4 | major | Focus/announce after undo and moves; stale question on empty steps; warning's way back; critical items | fixed in 7db18a9, 1a7ae99 |
+| 7 | reviewer m1–m5, qa m1–m5, eval m1–m10, ux m1–m5 | minor | Off-list pick, write vs deadline, stream flash, plan text, refresh race, test gaps, case edits, a11y details | fixed in af2c502–123535a |
+| 8 | security m3 | minor | No per-business spend cap on the interview | before pilot (added to the existing spend row) |
+| 9 | eval follow-up | — | `price-from` lost a fact to one bad field; ask asked to repeat | fixed in 123535a (ask v5) |
+
+Evals after the fix pass (orchestrator, Haiku): 20 cases × 3, 60/60, safety 9 of 9 at 3/3, no fallback, $0.0189; baseline
+written. Recordings for extract-v2 and ask-v5 $0.004. All paid runs of the task about $0.10 of the $1.25 approved.
 
 ---
 

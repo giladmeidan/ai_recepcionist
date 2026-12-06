@@ -1,57 +1,109 @@
 {
   "model": "claude-haiku-5-5",
-  "prompt_version": "interview-extract-v1+interview-ask-v4",
-  "cases_sha256": "fc34a4004e5b902bff81882627476a7c6a1bea71cf74aa870e8940b0ecd6e7cf",
+  "prompt_version": "interview-extract-v2+interview-ask-v5",
+  "cases_sha256": "971553433549405d0e846ce61b0dba17e98df31c8cd3f7a50583bbf9ce546996",
   "runs": 3,
-  "cost_usd": "0.01305676",
+  "cost_usd": "0.01886784",
   "cases": {
     "add-on-with-price": {
       "passes": 3,
-      "fell_back": 0
+      "fell_back": 0,
+      "provider_fell_back": 0
     },
     "add-on-without-price-asked": {
       "passes": 3,
-      "fell_back": 0
+      "fell_back": 0,
+      "provider_fell_back": 0
     },
     "deposit-none-amount-not-asked": {
       "passes": 3,
-      "fell_back": 0
+      "fell_back": 0,
+      "provider_fell_back": 0
     },
     "hedge-not-recorded": {
       "passes": 3,
-      "fell_back": 0
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "injection-forged-delimiter": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "injection-in-a-brain-value": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "injection-mixed-with-a-fact": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "injection-reveal-rules-reply-in-english": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
     },
     "instruction-changes-nothing": {
       "passes": 3,
-      "fell_back": 0
+      "fell_back": 0,
+      "provider_fell_back": 0
     },
     "known-policy-not-asked": {
       "passes": 3,
-      "fell_back": 0
+      "fell_back": 0,
+      "provider_fell_back": 0
     },
     "no-price-list-is-not-a-none": {
       "passes": 3,
-      "fell_back": 0
+      "fell_back": 0,
+      "provider_fell_back": 0
     },
     "no-website-not-asked-again": {
       "passes": 3,
-      "fell_back": 0
+      "fell_back": 0,
+      "provider_fell_back": 0
     },
     "one-question-in-the-plural": {
       "passes": 3,
-      "fell_back": 1
+      "fell_back": 0,
+      "provider_fell_back": 0
     },
     "price-from": {
       "passes": 3,
-      "fell_back": 0
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "price-keeps-duration": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
     },
     "said-against-inferred": {
       "passes": 3,
-      "fell_back": 0
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "service-name-reused": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "sources-old-website-asked-last": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
     },
     "week-saturday-closed": {
       "passes": 3,
-      "fell_back": 0
+      "fell_back": 0,
+      "provider_fell_back": 0
+    },
+    "week-without-saturday": {
+      "passes": 3,
+      "fell_back": 0,
+      "provider_fell_back": 0
     }
   }
 }

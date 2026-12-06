@@ -51,11 +51,15 @@ path becomes trusted (ADR-010's own risk).
    This is the one exception to invariant 5.
 5. **Said or inferred.** An interview fact takes the owner's path (`owner`, approved, an undo) only when it validates
    and its quote is found verbatim in this turn's owner message: NFC, invisible marks removed, white space collapsed,
-   at least 2 characters, a price's digits inside the quote, and no word of doubt in its sentence or the next.
+   at least 2 characters, and every number it states shown in the quote (the price; the hours of opening, closing
+   and breaks; a duration in digits or a fixed word such as "חצי שעה"; the phone's digits); a closed day needs a
+   closing word ("סגור"). No word of doubt may stand in its sentence or in the next short clause before or after it;
+   when the quote is not verbatim the whole message is read for doubt. "בערך" before a duration is not doubt, before
+   a price it is. A field code cannot read is left out and counted, and the rest of the fact stands.
    `proposals.owner.say_facts` finds the entry by match key, writes only the stated fields, keeps the quote on the
    `proposals` row, and makes each entry one change (the weekdays of one turn are one). Any other fact becomes an
    `interview` suggestion from `onboarding/inferred.py`, with the owner's whole message as its quote; that file is in
-   the `owner-path` contract. A hedged fact is dropped; a none that is not said is dropped (there is no suggested none).
+   the `owner-path` contract. A hedged fact is dropped, never a suggestion; a none that is not said is dropped (there is no suggested none).
 6. **A turn makes two model calls, none inside a transaction:** `interview-extract` (structured), code validates and
    writes in one transaction, coverage again, code takes the top three candidates of the session's state, then
    `interview-ask` (streamed) picks one and words it. A pick outside the candidates counts as the first. What the
