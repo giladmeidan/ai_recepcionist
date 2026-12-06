@@ -40,6 +40,7 @@ from aibos_api.core.jobs.port import (
     JobDefinition,
     JobId,
     JobQueuePort,
+    JobQueueUnavailable,
     JobRejected,
     JobStatus,
     PermanentJobError,
@@ -49,7 +50,6 @@ from aibos_api.core.jobs.port import (
 )
 from aibos_api.core.jobs.procrastinate_adapter import (
     SHUTDOWN_GRACEFUL_TIMEOUT_SECONDS,
-    JobQueueUnavailable,
     ProcrastinateJobQueue,
     _RetryByDefinition,
     build_connect_kwargs,

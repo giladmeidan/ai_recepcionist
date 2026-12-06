@@ -1,0 +1,218 @@
+"""The uploaded documents: register one, put it in the queue again, list them (T206).
+
+Every function takes the user's session (`UserSessionDep`) and never opens one, so
+Row-Level Security decides what is visible. The SQL is bound parameters only. The caller
+checks the role (`require_role`) before it writes. Logs carry ids, never a name or text.
+
+The same bytes are one source: `(business_id, sha256)` is unique, and `register_file`
+answers the existing one when two uploads race. A source that failed, or that has been
+queued or reading for 15 minutes, is queued again by the next upload of the same bytes.
+"""
+
+import uuid
+from typing import Any
+
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from aibos_api.modules.audit.service import AuditAction, AuditTarget, record
+from aibos_api.modules.identity.businesses import Role
+from aibos_api.modules.sources.parsing import ParsedDocument
+from aibos_api.modules.sources.schemas import SourceStatus, SourceView
+
+# Who may upload and queue again: the same two roles as the Brain's writers. Storage's
+# own
+# policy repeats it (migration `documents_storage`).
+WRITERS = frozenset({Role.OWNER, Role.ADMINISTRATOR})
+STALLED_AFTER = "15 minutes"
+_SHA256_KEY = "knowledge_sources_sha256_key"
+
+_COLUMNS = (
+    "id, kind, name, file_type, size_bytes, status, failure_code, pages, characters, "
+    "pages_without_text, suggested_count, known_count, dropped_count, over_cap_count, "
+    "rejected_before_count, created_at, updated_at, "
+    f"(status in ('queued', 'reading') and updated_at < now() - interval "
+    f"'{STALLED_AFTER}') as stalled"
+)
+
+
+def _view(row: Any) -> SourceView:
+    values = dict(row)
+    if values.pop("stalled"):
+        values["status"] = SourceStatus.STALLED
+    return SourceView(**values)
+
+
+async def find_by_hash(
+    session: AsyncSession, business_id: uuid.UUID, sha256: str
+) -> SourceView | None:
+    row = (
+        (
+            await session.execute(
+                text(
+                    f"select {_COLUMNS} from public.knowledge_sources "
+                    "where business_id = :business_id and sha256 = :sha256"
+                ),
+                {"business_id": business_id, "sha256": sha256},
+            )
+        )
+        .mappings()
+        .one_or_none()
+    )
+    return None if row is None else _view(row)
+
+
+async def get_source(
+    session: AsyncSession, business_id: uuid.UUID, source_id: uuid.UUID
+) -> SourceView:
+    row = (
+        (
+            await session.execute(
+                text(
+                    f"select {_COLUMNS} from public.knowledge_sources "
+                    "where business_id = :business_id and id = :id"
+                ),
+                {"business_id": business_id, "id": source_id},
+            )
+        )
+        .mappings()
+        .one()
+    )
+    return _view(row)
+
+
+async def list_sources(
+    session: AsyncSession, business_id: uuid.UUID
+) -> list[SourceView]:
+    """Every source of the business, newest first."""
+    result = await session.execute(
+        text(
+            f"select {_COLUMNS} from public.knowledge_sources "
+            "where business_id = :business_id order by created_at desc, id"
+        ),
+        {"business_id": business_id},
+    )
+    return [_view(row) for row in result.mappings().all()]
+
+
+async def register_file(
+    session: AsyncSession,
+    business_id: uuid.UUID,
+    *,
+    source_id: uuid.UUID,
+    name: str,
+    file_type: str,
+    size_bytes: int,
+    sha256: str,
+    document: ParsedDocument,
+) -> tuple[SourceView, bool]:
+    """The source row (`queued`), its pages with text and the `knowledge_source.added`
+    event, all in the caller's transaction. Returns the source and whether this call
+    made
+    it: when the same bytes are there already (an upload that raced this one), nothing
+    is
+    written and the existing source is returned with `False`."""
+    raced = False
+    try:
+        async with session.begin_nested():
+            await session.execute(
+                text(
+                    "insert into public.knowledge_sources (business_id, id, kind, "
+                    "name, file_type, size_bytes, sha256, pages, characters, "
+                    "pages_without_text) values (:business_id, :id, 'file', :name, "
+                    ":file_type, :size_bytes, :sha256, :pages, :characters, "
+                    ":pages_without_text)"
+                ),
+                {
+                    "business_id": business_id,
+                    "id": source_id,
+                    "name": name,
+                    "file_type": file_type,
+                    "size_bytes": size_bytes,
+                    "sha256": sha256,
+                    "pages": len(document.pages),
+                    "characters": document.characters,
+                    "pages_without_text": document.pages_without_text,
+                },
+            )
+    except IntegrityError as error:
+        if not _violates(error, _SHA256_KEY):
+            raise
+        raced = True
+    if raced:
+        existing = await find_by_hash(session, business_id, sha256)
+        assert existing is not None  # the unique key says it is there
+        return existing, False
+    pages = [page for page in document.pages if page.text]
+    await session.execute(
+        text(
+            "insert into public.documents (business_id, source_id, position, "
+            "page_number, text) values (:business_id, :source_id, :position, "
+            ":page_number, :text)"
+        ),
+        [
+            {
+                "business_id": business_id,
+                "source_id": source_id,
+                "position": position,
+                "page_number": page.number,
+                "text": page.text,
+            }
+            for position, page in enumerate(pages, start=1)
+        ],
+    )
+    await record(
+        session,
+        business_id=business_id,
+        action=AuditAction.KNOWLEDGE_SOURCE_ADDED,
+        target_type=AuditTarget.KNOWLEDGE_SOURCE,
+        target_id=source_id,
+        payload={
+            "file_type": file_type,
+            "pages": len(document.pages),
+            "size_bytes": size_bytes,
+        },
+    )
+    return await get_source(session, business_id, source_id), True
+
+
+def _violates(error: IntegrityError, constraint: str) -> bool:
+    orig = error.orig
+    return (
+        getattr(orig, "sqlstate", None) == "23505"
+        and getattr(getattr(orig, "diag", None), "constraint_name", None) == constraint
+    )
+
+
+async def queue_again(
+    session: AsyncSession, business_id: uuid.UUID, source_id: uuid.UUID
+) -> tuple[SourceView, bool]:
+    """Put a failed or stalled source back in the queue (status `queued`, no failure,
+    counts at 0) with a `knowledge_source.queued_again` event. Returns the source and
+    whether this call did it: any other source, or one somebody else just queued again,
+    is left as it is."""
+    row = (
+        await session.execute(
+            text(
+                "update public.knowledge_sources set status = 'queued', "
+                "failure_code = null, started_at = null, finished_at = null, "
+                "suggested_count = 0, known_count = 0, dropped_count = 0, "
+                "over_cap_count = 0, rejected_before_count = 0, "
+                "updated_at = clock_timestamp() "
+                "where business_id = :business_id and id = :id and (status = 'failed' "
+                "or (status in ('queued', 'reading') and updated_at < now() - interval "
+                f"'{STALLED_AFTER}')) returning id"
+            ),
+            {"business_id": business_id, "id": source_id},
+        )
+    ).one_or_none()
+    if row is not None:
+        await record(
+            session,
+            business_id=business_id,
+            action=AuditAction.KNOWLEDGE_SOURCE_QUEUED_AGAIN,
+            target_type=AuditTarget.KNOWLEDGE_SOURCE,
+            target_id=source_id,
+        )
+    return await get_source(session, business_id, source_id), row is not None

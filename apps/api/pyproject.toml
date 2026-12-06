@@ -6,6 +6,8 @@ requires-python = ">=3.12,<3.13"
 dependencies = [
   "anthropic>=2.14,<3",
   "fastapi>=0.165,<0.166",
+  # T206: the Storage adapter (core/storage.py); already locked for the tests.
+  "httpx>=0.29,<0.30",
   "pydantic>=2.14,<3",
   "pydantic-settings>=2.16,<3",
   "procrastinate>=3.12,<3.13",

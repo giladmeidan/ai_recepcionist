@@ -116,6 +116,24 @@ Needed: yes (`schema`, `security`, `ai`; scope widened 2026-12-06; decisions 1 t
   0 xfailed (documents alone: 65 passed); `ruff check`, `ruff format --check` clean; `mypy` (the `make typecheck` paths) 170 files, no
   issues; `make imports` 19 kept, 0 broken. Not run: `make test` (last step), integration, `make verify` (CI).
 
+**Step 2, migration, Storage, upload and list routes (criteria 4 to 7): done; reviewed by the panel when ready.**
+- Built: migrations `20261206100000_knowledge_sources.sql` (tables, the job's grants, nullable audit actor, `proposals.note`) and
+  `20261206100001_documents_storage.sql` (bucket + policies, stand-in `storage` schema in the throwaway fixture); `core/storage.py`,
+  `core/jobs/user.py` (enqueue from a user route), `UserTokenDep`, `modules/sources/{jobs,schemas,service,router}.py`, `app.py` wiring;
+  ADR-026 and notes in ADR-018/020/024; `docs/references/supabase-local.md` S1-S4.
+- Storage risk answered first: local Storage takes our ES256 tokens (no `apikey` needed) and `postgres` may add policies and a bucket row.
+- Deviations: (1) the upload body is the raw file with `name` in the query: no multipart library is declared (`python-multipart`);
+  step 4's web route handler forwards it. (2) The job's INSERT of `proposals` can write source `interview` as well as `file`/`website`
+  (one policy shape; `owner` is impossible by the table's checks). (3) `auth.uid()` defaults of `audit_events.actor_user_id` and
+  `proposals.created_by` are spelled in `pg_catalog` names: the job role cannot run the function (no USAGE on `auth`). (4) Step 3 must
+  drop `status` and `created_by` from `suggest._INSERT` and `decided_by` from its supersede UPDATE for the job (not granted).
+  (5) The job `sources.extract` is defined and queued, but no worker handler is bound yet (step 3). Only `knowledge_source.added` and
+  `.queued_again` are in `AuditAction` (the pin test lists events written so far).
+- Existing tests changed because shapes changed: audit/llm_calls/job_role pins accept the old shape where `t206_applied()` is false.
+- Ran (shell with Node 24): `pytest tests/integration/test_sources_routes.py` 33 passed; `tests/tenant-isolation` (see Report); `apps/api apps/workers
+  packages` 1909 + 41 passed; `ruff check .`, `ruff format --check .`, `mypy` (PY_PATHS) clean; `make imports` 19 kept, 0 broken;
+  `make contracts` + `contract-check` in sync. Migration NOT applied to the shared stack. Not run: whole `make integration`, `make e2e`.
+
 ---
 
 ## Review — one round

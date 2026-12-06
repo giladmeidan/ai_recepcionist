@@ -29,9 +29,9 @@ import procrastinate
 import psycopg
 import pytest
 from aibos_api.core.db import UnsafeDatabaseRole
+from aibos_api.core.jobs.port import JobQueueUnavailable
 from aibos_api.core.jobs.procrastinate_adapter import (
     PREFLIGHT_TIMEOUT_SECONDS,
-    JobQueueUnavailable,
     ProcrastinateJobQueue,
     _QueueConnectionGuard,
 )

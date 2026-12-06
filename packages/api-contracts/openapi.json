@@ -795,7 +795,16 @@
           "model_unavailable",
           "receptionist_busy",
           "state_move_refused",
-          "none_refused"
+          "none_refused",
+          "unavailable",
+          "file_empty",
+          "file_too_large",
+          "file_too_long",
+          "file_is_image",
+          "file_no_text",
+          "file_encrypted",
+          "file_type_unsupported",
+          "file_unreadable"
         ],
         "title": "ErrorCode",
         "type": "string"
@@ -3245,6 +3254,150 @@
         "title": "Source",
         "type": "string"
       },
+      "SourceList": {
+        "properties": {
+          "sources": {
+            "items": {
+              "$ref": "#/components/schemas/SourceView"
+            },
+            "title": "Sources",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sources"
+        ],
+        "title": "SourceList",
+        "type": "object"
+      },
+      "SourceStatus": {
+        "enum": [
+          "queued",
+          "reading",
+          "done",
+          "failed",
+          "stalled"
+        ],
+        "title": "SourceStatus",
+        "type": "string"
+      },
+      "SourceView": {
+        "description": "One uploaded document, with what reading it found. `failure_code` is set when\n`status` is `failed`. The counts are 0 until it is `done`.",
+        "properties": {
+          "characters": {
+            "title": "Characters",
+            "type": "integer"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "dropped_count": {
+            "title": "Dropped Count",
+            "type": "integer"
+          },
+          "failure_code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Failure Code"
+          },
+          "file_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "File Type"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "known_count": {
+            "title": "Known Count",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "over_cap_count": {
+            "title": "Over Cap Count",
+            "type": "integer"
+          },
+          "pages": {
+            "title": "Pages",
+            "type": "integer"
+          },
+          "pages_without_text": {
+            "title": "Pages Without Text",
+            "type": "integer"
+          },
+          "rejected_before_count": {
+            "title": "Rejected Before Count",
+            "type": "integer"
+          },
+          "size_bytes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Size Bytes"
+          },
+          "status": {
+            "$ref": "#/components/schemas/SourceStatus"
+          },
+          "suggested_count": {
+            "title": "Suggested Count",
+            "type": "integer"
+          },
+          "updated_at": {
+            "format": "date-time",
+            "title": "Updated At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "file_type",
+          "size_bytes",
+          "status",
+          "failure_code",
+          "pages",
+          "characters",
+          "pages_without_text",
+          "suggested_count",
+          "known_count",
+          "dropped_count",
+          "over_cap_count",
+          "rejected_before_count",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "SourceView",
+        "type": "object"
+      },
       "StartConversationRequest": {
         "additionalProperties": false,
         "description": "`version` None means the live one.",
@@ -3453,6 +3606,24 @@
           "state"
         ],
         "title": "TurnView",
+        "type": "object"
+      },
+      "UploadedSource": {
+        "description": "The answer to an upload. `duplicate` is true when the same bytes were uploaded\nbefore: the existing source is returned, and a queued job only if it had failed or\nstalled.",
+        "properties": {
+          "duplicate": {
+            "title": "Duplicate",
+            "type": "boolean"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SourceView"
+          }
+        },
+        "required": [
+          "source",
+          "duplicate"
+        ],
+        "title": "UploadedSource",
         "type": "object"
       },
       "WaitingCount": {
@@ -9953,6 +10124,247 @@
         "summary": "Get Live Snapshot",
         "tags": [
           "snapshots"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/sources": {
+      "get": {
+        "description": "The uploaded documents of the business, newest first, with their status and what\nreading each found. Every member may read. A queued or reading one that nothing has\nmoved for 15 minutes is `stalled`.",
+        "operationId": "list_source_files",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceList"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The input is not valid."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "List Source Files",
+        "tags": [
+          "sources"
+        ]
+      }
+    },
+    "/v1/businesses/{business_id}/sources/files": {
+      "post": {
+        "description": "Upload one business document (PDF, DOCX, TXT or CSV with a text layer) as the\nrequest body, its name in `name`. 201 with a `queued` source and one job; 200 when\nthe same bytes were uploaded before. Owner and administrator only.",
+        "operationId": "upload_source_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "business_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Business Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "name",
+            "required": false,
+            "schema": {
+              "default": "",
+              "maxLength": 1000,
+              "title": "Name",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "format": "binary",
+                "type": "string"
+              }
+            }
+          },
+          "description": "The file itself (at most 10 MB), not a form.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadedSource"
+                }
+              }
+            },
+            "description": "The same bytes were uploaded before (`duplicate`): the existing source, queued again only if it had failed or stalled."
+          },
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadedSource"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "No valid access token."
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "The caller's role may not do this."
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Not there, or not the caller's (the same answer)."
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "file_too_large (over 10 MB)."
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "file_is_image or file_type_unsupported, or a form was sent instead of the file itself."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "file_empty, file_too_long, file_no_text, file_encrypted, file_unreadable, or an invalid query. Nothing was stored."
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "unavailable (Storage or the job queue cannot take it; nothing was kept), auth_unavailable or database_unavailable."
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "Error. The body is the error envelope; error.code says which."
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Upload Source File",
+        "tags": [
+          "sources"
         ]
       }
     },

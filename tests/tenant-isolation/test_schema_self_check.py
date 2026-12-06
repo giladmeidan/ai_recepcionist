@@ -184,6 +184,8 @@ APPEND_ONLY = frozenset(
         "public.handoffs",
         # T203: the setup interview's turns (ADR-023 decision 1, brief decision 8).
         "public.onboarding_messages",
+        # T206: the text of one page of an uploaded document.
+        "public.documents",
     }
 )
 # T5 for a user policy: every clause of a policy on a tenant table is this expression,
@@ -270,7 +272,17 @@ MANAGED_ALLOWED = CLI_MIGRATION_TABLES
 # The stub of Supabase's `auth` schema that T008's fixture makes in the throwaway
 # database, owned by `postgres` there only. On `real` those three belong to
 # supabase_auth_admin, so a `postgres`-owned one is a finding.
-MANAGED_ALLOWED_THROWAWAY = frozenset({"auth.users", "auth.uid()", "auth.jwt()"})
+MANAGED_ALLOWED_THROWAWAY = frozenset(
+    {
+        "auth.users",
+        "auth.uid()",
+        "auth.jwt()",
+        # T206: the stand-in `storage` tables the fixture makes for the bucket and the
+        # policies on `storage.objects` (`stub_storage_sql`).
+        "storage.buckets",
+        "storage.objects",
+    }
+)
 # The one publication Supabase creates. It must publish none of our tables (S5).
 PUBLICATIONS_ALLOWED = frozenset({"supabase_realtime"})
 # Role memberships among the API-reachable roles (S9): (role, member). Read on the
@@ -316,7 +328,70 @@ HELPER_SIG = "private.job_business_id()"
 # T047 is applied) must hold. A literal, so a table that gives the job role anything
 # is a reviewed edit of this file, and the job matrix forces a case for it (Q3,
 # 2026-12-01: a job reads its own `businesses` row and nothing else).
-JOB_GRANTS: dict[str, tuple[str, ...]] = {"public.businesses": ("SELECT",)}
+# T206 (owner, 2026-12-06, question 1): the job also reads the sources, their pages, the
+# Brain and the suggestions, and writes exactly the columns below. `JOB_GRANTS_T047` is
+# what a database holds before that migration: the required check applies it alone to
+# a database without `knowledge_sources`.
+BRAIN_TABLES = (
+    "public.business_locations",
+    "public.business_hours",
+    "public.services",
+    "public.employees",
+    "public.policies",
+    "public.faqs",
+    "public.preferences",
+)
+JOB_GRANTS_T047: dict[str, tuple[str, ...]] = {"public.businesses": ("SELECT",)}
+JOB_GRANTS: dict[str, tuple[str, ...]] = {
+    **JOB_GRANTS_T047,
+    "public.knowledge_sources": ("SELECT",),
+    "public.documents": ("SELECT",),
+    "public.proposals": ("SELECT",),
+    **{table: ("SELECT",) for table in BRAIN_TABLES},
+}
+# Column-level privileges of the job role: table -> privilege -> its columns, as a
+# literal, so a column given to the job is a reviewed edit of this file. A job INSERT
+# into `proposals` names no `status`, `change_id`, `before`, `after`, `created_by`,
+# `decided_by` or `decided_at` (so a row is `proposed`, with no person, and the
+# owner's path is shut by the table's own checks); its UPDATE sets `status` and
+# `decided_at` only (the `superseded` decision).
+JOB_COLUMN_GRANTS: dict[str, dict[str, tuple[str, ...]]] = {
+    "public.knowledge_sources": {
+        "UPDATE": (
+            "dropped_count",
+            "failure_code",
+            "finished_at",
+            "known_count",
+            "over_cap_count",
+            "rejected_before_count",
+            "started_at",
+            "status",
+            "suggested_count",
+            "updated_at",
+        )
+    },
+    "public.proposals": {
+        "INSERT": (
+            "business_id",
+            "confidence",
+            "entry_id",
+            "id",
+            "kind",
+            "match_key",
+            "note",
+            "quote",
+            "source",
+            "source_date",
+            "source_date_kind",
+            "source_name",
+            "source_place",
+            "suggested",
+        ),
+        "UPDATE": ("decided_at", "status"),
+    },
+    "public.llm_calls": {"INSERT": LLM_CALL_INSERT_COLUMNS},
+    "public.audit_events": {"INSERT": AUDIT_INSERT_COLUMNS},
+}
 # The one shape of a job policy's expression, as `pg_get_expr` prints it (`id` on the
 # root, `business_id` elsewhere).
 JOB_POLICY_EXPRESSION = (
@@ -393,7 +468,8 @@ select jsonb_build_object(
   'job', jsonb_build_object(
     'role', {{JOB_ROLE_LITERAL}},
     'exists', exists (select from pg_roles where rolname = {{JOB_ROLE_LITERAL}}),
-    'applied', to_regprocedure('private.job_business_id()') is not null
+    'applied', to_regprocedure('private.job_business_id()') is not null,
+    'sources', to_regclass('public.knowledge_sources') is not null
   ),
   'schemas', (
     select coalesce(jsonb_agg(jsonb_build_object(
@@ -590,7 +666,12 @@ def qualified(relation: Mapping[str, Any]) -> str:
 def job_of(facts: Mapping[str, Any]) -> Mapping[str, Any]:
     """Which role is the job role on this database, and are T047's objects there (the
     helper exists). Facts built by hand without it describe a database before T047."""
-    return facts.get("job") or {"role": JOB_ROLE, "exists": False, "applied": False}
+    return facts.get("job") or {
+        "role": JOB_ROLE,
+        "exists": False,
+        "applied": False,
+        "sources": False,
+    }
 
 
 @dataclass(frozen=True)
@@ -748,6 +829,41 @@ def column_grant_findings(rel: Mapping[str, Any], grant: ColumnGrant) -> list[st
     return found
 
 
+def job_column_findings(rel: Mapping[str, Any], job: Mapping[str, Any]) -> list[str]:
+    """T4r for the job role: exactly the column privileges `JOB_COLUMN_GRANTS` lists for
+    the table, none WITH GRANT OPTION, and (where T206's tables are applied) all of
+    them."""
+    name, role = qualified(rel), job["role"]
+    held: dict[str, set[str]] = {}
+    found: list[str] = []
+    for column, grantee, privilege, grantable in rel["column_acl"]:
+        if grantee != role:
+            continue
+        held.setdefault(privilege, set()).add(column)
+        if grantable:
+            found.append(
+                f"{name}: the job role {role} holds {privilege} on column {column} "
+                "WITH GRANT OPTION [T4r]"
+            )
+    allowed = JOB_COLUMN_GRANTS.get(name, {})
+    for privilege, columns in sorted(held.items()):
+        extra = sorted(columns - set(allowed.get(privilege, ())))
+        if extra:
+            found.append(
+                f"{name}: the job role {role} holds {privilege} on column(s) "
+                f"{', '.join(extra)}, which JOB_COLUMN_GRANTS does not list [T4r]"
+            )
+    if job["applied"] and job.get("sources"):
+        for privilege, columns in sorted(allowed.items()):
+            missing = sorted(set(columns) - held.get(privilege, set()))
+            if missing:
+                found.append(
+                    f"{name}: the job role {role} lacks {privilege} on column(s) "
+                    f"{', '.join(missing)}, which JOB_COLUMN_GRANTS lists [T4r]"
+                )
+    return found
+
+
 def unique_index_findings(rel: Mapping[str, Any]) -> list[str]:
     """T3b, for a tenant table: every unique index (a primary key included) starts with
     `business_id`. Allowed besides: on a table of `COLUMN_GRANT_TABLES`, an index on
@@ -845,13 +961,22 @@ def tenant_findings(
         found += [
             f"{name}: the job role {job_role} lacks {privilege}, which JOB_GRANTS "
             "lists [T4]"
-            for privilege in JOB_GRANTS.get(name, ())
+            for privilege in (
+                JOB_GRANTS if job.get("sources") else JOB_GRANTS_T047
+            ).get(name, ())
             if privilege not in held
         ]
+    # The job role's column grants are read against `JOB_COLUMN_GRANTS`; what is left is
+    # the users' (and everyone else's) and follows the older rules.
+    found += job_column_findings(rel, job)
+    users = {
+        **rel,
+        "column_acl": [e for e in rel["column_acl"] if e[1] != job_role],
+    }
     if name in COLUMN_GRANT_TABLES:
-        found += column_grant_findings(rel, COLUMN_GRANT_TABLES[name])
-    elif rel["column_acl"]:
-        columns = sorted({entry[0] for entry in rel["column_acl"]})
+        found += column_grant_findings(users, COLUMN_GRANT_TABLES[name])
+    elif users["column_acl"]:
+        columns = sorted({entry[0] for entry in users["column_acl"]})
         found.append(f"{name}: column-level grants on {', '.join(columns)} [T4]")
     # T4a
     if name in APPEND_ONLY:
@@ -2334,8 +2459,13 @@ def doctored_relation(**changes: Any) -> dict[str, Any]:
     return relation
 
 
-def job_facts(applied: bool = True) -> dict[str, Any]:
-    return {"role": "aibos_job", "exists": applied, "applied": applied}
+def job_facts(applied: bool = True, sources: bool = False) -> dict[str, Any]:
+    return {
+        "role": "aibos_job",
+        "exists": applied,
+        "applied": applied,
+        "sources": sources,
+    }
 
 
 def test_t4_allows_exactly_job_grants_and_requires_them_where_applied() -> None:
@@ -2358,6 +2488,33 @@ def test_t4_allows_exactly_job_grants_and_requires_them_where_applied() -> None:
     assert any(
         "WITH GRANT OPTION [T4]" in f for f in tenant_findings(grantable, job_facts())
     )
+
+
+def test_t4r_reads_the_job_roles_column_grants_against_the_literal() -> None:
+    """T206: the job role's column privileges are exactly `JOB_COLUMN_GRANTS`."""
+    columns = JOB_COLUMN_GRANTS["public.proposals"]
+    entries = [
+        [column, "aibos_job", privilege, False]
+        for privilege, names in columns.items()
+        for column in names
+    ]
+
+    def found(extra: list[list[Any]], *, sources: bool = True) -> list[str]:
+        relation = doctored_relation(name="proposals", column_acl=entries + extra)
+        return job_column_findings(relation, job_facts(sources=sources))
+
+    assert found([]) == []
+    # A column the job may not have: `status` on INSERT is what keeps a row `proposed`.
+    (finding,) = found([["status", "aibos_job", "INSERT", False]])
+    assert "INSERT on column(s) status" in finding
+    assert "decided_by" in found([["decided_by", "aibos_job", "UPDATE", False]])[0]
+    assert "WITH GRANT OPTION" in found([["note", "aibos_job", "INSERT", True]])[0]
+    # A listed column that is missing is a finding where T206 is applied only.
+    relation = doctored_relation(name="proposals", column_acl=entries[:-1])
+    assert any(
+        "lacks" in f for f in job_column_findings(relation, job_facts(sources=True))
+    )
+    assert job_column_findings(relation, job_facts(sources=False)) == []
 
 
 def policy(

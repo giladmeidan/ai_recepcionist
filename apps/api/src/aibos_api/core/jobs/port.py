@@ -54,6 +54,15 @@ class JobNotFound(JobError):
     """No job has this id (in this queue's schema)."""
 
 
+class JobQueueUnavailable(JobError):
+    """The queue could not take the job or its worker pool could not be opened: a
+    dropped
+    connection, a timeout, a queue schema that is not there. The message names no
+    secret.
+    A user route answers 503 `unavailable` for it (T091, T206). Defined here, not in the
+    adapter, so a module can catch it without importing the library's adapter."""
+
+
 class JobStatus(StrEnum):
     TODO = "todo"
     DOING = "doing"
