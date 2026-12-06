@@ -315,6 +315,8 @@ def test_the_pinned_values_are_the_events_written_so_far() -> None:
         "onboarding.skipped",
         "knowledge_source.added",
         "knowledge_source.queued_again",
+        "knowledge_source.read",
+        "knowledge_source.failed",
     }
     assert {t.value for t in AuditTarget} == {
         "business",

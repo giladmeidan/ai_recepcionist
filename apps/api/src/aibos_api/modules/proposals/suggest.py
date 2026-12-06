@@ -21,7 +21,8 @@ open one from the same place, with the same key and exactly the same fields but 
 value, is closed (`superseded`): the page changed. One from anywhere else stays open and
 the two are shown as differing (decision 5, ADR-010). "Older" is older than the call:
 two values from one page in one call both wait, because the page itself disagrees. One
-that was rejected is suggested again.
+that was rejected is suggested again, except from a file or a website
+(`rejected_before`).
 """
 
 import datetime
@@ -54,6 +55,15 @@ from aibos_api.modules.brain.service import (
 from aibos_api.modules.identity.businesses import require_role
 from aibos_api.modules.proposals.entries import KEY_FIELDS, json_text, match_key
 from aibos_api.modules.proposals.rules import KnownEntries, Suggested, id_of
+
+# The review list shows this many (`review.WAITING_MAX`, which `suggest` cannot
+# import: a test says they are equal), and a key holds this many open suggestions at
+# most.
+MAX_OPEN = 200
+MAX_PER_KEY = 5
+FROM_DOCUMENTS = (Source.FILE, Source.WEBSITE)
+# At most this many rejected rows of the same keys are read to compare.
+_REJECTED_READ = 1000
 
 
 class DateKind(StrEnum):
@@ -142,6 +152,8 @@ class Suggestion(BaseModel):
     ) = None
     source_date_kind: DateKind | None = None
     confidence: Confidence | None = None
+    # A short code the review screen words: a FAQ that reads like a rule with no topic.
+    note: Literal["policy_without_topic"] | None = None
 
     @field_validator("fields")
     @classmethod
@@ -150,6 +162,14 @@ class Suggestion(BaseModel):
     ) -> dict[str, Any]:
         kind = info.data.get("kind")  # absent when it was refused itself
         return value if kind is None else stated_fields(kind, value)
+
+    @model_validator(mode="after")
+    def _preferences_are_the_interviews(self) -> Self:
+        # What a website or a file says is data, never the owner's wishes for how the
+        # receptionist speaks (BEFORE_PILOT, T206).
+        if self.kind == EntryKind.PREFERENCES and self.source != Source.INTERVIEW:
+            raise ValueError("preferences come only from the interview")
+        return self
 
     @model_validator(mode="after")
     def _a_date_says_what_it_is(self) -> Self:
@@ -171,6 +191,8 @@ class SuggestResult:
     waiting: list[uuid.UUID]  # for each that was already waiting, the open one
     known: int  # how many the Brain already says
     superseded: list[uuid.UUID]  # the older ones that `added` closed
+    over_cap: int = 0  # not added: `MAX_OPEN` or `MAX_PER_KEY` would be passed
+    rejected_before: int = 0  # not added: a person rejected this, from a file or site
 
 
 @dataclass(frozen=True)
@@ -182,14 +204,42 @@ class _Open:
     new: bool
 
 
-_INSERT = text(
-    "insert into public.proposals (business_id, id, kind, entry_id, status, source, "
-    "suggested, match_key, source_name, source_place, quote, source_date, "
-    "source_date_kind, confidence, created_by) "
-    "values (:business_id, :id, :kind, :entry_id, 'proposed', :source, "
-    "cast(:suggested as jsonb), :match_key, :source_name, :source_place, :quote, "
-    ":source_date, :source_date_kind, :confidence, :created_by)"
+_COLUMNS = (
+    "business_id, id, kind, entry_id, source, suggested, match_key, source_name, "
+    "source_place, quote, source_date, source_date_kind, confidence"
 )
+_VALUES = (
+    ":business_id, :id, :kind, :entry_id, :source, cast(:suggested as jsonb), "
+    ":match_key, :source_name, :source_place, :quote, :source_date, "
+    ":source_date_kind, :confidence"
+)
+
+
+def _insert_sql(*, job: bool, note: bool) -> Any:
+    """A person's insert names `status` and `created_by`; a job's names neither (it
+    holds no grant on them, and the table's defaults are `proposed` and no one). `note`
+    is named only when a row has one, so a database without the column (T206's
+    migration) still takes a person's suggestions."""
+    columns, values = _COLUMNS, _VALUES
+    if note:
+        columns, values = f"{columns}, note", f"{values}, :note"
+    if not job:
+        columns, values = (
+            f"{columns}, status, created_by",
+            f"{values}, 'proposed', :created_by",
+        )
+    return text(f"insert into public.proposals ({columns}) values ({values})")
+
+
+def _supersede_sql(*, job: bool) -> Any:
+    """Close open suggestions: a person's decision names the person, a job's has none
+    (no `decided_by` grant)."""
+    by = "" if job else "decided_by = :user, "
+    return text(
+        f"update public.proposals set status = 'superseded', {by}"
+        "decided_at = clock_timestamp() "
+        "where business_id = :business_id and id = any(:ids) and status = 'proposed'"
+    )
 
 
 async def suggest(
@@ -217,11 +267,17 @@ async def suggest(
       with no `decided_by` (not a granted column). A person's decision, an owner's
       row, the interview's suggestions and a closed one are out of its reach.
     So a job's call names neither `status` nor `created_by` in its INSERT, and sets no
-    `decided_by` in its supersede UPDATE (step 3 builds that statement for a job). Still
-    to come with the extraction: an audit event without a user, and the cap on how many
-    suggestions may be open."""
+    `decided_by` in its supersede UPDATE (`_insert_sql` and `_supersede_sql` build both
+    for a job). Its audit events have no actor (the column's default is NULL there).
+
+    WHAT IS NOT ADDED, AND COUNTED (T206, BEFORE_PILOT "Suggestions from files"): at
+    most `MAX_OPEN` suggestions are open in all and `MAX_PER_KEY` per kind and key, so
+    comparing them stays small and the review list never cuts one from view; what is
+    over is `over_cap`. A value a person rejected (same kind, key and fields) is not
+    suggested again from a file or a website: `rejected_before`."""
     user = None
-    if await session.scalar(text("select current_user::text")) == "authenticated":
+    job = await session.scalar(text("select current_user::text")) != "authenticated"
+    if not job:
         user = (await require_role(session, business_id, WRITERS)).user_id
     await take_write_lock(session, business_id)
     kinds = sorted({one.kind for one in suggestions})
@@ -229,7 +285,9 @@ async def suggest(
         {kind: await read_entries(session, business_id, kind) for kind in kinds}
     )
     open_ones = await _open_ones(session, business_id, kinds)
-    already_known = 0
+    open_in_all = await _count_open(session, business_id)
+    rejected = await _rejected(session, business_id, suggestions)
+    already_known = over_cap = rejected_before = 0
     already_waiting: list[uuid.UUID] = []
     rows: list[dict[str, Any]] = []
     closed: dict[uuid.UUID, _Open] = {}
@@ -244,23 +302,40 @@ async def suggest(
         if known.says(suggested):
             already_known += 1
             continue
-        same_place = [
+        same_key = [
             other
             for other in open_ones
-            if other.place == one.place
-            and (other.suggested.kind, other.suggested.match_key)
+            if (other.suggested.kind, other.suggested.match_key)
             == (suggested.kind, suggested.match_key)
         ]
+        same_place = [other for other in same_key if other.place == one.place]
         said = next((o for o in same_place if _says(o.suggested, suggested)), None)
         if said is not None:
             already_waiting.append(said.suggested.id)
             continue
-        for other in same_place:
-            if not other.new and other.suggested.changes.keys() == (
-                suggested.changes.keys()
-            ):
-                closed[other.suggested.id] = other
-                open_ones.remove(other)
+        if one.source in FROM_DOCUMENTS and any(
+            (r.kind, r.match_key) == (suggested.kind, suggested.match_key)
+            and _says(r, suggested)
+            for r in rejected
+        ):
+            rejected_before += 1
+            continue
+        older = [
+            other
+            for other in same_place
+            if not other.new
+            and other.suggested.changes.keys() == suggested.changes.keys()
+        ]
+        if (
+            open_in_all - len(older) + 1 > MAX_OPEN
+            or len(same_key) - len(older) + 1 > MAX_PER_KEY
+        ):
+            over_cap += 1
+            continue
+        for other in older:
+            closed[other.suggested.id] = other
+            open_ones.remove(other)
+        open_in_all += 1 - len(older)
         open_ones.append(_Open(suggested, one.place, new=True))
         rows.append(
             {
@@ -277,21 +352,30 @@ async def suggest(
                 "source_date": one.source_date,
                 "source_date_kind": one.source_date_kind,
                 "confidence": one.confidence,
+                "note": one.note,
                 "created_by": user,
             }
         )
     async with session.begin_nested():
         if closed:
             await session.execute(
-                text(
-                    "update public.proposals set status = 'superseded', "
-                    "decided_by = :user, decided_at = clock_timestamp() "
-                    "where business_id = :business_id and id = any(:ids)"
-                ),
-                {"user": user, "business_id": business_id, "ids": list(closed)},
+                _supersede_sql(job=job),
+                {"business_id": business_id, "ids": list(closed)}
+                | ({} if job else {"user": user}),
             )
         if rows:
-            await session.execute(_INSERT, rows)
+            with_note = any(row["note"] is not None for row in rows)
+            await session.execute(
+                _insert_sql(job=job, note=with_note),
+                [
+                    {
+                        k: v
+                        for k, v in row.items()
+                        if (k != "note" or with_note) and (k != "created_by" or not job)
+                    }
+                    for row in rows
+                ],
+            )
         for action, of in (
             (
                 AuditAction.PROPOSAL_SUPERSEDED,
@@ -316,6 +400,8 @@ async def suggest(
         waiting=already_waiting,
         known=already_known,
         superseded=list(closed),
+        over_cap=over_cap,
+        rejected_before=rejected_before,
     )
 
 
@@ -348,6 +434,54 @@ async def _open_ones(
             ),
             (row["source"], row["source_name"], row["source_place"]),
             new=False,
+        )
+        for row in result.mappings().all()
+    ]
+
+
+async def _count_open(session: AsyncSession, business_id: uuid.UUID) -> int:
+    count = await session.scalar(
+        text(
+            "select count(*) from public.proposals "
+            "where business_id = :business_id and status = 'proposed'"
+        ),
+        {"business_id": business_id},
+    )
+    return int(count or 0)
+
+
+async def _rejected(
+    session: AsyncSession, business_id: uuid.UUID, suggestions: Sequence[Suggestion]
+) -> list[Suggested]:
+    """What a person rejected under the keys of the suggestions that come from a file or
+    a website (the only ones it keeps out), at most `_REJECTED_READ` of them."""
+    wanted = [one for one in suggestions if one.source in FROM_DOCUMENTS]
+    keys = sorted(
+        {k for one in wanted if (k := match_key(one.kind, one.fields)) is not None}
+    )
+    if not keys:
+        return []
+    result = await session.execute(
+        text(
+            "select id, kind, entry_id, match_key, suggested from public.proposals "
+            "where business_id = :business_id and status = 'rejected' "
+            "and kind = any(:kinds) and match_key = any(:keys) "
+            "order by decided_at desc, id limit :limit"
+        ),
+        {
+            "business_id": business_id,
+            "kinds": sorted({one.kind.value for one in wanted}),
+            "keys": keys,
+            "limit": _REJECTED_READ,
+        },
+    )
+    return [
+        Suggested(
+            id=row["id"],
+            kind=EntryKind(row["kind"]),
+            entry_id=row["entry_id"],
+            match_key=row["match_key"],
+            fields=row["suggested"],
         )
         for row in result.mappings().all()
     ]

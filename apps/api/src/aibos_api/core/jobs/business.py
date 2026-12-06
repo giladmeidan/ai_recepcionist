@@ -58,8 +58,8 @@ the one call the worker process makes (T034).
 """
 
 import re
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from collections.abc import AsyncIterator, Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from typing import Any
 from uuid import UUID
 
@@ -309,7 +309,27 @@ async def _refuse_a_changed_principal(
         )
 
 
-def business_scope(engine: AsyncEngine, *, job_role: str) -> BusinessScope:
+class JobScope:
+    """The scope `business_scope` returns: called with a business it opens the attempt's
+    transaction; `side` opens another one on a connection of its own (ADR-026 decision
+    2). Both are the same thing, so a side transaction has the role, the business, the
+    marker, the guards and the end check of the attempt's own and commits when its block
+    ends."""
+
+    def __init__(
+        self,
+        open_transaction: Callable[[UUID], AbstractAsyncContextManager[AsyncSession]],
+    ) -> None:
+        self._open = open_transaction
+
+    def __call__(self, business_id: UUID) -> AbstractAsyncContextManager[AsyncSession]:
+        return self._open(business_id)
+
+    def side(self, business_id: UUID) -> AbstractAsyncContextManager[AsyncSession]:
+        return self._open(business_id)
+
+
+def business_scope(engine: AsyncEngine, *, job_role: str) -> JobScope:
     """The business scope for a worker: one transaction per handler call, on `engine`.
 
     Per call it opens a session and, in the session's one transaction: checks that the
@@ -380,7 +400,7 @@ def business_scope(engine: AsyncEngine, *, job_role: str) -> BusinessScope:
                     info.pop(_HANDLER_RUNNING, None)
                 guarded.release_to_the_scope()
 
-    return scope
+    return JobScope(scope)
 
 
 @asynccontextmanager

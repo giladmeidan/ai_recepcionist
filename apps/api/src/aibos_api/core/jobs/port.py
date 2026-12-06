@@ -92,6 +92,23 @@ class JobDefinition[P: BaseModel]:
             raise ValueError("retry_wait_seconds must not be negative")
 
 
+type BusinessScope = Callable[[UUID], AbstractAsyncContextManager[AsyncSession]]
+
+# A short transaction of its own, under the same role, business, marker and end check as
+# the attempt's (ADR-026 decision 2).
+type SideScope = Callable[[], AbstractAsyncContextManager[AsyncSession]]
+
+
+def side_scope_of(scope: BusinessScope, business_id: UUID) -> SideScope | None:
+    """The side transactions a scope offers for `business_id`: its `side` attribute (the
+    real scope has one, `business.JobScope`), or None (the fake's, a test's plain
+    function)."""
+    side = getattr(scope, "side", None)
+    if side is None:
+        return None
+    return lambda: side(business_id)
+
+
 @dataclass(frozen=True)
 class JobContext:
     """What a handler is told about the run. `attempt` counts from 1.
@@ -119,11 +136,23 @@ class JobContext:
     attempt: int
     job_name: str
     session: AsyncSession
+    # Short transactions beside the attempt's own (see `side_transaction`); None where
+    # the scope has none.
+    side: SideScope | None = None
+
+    def side_transaction(self) -> AbstractAsyncContextManager[AsyncSession]:
+        """A transaction of its own, committed when the block ends, whatever happens to
+        the attempt's: for a row that must survive a rolled-back attempt (a model call's
+        cost, invariant 12) or that the screen must see while the attempt runs (a
+        status). Same role, business, marker and end check as `session`. Never touch,
+        inside it, a row the attempt's own transaction has changed: it would wait for
+        it. A scope without side transactions raises `JobError`."""
+        if self.side is None:
+            raise JobError("this scope has no side transactions")
+        return self.side()
 
 
 type JobHandler[P: BaseModel] = Callable[[JobContext, P], Awaitable[None]]
-
-type BusinessScope = Callable[[UUID], AbstractAsyncContextManager[AsyncSession]]
 
 
 @dataclass(frozen=True)
@@ -222,6 +251,7 @@ async def execute_job(
             attempt=attempt,
             job_name=definition.name,
             session=session,
+            side=side_scope_of(scope, business_id),
         )
         await binding.handler(context, payload)
 

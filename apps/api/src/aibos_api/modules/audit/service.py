@@ -66,10 +66,12 @@ class AuditAction(StrEnum):
     ONBOARDING_STATE_MOVED = "onboarding.state_moved"
     ONBOARDING_SOURCES_SAID = "onboarding.sources_said"
     ONBOARDING_SKIPPED = "onboarding.skipped"
-    # T206 (ADR-026): an uploaded document, added or put in the queue again by a person.
-    # The job's `.read` and `.failed` (no actor) come with the extraction.
+    # T206 (ADR-026): an uploaded document, added or put in the queue again by a person;
+    # read or failed by the job, which has no actor.
     KNOWLEDGE_SOURCE_ADDED = "knowledge_source.added"
     KNOWLEDGE_SOURCE_QUEUED_AGAIN = "knowledge_source.queued_again"
+    KNOWLEDGE_SOURCE_READ = "knowledge_source.read"
+    KNOWLEDGE_SOURCE_FAILED = "knowledge_source.failed"
 
 
 class AuditTarget(StrEnum):

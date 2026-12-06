@@ -33,8 +33,10 @@ OPEN = {**CLOSED, "is_closed": False, "opens_at": "09:00", "closes_at": "17:00"}
 
 
 def made(kind: str, fields: Json, **found: Any) -> Suggestion:
+    # Preferences come only from the interview (T206); everything else from a site.
+    source = "interview" if kind == "preferences" else "website"
     return Suggestion.model_validate(
-        {"kind": kind, "fields": fields, "source": "website", **found}
+        {"kind": kind, "fields": fields, "source": source, **found}
     )
 
 

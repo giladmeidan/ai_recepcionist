@@ -694,10 +694,16 @@ API_TO_WORKERS = {
 def test_api_importing_the_worker_breaks_only_api_not_workers(
     tree: Tree, form: str
 ) -> None:
-    """T023: aibos_api never imports aibos_workers (ADR-001), in every import form."""
+    """T023: aibos_api never imports aibos_workers (ADR-001), in every import form.
+    Since T206 the worker module reaches a module (`sources.extract`), so `core`
+    importing `aibos_workers.worker` reaches a module too, and `core`'s own contract
+    (indirect imports count) says so as well; the bare package reaches nothing."""
     tree.write("core/probe.py", API_TO_WORKERS[form])
     result = tree.run()
-    assert_only_broken(result, "api-not-workers")
+    if form in ("import", "TYPE_CHECKING"):
+        assert_only_broken(result, "api-not-workers")
+    else:
+        assert_only_broken(result, "core", "api-not-workers")
     assert "aibos_api.core.probe -> aibos_workers" in result.output, result.output
 
 
