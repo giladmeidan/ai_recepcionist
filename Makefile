@@ -91,8 +91,9 @@ down: ## Stop the local Supabase stack; your local data is kept
 status: ## Check the health of the local stack without starting anything
 	@sh scripts/stack.sh status
 
-# T067: the stack, the API and the web app (dev mode) in one terminal. The worker is `make worker`.
-start: ## Start the stack, the API and the web app together; Ctrl-C stops both servers
+# T067: the stack, the API and the web app (dev mode) in one terminal. T206 adds the job worker, which reads
+# uploaded documents; `make worker` still runs it alone, with the sample job.
+start: ## Start the stack, the API, the web app and the job worker together; Ctrl-C stops all of them
 	@sh scripts/start.sh
 
 # T034: the runnable worker. It enqueues one sample.ping for a fixed dev business, runs it

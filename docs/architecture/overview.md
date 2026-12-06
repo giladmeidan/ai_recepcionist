@@ -109,7 +109,7 @@ never import `channels`, so the core stays channel-agnostic by contract, not by 
 | Port | Purpose | First adapter | Fake used in tests |
 |---|---|---|---|
 | `LLMPort` | Schema-constrained generation and tool-call requests | Claude via the Anthropic API | Replay adapter (recorded calls) and a scripted fake (ADR-013) |
-| `StoragePort` | Store and fetch original files and derived artifacts | Supabase Storage | In-memory or temp-directory store |
+| `StoragePort` | Store original files and derived artifacts (`put` only so far; T206, ADR-026), with the caller's own token | Supabase Storage | `FakeStorage`, in memory, recording the token of each call |
 | `JobQueuePort` | Enqueue and run background jobs | Procrastinate 3.12 (ADR-016), in `aibos_api.core.jobs` | Synchronous in-process runner |
 | `CalendarPort` | Free/busy query and create event | Google Calendar | In-memory calendar with scripted busy times and failures |
 | `MessagingPort` (M2) | Send replies (text, choice lists), fetch media, verify webhook signatures, capability metadata | Chosen by the T314 spike; default candidate Meta's WhatsApp Cloud API | In-memory outbox, plus a simulator that posts signed webhook payloads |

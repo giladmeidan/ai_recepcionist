@@ -49,6 +49,7 @@ from tests.integration.test_businesses import (
     seed,
     target,
 )
+from tests.support.migration_window import t206_applied
 from tests.support.throwaway_db import (
     CLUSTER_WIDE_PINS,
     MIGRATIONS,
@@ -173,10 +174,20 @@ def test_the_t010_migration_is_new_and_narrow(tmp_path: Path) -> None:
 
 # --- criterion 2: shape -----------------------------------------------------------
 
+# T206: the actor may be NULL (a job has none), and its default is `auth.uid()` written
+# out in `pg_catalog` names, because a job cannot run the function (no USAGE on `auth`).
+# Before that migration (`real`, until the merge window) it was `NOT NULL default
+# auth.uid()`.
+ACTOR_NOW = (
+    "actor_user_id|uuid|YES|(COALESCE(NULLIF(current_setting('request.jwt.claim.sub'"
+    "::text, true), ''::text), ((NULLIF(current_setting('request.jwt.claims'::text, "
+    "true), ''::text))::jsonb ->> 'sub'::text)))::uuid"
+)
+ACTOR_BEFORE = "actor_user_id|uuid|NO|auth.uid()"
 COLUMNS = [
     "id|uuid|NO|gen_random_uuid()",
     "business_id|uuid|NO|",
-    "actor_user_id|uuid|NO|auth.uid()",
+    "{actor}",
     "action|text|NO|",
     "target_type|text|NO|",
     "target_id|uuid|NO|",
@@ -199,7 +210,9 @@ def test_audit_events_shape(audit: Target) -> None:
         "from information_schema.columns where table_schema = 'public' "
         "and table_name = 'audit_events' order by ordinal_position"
     )
-    assert columns == COLUMNS  # and so there is no `updated_at`
+    actor = ACTOR_NOW if t206_applied(audit.database) else ACTOR_BEFORE
+    expected = [actor if line == "{actor}" else line for line in COLUMNS]
+    assert columns == expected  # and so there is no `updated_at`
     assert audit.sql(
         "select contype, pg_get_constraintdef(oid) from pg_constraint "
         "where conrelid = 'public.audit_events'::regclass and contype in ('p', 'f') "
@@ -268,11 +281,22 @@ def test_audit_events_row_security_and_two_policies(audit: Target) -> None:
     ) == ["t|t|postgres"]
     assert audit.sql(
         "select policyname, cmd, roles::text, permissive from pg_policies "
-        "where schemaname = 'public' and tablename = 'audit_events' order by 1"
+        "where schemaname = 'public' and tablename = 'audit_events' "
+        "and roles::text = '{authenticated}' order by 1"
     ) == [
         "audit_events_insert|INSERT|{authenticated}|PERMISSIVE",
         "audit_events_select|SELECT|{authenticated}|PERMISSIVE",
     ]
+    # T206: the job role inserts, with no actor, through one policy of its own shape.
+    assert audit.sql(
+        "select policyname, cmd, permissive from pg_policies "
+        "where schemaname = 'public' and tablename = 'audit_events' "
+        "and roles::text <> '{authenticated}' order by 1"
+    ) == (
+        ["audit_events_insert_job|INSERT|PERMISSIVE"]
+        if t206_applied(audit.database)
+        else []
+    )
     clauses = "\n".join(
         audit.sql(
             "select coalesce(qual, '') || ' ' || coalesce(with_check, '') "
@@ -305,11 +329,21 @@ def test_audit_events_grants_are_exact(audit: Target) -> None:
     assert audit.sql(
         "select relacl::text from pg_class where oid = 'public.audit_events'::regclass"
     ) == ["{postgres=arwdDxtm/postgres,authenticated=r/postgres}"]
-    assert audit.sql(
+    # T206: the job role inserts the same columns (no actor: a job has none).
+    job = (
+        r"(,\w+=a/postgres)?" if t206_applied(audit.database) else ""
+    )  # its own entry, named by the role's name here
+    column_acls = audit.sql(
         "select attname, attacl::text from pg_attribute "
         "where attrelid = 'public.audit_events'::regclass and attnum > 0 "
         "and not attisdropped and attacl is not null order by attname"
-    ) == [f"{column}|{{authenticated=a/postgres}}" for column in GRANTED_COLUMNS]
+    )
+    assert [line.split("|")[0] for line in column_acls] == list(GRANTED_COLUMNS)
+    for line in column_acls:
+        assert re.fullmatch(r"\w+\|\{authenticated=a/postgres" + job + r"\}", line), (
+            line
+        )
+        assert t206_applied(audit.database) == ("," in line)
     for role in OTHER_ROLES:
         for privilege in TABLE_PRIVILEGES:
             assert audit.sql(

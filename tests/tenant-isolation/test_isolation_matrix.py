@@ -57,11 +57,14 @@ from aibos_api.core.db import (
     create_session_factory,
     session_scope,
 )
+from aibos_api.core.jobs.fake import InMemoryJobQueue
 from aibos_api.core.settings import Settings
+from aibos_api.core.storage import FakeStorage
 from aibos_api.modules.brain.models import EntryKind
 from aibos_api.modules.identity.service import UserContext, user_session_scope
 from aibos_api.modules.llm import ScriptedLLM, scripted_reply
 from aibos_api.modules.proposals.entries import match_key
+from aibos_api.modules.sources.jobs import EXTRACT
 from fastapi import Cookie, Depends, FastAPI, Header, WebSocket
 from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute, iter_route_contexts
@@ -795,6 +798,7 @@ NOT_PER_TABLE = {
     "test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_chat_routes_as_for_a_missing_one",
     "test_b_gets_the_same_404_on_the_interview_send_as_for_a_missing_one",
+    "test_b_gets_the_same_404_on_the_upload_as_for_a_missing_one",
     "test_b_sending_a_s_interview_key_is_answered_as_a_random_key",
     "test_b_sending_a_s_message_key_in_b_s_own_chat_is_answered_as_a_random_key",
     "test_b_cannot_name_a_business_id_so_a_s_id_and_a_fresh_one_both_get_42501",
@@ -842,7 +846,9 @@ class RouteCase(NamedTuple):
     where the registry says they are absent (T203's, before the merge window).
     `said_none` puts a none of A's there (no route writes one but a turn). `interview`
     marks the setup interview's send (T203 step 3): it needs the scripted model, so it
-    runs in its own test below the walk."""
+    runs in its own test below the walk. `upload` marks the document upload (T206): its
+    body is the file, not JSON, and it needs a fake Storage and queue, so it runs in its
+    own test below."""
 
     ok: int = 200
     body: Any = None
@@ -856,6 +862,7 @@ class RouteCase(NamedTuple):
     tables: tuple[str, ...] = ()
     said_none: bool = False
     interview: bool = False
+    upload: bool = False
 
 
 BUSINESS = "/v1/businesses/{business_id}"
@@ -900,6 +907,7 @@ ONBOARDING = (
     "public.onboarding_messages",
 )
 START_ONBOARDING = ("POST", "/onboarding/session", None)
+SOURCES = ("public.knowledge_sources", "public.documents")
 
 
 # Every route whose path has a parameter. A new one fails the walk until it is listed
@@ -965,6 +973,9 @@ ROUTE_CASES: dict[str, RouteCase] = {
     f"POST {BUSINESS}/brain/nones/{{none_id}}/undo": RouteCase(
         204, None, "public.brain_nones", tables=ONBOARDING, said_none=True
     ),
+    # T206: the uploaded documents. The upload's body is a file (its own test below).
+    f"GET {BUSINESS}/sources": RouteCase(tables=SOURCES),
+    f"POST {BUSINESS}/sources/files": RouteCase(201, tables=SOURCES, upload=True),
     f"GET {BUSINESS}/snapshots": RouteCase(),
     f"GET {BUSINESS}/snapshots/live": RouteCase(),
     f"POST {BUSINESS}/snapshots": RouteCase(),
@@ -1318,7 +1329,7 @@ def the_not_found_answer(response: httpx.Response) -> dict[str, Any]:
     sorted(
         route
         for route, case in ROUTE_CASES.items()
-        if not case.chat and not case.interview
+        if not case.chat and not case.interview and not case.upload
     ),
 )
 async def test_b_gets_the_same_404_for_a_s_business_as_for_a_missing_one(
@@ -1647,6 +1658,60 @@ async def test_b_gets_the_same_404_on_the_interview_send_as_for_a_missing_one(
     assert len(scripted.requests) == calls
     # The control: the same call works for A.
     await real_turn(http, scripted, user_a, business_a)
+
+
+@pytest.fixture
+async def http_with_sources(
+    target: Target,
+) -> AsyncIterator[tuple[httpx.AsyncClient, FakeStorage]]:
+    """`http`, with a fake Storage and an in-memory queue wired in: an upload reaches
+    its 404, not a 503."""
+    storage = FakeStorage()
+    app = create_app(target.settings, storage=storage, jobs=InMemoryJobQueue([EXTRACT]))
+    engine = create_engine(target.settings)
+    app.state.session_factory = create_session_factory(engine)
+    transport = httpx.ASGITransport(app=app, raise_app_exceptions=False)
+    try:
+        async with httpx.AsyncClient(
+            transport=transport, base_url="http://t"
+        ) as client:
+            yield client, storage
+    finally:
+        await engine.dispose()
+
+
+async def test_b_gets_the_same_404_on_the_upload_as_for_a_missing_one(
+    target: Target,
+    http_with_sources: tuple[httpx.AsyncClient, FakeStorage],
+    auth_users: AuthUsers,
+    registry_names: dict[str, frozenset[str]],
+) -> None:
+    """A stranger's upload, whatever the file, is the answer a missing business gets,
+    before a byte is read: nothing is stored, in the database or in Storage."""
+    tables_or_skip(target, registry_names, SOURCES)
+    http, storage = http_with_sources
+    user_a, user_b = auth_users
+    business_a = seed_salon(target, user_a.id, "private")
+    before = everything_of(target, registry_names, business_a)
+
+    async def upload(who: AuthUser, business: uuid.UUID) -> httpx.Response:
+        return await http.post(
+            f"/v1/businesses/{business}/sources/files",
+            params={"name": "private.txt"},
+            content=b"private price list",
+            headers=bearer(who),
+        )
+
+    foreign = await upload(user_b, business_a)
+    assert the_not_found_answer(foreign) == the_not_found_answer(
+        await upload(user_b, uuid.uuid4())
+    )
+    assert everything_of(target, registry_names, business_a) == before
+    assert storage.calls == []
+    # The control: the same call works for A.
+    own = await upload(user_a, business_a)
+    assert own.status_code == 201, own.text
+    assert len(storage.calls) == 1
 
 
 async def test_b_sending_a_s_interview_key_is_answered_as_a_random_key(

@@ -8,7 +8,7 @@ States: `todo` → `planned` → `building` → `review` → `verifying` → `do
 Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `ai` `ui` `owner` `paid` `spike`
 
 **Current phase: 2 — Setup agent and knowledge.** Phase 0 closed on 2026-12-02. Phase 1 (Walking skeleton) closed on 2026-12-04: the owner said it is done.
-**In progress:** nothing is being built. The migration slot is free. **Next up:** T206 (full track: its brief needs the owner's yes).
+**In progress:** T206 (building; the owner approved the brief on 2026-12-06); it holds the migration slot.
 
 ## Waiting on the owner
 
@@ -23,7 +23,7 @@ Track: `fast` or `full` (workflow, "Two tracks") · Tags: `schema` `security` `a
 | Read the receptionist's Hebrew: the page "שיחת ניסיון" and its replies ("Hebrew that sounds odd" in `tasks/T105-receptionist-chat.md`), best while trying it | Wording only; nothing waits for it | open |
 | Read the Hebrew of "המוח העסקי" and of the sample suggestions (T201): is "חשוב במיוחד" on three of the four groups too much; "מה הוצע" or "מה שהוצע"; what the page says about where suggestions come from when there are none; the new tab, number and search words of T213 (`Details.tabs`, `stats`, `search`) | Wording only; nothing waits for it | open |
 | May every team member, a viewer included, try the receptionist and read the others' test chats? Built: yes; one line to change | Before anyone can be invited (WS-6) | open |
-| Phase 2: approve each task's brief; yes or no to write grants for the job role (T206); a price list and a website to try with; read the setup agent's Hebrew. The list: `docs/plan/phase-2-plan.md`, section 4 | T201 to T212 | each when its task starts |
+| Phase 2: approve each task's brief; yes or no to write grants for the job role (T206); salon documents (a price list among them) and a website to try with; read the setup agent's Hebrew. The list: `docs/plan/phase-2-plan.md`, section 4 | T201 to T212 | each when its task starts |
 
 ## Phase 1 — Walking skeleton
 
@@ -46,10 +46,10 @@ decisions for the phase, why the tasks were merged this way, and **the notes eac
 
 | ID | What the owner can do when it is done | Track | Tags | Depends on | Touches | Status |
 |---|---|---|---|---|---|---|
-| T206 | **Upload a price list.** From "מוח עסקי" or the setup chat; suggestions appear with the file, the page and the quoted words (was T206 + T208, with half of T210) | full | `schema` `security` `ai` `ui` | T201, T203 | `supabase`, `apps/api`, `apps/workers`, `apps/web`, `packages/eval-datasets`, `pyproject.toml`, `tests` | todo |
+| T206 | **Upload business documents.** From "מוח עסקי" or the setup chat; suggestions appear with the file, the page and the quoted words (was T206 + T208, with half of T210; widened from a price list by the owner on 2026-12-06) | full | `schema` `security` `ai` `ui` | T201, T203 | `supabase`, `apps/api`, `apps/workers`, `apps/web`, `packages/eval-datasets`, `pyproject.toml`, `tests` | building |
 | T207 | **Have the website read.** Give the address; the agent reads the owner's domain only and says in the chat what it found (was T207, with half of T210) | full | `security` `ai` | T206 | `apps/api`, `apps/workers`, `apps/web`, `packages/eval-datasets`, `scripts`, `Makefile` | todo |
 | T209 | **Settle a disagreement.** When two sources, or a source and an approved fact, differ, see both values with their quotes and dates and pick one (was T209, with part of T202) | full | `ai` `ui` | T206 (T207 for the demo's case) | `apps/api`, `apps/web`, `packages/eval-datasets` | todo |
-| T211 | **Set how the receptionist speaks.** "הגדרות מזכירה" with the agent's suggestions for tone, greeting, languages, topics to avoid and when to hand off (was T211) | full | `ai` `ui` | T203 | `apps/api`, `apps/web`, `packages/eval-datasets` | verifying |
+| T211 | **Set how the receptionist speaks.** "הגדרות מזכירה" with the agent's suggestions for tone, greeting, languages, topics to avoid and when to hand off (was T211) | full | `ai` `ui` | T203 | `apps/api`, `apps/web`, `packages/eval-datasets` | todo |
 | T212 | **Judge it and run the Brain demo.** `make eval` on the whole extraction and interview set against the thresholds, the review of all the phase's screens, and the demo, timed against 30 minutes (was T210's thresholds + T212) | full | `ai` `owner` | all | `packages/eval-datasets`, `scripts`, `Makefile`, `docs/runbooks` | todo |
 
 Order: T201 (done) → T203 (done) → T206 → T207 → T209 → T212. T211 may run beside T206 or T207, and T209 beside T211, when their briefs

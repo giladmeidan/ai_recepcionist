@@ -11,6 +11,8 @@ and what it inferred through `proposals/suggest.py` from `onboarding/inferred.py
 The one exception is the "owner said none" record (`brain_nones`): written and undone through `proposals/owner.py` with
 an audit event each way, it leaves no `proposals` row (ADR-025, decision 4).
 
+T206, 6 December 2026 (ADR-026): the job's grants the note in Decision 3's migration promised are in `20261206100000_knowledge_sources.sql`: INSERT of named columns (no `status`, `created_by`, `decided_by`, `before`, `after`), UPDATE of `status` and `decided_at` only, SELECT; and `proposals.note`. The job's two policies are narrower than ADR-020's one shape (ADR-026 decision 4): INSERT only from `file` or `website`, `proposed`, no person; UPDATE only of an open such row, only to `superseded`. `owner` as a source is also impossible by the checks (a row that is not `approved` or `undone`). The job's `created_by` default is `auth.uid()` spelled with `pg_catalog` names.
+
 ## Context
 
 T201 lets the owner review what the setup agent suggests and see where every fact came from. Suggestions come from a

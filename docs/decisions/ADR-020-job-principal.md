@@ -4,6 +4,8 @@
 
 Accepted, 1 December 2026 (owner decisions Q1 to Q6, same day; Q6 narrowed after review, same day: "Accept narrower Q6", Decision 6). Confirms ADR-017 Decision 8 for jobs; amends ADR-018 Decisions 2, 4 and 5 by dated Status notes there (no Decision text is edited).
 
+T206, 6 December 2026 (ADR-026): the first write grants to `aibos_job`, with the owner's yes (2026-12-06, residual accepted until T043): Decision 3 (no audit events) now allows an audit INSERT whose actor is NULL, and Decision 6's residual has real reach (the job role may write `proposals`, `llm_calls`, `audit_events` and part of `knowledge_sources` for the business it names). The grants are column-level where they must be, and every job policy keeps Decision 2's one shape except the two on `proposals` (INSERT and UPDATE), which carry what the owner approved in their own clauses: a `file` or `website` source, `proposed`, no person; and only an open such row, only to `superseded` (orchestrator, after review, 2026-12-06; `JOB_NARROWED` in the self-check).
+
 ## Context
 
 Product plan 9.4: "Workers run each job under its `business_id` tenant context." Until now a job carried its business but ran as the worker's login, which holds nothing on any tenant table, so every tenant read failed closed (ADR-017 Decision 3, T033). The first job that reads tenant data (T207, the website crawl) needs a principal. Facts: `SET ROLE` checks the session user, so any code on an `aibos_api` connection can switch to a role granted to `aibos_api`; any role can set the custom settings the job's business rides in; `SET ROLE NONE` is open to every user; the unmerged role must never reach the shared database (`workflow.md`).

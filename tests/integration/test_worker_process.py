@@ -49,10 +49,15 @@ from aibos_api.core import db
 from aibos_api.core.db import CONNECT_TIMEOUT_SECONDS
 from aibos_api.core.jobs import procrastinate_adapter
 from aibos_api.core.jobs.business import business_scope
-from aibos_api.core.jobs.port import Binding, JobContext, JobDefinition, JobId
+from aibos_api.core.jobs.port import (
+    Binding,
+    JobContext,
+    JobDefinition,
+    JobId,
+    JobQueueUnavailable,
+)
 from aibos_api.core.jobs.procrastinate_adapter import (
     JobQueueNotInstalled,
-    JobQueueUnavailable,
     ProcrastinateJobQueue,
 )
 from aibos_api.core.settings import Settings, load_settings

@@ -58,6 +58,24 @@ class ErrorCode(StrEnum):
     # T203: the owner said there is none of something the Brain already has a value
     # for (the detail's `type` is `has_value`). Nothing was written.
     NONE_REFUSED = "none_refused"
+    # T206: Storage or the job queue cannot take what an upload needs right now (503,
+    # nothing was kept). The caller may try again.
+    UNAVAILABLE = "unavailable"
+    # T206: an uploaded document is refused, with the reason as the code
+    # (`sources.limits.Refusal`; the web app says each in its own words). Nothing was
+    # stored.
+    FILE_EMPTY = "file_empty"
+    FILE_TOO_LARGE = "file_too_large"
+    FILE_TOO_LONG = "file_too_long"
+    FILE_IS_IMAGE = "file_is_image"
+    FILE_NO_TEXT = "file_no_text"
+    FILE_ENCRYPTED = "file_encrypted"
+    FILE_TYPE_UNSUPPORTED = "file_type_unsupported"
+    FILE_UNREADABLE = "file_unreadable"
+    # T206 review S1: one upload at a time per business, and a daily cap (429, nothing
+    # was read or stored).
+    UPLOAD_IN_PROGRESS = "upload_in_progress"
+    UPLOAD_LIMIT = "upload_limit"
 
 
 class ErrorDetail(BaseModel):

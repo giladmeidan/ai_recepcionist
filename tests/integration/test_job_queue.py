@@ -82,12 +82,12 @@ from aibos_api.core.jobs.port import (
     JobError,
     JobId,
     JobNotFound,
+    JobQueueUnavailable,
     JobRejected,
     JobStatus,
     PermanentJobError,
 )
 from aibos_api.core.jobs.procrastinate_adapter import (
-    JobQueueUnavailable,
     ProcrastinateJobQueue,
     build_connect_kwargs,
 )

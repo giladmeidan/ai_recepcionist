@@ -1,6 +1,6 @@
 #!/bin/sh
-# `make start` (T067): start the local stack, then the API and the web app together in this
-# terminal. Ctrl-C stops both servers; the stack keeps running (`make down` stops it).
+# `make start` (T067): start the local stack, then the API, the web app and (T206) the job
+# worker together in this terminal. Ctrl-C stops all three; the stack keeps running (`make down` stops it).
 # POSIX sh (macOS default).
 
 cd "$(dirname "$0")/.." || exit 1
@@ -52,9 +52,10 @@ any_alive() {
 }
 api_pid=
 web_pid=
+worker_pid=
 stop_servers() {
   trap '' INT TERM HUP
-  pids=$(for root in $api_pid $web_pid; do list_tree "$root"; done)
+  pids=$(for root in $api_pid $web_pid $worker_pid; do list_tree "$root"; done)
   # shellcheck disable=SC2086
   kill $pids 2>/dev/null
   waited=0
@@ -78,13 +79,19 @@ uv run --locked --all-packages uvicorn --factory aibos_api.app:create_app \
 api_pid=$!
 pnpm --config.verify-deps-before-run=error --filter @aibos/web --fail-if-no-match run dev -p "$WEB_PORT" &
 web_pid=$!
+# The worker reads uploaded documents (`sources.extract`, T206). It waits for a running
+# job up to 20 s when it stops; STOP_SECONDS is shorter, so a job still running at Ctrl-C
+# is cut off and the source shows as stalled after 15 minutes (queue it again).
+uv run --locked --all-packages python -m aibos_workers &
+worker_pid=$!
 
-printf '\nstart: web http://127.0.0.1:%s  api http://127.0.0.1:%s/health  (Ctrl-C stops both)\n\n' \
+printf '\nstart: web http://127.0.0.1:%s  api http://127.0.0.1:%s/health  worker running  (Ctrl-C stops all)\n\n' \
   "$WEB_PORT" "$API_PORT"
 
-# If either server exits, stop the other one and fail.
-while kill -0 "$api_pid" 2>/dev/null && kill -0 "$web_pid" 2>/dev/null; do
+# If any of the three exits, stop the others and fail.
+while kill -0 "$api_pid" 2>/dev/null && kill -0 "$web_pid" 2>/dev/null \
+  && kill -0 "$worker_pid" 2>/dev/null; do
   sleep 1
 done
 stop_servers
-die "a server stopped; its output is above"
+die "a server or the worker stopped; its output is above"
