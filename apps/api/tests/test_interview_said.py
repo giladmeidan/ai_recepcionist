@@ -610,6 +610,28 @@ def test_owner_text_and_brain_values_are_delimited_data_with_lt_escaped() -> Non
         assert str(brain.services[0].id) not in body  # no ids: the same Brain, bytes
 
 
+def test_the_sources_wording_is_documents_and_never_invites_a_photo() -> None:
+    """T206 (criterion 15): the interview asks about a website or business documents;
+    a photo of the price list is not one, and no part of the prompts asks for one."""
+    from aibos_api.modules.onboarding.prompts import (
+        _STEPS,  # pyright: ignore[reportPrivateUsage]
+        ASK_VERSION,
+        EXTRACT_VERSION,
+    )
+
+    assert (EXTRACT_VERSION, ASK_VERSION) == (
+        "interview-extract-v3",
+        "interview-ask-v6",
+    )
+    assert "business documents" in TOPICS[SOURCES_QUESTION]
+    assert "business documents" in _STEPS["sources"]
+    assert "has_sources is false" in EXTRACT_RULES
+    assert "Never invite a photo" in ASK_RULES
+    for text in (TOPICS[SOURCES_QUESTION], _STEPS["sources"]):
+        assert "price list (a file or a photo)" not in text
+        assert "photo" not in text.replace("photographing", "")
+
+
 def test_the_requests_go_out_as_the_provider_takes_them() -> None:
     for request in requests(empty(), "שלום"):
         params = build_params(request, "claude-haiku-5-5")

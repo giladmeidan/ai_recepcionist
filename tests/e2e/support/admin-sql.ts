@@ -12,10 +12,10 @@ function container(): string {
   return `supabase_db_${project[1]}`;
 }
 
-export function runAdminSql(sql: string): string[] {
+export function runAdminSql(sql: string, database = "postgres"): string[] {
   const out = execFileSync(
     "docker",
-    ["exec", "-i", container(), "psql", "-U", "postgres", "-d", "postgres"].concat([
+    ["exec", "-i", container(), "psql", "-U", "postgres", "-d", database].concat([
       "-X",
       "-q",
       "-At",
@@ -44,6 +44,16 @@ export function emailOf(name: string): string {
 // The exact shape `emailOf` makes. The cleanup matches this and nothing wider, so a hand-made
 // `e2e-...@gmail.com` account in the local stack is never touched.
 const RUN_EMAIL = "'^e2e-[a-z]+-[0-9a-f]{8}@example[.]com$'";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+// The database the API keeps businesses in: the stack's own, unless `E2E_BUSINESS_DATABASE` names another (a local
+// run of an unmerged migration on a throwaway database, `docs/process/testing.md`).
+function businessDatabase(): string {
+  const database = process.env.E2E_BUSINESS_DATABASE ?? "postgres";
+  if (!/^[a-z0-9_]+$/.test(database)) throw new Error("not a database name");
+  return database;
+}
 
 export type Cleaned = { businesses: number; users: number; left: number };
 
@@ -82,11 +92,44 @@ export function cleanRun(tag: string): Cleaned {
 // call" check.
 export function businessCountOf(email: string): number {
   if (!/^e2e-[a-z]+-[0-9a-f]{8}@example\.com$/.test(email)) throw new Error("not a test email");
-  const rows = runAdminSql(`
-    select (select count(*) from public.businesses
-              where created_by in (select id from auth.users where email = '${email}'))
-         + (select count(*) from public.business_members
-              where user_id in (select id from auth.users where email = '${email}'));
-  `);
+  const [userId] = runAdminSql(`select id from auth.users where email = '${email}'`);
+  if (userId === undefined || !UUID.test(userId)) return 0;
+  const rows = runAdminSql(
+    `select (select count(*) from public.businesses where created_by = '${userId}')
+          + (select count(*) from public.business_members where user_id = '${userId}')`,
+    businessDatabase(),
+  );
   return Number(rows[0]);
+}
+
+// Makes a source look as if nothing had moved it for 20 minutes: queued, no one reading it (the list says "stalled",
+// which the API computes after 15). Only for a source of a business a test made, on the business database.
+export function stallSource(businessId: string, name: string): void {
+  if (!UUID.test(businessId)) throw new Error("not a business id");
+  if (!/^[A-Za-z0-9._-]{1,100}$/.test(name)) throw new Error("not a plain file name");
+  runAdminSql(
+    `update public.knowledge_sources set status = 'queued', failure_code = null, started_at = null,
+       finished_at = null, suggested_count = 0, known_count = 0, dropped_count = 0, over_cap_count = 0,
+       rejected_before_count = 0, updated_at = now() - interval '20 minutes'
+     where business_id = '${businessId}' and name = '${name}'`,
+    businessDatabase(),
+  );
+}
+
+// A member of a business that a test made, with the role the screen under test needs (there is no route that
+// invites one yet). The user's id is read where Auth keeps users (the stack's own database); the row goes to the
+// database the API uses (`businessDatabase`). Both ids are checked here, because SQL is built from them.
+export function addMember(
+  businessId: string,
+  email: string,
+  role: "administrator" | "operator" | "viewer",
+): void {
+  if (!UUID.test(businessId)) throw new Error("not a business id");
+  if (!/^e2e-[a-z]+-[0-9a-f]{8}@example\.com$/.test(email)) throw new Error("not a test email");
+  const [userId] = runAdminSql(`select id from auth.users where email = '${email}'`);
+  if (userId === undefined || !UUID.test(userId)) throw new Error("no such test user");
+  runAdminSql(
+    `insert into public.business_members (business_id, user_id, role) values ('${businessId}', '${userId}', '${role}')`,
+    businessDatabase(),
+  );
 }

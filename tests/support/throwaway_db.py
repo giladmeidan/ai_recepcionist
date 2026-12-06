@@ -523,6 +523,27 @@ def stub_auth_sql() -> str:
     )
 
 
+def stub_storage_sql() -> str:
+    """The part of Supabase's `storage` schema the migrations use (T206): the buckets
+    table and the objects table, with the columns the bucket row and the policies on
+    `storage.objects` name. The real Storage is only on the shared stack: a test of the
+    policies over HTTP builds its own bucket and policies there
+    (`test_storage_policies`),
+    from the migration's own text."""
+    return (
+        "create schema storage;\n"
+        "create table storage.buckets (id text primary key, name text not null, "
+        "public boolean not null default false, file_size_limit bigint, "
+        "allowed_mime_types text[]);\n"
+        "create table storage.objects (id uuid primary key default gen_random_uuid(), "
+        "bucket_id text references storage.buckets (id), name text, owner_id text, "
+        "created_at timestamptz default now());\n"
+        "alter table storage.objects enable row level security;\n"
+        "grant usage on schema storage to authenticated;\n"
+        "grant select, insert on storage.objects to authenticated;\n"
+    )
+
+
 def name_pattern(prefix: str) -> re.Pattern[str]:
     return re.compile(rf"^{re.escape(prefix)}(\d+)_[0-9a-f]{{8}}$")
 
@@ -747,7 +768,7 @@ def throwaway_database_with_principal(
                     if m.path.name in left_out and job_role in left_out[m.path.name]
                 )
             psql("postgres", f'create database "{name}"')
-            psql(name, stub_auth_sql(), single_transaction=True)
+            psql(name, stub_auth_sql() + stub_storage_sql(), single_transaction=True)
             if principal is not None and principal.mode == "B":
                 # The renamed role file runs in the NEW database, not in the shared
                 # `postgres` one: roles are cluster-wide, so any database serves, and

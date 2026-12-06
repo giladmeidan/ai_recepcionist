@@ -4,6 +4,7 @@ Step-by-step scripts a person follows.
 
 - `demo-phase-N.md` — the demo the owner runs at the end of phase N, written by the `phase-demo` skill. `demo-phase-1.md` (T108): about ten conversations with the receptionist to judge, run after `make demo`.
 - `review-suggestions.md` — the review of suggested facts (T201) with sample suggestions (`make demo-proposals`).
+- `upload-documents.md` — uploaded documents (T206): what happens to a file, the failure codes, how to look at a reading and what it cost.
 - `setup-agent.md` — the setup agent (T203): the interview, what it records with undo, the steps, and the publish warning.
 - `local-stack.md` — the local Supabase stack: per-machine secrets, Studio on and off, rotating, recovering, restarting.
 - `job-queue.md` — the queue's migrations on the shared local database, a Procrastinate upgrade, reading a job's status.

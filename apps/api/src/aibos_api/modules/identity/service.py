@@ -17,6 +17,7 @@ import asyncio
 import logging
 from collections.abc import AsyncIterator, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
+from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Annotated, Any
 from uuid import UUID
@@ -230,6 +231,32 @@ async def get_user_session(
             ErrorCode.DATABASE_UNAVAILABLE, 503, "The database is unavailable."
         ) from None
 
+
+@dataclass(frozen=True)
+class UserToken:
+    """The access token of the caller, AFTER it was verified (T206). Its one use is to
+    be
+    handed to a service that checks the user itself, as Storage does with the policies
+    on
+    `storage.objects`, instead of a key of the stack. It never appears in a `repr`, a
+    log
+    or an error."""
+
+    value: str = field(repr=False)
+
+
+async def get_user_token(
+    _user: Annotated[UserContext, Depends(get_current_user)],
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+) -> UserToken:
+    """The bearer token of a request that `get_current_user` accepted: the dependency on
+    it means no unchecked token is ever returned."""
+    if credentials is None:  # unreachable: get_current_user refused it
+        raise _unauthenticated()
+    return UserToken(credentials.credentials)
+
+
+UserTokenDep = Annotated[UserToken, Depends(get_user_token)]
 
 # `scope="function"`: the commit happens before the response is sent (see `core.db`).
 UserSessionDep = Annotated[AsyncSession, Depends(get_user_session, scope="function")]

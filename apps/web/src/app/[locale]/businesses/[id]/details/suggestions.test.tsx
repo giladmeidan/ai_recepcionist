@@ -156,6 +156,25 @@ describe("the suggestions that wait", () => {
     expect(text(out)).not.toContain(he.before);
   });
 
+  it("one from a file: the file, its page as 'עמ׳ N', the quote; a rule with no topic says so (T206)", async () => {
+    const file = {
+      source: "file",
+      source_name: "מחירון.pdf",
+      source_place: "2",
+      quote: "ביטול עד 24 שעות מראש",
+      source_date_kind: "read",
+    };
+    const plainOne = text(await list([waiting(file)]));
+    expect(plainOne).toContain("קובץ · |מחירון.pdf|");
+    expect(plainOne).toContain("|עמ׳ 2|");
+    expect(plainOne).toContain("|ביטול עד 24 שעות מראש|");
+    expect(plainOne).not.toContain(he.notes.policy_without_topic);
+    const noTopic = text(await list([waiting({ ...file, note: "policy_without_topic" })]));
+    expect(noTopic).toContain(he.notes.policy_without_topic);
+    // A website's place is its address, not a page.
+    expect(text(await list([waiting({ source_place: "2" })]))).not.toContain("עמ׳");
+  });
+
   it("one that replaces a price: before and after, why it is alone, and what an approval was shown", async () => {
     const out = await list([replaced({ confidence: "check" })]);
     expect(text(out)).toMatch(/\|כתוב עכשיו\|[^|]*180\.50.*\|אחרי האישור\|[^|]*200/s);

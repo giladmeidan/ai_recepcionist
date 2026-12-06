@@ -57,6 +57,7 @@ from tests.support.migration_window import (
     T047_ABSENT,
     job_role_required,
     require_t047,
+    t206_required,
 )
 from tests.support.throwaway_db import (
     MIGRATIONS,
@@ -552,6 +553,36 @@ def own_onboarding_message(user: uuid.UUID) -> list[SqlAndParams]:
     return [*own_member(user), (SESSION_INSERT, {}), (ONBOARDING_MESSAGE_INSERT, {})]
 
 
+# T206: the uploaded documents and their pages. A source's id is written by the caller
+# (the
+# key is `(business_id, id)`), its storage path is generated. A page hangs off its
+# source,
+# so the user makes both; the fixed id keeps one source per business in the statements
+# below. `documents` rows never change (SELECT and INSERT only).
+SOURCE_ID = "00000000-0000-4000-8000-000000000206"
+SOURCE_COLUMNS = (
+    "business_id, id, kind, name, file_type, size_bytes, sha256, pages, characters, "
+    "pages_without_text"
+)
+SOURCE_INSERT = (
+    f"insert into public.knowledge_sources ({SOURCE_COLUMNS}) values (:business, "
+    f"'{SOURCE_ID}', 'file', 'prices.pdf', 'pdf', 10, repeat('a', 64), 1, 5, 0)"
+)
+DOCUMENT_INSERT = (
+    "insert into public.documents (business_id, source_id, position, page_number, "
+    f"text) values (:business, '{SOURCE_ID}', 1, 1, 'x')"
+)
+SEED_SOURCE = (
+    f"insert into public.knowledge_sources ({SOURCE_COLUMNS}, created_by) values "
+    "('{business}', '{business}', 'file', 'seed.pdf', 'pdf', 10, repeat('b', 64), "
+    "1, 5, 0, '{owner}'); "
+)
+
+
+def own_document(user: uuid.UUID) -> list[SqlAndParams]:
+    return [*own_member(user), (SOURCE_INSERT, {}), (DOCUMENT_INSERT, {})]
+
+
 REGISTRY: tuple[IsolationEntry, ...] = (
     IsolationEntry("public.businesses", "id", forge_business, own_business),
     IsolationEntry("public.business_members", "business_id", forge_member, own_member),
@@ -779,6 +810,36 @@ REGISTRY: tuple[IsolationEntry, ...] = (
         ),
         grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
     ),
+    # T206: the uploaded documents (UPDATE, never DELETE) and their pages (append-only).
+    # Absent from `real` until the merge window.
+    IsolationEntry(
+        "public.knowledge_sources",
+        "business_id",
+        forging(SOURCE_INSERT),
+        owning(SOURCE_INSERT),
+        seed_row=seeded(SEED_SOURCE),
+        id_insert=with_id(
+            f"insert into public.knowledge_sources ({SOURCE_COLUMNS}) values "
+            "(:business, :id, 'file', 'n{n}', 'txt', 10, repeat('{n}', 64), 1, 5, 0)"
+        ),
+        touch="updated_at",
+        grants=frozenset({"SELECT", "INSERT", "UPDATE"}),
+    ),
+    IsolationEntry(
+        "public.documents",
+        "business_id",
+        forging(DOCUMENT_INSERT),
+        own_document,
+        seed_row=seeded(
+            SEED_SOURCE
+            + "insert into public.documents (business_id, source_id, position, "
+            "page_number, text) values ('{business}', '{business}', 1, 1, 'seed')"
+        ),
+        id_insert=with_id(
+            "insert into public.documents (business_id, id, source_id, position, "
+            "page_number, text) values (:business, :id, :business, 2 + {n}, 2, 'x')"
+        ),
+    ),
     # T203: the owner's nones, the setup session and its messages.
     IsolationEntry(
         "public.brain_nones",
@@ -834,7 +895,9 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
         report
         for report in skipped
         if "tenant-isolation" in report.nodeid
-        and DECLARED_ABSENT not in str(report.longrepr)
+        # A table declared absent from `real` is accepted only until the merge window:
+        # under CI or REQUIRE_T206 the skip is a failure (review Q4).
+        and (DECLARED_ABSENT not in str(report.longrepr) or t206_required())
         # T047's job cases on `real` before the window: accepted by their exact text,
         # and only while the job role is not required (they fail instead when it is).
         and not (T047_ABSENT in str(report.longrepr) and not job_role_required())

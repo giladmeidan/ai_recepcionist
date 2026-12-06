@@ -1,4 +1,4 @@
-// The first page of the Business Brain shows one tab at a time, and in the facts one section at a time (T213). Both are
+// The first page of the Business Brain shows one tab at a time (T206 added the uploaded documents), and in the facts one section at a time (T213). Both are
 // in the address (`?view=facts&section=hours`), so each can be linked to and works with no script. What the address
 // says is read defensively: anything that is not one of ours is the default.
 import type { Brain } from "../api/brain";
@@ -7,7 +7,7 @@ import { factsOf, SECTION_OF, type BrainFact } from "./entries";
 import { filledIn, SECTIONS, type Section } from "./sections";
 import { groupsOf } from "./suggestions";
 
-export const VIEWS = ["suggestions", "facts", "changes"] as const;
+export const VIEWS = ["suggestions", "facts", "changes", "sources"] as const;
 export type View = (typeof VIEWS)[number];
 
 export type SearchParams = Record<string, string | string[] | undefined>;

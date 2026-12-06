@@ -82,12 +82,12 @@ from aibos_api.core.jobs.port import (
     JobError,
     JobId,
     JobNotFound,
+    JobQueueUnavailable,
     JobRejected,
     JobStatus,
     PermanentJobError,
 )
 from aibos_api.core.jobs.procrastinate_adapter import (
-    JobQueueUnavailable,
     ProcrastinateJobQueue,
     build_connect_kwargs,
 )
@@ -888,7 +888,8 @@ async def test_the_worker_runs_the_sample_job_end_to_end(
     assert entry.fields["job_id"] == job_id  # type: ignore[attr-defined]
     assert scope.business_ids == [business]
     assert scope.events == ["enter", "exit"]
-    assert {b.definition.name for b in HANDLERS} == {PING.name}
+    # T206 binds `sources.extract` beside the sample.
+    assert {b.definition.name for b in HANDLERS} == {PING.name, "sources.extract"}
 
 
 # AC 9: the role that runs jobs has what it needs, explicitly ---------------------

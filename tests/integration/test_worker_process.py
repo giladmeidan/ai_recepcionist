@@ -49,10 +49,15 @@ from aibos_api.core import db
 from aibos_api.core.db import CONNECT_TIMEOUT_SECONDS
 from aibos_api.core.jobs import procrastinate_adapter
 from aibos_api.core.jobs.business import business_scope
-from aibos_api.core.jobs.port import Binding, JobContext, JobDefinition, JobId
+from aibos_api.core.jobs.port import (
+    Binding,
+    JobContext,
+    JobDefinition,
+    JobId,
+    JobQueueUnavailable,
+)
 from aibos_api.core.jobs.procrastinate_adapter import (
     JobQueueNotInstalled,
-    JobQueueUnavailable,
     ProcrastinateJobQueue,
 )
 from aibos_api.core.settings import Settings, load_settings
@@ -500,7 +505,10 @@ async def test_drain_runs_three_queued_jobs_and_exits_zero(
     # The library logs its own start-up lines first; ours comes with the handlers in.
     (started,) = [line for line in lines if line["message"] == "worker started"]
     assert started["schema"] == str(queue_schema)
-    assert started["jobs"] == ["sample.ping"]
+    assert started["jobs"] == [
+        "sample.ping",
+        "sources.extract",
+    ]  # T206 binds the second
     assert started["concurrency"] == 1
     assert started["shutdown_timeout_seconds"] == SHUTDOWN_SECONDS
     assert "://" not in str(started)

@@ -49,6 +49,7 @@ from tests.integration.test_job_queue import (
     install_queue_schema,
     login_settings,
 )
+from tests.support import migration_window
 from tests.support import throwaway_db as fixture
 from tests.support.migration_window import (
     T047_ABSENT,
@@ -57,6 +58,7 @@ from tests.support.migration_window import (
     real_database,
     require_t047,
     t047_state,
+    t206_applied,
 )
 from tests.support.throwaway_db import (
     CLUSTER_WIDE_PINS,
@@ -981,6 +983,93 @@ JOB_ACL = [
     "schema private USAGE",
     "schema procrastinate USAGE",
 ]
+# T206 (owner, 2026-12-06, question 1): what the job role holds besides T047's.
+T206_SELECT = (
+    "business_hours",
+    "business_locations",
+    "documents",
+    "employees",
+    "faqs",
+    "knowledge_sources",
+    "policies",
+    "preferences",
+    "proposals",
+    "services",
+)
+T206_COLUMNS: dict[tuple[str, str], list[str]] = {
+    ("knowledge_sources", "UPDATE"): [
+        "dropped_count",
+        "failure_code",
+        "finished_at",
+        "known_count",
+        "over_cap_count",
+        "rejected_before_count",
+        "started_at",
+        "status",
+        "suggested_count",
+        "updated_at",
+    ],
+    ("proposals", "INSERT"): [
+        "business_id",
+        "confidence",
+        "entry_id",
+        "id",
+        "kind",
+        "match_key",
+        "note",
+        "quote",
+        "source",
+        "source_date",
+        "source_date_kind",
+        "source_name",
+        "source_place",
+        "suggested",
+    ],
+    ("proposals", "UPDATE"): ["decided_at", "status"],
+    ("llm_calls", "INSERT"): [
+        "business_id",
+        "cache_creation_tokens",
+        "cache_read_tokens",
+        "conversation_id",
+        "cost_usd",
+        "input_tokens",
+        "latency_ms",
+        "outcome",
+        "output_tokens",
+        "prompt_version",
+        "provider",
+        "provider_request_id",
+        "purpose",
+        "reported_model",
+        "requested_model",
+        "stop_reason",
+    ],
+    ("audit_events", "INSERT"): [
+        "action",
+        "business_id",
+        "payload",
+        "target_id",
+        "target_type",
+    ],
+}
+
+
+def expected_job_acl(database: str) -> list[str]:
+    """T047's entries, and T206's where its migration is applied (`real`, until the
+    merge window, has only T047's)."""
+    if not t206_applied(database):
+        return sorted(JOB_ACL)
+    return sorted(
+        JOB_ACL
+        + [f"relation public.{table} SELECT" for table in T206_SELECT]
+        + [
+            f"column public.{table}.{column} {privilege}"
+            for (table, privilege), columns in T206_COLUMNS.items()
+            for column in columns
+        ]
+    )
+
+
 POLICY_SQL = (
     "select roles::text, cmd, qual, coalesce(with_check, '') from pg_policies "
     "where schemaname = 'public' and tablename = 'businesses' "
@@ -990,11 +1079,13 @@ POLICY_SQL = (
 
 def check_grants_and_policy(database: str, role: str, login: str) -> None:
     """AC 8, on `database` with the job role's real name there."""
-    assert psql(database, ACL_ENTRIES_SQL.format(role=role)) == JOB_ACL, (
+    assert sorted(psql(database, ACL_ENTRIES_SQL.format(role=role))) == (
+        expected_job_acl(database)
+    ), (
         "the job role's ACL entries are exactly T047's (SELECT on businesses, the "
-        "helper, the enqueue pair). A later task that grants it more (T101, or the "
-        "first job that reads another table, T207) edits JOB_ACL here and JOB_GRANTS "
-        "in test_schema_self_check.py in the same change"
+        "helper, the enqueue pair) and T206's (question 1). A later task that grants "
+        "it more edits JOB_ACL and T206_COLUMNS here and JOB_GRANTS and "
+        "JOB_COLUMN_GRANTS in test_schema_self_check.py in the same change"
     )
     for table in TENANT_TABLES:
         held = psql(
@@ -1067,11 +1158,37 @@ where a.grantee = 'authenticated'::regrole and n.nspname in ('public', 'private'
 order by 1
 """
 
+
+# A record about one of T206's two tables, by the table the record is ABOUT (a policy
+# `policy <table> <name> ...`, `acl public.<table> ...`, `column <table>.<column> ...`),
+# not by a word anywhere in it (review Q5).
+OWN_TABLE_RECORD = (
+    r"(policy (knowledge_sources|documents) |acl public\.(knowledge_sources|documents) "
+    r"|column (knowledge_sources|documents)\.)"
+)
+
+
+def authenticated_records(database: str) -> list[str]:
+    """One string per policy or grant: a policy's text spans lines in `psql` output."""
+    records: list[str] = []
+    for line in psql(database, AUTHENTICATED_SQL):
+        if re.match(r"(policy|acl|column|function|schema) ", line) or not records:
+            records.append(line)
+        else:
+            records[-1] += "\n" + line
+    return records
+
+
 T047_SUFFIXES = (
     "_job_role.sql",
     "_job_principal.sql",
     "_procrastinate_enqueue_task_prefix.sql",
 )
+
+
+# T206's two files need the job role and the helper, and change `authenticated`'s
+# surface, so a database "as it was before T047" is built without them too.
+T206_SUFFIXES = ("_knowledge_sources.sql", "_documents_storage.sql")
 
 
 @pytest.fixture(scope="module")
@@ -1080,7 +1197,7 @@ def baseline_db(tmp_path_factory: pytest.TempPathFactory) -> Iterator[str]:
     before this task (no role file, so no mode, and no real role is involved)."""
     directory = tmp_path_factory.mktemp("migrations_without_t047")
     for path in MIGRATIONS.glob("*.sql"):
-        if not path.name.endswith(T047_SUFFIXES):
+        if not path.name.endswith(T047_SUFFIXES + T206_SUFFIXES):
             shutil.copy(path, directory / path.name)
     with fixture.throwaway_database("t047b_", directory) as name:
         yield name
@@ -1092,9 +1209,17 @@ def test_authenticated_has_the_same_grants_and_policies_as_before_this_task(
     """AC 8: `authenticated`'s policies and ACLs on `public` and `private` are
     byte-identical to those the migrations before T047's three files give."""
     database, _principal = principal_db
-    before = psql(baseline_db, AUTHENTICATED_SQL)
+    before = authenticated_records(baseline_db)
     assert before  # the query sees the three tables' policies and grants
-    assert psql(database, AUTHENTICATED_SQL) == before
+    # T206 added two tables of its own (`knowledge_sources`, `documents`), the one
+    # change to `authenticated`'s surface since; they are left out of this comparison
+    # (their grants are the tenant-isolation suite's), and nothing else may differ.
+    now = [
+        record
+        for record in authenticated_records(database)
+        if not re.match(OWN_TABLE_RECORD, record)
+    ]
+    assert now == before
 
 
 def test_the_window_gate_knows_applied_absent_and_partly_applied(
@@ -1512,3 +1637,22 @@ async def test_the_adapter_turns_a_library_task_name_into_job_rejected_and_no_ro
     assert admin_sql(f'select count(*) from "{seam_schema}".procrastinate_jobs') == [
         "0"
     ]
+
+
+def test_the_t206_gate_fails_under_ci_and_the_flag_and_answers_false_otherwise(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review Q4: a database without T206's migration is `False` locally (the older
+    shapes are pinned), and a FAILURE under CI or REQUIRE_T206, as T047's gate is."""
+    monkeypatch.setattr(migration_window, "psql", lambda database, sql: ["f"])
+    monkeypatch.delenv("CI", raising=False)
+    monkeypatch.delenv("REQUIRE_T206", raising=False)
+    assert t206_applied("postgres") is False
+    for name in ("CI", "REQUIRE_T206"):
+        monkeypatch.setenv(name, "1")
+        with pytest.raises(pytest.fail.Exception, match="T206 migration"):
+            t206_applied("postgres")
+        monkeypatch.delenv(name)
+    monkeypatch.setattr(migration_window, "psql", lambda database, sql: ["t"])
+    monkeypatch.setenv("CI", "1")
+    assert t206_applied("postgres") is True  # applied is never a failure

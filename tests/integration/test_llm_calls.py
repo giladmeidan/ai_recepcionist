@@ -209,11 +209,18 @@ def test_llm_calls_shape_row_security_and_policies(throwaway: Target) -> None:
     ) == ["t|t|postgres"]
     assert throwaway.sql(
         "select policyname, cmd, roles::text, permissive from pg_policies "
-        "where schemaname = 'public' and tablename = 'llm_calls' order by 1"
+        "where schemaname = 'public' and tablename = 'llm_calls' "
+        "and roles::text = '{authenticated}' order by 1"
     ) == [
         "llm_calls_insert|INSERT|{authenticated}|PERMISSIVE",
         "llm_calls_select|SELECT|{authenticated}|PERMISSIVE",
     ]
+    # T206: the job role inserts too, through one policy of its own shape.
+    assert throwaway.sql(
+        "select policyname, cmd, permissive from pg_policies "
+        "where schemaname = 'public' and tablename = 'llm_calls' "
+        "and roles::text <> '{authenticated}' order by 1"
+    ) == ["llm_calls_insert_job|INSERT|PERMISSIVE"]
     assert throwaway.sql(
         "select pg_get_indexdef(indexrelid) from pg_index "
         "where indrelid = 'public.llm_calls'::regclass and not indisprimary"
@@ -248,7 +255,7 @@ OTHER_ROLES = ("anon", "service_role", "authenticator", "aibos_api", "aibos_queu
 TABLE_PRIVILEGES = ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES")
 
 
-def test_llm_calls_grants_are_exact_and_the_job_role_holds_nothing(
+def test_llm_calls_grants_are_exact_and_the_job_role_may_only_insert_the_same_columns(
     throwaway: Target,
 ) -> None:
     assert throwaway.sql(
@@ -289,13 +296,24 @@ def test_llm_calls_grants_are_exact_and_the_job_role_holds_nothing(
                 f"select has_table_privilege('{role}', 'public.llm_calls', "
                 f"'{privilege}')"
             ) == ["f"], (role, privilege)
+    for role in OTHER_ROLES:
         assert throwaway.sql(
             f"select has_any_column_privilege('{role}', 'public.llm_calls', 'INSERT')"
         ) == ["f"], role
+    # T206 (owner, 2026-12-06, question 1): the job role inserts the very columns a user
+    # does, so a job that calls a model can keep its cost row; nothing else.
+    (role,) = job_role
     assert throwaway.sql(
-        "select count(*) from pg_policies where tablename = 'llm_calls' "
-        "and roles::text like '%job%'"
-    ) == ["0"]
+        "select a.attname from pg_attribute a "
+        "where a.attrelid = 'public.llm_calls'::regclass and a.attnum > 0 "
+        f"and not a.attisdropped and has_column_privilege('{role}', a.attrelid, "
+        "a.attnum, 'INSERT') order by 1"
+    ) == list(GRANTED_COLUMNS)
+    for privilege in ("SELECT", "UPDATE", "REFERENCES"):
+        assert throwaway.sql(
+            f"select has_any_column_privilege('{role}', 'public.llm_calls', "
+            f"'{privilege}')"
+        ) == ["f"], privilege
 
 
 # --- who may write and read ----------------------------------------------------------

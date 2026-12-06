@@ -34,6 +34,7 @@ from tests.integration.test_owner_changes import (
     undo,
 )
 from tests.integration.test_snapshots import wait_for_a_waiter
+from tests.support.migration_window import t206_applied
 from tests.support.throwaway_db import MIGRATIONS, throwaway_database
 
 __all__ = ["http", "salon", "sessions", "throwaway"]
@@ -159,9 +160,11 @@ async def test_a_suggestion_of_every_kind_and_source_waits_and_changes_nothing(
         fact(kind, fields, source=source, **read_on)
         for source in ("website", "file", "interview")
         for kind, fields in EVERY_KIND.items()
+        # What a website or a file says is never the owner's wish (T206).
+        if kind != "preferences" or source == "interview"
     ]
     done = await add(salon, sessions, *facts)
-    assert (len(done.added), done.waiting, done.known) == (21, [], 0)
+    assert (len(done.added), done.waiting, done.known) == (19, [], 0)
     assert await compiled(salon, sessions) == bytes_before
     assert everything(salon)[0][:-1] == tables
     brain = await salon.brain()
@@ -181,7 +184,7 @@ async def test_a_suggestion_of_every_kind_and_source_waits_and_changes_nothing(
         ("proposal.suggested", {"kind": one.kind.value, "source": one.source.value})
         for one in facts
     ]
-    assert await count(salon) == 21
+    assert await count(salon) == 19
 
 
 async def test_what_is_known_or_already_waiting_is_not_added(
@@ -198,15 +201,22 @@ async def test_what_is_known_or_already_waiting_is_not_added(
     again = await add(salon, sessions, known, color, less)
     assert (again.added, again.known, again.waiting) == ([], 1, [first, first])
     assert everything(salon) == left
-    # A rejected one comes back.
+    # A rejected one does not come back from a site or a file (T206), but a person
+    # saying it again, in the interview, makes it a new suggestion.
     await salon.call("POST", f"/proposals/{first}/reject", ok=204)
-    (second,) = (await add(salon, sessions, color)).added
+    kept_out = await add(salon, sessions, color)
+    assert (kept_out.added, kept_out.rejected_before) == ([], 1)
+    said = fact("service", price("צבע", 300, duration_minutes=90), source="interview")
+    (second,) = (await add(salon, sessions, said)).added
     assert set(await waiting(salon)) == {str(second)}
 
 
 async def test_a_new_value_closes_the_older_one_of_the_same_place_and_fields_only(
-    salon: Salon, sessions: SessionFactory
+    salon: Salon, sessions: SessionFactory, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from aibos_api.modules.proposals import suggest as module
+
+    monkeypatch.setattr(module, "MAX_PER_KEY", 9)  # the cap of a key is not tried here
     old = price("צבע", 300)
     (closed, page, name, source, more, other) = (
         await add(
@@ -282,14 +292,19 @@ async def test_an_approval_writes_the_entry_as_it_was_shown_with_its_source(
     me = str(salon.user.id)
     lists = {"service": "services", "employee": "employees", "policy": "policies"}
     steps: list[tuple[str, dict[str, Json]]] = [
-        ("website", {**EVERY_KIND, "location": {"city": "חיפה"}}),
+        (
+            "website",
+            {
+                **{k: v for k, v in EVERY_KIND.items() if k != "preferences"},
+                "location": {"city": "חיפה"},
+            },
+        ),
         (
             "file",
             {
                 "location": {"street": "הרצל 1"},
                 "service": {"name": "תספורת", "duration_minutes": 40},
                 "employee": {"name": "רות", "notes": "בימי ג׳"},
-                "preferences": {"tone": "חם"},
                 "hours": {"weekday": 2, "note": "יום חופשי"},
             },
         ),
@@ -300,6 +315,8 @@ async def test_an_approval_writes_the_entry_as_it_was_shown_with_its_source(
                 "policy": {"topic": "pets", "statement": "בלי כלבים"},
                 "faq": {"question": "יש חניה?", "answer": "בחניון"},
                 "hours": {"weekday": 2, "opens_at": "09:00", "closes_at": "12:00"},
+                # Only the interview suggests preferences (T206): a new entry here.
+                "preferences": {"greeting": "שלום!"},
             },
         ),
     ]
@@ -311,7 +328,7 @@ async def test_an_approval_writes_the_entry_as_it_was_shown_with_its_source(
             shown = (await waiting(salon))[made]
             brain, events = await salon.brain(), len(salon.events())
             old = shown["before"]
-            assert (old is None) == (source == "website")
+            assert (old is None) == (source == "website" or kind == "preferences")
             await as_shown(salon, made, ok=204)
             after = await salon.brain()
             name = lists.get(kind, kind if kind != "faq" else "faqs")
@@ -934,6 +951,174 @@ async def test_the_list_is_bounded_and_says_when_there_is_more(
         ["א", "ב"],
         True,
     )
+
+
+# --- what is not added (T206) ---------------------------------------------------------
+
+
+def test_the_cap_on_open_suggestions_is_the_lists_own() -> None:
+    from aibos_api.modules.proposals.suggest import MAX_OPEN, MAX_PER_KEY
+
+    # The brief's numbers, written out: a patched cap proves nothing.
+    assert (MAX_OPEN, MAX_PER_KEY) == (200, 5)
+    assert MAX_OPEN == review.WAITING_MAX
+
+
+async def test_the_real_200_cap_holds_and_the_201st_is_over_it(
+    salon: Salon, sessions: SessionFactory
+) -> None:
+    """Review T3: the cap itself, not a patched 12. Two hundred open in two calls (a
+    hundred each), then one more is counted `over_cap`, stored nowhere, and the list
+    still shows all 200 with nothing cut."""
+    for start in (0, 100):
+        done = await add(
+            salon,
+            sessions,
+            *[
+                fact("service", price(f"שירות {n}", 1))
+                for n in range(start, start + 100)
+            ],
+        )
+        assert (len(done.added), done.over_cap) == (100, 0)
+    done = await add(salon, sessions, fact("service", price("השירות האחרון", 1)))
+    assert (len(done.added), done.over_cap) == (0, 1)
+    assert await count(salon) == 200 and len(proposals(salon)) == 200
+    body = await read(salon)
+    assert (len(body["waiting"]), body["more"]) == (200, False)
+
+
+async def test_a_changed_value_of_a_place_makes_room_in_a_full_key_and_a_full_list(
+    salon: Salon, sessions: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Review T3, the cap's `- len(older)` terms: a key holds its 5 from five places;
+    a changed value from one of them closes that place's older one, so it is ADDED and
+    not `over_cap`; a sixth place is over. The same holds for the list as a whole."""
+    from aibos_api.modules.proposals import suggest as module
+
+    places = [f"/page{n}" for n in range(5)]
+    held = await add(
+        salon,
+        sessions,
+        *[fact("service", price("צבע", 300), source_place=p) for p in places],
+    )
+    assert (len(held.added), held.over_cap) == (5, 0)
+    changed = await add(
+        salon, sessions, fact("service", price("צבע", 320), source_place="/page2")
+    )
+    assert (len(changed.added), changed.superseded != [], changed.over_cap) == (
+        1,
+        True,
+        0,
+    )
+    sixth = await add(
+        salon, sessions, fact("service", price("צבע", 330), source_place="/page9")
+    )
+    assert (len(sixth.added), sixth.over_cap) == (0, 1)
+    assert await count(salon) == 5
+    # The list as a whole: full at 7 (patched), a changed value still fits.
+    monkeypatch.setattr(module, "MAX_OPEN", 7)
+    fill = await add(
+        salon,
+        sessions,
+        fact("service", price("פן", 90)),
+        fact("service", price("גוונים", 90)),
+        fact("service", price("החלקה", 90)),
+    )
+    assert (len(fill.added), fill.over_cap) == (2, 1)  # 5 + 2 = 7
+    again = await add(
+        salon,
+        sessions,
+        fact("service", price("פן", 95)),
+        fact("service", price("חדש", 1)),
+    )
+    assert (len(again.added), again.over_cap) == (1, 1)  # the changed פן fits; חדש no
+
+
+async def test_the_201st_open_suggestion_and_the_sixth_of_a_key_are_over_the_cap(
+    salon: Salon, sessions: SessionFactory, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from aibos_api.modules.proposals import suggest as module
+
+    monkeypatch.setattr(module, "MAX_OPEN", 12)
+    five = [fact("service", price("תספורת", n)) for n in range(100, 107)]
+    done = await add(salon, sessions, *five)
+    assert (len(done.added), done.over_cap) == (5, 2)  # five a key, no more
+    more = [fact("service", price(f"שירות {n}", 1)) for n in range(10)]
+    done = await add(salon, sessions, *more)
+    assert (len(done.added), done.over_cap) == (7, 3)  # 12 open in all
+    assert await count(salon) == 12
+    # What is over was neither stored nor audited.
+    assert len(proposals(salon)) == 12 and len(salon.events()) == 12
+    # A closed one makes room again: reject one, and one more fits.
+    (first, *_) = await waiting(salon)
+    await salon.call("POST", f"/proposals/{first}/reject", ok=204)
+    done = await add(salon, sessions, fact("service", price("חדש", 1)))
+    assert (len(done.added), done.over_cap) == (1, 0)
+
+
+async def test_a_value_the_owner_rejected_is_not_suggested_again_from_a_file(
+    salon: Salon, sessions: SessionFactory
+) -> None:
+    first = await add_one(salon, sessions, fact("service", price("תספורת", 140)))
+    await salon.call("POST", f"/proposals/{first}/reject", ok=204)
+    # The same kind, key and fields, from a file or a site: kept out and counted.
+    for source in (FILE, SITE):
+        done = await add(
+            salon,
+            sessions,
+            Suggestion.model_validate(
+                {"kind": "service", "fields": price("תספורת", 140), **source}
+            ),
+        )
+        assert (done.added, done.rejected_before) == ([], 1)
+    # Another price is a new suggestion; so is the same one from the interview.
+    other = await add(salon, sessions, fact("service", price("תספורת", 150)))
+    said = await add(
+        salon,
+        sessions,
+        fact("service", price("תספורת", 140), source="interview", source_place=None),
+    )
+    assert (len(other.added), len(said.added), said.rejected_before) == (1, 1, 0)
+
+
+async def test_preferences_come_only_from_the_interview() -> None:
+    for source in (SITE, FILE):
+        with pytest.raises(ValueError):
+            Suggestion.model_validate(
+                {"kind": "preferences", "fields": {"greeting": "שלום"}, **source}
+            )
+    one = Suggestion.model_validate(
+        {
+            "kind": "preferences",
+            "fields": {"greeting": "שלום"},
+            "source": "interview",
+        }
+    )
+    assert one.source.value == "interview"
+
+
+async def test_a_note_is_kept_with_the_suggestion(
+    salon: Salon, sessions: SessionFactory
+) -> None:
+    if not t206_applied(salon.target.database):
+        pytest.skip("the T206 migration (proposals.note) is not on this database")
+    rule = Suggestion.model_validate(
+        {
+            "kind": "faq",
+            "fields": {"question": "ילדים?", "answer": "לא בעמדת הצבע"},
+            "note": "policy_without_topic",
+            **FILE,
+        }
+    )
+    await add(salon, sessions, rule, fact("service", price("תספורת", 140)))
+    assert sorted(str(row.get("note")) for row in proposals(salon)) == [
+        "None",
+        "policy_without_topic",
+    ]
+    # The screen says so (criterion 15's "policy without a topic" line): the read view
+    # carries the note, and only on the suggestion that has one.
+    shown = {one["kind"]: one["note"] for one in (await read(salon))["waiting"]}
+    assert shown == {"faq": "policy_without_topic", "service": None}
 
 
 # --- who may --------------------------------------------------------------------------

@@ -1090,6 +1090,10 @@ def show_suggested(term: Terminal, result: SuggestResult, address: str) -> None:
     term.say(f"Done. Added {len(result.added)} suggestions.")
     term.say(f"  Already waiting, left as they are: {len(result.waiting)}")
     term.say(f"  Already in the Brain, skipped: {result.known}")
+    if result.rejected_before:
+        term.say(
+            f"  You rejected them before, not suggested again: {result.rejected_before}"
+        )
     if result.superseded:
         term.say(
             f"  Older ones closed, because the page changed: {len(result.superseded)}"

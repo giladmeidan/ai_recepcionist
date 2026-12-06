@@ -69,6 +69,7 @@ def load_script(name: str) -> Any:
 
 demo_salon: Any = load_script("demo_salon")  # `run_evals` imports it by name
 interview_evals: Any = load_script("interview_evals")  # and this one
+document_evals: Any = load_script("document_evals")  # and this one (T206)
 RE: Any = load_script("run_evals")
 
 ENV = {"EVAL_BUDGET_USD": "0.50", "EVAL_MODEL": "claude-haiku-5-5"}

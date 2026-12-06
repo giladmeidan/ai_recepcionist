@@ -37,6 +37,9 @@ quote, so the owner's path records them:
 
 The question is about the first candidate, in a few words, one question, the owner in
 the plural.
+
+The uploaded documents (T206): Storage is `FakeStorage` and the queue is the real one;
+`e2e_worker.py` is the worker with a scripted reading.
 """
 
 import asyncio
@@ -45,7 +48,9 @@ import re
 from decimal import Decimal
 
 from aibos_api.app import create_app
+from aibos_api.core.jobs.procrastinate_adapter import ProcrastinateJobQueue
 from aibos_api.core.settings import load_settings
+from aibos_api.core.storage import FakeStorage
 from aibos_api.modules.llm.budget import Budget
 from aibos_api.modules.llm.errors import ProviderOverloaded
 from aibos_api.modules.llm.fake import DEFAULT_TEST_MODEL, scripted_reply
@@ -57,6 +62,7 @@ from aibos_api.modules.llm.port import (
     ToolUseBlock,
 )
 from aibos_api.modules.llm.runner import CallRunner, Reply, StreamSink
+from aibos_api.modules.sources.jobs import EXTRACT
 from fastapi import FastAPI
 
 PIECE_CHARS = 6
@@ -273,9 +279,16 @@ class _Model(CallRunner):
 
 def build_app() -> FastAPI:
     # `load_settings()` is what the real process reads for the database and Auth; it
-    # holds no model key. Given settings, `create_app` wires only the `llm` it is
-    # handed.
-    return create_app(load_settings(), llm=_Model())
+    # holds no model key. Given settings, `create_app` wires only what it is handed:
+    # the scripted model, Storage in memory (the run needs no bucket) and the real job
+    # queue, which `e2e_worker.py` drains with a scripted model of its own (T206).
+    settings = load_settings()
+    return create_app(
+        settings,
+        llm=_Model(),
+        storage=FakeStorage(),
+        jobs=ProcrastinateJobQueue(settings, [EXTRACT]),
+    )
 
 
 __all__: list[str] = ["build_app"]

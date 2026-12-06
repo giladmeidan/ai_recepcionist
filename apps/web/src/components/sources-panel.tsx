@@ -1,0 +1,308 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { useLocale, useTranslations } from "next-intl";
+import { Button, buttonVariants, Card, cn } from "@aibos/ui";
+import { detailsPath } from "../business/sections";
+import { getPathname } from "../i18n/navigation";
+import { readSourcesAction } from "../sources/actions";
+import { ACCEPT, LIMIT_VALUES } from "../sources/limits";
+import { uploadPath } from "../sources/paths";
+import { uploadFile } from "../sources/upload";
+import {
+  failureOf,
+  isActive,
+  notAdded,
+  POLL_MS,
+  refusalOfUpload,
+  typeOf,
+  withSource,
+  type SourceView,
+} from "../sources/view";
+import { StatusPill } from "./status-pill";
+
+// The uploaded documents (T206): the button that uploads one, and the list with what reading each found. It is the
+// same on "מוח עסקי" (the "מקורות" tab) and in the setup's sources step. The file goes to the relay
+// (`sources/relay.ts`), the list is read again every 2 seconds while a document is queued or being read. Every
+// name is a file name: plain text in a direction of its own, never markup or a link.
+const TONE = {
+  queued: "neutral",
+  reading: "warning",
+  done: "approved",
+  failed: "danger",
+  stalled: "danger",
+} as const;
+
+function form(locale: string, businessId: string): FormData {
+  const data = new FormData();
+  data.set("locale", locale);
+  data.set("business", businessId);
+  return data;
+}
+
+// The file's name, for a sentence: isolated, so a Latin name or a mark in it cannot reorder the line around it.
+const nameOf = (text: React.ReactNode) => <bdi className="font-medium wrap-anywhere">{text}</bdi>;
+
+export function SourceRow({ source, reviewHref }: { source: SourceView; reviewHref: string }) {
+  const t = useTranslations("Documents");
+  const type = typeOf(source.file_type);
+  const lines: React.ReactNode[] = [];
+  if (source.status === "done") {
+    lines.push(
+      source.suggested_count > 0 ? (
+        <span key="new" className="text-foreground">
+          {t("found.new", { count: source.suggested_count })}
+        </span>
+      ) : (
+        t("found.nothing")
+      ),
+    );
+    if (source.known_count > 0) lines.push(t("found.known", { count: source.known_count }));
+    for (const { reason, count } of notAdded(source)) lines.push(t(`found.${reason}`, { count }));
+    if (source.pages_without_text > 0) {
+      lines.push(t("found.withoutText", { count: source.pages_without_text }));
+    }
+  } else if (source.status === "failed") {
+    lines.push(t(`failure.${failureOf(source.failure_code)}`));
+  } else if (source.status === "stalled") {
+    lines.push(t("stalled"));
+  } else {
+    lines.push(t(source.status));
+  }
+  return (
+    <li>
+      <Card className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+          <div className="min-w-0">
+            <p className="text-sm">{nameOf(source.name)}</p>
+            <p className="text-small text-muted-foreground">
+              {type !== null && <bdi dir="ltr">{t(`types.${type}`)}</bdi>}
+              {type !== null && " · "}
+              {t("pages", { count: source.pages })}
+            </p>
+          </div>
+          <StatusPill tone={TONE[source.status]}>{t(`status.${source.status}`)}</StatusPill>
+        </div>
+        <ul className="flex flex-col gap-0.5 text-small text-muted-foreground">
+          {lines.map((line, index) => (
+            <li key={index}>{line}</li>
+          ))}
+        </ul>
+        {source.status === "done" && source.suggested_count > 0 && (
+          <a
+            href={reviewHref}
+            className={cn(buttonVariants({ variant: "secondary" }), "self-start")}
+          >
+            {t("found.review")}
+          </a>
+        )}
+      </Card>
+    </li>
+  );
+}
+
+export type Message =
+  | { kind: "busy"; name: string }
+  | { kind: "uploaded"; name: string; duplicate: boolean; again: boolean }
+  | { kind: "refused"; code: string | null };
+
+// What an upload came to, in words. The file's name is in a direction of its own (a rich tag `file`, and the value
+// `name` it holds: they must not share a key).
+export function UploadSaid({ message }: { message: Message }) {
+  const t = useTranslations("Documents");
+  if (message.kind === "busy") return t("uploading", { name: message.name });
+  if (message.kind === "refused") {
+    return t(`refusal.${refusalOfUpload(message.code)}`, LIMIT_VALUES);
+  }
+  const key = message.duplicate ? (message.again ? "duplicateAgain" : "duplicate") : "uploaded";
+  return t.rich(key, { name: message.name, file: nameOf });
+}
+
+export function SourcesPanel({
+  businessId,
+  initial,
+  uploads,
+  refresh = false,
+}: {
+  businessId: string;
+  // The list as the server read it; null when it could not be read.
+  initial: SourceView[] | null;
+  // Owner and administrator upload; the others see the list. The API decides.
+  uploads: boolean;
+  // Read the list once more when it appears: the step it is in can be reached after the page was drawn.
+  refresh?: boolean;
+}) {
+  const t = useTranslations("Documents");
+  const locale = useLocale();
+  const [sources, setSources] = useState<SourceView[] | null>(initial);
+  const [message, setMessage] = useState<Message | null>(null);
+  const [announce, setAnnounce] = useState("");
+  // The last poll did not come back: the list may be out of date, and it says so (it asks again by itself).
+  const [pollFailed, setPollFailed] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const alert = useRef<HTMLParagraphElement>(null);
+  const busy = message?.kind === "busy";
+  const polling = (sources ?? []).some(isActive);
+  const reviewHref = getPathname({ href: detailsPath(businessId), locale });
+
+  // A refusal takes the focus, so a person who used the keyboard hears it.
+  useEffect(() => {
+    if (message?.kind === "refused") alert.current?.focus();
+  }, [message]);
+
+  // While a document is queued or being read, ask again every 2 seconds. One that moves to done or failed is said
+  // once to a screen reader.
+  const known = useRef<SourceView[] | null>(sources);
+  useEffect(() => {
+    known.current = sources;
+  }, [sources]);
+  useEffect(() => {
+    if (!polling) return;
+    const timer = setInterval(async () => {
+      const result = await readSourcesAction(form(locale, businessId)).catch(() => null);
+      if (result === null || result.status !== "ok") {
+        setPollFailed(true);
+        return;
+      }
+      setPollFailed(false);
+      for (const now of result.sources) {
+        const before = known.current?.find(({ id }) => id === now.id);
+        if (
+          before !== undefined &&
+          isActive(before) &&
+          (now.status === "done" || now.status === "failed" || now.status === "stalled")
+        ) {
+          setAnnounce(t(`announce.${now.status}`, { name: now.name }));
+        }
+      }
+      setSources(result.sources);
+    }, POLL_MS);
+    return () => clearInterval(timer);
+  }, [polling, locale, businessId, t]);
+
+  useEffect(() => {
+    if (!refresh) return;
+    let current = true;
+    void readSourcesAction(form(locale, businessId))
+      .then((result) => {
+        if (current && result.status === "ok") setSources(result.sources);
+      })
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [refresh, locale, businessId]);
+
+  async function retry() {
+    const result = await readSourcesAction(form(locale, businessId)).catch(() => null);
+    setPollFailed(result === null || result.status !== "ok");
+    if (result !== null && result.status === "ok") setSources(result.sources);
+  }
+
+  async function onPick(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = ""; // the same file can be chosen again
+    if (file === undefined || busy) return;
+    setMessage({ kind: "busy", name: file.name });
+    const outcome = await uploadFile(getPathname({ href: uploadPath(businessId), locale }), file);
+    if (outcome.kind === "refused") {
+      setMessage({ kind: "refused", code: outcome.code });
+      return;
+    }
+    const was = (sources ?? []).find(({ id }) => id === outcome.source.id);
+    setSources((list) => withSource(list ?? [], outcome.source));
+    setMessage({
+      kind: "uploaded",
+      name: outcome.source.name,
+      duplicate: outcome.duplicate,
+      again: outcome.duplicate && was !== undefined && isActive(outcome.source),
+    });
+  }
+
+  return (
+    <section aria-labelledby="documents-title" className="flex flex-col gap-4">
+      <Card className="flex flex-col gap-3">
+        <h2 id="documents-title" className="text-base font-medium">
+          {t("title")}
+        </h2>
+        <p className="text-sm text-muted-foreground">
+          {uploads ? t("hint", LIMIT_VALUES) : t("hintReadOnly")}
+        </p>
+        {uploads && (
+          <div className="flex flex-col items-start gap-2">
+            <input
+              ref={input}
+              type="file"
+              accept={ACCEPT}
+              tabIndex={-1}
+              aria-hidden="true"
+              className="sr-only"
+              onChange={onPick}
+            />
+            <Button
+              type="button"
+              aria-disabled={busy}
+              className={cn(busy && "opacity-50")}
+              onClick={() => {
+                if (!busy) input.current?.click();
+              }}
+            >
+              {t("upload")}
+            </Button>
+          </div>
+        )}
+        {message?.kind === "refused" ? (
+          <p
+            ref={alert}
+            role="alert"
+            tabIndex={-1}
+            className="text-small text-destructive wrap-anywhere"
+          >
+            {message !== null && <UploadSaid message={message} />}
+          </p>
+        ) : (
+          <p role="status" className="text-small text-muted-foreground wrap-anywhere">
+            {message !== null && <UploadSaid message={message} />}
+          </p>
+        )}
+        {message?.kind === "refused" && refusalOfUpload(message.code) === "unsure" && (
+          <Button type="button" variant="secondary" className="self-start" onClick={retry}>
+            {t("refresh")}
+          </Button>
+        )}
+      </Card>
+      <div role="status" className="sr-only">
+        {announce}
+      </div>
+      {pollFailed && sources !== null && (
+        <Card className="flex flex-col items-start gap-3">
+          <p role="alert" className="text-sm">
+            {t("pollFailed")}
+          </p>
+          <Button type="button" variant="secondary" onClick={retry}>
+            {t("retry")}
+          </Button>
+        </Card>
+      )}
+      {sources === null ? (
+        <Card className="flex flex-col items-start gap-3">
+          <p className="text-sm">{t("listError")}</p>
+          <Button type="button" variant="secondary" onClick={retry}>
+            {t("retry")}
+          </Button>
+        </Card>
+      ) : sources.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t("empty")}</p>
+      ) : (
+        <div className="flex flex-col gap-2">
+          <h2 className="text-base font-medium">{t("listTitle")}</h2>
+          <ul aria-label={t("listLabel")} className="flex flex-col gap-2.5">
+            {sources.map((source) => (
+              <SourceRow key={source.id} source={source} reviewHref={reviewHref} />
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
+  );
+}

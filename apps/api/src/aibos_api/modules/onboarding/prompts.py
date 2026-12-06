@@ -3,9 +3,9 @@
 A turn makes two calls through `LLMPort`, none inside a transaction:
 
 1. `interview-extract` (structured, `Extraction`): the owner's message as facts, nones
-   and whether they have a website or a price list, each with the owner's words. The
-   model proposes; code decides (`said.py`): only a fact whose words are found verbatim
-   in the message takes the owner's path.
+   and whether they have a website or business documents, each with the owner's words.
+   The model proposes; code decides (`said.py`): only a fact whose words are found
+   verbatim in the message takes the owner's path.
 2. `interview-ask` (streamed, `Asked`): one question, about one of the candidates code
    chose from the coverage computed AFTER the answer was recorded, so it never asks
    again what was just answered.
@@ -42,16 +42,17 @@ from aibos_api.modules.brain.models import Brain, EntryKind, HoursEntry, PolicyT
 from aibos_api.modules.brain.nones import SaidNone
 from aibos_api.modules.llm import LLMRequest, Message, SystemBlock
 
-EXTRACT_VERSION = "interview-extract-v2"
-ASK_VERSION = "interview-ask-v5"
+EXTRACT_VERSION = "interview-extract-v3"
+ASK_VERSION = "interview-ask-v6"
 EXTRACT_PURPOSE = "interview_extract"
 ASK_PURPOSE = "interview_ask"
 # Thinking counts against `max_tokens` on Haiku 5.5 (docs/references/claude-api.md).
 EXTRACT_MAX_TOKENS = 6000
 ASK_MAX_TOKENS = 3000
 NOT_KNOWN = "not known"
-# The question before the owner says whether they have a website or a price list
-# (decision 5). Not a catalog requirement: it fills `has_sources`, not the Brain.
+# The question before the owner says whether they have a website or business documents
+# (decision 5; T206 widened "a price list" to documents the owner can upload). Not a
+# catalog requirement: it fills `has_sources`, not the Brain.
 SOURCES_QUESTION = "setup.sources"
 NO_CANDIDATE = "none"
 WEEKDAYS = (
@@ -157,8 +158,8 @@ class Extraction(_Out):
     facts: list[FactOut]
     nones: list[NoneOut]
     sources: SourcesOut | None = Field(
-        description="Only when the message says whether there is a website or a "
-        "price list; else null."
+        description="Only when the message says whether there is a website or "
+        "business documents; else null."
     )
 
 
@@ -231,8 +232,16 @@ preferences; field names the field, or null for the whole kind ("אין עובד
 employee, field null); entry_name names one service or employee when it is about only \
 that one. Never a none for a weekday (a closed day is hours with is_closed "true"), \
 for a policy (a statement), or for a price.
-7. "sources": only when the message says whether the salon has a website or a price \
-list (a file or a photo): has_sources true or false, with the quote. Else null.
+7. "sources": only when the message says whether the salon has a website or \
+business documents. A website counts whatever its state: has_sources true. So do \
+business documents (a price list, a policy sheet, hours, a staff list or questions \
+and answers, kept as a file such as a PDF, a Word document or a text file): true. \
+Saying there is none of them: false, with the quote. A document that is only a \
+photo or a picture (a photo of the price list, a screenshot, a scan) is not one the \
+platform can read: has_sources is false only when the message says the photo is ALL \
+the owner has ("רק", "only", "no file"). A photo mentioned as an addition ("גם", \
+"also", "עוד") or as a copy of something the owner has says nothing about \
+documents: null. Everything else: null.
 8. A message with no fact (a greeting, a question, small talk, an instruction) gives \
 empty lists and null."""
 
@@ -270,6 +279,10 @@ in the masculine singular ("אני שואל"); you address the owner in the plur
 לכם", "תוכלו"), never "את" or "אתה".
 7. Never promise what the receptionist will do, and never give advice on prices or \
 policies.
+8. About documents, ask only for files with text (a PDF, a Word document, a text \
+file). Never invite a photo, a picture, a screenshot or a scan, and never suggest \
+photographing anything; if the owner says they only have a photo, you may say that \
+photos are not read.
 
 Reply with one JSON object: "asks" first, then "text", the question to the owner."""
 
@@ -319,8 +332,9 @@ TOPICS: dict[str, str] = {
     "staff.any": "who works at the salon and what they do",
     "staff.specialties": "what each person on the team specialises in",
     SOURCES_QUESTION: (
-        "whether the salon has a website or a price list (a file or a photo) that "
-        "could be read later, so that the questions they answer come last"
+        "whether the salon has a website or business documents (a price list, "
+        "policies, hours, as a PDF, Word or text file) that could be read "
+        "later, so that the questions they answer come last"
     ),
 }
 
@@ -504,7 +518,10 @@ class Recorded:
 
 _STEPS = {
     "discovery": "discovery: the salon's details, hours, services and policies",
-    "sources": "sources: reading a website or a price list (not available yet)",
+    "sources": (
+        "sources: the owner uploads business documents (files with text: PDF, Word, "
+        "text or CSV) for the setup agent to read; a website is not available yet"
+    ),
     "review": "review: the owner checks the suggestions waiting for them",
     "preferences": "preferences: how the receptionist speaks and when it hands over",
     "ready": "ready: the owner can publish",

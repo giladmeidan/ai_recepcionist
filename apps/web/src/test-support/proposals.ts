@@ -40,6 +40,7 @@ export const waiting = (over: object = {}): Waiting =>
     id: proposalId(1),
     kind: "service",
     entry_id: null,
+    note: null,
     before: null,
     after: {
       name: "קיצוץ קצוות",

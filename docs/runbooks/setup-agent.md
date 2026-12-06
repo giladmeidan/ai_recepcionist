@@ -20,7 +20,7 @@ well under a cent per answer (two calls; the recording of T203 cost $0.0015 for 
 
 - **The steps** at the top: היכרות, מקורות, סקירה, העדפות, מוכן לפרסום (the plan's five, not the design's nine).
   "לשלב הבא" and "לשלב הקודם" move one step; nothing moves on its own.
-- **The chat.** The agent asks first: whether you have a website or a price list. Answer freely, in Hebrew, a few
+- **The chat.** The agent asks first: whether you have a website or business documents (a price list, a policy sheet, hours, in a PDF, Word, TXT or CSV file). A photo of a price list does not count: say so, and the agent goes on to its questions. Answer freely, in Hebrew, a few
   details at a time ("א׳–ה׳ 9–19, ו׳ 9–13", "תספורת נשים 120 ש״ח", "אין מקדמה", "אין לנו אתר").
 - **Under each answer**, "נרשם במוח העסקי": what the answer recorded, each with your own words and a "ביטול". This
   list comes from what was written to the Brain, never from the model's words. A detail the agent understood but you
@@ -32,8 +32,8 @@ well under a cent per answer (two calls; the recording of T203 cost $0.0015 for 
   why it is asked: the critical ones first, tagged "חשוב", then the rest; "ועוד N פרטים" opens the whole list.
 - **Leaving is the pause.** Close the tab, come back later or from another browser: the chat and the next question
   are where you left them.
-- **In סקירה** a count of the suggestions that wait in "מוח עסקי", with a link. **In מקורות** one line: reading a
-  website or a price list comes with T206. **In מוכן לפרסום** the publish button. These three steps ask nothing:
+- **In סקירה** a count of the suggestions that wait in "מוח עסקי", with a link. **In מקורות** the upload of documents and the list of what was
+  read (see [upload-documents](upload-documents.md); a website comes with T207). **In מוכן לפרסום** the publish button. These steps ask nothing:
   the agent says "אין לי עוד שאלות בשלב הזה" and there is no message box.
 - **Publishing with critical details missing** (city and phone, each weekday open or closed, services with prices,
   the five main policies, when to hand over to a person): the button first lists what is missing, and apart what you

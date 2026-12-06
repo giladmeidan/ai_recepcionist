@@ -1,7 +1,12 @@
 import type { Metadata } from "next";
 import { hasLocale } from "next-intl";
 import { getTranslations } from "next-intl/server";
-import { businessParams, loadBusiness, loadWaitingCount } from "../../../../../business/load";
+import {
+  businessParams,
+  loadBusiness,
+  loadSources,
+  loadWaitingCount,
+} from "../../../../../business/load";
 import { canEdit, canPublish } from "../../../../../business/labels";
 import { DetailsLoadError } from "../../../../../components/details-load-error";
 import { SetupScreen } from "../../../../../components/setup-screen";
@@ -36,7 +41,10 @@ export default async function SetupPage({ params }: Props) {
     );
   }
   const { role } = business.business;
-  const waiting = canEdit(role) ? await loadWaitingCount(locale, id) : null;
+  const [waiting, sources] = await Promise.all([
+    canEdit(role) ? loadWaitingCount(locale, id) : null,
+    loadSources(locale, id),
+  ]);
   return (
     <SetupScreen
       businessId={id}
@@ -47,6 +55,7 @@ export default async function SetupPage({ params }: Props) {
       turns={data.interview.turns}
       question={data.interview.open_question}
       waiting={waiting}
+      sources={sources}
     />
   );
 }

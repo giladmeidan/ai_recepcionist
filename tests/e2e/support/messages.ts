@@ -36,6 +36,7 @@ export function msg(locale: Locale, key: string, values: Record<string, string> 
   return node
     .replace(/<(\w+)><\/\1>/g, (_, tag: string) => value(tag))
     .replace(/<(\w+)>(.*?)<\/\1>/g, "$2")
+    .replace(/\{(\w+),\s*number\}/g, (_, name: string) => value(name))
     .replace(/\{(\w+)\}/g, (_, name: string) => value(name));
 }
 

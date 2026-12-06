@@ -37,7 +37,7 @@ class OnboardingSession(BaseModel):
 
     state: OnboardingState
     started_at: datetime.datetime | None
-    # Whether the owner has a website or a price list; None until asked.
+    # Whether the owner has a website or business documents; None until asked.
     has_sources: bool | None
     # The requirement ids the owner put off ("לא עכשיו"), in the order put off.
     skipped: list[str]
@@ -214,10 +214,10 @@ async def move_state(
 async def say_sources(
     session: AsyncSession, business_id: uuid.UUID, has_sources: bool
 ) -> bool:
-    """Keep what the owner said about having a website or a price list (decision 5):
-    then what a source usually answers is asked last. Writes `onboarding.sources_said`
-    when it changes, and returns whether it did. Owner and administrator; the session
-    must have started (the interview's turn starts it)."""
+    """Keep what the owner said about having a website or business documents (decision
+    5): then what a source usually answers is asked last. Writes
+    `onboarding.sources_said` when it changes, and returns whether it did. Owner and
+    administrator; the session must have started (the interview's turn starts it)."""
     await require_role(session, business_id, WRITERS)
     changed = await session.execute(
         text(

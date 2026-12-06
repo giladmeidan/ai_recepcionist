@@ -15,11 +15,17 @@ the marker exactly as `apply_job_business` does, then `set local role <job role>
 the probe, and is rolled back. After every attack, the rows are read back as `postgres`
 and compared with what was seeded.
 
-What a job may do is `JOB_GRANTS` in `test_schema_self_check.py` (T4): SELECT on its own
-`businesses` row. Everything else is refused with 42501 (a missing privilege) before any
-policy runs. A table that gives the job role INSERT, UPDATE or DELETE fails
+What a job may do is `JOB_GRANTS` and `JOB_COLUMN_GRANTS` in `test_schema_self_check.py`
+(T4, T4r), and `JOB_HOLDS` below says the same by table: T047 gave SELECT on its own
+`businesses` row; T206 added what the owner said yes to on 2026-12-06 (question 1):
+SELECT
+on the sources, their pages, the Brain and the suggestions, a few columns to UPDATE and
+INSERT. Everything else is refused with 42501 (a missing privilege) before any policy
+runs. A table that gives the job role INSERT, UPDATE or DELETE fails
 `test_a_table_that_grants_the_job_role_a_write_needs_its_granted_case` until its task
-writes the granted-branch case, as the user matrix does.
+writes the granted-branch case (`GRANTED_CASES`, `test_the_job_roles_writes_...`), as
+the
+user matrix does.
 """
 
 import re
@@ -51,6 +57,31 @@ TABLES = (
 )
 PRIVILEGES = ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE", "REFERENCES")
 WRITE_PRIVILEGES = ("INSERT", "UPDATE", "DELETE")
+# What the job role holds on each table (whole or in part), written out a second time on
+# purpose: a grant is a reviewed edit here, in `JOB_GRANTS` and `JOB_COLUMN_GRANTS`.
+JOB_HOLDS: dict[str, set[str]] = {
+    "public.businesses": {"SELECT"},
+    "public.knowledge_sources": {"SELECT", "UPDATE"},
+    "public.documents": {"SELECT"},
+    "public.business_locations": {"SELECT"},
+    "public.business_hours": {"SELECT"},
+    "public.services": {"SELECT"},
+    "public.employees": {"SELECT"},
+    "public.policies": {"SELECT"},
+    "public.faqs": {"SELECT"},
+    "public.preferences": {"SELECT"},
+    "public.proposals": {"SELECT", "INSERT", "UPDATE"},
+    "public.llm_calls": {"INSERT"},
+    "public.audit_events": {"INSERT"},
+}
+# The write privileges that have a granted-branch case in
+# `test_the_job_roles_writes_stay_inside_its_business_and_its_columns`.
+GRANTED_CASES: dict[str, set[str]] = {
+    "public.knowledge_sources": {"UPDATE"},
+    "public.proposals": {"INSERT", "UPDATE"},
+    "public.llm_calls": {"INSERT"},
+    "public.audit_events": {"INSERT"},
+}
 
 
 class Entry(Protocol):
@@ -241,6 +272,8 @@ def test_a_job_for_a_cannot_insert_update_or_delete_b_s_rows(
 ) -> None:
     present_or_skip(target, entry)
     user_a, user_b = auth_users
+    if held_by_job(target, job_principal, entry.table, WRITE_PRIVILEGES):
+        return  # a table with a write grant is attacked in its granted branch, below
     business_a, business_b = seed_two(target, entry, auth_users)
     before = snapshot(target, entry, [business_a, business_b])
     table, key, touch = entry.table, entry.key, entry.touch
@@ -268,8 +301,12 @@ def test_a_job_for_a_cannot_insert_update_or_delete_b_s_rows(
     assert snapshot(target, entry, [business_a, business_b]) == before
 
 
-def granted_write_failures(held: dict[str, set[str]]) -> list[str]:
-    """`held` maps a table to the privileges the job role holds on it."""
+def granted_write_failures(
+    held: dict[str, set[str]], cases: dict[str, set[str]] | None = None
+) -> list[str]:
+    """`held` maps a table to the privileges the job role holds on it; `cases` the write
+    privileges that have a granted-branch case (`GRANTED_CASES`)."""
+    cases = GRANTED_CASES if cases is None else cases
     return [
         f"{table}: the job role holds {privilege}. The job matrix has no "
         "granted-branch case yet. Add it first, in the same change as the grant: a "
@@ -277,16 +314,20 @@ def granted_write_failures(held: dict[str, set[str]]) -> list[str]:
         "of a row to B's business is refused by `with check`."
         for table, privileges in sorted(held.items())
         for privilege in WRITE_PRIVILEGES
-        if privilege in privileges
+        if privilege in privileges and privilege not in cases.get(table, set())
     ]
 
 
 def test_the_granted_branch_guard_names_the_table_and_the_missing_case() -> None:
-    (message,) = granted_write_failures({"public.x": {"UPDATE", "SELECT"}})
+    (message,) = granted_write_failures({"public.x": {"UPDATE", "SELECT"}}, {})
     assert "public.x" in message and "UPDATE" in message
     assert "granted-branch case" in message
-    assert len(granted_write_failures({"public.x": {"INSERT", "DELETE"}})) == 2
-    assert granted_write_failures({"public.x": {"SELECT"}}) == []
+    assert len(granted_write_failures({"public.x": {"INSERT", "DELETE"}}, {})) == 2
+    assert granted_write_failures({"public.x": {"SELECT"}}, {}) == []
+    # A privilege that has its case is not a finding; the next one still is.
+    held = {"public.x": {"INSERT", "UPDATE"}}
+    (rest,) = granted_write_failures(held, {"public.x": {"INSERT"}})
+    assert "UPDATE" in rest
 
 
 def test_a_table_that_grants_the_job_role_a_write_needs_its_granted_case(
@@ -297,16 +338,28 @@ def test_a_table_that_grants_the_job_role_a_write_needs_its_granted_case(
     assert granted_write_failures({entry.table: held}) == []
 
 
+def sources_applied(target: Target) -> bool:
+    """T206's tables and grants are on this database (not yet on `real` before the
+    merge window)."""
+    return target.sql("select to_regclass('public.knowledge_sources') is not null") == [
+        "t"
+    ]
+
+
 def test_the_catalog_read_behind_the_job_guard_sees_real_grants(
     target: Target, entry: Entry, job_principal: JobPrincipal
 ) -> None:
-    """The guard is silent today, so show its query is not blind: the job role holds
-    SELECT on the tenant root and nothing else (Q3)."""
+    """The guard is not blind: the job role holds exactly `JOB_HOLDS` on each table
+    (T047:
+    SELECT on the tenant root; T206: question 1) and nothing else."""
     present_or_skip(target, entry)
     held = held_by_job(target, job_principal, entry.table, PRIVILEGES)
-    assert held == ({"SELECT"} if entry.table == "public.businesses" else set()), (
-        f"{entry.table}: the job role holds {sorted(held)}. A task that grants it more "
-        "(T101, T207) edits this expectation and JOB_GRANTS in "
+    expected = JOB_HOLDS.get(entry.table, set())
+    if not sources_applied(target):
+        expected = expected if entry.table == "public.businesses" else set()
+    assert held == expected, (
+        f"{entry.table}: the job role holds {sorted(held)}. A task that grants it "
+        "more edits JOB_HOLDS here and JOB_GRANTS and JOB_COLUMN_GRANTS in "
         "test_schema_self_check.py in the same change, and adds its matrix case"
     )
 
@@ -503,3 +556,195 @@ def test_the_job_login_holds_no_privilege_on_any_tenant_table(
             f"select has_table_privilege('{job_principal.login}', "
             f"'{entry.table}', '{privilege}')"
         ) == ["f"], privilege
+
+
+# --- T206: the job role's writes (question 1, owner, 2026-12-06) ----------------------
+
+PROPOSAL_INSERT = (
+    "insert into public.proposals (business_id, kind, source, suggested, match_key) "
+    "values (%(business)s, 'service', %(source)s, cast('{\"name\": \"n\"}' as jsonb), "
+    "'n')"
+)
+LLM_CALL_INSERT = (
+    "insert into public.llm_calls (business_id, provider, requested_model, "
+    "prompt_version, purpose, input_tokens, output_tokens, cache_read_tokens, "
+    "cache_creation_tokens, cost_usd, latency_ms, outcome) values (%(business)s, "
+    "'scripted', 'm', 'v1', 'documents', 1, 1, 0, 0, 0.000001, 1, 'ok')"
+)
+AUDIT_INSERT = (
+    "insert into public.audit_events (business_id, action, target_type, target_id, "
+    "payload) values (%(business)s, 'knowledge_source.read', 'knowledge_source', "
+    "gen_random_uuid(), cast('{}' as jsonb))"
+)
+
+
+def seed_job_rows(target: Target, business: uuid.UUID, owner: uuid.UUID) -> None:
+    """One source and, in `proposals`: an open suggestion from a file, an open one from
+    the interview, one a person rejected, one a job closed, and an applied owner's."""
+    target.sql(
+        "insert into public.knowledge_sources (business_id, id, kind, name, file_type, "
+        "size_bytes, sha256, pages, characters, pages_without_text) values "
+        f"('{business}', '{business}', 'file', 'n', 'txt', 1, repeat('a', 64), 1, 1, "
+        "0); "
+        "insert into public.proposals (business_id, kind, source, suggested, "
+        "match_key) "
+        f"values ('{business}', 'service', 'file', "
+        "cast('{\"name\": \"x\"}' as jsonb), 'x'); "
+        "insert into public.proposals (business_id, kind, entry_id, status, source, "
+        "change_id, decided_by, decided_at, after) values "
+        f"('{business}', 'service', gen_random_uuid(), 'approved', 'owner', "
+        "gen_random_uuid(), "
+        f"'{owner}', now(), cast('{{\"name\": \"o\"}}' as jsonb)); "
+        "insert into public.proposals (business_id, kind, source, suggested, "
+        "match_key) "
+        f"values ('{business}', 'service', 'interview', "
+        "cast('{\"name\": \"i\"}' as jsonb), 'i'); "
+        "insert into public.proposals (business_id, kind, source, status, suggested, "
+        "match_key, decided_by, decided_at) values "
+        f"('{business}', 'service', 'file', 'rejected', "
+        f"cast('{{\"name\": \"r\"}}' as jsonb), 'r', '{owner}', now()); "
+        "insert into public.proposals (business_id, kind, source, status, suggested, "
+        "match_key, decided_at) values "
+        f"('{business}', 'service', 'website', 'superseded', "
+        "cast('{\"name\": \"s\"}' as jsonb), 's', now())"
+    )
+
+
+def test_the_job_roles_writes_stay_inside_its_business_and_its_columns(
+    target: Target, auth_users: AuthUsers, job_principal: JobPrincipal
+) -> None:
+    """Each grant of T206 in its granted branch: the job for A writes A's rows and only
+    the columns it was given; B's rows match nothing; a row handed to B is refused by
+    `with check`; what keeps a suggestion from taking the owner's path holds."""
+    if not sources_applied(target):
+        pytest.skip(f"T206's tables are not on the {target.name} ({DECLARED_ABSENT})")
+    user_a, user_b = auth_users
+    a, b = seed(target, Seed(user_a.id, "A"), Seed(user_b.id, "B"))
+    seed_job_rows(target, a, user_a.id)
+    seed_job_rows(target, b, user_b.id)
+    ids = {"a": a, "b": b}
+    sources = (
+        "update public.knowledge_sources set status = 'reading', updated_at = now()"
+    )
+    open_one = "where status = 'proposed' and kind = 'service' returning business_id"
+
+    def job(sql: str, **params: Any) -> tuple[list[tuple[Any, ...]], str | None]:
+        return run_as_job(connection, job_principal, a, sql, {**ids, **params})
+
+    with login_connection(target.database, job_principal) as connection:
+        # knowledge_sources: the job's own row, nothing of B's, only its columns.
+        assert job(f"{sources} where business_id = %(a)s returning business_id") == (
+            [(a,)],
+            None,
+        )
+        assert job(f"{sources} where business_id = %(b)s returning business_id") == (
+            [],
+            None,
+        )
+        rows, refused = job(f"{sources} returning business_id")
+        assert (rows, refused) == ([(a,)], None)  # "every row" is A's row alone
+        for sql in (
+            "update public.knowledge_sources set name = name",
+            "update public.knowledge_sources set sha256 = sha256",
+            "update public.knowledge_sources set size_bytes = size_bytes",
+            (
+                "update public.knowledge_sources set business_id = %(b)s "
+                "where business_id = %(a)s"
+            ),
+            "delete from public.knowledge_sources",
+            "insert into public.knowledge_sources (business_id) values (%(a)s)",
+            "update public.documents set text = text",
+            "insert into public.documents (business_id) values (%(a)s)",
+            "delete from public.documents",
+        ):
+            assert job(sql) == ([], "42501"), sql
+        # proposals: an open suggestion of A's, with no person and `proposed`.
+        assert job(PROPOSAL_INSERT, business=a, source="file") == ([], None)
+        assert job(PROPOSAL_INSERT, business=a, source="website") == ([], None)
+        # B's business is refused by `with check`, and so is a hand-over to B.
+        assert job(PROPOSAL_INSERT, business=b, source="file") == ([], "42501")
+        # The owner's path and the interview's are shut by the policy itself (R2):
+        # a job's suggestion is from a file or a website, nothing else.
+        for source in ("owner", "interview"):
+            assert job(PROPOSAL_INSERT, business=a, source=source) == ([], "42501")
+        for column in ("status", "decided_by", "decided_at", "before", "after"):
+            sql = (
+                f"insert into public.proposals (business_id, kind, source, suggested, "
+                f"match_key, {column}) values (%(a)s, 'service', 'file', "
+                "cast('{\"name\": \"n\"}' as jsonb), 'n', null)"
+            )
+            assert job(sql) == ([], "42501"), column
+        # Closing a suggestion: `superseded` with no person, A's open ones only.
+        close = "update public.proposals set status = 'superseded', decided_at = now()"
+        rows, refused = job(f"{close} {open_one}")
+        assert (rows, refused) == ([(a,)], None)
+        assert job(f"{close} where business_id = %(b)s returning business_id") == (
+            [],
+            None,
+        )
+        # No other decision: the `with check` allows `superseded` alone, and the table
+        # would want a person for the rest.
+        for status in ("approved", "rejected", "undone", "proposed"):
+            sql = f"update public.proposals set status = '{status}', decided_at = now()"
+            assert job(f"{sql} {open_one}") == ([], "42501"), status
+        # Only an OPEN suggestion from a file or a website is reachable: an owner's row,
+        # a person's rejection, a closed one and the interview's are not (0 rows, no
+        # error), so nothing a person decided can be rewritten, and a closed one cannot
+        # be reopened or get a new `decided_at`.
+        for where in (
+            "status = 'approved'",
+            "status = 'rejected'",
+            "status = 'superseded'",
+            "source = 'interview'",
+            "source = 'owner'",
+        ):
+            for sql in (
+                f"{close} where {where} returning business_id",
+                (
+                    "update public.proposals set status = 'proposed', "
+                    f"decided_at = null where {where} returning business_id"
+                ),
+                (
+                    "update public.proposals set decided_at = now() "
+                    f"where {where} returning business_id"
+                ),
+            ):
+                assert job(sql) == ([], None), sql
+        for sql in (
+            "update public.proposals set suggested = suggested",
+            "update public.proposals set decided_by = decided_by",
+            "update public.proposals set source = source",
+            "update public.proposals set business_id = %(b)s where business_id = %(a)s",
+            "delete from public.proposals",
+        ):
+            assert job(sql) == ([], "42501"), sql
+        # llm_calls and audit_events: insert for A only, never read, change or delete.
+        for insert in (LLM_CALL_INSERT, AUDIT_INSERT):
+            assert job(insert, business=a) == ([], None)
+            assert job(insert, business=b) == ([], "42501")
+        for table in ("llm_calls", "audit_events"):
+            for sql in (
+                f"select business_id from public.{table}",
+                f"update public.{table} set created_at = created_at",
+                f"delete from public.{table}",
+            ):
+                assert job(sql) == ([], "42501"), sql
+        # No person: what the job writes and commits carries no actor and no creator
+        # (the defaults are `auth.uid()`, which a job has none of), read back as
+        # postgres.
+        connection.execute("select pg_current_xact_id()")
+        connection.execute(OWN_MARKER_SQL, (str(a),))
+        connection.execute(f"set local role {job_principal.role}")
+        connection.execute(psycopg_style(AUDIT_INSERT), {"business": a})
+        connection.execute(
+            psycopg_style(PROPOSAL_INSERT), {"business": a, "source": "file"}
+        )
+        connection.commit()
+    assert target.sql(
+        f"select actor_user_id is null from public.audit_events where business_id = "
+        f"'{a}' and action = 'knowledge_source.read'"
+    ) == ["t"]
+    assert target.sql(
+        f"select count(*), count(created_by), count(decided_by) from public.proposals "
+        f"where business_id = '{a}' and source = 'file' and status = 'proposed'"
+    ) == ["2|0|0"]

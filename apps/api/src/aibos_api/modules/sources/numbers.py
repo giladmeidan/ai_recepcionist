@@ -1,0 +1,161 @@
+"""What a quote says in numbers, and whether a fact's values are in it (T206 review S7,
+T1, C2). Pure. ONE copy: `verify.py` (a document's facts) and `onboarding/said.py` (what
+an owner typed) both use it, so the two stop drifting. Every function takes a quote
+already in the form the caller compares in (NFC, invisible marks out, one space between
+words).
+
+A price is compared with its cents ("120.99" is not "120"); a time with its minutes
+("09:45" is not "9:00"); a duration by its minutes, in numbers, hours or words; a phone
+as one run of digits ("054-123 4567" is "0541234567"); a dated day by its day AND its
+month (a number or a month's name).
+"""
+
+import re
+from collections.abc import Mapping
+from decimal import Decimal, InvalidOperation
+from typing import Any
+
+DURATION_WORDS = (
+    ("שלושת רבעי שעה", 45),
+    ("שעתיים וחצי", 150),
+    ("שעה וחצי", 90),
+    ("רבע שעה", 15),
+    ("חצי שעה", 30),
+    ("שעתיים", 120),
+    ("שעה", 60),
+)
+CLOSED_WORDS = ("סגור", "סגורה", "סגורים", "סגורות", "לא עובדים", "חופש", "closed")
+TIMES = ("opens_at", "closes_at", "break_starts_at", "break_ends_at")
+# Month names as salons write them, with a prefix letter or without ("בדצמבר"); the
+# index is the month. Compared by containment, lower-cased.
+MONTH_NAMES = (
+    ("ינואר", "january", "jan"),
+    ("פברואר", "february", "feb"),
+    ("מרץ", "מרס", "march", "mar"),
+    ("אפריל", "april", "apr"),
+    ("מאי", "may"),
+    ("יוני", "june", "jun"),
+    ("יולי", "july", "jul"),
+    ("אוגוסט", "august", "aug"),
+    ("ספטמבר", "september", "sep"),
+    ("אוקטובר", "october", "oct"),
+    ("נובמבר", "november", "nov"),
+    ("דצמבר", "december", "dec"),
+)
+
+_HOURS = re.compile(r"([0-9]+(?:\.[0-9]+)?)\s*(?:שעות|שעה|hours?)")
+_DIGITS = re.compile(r"[0-9]+")
+_THOUSANDS = re.compile(r"(?<![0-9])[0-9]{1,3}(?:,[0-9]{3})+(?![0-9])")
+_DECIMAL = re.compile(r"(?<![0-9.])[0-9]+\.[0-9]{1,2}(?![0-9])")
+_CLOCK_IN_TEXT = re.compile(r"(?<![0-9])([01]?[0-9]|2[0-4])[:.]([0-5][0-9])(?![0-9])")
+_PHONE_SEPARATORS = re.compile(r"[\s\-–./()]")
+# A phone number in running text: a leading 0 (or +972), then digits grouped with
+# spaces or dashes, nine or ten digits in all.
+_PHONE = re.compile(r"(?<![0-9])(?:\+972|0)(?:[\s\-]?[0-9]){8,9}(?![0-9])")
+
+
+def integers(quote: str) -> set[int]:
+    """The whole numbers a quote holds. A comma is a separator ("120,45" in a CSV row is
+    120 and 45) and, between groups of three digits, a thousands mark ("1,200" is 1200
+    as well as 1 and 200)."""
+    found = {int(n) for n in _DIGITS.findall(quote)}
+    found |= {int(m.replace(",", "")) for m in _THOUSANDS.findall(quote)}
+    return found
+
+
+def amounts(quote: str) -> set[Decimal]:
+    """The prices a quote can state: a number with its cents ("120.50"), or a whole
+    number. A number that has cents is not also read as its whole part."""
+    without = _DECIMAL.sub(" ", quote)
+    found = {Decimal(n) for n in _DECIMAL.findall(quote)}
+    found |= {Decimal(n) for n in integers(without)}
+    return found
+
+
+def clocks(quote: str) -> set[tuple[int, int]]:
+    """The times a quote can state: "9:45" or "9.45" is (9, 45); a bare number up to 24
+    is a whole hour ("9-19" is 9:00 and 19:00); 24:00 and 0:00 are midnight, and
+    midnight may be stored as 23:59."""
+    found: set[tuple[int, int]] = set()
+    for hour, minute in _CLOCK_IN_TEXT.findall(quote):
+        found.add((int(hour), int(minute)))
+    bare = _CLOCK_IN_TEXT.sub(" ", quote)
+    found |= {(n, 0) for n in integers(bare) if n <= 24}
+    if (0, 0) in found or (24, 0) in found:
+        found |= {(0, 0), (23, 59)}
+    return found
+
+
+def durations(quote: str) -> set[int]:
+    """The minutes the quote says: its numbers, its numbers of hours, its words (the
+    longest first)."""
+    found: set[int] = {round(float(n) * 60) for n in _HOURS.findall(quote)}
+    text = quote
+    for words, minutes in DURATION_WORDS:
+        if words in text:
+            found.add(minutes)
+            text = text.replace(words, " ")
+    return found | integers(text)
+
+
+def phone_shown(phone: str, quote: str) -> bool:
+    """The digits of `phone`, as one run, are in the quote (separators ignored)."""
+    wanted = _digits_only(phone)
+    if not wanted:
+        return True
+    return wanted in _runs(quote)
+
+
+def _digits_only(text: str) -> str:
+    return re.sub(r"[^0-9]", "", text)
+
+
+def _runs(quote: str) -> list[str]:
+    return _DIGITS.findall(_PHONE_SEPARATORS.sub("", quote))
+
+
+def month_shown(month: int, quote: str, numbers: set[int]) -> bool:
+    """The month is in the quote as a number or as a name."""
+    lowered = quote.lower()
+    return month in numbers or any(name in lowered for name in MONTH_NAMES[month - 1])
+
+
+def text_digits_shown(value: str, quote: str) -> bool:
+    """Every run of digits in a piece of text a fact states (a policy's statement, an
+    answer, a description, a name) is in the quote; a phone number is one run, and must
+    be in the quote as one."""
+    numbers = integers(quote)
+    rest = value
+    for phone in _PHONE.findall(value):
+        if not phone_shown(phone, quote):
+            return False
+        rest = rest.replace(phone, " ")
+    return all(int(n) in numbers for n in _DIGITS.findall(rest))
+
+
+def structured_digits_shown(fields: Mapping[str, Any], quote: str) -> bool:
+    """The numbers of the fields that are numbers (price, times, duration, phone) are in
+    the quote, and a day said closed has a word of closing."""
+    amount = fields.get("price_amount")
+    if amount is not None:
+        try:
+            if Decimal(str(amount)) not in amounts(quote):
+                return False
+        except InvalidOperation:
+            return False
+    wanted = clocks(quote)
+    for name in TIMES:
+        value = fields.get(name)
+        if value is not None:
+            hour, _, minute = str(value).partition(":")
+            if (int(hour), int(minute or 0)) not in wanted:
+                return False
+    minutes = fields.get("duration_minutes")
+    if minutes is not None and int(minutes) not in durations(quote):
+        return False
+    phone = fields.get("phone")
+    if phone is not None and not phone_shown(str(phone), quote):
+        return False
+    if fields.get("is_closed") is True:
+        return any(word in quote for word in CLOSED_WORDS)
+    return True

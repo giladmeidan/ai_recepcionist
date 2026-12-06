@@ -1,0 +1,316 @@
+"""What code makes of the model's facts (T206 step 3, criteria 8 and 9). Pure: no SQL,
+no model. The model proposes; this file decides.
+
+A FACT IS KEPT ONLY WHEN
+- its kind is one a document may give (service, hours, policy, employee, faq: never
+  `preferences` or `location`, never one the model made up);
+- its `quote` (at most `MAX_QUOTE_CHARS`) is found verbatim on the page it names, or, if
+  not there, on another page of the same chunk (that page is then the fact's page). Both
+  are compared in one form: NFC, the invisible and control marks removed with
+  `parsing.clean_text` (the cleaning the page was stored with), every run of white space
+  one space. Nothing else is forgiven: not case, not punctuation, not a typo fixed;
+- every number it states is in the quote (`numbers_shown`, `numbers.py`): a price with
+  its cents, each time with its minutes, a duration (a number, a number of hours or one
+  of the duration words), the day AND the month of a dated exception, a phone as one
+  run, and every run of digits in any text it states (a statement, an answer, a
+  description, a name); a day said closed has a word of closing in the quote;
+- a service or an employee is named in its quote (`name_shown`);
+- it is valid field by field and as an entry (`Suggestion`, the Brain's own models).
+
+Anything else is DROPPED AND COUNTED, never stored. A field the kind does not have, or
+a value that cannot be read, is left out of a fact whose key and other fields stand (the
+fact is kept, and counted in `left_out` only); one whose key cannot be read is dropped
+whole. The same fact
+twice in one document is one.
+
+A DATED DAY. The model gives "MM-DD" for a day whose day and month the page writes; the
+year is the first one on or after the day the file was uploaded, which code picks.
+"""
+
+import datetime
+import re
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from pydantic import ValidationError
+
+from aibos_api.modules.brain.models import EntryKind, PolicyTopic, Source
+from aibos_api.modules.brain.service import TABLES
+from aibos_api.modules.proposals.suggest import (
+    KEY_NAMES,
+    Confidence,
+    DateKind,
+    Suggestion,
+    key_of,
+)
+from aibos_api.modules.sources import numbers
+from aibos_api.modules.sources.chunking import Chunk
+from aibos_api.modules.sources.parsing import clean_text
+from aibos_api.modules.sources.prompts import Extraction, FactOut
+
+MIN_QUOTE_CHARS = 3
+MAX_QUOTE_CHARS = 300
+# At most this many facts of one chunk are read; the rest are dropped.
+MAX_FACTS_PER_CHUNK = 120
+WEEKDAYS = (
+    "sunday",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+)
+KINDS = {
+    kind.value: kind
+    for kind in (
+        EntryKind.SERVICE,
+        EntryKind.HOURS,
+        EntryKind.POLICY,
+        EntryKind.EMPLOYEE,
+        EntryKind.FAQ,
+    )
+}
+_CLOCK = re.compile(r"^([01]?[0-9]|2[0-3])(?::([0-5][0-9]))?$")
+_AMOUNT = re.compile(r"^[0-9]+(?:\.[0-9]{1,2})?$")
+_CURRENCY = re.compile(r'₪|ש["״]ח|שקלים|שקל|ILS|NIS', re.IGNORECASE)
+_MONTH_DAY = re.compile(r"^([0-9]{1,2})-([0-9]{1,2})$")
+_PRICE_KINDS = ("fixed", "from", "on_consultation")
+_TIMES = ("opens_at", "closes_at", "break_starts_at", "break_ends_at")
+_PLAIN = re.compile(r"\s+")
+
+
+def normal(text: str) -> str:
+    """The form a quote and a page are compared in (see the module docstring)."""
+    return _PLAIN.sub(" ", clean_text(text)).strip()
+
+
+class Unreadable(ValueError):
+    """A value in the model's format that is not one the Brain can hold."""
+
+
+def _clock(value: str) -> str:
+    found = _CLOCK.match(value.strip())
+    if found is None:
+        raise Unreadable("time")
+    return f"{int(found.group(1)):02d}:{found.group(2) or '00'}"
+
+
+def _date(value: str, uploaded_on: datetime.date) -> str:
+    found = _MONTH_DAY.match(value.strip())
+    if found is None:
+        raise Unreadable("on_date")
+    month, day = int(found.group(1)), int(found.group(2))
+    for year in (uploaded_on.year, uploaded_on.year + 1, uploaded_on.year + 4):
+        try:
+            candidate = datetime.date(year, month, day)
+        except ValueError:
+            continue
+        if candidate >= uploaded_on:
+            return candidate.isoformat()
+    raise Unreadable("on_date")
+
+
+def _value(name: str, raw: str, uploaded_on: datetime.date) -> Any:
+    value = raw.strip()
+    if name == "weekday":
+        if value.lower() not in WEEKDAYS:
+            raise Unreadable(name)
+        return WEEKDAYS.index(value.lower())
+    if name == "on_date":
+        return _date(value, uploaded_on)
+    if name == "is_closed":
+        if value.lower() not in ("true", "false"):
+            raise Unreadable(name)
+        return value.lower() == "true"
+    if name in _TIMES:
+        return _clock(value)
+    if name == "duration_minutes":
+        if not value.isascii() or not value.isdigit():
+            raise Unreadable(name)
+        return int(value)
+    if name == "price_amount":
+        amount = _CURRENCY.sub("", value).replace(",", "").replace(" ", "")
+        if not _AMOUNT.match(amount):
+            raise Unreadable(name)
+        return amount
+    if name == "price_kind" and value not in _PRICE_KINDS:
+        raise Unreadable(name)
+    if name == "topic" and value not in {t.value for t in PolicyTopic}:
+        raise Unreadable(name)
+    return value
+
+
+def fields_of(
+    fact: FactOut, kind: EntryKind, uploaded_on: datetime.date
+) -> tuple[dict[str, Any], int]:
+    """The fact's fields in the Brain's JSON form, and how many were left out (a field
+    its kind does not have, a value that cannot be read). `Unreadable` when the field
+    that names the entry cannot be read, or is missing."""
+    known = TABLES[kind].data.model_fields
+    keys = KEY_NAMES[kind]
+    found: dict[str, Any] = {}
+    left_out = 0
+    for one in fact.fields:
+        if one.name not in known:
+            left_out += 1
+            continue
+        try:
+            found[one.name] = _value(one.name, one.value, uploaded_on)
+        except Unreadable:
+            if one.name in keys:
+                raise
+            left_out += 1
+    if not any(name in found for name in keys):
+        raise Unreadable("key")
+    return found, left_out
+
+
+TEXT_FIELDS = (
+    "name",
+    "description",
+    "statement",
+    "question",
+    "answer",
+    "role",
+    "specialties",
+    "notes",
+    "note",
+)
+
+
+def numbers_shown(fields: Mapping[str, Any], quote: str) -> bool:
+    """Every number the fact states is in the quote (`numbers.py`): the price with its
+    cents, each time with its minutes, the duration, the day AND the month of a dated
+    exception, a phone as one run, and every run of digits in any text the fact states
+    (a statement, an answer, a description, a name, a note). A day said closed has a
+    word of closing."""
+    text = normal(quote)
+    if not numbers.structured_digits_shown(fields, text):
+        return False
+    on_date = fields.get("on_date")
+    if on_date is not None:
+        day = datetime.date.fromisoformat(on_date)
+        if day.day not in numbers.integers(text):
+            return False
+        if not numbers.month_shown(day.month, text, numbers.integers(text)):
+            return False
+    return all(
+        numbers.text_digits_shown(str(fields[name]), text)
+        for name in TEXT_FIELDS
+        if isinstance(fields.get(name), str)
+    )
+
+
+_NAME_WORD = re.compile(r"[^\W_]+", re.UNICODE)
+
+
+def name_shown(kind: EntryKind, fields: Mapping[str, Any], quote: str) -> bool:
+    """A service or an employee is named in its quote (after `clean_text`, in any
+    case): every word of the name is in the quote. A name that is the row's name and a
+    variant ("תספורת נשים קצר", from a table whose header says "קצר") is shown by a
+    quote that holds the header and the row; a name the page does not say is not a fact
+    of the page."""
+    if kind not in (EntryKind.SERVICE, EntryKind.EMPLOYEE):
+        return True
+    words = _NAME_WORD.findall(normal(str(fields.get("name", ""))).casefold())
+    text = normal(quote).casefold()
+    return bool(words) and all(word in text for word in words)
+
+
+@dataclass
+class Verified:
+    """What stays, in the document's order, and how many facts were dropped whole.
+    `left_out` counts the fields of kept facts that could not be read (not shown to the
+    owner: the fact itself is kept once, and is not also a dropped one)."""
+
+    suggestions: list[Suggestion] = field(default_factory=list)
+    dropped: int = 0
+    left_out: int = 0
+
+
+def _page_of(fact: FactOut, quote: str, pages: Mapping[int, str]) -> int | None:
+    """The page that holds the quote: the one the fact names, else another of the
+    chunk."""
+    named = pages.get(fact.page)
+    if named is not None and quote in named:
+        return fact.page
+    return next((number for number, text in pages.items() if quote in text), None)
+
+
+def verify(
+    parts: Sequence[tuple[Chunk, Extraction]],
+    *,
+    file_name: str,
+    uploaded_on: datetime.date,
+) -> Verified:
+    """The suggestions of every chunk's extraction that pass, and the rest counted."""
+    out = Verified()
+    seen: set[tuple[EntryKind, str | None, str]] = set()
+    for chunk, extraction in parts:
+        pages = {page.number: normal(page.text) for page in chunk.pages}
+        for fact in extraction.facts[:MAX_FACTS_PER_CHUNK]:
+            made = _one(fact, pages, file_name, uploaded_on)
+            if made is None:
+                out.dropped += 1
+                continue
+            suggestion, left_out = made
+            out.left_out += left_out  # kept, so not also "dropped" (review C1)
+            key = (
+                suggestion.kind,
+                key_of(suggestion.kind, suggestion.fields),
+                repr(sorted(suggestion.fields.items())),
+            )
+            if key in seen:
+                continue  # the same fact twice in one document is one
+            seen.add(key)
+            out.suggestions.append(suggestion)
+        out.dropped += max(0, len(extraction.facts) - MAX_FACTS_PER_CHUNK)
+    return out
+
+
+def _one(
+    fact: FactOut,
+    pages: Mapping[int, str],
+    file_name: str,
+    uploaded_on: datetime.date,
+) -> tuple[Suggestion, int] | None:
+    kind = KINDS.get(fact.kind.strip().lower())
+    if kind is None:
+        return None
+    quote = normal(fact.quote)
+    if not MIN_QUOTE_CHARS <= len(quote) <= MAX_QUOTE_CHARS:
+        return None
+    page = _page_of(fact, quote, pages)
+    if page is None:
+        return None
+    try:
+        fields, left_out = fields_of(fact, kind, uploaded_on)
+    except Unreadable:
+        return None
+    if left_out and not set(fields) - set(KEY_NAMES[kind]):
+        return None  # what it said was left out: only its key is left
+    if not numbers_shown(fields, quote) or not name_shown(kind, fields, quote):
+        return None
+    note: Literal["policy_without_topic"] | None = (
+        "policy_without_topic"
+        if kind == EntryKind.FAQ and fact.reads_like_a_rule
+        else None
+    )
+    try:
+        suggestion = Suggestion(
+            kind=kind,
+            fields=fields,
+            source=Source.FILE,
+            source_name=file_name,
+            source_place=str(page),
+            quote=quote,
+            source_date=uploaded_on,
+            source_date_kind=DateKind.READ,
+            confidence=Confidence(fact.confidence),
+            note=note,
+        )
+    except (ValidationError, ValueError):
+        return None
+    return suggestion, left_out

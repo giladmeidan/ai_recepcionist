@@ -1,6 +1,6 @@
 # AI Business OS — Product and Engineering Plan
 
-**Version:** 1.3 · **Date:** 6 December 2026 · **Status:** Approved baseline (v1.3: the setup agent's requirement catalog and computed readiness, owner decision 2026-12-05)
+**Version:** 1.4 · **Date:** 6 December 2026 · **Status:** Approved baseline (v1.4: the setup agent asks about a website or business documents, owner decision 2026-12-06; v1.3: the setup agent's requirement catalog and computed readiness, owner decision 2026-12-05)
 
 This document is the single source of truth for product scope and architecture. Every requirement carries a milestone tag (`M0`–`M4` or `Later`) stating when it must hold. Tasks and their order live in [`docs/plan/mvp_dev_plan.md`](../plan/mvp_dev_plan.md), not here.
 
@@ -116,7 +116,7 @@ Acceptance: a user cannot read or change another business's data by changing an 
 | SA-2 | Next question chosen by code from the vertical template's requirement catalog: the Brain's coverage (computed, never stored) gives the readiness, what is still missing and the candidates, and the model words one of the top three. A question waits for what it depends on, is not asked when it does not apply, and can be put off ("לא עכשיו"). The agent says why it asks, in the catalog's text (ADR-025) | M1 |
 | SA-3 | Onboarding state persisted; resumes after browser refresh or worker restart. Leaving is the pause: the owner comes back to where they left off (no pause button in M1) | M1 |
 | SA-4 | Live Brain panel updates during the conversation. What the owner says is recorded at once and shown back with an undo (ADR-010, ADR-025); what the agent inferred waits as a suggestion in the review screen. Confirming, correcting or rejecting a website's or file's suggestion in the chat comes with website reading | M1 |
-| SA-5 | Salon vertical template as data: the requirement catalog (per requirement its tier, critical or useful; its group; the step that asks it; what it depends on; when it applies; what in the Brain satisfies it; whether a website or price list usually answers it; its question and why-we-ask texts), versioned and checked when it loads (ADR-025). The demo salon's seed data is a file of its own | M1 |
+| SA-5 | Salon vertical template as data: the requirement catalog (per requirement its tier, critical or useful; its group; the step that asks it; what it depends on; when it applies; what in the Brain satisfies it; whether a website or business documents usually answer it; its question and why-we-ask texts), versioned and checked when it loads (ADR-025). The demo salon's seed data is a file of its own | M1 |
 | SA-6 | Additional vertical templates; voice-based onboarding; several owners contributing | Later |
 
 Acceptance: the agent never re-asks a confirmed fact, or what the owner said there is none of, without stating a reason. A fact the owner states is stored as owner-sourced and approved, with an undo, when the owner's words are found verbatim in their message (9.2); a fact the agent inferred becomes a proposal (source = interview); a hedged answer records nothing. What the owner says there is none of is recorded apart from the Brain's tables and the snapshot, and counts as answered (ADR-025).
@@ -416,7 +416,7 @@ Every tenant row has `business_id`. Schemas for snapshots, tool contracts and ve
 | `knowledge_facts` | Long-tail free-form facts that fit no typed table (BB-3) | Later |
 | `knowledge_sources`, `documents` | Websites and uploads registered as sources; original file reference, extracted text, extraction status | M1 |
 | `proposals` | Suggested changes to typed data (9.2) | M1 |
-| `onboarding_sessions` | One per business: state (8.1), whether the owner has a website or a price list, the questions put off. Readiness is computed, never stored (ADR-025) | M1 |
+| `onboarding_sessions` | One per business: state (8.1), whether the owner has a website or business documents, the questions put off. Readiness is computed, never stored (ADR-025) | M1 |
 | `onboarding_messages` | The setup interview's turns, append-only: the owner's message, then the reply and what it recorded, or a failure code | M1 |
 | `snapshots` | Immutable compiled configuration, status, version | M1 |
 | `conversations` | One customer or test conversation; channel; contact (from M2); pinned `snapshot_id` | M1 |
@@ -633,6 +633,15 @@ Working notes with verified facts, gotchas and costs for each tool are in [`docs
 - Integrations and CI: [Google Calendar API](https://developers.google.com/calendar), [GitHub Actions](https://docs.github.com/en/actions)
 - WhatsApp (M2): [WhatsApp Cloud API](https://developers.facebook.com/docs/whatsapp/cloud-api), [Meta Terms for WhatsApp Business Platform](https://www.facebook.com/legal/Meta-Terms-for-WhatsApp-Business-Platform), [WhatsApp Business messaging policy](https://whatsappbusiness.com/policy/)
 - Voice (M4): [LiveKit Agents](https://docs.livekit.io/agents/), [LiveKit telephony](https://docs.livekit.io/agents/telephony/), [Deepgram Hebrew STT](https://deepgram.com/product/speech-to-text/hebrew), [Azure Speech language support](https://learn.microsoft.com/en-us/azure/ai-services/speech-service/language-support), [Google Cloud TTS voices](https://cloud.google.com/text-to-speech/docs/list-voices-and-types)
+
+## Changes in v1.4 (6 December 2026)
+
+Owner decision (2026-12-06, with T206): the owner can upload any business document (a price list, a policy sheet, hours and staff, FAQs), not only a price list, and the setup agent asks about "a website or business documents". Photos and scans are still out (KA-10). Rationale and rules: [ADR-026](../decisions/ADR-026-uploaded-documents.md).
+
+| Change | Section |
+|---|---|
+| The salon template's question is "a website or business documents"; a photo of a price list counts as none | 5.2 (SA-5) |
+| `onboarding_sessions` holds whether the owner has a website or business documents | 9.1 |
 
 ## Changes in v1.3 (6 December 2026)
 

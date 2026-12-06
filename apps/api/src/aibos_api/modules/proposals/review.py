@@ -209,7 +209,7 @@ async def read_proposals(
     known = await _known(session, business_id, TABLES)
     result = await session.execute(
         text(
-            f"select id, kind, entry_id, match_key, created_at, {_FOUND} "
+            f"select id, kind, entry_id, match_key, created_at, note, {_FOUND} "
             "from public.proposals "
             "where business_id = :business_id and status = 'proposed' "
             "order by kind, match_key, created_at, id limit :limit"
@@ -229,6 +229,7 @@ async def read_proposals(
                 "id": suggested.id,
                 "kind": suggested.kind,
                 "entry_id": id_of(now.entry),
+                "note": row["note"],
                 "before": None if now.entry is None else entry_json(now.entry),
                 "after": None
                 if now.result is None

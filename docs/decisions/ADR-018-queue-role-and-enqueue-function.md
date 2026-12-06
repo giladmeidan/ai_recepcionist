@@ -6,6 +6,8 @@ Accepted, 28 November 2026. Replaces ADR-016's "Worker role" and "Open for T019"
 
 T047, 1 December 2026 (ADR-020): Decision 2: `aibos_api` has a third membership, `aibos_job` (SET only). Decision 4: `aibos_enqueue_v1` also refuses a task name that starts with `procrastinate.` (T045), and `aibos_job` holds EXECUTE on it and USAGE on its schema. Decision 5: the residual (a handler that sets the job's business itself, with a fresh marker, reads what the job role may read for it, and enqueues for it) is widened with the principal. The scope checks role, business and marker before it commits and rolls the attempt back if the handler LEFT them changed; a handler that changes them, acts and restores them is not caught, so its writes commit (owner, 2026-12-01: accepted until T043). Reads while switched remain a residual.
 
+T206, 6 December 2026 (ADR-026): Decision 8 is decided. A user route enqueues in its own transaction: after `require_role`, the transaction-local role goes to the session user for the one enqueue and straight back to `authenticated` (`core/jobs/user.py`); EXECUTE for `authenticated` stays ungranted. `JobQueueUnavailable` now lives in `core/jobs/port.py`.
+
 ## Context
 
 ADR-016 put Procrastinate's tables in their own schema and left open how the API role enqueues and which role runs jobs. The queue table holds every business's jobs, with the `business_id` inside the JSON `args`: it has no `business_id` column and no RLS (product plan 9.1: the library's tables are not application tables). So the protection is that nobody who serves a user can reach it. ADR-017 Decision 4: a function that `postgres` creates is executable by nobody until granted. Procrastinate's functions use unqualified names and do not pin `search_path`.

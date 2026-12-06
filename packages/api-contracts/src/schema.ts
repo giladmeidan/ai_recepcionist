@@ -501,7 +501,7 @@ export interface paths {
         /**
          * Get Onboarding Session
          * @description The setup's session: its state (`created` before it starts), whether the owner
-         *     has a website or a price list, and what they put off.
+         *     has a website or business documents, and what they put off.
          */
         get: operations["get_onboarding_session"];
         put?: never;
@@ -848,6 +848,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/businesses/{business_id}/sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Source Files
+         * @description The uploaded documents of the business, newest first, with their status and what
+         *     reading each found. Every member may read. A queued or reading one that nothing has
+         *     moved for 15 minutes is `stalled`.
+         */
+        get: operations["list_source_files"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/businesses/{business_id}/sources/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Source File
+         * @description Upload one business document (PDF, DOCX, TXT or CSV with a text layer) as the
+         *     request body, its name in `name`. 201 with a `queued` source and one job; 200 when
+         *     the same bytes were uploaded before. Owner and administrator only.
+         */
+        post: operations["upload_source_file"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/me": {
         parameters: {
             query?: never;
@@ -1183,7 +1227,7 @@ export interface components {
          * ErrorCode
          * @enum {string}
          */
-        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused";
+        ErrorCode: "validation_error" | "not_found" | "method_not_allowed" | "http_error" | "internal_error" | "database_unavailable" | "unauthenticated" | "auth_unavailable" | "forbidden" | "duplicate_entry" | "entry_limit_reached" | "undo_refused" | "proposal_decided" | "proposal_changed" | "proposal_incomplete" | "publish_refused" | "not_published" | "turn_in_progress" | "conversation_full" | "model_unavailable" | "receptionist_busy" | "state_move_refused" | "none_refused" | "unavailable" | "file_empty" | "file_too_large" | "file_too_long" | "file_is_image" | "file_no_text" | "file_encrypted" | "file_type_unsupported" | "file_unreadable" | "upload_in_progress" | "upload_limit";
         /** ErrorDetail */
         ErrorDetail: {
             /** Loc */
@@ -2044,6 +2088,65 @@ export interface components {
          * @enum {string}
          */
         Source: "owner" | "website" | "file" | "interview";
+        /** SourceList */
+        SourceList: {
+            /** Sources */
+            sources: components["schemas"]["SourceView"][];
+        };
+        /**
+         * SourceStatus
+         * @enum {string}
+         */
+        SourceStatus: "queued" | "reading" | "done" | "failed" | "stalled";
+        /**
+         * SourceView
+         * @description One uploaded document, with what reading it found. `failure_code` is set when
+         *     `status` is `failed`. The counts are 0 until it is `done`.
+         */
+        SourceView: {
+            /** Characters */
+            characters: number;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Dropped Count */
+            dropped_count: number;
+            /** Failure Code */
+            failure_code: string | null;
+            /** File Type */
+            file_type: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Known Count */
+            known_count: number;
+            /** Name */
+            name: string;
+            /** Over Cap Count */
+            over_cap_count: number;
+            /** Pages */
+            pages: number;
+            /** Pages Without Text */
+            pages_without_text: number;
+            /** Rejected Before Count */
+            rejected_before_count: number;
+            /** Size Bytes */
+            size_bytes: number | null;
+            status: components["schemas"]["SourceStatus"];
+            /** Suggested Count */
+            suggested_count: number;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+        };
         /**
          * StartConversationRequest
          * @description `version` None means the live one.
@@ -2122,6 +2225,17 @@ export interface components {
             /** Turn */
             turn: number;
         };
+        /**
+         * UploadedSource
+         * @description The answer to an upload. `duplicate` is true when the same bytes were uploaded
+         *     before: the existing source is returned, and a queued job only if it had failed or
+         *     stalled.
+         */
+        UploadedSource: {
+            /** Duplicate */
+            duplicate: boolean;
+            source: components["schemas"]["SourceView"];
+        };
         /** WaitingCount */
         WaitingCount: {
             /** Waiting */
@@ -2153,6 +2267,8 @@ export interface components {
              * @enum {string}
              */
             kind: "employee";
+            /** Note */
+            note: "policy_without_topic" | null;
             /** Quote */
             quote: string | null;
             /**
@@ -2198,6 +2314,8 @@ export interface components {
              * @enum {string}
              */
             kind: "faq";
+            /** Note */
+            note: "policy_without_topic" | null;
             /** Quote */
             quote: string | null;
             /**
@@ -2243,6 +2361,8 @@ export interface components {
              * @enum {string}
              */
             kind: "hours";
+            /** Note */
+            note: "policy_without_topic" | null;
             /** Quote */
             quote: string | null;
             /**
@@ -2288,6 +2408,8 @@ export interface components {
              * @enum {string}
              */
             kind: "location";
+            /** Note */
+            note: "policy_without_topic" | null;
             /** Quote */
             quote: string | null;
             /**
@@ -2333,6 +2455,8 @@ export interface components {
              * @enum {string}
              */
             kind: "policy";
+            /** Note */
+            note: "policy_without_topic" | null;
             /** Quote */
             quote: string | null;
             /**
@@ -2378,6 +2502,8 @@ export interface components {
              * @enum {string}
              */
             kind: "preferences";
+            /** Note */
+            note: "policy_without_topic" | null;
             /** Quote */
             quote: string | null;
             /**
@@ -2423,6 +2549,8 @@ export interface components {
              * @enum {string}
              */
             kind: "service";
+            /** Note */
+            note: "policy_without_topic" | null;
             /** Quote */
             quote: string | null;
             /**
@@ -6254,6 +6382,192 @@ export interface operations {
                 };
             };
             /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    list_source_files: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SourceList"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The input is not valid. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Sign-in or the database is temporarily unavailable; error.code is auth_unavailable or database_unavailable. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Error. The body is the error envelope; error.code says which. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    upload_source_file: {
+        parameters: {
+            query?: {
+                name?: string;
+            };
+            header?: never;
+            path: {
+                business_id: string;
+            };
+            cookie?: never;
+        };
+        /** @description The file itself (at most 10 MB), not a form. */
+        requestBody: {
+            content: {
+                "application/octet-stream": string;
+            };
+        };
+        responses: {
+            /** @description The same bytes were uploaded before (`duplicate`): the existing source, queued again only if it had failed or stalled. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadedSource"];
+                };
+            };
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadedSource"];
+                };
+            };
+            /** @description No valid access token. */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description The caller's role may not do this. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description Not there, or not the caller's (the same answer). */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description file_too_large (over 10 MB). */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description file_is_image or file_type_unsupported, or a form was sent instead of the file itself. */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description file_empty, file_too_long, file_no_text, file_encrypted, file_unreadable, or an invalid query. Nothing was stored. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description upload_in_progress (another upload of this business is being read; `Retry-After`) or upload_limit (50 new documents a day, in the business's time zone). */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description unavailable (Storage or the job queue cannot take it; nothing was kept), auth_unavailable or database_unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;

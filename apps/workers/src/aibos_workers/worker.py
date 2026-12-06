@@ -52,6 +52,7 @@ from aibos_api.core.logs import configure_logging
 from aibos_api.core.settings import Settings, load_settings
 from pydantic import ValidationError
 
+from aibos_workers.extract import EXTRACT, handle_extract
 from aibos_workers.sample import PING, PingPayload, handle_ping
 
 __all__ = [
@@ -68,7 +69,10 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 # Each later job adds its binding here; the queues key the table by definition name.
-HANDLERS: tuple[Binding[Any], ...] = (Binding(PING, handle_ping),)
+HANDLERS: tuple[Binding[Any], ...] = (
+    Binding(PING, handle_ping),
+    Binding(EXTRACT, handle_extract),
+)
 DEFINITIONS: tuple[JobDefinition[Any], ...] = tuple(b.definition for b in HANDLERS)
 
 # The business `--enqueue-sample` enqueues for. The sample job touches no table, so it

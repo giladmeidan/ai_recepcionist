@@ -5,6 +5,7 @@ import { hasLocale } from "next-intl";
 import { readBrain, readLiveVersion } from "../api/brain";
 import { getBusiness } from "../api/businesses";
 import { countWaiting, readProposals, type Proposals } from "../api/proposals";
+import { readSources, type SourceView } from "../api/sources";
 import { AuthUnavailableError, redirectToSignIn, requireUser, type Session } from "../auth/session";
 import type { AppLocale } from "../i18n/locale";
 import { routing } from "../i18n/routing";
@@ -84,6 +85,15 @@ export const loadReview = cache((locale: AppLocale, id: string) =>
   optional<Review>(locale, id, async ({ accessToken, claims }) => {
     const result = await readProposals(accessToken, id);
     return result.status === "ok" ? { proposals: result.proposals, userId: claims.sub } : null;
+  }),
+);
+
+// The uploaded documents (T206), for the sources tab and the setup's sources step. Null is "could not be read",
+// which the screen says, and is not "there are none".
+export const loadSources = cache((locale: AppLocale, id: string) =>
+  optional<SourceView[]>(locale, id, async ({ accessToken }) => {
+    const result = await readSources(accessToken, id);
+    return result.status === "ok" ? result.sources : null;
   }),
 );
 

@@ -89,7 +89,8 @@ did (`.github/workflows/ci.yml`). `make integration INTEGRATION_GROUP=worker|tim
 (the variable counts only on that command line; `make verify` always runs it all).
 Local Supabase stack (needs Docker running): `make up` (start, idempotent, prints health and
 writes the four local Supabase values into the root `.env`) · `make start` (`make up`, then the
-API on port 8010 and the web app on port 3000; Ctrl-C stops both) · `make status` (health only, starts
+API on port 8010, the job worker that reads uploaded documents (T206) and the web app on port 3000;
+Ctrl-C stops all three) · `make status` (health only, starts
 nothing) · `make down` (stop, data kept).
 Needs Node 24 (`nvm use`); commits run the pre-commit hook, so commit from a shell with Node 24.
 uv is pinned: `required-version` in the root `pyproject.toml` equals the version CI installs, uv
@@ -101,6 +102,9 @@ publishes version 1, prints the sign-in details and the salon; needs `make up`; 
 `make e2e` (Playwright in a real Chromium; builds the web app and starts its own servers; needs `make up` and `make setup`; CI runs it in the `isolation-e2e` leg).
 `make eval` (T108) runs the receptionist's Hebrew cases on the real model (Haiku, costs money, refuses without `EVAL_BUDGET_USD` of at most 1.00, needs a key in `.env`; one case: `make eval EVAL_ARGS="--case <id>"`).
 `make eval EVAL_ARGS="--set interview"` (T203) runs the setup agent's cases instead, the same way; `make record-interview` records the interview's cassette (8 real Haiku calls, cap 0.25 USD, the orchestrator's go). The setup agent's screen: `make start`, then `/businesses/<id>/setup`; guide `docs/runbooks/setup-agent.md`.
+`make eval EVAL_ARGS="--set documents"` (T206) is the same for the document reading's cases (Haiku, the same budget rule, no database or stack);
+`make record-documents` (T206) records its two cassettes (3 real Haiku calls, cap 0.25 USD, the orchestrator's go).
+The owner uploads documents on "מוח עסקי" (tab "מקורות") or in the setup's מקורות step; guide `docs/runbooks/upload-documents.md`.
 `make demo` (T108) is the owner's demo of Phase 1: no live version, it makes and publishes the salon; a live version, it writes nothing and says if there are unpublished edits; then it prints the sign-in, `make start` and the playground address. Guide: `docs/runbooks/demo-phase-1.md`.
 `make verify` prints `SKIP` for a stage not built yet; a `SKIP` is not a pass for that stage.
 Stage 9, `make llm-replay`, replays recorded model responses through the real adapter with no

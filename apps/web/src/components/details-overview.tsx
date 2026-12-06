@@ -14,11 +14,13 @@ import { canEdit, canPublish } from "../business/labels";
 import type { Review } from "../business/load";
 import { detailsPath, type Section } from "../business/sections";
 import { getPathname } from "../i18n/navigation";
+import type { SourceView } from "../sources/view";
 import { BrainFacts } from "./brain-facts";
 import { ChangesCard } from "./changes-card";
 import { DraftBanner } from "./draft-banner";
 import { PublishForm, type PublishWarning } from "./publish-form";
 import { ScrollRow } from "./scroll-row";
+import { SourcesPanel } from "./sources-panel";
 import { StatusPill } from "./status-pill";
 import { WaitingSuggestions } from "./waiting-suggestions";
 
@@ -138,7 +140,8 @@ function Tabs({
   const t = useTranslations("Details");
   return (
     <nav aria-label={t("tabsLabel")} className="border-b">
-      <ScrollRow className="flex gap-1 overflow-x-auto">
+      {/* Four tabs do not fit one row at 375 px: two by two on a phone (none is ever cut off or out of view), one scrolling row from 640 px up. */}
+      <ScrollRow className="grid grid-cols-2 gap-x-1 sm:flex sm:overflow-x-auto">
         {VIEWS.map((one) => {
           const count = counts[one];
           const current = one === view;
@@ -148,7 +151,7 @@ function Tabs({
                 href={viewHref(page, one)}
                 aria-current={current ? "page" : undefined}
                 className={cn(
-                  "flex min-h-11 items-center gap-2 border-b-2 px-3.5 text-sm whitespace-nowrap",
+                  "flex min-h-11 items-center gap-2 border-b-2 px-3.5 text-sm sm:whitespace-nowrap",
                   current
                     ? "border-primary text-foreground"
                     : "border-transparent text-muted-foreground hover:text-foreground",
@@ -184,6 +187,7 @@ export function DetailsOverview({
   approved,
   view,
   section,
+  sources = null,
   warning = null,
 }: {
   business: BusinessView;
@@ -196,6 +200,8 @@ export function DetailsOverview({
   view: View;
   // Of the facts, when they are the tab.
   section: Section;
+  // The uploaded documents, read only for their tab (T206); null: not read, or could not be.
+  sources?: SourceView[] | null;
   // What the publish button warns about first (T203); null: it publishes at once.
   warning?: PublishWarning;
 }) {
@@ -234,9 +240,12 @@ export function DetailsOverview({
           suggestions: waiting?.length ?? null,
           facts,
           changes: proposals?.changes.length ?? null,
+          sources: null,
         }}
       />
-      {view === "facts" ? (
+      {view === "sources" ? (
+        <SourcesPanel businessId={business.id} initial={sources} uploads={edits} />
+      ) : view === "facts" ? (
         <BrainFacts
           businessId={business.id}
           brain={brain}

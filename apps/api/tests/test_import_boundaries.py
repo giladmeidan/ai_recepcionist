@@ -145,6 +145,35 @@ def expected_contracts(table: dict[str, set[str]]) -> dict[str, dict[str, Any]]:
                 f"{MODULES}.brain.writes",
             ],
         },
+        # T206 criterion 13: `suggest.py` is the one file of `proposals` that `sources`
+        # and the worker use (the two files above are out of reach on their own), and
+        # a router is imported by `app.py` only.
+        "sources-proposals": {
+            "type": "forbidden",
+            "source_modules": [f"{MODULES}.sources", "aibos_workers"],
+            # An allowlist (review T6): all of `proposals` but `suggest.py`.
+            "forbidden_modules": [f"{MODULES}.proposals"],
+            "ignore_imports": [
+                f"{MODULES}.sources.** -> {MODULES}.proposals.suggest",
+            ],
+            "allow_indirect_imports": True,
+        },
+        "routers": {
+            "type": "protected",
+            "protected_modules": [
+                f"{MODULES}.{name}.router"
+                for name in (
+                    "brain",
+                    "identity",
+                    "onboarding",
+                    "proposals",
+                    "receptionist",
+                    "snapshots",
+                    "sources",
+                )
+            ],
+            "allowed_importers": ["aibos_api.app"],
+        },
     }
     for module, allowed in table.items():
         expected[f"module-{module}"] = {
@@ -255,7 +284,7 @@ def test_config_matches_the_overview_table() -> None:
     table = parse_may_import_table(OVERVIEW.read_text())
     assert len(table) == 12, sorted(table)
     assert parity_problems(OVERVIEW.read_text(), PYPROJECT.read_text(), PACKAGE) == []
-    assert len(load_importlinter(PYPROJECT.read_text())["contracts"]) == 19
+    assert len(load_importlinter(PYPROJECT.read_text())["contracts"]) == 21
 
 
 # case: (what to change, an anchor found once, its replacement, the problem named).
@@ -466,7 +495,10 @@ def run_lint_imports(cwd: Path, config: Path, pythonpath: Path | None) -> LintRe
     status: dict[str, str] = {}
     for contract in load_importlinter(config.read_text())["contracts"]:
         found = re.findall(
-            rf"^{re.escape(contract['name'])} (KEPT|BROKEN)$", output, re.MULTILINE
+            rf"^{re.escape(contract['name'])} (KEPT|BROKEN)"
+            r"(?: \(\d+ ignored imports?\))?$",
+            output,
+            re.MULTILINE,
         )
         if found:
             status[contract["id"]] = found[0]
@@ -581,7 +613,7 @@ def test_real_tree_keeps_every_contract() -> None:
     """AC 2: the repo itself, as `make imports` sees it, the worker included (T023)."""
     result = run_lint_imports(REPO_ROOT, PYPROJECT, None)
     assert result.returncode == 0, result.output
-    assert (result.kept, result.broken) == (19, 0), result.output
+    assert (result.kept, result.broken) == (21, 0), result.output
     assert result.status == dict.fromkeys(ALL_IDS, "KEPT"), result.output
     assert result.files == real_python_files(), result.output
 
@@ -694,10 +726,16 @@ API_TO_WORKERS = {
 def test_api_importing_the_worker_breaks_only_api_not_workers(
     tree: Tree, form: str
 ) -> None:
-    """T023: aibos_api never imports aibos_workers (ADR-001), in every import form."""
+    """T023: aibos_api never imports aibos_workers (ADR-001), in every import form.
+    Since T206 the worker module reaches a module (`sources.extract`), so `core`
+    importing `aibos_workers.worker` reaches a module too, and `core`'s own contract
+    (indirect imports count) says so as well; the bare package reaches nothing."""
     tree.write("core/probe.py", API_TO_WORKERS[form])
     result = tree.run()
-    assert_only_broken(result, "api-not-workers")
+    if form in ("import", "TYPE_CHECKING"):
+        assert_only_broken(result, "api-not-workers")
+    else:
+        assert_only_broken(result, "core", "api-not-workers")
     assert "aibos_api.core.probe -> aibos_workers" in result.output, result.output
 
 
@@ -731,19 +769,19 @@ ONBOARDING_PROBE = "import aibos_api.modules.onboarding.probe\n"
 PLANTED_WRITES: dict[str, tuple[list[tuple[str, str, str]], tuple[str, ...]]] = {
     "sources imports owner": (
         [("aibos_api", "modules/sources/probe.py", OWNER)],
-        ("owner-path",),
+        ("owner-path", "sources-proposals"),
     ),
     "the worker imports owner": (
         [("aibos_workers", "probe.py", OWNER)],
-        ("owner-path",),
+        ("owner-path", "sources-proposals"),
     ),
     "sources imports review": (
         [("aibos_api", "modules/sources/probe.py", REVIEW)],
-        ("owner-path",),
+        ("owner-path", "sources-proposals"),
     ),
     "the worker imports review": (
         [("aibos_workers", "probe.py", REVIEW)],
-        ("owner-path",),
+        ("owner-path", "sources-proposals"),
     ),
     "suggest imports review": (
         [("aibos_api", "modules/proposals/suggest.py", REVIEW)],
@@ -769,7 +807,7 @@ PLANTED_WRITES: dict[str, tuple[list[tuple[str, str, str]], tuple[str, ...]]] = 
             ("aibos_api", "modules/proposals/suggest.py", WRITES),
             ("aibos_workers", "probe.py", SUGGEST),
         ],
-        ("owner-path",),
+        ("owner-path", "sources-proposals"),
     ),
     "snapshots imports writes": (
         [("aibos_api", "modules/snapshots/probe.py", WRITES)],
@@ -816,6 +854,107 @@ def test_the_owners_path_and_the_brains_write_file_are_out_of_reach(
     assert_only_broken(tree.run(), *broken)
 
 
+ENTRIES = "import aibos_api.modules.proposals.entries\n"
+RULES = "import aibos_api.modules.proposals.rules\n"
+SCHEMAS = "import aibos_api.modules.proposals.schemas\n"
+# T206 criterion 13. Of `proposals`, `sources` and the worker use `suggest.py` only; a
+# router is imported by `app.py` only. Each planted import breaks its own contract.
+PLANTED_REACH: dict[str, tuple[list[tuple[str, str, str]], tuple[str, ...]]] = {
+    "sources imports proposals.entries": (
+        [("aibos_api", "modules/sources/probe.py", ENTRIES)],
+        ("sources-proposals",),
+    ),
+    "sources imports proposals.rules": (
+        [("aibos_api", "modules/sources/probe.py", RULES)],
+        ("sources-proposals",),
+    ),
+    "the worker imports proposals.schemas": (
+        [("aibos_workers", "probe.py", SCHEMAS)],
+        ("sources-proposals",),
+    ),
+    "the worker imports proposals.rules": (
+        [("aibos_workers", "probe.py", RULES)],
+        ("sources-proposals",),
+    ),
+    # Review T6: a file added to `proposals` later is closed to them without a contract
+    # being edited (the contract is an allowlist, not a list of three files).
+    "sources imports a new file of proposals": (
+        [
+            ("aibos_api", "modules/proposals/extra.py", ""),
+            (
+                "aibos_api",
+                "modules/sources/probe.py",
+                "import aibos_api.modules.proposals.extra\n",
+            ),
+        ],
+        ("sources-proposals",),
+    ),
+    "the worker imports the proposals package": (
+        [("aibos_workers", "probe.py", "import aibos_api.modules.proposals\n")],
+        ("sources-proposals",),
+    ),
+    "sources imports proposals.suggest": (  # the one allowed file
+        [("aibos_api", "modules/sources/probe.py", SUGGEST)],
+        (),
+    ),
+    "a module imports proposals.rules": (  # others may: only sources and the worker not
+        [("aibos_api", "modules/onboarding/probe.py", RULES)],
+        (),
+    ),
+    "sources imports its own router": (
+        [
+            (
+                "aibos_api",
+                "modules/sources/probe.py",
+                "import aibos_api.modules.sources.router\n",
+            )
+        ],
+        ("routers",),
+    ),
+    "the worker imports a router": (
+        [
+            (
+                "aibos_workers",
+                "probe.py",
+                "import aibos_api.modules.brain.router\n",
+            )
+        ],
+        ("routers",),
+    ),
+    "a module imports another's router": (
+        [
+            (
+                "aibos_api",
+                "modules/onboarding/probe.py",
+                "import aibos_api.modules.proposals.router\n",
+            )
+        ],
+        ("routers",),
+    ),
+    "app imports a router": (  # the one importer that may
+        [("aibos_api", "app.py", "import aibos_api.modules.sources.router\n")],
+        (),
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(PLANTED_REACH))
+def test_sources_reach_proposals_through_suggest_and_routers_only_through_app(
+    tree: Tree, case: str
+) -> None:
+    files, broken = PLANTED_REACH[case]
+    for package, relative, line in files:
+        tree.ensure(relative, package)
+        path = tree.root / "src" / package / relative
+        path.write_text(path.read_text() + line)
+    result = tree.run()
+    if broken:
+        assert_only_broken(result, *broken)
+    else:
+        assert result.returncode == 0, result.output
+        assert result.status == dict.fromkeys(ALL_IDS, "KEPT"), result.output
+
+
 def test_worker_importing_a_module_service_keeps_every_contract(
     tree: Tree, baseline: LintResult
 ) -> None:
@@ -824,7 +963,7 @@ def test_worker_importing_a_module_service_keeps_every_contract(
     tree.write("probe.py", "import aibos_api.modules.brain.service\n", "aibos_workers")
     result = tree.run()
     assert result.returncode == 0, result.output
-    assert (result.kept, result.broken) == (19, 0), result.output
+    assert (result.kept, result.broken) == (21, 0), result.output
     assert result.status == dict.fromkeys(ALL_IDS, "KEPT"), result.output
     assert result.files == tree.python_files(), result.output
     assert baseline.dependencies is not None
@@ -886,7 +1025,7 @@ def test_legal_imports_keep_every_contract(
         tree.write(relative, text)
     result = tree.run()
     assert result.returncode == 0, result.output
-    assert (result.kept, result.broken) == (19, 0), result.output
+    assert (result.kept, result.broken) == (21, 0), result.output
     assert result.status == dict.fromkeys(ALL_IDS, "KEPT"), result.output
     assert result.files == tree.python_files(), result.output
     assert baseline.dependencies is not None

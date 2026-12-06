@@ -20,27 +20,7 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   `fetch_job` takes `todo` only). Retry with Procrastinate's heartbeat-based `get_stalled_jobs()` and
   `retry_job()`; decide where the sweep runs (a periodic task has no `business_id` today), how `max_attempts`
   bounds a job that keeps crashing the worker, two workers recovering at once, and a worker restarted within
-  30 s; restate at-least-once (handlers idempotent, ADR-016)
-
-- **T091** `security` · *before the first user route that enqueues a job (T206 or T207)*
-
-  A 57014 inside `enqueue` must still answer 503 (from T068 security S3): `ProcrastinateJobQueue.enqueue`
-  wraps every non-refusal `DBAPIError` in `JobQueueUnavailable`, which `is_database_unavailable` does not
-  recognise; now that the user statement timeout (3 s) fires before the 4 s deadline, a lock wait over 3 s
-  inside `enqueue` answers 500 instead of 503 (fails closed, wrong code). Map `JobQueueUnavailable` to the 503
-  or let the classifier see through it; or make it a line in the brief of the first task that enqueues from a
-  user route
-
-- **T081** `schema` `security` · *before the first job that calls a model (T206; was T208)*
-
-  Job principal on `llm_calls`: a grant and policy for `aibos_job` so a job that calls a model can persist its
-  cost row (writes need the owner's yes first, ADR-020); register it in the job matrix
-
-- **T027** · *once `brain`, `sources` and `snapshots` all have real files (T206)*
-
-  Enforce the overview §3 "(read)" and "(status)" qualifiers and `router.py` imported only by `app.py`:
-  forbidden contracts with `as_packages = false` on the named files and a `protected` contract (T016 Outcome;
-  needs brain, sources and snapshots to have real files, Phase 1) (moved from Phase 0, 2026-11-29)
+  30 s; restate at-least-once (handlers idempotent, ADR-016). From T206: `sources.extract` is the first job a crash leaves `reading`; the upload route re-queues one older than 15 minutes when the owner uploads the same file again, nothing else does
 
 - **T043** `security` · *its residual is decided again before the first write grant to `aibos_job`; the rest before the pilot*
 
@@ -50,14 +30,6 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   with the worker's own login, `aibos_job` stops being reachable from `aibos_api`, which closes the
   tamper-and-restore residual of the job end check; re-decide that residual here, or before the first write
   grant to `aibos_job`, whichever comes first.
-
-- **Suggestions from files** `security` `ai` · *T206's brief, before anything but a person calls `suggest`*
-
-  (1) The job's grant and policy on `proposals` follow the docstring of `suggest` and ADR-024 (3). (2) Cap the open suggestions
-  inside `suggest`, in all and per key: comparing them is quadratic and runs in the event loop (2,000 of one key: 7.8 s). (3) The
-  words of a website or file must not reach the prompt's "owner's wishes": do not extract `preferences`, or let `Suggestion` take
-  them from `interview` only. (4) Over 200 open the list is cut, and no route reads one suggestion. (5) Decide whether a
-  suggestion the owner rejected may come back when its source is read again (T201)
 
 - **A corrected page** · *T207's brief*
 
@@ -77,13 +49,21 @@ it, and there are no real customers yet. Rules: [workflow](../docs/process/workf
   the first task whose SQL uses a business's zone adds an integration test that every `known_time_zones()`
   name is in `pg_timezone_names`; before the first scheduling code
 
+- **Uploaded documents** `security` `ai` · *before the pilot, or before T207 if its crawl reuses the path*
+
+  From T206: (1) parse in a separate process with a memory and time limit (today two threads in the API, `ParseGate`);
+  (2) review S6: a sweep of Storage objects that no `knowledge_sources` row names, and a per-business quota; when originals
+  are served (KA-9), serve them from the server as attachments with the detected type, never the client's claim; (3) deleting
+  a document and its pages (KA-9); (4) a chunk of about 80 services or more is cut off at 16,000 output tokens and the whole
+  document fails `model_cut_off`: ask again in halves on `OutputTruncated`, or cut chunks by rows, not only characters
+
 - **T080** `ai` `owner` · *before any customer can chat (T316, or T308 if it stays)*
 
   Per-business model spend policy (T104 Q2): a limit per business and period on top of the per-process
   `LLM_RUN_BUDGET_USD`. **Needed before any public chat (T104 N1):** today one customer of one business can
   exhaust the process's $1 budget and stop every tenant's receptionist until restart. From T105: a member can do the
   same from the playground, and a chat has no limit on messages taken. From T203: the setup interview is a third path,
-  two Haiku calls per answer, with no per-business or per-period cap either
+  two Haiku calls per answer, with no per-business or per-period cap either. From T206 (review S9): the worker is a fourth path; a document crafted for maximum output can use up the worker's one budget and fail every tenant's reading with `model_budget`; consider a per-business daily cap on extraction calls
 
 - **First customer chat** `security` · *before any customer can chat (T316, or T308 if it stays)*
 

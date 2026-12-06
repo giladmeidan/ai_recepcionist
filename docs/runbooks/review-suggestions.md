@@ -58,8 +58,9 @@ An approval or a rejection has no undo: edit or delete the fact, or type it in. 
 ## Get them back
 
 Run `make demo-proposals` again. A suggestion that is still waiting is not added twice. One the
-Brain already says (you approved it) is skipped. One you rejected, or corrected while approving,
-comes back.
+Brain already says (you approved it) is skipped. One you rejected is not suggested again from a
+website or a file (T206: what a person turned down stays turned down; the script says how many it left out);
+one you corrected while approving comes back.
 
 The sample leaves alone the price that `make demo-versions` raises, refunds, pets, gift vouchers, hair
 extensions and what the receptionist's checks name, so the demo guide and `make eval` stay as they are.

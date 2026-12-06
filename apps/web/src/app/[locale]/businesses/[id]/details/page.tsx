@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { hasLocale } from "next-intl";
 import { getTranslations } from "next-intl/server";
-import { businessParams, loadDetails, loadReview } from "../../../../../business/load";
+import { businessParams, loadDetails, loadReview, loadSources } from "../../../../../business/load";
 import { rememberedApproval } from "../../../../../business/saved-change";
 import { viewOf, type SearchParams } from "../../../../../business/details-view";
 import { detailsPath } from "../../../../../business/sections";
@@ -30,10 +30,12 @@ export default async function DetailsPage({ params, searchParams }: PageProps) {
   const { locale, id } = await businessParams(params);
   const { view, section } = viewOf(await searchParams);
   // How ready the Brain is, for the publish warning (T203): without it the button publishes at once, as before.
-  const [details, review, readiness] = await Promise.all([
+  // The uploaded documents are read for their tab only (T206).
+  const [details, review, readiness, sources] = await Promise.all([
     loadDetails(locale, id),
     loadReview(locale, id),
     loadReadiness(locale, id),
+    view === "sources" ? loadSources(locale, id) : null,
   ]);
   if (details.status === "error") {
     const t = await getTranslations({ locale, namespace: "Details" });
@@ -50,6 +52,7 @@ export default async function DetailsPage({ params, searchParams }: PageProps) {
       approved={approved}
       view={view}
       section={section}
+      sources={sources}
       warning={publishWarning(readiness)}
     />
   );

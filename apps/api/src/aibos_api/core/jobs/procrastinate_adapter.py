@@ -71,6 +71,7 @@ from aibos_api.core.jobs.port import (
     JobError,
     JobId,
     JobNotFound,
+    JobQueueUnavailable,
     JobRejected,
     JobStatus,
     bindings_by_name,
@@ -185,10 +186,6 @@ def build_connect_kwargs(url: URL, *, schema: str | None = None) -> dict[str, An
         kwargs["options"] = " ".join(part for part in options if part)
     kwargs.update(connect_timeout=CONNECT_TIMEOUT_SECONDS, **_KEEPALIVE_ARGS)
     return kwargs
-
-
-class JobQueueUnavailable(JobError):
-    """The worker's connection pool could not be opened. The message names no secret."""
 
 
 class JobQueueNotInstalled(JobError):

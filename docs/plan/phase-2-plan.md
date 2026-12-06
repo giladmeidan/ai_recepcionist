@@ -121,7 +121,7 @@ a crawl.
 |---|---|---|---|---|---|---|
 | T201 | **Review suggested facts.** "מוח עסקי" lists every fact with its source and status. Approve, edit then approve, reject, approve many at once. A change typed in a form is saved at once and can be undone. `make demo-proposals` puts sample suggestions in the demo salon | T201, T202 | full | `schema` `security` `ui` | T098 (done) | `supabase/migrations`, `apps/api` (proposals, brain, snapshots), `apps/web`, `packages/api-contracts`, `packages/domain-schemas`, `tests`, `scripts`, `Makefile` |
 | T203 | **Be interviewed.** Start setup, answer in Hebrew, watch the Brain fill beside the chat with a readiness number and what is still missing. Each answer is recorded and shown back with an undo. Close the browser and carry on later. Publishing warns about missing critical facts | T203, T204, T205, D1 | full | `schema` `security` `ai` `ui` | T201 | `supabase/migrations`, `apps/api` (onboarding, brain), `apps/web`, `packages/domain-schemas` (salon template), `packages/api-contracts`, `packages/eval-datasets`, `tests` |
-| T206 | **Upload a price list.** From "מוח עסקי" or the setup chat. Suggestions appear with the file, the page and the quoted words; text hidden in the file cannot give orders | T206, T208, half of T210 | full | `schema` `security` `ai` `ui` | T201, T203 | `supabase` (migration, storage), `apps/api` (sources, proposals), `apps/workers`, `apps/web`, `packages/eval-datasets`, `pyproject.toml`, `tests` |
+| T206 | **Upload business documents** (owner, 2026-12-06; was "a price list"). Any business document with a text layer, a price list among them, from "מוח עסקי" or the setup chat. Suggestions of services, prices, hours, policies, staff and FAQs appear with the file, the page and the quoted words; text hidden in the file cannot give orders | T206, T208, half of T210 | full | `schema` `security` `ai` `ui` | T201, T203 | `supabase` (migration, storage), `apps/api` (sources, proposals), `apps/workers`, `apps/web`, `packages/eval-datasets`, `pyproject.toml`, `tests` |
 | T207 | **Have the website read.** Give the address; the agent reads the owner's domain only, says in the chat what it found, and the suggestions show the page and the quote | T207, half of T210 | full | `security` `ai` | T206 | `apps/api` (sources), `apps/workers`, `apps/web`, `packages/eval-datasets`, `scripts`, `Makefile` |
 | T209 | **Settle a disagreement.** When two sources, or a source and an approved fact, differ, see both values with their quotes and pick one. The same fact found twice is shown once | T209, part of T202 | full | `ai` `ui` | T206 (T207 for the demo's case) | `apps/api` (proposals), `apps/web`, `packages/eval-datasets` |
 | T211 | **Set how the receptionist speaks.** "הגדרות מזכירה" with the agent's suggestions from the interview for tone, greeting, languages, topics to avoid and when to hand off (1.5) | T211, D5 | full | `ai` `ui` | T203 | `apps/api` (onboarding, brain), `apps/web`, `packages/eval-datasets` |
@@ -137,7 +137,7 @@ a crawl.
 - **T206 + T208.** An upload that produces nothing is not something to try. Extraction is built once here and
   T207 reuses it.
 - **T210 is spread out.** The eval cases are written with the prompt they judge (product plan 12.2: "created
-  before prompt tuning"): price lists in T206, websites in T207, conflicts in T209, the interview in T203. T212
+  before prompt tuning"): business documents in T206 (price lists among them), websites in T207, conflicts in T209, the interview in T203. T212
   runs the whole set, as T108 did for Phase 1.
 - **T209 stays its own row.** T201 already shows a suggestion that changes an existing row as before and
   after. T209 adds matching that is not exact ("תספורת גברים" and "תספורת גבר"), two sources against each
@@ -171,7 +171,14 @@ Setup screen is the likely overlap). T209 may run beside T211.
   `llm_calls` row), T027 (import contracts once `sources` has real files), and T043's residual, decided again
   at the first write grant to `aibos_job`. New parser libraries for PDF and DOCX are new dependencies. Retro P2
   (no new column): the price condition goes in the description; an add-on or variant with its own price is its own
-  service, or its amount is written in the text.
+  service, or its amount is written in the text. **Scope (owner, 2026-12-06): business documents, not only a price
+  list.** PDF, DOCX, TXT, CSV with a text layer (KA-3; XLSX was offered and not asked for, so it stays out); extraction
+  covers all of KA-5 (services, prices, durations, hours and their exceptions, policies of the twelve topics, staff,
+  FAQs); what fits no typed table is a FAQ suggestion, marked "policy without a topic" when it reads like a rule (D8).
+  Eval cases cover a price list, a policy sheet, an hours, staff and about document and an FAQ page, with injection;
+  thresholds for services, prices and hours (D9), and the brief says whether policies get one. The setup agent asks
+  about "a website or business documents" and no longer invites a photo (a prompt change, with its evals). Photos and
+  scans are still refused (1.7, KA-10). "Suggestions from files" in `BEFORE_PILOT` is T206's too.
 - **T207.** `BEFORE_PILOT`: T066 (stalled-job recovery before the first crawl job), and "`website` as a link" if
   the sources list shows the address as a link. The SSRF guard blocks
   localhost, so a local fake salon site for the demo and the evals needs a narrow, local-only allowance; the
@@ -214,7 +221,7 @@ discovery.
 | With T203 | Approve the product plan edit (catalog; BB-3 to Later) and the catalog ADR | — |
 | Each row | Approve the brief: every row is tagged `schema`, `security` or `ai` | — |
 | T206 | Yes or no to write grants for the job role (ADR-020: its `llm_calls` row, the suggestions and extracted text it stores) | — |
-| T206, T207 | A realistic salon price list and a website to try with, or agree to invented ones | Free |
+| T206, T207 | Realistic salon documents (a price list among them) and a website to try with, or agree to invented ones | Free |
 | T203, T211 | Read the Hebrew: the setup agent's voice, the "why we ask" texts, the Config screen | — |
 | T206 to T212 | Real Haiku calls in development and in eval runs, each run under `EVAL_BUDGET_USD` | Pay per use, small |
 | Any time | The canvas differs from D3 (it draws an interview answer as "מוצע") and D4 (nine steps): update it or accept that the code differs | — |
